@@ -6332,8 +6332,11 @@ built, a fill is held down to 5.2 px. The frame is widened by 15 % of the
 camera's height for built fills and half that for new ones. The selected hall
 keeps its footprint at any height. From where even the largest hall is under
 the minimum, with no hall selected, datacenters draw markers only, test no hall
-against the frame and start no Cesium geometry workers. Other local GeoJSON
-layers (dams, Data Library layers) still build every fill once.
+against the frame and start no Cesium geometry workers. A fill rebuild still
+building is not replaced by the next: changes made meanwhile come in one
+rebuild once it is drawn, so on a slow device a long pan still brings new halls
+in. Other local GeoJSON layers (dams, Data Library layers) still build every
+fill once.
 
 ## Keyboard interaction and focus
 

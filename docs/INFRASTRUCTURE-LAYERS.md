@@ -85,7 +85,9 @@ over 1.15. The selected feature's fill is built at any size. The default, `0`,
 builds every fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (6 px: the
 median hall, 144 m corner to corner, is 6 px across from 30 km straight down
 on a 1440 × 900 canvas with a 60° view; a 360 m hall from about 75 km). A
-presentation can set `datacenters.footprintMinPx`. `getLodDiagnostics()` reports
+presentation can set `datacenters.footprintMinPx`. Where sets say when they
+are drawn, a fill rebuild still building is never replaced: changes made
+meanwhile come in one rebuild once it is drawn. `getLodDiagnostics()` reports
 `footprints` (fills built) and `footprintsMeasured` (footprints the last plan
 measured; none from where even the largest is too small). The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and

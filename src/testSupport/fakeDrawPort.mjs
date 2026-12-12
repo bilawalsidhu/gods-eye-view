@@ -24,6 +24,7 @@ export function fakeDrawPort() {
       replaced: 0,
       ready: new Set(),
       loadFailed: new Set(),
+      drawn: new Set(),
     };
     sets.set(spec.id, record);
     const write = (fn) => {
@@ -63,6 +64,7 @@ export function fakeDrawPort() {
         const listeners = {
           ready: record.ready,
           loadFailed: record.loadFailed,
+          drawn: record.drawn,
         }[event];
         if (!listeners) return () => {};
         listeners.add(cb);
@@ -92,6 +94,15 @@ export function fakeDrawPort() {
     /** Fire a models set's `ready` for an item, as a load finishing does. */
     ready(setId, id) {
       for (const cb of [...(sets.get(setId)?.ready ?? [])]) cb(id);
+    },
+    /**
+     * Fire a set's `drawn`, as its latest write being drawn does. A hidden
+     * or disposed set says nothing, as the real port's do not.
+     */
+    drawn(setId) {
+      const record = sets.get(setId);
+      if (!record || record.disposed || !record.show) return;
+      for (const cb of [...record.drawn]) cb();
     },
     /** Fire a models set's `loadFailed` for an item, as a failed load does. */
     loadFailed(setId, id, message = 'the model did not load') {

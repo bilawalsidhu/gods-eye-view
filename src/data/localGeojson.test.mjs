@@ -1799,6 +1799,9 @@ async function createMultiFeatureLodHarness({
   footprintMinPx,
   // Each triangle's legs, in degrees, by feature index.
   sizeDeg = () => 0.004,
+  // Capabilities the renderer has before the layer is built.
+  capabilities = [],
+  layerOptions = {},
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -1845,6 +1848,7 @@ async function createMultiFeatureLodHarness({
     eye: { lon: centerLon, lat: centerLat, height: cameraHeightM },
     canvas: { width: 1440, height: 900 },
   });
+  for (const capability of capabilities) fake.capabilities.add(capability);
   const setPos = (m) => fake.setEye(centerLon, centerLat, m);
   setPos(cameraHeightM);
   const layer = createLocalGeoJsonLayer({
@@ -1859,6 +1863,7 @@ async function createMultiFeatureLodHarness({
       onClick: () => () => {},
       suspendCamera: () => () => {},
     }),
+    ...layerOptions,
   });
   try {
     await layer.enable(viewer);
@@ -2091,12 +2096,13 @@ function desktopView(fake) {
  * one (441 m), seen straight down on a desktop canvas from above the point
  * between them.
  */
-async function twoHalls(t) {
+async function twoHalls(t, { capabilities = [] } = {}) {
   const env = await createMultiFeatureLodHarness({
     featureCount: 2,
     cameraHeightM: 5_000_000,
     footprintMinPx: 6,
     sizeDeg: (i) => (i === 0 ? 0.0009 : 0.003),
+    capabilities,
   });
   env.fake.globe.terrain = () => 0;
   desktopView(env.fake);
@@ -2268,6 +2274,123 @@ for (const [
     );
   });
 }
+
+/**
+ * The 150-hall grid on a renderer whose sets say when they are drawn, with
+ * a walk to a point over it from 8 km straight down.
+ */
+async function drawnGrid(t, { layerOptions = {}, services = {} } = {}) {
+  const requests = [];
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 6,
+    capabilities: ['setDrawn'],
+    layerOptions: {
+      ...layerOptions,
+      services: {
+        governorRequestRender: (reason) => requests.push(reason),
+        ...services,
+      },
+    },
+  });
+  env.fake.globe.terrain = () => 0;
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const fills = () => env.fake.set('fills');
+  const over = (offsetDeg, heightM = 8_000) => {
+    env.fake.setEye(
+      env.centerLon + offsetDeg,
+      env.centerLat + offsetDeg,
+      heightM,
+    );
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+  const ids = () => new Set(fills().items.keys());
+  return { env, requests, fills, over, ids };
+}
+
+test('a fill rebuild still building is not replaced; the changes made meanwhile come in one rebuild once it is drawn', async (t) => {
+  const { env, requests, fills, over, ids } = await drawnGrid(t);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 0, 'nothing to build from 5,000 km');
+
+  over(0.05);
+  assert.equal(fills().replaced, 1, 'one rebuild');
+  assert.ok(ids().has('dc-26'));
+
+  // Two pans while that rebuild is still building: neither starts another.
+  over(0.21);
+  over(0.13);
+  assert.equal(fills().replaced, 1, 'the rebuild under way is left alone');
+  assert.ok(ids().has('dc-26'), 'the set keeps the fills it is building');
+  assert.equal(env.layer.getLodDiagnostics().footprints, ids().size);
+
+  // Drawn: the next frame plans again and rebuilds once, for where the
+  // camera is now.
+  env.fake.draw.drawn(fills().spec.id);
+  assert.ok(requests.includes('local-footprints:local-datacenters'));
+  env.preRender.raise();
+  assert.equal(fills().replaced, 2, 'one rebuild for both pans');
+  assert.ok(ids().has('dc-78'), 'the hall below the eye now');
+  assert.ok(!ids().has('dc-130'), 'the pan in between never built its own');
+  assert.ok(!ids().has('dc-26'));
+
+  // That one too holds the next back until it is drawn.
+  over(0.05);
+  assert.equal(fills().replaced, 2);
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 3);
+  assert.ok(ids().has('dc-26'));
+
+  // Drawn with no change waiting: nothing is rebuilt.
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 3);
+});
+
+test('a hall selected while a fill rebuild is building gets its fill at once', async (t) => {
+  let selected = null;
+  const { env, fills, over, ids } = await drawnGrid(t, {
+    services: { getSelectedEntityContext: () => selected },
+  });
+  env.preRender.raise();
+  over(0.05);
+  assert.equal(fills().replaced, 1);
+  assert.ok(!ids().has('dc-140'), 'a hall far out of frame has no fill');
+  selected = { layerId: 'local-datacenters', id: 'local-datacenters:dc-140' };
+  env.preRender.raise();
+  assert.ok(ids().has('dc-140'), 'the selection adds it on the next frame');
+  assert.ok(ids().has('dc-26'), 'beside the fills still building');
+  assert.equal(fills().replaced, 1, 'added to the set, not a new set');
+});
+
+test('a fill set hidden among the globe dots no longer holds the next rebuild back', async (t) => {
+  const { env, fills, over, ids } = await drawnGrid(t, {
+    layerOptions: { globeDotsLimit: 100 },
+  });
+  env.preRender.raise();
+  over(0.05);
+  assert.equal(fills().show, true);
+  assert.ok(ids().has('dc-26'), 'built, and not yet drawn');
+
+  // Up among the globe dots the set is hidden, so it never says drawn.
+  over(0.05, 5_000_000);
+  assert.equal(fills().show, false);
+  assert.equal(ids().size, 0, 'nothing is big enough from there');
+
+  // Back down elsewhere, with no drawn heard: the set follows at once.
+  over(0.13);
+  assert.equal(fills().show, true);
+  assert.ok(ids().has('dc-78'), 'the hall below the eye is built');
+  assert.ok(!ids().has('dc-26'));
+});
 
 test('a footprint plan reads the terrain only for halls that may be in frame, once each', async (t) => {
   const env = await createMultiFeatureLodHarness({

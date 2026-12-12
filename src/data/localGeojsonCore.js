@@ -7,6 +7,7 @@ import {
 import {
   cameraOf,
   canvasOf,
+  drawCapabilitiesOf,
   drawOf,
   findCamera,
   findFrame,
@@ -1206,9 +1207,14 @@ export function createLocalGeoJsonLayer(
       if (pins.length) drawn.sets.pins.upsert(pins.map(pinItem));
     }
     // The selected footprint is drawn at any height. An unbuilt one joins
-    // the set here so the upsert below adds it. The next walk drops it
+    // the set here so the upsert below adds it at once, even while a
+    // rebuild is still building: the set's items hold that rebuild's fills
+    // too, so the one rebuilt now draws them all. The next walk drops it
     // once let go.
-    if (next?.part.kind === 'polygon') drawn.footprints.add(next);
+    if (next?.part.kind === 'polygon' && !drawn.footprints.has(next)) {
+      drawn.footprints.add(next);
+      noteFootprintBuild(drawn, next.part.raised ? 'raised' : 'fills');
+    }
     upsertFootprints(drawn, changed);
     drawn.sets.selection.set(next ? selectionOutlineItems(next) : []);
     // The next walk re-reads the LOD set and the badge stagger around it.
@@ -1271,6 +1277,12 @@ export function createLocalGeoJsonLayer(
       drawn.sets.stems.show = !nextInBand;
       drawn.sets.fills.show = !nextInBand;
       drawn.sets.raised.show = !nextInBand;
+      // A hidden set says nothing drawn: a rebuild it was building no
+      // longer holds the next one back.
+      if (nextInBand) {
+        drawn.footprintBuilding.fills = false;
+        drawn.footprintBuilding.raised = false;
+      }
       drawn.sets.lines.show = !nextInBand;
       drawn.sets.dots.show = !nextInBand;
       drawn.sets.selection.show = !nextInBand;
@@ -1354,6 +1366,13 @@ export function createLocalGeoJsonLayer(
       count: new Set(parts.map((part) => localFeatureKey(part.feature))).size,
       // The polygon records whose fills are built.
       footprints: new Set(),
+      // A rebuild of the fills or raised set not yet drawn (only where sets
+      // say when they are drawn), and whether a plan wanted another
+      // meanwhile: it is planned again once the rebuild is drawn.
+      footprintBuilding: { fills: false, raised: false },
+      footprintReplan: false,
+      footprintsTellDrawn:
+        footprintsGated && drawCapabilitiesOf(viewer).has('setDrawn'),
       // The largest footprint's diameter, and the highest any footprint's
       // nearest point can stand: no plan tests halls one by one from where
       // even the largest is too small to build.
@@ -1368,6 +1387,9 @@ export function createLocalGeoJsonLayer(
       // Raised polygons apart: a ground fill showing or hiding changes in
       // place only in a set of ground fills.
       sets.raised = draw.shapes({ id: `${prefix}:raised`, show: false });
+      if (built.footprintsTellDrawn)
+        for (const role of ['fills', 'raised'])
+          sets[role].on('drawn', () => footprintSetDrawn(built, role));
       sets.lines = draw.lines({ id: `${prefix}:lines`, show: false });
       // The selected feature's footprint outline: empty until one is selected.
       sets.selection = draw.lines({ id: `${prefix}:selection`, show: false });
@@ -1728,31 +1750,74 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
+   * A rebuild of a fill set has started: where sets say when they are
+   * drawn, the next one waits for it. A hidden set says nothing, so it
+   * holds nothing back.
+   * @param {object} drawn
+   * @param {'fills'|'raised'} role
+   */
+  function noteFootprintBuild(drawn, role) {
+    if (drawn.footprintsTellDrawn && drawn.sets[role].show)
+      drawn.footprintBuilding[role] = true;
+  }
+
+  /**
+   * A fill set's latest write is drawn. A plan that wanted to change the
+   * set meanwhile runs again on the next frame.
+   * @param {object} drawn
+   * @param {'fills'|'raised'} role
+   */
+  function footprintSetDrawn(drawn, role) {
+    drawn.footprintBuilding[role] = false;
+    if (!drawn.footprintReplan || _drawn !== drawn || !_enabled) return;
+    if (drawn.footprintBuilding.fills || drawn.footprintBuilding.raised) return;
+    drawn.footprintReplan = false;
+    _lastFootprintPlanMs = Number.NEGATIVE_INFINITY;
+    governorRequestRender(`local-footprints:${id}`);
+  }
+
+  /**
    * Build the fills of exactly these polygon records and let go of the
    * rest, with their ground geometry. Each `set` rebuilds that set's
-   * primitives, so a set whose fills stay the same is left alone.
+   * primitives, so a set whose fills stay the same is left alone, and one
+   * whose last rebuild is not yet drawn keeps its fills: the renderer would
+   * drop that rebuild for this one, and a set rebuilt faster than it builds
+   * would never draw new fills. The plan runs again once it is drawn, so
+   * the changes made meanwhile come in one rebuild.
    * @param {object} drawn
    * @param {Iterable<object>} records Polygon records.
    */
   function drawFootprints(drawn, records) {
     const next = new Set(records);
-    let groundChanged = false;
-    let raisedChanged = false;
-    const note = (record) => {
-      if (record.part.raised) raisedChanged = true;
-      else groundChanged = true;
-    };
-    for (const record of next) if (!drawn.footprints.has(record)) note(record);
-    for (const record of drawn.footprints) if (!next.has(record)) note(record);
+    const changed = { fills: false, raised: false };
+    const roleOf = (record) => (record.part.raised ? 'raised' : 'fills');
+    for (const record of next)
+      if (!drawn.footprints.has(record)) changed[roleOf(record)] = true;
+    for (const record of drawn.footprints)
+      if (!next.has(record)) changed[roleOf(record)] = true;
+    const held = [];
+    for (const role of ['fills', 'raised']) {
+      if (!changed[role] || !drawn.footprintBuilding[role]) continue;
+      changed[role] = false;
+      held.push(role);
+      drawn.footprintReplan = true;
+    }
+    if (held.length) {
+      // The held set keeps the fills it holds now.
+      for (const record of next)
+        if (held.includes(roleOf(record)) && !drawn.footprints.has(record))
+          next.delete(record);
+      for (const record of drawn.footprints)
+        if (held.includes(roleOf(record))) next.add(record);
+    }
     drawn.footprints = next;
-    if (groundChanged)
-      drawn.sets.fills.set(
-        [...next].filter((record) => !record.part.raised).map(fillItem),
+    for (const role of ['fills', 'raised']) {
+      if (!changed[role]) continue;
+      drawn.sets[role].set(
+        [...next].filter((record) => roleOf(record) === role).map(fillItem),
       );
-    if (raisedChanged)
-      drawn.sets.raised.set(
-        [...next].filter((record) => record.part.raised).map(fillItem),
-      );
+      noteFootprintBuild(drawn, role);
+    }
   }
 
   /**

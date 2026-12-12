@@ -4,7 +4,13 @@ import { createLocalGeoJsonLayer as createLayer } from './localGeojsonCore.js';
 import { localGeoJsonServices } from '../app/localGeojsonServices.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
-test('the footprint set is rebuilt at most once per 450 ms while ground sampling continues', async (t) => {
+/**
+ * A pan at 8 km over a 30 x 30 grid of halls, 16 ms frames, while ground
+ * sampling runs. Returns when (ms into the pan) the fill set was rebuilt:
+ * each `set` on it. With `buildMs`, the renderer's sets say when they are
+ * drawn, and a rebuild is drawn that long after it starts.
+ */
+async function panRebuilds(t, { buildMs = null } = {}) {
   let nowMs = 1_000_000;
   const original = performance.now;
   performance.now = () => nowMs;
@@ -53,6 +59,8 @@ test('the footprint set is rebuilt at most once per 450 ms while ground sampling
     eye: { lon: lon0, lat: lat0, height: 5_000_000 },
     canvas: { width: 1440, height: 900 },
   });
+  if (buildMs !== null) fake.capabilities.add('setDrawn');
+  const host = { setVisible() {}, setEntries() {}, clearSource() {} };
   const layer = createLayer(
     {
       id: 'local-datacenters',
@@ -60,17 +68,14 @@ test('the footprint set is rebuilt at most once per 450 ms while ground sampling
       name: 'DC',
       color: '#0ff',
       footprintMinPx: 6,
-      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+      overlayHost: host,
       projectToWindow: () => ({ x: 700, y: 450 }),
       inputFor: () => ({
         onClick: () => () => {},
         suspendCamera: () => () => {},
       }),
     },
-    {
-      ...localGeoJsonServices,
-      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
-    },
+    { ...localGeoJsonServices, overlayHost: host },
   );
   try {
     await layer.enable(viewer);
@@ -84,32 +89,64 @@ test('the footprint set is rebuilt at most once per 450 ms while ground sampling
     else globalThis.window = originalWindow;
   });
   fake.preRender.raise();
-  // Descend to 8 km at the grid's SW corner and pan north-east, 16 ms frames.
+  // Descend to 8 km at the grid's SW corner and pan north-east.
   let lon = lon0 + 0.02,
     lat = lat0 + 0.02;
   fake.setEye(lon, lat, 8_000);
   fake.moveEnd.raise();
   nowMs += 500;
-  const keys = () => [...fake.set('fills').items.keys()].sort().join(',');
-  let last = keys();
-  const changes = [];
-  for (let f = 0; f < 60; f++) {
+  const fills = () => fake.set('fills');
+  let replaced = fills().replaced;
+  /** When the rebuild under way is drawn, or null. */
+  let drawnAtMs = null;
+  const rebuilds = [];
+  for (let f = 0; f < 120; f++) {
+    const ms = f * 16;
+    if (drawnAtMs !== null && ms >= drawnAtMs) {
+      drawnAtMs = null;
+      fake.draw.drawn(fills().spec.id);
+    }
     fake.preRender.raise();
-    const k = keys();
-    if (k !== last)
-      changes.push({ f, ms: f * 16, n: fake.set('fills').items.size });
-    last = k;
+    const now = fills().replaced;
+    assert.ok(
+      now - replaced <= 1,
+      `frame ${f} rebuilt the set ${now - replaced} times`,
+    );
+    if (now > replaced) {
+      rebuilds.push(ms);
+      if (buildMs !== null) drawnAtMs = ms + buildMs;
+    }
+    replaced = now;
     lon += 0.0015;
     lat += 0.0015; // ~170 m a frame
     fake.setEye(lon, lat, 8_000);
     nowMs += 16;
   }
-  const within = changes.filter(
-    (c, i) => i > 0 && c.ms - changes[i - 1].ms < 450,
-  );
-  assert.equal(within.length, 0, 'rebuilds closer than 450 ms');
+  return rebuilds;
+}
+
+const gaps = (rebuilds) => rebuilds.slice(1).map((ms, i) => ms - rebuilds[i]);
+
+test('the footprint set is rebuilt at most once per 450 ms while ground sampling continues', async (t) => {
+  const rebuilds = await panRebuilds(t);
   assert.ok(
-    changes.length >= 2,
-    'continued panning updates the set after the first plan',
+    rebuilds.length >= 3,
+    `continued panning rebuilds the set: ${rebuilds}`,
+  );
+  assert.ok(
+    gaps(rebuilds).every((gap) => gap >= 450),
+    `rebuilds closer than 450 ms: ${gaps(rebuilds)}`,
+  );
+});
+
+test('a rebuild slower than 450 ms is drawn before the next one starts', async (t) => {
+  const rebuilds = await panRebuilds(t, { buildMs: 700 });
+  assert.ok(
+    rebuilds.length >= 2,
+    `continued panning rebuilds the set: ${rebuilds}`,
+  );
+  assert.ok(
+    gaps(rebuilds).every((gap) => gap >= 700),
+    `a rebuild replaced one still building: ${gaps(rebuilds)}`,
   );
 });
