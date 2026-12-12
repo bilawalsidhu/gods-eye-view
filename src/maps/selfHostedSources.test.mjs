@@ -11,6 +11,9 @@ import {
   terrainUrlSetting,
 } from '../../build/selfHostedEndpoints.js';
 import { terrainHeightsProxy } from '../../server/providers/terrain.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { createStubRenderer } from '../render/stub/index.js';
+import { MapSourceController } from './controller.js';
 import { createDefaultMapSources } from './defaultSources.js';
 import { globeMapEngine as engine } from './globeEngine.js';
 import { KEYLESS_TERRAIN_URL } from './keylessTerrain.js';
@@ -98,6 +101,100 @@ test('without a basemap setting the keyless globe keeps Esri and its OSM fallbac
   assert.equal(slot.constructionFallback.id, 'osm');
   assert.equal(slot.tileFailureFallback.id, 'osm');
   assert.match((await slot.imagery()).url, /services\.arcgisonline\.com/);
+});
+
+/** A map controller over the stub renderer, with every tile-failure listener it hears. */
+function controllerFor(registry, mapEngine) {
+  const renderer = createStubRenderer({});
+  const host = {};
+  bindRenderer(host, renderer);
+  const tileErrors = new Set();
+  const add = renderer.globe.imagery.add;
+  renderer.globe.imagery.add = (...args) => {
+    const layer = add(...args);
+    const on = layer.on;
+    layer.on = (event, listener) => {
+      const off = on(event, listener);
+      if (event !== 'tileError') return off;
+      tileErrors.add(listener);
+      return () => {
+        tileErrors.delete(listener);
+        off();
+      };
+    };
+    return layer;
+  };
+  const controller = new MapSourceController(host, {
+    registry,
+    engine: mapEngine,
+    initialStack: 'esri-imagery',
+    onError: () => {},
+  });
+  const failTile = async () => {
+    for (const listener of [...tileErrors]) listener({});
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  return { controller, renderer, failTile };
+}
+
+test('an operator basemap that fails to build or to load never activates the public OSM', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let publicAttempts = 0;
+  const watched = {
+    ...engine,
+    imagery: {
+      ...engine.imagery,
+      osm() {
+        publicAttempts += 1;
+        return engine.imagery.osm();
+      },
+      esri() {
+        publicAttempts += 1;
+        return engine.imagery.esri();
+      },
+    },
+  };
+  const registryFor = (mapEngine) =>
+    createDefaultMapSources({
+      basemapUrl: TEMPLATE,
+      terrainUrl: null,
+      engine: mapEngine,
+    });
+
+  // The provider cannot be built: the stack says why and nothing else draws.
+  const broken = controllerFor(
+    registryFor({
+      ...watched,
+      imagery: {
+        ...watched.imagery,
+        template() {
+          throw new Error('operator basemap offline');
+        },
+      },
+    }),
+    watched,
+  );
+  t.after(() => broken.controller.destroy());
+  const state = await broken.controller.setStack('esri-imagery', {
+    silent: true,
+  });
+  assert.equal(publicAttempts, 0, 'the public OSM is never tried');
+  assert.equal(state.activeId, 'esri-imagery', 'no public stack replaces it');
+  assert.match(state.lastError, /operator basemap offline/);
+
+  // The provider loads and its tiles then fail, as often as the Esri stack's
+  // threshold: the stack stays and the public hosts stay unasked.
+  const failing = controllerFor(registryFor(watched), watched);
+  t.after(() => failing.controller.destroy());
+  await failing.controller.setStack('esri-imagery', { silent: true });
+  assert.equal(failing.renderer.globe.imagery.list().length, 1);
+  for (let n = 0; n < 4; n++) await failing.failTile();
+  assert.equal(failing.controller.getState().activeId, 'esri-imagery');
+  assert.equal(
+    publicAttempts,
+    0,
+    'tile failures never reach for the public OSM',
+  );
 });
 
 test('GEV_TERRAIN_URL reaches the browser as an https URL, or null for flat terrain', () => {
