@@ -10536,3 +10536,46 @@ test('beforeRender skips billboard dissolve scans for static icon sets and retir
   dissolveSet.dispose();
   staticSet.dispose();
 });
+
+test('models.upsert honours requestRender: false and requests at most once when true', (t) => {
+  const fromGltf = Cesium.Model.fromGltfAsync;
+  Cesium.Model.fromGltfAsync = () => new Promise(() => {});
+  t.after(() => {
+    Cesium.Model.fromGltfAsync = fromGltf;
+  });
+
+  const scene = fakeScene();
+  let renderRequests = 0;
+  scene.requestRender = () => {
+    renderRequests += 1;
+  };
+  const { draw } = drawOver(scene);
+  const models = draw.models({ id: 'models-silent', pickable: false });
+  const item = (lon) => [
+    {
+      id: 'iss',
+      pos: { lon, lat: 0, height: 420_000 },
+      url: 'iss.glb',
+      orientation: { heading: 0, pitch: 0, roll: 0 },
+    },
+  ];
+
+  models.upsert(item(0));
+  assert.equal(renderRequests, 1, 'discrete model upsert requests once');
+
+  models.upsert(item(1), { requestRender: false });
+  assert.equal(
+    renderRequests,
+    1,
+    'in-frame model upsert with requestRender: false emits zero requests',
+  );
+
+  models.upsert(item(2), { requestRender: true });
+  assert.equal(
+    renderRequests,
+    2,
+    'explicit requestRender: true still requests once',
+  );
+
+  models.dispose();
+});

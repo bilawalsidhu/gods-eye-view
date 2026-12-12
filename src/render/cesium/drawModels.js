@@ -1230,7 +1230,6 @@ export function createModelSets({
     let added = false;
     for (const item of list) if (put(record, item)) added = true;
     if (added) notePickIds(record);
-    requestRender();
     return added;
   }
 

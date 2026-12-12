@@ -61,6 +61,8 @@ function fixture(
     height = 20_000_000,
     reduced = false,
     centre = () => ({ lat: 49, lon: 36 }),
+    frame = { requestRender() {}, on: () => () => {} },
+    setupDraw,
     credits = [],
     now = () => NOW,
     quality,
@@ -131,9 +133,10 @@ function fixture(
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer, {
     camera: cameraPort.port,
-    frame: { requestRender() {}, on: () => () => {} },
+    frame,
     ...(quality ? { quality } : {}),
   });
+  setupDraw?.(draw);
   // The items of the layer's draw set named `part` (`points`, `icons`, …).
   const items = (part) => [
     ...(draw.find('news:')
@@ -1694,6 +1697,57 @@ test('a covered news card and pin yield; the top news card acts over a trail or 
   } finally {
     unregisterPickOwner('test-vessels');
   }
+});
+
+test('developing beacons resize in preRender and only the 250 ms timer asks for another frame', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const callbacks = new Set();
+  const frame = {
+    requestRender: t.mock.fn(),
+    on(event, fn) {
+      if (event === 'preRender') callbacks.add(fn);
+      return () => callbacks.delete(fn);
+    },
+  };
+  const place = {
+    key: 'UA',
+    name: 'Ukraine',
+    focus: { lat: 49, lon: 36 },
+    events: 3,
+    reports: 5,
+  };
+  let pointSets;
+  const { layer, items } = fixture(t, {
+    frame,
+    setupDraw(draw) {
+      pointSets = t.mock.method(draw, 'points').mock;
+    },
+    source: {
+      getHotspots: async () => ({
+        ...hotspotsPayload,
+        hotspots: [{ id: 'elsewhere', catchAll: true, developing: [place] }],
+      }),
+    },
+  });
+  const points = pointSets.calls.find(({ result }) =>
+    result.id.endsWith(':points'),
+  ).result;
+  const writes = t.mock.method(points, 'upsert').mock;
+  layer.enable();
+  await layer.update();
+  await flush();
+  const initialSize = items('points')[0].pixelSize;
+  frame.requestRender.mock.resetCalls();
+  t.mock.timers.tick(249);
+  for (const fn of callbacks) fn();
+  assert.equal(writes.callCount(), 1);
+  const [[beacon], options] = writes.calls[0].arguments;
+  assert.equal(beacon.id, 'news:developing:elsewhere:UA');
+  assert.notEqual(beacon.pixelSize, initialSize);
+  assert.equal(options?.requestRender, false);
+  assert.equal(frame.requestRender.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(frame.requestRender.mock.callCount(), 1);
 });
 
 test('zoomed out, a hotspot is one beacon; off, nothing draws; destroyed, the sets go', async (t) => {

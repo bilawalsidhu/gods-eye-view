@@ -439,15 +439,15 @@ export function createStationModel(
   }
 
   /** Send the item as it stands. */
-  function _send() {
-    if (set && item) set.upsert([item]);
+  function _send(options) {
+    if (set && item) set.upsert([item], options);
   }
 
   /** Hide the model (nothing sent when it is hidden already). */
-  function _hide() {
+  function _hide(options) {
     if (item && item.show) {
       item.show = false;
-      _send();
+      _send(options);
     }
   }
 
@@ -791,12 +791,14 @@ export function createStationModel(
    * Per-frame update from the layer's preRender tick.
    * @returns {void}
    */
-  function _updateStationModel() {
+  function _updateStationModel(options) {
+    const upsertOptions =
+      options && typeof options === 'object' ? options : undefined;
     visualValid = false;
     const dotPosition = parts.rendering._pointPosition(norad);
     const show = _shouldShow() && Boolean(dotPosition);
     if (!show) {
-      _hide();
+      _hide(upsertOptions);
       // The dots draw at every distance while the station may not show.
       _releaseDots();
       if (handedCompanions.size) _releaseCompanions();
@@ -807,7 +809,7 @@ export function createStationModel(
       // a while.
       if (!layerState._enabled) _unload();
       else _undrawn();
-      return;
+      return false;
     }
     // Suppress docked companion dots at ALL altitudes (near and far, before
     // the 3D GLB is even loaded) so they never Z-fight with the station dot.
@@ -831,7 +833,7 @@ export function createStationModel(
         cameraDistance <= spec.maxDistanceM * 1.5
       )
         _load(dotPosition);
-      return;
+      return false;
     }
     // Out of range the model would not draw anyway: no SGP4 sample is taken.
     const inRange = cameraDistance <= spec.maxDistanceM * 1.5;
@@ -841,7 +843,7 @@ export function createStationModel(
     // loads, nor for good when it fails to. Docked companions stay suppressed
     // under the station dot unless the station's own orbit cannot propagate.
     if (!ready || (inRange && !frame)) {
-      _hide();
+      _hide(upsertOptions);
       _releaseDots();
       if (ready && inRange && !frame && handedCompanions.size)
         _releaseCompanions();
@@ -868,9 +870,9 @@ export function createStationModel(
     _syncOrbitCloseUp(cameraDistance);
     if (!frame) {
       // Out of range: not drawn, and beyond its range the dots draw.
-      _hide();
+      _hide(upsertOptions);
       _undrawn();
-      return;
+      return false;
     }
     undrawnSince = null;
     const { date, axes } = frame;
@@ -899,8 +901,9 @@ export function createStationModel(
     telemetry?.touch();
     articulation.update(nodePoses, date, scratchPosition, axes);
     item.show = true;
-    _send();
+    _send(upsertOptions);
     visualValid = ready;
+    return true;
   }
 
   /**

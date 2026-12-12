@@ -6,9 +6,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { twoline2satrec } from 'satellite.js';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { worldClock } from '../../time/worldClock.js';
 import { createCatalog } from './catalog.js';
 import { createOrbits } from './orbits.js';
 import { createRendering } from './rendering.js';
+import { createState } from './state.js';
 import { sampleOrbit } from './motion.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
@@ -22,6 +25,7 @@ import {
   DENSE_SAMPLES_PER_FRAME_MAX,
   ORBIT_RECKON_LIMIT_MS,
   ORBIT_SAMPLE_HORIZON_MS,
+  POINT_STYLES,
 } from './policy.js';
 
 const ISS = twoline2satrec(
@@ -275,6 +279,201 @@ test('expanded core catalogs round-robin SGP4 samples when playing, do zero work
   }
   // Once converged, paused ticks do 0 SGP4 samples.
   assert.equal(rendering._propagateCoreChunk(0), 0);
+});
+
+/** Drive the real preRender callback and render pace with a paused clock. */
+function pausedScene(t, count) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  worldClock.seek(AT_MS);
+  t.after(() => worldClock.goLive());
+  let heldFps = 0;
+  const request = t.mock.fn();
+  const services = {
+    overlays: {},
+    focus: {
+      focusNowMs: (ms) => ms,
+      getFocusTarget: () => null,
+      focusPassIsNeeded: () => false,
+    },
+    render: {
+      holdContinuousRender: (_, { maxFps }) => (heldFps = maxFps),
+      releaseContinuousRender: () => (heldFps = 0),
+      governorRequestRender: request,
+    },
+  };
+  const state = createState({ services });
+  state._enabled = true;
+  state._params.showOrbits = false;
+  state._lastReckonMs = AT_MS;
+  state._viewer = {};
+  const { unbind } = bindFakeDraw(state._viewer, {
+    camera: { pose: () => ({ position: { x: 7_020_000, y: 0, z: 0 } }) },
+  });
+  t.after(unbind);
+  const focus = t.mock.fn();
+  const parts = {
+    orbits,
+    catalog: { _propagateDenseChunk() {} },
+    stationPanel: { _syncStationPanel() {} },
+    tracking: {
+      _getTrackedFramePosition: () => state._trackedFrameGeo,
+      _publishTrackedFocusAt: focus,
+    },
+  };
+  const rendering = createRendering({ state, services, parts });
+  rendering._attach(state._viewer);
+  for (let id = 1; id <= count; id++) {
+    state._coreIds.push(id);
+    state._catalog.set(id, {
+      satrec: ISS,
+      group: 'visual',
+      orbitSample: sampleOrbit(ISS, AT_MS),
+    });
+    rendering._addPoint(id, { x: 0, y: 0, z: 0 }, POINT_STYLES.visual);
+  }
+  rendering._flushPoints();
+  rendering._startPace();
+  t.after(() => rendering._stopPace());
+  request.mock.resetCalls();
+  function observe(set) {
+    const { upsert } = set;
+    return t.mock.method(set, 'upsert', (items, options) => {
+      upsert(items, options);
+      if (options?.requestRender !== false) request();
+    }).mock;
+  }
+  return {
+    state,
+    rendering,
+    tick: rendering._preRenderTick,
+    heldFps: () => heldFps,
+    request,
+    focus,
+    points: observe(state._sets.points),
+    tracked: observe(state._sets.tracked),
+    rings: observe(state._sets.rings),
+  };
+}
+
+test('paused tracking never requests its next frame and keeps the original dot current for untracking', (t) => {
+  const f = pausedScene(t, 1);
+  const { state, rendering } = f;
+  const pos = { x: 7e6, y: 0, z: 0 };
+  const original = rendering._pointPosition(1);
+  state._trackedNorad = 1;
+  state._trackedFrameGeo = { atMs: AT_MS };
+  rendering._hidePoint(1);
+  rendering._addTrackedEntity({
+    position: () => pos,
+    color: POINT_STYLES.visual.color,
+  });
+  for (let i = 0; i < 60; i++) f.tick();
+  assert.equal(f.request.mock.callCount(), 0);
+  assert.equal(f.heldFps(), 0);
+  for (const writes of [f.tracked, f.points]) {
+    assert.equal(writes.callCount(), 1);
+    assert.equal(writes.calls[0].arguments[1]?.requestRender, false);
+  }
+  // Up close, the ring turns at the tracked dot's drawn epoch between 1 Hz updates.
+  state._params.showOrbits = true;
+  state._lastRingRotation = Infinity;
+  rendering._showOrbitPath(1);
+  assert.equal(f.request.mock.callCount(), 1);
+  worldClock.seek(AT_MS + 1000);
+  worldClock.play();
+  pos.y += 100;
+  state._trackedFrameGeo = { atMs: AT_MS + 1000 };
+  f.tick();
+  assert.equal(
+    f.request.mock.callCount(),
+    1,
+    'moving dots and ring do not request another frame',
+  );
+  assert.ok(f.heldFps() > 0, 'active tracking is paced');
+  assert.equal(f.rings.calls.at(-1).arguments[1].requestRender, false);
+  assert.equal(state._orbitPaths.get(1).lastRotatedMs, AT_MS + 1000);
+  assert.deepEqual(original, pos);
+  assert.deepEqual(f.focus.mock.calls.at(-1).arguments[0], pos);
+  assert.deepEqual(rendering._trackedDotState(), { pos, atMs: AT_MS + 1000 });
+  rendering._removeTrackedEntity();
+  state._trackedNorad = null;
+  rendering._restorePoint(1, POINT_STYLES.visual);
+  rendering._flushPoints();
+  const [restored] = f.points.calls.at(-1).arguments[0];
+  assert.equal(restored.show, true);
+  assert.deepEqual(restored.pos, pos);
+});
+
+test('ordinary point writes request a frame only outside preRender', (t) => {
+  const { rendering, tick, request, points } = pausedScene(t, 1);
+  tick();
+  assert.equal(points.calls[0].arguments[1]?.requestRender, false);
+  assert.equal(request.mock.callCount(), 0);
+  rendering._movePoint(1, { x: 7e6, y: 1, z: 2 });
+  rendering._syncSpotlight();
+  assert.equal(points.callCount(), 2);
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test('one invalid mean motion cannot restart a paused core seek', (t) => {
+  const { state, tick, points, heldFps } = pausedScene(t, 1600);
+  const bad = state._catalog.get(1);
+  bad.satrec = { ...ISS, no: -1 };
+  const seek = AT_MS + 3_600_000;
+  worldClock.seek(seek);
+  for (let i = 0; i < 4; i++) tick();
+  assert.equal(bad.orbitSample[0], AT_MS);
+  assert.ok(bad.satrec.error, 'SGP4 attempted the invalid TLE');
+  for (const [id, sat] of state._catalog) {
+    if (id !== 1) assert.equal(sat.orbitSample[0], seek);
+  }
+  assert.deepEqual(
+    points.calls.map((call) => call.arguments[0].length),
+    [399, 400, 400, 400],
+  );
+  bad.satrec.error = 0;
+  for (let i = 0; i < 16; i++) tick();
+  assert.equal(points.callCount(), 4, 'no repeat samples of valid satellites');
+  assert.equal(bad.satrec.error, 0, 'no retry at the same epoch');
+  assert.equal(heldFps(), 0);
+  worldClock.seek(seek + 500);
+  tick();
+  assert.equal(
+    heldFps(),
+    0,
+    'a small clock step respects the failed ID backoff',
+  );
+  bad.satrec = ISS;
+  worldClock.seek(seek + 1000);
+  tick();
+  tick();
+  assert.equal(bad.orbitSample[0], seek + 1000, 'replacement elements recover');
+});
+
+test('hiding points suspends a paused seek and releases the hold until reveal', (t) => {
+  const { state, rendering, tick, heldFps, points } = pausedScene(t, 1600);
+  const seek = AT_MS + 3_600_000;
+  worldClock.seek(seek);
+  tick();
+  assert.equal(heldFps(), 20);
+  state._params.showPoints = false;
+  rendering._setPointsShown(false);
+  assert.equal(heldFps(), 0);
+  for (let i = 0; i < 20; i++) tick();
+  assert.equal(heldFps(), 0);
+  assert.equal(points.callCount(), 1);
+  state._params.showPoints = true;
+  rendering._setPointsShown(true);
+  tick();
+  assert.equal(heldFps(), 20);
+  for (let i = 0; i < 16; i++) tick();
+  assert.equal(heldFps(), 0);
+  assert.deepEqual(
+    points.calls.map((call) => call.arguments[0].length),
+    [400, 400, 400, 400],
+  );
+  for (const sat of state._catalog.values())
+    assert.equal(sat.orbitSample[0], seek);
 });
 
 test('selecting a GNSS satellite emphasizes visible same-constellation siblings while yielding to Spotlight and hidden states', () => {

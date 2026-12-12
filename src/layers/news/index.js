@@ -378,14 +378,14 @@ export function createNewsLayer({
   });
 
   /** Write the items of `targets` to their sets as they now are. */
-  function writeTargets(targets) {
+  function writeTargets(targets, options) {
     if (!sets) return;
     const byKind = new Map();
     for (const target of targets) {
       if (!byKind.has(target.kind)) byKind.set(target.kind, []);
       byKind.get(target.kind).push(target.item);
     }
-    for (const [kind, items] of byKind) sets[kind].upsert(items);
+    for (const [kind, items] of byKind) sets[kind].upsert(items, options);
   }
 
   // A developing situation's beacon breathes, unless motion is reduced: each
@@ -400,7 +400,7 @@ export function createNewsLayer({
     );
     for (const target of breathing)
       target.item.pixelSize = pulseSize(target.size);
-    writeTargets(breathing);
+    writeTargets(breathing, { requestRender: false });
   }
   function stopPulse() {
     clearInterval(pulseTimer);
