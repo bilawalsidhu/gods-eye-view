@@ -10,6 +10,8 @@ interface Point {
   z: number;
 }
 
+export {};
+
 /** How near the cursor (CSS px) the selected thing's drawn point must be. */
 export const ANCHOR_RADIUS_PX: number;
 /** Wheel events closer together than this (ms) are one gesture. */
@@ -49,9 +51,9 @@ export function anchoredEye(
 ): Point;
 
 /** Cesium's wheel delta for a DOM wheel event; positive zooms in. */
-export function cesiumWheelDelta(event: {
-  deltaY: number;
-  deltaMode: number;
+export function cesiumWheelDelta(event?: {
+  deltaY?: number;
+  deltaMode?: number;
 }): number;
 
 /** Whether a gesture with the cursor at `cursor` zooms on the thing drawn at `screen`. */
