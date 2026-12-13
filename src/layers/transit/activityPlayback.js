@@ -7,6 +7,9 @@ export const PLAY_STEP_S = 15;
 export const READ_INTERVAL_MS = 500;
 const MAX_BUFFER_MS = 1_500;
 const MAX_FRAMES = 8;
+// Even a full page would flash by in less than 200 ms past this speed.
+// Keep the timeline free and resume from the cursor on slowdown or pause.
+export const MAX_ACTIVITY_RATE = (MAX_FRAMES * PLAY_STEP_S) / 0.2;
 
 /** Check the entire requested sequence before any of it becomes pickable. */
 export function validActivitySequence(value, area, now) {
@@ -38,12 +41,13 @@ export function createActivityPlayback({
   retryAt,
   frameLimit,
   canBuffer,
+  overlap = [],
   initialLatency,
   current,
   publish,
   hide,
 }) {
-  const queue = [];
+  const queue = overlap;
   let stopped = false;
   let inFlight = false;
   let timedOut = false;
@@ -132,7 +136,7 @@ export function createActivityPlayback({
       : 1;
     // If consuming one page takes less time than acquiring it, transit
     // must not slow the entire timeline. Sample at the expected time of
-    // arrival, leaving two early frames for latency variation. No sample
+    // arrival, aligned to the start of its 15-second interval. No sample
     // (even on a fast response) becomes visible until the cursor reaches it.
     sampling =
       lookAhead &&
@@ -140,7 +144,7 @@ export function createActivityPlayback({
     // A pan can replace several windows before any of them arrives.
     // Only a settled area can hold other layers while loading.
     const buffer = !sampling && canBuffer();
-    if (sampling && shown != null && shown < at) hide();
+    if (!buffer && shown != null && shown < at) hide();
     if (!missing || !buffer) resume();
     if (!buffer || missing) gateAt(null);
     if (inFlight || timer != null) {
@@ -154,14 +158,13 @@ export function createActivityPlayback({
     const end = queue.at(-1)?.area.at;
     let target =
       end != null ? end + PLAY_STEP_S : missing ? at : at + PLAY_STEP_S;
-    if (sampling) {
+    if (lookAhead && !buffer) {
       const predicted = Math.floor(
         (clock.now() + rate * latency) / (PLAY_STEP_S * 1000),
       );
-      target = Math.max(
-        target,
-        (predicted - Math.floor(size / 4)) * PLAY_STEP_S,
-      );
+      // While panning the clock is free to advance by an entire window
+      // before a response arrives. Keep its useful part ahead of the cursor.
+      target = Math.max(target, predicted * PLAY_STEP_S);
     }
     if (target > at && target * 1000 > now - 1000) {
       gateAt(null);
@@ -188,6 +191,17 @@ export function createActivityPlayback({
   return {
     get sampling() {
       return sampling;
+    },
+    // During a local pan, already verified samples can fill the time
+    // until the next read arrives. Never carry more than one page.
+    overlap(covers) {
+      const n = Math.ceil(
+        ((clock.getRate?.() ?? 0) * Math.max(READ_INTERVAL_MS, latency)) /
+          (PLAY_STEP_S * 1000),
+      );
+      return queue
+        .slice(0, Math.min(n, MAX_FRAMES))
+        .filter((frame) => covers(frame.area));
     },
     matches: (next) => sameActivityArea({ ...area, at: next.at }, next),
     advance,

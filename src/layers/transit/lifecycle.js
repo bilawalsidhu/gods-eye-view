@@ -256,6 +256,10 @@ export function createLifecycle({ state, services, parts }) {
       }
       parts.ingestion.sweepAgedVehicles(Date.now());
       if (state._activeFeeds.size === 0) return;
+      // Proximity already started the first poll. An attributed count
+      // is a usable arrival until that poll produces a visible vehicle.
+      // Another movement must not cancel the admission in the meantime.
+      if (state._inFlight.size && parts.activity?.handingOff()) return;
       const generation = state._generation;
       await Promise.all(
         [...state._activeFeeds.values()].map((feed) =>

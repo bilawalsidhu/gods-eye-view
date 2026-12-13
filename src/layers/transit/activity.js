@@ -3,6 +3,7 @@ import { findCamera } from '../../render/rendererOf.js';
 import { transitCategoryOfMode } from './categories.js';
 import {
   createActivityPlayback,
+  MAX_ACTIVITY_RATE,
   PLAY_STEP_S,
   READ_INTERVAL_MS,
   validActivitySequence,
@@ -48,6 +49,7 @@ export function createActivity({ state, source, services, parts }) {
   let approach = null;
   let lastRefinement = Infinity;
   let motionCheck = -Infinity;
+  let recordedView;
   let descent;
   let handoffUntil = null;
   let opacity = 1;
@@ -90,6 +92,10 @@ export function createActivity({ state, source, services, parts }) {
   function mode() {
     const at = instant();
     return at === undefined ? 'live' : at === null ? 'unavailable' : 'replay';
+  }
+
+  function fastForward() {
+    return clock?.isPlaying?.() && clock.getRate?.() > MAX_ACTIVITY_RATE;
   }
 
   function coverage() {
@@ -246,6 +252,16 @@ export function createActivity({ state, source, services, parts }) {
     displayed = null;
     markers?.show([], false);
     state._panel?.invalidate();
+  }
+
+  function handingOff() {
+    return (
+      handoffUntil != null &&
+      handoffUntil > now() &&
+      displayed?.cells.some(
+        (row) => state._categories[transitCategoryOfMode(row[2])] !== false,
+      )
+    );
   }
 
   function restyle() {
@@ -413,6 +429,18 @@ export function createActivity({ state, source, services, parts }) {
         return;
       const here = readPoint();
       if (!here || !sameActivityArea(area, { ...here, radiusNm })) return;
+      if (!answer.cells.length) {
+        // An empty inner circle says nothing about the surrounding area.
+        // Keep only the outer cells at their original scale and expiry.
+        const cells = previous.cells.filter(
+          ([lat, lon]) => !containsActivityArea(area, { lat, lon }, 0),
+        );
+        if (cells.length) {
+          displayed = { ...previous, cells };
+          restyle();
+        } else hide();
+        return;
+      }
       publish(answer, owner);
       if (answer === displayed && answer.cells.length) accepted?.(area);
     });
@@ -423,9 +451,35 @@ export function createActivity({ state, source, services, parts }) {
     revision++;
     active = false;
     motionCheck = -Infinity;
+    recordedView = null;
     descent = null;
     cancel();
     hide();
+  }
+
+  // At street scale a moving camera can leave the small reuse tolerance
+  // faster than the service can reply. After the first lateral displacement,
+  // read a margin of three nautical miles and reuse it only while it fully
+  // contains the desired circle. Changing scale or settling restores the
+  // ordinary request. No speculative second viewport or future fixes.
+  function followRecordedView(area, at) {
+    const previous = recordedView;
+    if (
+      state._cameraDebounceTimer != null &&
+      previous?.radiusNm === area.radiusNm
+    ) {
+      const outer = previous.area;
+      if (
+        containsActivityArea(outer, area, area.radiusNm) ||
+        (outer.radiusNm === area.radiusNm && sameActivityArea(outer, area))
+      )
+        return { ...outer, at };
+      recordedView = {
+        radiusNm: area.radiusNm,
+        area: { ...area, radiusNm: Math.min(120, area.radiusNm + 3) },
+      };
+    } else recordedView = { radiusNm: area.radiusNm, area };
+    return { ...recordedView.area, at };
   }
 
   function sync(center, heightM, feeds) {
@@ -450,9 +504,9 @@ export function createActivity({ state, source, services, parts }) {
       clock?.coverageChanged?.();
     }
     const area = recorded
-      ? at === null
+      ? at === null || !retained
         ? null
-        : retained
+        : followRecordedView(retained, at)
       : wide && center
         ? transitActivityArea(center, heightM, { feeds, bounds })
         : null;
@@ -485,10 +539,23 @@ export function createActivity({ state, source, services, parts }) {
       active = recorded || wide;
       return recorded || wide;
     }
-    if (at !== undefined) area.at = at;
     active = true;
+    // Reuse only same-scale observations that still cover the camera.
+    // All positions keep their original geographic and time coordinates.
+    const overlaps = (old) =>
+      recorded &&
+      old.at != null &&
+      Math.abs(old.radiusNm - retained.radiusNm) <= 3 &&
+      containsActivityArea(old, center, 0);
     if (recorded && clock?.isPlaying?.()) {
+      if (fastForward()) {
+        stopPlayback();
+        cancel();
+        hide();
+        return true;
+      }
       if (!playback?.matches(area)) {
+        const overlap = playback?.overlap(overlaps);
         stopPlayback();
         revision++;
         cancel();
@@ -498,7 +565,8 @@ export function createActivity({ state, source, services, parts }) {
           displayed &&
           (displayed.area.at == null ||
             displayed.atMs > clock.now() ||
-            !sameActivityArea({ ...displayed.area, at }, area))
+            (!sameActivityArea({ ...displayed.area, at }, area) &&
+              !overlaps(displayed.area)))
         )
           hide();
         playback = createActivityPlayback({
@@ -510,6 +578,7 @@ export function createActivity({ state, source, services, parts }) {
           hide,
           frameLimit: () => frameLimit,
           canBuffer: () => state._cameraDebounceTimer == null,
+          overlap,
           initialLatency: lastLatency,
           current: () => displayed,
           lastRead: () => lastRead,
@@ -533,7 +602,8 @@ export function createActivity({ state, source, services, parts }) {
           ...center,
           radiusNm: displayed.area.radiusNm,
         });
-      if (!subset) hide();
+      if (!subset && !(displayed.area.at === at && overlaps(displayed.area)))
+        hide();
     }
     if (
       cached &&
@@ -582,6 +652,10 @@ export function createActivity({ state, source, services, parts }) {
       (next >= previous || !wasPlaying)
     ) {
       if (timeTimer == null) {
+        if (fastForward()) {
+          if (wasPlaying && playRate === previousRate) return;
+          stopPlayback();
+        }
         // A window predicted for fast playback can be minutes ahead at
         // the new speed. Start from the cursor on the same read budget.
         if (playback?.sampling && playRate < previousRate) stopPlayback();
@@ -679,6 +753,7 @@ export function createActivity({ state, source, services, parts }) {
     get active() {
       return active;
     },
+    handingOff,
     get released() {
       return released;
     },
@@ -764,7 +839,7 @@ export function createActivity({ state, source, services, parts }) {
       }
     },
     counts() {
-      if (!active) return null;
+      if (!active && !handingOff()) return null;
       const counts = new Map();
       for (const row of displayed?.cells || []) {
         const key = transitCategoryOfMode(row[2]);
@@ -773,7 +848,7 @@ export function createActivity({ state, source, services, parts }) {
       return counts;
     },
     stats() {
-      if (!active) return null;
+      if (!active && !handingOff()) return null;
       let count = 0;
       for (const [key, n] of this.counts())
         if (state._categories[key] !== false) count += n;
@@ -788,9 +863,16 @@ export function createActivity({ state, source, services, parts }) {
             ' · ' +
             new Date(displayed.atMs).toISOString().slice(11, 19) +
             ' UTC'
-          : pending
-            ? ''
-            : t('Unavailable'),
+          : available && fastForward() && instant() != null
+            ? t('Pause replay') +
+              ' · ' +
+              t('Play speed') +
+              ' ≤ ' +
+              MAX_ACTIVITY_RATE +
+              '×'
+            : pending
+              ? ''
+              : t('Unavailable'),
         stale: !displayed && !!failed,
         error: !displayed && !pending && failed ? t('Unavailable') : null,
         ...(!displayed &&

@@ -160,6 +160,7 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
             },
             requestPaint() {},
             unregister() {
+              calls.active = false;
               calls.painter = null;
             },
           };
@@ -1639,6 +1640,46 @@ test('a cold uninterrupted approach refines the area twice and waits for a visib
   assert.equal(app.state()._volumeCap, null);
 });
 
+test('a second movement during the first vehicle poll keeps the adopted count and that poll', async (t) => {
+  const detail = deferred();
+  t.after(() => detail.resolve(emptySnapshot('mbta')));
+  const { at, camera, events, app, advance, manager, snapshots } =
+    await descent(t, { detail });
+  await advance(300);
+  camera.flying = true;
+  events.get('moveStart')();
+  for (let i = 1; i <= 180; i++) {
+    at.height = 12_000_000 * (1 / 6000) ** (i / 180);
+    events.get('changed')();
+    await advance(33);
+  }
+  const painter = app.calls.painter;
+  camera.flying = false;
+  events.get('moveEnd')();
+  for (let i = 0; i < 15; i++) await advance(100);
+  assert.ok(app.calls.active);
+  assert.equal(app.layer.presentingActivity(), false);
+  assert.ok(app.state()._inFlight.has('mbta'));
+  camera.flying = true;
+  events.get('moveStart')();
+  for (let i = 1; i <= 12; i++) {
+    at.height = 2000 - i * 100;
+    events.get('changed')();
+    app.parts().viewport.onCameraChanged();
+    await advance(100);
+    assert.equal(manager.isEnabled('transit'), true);
+    assert.equal(app.calls.painter, painter);
+    assert.equal(app.calls.active, true);
+    assert.ok(app.state()._inFlight.has('mbta'));
+  }
+  assert.equal(snapshots.filter((feed) => feed === 'mbta').length, 1);
+  assert.equal(app.layer.getStats().count, 17);
+  detail.resolve(emptySnapshot('mbta'));
+  await advance(100);
+  await advance(7900);
+  assert.ok(!app.calls.active, 'a second move cannot renew the handoff');
+});
+
 test('a real overview in the transition band stays compact on adoption and expires once on an empty detail handoff', async (t) => {
   t.mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
@@ -1715,6 +1756,58 @@ test('a refused credit prevents a preview, a count and a successful arrival', as
   assert.equal(app.layer.getStats().count, 25);
 });
 
+test('an empty refinement clears disproven cells while preserving nearby groups outside the smaller circle', async (t) => {
+  const reads = [];
+  const app = setup(t, {
+    at: CITY,
+    init: false,
+    source: activitySource({
+      async requestActivity({ radiusNm }) {
+        reads.push(radiusNm);
+        return radiusNm === 2
+          ? { atMs: Date.now(), cells: [], feeds: [] }
+          : answer();
+      },
+    }),
+  });
+  const owner = new AbortController();
+  const warmed = await app.layer.prepareActivity({
+    point: CITY,
+    heightM: 300_000,
+    signal: owner.signal,
+  });
+  assert.ok(
+    app.layer.presentActivity(warmed, {
+      viewer: app.viewer,
+      signal: owner.signal,
+      point: CITY,
+    }),
+  );
+  app.layer.refineActivity(39_000, () => CITY);
+  await flush();
+  app.layer.refineActivity(13_300, () => CITY);
+  await flush();
+  app.layer.refineActivity(12_000, () => CITY);
+  assert.deepEqual(reads, [120, 12, 2]);
+  assert.ok(app.calls.active && app.layer.presentingActivity());
+  const labels = [];
+  const matrix = new Float64Array(16);
+  matrix[15] = 1;
+  app.calls.painter({
+    width: 800,
+    height: 600,
+    cameraHeight: 12_000,
+    viewProjectionMatrix: matrix,
+    ctx: new Proxy(
+      { fillText: (label) => labels.push(label) },
+      { get: (o, k) => o[k] ?? (() => {}) },
+    ),
+  });
+  assert.deepEqual(labels, ['8']);
+  owner.abort();
+  assert.equal(app.calls.painter, null);
+});
+
 test('a cancelled or diverted approach cannot relabel the next view with a late refinement', async (t) => {
   for (const reason of ['cancel', 'pan', 'seek', 'empty', 'fail']) {
     const gate = deferred();
@@ -1764,7 +1857,10 @@ test('a cancelled or diverted approach cannot relabel the next view with a late 
     await flush();
     assert.equal(signal.aborted, reason === 'cancel');
     assert.deepEqual(app.calls.credits, ['transit-mbta']);
-    if (reason === 'empty') assert.equal(app.calls.active, false);
+    if (reason === 'empty') {
+      assert.equal(app.calls.active, false);
+      assert.equal(app.layer.presentingActivity(), false);
+    }
     owner.abort();
     assert.equal(app.calls.painter, null);
     assert.equal(app.state()._activeFeeds.size, 0);
@@ -2089,15 +2185,19 @@ for (const rate of [300, 600, 1800, 3600, 7200, 18000, 36000]) {
         assert.equal(clock.getState().buffering, false);
         assert.equal(clock.now() - start, 16 * i * rate);
         const { count, lastUpdate } = app.layer.getStats();
+        if (rate > 600 && clock.now() < Date.now())
+          assert.match(app.layer.getStats().coverage, /Pause replay.*600×/);
         if (count) {
           displayed++;
           assert.ok(lastUpdate <= clock.now());
           assert.ok(clock.now() - lastUpdate <= 15_000);
         }
       }
-      // At the fastest rates the entire local history can pass before
-      // one response arrives. Returning to a paused instant must still work.
-      if (rate <= 3600) assert.ok(displayed > 0);
+      // Above 600× a complete page would flash past in under 200 ms.
+      if (rate > 600) {
+        assert.equal(displayed, 0);
+        assert.equal(reads.length, 0);
+      } else assert.ok(displayed >= (rate === 300 ? 190 : 65));
       assert.ok(
         reads.every(
           (read, i) =>
@@ -2156,7 +2256,7 @@ for (const untilChange of [16, 128]) {
       ' ms without waiting for its future instant',
     async (t) => {
       const { app, clock, reads, step } = await recordedView(t, {
-        rate: 3600,
+        rate: 600,
         latency: 120,
       });
       await step(untilChange);
@@ -2169,6 +2269,61 @@ for (const untilChange of [16, 128]) {
       assert.ok(clock.now() - lastUpdate <= 15_000);
       assert.ok(clock.now() > changedAt);
       assert.ok(!clock.getState().buffering);
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+    },
+  );
+}
+
+test('very fast playback cancels prior reads and slowing down reacquires the actual cursor', async (t) => {
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 520,
+  });
+  await step(16);
+  clock.setRate(1800);
+  assert.ok(reads[0].signal.aborted);
+  assert.equal(clock.getState().buffering, false);
+  await step(160);
+  assert.equal(reads.length, 1);
+  assert.match(app.layer.getStats().coverage, /Pause replay/);
+  clock.setRate(1);
+  const cursor = clock.now();
+  for (let i = 0; i < 65; i++) await step();
+  assert.equal(reads[1].at, Math.floor(cursor / 15_000) * 15);
+  assert.equal(app.layer.getStats().count, 25);
+  clock.pause();
+});
+
+for (const [rate, minimum] of [
+  [300, 0.55],
+  [600, 0.23],
+]) {
+  test(
+    'bounded sampling keeps showing timely results throughout a ' +
+      rate +
+      'x scan',
+    async (t) => {
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate,
+        latency: 520,
+      });
+      let shown = 0,
+        steps = 0;
+      const windows = new Set();
+      while (clock.now() < Date.now() && steps < 500) {
+        await step();
+        assert.equal(clock.getState().buffering, false);
+        steps++;
+        const stats = app.layer.getStats();
+        if (!stats.count) continue;
+        assert.ok(stats.lastUpdate <= clock.now());
+        assert.ok(clock.now() - stats.lastUpdate <= 15_000);
+        shown++;
+        windows.add(Math.floor(steps / 100));
+      }
+      assert.ok(shown >= minimum * steps);
+      assert.equal(windows.size, Math.ceil(steps / 100));
       assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
       clock.pause();
     },
@@ -2373,6 +2528,59 @@ test('a covered change of destination below the entry band can replace the count
   );
   assert.equal(snapshots.length, 0);
 });
+
+for (const [rate, latency, minimum] of [
+  [0, 520, 460],
+  [0, 900, 460],
+  [60, 240, 450],
+  [60, 520, 440],
+  [60, 900, 420],
+  [120, 520, 410],
+  [120, 900, 320],
+]) {
+  test(
+    'a 16 km recorded pan maintains coverage at ' +
+      rate +
+      'x with ' +
+      latency +
+      ' ms replies',
+    async (t) => {
+      const location = { ...CITY, height: 3000 };
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: rate || 1,
+        latency,
+        paused: !rate,
+        location,
+      });
+      await step(latency);
+      let shown = 0;
+      for (let i = 1; i <= 460; i++) {
+        location.lat = CITY.lat + (0.144 * i) / 460;
+        app.parts().viewport.onCameraChanged();
+        await step();
+        assert.equal(clock.getState().buffering, false);
+        const stats = app.layer.getStats();
+        if (!stats.count) continue;
+        assert.ok(stats.lastUpdate <= clock.now());
+        assert.ok(clock.now() - stats.lastUpdate <= 15_000);
+        shown++;
+      }
+      assert.ok(shown >= minimum, String(shown));
+      assert.ok(reads.some((r) => r.radiusNm > 2));
+      assert.ok(
+        reads.every(
+          (r, i) =>
+            r.radiusNm <= 5 && (!i || r.wall - reads[i - 1].wall >= 500),
+        ),
+      );
+      for (let i = 0; i < 125; i++) await step();
+      assert.equal(reads.at(-1).radiusNm, 2);
+      assert.equal(reads.at(-1).lat, location.lat);
+      assert.equal(app.layer.getStats().count, 25);
+      clock.pause();
+    },
+  );
+}
 
 for (const paused of [true, false]) {
   test(
