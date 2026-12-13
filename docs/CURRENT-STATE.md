@@ -2809,7 +2809,9 @@ Its `./layers/alpr` entry exposes a per-instance layer factory and bounded sourc
 adapter. Sources return normalized records, stale/coverage flags and their own
 attribution; rendering does not parse tile payloads. The standalone
 registration supplies selection, picking, terrain and
-render services. Selected cards and Data attribution identify OpenStreetMap.
+render services. Selected cards and Data attribution identify OpenStreetMap, and a
+selected camera's card links to its OpenStreetMap node (**Fix on OSM**), so a
+correction is made where the camera was mapped.
 Layer state and the voice layer tools include `alpr-cameras`.
 The row count explicitly says **nearby**: loaded records can be outside the
 screen. Cyan camera badges use Manjunath's camera artwork; selection switches to a
