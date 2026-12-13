@@ -2627,7 +2627,7 @@ const _nonSolveSeenIds = new Set();
  * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
  */
 function _collectNonSolveDetectableObjects(renderIdentities) {
-  _detectionPass = (_detectionPass + 1) | 0;
+  _detectionPass += 1;
   _collectedAllGlyphs = false;
   const label = MODE_LABELS[_mode];
   // Filled in place and cut to `count` on return: emptying it first
@@ -4968,7 +4968,7 @@ function _materializeCandidate(
  * text at every altitude, and ambient brackets above Regional.
  */
 function _drawOverlay(frame) {
-  _detectionPass = (_detectionPass + 1) | 0;
+  _detectionPass += 1;
   _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);

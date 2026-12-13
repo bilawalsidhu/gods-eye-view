@@ -595,8 +595,13 @@ test('lookups within one detection pass read the camera once; a new pass or none
   const perPass = reads;
   assert.ok(perPass > 0);
   one(7);
-  f.queries.getTrackedDetectableObject(7);
+  f.flightState._trackedIcao = 'abc123';
+  assert.ok(
+    f.queries.getTrackedDetectableObject(7),
+    'the tracked aircraft too',
+  );
   assert.equal(reads, perPass, 'nothing more within the pass');
+  f.flightState._trackedIcao = null;
   one(8);
   assert.equal(reads, 2 * perPass, 'a new pass reads again');
   one();
