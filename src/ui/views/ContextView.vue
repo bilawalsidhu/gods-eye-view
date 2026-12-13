@@ -1019,6 +1019,13 @@ let cornerObserver = null;
 const SETTLING_MAX_MS = 600;
 let settlingTimer = 0;
 let liftFrame = 0;
+function setStyleProp(el, prop, value) {
+  if (el.style.getPropertyValue(prop) !== value)
+    el.style.setProperty(prop, value);
+}
+function removeStyleProp(el, prop) {
+  if (el.style.getPropertyValue(prop)) el.style.removeProperty(prop);
+}
 function setCornerReserve(stack, pixels = 0) {
   if (!stack) return;
   if (!pixels) {
@@ -1028,18 +1035,23 @@ function setCornerReserve(stack, pixels = 0) {
   }
 }
 function clearColumn(corner, stack) {
-  corner.classList.remove('context-corner--column', 'context-corner--mini-first', 'context-corner--settling');
-  for (const prop of ['inset-inline-end', 'width', 'top', 'bottom']) corner.style.removeProperty(prop);
+  for (const cls of ['context-corner--column', 'context-corner--mini-first', 'context-corner--settling']) {
+    if (corner.classList.contains(cls)) corner.classList.remove(cls);
+  }
+  for (const prop of ['inset-inline-end', 'width', 'top', 'bottom']) removeStyleProp(corner, prop);
   setCornerReserve(stack);
 }
-function placeInColumn(corner, stack, across) {
+function readColumnLayout(corner, stack, across) {
   const gap = parseFloat(globalThis.getComputedStyle?.(stack)?.rowGap) || 8;
   const rtl = globalThis.getComputedStyle?.(corner)?.direction === 'rtl';
   const end = rtl ? across.left : globalThis.innerWidth - across.right;
-  corner.classList.add('context-corner--column');
-  corner.style.setProperty('inset-inline-end', `${Math.round(end)}px`);
-  corner.style.setProperty('width', `${Math.round(across.width)}px`);
-  return gap;
+  return { gap, end: Math.round(end), width: Math.round(across.width) };
+}
+function writeColumnLayout(corner, { end, width }) {
+  if (!corner.classList.contains('context-corner--column'))
+    corner.classList.add('context-corner--column');
+  setStyleProp(corner, 'inset-inline-end', `${end}px`);
+  setStyleProp(corner, 'width', `${width}px`);
 }
 // With Context closed and no docked view, the radio mini player stands in
 // the clear space above the bottom-right HUD readout: the column's width
@@ -1050,9 +1062,11 @@ function aboveHudReadout(corner, stack) {
   const hud = globalThis.document.querySelector('#intel-hud .hud-bottom-right')?.getBoundingClientRect();
   const across = stack.getBoundingClientRect();
   if (!hud?.height || !across.width) return false;
-  const gap = placeInColumn(corner, stack, across);
-  corner.style.setProperty('top', 'auto');
-  corner.style.setProperty('bottom', `${Math.round(globalThis.innerHeight - hud.top + gap)}px`);
+  const layout = readColumnLayout(corner, stack, across);
+  const bottom = Math.round(globalThis.innerHeight - hud.top + layout.gap);
+  writeColumnLayout(corner, layout);
+  setStyleProp(corner, 'top', 'auto');
+  setStyleProp(corner, 'bottom', `${bottom}px`);
   setCornerReserve(stack);
   return true;
 }
@@ -1063,14 +1077,19 @@ function aboveHudReadout(corner, stack) {
 function besideDock(corner, dock, mini) {
   const style = globalThis.getComputedStyle?.(corner);
   const gap = parseFloat(style?.rowGap) || 6;
-  const dockBottom = globalThis.innerHeight - (parseFloat(style?.bottom) || 0);
-  const dockTop = dockBottom - dock.offsetHeight;
+  const innerHeight = globalThis.innerHeight;
+  const dockBottom = innerHeight - (parseFloat(style?.bottom) || 0);
+  const dockHeight = dock.offsetHeight;
+  const miniHeight = mini.offsetHeight;
   const hud = globalThis.document.querySelector('#intel-hud .hud-bottom-right')?.getBoundingClientRect();
-  const limit = hud?.height ? hud.top - gap : globalThis.innerHeight;
-  if (dockBottom + gap + mini.offsetHeight <= limit) {
-    corner.style.setProperty('top', `${Math.round(dockTop)}px`);
-    corner.style.setProperty('bottom', 'auto');
-  } else corner.classList.add('context-corner--mini-first');
+  const dockTop = dockBottom - dockHeight;
+  const limit = hud?.height ? hud.top - gap : innerHeight;
+  if (dockBottom + gap + miniHeight <= limit) {
+    setStyleProp(corner, 'top', `${Math.round(dockTop)}px`);
+    setStyleProp(corner, 'bottom', 'auto');
+  } else if (!corner.classList.contains('context-corner--mini-first')) {
+    corner.classList.add('context-corner--mini-first');
+  }
 }
 function alignCorner() {
   const doc = globalThis.document;
@@ -1082,10 +1101,11 @@ function alignCorner() {
   // (entity-card.css reads --phone-dock-bottom), clear of the rail and the
   // timeline.
   if (doc.body.classList.contains('mobile-shell')) {
-    clearColumn(corner, stack);
     const bar = doc.getElementById('command-dock')?.getBoundingClientRect();
-    if (bar?.height) corner.style.setProperty('--phone-dock-bottom', `${Math.round(globalThis.innerHeight - bar.top + 8)}px`);
-    else corner.style.removeProperty('--phone-dock-bottom');
+    const bottom = bar?.height ? `${Math.round(globalThis.innerHeight - bar.top + 8)}px` : null;
+    clearColumn(corner, stack);
+    if (bottom) setStyleProp(corner, '--phone-dock-bottom', bottom);
+    else removeStyleProp(corner, '--phone-dock-bottom');
     return;
   }
   const panelBox = panel?.getBoundingClientRect();
@@ -1100,30 +1120,39 @@ function alignCorner() {
     }
   }
   if (!stack || !panelBox?.height) return clearColumn(corner, stack);
-  corner.classList.remove('context-corner--mini-first');
+  // Batch all DOM reads before any style/class mutations to avoid synchronous reflows.
   const across = open ? panelBox : stack.getBoundingClientRect();
-  const gap = placeInColumn(corner, stack, across);
-  // The dock and mini player sit at the column's foot. The open panel
-  // reserves their measured height in one layout pass.
+  const layout = readColumnLayout(corner, stack, across);
   const foot = parseFloat(stack.dataset.columnBottom);
-  if (open && !docked.value && Number.isFinite(foot)) {
-    corner.style.setProperty('top', 'auto');
-    corner.style.setProperty('bottom', `${Math.round(globalThis.innerHeight - foot)}px`);
-  } else {
-    corner.style.setProperty('top', `${Math.round(panelBox.bottom + gap)}px`);
-    corner.style.setProperty('bottom', 'auto');
-  }
-  const reserve = open && corner.offsetHeight ? Math.round(corner.offsetHeight + gap) : 0;
+  const cornerHeight = open ? corner.offsetHeight : 0;
+  const innerHeight = globalThis.innerHeight;
+  const atFoot = open && !docked.value && Number.isFinite(foot);
+  const bottomPx = atFoot ? Math.round(innerHeight - foot) : null;
+  const topPx = atFoot ? null : Math.round(panelBox.bottom + layout.gap);
+  const reserve = open && cornerHeight ? Math.round(cornerHeight + layout.gap) : 0;
+  const expectedTop = atFoot ? innerHeight - bottomPx - cornerHeight : topPx;
   // Until the column has given up their room, the panel still runs down
   // over them: they wait unseen for that one layout instead of showing over
   // the panel's last rows (the column's style change measures again).
   // A panel that cannot shrink that far (a very short window) shows them
   // anyway after a moment, so they never stay hidden.
-  const over = open && corner.offsetHeight && panelBox.bottom > corner.getBoundingClientRect().top;
+  const over = Boolean(open && cornerHeight && panelBox.bottom > expectedTop);
+
+  if (corner.classList.contains('context-corner--mini-first'))
+    corner.classList.remove('context-corner--mini-first');
+  writeColumnLayout(corner, layout);
+  if (atFoot) {
+    setStyleProp(corner, 'top', 'auto');
+    setStyleProp(corner, 'bottom', `${bottomPx}px`);
+  } else {
+    setStyleProp(corner, 'top', `${topPx}px`);
+    setStyleProp(corner, 'bottom', 'auto');
+  }
   if (!over) {
     clearTimeout(settlingTimer);
     settlingTimer = 0;
-    corner.classList.remove('context-corner--settling');
+    if (corner.classList.contains('context-corner--settling'))
+      corner.classList.remove('context-corner--settling');
   } else if (!settlingTimer) {
     corner.classList.add('context-corner--settling');
     settlingTimer = setTimeout(() => contextCorner.value?.classList.remove('context-corner--settling'), SETTLING_MAX_MS);

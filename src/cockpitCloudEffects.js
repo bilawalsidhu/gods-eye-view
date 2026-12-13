@@ -198,10 +198,24 @@ class CockpitCloudEffectsController {
     this.pending = null;
     this.abort = null;
     this.destroyed = false;
+    this.cleared = true;
     this.reducedMotion = prefersReducedMotion();
     this.enabled = this.readEnabledPreference();
 
     this.onResize = () => this.resize();
+    this.onVisibilityChange = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        this.pauseLoop();
+      } else if (
+        !this.destroyed &&
+        !this.suspended &&
+        this.enabled &&
+        !this.orbit &&
+        document.body.classList.contains('cockpit-mode')
+      ) {
+        this.start();
+      }
+    };
     this.orbit = false;
     this.onCockpitMode = (event) => {
       const active =
@@ -221,6 +235,7 @@ class CockpitCloudEffectsController {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('gev:cockpit-mode-changed', this.onCockpitMode);
     window.addEventListener('gev:cockpit-weather-toggle', this.onEnabledChange);
+    document.addEventListener?.('visibilitychange', this.onVisibilityChange);
     this.emitEnabledState();
   }
 
@@ -334,13 +349,56 @@ class CockpitCloudEffectsController {
     };
   }
 
+  isHidden() {
+    return Boolean(document.hidden || document.visibilityState === 'hidden');
+  }
+
+  pauseLoop() {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.frame = null;
+    if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+  }
+
+  scheduleIdleRefresh() {
+    this.frame = null;
+    if (this.refreshTimer !== null || this.suspended || this.isHidden()) return;
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = null;
+      this.tick(performance.now());
+    }, 1000);
+  }
+
+  wakeAnimationLoop() {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.suspended ||
+      this.orbit ||
+      this.isHidden() ||
+      !this.gl ||
+      !document.body.classList.contains('cockpit-mode')
+    )
+      return;
+    if (this.reducedMotion) return;
+    if (this.refreshTimer !== null) {
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    if (this.frame === null) {
+      this.frame = requestAnimationFrame((time) => this.tick(time));
+    }
+  }
+
   start() {
     if (
       this.destroyed ||
       !this.enabled ||
       this.frame !== null ||
+      this.refreshTimer !== null ||
       this.suspended ||
-      this.orbit
+      this.orbit ||
+      this.isHidden()
     )
       return;
     if (!this.gl) {
@@ -350,19 +408,25 @@ class CockpitCloudEffectsController {
     if (!this.gl) return;
     this.canvas.dataset.cockpit = 'true';
     this.lastFrameMs = 0;
-    this.frame = requestAnimationFrame((time) => this.tick(time));
+    if (this.strength > 0.035 || this.targetStrength > 0.035) {
+      this.frame = requestAnimationFrame((time) => this.tick(time));
+    } else {
+      this.scheduleIdleRefresh();
+    }
     if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
     this.startupTimer = window.setTimeout(() => {
       this.startupTimer = null;
-      if (document.body.classList.contains('cockpit-mode')) void this.refresh();
+      if (
+        !this.suspended &&
+        !this.isHidden() &&
+        document.body.classList.contains('cockpit-mode')
+      )
+        void this.refresh();
     }, 450);
   }
 
   stop() {
-    if (this.frame !== null) cancelAnimationFrame(this.frame);
-    this.frame = null;
-    if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
-    this.refreshTimer = null;
+    this.pauseLoop();
     if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
     this.startupTimer = null;
     this.abort?.abort();
@@ -376,9 +440,10 @@ class CockpitCloudEffectsController {
   }
 
   clear() {
-    if (!this.gl) return;
+    if (!this.gl || this.cleared) return;
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    this.cleared = true;
   }
 
   async refresh() {
@@ -458,6 +523,8 @@ class CockpitCloudEffectsController {
       this.canvas.classList.toggle('active', visible);
       if (visible) this.render(0);
       else this.clear();
+    } else if (this.targetStrength > 0.035) {
+      this.wakeAnimationLoop();
     }
   }
 
@@ -470,13 +537,10 @@ class CockpitCloudEffectsController {
       this.stop();
       return;
     }
-    // Suspended (document hidden): halt every scheduling chain — rAF AND the
-    // reduced-motion timeout chain — without tearing weather state down.
-    // setSuspended(false) restarts exactly one chain. (perf wave 2 fix)
-    if (this.suspended) {
-      this.frame = null;
-      if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
-      this.refreshTimer = null;
+    // Suspended or hidden tab: halt every scheduling chain — rAF AND the
+    // standby timeout chain — without tearing weather state down.
+    if (this.suspended || this.isHidden()) {
+      this.pauseLoop();
       return;
     }
 
@@ -507,15 +571,14 @@ class CockpitCloudEffectsController {
       this.lastFrameMs = timeMs;
       this.render(timeMs / 1000);
     } else if (!visible) {
+      if (this.targetStrength <= 0.035) this.strength = 0;
       this.clear();
     }
 
-    if (this.reducedMotion) {
-      this.frame = null;
-      this.refreshTimer = window.setTimeout(() => {
-        this.refreshTimer = null;
-        this.tick(performance.now());
-      }, 1000);
+    // Stop rAF when reduced-motion is on OR clouds are completely invisible
+    // and not fading in; keep only the 1 s weather-refresh poll.
+    if (this.reducedMotion || (!visible && this.targetStrength <= 0.035)) {
+      this.scheduleIdleRefresh();
       return;
     }
     this.frame = requestAnimationFrame((time) => this.tick(time));
@@ -524,6 +587,7 @@ class CockpitCloudEffectsController {
   render(timeSec) {
     const gl = this.gl;
     if (!gl || !this.program || !this.locations) return;
+    this.cleared = false;
     const windRadians = toRadians(this.windDirectionDeg);
     const windScale = 0.008 + this.windStrength * 0.022;
     gl.useProgram(this.program);
@@ -587,6 +651,7 @@ class CockpitCloudEffectsController {
       'gev:cockpit-weather-toggle',
       this.onEnabledChange,
     );
+    document.removeEventListener?.('visibilitychange', this.onVisibilityChange);
     if (this.program && this.gl) this.gl.deleteProgram(this.program);
     this.canvas.remove();
   }

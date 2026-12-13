@@ -169,9 +169,11 @@ function markerLaunchId(hit) {
 export function createLifecycle({ state: layerState, services, parts }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
   let renderHeld = false;
+  let unsubscribeClock = null;
+  const clockAdvancing = () => worldClock.isLive() || worldClock.isPlaying();
   const missionAnimating = () => {
-    if (!layerState._enabled) return false;
-    if (layerState._replayCameraLaunchId) return true;
+    if (!layerState._enabled || !clockAdvancing()) return false;
+    if (layerState._replayCameraLaunchId) return !layerState._replayPaused;
     return Boolean(
       layerState._selectedLaunchId &&
       layerState._satelliteTelemetry?.has?.(layerState._selectedLaunchId),
@@ -331,6 +333,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
         }
         throw error;
       }
+      unsubscribeClock?.();
+      unsubscribeClock = worldClock.subscribe(syncRenderHold);
       syncRenderHold();
       layerState.coverageChanged();
     },
@@ -388,6 +392,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
           entryView,
           layerState._entryLandedView,
         );
+      unsubscribeClock?.();
+      unsubscribeClock = null;
       renderHeld = false;
       releaseContinuousRender('rocket-launches');
       layerState._lifecycleToken++;
@@ -416,6 +422,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
       uncover?.();
       uncover = null;
       hover = null;
+      unsubscribeClock?.();
+      unsubscribeClock = null;
       layerState._sourceController.abort();
       renderHeld = false;
       releaseContinuousRender('rocket-launches'); // direct-destroy path

@@ -278,13 +278,17 @@ export function createHybridAnnotationRenderer(
     screen.sync(annotations);
   }
 
+  function batch(fn) {
+    return screen.batch(fn);
+  }
+
   function destroy() {
     world.destroy();
     screen.destroy();
     routed.clear();
   }
 
-  return { add, update, remove, sync, destroy };
+  return { add, update, remove, sync, batch, destroy };
 }
 
 /**

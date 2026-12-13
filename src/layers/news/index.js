@@ -414,7 +414,14 @@ export function createNewsLayer({
       !reducedMotion() &&
       cullTargets.some((target) => target.developing && target.show);
     if (pulsing && !pulseTimer) {
-      pulseTimer = setInterval(requestRender, 250);
+      pulseTimer = setInterval(() => {
+        if (
+          globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden'
+        )
+          return;
+        requestRender();
+      }, 250);
       pulseFrameOff =
         (viewer && findFrame(viewer)?.on('preRender', resizeBeacons)) || null;
     } else if (!pulsing && pulseTimer) stopPulse();

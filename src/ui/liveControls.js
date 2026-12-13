@@ -222,10 +222,11 @@ export class LiveControls {
   _arm() {
     this._disarm();
     if (!this.subject || !(this.refreshMs > 0)) return;
-    this.timer = this.globalRef.setInterval(
-      () => this._refresh(),
-      this.refreshMs,
-    );
+    this.timer = this.globalRef.setInterval(() => {
+      const doc = this.globalRef?.document ?? globalThis.document;
+      if (doc?.hidden || doc?.visibilityState === 'hidden') return;
+      this._refresh();
+    }, this.refreshMs);
     this.timer?.unref?.();
   }
 

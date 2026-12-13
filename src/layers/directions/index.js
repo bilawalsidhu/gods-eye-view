@@ -19,7 +19,7 @@
 import { roadLabel } from '../../data/routeSteps.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
-import { drawOf } from '../../render/rendererOf.js';
+import { drawOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg, formatNumber, getLocale } from '../../i18n/index.js';
 import { inputFor } from '../../input/dispatcher.js';
 import {
@@ -865,6 +865,12 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   let _sets = null;
   /** Whether a route is drawn. */
   let _routeDrawn = false;
+  /** Geographic bounds of the drawn route, for off-screen hold gating. */
+  let _routeBounds = null;
+  /** Subscriptions that wake/sleep the route's continuous render hold. */
+  let _offClock = null;
+  let _offCameraMoveEnd = null;
+  let _offReducedMotion = null;
   /**
    * Each maneuver dot drawn, by step index: where it stands (once its ground
    * cell has answered) and whether it shows.
@@ -935,14 +941,105 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     for (const listener of [..._listeners]) listener();
   }
 
+  function prefersReducedMotion() {
+    try {
+      const mm = globalThis.window?.matchMedia ?? globalThis.matchMedia;
+      return mm?.('(prefers-reduced-motion: reduce)')?.matches === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clockAdvancing() {
+    const clock = services.clock;
+    if (!clock) return true;
+    const live = typeof clock.isLive === 'function' ? clock.isLive() : true;
+    const playing =
+      typeof clock.isPlaying === 'function' ? clock.isPlaying() : false;
+    return live || playing;
+  }
+
+  function computeRouteBounds(geometry) {
+    if (!Array.isArray(geometry) || !geometry.length) return null;
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const [lon, lat] of geometry) {
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+    if (!Number.isFinite(west)) return null;
+    return { west, south, east, north };
+  }
+
+  function routeVisibleInView() {
+    if (!_routeBounds || !_viewer) return true;
+    const rect = findCamera(_viewer)?.viewRectangle?.();
+    if (
+      !rect ||
+      ![rect.west, rect.south, rect.east, rect.north].every(Number.isFinite)
+    )
+      return true;
+    if (rect.north < _routeBounds.south || rect.south > _routeBounds.north)
+      return false;
+    if (rect.east < rect.west) {
+      return _routeBounds.east >= rect.west || _routeBounds.west <= rect.east;
+    }
+    return rect.east >= _routeBounds.west && rect.west <= _routeBounds.east;
+  }
+
   function syncRenderHold() {
-    const shouldHold = _enabled && _routeDrawn;
+    const shouldHold =
+      _enabled &&
+      _routeDrawn &&
+      clockAdvancing() &&
+      !prefersReducedMotion() &&
+      routeVisibleInView();
     if (shouldHold && !_renderHeld) {
       services.render.holdContinuousRender('directions', { maxFps: 30 });
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');
       _renderHeld = false;
+    }
+  }
+
+  function releaseHoldListeners() {
+    _offClock?.();
+    _offClock = null;
+    _offCameraMoveEnd?.();
+    _offCameraMoveEnd = null;
+    _offReducedMotion?.();
+    _offReducedMotion = null;
+  }
+
+  function installHoldListeners(viewer) {
+    releaseHoldListeners();
+    if (typeof services.clock?.subscribe === 'function') {
+      _offClock = services.clock.subscribe(syncRenderHold);
+    }
+    const camera = viewer ? findCamera(viewer) : null;
+    if (typeof camera?.on === 'function') {
+      _offCameraMoveEnd = camera.on('moveEnd', syncRenderHold);
+    }
+    try {
+      const mm = globalThis.window?.matchMedia ?? globalThis.matchMedia;
+      const query = mm?.('(prefers-reduced-motion: reduce)');
+      if (typeof query?.addEventListener === 'function') {
+        const onReducedMotionChange = () => {
+          if (_routeDrawn && _route) drawRoute(_route);
+          else syncRenderHold();
+        };
+        query.addEventListener('change', onReducedMotionChange);
+        _offReducedMotion = () =>
+          query.removeEventListener('change', onReducedMotionChange);
+      }
+    } catch {
+      /* matchMedia unavailable */
     }
   }
 
@@ -1048,6 +1145,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     stopStepAnchoring();
     _sets?.route.clear();
     _routeDrawn = false;
+    _routeBounds = null;
     _stepDots.clear();
     _sets?.steps.clear();
     syncRenderHold();
@@ -1149,10 +1247,13 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
         // Draped on 3D tiles when they are up and on terrain when they are
         // not, so the keyless globe shows the route too.
         clampTo: 'both',
-        style: ROUTE_STYLE,
+        style: prefersReducedMotion()
+          ? { ...ROUTE_STYLE, speed: 0 }
+          : ROUTE_STYLE,
       },
     ]);
     _routeDrawn = true;
+    _routeBounds = computeRouteBounds(route.geometry);
     // One dot per decision; A and B already mark departure and arrival. The dots
     // start hidden and appear as anchorStepPoints resolves each ground cell.
     const cells = [];
@@ -1647,6 +1748,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       overlayHost.setVisible(DIRECTIONS_STEP_OVERLAY_SOURCE_ID, true);
       overlayHost.setVisible(DIRECTIONS_MARKER_OVERLAY_SOURCE_ID, true);
       _installClickHandler(viewer);
+      installHoldListeners(viewer);
       services.picking.registerPickOwner(
         'directions',
         (pickedId) =>
@@ -1666,6 +1768,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       overlayHost.setVisible(DIRECTIONS_STEP_OVERLAY_SOURCE_ID, false);
       overlayHost.setVisible(DIRECTIONS_MARKER_OVERLAY_SOURCE_ID, false);
       _removeClickHandler();
+      releaseHoldListeners();
       services.picking.unregisterPickOwner('directions');
       if (_sets) _sets.steps.show = false;
       syncRenderHold();
@@ -1755,6 +1858,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       // layer that was never enabled: a claim or a flight left behind would
       // outlive the whole application.
       cancelOwnedFlight('directions-destroy');
+      releaseHoldListeners();
       stopStepAnchoring();
       disarm();
       _shellSeams = null;

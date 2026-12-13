@@ -249,10 +249,10 @@ async function transformTile(spec, tile, image) {
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'default',
   };
-  const upright = await createImageBitmap(
-    image,
-    isBitmap(image) ? { ...FLIPPED, ...straight } : straight,
-  );
+  const flippedInput = isBitmap(image);
+  const upright = flippedInput
+    ? await createImageBitmap(image, { ...FLIPPED, ...straight })
+    : image;
   // The input is the hook's until it settles; a bitmap it returns is the
   // renderer's, spent once copied.
   let result;
@@ -261,7 +261,7 @@ async function transformTile(spec, tile, image) {
     return await createImageBitmap(result, { ...FLIPPED, ...straight });
   } finally {
     if (isBitmap(result) && result !== upright) result.close();
-    upright.close();
+    if (flippedInput) upright.close();
   }
 }
 
@@ -329,7 +329,21 @@ export function hookProvider(provider, spec, ctx) {
           continue;
         }
         if (!answer || answer.missing) throw new MissingTile();
-        if (cacheOnly) return undefined;
+        if (cacheOnly) {
+          if (isBitmap(answer.image)) answer.image.close();
+          return undefined;
+        }
+        if (answer.image) {
+          if (spec.tileTransform) return answer.image;
+          if (isBitmap(answer.image)) {
+            try {
+              return await decodeTile(answer.image);
+            } finally {
+              answer.image.close();
+            }
+          }
+          return answer.image;
+        }
         const blob = new Blob(
           [answer.bytes],
           answer.contentType ? { type: answer.contentType } : undefined,

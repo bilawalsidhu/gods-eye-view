@@ -106,10 +106,14 @@ export function createInteraction({
     // Polling remains bounded during flights, but a stationary camera no longer
     // rewrites every station's visibility four times per second while voice and
     // audio processing share the main thread.
-    layerState._horizonTimer = setInterval(
-      () => parts.rendering.updateRenderVisibility({ force: false }),
-      HORIZON_TICK_MS,
-    );
+    layerState._horizonTimer = setInterval(() => {
+      if (
+        globalThis.document?.hidden ||
+        globalThis.document?.visibilityState === 'hidden'
+      )
+        return;
+      parts.rendering.updateRenderVisibility({ force: false });
+    }, HORIZON_TICK_MS);
   }
 
   function removeInteraction() {

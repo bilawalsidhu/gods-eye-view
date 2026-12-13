@@ -117,8 +117,35 @@ export function startOrbitalGeo() {
     landfallAt: null,
     landfallAtMs: -Infinity,
     cleared: true,
+    hudKeepOutEls: null,
+    hudKeepOutDirty: true,
+    hudKeepOutObserver: null,
+    onResize: null,
+    clipPath: null,
+    canvasWidth: 0,
+    canvasHeight: 0,
   };
   state.geo = geo;
+  const doc = globalThis.document;
+  if (typeof globalThis.MutationObserver === 'function' && doc?.body) {
+    geo.hudKeepOutObserver = new globalThis.MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.target === geo.labels) continue;
+        geo.hudKeepOutDirty = true;
+        break;
+      }
+    });
+    geo.hudKeepOutObserver.observe(doc.body, {
+      childList: true,
+      subtree: true,
+    });
+  }
+  if (typeof globalThis.addEventListener === 'function') {
+    geo.onResize = () => {
+      geo.hudKeepOutDirty = true;
+    };
+    globalThis.addEventListener('resize', geo.onResize);
+  }
   const load = typeof source === 'function' ? source : loadOrbitalGeoPack;
   Promise.resolve()
     .then(load)
@@ -150,6 +177,13 @@ export function stopOrbitalGeo() {
   if (!geo) return;
   geo.off?.();
   geo.off = null;
+  geo.hudKeepOutObserver?.disconnect?.();
+  geo.hudKeepOutObserver = null;
+  if (geo.onResize && typeof globalThis.removeEventListener === 'function') {
+    globalThis.removeEventListener('resize', geo.onResize);
+    geo.onResize = null;
+  }
+  geo.hudKeepOutEls = null;
   clearCanvas(geo);
   removeLabels(geo);
   state.geo = null;
@@ -216,6 +250,7 @@ function elementsOf(geo) {
     // Nodes made for a layer that has gone go with it.
     geo.nodes.clear();
     geo.selectedAtMs = -Infinity;
+    geo.clipPath = null;
   }
   return geo.canvas && geo.labels;
 }
@@ -282,7 +317,12 @@ function paintOrbitalGeo(geo) {
   const pose = findCamera(this.viewer)?.pose?.();
   const scene = canvasOf(this.viewer);
   if (typeof query?.projectMany !== 'function' || !pose || !scene) return;
-  const view = geoViewOf(pose, scene.clientWidth, scene.clientHeight);
+  // Batch all DOM layout reads before any style/attribute writes below.
+  const sceneWidth = scene.clientWidth;
+  const sceneHeight = scene.clientHeight;
+  geo.canvasWidth = geo.canvas.clientWidth;
+  geo.canvasHeight = geo.canvas.clientHeight;
+  const view = geoViewOf(pose, sceneWidth, sceneHeight);
   if (!view) return;
   const nowMs = globalThis.performance?.now?.() ?? Date.now();
   const wasTube = geo.sensor.tube;
@@ -321,12 +361,16 @@ const HUD_KEEP_OUT_SELECTOR = [
 const HUD_KEEP_OUT_PAD_PX = 8;
 
 /** Measure visible Orbital HUD chrome rects in scene-canvas coordinates. */
-function measureHudKeepOutRects(scene) {
+function measureHudKeepOutRects(geo, base) {
   const doc = globalThis.document;
-  const base = scene?.getBoundingClientRect?.();
   if (!doc?.querySelectorAll || !base) return [];
+  if (geo.hudKeepOutDirty || !geo.hudKeepOutEls) {
+    geo.hudKeepOutEls = [...doc.querySelectorAll(HUD_KEEP_OUT_SELECTOR)];
+    geo.hudKeepOutDirty = false;
+  }
   const rects = [];
-  for (const el of doc.querySelectorAll(HUD_KEEP_OUT_SELECTOR)) {
+  for (const el of geo.hudKeepOutEls) {
+    if (el.isConnected === false) continue;
     const r = el.getBoundingClientRect?.();
     if (!r || r.width < 4 || r.height < 4) continue;
     rects.push({
@@ -347,21 +391,24 @@ function measureOverlay(geo, scene, view) {
     from && to
       ? { x: from.left - to.left, y: from.top - to.top }
       : { x: 0, y: 0 };
-  geo.hudKeepOutRects = measureHudKeepOutRects(scene);
+  geo.hudKeepOutRects = measureHudKeepOutRects(geo, from);
   geo.widthPx = view.widthPx;
   geo.heightPx = view.heightPx;
   geo.compact = globalThis.matchMedia?.('(max-width: 560px)').matches ?? false;
   geo.aperture = geo.sensor.tube
     ? apertureCircle(view.widthPx, view.heightPx, TUBE_OVERLAY_CLIP_RADIUS)
     : null;
+  let nextClipPath = '';
   if (geo.aperture) {
     const circle = geo.aperture;
     circle.x += geo.offset.x;
     circle.y += geo.offset.y;
     // Also contain text shadows and fallback glyphs wider than the estimate.
-    geo.labels.style.clipPath = `circle(${circle.r}px at ${circle.x}px ${circle.y}px)`;
-  } else {
-    geo.labels.style.clipPath = '';
+    nextClipPath = `circle(${circle.r}px at ${circle.x}px ${circle.y}px)`;
+  }
+  if (geo.clipPath !== nextClipPath) {
+    geo.clipPath = nextClipPath;
+    geo.labels.style.clipPath = nextClipPath;
   }
 }
 
@@ -370,8 +417,8 @@ function drawLines(geo, view, query) {
   const context = canvas.getContext?.('2d');
   if (!context) return;
   const ratio = overlayPixelRatio(globalThis);
-  const width = Math.round(canvas.clientWidth * ratio);
-  const height = Math.round(canvas.clientHeight * ratio);
+  const width = Math.round(geo.canvasWidth * ratio);
+  const height = Math.round(geo.canvasHeight * ratio);
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
   context.setTransform(1, 0, 0, 1, 0, 0);

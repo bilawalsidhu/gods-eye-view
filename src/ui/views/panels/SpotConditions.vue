@@ -97,7 +97,14 @@ const groupLabel = scope => inspectorScopeLabel(scope, radiusKm.value, props.nam
 const tick = ref(0);
 let timer = null;
 onMounted(() => {
-  timer = setInterval(() => tick.value++, 4000);
+  timer = setInterval(() => {
+    if (
+      globalThis.document?.hidden ||
+      globalThis.document?.visibilityState === 'hidden'
+    )
+      return;
+    tick.value++;
+  }, 4000);
 });
 onBeforeUnmount(() => clearInterval(timer));
 
@@ -334,7 +341,14 @@ watch([contextRadiusKm, firesOn], () => void readHazards());
 const stopLocale = onLocaleChange(() => void readHazards());
 let rereadTimer = 0;
 onMounted(() => {
-  rereadTimer = setInterval(() => void readHazards(), REREAD_MS);
+  rereadTimer = setInterval(() => {
+    if (
+      globalThis.document?.hidden ||
+      globalThis.document?.visibilityState === 'hidden'
+    )
+      return;
+    void readHazards();
+  }, REREAD_MS);
 });
 onBeforeUnmount(() => {
   clearInterval(rereadTimer);

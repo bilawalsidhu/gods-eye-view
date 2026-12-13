@@ -41,28 +41,14 @@ export function drawMosaicTile(texture, bounds, { x, y, level }, canvas) {
   );
 }
 
-/** A canvas's pixels as PNG bytes. */
-async function canvasBytes(canvas) {
-  const blob =
-    typeof canvas.convertToBlob === 'function'
-      ? await canvas.convertToBlob({ type: 'image/png' })
-      : await new Promise((resolve, reject) =>
-          canvas.toBlob(
-            (made) =>
-              made ? resolve(made) : reject(new Error('Tile not encoded')),
-            'image/png',
-          ),
-        );
-  return blob.arrayBuffer();
-}
-
 /**
  * An imagery layer's `fetchTile` for one product time of a host frame source.
- * Supplied pixels are drawn into a new canvas and released, and handed to the
- * renderer as PNG bytes; a null tile is one shared transparent tile, drawn,
- * not missing, so no coarser tile shows through it. Aborting `signal` (or the
- * renderer's own) cancels the tile at the source, and a failed tile rejects,
- * which the renderer reports as its `tileError`.
+ * Supplied pixels are drawn into a new upright canvas, released, and handed
+ * directly to the renderer without a PNG encode/decode round-trip; a null
+ * tile is one shared transparent canvas, drawn, not missing, so no coarser
+ * tile shows through it. Aborting `signal` (or the renderer's own) cancels
+ * the tile at the source, and a failed tile rejects, which the renderer
+ * reports as its `tileError`.
  */
 export function createFrameTileFetch({
   frameSource,
@@ -93,12 +79,8 @@ export function createFrameTileFetch({
     });
     if (pixels === null) {
       both?.throwIfAborted();
-      // A failed encode is not kept: the next empty tile tries again.
-      empty ??= canvasBytes(canvas()).catch((error) => {
-        empty = null;
-        throw error;
-      });
-      return { bytes: (await empty).slice(0), contentType: 'image/png' };
+      empty ??= canvas();
+      return { image: empty };
     }
     let tileCanvas;
     try {
@@ -111,6 +93,6 @@ export function createFrameTileFetch({
     } finally {
       closeWeatherPixels(pixels);
     }
-    return { bytes: await canvasBytes(tileCanvas), contentType: 'image/png' };
+    return { image: tileCanvas };
   };
 }

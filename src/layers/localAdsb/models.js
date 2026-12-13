@@ -265,7 +265,7 @@ export function createLocalAdsbModels({
      * @param {object} preferences `{ models3d, models3dMode }`.
      * @param {number} nowMs
      */
-    frame(markers, preferences, nowMs) {
+    frame(markers, preferences, nowMs, options) {
       if (destroyed) return;
       const pose = camera.pose();
       if (!regime(preferences, pose)) {
@@ -317,7 +317,7 @@ export function createLocalAdsbModels({
         });
         if (shown && record.ready) marker.modelOwnsVisual = true;
       }
-      if (items.length) set.upsert(items);
+      if (items.length) set.upsert(items, options);
       release([...models.keys()].filter((id) => !markers.has(id)));
     },
 

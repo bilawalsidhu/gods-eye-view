@@ -332,3 +332,49 @@ test('a supplied frame from another origin is refused before it reaches the rend
     assert.equal(tainted.closes, 1, 'and still released');
   }
 });
+
+test('supplied ImageData for infrared clouds transfers alpha in place with zero getImageData readback', async (t) => {
+  const had = Object.hasOwn(globalThis, 'ImageData');
+  const previous = globalThis.ImageData;
+  globalThis.ImageData = class ImageData {
+    width = 2048;
+    height = 1024;
+    data = new Uint8ClampedArray([194, 0, 0, 200]);
+  };
+  t.after(() => {
+    if (had) globalThis.ImageData = previous;
+    else delete globalThis.ImageData;
+  });
+
+  const data = new globalThis.ImageData();
+  let getImageDataCalls = 0;
+  let putPixels = null;
+  const createCanvas = () => ({
+    getContext: () => ({
+      drawImage: () => assert.fail('ImageData must not drawImage'),
+      getImageData: () => {
+        getImageDataCalls += 1;
+        return assert.fail('ImageData must not trigger getImageData readback');
+      },
+      putImageData: (pixels) => {
+        putPixels = pixels.data;
+      },
+    }),
+  });
+
+  const { texture } = await acquireInfraredMosaic('2026-09-15T20:00:00.000Z', {
+    signal: new AbortController().signal,
+    mode: 100,
+    createCanvas,
+    fetchImpl: () => assert.fail('no fetch'),
+    decodeImage: () => assert.fail('no decode'),
+    frameSource: { getImage: async () => data },
+  });
+  assert.equal(texture.width, 2048);
+  assert.equal(getImageDataCalls, 0);
+  assert.deepEqual(
+    [...putPixels],
+    [194, 0, 0, 98],
+    'alpha transfer matches non-ImageData RGBA output bit-for-bit',
+  );
+});

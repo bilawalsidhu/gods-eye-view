@@ -73,11 +73,13 @@ export interface TileRequest {
 }
 
 /**
- * What a tile fetch answered: the bytes to decode, `missing` (no tile
- * there; draw the parent's), or `defer` (ask again on a later frame).
+ * What a tile fetch answered: the bytes to decode, an already-decoded upright
+ * image/canvas, `missing` (no tile there; draw the parent's), or `defer` (ask
+ * again on a later frame).
  */
 export type TileFetch =
   | { bytes: ArrayBuffer; contentType?: string }
+  | { image: HTMLCanvasElement | OffscreenCanvas | ImageBitmap }
   | { missing: true }
   | { defer: true };
 

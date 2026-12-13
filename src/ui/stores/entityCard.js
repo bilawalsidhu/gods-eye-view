@@ -2414,7 +2414,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       layerOf(identity.layerId)?.referenceOf?.(card.value?.identity?.id) ??
       null;
     clearInterval(timer);
-    timer = setInterval(refresh, REFRESH_MS);
+    timer = setInterval(() => {
+      if (
+        globalThis.document?.hidden ||
+        globalThis.document?.visibilityState === 'hidden'
+      )
+        return;
+      refresh();
+    }, REFRESH_MS);
     replaceContextRecordRelease(
       layerOf(identity.layerId)?.retainContextRecord?.(card.value.identity.id),
     );
@@ -2899,7 +2906,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     reference = null;
     tick.value++;
     clearInterval(timer);
-    timer = setInterval(refresh, REFRESH_MS);
+    timer = setInterval(() => {
+      if (
+        globalThis.document?.hidden ||
+        globalThis.document?.visibilityState === 'hidden'
+      )
+        return;
+      refresh();
+    }, REFRESH_MS);
     shell.value?.openPanel?.({ reveal: true });
     if (following.value) {
       shell.value?.letGo?.(previous);

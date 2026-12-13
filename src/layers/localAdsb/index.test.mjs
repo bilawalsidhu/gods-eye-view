@@ -1663,3 +1663,107 @@ test('analyst records carry the vertical rate in metres per second', async (t) =
     null,
   );
 });
+
+test('local-adsb holds 30 FPS only while an aircraft is moving and suppresses self-render on preRender', async (t) => {
+  const holds = [];
+  const releases = [];
+  const clock = { now: 100_000 };
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const preRenderListeners = new Set();
+  const upsertOpts = [];
+  const viewer = { scene: {} };
+  const camera = fakeCameraPort({
+    pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 } },
+  });
+  const { draw } = bindFakeDraw(viewer, {
+    camera: camera.port,
+    query: { drillPick: () => [] },
+    frame: {
+      on(phase, fn) {
+        if (phase === 'preRender') preRenderListeners.add(fn);
+        return () => preRenderListeners.delete(fn);
+      },
+      requestRender() {},
+    },
+  });
+  const origIcons = draw.icons;
+  draw.icons = (spec) => {
+    const handle = origIcons(spec);
+    if (spec.id.endsWith(':markers')) {
+      const origUpsert = handle.upsert;
+      handle.upsert = (items, opts) => {
+        upsertOpts.push(opts);
+        return origUpsert(items, opts);
+      };
+    }
+    return handle;
+  };
+  const input = fakeInput(viewer);
+  t.after(() => input.destroy());
+  const fv = { draw, viewer, input, camera };
+
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: fv,
+    services: {
+      render: {
+        governorRequestRender() {},
+        holdContinuousRender: (owner, opts) => holds.push([owner, opts]),
+        releaseContinuousRender: (owner) => releases.push(owner),
+      },
+    },
+  });
+  t.after(() => layer.destroy());
+
+  // Idle / empty layer takes no hold.
+  assert.deepEqual(holds, []);
+
+  // Stationary aircraft (speed 0, vertical rate 0) takes no continuous hold.
+  receiver.set({
+    aircraft: [
+      record({
+        icao: 'parked1',
+        groundSpeedKt: 0,
+        verticalRateFpm: 0,
+        lastPositionAt: clock.now,
+        lastMessageAt: clock.now,
+      }),
+    ],
+  });
+  await layer.update();
+  assert.deepEqual(holds, [], 'stationary aircraft does not hold 30 FPS');
+
+  // Moving aircraft acquires 30 FPS hold.
+  receiver.set({
+    aircraft: [
+      record({
+        icao: 'mover1',
+        groundSpeedKt: 180,
+        verticalRateFpm: 0,
+        lastPositionAt: clock.now,
+        lastMessageAt: clock.now,
+      }),
+    ],
+  });
+  await layer.update();
+  assert.deepEqual(holds, [['local-adsb', { maxFps: 30 }]]);
+
+  // preRender passes { requestRender: false } when upserting markers.
+  upsertOpts.length = 0;
+  clock.now += 1_000;
+  for (const fn of preRenderListeners) fn();
+  assert.ok(upsertOpts.length > 0, 'preRender updated markers');
+  assert.equal(
+    upsertOpts.at(-1)?.requestRender,
+    false,
+    'preRender upsert passes { requestRender: false }',
+  );
+
+  // Once the aircraft's coast expires (> 90 s without updates), preRender releases the hold.
+  clock.now += 95_000;
+  for (const fn of preRenderListeners) fn();
+  assert.equal(
+    releases.at(-1),
+    'local-adsb',
+    'expired coast releases 30 FPS hold',
+  );
+});

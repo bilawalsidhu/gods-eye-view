@@ -844,6 +844,51 @@ test('fetchTile fetches in place of the provider, with the URL it would fetch', 
   );
 });
 
+test('fetchTile returning { image } bypasses blob/PNG decoding and passes canvas straight through', async (t) => {
+  freshScheduler(t);
+  const tileCanvas = { width: 256, height: 256 };
+  const origCreateBitmap = globalThis.createImageBitmap;
+  let bitmapCalls = 0;
+  globalThis.createImageBitmap = async (...args) => {
+    bitmapCalls += 1;
+    return origCreateBitmap
+      ? origCreateBitmap(...args)
+      : { width: 256, height: 256, close() {} };
+  };
+  t.after(() => {
+    if (origCreateBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = origCreateBitmap;
+  });
+
+  const provider = {
+    tilingScheme: new Cesium.WebMercatorTilingScheme(),
+    requestImage: () => assert.fail('the provider fetches nothing'),
+  };
+  const ctx = {
+    started() {},
+    settled() {},
+    retrySoon() {},
+    laterFrame: () => Promise.resolve(),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    provider,
+    {
+      kind: 'xyz',
+      url: 'https://tiles.invalid/{z}/{x}/{y}.png',
+      fetchTile: async () => ({ image: tileCanvas }),
+    },
+    ctx,
+  );
+  const drawn = await hooked.requestImage(1, 0, 1, visible());
+  assert.equal(
+    drawn,
+    tileCanvas,
+    'canvas returned directly without PNG decode',
+  );
+  assert.equal(bitmapCalls, 0, 'createImageBitmap was never called');
+});
+
 test('the sky reads the scene and writes through, keeping the rest', () => {
   const { scene, port } = setup();
   const before = port.sky.get();

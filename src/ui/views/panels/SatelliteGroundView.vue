@@ -71,15 +71,28 @@ watch(
       near.value = '';
       refresh();
     });
+    const isHidden = () =>
+      Boolean(
+        globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden',
+      );
     // While visible, sample once a second of wall time. A paused clock needs
     // no new propagation. Scrubs above refresh even at the same ground point.
     const timer = setInterval(() => {
-      if (satelliteTime() !== lastSample) refresh();
+      if (!isHidden() && satelliteTime() !== lastSample) refresh();
     }, 1000);
+    const onVisibility = () => {
+      if (!isHidden() && satelliteTime() !== lastSample) refresh();
+    };
+    globalThis.document?.addEventListener?.('visibilitychange', onVisibility);
     onCleanup(() => {
       current = false;
       places.reset();
       clearInterval(timer);
+      globalThis.document?.removeEventListener?.(
+        'visibilitychange',
+        onVisibility,
+      );
       off();
     });
   },

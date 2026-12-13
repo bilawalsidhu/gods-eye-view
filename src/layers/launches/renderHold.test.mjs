@@ -4,6 +4,7 @@ import { createLifecycle } from './lifecycle.js';
 import { createState } from './state.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
+import { worldClock } from '../../time/worldClock.js';
 
 const noop = () => {};
 
@@ -118,23 +119,42 @@ test('rocket-launches scopes its continuous render hold to active mission animat
   assert.deepEqual(holds, [], 'idle overview takes no continuous render hold');
 
   // Selecting a mission with live satellite telemetry holds at 30 FPS cap.
+  worldClock.goLive();
   state._selectedLaunchId = 'mission-1';
   state._satelliteTelemetry.set('mission-1', { position: () => null });
   fireFrame();
   assert.deepEqual(holds, [['rocket-launches', { maxFps: 30 }]]);
 
+  // Seeking/pausing worldClock releases the 30 FPS hold; playing and goLive re-acquire it.
+  worldClock.seek(Date.now() - 60_000);
+  assert.deepEqual(releases, ['rocket-launches']);
+  worldClock.play();
+  assert.equal(holds.length, 2);
+  assert.deepEqual(holds[1], ['rocket-launches', { maxFps: 30 }]);
+  worldClock.pause();
+  assert.equal(releases.length, 2);
+  worldClock.goLive();
+  assert.equal(holds.length, 3);
+
   // Deselecting releases the hold cleanly.
   state._selectedLaunchId = null;
   fireFrame();
-  assert.deepEqual(releases, ['rocket-launches']);
+  assert.equal(releases.length, 3);
 
-  // Active replay takes the capped hold and disable releases it.
+  // Active replay takes the capped hold, pausing replay releases it, and disable cleans up.
   state._replayCameraLaunchId = 'mission-1';
   fireFrame();
-  assert.equal(holds.length, 2);
-  assert.deepEqual(holds[1], ['rocket-launches', { maxFps: 30 }]);
+  assert.equal(holds.length, 4);
+  assert.deepEqual(holds[3], ['rocket-launches', { maxFps: 30 }]);
+
+  state._replayPaused = true;
+  fireFrame();
+  assert.equal(releases.length, 4);
+  state._replayPaused = false;
+  fireFrame();
+  assert.equal(holds.length, 5);
 
   await lifecycle.disable();
-  assert.equal(releases.length, 2);
+  assert.equal(releases.length, 5);
   await lifecycle.destroy(viewer);
 });

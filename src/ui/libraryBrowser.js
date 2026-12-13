@@ -315,10 +315,14 @@ export function createLibraryBrowser({
       // Feature counts arrive as datasets finish loading, outside the
       // library's own notifications; refresh the tiles while open.
       clearInterval(statsTimer);
-      statsTimer = setInterval(
-        () => present({ rowsChanged: false }),
-        STATS_REFRESH_MS,
-      );
+      statsTimer = setInterval(() => {
+        if (
+          globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden'
+        )
+          return;
+        present({ rowsChanged: false });
+      }, STATS_REFRESH_MS);
     },
     close,
     setQuery(value) {

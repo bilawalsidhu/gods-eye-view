@@ -328,6 +328,80 @@ export function createScreenAnnotationRenderer(
     return h;
   }
 
+  const pendingEnter = new Set();
+  let enterScheduled = false;
+  let projectScheduled = false;
+  let batchDepth = 0;
+  let batchDirty = false;
+  let batchForce = false;
+  let batchLeaving = null;
+
+  function scheduleEnter(rec) {
+    pendingEnter.add(rec);
+    if (enterScheduled) return;
+    enterScheduled = true;
+    requestAnimationFrame(() => {
+      enterScheduled = false;
+      if (!pendingEnter.size) return;
+      for (const item of pendingEnter) {
+        if (byKey.get(item.key) === item) item.group.entered = true;
+      }
+      pendingEnter.clear();
+      publish();
+    });
+  }
+
+  function scheduleProject() {
+    if (batchDepth > 0) {
+      batchDirty = true;
+      return;
+    }
+    if (projectScheduled) return;
+    projectScheduled = true;
+    queueMicrotask(() => {
+      projectScheduled = false;
+      if (shown() && records.size) projectAll();
+    });
+  }
+
+  function scheduleLeavingExpiry(keys) {
+    let timer;
+    try {
+      timer = window.setTimeout(() => {
+        timers.delete(timer);
+        for (const key of keys) {
+          leaving.delete(key);
+          byKey.delete(key);
+        }
+        publish();
+      }, 360);
+    } catch (error) {
+      for (const key of keys) leaving.delete(key);
+      throw error;
+    }
+    if (keys.some((key) => leaving.has(key))) timers.add(timer);
+  }
+
+  function batch(fn) {
+    batchDepth += 1;
+    try {
+      return fn();
+    } finally {
+      batchDepth -= 1;
+      if (batchDepth === 0) {
+        const leavingKeys = batchLeaving;
+        batchLeaving = null;
+        if (leavingKeys?.length) scheduleLeavingExpiry(leavingKeys);
+        if (batchDirty) {
+          const force = batchForce;
+          batchDirty = false;
+          batchForce = false;
+          projectAll({ force });
+        }
+      }
+    }
+  }
+
   function add(anno) {
     const c = color(anno);
     const group = { opacity: '0', display: '', entered: false };
@@ -408,6 +482,12 @@ export function createScreenAnnotationRenderer(
     const rec = { key: ++marks, anno, group, parts, drawn: false };
     records.set(anno.id, rec);
     byKey.set(rec.key, rec);
+    if (batchDepth > 0) {
+      batchDirty = true;
+      batchForce = true;
+      scheduleEnter(rec);
+      return;
+    }
     try {
       publish({ force: true });
       // Trigger draw-on / fade-in on the next frame, once the view has the
@@ -415,14 +495,12 @@ export function createScreenAnnotationRenderer(
       // stroke-dasharray of 1400 (see CSS); the view reports the end of the
       // dashoffset transition, after which the stroke drops its dasharray so
       // a stroke longer than 1400px reads solid (H6).
-      requestAnimationFrame(() => {
-        group.entered = true;
-        publish();
-      });
+      scheduleEnter(rec);
       projectAll();
     } catch (error) {
       // Hard, immediate unwind — a mark that never finished has nothing to
       // fade out, and the caller (engine rollback) must find a clean board.
+      pendingEnter.delete(rec);
       records.delete(anno.id);
       byKey.delete(rec.key);
       try {
@@ -626,11 +704,11 @@ export function createScreenAnnotationRenderer(
     };
   }
 
-  function projectAll() {
+  function projectAll({ force = false } = {}) {
     if (!records.size) {
       calloutHitCount = 0;
       publishCalloutRects?.(viewer, calloutRectPool, 0);
-      publish();
+      publish({ force });
       return;
     }
     heightReserved.clear();
@@ -814,7 +892,7 @@ export function createScreenAnnotationRenderer(
     }
     publishCalloutRects?.(viewer, calloutRectPool, calloutHitCount);
 
-    publish();
+    publish({ force });
     // Tracked-entity z-order — measured once the view shows this frame's
     // geometry (still before the browser paints it).
     const fading = [...records.values()].some(
@@ -894,9 +972,9 @@ export function createScreenAnnotationRenderer(
     if (changed) publish();
   }
 
-  /** The board as its view renders it: one entry per live or fading mark. */
-  function boardView() {
-    const view = (rec, fading) => ({
+  /** Snapshot one mark's view without rebuilding the entire board. */
+  function markView(rec, fading) {
+    return {
       key: rec.key,
       className: fading
         ? 'gev-anno gev-out'
@@ -907,7 +985,11 @@ export function createScreenAnnotationRenderer(
       display: rec.group.display,
       drawn: rec.drawn,
       children: partViews(rec.parts),
-    });
+    };
+  }
+
+  /** The board as its view renders it: one entry per live or fading mark. */
+  function boardView() {
     return {
       owner,
       viewBox,
@@ -915,7 +997,7 @@ export function createScreenAnnotationRenderer(
       markers: [...arrowMarkers].map(([key, fill]) => ({ key, fill })),
       // In the order the marks were added, fading ones where they were.
       marks: [
-        ...[...records.values()].map((rec) => view(rec, false)),
+        ...[...records.values()].map((rec) => markView(rec, false)),
         ...[...leaving.values()].map((rec) => rec.view),
       ].sort((a, b) => a.key - b.key),
     };
@@ -950,7 +1032,7 @@ export function createScreenAnnotationRenderer(
       rec.parts.label.element = element;
       // Size the card to its text once the text is in the document.
       if (element && sizeCallout(rec.parts.label) && records.has(rec.anno.id))
-        projectAll();
+        scheduleProject();
     }
   }
 
@@ -965,23 +1047,18 @@ export function createScreenAnnotationRenderer(
   function remove(anno) {
     const rec = records.get(anno.id);
     if (!rec) return;
+    pendingEnter.delete(rec);
     // The fading mark keeps the look it had; it leaves the board after 360 ms.
-    rec.view = { ...boardView().marks.find((mark) => mark.key === rec.key) };
-    rec.view.className = 'gev-anno gev-out';
+    rec.view = markView(rec, true);
     leaving.set(rec.key, rec);
-    let timer;
-    try {
-      timer = window.setTimeout(() => {
-        timers.delete(timer);
-        leaving.delete(rec.key);
-        byKey.delete(rec.key);
-        publish();
-      }, 360);
-    } catch (error) {
-      leaving.delete(rec.key);
-      throw error;
+    if (batchDepth > 0) {
+      (batchLeaving ??= []).push(rec.key);
+      records.delete(anno.id);
+      batchDirty = true;
+      if (records.size === 0) clearHeights();
+      return;
     }
-    if (leaving.has(rec.key)) timers.add(timer);
+    scheduleLeavingExpiry([rec.key]);
     records.delete(anno.id);
     publish();
     // Board emptied → drop accumulated height samples (natural reset point).
@@ -989,6 +1066,10 @@ export function createScreenAnnotationRenderer(
   }
 
   function sync() {
+    if (batchDepth > 0) {
+      batchDirty = true;
+      return;
+    }
     // Positioning is driven by the postRender loop; nothing to batch here.
     projectAll();
   }
@@ -1018,6 +1099,10 @@ export function createScreenAnnotationRenderer(
       store.connect(null);
       store.publish(null);
     }
+    pendingEnter.clear();
+    enterScheduled = false;
+    projectScheduled = false;
+    batchLeaving = null;
     records.clear();
     leaving.clear();
     byKey.clear();
@@ -1035,7 +1120,7 @@ export function createScreenAnnotationRenderer(
     },
   });
 
-  return { add, update, remove, sync, destroy };
+  return { add, update, remove, sync, batch, destroy };
 }
 
 // --- SVG helpers ------------------------------------------------------------

@@ -674,10 +674,29 @@ export class LayerLifecycle {
           onVisibilityChange,
         );
     } else if (intervalMs === 0) {
+      const visibilityDocument = this._visibilityTarget;
+      const isHidden = () =>
+        Boolean(
+          visibilityDocument?.hidden ||
+          visibilityDocument?.visibilityState === 'hidden',
+        );
       entry.intervalId = setInterval(() => {
-        if (!entry.enabled) return;
+        if (!entry.enabled || isHidden()) return;
         this._publishActivity({ type: 'status' });
       }, entry.module.statsRefreshInterval || 1000);
+      const onVisibilityChange = () => {
+        if (!entry.enabled || entry.destroying || isHidden()) return;
+        this._publishActivity({ type: 'status' });
+      };
+      visibilityDocument?.addEventListener?.(
+        'visibilitychange',
+        onVisibilityChange,
+      );
+      entry.removeVisibilityListener = () =>
+        visibilityDocument?.removeEventListener?.(
+          'visibilitychange',
+          onVisibilityChange,
+        );
     }
   }
 

@@ -168,6 +168,7 @@ export function createLocalAdsbLayer({
   let unsubscribe = null;
   let unsubscribeFeeds = null;
   let tickTimer = null;
+  let offVisibility = null;
   let syncTimer = null;
   let clickSubscription = null;
   /** Off for the one-selection rule's listener, while clicks are heard. */
@@ -434,7 +435,7 @@ export function createLocalAdsbLayer({
   }
 
   /** Draw every marker, ring and the trail head as they now are. */
-  function drawMarkers() {
+  function drawMarkers({ requestRender = true } = {}) {
     if (!sets) return;
     const basis = cameraBasis();
     const at = now();
@@ -445,8 +446,9 @@ export function createLocalAdsbLayer({
       icons.push(markerItem(marker, basis, at));
       if (marker.uat) rings.push(ringItem(marker));
     }
-    if (icons.length) sets.markers.upsert(icons);
-    if (rings.length) sets.rings.upsert(rings);
+    const options = requestRender ? undefined : { requestRender: false };
+    if (icons.length) sets.markers.upsert(icons, options);
+    if (rings.length) sets.rings.upsert(rings, options);
     drawTrailHead();
   }
 
@@ -572,8 +574,29 @@ export function createLocalAdsbLayer({
     if (models) models.show = show;
   }
 
-  function updateRenderHold() {
-    const want = enabled && markers.size > 0;
+  function markerMoving(marker, at) {
+    if (marker.motion?.isMovingAt?.(at)) return true;
+    return (
+      marker.iconKind === 'helicopter' &&
+      enginesTurn({
+        onGround: marker.onGround,
+        speedMps: Number.isFinite(marker.record?.groundSpeedKt)
+          ? marker.record.groundSpeedKt * KNOT_MPS
+          : null,
+      })
+    );
+  }
+
+  function updateRenderHold(at = now()) {
+    let want = false;
+    if (enabled && markers.size > 0) {
+      for (const marker of markers.values()) {
+        if (markerMoving(marker, at)) {
+          want = true;
+          break;
+        }
+      }
+    }
     if (want === renderHeld) return;
     renderHeld = want;
     if (want) holdContinuousRender(RENDER_HOLD_ID, { maxFps: 30 });
@@ -629,7 +652,7 @@ export function createLocalAdsbLayer({
     }
     drawMarkers();
     requestEnrichment();
-    updateRenderHold();
+    updateRenderHold(at);
     if (live.size || removed) governorRequestRender('local-adsb-update');
     // Detection re-solves labels only when the set of contacts changes, not
     // on every position report.
@@ -641,8 +664,9 @@ export function createLocalAdsbLayer({
     if (!enabled || !markers.size) return;
     const at = now();
     for (const marker of markers.values()) updateDisplay(marker, at);
-    models?.frame(markers, displayPreferences(), at);
-    drawMarkers();
+    models?.frame(markers, displayPreferences(), at, { requestRender: false });
+    drawMarkers({ requestRender: false });
+    updateRenderHold(at);
   }
 
   function scheduleSync(nextState) {
@@ -900,7 +924,24 @@ export function createLocalAdsbLayer({
       installInteraction();
       installFrame();
       clearInterval(tickTimer);
-      tickTimer = setInterval(sync, LOCAL_ADSB_TICK_MS);
+      offVisibility?.();
+      const pageHidden = () =>
+        Boolean(
+          globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden',
+        );
+      tickTimer = setInterval(() => {
+        if (!pageHidden()) sync();
+      }, LOCAL_ADSB_TICK_MS);
+      const onVisibility = () => {
+        if (enabled && !pageHidden()) sync();
+      };
+      globalThis.document?.addEventListener?.('visibilitychange', onVisibility);
+      offVisibility = () =>
+        globalThis.document?.removeEventListener?.(
+          'visibilitychange',
+          onVisibility,
+        );
       feeds?.start?.();
       // The layer asks the shared tuner for 1090 MHz. Disabling it leaves the
       // receiver in whatever mode the Radio card shows, so turning the layer
@@ -916,6 +957,8 @@ export function createLocalAdsbLayer({
       feeds?.stop?.();
       clearInterval(tickTimer);
       tickTimer = null;
+      offVisibility?.();
+      offVisibility = null;
       releaseInteraction();
       releaseFrame();
       unregisterPickOwner(LAYER_ID);
@@ -939,6 +982,8 @@ export function createLocalAdsbLayer({
       clearTimeout(syncTimer);
       tickTimer = null;
       syncTimer = null;
+      offVisibility?.();
+      offVisibility = null;
       releaseInteraction();
       releaseFrame();
       unregisterPickOwner(LAYER_ID);

@@ -141,7 +141,6 @@ const deferredTile = () => {
   });
   return { promise, resolve, reject };
 };
-const text = (bytes) => new TextDecoder().decode(bytes);
 function frameFetch(getTile, options = {}) {
   const canvases = [];
   const fetchTile = createFrameTileFetch({
@@ -160,7 +159,7 @@ function frameFetch(getTile, options = {}) {
   return { ask, canvases };
 }
 
-test('a frame tile fetch draws each supplied tile into its own canvas, releases it, and answers PNG bytes', async () => {
+test('a frame tile fetch draws each supplied tile into its own canvas, releases it, and returns the canvas directly without PNG encoding', async () => {
   const requests = [];
   const supplied = tilePixels();
   const { ask, canvases } = frameFetch(async (request) => {
@@ -168,9 +167,10 @@ test('a frame tile fetch draws each supplied tile into its own canvas, releases 
     return supplied;
   });
   const answer = await ask(3, 1, 2);
-  assert.equal(answer.contentType, 'image/png');
-  assert.equal(text(answer.bytes), 'tile:1');
+  assert.equal(answer.image, canvases[0]);
+  assert.equal(answer.bytes, undefined);
   assert.equal(canvases.length, 1);
+  assert.equal(canvases[0].encoded, 0, 'no redundant PNG round-trip');
   assert.equal(canvases[0].width, 256);
   assert.deepEqual(canvases[0].drawn, [[supplied, 0, 0]]);
   assert.equal(supplied.closes, 1);
@@ -187,32 +187,15 @@ test('a frame tile fetch draws each supplied tile into its own canvas, releases 
   assert.ok(signal instanceof AbortSignal);
 });
 
-test('a null tile is one shared transparent tile, drawn rather than missing', async () => {
+test('a null tile is one shared transparent canvas, drawn rather than missing and never PNG-encoded', async () => {
   const { ask, canvases } = frameFetch(async () => null);
   const first = await ask(0, 0, 0);
   const second = await ask(1, 0, 0);
-  assert.equal(text(first.bytes), 'tile:0', 'nothing is drawn on it');
-  assert.equal(text(second.bytes), 'tile:0');
-  assert.notEqual(first.bytes, second.bytes, 'each answer has its own bytes');
-  assert.equal(canvases.length, 1, 'made and encoded once');
-  assert.equal(canvases[0].encoded, 1);
-});
-
-test('an empty tile that failed to encode is encoded again next time', async () => {
-  const { ask, canvases } = frameFetch(async () => null, {
-    createCanvas: () => {
-      const canvas = tileCanvas();
-      if (!canvases.length)
-        canvas.convertToBlob = async () =>
-          Promise.reject(new Error('no encoder'));
-      canvases.push(canvas);
-      return canvas;
-    },
-  });
-  await assert.rejects(ask(0, 0, 0), /no encoder/);
-  const next = await ask(1, 0, 0);
-  assert.equal(text(next.bytes), 'tile:0');
-  assert.equal(canvases.length, 2);
+  assert.equal(first.image, canvases[0]);
+  assert.equal(second.image, canvases[0]);
+  assert.deepEqual(canvases[0].drawn, [], 'nothing is drawn on it');
+  assert.equal(canvases.length, 1, 'made once');
+  assert.equal(canvases[0].encoded, 0);
 });
 
 test('a failed tile rejects, which the renderer reports as a tile error', async () => {

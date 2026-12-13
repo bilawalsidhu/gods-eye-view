@@ -9,14 +9,25 @@ import { applyInfraredAlpha, infraredAmount } from './infraredAlpha.js';
 
 export const MAX_MOSAIC_BYTES = 4 * 1024 * 1024;
 
+const isImageData = (value) =>
+  typeof ImageData !== 'undefined' && value instanceof ImageData;
+
 /** Apply the display transfer once to a decoded image. */
 export function processInfraredImage(image, mode, createCanvas) {
+  const needsTransfer = infraredAmount(mode) > 0;
   const canvas = createCanvas();
   canvas.width = image.width;
   canvas.height = image.height;
-  const context = canvas.getContext('2d');
+  if (isImageData(image)) {
+    if (needsTransfer) applyInfraredAlpha(image.data, mode);
+    canvas.getContext('2d').putImageData(image, 0, 0);
+    return canvas;
+  }
+  const context = needsTransfer
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
   context.drawImage(image, 0, 0);
-  applyInfraredTransfer(context, canvas, mode);
+  if (needsTransfer) applyInfraredTransfer(context, canvas, mode);
   return canvas;
 }
 
@@ -30,11 +41,11 @@ function applyInfraredTransfer(context, canvas, mode) {
 
 /** Reject tainted pixels while acquiring the frame, before WebGL uploads it. */
 function assertSameOrigin(pixels, createCanvas) {
-  if (typeof ImageData !== 'undefined' && pixels instanceof ImageData) return;
+  if (isImageData(pixels)) return;
   const probe = createCanvas();
   probe.width = 1;
   probe.height = 1;
-  const context = probe.getContext('2d');
+  const context = probe.getContext('2d', { willReadFrequently: true });
   context.drawImage(pixels, 0, 0, 1, 1, 0, 0, 1, 1);
   context.getImageData(0, 0, 1, 1);
 }
@@ -48,13 +59,21 @@ function drawSuppliedImage(pixels, product, mode, size, signal, createCanvas) {
     if (width !== size.width || height !== size.height)
       throw new Error('Invalid weather image dimensions');
     assertSameOrigin(pixels, createCanvas);
+    const infrared = product === 'clouds' || product === 'clouds-regional';
+    const needsTransfer = infrared && infraredAmount(mode) > 0;
     const texture = createCanvas();
     texture.width = width;
     texture.height = height;
-    const context = texture.getContext('2d');
+    if (isImageData(pixels)) {
+      if (needsTransfer) applyInfraredAlpha(pixels.data, mode);
+      drawWeatherPixels(texture.getContext('2d'), pixels);
+      return texture;
+    }
+    const context = needsTransfer
+      ? texture.getContext('2d', { willReadFrequently: true })
+      : texture.getContext('2d');
     drawWeatherPixels(context, pixels);
-    if (product === 'clouds' || product === 'clouds-regional')
-      applyInfraredTransfer(context, texture, mode);
+    if (needsTransfer) applyInfraredTransfer(context, texture, mode);
     return texture;
   } finally {
     closeWeatherPixels(pixels);

@@ -485,7 +485,10 @@ watch(stripPlace, async (place) => {
   }
 });
 
+const listActive = computed(() => focused.value && !dismissed.value && !voiceOn.value);
+
 const strip = computed(() => {
+  if (!listActive.value) return null;
   const asked = query.value.trim();
   if (asked && countQuery.value) {
     const counted = countQuery.value;
@@ -731,6 +734,7 @@ function nearPlace(text, typed) {
 
 // "how many X near Y": 'ready' until Enter selects Y in Context, then the count around it.
 const nearCount = computed(() => {
+  if (!listActive.value) return null;
   const request = nearRequest.value;
   if (!request?.place) return null;
   const text = query.value.trim();
@@ -761,6 +765,7 @@ const nearCount = computed(() => {
 // them in the strip, and a row that goes there.
 // A magnitude floor ("above M5") is read for earthquakes only.
 const countQuery = computed(() => {
+  if (!listActive.value) return null;
   const text = query.value.trim();
   const asked = reader.value.countRequest(text);
   if (!asked) return null;
@@ -807,6 +812,7 @@ watch(
 // The rows for what is typed, and the one Enter runs before any is chosen
 // with the keyboard (-1 for none): one call into the reader.
 const built = computed(() => {
+  if (!listActive.value) return { rows: [], defaultIndex: -1 };
   const text = query.value.trim();
   const card = selected.value;
   void entityCard.layerRevision;
@@ -944,7 +950,7 @@ const defaultRow = computed(() => built.value.defaultIndex);
 
 // While voice is on the list gives way to the waveform: it is not open, and
 // Enter runs nothing.
-const open = computed(() => focused.value && !dismissed.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
+const open = computed(() => listActive.value && (items.value.length > 0 || Boolean(strip.value)));
 
 // Recent chips from the bundled packs credit Wikidata.
 watch(
@@ -953,7 +959,7 @@ watch(
     if (shown) controls.value?.creditPlaces?.();
   },
 );
-const noCommand = computed(() => focused.value && !dismissed.value && query.value.trim().startsWith('>') && !items.value.length);
+const noCommand = computed(() => listActive.value && query.value.trim().startsWith('>') && !items.value.length);
 // An error stays in view while voice is on, even with the voice panel open.
 const showFeedback = computed(() => feedback.value && (focused.value || !assistantOpen.value || voiceOn.value));
 const showResults = computed(() => open.value || showFeedback.value || noCommand.value);
@@ -1401,14 +1407,19 @@ function onKeydown(event) {
     chipIndex.value = (chipIndex.value + step + chips.length) % chips.length;
     showChip();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    if (!items.value.length && !chips.length) return;
+    const wasDismissed = dismissed.value;
+    if (wasDismissed) dismissed.value = false;
+    const arrowChips = strip.value?.chips || [];
+    if (!items.value.length && !arrowChips.length) {
+      if (wasDismissed) dismissed.value = true;
+      return;
+    }
     event.preventDefault();
-    dismissed.value = false;
     const down = event.key === 'ArrowDown';
     if (inStrip.value) {
       inStrip.value = false;
       active.value = down ? 0 : items.value.length - 1;
-    } else if (chips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
+    } else if (arrowChips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
       enterStrip();
     } else if (active.value < 0) {
       // Nothing picked yet (an empty field): start at either end.

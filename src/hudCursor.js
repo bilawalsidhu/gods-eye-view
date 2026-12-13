@@ -51,10 +51,10 @@ export function cursorReadout(point) {
  * @param {(fn: () => void) => () => void} [options.subscribeLeave] The
  *   pointer leaving the scene.
  * @param {(fn: () => void) => () => void} [options.subscribeMoveStart] The
- *   camera starting to move: until it settles the ground under a still
- *   pointer keeps changing, and the line keeps reading it.
+ *   camera starting to move: picking pauses while the camera is in motion so
+ *   pan/zoom does not stall on GPU readbacks or visibility checks.
  * @param {(fn: () => void) => () => void} [options.subscribeSettle] The
- *   camera coming to rest.
+ *   camera coming to rest, sampling once under the current pointer.
  * @param {(event: object) => ?{lat: number, lon: number}} options.pick
  * @param {(point: ?{lat: number, lon: number}) => void} options.onPoint
  * @param {() => boolean} [options.isActive] False while nothing shows the
@@ -80,6 +80,8 @@ export function createCursorTracker({
   let latest = null; // the last move over the scene; null after a leave
   let timer = null;
   let last = -Infinity;
+  let lastPickedX = Number.NaN;
+  let lastPickedY = Number.NaN;
   let shown = false;
   let moving = false;
 
@@ -95,16 +97,25 @@ export function createCursorTracker({
       return null;
     }
   };
+  const clearLastPicked = () => {
+    lastPickedX = Number.NaN;
+    lastPickedY = Number.NaN;
+  };
   const run = () => {
     timer = null;
-    if (!latest) return;
-    if (!isActive()) return emit(null);
+    if (!latest || moving) return;
+    if (!isActive()) {
+      clearLastPicked();
+      return emit(null);
+    }
     last = now();
+    const pos = latest.endPosition;
+    lastPickedX = pos ? pos.x : Number.NaN;
+    lastPickedY = pos ? pos.y : Number.NaN;
     emit(pickLatest());
-    if (moving) timer = setTimer(run, intervalMs);
   };
   const request = () => {
-    if (timer !== null) return;
+    if (moving || timer !== null) return;
     const wait = last + intervalMs - now();
     if (wait <= 0) run();
     else timer = setTimer(run, wait);
@@ -116,28 +127,45 @@ export function createCursorTracker({
 
   const offs = [
     subscribeMove((event) => {
+      const pos = event?.endPosition;
+      const samePos =
+        pos &&
+        latest?.endPosition &&
+        pos.x === latest.endPosition.x &&
+        pos.y === latest.endPosition.y &&
+        pos.x === lastPickedX &&
+        pos.y === lastPickedY;
       latest = event;
+      if (moving || samePos) return;
       request();
     }),
     subscribeLeave(() => {
       latest = null;
+      clearLastPicked();
       cancel();
       emit(null);
     }),
     subscribeMoveStart(() => {
       moving = true;
-      if (latest) request();
+      clearLastPicked();
+      cancel();
     }),
     subscribeSettle(() => {
       moving = false;
+      clearLastPicked();
       if (latest) request();
     }),
   ];
 
   return {
     refresh() {
-      if (latest) request();
-      else emit(null);
+      clearLastPicked();
+      if (!latest) return emit(null);
+      if (moving) {
+        if (!isActive()) emit(null);
+        return;
+      }
+      request();
     },
     pointNow() {
       const point = latest ? pickLatest() : null;

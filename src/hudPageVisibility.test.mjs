@@ -22,7 +22,8 @@ registerHooks({
       return {
         format: 'module',
         shortCircuit: true,
-        source: 'export function forward() { return "10SEG55776339"; }\nexport default { forward };\n',
+        source:
+          'export function forward() { return "10SEG55776339"; }\nexport default { forward };\n',
       };
     }
     return next(url, context);
@@ -42,8 +43,7 @@ function installHiddenPage() {
     addEventListener() {},
     removeEventListener() {},
   };
-  const viewer = {
-  };
+  const viewer = {};
   return {
     alt: () => elements.get('hud-alt').textContent,
     viewer,
@@ -62,7 +62,9 @@ test('the HUD readout pauses in a hidden page but keeps updating in an inline pa
   try {
     hud = new IntelHUD(page.viewer, {
       publish: page.publish,
-      camera: fakeCameraPort({ pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 } }).port,
+      camera: fakeCameraPort({
+        pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 },
+      }).port,
     });
     hud._visible = true;
 
@@ -82,6 +84,43 @@ test('the HUD readout pauses in a hidden page but keeps updating in an inline pa
     );
   } finally {
     delete globalThis.GEV_EMBED_INLINE;
+    hud?.destroy();
+    page.restore();
+  }
+});
+
+test('the HUD 1 s timestamp and 800 ms REC blink intervals skip ticks while the page is hidden', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const page = installHiddenPage();
+  let hud;
+  let tsUpdates = 0;
+  let blinkUpdates = 0;
+  try {
+    hud = new IntelHUD(page.viewer, {
+      publish: (patch) => {
+        if ('timestamp' in patch) tsUpdates += 1;
+        if ('recShown' in patch) blinkUpdates += 1;
+        return page.publish(patch);
+      },
+      camera: fakeCameraPort({
+        pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 },
+      }).port,
+    });
+    hud._visible = true;
+    hud._recording = true;
+    tsUpdates = 0;
+    blinkUpdates = 0;
+
+    t.mock.timers.tick(3000);
+    assert.equal(tsUpdates, 0, '1 s timestamp interval skips while hidden');
+    assert.equal(blinkUpdates, 0, '800 ms REC blink skips while hidden');
+
+    globalThis.document.hidden = false;
+    globalThis.document.visibilityState = 'visible';
+    t.mock.timers.tick(1000);
+    assert.ok(tsUpdates >= 1, 'timestamp resumes once visible');
+    assert.ok(blinkUpdates >= 1, 'REC blink resumes once visible');
+  } finally {
     hud?.destroy();
     page.restore();
   }

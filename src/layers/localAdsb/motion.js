@@ -428,4 +428,36 @@ export class LocalAdsbMotion {
       courseDeg,
     };
   }
+
+  /**
+   * Whether the aircraft's displayed position is still advancing at `nowMs`
+   * (actively coasting within its coast limit, climbing/descending, or
+   * blending a recent fix correction). Parked aircraft and expired coasts
+   * return false so the layer does not hold a continuous render loop idle.
+   */
+  isMovingAt(nowMs) {
+    const anchor = this.anchor;
+    if (!anchor) return false;
+    if (this.correction && nowMs - this.correction.startAt < DR_CORRECTION_MS) {
+      return true;
+    }
+    const limit = staleCoastLimitSeconds({
+      fixEpochMs: anchor.at,
+      lastContactEpochMs: this.lastContactAt,
+      minimumSec: COAST_MINIMUM_SEC,
+      contactGraceSec: COAST_CONTACT_GRACE_SEC,
+      maximumSec: COAST_MAXIMUM_SEC,
+    });
+    const elapsedSec = Math.max(0, (nowMs - anchor.at) / 1000);
+    if (elapsedSec >= limit) return false;
+    const horizontal =
+      Number.isFinite(anchor.speedMps) &&
+      anchor.speedMps >= COURSE_HOLD_SPEED_MPS &&
+      Number.isFinite(anchor.courseDeg);
+    const vertical =
+      Number.isFinite(anchor.altitudeFt) &&
+      Number.isFinite(anchor.verticalRateFpm) &&
+      anchor.verticalRateFpm !== 0;
+    return horizontal || vertical;
+  }
 }

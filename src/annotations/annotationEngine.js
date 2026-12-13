@@ -1715,6 +1715,9 @@ export function createAnnotationEngine({
     return out;
   }
 
+  const runBatch = (fn) =>
+    typeof renderer.batch === 'function' ? renderer.batch(fn) : fn();
+
   /**
    * Remove the person's marks, keeping a snapshot that `undoClear()` restores.
    * @param {{recordUndo?: boolean, keep?: (anno: object) => boolean}} [opts]
@@ -1751,15 +1754,17 @@ export function createAnnotationEngine({
     for (const anno of keep ? doomed : annotations.values())
       anno.selected = false;
     let failure;
-    for (const anno of doomed) {
-      try {
-        removeRendered(anno);
-        annotations.delete(anno.id);
-      } catch (error) {
-        failure ||= error;
+    runBatch(() => {
+      for (const anno of doomed) {
+        try {
+          removeRendered(anno);
+          annotations.delete(anno.id);
+        } catch (error) {
+          failure ||= error;
+        }
       }
-    }
-    renderer.sync(annotations);
+      renderer.sync(annotations);
+    });
     syncAnnotationHold();
     notifyChange();
     if (prevSelected != null) {
@@ -1777,73 +1782,76 @@ export function createAnnotationEngine({
     const myGen = generation;
     const controller = new AbortController();
     let restored = 0;
-    for (const saved of snapshot) {
-      if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
-      const anno = {
-        ...saved,
-        alpha: 1,
-        bornAt: now - 260,
-        createdAt: now,
-        selected: false,
-        expiring: false,
-        fadeStart: null,
-        pendingOutline: false,
-      };
-      annotations.set(anno.id, anno);
-      try {
-        const ownership = installOptions(anno, controller, myGen);
-        const completion = renderer.add(anno, ownership);
-        if (completion?.then) {
-          anno.pendingOutline = true;
-          retainController(controller);
-          const record = beginBuildingInstall(anno);
-          Promise.resolve(completion)
-            .then((outcome) => {
-              if (!ownership.isCurrent())
-                throw new Error('Annotation superseded');
-              installedOutcome(anno, outcome);
-              record.accepted = true;
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-            })
-            .catch((error) => {
-              // i18n-ignore: structured annotation tool diagnostic, not UI text.
-              record.error = error?.message || 'Annotation installation failed';
-              anno.pendingOutline = false;
-              anno.outlineUnavailable = true;
-              const wasSelected = selectedId === anno.id;
-              if (wasSelected) selectedId = null;
-              try {
-                removeRendered(anno);
-                if (annotations.get(anno.id) === anno)
-                  annotations.delete(anno.id);
-              } catch {
-                /* keep failed cleanup addressable */
-              }
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-              if (wasSelected) {
-                dispatchBoardEvent('gev:annotation-deselected', {
-                  id: anno.id,
-                });
-              }
-            })
-            .finally(() => {
-              record.finish();
-              releaseController(controller);
-            });
+    runBatch(() => {
+      for (const saved of snapshot) {
+        if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
+        const anno = {
+          ...saved,
+          alpha: 1,
+          bornAt: now - 260,
+          createdAt: now,
+          selected: false,
+          expiring: false,
+          fadeStart: null,
+          pendingOutline: false,
+        };
+        annotations.set(anno.id, anno);
+        try {
+          const ownership = installOptions(anno, controller, myGen);
+          const completion = renderer.add(anno, ownership);
+          if (completion?.then) {
+            anno.pendingOutline = true;
+            retainController(controller);
+            const record = beginBuildingInstall(anno);
+            Promise.resolve(completion)
+              .then((outcome) => {
+                if (!ownership.isCurrent())
+                  throw new Error('Annotation superseded');
+                installedOutcome(anno, outcome);
+                record.accepted = true;
+                renderer.sync(annotations);
+                syncAnnotationHold();
+                governorRequestRender('annotations');
+                notifyChange();
+              })
+              .catch((error) => {
+                // i18n-ignore: structured annotation tool diagnostic, not UI text.
+                record.error =
+                  error?.message || 'Annotation installation failed';
+                anno.pendingOutline = false;
+                anno.outlineUnavailable = true;
+                const wasSelected = selectedId === anno.id;
+                if (wasSelected) selectedId = null;
+                try {
+                  removeRendered(anno);
+                  if (annotations.get(anno.id) === anno)
+                    annotations.delete(anno.id);
+                } catch {
+                  /* keep failed cleanup addressable */
+                }
+                renderer.sync(annotations);
+                syncAnnotationHold();
+                governorRequestRender('annotations');
+                notifyChange();
+                if (wasSelected) {
+                  dispatchBoardEvent('gev:annotation-deselected', {
+                    id: anno.id,
+                  });
+                }
+              })
+              .finally(() => {
+                record.finish();
+                releaseController(controller);
+              });
+          }
+          restored += 1;
+        } catch {
+          rollbackRendererState(anno);
+          annotations.delete(anno.id);
         }
-        restored += 1;
-      } catch {
-        rollbackRendererState(anno);
-        annotations.delete(anno.id);
       }
-    }
-    renderer.sync(annotations);
+      renderer.sync(annotations);
+    });
     syncAnnotationHold();
     governorRequestRender('annotations');
     ensureTicking();

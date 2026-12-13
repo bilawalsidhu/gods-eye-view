@@ -9,6 +9,7 @@ import * as picking from '../../data/pickRegistry.js';
 import * as camera from '../../cameraVerbs.js';
 import * as ground from '../../data/groundFloor.js';
 import * as input from '../../data/inputOwnership.js';
+import { worldClock } from '../../time/worldClock.js';
 import { createDirectionsLayer } from '../../layers/directions/index.js';
 import { overlayHost } from './overlayHost.js';
 
@@ -20,6 +21,7 @@ const directionsServices = Object.freeze({
   camera,
   ground,
   input,
+  clock: worldClock,
 });
 
 /**

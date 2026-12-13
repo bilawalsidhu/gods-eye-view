@@ -448,8 +448,13 @@ export class IntelHUD {
    */
   _startTimers() {
     this._stopTimers();
+    const pageHidden = () =>
+      typeof document !== 'undefined' &&
+      (document.hidden || document.visibilityState === 'hidden') &&
+      !isEmbeddedInline();
     // Timestamp + 1 Hz Fusion Bus delta-age tick — every second
     this._timestampInterval = setInterval(() => {
+      if (pageHidden()) return;
       const clockState = worldClock.getState();
       const patch = { timestamp: this._formatUTC() };
       if (clockState?.live === false) {
@@ -465,7 +470,7 @@ export class IntelHUD {
 
     // REC blink — every 800ms while actively recording; live/replay stays steady.
     this._recBlinkInterval = setInterval(() => {
-      if (!this._recording) return;
+      if (!this._recording || pageHidden()) return;
       this._recBlinkState = !this._recBlinkState;
       this._present({ recShown: this._recBlinkState });
     }, 800);
@@ -474,7 +479,7 @@ export class IntelHUD {
     // not a CSS animation: an infinite animation keeps the page drawing every
     // frame, which slows the scene on a software renderer.
     const blinkCaret = (shown) => {
-      this._present({ caret: shown ? 'on' : 'off' });
+      if (!pageHidden()) this._present({ caret: shown ? 'on' : 'off' });
       this._caretTimeout = setTimeout(
         () => blinkCaret(!shown),
         shown ? CARET_SHOWN_MS : CARET_HIDDEN_MS,

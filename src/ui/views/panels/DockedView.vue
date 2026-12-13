@@ -64,7 +64,16 @@ watch(
   () => Boolean(view.value) && !away.value,
   (running, wasRunning) => {
     clearInterval(timer);
-    timer = running ? setInterval(() => tick.value++, 2000) : 0;
+    timer = running
+      ? setInterval(() => {
+          if (
+            globalThis.document?.hidden ||
+            globalThis.document?.visibilityState === 'hidden'
+          )
+            return;
+          tick.value++;
+        }, 2000)
+      : 0;
     if (running && wasRunning === false) tick.value++;
   },
   { immediate: true },

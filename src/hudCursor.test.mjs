@@ -192,27 +192,64 @@ test('destroy unsubscribes and drops a pending pick', () => {
   assert.equal(h.timers.size, 0);
 });
 
-test('while the camera moves, the line keeps reading a still pointer, and stops once it settles', () => {
+test('while the camera moves, picking and visibility checks pause and sample once on settle', () => {
+  let activeChecks = 0;
   const h = harness();
+  const wrapped = createCursorTracker({
+    subscribeMove: (fn) => {
+      h.handlers.move = fn;
+      return () => delete h.handlers.move;
+    },
+    subscribeLeave: (fn) => {
+      h.handlers.leave = fn;
+      return () => delete h.handlers.leave;
+    },
+    subscribeMoveStart: (fn) => {
+      h.handlers.moveStart = fn;
+      return () => delete h.handlers.moveStart;
+    },
+    subscribeSettle: (fn) => {
+      h.handlers.settle = fn;
+      return () => delete h.handlers.settle;
+    },
+    pick: (event) => {
+      h.picks.push(event.endPosition);
+      return h.state.pickResult;
+    },
+    onPoint: (point) => h.points.push(point),
+    isActive: () => {
+      activeChecks += 1;
+      return h.state.active;
+    },
+    intervalMs: 100,
+    now: () => 0,
+    setTimer: (fn) => {
+      fn();
+      return 1;
+    },
+    clearTimer: () => {},
+  });
   h.move(7);
-  h.advance(200);
   assert.equal(h.picks.length, 1);
+  assert.equal(activeChecks, 1);
+  // Identical stationary pointer coords do not re-pick or re-check visibility.
+  h.move(7);
+  assert.equal(h.picks.length, 1);
+  assert.equal(activeChecks, 1);
+  // Active camera motion pauses picks and visibility checks even on pointer moves.
   h.handlers.moveStart();
   h.state.pickResult = { lat: 3, lon: 4 };
-  h.advance(100);
-  h.advance(100);
-  h.advance(100);
-  assert.equal(
-    h.picks.length,
-    5,
-    'one pick as it starts, then one per interval',
-  );
-  assert.deepEqual(h.points.at(-1), { lat: 3, lon: 4 });
+  h.move(8);
+  h.move(9);
+  assert.equal(h.picks.length, 1, 'no picks during camera motion');
+  assert.equal(activeChecks, 1, 'no isActive checks during camera motion');
+  // Camera settle samples once at the latest pointer position.
   h.handlers.settle();
-  h.advance(100);
-  const settled = h.picks.length;
-  h.advance(1000);
-  assert.equal(h.picks.length, settled, 'no picks once the camera is still');
+  assert.equal(h.picks.length, 2, 'samples once on settle');
+  assert.deepEqual(h.picks.at(-1), { x: 9, y: 0 });
+  assert.deepEqual(h.points.at(-1), { lat: 3, lon: 4 });
+  assert.equal(activeChecks, 2);
+  wrapped.destroy();
 });
 
 test('a moving camera makes no picks while the HUD is off', () => {

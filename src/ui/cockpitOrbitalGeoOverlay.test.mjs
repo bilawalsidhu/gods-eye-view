@@ -57,8 +57,14 @@ function fakeRenderer() {
     y: HEIGHT / 2 - ((point.z - eye.z) / 2_000_000) * HEIGHT,
   });
   const canvas = document.createElement('canvas');
-  Object.defineProperty(canvas, 'clientWidth', { value: WIDTH });
-  Object.defineProperty(canvas, 'clientHeight', { value: HEIGHT });
+  Object.defineProperty(canvas, 'clientWidth', {
+    value: WIDTH,
+    configurable: true,
+  });
+  Object.defineProperty(canvas, 'clientHeight', {
+    value: HEIGHT,
+    configurable: true,
+  });
   return {
     calls,
     listeners,
@@ -110,8 +116,14 @@ function mountOverlay() {
   document.body.replaceChildren();
   const canvas = document.createElement('canvas');
   canvas.id = GEO_CANVAS_ID;
-  Object.defineProperty(canvas, 'clientWidth', { value: WIDTH });
-  Object.defineProperty(canvas, 'clientHeight', { value: HEIGHT });
+  Object.defineProperty(canvas, 'clientWidth', {
+    value: WIDTH,
+    configurable: true,
+  });
+  Object.defineProperty(canvas, 'clientHeight', {
+    value: HEIGHT,
+    configurable: true,
+  });
   const strokes = [];
   let circle = null;
   let clipped = null;
@@ -350,4 +362,117 @@ test('services.orbitalGeoPack false turns the overlay off', () => {
   startOrbitalGeo.call(controller);
   assert.equal(controller.orbital.geo, null);
   stopOrbitalGeo.call(controller);
+});
+
+test('postRender caches HUD keep-out querySelectorAll and batches reads before clipPath writes', async (t) => {
+  const { controller, renderer, canvas, labels, render } = await start(t);
+  const stages = {
+    surveillance: { enabled: true, uniforms: { intensity: 1, distortion: 1 } },
+  };
+  t.after(registerStyleStages(controller.viewer, stages));
+
+  const hud = document.createElement('div');
+  hud.className = 'cockpit-orbital-card';
+  hud.getBoundingClientRect = () => ({
+    left: 20,
+    top: 20,
+    right: 220,
+    bottom: 80,
+    width: 200,
+    height: 60,
+  });
+  document.body.append(hud);
+
+  // Track read vs write ordering on canvas.clientWidth and labels.style.clipPath.
+  const events = [];
+  Object.defineProperty(canvas, 'clientWidth', {
+    configurable: true,
+    get() {
+      events.push('read:canvas.clientWidth');
+      return WIDTH;
+    },
+  });
+  const realStyle = labels.style;
+  const styleProxy = new Proxy(realStyle, {
+    get(target, prop, receiver) {
+      const val = Reflect.get(target, prop, target);
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+    set(target, prop, value) {
+      if (prop === 'clipPath') events.push('write:labels.clipPath');
+      target[prop] = value;
+      return true;
+    },
+  });
+  Object.defineProperty(labels, 'style', {
+    configurable: true,
+    get: () => styleProxy,
+  });
+
+  let queryCount = 0;
+  const origQueryAll = document.querySelectorAll.bind(document);
+  document.querySelectorAll = (selector) => {
+    if (selector.includes('cockpit-orbital-card')) queryCount += 1;
+    return origQueryAll(selector);
+  };
+  t.after(() => {
+    document.querySelectorAll = origQueryAll;
+  });
+
+  // First frame reads geometry BEFORE writing clipPath, and queries keep-outs once.
+  render();
+  const firstWrite = events.indexOf('write:labels.clipPath');
+  assert.ok(firstWrite >= 0, 'clipPath was written on first lens frame');
+  const readsAfterWrite = events
+    .slice(firstWrite + 1)
+    .filter((e) => e === 'read:canvas.clientWidth');
+  assert.deepEqual(
+    readsAfterWrite,
+    [],
+    'no canvas.clientWidth read after clipPath write',
+  );
+  assert.equal(
+    queryCount,
+    1,
+    'keep-out selector queried once on initial frame',
+  );
+
+  // Repeated frames with forced reselect reuse cached keep-out elements and skip identical clipPath writes.
+  events.length = 0;
+  for (let i = 0; i < 4; i += 1) {
+    controller.orbital.geo.selectedAtMs = -Infinity;
+    render();
+  }
+  assert.equal(
+    queryCount,
+    1,
+    'keep-out querySelectorAll is cached across postRender frames',
+  );
+  assert.equal(
+    events.includes('write:labels.clipPath'),
+    false,
+    'unchanged clipPath is not rewritten on subsequent frames',
+  );
+
+  // Adding a new HUD keep-out element invalidates the cache via MutationObserver.
+  const badge = document.createElement('div');
+  badge.className = 'cockpit-orbital-optics';
+  badge.getBoundingClientRect = () => ({
+    left: 0,
+    top: 660,
+    right: 400,
+    bottom: 720,
+    width: 400,
+    height: 60,
+  });
+  document.body.append(badge);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  controller.orbital.geo.selectedAtMs = -Infinity;
+  render();
+  assert.equal(
+    queryCount,
+    2,
+    'DOM mutation invalidates cached keep-out element list',
+  );
+  assert.ok(renderer.canvas);
 });

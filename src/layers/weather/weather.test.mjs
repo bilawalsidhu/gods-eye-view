@@ -202,13 +202,16 @@ function layerDriver(layer, createCanvas) {
           return Promise.resolve(canvas);
         }
         if (layer.spec.fetchTile) {
-          // The renderer fetches through the hook, then decodes the bytes.
+          // The renderer fetches through the hook, passing an upright image
+          // directly or decoding bytes when bytes are returned.
           const controller = new AbortController();
           box.abort = (reason) => controller.abort(reason);
           return layer.spec
             .fetchTile({ tile, url: layer.spec.url, signal: controller.signal })
-            .then((answer) =>
-              encodedCanvases.get(new TextDecoder().decode(answer.bytes)),
+            .then(
+              (answer) =>
+                answer.image ??
+                encodedCanvases.get(new TextDecoder().decode(answer.bytes)),
             );
         }
         return box.response?.promise;

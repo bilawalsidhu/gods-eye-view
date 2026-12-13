@@ -111,16 +111,33 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
   };
   const speed = shallowRef(speedFor(worldClock.getRate()));
   let ticker = null;
+  const pageHidden = () =>
+    Boolean(
+      globalThis.document?.hidden ||
+      globalThis.document?.visibilityState === 'hidden',
+    );
+  const onVisibilityChange = () => {
+    if (!pageHidden() && ticker !== null) time.value = read();
+  };
   const syncTicker = () => {
     // Playing, the clock tells of the time itself.
     const ticking = Boolean(time.value.span) && !time.value.playing;
-    if (ticking && ticker === null)
+    if (ticking && ticker === null) {
       ticker = setInterval(() => {
+        if (pageHidden()) return;
         time.value = read();
       }, LIVE_TICK_MS);
-    else if (!ticking && ticker !== null) {
+      globalThis.document?.addEventListener?.(
+        'visibilitychange',
+        onVisibilityChange,
+      );
+    } else if (!ticking && ticker !== null) {
       clearInterval(ticker);
       ticker = null;
+      globalThis.document?.removeEventListener?.(
+        'visibilitychange',
+        onVisibilityChange,
+      );
     }
   };
   const unsubscribe = worldClock.subscribe((state) => {
@@ -133,7 +150,13 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
   syncTicker();
   onScopeDispose(() => {
     unsubscribe();
-    if (ticker !== null) clearInterval(ticker);
+    if (ticker !== null) {
+      clearInterval(ticker);
+      globalThis.document?.removeEventListener?.(
+        'visibilitychange',
+        onVisibilityChange,
+      );
+    }
     ticker = null;
   });
 

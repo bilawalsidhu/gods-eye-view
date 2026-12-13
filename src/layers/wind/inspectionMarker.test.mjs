@@ -143,3 +143,46 @@ test('an unchanged frame publishes nothing, and an older owner leaves a newer ma
   newer.destroy();
   assert.equal(store.marker, null);
 });
+
+test('postRender reuses cached bounding rects and re-measures only after resize or scroll', (t) => {
+  const { owner, viewer, frames, container } = fixture(t);
+  let containerRectReads = 0;
+  let canvasRectReads = 0;
+  container.getBoundingClientRect = () => {
+    containerRectReads += 1;
+    return { left: 5, top: 10 };
+  };
+  viewer.scene.canvas.getBoundingClientRect = () => {
+    canvasRectReads += 1;
+    return { left: 15, top: 30 };
+  };
+
+  owner.show({ x: 1, y: 2, z: 3 });
+  assert.equal(containerRectReads, 1, 'measured container rect once on show');
+  assert.equal(canvasRectReads, 1, 'measured canvas rect once on show');
+
+  // Repeated postRender frames must NOT call getBoundingClientRect().
+  for (let i = 0; i < 10; i += 1) frames.listener();
+  assert.equal(
+    containerRectReads,
+    1,
+    '0 container rect reads during postRender',
+  );
+  assert.equal(canvasRectReads, 1, '0 canvas rect reads during postRender');
+
+  // Window resize invalidates the cache so the next frame re-measures once.
+  window.dispatchEvent(new Event('resize'));
+  frames.listener();
+  frames.listener();
+  assert.equal(containerRectReads, 2, 're-measured once after resize');
+  assert.equal(canvasRectReads, 2, 're-measured once after resize');
+
+  // Document scroll invalidates the cache so the next frame re-measures once.
+  document.dispatchEvent(new Event('scroll'));
+  frames.listener();
+  frames.listener();
+  assert.equal(containerRectReads, 3, 're-measured once after scroll');
+  assert.equal(canvasRectReads, 3, 're-measured once after scroll');
+
+  owner.destroy();
+});

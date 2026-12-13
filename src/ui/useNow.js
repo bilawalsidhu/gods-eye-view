@@ -8,12 +8,33 @@ export function useNow(intervalMs, active = () => true) {
       active,
       (running, _, onCleanup) => {
         if (!running) return;
+        const isHidden = () =>
+          Boolean(
+            globalThis.document?.hidden ||
+            globalThis.document?.visibilityState === 'hidden',
+          );
         const refresh = () => {
           now.value = Date.now();
         };
+        const onTick = () => {
+          if (!isHidden()) refresh();
+        };
+        const onVisibilityChange = () => {
+          if (!isHidden()) refresh();
+        };
         refresh();
-        const timer = setInterval(refresh, intervalMs);
-        onCleanup(() => clearInterval(timer));
+        const timer = setInterval(onTick, intervalMs);
+        globalThis.document?.addEventListener?.(
+          'visibilitychange',
+          onVisibilityChange,
+        );
+        onCleanup(() => {
+          clearInterval(timer);
+          globalThis.document?.removeEventListener?.(
+            'visibilitychange',
+            onVisibilityChange,
+          );
+        });
       },
       { immediate: true },
     );

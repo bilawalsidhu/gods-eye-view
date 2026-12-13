@@ -16,6 +16,11 @@ import {
 import { VOICE_VISUALIZER_BARS } from './control.js';
 import { shouldPauseRadioForVoice } from './realtimeProtocol.js';
 
+/** Consecutive silent frames before pausing the visualizer rAF loop. */
+const VISUALIZER_SILENT_FRAMES = 3;
+/** Low-frequency probe interval while waiting for voice energy to resume (ms). */
+const VISUALIZER_IDLE_PROBE_MS = 150;
+
 /** Own physical push-to-talk gestures, microphone controls and audio meters. */
 export class RealtimeInput {
   constructor({ readUi, readStream, readStatus, operations }) {
@@ -24,12 +29,18 @@ export class RealtimeInput {
     this.visualizerAnalyser = null;
     this.visualizerSource = null;
     this.visualizerFrame = null;
+    this.visualizerIdleTimer = null;
+    this.visualizerRender = null;
+    this.visualizerVisibilityHandler = null;
+    this.visualizerSilentFrames = 0;
+    this.visualizerResting = true;
     this.visualizerData = null;
     this.visualizerOutputSource = null;
     this.visualizerOutputAnalyser = null;
     this.visualizerOutputData = null;
     this.visualizerGeneration = 0;
     this.visualizerSpeaker = 'idle';
+    this.microphoneEnabled = true;
     this.pushToTalkMode = false;
     this.pushToTalkKeyHeld = false;
     this.spaceKeyHeld = false;
@@ -218,14 +229,50 @@ export class RealtimeInput {
    * @returns {void}
    */
   setMicrophoneEnabled(enabled) {
+    this.microphoneEnabled = Boolean(enabled);
     this.ui?.update('root', { microphone: enabled ? 'active' : 'muted' });
     this.stream?.getAudioTracks?.().forEach((track) => {
       track.enabled = Boolean(enabled);
     });
+    if (this.microphoneEnabled) {
+      this.wakeVoiceVisualizer();
+    } else if (this.visualizerSpeaker !== 'ai') {
+      this.pauseVoiceVisualizerLoop();
+      if (!this.visualizerResting) this.restVoiceVisualizer();
+    }
+  }
+
+  /** Clear pending visualizer timers/frames without tearing down Web Audio. */
+  pauseVoiceVisualizerLoop() {
+    if (this.visualizerFrame !== null)
+      cancelAnimationFrame(this.visualizerFrame);
+    this.visualizerFrame = null;
+    if (this.visualizerIdleTimer !== null) {
+      clearTimeout(this.visualizerIdleTimer);
+      this.visualizerIdleTimer = null;
+    }
+  }
+
+  /** Resume the visualizer when audio source, mic, speaker, or tab visibility becomes active. */
+  wakeVoiceVisualizer() {
+    if (
+      !this.visualizerRender ||
+      this.visualizerFrame !== null ||
+      globalThis.document?.hidden ||
+      globalThis.document?.visibilityState === 'hidden'
+    )
+      return;
+    if (this.visualizerIdleTimer !== null) {
+      clearTimeout(this.visualizerIdleTimer);
+      this.visualizerIdleTimer = null;
+    }
+    this.visualizerSilentFrames = 0;
+    this.visualizerRender();
   }
 
   /**
    * Drives the dock waveform from live microphone energy while voice is active.
+   * Stops rAF when silent, muted, idle without an analyser, or tab-hidden.
    * @param {MediaStream} stream
    * @returns {void}
    */
@@ -245,29 +292,48 @@ export class RealtimeInput {
       this.visualizerAnalyser = analyser;
       this.visualizerSource = source;
       this.visualizerData = new Uint8Array(analyser.frequencyBinCount);
+      this.visualizerSilentFrames = 0;
+      this.visualizerResting = false;
 
       const generation = this.visualizerGeneration;
       const render = () => {
+        this.visualizerFrame = null;
         if (generation !== this.visualizerGeneration) return;
-        const signal = selectVoiceVisualizerSignal(
-          this.visualizerSpeaker,
-          {
-            analyser: this.visualizerAnalyser,
-            data: this.visualizerData,
-          },
-          {
-            analyser: this.visualizerOutputAnalyser,
-            data: this.visualizerOutputData,
-          },
-        );
+        if (
+          globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden'
+        ) {
+          this.pauseVoiceVisualizerLoop();
+          if (!this.visualizerResting) this.restVoiceVisualizer();
+          return;
+        }
+        const micMuted =
+          !this.microphoneEnabled && this.visualizerSpeaker !== 'ai';
+        const signal = micMuted
+          ? null
+          : selectVoiceVisualizerSignal(
+              this.visualizerSpeaker,
+              {
+                analyser: this.visualizerAnalyser,
+                data: this.visualizerData,
+              },
+              {
+                analyser: this.visualizerOutputAnalyser,
+                data: this.visualizerOutputData,
+              },
+            );
         if (!signal) {
-          this.restVoiceVisualizer();
-          this.visualizerFrame = requestAnimationFrame(render);
+          if (!this.visualizerResting) this.restVoiceVisualizer();
           return;
         }
         signal.analyser.getByteFrequencyData(signal.data);
         const binCount = signal.data.length;
         const count = VOICE_VISUALIZER_BARS;
+        const gate =
+          this.visualizerSpeaker === 'ai'
+            ? ASSISTANT_VISUALIZER_GATE
+            : MICROPHONE_VISUALIZER_GATE;
+        let anyActive = false;
         const bars = Array.from({ length: count }, (_, index) => {
           const start = Math.floor((index / count) * binCount);
           const end = Math.max(
@@ -277,22 +343,48 @@ export class RealtimeInput {
           let energy = 0;
           for (let bin = start; bin < end; bin++) energy += signal.data[bin];
           const normalized = Math.min(1, energy / (end - start) / 190);
-          const gate =
-            this.visualizerSpeaker === 'ai'
-              ? ASSISTANT_VISUALIZER_GATE
-              : MICROPHONE_VISUALIZER_GATE;
-          const shaped = Math.pow(
-            gateVoiceVisualizerLevel(normalized, gate),
-            0.72,
-          );
+          const gated = gateVoiceVisualizerLevel(normalized, gate);
+          if (gated > 0) anyActive = true;
+          const shaped = Math.pow(gated, 0.72);
           return {
             level: `${Math.round(5 + shaped * 29)}px`,
             opacity: `${(0.5 + shaped * 0.5).toFixed(2)}`,
           };
         });
+        if (!anyActive) {
+          this.visualizerSilentFrames += 1;
+          if (this.visualizerSilentFrames >= VISUALIZER_SILENT_FRAMES) {
+            if (!this.visualizerResting) this.restVoiceVisualizer();
+            this.visualizerIdleTimer = setTimeout(() => {
+              this.visualizerIdleTimer = null;
+              if (generation === this.visualizerGeneration) render();
+            }, VISUALIZER_IDLE_PROBE_MS);
+            return;
+          }
+        } else {
+          this.visualizerSilentFrames = 0;
+        }
+        this.visualizerResting = false;
         this.ui?.setBars(bars);
         this.visualizerFrame = requestAnimationFrame(render);
       };
+      this.visualizerRender = render;
+      this.visualizerVisibilityHandler = () => {
+        if (generation !== this.visualizerGeneration) return;
+        if (
+          globalThis.document?.hidden ||
+          globalThis.document?.visibilityState === 'hidden'
+        ) {
+          this.pauseVoiceVisualizerLoop();
+          if (!this.visualizerResting) this.restVoiceVisualizer();
+        } else {
+          this.wakeVoiceVisualizer();
+        }
+      };
+      globalThis.document?.addEventListener?.(
+        'visibilitychange',
+        this.visualizerVisibilityHandler,
+      );
       render();
     } catch {
       this.stopVoiceVisualizer();
@@ -323,6 +415,7 @@ export class RealtimeInput {
       this.visualizerOutputSource = source;
       this.visualizerOutputAnalyser = analyser;
       this.visualizerOutputData = new Uint8Array(analyser.frequencyBinCount);
+      this.wakeVoiceVisualizer();
     } catch {
       // Playback continues through audioEl even if a browser declines analysis.
       this.visualizerOutputSource = null;
@@ -337,8 +430,16 @@ export class RealtimeInput {
    */
   stopVoiceVisualizer() {
     this.visualizerGeneration++;
-    if (this.visualizerFrame) cancelAnimationFrame(this.visualizerFrame);
-    this.visualizerFrame = null;
+    this.pauseVoiceVisualizerLoop();
+    if (this.visualizerVisibilityHandler) {
+      globalThis.document?.removeEventListener?.(
+        'visibilitychange',
+        this.visualizerVisibilityHandler,
+      );
+      this.visualizerVisibilityHandler = null;
+    }
+    this.visualizerRender = null;
+    this.visualizerSilentFrames = 0;
     try {
       this.visualizerSource?.disconnect();
     } catch {
@@ -365,6 +466,7 @@ export class RealtimeInput {
 
   /** Return the waveform to its CSS standby baseline. */
   restVoiceVisualizer() {
+    this.visualizerResting = true;
     this.ui?.setBars(null);
   }
 
@@ -392,6 +494,7 @@ export class RealtimeInput {
     );
     this.speaker = nextSpeaker;
     this.ui.update('root', { speaker: nextSpeaker });
+    this.wakeVoiceVisualizer();
     if (shouldPauseRadioForVoice({ speaker: nextSpeaker }))
       this.pauseRadioForVoice();
     else this.releaseRadioForVoice?.();
