@@ -7,7 +7,13 @@ import { inputFor } from '../input/dispatcher.js';
 import { clickCard } from './pickRegistry.js';
 import { isTrackingSelectionGesture } from './trackingClickGesture.js';
 import { governorRequestRender } from '../renderGovernor.js';
-import { drawOf, findCamera } from '../render/rendererOf.js';
+import {
+  canvasOf,
+  drawOf,
+  findCamera,
+  findFrame,
+  findQuery,
+} from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { smoothstep, toRadians } from '../geo/vector.js';
@@ -340,7 +346,12 @@ export function createBhoteKoshiLocatorLayer({
   let _approachEnabled = false;
   let _overlayEntries = [];
   let _placeRevealMoving = false;
-  let _placeRevealSettledAt = Number.POSITIVE_INFINITY;
+  let _revealUntil = 0;
+  let _settledAt = 0;
+  const revealNow = () => Math.max(now(), _settledAt);
+  const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let _wakeAnimation = null;
+  let _removeWake = null;
 
   function queueOverlayEntry(entry) {
     _overlayEntries.push(entry);
@@ -377,7 +388,9 @@ export function createBhoteKoshiLocatorLayer({
     if (_calloutPulseFrame !== null) cancelFrame(_calloutPulseFrame);
     _calloutPulseFrame = null;
     _placeRevealMoving = false;
-    _placeRevealSettledAt = Number.POSITIVE_INFINITY;
+    _removeWake?.();
+    _removeWake = _wakeAnimation = null;
+    _revealUntil = _settledAt = 0;
     clearTriggerApproach();
   }
 
@@ -408,7 +421,11 @@ export function createBhoteKoshiLocatorLayer({
     _sets = {
       fill: draw.shapes({ id: `${prefix}:fill`, pickable: false }),
       lines: draw.lines({ id: `${prefix}:lines`, pickable: false }),
-      halos: draw.points({ id: `${prefix}:halos`, pickable: false }),
+      halos: draw.points({
+        id: `${prefix}:halos`,
+        pickable: false,
+        horizonCull: true,
+      }),
     };
     return _sets;
   }
@@ -429,7 +446,7 @@ export function createBhoteKoshiLocatorLayer({
     _drawnHalos.clear();
     sets.halos.set(
       _halos.map((halo) => {
-        const item = halo();
+        const item = halo.item();
         _drawnHalos.set(item.id, haloKey(item));
         return item;
       }),
@@ -437,7 +454,9 @@ export function createBhoteKoshiLocatorLayer({
   }
 
   const haloKey = (item) =>
-    `${item.pixelSize}:${item.color}:${item.outlineColor}:${item.show}`;
+    item.show
+      ? `${item.pixelSize}:${item.color}:${item.outlineColor}`
+      : 'hidden';
 
   const lineKey = (item) => `${item.revealFraction}:${item.show !== false}`;
 
@@ -446,7 +465,8 @@ export function createBhoteKoshiLocatorLayer({
    * showed are changed in place, and the fill shows once it is due.
    */
   function syncDrawn() {
-    if (!_drawing || !_sets) return;
+    if (!_drawing || !_sets) return false;
+    const hadFill = _fillShown;
     if (!_fillShown && _fill?.visible()) {
       _fillShown = true;
       _sets.fill.set([_fill.item]);
@@ -462,13 +482,18 @@ export function createBhoteKoshiLocatorLayer({
     if (changed.length) _sets.lines.upsert(changed);
     const pulsed = [];
     for (const halo of _halos) {
-      const item = halo();
+      // Staggered places share a cycle. Only the current on-screen halo
+      // and the one that just finished can change.
+      if (_drawnHalos.get(halo.id) === 'hidden' && !halo.visible()) continue;
+      const item = halo.item();
+      if (item.show && _halos.length > 1 && !haloInView(halo)) continue;
       const key = haloKey(item);
       if (_drawnHalos.get(item.id) === key) continue;
       _drawnHalos.set(item.id, key);
       pulsed.push(item);
     }
     if (pulsed.length) _sets.halos.upsert(pulsed);
+    return hadFill !== _fillShown || changed.length > 0 || pulsed.length > 0;
   }
 
   /**
@@ -478,6 +503,7 @@ export function createBhoteKoshiLocatorLayer({
   function addHalo({
     id,
     subject,
+    position,
     color,
     visible,
     progress,
@@ -486,19 +512,24 @@ export function createBhoteKoshiLocatorLayer({
     scaleByDistance,
   }) {
     const pos = { lon: subject.lon, lat: subject.lat, height: subject.heightM };
-    _halos.push(() => {
-      const p = progress();
-      return {
-        id,
-        pos,
-        pixelSize: CALLOUT_RING_MIN_SIZE_PX + CALLOUT_RING_SIZE_RANGE_PX * p,
-        color: hexColor(color, fillAlpha(p)),
-        outlineColor: hexColor(color, ringAlpha(p)),
-        outlineWidth: 2,
-        disableDepthTest: Number.POSITIVE_INFINITY,
-        scaleByDistance,
-        show: visible(),
-      };
+    _halos.push({
+      id,
+      position,
+      visible,
+      item() {
+        const p = progress();
+        return {
+          id,
+          pos,
+          pixelSize: CALLOUT_RING_MIN_SIZE_PX + CALLOUT_RING_SIZE_RANGE_PX * p,
+          color: hexColor(color, fillAlpha(p)),
+          outlineColor: hexColor(color, ringAlpha(p)),
+          outlineWidth: 2,
+          disableDepthTest: Number.POSITIVE_INFINITY,
+          scaleByDistance,
+          show: !motion?.matches && visible(),
+        };
+      },
     });
   }
 
@@ -538,7 +569,11 @@ export function createBhoteKoshiLocatorLayer({
   ) {
     const position = fromDegrees(subject.lon, subject.lat, subject.heightM);
     const visibleAt = sequenceStartedAt + visibleAfterMs;
-    const isVisible = () => now() >= visibleAt;
+    _revealUntil = Math.max(
+      _revealUntil,
+      visibleAt + CALLOUT_REVEAL_DURATION_MS,
+    );
+    const isVisible = () => revealNow() >= visibleAt;
     const pulseProgress = () => {
       const elapsed = Math.max(0, now() - visibleAt);
       return (elapsed % CALLOUT_PULSE_DURATION_MS) / CALLOUT_PULSE_DURATION_MS;
@@ -547,6 +582,7 @@ export function createBhoteKoshiLocatorLayer({
       addHalo({
         id: `${subject === INCIDENT ? 'bhote-koshi-incident' : 'nepal-context'}-halo`,
         subject,
+        position,
         color,
         visible: isVisible,
         progress: pulseProgress,
@@ -560,7 +596,8 @@ export function createBhoteKoshiLocatorLayer({
         },
       });
     }
-    const presentation = () => anchoredCalloutPresentation(now() - visibleAt);
+    const presentation = () =>
+      anchoredCalloutPresentation(revealNow() - visibleAt);
     if (subject === INCIDENT) {
       queueOverlayEntry({
         id: 'bhote-koshi-incident-callout',
@@ -636,20 +673,84 @@ export function createBhoteKoshiLocatorLayer({
     }
   }
 
+  function haloInView({ position }) {
+    const query = findQuery(_viewer);
+    const canvas = canvasOf(_viewer);
+    if (!query || !canvas) return true;
+    if (query.isOccluded?.(position)) return false;
+    const p = query.project(position);
+    return (
+      p &&
+      p.x >= 0 &&
+      p.y >= 0 &&
+      p.x <= canvas.clientWidth &&
+      p.y <= canvas.clientHeight
+    );
+  }
+
   function startCalloutAnimation() {
-    const generation = _generation;
-    const pulseFrame = () => {
-      if (!_enabled || generation !== _generation) return;
-      if (_placeRevealMoving && now() >= _placeRevealSettledAt) {
-        _placeRevealMoving = false;
-        _placeRevealSettledAt = Number.POSITIVE_INFINITY;
-        publishOverlayEntries();
+    if (!_halos.length && !_revealUntil) return;
+    let last = -Infinity;
+    function pulseFrame() {
+      if (_wakeAnimation !== wake) return;
+      _calloutPulseFrame = null;
+      if (globalThis.document?.hidden) return;
+      const time = now();
+      if (time - last < 1000 / 30 && !motion?.matches) {
+        _calloutPulseFrame = scheduleFrame(pulseFrame);
+        return;
       }
-      syncDrawn();
-      requestRender('bhote-koshi-locator-callout-pulse');
-      _calloutPulseFrame = scheduleFrame(pulseFrame);
+      last = time;
+      // Reduced motion still needs the final line, fill and label state.
+      if (motion?.matches) _settledAt = Math.max(_settledAt, _revealUntil);
+      else if (_halos.length && !_halos.some(haloInView)) return;
+      const revealing = _revealUntil > 0;
+      if (revealing && revealNow() >= _revealUntil) {
+        _revealUntil = 0;
+        if (_placeRevealMoving) {
+          _placeRevealMoving = false;
+          publishOverlayEntries();
+        }
+      }
+      if (syncDrawn() || revealing)
+        requestRender('bhote-koshi-locator-callout-pulse');
+      if (!motion?.matches && (_halos.length || _revealUntil))
+        _calloutPulseFrame = scheduleFrame(pulseFrame);
+    }
+    function wake() {
+      if (_calloutPulseFrame !== null || globalThis.document?.hidden) return;
+      if (motion?.matches) {
+        if (_revealUntil) pulseFrame();
+        return;
+      }
+      if (
+        _presentation === BHOTE_KOSHI_TRIGGER_RECORD_PRESENTATION &&
+        !Number.isFinite(_triggerCalloutStartedAt)
+      )
+        return;
+      if (_halos.length ? _halos.some(haloInView) : _revealUntil)
+        _calloutPulseFrame = scheduleFrame(pulseFrame);
+    }
+    function refresh() {
+      if (_calloutPulseFrame !== null) cancelFrame(_calloutPulseFrame);
+      _calloutPulseFrame = null;
+      if (motion?.matches) pulseFrame();
+      else wake();
+    }
+    // A camera move draws a frame of its own. Use it to wake a culled
+    // presentation, without polling the camera while the globe rests.
+    _wakeAnimation = wake;
+    const off = _halos.length
+      ? findFrame(_viewer)?.on('postRender', wake)
+      : null;
+    globalThis.document?.addEventListener?.('visibilitychange', refresh);
+    motion?.addEventListener?.('change', refresh);
+    _removeWake = () => {
+      off?.();
+      globalThis.document?.removeEventListener?.('visibilitychange', refresh);
+      motion?.removeEventListener?.('change', refresh);
     };
-    _calloutPulseFrame = scheduleFrame(pulseFrame);
+    wake();
   }
 
   function addIncidentCallout(sequenceStartedAt, visibleAfterMs = 0) {
@@ -667,7 +768,7 @@ export function createBhoteKoshiLocatorLayer({
     );
     const isVisible = () => now() >= _triggerCalloutStartedAt;
     const presentation = () =>
-      anchoredCalloutPresentation(now() - _triggerCalloutStartedAt);
+      anchoredCalloutPresentation(revealNow() - _triggerCalloutStartedAt);
     const pulseProgress = () => {
       if (!isVisible()) return 0;
       return (
@@ -678,6 +779,7 @@ export function createBhoteKoshiLocatorLayer({
     addHalo({
       id: 'bhote-koshi-trigger-record-halo',
       subject: TRIGGER_RECORD,
+      position,
       color: INCIDENT_ACCENT,
       visible: isVisible,
       progress: pulseProgress,
@@ -750,6 +852,8 @@ export function createBhoteKoshiLocatorLayer({
     _removeTriggerMoveStart = null;
     _removeTriggerMoveEnd = null;
     _triggerCalloutStartedAt = now();
+    _revealUntil = _triggerCalloutStartedAt + CALLOUT_REVEAL_DURATION_MS;
+    _wakeAnimation?.();
     requestRender('bhote-koshi-trigger-record-reveal');
     const port = findCamera(_viewer);
     if (!port) return;
@@ -813,6 +917,7 @@ export function createBhoteKoshiLocatorLayer({
   function armTriggerApproach() {
     if (!_approachEnabled) {
       _triggerCalloutStartedAt = now();
+      _revealUntil = _triggerCalloutStartedAt + CALLOUT_REVEAL_DURATION_MS;
       return;
     }
     const attempt = { phase: 'armed' };
@@ -853,8 +958,9 @@ export function createBhoteKoshiLocatorLayer({
         sequenceStartedAt +
         CITY_CALLOUT_START_DELAY_MS +
         index * CITY_CALLOUT_STAGGER_MS;
+      _revealUntil = Math.max(_revealUntil, visibleAt + CITY_CALLOUT_REVEAL_MS);
       const progress = () =>
-        smoothstep(0, 1, (now() - visibleAt) / CITY_CALLOUT_REVEAL_MS);
+        smoothstep(0, 1, (revealNow() - visibleAt) / CITY_CALLOUT_REVEAL_MS);
       const labelOnLeft = city.placement === 'left';
       const labelLower = city.placement === 'right-lower';
       const position = fromDegrees(city.lon, city.lat, city.heightM);
@@ -903,7 +1009,7 @@ export function createBhoteKoshiLocatorLayer({
         PLACE_CALLOUT_START_DELAY_MS +
         index * PLACE_CALLOUT_STAGGER_MS;
       const progress = () =>
-        smoothstep(0, 1, (now() - visibleAt) / PLACE_CALLOUT_REVEAL_MS);
+        smoothstep(0, 1, (revealNow() - visibleAt) / PLACE_CALLOUT_REVEAL_MS);
       const labelOnLeft = place.placement === 'left';
       const labelLower = place.placement === 'right-lower';
       const position = fromDegrees(place.lon, place.lat, place.heightM);
@@ -937,6 +1043,7 @@ export function createBhoteKoshiLocatorLayer({
         addHalo({
           id: `bhote-koshi-place-${place.id}-halo`,
           subject: place,
+          position,
           color: INCIDENT_ACCENT,
           visible: pulseIsActive,
           progress: pulseProgress,
@@ -995,8 +1102,9 @@ export function createBhoteKoshiLocatorLayer({
       positions,
       widthPx: 3.5,
       color: hexColor(BORDER_ACCENT, 0.96),
-      progress: () => (now() - drawStartedAt) / FLOOD_PATH_DRAW_DURATION_MS,
-      visible: () => now() >= drawStartedAt,
+      progress: () =>
+        (revealNow() - drawStartedAt) / FLOOD_PATH_DRAW_DURATION_MS,
+      visible: () => revealNow() >= drawStartedAt,
     });
   }
 
@@ -1005,9 +1113,10 @@ export function createBhoteKoshiLocatorLayer({
     if (closed.length < 4) return false;
     const positions = closed.map(([lon, lat]) => fromDegrees(lon, lat));
     const drawStartedAt = sequenceStartedAt + BORDER_START_DELAY_MS;
-    const progress = () => (now() - drawStartedAt) / BORDER_DRAW_DURATION_MS;
+    const progress = () =>
+      (revealNow() - drawStartedAt) / BORDER_DRAW_DURATION_MS;
     _fill = {
-      visible: () => now() >= drawStartedAt,
+      visible: () => revealNow() >= drawStartedAt,
       item: {
         id: 'nepal-border-fill',
         geometry: {
@@ -1050,7 +1159,7 @@ export function createBhoteKoshiLocatorLayer({
         places: INCIDENT_OVERVIEW_PLACES,
       });
       _placeRevealMoving = true;
-      _placeRevealSettledAt =
+      _revealUntil =
         sequenceStartedAt +
         PLACE_CALLOUT_START_DELAY_MS +
         (INCIDENT_OVERVIEW_PLACES.length - 1) * PLACE_CALLOUT_STAGGER_MS +
@@ -1062,6 +1171,10 @@ export function createBhoteKoshiLocatorLayer({
         PLACE_CALLOUT_START_DELAY_MS -
         (INCIDENT_OVERVIEW_PLACES.length - 1) * PLACE_CALLOUT_STAGGER_MS -
         PLACE_CALLOUT_REVEAL_MS;
+      _revealUntil =
+        sequenceStartedAt +
+        FLOOD_PATH_START_DELAY_MS +
+        FLOOD_PATH_DRAW_DURATION_MS;
       addIncidentFloodPath(sequenceStartedAt);
       addIncidentPlaceCallouts(settledPlacesAt);
     } else if (_presentation === BHOTE_KOSHI_PATH_OVERVIEW_PRESENTATION) {

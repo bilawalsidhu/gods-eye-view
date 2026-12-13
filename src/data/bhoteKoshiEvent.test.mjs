@@ -2862,7 +2862,9 @@ test('every sourced shot grows its tail with its head, keeps its own card, and c
       assert.equal(surge.show, false);
       layer.setParams(params(id, true));
       const sampleCount = heightSamples;
-      assert.ok(sampleCount > 0, 'surface heights are sampled while preparing the shot');
+      if (SOURCE_PATH_BEAT_IDS.slice(0, 2).includes(id))
+        assert.equal(sampleCount, 0, 'upper-valley shots start on the source profile');
+      else assert.ok(sampleCount > 0, 'downstream surface heights are sampled while preparing the shot');
       let previousLength = 0;
       for (const elapsed of [400, 1800, 4000]) {
         advance(elapsed);
@@ -3392,4 +3394,75 @@ test('a refused YouTube gets no evidence poster requests until it is allowed', a
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;
   }
+});
+
+test('Second Landslide draws immediately, budgets unique samples and revokes stale batches', async (t) => {
+  const keys = ['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
+  const original = Object.fromEntries(keys.map((key) => [key, globalThis[key]]));
+  t.after(() => Object.assign(globalThis, original));
+  installEventDom();
+  globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
+  const frames = new Set();
+  globalThis.requestAnimationFrame = (cb) => { frames.add(cb); return cb; };
+  globalThis.cancelAnimationFrame = (cb) => frames.delete(cb);
+  const samples = [];
+  const viewer = eventViewer(0.37, {
+    query: { sampleHeightNow({ lon, lat }) { samples.push([lon, lat]); return 1500; } },
+  });
+  const requests = [];
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async () => null,
+    mediaLoader: async () => { throw Object.assign(new Error(), { name: 'AbortError' }); },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request: (reason) => requests.push(reason), hold() {}, release() {} },
+  });
+  let generation = 1;
+  layer.attachMapStackController({ getActiveId: () => 'photoreal', getSwitchGeneration: () => generation });
+  const shot = (beatId = 'second-landslide') => layer.setParams({
+    presentation: 'scene-beat', sceneSurface: 'evidence-beat', beatId,
+    sceneControls: { evidencePath: 'source', evidencePathHistory: true },
+  });
+  shot();
+  await layer.enable(viewer, { origin: 'scene' });
+  const flood = viewer._test.floodView('bhote-koshi-flood-core');
+  assert.equal(flood.positions.length, 105);
+  assert.equal(samples.length, 0, 'no synchronous reads at entry');
+  assert.ok(Cesium.Cartographic.fromCartesian(flood.positions[0]).height > 2000);
+  requests.length = 0;
+  let batches = 0;
+  while (frames.size) {
+    const before = samples.length;
+    const [frame] = frames;
+    frames.delete(frame);
+    frame();
+    assert.ok(samples.length > before && samples.length - before <= 6);
+    batches++;
+  }
+  assert.equal(batches, 18);
+  assert.equal(new Set(samples.map(String)).size, 105);
+  assert.equal(samples.length, 105);
+  assert.ok(Math.abs(Cesium.Cartographic.fromCartesian(flood.positions[0]).height - 1508) < 0.01);
+  assert.deepEqual(requests, ['bhote-koshi-path-refined']);
+  shot('debris-dammed-lake');
+  shot();
+  assert.equal(frames.size, 0, 'a cached replay needs no work');
+  generation++;
+  shot();
+  const [oldSurface] = frames;
+  generation++;
+  frames.delete(oldSurface);
+  oldSurface();
+  assert.equal(frames.size, 0);
+  shot();
+  const [oldShot] = frames;
+  shot('debris-dammed-lake');
+  assert.ok(!frames.has(oldShot));
+  oldShot();
+  const [disabled] = frames;
+  await layer.disable();
+  disabled();
+  assert.equal(frames.size, 0);
+  assert.equal(samples.length, 105, 'revoked callbacks do no reads');
 });

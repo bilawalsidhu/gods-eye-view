@@ -135,3 +135,63 @@ test('model readiness waits for a rendered frame after the mesh is ready', async
     preview.destroy();
   }
 });
+
+test('an active route rests after fly-in, drawing once per move or resize', async (t) => {
+  const { cesiumCardPreviews } = await import('./cardPreviews.js');
+  const { matchMedia, ResizeObserver } = globalThis;
+  let resize;
+  globalThis.matchMedia = () => ({ matches: false });
+  globalThis.ResizeObserver = class {
+    constructor(cb) { resize = cb; }
+    observe() {}
+    disconnect() { resize = null; }
+  };
+  t.after(() => Object.assign(globalThis, { matchMedia, ResizeObserver }));
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const host = { tilesLoadedOnFirstFrame: true };
+  const preview = cesiumCardPreviews.route(host, { from, to, at: to });
+  await new Promise((resolve) => setImmediate(resolve));
+  const { widget } = host;
+  widget.tick();
+  assert.ok(widget.useDefaultRenderLoop, 'still flying');
+  now = 1700;
+  widget.tick();
+  const before = widget.renders;
+  for (let i = 0; i < 600; i++) widget.tick();
+  assert.equal(widget.renders, before);
+  preview.update({ from, to, at: { lat: 50, lon: -40 } });
+  assert.equal(widget.renders, before + 1);
+  resize();
+  widget.tick();
+  assert.equal(widget.renders, before + 2);
+  preview.destroy();
+  assert.equal(resize, null);
+});
+
+test('a reduced-motion model rests after its first ready frame', async (t) => {
+  const { Cartesian3, Event, Model } = await import('cesium');
+  const { cesiumCardPreviews } = await import('./cardPreviews.js');
+  const mesh = {
+    readyEvent: new Event(),
+    boundingSphere: { center: Cartesian3.ZERO, radius: 1 },
+  };
+  t.mock.method(Model, 'fromGltfAsync', async () => mesh);
+  const media = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => { globalThis.matchMedia = media; });
+  const host = {};
+  const preview = cesiumCardPreviews.model(host, { gltf: new Uint8Array() });
+  t.after(() => preview.destroy());
+  const { widget } = host;
+  widget.scene.primitives = { add: (m) => m };
+  await new Promise((resolve) => setImmediate(resolve));
+  mesh.readyEvent.raiseEvent();
+  assert.equal(widget.renders, 1);
+  for (let i = 0; i < 600; i++) widget.tick();
+  assert.equal(widget.renders, 1);
+  preview.setActive(false);
+  preview.setActive(true);
+  widget.tick();
+  assert.equal(widget.renders, 2);
+});

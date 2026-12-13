@@ -536,17 +536,39 @@ test('a media card stays between the panels when right-to-left swaps their sides
   assert.ok(left + 392 <= 1040 - 18, `card at ${left}px lands on the scene panel`);
 });
 
-test('a shown card follows its anchor through the renderer ports', () => {
+test('a shown card follows its anchor through the renderer ports without idle layout or DOM writes', (t) => {
   const listeners = new Set();
   const container = document.body.appendChild(document.createElement('div'));
   const viewer = { container, canvas: { getBoundingClientRect: () => ({ left: 500, top: 500 }) } };
   let pose = { position: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 0, z: 0 } };
   const projected = [];
+  let x = 300;
+  let left = 10;
+  let reads = 0;
+  const panels = ['command-dock', 'scene-panel', 'right-context-rail'].map((id) => {
+    const panel = document.body.appendChild(document.createElement('div'));
+    panel.id = id;
+    panel.getBoundingClientRect = () => { reads++; return { width: 0, height: 0 }; };
+    t.after(() => panel.remove());
+    return panel;
+  });
+  let resize;
+  const observed = new Set();
+  const globalRef = {
+    ResizeObserver: class {
+      constructor(cb) { resize = cb; }
+      observe(el) {
+        assert.ok(!observed.has(el), 'resize does not re-register observers');
+        observed.add(el);
+      }
+      disconnect() { observed.clear(); }
+    },
+  };
   // The renderer's canvas, not the viewer's, places the card.
   const unbind = bindRenderer(viewer, {
-    canvas: { getBoundingClientRect: () => ({ left: 10, top: 5 }) },
+    canvas: { getBoundingClientRect: () => { reads++; return { left, top: 5 }; } },
     camera: { pose: () => pose },
-    query: { project: (p) => { projected.push(p); return { x: 300, y: 200 }; } },
+    query: { project: (p) => { projected.push(p); return { x, y: 200 }; } },
     frame: {
       on(phase, cb) {
         const entry = [phase, cb];
@@ -555,7 +577,7 @@ test('a shown card follows its anchor through the renderer ports', () => {
       },
     },
   });
-  const media = createBhoteKoshiEmbeddedMedia({ viewer, documentRef: document, globalRef: {} });
+  const media = createBhoteKoshiEmbeddedMedia({ viewer, documentRef: document, globalRef });
   const root = container.firstElementChild;
   root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 });
   assert.deepEqual([...listeners].map(([phase]) => phase), ['postRender']);
@@ -567,11 +589,36 @@ test('a shown card follows its anchor through the renderer ports', () => {
   assert.equal(card.style.left, `${300 + 10 + 42}px`);
   // The leader runs from the anchor to the card's near edge.
   assert.equal(card.querySelector('path').getAttribute('d'), `M ${300 + 10 - 352} ${200 + 5 - parseFloat(card.style.top)} L 0 ${Math.max(16, Math.min(360 - 16, 200 + 5 - parseFloat(card.style.top)))}`);
+  assert.ok(observed.has(root) && observed.has(card));
+  assert.ok(panels.every((panel) => observed.has(panel)));
+  for (const key of ['offsetWidth', 'offsetHeight'])
+    Object.defineProperty(card, key, { get() { reads++; return 0; } });
+  const rect = t.mock.method(root, 'getBoundingClientRect');
+  const query = t.mock.method(document, 'querySelector');
+  const writes = t.mock.method(card.querySelector('path'), 'setAttribute');
+  const before = reads;
+  const frame = () => { for (const [, cb] of listeners) cb(); };
+  for (let i = 0; i < 600; i++) frame();
+  assert.equal(writes.mock.callCount(), 0);
+  x += 20;
+  frame();
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(rect.mock.callCount(), 0);
+  assert.equal(query.mock.callCount(), 0);
+  assert.equal(reads, before);
+  left = 30;
+  resize();
+  frame();
+  assert.equal(card.style.left, '392px');
+  assert.equal(writes.mock.callCount(), 2);
+  assert.equal(rect.mock.callCount(), 1);
+  assert.equal(query.mock.callCount(), 3);
   // Behind the eye: hidden on the next drawn frame.
   pose = { ...pose, direction: { x: -1, y: 0, z: 0 } };
   for (const [, cb] of listeners) cb();
   assert.equal(card.hidden, true);
   media.destroy();
+  assert.equal(observed.size, 0);
   assert.equal(listeners.size, 0);
   unbind();
 });

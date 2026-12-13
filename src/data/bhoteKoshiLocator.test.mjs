@@ -1135,3 +1135,113 @@ test('a click on the locator callout runs its action', async () => {
   await layer.disable();
   assert.equal(onClick, null, 'disable removes the click handler');
 });
+
+test('overview never schedules a frame and flood path stops on its final reveal', async () => {
+  const viewer = viewerFixture();
+  let time = 0;
+  let requests = 0;
+  const frames = new Set();
+  const layer = createBhoteKoshiLocatorLayer({
+    boundaryResolver: async () => null,
+    overlayHost: overlayHostFixture(),
+    now: () => time,
+    requestRender: () => requests++,
+    scheduleFrame(cb) { frames.add(cb); return cb; },
+    cancelFrame: (cb) => frames.delete(cb),
+  });
+  const tick = () => {
+    for (const cb of [...frames]) {
+      frames.delete(cb);
+      cb();
+    }
+  };
+  layer.setParams({ presentation: BHOTE_KOSHI_PATH_OVERVIEW_PRESENTATION });
+  await layer.enable(viewer);
+  assert.equal(frames.size, 0);
+  layer.setParams({ presentation: BHOTE_KOSHI_FLOOD_PATH_PRESENTATION });
+  time = 4250;
+  tick();
+  assert.equal(viewer._test.item('bhote-koshi-flood-path').revealFraction, 1);
+  const settled = requests;
+  for (let i = 0; i < 600; i++) {
+    time += 1000 / 60;
+    tick();
+  }
+  assert.equal(requests, settled);
+  assert.equal(frames.size, 0);
+  await layer.destroy();
+});
+
+test('locator pulses are paced and sleep while culled, hidden or motion-reduced', async (t) => {
+  const { document, matchMedia } = globalThis;
+  const motion = Object.assign(new EventTarget(), { matches: false });
+  globalThis.matchMedia = () => motion;
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+  t.after(() => Object.assign(globalThis, { document, matchMedia }));
+  let x = 20;
+  let occluded = false;
+  let postRender;
+  const viewer = {};
+  const draw = fakeDrawPort();
+  t.after(bindRenderer(viewer, {
+    draw,
+    canvas: { clientWidth: 100, clientHeight: 100 },
+    query: { project: () => ({ x, y: 20 }), isOccluded: () => occluded },
+    frame: { on(phase, cb) {
+      assert.equal(phase, 'postRender');
+      postRender = cb;
+      return () => { postRender = null; };
+    } },
+  }));
+  let time = 0;
+  let requests = 0;
+  let queued = null;
+  const layer = createBhoteKoshiLocatorLayer({
+    boundaryResolver: async () => null,
+    overlayHost: overlayHostFixture(),
+    now: () => time,
+    requestRender: () => requests++,
+    scheduleFrame(cb) { assert.equal(queued, null); queued = cb; return cb; },
+    cancelFrame() { queued = null; },
+  });
+  const tick = () => {
+    const cb = queued;
+    queued = null;
+    cb?.();
+  };
+  layer.setParams({ presentation: NEPAL_CONTEXT_PRESENTATION });
+  await layer.enable(viewer);
+  requests = 0;
+  for (time = 0; time < 1000; time += 5) tick();
+  assert.ok(requests > 0 && requests <= 30);
+  time = 2000;
+  tick();
+  const before = requests;
+  x = -50;
+  time += 50;
+  tick();
+  assert.equal(queued, null);
+  x = 20;
+  occluded = true;
+  postRender();
+  assert.equal(queued, null);
+  assert.equal(requests, before);
+  occluded = false;
+  postRender();
+  assert.ok(queued);
+  globalThis.document.hidden = true;
+  globalThis.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(queued, null);
+  globalThis.document.hidden = false;
+  globalThis.document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(queued);
+  motion.matches = true;
+  motion.dispatchEvent(new Event('change'));
+  assert.equal(queued, null);
+  layer.setParams({ presentation: BHOTE_KOSHI_FLOOD_PATH_PRESENTATION });
+  assert.equal(queued, null);
+  const lines = [...draw.sets.values()].find((set) => set.kind === 'lines');
+  assert.equal(lines.items.get('bhote-koshi-flood-path').revealFraction, 1);
+  await layer.destroy();
+  assert.equal(postRender, null);
+});

@@ -667,11 +667,8 @@ test(
 
 // ── Renderer-throw rollback: no phantom mark, no permanent governor hold ──────
 //
-// The engine holds continuous render for exactly as long as a mark is live
-// (annotations.size > 0). A renderer/WebGL throw that leaves an entry in the
-// map therefore leaks a hold that NOTHING releases short of an explicit clear —
-// the idle governor is defeated for the rest of the session. Both the fresh and
-// the duplicate-replacement paths must roll back.
+// A renderer failure during fade-in must roll back the unfinished mark
+// and its animation hold, on both fresh and duplicate-replacement paths.
 
 function throwingRendererHarness() {
   const calls = { add: 0, remove: 0 };
@@ -1234,7 +1231,7 @@ test('duplicate-replacement: a renderer throw leaves no phantom mark and no leak
   assert.equal(engine.list().length, 1);
   assert.ok(
     getRenderGovernorDiagnostics().holds.includes('annotations'),
-    'a live mark must hold continuous render',
+    'a fading mark must hold continuous render',
   );
 
   // Same place, same caption, NEW colour → the duplicate-REPLACEMENT branch,
@@ -2311,7 +2308,7 @@ test('hand-drawn marks: with every mark hidden the scene idles, and showing one 
   const [first, second] = engine.list();
   const held = () =>
     getRenderGovernorDiagnostics().holds.includes('annotations');
-  assert.ok(held(), 'visible marks keep the scene drawing');
+  assert.ok(held(), 'visible marks keep the scene drawing during fade-in');
   engine.setHidden(first.id, true);
   assert.ok(held(), 'one visible mark is enough');
   const before = renders;
@@ -2702,4 +2699,53 @@ test('clear can keep marks: the kept ones stay selected, and undo restores only 
   assert.equal(engine.count(), 0, 'with no keep, the whole board goes');
   assert.equal(engine.getSelectedId(), null);
   assert.equal(engine.undoCount(), 2);
+});
+
+test('settled static marks and reduced-motion routes release the animation hold', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const original = globalThis.window;
+  let reduced = false;
+  globalThis.window = { matchMedia: () => ({ matches: reduced }) };
+  t.after(() => { globalThis.window = original; });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const frames = [];
+  globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+  const scene = { requestRender() {} };
+  installRenderGovernor(framePortFor(scene));
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer, placeSearch: {} });
+  const path = [[1, 1], [2, 2]];
+  const route = (n) => ({
+    type: 'route',
+    points: [n, n + 1].map((x) => ({ latitude: x, longitude: x })),
+  });
+  const settle = () => {
+    now += 500;
+    for (const cb of frames.splice(0)) cb();
+    assert.equal(frames.length, 0);
+  };
+  const result = await engine.annotate([
+    { type: 'pin', latitude: 3, longitude: 3 },
+    { type: 'label', label: 'Static', latitude: 4, longitude: 4 },
+    { type: 'area', manual: true, ring: [...path, [1, 2]] },
+    { type: 'route', manual: true, path },
+  ], { persist: true });
+  assert.equal(result.drawn, 4);
+  settle();
+  assert.equal(scene.requestRenderMode, true, 'static marks need no frames');
+  reduced = true;
+  const still = await engine.annotate([route(5)], { persist: true });
+  assert.equal(still.drawn, 1);
+  settle();
+  assert.equal(scene.requestRenderMode, true);
+  engine.clear();
+  reduced = false;
+  await engine.annotate([route(7)], { persist: true });
+  settle();
+  assert.equal(scene.requestRenderMode, false, 'a visible flowing route still animates');
+  engine.clear();
+  assert.equal(scene.requestRenderMode, true);
 });

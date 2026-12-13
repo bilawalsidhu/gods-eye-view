@@ -57,20 +57,12 @@ function createWidget(container, options) {
   return widget;
 }
 
-/**
- * Stops a hidden widget's render loop once `ready()` says it has something
- * to rest on; shown again, it draws once at once.
- */
-function renderLoopSwitch(widget, ready = () => true) {
+/** Keep drawing until ready, then only while the visible preview animates. */
+function renderLoopSwitch(widget, shouldRun = (active) => active) {
   let active = true;
   const sync = () => {
     if (widget.isDestroyed()) return;
-    const run = active || !ready();
-    if (run && !widget.useDefaultRenderLoop) {
-      widget.resize();
-      widget.render();
-    }
-    widget.useDefaultRenderLoop = run;
+    widget.useDefaultRenderLoop = shouldRun(active);
   };
   return {
     get active() {
@@ -83,10 +75,22 @@ function renderLoopSwitch(widget, ready = () => true) {
       widget.render();
     },
     set(next) {
+      const resume = next && !active;
       active = Boolean(next);
+      if (resume) this.drawOnce();
       sync();
     },
   };
+}
+
+/** A resting widget no longer checks its container size each frame. */
+function observeSize(container, loop, visible) {
+  if (!globalThis.ResizeObserver) return null;
+  const observer = new ResizeObserver(() => {
+    if (visible()) loop.drawOnce();
+  });
+  observer.observe(container);
+  return observer;
 }
 
 const reducedMotion = () =>
@@ -170,6 +174,7 @@ function modelPreview(
   let loaded = false;
   let still = reducedMotion();
   let removeTick = null;
+  let resize = null;
   let loop = null;
   const fail = () => {
     if (!widget) return;
@@ -191,7 +196,8 @@ function modelPreview(
       ),
       intensity: 2.4,
     });
-    loop = renderLoopSwitch(widget, () => loaded);
+    loop = renderLoopSwitch(widget, (active) => !loaded || (active && !still));
+    resize = observeSize(container, loop, () => loop.active);
   } catch {
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
@@ -309,6 +315,7 @@ function modelPreview(
     },
     update() {},
     destroy() {
+      resize?.disconnect();
       removeTick?.();
       removeTick = null;
       const gone = widget;
@@ -476,6 +483,7 @@ function routePreview(
   let widget = null;
   let loop = null;
   let shown = true;
+  let resize = null;
   let { from, to } = route;
   let plane = null;
   let flownLine = null;
@@ -632,16 +640,17 @@ function routePreview(
     scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1820');
     scene.globe.showGroundAtmosphere = false;
     scene.globe.enableLighting = false;
-    // While paused and visible, keep drawing until the bundled imagery is in.
+    // Once framed, only a fly-in or pending tiles need another frame.
     loop = renderLoopSwitch(
       widget,
-      () => !shown || (framed && !flyingIn && scene.globe.tilesLoaded),
+      () => shown && (!framed || flyingIn || !scene.globe.tilesLoaded),
     );
+    resize = observeSize(container, loop, () => shown);
     scene.postRender.addEventListener(() => {
       const firstFrame = !framed && aheadLine;
       framed = true;
       if (firstFrame) onReady();
-      if (widget?.useDefaultRenderLoop) loop.sync();
+      if (widget) loop.sync();
     });
   } catch {
     onFailed();
@@ -695,6 +704,7 @@ function routePreview(
       if (shown) loop.drawOnce();
     },
     destroy() {
+      resize?.disconnect();
       removeGrow?.();
       removeGrow = null;
       const gone = widget;

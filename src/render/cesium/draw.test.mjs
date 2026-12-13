@@ -7403,7 +7403,7 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
     };
     const { draw, frame } = drawOver(scene);
     const set = draw.lines({ id: 'draped-flow' });
-    set.set([
+    const lines = [
       {
         id: 'route',
         positions: [
@@ -7420,10 +7420,15 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
           speed: 1,
         },
       },
-    ]);
+    ];
+    set.set(lines);
     asked = 0;
     frame();
     assert.ok(asked > 0, 'it flows on in the frames that follow');
+    set.set([{ ...lines[0], style: { ...lines[0].style, speed: 0 } }]);
+    asked = 0;
+    for (let i = 0; i < 600; i++) frame();
+    assert.equal(asked, 0, 'zero-speed flow does not request another frame');
     set.dispose();
   }));
 

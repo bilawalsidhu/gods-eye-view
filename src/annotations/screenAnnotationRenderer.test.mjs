@@ -1126,3 +1126,22 @@ test('a height kept over a far loaded view is asked again once the ground next f
   assert.equal(drawnHeight(), 4300, 'a miss keeps the height found before');
   renderer.destroy();
 });
+
+test('idle board projections neither stringify nor republish the board', (t) => {
+  const store = samplingBoard(t);
+  const pixel = { x: 100, y: 120 };
+  projectTo(t, pixel);
+  const postRender = new Cesium.Event();
+  const renderer = samplingRenderer(store, sceneFor(cameraOver(0, 0), { postRender }));
+  t.after(() => renderer.destroy());
+  renderer.add({ id: 'pin', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Static' });
+  postRender.raiseEvent();
+  const before = store.board;
+  const stringify = t.mock.method(JSON, 'stringify');
+  for (let i = 0; i < 600; i++) postRender.raiseEvent();
+  assert.equal(stringify.mock.calls.filter(({ arguments: [value] }) => value?.marks).length, 0);
+  assert.equal(store.board, before);
+  pixel.x += 50;
+  postRender.raiseEvent();
+  assert.notEqual(store.board, before, 'camera motion still moves the pin');
+});

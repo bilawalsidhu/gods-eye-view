@@ -149,7 +149,6 @@ export function createScreenAnnotationRenderer(
   const byKey = new Map(); // key -> record, live or fading
   const timers = new Set();
   const owner = {};
-  let published = '';
   // Only the renderer whose board the store shows may change or remove it.
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
@@ -925,11 +924,7 @@ export function createScreenAnnotationRenderer(
   function publish({ force = false } = {}) {
     if (!shown()) return;
     const board = boardView();
-    const signature = JSON.stringify(board, (name, value) =>
-      name === 'owner' ? undefined : value,
-    );
-    if (!force && signature === published) return;
-    published = signature;
+    if (!force && sameView(board, store.board)) return;
     store.publish(board);
   }
 
@@ -1046,6 +1041,18 @@ export function createScreenAnnotationRenderer(
  */
 function svgPart(tag, attrs) {
   return { tag, attrs, set: {}, display: '' };
+}
+
+// Board snapshots contain only plain records and arrays. Shared values
+// (owner, theme, fading marks) compare by identity without walking them.
+function sameView(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys)
+    if (!Object.hasOwn(b, key) || !sameView(a[key], b[key])) return false;
+  return true;
 }
 
 /** A mark's parts in document order, as the view renders them. */

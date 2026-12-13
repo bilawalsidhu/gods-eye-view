@@ -70,6 +70,38 @@ import {
 import { entityRecord, readEntityRecord } from '../data/entityRecords.js';
 import { overlayHost } from './layers/overlayHost.js';
 
+/** Dead reckoning advances at the live edge and during playback. A fixed
+ * cursor only needs a new frame when it jumps or the follow target changes. */
+export function installTrackingRender(viewer, clock = worldClock) {
+  let held = false;
+  let jumps = clock.getState().jumps;
+  function sync(state, targetChanged = false) {
+    const tracking = Boolean(followedOf(viewer));
+    const moving = tracking && (state.live || state.playing);
+    if (moving !== held) {
+      held = moving;
+      if (held)
+        holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+      else releaseContinuousRender('tracked-entity');
+    } else if (
+      tracking &&
+      !moving &&
+      (targetChanged || state.jumps !== jumps)
+    ) {
+      governorRequestRender('tracked-entity');
+    }
+    jumps = state.jumps;
+  }
+  const offFollow = onFollowChanged(viewer, () => sync(clock.getState(), true));
+  const offClock = clock.subscribe(sync);
+  sync(clock.getState(), true);
+  return () => {
+    offClock();
+    offFollow();
+    releaseContinuousRender('tracked-entity');
+  };
+}
+
 /**
  * Attach scene tools, rendering listeners and the application debug handle.
  * `scene` is what `createApplicationScene` returns; its `trimStaleCommands`
@@ -468,13 +500,7 @@ export function createApplicationTools({
   installScopeMask(viewer);
   defer(() => destroyScopeMask());
 
-  // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation.
-  const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed)
-      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
-    else releaseContinuousRender('tracked-entity');
-  });
+  defer(installTrackingRender(viewer));
 
   // Hidden-state suspension: when the window/tab is hidden, stop the default
   // render loop outright — a hidden canvas repaints for nobody, and browser
@@ -496,10 +522,6 @@ export function createApplicationTools({
   defer(() =>
     document.removeEventListener('visibilitychange', syncVisibilitySuspension),
   );
-  defer(() => {
-    removeTrackingListener();
-    releaseContinuousRender('tracked-entity');
-  });
   // Apply the CURRENT state too — bootstrap can complete while the tab is
   // already hidden, and waiting for the next transition would leave the
   // loop burning behind a hidden tab.

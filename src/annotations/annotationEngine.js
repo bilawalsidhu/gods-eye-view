@@ -228,14 +228,20 @@ export function createAnnotationEngine({
     if (c._retain <= 0) activeControllers.delete(c);
   }
 
-  // World annotations carry persistent per-frame scene animation (pulsing
-  // live colors, camera-scaled rings, route-flow uniforms in the renderer),
-  // so the scene must render continuously while any mark exists. (perf wave 2)
-  // Only a mark someone can see needs every frame drawn: a board of marks
-  // hidden from Draw's list lets the scene idle.
+  // The world renderer animates directional routes. Manual strokes, SVG
+  // marks and draped areas can rest between alpha transitions.
   function syncAnnotationHold() {
-    const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
+    const animated = [...annotations.values()].some(
+      (anno) =>
+        !anno.hidden &&
+        (anno.alpha < 1 ||
+          (anno.type === 'route' &&
+            !anno.manual &&
+            anno.path?.length >= 2 &&
+            !globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)')
+              ?.matches)),
+    );
+    if (animated) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
   }
 

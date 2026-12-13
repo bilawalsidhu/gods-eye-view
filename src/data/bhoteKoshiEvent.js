@@ -1045,6 +1045,9 @@ export function createBhoteKoshiEventLayer({
   let _terrainPositions = [];
   let _sourceShotPaths = new Map();
   let _scenePathPositionCache = new Map();
+  const _upperValleyHeights = new Map();
+  let _upperValleySurface = null;
+  let _refineFrame = null;
   let _scenePathPositions = [];
   let _scenePathBeatId = null;
   let _scenePathStartProgress = 0;
@@ -1656,23 +1659,101 @@ export function createBhoteKoshiEventLayer({
     );
   }
 
+  function samplePathHeight(point) {
+    const heights = heightsOf(_viewer);
+    return heights.now(point) ?? heights.now(point, { against: 'terrain' });
+  }
+
+  function cancelRefinement() {
+    if (_refineFrame !== null) cancelAnimationFrame(_refineFrame);
+    _refineFrame = null;
+  }
+
+  function pathSurface() {
+    return `${_mapStackController?.getActiveId?.()}:${_mapStackController?.getSwitchGeneration?.()}:${wantsTerrainComparison()}`;
+  }
+
+  // The upper valley has over a hundred vertices. Draw the source profile
+  // immediately, then replace it atomically after bounded depth reads.
+  function prepareUpperValley(targetBeatId, surface) {
+    const [lake, landslide] = SOURCE_PATH_BEAT_IDS;
+    // Join before sampling: the lake endpoint starts the landslide reach.
+    const points =
+      sceneUsesCumulativePath() && targetBeatId === landslide
+        ? [...(_sourceShotPaths.get(lake) || [])]
+        : [];
+    const start = Math.max(0, points.length - 1);
+    appendPathSegment(points, _sourceShotPaths.get(targetBeatId) || []);
+    _scenePathStartProgress = sceneUsesPathHistory()
+      ? 1
+      : start / Math.max(1, points.length - 1);
+    if (_upperValleySurface !== surface) {
+      _upperValleySurface = surface;
+      _upperValleyHeights.clear();
+    }
+    const sourceOnly = _sceneControls.evidencePathElevation === 'source';
+    const pending = [];
+    const positions = points.map((point, index) => {
+      const key = `${point.lon}:${point.lat}`;
+      const height = sourceOnly ? null : _upperValleyHeights.get(key);
+      if (!sourceOnly && height === undefined)
+        pending.push({ point, index, key });
+      return fromDegrees(
+        point.lon,
+        point.lat,
+        (height ?? point.fallbackElevationM) + 8,
+      );
+    });
+    _scenePathPositions = positions;
+    if (!pending.length || !globalThis.requestAnimationFrame) return;
+
+    const refined = positions.slice();
+    let cursor = 0;
+    let changed = false;
+    function refine() {
+      if (!_enabled || _scenePathPositions !== positions) return;
+      _refineFrame = null;
+      if (surface !== pathSurface()) return;
+      const end = Math.min(cursor + 6, pending.length);
+      for (; cursor < end; cursor++) {
+        const { point, index, key } = pending[cursor];
+        const height = samplePathHeight(point);
+        if (height == null) continue;
+        _upperValleyHeights.set(key, height);
+        if (height === point.fallbackElevationM) continue;
+        refined[index] = fromDegrees(point.lon, point.lat, height + 8);
+        changed = true;
+      }
+      if (cursor < pending.length) {
+        _refineFrame = requestAnimationFrame(refine);
+      } else if (changed) {
+        _scenePathPositions = refined;
+        // Keep the current reveal position without restarting media or camera.
+        if (
+          _corridorPositionCache.source === positions &&
+          _corridorPositionCache.progress > 0
+        ) {
+          const { progress } = _corridorPositionCache;
+          updateFloodTrace(progress);
+          updateSurgeFront(progress);
+          renderHost.request('bhote-koshi-path-refined');
+        }
+      }
+    }
+    _refineFrame = requestAnimationFrame(refine);
+  }
+
   function sourcePathPositions(beatId) {
     const cacheKey = `${beatId}:${_sceneControls.evidencePathElevation === 'source' ? 'source' : 'surface'}`;
     const cached = _scenePathPositionCache.get(cacheKey);
     if (cached) return cached;
     const positions = (_sourceShotPaths.get(beatId) || []).map((point) => {
-      const position = { lon: point.lon, lat: point.lat };
       let height;
       // Some schematic reaches have a source elevation profile. Do not replace
       // it with coarse mesh heights on entry/exit from the comparison surface:
       // a single high sample can make the front dive backward in screen space.
       if (_sceneControls.evidencePathElevation !== 'source') {
-        // Sample once while preparing the shot, never from an animation frame.
-        // The flood's own sets are not ground: queries see through them.
-        const heights = _viewer ? heightsOf(_viewer) : null;
-        height = heights?.now(position);
-        if (!Number.isFinite(height))
-          height = heights?.now(position, { against: 'terrain' });
+        height = samplePathHeight(point);
       }
       if (!Number.isFinite(height)) height = point.fallbackElevationM;
       return fromDegrees(point.lon, point.lat, height + 8);
@@ -1696,6 +1777,7 @@ export function createBhoteKoshiEventLayer({
       (!sceneUsesSourcePath() && !sceneUsesPathHistory()) ||
       !scenePathCanPrepare()
     ) {
+      cancelRefinement();
       _scenePathBeatId = null;
       _scenePathPositions = [];
       _scenePathStartProgress = 0;
@@ -1704,9 +1786,13 @@ export function createBhoteKoshiEventLayer({
     const targetBeatId = sceneUsesPathHistory()
       ? _sceneControls.evidencePathHistoryBeatId
       : _sceneBeatId;
-    const pathKey = `${_sceneBeatId}:${targetBeatId}:${sceneUsesCumulativePath() ? 'history' : 'segment'}:${_sceneControls.evidencePathElevation || 'surface'}`;
+    const upperValley = SOURCE_PATH_BEAT_IDS.slice(0, 2).includes(targetBeatId);
+    const surface = upperValley ? pathSurface() : '';
+    const pathKey = `${surface}:${_sceneSurface}:${_sceneBeatId}:${targetBeatId}:${sceneUsesCumulativePath() ? 'history' : 'segment'}:${_sceneControls.evidencePathElevation || 'surface'}`;
     if (_scenePathBeatId === pathKey) return;
+    cancelRefinement();
     _scenePathBeatId = pathKey;
+    if (upperValley) return prepareUpperValley(targetBeatId, surface);
 
     if (!sceneUsesCumulativePath()) {
       _scenePathPositions = [...sourcePathPositions(targetBeatId)];
@@ -1718,19 +1804,15 @@ export function createBhoteKoshiEventLayer({
     // Playback history is never trusted: backwards navigation therefore trims
     // downstream geometry, while a direct downstream load still has its full
     // upstream context.
-    const targetIndex = SOURCE_PATH_BEAT_IDS.indexOf(targetBeatId);
-    const upperValleyPath = targetIndex >= 0 && targetIndex < 2;
-    const pathBeatIds = upperValleyPath
-      ? SOURCE_PATH_BEAT_IDS.slice(0, 2)
-      : SOURCE_PATH_BEAT_IDS.slice(2);
-    const cumulative = upperValleyPath ? [] : [..._terrainPositions];
+    const pathBeatIds = SOURCE_PATH_BEAT_IDS.slice(2);
+    const cumulative = [..._terrainPositions];
     let activeStartIndex = Math.max(0, cumulative.length - 1);
     for (const beatId of pathBeatIds) {
       if (beatId === targetBeatId && !sceneUsesPathHistory()) {
         activeStartIndex = Math.max(0, cumulative.length - 1);
       }
       appendPathSegment(cumulative, sourcePathPositions(beatId), {
-        replaceJoin: !upperValleyPath && beatId === SOURCE_PATH_BEAT_IDS[2],
+        replaceJoin: beatId === SOURCE_PATH_BEAT_IDS[2],
       });
       if (beatId === targetBeatId) break;
     }
@@ -3811,6 +3893,8 @@ export function createBhoteKoshiEventLayer({
     removeImagery();
     _terrainPositions = [];
     _sourceShotPaths.clear();
+    cancelRefinement();
+    _upperValleyHeights.clear();
     _scenePathPositionCache.clear();
     _scenePathPositions = [];
     _scenePathBeatId = null;

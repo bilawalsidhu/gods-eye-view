@@ -517,8 +517,8 @@ function ensureProviderConnections(documentRef, provider) {
  * Where an anchor (ECEF) is in the card root, through the renderer's camera
  * and query ports; null behind the eye, off the root, or with no renderer.
  */
-function anchorOnScreen(viewer, anchor, root) {
-  if (!anchor || !root) return null;
+function anchorOnScreen(viewer, anchor, { canvasBounds, rootBounds }) {
+  if (!anchor || !canvasBounds || !rootBounds) return null;
   const camera = findCamera(viewer);
   const query = findQuery(viewer);
   if (!camera || !query) return null;
@@ -526,11 +526,6 @@ function anchorOnScreen(viewer, anchor, root) {
   if (dot(sub(anchor, pose.position), pose.direction) <= 0) return null;
   const pixel = query.project(anchor);
   if (!pixel) return null;
-  // The renderer's canvas; a viewer with no renderer bound, its own.
-  const canvas = canvasOf(viewer);
-  const canvasBounds = canvas?.getBoundingClientRect?.();
-  const rootBounds = root.getBoundingClientRect?.();
-  if (!canvasBounds || !rootBounds) return null;
   const x = pixel.x + canvasBounds.left - rootBounds.left;
   const y = pixel.y + canvasBounds.top - rootBounds.top;
   if (
@@ -543,27 +538,38 @@ function anchorOnScreen(viewer, anchor, root) {
   return { x, y, width: rootBounds.width, height: rootBounds.height };
 }
 
+function measureLayout(card, canvas, observer) {
+  const root = card.parentElement;
+  const bounds = (element) => {
+    if (!element) return null;
+    observer?.observe(element);
+    return element.getBoundingClientRect?.();
+  };
+  const panel = (selector) =>
+    bounds(card.ownerDocument?.querySelector?.(selector));
+  observer?.observe(card);
+  return {
+    canvasBounds: bounds(canvas),
+    rootBounds: bounds(root),
+    commandDock: panel('#command-dock'),
+    panels: [panel('#scene-panel'), panel('#right-context-rail')],
+    width: card.offsetWidth || 392,
+    height: card.offsetHeight || 360,
+  };
+}
+
 /** Place a media card beside its map anchor, in the lane between the panels. */
-export function placeCard(card, leader, anchor) {
+export function placeCard(card, leader, anchor, layout = measureLayout(card)) {
   const margin = 18;
   const gap = 42;
-  const width = card.offsetWidth || 392;
-  const height = card.offsetHeight || 360;
-  const rootBounds = card.parentElement?.getBoundingClientRect?.();
-  const documentRef = card.ownerDocument;
+  const { width, height, rootBounds, commandDock, panels } = layout;
   let laneLeft = margin;
   let laneRight = anchor.width - margin;
   let laneBottom = anchor.height - margin;
-  if (rootBounds && documentRef?.querySelector) {
-    const commandDock = documentRef
-      .querySelector('#command-dock')
-      ?.getBoundingClientRect?.();
+  if (rootBounds) {
     // The scene panel and the context rail swap sides in right-to-left
     // languages: each narrows the lane from the side it sits on.
-    for (const selector of ['#scene-panel', '#right-context-rail']) {
-      const panel = documentRef
-        .querySelector(selector)
-        ?.getBoundingClientRect?.();
+    for (const panel of panels) {
       if (!(panel?.width > 0)) continue;
       const start = panel.left - rootBounds.left;
       const end = panel.right - rootBounds.left;
@@ -696,7 +702,10 @@ export function createBhoteKoshiEmbeddedMedia({
       root,
     );
   }
-  const offLocale = onLocaleChange(render);
+  const offLocale = onLocaleChange(() => {
+    render();
+    resize();
+  });
   // Permission flipped: drop a refused warmed player, and show the current
   // card again (notice or player).
   const offExternalMedia = onExternalMediaChange(() => {
@@ -864,12 +873,36 @@ export function createBhoteKoshiEmbeddedMedia({
     render();
   }
 
-  const position = () => {
+  // The layout object doubles as the placement revision. Camera motion
+  // only changes the projected pixel, never the lane measurements.
+  let layout = null;
+  function resize() {
     if (!record) return;
-    const projected = anchorOnScreen(viewer, record.anchor, root);
-    record.card.hidden = !projected;
+    // Observe only on show. Re-observing inside a ResizeObserver callback
+    // can itself queue another initial size notification.
+    layout = measureLayout(record.card, canvasOf(viewer));
+    position();
+  }
+  const observer = globalRef.ResizeObserver
+    ? new globalRef.ResizeObserver(resize)
+    : null;
+  globalRef.addEventListener?.('resize', resize);
+  function position() {
+    if (!record) return;
+    layout ??= measureLayout(record.card, canvasOf(viewer), observer);
+    const projected = anchorOnScreen(viewer, record.anchor, layout);
+    if (record.card.hidden !== !projected) record.card.hidden = !projected;
     if (projected) {
-      placeCard(record.card, record.leader, projected);
+      if (
+        record.layout === layout &&
+        record.x === projected.x &&
+        record.y === projected.y
+      )
+        return;
+      placeCard(record.card, record.leader, projected, layout);
+      record.layout = layout;
+      record.x = projected.x;
+      record.y = projected.y;
       if (!record.entered) {
         record.entered = true;
         const current = record;
@@ -882,15 +915,17 @@ export function createBhoteKoshiEmbeddedMedia({
         });
       }
     }
-  };
+  }
   const removePostRender =
-    findFrame(viewer)?.on('postRender', () => position()) ?? null;
+    findFrame(viewer)?.on('postRender', position) ?? null;
 
   function hide({ immediate = false, preserveWarm = false } = {}) {
     if (!preserveWarm) clearWarm();
     generation += 1;
     const current = record;
     record = null;
+    observer?.disconnect();
+    layout = null;
     if (!current) return;
     current.youtubeSession?.destroy();
     setFacebookSessionPlayback(current.facebookSession, false);
@@ -1091,6 +1126,8 @@ export function createBhoteKoshiEmbeddedMedia({
       record.anchor = anchor;
       record.showArgs = { observation, anchor, autoplay, sourceUrl };
       if (source.provider === 'facebook') setPlayback(autoplay);
+      observer?.disconnect();
+      layout = null;
       position();
       return true;
     }
@@ -1221,6 +1258,7 @@ export function createBhoteKoshiEmbeddedMedia({
     for (const current of [...leavingRecords]) removeRecord(current);
     clearWarm();
     removePostRender?.();
+    globalRef.removeEventListener?.('resize', resize);
     destroyed = true;
     renderVue(null, root);
     root.remove();
