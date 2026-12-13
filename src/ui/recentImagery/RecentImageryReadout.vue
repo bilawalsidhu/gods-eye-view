@@ -10,6 +10,7 @@ import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
+import ShowPicker from './ShowPicker.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import UiSlider from '../kit/UiSlider.js';
 
@@ -23,6 +24,10 @@ const props = defineProps({
   onSetMode: { type: Function, default: () => {} },
   // A satellite chip, by its name; '' is All.
   onSetSatellite: { type: Function, default: () => {} },
+  // The kind switch (Optical and any registered kind), by kind id.
+  onSetKind: { type: Function, default: () => {} },
+  // A SHOW preset, by id.
+  onSetShow: { type: Function, default: () => {} },
 });
 // Days as pictures or as a list, as a file browser's views; remembered.
 const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
@@ -38,6 +43,8 @@ function storedDayView() {
 const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
+// "What am I seeing" under SHOW starts closed.
+const seeingOpen = ref(false);
 function setDayView(value) {
   dayView.value = value;
   try {
@@ -162,7 +169,16 @@ const modeOptions = computed(() =>
       :hide-head="view.inRun"
       :pager-in-filter="view.inRun"
       ><template #filter="{ pager, turn }"
-        ><p v-if="view.inRun && view.satellite" class="ri-label">{{
+        ><UiSegmented
+          v-if="view.kinds.length > 1"
+          class="ri-kind"
+          item-class="ri-kind-btn"
+          keyboard="arrows"
+          :label="t('Imagery kind')"
+          :options="view.kinds"
+          :model-value="view.kind"
+          @update:model-value="onSetKind"
+        /><p v-if="view.inRun && view.satellite" class="ri-label">{{
           t('Satellites')
         }}</p
         ><CityFilterChips
@@ -232,6 +248,47 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
+    ><section
+      v-if="view.show"
+      id="ri-show"
+      class="ri-block ri-show"
+      :aria-label="t('Show')"
+      ><div class="ri-show-head"
+        ><p class="ri-label">{{ t('Show') }}</p
+        ><p v-if="view.show.day" class="ri-label ri-show-day">{{
+          view.show.day
+        }}</p></div
+      ><ShowPicker
+        :show="view.show"
+        :label="t('Show')"
+        @pick="onSetShow"
+      /><UiButton
+        id="ri-seeing-fold"
+        class="view-context__imagery-more context-fold-button ri-seeing-fold"
+        aria-controls="ri-seeing"
+        :aria-expanded="String(seeingOpen)"
+        @click="seeingOpen = !seeingOpen"
+        >{{ t('What am I seeing')
+        }}<UiIcon name="chevron_right" :size="null" /></UiButton
+      ><div
+        v-if="view.show.notes"
+        v-show="seeingOpen"
+        id="ri-seeing"
+        class="ri-seeing"
+        ><p class="ri-seeing-text">{{ view.show.notes.text }}</p
+        ><p v-if="view.show.notes.fallback" class="ri-seeing-text is-muted">{{
+          view.show.notes.fallback
+        }}</p
+        ><div v-if="view.show.notes.ramp" class="ri-seeing-ramp"
+          ><span
+            v-for="stop in view.show.notes.ramp"
+            :key="stop.label"
+            class="ri-seeing-stop"
+            :style="{ '--ri-stop': stop.colour }"
+            >{{ stop.label }}</span
+          ></div
+        ></div
+      ></section
     ><div
       v-if="!view.inRun"
       id="ri-hint"
@@ -285,7 +342,7 @@ const modeOptions = computed(() =>
         step="1"
         :aria-label="t('Imagery opacity')"
         :disabled="!view.opacityEnabled" /><UiButton
-        v-if="view.inRun"
+        v-if="view.inRun && !view.clouds.hidden"
         id="ri-clouds"
         class="data-toggle-chip ri-clouds"
         :pressed="view.clouds.shown"

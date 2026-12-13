@@ -33,7 +33,10 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
+    stashes: {},
   };
   const take = (name, next) => {
     if (refuse) {
@@ -86,6 +89,11 @@ function fakeLayer({ box = null, refuse = null } = {}) {
     setShowClouds: (on) => {
       calls.push(['setShowClouds', on]);
       state.showClouds = on;
+    },
+    getKindStashes: () => structuredClone(state.stashes),
+    restoreKindStashes: (stashes) => {
+      calls.push(['restoreKindStashes', stashes]);
+      state.stashes = structuredClone(stashes ?? {});
     },
     getParams: () => ({ ...quantized(), ...state.params, viirs: false }),
     getSnapshot: () => ({
@@ -329,10 +337,38 @@ test('the view state follows the layer', async (t) => {
     mode: 2,
     split: 40,
     satellite: 'any',
+    kind: 'optical',
+    show: '',
+    byKind: {},
     alpha: 1,
     clouds: false,
   });
   assert.deepEqual(runs.get(run.runId).viewState, saved.at(-1));
+});
+
+test('a run keeps every kind and reopening puts the other kinds back after the kind on screen', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  const optical = { a: 'S2:2026-12-04', b: null, mode: 1, split: 50, satellite: 'any', show: '' };
+  layer.state.stashes = { optical };
+  layer.change({ kind: 'radar', show: 'vh', a: 'R1:2026-12-10' });
+  assert.equal(saved.at(-1).kind, 'radar');
+  assert.equal(saved.at(-1).show, 'vh');
+  assert.deepEqual(saved.at(-1).byKind, { optical });
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.state.stashes = {};
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  const order = layer.calls
+    .map(([call]) => call)
+    .filter((call) => call === 'setParams' || call === 'restoreKindStashes');
+  assert.deepEqual(order.slice(0, 2), ['setParams', 'restoreKindStashes']);
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.kind, 'radar');
+  assert.equal('byKind' in params, false);
+  assert.deepEqual(layer.state.stashes, { optical });
 });
 
 test('a run keeps Show clouds and reopening it restores them', async (t) => {
@@ -638,4 +674,53 @@ test('imagery moved to another box while a buffered run is live lets that run an
     east: 10.3,
     north: 45.2,
   });
+});
+
+// What the shared layer holds after an earlier run left it on another kind.
+const LEFT_OVER = {
+  optical: {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 2,
+    split: 50,
+    satellite: 'L9',
+    show: '',
+  },
+};
+
+test('a fresh run starts optical, on the default preset, with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  // What the shared layer holds after an earlier run left it on another kind.
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
+
+test('a run saved before kinds existed reopens optical with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  // The record as an older build saved it: no kind, show or byKind.
+  runs.saveViewState(run.runId, {
+    a: 'S30:2026-12-01',
+    b: null,
+    mode: 0,
+    split: 50,
+    satellite: 'any',
+    alpha: 1,
+    clouds: false,
+  });
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
 });
