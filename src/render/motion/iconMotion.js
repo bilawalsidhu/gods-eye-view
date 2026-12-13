@@ -78,6 +78,35 @@ function sinc(x) {
  * @returns {{x: number, y: number, z: number}}
  */
 export function motionPosition(segment, pos, t, result) {
+  positionClock.t = t;
+  return motionPositionAt(segment, pos, positionClock, result);
+}
+
+/**
+ * A time on a set's motion clock, kept and written in place: a reader that
+ * works out a new time for each icon (where it will be a moment ahead) hands
+ * it over in one of these, as a number worked out and passed to a call is
+ * boxed into a new heap number each time.
+ */
+export class MotionClock {
+  constructor(t = 0) {
+    /** Epoch ms on the set's motion clock. */
+    this.t = t;
+  }
+}
+
+const positionClock = new MotionClock();
+
+/**
+ * `motionPosition` at `clock.t`.
+ * @param {import('../contract/draw').MotionSegment|undefined} segment
+ * @param {import('../contract/common').Position} pos
+ * @param {MotionClock} clock
+ * @param {{x: number, y: number, z: number}} [result]
+ * @returns {{x: number, y: number, z: number}}
+ */
+export function motionPositionAt(segment, pos, clock, result) {
+  const t = clock.t;
   const out = result || { x: 0, y: 0, z: 0 };
   switch (segment?.kind) {
     case 'lerp': {

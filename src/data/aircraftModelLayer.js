@@ -39,6 +39,7 @@ import {
   Vec3,
 } from '../geo/vector.js';
 import { fleetColor } from './fleetModelDraw.js';
+import { MotionClock } from '../render/motion/iconMotion.js';
 
 /** A white tint: what an IR-boosted model draws with. */
 const WHITE = Object.freeze([1, 1, 1, 1]);
@@ -192,9 +193,13 @@ export function createAircraftModels({
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   const screenSpeed = createScreenSpeed();
-  // Each icon's position now and a span on, as the pace reads them.
+  // Each icon's position now and a span on, as the pace reads them, and the
+  // two times they are read at: kept clocks (MotionClock), as a time worked
+  // out per icon and passed as a number is boxed into a new heap number.
   const paceFrom = new Vec3();
   const paceTo = new Vec3();
+  const paceNow = new MotionClock();
+  const paceEnd = new MotionClock();
   /** How often the icons' on-screen speed is read, in ms. */
   const PACE_READ_MS = 250;
   /** While icons fade for a focus change, they are drawn this often. */
@@ -222,6 +227,7 @@ export function createAircraftModels({
     )
       return 0;
     const t = parts.icons._displayMs();
+    paceNow.t = t;
     // The kept id list (`idList`), not a copy of every id a reading.
     const ids = icons.idList ? icons.idList() : icons.ids();
     for (let i = 0; i < ids.length; i++) {
@@ -232,13 +238,20 @@ export function createAircraftModels({
       // Where it will be first: an icon whose move ends out of view is not
       // counted (screenSpeed.sees), so where it is now is worked out only for
       // those in view. Written into two kept points, nothing allocated.
-      const to = icons.position(id, t + spanMs, paceTo);
+      paceEnd.t = t + spanMs;
+      const to = icons.positionAt(id, paceEnd, paceTo);
       if (!screenSpeed.sees(to)) continue;
-      screenSpeed.add(
-        icons.position(id, t, paceFrom),
-        to,
-        PACE_SPAN_MS / spanMs,
-      );
+      const from = icons.positionAt(id, paceNow, paceFrom);
+      // A path that ends sooner is read over what is left of it, stretched
+      // to PACE_SPAN_MS: `from` is moved back along the move, so `add` reads
+      // the stretched move with no scale handed over (boxed, as a number).
+      if (from && spanMs !== PACE_SPAN_MS) {
+        const scale = PACE_SPAN_MS / spanMs;
+        from.x = to.x - (to.x - from.x) * scale;
+        from.y = to.y - (to.y - from.y) * scale;
+        from.z = to.z - (to.z - from.z) * scale;
+      }
+      screenSpeed.add(from, to);
     }
     return screenSpeed.pxPerSec(PACE_SPAN_MS / 1000);
   }
