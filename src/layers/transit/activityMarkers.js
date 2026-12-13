@@ -21,20 +21,24 @@ const mint = TRANSIT_MODE_COLORS.bus;
 // Keep a nearby diagonal for an isolated contact. At a crowded hub
 // the four compass points need to clear the whole row of labels.
 // Only the leading group tries these eight positions.
-function countSlots(reach) {
+function countSlots(horizontal, vertical) {
   return [
     [31, -31],
     [-31, -31],
     [31, 31],
     [-31, 31],
-    [reach, 0],
-    [-reach, 0],
-    [0, -reach],
-    [0, reach],
+    [horizontal, 0],
+    [-horizontal, 0],
+    [0, -vertical],
+    [0, vertical],
   ];
 }
-const regularSlots = countSlots(84);
-const narrowSlots = countSlots(56);
+// A portrait screen has room above and below a busy cluster. Landscape
+// has that room to either side. Short edges keep the shorter leader.
+const regularSlots = countSlots(84, 84);
+const portraitSlots = countSlots(56, 84);
+const landscapeSlots = countSlots(84, 56);
+const compactSlots = countSlots(56, 56);
 
 /** Project into the host's CSS pixels, with the same lens and horizon as the globe. */
 function project(
@@ -170,7 +174,13 @@ export function createActivityMarkers({
     // Hold a free spot through motion. Reconsider on settle, a new
     // grouping or an actual collision, never animate over another label.
     const slots =
-      Math.min(frame.width, frame.height) < 600 ? narrowSlots : regularSlots;
+      frame.width < 600
+        ? frame.height < 600
+          ? compactSlots
+          : portraitSlots
+        : frame.height < 600
+          ? landscapeSlots
+          : regularSlots;
     const previous = frame.cameraMoveEnd ? null : slots[cell.slot];
     if (previous && slotFits(frame, x, y, w, previous)) return true;
     if (fits(frame, x - w / 2, y - 10, w, 20, true)) {

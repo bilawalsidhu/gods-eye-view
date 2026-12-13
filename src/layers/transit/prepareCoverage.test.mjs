@@ -1523,10 +1523,11 @@ test('a crowded regional count keeps its position during motion and only the bad
 
 test('the main total clears a dense contact cluster without adding placement probes', async (t) => {
   const { app, draw } = await crowdedRegion(t);
-  for (const [width, height, limit] of [
-    [1000, 600, 84],
-    [390, 844, 56],
-    [844, 390, 56],
+  for (const [width, height, limitX, limitY] of [
+    [1000, 600, 84, 84],
+    [390, 844, 56, 84],
+    [844, 390, 84, 56],
+    [390, 540, 56, 56],
   ]) {
     const x = width / 2,
       y = height / 2;
@@ -1549,7 +1550,9 @@ test('the main total clears a dense contact cluster without adding placement pro
     assert.ok(calls <= 9);
     const [label] = crowded.labels;
     const radius = Math.hypot(label.x - x, label.y - y);
-    assert.ok(radius > 45 && radius <= limit, 'bounded leader after resize');
+    assert.ok(radius > 45 && radius <= 84);
+    assert.ok(Math.abs(label.x - x) <= limitX);
+    assert.ok(Math.abs(label.y - y) <= limitY);
     assert.deepEqual(crowded.strokes, [
       [x, y],
       [
@@ -1563,6 +1566,39 @@ test('the main total clears a dense contact cluster without adding placement pro
     assert.equal(app.flights.length, n, 'the leader is not a target');
     app.input.tap(label);
     assert.equal(app.flights.length, n + 1);
+  }
+});
+
+test('a phone can use the long edge to clear a row of contacts in either orientation', async (t) => {
+  const { draw } = await crowdedRegion(t);
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+    [390, 480],
+  ]) {
+    let calls = 0;
+    const x = width / 2;
+    const y = height / 2;
+    const crowded = draw({
+      width,
+      height,
+      overlapsLiveContact(rect) {
+        calls++;
+        return (
+          Math.abs(rect.x + rect.w / 2 - x) < 50 + rect.w / 2 &&
+          Math.abs(rect.y + rect.h / 2 - y) < 50 + rect.h / 2
+        );
+      },
+    });
+    assert.ok(calls <= 10);
+    if (Math.max(width, height) < 600) {
+      assert.deepEqual(crowded.labels, []);
+    } else {
+      assert.equal(crowded.labels.length, 1);
+      const [label] = crowded.labels;
+      assert.equal(Math.abs(label.x - x), width >= 600 ? 84 : 0);
+      assert.equal(Math.abs(label.y - y), height >= 600 ? 84 : 0);
+    }
   }
 });
 
