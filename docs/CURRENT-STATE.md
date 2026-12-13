@@ -26,7 +26,10 @@ for the stop before requesting the catalog. A reversing desktop view
 restores a fading layer from its current opacity. Street Traffic checks
 coarse continental and island coverage before loading, so an open ocean
 stop can skip the road request. Automatically managed cameras group into
-wider cells on approach. The panel uses the published catalog count without
+wider cells on approach. At street scale, up to three ambient camera
+thumbnails share the map with traffic and transit, including any held during
+a reversal. Hover and selection are separate. Manually enabled cameras keep
+their own thumbnail budget. The panel uses the published catalog count without
 building every camera record for each progress event.
 Cameras (`cctv`) are switched on at City and District (below 39.6 km coming
 down), kept through Metro and retired at Regional, where a camera is within

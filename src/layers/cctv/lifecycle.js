@@ -769,16 +769,16 @@ export function createLifecycle({
       if (layerState._openingCameraProvisional && layerState._activeCameraId) {
         parts.selection.deactivateActiveCamera();
         layerState._openingWithheld = true;
+      } else if (layerState._cardIds?.size) {
+        parts.cards.refreshAmbientCards();
       }
       return;
     }
-    if (
-      !promote ||
-      !layerState._openingWithheld ||
-      layerState._activeCameraId ||
-      !layerState._records.length
-    )
+    if (!promote || !layerState._records.length) return;
+    if (!layerState._openingWithheld || layerState._activeCameraId) {
+      parts.cards.refreshAmbientCards();
       return;
+    }
     seedOpeningCamera();
     const activeRecord = parts.selection.getActiveRecord();
     const allowProjectionNow =
@@ -790,6 +790,7 @@ export function createLifecycle({
       parts.frames.refreshProjectionImage(activeRecord, true);
     }
     parts.rendering.refreshCoverageStyles();
+    parts.cards.refreshAmbientCards();
     parts.projection.startProjectionLoop();
     parts.presentation.notifyListeners();
   }

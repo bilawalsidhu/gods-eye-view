@@ -697,6 +697,9 @@ export const PLANE_OUTLINE_COLOR = hexColor('#6be8ff', 0.55);
 
 export const CCTV_AMBIENT_CARD_DRAIN_CAP = 16;
 
+// Only ambient thumbnails count. Hover and explicit selection stay independent.
+export const CCTV_AUTO_CARD_LIMIT = 3;
+
 // Global static-frame pacing: the pacer ticks at the burst spacing (250 ms) but
 // cardFetchPolicy gates launches — cold fill (selected cards still missing
 // their FIRST frame) allows up to 4 in-flight fetches at 250 ms spacing; steady

@@ -26,7 +26,7 @@ import WorldTimeline from './panels/WorldTimeline.vue';
 // The title's logo goes back to live at the start view, as the shell answers it.
 const globeActions = useGlobeActionsStore();
 // The ACTIVE STYLE corner shows the style VisualSettings publishes.
-const { style } = storeToRefs(useDisplayStore());
+const { style, phoneShell } = storeToRefs(useDisplayStore());
 // The status chips, toast and FPS readout show what ShellFeedback,
 // CctvControls, createToast() and createFrameRateMonitor() publish.
 const { loading, traffic, cctv, toast, fps } = storeToRefs(useStatusStore());
@@ -112,7 +112,7 @@ function onToastLeave(kind, event) {
   <GlobeActions />
   <Omnibar />
   <div id="global-loading-status" role="status" aria-live="polite" aria-atomic="true" :hidden="loading ? loading.hidden : true" :data-state="loading?.state ?? undefined">
-    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="!!loading?.stopped" />
+    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="!!loading?.stopped || !!phoneShell?.enabled" />
     <span id="global-loading-detail">{{ loading ? loading.detail : '' }}</span>
   </div>
   <div id="traffic-sync-chip" aria-live="polite" v-class-toggle="{ visible: !!traffic?.visible }">

@@ -23,6 +23,7 @@ import {
   CCTV_VIDEO_HEX,
   CARD_VIEW_MARGIN,
   CCTV_AMBIENT_CARD_DRAIN_CAP,
+  CCTV_AUTO_CARD_LIMIT,
   CARD_GAP_PX,
   CARD_FETCH_TICK_MS,
 } from './policy.js';
@@ -245,9 +246,14 @@ export function createCards({
     // regression). During the initial load the budget holds at the low tier;
     // full density arrives the moment the drain completes (which triggers its
     // own refreshAmbientCards pass).
-    const cardLimit = layerState._geoLoading
-      ? Math.min(budgets.cardLimit, CCTV_AMBIENT_CARD_DRAIN_CAP)
+    // A shared view needs room for transit and traffic. Include outgoing
+    // thumbnails in the limit so a reversal cannot briefly double the count.
+    const retainedLimit = layerState._autoManaged
+      ? Math.min(budgets.cardLimit, CCTV_AUTO_CARD_LIMIT)
       : budgets.cardLimit;
+    const cardLimit = layerState._geoLoading
+      ? Math.min(retainedLimit, CCTV_AMBIENT_CARD_DRAIN_CAP)
+      : retainedLimit;
     const decluttered = declutterCctvCards(
       cardIds
         .filter((id) => screenById.has(id))
@@ -274,7 +280,7 @@ export function createCards({
       builtIds: [...layerState._cardIds],
       graceState: layerState._cardGraceState,
       nowMs: Date.now(),
-      cardLimit: budgets.cardLimit,
+      cardLimit: retainedLimit,
     });
     // Grace keeps a card briefly after it loses selection, but never on a
     // camera whose icon the view pass has hidden.

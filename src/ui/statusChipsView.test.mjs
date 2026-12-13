@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { FLAP_SETTLE_SLACK_MS, planSplitFlap } from '../splitFlap.js';
+import { useDisplayStore } from './stores/display.js';
 import { useStatusStore } from './stores/status.js';
 import SceneChromeView from './views/SceneChromeView.vue';
 import SplitFlapText from './views/panels/SplitFlapText.vue';
@@ -193,7 +194,7 @@ function mountChrome(t) {
   const app = createApp(SceneChromeView).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { store: useStatusStore(pinia) };
+  return { store: useStatusStore(pinia), display: useDisplayStore(pinia) };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -283,4 +284,39 @@ test('a label that changes as its status shows flaps once the status is visible'
   assert.equal($('#global-loading-status').hidden, false);
   assert.equal(label.classList.contains('gev-flap-active'), true);
   assert.ok(label.querySelectorAll('.gev-flap-cell.is-flapping').length > 0);
+});
+
+test('phone loading labels settle immediately, including when switching layouts during a change', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, display } = mountChrome(t);
+  onScreen = true;
+  const refresh = {
+    hidden: false,
+    state: 'refreshing',
+    label: 'REFRESHING LIVE DATA',
+    detail: 'Flights · Street Traffic',
+  };
+  store.publishLoading(refresh);
+  await rendered();
+  const label = $('#global-loading-label');
+  assert.ok(label.querySelector('.gev-flap-cell'));
+  display.publishPhoneShell({ enabled: true });
+  await rendered();
+  assert.ok(!label.querySelector('.gev-flap-cell'));
+  assert.equal(label.textContent, refresh.label);
+  assert.equal($('#global-loading-detail').textContent, refresh.detail);
+  store.publishLoading({
+    hidden: false,
+    state: 'complete',
+    label: 'LOAD COMPLETE',
+    detail: '',
+  });
+  await rendered();
+  assert.equal(label.textContent, 'LOAD COMPLETE');
+  assert.equal(label.style.width, '');
+  assert.ok(!label.querySelector('.gev-flap-cell'));
+  display.publishPhoneShell({ enabled: false });
+  store.publishLoading(refresh);
+  await rendered();
+  assert.ok(label.querySelector('.gev-flap-cell'));
 });
