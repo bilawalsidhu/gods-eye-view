@@ -95,7 +95,7 @@ export function createControls({ state: layerState, parts, source }) {
     const source = layerState._roadSource;
     if (layerState._roadError)
       return t('UNAVAILABLE · {source} · Roads unavailable', { source });
-    const notes = [feed.loadingLabel];
+    const notes = feed.loadingLabel ? [feed.loadingLabel] : [];
     if ((!layerState._liveMode && feed.mode !== 'live') || feed.error)
       notes.push(t('Roads: {source}', { source }));
     // Only a simulation-capable source can fall back to other roads.
@@ -622,6 +622,11 @@ export function createControls({ state: layerState, parts, source }) {
       const feed = parts.model.trafficFeedPresentation({
         liveMode: layerState._liveMode,
         fetching: loading,
+        awaitingCoverage:
+          layerState._enabled &&
+          layerState._autoManaged &&
+          !layerState._cityFlow &&
+          !layerState._detailFlow,
         flowError: layerState._flowError,
         stale,
         coveragePct: flowCoveragePct,

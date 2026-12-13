@@ -422,6 +422,7 @@ export function createModel({ state: layerState, services, parts }) {
    * @param {Object} [input]
    * @param {boolean} [input.liveMode] - `/api/tomtom/status` reported a key.
    * @param {boolean} [input.fetching] - A viewport load is in flight.
+   * @param {boolean} [input.awaitingCoverage] - Auto has no accepted snapshot for this scale.
    * @param {string|null} [input.flowError] - `deriveTrafficFlowError` result, if any.
    * @param {boolean} [input.stale] - The flow came from cached proxy tiles.
    * @param {number} [input.coveragePct] - Share of shown dots on matched roads, 0–100.
@@ -433,6 +434,7 @@ export function createModel({ state: layerState, services, parts }) {
   function trafficFeedPresentation({
     liveMode = false,
     fetching = false,
+    awaitingCoverage = false,
     flowError = null,
     stale = false,
     coveragePct = 0,
@@ -488,6 +490,10 @@ export function createModel({ state: layerState, services, parts }) {
     }
     // TomTom and Hybrid name their geometry; OpenStreetMap keeps its match copy.
     if (liveMode && roadSource === 'TomTom') {
+      // Withdrawal or cancellation between scales has no result to
+      // announce. A completed empty snapshot still carries a status.
+      if (awaitingCoverage && !fetching && !coveragePct)
+        return { mode, error: null, loadingLabel: '' };
       return {
         mode,
         error: null,

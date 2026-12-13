@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
 import { createState } from './state.js';
 import { createControls } from './controls.js';
+import { DIRECT_FLOW_MODE, ROAD_SOURCE_LABELS } from './roadModes.js';
 
 function loadingLabel(overrides) {
   const state = createState({ services: {} });
@@ -27,11 +28,12 @@ const DEGRADED = {
   _surfacePending: 2,
 };
 
-test('en: road status notes keep their English wording', () => {
+test('en: road status notes keep their wording without a leading separator when there is no feed label', () => {
   setLocale('en');
+  const direct = ROAD_SOURCE_LABELS[DIRECT_FLOW_MODE];
   assert.equal(
     loadingLabel(DEGRADED),
-    ' · Roads: OpenStreetMap · TomTom roads need a TomTom key · Local surface still loading · Partial coverage · Reduced detail coverage',
+    `Roads: ${DEGRADED._roadSource} · ${direct} roads need a ${direct} key · Local surface still loading · Partial coverage · Reduced detail coverage`,
   );
   assert.equal(
     loadingLabel({ _roadError: 'x', _roadSource: 'OpenStreetMap' }),

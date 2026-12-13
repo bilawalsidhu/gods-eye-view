@@ -24,6 +24,7 @@ import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { layerFeedState } from '../../data/feedState.js';
+import { reduceTrafficSyncFeedback } from '../../loadingFeedback.js';
 import { setLocale } from '../../i18n/index.js';
 
 function deferred() {
@@ -959,6 +960,7 @@ test('city overview preserves stale tiles, empty coverage, partial coverage, and
   await h.flush(0);
   const limitStats = h.layer.getStats();
   assert.equal(limitStats.error, 'Monthly traffic allowance used');
+  assert.match(limitStats.loadingLabel, /Monthly traffic allowance used/);
   assert.equal(h.citySet().show, false);
   const callsAfterLimit = h.counts.cityFlow;
   await h.flush(20_000);
@@ -1014,6 +1016,7 @@ test('a continuous descent holds the same fresh lines until the first District p
   });
   const lines = [...h.citySet().items.values()];
   assert.ok(lines.length);
+  assert.doesNotMatch(h.layer.getStats().loadingLabel, /No flow roads in view/);
   for (const nextHeight of [8500, 7500, 6500]) {
     h.setView({ nextHeight });
     h.camera.emit('changed');
@@ -1065,6 +1068,51 @@ test('a newly allocated invisible icon does not retire the held lines', async (t
   h.animate();
   assert.equal(firstIcon().show, true);
   assert.equal(h.citySet().show, false);
+});
+
+test('a short reversal has no completion flash until a City or District reply commits', async (t) => {
+  const waiting = deferred();
+  const h = setupCityHarness(t, {
+    height: 5_000,
+    requestRoads: emptyDistrictRoads,
+    fetchCityFlow: () => waiting.promise,
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await settleTraffic(h);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+
+  h.camera.emit('moveStart');
+  h.setView({ nextHeight: 36_200 });
+  h.camera.emit('changed');
+  assert.equal(h.layer.getStats().loadingLabel, '');
+  assert.equal(h.counts.cityFlow, 0);
+  h.camera.emit('moveEnd');
+  await h.flush();
+  const feedback = (previous, stats) =>
+    reduceTrafficSyncFeedback(previous, { enabled: true, stats }, Date.now());
+  const fetching = feedback(null, h.layer.getStats());
+  assert.equal(fetching.busy, true);
+  assert.match(fetching.label, /^Syncing flow/);
+  await h.flush(52);
+  h.camera.emit('moveStart');
+  assert.equal(h.cityRequests[0].signal.aborted, true);
+  waiting.resolve({ segments: [] });
+  await h.flush();
+  const cancelled = h.layer.getStats();
+  assert.equal(cancelled.loading, false);
+  assert.equal(cancelled.error, null);
+  assert.equal(feedback(fetching, cancelled).visible, false);
+  assert.equal(cancelled.loadingLabel, '');
+  h.setView({ nextHeight: 65_000 });
+  h.camera.emit('changed');
+  assert.equal(h.layer.getStats().loadingLabel, '');
+  h.setView({ nextHeight: 5_000 });
+  h.camera.emit('moveEnd');
+  await settleTraffic(h);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+  assert.equal(h.counts.cityFlow, 1);
+  assert.equal(h.counts.flowDetail, 2);
 });
 
 test('a reversal aborts District and its old deadline cannot erase the next City snapshot', async (t) => {
