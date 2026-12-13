@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromDegrees, toLonLatInto } from './ellipsoid.js';
+import { fromDegrees, LonLat, toLonLatInto } from './ellipsoid.js';
 import { hypot2 } from './vector.js';
 
 // Bowring's closed form as toLonLatInto had it, through hypot2.
@@ -37,7 +37,7 @@ test('toLonLatInto reads every point bit for bit as through hypot2', () => {
     for (let lat = -90; lat <= 90; lat += 4.1)
       for (const h of [-400, 0, 11_000, 420_000, 35_786_000])
         points.push(fromDegrees(lon, lat, h));
-  const got = { lon: 0, lat: 0 };
+  const got = new LonLat();
   const want = { lon: 0, lat: 0 };
   for (const p of points) {
     toLonLatInto(p, got);

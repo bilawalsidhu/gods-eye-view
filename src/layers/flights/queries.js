@@ -16,7 +16,7 @@ import {
   GLYPH_HALF_EXTENT,
 } from '../../data/aircraftIconArt.js';
 import { displayedKinematics } from '../../data/motionModel.js';
-import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import {
   clone,
   distance as distanceBetween,
@@ -45,6 +45,10 @@ import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
 import { isSimulated } from './recordPolicy.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
+
+// An aircraft's degrees, worked out into this one kept LonLat and copied to
+// its detection object (see LonLat).
+const flightLonLat = new LonLat();
 
 /**
  * Set a pass's sizer: the camera, and how aircraft recede at its height.
@@ -885,7 +889,9 @@ export function createQueries({
       object.countryCode = info?.countryCode || '';
       object.originCountry = info?.originCountry || '';
       object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
-      toLonLatInto(pos, object);
+      toLonLatInto(pos, flightLonLat);
+      object.lon = flightLonLat.lon;
+      object.lat = flightLonLat.lat;
       const altitude = info?.onGround ? 0 : info?.altitude;
       object.altitude = altitude;
       const interestDirty =
