@@ -541,3 +541,156 @@ test('hover picks the underlying camera only outside a painted count', () => {
     unbind();
   }
 });
+
+test('refreshCoverageStyles skips buildCoverageVisibleSet when coverage is off', () => {
+  let rankCalls = 0;
+  const records = Array.from({ length: 200 }, (_, i) => ({
+    camera: { id: `c-${i}`, lat: 30 + i * 0.001, lon: -97, feedType: 'image' },
+    coverageEntities: [],
+    projection: null,
+  }));
+  const state = {
+    _enabled: true,
+    _coverageMode: 'off',
+    _showProjection: false,
+    _records: records,
+    _recordById: new Map(records.map((r) => [r.camera.id, r])),
+    _activeCameraId: 'c-0',
+    _coverageCohort: new Set(['stale']),
+    _coverageVisibleIds: new Set(['stale']),
+  };
+  const rendering = createRendering({
+    state,
+    services: { focus: {} },
+    parts: {
+      selection: { getActiveRecord: () => records[0] },
+      geometry: {
+        ensureActiveCoverageEntities() {},
+        buildCoverageVisibleSet() {
+          rankCalls += 1;
+          return new Set(['c-0']);
+        },
+        ensureVisibleCoverageEntities() {},
+      },
+      model: {
+        isBrowserOverlayCamera: () => false,
+        isExplicitActiveCamera: () => false,
+        isPrefetchAltitudeAllowed: () => false,
+        isVideoFeedCamera: () => false,
+      },
+      drawSets: { writeLines() {} },
+      projection: {
+        ensureProjectionRuntime() {},
+        setPlaneVisible() {},
+        pauseInactiveProjectionFeeds() {},
+      },
+    },
+  });
+
+  rendering.refreshCoverageStyles();
+  assert.equal(
+    rankCalls,
+    0,
+    'coverageMode === off must not invoke buildCoverageVisibleSet',
+  );
+  assert.equal(state._coverageCohort, null);
+  assert.equal(state._coverageVisibleIds.size, 0);
+});
+
+test('refreshCctvFocusStyles stops scanning once transitioning is false and resumes on target or eye change', () => {
+  const viewer = {};
+  const camera = fakeCameraPort({
+    pose: { position: { x: 6378137 + 1000, y: 0, z: 0 } },
+  });
+  const { unbind } = bindFakeDraw(viewer, {
+    camera: camera.port,
+    query: { project: () => ({ x: 10, y: 20 }) },
+  });
+  let target = {
+    ownerLayer: 'flights',
+    id: 'icao-1',
+    screenRect: { left: 0, top: 0, right: 30, bottom: 30 },
+    cameraDistance: 1000,
+  };
+  let transitioning = true;
+  let scanCalls = 0;
+  const records = ['a', 'b', 'c'].map((id) => ({
+    camera: { id, feedType: 'image' },
+    position: { x: 6378137, y: 0, z: 0 },
+  }));
+  const state = {
+    _enabled: true,
+    _viewer: viewer,
+    _records: records,
+    _activeCameraId: null,
+    _activeFocusStyleCount: 0,
+    _lastFocusStyleAt: -Infinity,
+    _focusTransitioning: false,
+    _focusSettledKey: null,
+    _viewPassId: 1,
+  };
+  const focus = {
+    focusNowMs: (ms) => ms,
+    getFocusTarget: () => target,
+    focusPassIsNeeded: (tgt, count) => Boolean(tgt) || count > 0,
+    advanceSpriteFocus: () => {
+      scanCalls += 1;
+      return {
+        factor: target ? FOCUS_FACTOR : 1,
+        active: Boolean(target),
+        transitioning,
+      };
+    },
+    focusAlphaNeedsWrite: (before, after) => before !== after,
+  };
+  const {
+    createCameraIcons,
+    addCameraIcon,
+    focusNeedsWork,
+    refreshCctvFocusStyles,
+  } = createRendering({
+    state,
+    services: { focus },
+    parts: { model: { isVideoFeedCamera: () => false } },
+    source: {},
+  });
+  try {
+    createCameraIcons(viewer);
+    for (const r of records) addCameraIcon(r);
+
+    // Tick 1: transitioning -> needs work stays true.
+    assert.equal(focusNeedsWork(), true);
+    refreshCctvFocusStyles(1000);
+    assert.equal(scanCalls, 3);
+    assert.equal(focusNeedsWork(), true);
+
+    // Tick 2: settles (transitioning === false) -> focusNeedsWork becomes false.
+    transitioning = false;
+    refreshCctvFocusStyles(1100);
+    assert.equal(scanCalls, 6);
+    assert.equal(focusNeedsWork(), false);
+
+    // Tick 3: settled with same target & eye -> 0 record scans!
+    refreshCctvFocusStyles(1300);
+    assert.equal(scanCalls, 6, 'settled focus must not rescan catalog records');
+
+    // Moving the focus target invalidates settle and scans once more.
+    target = {
+      ...target,
+      screenRect: { left: 20, top: 20, right: 50, bottom: 50 },
+    };
+    assert.equal(focusNeedsWork(), true);
+    refreshCctvFocusStyles(1500);
+    assert.equal(scanCalls, 9);
+    assert.equal(focusNeedsWork(), false);
+
+    // Moving the camera eye also invalidates settle.
+    camera.setPose({ position: { x: 6378137 + 1500, y: 0, z: 0 } });
+    assert.equal(focusNeedsWork(), true);
+    refreshCctvFocusStyles(1700);
+    assert.equal(scanCalls, 12);
+    assert.equal(focusNeedsWork(), false);
+  } finally {
+    unbind();
+  }
+});

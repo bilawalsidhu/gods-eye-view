@@ -100,7 +100,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function projectionFrameSignature(runtime) {
     const image = runtime?.image;
-    if (!image) return null;
+    if (!image || runtime.disposed) return null;
     if (!runtime.signatureCtx) {
       const canvas = document.createElement('canvas');
       canvas.width = FRAME_SIGNATURE_W;
@@ -140,7 +140,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
    */
 
   function paintNextProjectionBuffer(runtime) {
-    if (!runtime?.canvas) return null;
+    if (!runtime?.canvas || runtime.disposed) return null;
     if (!runtime.buffers) {
       runtime.buffers = [0, 1].map(() => {
         const buffer = document.createElement('canvas');
@@ -172,7 +172,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function refreshProjectionTextures(record) {
     const runtime = record?.projection;
-    if (!runtime || runtime.mode === 'video') return;
+    if (!runtime || runtime.disposed || runtime.mode === 'video') return;
     const now = Date.now();
     if (
       now - parts.model.safeNumber(runtime.lastTextureSwapAt, 0) <
@@ -303,7 +303,13 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function refreshProjectionImage(record, force = false) {
     const runtime = record?.projection;
-    if (!runtime || runtime.mode !== 'image' || !runtime.image) return;
+    if (
+      !runtime ||
+      runtime.disposed ||
+      runtime.mode !== 'image' ||
+      !runtime.image
+    )
+      return;
     // Hidden-state gate: no new frame fetch/decode for a canvas nobody can see.
     // The refresh interval re-fills naturally on return.
     if (typeof document !== 'undefined' && document.hidden && !force) return;
@@ -435,7 +441,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function drawProjectionFrame(record) {
     const runtime = record?.projection;
-    if (!runtime || !runtime.ctx) return;
+    if (!runtime || runtime.disposed || !runtime.ctx) return;
 
     const health = layerState._healthById.get(record.camera.id) || null;
 

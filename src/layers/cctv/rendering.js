@@ -433,6 +433,45 @@ export function createRendering({
     nearFarScalarValueAtDistance?.(CAMERA_SCALE_BY_DISTANCE, range) ?? 1;
 
   /**
+   * Snapshot key of the inputs that determine CCTV focus de-emphasis.
+   * Once a pass completes with `transitioning === false`, subsequent ticks
+   * with the same key return in O(1) instead of rescanning the catalog.
+   */
+  function focusStateKey(target, eye) {
+    const rect = target?.screenRect;
+    const tKey = target
+      ? `${target.ownerLayer ?? ''}:${target.id ?? ''}:${
+          rect
+            ? `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.right)},${Math.round(rect.bottom)}`
+            : ''
+        }:${Number.isFinite(target.cameraDistance) ? Math.round(target.cameraDistance) : ''}`
+      : 'none';
+    const eKey = eye
+      ? `${Math.round(eye.x)},${Math.round(eye.y)},${Math.round(eye.z)}`
+      : 'no-eye';
+    return `${tKey}|${eKey}|${layerState._viewPassId || 0}|${layerState._records?.length || 0}`;
+  }
+
+  /**
+   * Whether the CCTV focus pass currently needs to run: true while a target or
+   * active dimming count needs evaluation AND icons are still transitioning or
+   * the focus/camera state changed since the last settled pass.
+   * @returns {boolean}
+   */
+  function focusNeedsWork() {
+    if (!layerState._enabled || !layerState._viewer) return false;
+    const target = getFocusTarget();
+    if (!focusPassIsNeeded(target, layerState._activeFocusStyleCount)) {
+      layerState._focusTransitioning = false;
+      layerState._focusSettledKey = null;
+      return false;
+    }
+    if (layerState._focusTransitioning) return true;
+    const eye = findCamera(layerState._viewer)?.pose()?.position ?? null;
+    return layerState._focusSettledKey !== focusStateKey(target, eye);
+  }
+
+  /**
    * Focus modulation rides the layer's existing animation loop; no additional
    * scene listener is installed. Camera and count icons share the fade. Coverage
    * geometry and monitor-plane styling retain their established cadence.
@@ -445,13 +484,23 @@ export function createRendering({
       !layerState._enabled ||
       !layerState._viewer ||
       !focusPassIsNeeded(target, layerState._activeFocusStyleCount)
-    )
-      return;
-    if (nowMs - layerState._lastFocusStyleAt < 80) return;
-    layerState._lastFocusStyleAt = nowMs;
+    ) {
+      layerState._focusTransitioning = false;
+      layerState._focusSettledKey = null;
+      return false;
+    }
     const query = findQuery(layerState._viewer);
     const eye = findCamera(layerState._viewer)?.pose()?.position;
-    if (!query || !eye) return;
+    if (!query || !eye) return false;
+    const key = focusStateKey(target, eye);
+    if (
+      !layerState._focusTransitioning &&
+      layerState._focusSettledKey === key
+    ) {
+      return false;
+    }
+    if (nowMs - layerState._lastFocusStyleAt < 80) return true;
+    layerState._lastFocusStyleAt = nowMs;
     const result = applyCctvFocusDeemphasis({
       records: layerState._records,
       target,
@@ -461,6 +510,9 @@ export function createRendering({
       cameraDistanceFor: (position) => distance(eye, position),
     });
     layerState._activeFocusStyleCount = result.activeCount;
+    layerState._focusTransitioning = Boolean(result.transitioning);
+    layerState._focusSettledKey = result.transitioning ? null : key;
+    return layerState._focusTransitioning;
   }
 
   /**
@@ -1581,22 +1633,24 @@ export function createRendering({
     const activeRecord = parts.selection.getActiveRecord();
     parts.geometry.ensureActiveCoverageEntities(activeRecord);
     const activeId = activeRecord?.camera.id || null;
-    const cohort = parts.geometry.buildCoverageVisibleSet(activeRecord);
-    layerState._coverageCohort = cohort;
-    const coverageVisible = new Set();
-    for (const id of cohort) {
-      if (!layerState._recordById.get(id)?.viewGrouped) coverageVisible.add(id);
-    }
-    // Drawn coverage needs geometry too (geometryQueue's working set).
-    layerState._coverageVisibleIds = coverageVisible;
     const coverageOn = layerState._coverageMode !== 'off';
     const viewshedOn = layerState._coverageMode === 'viewshed';
+    let cohort = null;
+    const coverageVisible = new Set();
     if (coverageOn) {
+      cohort = parts.geometry.buildCoverageVisibleSet(activeRecord);
+      for (const id of cohort) {
+        if (!layerState._recordById.get(id)?.viewGrouped)
+          coverageVisible.add(id);
+      }
       parts.geometry.ensureVisibleCoverageEntities(
         layerState._records,
         coverageVisible,
       );
     }
+    layerState._coverageCohort = cohort;
+    // Drawn coverage needs geometry too (geometryQueue's working set).
+    layerState._coverageVisibleIds = coverageVisible;
     // Only changed icons are written, in one go after the pass, so across a
     // large catalog only the changed rows upload.
     const glowMode = presentation?.markerMode === 'glow';
@@ -2023,6 +2077,7 @@ export function createRendering({
     destroyCameraIcons,
     addCameraIcon,
     moveCameraIcon,
+    focusNeedsWork,
     refreshCctvFocusStyles,
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,

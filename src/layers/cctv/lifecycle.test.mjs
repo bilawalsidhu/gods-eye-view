@@ -1459,7 +1459,8 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
       },
       focus: {
         focusNowMs: () => 0,
-        getFocusTarget: () => (hasExternalFocus ? { id: 'other-entity' } : null),
+        getFocusTarget: () =>
+          hasExternalFocus ? { id: 'other-entity' } : null,
         focusPassIsNeeded: () => hasExternalFocus,
         advanceSpriteFocus: () => ({
           factor: 1,
@@ -1542,9 +1543,15 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
 
   const picked = layer.pickById('still-orbital-cam', { center: false });
   assert.equal(picked, true);
-  assert.ok(
-    rafScheduled > 0,
-    'picking current provisional camera wakes projection rAF loop',
+  assert.equal(
+    rafScheduled,
+    0,
+    'picking current provisional still camera wakes projection without spinning rAF',
+  );
+  assert.equal(
+    layer._cctvDrawnForTest().planes['cctv-still-orbital-cam-plane']?.show,
+    true,
+    'picking current provisional still camera shows its monitor plane',
   );
   assert.ok(
     fetchedUrls.length > 0,
@@ -1727,7 +1734,8 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
       }),
       getHealth: async () => ({}),
       getFrameUrl: (c) => `/api/cctv/frame?id=${c.id}`,
-      getMediaUrl: () => (mediaAvailable ? 'https://example.test/late.mp4' : ''),
+      getMediaUrl: () =>
+        mediaAvailable ? 'https://example.test/late.mp4' : '',
     },
     services: {
       overlays: {

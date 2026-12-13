@@ -173,6 +173,14 @@ export function createSelection({
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {
+      // Hide the previous plane and drop its swap buffers before creating the
+      // next camera's runtime so rapid still-feed hopping keeps memory bounded.
+      if (previousActiveRecord.projection) {
+        parts.projection.setPlaneVisible?.(
+          previousActiveRecord.projection,
+          false,
+        );
+      }
       parts.geometry.clearProbeClampOnDeactivation(
         previousActiveRecord,
         (previous) => {

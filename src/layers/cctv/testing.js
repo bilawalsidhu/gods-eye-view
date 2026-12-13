@@ -128,8 +128,12 @@ export function createTesting({ state: layerState, services, parts, source }) {
     layerState._healthById = healthById;
     layerState._viewRecords = [];
     layerState._coverageVisibleIds = new Set();
+    layerState._coverageVisibleCache = null;
+    layerState._cameraPositionRevision = 0;
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;
+    layerState._focusTransitioning = false;
+    layerState._focusSettledKey = null;
     // A real book (over a set that draws nothing): every record gets its
     // icon as init adds it.
     layerState._icons = createIconBook(testIconSet());

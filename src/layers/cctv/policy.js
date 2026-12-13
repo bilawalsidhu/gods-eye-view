@@ -38,6 +38,13 @@ export const PROJECTION_CANVAS_WIDTH = 1920;
 
 export const PROJECTION_CANVAS_HEIGHT = 1080;
 
+/**
+ * Maximum inactive still-feed projection runtimes kept warm behind the active
+ * camera so back-and-forth hops stay smooth without retaining unbounded 1080p
+ * canvases and quad primitives across rapid camera hopping.
+ */
+export const MAX_INACTIVE_PROJECTION_RUNTIMES = 2;
+
 /** Matte behind fitted stills; the placeholder gradient's dark end. */
 export const PROJECTION_MATTE_COLOR = '#01070c';
 

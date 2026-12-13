@@ -6,11 +6,14 @@ import {
 import {
   CCTV_PROJECTION_OVERLAY_SOURCE_ID,
   CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
+  MAX_INACTIVE_PROJECTION_RUNTIMES,
   PLANE_OUTLINE_COLOR,
+  PROJECTION_ACTIVE_REFRESH_MS,
   PROJECTION_CANVAS_WIDTH,
   PROJECTION_CANVAS_HEIGHT,
+  PROJECTION_TEXTURE_SWAP_MS,
 } from './policy.js';
-import { findQuery } from '../../render/rendererOf.js';
+import { findFrame, findQuery } from '../../render/rendererOf.js';
 
 /**
  * The monitor plane's title card as the overlay host lays it out above its
@@ -35,6 +38,33 @@ const WHITE_IMAGE =
     '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">' +
       '<rect width="1" height="1" fill="#fff"/></svg>',
   );
+
+/** Video media events that can flip whether a video plane needs a render hold. */
+const VIDEO_HOLD_EVENTS = Object.freeze([
+  'play',
+  'playing',
+  'canplay',
+  'canplaythrough',
+  'loadeddata',
+  'pause',
+  'ended',
+  'waiting',
+  'stalled',
+  'emptied',
+  'abort',
+  'error',
+]);
+
+/** Release a 2D canvas's backing store immediately when disposing a runtime. */
+function disposeCanvas(canvas) {
+  if (!canvas) return;
+  try {
+    canvas.width = 0;
+    canvas.height = 0;
+  } catch {
+    // Read-only mock canvas in unit tests.
+  }
+}
 
 /** Copy a position's coordinates into `out`. */
 function copyPosition(from, out) {
@@ -128,6 +158,106 @@ export function createProjection({
   const { holdContinuousRender, releaseContinuousRender } = services.render;
   /** Whether the loop holds continuous rendering for a playing video. */
   let videoHeld = false;
+  let syncingVideoHold = false;
+  let syncingStillProjection = false;
+  /** Monotonic recency counter for LRU eviction of inactive still runtimes. */
+  let projectionUseSeq = 0;
+  /** Timer driving still-feed refreshes and pending texture swaps without rAF. */
+  let stillRefreshTimer = 0;
+  let stillTimerCameraId = null;
+  /** Frame port listeners for dirty-frame title sync and external hold changes. */
+  let watchedFrame = null;
+  let offPreRender = null;
+  let offHoldsChange = null;
+
+  function clearStillRefreshTimer() {
+    if (stillRefreshTimer) {
+      clearTimeout(stillRefreshTimer);
+      stillRefreshTimer = 0;
+    }
+    stillTimerCameraId = null;
+  }
+
+  function detachFrameListeners() {
+    offPreRender?.();
+    offPreRender = null;
+    offHoldsChange?.();
+    offHoldsChange = null;
+    watchedFrame = null;
+  }
+
+  function ensureFrameListeners() {
+    const frame = layerState._viewer ? findFrame(layerState._viewer) : null;
+    if (!frame || !layerState._enabled) {
+      detachFrameListeners();
+      return;
+    }
+    if (frame === watchedFrame) return;
+    detachFrameListeners();
+    watchedFrame = frame;
+    if (typeof frame.on === 'function') {
+      offPreRender = frame.on('preRender', () => {
+        if (!layerState._enabled) return;
+        if (layerState._showProjection) {
+          const active = parts.selection?.getActiveRecord?.();
+          const runtime = active?.projection;
+          if (runtime && !runtime.disposed && runtime.plane?.show) {
+            syncTitleAnchor(active, runtime);
+          }
+        }
+        syncVideoHold();
+        if (parts.rendering?.focusNeedsWork?.()) {
+          startProjectionLoop();
+        }
+      });
+    }
+    if (typeof frame.onHoldsChange === 'function') {
+      offHoldsChange = frame.onHoldsChange(() => {
+        if (!layerState._enabled) return;
+        syncVideoHold();
+      });
+    }
+  }
+
+  function abortPendingFrame(runtime) {
+    if (!runtime?.frameRequest) return;
+    runtime.frameRequest.abort();
+    runtime.frameRequest = null;
+    runtime.imageLoading = false;
+  }
+
+  /**
+   * Release double-buffer swap canvases and signature scratch when a still
+   * plane hides so kept warm runtimes retain at most their base canvas.
+   * Returns true if the plane's source was rebound onto the base canvas.
+   */
+  function releaseProjectionBuffers(runtime) {
+    if (!runtime || runtime.disposed) return false;
+    let rebound = false;
+    if (Array.isArray(runtime.buffers)) {
+      if (
+        runtime.canvas &&
+        runtime.planeSource?.canvas &&
+        runtime.planeSource.canvas !== runtime.canvas
+      ) {
+        runtime.planeSource = { canvas: runtime.canvas };
+        if (runtime.plane) {
+          runtime.plane.source = runtime.planeSource;
+          rebound = true;
+        }
+      }
+      for (const buffer of runtime.buffers) disposeCanvas(buffer);
+      runtime.buffers = null;
+      runtime.bufferIndex = 0;
+      runtime.lastSwappedCanvasStamp = 0;
+    }
+    if (runtime.signatureCanvas) {
+      disposeCanvas(runtime.signatureCanvas);
+      runtime.signatureCanvas = null;
+      runtime.signatureCtx = null;
+    }
+    return rebound;
+  }
 
   /**
    * Re-derives the monitor plane's placement (position, orientation,
@@ -163,6 +293,7 @@ export function createProjection({
         CCTV_PROJECTION_OVERLAY_SOURCE_ID,
         runtime.planeCorners,
       );
+      syncTitleAnchor(record, runtime);
     }
   }
 
@@ -296,11 +427,22 @@ export function createProjection({
 
   function setPlaneVisible(runtime, visible) {
     if (!runtime) return;
-    if (runtime.plane && runtime.plane.show !== !!visible) {
-      runtime.plane.show = !!visible;
+    const nextVisible = !!visible;
+    let planeChanged = false;
+    if (!nextVisible) {
+      abortPendingFrame(runtime);
+      if (runtime.mode === 'image' && releaseProjectionBuffers(runtime)) {
+        planeChanged = true;
+      }
+    }
+    if (runtime.plane && runtime.plane.show !== nextVisible) {
+      runtime.plane.show = nextVisible;
+      planeChanged = true;
+    }
+    if (planeChanged && runtime.plane) {
       parts.drawSets.writePlane(runtime.plane);
     }
-    if (visible && runtime.overlayEntry && runtime.cameraId) {
+    if (nextVisible && runtime.overlayEntry && runtime.cameraId) {
       if (layerState._projectionOverlayOwnerId !== runtime.cameraId) {
         layerState._cctvOverlayHost.setEntries(
           CCTV_PROJECTION_OVERLAY_SOURCE_ID,
@@ -321,9 +463,29 @@ export function createProjection({
           runtime.planeCorners,
         );
       }
-    } else if (layerState._projectionOverlayOwnerId === runtime.cameraId) {
+    } else if (
+      !nextVisible &&
+      layerState._projectionOverlayOwnerId === runtime.cameraId
+    ) {
       clearProjectionOverlay();
     }
+    if (nextVisible) {
+      ensureFrameListeners();
+      const active = parts.selection?.getActiveRecord?.();
+      if (active?.projection === runtime) {
+        syncTitleAnchor(active, runtime);
+        if (
+          runtime.mode === 'image' &&
+          !runtime.video &&
+          !layerState._projectionRaf
+        ) {
+          syncStillProjection();
+        }
+      }
+    } else if (stillTimerCameraId === runtime.cameraId) {
+      clearStillRefreshTimer();
+    }
+    syncVideoHold();
   }
 
   /** A plain white plane image, for a plane with no media (tests). */
@@ -362,6 +524,23 @@ export function createProjection({
     return plane;
   }
 
+  function onStillImageSettled(record, runtime) {
+    if (
+      !runtime ||
+      runtime.disposed ||
+      runtime.mode !== 'image' ||
+      runtime.video ||
+      !layerState._enabled ||
+      !layerState._showProjection ||
+      layerState._projectionRaf ||
+      parts.selection?.getActiveRecord?.() !== record
+    )
+      return;
+    parts.frames?.drawProjectionFrame?.(record);
+    parts.frames?.refreshProjectionTextures?.(record);
+    scheduleStillRefresh(record, runtime);
+  }
+
   /**
    * Show a video camera's stills on its plane: after its stream failed
    * (`runtime.video` gone), while its source offers no video, or while a
@@ -381,15 +560,28 @@ export function createProjection({
         runtime.imageLoading = false;
         runtime.imageReady = true;
         runtime.imageStamp = Date.now();
+        onStillImageSettled(record, runtime);
       };
       image.onerror = () => {
         runtime.imageLoading = false;
         runtime.imageReady = false;
+        onStillImageSettled(record, runtime);
       };
       runtime.image = image;
     }
     setPlaneSource(runtime, { canvas: runtime.canvas });
     parts.frames.refreshProjectionImage(record, true);
+    syncVideoHold();
+    if (
+      !layerState._projectionRaf &&
+      layerState._enabled &&
+      layerState._showProjection &&
+      record.projection === runtime &&
+      runtime.plane?.show &&
+      parts.selection?.getActiveRecord?.() === record
+    ) {
+      syncStillProjection();
+    }
   }
 
   /**
@@ -433,12 +625,15 @@ export function createProjection({
     runtime.lastFrameSignature = null;
     runtime.drawnImageStamp = -1;
     setPlaneSource(runtime, { canvas: runtime.canvas });
+    syncVideoHold();
   }
 
   /** Stop a runtime's stream and let its video element go. */
   function stopVideo(runtime) {
     runtime.waiting = false;
     runtime.frozen = false;
+    runtime.unwatchVideoEvents?.();
+    runtime.unwatchVideoEvents = null;
     runtime.playback?.dispose();
     runtime.playback = null;
     if (runtime.video) {
@@ -447,6 +642,7 @@ export function createProjection({
       runtime.video.load();
       runtime.video = null;
     }
+    syncVideoHold();
   }
 
   /**
@@ -464,6 +660,7 @@ export function createProjection({
       return;
     }
     runtime.mode = 'video';
+    if (stillTimerCameraId === runtime.cameraId) clearStillRefreshTimer();
     const feedType = parts.model.normalizeFeedType(record.camera.feedType);
     const video = document.createElement('video');
     video.muted = true;
@@ -482,15 +679,32 @@ export function createProjection({
       video.height = video.videoHeight;
       if (runtime.planeSource?.video !== video)
         setPlaneSource(runtime, { video });
+      syncVideoHold();
+    };
+    const onVideoStateChange = () => {
+      if (runtime.video !== video || runtime.disposed) return;
+      syncVideoHold();
     };
     video.addEventListener('loadedmetadata', bindVideoTexture);
     video.addEventListener('resize', bindVideoTexture);
+    for (const eventName of VIDEO_HOLD_EVENTS) {
+      video.addEventListener(eventName, onVideoStateChange);
+    }
+    runtime.unwatchVideoEvents = () => {
+      video.removeEventListener('loadedmetadata', bindVideoTexture);
+      video.removeEventListener('resize', bindVideoTexture);
+      for (const eventName of VIDEO_HOLD_EVENTS) {
+        video.removeEventListener(eventName, onVideoStateChange);
+      }
+    };
     runtime.video = video;
     const playback = trackStream(
       attachVideo(video, url, feedType, {
         paused: Boolean(layerState._streamsPaused),
         onFailure: () => {
           if (runtime.disposed || runtime.playback !== playback) return;
+          runtime.unwatchVideoEvents?.();
+          runtime.unwatchVideoEvents = null;
           runtime.playback = null;
           runtime.video = null;
           // No stream waits any more: a docked view may hold its own.
@@ -513,11 +727,15 @@ export function createProjection({
           runtime.waiting = false;
           runtime.frozen = false;
           runtime.mode = 'video';
+          if (stillTimerCameraId === runtime.cameraId) clearStillRefreshTimer();
           bindVideoTexture();
+          syncVideoHold();
         },
       }),
     );
     runtime.playback = playback;
+    ensureFrameListeners();
+    syncVideoHold();
   }
 
   /**
@@ -636,10 +854,12 @@ export function createProjection({
         runtime.imageLoading = false;
         runtime.imageReady = true;
         runtime.imageStamp = Date.now();
+        onStillImageSettled(record, runtime);
       };
       img.onerror = () => {
         runtime.imageLoading = false;
         runtime.imageReady = false;
+        onStillImageSettled(record, runtime);
       };
       runtime.image = img;
     }
@@ -675,33 +895,39 @@ export function createProjection({
       !videoNeeded(record.camera.id)
     )
       return null;
-    if (record.projection && !record.projection.disposed)
+    if (record.projection && !record.projection.disposed) {
+      record.projection.lastUsedSeq = ++projectionUseSeq;
       return record.projection;
+    }
     const runtime = createProjectionRuntime(record);
     record.projection = runtime;
     if (runtime) {
+      runtime.lastUsedSeq = ++projectionUseSeq;
       layerState._projectionEntities.push(runtime);
+      pruneInactiveProjectionRuntimes(layerState._activeCameraId);
     }
     return runtime;
   }
 
   /**
-   * Tears down a projection runtime: stops video playback, removes the monitor
-   * plane, and clears its host label if it owns the active source.
+   * Tears down a projection runtime: stops video playback, releases its 1080p
+   * canvases and swap buffers, removes the monitor plane, and clears its host
+   * label if it owns the active source.
    * @param {Object} runtime - Projection runtime to destroy.
    */
 
   function destroyProjectionRuntime(runtime) {
     if (!runtime || runtime.disposed) return;
     runtime.disposed = true;
+    if (stillTimerCameraId === runtime.cameraId) clearStillRefreshTimer();
     stopVideo(runtime);
     if (runtime.image) {
       runtime.image.onload = null;
       runtime.image.onerror = null;
       runtime.image.src = '';
+      runtime.image = null;
     }
-    runtime.frameRequest?.abort();
-    runtime.frameRequest = null;
+    abortPendingFrame(runtime);
     if (runtime.frameObjectUrl) {
       URL.revokeObjectURL(runtime.frameObjectUrl);
       runtime.frameObjectUrl = null;
@@ -710,6 +936,16 @@ export function createProjection({
       parts.drawSets.removePlane(runtime.plane);
       runtime.plane = null;
     }
+    if (Array.isArray(runtime.buffers)) {
+      for (const buffer of runtime.buffers) disposeCanvas(buffer);
+      runtime.buffers = null;
+    }
+    disposeCanvas(runtime.canvas);
+    runtime.canvas = null;
+    runtime.ctx = null;
+    disposeCanvas(runtime.signatureCanvas);
+    runtime.signatureCanvas = null;
+    runtime.signatureCtx = null;
     if (layerState._projectionOverlayOwnerId === runtime.cameraId)
       clearProjectionOverlay();
     runtime.overlayEntry = null;
@@ -718,6 +954,7 @@ export function createProjection({
     runtime.planeCorners = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
+    syncVideoHold();
   }
 
   /**
@@ -741,66 +978,205 @@ export function createProjection({
     else releaseContinuousRender('cctv-projection');
   }
 
+  /** The active camera's playing video on a shown plane, or null. */
+  function activePlayingVideo() {
+    if (!layerState._enabled || !layerState._showProjection) return null;
+    const active = parts.selection?.getActiveRecord?.();
+    const runtime = active?.projection;
+    if (!runtime || runtime.disposed || runtime.mode !== 'video') return null;
+    const video = runtime.video;
+    if (
+      !runtime.plane?.show ||
+      !video ||
+      runtime.frozen ||
+      video.paused ||
+      video.ended ||
+      !(video.readyState >= 3)
+    )
+      return null;
+    return video;
+  }
+
+  /** Re-evaluate the `cctv-projection` continuous render hold from current video state. */
+  function syncVideoHold() {
+    if (syncingVideoHold) return;
+    syncingVideoHold = true;
+    try {
+      holdForVideo(activePlayingVideo());
+    } finally {
+      syncingVideoHold = false;
+    }
+  }
+
+  /** Delay (ms) before the next timer-driven still refresh or pending buffer swap. */
+  function stillRefreshDelayMs(record, runtime) {
+    const now = Date.now();
+    const safeNum = (v, f) =>
+      parts.model?.safeNumber
+        ? parts.model.safeNumber(v, f)
+        : Number.isFinite(v)
+          ? v
+          : f;
+    // A newly drawn still waiting on the 1 Hz texture-swap cooldown wakes as
+    // soon as the cooldown expires rather than waiting a full refresh cycle.
+    if (
+      runtime.plane?.show &&
+      runtime.canvasStamp !== runtime.lastSwappedCanvasStamp
+    ) {
+      const sinceSwap = now - safeNum(runtime.lastTextureSwapAt, 0);
+      return Math.max(0, PROJECTION_TEXTURE_SWAP_MS - sinceSwap);
+    }
+    const sourceRefreshMs = safeNum(record.camera?.frameRefreshMs, 0);
+    const refreshMs = Math.max(PROJECTION_ACTIVE_REFRESH_MS, sourceRefreshMs);
+    if (runtime.imageLoading) return refreshMs;
+    const lastRefresh = safeNum(runtime.lastImageRefreshAt, 0);
+    if (!(lastRefresh > 0)) return refreshMs;
+    const remaining = refreshMs - (now - lastRefresh);
+    return remaining > 0 ? remaining : refreshMs;
+  }
+
+  function scheduleStillRefresh(record, runtime) {
+    clearStillRefreshTimer();
+    if (
+      !layerState._enabled ||
+      !layerState._viewer ||
+      !layerState._showProjection ||
+      layerState._projectionRaf ||
+      !record ||
+      !runtime ||
+      runtime.disposed ||
+      runtime.mode !== 'image' ||
+      runtime.video ||
+      !runtime.plane?.show
+    )
+      return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const delayMs = stillRefreshDelayMs(record, runtime);
+    stillTimerCameraId = runtime.cameraId;
+    stillRefreshTimer = setTimeout(() => {
+      stillRefreshTimer = 0;
+      stillTimerCameraId = null;
+      if (
+        !layerState._enabled ||
+        !layerState._viewer ||
+        !layerState._showProjection ||
+        layerState._projectionRaf ||
+        runtime.disposed ||
+        runtime.mode !== 'image' ||
+        runtime.video ||
+        parts.selection?.getActiveRecord?.() !== record
+      )
+        return;
+      parts.frames?.drawProjectionFrame?.(record);
+      parts.frames?.refreshProjectionTextures?.(record);
+      scheduleStillRefresh(record, runtime);
+    }, delayMs);
+    stillRefreshTimer?.unref?.();
+  }
+
+  /** Draw/swap the active still feed immediately and arm its refresh timer. */
+  function syncStillProjection() {
+    if (layerState._projectionRaf || syncingStillProjection) return;
+    if (
+      !layerState._enabled ||
+      !layerState._viewer ||
+      !layerState._showProjection
+    ) {
+      clearStillRefreshTimer();
+      return;
+    }
+    const active = parts.selection?.getActiveRecord?.();
+    if (!active || parts.model?.isBrowserOverlayCamera?.(active.camera)) {
+      clearStillRefreshTimer();
+      return;
+    }
+    syncingStillProjection = true;
+    try {
+      const runtime = ensureProjectionRuntime(active);
+      if (
+        !runtime ||
+        runtime.disposed ||
+        runtime.mode !== 'image' ||
+        runtime.video
+      ) {
+        clearStillRefreshTimer();
+        return;
+      }
+      // Descending below the prefetch ceiling can materialize the runtime on
+      // settleView; reveal its plane so the still paints and schedules cleanly.
+      if (runtime.plane && !runtime.plane.show) {
+        setPlaneVisible(runtime, true);
+      }
+      parts.frames?.drawProjectionFrame?.(active);
+      parts.frames?.refreshProjectionTextures?.(active);
+      scheduleStillRefresh(active, runtime);
+    } finally {
+      syncingStillProjection = false;
+    }
+  }
+
   function startProjectionLoop() {
+    if (layerState._enabled && layerState._viewer) {
+      ensureFrameListeners();
+      syncVideoHold();
+      if (!layerState._projectionRaf && !parts.model.projectionLoopIsNeeded()) {
+        syncStillProjection();
+        return;
+      }
+    }
     if (layerState._projectionRaf) return;
     if (!parts.model.projectionLoopIsNeeded()) return;
+    clearStillRefreshTimer();
     // The plane and icon sets request frames for their own updates, and a
     // playing video's quad one per frame it presents (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        holdForVideo(null);
+        syncVideoHold();
+        syncStillProjection();
         return;
       }
 
       parts.rendering.refreshCctvFocusStyles(performance.now());
 
       const active = parts.selection.getActiveRecord();
-      let playing = false;
-      let playingVideo = null;
       if (layerState._enabled && layerState._showProjection && active) {
         const runtime = ensureProjectionRuntime(active);
         const video = runtime?.mode === 'video' ? runtime.video : null;
         // Stills (no stream, a failed one, or one waiting for video) draw
-        // here; a playing video is the plane's own texture.
+        // here while the rAF loop is running; otherwise the still timer owns them.
         if (runtime && !video) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
-        if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
-        playing =
-          !!runtime?.plane?.show &&
-          !!video &&
-          !runtime.frozen &&
-          !video.paused &&
-          !video.ended &&
-          video.readyState >= 3;
-        if (playing) playingVideo = video;
+        if (runtime?.plane?.show && !offPreRender)
+          syncTitleAnchor(active, runtime);
       }
-      holdForVideo(playingVideo);
+      syncVideoHold();
 
-      layerState._projectionRaf = requestAnimationFrame(tick);
+      if (layerState._viewer && parts.model.projectionLoopIsNeeded()) {
+        layerState._projectionRaf = requestAnimationFrame(tick);
+      } else {
+        layerState._projectionRaf = 0;
+        syncStillProjection();
+      }
     };
 
     layerState._projectionRaf = requestAnimationFrame(tick);
   }
 
-  /** Cancels the projection animation loop. */
+  /** Cancels the projection animation loop, still refresh timer, and frame hooks. */
 
   function stopProjectionLoop() {
     if (layerState._projectionRaf) {
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
+    clearStillRefreshTimer();
+    detachFrameListeners();
     holdForVideo(null);
   }
-
-  /**
-   * Pauses video playback on all non-active camera projections and resumes
-   * the active one (if projection is enabled).
-   * @param {string|null} activeId - ID of the currently active camera.
-   */
 
   /**
    * The active camera's decoded <video>, for a second surface (the panel card)
@@ -812,13 +1188,58 @@ export function createProjection({
     return parts.selection.getActiveRecord()?.projection?.video || null;
   }
 
-  function releaseVideo(record) {
-    const runtime = record.projection;
+  function releaseProjectionRuntime(record, runtime = record?.projection) {
+    if (!runtime) return;
     destroyProjectionRuntime(runtime);
-    record.projection = null;
-    layerState._projectionEntities = layerState._projectionEntities.filter(
-      (entry) => entry !== runtime,
-    );
+    if (record && record.projection === runtime) {
+      record.projection = null;
+    }
+    if (Array.isArray(layerState._projectionEntities)) {
+      layerState._projectionEntities = layerState._projectionEntities.filter(
+        (entry) => entry !== runtime,
+      );
+    }
+  }
+
+  /**
+   * Enforce the inactive projection runtime cap, evicting least-recently-used
+   * hidden still runtimes (and unlinking their records and planes) so hopping
+   * across cameras never retains unbounded 1080p canvases or quad entries.
+   * @param {string|null} activeId
+   */
+  function pruneInactiveProjectionRuntimes(activeId) {
+    if (!Array.isArray(layerState._projectionEntities)) return;
+    const inactive = [];
+    const live = [];
+    for (const runtime of layerState._projectionEntities) {
+      if (!runtime || runtime.disposed) {
+        const owner = runtime?.cameraId
+          ? layerState._recordById?.get(runtime.cameraId)
+          : null;
+        if (owner && owner.projection === runtime) owner.projection = null;
+        continue;
+      }
+      live.push(runtime);
+      if (!layerState._enabled || runtime.cameraId !== activeId) {
+        inactive.push(runtime);
+      }
+    }
+    layerState._projectionEntities = live;
+
+    const keepInactive = layerState._enabled
+      ? MAX_INACTIVE_PROJECTION_RUNTIMES
+      : 0;
+    if (inactive.length <= keepInactive) return;
+
+    inactive.sort((a, b) => (a.lastUsedSeq || 0) - (b.lastUsedSeq || 0));
+    const evictCount = inactive.length - keepInactive;
+    for (let i = 0; i < evictCount; i++) {
+      const victim = inactive[i];
+      const owner = victim.cameraId
+        ? layerState._recordById?.get(victim.cameraId)
+        : null;
+      releaseProjectionRuntime(owner, victim);
+    }
   }
 
   // The selected camera shares one decoder between its projection, card and dock.
@@ -833,9 +1254,16 @@ export function createProjection({
     )
       return;
     if (videoNeeded(record.camera.id)) ensureProjectionRuntime(record);
-    else if (record.projection?.video) releaseVideo(record);
+    else if (record.projection?.video) releaseProjectionRuntime(record);
+    syncVideoHold();
   }
 
+  /**
+   * Releases inactive video decoders, prunes inactive still-feed projection
+   * runtimes past MAX_INACTIVE_PROJECTION_RUNTIMES, and resumes the active
+   * video stream when projection or a consumer needs it.
+   * @param {string|null} activeId - ID of the currently active camera.
+   */
   function pauseInactiveProjectionFeeds(activeId) {
     for (const record of layerState._records) {
       if (!record.projection?.video) continue;
@@ -847,7 +1275,19 @@ export function createProjection({
         if (!layerState._streamsPaused)
           record.projection.video.play().catch(() => {});
       } else {
-        releaseVideo(record);
+        releaseProjectionRuntime(record);
+      }
+    }
+    pruneInactiveProjectionRuntimes(activeId);
+    syncVideoHold();
+    if (!layerState._projectionRaf) {
+      if (
+        !layerState._enabled ||
+        !layerState._showProjection ||
+        !activeId ||
+        stillTimerCameraId !== activeId
+      ) {
+        syncStillProjection();
       }
     }
   }
@@ -863,6 +1303,8 @@ export function createProjection({
     createProjectionPlane,
     ensureProjectionRuntime,
     destroyProjectionRuntime,
+    pruneInactiveProjectionRuntimes,
+    clearStillRefreshTimer,
     startProjectionLoop,
     stopProjectionLoop,
     pauseInactiveProjectionFeeds,

@@ -103,6 +103,12 @@ export function createState({ services }) {
 
   layerState._activeFocusStyleCount = 0;
 
+  /** Whether the last focus de-emphasis pass still had icons mid-fade. */
+  layerState._focusTransitioning = false;
+
+  /** Snapshot key of the last settled (transitioning === false) focus pass. */
+  layerState._focusSettledKey = null;
+
   // The view pass's screen-point scratch: its projection writes only x and y.
   layerState._scratchViewScreen = { x: 0, y: 0 };
 
@@ -122,6 +128,10 @@ export function createState({ services }) {
   // The cohort minus grouped cameras, last drawn by refreshCoverageStyles.
   // These belong to the geometry working set even off screen.
   layerState._coverageVisibleIds = new Set();
+  // Cached nearest-N coverage cohort keyed by active selection, catalog, and
+  // calibrated camera position revision.
+  layerState._coverageVisibleCache = null;
+  layerState._cameraPositionRevision = 0;
 
   // View pass triggers besides camera settle: an interval while the camera
   // moves, and a canvas resize observer.

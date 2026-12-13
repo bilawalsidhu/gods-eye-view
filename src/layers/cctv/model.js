@@ -196,6 +196,8 @@ export function createModel({ state: layerState, services, parts, source }) {
     );
     camera.calibration = nextCalibration;
 
+    const prevLat = camera.lat;
+    const prevLon = camera.lon;
     const base = camera.basePose;
     const offsets = offsetDegrees(
       base.lat,
@@ -204,6 +206,10 @@ export function createModel({ state: layerState, services, parts, source }) {
     );
     camera.lat = base.lat + offsets.latOffset;
     camera.lon = base.lon + offsets.lonOffset;
+    if (camera.lat !== prevLat || camera.lon !== prevLon) {
+      layerState._cameraPositionRevision =
+        (layerState._cameraPositionRevision || 0) + 1;
+    }
     camera.headingDeg = normalizeHeading(
       base.headingDeg + nextCalibration.headingDeg,
     );
@@ -321,22 +327,18 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Whether the projection rAF has work: an actively projected camera or a
-   * focus fade. The tick stops itself when idle; enable, setActiveCamera,
-   * showProjection and a focus target re-arm it.
+   * Whether the projection rAF has per-frame work: only an active focus fade
+   * while icons are still transitioning or unsettled. Still-feed refreshes run
+   * on a timer, video render holds are event-driven, and title-anchor placement
+   * updates on dirty drawn frames (`preRender`).
    * @returns {boolean} Whether the loop currently has work.
    */
 
   function projectionLoopIsNeeded() {
     if (!layerState._enabled || !layerState._viewer) return false;
-    const active = parts.selection.getActiveRecord();
-    if (
-      layerState._showProjection &&
-      active &&
-      !isBrowserOverlayCamera(active.camera) &&
-      (isExplicitActiveCamera(active.camera.id) || isPrefetchAltitudeAllowed())
-    )
-      return true;
+    if (typeof parts.rendering?.focusNeedsWork === 'function') {
+      return parts.rendering.focusNeedsWork();
+    }
     return focusPassIsNeeded(
       getFocusTarget(),
       layerState._activeFocusStyleCount,

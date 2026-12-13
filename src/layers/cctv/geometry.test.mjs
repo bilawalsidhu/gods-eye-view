@@ -180,3 +180,115 @@ test('the activation probe clamps the range once its ray answers, unless the cam
   await replaced;
   assert.equal(record.probeClampRangeM, null);
 });
+
+test('buildCoverageVisibleSet early-returns with 0 scans when coverage is off, matches full sort via partial selection, and caches by selection + position revision', async () => {
+  const { greatCircleKm } = await import('../../geoDistance.js');
+  const state = {
+    _records: [],
+    _coverageMode: 'off',
+    _coverageVisibleCache: null,
+    _cameraPositionRevision: 0,
+  };
+  const p = {};
+  const context = {
+    state,
+    services: { ground: {}, mesh: {}, focus: {} },
+    parts: p,
+  };
+  p.calibration = {
+    normalizeCalibration: (v) => ({
+      offsetNorthM: 0,
+      offsetEastM: 0,
+      headingDeg: 0,
+      pitchDeg: 0,
+      fovDeg: 0,
+      rangeScale: 1,
+      heightM: 0,
+      ...v,
+    }),
+  };
+  p.model = createModel(context);
+  p.geometry = createGeometry(context);
+
+  let latReads = 0;
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const records = Array.from({ length: 5000 }, (_, i) => {
+    let lat = -60 + rand() * 120;
+    let lon = -170 + rand() * 340;
+    const camera = {
+      id: `cam-${i}`,
+      get lat() {
+        latReads += 1;
+        return lat;
+      },
+      set lat(v) {
+        lat = v;
+      },
+      get lon() {
+        return lon;
+      },
+      set lon(v) {
+        lon = v;
+      },
+      headingDeg: 0,
+      pitchDeg: -10,
+      fovDeg: 60,
+      rangeM: 300,
+      mountHeightM: 10,
+    };
+    return { camera };
+  });
+  state._records = records;
+  const active = records[42];
+
+  // Coverage off: immediate empty Set with 0 coordinate reads.
+  latReads = 0;
+  const offResult = p.geometry.buildCoverageVisibleSet(active);
+  assert.equal(offResult.size, 0);
+  assert.equal(latReads, 0, 'coverage-off must not scan catalog coordinates');
+
+  // Coverage on: partial top-14 matches full-catalog sort exactly.
+  state._coverageMode = 'on';
+  const expected = new Set(
+    records
+      .map((r) => ({
+        id: r.camera.id,
+        d:
+          r === active
+            ? -1
+            : greatCircleKm(
+                { lat: active.camera.lat, lon: active.camera.lon },
+                { lat: r.camera.lat, lon: r.camera.lon },
+              ),
+      }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 14)
+      .map((e) => e.id),
+  );
+  const actual = p.geometry.buildCoverageVisibleSet(active);
+  assert.deepEqual(actual, expected);
+
+  // Repeat call for same active + revision hits cache with only active.camera.lat read (0 neighbor scans).
+  latReads = 0;
+  const cached = p.geometry.buildCoverageVisibleSet(active);
+  assert.deepEqual(cached, expected);
+  assert.equal(latReads, 1, 'cache hit scans 0 catalog neighbors');
+
+  // Calibrating a far camera right on top of active bumps _cameraPositionRevision and invalidates cache.
+  const far = records.find((r) => !expected.has(r.camera.id));
+  p.model.ensureCameraPose(far.camera);
+  far.camera.basePose.lat = active.camera.lat;
+  far.camera.basePose.lon = active.camera.lon;
+  far.camera.calibration.offsetNorthM = 1;
+  p.model.ensureCameraPose(far.camera);
+  const updated = p.geometry.buildCoverageVisibleSet(active);
+  assert.equal(
+    updated.has(far.camera.id),
+    true,
+    'position revision invalidates nearest-14 cache',
+  );
+});

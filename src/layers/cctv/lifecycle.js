@@ -263,6 +263,8 @@ export function createLifecycle({
     layerState._cameraWalk = null;
     layerState._viewRecords = [];
     layerState._coverageVisibleIds = new Set();
+    layerState._coverageVisibleCache = null;
+    layerState._cameraPositionRevision = 0;
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;
     layerState._viewUnpublished = false;
@@ -275,6 +277,8 @@ export function createLifecycle({
     layerState._lastError = null;
     layerState._lastFocusStyleAt = 0;
     layerState._activeFocusStyleCount = 0;
+    layerState._focusTransitioning = false;
+    layerState._focusSettledKey = null;
     // The applied-regime tracker is record-set-scoped — a fresh init
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
@@ -283,6 +287,14 @@ export function createLifecycle({
     layerState._glowBucketCache = null;
     layerState._glowClusters = new Map();
     layerState._feedTallyCache = null;
+  }
+  function handleVisibilityChange() {
+    parts.cards.handleVisibilityChange();
+    if (typeof document !== 'undefined' && document.hidden) {
+      parts.projection?.clearStillRefreshTimer?.();
+    } else if (layerState._enabled) {
+      parts.projection?.startProjectionLoop?.();
+    }
   }
   const methods = {
     /**
@@ -297,10 +309,7 @@ export function createLifecycle({
       const sourceAbort = new AbortController();
       layerState._sourceAbort = sourceAbort;
       if (typeof document !== 'undefined')
-        document.addEventListener(
-          'visibilitychange',
-          parts.cards.handleVisibilityChange,
-        );
+        document.addEventListener('visibilitychange', handleVisibilityChange);
       layerState._viewer = viewer;
       clearRuntimeState();
       layerState._enabled = false;
@@ -661,7 +670,7 @@ export function createLifecycle({
       if (typeof document !== 'undefined')
         document.removeEventListener(
           'visibilitychange',
-          parts.cards.handleVisibilityChange,
+          handleVisibilityChange,
         );
       unregisterPickOwner('cctv');
       unregisterClickClaim?.('cctv');
