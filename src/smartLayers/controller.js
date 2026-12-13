@@ -28,6 +28,7 @@ import {
   TIME_SETTLE_MS,
   bandFor,
   costMbOf,
+  fitTransitBudget,
   mobileVolumeCapFor,
   nextBand,
   planSmartLayers,
@@ -739,6 +740,13 @@ export function createSmartLayersController({
   // here: a module built after its layer was adopted (a renderer switch hands
   // the ownership over in `host.session`) has not heard it yet.
   const autoManagedNotified = new Set();
+  const transitBudget = (mod) =>
+    fitTransitBudget(
+      mod?.activityCoverage?.(),
+      readProfile(),
+      quality.tier(),
+      new Set([...hydratedIds, ...pendingHydrationEpochs.keys()]),
+    );
   let syncedTier;
   let syncedProfile;
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
@@ -782,9 +790,15 @@ export function createSmartLayersController({
           const lowLocal =
             (id === 'air-quality' || id === 'bikeshare' || id === 'transit') &&
             syncedTier === 'low';
+          const fleet =
+            id === 'transit' && next ? transitBudget(mod)?.autoCap : null;
           mod.setVolumeCap(
             next
-              ? mobileVolumeCapFor(id, lowLocal ? 'constrained' : activeProfile)
+              ? (fleet ??
+                  mobileVolumeCapFor(
+                    id,
+                    lowLocal ? 'constrained' : activeProfile,
+                  ))
               : null,
           );
         } catch {
@@ -2457,12 +2471,7 @@ export function createSmartLayersController({
       ? {
           heightM: readHeightM(),
           mode: activityMode(),
-          ...transitModule()?.activityCoverage?.(
-            mobileVolumeCapFor(
-              'transit',
-              quality.tier() === 'low' ? 'constrained' : readProfile(),
-            ),
-          ),
+          ...transitBudget(transitModule()),
         }
       : undefined;
   const activityView = () => {

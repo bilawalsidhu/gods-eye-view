@@ -1,6 +1,8 @@
 import {
+  createFixSample,
   createLagReservoir,
   destroyTrack,
+  readFix,
   trimTrack,
 } from '../../data/contactPlayback.js';
 import {
@@ -81,6 +83,7 @@ function detailCandidates(cap) {
 export function createIngestion({ state, services, parts, source }) {
   const { governorRequestRender } = services.render;
   const { registerDynamicCredit, transitFeedCredit } = services.credits;
+  const newestFix = createFixSample();
 
   function feedStatus(feedId) {
     let status = state._feedStatus.get(feedId);
@@ -234,7 +237,7 @@ export function createIngestion({ state, services, parts, source }) {
         continue;
       const key = transitVehicleKey(feed.id, record.id);
       if (state._vehicles.has(key)) updates.set(key, record);
-      else consider(key, record, null);
+      else if (!state._volumeCap?.summaryOnly) consider(key, record, null);
     }
 
     // A steady feed often contains only updates. No slot is contested.
@@ -267,6 +270,7 @@ export function createIngestion({ state, services, parts, source }) {
         status.count--;
       removeVehicle(key);
     }
+    if (!feed) return;
     const admitted = [];
     for (const candidate of kept.values())
       if (candidate.record) admitted.push(candidate.record);
@@ -419,12 +423,14 @@ export function createIngestion({ state, services, parts, source }) {
         // the newest fix's surface is the flew-up-then-travelled jump. The
         // frame pass owns the move, for a moving vehicle and a parked one
         // alike.
-        const newest = entry.fixes[entry.fixes.length - 1];
-        const stood = newest.h;
+        const newest = readFix(entry.track, entry.track.count - 1, newestFix);
+        // Attaching updates the track. A fix that lacked a floor still needs
+        // a placement pass even when the vehicle's height stayed the same.
+        const missingFloor = Number.isNaN(newest.h);
         if (height.height !== null) {
           attachFloorToPlace(entry, newest, height.height);
         }
-        if (entry.heightM !== priorHeightM || newest.h !== stood) {
+        if (entry.heightM !== priorHeightM || missingFloor) {
           state._heightDirty.add(entry);
         }
       } else {
@@ -650,6 +656,17 @@ export function createIngestion({ state, services, parts, source }) {
   }
 
   function effectiveVehicleCap() {
+    // A selection or a ride can outlive the fleet reservation. Keep its
+    // existing track, without letting a missing limit open the full fleet.
+    if (state._volumeCap?.summaryOnly) {
+      return (
+        Number(state._vehicles.has(state._selectedKey)) +
+        Number(
+          state._cockpitSubjectKey !== state._selectedKey &&
+            state._vehicles.has(state._cockpitSubjectKey),
+        )
+      );
+    }
     return Number.isFinite(state._volumeCap?.maxVehicles) &&
       state._volumeCap.maxVehicles > 0
       ? Math.min(MAX_VEHICLES_TOTAL, Math.floor(state._volumeCap.maxVehicles))

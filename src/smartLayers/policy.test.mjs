@@ -15,6 +15,7 @@ import {
   SESSION_BUDGET_MB,
   bandFor,
   costMbOf,
+  fitTransitBudget,
   mobileVolumeCapFor,
   nextBand,
   planSmartLayers,
@@ -1226,4 +1227,108 @@ test('the memory budget includes live placement only at detail scale', () => {
   );
   assert.deepEqual(run({ ...detail, placementMb: 0 }).enable, ['transit']);
   assert.deepEqual(run({ ...detail, heightM: 300_000 }).enable, ['transit']);
+});
+
+const crowded = [
+  'gnss-integrity',
+  'rocket-launches',
+  'local-datacenters',
+  'military-installations',
+  'local-dams',
+];
+
+test('an overview does not grant a free fleet on a warm return or an uninterrupted descent', () => {
+  for (const owned of [false, true]) {
+    const ids = owned ? ['transit'] : [];
+    const input = {
+      band: 5,
+      tier: 'high',
+      profile: 'desktop',
+      lookAt: BOSTON,
+      registeredIds: ['transit'],
+      hydratedIds: [...crowded, 'transit'],
+      autoActiveIds: ids,
+      enabledIds: ids,
+      transitActivity: { mode: 'live', heightM: 20_000, placementMb: 34 },
+    };
+    const unaffordable = planSmartLayers(input);
+    assert.ok(
+      unaffordable.skipped.some(
+        (s) => s.id === 'transit' && s.reason === 'budget',
+      ),
+    );
+    assert.deepEqual(unaffordable.retire, ids);
+    assert.deepEqual(unaffordable.enable, []);
+    const fitted = planSmartLayers({
+      ...input,
+      transitActivity: {
+        ...input.transitActivity,
+        placementBytesPerVehicle: 2205,
+      },
+    });
+    assert.deepEqual(fitted.retire, []);
+    assert.deepEqual(fitted.enable, owned ? [] : ['transit']);
+    if (owned) {
+      const selected = planSmartLayers({
+        ...input,
+        selectionLayerId: 'transit',
+      });
+      assert.deepEqual(selected.retire, []);
+    }
+  }
+});
+
+test('automatic transit budgets include histories, two terrain maps and placement, including admission after an overview', () => {
+  const live = {
+    heightM: 30_000,
+    mode: 'live',
+    placementBytesPerVehicle: 2205,
+  };
+  for (const [profile, tier, vehicles, mb] of [
+    ['constrained', 'low', 300, 12],
+    ['constrained', 'balanced', 300, 12],
+    ['desktop', 'low', 300, 12],
+    ['desktop', 'balanced', 1250, 37],
+    ['desktop', 'high', 2500, 68],
+    ['desktop', 'ultra', 5000, 129],
+  ]) {
+    const fitted = fitTransitBudget(live, profile, tier, [
+      'transit',
+      'flights',
+    ]);
+    assert.equal(fitted.autoCap.maxVehicles, vehicles);
+    assert.equal(
+      fitted.autoCap.maxTerrainEntries,
+      Math.min(vehicles * 10, 20_000),
+    );
+    assert.equal(costMbOf('transit', fitted), mb);
+    assert.equal(costMbOf('transit', { ...fitted, heightM: 300_000 }), 3);
+    assert.equal(
+      costMbOf('transit', {
+        ...fitted,
+        heightM: 300_000,
+        detailFeedIds: new Set(['mbta']),
+      }),
+      mb,
+    );
+    assert.equal(costMbOf('transit', { ...fitted, mode: 'replay' }), 3);
+  }
+  const tight = fitTransitBudget(live, 'desktop', 'high', [
+    ...crowded,
+    'transit',
+  ]);
+  assert.equal(tight.autoCap.maxVehicles, 300);
+  assert.ok(
+    crowded.reduce(
+      (sum, id) => sum + costMbOf(id),
+      costMbOf('transit', tight),
+    ) <= 300,
+  );
+  const full = fitTransitBudget(live, 'desktop', 'high', [
+    ...crowded,
+    'flights',
+    'transit',
+  ]);
+  assert.equal(full.autoCap.summaryOnly, true);
+  assert.equal(costMbOf('transit', full), 3);
 });

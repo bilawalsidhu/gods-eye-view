@@ -175,7 +175,9 @@ export function createActivityMarkers({
 
   return {
     show(next, history, tier, radiusNm) {
-      compact = Boolean(state._volumeCap) || tier === 'low';
+      compact =
+        (state._volumeCap?.compact ?? Boolean(state._volumeCap)) ||
+        tier === 'low';
       recorded = history;
       minimumHeight =
         history || radiusNm <= 6 ? 0 : radiusNm <= 15 ? 1_500 : 15_000;

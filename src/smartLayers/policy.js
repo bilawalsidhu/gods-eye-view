@@ -418,25 +418,75 @@ export function priorityFor(band, tier) {
   return (tier && LOCAL_FIRST[band]) || PRIORITY[band];
 }
 
+// The cold charge covers an empty layer. In a retained fleet, records,
+// tracks, prepared paths and indexes grow across successive polls. Reserve
+// 22 kB per contact plus the host's motion buffers, and 200 bytes per
+// terrain entry pair. These are planning estimates, not a process limit.
+const TRANSIT_FLEETS = [5000, 2500, 1250, 600, 300, 150, 75];
+
+/**
+ * Provision before the first poll, including when an already active
+ * summary can cross into detail before the next settled plan. Only charge
+ * for detail while it is in use. A crowded session can keep the summary.
+ */
+export function fitTransitBudget(activity, profile, tier, charged) {
+  const bytes = activity?.placementBytesPerVehicle;
+  if (!Number.isFinite(bytes) || bytes < 0) return activity;
+  let available = SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop;
+  for (const id of charged) if (id !== 'transit') available -= costMbOf(id);
+  const compact = profile === 'constrained' || tier === 'low';
+  // Keep a light fleet alongside the single heavy slot on small devices.
+  if (compact) available = Math.min(available, LIGHT_FLOOR_MB);
+  const maximum = compact
+    ? 300
+    : tier === 'balanced'
+      ? 1250
+      : tier === 'ultra'
+        ? 5000
+        : 2500;
+  for (const maxVehicles of TRANSIT_FLEETS) {
+    if (maxVehicles > maximum) continue;
+    const maxTerrainEntries = Math.min(20_000, maxVehicles * 10);
+    const detailMb =
+      Math.ceil((maxVehicles * (22_000 + bytes)) / 1_000_000) +
+      Math.ceil((maxTerrainEntries * 200) / 1_000_000);
+    if (detailMb + LAYER_COST_MB.transit <= available)
+      return {
+        ...activity,
+        detailMb,
+        autoCap: { maxVehicles, maxTerrainEntries, compact },
+      };
+  }
+  return {
+    ...activity,
+    detailMb: 0,
+    autoCap: { summaryOnly: true, compact, maxTerrainEntries: 20 },
+  };
+}
+
 function usesTransitOverview(area, isOn = false) {
   return (
+    area.autoCap?.summaryOnly ||
     area.heightM >=
-    ((area.overview ?? isOn) ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M)
+      ((area.overview ?? isOn)
+        ? ACTIVITY_EXIT_HEIGHT_M
+        : ACTIVITY_ENTER_HEIGHT_M)
   );
 }
 
-/** Cold heap cost plus the host's optional detail placement buffers.
+/** Cold heap cost plus a live fleet and the host's placement buffers.
  * Summaries and recorded counts never allocate live motion samples. */
 export function costMbOf(layerId, transitActivity) {
+  const extra = transitActivity?.detailMb ?? transitActivity?.placementMb;
   if (
     layerId === 'transit' &&
     transitActivity?.mode === 'live' &&
-    Number.isFinite(transitActivity.placementMb) &&
-    transitActivity.placementMb > 0 &&
+    Number.isFinite(extra) &&
+    extra > 0 &&
     (transitActivity.detailFeedIds?.size ||
       !usesTransitOverview(transitActivity))
   )
-    return LAYER_COST_MB.transit + transitActivity.placementMb;
+    return LAYER_COST_MB.transit + extra;
   return Object.hasOwn(LAYER_COST_MB, layerId)
     ? LAYER_COST_MB[layerId]
     : UNKNOWN_LAYER_COST_MB;
@@ -517,7 +567,7 @@ function toSet(value) {
  * @param {boolean} [input.autoBikes] The module offers a single-system availability view.
  * @param {boolean} [input.measuredAir] A keyless, viewport-driven station source is available.
  * @param {boolean} [input.cityFlow] The road source can supply coarse live flow for this view.
- * @param {{heightM: number, bounds?: object, mode?: string, overview?: boolean, detailFeedIds?: Set<string>, placementMb?: number}} [input.transitActivity] Present only for a source serving compact transit viewports.
+ * @param {{heightM: number, bounds?: object, mode?: string, overview?: boolean, detailFeedIds?: Set<string>, placementMb?: number, placementBytesPerVehicle?: number}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed (no layer has a long dwell today).
@@ -573,6 +623,7 @@ export function planSmartLayers({
   }
 
   const budgetMb = SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop;
+  transitActivity = fitTransitBudget(transitActivity, profile, tier, hydrated);
   const { maxAuto } = layerLimits(profile, tier);
   const maxHeavyAuto = MAX_HEAVY_AUTO[profile] ?? MAX_HEAVY_AUTO.desktop;
   let spentMb = 0;
@@ -698,6 +749,22 @@ export function planSmartLayers({
     if (!role) continue;
 
     const isOwned = auto.has(id);
+    // A hydrated summary has never paid for a fleet. Recheck a warm
+    // transition as well as a cold enable before retaining live detail.
+    if (
+      id === 'transit' &&
+      (isOwned || hydrated.has(id)) &&
+      !protectedAuto.has(id)
+    ) {
+      const cost = costMbOf(id, transitActivity);
+      if (
+        cost > LAYER_COST_MB.transit &&
+        projectedSpentMb + (hydrated.has(id) ? 0 : cost) > budgetMb
+      ) {
+        skipped.push({ id, reason: 'budget' });
+        continue;
+      }
+    }
 
     if (isOwned) {
       const isProtected = protectedAuto.has(id);

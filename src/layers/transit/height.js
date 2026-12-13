@@ -86,12 +86,30 @@ export function createHeight({ state, services, parts }) {
     );
   }
 
-  function dropOldestQuarter(map) {
-    let drop = TERRAIN_HEIGHT_CACHE_MAX >> 2;
+  function terrainCacheLimit() {
+    const cap = state._volumeCap?.maxTerrainEntries;
+    return Number.isSafeInteger(cap) && cap > 0
+      ? Math.min(cap, TERRAIN_HEIGHT_CACHE_MAX)
+      : TERRAIN_HEIGHT_CACHE_MAX;
+  }
+
+  function trimOldest(map, limit) {
+    if (map.size <= limit) return;
     for (const old of map.keys()) {
       map.delete(old);
-      if (--drop <= 0) break;
+      if (map.size <= limit) break;
     }
+  }
+
+  /** Apply a changed volume cap immediately, retaining the newest insertions. */
+  function trimTerrainCache() {
+    const limit = terrainCacheLimit();
+    trimOldest(terrainHeights, limit);
+    trimOldest(terrainCells, limit);
+  }
+
+  function makeRoom(map, limit) {
+    if (map.size >= limit) trimOldest(map, limit - Math.max(1, limit >> 2));
   }
 
   function clearTerrainHeights() {
@@ -196,16 +214,15 @@ export function createHeight({ state, services, parts }) {
     }
     // A tile that left the globe keeps the height it gave.
     if (rendered === null) return held?.h ?? null;
+    const limit = terrainCacheLimit();
     if (held) {
       held.h = rendered;
       held.at = now;
     } else {
-      if (terrainHeights.size >= TERRAIN_HEIGHT_CACHE_MAX)
-        dropOldestQuarter(terrainHeights);
+      makeRoom(terrainHeights, limit);
       terrainHeights.set(key, { h: rendered, at: now });
     }
-    if (terrainCells.size >= TERRAIN_HEIGHT_CACHE_MAX)
-      dropOldestQuarter(terrainCells);
+    makeRoom(terrainCells, limit);
     terrainCells.set(cell, rendered);
     return rendered;
   }
@@ -452,6 +469,7 @@ export function createHeight({ state, services, parts }) {
   return {
     nearGround,
     syncGroundGate,
+    trimTerrainCache,
     requestHeight,
     anchorFloors,
     rereadFloors,

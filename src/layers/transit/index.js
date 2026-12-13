@@ -126,12 +126,16 @@ export function createTransitLayer({
     layer.activityCoverage = (cap = state._volumeCap) => {
       const bytes = source.placementBytesPerVehicle;
       const count = Math.min(
-        cap?.maxVehicles ?? MAX_VEHICLES_TOTAL,
+        cap?.summaryOnly
+          ? state._vehicles.size
+          : (cap?.maxVehicles ?? MAX_VEHICLES_TOTAL),
         MAX_VEHICLES_TOTAL,
       );
       return {
         overview: parts.activity.active || parts.activity.presenting(),
         detailFeedIds: new Set(state._activeFeeds.keys()),
+        placementBytesPerVehicle:
+          Number.isFinite(bytes) && bytes > 0 ? bytes : 0,
         placementMb:
           Number.isFinite(bytes) && bytes > 0
             ? Math.ceil((count * bytes) / 1_000_000)

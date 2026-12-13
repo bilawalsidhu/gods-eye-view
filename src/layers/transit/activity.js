@@ -489,7 +489,8 @@ export function createActivity({ state, source, services, parts }) {
       automatic &&
       !state._selectedKey &&
       !state._cockpitSubjectKey &&
-      heightM >= (active ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M);
+      (state._volumeCap?.summaryOnly ||
+        heightM >= (active ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M));
     const bounds = findCamera(state._viewer)?.viewRectangle();
     const retained =
       center && source.activityHistory?.()

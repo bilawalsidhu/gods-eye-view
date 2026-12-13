@@ -415,6 +415,68 @@ test('the points kept stay bounded', (t) => {
   assert.equal(reads.length, total + 1, 'the oldest were dropped');
 });
 
+for (const cap of [3_000, 20_000]) {
+  test(`a ${cap}-entry terrain cap bounds both exact points and lending cells`, (t) => {
+    const { height, state, world, reads, nextWindow } = terrain(t);
+    state._volumeCap = { maxTerrainEntries: cap };
+    const at = (i, offset = 0) =>
+      height.requestHeight(10 + i * 0.002, 20 + offset);
+    for (let i = 0; i < cap; i++) at(i);
+    world.costMs = TERRAIN_READ_BUDGET_MS;
+    at(cap);
+    // With the window spent, only a surviving cell can answer nearby.
+    const firstKept = cap / 4;
+    assert.equal(at(firstKept - 1, 0.0001).height, null);
+    assert.equal(at(firstKept, 0.0001).height, 100 + LIFT);
+    assert.equal(at(cap, 0.0001).height, 100 + LIFT);
+    assert.equal(at(firstKept - 1).height, null);
+    // With a fresh budget, a missing point would cost an exact read.
+    nextWindow();
+    assert.equal(at(firstKept).height, 100 + LIFT);
+    assert.equal(at(cap).height, 100 + LIFT);
+    assert.equal(reads.length, cap + 1);
+  });
+}
+
+test('reducing the terrain cap keeps the newest points and cells without reading, and clearing it restores manual capacity', (t) => {
+  const { height, state, world, reads, nextWindow } = terrain(t);
+  const at = (i, offset = 0) => height.requestHeight(10 + i, 20 + offset);
+  for (let i = 0; i < 7; i++) at(i);
+  world.costMs = TERRAIN_READ_BUDGET_MS;
+  at(7);
+  state._volumeCap = { maxTerrainEntries: 3 };
+  height.trimTerrainCache();
+  assert.equal(at(4).height, null);
+  assert.equal(at(4, 0.0001).height, null);
+  assert.equal(at(5, 0.0001).height, 100 + LIFT);
+  assert.equal(reads.length, 8);
+
+  nextWindow();
+  state._volumeCap = null;
+  height.trimTerrainCache();
+  world.costMs = 0;
+  for (let i = 8; i < 15; i++) at(i);
+  world.costMs = TERRAIN_READ_BUDGET_MS;
+  at(15);
+  assert.equal(at(5, 0.0001).height, 100 + LIFT);
+  nextWindow();
+  assert.equal(at(5).height, 100 + LIFT);
+  assert.equal(reads.length, 16, 'the oldest retained point is still cached');
+});
+
+test('malformed terrain caps leave the manual cache intact', (t) => {
+  const { height, state, reads } = terrain(t);
+  height.requestHeight(10, 20);
+  const invalid = [0, -1, 1.5, NaN, Infinity, '1', true, undefined];
+  for (const [i, value] of invalid.entries()) {
+    state._volumeCap = { maxTerrainEntries: value };
+    height.trimTerrainCache();
+    height.requestHeight(11 + i, 20);
+    height.requestHeight(10, 20);
+    assert.equal(reads.length, i + 2);
+  }
+});
+
 test('a fleet rereading every trail fix reads each point once, not once per request', (t) => {
   const { height, state, parts, reads, clock } = terrain(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });

@@ -1635,9 +1635,115 @@ test('a cold uninterrupted approach refines the area twice and waits for a visib
     previous,
     'releasing Auto cannot start a full fleet poll',
   );
-  assert.equal(app.state()._volumeCap.maxVehicles, 2500);
+  assert.equal(app.state()._volumeCap.maxVehicles, 300);
+  assert.equal(app.state()._volumeCap.maxTerrainEntries, 3000);
   await manager.setEnabled('transit', false);
   assert.equal(app.state()._volumeCap, null);
+});
+
+test('a pre-funded vehicle cap controls automatic detail without opening a fleet on a summary-only budget', async (t) => {
+  const location = { ...CITY, height: 320_000 };
+  const reads = [];
+  const snapshots = [];
+  const app = setup(t, {
+    at: location,
+    source: activitySource({
+      async requestActivity(area) {
+        reads.push(area.radiusNm);
+        return answer();
+      },
+      async requestSnapshot(feed) {
+        snapshots.push(feed);
+        return emptySnapshot(feed);
+      },
+    }),
+  });
+  const full = { summaryOnly: true, compact: false };
+  const funded = { maxVehicles: 300, maxTerrainEntries: 3000, compact: false };
+  app.layer.setAutoManaged(true);
+  app.layer.setVolumeCap(full);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  location.height = 2800;
+  app.parts().viewport.runProximityCheck();
+  await app.layer.update();
+  assert.deepEqual(reads, [120, 2]);
+  assert.equal(app.layer.getStats().count, 25);
+  assert.equal(snapshots.length, 0);
+  assert.equal(app.state()._maintenanceTimer, null);
+  app.layer.setVolumeCap(funded);
+  await flush();
+  assert.equal(app.parts().ingestion.effectiveVehicleCap(), 300);
+  assert.deepEqual(
+    snapshots.filter((id) => id === 'mbta'),
+    ['mbta'],
+  );
+  assert.ok(app.state()._maintenanceTimer != null);
+  app.layer.setVolumeCap(full);
+  await flush();
+  assert.equal(app.state()._activeFeeds.size, 0);
+  assert.equal(app.state()._maintenanceTimer, null);
+  assert.equal(app.layer.getStats().count, 25);
+  app.layer.setAutoManaged(false, { promote: true });
+  app.layer.setVolumeCap(null);
+  await flush();
+  assert.equal(app.parts().ingestion.effectiveVehicleCap(), 15_000);
+  assert.ok(app.layer.activityCoverage().detailFeedIds.has('mbta'));
+});
+
+test('a summary budget preserves only existing selected and ridden vehicles until release', async (t) => {
+  const polls = [];
+  const app = setup(t, {
+    at: { ...CITY, height: 2500 },
+    source: activitySource({
+      async requestActivity() {
+        return answer();
+      },
+      async requestSnapshot(feedId) {
+        polls.push(feedId);
+        if (feedId !== 'mbta') return emptySnapshot(feedId);
+        const fetchedAt = Date.now();
+        const vehicles = Array.from({ length: 10 }, (_, i) => ({
+          ...CITY,
+          id: String(i),
+          routeId: '1',
+          timestamp: Math.floor(fetchedAt / 1000),
+          timestampSource: 'vehicle',
+        }));
+        return Response.json({
+          feedId,
+          name: 'Local',
+          fetchedAt,
+          vehicles,
+          count: vehicles.length,
+        });
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.setVolumeCap({ maxVehicles: 300, maxTerrainEntries: 3000 });
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const state = app.state();
+  const keys = [...state._vehicles.keys()];
+  assert.equal(keys.length, 10);
+  state._selectedKey = keys[7];
+  state._cockpitSubjectKey = keys[9];
+  app.layer.setVolumeCap({ summaryOnly: true, maxTerrainEntries: 20 });
+  assert.deepEqual([...state._vehicles.keys()], [keys[7], keys[9]]);
+  polls.length = 0;
+  await app.layer.update();
+  assert.deepEqual(polls, ['mbta']);
+  assert.deepEqual([...state._vehicles.keys()], [keys[7], keys[9]]);
+  state._selectedKey = null;
+  await app.layer.update();
+  assert.deepEqual([...state._vehicles.keys()], [keys[9]]);
+  state._cockpitSubjectKey = null;
+  await app.layer.update();
+  assert.equal(state._vehicles.size, 0);
+  assert.equal(state._activeFeeds.size, 0);
+  assert.equal(app.parts().ingestion.effectiveVehicleCap(), 0);
+  assert.equal(app.layer.getStats().count, 25);
 });
 
 test('a second movement during the first vehicle poll keeps the adopted count and that poll', async (t) => {

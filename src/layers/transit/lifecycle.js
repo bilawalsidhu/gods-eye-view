@@ -222,15 +222,35 @@ export function createLifecycle({ state, services, parts }) {
     setVolumeCap(cap) {
       if (!cap && parts.activity?.released) return;
       const prevCap = parts.ingestion.effectiveVehicleCap();
+      const previous = state._volumeCap;
       state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      parts.height.trimTerrainCache();
+      if (
+        state._enabled &&
+        parts.activity &&
+        Boolean(previous?.summaryOnly) !==
+          Boolean(state._volumeCap?.summaryOnly)
+      ) {
+        parts.viewport.runProximityCheck();
+        if (state._volumeCap?.summaryOnly) parts.ingestion.reconcileVolumeCap();
+        return;
+      }
       const nextCap = parts.ingestion.effectiveVehicleCap();
-      if (nextCap !== prevCap) parts.activity?.restyle();
+      if (
+        nextCap !== prevCap ||
+        previous?.compact !== state._volumeCap?.compact
+      )
+        parts.activity?.restyle();
       if (nextCap === prevCap) return;
       if (nextCap < prevCap) {
         parts.ingestion.reconcileVolumeCap();
       } else {
         state._limitWarned = false;
-        if (state._enabled && state._activeFeeds.size > 0) {
+        if (
+          state._enabled &&
+          state._activeFeeds.size > 0 &&
+          !state._volumeCap
+        ) {
           void methods.update();
         }
       }
@@ -250,6 +270,11 @@ export function createLifecycle({ state, services, parts }) {
      */
     async update(_viewer, options) {
       if (!state._enabled) return;
+      if (state._volumeCap?.summaryOnly && !parts.activity?.active) {
+        // Release the last protected feed even if the camera stayed put.
+        parts.viewport.runProximityCheck();
+        parts.ingestion.reconcileVolumeCap();
+      }
       if (parts.activity?.active) {
         await parts.activity.update(options);
         return;

@@ -9272,6 +9272,75 @@ test('automatic stations follow real module capabilities, quality, pinning and e
   }
 });
 
+for (const [extra, expected] of [
+  [[], 300],
+  [['flights'], null],
+]) {
+  test(
+    'a hydrated automatic summary reserves ' +
+      (expected ?? 'no') +
+      ' vehicles before reaching detail',
+    async () => {
+      const { timers, advance } = fakeTimers();
+      const fc = fakeCamera({ ...BOSTON, height: 310_000 });
+      const fm = fakeManager({ enabled: ['transit'] });
+      let cap;
+      const hydratedIds = [
+        'transit',
+        'gnss-integrity',
+        'rocket-launches',
+        'local-datacenters',
+        'military-installations',
+        'local-dams',
+        ...extra,
+      ];
+      fm.manager.layers.set('transit', {
+        module: {
+          prepareActivity() {},
+          activityMode: () => 'live',
+          activityCoverage: () => ({
+            overview: true,
+            placementBytesPerVehicle: 2205,
+          }),
+          setAutoManaged() {},
+          setVolumeCap(next) {
+            cap = next;
+          },
+        },
+      });
+      const ctrl = createSmartLayersController({
+        timers,
+        camera: fc.camera,
+        manager: fm.manager,
+        storage: memoryStorage(),
+        profile: () => 'desktop',
+        displayQuality: { preset: 'high', resolved: 'high' },
+        host: {
+          session: { hydratedIds, autoActiveIds: ['transit'] },
+          eligible: (id) => id === 'transit',
+        },
+      });
+      try {
+        await advance(2000);
+        assert.equal(cap?.maxVehicles ?? null, expected);
+        assert.equal(cap?.summaryOnly === true, expected === null);
+        fc.emit('moveStart');
+        fc.moveTo({ height: 4000 });
+        await advance(500);
+        assert.equal(cap?.maxVehicles ?? null, expected);
+        fc.emit('moveEnd');
+        await advance(2200);
+        assert.equal(fm.manager.isEnabled('transit'), true);
+        assert.equal(cap?.maxVehicles ?? null, expected);
+        assert.equal(cap?.summaryOnly === true, expected === null);
+        assert.deepEqual(fm.calls, []);
+      } finally {
+        ctrl.destroy();
+      }
+    },
+  );
+}
+
 test('quality changes update active local limits even when ownership is unchanged', async () => {
   const { timers, advance } = fakeTimers();
   const fc = fakeCamera({ ...BOSTON, height: 24_000 });

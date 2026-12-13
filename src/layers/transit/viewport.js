@@ -326,7 +326,11 @@ export function createViewport({ state, services, parts, source }) {
     if (directory) state._coverage?.place(pollableFeeds());
     state._coverage?.show(directory);
     const desired = new Map();
-    if (center && !overview) {
+    if (!overview && state._volumeCap?.summaryOnly) {
+      const selected = state._vehicles.get(state._selectedKey);
+      if (selected && state._activeFeeds.has(selected.feedId))
+        desired.set(selected.feedId, state._activeFeeds.get(selected.feedId));
+    } else if (center && !overview) {
       const feeds = pollableFeeds();
       for (const feed of transitFeedsInRange(
         center.lat,
