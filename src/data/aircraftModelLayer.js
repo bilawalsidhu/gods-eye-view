@@ -36,6 +36,7 @@ import {
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  Vec3,
 } from '../geo/vector.js';
 import { fleetColor } from './fleetModelDraw.js';
 
@@ -191,6 +192,9 @@ export function createAircraftModels({
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   const screenSpeed = createScreenSpeed();
+  // Each icon's position now and a span on, as the pace reads them.
+  const paceFrom = new Vec3();
+  const paceTo = new Vec3();
   /** How often the icons' on-screen speed is read, in ms. */
   const PACE_READ_MS = 250;
   /** While icons fade for a focus change, they are drawn this often. */
@@ -222,9 +226,10 @@ export function createAircraftModels({
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
+      // Written into two kept points: read once, nothing allocated an icon.
       screenSpeed.add(
-        icons.position(id, t),
-        icons.position(id, t + spanMs),
+        icons.position(id, t, paceFrom),
+        icons.position(id, t + spanMs, paceTo),
         PACE_SPAN_MS / spanMs,
       );
     }
