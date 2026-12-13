@@ -730,7 +730,21 @@ export function initDrawTool({
       present();
       syncPreview();
     },
-    renameDrawMark: (id, name) => annotations.restyle?.(id, { name }),
+    // A cleared name is a numbered one again ("Line 2"), never a bare kind.
+    renameDrawMark: (id, name) => {
+      const marks = annotations.list?.() || [];
+      const mark = marks.find((each) => each.id === id);
+      const typed = String(name ?? '').trim();
+      annotations.restyle?.(id, {
+        name:
+          typed || !mark
+            ? typed
+            : nextDrawMarkName(
+                mark.type,
+                marks.filter((each) => each !== mark),
+              ),
+      });
+    },
     recolorDrawMark: (id, next) => annotations.restyle?.(id, { color: next }),
     toggleDrawMark: (id) => {
       const mark = annotations.list?.().find((entry) => entry.id === id);

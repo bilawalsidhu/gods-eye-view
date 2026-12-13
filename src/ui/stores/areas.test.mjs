@@ -179,3 +179,22 @@ test('unreadable saved groups start empty', (t) => {
   assert.deepEqual(areas.folders, []);
   assert.deepEqual(areas.members, {});
 });
+
+test("a host's attention puts a dot on the tab until it clears it", () => {
+  const areas = store();
+  assert.equal(areas.attention, false);
+  areas.setAttention(true);
+  assert.equal(areas.attention, true);
+  areas.setAttention(false);
+  assert.equal(areas.attention, false);
+});
+
+test("a host's page section is held until it is taken back", () => {
+  const areas = store();
+  assert.equal(areas.pageSection, null);
+  const section = () => {};
+  areas.setPageSection(section);
+  assert.equal(areas.pageSection, section);
+  areas.setPageSection('not a function');
+  assert.equal(areas.pageSection, null);
+});

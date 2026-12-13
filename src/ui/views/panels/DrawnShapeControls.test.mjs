@@ -206,3 +206,35 @@ test('an application’s actions on a shape are on its card, with what the last 
   assert.equal(control('action-tag'), null, 'no actions, no buttons');
   assert.equal(note(), null, 'and no note');
 });
+
+test('a cleared name shows the numbered name the board gives it, and is sent once', async (t) => {
+  const { store } = mount(t);
+  const renames = [];
+  const publish = (name) =>
+    store.publishDraw({ active: false, shape: 'area', color: 'primary', hint: '', marks: presentDrawMarks([{ ...AREA, name }]) });
+  // The board names a cleared shape at once, as the draw tool publishes it.
+  store.connect(
+    new Proxy(
+      {},
+      {
+        get: (_, method) =>
+          method === 'renameDrawMark'
+            ? (id, name) => {
+                renames.push([id, name]);
+                publish(name || 'Area 1');
+              }
+            : () => {},
+      },
+    ),
+  );
+  await show(store, [{ ...AREA, name: 'Yard' }]);
+  const name = control('name');
+  name.focus();
+  name.value = '  ';
+  key(name, 'Enter');
+  assert.equal(name.value, 'Area 1', 'the field shows the name the board gave it');
+  name.blur();
+  await nextTick();
+  assert.deepEqual(renames, [['a1', '']], 'Enter and the blur after it send it once');
+  assert.equal(control('name').value, 'Area 1');
+});

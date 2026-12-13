@@ -147,7 +147,9 @@ test('the measure and the hint follow the shape and the vertex count', () => {
   assert.match(formatMeasure(area), /ha$|km²$|m²$/);
   assert.match(drawHint(area), /double-click or Enter to finish/);
   const pin = createDrawSession('pin');
-  assert.equal(drawHint(pin), 'Click where the pin goes.');
+  assert.equal(drawHint(pin), 'Click where the point goes.');
+  addVertex(pin, { lon: 0, lat: 0 });
+  assert.equal(drawHint(pin), 'Enter to place the point, Esc to cancel.');
   assert.equal(drawHint(null), 'Pick a shape, then click the map.');
 });
 

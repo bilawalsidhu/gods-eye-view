@@ -87,7 +87,7 @@ const BOX_PLACE = {
   },
 };
 
-function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true } = {}) {
+function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true, before = null } = {}) {
   document.body.replaceChildren();
   const registry = createWorkflowRegistry();
   const things = defineTool({
@@ -137,6 +137,7 @@ function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = tr
   // A host without workflows (no catalog) connects no runs at all.
   if (connect) store.connect({ runs, registry, scopes });
   const areas = useAreasStore(pinia);
+  before?.(areas);
   areas.openArea(areaId);
   const app = createApp({ render: () => h(AreaPage, { areaId }) });
   app
@@ -666,4 +667,49 @@ test("What's inside now says a layer is still loading or unavailable, not that n
   await settle();
   assert.equal($('[data-area-inside-note]'), null);
   assert.equal($('[data-area-inside-layer="flights"] .area-inside__count').textContent.trim(), 'Loading');
+});
+
+test("a host's section sits after Run a workflow here, with the area, until the page goes", async (t) => {
+  const calls = [];
+  // The host's section is set before the page mounts, as the application does.
+  const section = (context) => {
+    calls.push(context);
+    context.element.textContent = 'Watch this area';
+  };
+  const { unmount } = mount(t, 'drawn:anno-2', {
+    scopes: () => [BOX_PLACE],
+    before: (store) => store.setPageSection(section),
+  });
+  await settle();
+  const host = $('[data-area-page-section]');
+  assert.ok(host, 'the host element is drawn');
+  assert.equal(host.textContent, 'Watch this area');
+  assert.equal(calls.length, 1);
+  const [{ element, area, signal }] = calls;
+  assert.ok(element.parentElement === host, 'it draws into its own element inside the host');
+  assert.deepEqual(area, {
+    id: 'drawn:anno-2',
+    source: 'drawn',
+    title: 'Box',
+    geometry: SQUARE,
+  });
+  assert.equal(signal.aborted, false);
+  const inside = $('[data-area-inside]');
+  assert.ok(
+    host.compareDocumentPosition(inside) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "it comes before What's inside now",
+  );
+  const runRow = $('.area-page__run-row');
+  assert.ok(
+    runRow.compareDocumentPosition(host) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'it comes after Run a workflow here',
+  );
+  unmount();
+  assert.equal(signal.aborted, true, 'the page going stops the section');
+});
+
+test('without a host section the page has no place for one', async (t) => {
+  mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  assert.equal($('[data-area-page-section]'), null);
 });

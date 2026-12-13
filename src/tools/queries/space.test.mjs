@@ -573,12 +573,19 @@ test('satellite passes lists each imaging satellite once each side: its next pas
         ([lon, lat]) => Number.isFinite(lon) && Math.abs(lat) <= 90,
       ),
   );
+  assert.ok(
+    row.track_view[0] > 0 && row.track_view[1] < row.track.length - 1,
+    'its rise-to-set points sit inside the track',
+  );
   assert.match(summary, /of 3 satellites in the imaging category can image/);
   for (const each of [...data.upcoming.rows, ...data.recent.rows]) {
     assert.ok(['swath', 'reach'].includes(each.coverage), each.coverage);
     assert.ok(each.sun_elevation_deg >= 5, 'optical passes in daylight only');
     assert.match(each.sensor, /Sentinel-2|Landsat/);
     assert.match(each.constellation, /^(Sentinel-2|Landsat)$/);
+    // Group by's other keys, from the same sensor entry.
+    assert.match(each.operator, /ESA|NASA/);
+    assert.match(each.sensor_type, /multispectral/);
     assert.ok(Number.isFinite(each.off_nadir_deg));
     assert.ok(Date.parse(each.rise) <= Date.parse(each.closest));
     assert.ok(Date.parse(each.closest) <= Date.parse(each.set) + 1000);
@@ -1072,6 +1079,14 @@ test('one satellite: every pass in the window, soonest first, each with a track'
     assert.match(pass.set_direction, /^[NESW]{1,3}$/);
     assert.equal(pass.up_now, false);
     assert.ok(pass.track.length > 1);
+    // The points from rise to set: the track runs two minutes either side.
+    const [enters, leaves] = pass.track_view;
+    assert.ok(enters > 0 && leaves < pass.track.length - 1, pass.track_view);
+    const stepS = Math.max(20, (set - rise) / 1000 / 120);
+    assert.ok(
+      Math.abs((leaves - enters) * stepS - (set - rise) / 1000) <= stepS,
+      `${leaves - enters} steps for ${(set - rise) / 1000} s`,
+    );
   }
 });
 

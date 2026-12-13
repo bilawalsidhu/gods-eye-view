@@ -27,7 +27,7 @@ export const DRAW_COLOR_NAMES = Object.freeze({
 const SHAPE_NAMES = Object.freeze({
   area: msg('Area'),
   route: msg('Line'),
-  pin: msg('Pin'),
+  pin: msg('Point'),
 });
 
 // A new shape's name: its kind and a number.

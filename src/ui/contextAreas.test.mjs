@@ -3,6 +3,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
@@ -322,4 +323,35 @@ test('an area opened from the map brings Context forward on Areas, over Runs', a
   assert.equal(f.selected(), 'context-tab-areas');
   assert.equal(f.store.shown, false);
   assert.equal(f.reveals.length, before + 1, 'the phone sheet opens');
+});
+
+test("a host's attention shows as a dot on the Areas tab, said in its name", async (t) => {
+  const f = fixture(t);
+  publishDraw(f, [mark('anno-1')]);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  f.areas.setAttention(true);
+  await settle();
+  const tab = f.$('#context-tab-areas');
+  assert.ok(tab.querySelector('.context-tab__dot'));
+  assert.equal(
+    tab.querySelector('.context-tab__dot').getAttribute('aria-hidden'),
+    'true',
+  );
+  assert.equal(tab.getAttribute('aria-label'), 'Areas · 1, with something new');
+  f.areas.setAttention(false);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  assert.equal(f.$('#context-tab-areas').getAttribute('aria-label'), null);
+});
+
+test('the Areas dot stays visible in a forced-colours (contrast) theme', () => {
+  const css = readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(forced-colors: active\)\s*\{[^}]*\.context-tab__dot\s*\{[^}]*background:\s*CanvasText/,
+  );
 });

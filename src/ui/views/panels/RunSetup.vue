@@ -108,7 +108,7 @@ const DRAWING_START = {
   area: msg('Drawing an area: click its corners on the map.'),
   free: msg('Drawing freehand: press and drag round the area.'),
   line: msg('Drawing a line: click its points on the map.'),
-  pin: msg('Drawing a pin: click where it goes.'),
+  pin: msg('Drawing a point: click where it goes.'),
 };
 const drawingText = computed(() => {
   const shape = drawing.value?.shape;
@@ -308,7 +308,8 @@ function onConfirmKey(event) {
   event.stopPropagation();
   cancelConfirm();
 }
-watch(setupWorkflowId, () => (confirming.value = null));
+// Asked for one workflow on one place: another of either drops it.
+watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
 </script>
 
 <template>

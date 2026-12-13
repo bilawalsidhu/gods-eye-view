@@ -22,7 +22,8 @@ const settle = async () => {
   }
 };
 
-function fixture(t) {
+// `openImpl`: what the host answers an Open with (tracking the item).
+function fixture(t, openImpl = null) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('', { status: 503 });
   resetContextLists();
@@ -66,6 +67,19 @@ function fixture(t) {
     group: 'verify',
     appliesTo: { scopes: ['scene', 'entity'] },
   });
+  // A pass search lays its results out as a pass list, as Imaging passes does.
+  registry.register({
+    workflowId: 'passes_here',
+    tool: 'find_cctv_cameras',
+    title: 'Passes here',
+    group: 'verify',
+    appliesTo: { scopes: ['scene', 'entity'] },
+    collect: (result) => ({
+      evidence: result?.data?.evidence ?? [],
+      artifacts: [],
+      layout: 'passList',
+    }),
+  });
   const drawn = [];
   const runs = createRuns({
     registry,
@@ -87,7 +101,10 @@ function fixture(t) {
     flyTo: (at) => flown.push(at),
     framePath: (runId, index) => ({ lat: 30.5, lon: -97.5, rangeM: index + 1 }),
     showImagery: async (runId, index) => imaged.push(index) > 0,
-    open: (target) => opened.push(target),
+    open: (target) => (
+      opened.push(target),
+      openImpl ? openImpl(target) : undefined
+    ),
   });
   t.after(() => {
     store.connect(null);
@@ -121,6 +138,7 @@ function fixture(t) {
     opened,
     imaged,
     reveals,
+    cards,
   };
 }
 
@@ -389,6 +407,76 @@ test('a past pass with an open archive offers Image, which shows that day in Rec
   );
 });
 
+test('Open on a pass turns Context to the satellite’s card, which leads back to the run', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  f.pending[0]({
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        {
+          section: 'upcoming',
+          label: 'METOP-B',
+          time: iso(now + 600_000),
+          window: { from: iso(now + 600_000), to: iso(now + 1_200_000) },
+          open: { layerId: 'satellites', id: '38771' },
+          pass: {
+            peak: iso(now + 900_000),
+            set: iso(now + 1_200_000),
+            maxDeg: 64,
+            riseDir: 'N',
+            setDir: 'S',
+          },
+        },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const runId = f.store.selectedRunId;
+  assert.ok(runId, 'the run’s detail shows');
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  assert.deepEqual(f.opened, [{ layerId: 'satellites', id: '38771' }]);
+  assert.equal(f.selected(), 'context-tab-inspect', 'Context turns to Inspect');
+  // The app opens the satellite's card as it follows it.
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
+  await settle();
+  const back = f.$('[data-entity-action="back-to-run"]');
+  assert.ok(back, 'the satellite’s card offers the way back');
+  assert.equal(back.textContent.trim(), '‹ Back to the run');
+  back.click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+  assert.equal(f.store.selectedRunId, runId, 'on the same run’s detail');
+  // Another item's card does not offer it.
+  f.cards.select({
+    layerId: 'satellites',
+    id: '25544',
+    record: { id: '25544', name: 'ISS' },
+  });
+  await settle();
+  assert.equal(f.$('[data-entity-action="back-to-run"]'), null);
+});
+
+test('Open on a camera in a run keeps Context on the run', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.pending[0](answer);
+  await settle();
+  f.$('[data-run-action="open"]').click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+});
+
 test('a constellation’s passes fold under its name until it is opened, and Path still draws the right one', async (t) => {
   const f = fixture(t);
   f.store.start({ workflowId: 'live_cameras', scope: view });
@@ -500,4 +588,246 @@ test('Path is pressed only while its path is on the map, and draws it again afte
   await settle();
   assert.equal(tracks().length, 1, 'Path draws it again');
   assert.equal(path().getAttribute('aria-pressed'), 'true');
+});
+
+// An Imaging passes run: a row per satellite, each in a group.
+const iso = (ms) => new Date(ms).toISOString();
+function imaging(now, label, norad, riseMin, groups, section = 'upcoming') {
+  const from = now + riseMin * 60_000;
+  return {
+    section,
+    label,
+    time: iso(from),
+    window: { from: iso(from), to: iso(from + 300_000) },
+    open: { layerId: 'satellites', id: String(norad) },
+    groups,
+    track: [
+      { lat: 30.0, lon: -98.2 },
+      { lat: 31.0, lon: -96.8 },
+    ],
+    pass: {
+      peak: iso(from + 150_000),
+      set: iso(from + 300_000),
+      maxDeg: 64,
+      riseDir: 'N',
+      setDir: 'S',
+      passes: 1,
+    },
+  };
+}
+async function imagingRun(f, evidence) {
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  const now = Date.now();
+  f.pending.at(-1)({
+    summary: 'Passes.',
+    data: {
+      evidence: evidence(now),
+      artifacts: [],
+      window: {
+        from: iso(now - 86_400_000),
+        now: iso(now),
+        to: iso(now + 86_400_000),
+      },
+    },
+  });
+  await settle();
+  return f.store.selectedRunId;
+}
+const G = (c) => ({ constellation: c, operator: c, type: 'SAR' });
+
+test('Escape on a focused Group by option closes only the menu, not the run detail', async (t) => {
+  const f = fixture(t);
+  const runId = await imagingRun(f, (now) => [
+    imaging(now, 'A-1', 1001, 10, G('Alpha')),
+    imaging(now, 'B-1', 1002, 20, G('Beta')),
+  ]);
+  assert.ok(runId);
+  f.$('[data-run-group-by]').click();
+  await settle();
+  const option = f.$('[data-run-group-menu] [role="menuitemradio"]');
+  assert.ok(option, 'the menu is open');
+  option.focus();
+  option.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await settle();
+  assert.equal(f.$('[data-run-group-menu]'), null, 'the menu shuts');
+  assert.equal(f.store.selectedRunId, runId, 'the same run stays selected');
+  assert.ok(f.$('.run-detail'), 'its detail still shows');
+});
+
+test('Back to the run returns to the pass that was opened, matching the path on the map', async (t) => {
+  const f = fixture(t);
+  const runId = await imagingRun(f, (now) => [
+    imaging(now, 'A-1', 1001, 10, G('Alpha')),
+    imaging(now, 'B-1', 1002, 20, G('Beta')),
+  ]);
+  f.$('[data-run-pass-row="1"]').click();
+  await settle();
+  assert.match(f.$('[data-run-pass-label]').textContent, /B-1/);
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  assert.deepEqual(f.opened.at(-1), { layerId: 'satellites', id: '1002' });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '1002',
+    record: { id: '1002', name: 'B-1' },
+  });
+  await settle();
+  f.$('[data-entity-action="back-to-run"]').click();
+  await settle();
+  assert.equal(f.store.selectedRunId, runId);
+  assert.deepEqual(
+    f.drawn.map((a) => a.label),
+    ['B-1'],
+    'B-1’s path is still on the map',
+  );
+  assert.match(
+    f.$('[data-run-pass-label]').textContent,
+    /B-1/,
+    'the card shows the opened pass again',
+  );
+  assert.equal(
+    f.$('[data-run-action="path"]').getAttribute('aria-pressed'),
+    'true',
+    'its Path is pressed',
+  );
+});
+
+// A pass to Open: METOP-B in ten minutes.
+const passAnswer = () => {
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  return {
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        {
+          section: 'upcoming',
+          label: 'METOP-B',
+          time: iso(now + 600_000),
+          window: { from: iso(now + 600_000), to: iso(now + 1_200_000) },
+          open: { layerId: 'satellites', id: '38771' },
+          pass: {
+            peak: iso(now + 900_000),
+            set: iso(now + 1_200_000),
+            maxDeg: 64,
+            riseDir: 'N',
+            setDir: 'S',
+          },
+        },
+      ],
+      artifacts: [],
+    },
+  };
+};
+
+test('an Open whose tracking fails keeps Context on the run', async (t) => {
+  const f = fixture(t, async () => ({
+    ok: false,
+    error: 'Nothing matched "38771" (disabled layers skipped: satellites)',
+  }));
+  // Another satellite's card was open before.
+  f.cards.select({
+    layerId: 'satellites',
+    id: '25544',
+    record: { id: '25544', name: 'ISS' },
+  });
+  await settle();
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  f.pending[0](passAnswer());
+  await settle();
+  const runId = f.store.selectedRunId;
+  f.store.reveal(runId);
+  await settle();
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  assert.equal(
+    f.selected(),
+    'context-tab-runs',
+    'the satellite could not be followed: the run stays in view',
+  );
+  assert.equal(
+    f.store.openedFromRun('satellites', '38771'),
+    null,
+    'no way back recorded for a card that never opened',
+  );
+});
+
+test('a successful Open still turns Context to Inspect with the way back', async (t) => {
+  const f = fixture(t, async () => ({ ok: true }));
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  f.pending[0](passAnswer());
+  await settle();
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
+  await settle();
+  assert.equal(f.selected(), 'context-tab-inspect');
+  assert.ok(f.$('[data-entity-action="back-to-run"]'));
+});
+
+test('Back to the run with another workflow’s Setup pending shows the run', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  f.pending[0](passAnswer());
+  await settle();
+  const runId = f.store.selectedRunId;
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
+  await settle();
+  f.store.openSetup('live_cameras');
+  await settle();
+  document.getElementById('context-tab-inspect').click();
+  await settle();
+  f.$('[data-entity-action="back-to-run"]').click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+  assert.equal(f.store.selectedRunId, runId);
+  assert.ok(
+    f.$('[data-run-passes]'),
+    'the run’s pass list shows, not the other workflow’s Setup',
+  );
+});
+
+test('Back to the run by keyboard leaves focus inside the restored run', async (t) => {
+  const f = fixture(t);
+  await imagingRun(f, (now) => [imaging(now, 'A-1', 1001, 10, G('Alpha'))]);
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  f.cards.select({
+    layerId: 'satellites',
+    id: '1001',
+    record: { id: '1001', name: 'A-1' },
+  });
+  await settle();
+  const back = f.$('[data-entity-action="back-to-run"]');
+  back.focus();
+  back.click();
+  await settle();
+  assert.notEqual(
+    document.activeElement,
+    document.body,
+    'focus is not dropped to the page',
+  );
+  assert.ok(
+    document.activeElement?.closest?.('.run-detail'),
+    'focus is inside the run detail',
+  );
 });
