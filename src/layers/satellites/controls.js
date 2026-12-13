@@ -1,7 +1,12 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
 import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
-import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  LonLat,
+  toLonLatH,
+  toLonLatInto,
+} from '../../geo/ellipsoid.js';
 import {
   formatNumber,
   getLocale,
@@ -28,6 +33,10 @@ import { declareDetectionFields } from '../../data/detectionFields.js';
 /** satelliteClassText's options, made once rather than per satellite per paint. */
 const ISS_CLASS_TEXT = Object.freeze({ isIss: true });
 const OTHER_CLASS_TEXT = Object.freeze({ isIss: false });
+
+// A mark's degrees, worked out into this one kept LonLat and copied to it
+// (see LonLat).
+const markLonLat = new LonLat();
 
 /**
  * A satellite's detection mark, kept across calls. Made with every field a
@@ -105,7 +114,7 @@ export function createControls({ state: layerState, services, parts, source }) {
     return _classes()[satelliteClass] === true;
   }
 
-  const _spotlightGeo = { lat: 0, lon: 0 };
+  const _spotlightGeo = new LonLat();
 
   /**
    * Return the catalog record for spotlight evaluation, attaching propagated
@@ -458,7 +467,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.category = cat?.category || cat?.satelliteClass || '';
         object.orbitClass = cat?.orbitClass || '';
         object.countryCode = cat?.countryCode || cat?.country || '';
-        toLonLatInto(position, object);
+        toLonLatInto(position, markLonLat);
+        object.lon = markLonLat.lon;
+        object.lat = markLonLat.lat;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;

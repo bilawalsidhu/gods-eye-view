@@ -42,7 +42,12 @@ import {
 } from './spotlight.js';
 import { createContactIcons } from './aircraftIconLayer.js';
 import { spotlightSpriteAlpha } from './focusDeemphasis.js';
-import { fromDegrees, toLonLatH, toLonLatInto } from '../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  LonLat,
+  toLonLatH,
+  toLonLatInto,
+} from '../geo/ellipsoid.js';
 import { createAnalystEngine } from './analystEngine.js';
 import { VOICE_LAYER_MANIFEST } from '../voice/layerManifest.js';
 import { mapAnalystRecord as mapFlightAnalystRecord } from './flights.js';
@@ -1112,7 +1117,7 @@ test('toLonLatInto matches toLonLatH across sea level, flight, LEO, and GEO alti
     { lon: 12.34, lat: 89.5, height: 800_000 }, // Near North Pole
     { lon: -45.0, lat: -89.5, height: 12_000 }, // Near South Pole
   ];
-  const out = {};
+  const out = new LonLat();
   for (const s of samples) {
     const ecef = fromDegrees(s.lon, s.lat, s.height);
     const ref = toLonLatH(ecef);

@@ -2,7 +2,7 @@ import { findCamera, rendererOf } from '../../render/rendererOf.js';
 import { IconSizer } from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
-import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { clone, distance as distanceBetween, vec } from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { aircraftIncludedInNearby } from '../../data/aircraftNearbyPolicy.js';
@@ -23,6 +23,10 @@ import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { FOOT_M } from '../../data/units.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
+
+// A contact's degrees, worked out into this one kept LonLat and copied to
+// its detection object (see LonLat).
+const militaryLonLat = new LonLat();
 
 /**
  * A military contact's detection object, kept across passes. Made with
@@ -560,7 +564,9 @@ export function createQueries({
       object.originCountry = info?.originCountry || '';
       object.aircraftClass = info?.klass || '';
       object.military = true;
-      toLonLatInto(pos, object);
+      toLonLatInto(pos, militaryLonLat);
+      object.lon = militaryLonLat.lon;
+      object.lat = militaryLonLat.lat;
       const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
       object.altitude = altitudeFt * FOOT_M;
       if (object._altitudeFt !== altitudeFt) {
