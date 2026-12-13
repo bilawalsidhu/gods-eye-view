@@ -1,5 +1,9 @@
 import '@jtarrio/signals/demod/demodulator.js';
 import { getDemod, getMode } from '@jtarrio/signals/demod/modes.js';
+import { makeLowPassKernel } from '@jtarrio/signals/dsp/coefficients.js';
+import { IqFIRFilter } from '@jtarrio/signals/dsp/filters.js';
+import { getPower } from '@jtarrio/signals/dsp/power.js';
+import { getIqResampler } from '@jtarrio/signals/dsp/resamplers.js';
 import {
   AdsbStreamDecoder,
   decodeAdsbMessage,
@@ -22,6 +26,50 @@ const aircraft = new Map();
 const decoderStats = { positionsRejected: 0 };
 const adsbStream = new AdsbStreamDecoder();
 
+function createAtcDemodulator(inputRate, spacingKhz) {
+  const outputRate = 48_000;
+  const bandwidth = spacingKhz === 8.33 ? 7_000 : 10_000;
+  const taps = 151;
+  const resampler = getIqResampler(inputRate, outputRate, { legacyTaps: taps });
+  const filter = new IqFIRFilter(
+    makeLowPassKernel(outputRate, bandwidth / 2, taps),
+  );
+  const carrierStep = 1 - Math.exp(-1 / (outputRate * 0.008));
+  const fadeFrames = Math.round(outputRate * 0.004);
+  let carrier;
+  let fade = 0;
+
+  return {
+    demodulate(samplesI, samplesQ) {
+      const [i, q] = resampler.resample(samplesI, samplesQ);
+      if (!i.length) return { left: i, snr: null };
+      const widebandPower = getPower(i, q);
+      filter.inPlace(i, q);
+      const snr = (getPower(i, q) * outputRate) / (widebandPower * bandwidth);
+      let sum = 0;
+      for (let index = 0; index < i.length; index += 1) {
+        i[index] = Math.sqrt(i[index] * i[index] + q[index] * q[index]);
+        sum += i[index];
+      }
+
+      // Seed the carrier from actual samples. Use the current block's level
+      // for gain as soon as a transmission starts, even after a quiet block.
+      const mean = sum / i.length;
+      carrier ??= mean;
+      const gain = 1 / Math.max(mean, carrier, 1 / 128);
+      for (let index = 0; index < i.length; index += 1) {
+        const amplitude = i[index];
+        carrier += carrierStep * (amplitude - carrier);
+        const audio = (amplitude - carrier) * gain;
+        // Fade through the filter's first few milliseconds after a retune.
+        fade = Math.min(fade + 1, fadeFrames);
+        i[index] = Math.max(-0.95, Math.min(0.95, audio)) * (fade / fadeFrames);
+      }
+      return { left: i, snr };
+    },
+  };
+}
+
 function configure(nextMode, nextSampleRate, location, spacingKhz = 25) {
   const selectedMode =
     nextMode === 'atc' || nextMode === 'adsb' ? nextMode : 'fm';
@@ -36,12 +84,8 @@ function configure(nextMode, nextSampleRate, location, spacingKhz = 25) {
     mode === 'fm'
       ? getDemod(sampleRate, 48_000, { ...getMode('WBFM'), stereo: false })
       : null;
-  if (mode === 'atc') {
-    demodulator = getDemod(sampleRate, 48_000, {
-      ...getMode('AM'),
-      bandwidth: channelSpacingKhz === 8.33 ? 7_000 : 10_000,
-    });
-  }
+  if (mode === 'atc')
+    demodulator = createAtcDemodulator(sampleRate, channelSpacingKhz);
   if (modeChanged) {
     adsbStream.reset();
     aircraft.clear();

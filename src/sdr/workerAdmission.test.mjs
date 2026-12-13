@@ -196,62 +196,72 @@ test('the real decoder computes spectra only when requested, with audio unchange
   );
 });
 
-test('the SDR worker recovers audio from a synthetic VHF AM signal', async (t) => {
+test('ATC audio recovers the first AM tone at tune and after a quiet channel', async (t) => {
   const { thread, inbox } = realWorker(t);
   await until(() => inbox.some((message) => message.type === 'ready'));
   const sampleRate = 2_048_000;
+  const audioRate = 48_000;
   const toneHz = 1_000;
   const blockLength = 32_768;
-  const warmupBlocks = 96;
-  const measuredBlocks = 6;
-  const blockCount = warmupBlocks + measuredBlocks;
-  thread.postMessage({
-    type: 'configure',
-    mode: 'atc',
-    channelSpacingKhz: 8.33,
-    sampleRate,
-    tune: 42,
-  });
-  for (let block = 0; block < blockCount; block += 1) {
-    const iq = new Uint8Array(blockLength * 2);
-    for (let index = 0; index < blockLength; index += 1) {
-      const radians =
-        (2 * Math.PI * (block * blockLength + index)) / sampleRate;
-      const amplitude = 55 + 25 * Math.sin(toneHz * radians);
-      iq[2 * index] = Math.round(127.5 + amplitude * Math.cos(600 * radians));
-      iq[2 * index + 1] = Math.round(
-        127.5 + amplitude * Math.sin(600 * radians),
-      );
-    }
-    thread.postMessage({ type: 'samples', id: block, buffer: iq.buffer }, [
-      iq.buffer,
-    ]);
-  }
-  await until(
-    () => inbox.filter((m) => m.type === 'ack').length === blockCount,
-  );
-  const audio = inbox.filter((m) => m.type === 'atc');
-  assert.equal(audio.length, blockCount);
-  assert.ok(audio.every((m) => m.tune === 42 && m.bins === null));
-  // The library's AM carrier level estimator has a 0.5-second time constant.
-  const samples = audio
-    .slice(warmupBlocks)
-    .flatMap((m) => Array.from(m.samples));
-  assert.equal(
-    samples.length,
-    (measuredBlocks * blockLength * 48_000) / sampleRate,
-  );
+  const audioBlockLength = (blockLength * audioRate) / sampleRate;
+  let nextId = 0;
 
-  let cosine = 0;
-  let sine = 0;
-  let energy = 0;
-  for (const [index, sample] of samples.entries()) {
-    const phase = (2 * Math.PI * toneHz * index) / 48_000;
-    cosine += sample * Math.cos(phase);
-    sine += sample * Math.sin(phase);
-    energy += sample ** 2;
+  for (const [tune, channelSpacingKhz, quietBlocks] of [
+    [42, 8.33, 0],
+    [43, 25, 16],
+  ]) {
+    const signalBlocks = 6;
+    const blockCount = quietBlocks + signalBlocks;
+    thread.postMessage({
+      type: 'configure',
+      mode: 'atc',
+      channelSpacingKhz,
+      sampleRate,
+      tune,
+    });
+    for (let block = 0; block < blockCount; block += 1) {
+      const iq = new Uint8Array(blockLength * 2);
+      for (let index = 0; index < blockLength; index += 1) {
+        const radians =
+          (2 * Math.PI * (block * blockLength + index)) / sampleRate;
+        const amplitude =
+          block < quietBlocks ? 1 : 55 + 25 * Math.sin(toneHz * radians);
+        iq[2 * index] = Math.round(127.5 + amplitude * Math.cos(600 * radians));
+        iq[2 * index + 1] = Math.round(
+          127.5 + amplitude * Math.sin(600 * radians),
+        );
+      }
+      thread.postMessage({ type: 'samples', id: nextId++, buffer: iq.buffer }, [
+        iq.buffer,
+      ]);
+    }
+    await until(
+      () => inbox.filter((message) => message.type === 'ack').length === nextId,
+    );
+    const audio = inbox.filter(
+      (message) => message.type === 'atc' && message.tune === tune,
+    );
+    assert.equal(audio.length, blockCount);
+    assert.ok(audio.every(({ bins }) => bins === null));
+    const samples = audio.flatMap(({ samples }) => Array.from(samples));
+    assert.equal(samples.length, blockCount * audioBlockLength);
+    assert.ok(
+      samples.every((sample) => Math.abs(sample) <= 1),
+      'audio stays within full scale through tuning and transmission onset',
+    );
+
+    // The first complete block after the filter settles already contains
+    // audio, before the next 16 ms input block can make it to the worker.
+    const start = quietBlocks * audioBlockLength;
+    const firstTone = samples.slice(start + 384, start + audioBlockLength);
+    const length = firstTone.length;
+    let cosine = 0;
+    let sine = 0;
+    for (const [index, sample] of firstTone.entries()) {
+      const phase = (2 * Math.PI * toneHz * index) / audioRate;
+      cosine += sample * Math.cos(phase);
+      sine += sample * Math.sin(phase);
+    }
+    assert.ok((2 * Math.hypot(sine, cosine)) / length > 0.25);
   }
-  assert.ok(energy / samples.length > 1e-4, 'the recovered tone is audible');
-  const toneEnergy = (2 * (sine ** 2 + cosine ** 2)) / samples.length;
-  assert.ok(toneEnergy / energy > 0.9, 'the 1 kHz tone dominates the output');
 });
