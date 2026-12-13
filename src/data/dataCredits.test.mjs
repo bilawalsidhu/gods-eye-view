@@ -26,6 +26,25 @@ test('every credit carries a unique key and some markup to render', () => {
   }
 });
 
+test('Digitraffic AIS is credited to Fintraffic under CC BY 4.0', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'digitraffic-ais');
+  assert.ok(credit, 'the default Live Vessels feed must carry its attribution');
+  assert.match(credit.html, /Fintraffic/);
+  assert.match(
+    credit.html,
+    /href="https:\/\/www\.digitraffic\.fi\/en\/marine-traffic\/"/,
+  );
+  assert.match(credit.html, /CC BY 4\.0/);
+  assert.match(credit.html, /Finland and the Baltic/, 'it says what it covers');
+});
+
+test('Open Waters AIS is credited, with its per-source licensing', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'openwaters-ais');
+  assert.ok(credit, 'a token holder reads Live Vessels from Open Waters');
+  assert.match(credit.html, /href="https:\/\/openwaters\.io\/ais\/"/);
+  assert.match(credit.html, /per source/);
+});
+
 test("Canada's retired AQHI has no credit: no layer reads ECCC data", () => {
   assert.deepEqual(
     DATA_CREDITS.filter(
