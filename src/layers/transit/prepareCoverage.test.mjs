@@ -2499,6 +2499,7 @@ async function recordedView(
     refuse,
     oversized = Infinity,
     maxFrames = () => oversized,
+    refusalLatency = 0,
     lookbackMs = 1_800_000,
     paused = false,
     retry = 45,
@@ -2537,8 +2538,15 @@ async function recordedView(
           lat,
           lon,
         });
-        if (frames > maxFrames())
-          throw Object.assign(new Error('too large'), { reduceFrames: true });
+        if (frames > maxFrames()) {
+          const error = Object.assign(new Error('too large'), {
+            reduceFrames: true,
+          });
+          if (!refusalLatency) throw error;
+          return new Promise((_, reject) =>
+            setTimeout(() => reject(error), refusalLatency),
+          );
+        }
         if (reads.length === refuse)
           throw Object.assign(new Error('limited'), {
             retryInSec: retry,
@@ -3121,17 +3129,21 @@ test('a second dense window falls back to its known size and still recovers duri
   clock.pause();
 });
 
-for (const available of [2, 4]) {
+for (const [available, minimum] of [
+  [1, 80],
+  [2, 200],
+  [4, 600],
+]) {
   test(
-    'playback uses an intermediate capacity of ' +
-      available +
-      ' frames when a full batch still fails',
+    'delayed size refusals preserve the clock and a working batch size of ' +
+      available,
     async (t) => {
       let capacity = 1;
       const { app, clock, reads, step } = await recordedView(t, {
         rate: 120,
         latency: 160,
         lookbackMs: 45 * 60_000,
+        refusalLatency: 160,
         maxFrames: () => capacity,
       });
       for (let i = 0; i < 390; i++) await step();
@@ -3145,12 +3157,13 @@ for (const available of [2, 4]) {
       let shown = 0;
       for (let i = 0; i < 810; i++) {
         await step();
+        if (available < 4) assert.equal(clock.getState().buffering, false);
         if (app.layer.getStats().count) shown++;
         const at = app.layer.getStats().lastUpdate;
         assert.ok(!at || at <= clock.now());
       }
       assert.ok(
-        clock.now() - began > 810 * 16 * 110,
+        clock.now() - began > 810 * 16 * 115,
         'a rejected probe cannot repeatedly slow the shared clock',
       );
       const recovered = reads
@@ -3163,10 +3176,7 @@ for (const available of [2, 4]) {
       const later = reads.slice(resumed + recovered);
       assert.ok(later.every((r) => r.frames >= available));
       assert.ok(later.filter((r) => r.frames === available).length >= 8);
-      assert.ok(
-        shown >= (available === 4 ? 600 : 200),
-        'visible ' + shown + ' of 810 ticks',
-      );
+      assert.ok(shown >= minimum, 'visible ' + shown + ' of 810 ticks');
       assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
       clock.pause();
     },
