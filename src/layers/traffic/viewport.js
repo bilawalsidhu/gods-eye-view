@@ -13,8 +13,13 @@ import {
   OVERLAP_THRESHOLD,
   MIN_CENTER_SHIFT_KM,
   TRAFFIC_TIMING_ENABLED,
+  FAST_FETCH_ALTITUDE,
   FETCH_DEBOUNCE,
 } from './policy.js';
+
+// Only bridge the major-road band. Below it the coarse paths can cut
+// across local streets. Camera events must never extend this deadline.
+const CITY_HANDOFF_MS = 2500;
 
 export function createViewport({ state: layerState, parts }) {
   const reticleFootprint = createReticleFootprint();
@@ -150,6 +155,43 @@ export function createViewport({ state: layerState, parts }) {
       : clampBoundsAroundCenter(bounds, getBoundsCenter(bounds));
   }
 
+  // Check the camera position without terrain reads or footprint sampling
+  // during motion. At settlement also check the actual District footprint.
+  function insideCity(bounds) {
+    const pose = cameraPort()?.pose();
+    return (
+      bounds &&
+      pose &&
+      pose.lat >= bounds.south &&
+      pose.lat <= bounds.north &&
+      pose.lon >= bounds.west &&
+      pose.lon <= bounds.east
+    );
+  }
+
+  function cityHandoffDuration(altitude) {
+    const now = Date.now();
+    const flow = layerState._cityFlow;
+    if (
+      altitude <= FAST_FETCH_ALTITUDE ||
+      !layerState._autoManaged ||
+      !layerState._liveMode ||
+      !layerState._cityActive ||
+      !layerState._cityLineCount ||
+      layerState._cityPartial ||
+      layerState._flowStale ||
+      layerState._flowError ||
+      layerState._roadError ||
+      !flow ||
+      flow.stale ||
+      now >= flow.expiresAt ||
+      now < layerState._lastUpdate ||
+      !insideCity(layerState._lastBounds)
+    )
+      return 0;
+    return Math.min(CITY_HANDOFF_MS, flow.expiresAt - now);
+  }
+
   /** Note the start of a camera motion so city overview waits until settled. */
   function onCameraMoveStart() {
     if (!layerState._enabled) return;
@@ -194,6 +236,7 @@ export function createViewport({ state: layerState, parts }) {
       // Climbing out of District into City scale immediately drops District
       // visuals and cancels any in-flight District load.
       if (
+        layerState._cityHandoff ||
         layerState._detailFlow ||
         layerState._dots.length ||
         layerState._roads.length ||
@@ -227,13 +270,21 @@ export function createViewport({ state: layerState, parts }) {
       return;
     }
 
-    // Reversing from City overview down into District immediately clears City
-    // lines and cancels any in-flight City fetch before District loads.
+    const handoff = layerState._cityHandoff;
+    if (handoff) {
+      if (!insideCity(handoff.bounds)) clearTrafficForViewChange();
+      else if (alt <= FAST_FETCH_ALTITUDE || Date.now() < handoff.startedAt)
+        handoff.clear();
+    }
+
+    // Release City ownership and its overlap key immediately. Only the
+    // already published line set can outlive this change of scale.
     if (
       layerState._cityActive ||
       layerState._cityFetching ||
       layerState._cityCooldownTimer
     ) {
+      const handoffMs = cityHandoffDuration(alt);
       clearTimeout(layerState._retryTimer);
       layerState._retryTimer = null;
       parts.ingestion.cancelActiveFetch();
@@ -243,7 +294,7 @@ export function createViewport({ state: layerState, parts }) {
       layerState._flowPending = 0;
       layerState._roadError = null;
       layerState._roadPartial = false;
-      parts.rendering?.clearCityOverview?.({ resetCooldown: true });
+      parts.rendering?.clearCityOverview?.({ resetCooldown: true, handoffMs });
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
     }
@@ -261,13 +312,23 @@ export function createViewport({ state: layerState, parts }) {
           currentAlt,
         );
         const bounds = footprint || getViewBounds();
-        if (!bounds) return;
+        if (!bounds) {
+          layerState._cityHandoff?.clear();
+          return;
+        }
         const center = footprint ? null : getFetchCenter();
         const clamped =
           footprint ||
           (center
             ? clampBoundsAroundCenter(bounds, center)
             : clampBounds(bounds));
+        const held = layerState._cityHandoff;
+        if (
+          held &&
+          (currentAlt <= FAST_FETCH_ALTITUDE ||
+            !boundsOverlap(clamped, held.bounds, OVERLAP_THRESHOLD))
+        )
+          held.clear();
         const previous = layerState._lastBounds;
         const shown = getBoundsCenter(clamped);
         const sameCoverage = clamped.coverage

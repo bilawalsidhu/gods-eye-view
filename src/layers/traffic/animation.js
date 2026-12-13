@@ -701,6 +701,9 @@ export function createAnimation({ state: layerState, services, parts }) {
       if (layerState._showDots !== false && layerState._dots.length) {
         frameItems.length = 0;
         const dots = layerState._dots;
+        // Icons start at zero alpha. Publish their first visible batch even
+        // if a delayed frame skipped the entire birth fade.
+        const handoff = layerState._cityHandoff;
         for (let i = 0; i < dots.length; i++) {
           const dot = dots[i];
           const roadMoved = dot.road._heightMovedFrame === frameNum;
@@ -708,7 +711,13 @@ export function createAnimation({ state: layerState, services, parts }) {
             dot.retiring > 0 ||
             now - dot.born < DOT_FADE_MS ||
             (dot.fadeWakeMs > 0 && now >= dot.fadeWakeMs);
-          if (!dot.dirty && !roadMoved && !fading && now < dot.nextEventMs) {
+          if (
+            !dot.dirty &&
+            !roadMoved &&
+            !fading &&
+            now < dot.nextEventMs &&
+            !handoff
+          ) {
             if (dot.point.show !== false) syncDotPosition(dot, now);
             continue;
           }
@@ -716,6 +725,7 @@ export function createAnimation({ state: layerState, services, parts }) {
         }
         if (frameItems.length)
           layerState._dotSet?.upsert(frameItems, { requestRender: false });
+        if (handoff && frameItems.some((icon) => icon.show)) handoff.clear();
       }
     } else {
       for (let i = 0; i < layerState._dots.length; i++) {

@@ -429,8 +429,10 @@ export function createIngestion({
             // denial here so a failed direct-flow refresh cannot retry it.
             if (directFlow && isNonRetryableFlowError(error)) retryable = false;
             const reason = parts.flow.deriveTrafficFlowError(error);
-            if (generation === layerState._loadGeneration)
+            if (generation === layerState._loadGeneration) {
+              layerState._cityHandoff?.clear();
               layerState._flowError = reason;
+            }
             return {
               segments: [],
               hasKey: layerState._liveMode,
@@ -666,6 +668,15 @@ export function createIngestion({
       console.warn('[Data:Traffic] Fetch error:', e);
     } finally {
       if (generation === layerState._loadGeneration) {
+        // Terminal failure, empty coverage, or a completed pass with no
+        // visible local traffic must not leave the overview behind.
+        if (
+          !renderedSomething ||
+          layerState._roadPartial ||
+          !layerState._showDots ||
+          !layerState._count
+        )
+          layerState._cityHandoff?.clear();
         layerState._fetching = false;
         // Roll back the bounds commit if this load rendered nothing (e.g. the
         // road fetch failed). Leaving them committed would make the overlap

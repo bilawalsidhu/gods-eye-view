@@ -310,6 +310,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
           parts.viewport.onCameraChanged({ immediate: true });
         return;
       }
+      layerState._cityHandoff?.clear();
       // Leaving auto-managed ownership restores pure manual behavior: clear
       // any city overview or in-flight city request without touching District.
       if (

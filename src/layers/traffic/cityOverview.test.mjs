@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { createTrafficLayer, createTrafficSource } from './index.js';
 import {
   ACTIVATION_ALTITUDE,
@@ -73,6 +74,8 @@ function setupCityHarness(
     requestRoads,
     fetchFlowForBounds,
     fetchFlowDetail,
+    localRoads = false,
+    gpuDots = false,
     lineBreaks = true,
     mockTimers = true,
   } = {},
@@ -111,7 +114,10 @@ function setupCityHarness(
       camera: camera.port,
       canvas,
       draw,
-      capabilities: new Set(lineBreaks ? ['lineBreaks'] : []),
+      capabilities: new Set([
+        ...(lineBreaks ? ['lineBreaks'] : []),
+        ...(gpuDots ? ['motionSegments'] : []),
+      ]),
       frame: {
         on(phase, fn) {
           const entry = { phase, fn };
@@ -124,10 +130,14 @@ function setupCityHarness(
         requestRender() {},
       },
       query: {
-        pickEllipsoid: () => null,
+        ...(localRoads && { sampleHeightNow: () => 0 }),
+        pickEllipsoid: (x, y) =>
+          localRoads
+            ? fromDegrees(lon + (x - 640) / 12000, lat + (360 - y) / 12000, 0)
+            : null,
         pickPosition: () => null,
         pickRay: () => null,
-        project: () => null,
+        project: () => (localRoads ? { x: 640, y: 360 } : null),
       },
       globe: {
         isGlobeVisible: () => true,
@@ -275,6 +285,7 @@ function setupCityHarness(
       heading: 0,
       pitch: -Math.PI / 2,
       roll: 0,
+      ...(localRoads && { position: fromDegrees(lon, lat, height) }),
     });
     camera.setViewRectangle({
       south: lat - 0.15,
@@ -297,6 +308,8 @@ function setupCityHarness(
     counts,
     cityRequests,
     renderCalls,
+    animate: () =>
+      frameListeners.find(({ phase }) => phase === 'preRender').fn(),
     citySet,
     dotSet,
     setView,
@@ -979,6 +992,224 @@ test('city overview preserves stale tiles, empty coverage, partial coverage, and
 });
 
 // ─── 7. Altitude reversals, District handoff, races, teardown, re-admission ─
+
+async function descendFromCity(t, options = {}) {
+  const h = setupCityHarness(t, options);
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await h.flush();
+  h.camera.emit('moveStart');
+  h.setView({ nextHeight: ACTIVATION_ALTITUDE });
+  h.camera.emit('changed');
+  return h;
+}
+
+test('a continuous descent holds the same fresh lines until the first District publication', async (t) => {
+  const h = await descendFromCity(t, {
+    localRoads: true,
+    fetchFlowDetail: async () => ({
+      segments: [makeSegment(-97.75, 30.267)],
+      oldestTileAt: Date.now(),
+    }),
+  });
+  const lines = [...h.citySet().items.values()];
+  assert.ok(lines.length);
+  for (const nextHeight of [8500, 7500, 6500]) {
+    h.setView({ nextHeight });
+    h.camera.emit('changed');
+    await h.flush(350);
+    assert.equal(h.citySet().show, true);
+    assert.equal(h.citySet().items.values().next().value, lines[0]);
+    assert.equal(h.counts.requestRoads, 0);
+    assert.equal(h.counts.flowDetail, 0);
+    assert.equal(h.counts.ground, 0);
+  }
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.counts.flowDetail, 1);
+  assert.equal(h.dotSet().items.size, 0);
+  assert.equal(
+    h.citySet().show,
+    true,
+    'a flow response alone is not a publication',
+  );
+  h.camera.emit('moveEnd');
+  for (let i = 0; i < 10 && !h.dotSet().items.size; i++) await h.flush();
+  assert.ok(h.dotSet().items.size > 0);
+  assert.equal(h.citySet().items.size, 0);
+  assert.equal(h.citySet().show, false);
+  const stats = h.layer.getStats();
+  assert.ok(stats.count > 0);
+  assert.equal(stats.oldestTileAt, Date.now());
+  await h.flush(5000);
+  assert.equal(h.layer.getStats().count, stats.count);
+  assert.equal(h.counts.status, 1);
+  assert.equal(h.counts.cityFlow, 1);
+  assert.equal(h.counts.flowDetail, 1);
+  assert.equal(h.counts.requestRoads, 1);
+});
+
+test('a newly allocated invisible icon does not retire the held lines', async (t) => {
+  const h = await descendFromCity(t, {
+    localRoads: true,
+    gpuDots: true,
+    fetchFlowDetail: async () => ({ segments: [makeSegment(-97.75, 30.267)] }),
+  });
+  h.camera.emit('moveEnd');
+  for (let i = 0; i < 10; i++) await h.flush();
+  const firstIcon = () => h.dotSet().items.values().next().value;
+  assert.equal(firstIcon().show, false);
+  assert.equal(h.citySet().show, true);
+  // The next scheduled frame can miss the entire birth fade.
+  await h.flush(250);
+  h.animate();
+  assert.equal(firstIcon().show, true);
+  assert.equal(h.citySet().show, false);
+});
+
+test('a reversal aborts District and its old deadline cannot erase the next City snapshot', async (t) => {
+  const pending = deferred();
+  let signal;
+  const h = await descendFromCity(t, {
+    fetchFlowDetail: (_, opts) => {
+      signal = opts.signal;
+      return pending.promise;
+    },
+    requestRoads: async (_, opts) => {
+      await opts.flowSnapshot;
+      return emptyDistrictRoads();
+    },
+  });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.citySet().show, true);
+  h.camera.emit('moveStart');
+  h.setView({ nextHeight: 20000 });
+  h.camera.emit('changed');
+  assert.equal(signal.aborted, true);
+  assert.equal(h.citySet().show, false);
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.citySet().show, true);
+  pending.resolve({ segments: [], stale: true });
+  await h.flush(5000);
+  assert.equal(h.citySet().show, true);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.counts.flowDetail, 1);
+});
+
+test('motion cannot renew a handoff or trigger reads at its deadline', async (t) => {
+  const h = await descendFromCity(t);
+  await h.flush(2000);
+  h.camera.emit('changed');
+  await h.flush(499);
+  assert.equal(h.citySet().show, true);
+  await h.flush(1);
+  assert.equal(h.citySet().items.size, 0);
+  await h.flush(30000);
+  assert.equal(h.counts.cityFlow, 1);
+  assert.equal(h.counts.flowDetail, 0);
+  assert.equal(h.counts.requestRoads, 0);
+});
+
+test('a nearly expired City tile shortens the handoff without refreshing', async (t) => {
+  const h = await descendFromCity(t, {
+    fetchCityFlow: async () => ({
+      segments: [makeSegment(-97.75, 30.267)],
+      oldestTileAt: Date.now() - 119900,
+    }),
+  });
+  await h.flush(99);
+  assert.equal(h.citySet().show, true);
+  await h.flush(1);
+  assert.equal(h.citySet().show, false);
+  assert.equal(h.counts.cityFlow, 1);
+});
+
+for (const reason of ['stale', 'partial', 'empty']) {
+  test(`${reason} City coverage cannot enter the handoff`, async (t) => {
+    const h = await descendFromCity(t, {
+      fetchCityFlow: async () => ({
+        segments: reason === 'empty' ? [] : [makeSegment(-97.75, 30.267)],
+        stale: reason === 'stale',
+        partial: reason === 'partial',
+      }),
+    });
+    assert.equal(h.citySet().items.size, 0);
+    assert.equal(h.citySet().show, false);
+  });
+}
+
+for (const [reason, change] of [
+  ['diversion', (h) => h.setView({ nextLon: -96 })],
+  ['local streets', (h) => h.setView({ nextHeight: 4500 })],
+  ['reversal', (h) => h.setView({ nextHeight: 12000 })],
+  ['clock rewind', (_, t) => t.mock.timers.setTime(Date.now() - 1)],
+  ['disable', (h) => h.layer.disable(h.viewer)],
+  ['manual ownership', (h) => h.layer.setAutoManaged(false)],
+]) {
+  test(`${reason} retires the handoff immediately`, async (t) => {
+    const h = await descendFromCity(t);
+    assert.equal(h.citySet().show, true);
+    change(h, t);
+    h.camera.emit('changed');
+    assert.equal(h.citySet().items.size, 0);
+    await h.flush(3000);
+    assert.equal(h.counts.cityFlow, 1);
+    assert.equal(h.counts.requestRoads, 0);
+    assert.equal(h.counts.flowDetail, 0);
+  });
+}
+
+test('promotion removes only the handoff and preserves the pending District request', async (t) => {
+  const pending = deferred();
+  let signal;
+  const h = await descendFromCity(t, {
+    fetchFlowDetail: () => pending.promise,
+    requestRoads: async (_, opts) => {
+      signal = opts.signal;
+      await opts.flowSnapshot;
+      return emptyDistrictRoads();
+    },
+  });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.citySet().show, true);
+  h.layer.setAutoManaged(false, { promote: true });
+  assert.equal(h.citySet().show, false);
+  assert.equal(signal.aborted, false);
+  pending.resolve({ segments: [] });
+  await settleTraffic(h);
+  assert.equal(h.counts.flowDetail, 1);
+  assert.equal(h.counts.requestRoads, 1);
+});
+
+for (const reason of ['denied', 'empty', 'stale', 'failed']) {
+  test(`${reason} District response drops held lines while roads are pending`, async (t) => {
+    const roads = deferred();
+    const h = await descendFromCity(t, {
+      requestRoads: () => roads.promise,
+      fetchFlowDetail: async () => {
+        if (reason === 'denied')
+          throw Object.assign(new Error(), { status: 403 });
+        if (reason === 'failed') throw new Error('offline');
+        return {
+          segments: reason === 'empty' ? [] : [makeSegment(-97.75, 30.267)],
+          stale: reason === 'stale',
+        };
+      },
+    });
+    assert.equal(h.citySet().show, true);
+    h.camera.emit('moveEnd');
+    await h.flush();
+    assert.equal(h.citySet().items.size, 0);
+    roads.resolve(await emptyDistrictRoads());
+    await settleTraffic(h);
+    await h.flush(10000);
+    assert.equal(h.counts.flowDetail, 1);
+    assert.equal(h.counts.requestRoads, 1);
+  });
+}
 
 test('city -> district handoff aborts in-flight city fetch, discards late reply, and loads district cleanly', async (t) => {
   const inflight = deferred();

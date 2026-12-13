@@ -287,6 +287,7 @@ export function createState({ source }) {
   layerState._citySet = null;
   layerState._activityTier = null;
   layerState._cityActive = false;
+  layerState._cityHandoff = null;
   layerState._cityFlow = null;
   layerState._cityFetching = false;
   layerState._citySegments = null;

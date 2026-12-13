@@ -389,8 +389,17 @@ export function createFlow({ state: layerState, services, parts, source }) {
           typeof source.fetchFlowDetail === 'function'
             ? await source.fetchFlowDetail(clamped, { signal })
             : { segments: await fetchFlowForBounds(clamped, { signal }) };
-        if (generation === layerState._loadGeneration && !signal?.aborted)
+        if (generation === layerState._loadGeneration && !signal?.aborted) {
           layerState._detailFlow = recordFlowFreshness(layerState, detail);
+          if (
+            layerState._cityHandoff &&
+            (!detail.segments?.length ||
+              detail.partial ||
+              layerState._flowStale ||
+              Date.now() >= layerState._detailFlow.expiresAt)
+          )
+            layerState._cityHandoff.clear();
+        }
         return detail.segments;
       },
     );

@@ -660,6 +660,12 @@ export function createRendering({ state: layerState, parts }) {
     }
 
     parts.retention.refreshCounts();
+    if (
+      layerState._cityHandoff &&
+      (layerState._heatLineCount ||
+        (layerState._showDots && !layerState._gpuDots && layerState._count))
+    )
+      layerState._cityHandoff.clear();
     layerState._lastUpdate = Date.now();
     console.log(
       `[Data:Traffic] ${label}: ${layerState._count} dots (roads=${roads.length}, alt=${Math.round(altitude)}m)`,
@@ -735,32 +741,45 @@ export function createRendering({ state: layerState, parts }) {
     return true;
   }
 
-  /** Remove rendered city overview lines and reset city-scale state. */
+  function clearCityLines() {
+    clearTimeout(layerState._cityHandoff?.timer);
+    layerState._cityHandoff = null;
+    if (layerState._citySet) {
+      if (layerState._cityLineCount || layerState._citySet.size?.() > 0)
+        layerState._citySet.clear();
+      layerState._citySet.show = false;
+    }
+    layerState._cityLineCount = 0;
+    layerState._cityPointCount = 0;
+  }
+
+  /** Release all City data, optionally leaving its existing lines briefly in place. */
   function clearCityOverview({
     keepError = false,
     resetCooldown = false,
+    handoffMs = 0,
   } = {}) {
     clearTimeout(layerState._cityCooldownTimer);
     layerState._cityCooldownTimer = null;
     if (resetCooldown) layerState._cityLastRequestAt = 0;
     const wasActive = layerState._cityActive;
-    const hadLines = layerState._cityLineCount > 0;
-    if (layerState._citySet) {
-      if (hadLines || layerState._citySet.size?.() > 0)
-        layerState._citySet.clear();
-      layerState._citySet.show = false;
-    }
+    if (handoffMs > 0) {
+      layerState._cityHandoff = {
+        bounds: layerState._lastBounds,
+        startedAt: Date.now(),
+        timer: setTimeout(clearCityLines, handoffMs),
+        clear: clearCityLines,
+      };
+    } else clearCityLines();
     layerState._cityActive = false;
     layerState._cityFlow = null;
     layerState._citySegments = null;
     layerState._cityLastTileKey = null;
-    layerState._cityLineCount = 0;
-    layerState._cityPointCount = 0;
     layerState._cityTileCount = 0;
     layerState._cityZoom = null;
     layerState._cityPartial = false;
     layerState._cityAltitude = 0;
-    if (wasActive || hadLines) {
+    if (wasActive) {
       layerState._count = 0;
       layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
       layerState._closedRoads = 0;
