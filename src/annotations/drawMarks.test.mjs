@@ -16,7 +16,7 @@ import { inLocale } from '../testSupport/inLocale.mjs';
 
 test('an unnamed shape is called by its kind; its size is on its own line', () => {
   assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
-  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Pin');
+  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Point');
   assert.equal(
     drawMarkFallbackName({ type: 'route', label: '300 m', distanceM: 300 }),
     'Line',
@@ -116,7 +116,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       {
         id: 'a3',
         name: 'Camp',
-        placeholder: 'Pin',
+        placeholder: 'Point',
         color: 'primary',
         hidden: true,
       },

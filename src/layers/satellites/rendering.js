@@ -1413,17 +1413,18 @@ export function createRendering({
         ? parts.controls._classVisible
         : null;
     let needsCoreCatchup = false;
-    for (const noradId of layerState._points.keys()) {
-      const point = layerState._points.get(noradId);
-      if (noradId === layerState._trackedNorad) continue;
+    // forEach, not for...of: in the browser the keys iterator's results are
+    // garbage, one a satellite a frame.
+    layerState._points.forEach((point, noradId) => {
+      if (noradId === layerState._trackedNorad) return;
       if (!point.show) {
-        if (!hasRegionalSpotlight) continue;
-        if (checkClassVisible && !checkClassVisible(noradId)) continue;
+        if (!hasRegionalSpotlight) return;
+        if (checkClassVisible && !checkClassVisible(noradId)) return;
       }
       const sat = layerState._catalog.get(noradId);
       // The time it was last reckoned for is kept on the point, its own shape:
       // on the catalog entry each write of it was allocated.
-      if (!sat || point._reckonedAtMs === nowMs) continue;
+      if (!sat || point._reckonedAtMs === nowMs) return;
       let sample = sat.orbitSample;
       if (
         sat.group !== 'dense' &&
@@ -1436,11 +1437,11 @@ export function createRendering({
         }
       }
       if (!sample || Math.abs(nowMs - sample[0]) > ORBIT_RECKON_LIMIT_MS)
-        continue;
+        return;
       reckonEarthFixed(sample, nowMs, gmst, point.pos);
       if (point.show) _markDirty(noradId);
       point._reckonedAtMs = nowMs;
-      if (!reading || !point.show) continue;
+      if (!reading || !point.show) return;
       // Where the dot was at the last reading, kept on its satellite. One
       // not read then (hidden, or just loaded) is not measured: it jumps.
       const from = (sat.paceFrom ??= new PaceMark());
@@ -1449,7 +1450,7 @@ export function createRendering({
       from.y = point.pos.y;
       from.z = point.pos.z;
       from.atMs = wallMs;
-    }
+    });
     if (needsCoreCatchup && coreSeekRemaining === 0) {
       coreSeekRemaining = layerState._coreIds?.length ?? 0;
     }

@@ -463,3 +463,52 @@ test('changing the ticks while Remove asks closes the question, so it never remo
   assert.equal(Boolean($('[data-runs-ask]')), false, 'the question about the old ticks is gone');
   assert.equal(h.store.runs.length, 2, 'nothing removed');
 });
+
+test('Setup moved to another place drops the old place’s Run anyway', async (t) => {
+  const viewPlace = { key: 'view', label: 'This view', scope: VIEW };
+  const selectedPlace = {
+    key: 'selected',
+    label: 'Selected: Congress at 6th',
+    scope: { kind: 'entity', layer: 'cctv', id: 'austin-1', position: { lat: 30.27, lon: -97.74 }, name: 'Congress at 6th' },
+  };
+  const ships = defineTool({
+    name: 'find_ships',
+    title: 'Ships',
+    description: 'Finds ships.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: async () => ({ summary: 'Found 2', data: {} }),
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'slow',
+    tool: 'find_ships',
+    title: 'Slow',
+    group: 'detect',
+    appliesTo: { scopes: ['entity', 'scene'] },
+    warning: () => ({ title: 'Slow', detail: 'It can take a minute or more.' }),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [ships] }) });
+  const store = useRunsStore(createPinia());
+  let places = [viewPlace];
+  store.connect({ runs, registry, scopes: () => places });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(store.$pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('slow', { scopeKey: 'view' });
+  await nextTick();
+  $('.run-setup__form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await nextTick();
+  assert.ok($('.run-setup__confirm'), 'Run anyway shows');
+  places = [selectedPlace, viewPlace];
+  assert.equal(store.openSetupOn('slow', 'selected'), true);
+  await nextTick();
+  await nextTick();
+  const pending = Boolean($('.run-setup__confirm'));
+  if (pending) $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'selected');
+  assert.equal(pending, false, 'the old place’s Run anyway goes');
+  assert.equal(store.runs.length, 0);
+});

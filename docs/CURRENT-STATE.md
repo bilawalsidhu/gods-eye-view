@@ -953,16 +953,22 @@ between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
 `src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
 groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
-the Directions layer row, which `LayerPanel` renders into
-`#utilities-toggles`), Imagery (the Recent Imagery row, rendered into
+Directions, `DirectionsControls.vue`, a switch pressed like Draw whose
+settings are a card at the top of Context ▸ Inspect, `DirectionsCard.vue`),
+Imagery (the Recent Imagery row, rendered into
 `#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
 (`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
-Without those two lists (a host that omits the panel) Directions and Recent
-Imagery stay in Data Layers under Tools and Imagery headings. Radio stays in
+`installDirectionsTool` (`src/app/directionsTool.js`) hides the Directions
+layer row and presents the card from the layer's `getSnapshot()` on every
+change `subscribe` reports; where it is not installed the layer row stands in
+`#utilities-toggles` as before. Without those two lists (a host that omits
+the panel) Directions and Recent Imagery stay in Data Layers under Tools and
+Imagery headings. Radio stays in
 Data Layers under "Audio". Like the other side panels it follows the
 one-open-panel rule, remembers its state, and is not part of share links. It
-hides in clean view and recording. In Cockpit it stays with Directions alone,
-as Data Layers does; Draw, Import and Workflows hide there, and opening Tools
+hides in clean view and recording. In Cockpit, Draw, Import, the Directions
+switch and Workflows hide (and Context with the Directions card is hidden
+there too); voice routing still works, and opening Tools
 folds the Cockpit context rail away as Data Layers does (and Contact
 expanding closes it). Voice `show_data_layers_menu` for Directions opens
 Tools, the panel that holds its row, and `set_panel_open` reaches it as
@@ -997,6 +1003,20 @@ opens its page too; removing the shape or its file returns to the list.
 Inspect no longer lists drawn shapes, and a drawn shape's card has no Pin:
 its Areas button opens the shape's page instead, so a drawn shape lives in
 Areas and Pinned keeps the things the map shows (vessels, places, cameras).
+
+An application can add its own section to every area's page and a dot to
+the Areas tab (`src/app/areaHost.js`). `createApplicationTools({
+areaPageSection })` takes `areaPageSection({ element, area, signal })`: the
+page draws an empty element after Run a workflow here (and its workflow
+menu), before the drawn shape's controls and What's inside, and calls it
+with `area` as `{ id, source, title, geometry }` (`source` `drawn` or
+`import`; `geometry` the area's GeoJSON geometry, or null for a shape across
+±180°). It is called again, on a fresh element, only when what it gets
+changes (another area, a new title or outline); `signal` aborts at that
+point and when the page goes. The returned `areas.setAttention(on)` shows a small dot on the Areas
+tab ("something new here") until the application clears it; the tab's
+accessible name then ends ", with something new". The standalone shell
+passes no section, so the page and tab look as before.
 
 What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
@@ -1134,7 +1154,9 @@ layer puts in it, so the stations group's CubeSats are no stations; the run
 lists every pass of those satellites in the window, the first 24, with a
 pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
-with Path and Open, a bar for the window and the passes by day). A typed
+with Path and Open, a bar for the window and the passes by day; Open follows
+the satellite and turns Context to its Inspect card, which leads back to the
+run). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
@@ -1153,6 +1175,17 @@ lookup and pass maths the pass tools use (`satelliteCandidates`,
 `LEO_MIN_REVS_PER_DAY`, `DAYLIGHT_SUN_DEG`), and
 `@gods-eye-view/core/geo/distance` the great-circle helpers
 (`src/geoDistance.js`).
+
+A pass row also says which of its track's points lie between rise and set
+(`track_view`, first and last index; `trackSpan` in
+`src/data/satellitePasses.js`, whose track points carry their time `ms`),
+and the pass workflows carry it as `trackView`. Path hands that stretch to
+the overlay as the track's `inView` (`{positions, from, to}`) but Core draws
+nothing more for it: an app marks it with `workflows.addPathMarks(marker)`
+(`installWorkflows` in `src/app/workflows.js`), whose marks, board specs,
+are drawn with every path and go with it. A board line may ask to be dashed
+(`dashed: true`, a thicker cased dash) and to carry no length
+(`measure: false`).
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
@@ -8152,9 +8185,17 @@ Panoramax; stepping, EXPAND, FIT/FILL, the filters and Street View stay with
 the unit tests. CI runs the fixture gate against a production build served by `vite preview` with a dummy token.
 
 Directions is a keyless front end to the routing the voice agent already
-uses. Its row chips are the whole interface: DRIVE / WALK / BIKE pick the
-profile; SET A and SET B arm the next globe click (Escape or a second press
-cancels), placing clamped A/B markers; with both placed the layer requests
+uses. TOOLS ▸ Directions is a switch; turning it on opens Context ▸ Inspect,
+where the DIRECTIONS card sits above the selected item's card or Globe view
+(`directionsCardView` in `src/ui/directionsCard.js`). The card has the
+travel mode (Drive / Walk / Bike icons) and swap; A and B, each with its
+coordinates once placed and a SET / MOVE button that reads CLICK THE GLOBE
+while armed; the hint (`Click the globe to place the start · OSM routing`)
+or the route's summary; the numbered turns; FLY and CLEAR. Turning
+Directions on arms A when no start is placed. Where no Directions tool is
+installed, the same controls are the layer row's chips: DRIVE / WALK / BIKE
+pick the profile; SET A and SET B arm the next globe click (Escape or a
+second press cancels), placing clamped A/B markers; with both placed the layer requests
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white

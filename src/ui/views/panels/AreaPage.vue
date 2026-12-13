@@ -218,6 +218,53 @@ watch(
 );
 onBeforeUnmount(() => display.act('highlightGeoImportFeature', null));
 
+// An application's own section for this area (areas.setPageSection), drawn
+// after Run a workflow here. It is called again, on a fresh element, only
+// when what it gets changes (the area, its title or its outline); its signal
+// aborts when that happens or the page goes.
+const { pageSection } = storeToRefs(areas);
+const sectionHost = ref(null);
+let sectionController = null;
+function stopSection() {
+  sectionController?.abort();
+  sectionController = null;
+}
+watch(
+  [
+    sectionHost,
+    pageSection,
+    () => props.areaId,
+    () => area.value?.source,
+    title,
+    () => JSON.stringify(geojson.value?.geometry ?? null),
+  ],
+  ([host, section]) => {
+    stopSection();
+    if (!host || !section || !area.value) return;
+    // Nothing a previous call left (a shadow root, attributes, listeners)
+    // reaches the next one.
+    const element = document.createElement('div');
+    host.replaceChildren(element);
+    sectionController = new AbortController();
+    try {
+      section({
+        element,
+        area: {
+          id: props.areaId,
+          source: area.value.source,
+          title: title.value,
+          geometry: geojson.value?.geometry ?? null,
+        },
+        signal: sectionController.signal,
+      });
+    } catch (error) {
+      console.warn('[areas] page section failed', error);
+    }
+  },
+  { flush: 'post' },
+);
+onBeforeUnmount(stopSection);
+
 const here = computed(() => areaRuns(props.areaId, runs.value));
 // A run's card shows its workflow's icon.
 const runIcon = (run) =>
@@ -260,6 +307,7 @@ function openRun(run) {
       <p v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</p>
       <p v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</p>
     </div>
+    <div v-if="pageSection" ref="sectionHost" class="area-page__host-section" data-area-page-section></div>
     <DrawnShapeControls v-if="drawn && area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
     <AreaInside v-if="outline" :geometry="outline" />
     <section v-if="here.length" class="area-page__runs" :aria-label="t('Runs here')">

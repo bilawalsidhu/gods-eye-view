@@ -447,8 +447,8 @@ export function drawHint(session) {
   }
   if (session.shape === 'pin')
     return n
-      ? t('Enter to place the pin, Esc to cancel.')
-      : t('Click where the pin goes.');
+      ? t('Enter to place the point, Esc to cancel.')
+      : t('Click where the point goes.');
   const need = MIN_VERTICES[session.shape] - n;
   if (need > 0)
     return tn(need, 'Click {count} more point.', 'Click {count} more points.');

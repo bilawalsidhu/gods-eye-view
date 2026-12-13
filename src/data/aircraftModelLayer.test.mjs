@@ -1268,3 +1268,30 @@ test('empty sky below the 33.6 km model altitude ceiling idles instead of holdin
   f.state._models.set('a1', {});
   assert.equal(f.models._paceHz(nowMs), Infinity);
 });
+
+test('the pace works out where an icon is now only for those whose move ends in view', () => {
+  // The fixture's camera looks along -z from its eye.
+  const eye = fromDegrees(-97.71, 30.21, 3_000_000);
+  const at = (dz) => ({ x: eye.x, y: eye.y, z: eye.z + dz });
+  const f = fleetFixture(
+    new Map([
+      ['seen', at(-500_000)],
+      ['behind', at(500_000)],
+    ]),
+    { eyeM: 3_000_000 },
+  );
+  f.state._icons.shown = () => true;
+  f.state._icons.expires = () => null;
+  const asked = [];
+  const position = f.state._icons.position;
+  f.state._icons.position = (id, t, out) => {
+    asked.push(id);
+    return position(id, t, out);
+  };
+  const hz = f.models._paceHz(Date.now());
+  assert.ok(Number.isFinite(hz), `hz: ${hz}`);
+  // Two positions for the icon in view (where it ends, then where it is);
+  // one for the icon behind the eye, whose move is not counted.
+  assert.deepEqual(asked.filter((id) => id === 'seen').length, 2);
+  assert.deepEqual(asked.filter((id) => id === 'behind').length, 1);
+});

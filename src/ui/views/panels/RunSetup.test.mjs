@@ -910,3 +910,20 @@ test('Select area… picked while New area draws ends that drawing', async (t) =
   await nextTick();
   assert.equal(store.drawing, null, 'the drawing ends, so it cannot replace the area picked');
 });
+
+test('New area calls the marker shape a Point, in its name and while it draws', async (t) => {
+  const { store, display } = mount(t);
+  display.connect({ drawOnce: () => new Promise(() => {}), setDrawShape() {} });
+  store.openSetup('next_pass');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  const point = $('[data-new-area-shape="pin"]');
+  assert.ok(point, 'a place that is a point may be drawn as one');
+  assert.equal(point.getAttribute('aria-label'), 'Point');
+  point.click();
+  await nextTick();
+  assert.match(text($('[data-setup-drawing]')), /^Drawing a point: click where it goes\./);
+});
