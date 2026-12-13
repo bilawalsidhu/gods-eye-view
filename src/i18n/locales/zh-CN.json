@@ -23,6 +23,21 @@
   "Setup · {name}": "设置 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "仅 Starlink 就有数千颗卫星 · 此次运行可能需要一分钟或更久。",
   "This run checks thousands of satellites": "此次运行会检查数千颗卫星",
+  "Constellation": "星座",
+  "Group by": "分组",
+  "Group the satellites by": "卫星分组方式",
+  "now {time}": "现在 {time}",
+  "Others": "其他",
+  "Sensor type": "传感器类型",
+  "Multispectral": "多光谱",
+  "Multispectral and thermal": "多光谱与热红外",
+  "Optical": "光学",
+  "Hyperspectral": "高光谱",
+  "Multispectral and hyperspectral": "多光谱与高光谱",
+  "Thermal and low-light": "热红外与微光",
+  "up now": "正在过境",
+  "{count} · last {when}": "{count} · 上次 {when}",
+  "{count} · next {when}": "{count} · 下次 {when}",
   "… PLAYING SCENE": "… 场景播放中",
   "… PLAYING SHOT": "… 镜头播放中",
   "(+{minutes} min late)": "（晚点 {minutes} 分钟）",
@@ -5101,5 +5116,6 @@
   "Remove group": "删除分组",
   "All of {name}: {count} features": {
     "other": "整个 {name}：{count} 项"
-  }
+  },
+  "Back to the run": "返回运行"
 }

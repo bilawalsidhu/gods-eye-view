@@ -43,6 +43,19 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /** Bumped when something asks Context to come forward on Runs. */
   const revealRevision = ref(0);
   /**
+   * The item a pass's Open showed in Inspect and the run it came from,
+   * `{runId, layerId, id}`, so that item's card can lead back; else null.
+   */
+  const openedFrom = shallowRef(null);
+  // The latest pass Open, so an older one's late answer is ignored.
+  let openCount = 0;
+  /**
+   * What each run's pass list shows, by run, kept while Context shows
+   * something else (a pass's Open): the picked pass, Group by, the open
+   * groups, and how many rows each part shows. Dropped with its run.
+   */
+  const listViews = new Map();
+  /**
    * Where a run can start, as TOOLS ▸ Workflows lists it: `[{key, label}]`,
    * best first, republished by the app as the selection, the drawn shapes
    * and the connection change. The scope itself is read when a run starts.
@@ -105,6 +118,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
         runs.value = list;
         if (!list.some((run) => run.runId === selectedRunId.value))
           selectedRunId.value = null;
+        for (const runId of listViews.keys())
+          if (!list.some((run) => run.runId === runId)) listViews.delete(runId);
       }),
       host.registry.subscribe((list) => {
         workflows.value = list;
@@ -589,8 +604,66 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     /** Fly the camera to `{lat, lon}`, from `rangeM` when given. */
     flyTo: (at) => host?.flyTo?.(at),
-    /** Open an evidence item: `{layerId, id}`. */
-    open: (target) => host?.open?.(target),
+    /**
+     * Open an evidence item: `{layerId, id}`. Given the run it is listed in
+     * (a pass's Open), Context turns to Inspect, where the item's card leads
+     * back to that run, once the host has followed it: one it could not
+     * (`{ok: false}`, say with its layer off) keeps the run on screen, as
+     * does a later Open or another run's detail meanwhile. Then resolves to
+     * whether Context turned.
+     */
+    open: (target, runId = null) => {
+      const result = host?.open?.(target);
+      if (!runId || !target) return result;
+      const count = (openCount += 1);
+      return Promise.resolve(result).then(
+        (outcome) => {
+          if (
+            outcome?.ok === false ||
+            count !== openCount ||
+            selectedRunId.value !== runId
+          )
+            return false;
+          openedFrom.value = {
+            runId,
+            layerId: target.layerId,
+            id: String(target.id),
+          };
+          shown.value = false;
+          return true;
+        },
+        () => false,
+      );
+    },
+    /**
+     * Run `runId`'s pass list view (see listViews), made by `fresh()` the
+     * first time.
+     */
+    listView: (runId, fresh) => {
+      if (!listViews.has(runId)) listViews.set(runId, reactive(fresh()));
+      return listViews.get(runId);
+    },
+    /** The run an item's Open came from, while that run is still listed. */
+    openedFromRun: (layerId, id) => {
+      const from = openedFrom.value;
+      return from &&
+        from.layerId === layerId &&
+        from.id === String(id) &&
+        runs.value.some((run) => run.runId === from.runId)
+        ? from.runId
+        : null;
+    },
+    /** Back from an opened item's card to the run it was opened from. */
+    backToRun: () => {
+      const from = openedFrom.value;
+      openedFrom.value = null;
+      if (!from || !runs.value.some((run) => run.runId === from.runId))
+        return false;
+      // A Setup opened meanwhile would stand in front of the run.
+      closeSetup();
+      reveal(from.runId);
+      return true;
+    },
     /** Where a run can start now: `[{key, label, scope}]`, best first. */
     scopes: () => host?.scopes?.() ?? [],
     /** Setup's places: the place it was given first, then `scopes()`. */

@@ -23,6 +23,21 @@
   "Setup · {name}": "Inställning · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlink ensamt har tusentals satelliter · körningen kan ta en minut eller mer.",
   "This run checks thousands of satellites": "Den här körningen kontrollerar tusentals satelliter",
+  "Constellation": "Konstellation",
+  "Group by": "Gruppera efter",
+  "Group the satellites by": "Gruppera satelliterna efter",
+  "now {time}": "nu {time}",
+  "Others": "Övriga",
+  "Sensor type": "Sensortyp",
+  "Multispectral": "Multispektral",
+  "Multispectral and thermal": "Multispektral och termisk",
+  "Optical": "Optisk",
+  "Hyperspectral": "Hyperspektral",
+  "Multispectral and hyperspectral": "Multispektral och hyperspektral",
+  "Thermal and low-light": "Termisk och för svagt ljus",
+  "up now": "uppe nu",
+  "{count} · last {when}": "{count} · senast {when}",
+  "{count} · next {when}": "{count} · nästa {when}",
   "… PLAYING SCENE": "… SPELAR SCEN",
   "… PLAYING SHOT": "… SPELAR TAGNING",
   "(+{minutes} min late)": "(+{minutes} min försening)",
@@ -5234,5 +5249,6 @@
   "All of {name}: {count} features": {
     "one": "Hela {name}: {count} objekt",
     "other": "Hela {name}: {count} objekt"
-  }
+  },
+  "Back to the run": "Tillbaka till körningen"
 }

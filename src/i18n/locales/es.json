@@ -23,6 +23,21 @@
   "Setup · {name}": "Configuración · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Solo Starlink tiene miles de satélites · esta ejecución puede tardar un minuto o más.",
   "This run checks thousands of satellites": "Esta ejecución revisa miles de satélites",
+  "Constellation": "Constelación",
+  "Group by": "Agrupar por",
+  "Group the satellites by": "Agrupar los satélites por",
+  "now {time}": "ahora {time}",
+  "Others": "Otros",
+  "Sensor type": "Tipo de sensor",
+  "Multispectral": "Multiespectral",
+  "Multispectral and thermal": "Multiespectral y térmico",
+  "Optical": "Óptico",
+  "Hyperspectral": "Hiperespectral",
+  "Multispectral and hyperspectral": "Multiespectral e hiperespectral",
+  "Thermal and low-light": "Térmico y de baja luminosidad",
+  "up now": "ahora arriba",
+  "{count} · last {when}": "{count} · último {when}",
+  "{count} · next {when}": "{count} · próximo {when}",
   "… PLAYING SCENE": "… REPRODUCIENDO ESCENA",
   "… PLAYING SHOT": "… REPRODUCIENDO PLANO",
   "(+{minutes} min late)": "(+{minutes} min de retraso)",
@@ -5367,5 +5382,6 @@
     "one": "Todo {name}: {count} elemento",
     "many": "Todo {name}: {count} elementos",
     "other": "Todo {name}: {count} elementos"
-  }
+  },
+  "Back to the run": "Volver a la ejecución"
 }

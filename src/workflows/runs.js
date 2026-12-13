@@ -746,7 +746,8 @@ export function createRuns({
     },
     /**
      * Show evidence item `index`'s path (its `track`, with its `band`, the
-     * ground its sensor covers beside it) with the run's overlays, in place
+     * ground its sensor covers beside it, and `inView`, the stretch from
+     * rise to set its `trackView` names) with the run's overlays, in place
      * of any other item's; the shown one hides it again, unless Hide on map
      * took it off, when it draws it again. Returns whether a path now shows.
      */
@@ -757,7 +758,21 @@ export function createRuns({
         return false;
       const next =
         record.pathShown === index && record.artifactsShown ? null : index;
-      const { label, band } = record.evidence[index];
+      const { label, band, trackView, window } = record.evidence[index];
+      // The points from rise to set, with those times: a host may mark them.
+      const inView =
+        Array.isArray(trackView) &&
+        trackView[0] >= 0 &&
+        trackView[1] < track.length &&
+        trackView[0] < trackView[1] &&
+        window?.from &&
+        window?.to
+          ? {
+              positions: track.slice(trackView[0], trackView[1] + 1),
+              from: window.from,
+              to: window.to,
+            }
+          : null;
       artifacts.set(runId, [
         ...record.mapArtifacts,
         ...(next === null
@@ -768,6 +783,7 @@ export function createRuns({
                 positions: track,
                 label: typeof label === 'string' ? label : '',
                 ...(Array.isArray(band) && band.length > 0 && { band }),
+                ...(inView && { inView }),
               },
             ]),
       ]);

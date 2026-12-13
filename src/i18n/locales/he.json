@@ -23,6 +23,21 @@
   "Setup · {name}": "הגדרה · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "ב־Starlink לבדו יש אלפי לוויינים · ההרצה עשויה להימשך דקה או יותר.",
   "This run checks thousands of satellites": "ההרצה הזו בודקת אלפי לוויינים",
+  "Constellation": "קבוצת לוויינים",
+  "Group by": "קיבוץ לפי",
+  "Group the satellites by": "קיבוץ הלוויינים לפי",
+  "now {time}": "עכשיו {time}",
+  "Others": "אחרים",
+  "Sensor type": "סוג חיישן",
+  "Multispectral": "רב-ספקטרלי",
+  "Multispectral and thermal": "רב-ספקטרלי ותרמי",
+  "Optical": "אופטי",
+  "Hyperspectral": "היפר-ספקטרלי",
+  "Multispectral and hyperspectral": "רב-ספקטרלי והיפר-ספקטרלי",
+  "Thermal and low-light": "תרמי ולתאורה חלשה",
+  "up now": "מעלינו כעת",
+  "{count} · last {when}": "{count} · האחרון {when}",
+  "{count} · next {when}": "{count} · הבא {when}",
   "… PLAYING SCENE": "… סצנה בנגינה",
   "… PLAYING SHOT": "… שוט בנגינה",
   "(+{minutes} min late)": "(+{minutes} דק׳ איחור)",
@@ -5367,5 +5382,6 @@
     "one": "כל {name}: פריט {count}",
     "two": "כל {name}: {count} פריטים",
     "other": "כל {name}: {count} פריטים"
-  }
+  },
+  "Back to the run": "חזרה להרצה"
 }

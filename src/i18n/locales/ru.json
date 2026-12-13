@@ -23,6 +23,21 @@
   "Setup · {name}": "Настройка · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Только в Starlink тысячи спутников · запуск может занять минуту или больше.",
   "This run checks thousands of satellites": "Этот запуск проверяет тысячи спутников",
+  "Constellation": "Группировка",
+  "Group by": "Группировать",
+  "Group the satellites by": "Группировать спутники по",
+  "now {time}": "сейчас {time}",
+  "Others": "Прочие",
+  "Sensor type": "Тип сенсора",
+  "Multispectral": "Мультиспектральный",
+  "Multispectral and thermal": "Мультиспектральный и тепловой",
+  "Optical": "Оптический",
+  "Hyperspectral": "Гиперспектральный",
+  "Multispectral and hyperspectral": "Мультиспектральный и гиперспектральный",
+  "Thermal and low-light": "Тепловой и для слабого освещения",
+  "up now": "сейчас над нами",
+  "{count} · last {when}": "{count} · последний {when}",
+  "{count} · next {when}": "{count} · следующий {when}",
   "… PLAYING SCENE": "… ИДЁТ СЦЕНА",
   "… PLAYING SHOT": "… ИДЁТ КАДР",
   "(+{minutes} min late)": "(+{minutes} мин опоздания)",
@@ -5500,5 +5515,6 @@
     "few": "Весь {name}: {count} объекта",
     "many": "Весь {name}: {count} объектов",
     "other": "Весь {name}: {count} объекта"
-  }
+  },
+  "Back to the run": "Назад к запуску"
 }
