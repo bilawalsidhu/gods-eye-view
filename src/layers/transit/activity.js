@@ -16,6 +16,7 @@ import {
   ACTIVITY_EXIT_HEIGHT_M,
   containsActivityArea,
   convergesOnActivity,
+  narrowsActivityRadius,
   sameActivityArea,
   transitActivityArea,
 } from '../../data/transitActivity.js';
@@ -26,6 +27,7 @@ const DETAIL_HANDOFF_MS = 8_000;
 // The oldest available second still needs the preceding two minutes of fixes.
 const TRACK_WINDOW_MS = 58 * 60_000;
 const SEEK_DELAY_MS = 160;
+const PAN_MARGIN_NM = 3;
 // A full batch spans 105 seconds after the cursor and has 120 seconds
 // of lookback. Probe again beyond that window on the next sample step.
 const NEW_TRACK_WINDOW_S = 240;
@@ -653,7 +655,10 @@ export function createActivity({ state, source, services, parts }) {
         return { ...outer, at };
       recordedView = {
         radiusNm: area.radiusNm,
-        area: { ...area, radiusNm: Math.min(120, area.radiusNm + 3) },
+        area: {
+          ...area,
+          radiusNm: Math.min(120, area.radiusNm + PAN_MARGIN_NM),
+        },
       };
     } else recordedView = { radiusNm: area.radiusNm, area };
     return { ...recordedView.area, at };
@@ -750,13 +755,16 @@ export function createActivity({ state, source, services, parts }) {
       return recorded || wide;
     }
     active = true;
-    // Reuse only same-scale observations that still cover the camera.
-    // All positions keep their original geographic and time coordinates.
+    // An adjacent coarser recording may bridge a zoom only when it
+    // contains the entire new view. Local pans can reuse their small
+    // margin. Never move a cell or transfer a regional count to a street.
     const overlaps = (old) =>
       recorded &&
       old.at != null &&
-      Math.abs(old.radiusNm - retained.radiusNm) <= 3 &&
-      containsActivityArea(old, center, 0);
+      containsActivityArea(old, center, 0) &&
+      (Math.abs(old.radiusNm - retained.radiusNm) <= PAN_MARGIN_NM ||
+        (narrowsActivityRadius(old.radiusNm, retained.radiusNm) &&
+          containsActivityArea(old, retained, retained.radiusNm)));
     if (recorded && clock?.isPlaying?.()) {
       if (fastForward()) {
         stopPlayback();
@@ -764,7 +772,7 @@ export function createActivity({ state, source, services, parts }) {
         hide();
         return true;
       }
-      if (!playback?.matches(area)) {
+      if (!playback?.follow(area)) {
         const starting = !playback;
         const overlap = playback?.overlap(overlaps);
         stopPlayback();
@@ -800,11 +808,12 @@ export function createActivity({ state, source, services, parts }) {
           frameLimit,
           canBuffer,
           fromPause: starting && displayed?.area.at != null,
+          refining: displayed?.area.radiusNm > area.radiusNm + PAN_MARGIN_NM,
           overlap,
           initialLatency: lastLatency,
           current: () => displayed,
           lastRead: () => lastRead,
-          retryAt: () => retryAt(area),
+          retryAt,
         });
       }
       playback.advance();
@@ -903,7 +912,8 @@ export function createActivity({ state, source, services, parts }) {
         }
         // A window predicted for fast playback can be minutes ahead at
         // the new speed. Start from the cursor on the same read budget.
-        if (playback?.sampling && playRate < previousRate) stopPlayback();
+        if (playRate < previousRate && playback?.skipsInterval(next))
+          stopPlayback();
         if (playback) playback.advance();
         else tick();
       }

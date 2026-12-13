@@ -2627,6 +2627,7 @@ async function recordedView(
     latency,
     limit = 8,
     malformed = false,
+    frameAt = answer,
     refuse,
     oversized = Infinity,
     maxFrames = () => oversized,
@@ -2685,10 +2686,10 @@ async function recordedView(
           });
         return new Promise((resolve) =>
           setTimeout(() => {
-            const result = answer(at * 1000);
+            const result = frameAt(at * 1000, radiusNm);
             if (frames > 1) {
               result.following = Array.from({ length: frames - 1 }, (_, i) =>
-                answer((at + (i + 1) * 15) * 1000),
+                frameAt((at + (i + 1) * 15) * 1000, radiusNm),
               );
               if (malformed) result.following.at(-1).atMs += 1000;
             }
@@ -2929,6 +2930,146 @@ for (const [latency, limit] of [
       assert.ok(waits <= 94, 'at most one initial 1.5 s wait');
       assert.ok(clock.now() - start >= 120 * 8_480);
       assert.ok(reads.length <= 21);
+      clock.pause();
+    },
+  );
+}
+
+for (const [latency, slowdown] of [
+  [360, 38],
+  [450, 38],
+  [900, 38],
+  [900, 74],
+]) {
+  test(
+    'an ongoing zoom at 120x keeps timely groups through slowdown at frame ' +
+      slowdown +
+      ' with ' +
+      latency +
+      ' ms replies',
+    async (t) => {
+      const location = { ...CITY, height: 33_500 };
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 120,
+        latency,
+        location,
+        frameAt(atMs, radiusNm) {
+          return {
+            ...answer(atMs),
+            cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+          };
+        },
+      });
+      await step(latency);
+      assert.equal(app.layer.getStats().count, 30);
+      let held = 0,
+        precise = false;
+      for (let i = 0; i < 300; i++) {
+        if (i < 38) {
+          location.height = 33_500 - (12_000 * i) / 37;
+          app.parts().viewport.onCameraChanged();
+        }
+        const change = [0, 13, 25, 38].indexOf(i - slowdown);
+        if (change !== -1) {
+          clock.setRate([60, 30, 10, 1][change]);
+          clock.pause();
+          clock.play({ continuous: true });
+        }
+        await step();
+        if (clock.getState().buffering) held++;
+        const { count, lastUpdate } = app.layer.getStats();
+        if (count === 12) precise = true;
+        assert.equal(count, precise ? 12 : 30, 'frame ' + i);
+        assert.ok(
+          lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
+          'observation age at frame ' + i,
+        );
+        if (i >= 135)
+          assert.ok(
+            precise,
+            'an earlier page must not delay the local reading at 1x',
+          );
+      }
+      assert.ok(held * 16 <= latency, 'no repeated clock holds on slowdown');
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+    },
+  );
+}
+
+test('the next read drops the recorded pan margin without cancelling a usable response', async (t) => {
+  const location = { ...CITY, height: 21500 };
+  const { app, clock, step, reads } = await recordedView(t, {
+    rate: 60,
+    latency: 520,
+    location,
+  });
+  await step(520);
+  location.lat += 0.08;
+  for (let i = 0; i < 35; i++) {
+    app.parts().viewport.onCameraChanged();
+    await step();
+  }
+  const moving = reads.at(-1);
+  assert.equal(moving.radiusNm, 15);
+  for (let i = 0; i < 100; i++) await step();
+  assert.ok(!moving.signal.aborted);
+  assert.equal(reads.at(-1).radiusNm, 12);
+  assert.equal(reads.at(-1).lat, location.lat);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});
+
+for (const [height, shift] of [
+  [3_500, 0],
+  [21_500, 0.38],
+]) {
+  test(
+    'slowing to 1x redirects a pending prediction when the previous circle cannot cover ' +
+      height +
+      ' m at the new focus',
+    async (t) => {
+      const location = { ...CITY, height: 33_500 };
+      const { app, clock, step, reads } = await recordedView(t, {
+        rate: 120,
+        latency: 900,
+        location,
+      });
+      await step(900);
+      location.height = height;
+      location.lat += shift;
+      for (let i = 0; i < 36; i++) {
+        app.parts().viewport.onCameraChanged();
+        await step();
+      }
+      assert.equal(
+        app.layer.getStats().count,
+        0,
+        'clear a different city or scale',
+      );
+      const prediction = reads.at(-1);
+      assert.ok(prediction.at * 1000 > clock.now() + 30_000);
+      clock.setRate(1);
+      assert.ok(prediction.signal.aborted);
+      for (let i = 0; i < 100; i++) {
+        await step();
+        const { lastUpdate } = app.layer.getStats();
+        if (lastUpdate)
+          assert.ok(
+            lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
+          );
+      }
+      assert.equal(app.layer.getStats().count, 25);
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      assert.ok(
+        reads.some(
+          (r) =>
+            !r.signal.aborted &&
+            r.radiusNm === prediction.radiusNm &&
+            r.at < prediction.at,
+        ),
+      );
+      assert.equal(clock.getState().buffering, false);
       clock.pause();
     },
   );

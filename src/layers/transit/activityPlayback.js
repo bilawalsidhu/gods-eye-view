@@ -50,6 +50,7 @@ export function createActivityPlayback({
   frameLimit,
   canBuffer,
   fromPause = false,
+  refining = false,
   overlap = [],
   initialLatency,
   current,
@@ -58,9 +59,8 @@ export function createActivityPlayback({
 }) {
   const queue = overlap;
   let stopped = false;
-  let inFlight = false;
+  let inFlight = null;
   let timedOut = false;
-  let sampling = false;
   // Until the first read completes, lead by a quarter of the read
   // interval. At extreme rates even one sample window can pass in 30 ms.
   let latency = initialLatency ?? READ_INTERVAL_MS / 4;
@@ -89,12 +89,13 @@ export function createActivityPlayback({
   }
 
   function load(at, count) {
-    inFlight = true;
-    const query = { ...area, at };
+    inFlight = at;
+    const requested = area;
+    const query = { ...requested, at };
     if (count > 1) query.frames = count;
     void read(query).then((answer) => {
       if (stopped) return;
-      inFlight = false;
+      inFlight = null;
       fromPause = false;
       timedOut = false;
       resume();
@@ -106,11 +107,15 @@ export function createActivityPlayback({
       }
       latency = answer.latency;
       const { following, ...first } = answer;
+      if (refining) {
+        while (queue.length && queue.at(-1).area.at >= at) queue.pop();
+        refining = false;
+      }
       queue.push(first);
       for (const frame of following ?? []) {
         queue.push({
           ...frame,
-          area: { ...area, at: frame.atMs / 1000 },
+          area: { ...requested, at: frame.atMs / 1000 },
           received: answer.received,
         });
       }
@@ -127,10 +132,10 @@ export function createActivityPlayback({
     while (queue.length && queue[0].area.at <= at) ready = queue.shift();
     if (ready && at - ready.area.at <= PLAY_STEP_S) publish(ready);
     const shown = current()?.area.at;
-    if (shown != null && at - shown > PLAY_STEP_S) hide();
+    if (shown != null && clock.now() > (shown + PLAY_STEP_S) * 1000) hide();
     const missing = shown == null || shown < at;
     const now = clock.wallNow();
-    if (retryAt() > now || globalThis.document?.hidden) {
+    if (retryAt(area) > now || globalThis.document?.hidden) {
       gateAt(null);
       resume();
       return;
@@ -148,7 +153,7 @@ export function createActivityPlayback({
     // must not slow the entire timeline. Sample at the expected time of
     // arrival, aligned to the start of its 15-second interval. No sample
     // (even on a fast response) becomes visible until the cursor reaches it.
-    sampling = lookAhead && !canSustainActivity(rate, latency, size);
+    const sampling = lookAhead && !canSustainActivity(rate, latency, size);
     // Play can start between two steps with a precise paused frame.
     // Let the first sustainable read keep that frame up to its boundary.
     // Pans that replace this window release the hold and cannot renew it.
@@ -156,18 +161,22 @@ export function createActivityPlayback({
     if (!buffer && shown != null && shown < at) hide();
     if (!missing || !buffer) resume();
     if (!buffer || missing) gateAt(null);
-    if (inFlight || timer != null) {
+    const boundary = (queue.at(-1)?.area.at ?? at) + PLAY_STEP_S;
+    if (inFlight != null || timer != null) {
       if (missing && buffer) wait();
+      // A pan can settle during a read that started with a free clock.
+      // Gate at the exact boundary of the last verified sample.
+      else if (buffer) gateAt(boundary);
       return;
     }
-    if (queue.length >= size || (!missing && !lookAhead)) {
+    if (!refining && (queue.length >= size || (!missing && !lookAhead))) {
       gateAt(null);
       return;
     }
-    const end = queue.at(-1)?.area.at;
-    let target =
-      end != null ? end + PLAY_STEP_S : missing ? at : at + PLAY_STEP_S;
-    if (lookAhead && !buffer) {
+    // Coarser samples cover transport time during a zoom. Fetch the
+    // precise page from the cursor so a slowdown cannot defer it.
+    let target = refining || (missing && !queue.length) ? at : boundary;
+    if (lookAhead && !buffer && (!refining || sampling)) {
       const predicted = Math.floor(
         (clock.now() + rate * latency) / (PLAY_STEP_S * 1000),
       );
@@ -187,7 +196,7 @@ export function createActivityPlayback({
       ),
     );
     if (buffer && missing && lookAhead && target === at) wait();
-    else if (buffer && !missing) gateAt(target);
+    else if (buffer && !missing) gateAt(boundary);
     const delay = READ_INTERVAL_MS - (now - lastRead());
     if (delay > 0) {
       timer = setTimeout(() => {
@@ -198,8 +207,16 @@ export function createActivityPlayback({
   }
 
   return {
-    get sampling() {
-      return sampling;
+    // A moving camera can predict ahead even at a sustainable rate.
+    // On slowdown retain a contiguous window, but never wait at the new
+    // rate for a skipped interval. Include requests still in flight.
+    skipsInterval(at) {
+      let next = current()?.area.at >= at ? at + PLAY_STEP_S : at;
+      for (const frame of queue) {
+        if (frame.area.at > next) return true;
+        if (frame.area.at === next) next += PLAY_STEP_S;
+      }
+      return inFlight != null && inFlight > next;
     },
     // During a local pan, already verified samples can fill the time
     // until the next read arrives. Never carry more than one page.
@@ -212,7 +229,13 @@ export function createActivityPlayback({
         .slice(0, Math.min(n, MAX_FRAMES))
         .filter((frame) => covers(frame.area));
     },
-    matches: (next) => sameActivityArea({ ...area, at: next.at }, next),
+    // Keep a usable read in flight, but retire the pan margin on the
+    // next read. Already accepted frames keep their original coverage.
+    follow(next) {
+      if (!sameActivityArea({ ...area, at: next.at }, next)) return false;
+      if (next.radiusNm < area.radiusNm) area = next;
+      return true;
+    },
     advance,
     stop() {
       stopped = true;

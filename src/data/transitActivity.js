@@ -11,6 +11,12 @@ export const ACTIVITY_EXIT_HEIGHT_M = 72_000;
 const NM_KM = 1.852;
 const RADII = [2, 5, 12, 30, 60, 120];
 
+/** Whether two standard query radii are one inward zoom step apart. */
+export function narrowsActivityRadius(previous, next) {
+  const index = RADII.indexOf(next);
+  return index >= 0 && previous != null && previous === RADII[index + 1];
+}
+
 /** Is a feed centre actually inside this view, even when it crosses 180°? */
 function inside(center, bounds, heightM) {
   if (!bounds || !(center.lat >= bounds.south && center.lat <= bounds.north))
@@ -79,8 +85,7 @@ export function transitActivityArea(
   // inside it. Outward travel still expands coverage immediately.
   if (
     recorded &&
-    previousRadiusNm != null &&
-    previousRadiusNm === RADII[RADII.indexOf(radiusNm) + 1] &&
+    narrowsActivityRadius(previousRadiusNm, radiusNm) &&
     spanKm >= radiusNm * NM_KM * (1 - VIEW_BAND_HYSTERESIS)
   )
     radiusNm = previousRadiusNm;
