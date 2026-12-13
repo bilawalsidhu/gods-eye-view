@@ -43,11 +43,62 @@ import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
 import { isSimulated } from './recordPolicy.js';
+import { declareDetectionFields } from '../../data/detectionFields.js';
 
 // Public passenger-airline designators, major scheduled carriers from every
 // region. Cargo and charter operators stay out; a mixed carrier's freighter
 // flights cannot be told apart by callsign. A generic flight callsign or a
 // negative match in the military registry is not civilian identification.
+/**
+ * An aircraft's detection object, kept across passes. Made with every field
+ * a pass writes on it, in the order it writes them, then detection's own
+ * (`declareDetectionFields`): every one is one shape, so its numbers (its
+ * `lon` and `lat`, its bracket) are written in place, not boxed. Fields a
+ * pass reads before it writes them start undefined, as unwritten.
+ */
+class DetectableFlight {
+  constructor(icao24) {
+    this.sourceId = icao24;
+    this.type = 'AIR';
+    this._weldPos = new Vec3();
+    this._iconPos = new Vec3();
+    this.position = null;
+    this.tracked = false;
+    this.headingDeg = Number.NaN;
+    this.bracketHalfWidth = 0;
+    this.bracketHalfHeight = 0;
+    this.id = undefined;
+    this._labelUnnamed = undefined;
+    this._labelCallsign = undefined;
+    this._labelRegistration = undefined;
+    this._labelTypeCode = undefined;
+    this._labelOnGround = undefined;
+    this.skipLabel = false;
+    this.operator = undefined;
+    this.aircraftClass = undefined;
+    this.icao24 = icao24;
+    this.callsign = '';
+    this.registration = '';
+    this.typeCode = '';
+    this.category = undefined;
+    this.countryCode = '';
+    this.originCountry = '';
+    this.military = false;
+    this.lon = Number.NaN;
+    this.lat = Number.NaN;
+    this.altitude = undefined;
+    this._altitude = undefined;
+    this.metric = undefined;
+    this._interestKlass = undefined;
+    this._interestOnGround = undefined;
+    this._interestStale = undefined;
+    this.interest = undefined;
+    this.tier = undefined;
+    this.salience = undefined;
+    declareDetectionFields(this);
+  }
+}
+
 const PASSENGER_AIRLINE_FILTER = Object.freeze({
   airlines: Object.freeze(
     (
@@ -673,12 +724,7 @@ export function createQueries({
       const info = flightState.records.data.get(icao24);
       let object = flightState._detectionObjects.get(icao24);
       if (!object) {
-        object = {
-          sourceId: icao24,
-          type: 'AIR',
-          _weldPos: new Vec3(),
-          _iconPos: new Vec3(),
-        };
+        object = new DetectableFlight(icao24);
         flightState._detectionObjects.set(icao24, object);
       }
 
@@ -905,9 +951,14 @@ export function createQueries({
 
     getDetectableObjects(options = {}) {
       const icons = flightState._icons;
+      // Refilled by index and cut to length once at the end: emptying it
+      // first (`length = 0`) drops its storage, which then grows back as
+      // every pass fills it.
       const result = (flightState._detectionResult ??= []);
-      result.length = 0;
-      if (!icons || !icons.show) return result;
+      if (!icons || !icons.show) {
+        result.length = 0;
+        return result;
+      }
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
         : icons.count;
@@ -927,6 +978,7 @@ export function createQueries({
       const ids = icons.idList ? icons.idList() : icons.ids();
       const holder = (flightState._viewScratch ??= { view: null });
       holder.view = null;
+      let count = 0;
       for (let i = start; i < ids.length; i += stride) {
         const object = this._buildDetectableFlight(
           ids[i],
@@ -939,9 +991,10 @@ export function createQueries({
           holder,
         );
         if (!object) continue;
-        result.push(object);
-        if (result.length >= maxCount) break;
+        result[count++] = object;
+        if (count >= maxCount) break;
       }
+      if (result.length !== count) result.length = count;
       if (flightState._detectionObjects.size > icons.count + 512) {
         for (const icao24 of flightState._detectionObjects.keys()) {
           if (!icons.has(icao24)) flightState._detectionObjects.delete(icao24);

@@ -19,7 +19,6 @@
 import {
   add,
   dot,
-  hypot2,
   magnitude,
   normalize,
   scale,
@@ -270,7 +269,22 @@ const RAD_TO_DEG = 180 / Math.PI;
  * @param {{lon?: number, lat?: number}} out
  */
 export function toLonLatInto(p, out) {
-  const r = hypot2(p.x, p.y);
+  // hypot2(p.x, p.y), worked out here: a number a call returns is boxed
+  // when the call is not inlined, as this is read for every mark a pass.
+  const ax = Math.abs(p.x);
+  const ay = Math.abs(p.y);
+  let r;
+  if (ax === Infinity || ay === Infinity) r = Infinity;
+  else if (ax !== ax || ay !== ay) r = ax + ay;
+  else {
+    const max = ax > ay ? ax : ay;
+    if (max === 0) r = max;
+    else {
+      const a = ax / max;
+      const b = ay / max;
+      r = Math.sqrt(a * a + b * b) * max;
+    }
+  }
   if (r === 0 && p.z === 0) {
     out.lon = Number.NaN;
     out.lat = Number.NaN;
