@@ -126,7 +126,7 @@ export async function runWorkflowAction(
           'There is nowhere to run it yet: name a place, select something or draw a shape.',
       );
   }
-  const params = defaultParams(def);
+  const params = defaultParams(def, args.workflow);
   // A buffer only where it applies: an area, line or pin, on a workflow that
   // takes one; the run checks its limits.
   if (
