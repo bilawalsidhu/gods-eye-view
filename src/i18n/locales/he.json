@@ -23,6 +23,11 @@
   "Setup · {name}": "הגדרה · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "ב־Starlink לבדו יש אלפי לוויינים · ההרצה עשויה להימשך דקה או יותר.",
   "This run checks thousands of satellites": "ההרצה הזו בודקת אלפי לוויינים",
+  "This run checks {n} satellites": {
+    "one": "ההרצה הזו בודקת {n} לוויין",
+    "two": "ההרצה הזו בודקת {n} לוויינים",
+    "other": "ההרצה הזו בודקת {n} לוויינים"
+  },
   "… PLAYING SCENE": "… סצנה בנגינה",
   "… PLAYING SHOT": "… שוט בנגינה",
   "(+{minutes} min late)": "(+{minutes} דק׳ איחור)",
@@ -540,8 +545,8 @@
     "two": "{n} לוויינים",
     "other": "{n} לוויינים"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} לוויינים ללא נתוני חיישן הושמטו; הצגה ▸ כל מעבר מעל מציגה אותם.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} לוויינים מגיעים למקום רק בקצה ההישג, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; הצגה ▸ כל מעבר מעל מציגה אותם.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} לוויינים ללא נתוני חיישן הושמטו; הצג הכול מציגה אותם.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} לוויינים מגיעים למקום רק בקצה ההישג, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; הצג הכול מציגה אותם.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} רצף בתצוגה · לחץ על קו לתמונתו הקרובה",
     "two": "{n} רצפים בתצוגה · לחץ על קו לתמונתו הקרובה",
@@ -1173,7 +1178,7 @@
   "Cameras list|{n} loaded": "{n} נטענו",
   "Cameras off": "המצלמות כבויות",
   "Cameras off · last frame": "המצלמות כבויות · פריים אחרון",
-  "Can image it": "יכולים לצלם אותו",
+  "Show all": "הצג הכול",
   "Canadarm2 (degrees)": "Canadarm2 (מעלות)",
   "Cancel": "ביטול",
   "Cancel replay": "ביטול ההצגה החוזרת",
@@ -1854,7 +1859,6 @@
   "Every GeoJSON feature must have type Feature.": "לכל אובייקט GeoJSON חייב להיות סוג Feature.",
   "Every layer gets an equal share of boxes and labels": "כל שכבה מקבלת חלק שווה של מסגרות ותוויות",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "כל השכבות החיות בבת אחת, בהתרחקות מטוקיו אל כל כדור הארץ.",
-  "Every pass overhead": "כל מעבר מעל",
   "Every provider is switched off: light a chip to draw its coverage.": "כל הספקים כבויים: הפעל ספק כדי לצייר את הכיסוי שלו.",
   "evidence": "ראיה",
   "EVIDENCE": "ראיות",
