@@ -117,6 +117,74 @@ const rangeOf = (range) => (range ? [range[0], range[1]] : undefined);
 /** Layer instances so far: set ids unique to each. */
 let instances = 0;
 
+/**
+ * Where a dot was at the last pace reading, kept on its satellite. Its own
+ * shape: an `{x, y, z}` literal shares one with every other in the page, and
+ * once any of them holds a non-number each number written to one is
+ * allocated. Not read yet: `atMs` is NaN, equal to no reading's time.
+ */
+class PaceMark {
+  constructor() {
+    this.x = Number.NaN;
+    this.y = Number.NaN;
+    this.z = Number.NaN;
+    this.atMs = Number.NaN;
+  }
+}
+
+/**
+ * Ids marked since the last flush, in the order last marked, each once, as a
+ * `Set` keeps them. A `Set` emptied every frame gives up its table and grows
+ * one again; this keeps its list and, per id, the slot it was last marked in
+ * (a number written over in place), so marking and flushing a frame's dots
+ * allocates nothing. An id unmarked and marked again moves to the end.
+ */
+class MarkedIds {
+  constructor() {
+    this.ids = [];
+    this.count = 0;
+    this.slots = new Map();
+  }
+
+  /** Mark `id`, once until the next flush. */
+  add(id) {
+    const slot = this.slots.get(id);
+    if (slot !== undefined && slot < this.count && this.ids[slot] === id)
+      return;
+    this.slots.set(id, this.count);
+    this.ids[this.count++] = id;
+  }
+
+  /** Unmark `id`: it is not flushed. */
+  delete(id) {
+    this.slots.delete(id);
+  }
+
+  /** Whether `id` is marked in `slot`, unmarking it: each is taken once. */
+  take(id, slot) {
+    if (this.slots.get(id) !== slot) return false;
+    this.slots.set(id, -1);
+    return true;
+  }
+
+  /** Whether anything was marked since the last flush (some may be unmarked since). */
+  get size() {
+    return this.count;
+  }
+
+  /** Nothing marked. */
+  clear() {
+    this.count = 0;
+  }
+
+  /** Nothing marked, and no id remembered: for a set or catalog let go. */
+  forget() {
+    this.count = 0;
+    this.ids.length = 0;
+    this.slots.clear();
+  }
+}
+
 export function createRendering({
   state: layerState,
   services,
@@ -141,7 +209,9 @@ export function createRendering({
   /** The draw sets, while attached: `{points, tracked, rings}`. */
   let sets = null;
   /** Dots changed since the last write to the set, by NORAD id. */
-  const dirty = new Set();
+  const dirty = new MarkedIds();
+  /** The dots each flush sends, kept and refilled: no renderer keeps the list. */
+  const flushItems = [];
   /** Dots removed since the last write to the set, by NORAD id. */
   const gone = new Set();
   /** Whether every dot was removed since the last write. */
@@ -301,7 +371,8 @@ export function createRendering({
     sets = null;
     layerState._sets = null;
     trackedDot = null;
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
     cleared = false;
   }
@@ -452,7 +523,8 @@ export function createRendering({
     layerState._constellationHighlight = next;
     const modeChanged = prev !== next;
     let changed = false;
-    for (const [noradId, point] of layerState._points) {
+    for (const noradId of layerState._points.keys()) {
+      const point = layerState._points.get(noradId);
       const entry = layerState._catalog?.get(noradId);
       const sibling =
         next !== null &&
@@ -703,13 +775,16 @@ export function createRendering({
       gone.clear();
     }
     if (dirty.size) {
-      const items = [];
-      for (const noradId of dirty) {
+      let count = 0;
+      for (let i = 0; i < dirty.count; i++) {
+        const noradId = dirty.ids[i];
+        if (!dirty.take(noradId, i)) continue;
         const item = layerState._points.get(noradId);
-        if (item) items.push(item);
+        if (item) flushItems[count++] = item;
       }
       dirty.clear();
-      if (items.length) sets.points.upsert(items);
+      flushItems.length = count;
+      if (count) sets.points.upsert(flushItems);
     }
   }
 
@@ -764,6 +839,7 @@ export function createRendering({
       _spotlightHighlighted: highlighted,
       _constellationHighlighted: sibling,
       _focusAlpha: 1,
+      _reckonedAtMs: Number.NaN,
       _stationAlphaFactor: 1,
       _spriteAlphaFactor: 1,
       scaleByDistance: POINT_SCALE_BY_DISTANCE,
@@ -797,7 +873,8 @@ export function createRendering({
   /** Remove every dot. */
   function _clearPoints() {
     layerState._points.clear();
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
     coreSeekRemaining = 0;
     cleared = true;
@@ -1267,7 +1344,8 @@ export function createRendering({
       const sat = layerState._catalog.get(noradId);
       if (!sat || sat.group === 'dense') continue;
       if (_sample(sat, nowMs)) {
-        sat.reckonedAtMs = Number.NaN;
+        const point = layerState._points.get(noradId);
+        if (point) point._reckonedAtMs = Number.NaN;
         updated++;
       }
     }
@@ -1335,14 +1413,17 @@ export function createRendering({
         ? parts.controls._classVisible
         : null;
     let needsCoreCatchup = false;
-    for (const [noradId, point] of layerState._points) {
+    for (const noradId of layerState._points.keys()) {
+      const point = layerState._points.get(noradId);
       if (noradId === layerState._trackedNorad) continue;
       if (!point.show) {
         if (!hasRegionalSpotlight) continue;
         if (checkClassVisible && !checkClassVisible(noradId)) continue;
       }
       const sat = layerState._catalog.get(noradId);
-      if (!sat || sat.reckonedAtMs === nowMs) continue;
+      // The time it was last reckoned for is kept on the point, its own shape:
+      // on the catalog entry each write of it was allocated.
+      if (!sat || point._reckonedAtMs === nowMs) continue;
       let sample = sat.orbitSample;
       if (
         sat.group !== 'dense' &&
@@ -1358,11 +1439,11 @@ export function createRendering({
         continue;
       reckonEarthFixed(sample, nowMs, gmst, point.pos);
       if (point.show) _markDirty(noradId);
-      sat.reckonedAtMs = nowMs;
+      point._reckonedAtMs = nowMs;
       if (!reading || !point.show) continue;
       // Where the dot was at the last reading, kept on its satellite. One
       // not read then (hidden, or just loaded) is not measured: it jumps.
-      const from = (sat.paceFrom ??= { x: 0, y: 0, z: 0, atMs: -1 });
+      const from = (sat.paceFrom ??= new PaceMark());
       if (measure && from.atMs === lastWallMs) screenSpeed.add(from, point.pos);
       from.x = point.pos.x;
       from.y = point.pos.y;
@@ -1608,7 +1689,8 @@ export function createRendering({
       typeof parts.controls?._classVisible === 'function'
         ? parts.controls._classVisible
         : null;
-    for (const [noradId, point] of layerState._points) {
+    for (const noradId of layerState._points.keys()) {
+      const point = layerState._points.get(noradId);
       const isTracked = noradId === trackedId;
       const cockpitHidden = Boolean(
         layerState._cockpitHiddenPoints?.has(noradId),
@@ -1650,22 +1732,28 @@ export function createRendering({
     _flushPoints();
   }
 
+  /**
+   * Whether a dot is spotlight-highlighted. Asked only when no focus pass is
+   * needed otherwise; forEach, not for...of, whose iterator results are
+   * garbage a frame.
+   */
+  function _anyPointHighlighted() {
+    let any = false;
+    layerState._points.forEach((point) => {
+      if (point?._spotlightHighlighted) any = true;
+    });
+    return any;
+  }
+
   function _updatePointFocus(nowMs) {
     if (spotlightPositionsDirty && layerMatchesSpotlightTarget('satellites')) {
       _syncSpotlight();
     }
     const target = getFocusTarget();
-    let hasHighlighted = false;
-    for (const point of layerState._points.values()) {
-      if (point?._spotlightHighlighted) {
-        hasHighlighted = true;
-        break;
-      }
-    }
     if (
       !layerState._params.showPoints ||
       (!focusPassIsNeeded(target, layerState._activeFocusCount, 'satellites') &&
-        !hasHighlighted)
+        !_anyPointHighlighted())
     ) {
       paceFading = false;
       return;
@@ -1681,14 +1769,14 @@ export function createRendering({
       focusScreen = new Float32Array(count * 2);
     }
     focusOrder.length = 0;
-    for (const point of layerState._points.values()) {
+    layerState._points.forEach((point) => {
       const pos = point?.pos;
       const i = focusOrder.length * 3;
       focusSource[i] = pos ? pos.x : NaN;
       focusSource[i + 1] = pos ? pos.y : NaN;
       focusSource[i + 2] = pos ? pos.z : NaN;
       focusOrder.push(pos);
-    }
+    });
     query.projectMany(
       focusSource.subarray(0, focusOrder.length * 3),
       focusScreen,
