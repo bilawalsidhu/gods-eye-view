@@ -583,6 +583,51 @@ test('a genuine transport error still uses the fast first rung', async () => {
   assert.equal(snap.nextAttemptAt - context.time.wall, BUDGETS.backoffMs[0]);
 });
 
+// --- A refused bounding box is a configuration error ---------------------
+
+test('a refused bounding box goes terminal as a configuration error, not into the ladder', async () => {
+  const context = setup();
+  context.adapter.ensure(ENV);
+  const socket = context.transport.created[0];
+  socket.emit('open');
+
+  socket.emit(
+    'message',
+    JSON.stringify({ error: 'Bounding Box Not Allowed For This Key' }),
+  );
+  await flush();
+
+  const snap = context.adapter.snapshot();
+  assert.equal(snap.status, 'config-error');
+  assert.equal(snap.error, 'Bounding Box Not Allowed For This Key');
+  assert.equal(socket.terminated, true, 'the refused socket is hung up');
+  assert.equal(
+    snap.nextAttemptAt - context.time.wall,
+    BUDGETS.authProbeMs,
+    'an hour, not five seconds',
+  );
+});
+
+test('a refused bounding box never walks the reconnect ladder', async () => {
+  const context = setup();
+  let connects = 0;
+  for (let second = 0; second <= 3600; second += 1) {
+    context.adapter.ensure(ENV);
+    while (context.transport.created.length > connects) {
+      const socket = context.transport.created[connects++];
+      socket.emit('open');
+      socket.emit(
+        'message',
+        JSON.stringify({ error: 'Bounding Box Not Allowed For This Key' }),
+      );
+      await flush();
+    }
+    context.time.advance(1_000);
+  }
+  assert.ok(connects <= 2, `${connects} connection attempts in an hour`);
+  assert.equal(context.adapter.snapshot().status, 'config-error');
+});
+
 // --- Pure classification helpers ------------------------------------------
 
 test('failure classification separates auth, rate limits and transport faults', () => {
@@ -599,6 +644,11 @@ test('failure classification separates auth, rate limits and transport faults', 
   assert.equal(classifyAisFailure({ message: 'API key is required' }).kind, 'auth');
   assert.equal(classifyAisFailure({ message: 'rate limit exceeded' }).kind, 'rate-limit');
   assert.equal(classifyAisFailure({ message: 'too many connections' }).kind, 'rate-limit');
+  assert.equal(
+    classifyAisFailure({ message: 'Bounding Box Not Allowed For This Key' }).kind,
+    'config',
+  );
+  assert.equal(classifyAisFailure({ message: 'Api Key Is Not Valid' }).kind, 'auth');
   assert.equal(classifyAisFailure({ message: 'ECONNRESET' }).kind, 'transport');
   assert.equal(classifyAisFailure({}).kind, 'transport');
 });

@@ -5386,5 +5386,7 @@
   "CLICK THE GLOBE": "CLIQUEZ SUR LE GLOBE",
   "MOVE": "DÉPLACER",
   "Travel mode": "Mode de transport",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Finlande et Baltique uniquement. Il n'existe aucun flux AIS mondial gratuit.",
+  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}"
 }

@@ -5518,5 +5518,7 @@
   "CLICK THE GLOBE": "КЛАЦНІТЬ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Спосіб пересування",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Лише Фінляндія та Балтика. Безкоштовного глобального потоку AIS не існує.",
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
 }
