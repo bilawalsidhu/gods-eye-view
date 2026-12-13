@@ -252,11 +252,19 @@ export function createActivityPlayback({
     slowDown() {
       const shown = current()?.area;
       if (!shown || sameView(shown)) return;
-      const first =
-        queue.find((frame) => sameView(frame.area))?.area ?? inFlight;
+      // A prior slowdown may already have requested an earlier step
+      // than the first local sample in the queue.
+      const queued = queue.find((frame) => sameView(frame.area));
+      const first = Math.min(
+        queued?.area.at ?? Infinity,
+        sameView(inFlight) ? inFlight.at : Infinity,
+      );
+      // Keep imminent steps. Reassess more distant predictions early
+      // enough to redirect a read during a series of rate changes.
+      const lead = Math.min(READ_INTERVAL_MS / 2, latency);
       if (
-        !sameView(first) ||
-        first.at * 1000 <= clock.now() + clock.getRate() * latency
+        !Number.isFinite(first) ||
+        first * 1000 <= clock.now() + clock.getRate() * lead
       )
         return;
       if (inFlight) {

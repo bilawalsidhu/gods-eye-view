@@ -2977,6 +2977,8 @@ for (const [latency, slowdown] of [
   [450, 38],
   [900, 38],
   [900, 74],
+  [900, 90],
+  [900, 96],
 ]) {
   test(
     'an ongoing zoom at 120x keeps timely groups through slowdown at frame ' +
@@ -3031,6 +3033,16 @@ for (const [latency, slowdown] of [
           );
       }
       assert.ok(held * 16 <= latency, 'no repeated clock holds on slowdown');
+      assert.ok(
+        reads.every(
+          (r, i) =>
+            !i ||
+            !reads[i - 1].signal.aborted ||
+            r.at !== reads[i - 1].at ||
+            r.radiusNm !== reads[i - 1].radiusNm,
+        ),
+        'keep an earlier local read across successive speed changes',
+      );
       assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
       clock.pause();
     },
