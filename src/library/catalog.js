@@ -65,6 +65,7 @@ import mapterhornTerrain from './entries/mapterhorn-terrain.json' with { type: '
 import marisMs from './entries/maris-ms.json' with { type: 'json' };
 import mdStatewideImagery from './entries/md-statewide-imagery.json' with { type: 'json' };
 import meStatewideImagery from './entries/me-statewide-imagery.json' with { type: 'json' };
+import melbournePedestrianCounters from './entries/melbourne-pedestrian-counters.json' with { type: 'json' };
 import miStatewideImagery from './entries/mi-statewide-imagery.json' with { type: 'json' };
 import mountainVillageCo from './entries/mountain-village-co.json' with { type: 'json' };
 import msStatewideImagery from './entries/ms-statewide-imagery.json' with { type: 'json' };
@@ -164,6 +165,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   marisMs,
   mdStatewideImagery,
   meStatewideImagery,
+  melbournePedestrianCounters,
   miStatewideImagery,
   mountainVillageCo,
   msStatewideImagery,
