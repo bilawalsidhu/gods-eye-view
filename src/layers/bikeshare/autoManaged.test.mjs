@@ -1278,8 +1278,10 @@ test('constrained unpromoted retirement (setAutoManaged(false) + setVolumeCap(nu
   const terrainBefore = terrainCalls;
 
   // Exact Smart Layers constrained retirement sequence: unpromoted release + cap clear.
+  assert.equal(h.layer.hasRetainedAutoPresentation(), false);
   h.layer.setAutoManaged(false);
   h.layer.setVolumeCap(null);
+  assert.equal(h.layer.hasRetainedAutoPresentation(), true);
   await new Promise((r) => setTimeout(r, 20));
 
   assert.equal(
@@ -1329,6 +1331,7 @@ test('constrained unpromoted retirement (setAutoManaged(false) + setVolumeCap(nu
   // full manual 1600 stations and manual styling.
   h.setCamera({ lat: nyc.centerLat, lon: nyc.centerLon, height: 25_000 });
   h.layer.setAutoManaged(false, { promote: true });
+  assert.equal(h.layer.hasRetainedAutoPresentation(), false);
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(
     stationSet.items.size,
@@ -1354,7 +1357,9 @@ test('constrained unpromoted retirement (setAutoManaged(false) + setVolumeCap(nu
   assert.equal(stationSet.writes, writesBeforeRetire2);
   assert.equal(h.source.requests.length, reqsBeforeRetire2);
 
+  assert.equal(h.layer.hasRetainedAutoPresentation(), true);
   h.layer.disable();
+  assert.equal(h.layer.hasRetainedAutoPresentation(), false);
   assert.equal(stationSet.items.size, 0);
 
   await h.enable();

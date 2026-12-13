@@ -1733,6 +1733,64 @@ async function descent(
   return { app, manager, camera, events, at, reads, snapshots, advance, ctrl };
 }
 
+for (const supersede of [false, true]) {
+  test(
+    'an explicit enable restores full Transit after Auto stops' +
+      (supersede ? ' and an off request is superseded' : ''),
+    async (t) => {
+      const { app, manager, ctrl, at, advance, snapshots } = await descent(t);
+      at.height = 1_000;
+      await advance(2400);
+      await flush();
+      assert.ok(ctrl.isAuto('transit'));
+      const { activity, ingestion } = app.parts();
+      assert.equal(ingestion.effectiveVehicleCap(), 300);
+      const reads = snapshots.length;
+      ctrl.setEnabled(false);
+      assert.equal(activity.released, true);
+      assert.equal(activity.automaticPresentation, true);
+      assert.equal(ingestion.effectiveVehicleCap(), 300);
+      assert.equal(snapshots.length, reads);
+      const off =
+        supersede && manager.setEnabled('transit', false, { origin: 'user' });
+      const accepted = manager.setEnabled('transit', true, { origin: 'voice' });
+      if (off) assert.equal(await off, false);
+      assert.equal(await accepted, true);
+      assert.equal(activity.released, false);
+      assert.equal(activity.automaticPresentation, false);
+      assert.equal(app.state()._volumeCap, null);
+      assert.equal(ingestion.effectiveVehicleCap(), 15_000);
+      ctrl.setEnabled(true);
+      await advance(2400);
+      assert.ok(ctrl.getState().sessionLockedOn.includes('transit'));
+      assert.equal(ctrl.isAuto('transit'), false);
+      assert.equal(activity.automaticPresentation, false);
+      assert.equal(app.state()._volumeCap, null);
+    },
+  );
+}
+
+test('a superseded enable never promotes released Transit or starts a manual poll', async (t) => {
+  const { app, manager, ctrl, at, advance, snapshots } = await descent(t);
+  at.height = 1_000;
+  await advance(2400);
+  await flush();
+  assert.ok(ctrl.isAuto('transit'));
+  ctrl.setEnabled(false);
+  const ownership = t.mock.method(app.layer, 'setAutoManaged');
+  const before = snapshots.length;
+  const on = manager.setEnabled('transit', true, { origin: 'voice' });
+  const off = manager.setEnabled('transit', false, { origin: 'user' });
+  assert.equal(await on, false);
+  assert.equal(await off, true);
+  await flush();
+  assert.equal(ownership.mock.callCount(), 0);
+  assert.equal(snapshots.length, before);
+  assert.equal(app.parts().activity.released, false);
+  assert.equal(app.state()._volumeCap, null);
+  assert.equal(manager.isEnabled('transit'), false);
+});
+
 test('a continuous descent can show one authorized count before the manager starts transit and keeps it on admission', async (t) => {
   const { app, manager, camera, events, at, reads, snapshots, advance } =
     await descent(t);

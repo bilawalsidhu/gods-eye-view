@@ -3654,8 +3654,21 @@ export function createSmartLayersController({
     }
     if (layerId === 'transit') cancelCoverage();
     const wasOwned = autoActiveIds.has(layerId);
+    // Auto can leave an enabled layer in its compact presentation. A later
+    // explicit ON can be accepted without another enable(). Only promote
+    // after acceptance, so a superseded request never starts manual work.
+    if (enabled && !recordPendingHydration) {
+      try {
+        const mod = manager?.layers?.get?.(layerId)?.module;
+        if (mod?.hasRetainedAutoPresentation?.())
+          autoManagedNotified.add(layerId);
+      } catch {
+        // A failed presentation hook must not prevent a manual lock.
+      }
+    }
     const hadAnyTrackedState =
       wasOwned ||
+      autoManagedNotified.has(layerId) ||
       rememberedAutoIds.has(layerId) ||
       pausedAutoIds.has(layerId) ||
       pendingResumeAutoIds.has(layerId) ||

@@ -115,6 +115,10 @@ export function createLifecycle({ state: layerState, services, parts }) {
       layerState._loadingOps = 0;
     },
 
+    hasRetainedAutoPresentation() {
+      return layerState._unpromotedRelease;
+    },
+
     /**
      * Set whether Smart Layers owns the bikeshare layer. Idempotent; safe to
      * call before `enable()` and on every ownership change. While auto-managed,

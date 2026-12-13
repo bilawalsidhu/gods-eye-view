@@ -143,6 +143,7 @@ export function createTransitLayer({
       };
     };
     layer.setActivityTier = parts.activity.setTier;
+    layer.hasRetainedAutoPresentation = () => parts.activity.released;
     layer.setAutoManaged = (value, options) =>
       parts.activity.managed(value, options?.promote);
     layer.setLayerOpacity = parts.activity.opacity;
