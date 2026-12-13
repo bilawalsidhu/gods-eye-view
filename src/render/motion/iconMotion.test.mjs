@@ -294,3 +294,105 @@ test('a kept clock reads the same point as its time passed as a number', () => {
       );
     }
 });
+
+test("the drawn point is bit for bit the helpers' (lerpFraction, arcSeconds, arcOmega, sinc)", () => {
+  // The helpers as they stood, composed as motionPosition composed them.
+  const DEG = Math.PI / 180;
+  const lerpFraction = (s, t) =>
+    Math.min(1, Math.max(0, (t - s.t0) / Math.max(s.t1 - s.t0, 1)));
+  const arcSeconds = (s, t) =>
+    Math.min(s.maxDtS, Math.max(s.minDtS, (t - s.t0) / 1000));
+  const arcOmega = (s) => {
+    const omega = (s.turnRateDps || 0) * DEG;
+    return Math.abs(omega) < 1e-4 ? 0 : omega;
+  };
+  const sinc = (x) => (Math.abs(x) < 1e-4 ? 1 - (x * x) / 6 : Math.sin(x) / x);
+  const clock = new MotionClock();
+  const into = { x: 0, y: 0, z: 0 };
+  const to = fromDegrees(-96.9, 33.1, 9_000);
+  for (const t1 of [T0, T0 + 1, T0 + 9_000])
+    for (const dt of [-1_000, 0, 0.5, 4_321.25, 9_000, 20_000]) {
+      const lerp = { kind: 'lerp', from: FIX, to, t0: T0, t1 };
+      clock.t = T0 + dt;
+      motionPositionAt(lerp, FIX, clock, into);
+      const f = lerpFraction(lerp, T0 + dt);
+      for (const k of ['x', 'y', 'z'])
+        assert.ok(
+          Object.is(into[k], FIX[k] + (to[k] - FIX[k]) * f),
+          `lerp ${k}`,
+        );
+    }
+  for (const turnRateDps of [0, 0.000001, -3, 3, 25])
+    for (const fix of [
+      FIX,
+      { x: 0, y: 0, z: 6356752 },
+      { x: 1e-15, y: 0, z: -6356752 },
+    ])
+      for (const dt of [-12_000, 0, 750, 7_500.5, 25_000]) {
+        const arc = {
+          kind: 'arc',
+          fix,
+          t0: T0,
+          speedMps: 230,
+          trackDeg: 47,
+          turnRateDps,
+          climbMps: -4,
+          minDtS: -10,
+          maxDtS: 20,
+        };
+        clock.t = T0 + dt;
+        motionPositionAt(arc, FIX, clock, into);
+        const s = arcSeconds(arc, T0 + dt);
+        const half = arcOmega(arc) * s * 0.5;
+        const reach = arc.speedMps * s * sinc(half);
+        const heading = arc.trackDeg * DEG + half;
+        const e = reach * Math.sin(heading);
+        const n = reach * Math.cos(heading);
+        const u = arc.climbMps * s;
+        // The east-north-up frame as motionPosition works it out.
+        let enu;
+        if (Math.abs(fix.x) <= 1e-14 && Math.abs(fix.y) <= 1e-14) {
+          const sign = Math.sign(fix.z) || 1;
+          enu = [0, 1, 0, -sign, 0, 0, 0, 0, sign];
+        } else {
+          const o = {
+            x: 1 / 6378137 ** 2,
+            y: 1 / 6378137 ** 2,
+            z: 1 / 6356752.3142451793 ** 2,
+          };
+          const gx = fix.x * o.x,
+            gy = fix.y * o.y,
+            gz = fix.z * o.z;
+          const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+          const ux = gx / gm,
+            uy = gy / gm,
+            uz = gz / gm;
+          const am = Math.sqrt(fix.y * fix.y + fix.x * fix.x + 0 * 0);
+          const ex = -fix.y / am,
+            ey = fix.x / am,
+            ez = 0 / am;
+          enu = [
+            ex,
+            ey,
+            ez,
+            uy * ez - uz * ey,
+            uz * ex - ux * ez,
+            ux * ey - uy * ex,
+            ux,
+            uy,
+            uz,
+          ];
+        }
+        const [ex, ey, ez, nx, ny, nz, ux, uy, uz] = enu;
+        const want = {
+          x: fix.x + ex * e + nx * n + ux * u,
+          y: fix.y + ey * e + ny * n + uy * u,
+          z: fix.z + ez * e + nz * n + uz * u,
+        };
+        for (const k of ['x', 'y', 'z'])
+          assert.ok(
+            Object.is(into[k], want[k]),
+            `arc ${turnRateDps} ${dt} ${k}: ${into[k]} vs ${want[k]}`,
+          );
+      }
+});
