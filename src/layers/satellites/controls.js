@@ -23,15 +23,18 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
+import { declareDetectionFields } from '../../data/detectionFields.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
 const ISS_CLASS_TEXT = Object.freeze({ isIss: true });
 const OTHER_CLASS_TEXT = Object.freeze({ isIss: false });
 
 /**
- * A satellite's detection mark, kept across calls. Its own shape, with its
- * numbers set in the constructor, so writing them each call stores them in
- * place rather than allocating them.
+ * A satellite's detection mark, kept across calls. Made with every field a
+ * call writes on it, then detection's own (`declareDetectionFields`), so
+ * every mark is one shape and its numbers are stored in place rather than
+ * allocated. The station's card fields start undefined, as on any other
+ * satellite.
  */
 class DetectionMark {
   constructor(sourceId, id) {
@@ -40,6 +43,22 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.klass = '';
+    this.salience = 0;
+    this.cardSourceId = undefined;
+    this.cardEntryId = undefined;
+    this.position = null;
+    this.noradId = sourceId;
+    this.name = '';
+    this.group = '';
+    this.groups = null;
+    this.satelliteClass = '';
+    this.constellation = '';
+    this.category = '';
+    this.orbitClass = '';
+    this.countryCode = '';
+    this.skipLabel = false;
+    declareDetectionFields(this);
   }
 }
 

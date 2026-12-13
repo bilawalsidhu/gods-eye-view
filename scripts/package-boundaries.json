@@ -2441,6 +2441,7 @@
       "src/data/contactMatch.js",
       "src/data/contactThinning.js",
       "src/data/courseFromFixes.js",
+      "src/data/detectionFields.js",
       "src/data/detectionOcclusion.js",
       "src/data/displayDelay.js",
       "src/data/entityRecords.js",
@@ -2630,6 +2631,7 @@
       "src/data/cockpitContactDot.js",
       "src/data/contactMatch.js",
       "src/data/courseFromFixes.js",
+      "src/data/detectionFields.js",
       "src/data/detectionOcclusion.js",
       "src/data/displayDelay.js",
       "src/data/entityRecords.js",
@@ -2841,6 +2843,7 @@
       "src/data/clickSelect.js",
       "src/data/commonsVesselPhoto.js",
       "src/data/contactThinning.js",
+      "src/data/detectionFields.js",
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",
       "src/data/fleetModelDraw.js",
@@ -3459,6 +3462,7 @@
       "src/data/analystRecordLimit.js",
       "src/data/bundledJson.js",
       "src/data/clickSelect.js",
+      "src/data/detectionFields.js",
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",
       "src/data/followed.js",
@@ -6723,7 +6727,8 @@
       "src/ui/directionsCard.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
-      "src/layers/recentImagery/placeArea.js"
+      "src/layers/recentImagery/placeArea.js",
+      "src/data/detectionFields.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7712,7 +7717,8 @@
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/data/detectionFields.js"
     ],
     "external": [
       "@jtarrio/signals",
