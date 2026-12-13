@@ -2286,6 +2286,48 @@ export function nearbyEntities(
 }
 
 /**
+ * How many loaded items of each enabled layer lie inside an outline now (an
+ * area page's What's inside now), most first; a layer with none is left out.
+ * `on` is how many layers are on.
+ * @param {object} dataManager
+ * @param {{type: string, coordinates: Array}|null} geometry A GeoJSON Polygon or MultiPolygon.
+ * @param {object} [options]
+ * @param {(name: string, id: string) => string} [options.shownLayerName] The name a layer shows as.
+ * @returns {{on: number, rows: Array<{layerId: string, name: string, count: number}>}}
+ */
+export function layerCountsInside(
+  dataManager,
+  geometry,
+  { shownLayerName } = {},
+) {
+  const layers = enabledLayers(dataManager);
+  const coordinates =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates
+        : null;
+  const prepared = coordinates ? prepareArea(coordinates) : null;
+  const rows = [];
+  for (const layer of prepared ? layers : []) {
+    let count = 0;
+    for (const record of layerRecords(dataManager, layer.id)) {
+      const at = recordPosition(record);
+      if (pointInPreparedArea(prepared, at.lat, at.lon)) count += 1;
+    }
+    if (!count) continue;
+    const name = layerName(dataManager, layer.id);
+    rows.push({
+      layerId: layer.id,
+      name: shownLayerName ? shownLayerName(name, layer.id) : name,
+      count,
+    });
+  }
+  rows.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { on: layers.length, rows };
+}
+
+/**
  * What the loaded layers have within a radius of a point, in the groups every
  * Context card lists: aircraft, vessels, and the closest item of each other
  * enabled layer. Each group is nearest first; `count` is how many are inside

@@ -15,7 +15,12 @@ import {
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
+import {
+  AREA_SHAPES,
+  pathLengthM,
+  ringAreaM2,
+  ringCentroid,
+} from './drawMode.js';
 import {
   createWorkTrace,
   phaseTiming,
@@ -1548,6 +1553,14 @@ export function createAnnotationEngine({
       // there. `name` is the person's own label, before any distance is added.
       manual: spec?.manual === true,
       name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
+      // How a hand-drawn area was drawn: `area` (point by point), `rect` or
+      // `free`; null for anything else.
+      drawnAs:
+        spec?.manual === true &&
+        type === 'area' &&
+        AREA_SHAPES.has(spec?.drawnAs)
+          ? spec.drawnAs
+          : null,
       owner,
       hidden: false,
       // Single-focus automatic search outlines set `transient: true` so the UI

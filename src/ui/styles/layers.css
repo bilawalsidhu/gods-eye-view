@@ -780,9 +780,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-#utilities-panel
-  .utilities-tools
-  :is(.pp-slider-row, .geo-import-list, .geo-import-hint) {
+#utilities-panel .utilities-tools :is(.pp-slider-row, .geo-import-hint) {
   margin-left: 34px;
   margin-right: 10px;
 }
@@ -891,47 +889,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
-  flex: 0 0 auto;
   align-self: center;
-  width: 22px;
-  height: 22px;
   margin-inline-start: 4px;
-  padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.55);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.run-setup .run-setup__color:is(:hover, [aria-expanded='true']) {
-  border-color: var(--text-primary);
-}
-.run-setup .run-setup__color:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.run-setup__colors {
-  position: absolute;
-  right: -4px;
-  bottom: calc(100% + 6px);
-  z-index: 3;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(12, 12, 20, 0.96);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-}
-.run-setup__colors .draw-color {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.45);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.run-setup__colors .draw-color:is(.active, :focus-visible) {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
 }
 /* New area drawing: how to start the shape, and Cancel, in one line. */
 .run-setup__drawing {
@@ -1175,14 +1134,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 0.95rem;
 }
 
-/* A drawn shape's card: the workflows that fit it, under its actions. */
-/* One full-width row per workflow, as Draw lists its shapes. */
-.drawn-shape-workflows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 10px 0 4px;
-}
+/* A small mono head over a list in Context (Runs here, a run's passes). */
 .drawn-shape-workflows__head {
   margin: 0 0 2px;
   font-family: var(--font-mono);
@@ -1191,13 +1143,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--text-secondary);
-}
-.drawn-shape-workflows .drawn-shape-workflows__run {
-  flex: none;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding-inline: 10px;
 }
 /* A drawn shape's own controls on its card: its swatch and name on one
    line, the five colours under them while open, then Hide on map and
@@ -1214,19 +1159,17 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   gap: 8px;
   min-width: 0;
 }
-.drawn-shape-controls .drawn-shape-controls__swatch {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-}
 .drawn-shape-controls__name-row .drawn-shape-controls__name {
   height: 26px;
   padding: 0 6px;
   font: inherit;
   color: var(--text-primary);
 }
-.drawn-shape-controls__colors {
-  padding-left: 22px;
+/* An application's actions stack in the column at a fixed height, as tall
+   as Hide and Remove: a card action's flex: 1 squeezed them there. */
+.drawn-shape-controls .drawn-shape-controls__action {
+  flex: none;
+  height: 2.1rem;
 }
 .drawn-shape-controls--hidden .drawn-shape-controls__swatch,
 .drawn-shape-controls--hidden .drawn-shape-controls__name {

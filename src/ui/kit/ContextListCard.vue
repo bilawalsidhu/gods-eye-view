@@ -116,6 +116,9 @@ const props = defineProps({
   summaryFilter: { type: Function, default: null },
   /** Let this roster fold away its filters, rows and pager. */
   collapsible: Boolean,
+  /** The caller draws Previous and Next in its filter slot, from the slot's
+   * `pager` and `turn`; none under the rows. */
+  pagerInFilter: Boolean,
   /** The head for screen readers only: a card that is a tab's whole content,
    * whose tab already names it. */
   hideHead: Boolean,
@@ -275,6 +278,15 @@ const rangeText = computed(() =>
     total: formatNumber(total.value),
   }),
 );
+// Where the page stands, for a caller that draws its own Previous and Next.
+const pager = computed(() => ({
+  paged: paged.value,
+  from: first.value + 1,
+  to: Math.min(first.value + pageView.value.size, total.value),
+  total: total.value,
+  atStart: atStart.value,
+  atEnd: atEnd.value,
+}));
 // At either end its button stays focusable (aria-disabled), so a key held
 // on Next never drops focus to the page.
 function turn(step) {
@@ -576,7 +588,13 @@ onBeforeUnmount(() => {
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>
     <template v-if="!detailShown">
-      <slot v-if="rowsOpen" name="filter" :page-items="pageRows" />
+      <slot
+        v-if="rowsOpen"
+        name="filter"
+        :page-items="pageRows"
+        :pager="pager"
+        :turn="turn"
+      />
       <p
         v-if="presentationState === 'loading'"
         class="context-list-card__state"
@@ -649,6 +667,7 @@ onBeforeUnmount(() => {
           </ul>
           <!-- Previous, where the page is, Next: carets only. -->
           <nav
+            v-if="!pagerInFilter"
             class="context-list-card__pager"
             :class="{ 'context-list-card__pager--paged': paged }"
             :aria-label="t('Pages')"

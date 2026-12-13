@@ -1,6 +1,7 @@
 <script setup>
 // Draw's settings, in Context (Inspect ▸ Drawn shapes) while Draw is on: the
-// shape to draw, the colour of the next shape, and the hint for the next
+// shape to draw, the colour of the next shape (one circle; its colours pop
+// up from it), and the hint for the next
 // click. TOOLS ▸ Draw keeps its toggle and the shapes' rows. The draw tool
 // publishes what they show and answers them through the display store.
 import { storeToRefs } from 'pinia';
@@ -8,7 +9,7 @@ import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import { useDisplayStore } from '../../stores/display.js';
-import DrawSwatches from './DrawSwatches.vue';
+import ColorBubble from './ColorBubble.vue';
 
 const display = useDisplayStore();
 const { draw } = storeToRefs(display);
@@ -28,7 +29,7 @@ const shapeOptions = computed(() => [
 <template>
   <div id="draw-mode-row" class="draw-settings">
     <UiSegmented class="pp-mode-seg draw-shape-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Shape to draw')" :options="shapeOptions" :model-value="drawShape" @update:model-value="act('setDrawShape', $event)" />
-    <DrawSwatches id="draw-colors" :label="t('Colour of the next shape')" :model-value="draw?.color ?? 'primary'" @update:model-value="act('setDrawColor', $event)" />
+    <ColorBubble id="draw-colors" data-control="draw-color" :label="t('Colour of the next shape')" :model-value="draw?.color ?? 'primary'" @update:model-value="act('setDrawColor', $event)" />
     <p id="draw-hint" class="draw-hint" aria-live="polite">{{ draw?.hint ?? '' }}</p>
   </div>
 </template>
