@@ -366,6 +366,53 @@ test('runs on the area resolve_area drew, with the buffer asked for', async () =
   assert.equal('buffer_km' in byMark.started[0].params, false);
 });
 
+test('an area resolve_area drew runs over every part it resolved, not the drawing', async () => {
+  // 30 islands in a row, 0.1° apart: the drawing keeps the 24 largest.
+  const island = (i) => [
+    [
+      [120 + i * 0.2, 10],
+      [120.1 + i * 0.2, 10],
+      [120.1 + i * 0.2, 10.1 + i * 0.001],
+      [120 + i * 0.2, 10.1],
+      [120 + i * 0.2, 10],
+    ],
+  ];
+  const geometry = Array.from({ length: 30 }, (_, i) => island(i));
+  const drawn = {
+    ...RESOLVED,
+    scope: {
+      ...RESOLVED.scope,
+      outline: { type: 'MultiPolygon', coordinates: geometry.slice(6) },
+    },
+  };
+  const workflows = coreWorkflows([VIEW, drawn]);
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { areaOf: (id) => (id === 'osm:r42' ? { geometry } : null) },
+  );
+  assert.equal(result.ok, true);
+  const { scope } = workflows.started[0];
+  assert.equal(scope.outline.type, 'MultiPolygon');
+  assert.equal(scope.outline.coordinates.length, 30, 'no island dropped');
+  const lons = scope.positions.map(({ lon }) => lon);
+  assert.ok(Math.min(...lons) <= 120.0001, 'the first island is in');
+  assert.ok(Math.max(...lons) > 125.89, 'the last island is in');
+  assert.equal(scope.resolvedAreaId, 'osm:r42');
+  assert.equal(scope.markId, 'm7', 'Areas still finds the run by its mark');
+  const gone = coreWorkflows([VIEW, drawn]);
+  await runWorkflowAction(
+    gone,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { areaOf: () => null },
+  );
+  assert.equal(
+    gone.started[0].scope,
+    drawn.scope,
+    'with the area gone from the store (a reload), the drawing it left',
+  );
+});
+
 test('an unknown area is refused', async () => {
   const workflows = coreWorkflows([VIEW, RESOLVED]);
   const result = await runWorkflowAction(
