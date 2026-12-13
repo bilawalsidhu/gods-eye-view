@@ -1100,6 +1100,7 @@ export function createSmartLayersController({
   // arrives without the camera having to move; after the long one it waits
   // for the next settled view, as every other change does.
   const cooldownFailures = new Map();
+  let transitCooldownMode = null;
   // The layers a short wait will plan the view again for. Clear All and
   // switching Smart Layers off empty it: what the person cleared stays
   // cleared until the camera next settles somewhere.
@@ -1145,12 +1146,29 @@ export function createSmartLayersController({
       Math.max(0, next - timers.now()),
     );
   };
-  const startCooldown = (id) => {
+  const startCooldown = (id, activityRetry) => {
     // The lifecycle and the enable both report one failure: it counts once.
-    if ((cooldown.get(id) ?? 0) > timers.now()) return;
+    const switched =
+      id === 'transit' &&
+      transitCooldownMode &&
+      activityRetry &&
+      activityRetry.mode !== transitCooldownMode;
+    if (!switched && (cooldown.get(id) ?? 0) > timers.now()) return;
+    if (switched) cooldownFailures.delete(id);
     const failures = (cooldownFailures.get(id) ?? 0) + 1;
     cooldownFailures.set(id, failures);
-    cooldown.set(id, timers.now() + retryCooldownMs(failures));
+    let delay = retryCooldownMs(failures);
+    if (id === 'transit') {
+      // The layer is about to be disabled. Carry its actual service deadline
+      // across admission, including the distinction between a route outage
+      // and an account throttle that also covers recorded reads.
+      transitCooldownMode = activityRetry?.mode ?? null;
+      if (activityRetry?.waitMs > 0)
+        delay = activityRetry.limited
+          ? activityRetry.waitMs
+          : Math.max(delay, activityRetry.waitMs);
+    }
+    cooldown.set(id, timers.now() + delay);
     if (failures <= RETRY_BACKOFF_MS.length) idleRetryIds.add(id);
     else idleRetryIds.delete(id);
     scheduleRetry();
@@ -1162,6 +1180,7 @@ export function createSmartLayersController({
   const clearCooldowns = () => {
     cooldown.clear();
     cooldownFailures.clear();
+    transitCooldownMode = null;
     cancelIdleRetries();
   };
 
@@ -1169,8 +1188,13 @@ export function createSmartLayersController({
     const now = timers.now();
     const active = new Set();
     for (const [id, until] of cooldown) {
-      if (until > now) active.add(id);
-      else cooldown.delete(id);
+      if (until <= now) cooldown.delete(id);
+      else if (
+        id !== 'transit' ||
+        !transitCooldownMode ||
+        activityMode() === transitCooldownMode
+      )
+        active.add(id);
     }
     return active;
   };
@@ -1476,7 +1500,7 @@ export function createSmartLayersController({
       if (id === 'cctv' && probe) continue;
       if (!isInitialFetchUnavailable(row)) continue;
 
-      startCooldown(id);
+      startCooldown(id, row.stats?.activityRetry);
       autoActiveIds.delete(id);
       startupOwnedIds.delete(id);
       changed = true;

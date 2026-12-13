@@ -24,6 +24,9 @@ const DETAIL_HANDOFF_MS = 8_000;
 // The oldest available second still needs the preceding two minutes of fixes.
 const TRACK_WINDOW_MS = 58 * 60_000;
 const SEEK_DELAY_MS = 160;
+// A full batch spans 105 seconds after the cursor and has 120 seconds
+// of lookback. Probe again beyond that window on the next sample step.
+const NEW_TRACK_WINDOW_S = 240;
 
 /**
  * One compact viewport in flight, one answer retained. A destination may be
@@ -191,15 +194,23 @@ export function createActivity({ state, source, services, parts }) {
           latency: lastLatency,
         };
         failed = null;
+        if (area.frames === maxFrames) reducedBatch = null;
         clearTimeout(retryTimer);
         recovering = false;
         return cached;
       } catch (error) {
         if (pending === request && !controller.signal.aborted) {
           if (error?.reduceFrames && area.frames > 1) {
+            const probe = reducedBatch && area.frames > reducedBatch.frames;
             reducedBatch = {
               area,
-              frames: Math.floor(area.frames / 2),
+              frames: Math.min(
+                reducedBatch?.frames ?? maxFrames,
+                Math.floor(area.frames / 2),
+              ),
+              // Give an uninterrupted fast cursor a chance to leave a
+              // dense window. A failed probe goes back to the known size.
+              probeAt: now() + (probe ? 5000 : 2500),
               until: now() + 30_000,
             };
             return null;
@@ -462,7 +473,14 @@ export function createActivity({ state, source, services, parts }) {
         return;
       }
       publish(answer, owner);
-      if (answer === displayed && answer.cells.length) accepted?.(area);
+      if (answer !== displayed) return;
+      accepted?.(area);
+      // The last camera event can precede a delayed city response.
+      // Finish the same descent at the actual height, never widening it.
+      if (radiusNm > 2) {
+        const height = parts.viewport.getCameraAltitude(owner?.viewer);
+        if (height <= 14_000) refine(height, readPoint, accepted);
+      }
     });
   }
 
@@ -526,6 +544,10 @@ export function createActivity({ state, source, services, parts }) {
     )
       return;
     lastRedirect = wall;
+    requestArrival(area, readPoint);
+  }
+
+  function requestArrival(area, readPoint) {
     const current = ++revision;
     void read(area, undefined, true).then((answer) => {
       if (
@@ -644,7 +666,31 @@ export function createActivity({ state, source, services, parts }) {
           revision++;
           cancel();
         }
-      } else clear();
+      } else {
+        // A fast crossing can choose a nearby hub while the final focus
+        // lands outside its circle. Try that actual focus once on arrival,
+        // alongside the first detail poll and under its original deadline.
+        const target = pending?.area ?? cached?.area;
+        const missed =
+          arriving &&
+          active &&
+          handoffUntil == null &&
+          !released &&
+          lastRedirect !== -Infinity &&
+          !failed &&
+          target &&
+          !containsActivityArea(target, center, 0);
+        clear();
+        if (missed) {
+          const local = transitActivityArea(center, Math.min(heightM, 30_000), {
+            feeds,
+          });
+          if (local) {
+            waitForDetail();
+            requestArrival(local, () => parts.viewport.detailView().center);
+          }
+        }
+      }
       active = recorded || wide;
       return recorded || wide;
     }
@@ -684,7 +730,7 @@ export function createActivity({ state, source, services, parts }) {
         if (
           dense &&
           (dense.radiusNm !== area.radiusNm ||
-            Math.abs(area.at - dense.at) >= 240 ||
+            Math.abs(area.at - dense.at) >= NEW_TRACK_WINDOW_S ||
             !sameActivityArea({ ...dense, at }, area))
         )
           reducedBatch = null;
@@ -695,9 +741,16 @@ export function createActivity({ state, source, services, parts }) {
           read,
           publish,
           hide,
-          // Probe again after 30 seconds on the regular read cadence.
-          frameLimit: () =>
-            now() < reducedBatch?.until ? reducedBatch.frames : maxFrames,
+          // The cursor can cross several complete upstream windows without
+          // a seek or a camera event. Probe on the regular read cadence.
+          frameLimit: () => {
+            if (!reducedBatch || now() >= reducedBatch.until) return maxFrames;
+            const moved =
+              Math.abs(instant() - reducedBatch.area.at) >= NEW_TRACK_WINDOW_S;
+            return moved && now() >= reducedBatch.probeAt
+              ? maxFrames
+              : reducedBatch.frames;
+          },
           canBuffer: () => state._cameraDebounceTimer == null,
           overlap,
           initialLatency: lastLatency,
@@ -821,7 +874,9 @@ export function createActivity({ state, source, services, parts }) {
     clearTimeout(retryTimer);
     recovering = false;
     clear();
-    cached = failed = null;
+    cached = null;
+    if (!failed?.limited || failed.until <= now() || state._destroyed)
+      failed = null;
     markers?.dispose();
     markers = null;
     opacity = 1;
@@ -1006,6 +1061,15 @@ export function createActivity({ state, source, services, parts }) {
         ...(!displayed &&
           failed && {
             retryInSec: Math.max(0, Math.ceil((failed.until - now()) / 1000)),
+            activityRetry: {
+              limited: !!failed.limited,
+              mode: failed.limited
+                ? null
+                : failed.area.at === undefined
+                  ? 'live'
+                  : 'replay',
+              waitMs: Math.max(0, failed.until - now()),
+            },
           }),
       };
     },

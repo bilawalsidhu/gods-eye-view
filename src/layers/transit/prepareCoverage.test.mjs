@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createTransitLayer } from './index.js';
 import { createTransitSource } from './source.js';
 import { CATALOG_RETRY_FIRST_MS, catalogRetryDelayMs } from './viewport.js';
+import { containsActivityArea } from '../../data/transitActivity.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
   TRANSIT_ENABLED_FEEDS,
@@ -1691,87 +1692,95 @@ test('a pre-funded vehicle cap controls automatic detail without opening a fleet
   assert.ok(app.layer.activityCoverage().detailFeedIds.has('mbta'));
 });
 
-for (const latency of [120, 520, 900, 1200, 1600]) {
-  test(
-    'an owned regional count follows a continuous intercity approach with ' +
-      latency +
-      ' ms responses',
-    async (t) => {
-      t.mock.timers.enable({
-        apis: ['Date', 'setTimeout', 'setInterval'],
-        now: 1_800_000_000_000,
-      });
-      const next = { lat: 43.6532, lon: -79.3832 };
-      const at = { ...CITY, height: 300_000 };
-      const reads = [],
-        polls = [];
-      const app = setup(t, {
-        at,
-        source: activitySource({
-          requestActivity(area, { signal }) {
-            reads.push({ ...area, signal, wall: Date.now() });
-            return new Promise((resolve) =>
-              setTimeout(() => {
-                const toronto = Math.abs(area.lon - next.lon) < 0.65;
-                const cells =
-                  toronto &&
-                  Math.abs(area.lon - next.lon) < 0.02 * area.radiusNm
+for (const [next, latencies] of [
+  [{ lat: 43.6532, lon: -79.3832 }, [120, 520, 900, 1200, 1600]],
+  [{ lat: 43.774, lon: -79.414 }, [120, 520, 900]],
+])
+  for (const latency of latencies) {
+    const downtown = next.lat === 43.6532;
+    test(
+      'an owned regional count follows a continuous intercity approach ' +
+        (downtown ? 'downtown' : 'away from the hub') +
+        ' with ' +
+        latency +
+        ' ms responses',
+      async (t) => {
+        t.mock.timers.enable({
+          apis: ['Date', 'setTimeout', 'setInterval'],
+          now: 1_800_000_000_000,
+        });
+        const at = { ...CITY, height: 300_000 };
+        const reads = [],
+          polls = [];
+        const app = setup(t, {
+          at,
+          source: activitySource({
+            requestActivity(area, { signal }) {
+              reads.push({ ...area, signal, wall: Date.now() });
+              return new Promise((resolve) =>
+                setTimeout(() => {
+                  const toronto = containsActivityArea(area, next, 0);
+                  const cells = toronto
                     ? [[next.lat, next.lon, 'bus', 43]]
-                    : Math.abs(area.lon - CITY.lon) < 0.02 * area.radiusNm
+                    : containsActivityArea(area, CITY, 0)
                       ? answer().cells
                       : [];
-                resolve({
-                  atMs: Date.now(),
-                  cells,
-                  feeds: cells.length ? [toronto ? 'ttc-toronto' : 'mbta'] : [],
-                });
-              }, latency),
-            );
-          },
-          requestSnapshot(id) {
-            polls.push(id);
-            return emptySnapshot(id);
-          },
-        }),
-      });
-      const advance = async (ms) => {
-        t.mock.timers.tick(ms);
-        await flush(1);
-      };
-      app.layer.setAutoManaged(true);
-      app.layer.enable(app.viewer);
-      await advance(latency);
-      assert.equal(app.layer.getStats().count, 25);
-      const start = Date.now();
-      for (let i = 1; i <= 180; i++) {
-        const x = i / 180,
-          f = x * x * (3 - 2 * x);
-        at.lat = CITY.lat + (next.lat - CITY.lat) * f;
-        at.lon = CITY.lon + (next.lon - CITY.lon) * f;
-        at.height = 300_000 * (950 / 300_000) ** x;
-        app.parts().viewport.onCameraChanged();
-        await advance(33);
-      }
-      assert.equal(polls.length, 0);
-      const land = Date.now();
-      const destReads = reads.filter((r) => Math.abs(r.lon - next.lon) < 0.12);
-      assert.ok(
-        destReads.length > 0 && destReads[0].wall < land,
-        JSON.stringify(reads),
-      );
-      assert.ok(
-        reads.length <= 6,
-        'bounded requests despite 180 camera events',
-      );
-      if (latency <= 520) assert.equal(app.layer.getStats().count, 43);
-      for (let i = 0; i < 12; i++) await advance(100);
-      assert.ok(polls.includes('ttc-toronto'));
-      assert.equal(app.layer.getStats().count, 43, JSON.stringify(reads));
-      assert.ok(app.calls.credits.includes('transit-ttc-toronto'));
-      assert.ok(Date.now() - start < 7200);
-    },
-  );
-}
+                  resolve({
+                    atMs: Date.now(),
+                    cells,
+                    feeds: cells.length
+                      ? [toronto ? 'ttc-toronto' : 'mbta']
+                      : [],
+                  });
+                }, latency),
+              );
+            },
+            requestSnapshot(id) {
+              polls.push(id);
+              return emptySnapshot(id);
+            },
+          }),
+        });
+        const advance = async (ms) => {
+          t.mock.timers.tick(ms);
+          await flush(1);
+        };
+        app.layer.setAutoManaged(true);
+        app.layer.enable(app.viewer);
+        await advance(latency);
+        assert.equal(app.layer.getStats().count, 25);
+        const start = Date.now();
+        for (let i = 1; i <= 180; i++) {
+          const x = i / 180,
+            f = x * x * (3 - 2 * x);
+          at.lat = CITY.lat + (next.lat - CITY.lat) * f;
+          at.lon = CITY.lon + (next.lon - CITY.lon) * f;
+          at.height = 300_000 * (950 / 300_000) ** x;
+          app.parts().viewport.onCameraChanged();
+          await advance(33);
+        }
+        assert.equal(polls.length, 0);
+        const land = Date.now();
+        if (downtown && latency <= 520)
+          assert.equal(app.layer.getStats().count, 43);
+        for (let i = 0; i < 25; i++) await advance(50);
+        const destReads = reads.filter((r) => containsActivityArea(r, next, 0));
+        assert.ok(
+          destReads.length > 0 &&
+            destReads[0].wall < land + (downtown ? 0 : 400),
+          JSON.stringify(reads),
+        );
+        assert.ok(
+          reads.length <= 6,
+          'bounded requests despite 180 camera events',
+        );
+        assert.ok(polls.includes('ttc-toronto'));
+        assert.equal(app.layer.getStats().count, 43, JSON.stringify(reads));
+        assert.ok(app.calls.credits.includes('transit-ttc-toronto'));
+        assert.ok(Date.now() - start < 7200);
+      },
+    );
+  }
 
 for (const ending of ['visible detail', 'diversion', 'disable']) {
   test('an in-flight city replacement cannot survive ' + ending, async (t) => {
@@ -1879,6 +1888,57 @@ test('an interrupted handoff can still acquire street scale without extending th
   await flush();
 });
 
+test('a late city response refines at the final height after the last camera event', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: 1_800_000_000_000,
+  });
+  const pending = deferred();
+  const at = { ...CITY, height: 300_000 };
+  const reads = [];
+  const app = setup(t, {
+    at,
+    source: activitySource({
+      async requestActivity(area) {
+        reads.push(area.radiusNm);
+        if (area.radiusNm < 120)
+          await new Promise((resolve) => setTimeout(resolve, 900));
+        const result = answer();
+        if (area.radiusNm === 2) result.cells.pop();
+        return result;
+      },
+      requestSnapshot: () => pending.promise,
+    }),
+  });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  at.height = 40_000;
+  app.parts().viewport.onCameraChanged();
+  await advance(400);
+  for (let i = 1; i <= 12; i++) {
+    at.height = 40_000 * (900 / 40_000) ** (i / 12);
+    app.parts().viewport.onCameraChanged();
+    await advance(33);
+  }
+  assert.deepEqual(reads, [120, 12]);
+  await advance(150);
+  assert.deepEqual(reads, [120, 12, 2]);
+  await advance(900);
+  assert.equal(app.layer.getStats().count, 17);
+  assert.equal(app.calls.active, true);
+  await advance(6400);
+  assert.equal(app.calls.active, true);
+  await advance(200);
+  assert.equal(app.calls.active, false);
+  pending.resolve(emptySnapshot('mbta'));
+  await flush();
+});
+
 test('a settled long pan re-ranks a clipped fleet before the next periodic poll and coalesces return visits', async (t) => {
   t.mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
@@ -1957,6 +2017,92 @@ test('a settled long pan re-ranks a clipped fleet before the next periodic poll 
   app.layer.disable(app.viewer);
   await advance(5500);
   assert.equal(polls.length, 3, 'disable drops pending retargeting');
+});
+
+test('overlapping clipped feeds share a pan budget and catch up at the latest focus', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: 1_800_000_000_000,
+  });
+  const at = { ...CITY, height: 3000 };
+  const polls = [];
+  const app = setup(t, {
+    at,
+    source: activitySource({
+      async requestSnapshot(id) {
+        polls.push({ id, wall: Date.now(), lat: at.lat });
+        const vehicles = Array.from({ length: 50 }, (_, i) => ({
+          id: String(i),
+          routeId: '1',
+          lat: CITY.lat + (i % 10) * 0.045,
+          lon: CITY.lon,
+          timestamp: Math.floor(Date.now() / 1000),
+          timestampSource: 'vehicle',
+        }));
+        return Response.json({
+          feedId: id,
+          fetchedAt: Date.now(),
+          vehicles,
+          count: vehicles.length,
+        });
+      },
+    }),
+  });
+  const base = TRANSIT_ENABLED_FEEDS.find((f) => f.id === 'mbta');
+  app.state()._catalogFeeds = [3, 0, 2, 1].map((i) => ({
+    ...base,
+    id: 'local-' + i,
+    center: { ...CITY, lon: CITY.lon + i * 0.01 },
+    loadRadiusKm: 90,
+  }));
+  app.layer.setAutoManaged(true);
+  app.layer.setVolumeCap({
+    maxVehicles: 10,
+    maxTerrainEntries: 100,
+    compact: true,
+  });
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(polls.length, 4);
+  polls.length = 0;
+  async function advance(ms) {
+    t.mock.timers.tick(ms);
+    await flush();
+  }
+  for (let i = 1; i <= 7; i++) {
+    at.lat = CITY.lat + i * 0.045;
+    app.parts().viewport.onCameraChanged();
+    await advance(400);
+    if (i === 1) {
+      assert.deepEqual(
+        polls.map((p) => p.id),
+        ['local-0', 'local-1'],
+      );
+      assert.ok(
+        [...app.state()._vehicles.values()].some(
+          (e) => Math.abs(e.record.lat - at.lat) < 0.001,
+        ),
+      );
+    }
+    for (let j = 0; j < 10; j++) await advance(400);
+  }
+  const count = polls.length;
+  assert.ok(count <= 16, JSON.stringify(polls));
+  assert.equal(new Set(polls.map((p) => p.id)).size, 4);
+  for (let i = 2; i < count; i++)
+    assert.ok(polls[i].wall - polls[i - 2].wall >= 4000);
+  for (let i = 0; i < 20; i++) await advance(400);
+  assert.ok(polls.length <= count + 2);
+  for (const id of app.state()._activeFeeds.keys()) {
+    assert.equal(polls.findLast((p) => p.id === id)?.lat, at.lat);
+  }
+  const settled = polls.length;
+  await advance(12_000);
+  assert.equal(
+    polls.length,
+    settled,
+    'a parked camera stops spending its pan budget',
+  );
 });
 
 test('uncapped and entirely admitted fleets do not refresh on camera arrival', async (t) => {
@@ -2819,6 +2965,160 @@ for (const recovery of [
     },
   );
 }
+
+for (const [limited, delay] of [
+  [false, 15],
+  [true, 1],
+  [true, 45],
+]) {
+  test(
+    'automatic admission respects a ' +
+      delay +
+      ' second ' +
+      (limited ? 'account throttle' : 'live outage') +
+      ' across rewind',
+    async (t) => {
+      const { createWorldClock } = await import('../../time/worldClock.js');
+      const { LayerLifecycle } = await import('../../data/lifecycle.js');
+      const { createSmartLayersController } =
+        await import('../../smartLayers/controller.js');
+      t.mock.timers.enable({
+        apis: ['Date', 'setTimeout', 'setInterval'],
+        now: 1_800_000_000_000,
+      });
+      const clock = createWorldClock({ now: Date.now });
+      const location = { ...CITY, height: 300_000 };
+      const reads = [];
+      let manager, ctrl;
+      t.after(async () => {
+        ctrl?.destroy();
+        await manager?.destroyLayer('transit');
+      });
+      const app = setup(t, {
+        at: location,
+        init: false,
+        source: activitySource({
+          activityClock: clock,
+          activityHistory: () => true,
+          async requestActivity({ at }) {
+            reads.push({ when: Date.now(), at });
+            if (reads.length === 1)
+              throw Object.assign(new Error('source unavailable'), {
+                retryInSec: delay,
+                rateLimited: limited,
+              });
+            return answer(at === undefined ? Date.now() : at * 1000);
+          },
+        }),
+      });
+      manager = new LayerLifecycle(app.viewer);
+      manager.register(app.layer);
+      ctrl = createSmartLayersController({
+        manager,
+        clock,
+        camera: {
+          pose: () => location,
+          viewRectangle: () => null,
+          on: () => () => {},
+        },
+        displayQuality: { preset: 'low', resolved: 'low' },
+        profile: () => 'constrained',
+        host: { exactReplay: true, timeCapable: (id) => id === 'transit' },
+        storage: null,
+        reducedMotion: true,
+      });
+      const advance = async (ms) => {
+        for (let i = 0; i < ms / 100; i++) {
+          t.mock.timers.tick(100);
+          await flush(1);
+        }
+      };
+      await advance(3000);
+      assert.ok(reads.length > 0);
+      const seek = Date.now();
+      clock.seek(seek - 5 * 60_000);
+      await advance(5000);
+      if (limited && delay === 45) {
+        assert.equal(reads.length, 1);
+        await advance(40000);
+      }
+      const historical = reads.find((r) => r.at != null);
+      assert.ok(historical, JSON.stringify(reads));
+      const permitted = Math.max(
+        seek,
+        reads[0].when + (limited ? delay * 1000 : 0),
+      );
+      assert.ok(historical.when >= permitted, JSON.stringify(reads));
+      assert.ok(
+        historical.when <= Math.max(seek + 1500, permitted) + 400,
+        JSON.stringify(reads),
+      );
+      if (limited && delay === 1)
+        assert.equal(reads[1].when - reads[0].when, 1000);
+      if (limited)
+        assert.ok(
+          reads.slice(1).every((r) => r.when - reads[0].when >= delay * 1000),
+        );
+      assert.equal(app.layer.getStats().count, 25);
+    },
+  );
+}
+
+test('healthy uninterrupted playback restores full batches while the cursor travels through new track windows', async (t) => {
+  let capacity = 1;
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 160,
+    maxFrames: () => capacity,
+  });
+  for (let i = 0; i < 123; i++) await step();
+  assert.deepEqual(
+    reads.slice(0, 4).map((r) => r.frames),
+    [8, 4, 2, 1],
+  );
+  capacity = 8;
+  let good = 0;
+  for (let i = 0; i < 700; i++) {
+    await step();
+    if (app.layer.getStats().count) good++;
+    const at = app.layer.getStats().lastUpdate;
+    assert.ok(!at || at <= clock.now());
+  }
+  assert.ok(good > 530, good + ' ticks of 700');
+  assert.equal(reads.at(-1).frames, 8);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});
+
+test('a second dense window falls back to its known size and still recovers during the same run', async (t) => {
+  let capacity = 1;
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 160,
+    maxFrames: () => capacity,
+  });
+  for (let i = 0; i < 390; i++) await step();
+  assert.deepEqual(
+    reads.slice(0, 4).map((r) => r.frames),
+    [8, 4, 2, 1],
+  );
+  const later = reads.slice(4);
+  assert.deepEqual(
+    later.filter((r) => r.frames > 1).map((r) => r.frames),
+    [8],
+  );
+  assert.equal(later.at(-1).frames, 1);
+  capacity = 8;
+  for (let i = 0; i < 380; i++) {
+    await step();
+    const at = app.layer.getStats().lastUpdate;
+    assert.ok(!at || at <= clock.now());
+  }
+  assert.equal(reads.at(-1).frames, 8);
+  assert.equal(app.layer.getStats().count, 25);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});
 
 for (const limited of [false, true]) {
   test(

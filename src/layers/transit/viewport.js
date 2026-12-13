@@ -289,14 +289,17 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   // A long pan can leave every admitted contact behind. Re-rank clipped
-  // feeds on arrival, after the normal camera debounce. Coalesce rapid
-  // reversals into one check of the latest focus within four seconds.
+  // feeds on arrival, after the normal camera debounce. All overlapping
+  // feeds share two extra reads every four seconds. Ordinary polling can
+  // satisfy a queued pan first, so retain no feeds or camera snapshots.
+  const recentReranks = [-Infinity, -Infinity];
+  const rerankIntervalMs = 4000;
   let rerankTimer;
   function cancelRerank() {
     clearTimeout(rerankTimer);
     rerankTimer = null;
   }
-  function rerankClippedFeeds(center, altitude) {
+  function rerankClippedFeeds(center, altitude, desired) {
     if (
       !center ||
       !state._volumeCap?.maxVehicles ||
@@ -306,7 +309,8 @@ export function createViewport({ state, services, parts, source }) {
     const distanceKm = Math.max(0.5, Math.min(12, altitude / 2000));
     const now = Date.now();
     let retry = Infinity;
-    for (const [id, feed] of state._activeFeeds) {
+    const candidates = [];
+    for (const [id, feed] of desired) {
       const status = state._feedStatus.get(id);
       if (
         !status?.clippedNear ||
@@ -316,11 +320,24 @@ export function createViewport({ state, services, parts, source }) {
         greatCircleKm(status.clippedNear, center) < distanceKm
       )
         continue;
-      const wait = (status.rerankedAt ?? -Infinity) + 4000 - now;
+      candidates.push({ feed, status });
+    }
+    // Visit the least recently refreshed feeds first. On ties, preserve
+    // the distance ordering from the current proximity check.
+    candidates.sort(
+      (a, b) => (a.status.rerankedAt ?? 0) - (b.status.rerankedAt ?? 0),
+    );
+    for (const { feed, status } of candidates) {
+      const wait =
+        Math.max(status.rerankedAt ?? -Infinity, recentReranks[0]) +
+        rerankIntervalMs -
+        now;
       if (wait > 0) {
         retry = Math.min(retry, wait);
         continue;
       }
+      recentReranks[0] = recentReranks[1];
+      recentReranks[1] = now;
       status.rerankedAt = now;
       void parts.ingestion.pollFeed(feed, state._generation);
     }
@@ -420,7 +437,7 @@ export function createViewport({ state, services, parts, source }) {
       }
     }
     if (!overview && parts.activity?.automatic)
-      rerankClippedFeeds(center, altitude);
+      rerankClippedFeeds(center, altitude, desired);
     parts.ingestion.sweepAgedVehicles(Date.now());
     parts.rendering.syncRenderHold();
     governorRequestRender('transit-proximity');
