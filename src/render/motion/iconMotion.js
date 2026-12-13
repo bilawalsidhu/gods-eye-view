@@ -34,13 +34,13 @@ export const LERP_STEP_MS = 1;
 
 const DEG = Math.PI / 180;
 
-/** A lerp's elapsed fraction at `t`, 0..1. */
+/** A lerp's elapsed fraction at `t`, 0..1 (as `motionPositionAt` writes it out). */
 function lerpFraction(segment, t) {
   const span = Math.max(segment.t1 - segment.t0, LERP_STEP_MS);
   return Math.min(1, Math.max(0, (t - segment.t0) / span));
 }
 
-/** An arc's elapsed seconds at `t`, clamped to `[minDtS, maxDtS]`. */
+/** An arc's elapsed seconds at `t`, clamped to `[minDtS, maxDtS]` (as `motionPositionAt` writes it out). */
 function arcSeconds(segment, t) {
   return Math.min(
     segment.maxDtS,
@@ -48,14 +48,10 @@ function arcSeconds(segment, t) {
   );
 }
 
-/** An arc's turn rate, rad/s: 0 under the straight threshold. */
+/** An arc's turn rate, rad/s: 0 under the straight threshold (as `motionPositionAt` writes it out). */
 function arcOmega(segment) {
   const omega = (segment.turnRateDps || 0) * DEG;
   return Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S ? 0 : omega;
-}
-
-function sinc(x) {
-  return Math.abs(x) < 1e-4 ? 1 - (x * x) / 6 : Math.sin(x) / x;
 }
 
 /**
@@ -109,6 +105,8 @@ export function motionPositionAt(segment, pos, clock, result) {
     // equalsEpsilon) is written out here, in their order of operations: a
     // number passed to or returned from a call the optimizer does not inline
     // is boxed into a new heap number, and this is read per icon per frame.
+    // A change to the helpers (which the course functions use) is made here
+    // too.
     case 'lerp': {
       const t0 = segment.t0;
       const span = Math.max(segment.t1 - t0, LERP_STEP_MS);
