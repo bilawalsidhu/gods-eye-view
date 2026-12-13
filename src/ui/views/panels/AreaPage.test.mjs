@@ -686,7 +686,7 @@ test("a host's section sits after Run a workflow here, with the area, until the 
   assert.equal(host.textContent, 'Watch this area');
   assert.equal(calls.length, 1);
   const [{ element, area, signal }] = calls;
-  assert.equal(element, host);
+  assert.ok(element.parentElement === host, 'it draws into its own element inside the host');
   assert.deepEqual(area, {
     id: 'drawn:anno-2',
     source: 'drawn',

@@ -219,9 +219,9 @@ watch(
 onBeforeUnmount(() => display.act('highlightGeoImportFeature', null));
 
 // An application's own section for this area (areas.setPageSection), drawn
-// into its element after Run a workflow here. It is called again when the
-// page moves to another area or its outline changes, and its signal aborts
-// when that happens or the page goes.
+// after Run a workflow here. It is called again, on a fresh element, only
+// when what it gets changes (the area, its title or its outline); its signal
+// aborts when that happens or the page goes.
 const { pageSection } = storeToRefs(areas);
 const sectionHost = ref(null);
 let sectionController = null;
@@ -230,11 +230,21 @@ function stopSection() {
   sectionController = null;
 }
 watch(
-  () => [sectionHost.value, pageSection.value, props.areaId, geojson.value],
-  ([element, section]) => {
+  [
+    sectionHost,
+    pageSection,
+    () => props.areaId,
+    () => area.value?.source,
+    title,
+    () => JSON.stringify(geojson.value?.geometry ?? null),
+  ],
+  ([host, section]) => {
     stopSection();
-    if (!element || !section || !area.value) return;
-    element.replaceChildren();
+    if (!host || !section || !area.value) return;
+    // Nothing a previous call left (a shadow root, attributes, listeners)
+    // reaches the next one.
+    const element = document.createElement('div');
+    host.replaceChildren(element);
     sectionController = new AbortController();
     try {
       section({

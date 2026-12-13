@@ -3,6 +3,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
@@ -342,4 +343,15 @@ test("a host's attention shows as a dot on the Areas tab, said in its name", asy
   await settle();
   assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
   assert.equal(f.$('#context-tab-areas').getAttribute('aria-label'), null);
+});
+
+test('the Areas dot stays visible in a forced-colours (contrast) theme', () => {
+  const css = readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(forced-colors: active\)\s*\{[^}]*\.context-tab__dot\s*\{[^}]*background:\s*CanvasText/,
+  );
 });

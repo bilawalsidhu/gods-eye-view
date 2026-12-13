@@ -5329,6 +5329,11 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   border-radius: 50%;
   background: #ffb800;
 }
+@media (forced-colors: active) {
+  .context-tab__dot {
+    background: CanvasText;
+  }
+}
 
 .context-pin-tabs__strip.is-clipped {
   mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);

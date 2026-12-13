@@ -1011,9 +1011,9 @@ page draws an empty element after Run a workflow here (and its workflow
 menu), before the drawn shape's controls and What's inside, and calls it
 with `area` as `{ id, source, title, geometry }` (`source` `drawn` or
 `import`; `geometry` the area's GeoJSON geometry, or null for a shape across
-±180°). It is called again when the page moves to another area or the
-area's outline changes; `signal` aborts at that point and when the page
-goes. The returned `areas.setAttention(on)` shows a small dot on the Areas
+±180°). It is called again, on a fresh element, only when what it gets
+changes (another area, a new title or outline); `signal` aborts at that
+point and when the page goes. The returned `areas.setAttention(on)` shows a small dot on the Areas
 tab ("something new here") until the application clears it; the tab's
 accessible name then ends ", with something new". The standalone shell
 passes no section, so the page and tab look as before.
