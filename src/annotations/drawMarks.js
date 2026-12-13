@@ -27,7 +27,7 @@ export const DRAW_COLOR_NAMES = Object.freeze({
 const SHAPE_NAMES = Object.freeze({
   area: msg('Area'),
   route: msg('Line'),
-  pin: msg('Pin'),
+  pin: msg('Point'),
 });
 
 // A new shape's name: its kind and a number.
@@ -165,6 +165,47 @@ function pinSpot(mark) {
   return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lat) <= 90
     ? { lon: wrapLon(lon), lat }
     : null;
+}
+
+/** Every level of a GeoJSON value frozen: Vue leaves a frozen object unwatched. */
+const frozen = (value) => {
+  if (Array.isArray(value)) value.forEach(frozen);
+  else if (value && typeof value === 'object')
+    Object.values(value).forEach(frozen);
+  return Object.freeze(value);
+};
+
+/**
+ * A drawn shape as GeoJSON for its row (Areas' Copy): a pin's `Point`, else
+ * drawMarkGeometry's; null for a shape across ±180° or with no outline.
+ */
+export function drawMarkGeoJson(mark) {
+  if (mark?.type === 'pin') {
+    const spot = pinSpot(mark);
+    return spot
+      ? frozen({ type: 'Point', coordinates: [spot.lon, spot.lat] })
+      : null;
+  }
+  const geometry = drawMarkGeometry(mark);
+  return geometry ? frozen(geometry) : null;
+}
+
+/** Whether a drawn area or line has no geometry because it crosses ±180°. */
+function crossesDateLine(mark) {
+  if (mark?.type !== 'area' && mark?.type !== 'route') return false;
+  const sequences =
+    mark.type === 'route'
+      ? [mark.path]
+      : Array.isArray(mark.polygons) && mark.polygons.length
+        ? mark.polygons.flat()
+        : [mark.ring];
+  return sequences.some((points) => {
+    const pairs = finitePairs(points);
+    return (
+      !pairs.some(([, lat]) => Math.abs(lat) > 90) &&
+      crossesAntimeridian(pairs.map(([lon, lat]) => [wrapLon(lon), lat]))
+    );
+  });
 }
 
 /**
@@ -426,9 +467,11 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       const title = mark.name || fallback;
       const visible = !mark.hidden;
       const offered = drawMarkActionsFor(mark, actions).actions;
+      const geometry = drawMarkGeoJson(mark);
       return {
         id: mark.id,
         kind: DRAWN_KIND[mark.type] || 'point',
+        drawnAs: mark.drawnAs ?? null,
         title,
         name: mark.name || '',
         placeholder: fallback,
@@ -436,6 +479,9 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
         hidden: !visible,
         measure: drawMarkMeasure(mark),
         summary: drawMarkSummary(mark),
+        // The shape itself, for Copy; why it has none when it crosses ±180°.
+        geometry,
+        crossesDateLine: !geometry && crossesDateLine(mark),
         busy: notes.get(mark.id)?.busy === true,
         note: offered.length ? notes.get(mark.id)?.text || '' : '',
         actions: offered.map((action) => ({

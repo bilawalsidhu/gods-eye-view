@@ -554,7 +554,7 @@ test('a buffered run sets the buffered box, with no padding on top', async (t) =
   close(box.north, 52.0 + dLat, 'north');
 });
 
-test('a pin buffered by less than its own 10 km box keeps the pin box; a wider buffer takes the disc', async (t) => {
+test('a pin buffered by less than its own 15 km box keeps the pin box; a wider buffer takes the disc', async (t) => {
   const pin = {
     kind: 'aoi',
     geometry: 'point',

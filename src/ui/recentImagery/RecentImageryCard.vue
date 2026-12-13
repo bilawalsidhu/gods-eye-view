@@ -8,6 +8,8 @@ import UiButton from '../kit/UiButton.vue';
 // listener.
 defineProps({
   card: { type: Object, required: true },
+  /** Days as a list: a row has room for full names and for '· on the map'. */
+  list: Boolean,
 });
 </script>
 
@@ -45,8 +47,15 @@ defineProps({
           :title="card.start || undefined"
           >{{ t('START HERE') }}</span
         ></span
-      ><span class="ri-card-date">{{ card.date }}</span
-      ><span class="ri-card-sensor">{{ card.sensor }}</span
+      ><span class="ri-card-date">{{
+        list && card.onMap
+          ? t('{day} · on the map', { day: card.date })
+          : card.date
+      }}</span
+      ><span
+        class="ri-card-sensor"
+        :title="list ? undefined : card.sensorFull"
+        >{{ list ? card.sensorFull : card.sensor }}</span
       ><span class="ri-card-cloud">{{ card.cloud }}</span
       ><span
         class="ri-card-cloudpct"

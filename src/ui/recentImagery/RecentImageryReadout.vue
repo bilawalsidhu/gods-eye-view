@@ -80,6 +80,14 @@ const daysLabel = computed(() =>
     ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
     : t('Days'),
 );
+// The page of days, after the count: '1–6' when every picture is its own
+// day, '1–6 of 15' when two satellites share a day and the totals differ.
+function pageWords({ from, to, total }) {
+  const words = { from: formatNumber(from), to: formatNumber(to) };
+  return total === props.view.strip.days
+    ? t('{from}–{to}', words)
+    : t('{from}–{to} of {total}', { ...words, total: formatNumber(total) });
+}
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,
@@ -152,7 +160,8 @@ const modeOptions = computed(() =>
       :row-button="false"
       :page-size="6"
       :hide-head="view.inRun"
-      ><template #filter
+      :pager-in-filter="view.inRun"
+      ><template #filter="{ pager, turn }"
         ><p v-if="view.inRun && view.satellite" class="ri-label">{{
           t('Satellites')
         }}</p
@@ -165,21 +174,45 @@ const modeOptions = computed(() =>
           :label="t('Satellite')"
           @update:model-value="onSetSatellite"
         /><div v-if="view.inRun" class="ri-days-head"
-          ><p class="ri-label">{{ daysLabel }}</p
+          ><p class="ri-label"
+            >{{ daysLabel
+            }}<template v-if="pager.paged">
+              · <span data-list-range>{{ pageWords(pager) }}</span></template
+            ></p
           ><UiSegmented
             class="ri-day-view"
             keyboard="arrows"
             :label="t('Show days as')"
             :options="dayViewOptions"
             :model-value="dayView"
-            @update:model-value="setDayView" /></div
+            @update:model-value="setDayView" /><nav
+            v-if="pager.paged"
+            class="context-list-card__pager ri-days-pager"
+            :aria-label="t('Pages')"
+            ><UiButton
+              class="context-list-card__page-button"
+              data-list-previous
+              :label="t('Previous')"
+              :aria-disabled="String(pager.atStart)"
+              @click="turn(-1)"
+              ><UiIcon name="chevron_left" :size="null" /></UiButton
+            ><UiButton
+              class="context-list-card__page-button"
+              data-list-next
+              :label="t('Next')"
+              :aria-disabled="String(pager.atEnd)"
+              @click="turn(1)"
+              ><UiIcon
+                name="chevron_right"
+                :size="null" /></UiButton></nav></div
         ><p
           v-if="view.inRun && cloudHidden"
           class="ri-label ri-label__filtered ri-days-hidden"
           ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
           <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
         ></template
-      ><template #row="{ item }"><RecentImageryCard :card="item" /></template
+      ><template #row="{ item }"
+        ><RecentImageryCard :card="item" :list="dayView === 'list'" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
         ><UiButton

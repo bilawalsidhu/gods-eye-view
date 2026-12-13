@@ -148,7 +148,10 @@ host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
 Imaging passes and Next pass of a satellite) and returns `workflows`: `{ registry, runs, scopes, start,
-destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
+forSelected, openSetup, destroy }`. A host registers more on
+`workflows.registry`; `forSelected()` lists the workflows that fit the
+selected item and `openSetup(workflowId)` opens one's Setup on it (false
+when no item it can run on is selected or the workflow is unknown). Overlays are drawn
 on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,
 and never moving the camera on their own: Path frames the place with the

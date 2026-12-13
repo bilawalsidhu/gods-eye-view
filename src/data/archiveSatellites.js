@@ -6,11 +6,36 @@
  * Landsat as `L30`; NOAA-21 is the VIIRS daily overview.
  */
 export const ARCHIVE_SATELLITES = Object.freeze({
-  S2A: Object.freeze({ name: 'Sentinel-2A', norad: 40697, family: 's2' }),
-  S2B: Object.freeze({ name: 'Sentinel-2B', norad: 42063, family: 's2' }),
-  S2C: Object.freeze({ name: 'Sentinel-2C', norad: 60989, family: 's2' }),
-  L8: Object.freeze({ name: 'Landsat 8', norad: 39084, family: 'landsat' }),
-  L9: Object.freeze({ name: 'Landsat 9', norad: 49260, family: 'landsat' }),
+  S2A: Object.freeze({
+    name: 'Sentinel-2A',
+    short: 'S-2A',
+    norad: 40697,
+    family: 's2',
+  }),
+  S2B: Object.freeze({
+    name: 'Sentinel-2B',
+    short: 'S-2B',
+    norad: 42063,
+    family: 's2',
+  }),
+  S2C: Object.freeze({
+    name: 'Sentinel-2C',
+    short: 'S-2C',
+    norad: 60989,
+    family: 's2',
+  }),
+  L8: Object.freeze({
+    name: 'Landsat 8',
+    short: 'L8',
+    norad: 39084,
+    family: 'landsat',
+  }),
+  L9: Object.freeze({
+    name: 'Landsat 9',
+    short: 'L9',
+    norad: 49260,
+    family: 'landsat',
+  }),
   N21: Object.freeze({ name: 'NOAA-21', norad: 54234, family: 'viirs' }),
 });
 

@@ -580,6 +580,12 @@
   height: 2.2rem;
 }
 
+/* The lead button alone keeps the actions' layout; beside "Back to the run"
+   (a card a pass's Open showed) the two share a row. */
+#entity-card .entity-card__lead-slot {
+  display: contents;
+}
+
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
   .entity-card__tiles--strip,
 .cctv-cal-grid {
@@ -1689,11 +1695,19 @@
   background: rgba(255, 255, 255, 0.06);
 }
 /* One glyph size in every 30px button, as Setup's shapes. */
-:is(.areas-panel__icon-button, .areas-group__action, .areas-group__fold)
+:is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .area-page__icon-button,
+    .areas-group__action,
+    .areas-group__fold
+  )
   .material-symbols-outlined {
   font-size: 1.05rem;
 }
 .areas-panel__icon-button,
+.workflow-runs__icon-button,
+.area-page__icon-button,
 .areas-group__action {
   display: inline-flex;
   flex: none;
@@ -1733,7 +1747,8 @@
 .areas-panel__confirm > .areas-group__ask {
   flex: 1 1 100%;
 }
-:is(.areas-panel__selecting, .areas-panel__confirm) > .ui-button--action {
+:is(.areas-panel__selecting, .areas-panel__confirm)
+  > .ui-button--action:not(.areas-panel__icon-button) {
   flex: 1 1 0;
   justify-content: center;
 }
@@ -1874,8 +1889,75 @@
 .areas-row--hidden .areas-row {
   opacity: 0.5;
 }
+/* A row's ⋮ (move to a group) shows on hover or focus, and its moves wrap
+   under the row. */
+.areas-rows__item {
+  flex-wrap: wrap;
+}
+.view-context__block-rows .areas-rows__item > .areas-row {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.view-context__block-rows .areas-rows__item > .areas-row__more {
+  flex: none;
+  width: 1.9rem;
+  padding: 0;
+}
+.areas-row__more {
+  opacity: 0;
+}
+.areas-rows__item:hover .areas-row__more,
+.areas-row__more:focus-visible,
+.areas-row__more[aria-expanded='true'] {
+  opacity: 1;
+}
+.areas-row__menu {
+  flex: 1 1 100%;
+  padding-bottom: 4px;
+}
+/* A new group's name, typed where its title goes. */
+.areas-group__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.9rem;
+  padding: 0 6px;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  outline: 0;
+}
+.areas-group__name:focus-visible {
+  border-color: #36dcff;
+}
+/* A finger needs the ⋮ 44px wide; these beat the list's narrow width above. */
+@media (pointer: coarse) {
+  .areas-row__more {
+    opacity: 1;
+  }
+  .view-context__block-rows .areas-rows__item > .areas-row__more {
+    width: 44px;
+    min-inline-size: 44px;
+  }
+}
+body.mobile-shell .areas-row__more {
+  opacity: 1;
+}
+body.mobile-shell
+  .view-context__block-rows
+  .areas-rows__item
+  > .areas-row__more {
+  width: 44px;
+  min-inline-size: 44px;
+}
 @media (pointer: coarse) {
   .areas-panel__icon-button,
+  .workflow-runs__icon-button,
+  .area-page__icon-button,
   .areas-group__action {
     width: 44px;
     height: 44px;
@@ -1889,7 +1971,13 @@
     min-height: 44px;
   }
 }
-body.mobile-shell :is(.areas-panel__icon-button, .areas-group__action) {
+body.mobile-shell
+  :is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .area-page__icon-button,
+    .areas-group__action
+  ) {
   width: 44px;
   height: 44px;
 }
@@ -1908,8 +1996,28 @@ body.mobile-shell .areas-tick {
   flex-direction: column;
   gap: 0.45rem;
 }
-.area-page__back {
-  align-self: flex-start;
+/* A drawn shape's name row: colour, name, then Rename, Hide and Remove. */
+.area-page__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.area-page__title-row > .area-page__title,
+.area-page__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.area-page__rename {
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
 }
 .area-page__title {
   margin: 0;
@@ -1926,13 +2034,119 @@ body.mobile-shell .areas-tick {
   color: rgba(225, 236, 242, 0.72);
   font-size: 0.7rem;
 }
-.area-page__actions {
+/* Its colour before what it is, as the list's rows show it. */
+.area-page__color {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+}
+/* Run a workflow here leads, full width, with Inspect's lead look; its menu
+   opens under it; Zoom, Hide and Copy share the row under that, as
+   Inspect's Fly to row does. Every button on the page is 30px tall, as the
+   name row's icons. */
+.area-page__lead {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+.area-page__run-row {
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
+.area-page .entity-card__action.area-page__run-menu {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+}
+.area-page .entity-card__action-row .entity-card__action,
+.area-page .drawn-shape-controls .drawn-shape-controls__action {
+  height: 30px;
+}
+/* The caret turns over while the menu shows. */
+.area-page__run-menu[aria-expanded='true'] .area-page__caret {
+  transform: rotate(180deg);
+}
+.area-page__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.area-page .area-page__menu-item {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding-inline: 10px;
+}
+/* What's inside now: a head with how many layers are on, then a row per
+   layer: its name, a bar against the largest count, and the count. */
+.area-inside {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 0.3rem;
+}
+.area-inside__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.area-inside__head > .drawn-shape-workflows__head {
+  margin: 0;
+}
+.area-inside__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-inside__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.74rem;
+}
+.area-inside__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__bar {
+  height: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+}
+.area-inside__fill {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.area-inside__count {
+  min-width: 2ch;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
 .area-page__run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1944,6 +2158,59 @@ body.mobile-shell .areas-tick {
   gap: 8px;
   width: 100%;
   text-align: start;
+}
+/* A run in Runs here is a framed card: its workflow's icon, its name over
+   its result, Live while it holds the map, and an arrow to open it. */
+.area-page .area-page__run-card {
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: rgba(54, 220, 255, 0.04);
+  border: 1px solid rgba(54, 220, 255, 0.28);
+  border-radius: 8px;
+}
+.area-page .area-page__run-card:hover,
+.area-page .area-page__run-card:focus-visible {
+  background: rgba(54, 220, 255, 0.09);
+  border-color: rgba(54, 220, 255, 0.5);
+}
+.area-page__run-icon {
+  flex: none;
+  color: #36dcff;
+  font-size: 1.15rem;
+}
+.area-page__run-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.area-page__run-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-result {
+  overflow: hidden;
+  color: rgba(225, 236, 242, 0.62);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-card .workflow-runs__live {
+  flex: none;
+  margin-inline-end: 0;
+  align-self: flex-start;
+}
+.area-page__run-arrow {
+  flex: none;
+  color: rgba(225, 236, 242, 0.55);
+  font-size: 1rem;
 }
 
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its
@@ -2040,8 +2307,12 @@ body.mobile-shell .areas-tick {
   margin-inline-end: 0;
 }
 
-/* "‹ All runs": back to the list, in words, as Context's section labels. */
-.run-detail__back {
+/* "All runs" and "All areas": back to the list, in words, as Context's
+   section labels, after the kit's chevron. */
+:is(.run-detail__back, .area-page__back) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   align-self: flex-start;
   padding: 2px 0;
   border: 0;
@@ -2053,8 +2324,11 @@ body.mobile-shell .areas-tick {
   text-transform: uppercase;
   cursor: pointer;
 }
-.run-detail__back:hover,
-.run-detail__back:focus-visible {
+:is(.run-detail__back, .area-page__back) .material-symbols-outlined {
+  font-size: 12px;
+}
+:is(.run-detail__back, .area-page__back):hover,
+:is(.run-detail__back, .area-page__back):focus-visible {
   color: var(--accent);
 }
 
@@ -2293,7 +2567,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: var(--text-primary);
   font-size: 0.68rem;
 }
-:is(.workflow-runs__selecting, .workflow-runs__confirm) > .ui-button--action {
+:is(.workflow-runs__selecting, .workflow-runs__confirm)
+  > .ui-button--action:not(.workflow-runs__icon-button) {
   flex: 1 1 0;
   justify-content: center;
 }
@@ -2533,6 +2808,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 .run-passes__scale span {
   position: absolute;
   top: 0;
+  white-space: nowrap;
 }
 
 .run-passes__scale span:nth-child(1) {
@@ -2547,6 +2823,16 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 
 .run-passes__scale span:nth-child(3) {
   inset-inline-end: 0;
+}
+
+/* "now" on the now line, which runs from the inline start: physical, so
+   mirrored in a right-to-left page. */
+.run-passes__scale span.run-passes__scale-now {
+  left: var(--at);
+}
+
+[dir='rtl'] .run-passes__scale span.run-passes__scale-now {
+  left: calc(100% - var(--at));
 }
 
 /* Every row on one grid (subgrid all the way down), so the time, peak and
@@ -2675,6 +2961,156 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   grid-column: 1 / -1;
   margin: 0.2rem 0 0;
   color: rgba(236, 244, 248, 0.8);
+}
+
+/* The section's line: its label, and Group by at its end. */
+.run-passes__section-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.run-passes__section-head .run-passes__section-label {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__group-by {
+  position: relative;
+  flex: none;
+}
+
+/* Group by: a small pill in the accent, in the section line's own type. */
+.run-passes .run-passes__group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px 6px 2px 9px;
+  color: var(--gev-tool-on, #4cc9f0);
+  /* The section line's own type (.nearby-lists__head). */
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+  background: none;
+  border: 1px solid
+    color-mix(in srgb, var(--gev-tool-on, #4cc9f0) 55%, transparent);
+  border-radius: 999px;
+}
+
+.run-passes .run-passes__group-pill .ui-icon {
+  margin: -2px 0;
+  font-size: 1rem;
+}
+
+.run-passes__group-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  background: #151a1f;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.run-passes .run-passes__group-option {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 9px;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0;
+  text-align: start;
+  text-transform: none;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+}
+
+.run-passes .run-passes__group-option:hover,
+.run-passes .run-passes__group-option:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.run-passes .run-passes__group-option[aria-checked='true'] {
+  color: var(--gev-tool-on, #4cc9f0);
+  background: rgba(76, 201, 240, 0.12);
+}
+
+.run-passes .run-passes__group-option .ui-icon {
+  font-size: 0.875rem;
+}
+
+/* A group's line: its name, then how many and when its next pass comes,
+   the time in the accent; a click opens or folds its rows, which keep the
+   list's grid, not indented. */
+.run-passes .run-passes__group {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 0;
+  padding: 9px 0;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: none;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+}
+
+.run-passes__group-name {
+  min-width: 0;
+  margin-inline-end: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__group-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: #8b98a5;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.run-passes__group-meta .ui-icon {
+  font-size: 1rem;
+  color: #8b98a5;
+}
+
+.run-passes__group-when {
+  color: var(--gev-tool-on, #4cc9f0);
+}
+
+.run-passes__group-rows {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .run-passes .run-passes__name {
@@ -3398,7 +3834,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 /* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
 /* The lead action reads as on: cyan outline and text, a faint tint, no
    solid fill. */
-#entity-card .entity-card__action--primary {
+#entity-card .entity-card__action--primary,
+.area-page .entity-card__action--primary {
   width: 100%;
   height: 2.3rem;
   color: var(--gev-tool-on);
@@ -3443,7 +3880,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   height: 2.1rem;
 }
 
-#entity-card .entity-card__action--primary:hover {
+#entity-card .entity-card__action--primary:hover,
+.area-page .entity-card__action--primary:hover {
   color: #7be8ff;
   background: rgba(0, 212, 255, 0.2);
   border-color: #7be8ff;
@@ -4880,6 +5318,23 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   display: none;
 }
 
+/* A host's "something new here" on the Areas tab (areas.setAttention),
+   amber like a run's "new" badge. */
+.context-tab__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 0.35rem;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: #ffb800;
+}
+@media (forced-colors: active) {
+  .context-tab__dot {
+    background: CanvasText;
+  }
+}
+
 .context-pin-tabs__strip.is-clipped {
   mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
 }
@@ -6228,6 +6683,12 @@ button.airport-link:focus-visible {
   transform: scaleX(-1);
 }
 
+:root[dir='rtl']
+  :is(.run-detail__back, .area-page__back)
+  .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
 .entity-card__back-name {
   min-width: 0;
   overflow: hidden;
@@ -6517,7 +6978,7 @@ button.airport-link:focus-visible {
 
 /* Compare's modes under its label, with no box of their own. */
 .view-context__imagery #ri-selection {
-  grid-template-rows: auto 26px 20px 20px;
+  grid-template-rows: auto 36px 20px 20px;
   padding: 0;
   border: 0;
 }
@@ -7256,4 +7717,118 @@ button.airport-link:focus-visible {
 .layer-filters__ticks {
   grid-column: 1 / -1;
   margin: 0 4px;
+}
+
+/* ── Directions: TOOLS ▸ Directions' settings at the top of Inspect ── */
+.directions-card {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+}
+.directions-card > .view-context__label {
+  margin: 0;
+}
+.directions-card__modes {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.directions-card__mode-seg {
+  flex: 0 0 auto;
+}
+.directions-card__swap {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.directions-card__ends {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directions-card__end {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+  min-height: 1.6rem;
+}
+/* The mockup's colours: A in the accent, B in amber. */
+.directions-card__letter {
+  display: inline-grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  color: var(--bg-dark, #0b0f14);
+  background: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+.directions-card__letter[data-letter='b'] {
+  background: #ffb800;
+}
+.directions-card__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.directions-card__end:not(.is-placed) .directions-card__name {
+  color: rgba(199, 214, 222, 0.7);
+}
+.directions-card__end .ui-button--action.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.directions-card__hint,
+.directions-card__status {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04rem;
+  line-height: 1.4;
+}
+.directions-card__status.is-error {
+  color: #ff6b6b;
+}
+.directions-card__summary {
+  margin: 0.1rem 0 0;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+.directions-card__steps {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: rgba(199, 214, 222, 0.8);
+  font-size: 0.72rem;
+}
+.directions-card__step {
+  padding: 0.05rem 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.directions-card__step:hover,
+.directions-card__steps .is-active .directions-card__step {
+  color: var(--accent);
+}
+.directions-card__step.is-note {
+  cursor: default;
+  color: rgba(199, 214, 222, 0.55);
+}
+.directions-card__actions {
+  display: flex;
+  gap: 0.4rem;
 }

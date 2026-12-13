@@ -74,6 +74,25 @@ try {
     JSON.stringify(surface),
   );
 
+  // Draw's colours pop out of its colour circle, shown while Draw is on.
+  await page.evaluate(() => {
+    const panel = document.getElementById('utilities-panel');
+    if (panel?.classList.contains('collapsed'))
+      document
+        .querySelector(
+          '.panel-collapse-btn[data-collapse-target="utilities-panel"]',
+        )
+        ?.click();
+  });
+  await page.waitForSelector('#draw-toggle', { visible: true });
+  await page.click('#draw-toggle');
+  const drawCircle = '[data-control="draw-color"]';
+  await page.waitForSelector(drawCircle, { visible: true, timeout: 10000 });
+  await page.click(drawCircle);
+  await page.waitForSelector('#draw-colors [role="radio"]', {
+    visible: true,
+    timeout: 5000,
+  });
   const swatches = await page.evaluate(() => {
     const group = document.getElementById('draw-colors');
     const chips = [...(group?.querySelectorAll('[role="radio"]') || [])];
@@ -98,6 +117,24 @@ try {
       swatches.checked === 1,
     JSON.stringify(swatches),
   );
+  await page.click('#draw-colors [data-color="cyan"]');
+  check(
+    "choosing a colour closes Draw's colour circle, and the circle takes it",
+    await page
+      .waitForFunction(
+        (circle) =>
+          !document.getElementById('draw-colors') &&
+          document.querySelector(circle)?.dataset.color === 'cyan',
+        { timeout: 5000 },
+        drawCircle,
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  // Draw off again, as the checks below expect.
+  await page.click('#draw-toggle');
 
   await page.evaluate(() =>
     document.getElementById('models3d-mode-all').click(),

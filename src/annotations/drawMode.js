@@ -42,7 +42,7 @@ export const MIN_VERTICES = Object.freeze({
   pin: 1,
 });
 /** The shapes that finish as an area. */
-const AREA_SHAPES = new Set(['area', 'rect', 'free']);
+export const AREA_SHAPES = new Set(['area', 'rect', 'free']);
 /** Samples a freehand stroke keeps before it is thinned at finish. */
 export const MAX_FREEHAND_SAMPLES = 4096;
 /** Chaikin passes that round a freehand outline's corners. */
@@ -394,6 +394,8 @@ export function finishSpec(session, { label = '', color = 'primary' } = {}) {
       ring: closeRing(pts),
       label: text || null,
       color,
+      // How it was drawn (area, rect, free), for the words that name it.
+      drawnAs: session.shape,
     };
   }
   if (session.shape === 'line') {
@@ -445,8 +447,8 @@ export function drawHint(session) {
   }
   if (session.shape === 'pin')
     return n
-      ? t('Enter to place the pin, Esc to cancel.')
-      : t('Click where the pin goes.');
+      ? t('Enter to place the point, Esc to cancel.')
+      : t('Click where the point goes.');
   const need = MIN_VERTICES[session.shape] - n;
   if (need > 0)
     return tn(need, 'Click {count} more point.', 'Click {count} more points.');

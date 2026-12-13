@@ -244,6 +244,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -602,6 +603,7 @@
     "CCTV",
     "CHAT",
     "COMMERCIAL",
+    "Constellation",
     "CONTACT",
     "CONTACTS · 250 KM",
     "CRS {value}°",
@@ -647,6 +649,7 @@
     "HDG {value}°",
     "Hip-Hop",
     "House",
+    "Hyperspectral",
     "ICAO24",
     "IMAGE",
     "Image",
@@ -678,6 +681,7 @@
     "Minutes",
     "Mode",
     "Monorail",
+    "Multispectral",
     "NAV",
     "NE",
     "NNE",
@@ -722,6 +726,7 @@
     "RADAR · {units}",
     "RADIO",
     "REC",
+    "rectangle",
     "REPTILE · {name}",
     "ROUTE",
     "Radio",
@@ -864,7 +869,8 @@
     "▲ {frp} MW",
     "Point",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "point"
   ],
   "it": [
     "1 min/s",
@@ -1082,6 +1088,7 @@
     "voice area|Area",
     "voice|OFF",
     "{count} MSGS",
+    "{count} areas",
     "{count} datasets",
     "{count} feeds live",
     "{count} scenes",
@@ -1663,6 +1670,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -1744,7 +1752,8 @@
     "Polygon",
     "{name} + {km} km",
     "{name} − {km} km",
-    "Max {height} m"
+    "Max {height} m",
+    "polygon"
   ],
   "uk": [
     "1900–1945",
