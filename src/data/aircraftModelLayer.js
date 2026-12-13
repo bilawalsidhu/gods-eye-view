@@ -229,10 +229,14 @@ export function createAircraftModels({
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
-      // Written into two kept points: read once, nothing allocated an icon.
+      // Where it will be first: an icon whose move ends out of view is not
+      // counted (screenSpeed.sees), so where it is now is worked out only for
+      // those in view. Written into two kept points, nothing allocated.
+      const to = icons.position(id, t + spanMs, paceTo);
+      if (!screenSpeed.sees(to)) continue;
       screenSpeed.add(
         icons.position(id, t, paceFrom),
-        icons.position(id, t + spanMs, paceTo),
+        to,
         PACE_SPAN_MS / spanMs,
       );
     }

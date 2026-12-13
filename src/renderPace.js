@@ -314,6 +314,20 @@ export function createScreenSpeed() {
      * times less time than the moves `pxPerSec` is asked for: a mark whose
      * drawn path ends sooner is read over what is left of it.
      */
+    /**
+     * Whether a move ending at `to` (ECEF metres) is in the view `add` reads:
+     * `add` counts no move that ends outside it. A reader can ask this first
+     * and work out where the mark starts only for those in view.
+     */
+    sees(to) {
+      if (!eye || !to) return false;
+      const dx = to.x - eye.x;
+      const dy = to.y - eye.y;
+      const dz = to.z - eye.z;
+      const range2 = dx * dx + dy * dy + dz * dz;
+      const along = dx * dir.x + dy * dir.y + dz * dir.z;
+      return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+    },
     add(from, to, scale = 1) {
       if (!eye || !from || !to) return;
       const dx = to.x - eye.x;
