@@ -3902,6 +3902,7 @@ export function createGevActionRunner({
       return runWorkflowAction(workflows, args, {
         placeSearch,
         signal: runOptions.signal,
+        origin: runOptions.textChat === true ? 'chat' : 'voice',
       });
 
     if (name === 'control_cctv') {

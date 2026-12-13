@@ -1,4 +1,6 @@
 /** Portable retained report-time playback. No scene or scheduling ownership. */
+import { hypot2 } from '../geo/vector.js';
+
 export const FIX_BYTES = 48;
 export const FIX_FLAGS = Object.freeze({
   VEHICLE_TIME: 1,
@@ -193,7 +195,7 @@ function validFix(fix) {
 }
 function distance(a, b) {
   const lon = ((b.lon - a.lon + 540) % 360) - 180;
-  return Math.hypot(
+  return hypot2(
     (b.lat - a.lat) * 111320,
     lon * 111320 * Math.cos((a.lat * Math.PI) / 180),
   );

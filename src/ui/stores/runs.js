@@ -14,17 +14,18 @@ import { useDisplayStore } from './display.js';
 export const GIVEN_PLACE_KEY = 'given';
 
 /**
- * The Draw shapes New area offers, in Draw's order, with Draw's own
- * pictograms and names (DrawSettings.vue) and the geometry each finishes as.
+ * The Draw shapes New area offers, Box first (it starts at once), with
+ * Draw's own pictograms and names (DrawSettings.vue) and the geometry each
+ * finishes as.
  */
 const shapeOf = (shape, geometry, icon, label) =>
   Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
+  shapeOf('rect', 'polygon', 'crop_square', msg('Box')),
   shapeOf('area', 'polygon', 'pentagon', msg('Area')),
-  shapeOf('rect', 'polygon', 'crop_square', msg('Rectangle')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
-  shapeOf('pin', 'point', 'location_on', msg('Pin')),
+  shapeOf('pin', 'point', 'location_on', msg('Point')),
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';
@@ -41,6 +42,19 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const selectedRunId = ref(null);
   /** Bumped when something asks Context to come forward on Runs. */
   const revealRevision = ref(0);
+  /**
+   * The item a pass's Open showed in Inspect and the run it came from,
+   * `{runId, layerId, id}`, so that item's card can lead back; else null.
+   */
+  const openedFrom = shallowRef(null);
+  // The latest pass Open, so an older one's late answer is ignored.
+  let openCount = 0;
+  /**
+   * What each run's pass list shows, by run, kept while Context shows
+   * something else (a pass's Open): the picked pass, Group by, the open
+   * groups, and how many rows each part shows. Dropped with its run.
+   */
+  const listViews = new Map();
   /**
    * Where a run can start, as TOOLS ▸ Workflows lists it: `[{key, label}]`,
    * best first, republished by the app as the selection, the drawn shapes
@@ -64,6 +78,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const givenPlace = shallowRef(null);
   /** The run Setup edits (its Run takes that run's place), or null. */
   const editingRunId = ref(null);
+  /**
+   * The open Setup's Buffer, kept while its panel is away (another Context
+   * tab): `{place, km}`, `place` being Setup's own key for the place.
+   */
+  const setupBuffer = shallowRef(null);
   /**
    * New area while Draw takes its one shape: `{workflowId, shape}`, or null.
    */
@@ -99,6 +118,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
         runs.value = list;
         if (!list.some((run) => run.runId === selectedRunId.value))
           selectedRunId.value = null;
+        for (const runId of listViews.keys())
+          if (!list.some((run) => run.runId === runId)) listViews.delete(runId);
       }),
       host.registry.subscribe((list) => {
         workflows.value = list;
@@ -108,11 +129,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
     ];
   }
 
-  const optionOf = ({ key, label, detail, markId }) => ({
+  // `geometry`: an area's, line's or point's, so Setup knows whether a
+  // buffer fits; `bufferKm`: the buffer the place comes with (a run's own,
+  // on Edit), or null.
+  const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
     detail: detail || '',
     markId: markId ?? null,
+    geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
+    bufferKm: Number.isFinite(bufferKm) ? bufferKm : null,
   });
 
   /** Replace the listed places a run can start from, when they changed. */
@@ -128,7 +154,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId'].every(
+        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
           (field) => option[field] === scopeOptions.value[i][field],
         ),
       );
@@ -151,7 +177,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * Show a workflow's Setup in Context ▸ Runs. `params` (a run's, to set it
    * up again) replace its settings; `scopeKey` picks where it runs, or
    * `markId` the drawn shape it runs on, or `place` (`{label, scope,
-   * detail?}`, a scope the app does not list) is added first and picked.
+   * detail?, bufferKm?}`, a scope the app does not list, with the buffer it
+   * starts with) is added first and picked.
    * Opened again on the workflow it shows, Setup keeps the place it was
    * given until it closes. `editRunId`: the run this Setup edits; its Run
    * replaces that run.
@@ -179,6 +206,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
             label: place.label,
             detail: place.detail || '',
             scope: place.scope,
+            bufferKm: place.bufferKm,
           }
         : null;
     if (given || workflowId !== setupWorkflowId.value) {
@@ -194,6 +222,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    setupBuffer.value = null;
     editingRunId.value =
       typeof editRunId === 'string' && editRunId ? editRunId : null;
     setupWorkflowId.value = workflowId;
@@ -204,6 +233,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function closeSetup() {
     cancelDrawing();
     setupWorkflowId.value = null;
+    setupBuffer.value = null;
     editingRunId.value = null;
     justDrawnMarkId.value = null;
     if (givenPlace.value) {
@@ -264,9 +294,24 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return null;
   }
 
-  /** New area's colour, from Draw's swatches (Draw ignores any other). */
+  /**
+   * Draw the waiting New area as another `shape` instead: Draw switches and
+   * keeps waiting for the one shape.
+   */
+  function switchDrawingShape(shape) {
+    if (!drawing.value || drawing.value.shape === shape) return;
+    drawing.value = { ...drawing.value, shape };
+    display.act('setDrawShape', shape);
+  }
+
+  /**
+   * New area's colour, from Draw's swatches (Draw ignores any other); a
+   * shape being drawn takes it too.
+   */
   function setNewAreaColor(color) {
-    if (typeof color === 'string' && color) pickedColor.value = color;
+    if (typeof color !== 'string' || !color) return;
+    pickedColor.value = color;
+    if (drawing.value) display.act('setDrawColor', color);
   }
 
   /** Stop a New area that waits for its shape: Draw switches off. */
@@ -275,11 +320,6 @@ export const useRunsStore = defineStore('gev-runs', () => {
     drawing.value = null;
     drawSeq += 1;
     if (display.draw?.active) display.act('toggleDraw');
-  }
-
-  /** Every place a run can start from now, with its scope (Areas' Copy). */
-  function placeScopes() {
-    return host?.scopes?.() ?? [];
   }
 
   /** The workflows that can run on drawn shape `markId`, as it is now. */
@@ -350,6 +390,21 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function startOn(workflowId, scopeKey, params = {}) {
     const option = host?.scopes?.().find((entry) => entry.key === scopeKey);
     return option ? startWith(workflowId, option.scope, params) : null;
+  }
+
+  /**
+   * Setup on the place listed under `scopeKey` now, nothing run until Run;
+   * null without the workflow or that place. Setup lists the places as they
+   * are now, and a New area still waiting for its shape ends.
+   */
+  function openSetupOn(workflowId, scopeKey) {
+    const places = host?.scopes?.() ?? [];
+    if (!workflows.value.some((item) => item.workflowId === workflowId))
+      return null;
+    if (!places.some((entry) => entry.key === scopeKey)) return null;
+    cancelDrawing();
+    publishScopes(places);
+    return openSetup(workflowId, { scopeKey }) || null;
   }
 
   /** Show a run's detail; a live one off the map takes it again. */
@@ -440,7 +495,12 @@ export const useRunsStore = defineStore('gev-runs', () => {
       workflowId;
     return openSetup(workflowId, {
       params: resolvedInput.params,
-      place: { label: name, scope: resolvedInput.scope },
+      place: {
+        label: name,
+        scope: resolvedInput.scope,
+        // A run with no buffer had none: Edit keeps it so, even for a pin.
+        bufferKm: resolvedInput.params?.buffer_km ?? 0,
+      },
       editRunId: runId,
     });
   }
@@ -465,10 +525,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
     drawing,
     justDrawnMarkId,
     settings,
+    setupBuffer,
+    keepSetupBuffer: (place, km) => {
+      setupBuffer.value = { place, km };
+    },
     newAreaShapes,
     newAreaColor,
     setNewAreaColor,
     drawNewArea,
+    switchDrawingShape,
     cancelDrawing,
     clearAll,
     runAgain,
@@ -484,11 +549,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     startWith,
     startOn,
+    openSetupOn,
     settingsOf,
     openSetup,
     closeSetup,
     workflowsForMark,
-    placeScopes,
     workflowsForScope,
     /** Open a workflow's Setup, or close it when it is the one showing. */
     toggleSetup: (workflowId) =>
@@ -539,8 +604,66 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     /** Fly the camera to `{lat, lon}`, from `rangeM` when given. */
     flyTo: (at) => host?.flyTo?.(at),
-    /** Open an evidence item: `{layerId, id}`. */
-    open: (target) => host?.open?.(target),
+    /**
+     * Open an evidence item: `{layerId, id}`. Given the run it is listed in
+     * (a pass's Open), Context turns to Inspect, where the item's card leads
+     * back to that run, once the host has followed it: one it could not
+     * (`{ok: false}`, say with its layer off) keeps the run on screen, as
+     * does a later Open or another run's detail meanwhile. Then resolves to
+     * whether Context turned.
+     */
+    open: (target, runId = null) => {
+      const result = host?.open?.(target);
+      if (!runId || !target) return result;
+      const count = (openCount += 1);
+      return Promise.resolve(result).then(
+        (outcome) => {
+          if (
+            outcome?.ok === false ||
+            count !== openCount ||
+            selectedRunId.value !== runId
+          )
+            return false;
+          openedFrom.value = {
+            runId,
+            layerId: target.layerId,
+            id: String(target.id),
+          };
+          shown.value = false;
+          return true;
+        },
+        () => false,
+      );
+    },
+    /**
+     * Run `runId`'s pass list view (see listViews), made by `fresh()` the
+     * first time.
+     */
+    listView: (runId, fresh) => {
+      if (!listViews.has(runId)) listViews.set(runId, reactive(fresh()));
+      return listViews.get(runId);
+    },
+    /** The run an item's Open came from, while that run is still listed. */
+    openedFromRun: (layerId, id) => {
+      const from = openedFrom.value;
+      return from &&
+        from.layerId === layerId &&
+        from.id === String(id) &&
+        runs.value.some((run) => run.runId === from.runId)
+        ? from.runId
+        : null;
+    },
+    /** Back from an opened item's card to the run it was opened from. */
+    backToRun: () => {
+      const from = openedFrom.value;
+      openedFrom.value = null;
+      if (!from || !runs.value.some((run) => run.runId === from.runId))
+        return false;
+      // A Setup opened meanwhile would stand in front of the run.
+      closeSetup();
+      reveal(from.runId);
+      return true;
+    },
     /** Where a run can start now: `[{key, label, scope}]`, best first. */
     scopes: () => host?.scopes?.() ?? [],
     /** Setup's places: the place it was given first, then `scopes()`. */

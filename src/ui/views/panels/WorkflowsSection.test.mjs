@@ -144,6 +144,18 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   assert.equal(row('live_cameras').getAttribute('aria-pressed'), 'false');
 });
 
+test('every workflow row ends with › to say it opens something, after its Running mark', async (t) => {
+  mount(t);
+  const rows = [...document.querySelectorAll('.workflow-row')];
+  assert.equal(rows.length, 4);
+  for (const each of rows) {
+    const last = each.lastElementChild;
+    assert.ok(last.classList.contains('workflow-row__open'), each.dataset.workflow);
+    assert.equal(last.textContent, 'chevron_right');
+    assert.equal(last.getAttribute('aria-hidden'), 'true');
+  }
+});
+
 test('Run starts the workflow on the chosen place with its defaults and shows it in Context', async (t) => {
   const { store, runs } = mount(t);
   await choose('live_cameras');
@@ -193,14 +205,19 @@ test('values entered in Setup stay when it closes and opens again', async (t) =>
   assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
-test('Next pass of a satellite offers the Satellites layer’s categories, with an empty name box that hints the ISS', async (t) => {
+test('Next pass of a satellite ticks the Satellites layer’s categories, Imaging at first, with an empty name box', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const form = setup('satellite_pass');
+  const field = form.querySelector('[data-param="category"] .run-setup__picks');
+  assert.equal(field.textContent.trim(), 'Imaging');
+  field.click();
+  await nextTick();
   assert.deepEqual(
-    [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
+    [...form.querySelectorAll('[data-param="category"] .run-setup__pick')].map(
+      (pick) => pick.dataset.value,
+    ),
     [
-      'any',
       'stations',
       'imaging',
       'nav',
@@ -212,10 +229,10 @@ test('Next pass of a satellite offers the Satellites layer’s categories, with 
   );
   const name = form.querySelector('[data-param="satellite"] input');
   assert.equal(name.value, '');
-  assert.equal(name.getAttribute('placeholder'), 'ISS');
+  assert.equal(name.hasAttribute('placeholder'), false);
   await run('satellite_pass');
   const [started] = runs.list();
-  assert.equal(started.resolvedInput.params.category, 'any');
+  assert.deepEqual(started.resolvedInput.params.category, ['imaging']);
   assert.equal(started.resolvedInput.params.satellite, '');
 });
 

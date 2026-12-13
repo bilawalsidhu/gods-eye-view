@@ -423,6 +423,42 @@ test('a catalog that fails to load fails the run, and the next run tries again',
   assert.equal((await h.runs.done(b.runId)).status, 'succeeded');
 });
 
+test('a path with its in-view points carries that stretch and its times for a host to mark', async () => {
+  const h = setup();
+  const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  const track = [
+    { lat: 30, lon: -98 },
+    { lat: 30.5, lon: -97.5 },
+    { lat: 31, lon: -97 },
+    { lat: 31.5, lon: -96.5 },
+  ];
+  const window = { from: '2026-12-12T21:30:00Z', to: '2026-12-12T21:41:00Z' };
+  h.calls[0].resolve({
+    ...answer,
+    data: {
+      ...answer.data,
+      evidence: [
+        { label: 'Pass A', track, trackView: [1, 2], window },
+        { label: 'Pass B', track, window },
+        { label: 'Pass C', track, trackView: [2, 9], window },
+      ],
+    },
+  });
+  await h.runs.done(run.runId);
+  const shownTrack = () => [...h.drawn].find((a) => a.kind === 'track');
+  h.runs.showPath(run.runId, 0);
+  assert.deepEqual(shownTrack().inView, {
+    positions: track.slice(1, 3),
+    from: window.from,
+    to: window.to,
+  });
+  h.runs.showPath(run.runId, 1);
+  assert.equal('inView' in shownTrack(), false, 'none without the points');
+  h.runs.showPath(run.runId, 2);
+  assert.equal('inView' in shownTrack(), false, 'none past the track’s end');
+});
+
 test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {
   const h = setup();
   const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
@@ -804,4 +840,430 @@ test('a run keeps the layout its workflow gives, null otherwise', async () => {
   for (const call of h.calls) call.resolve(answer);
   assert.equal((await h.runs.done(listed.runId)).layout, 'passList');
   assert.equal((await h.runs.done(plain.runId)).layout, null);
+});
+
+const KM_PER_DEG = 111.32;
+/** A drawn square `side` km wide at (lat, lon), as `drawnScopeOf` gives it. */
+function squareArea(lat, lon, side, name = 'Lake') {
+  const dLat = side / 2 / KM_PER_DEG;
+  const dLon = side / 2 / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+  const ring = [
+    [lon - dLon, lat - dLat],
+    [lon + dLon, lat - dLat],
+    [lon + dLon, lat + dLat],
+    [lon - dLon, lat + dLat],
+    [lon - dLon, lat - dLat],
+  ];
+  return {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: ring.slice(0, -1).map(([x, y]) => ({ lat: y, lon: x })),
+    outline: { type: 'Polygon', coordinates: [ring] },
+    name,
+  };
+}
+const LINE = {
+  kind: 'aoi',
+  geometry: 'line',
+  positions: [
+    { lat: 39, lon: -120 },
+    { lat: 39, lon: -119.9 },
+  ],
+  name: 'Road',
+};
+
+/** An area workflow whose tool answers at once, keeping the scopes it got. */
+function areaSetup() {
+  const seen = [];
+  const tool = defineTool({
+    name: 'count_area',
+    title: 'Count',
+    description: 'Counts in an area.',
+    inputSchema: {
+      type: 'object',
+      properties: { n: { type: 'number' } },
+      additionalProperties: false,
+    },
+    run: () => ({ summary: 'counted', data: {} }),
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'count_area',
+    tool: 'count_area',
+    title: 'Count',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    toArgs: (params, scope) => {
+      seen.push(scope);
+      return { n: 1 };
+    },
+  });
+  const drawn = [];
+  const artifacts = createRunArtifacts({
+    apply: (artifact) => {
+      drawn.push(artifact);
+      return () => drawn.splice(drawn.indexOf(artifact), 1);
+    },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+    artifacts,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const begin = (scope, params = {}) =>
+    runs.start({ workflowId: 'count_area', params, scope });
+  return { runs, seen, drawn, begin };
+}
+
+test('a tool run gets the buffered scope and keeps the original', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const run = h.begin(lake, { buffer_km: 2 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  const got = h.seen[0];
+  assert.equal(got.buffer.km, 2);
+  assert.deepEqual(got.buffer.original, lake.outline);
+  assert.ok(got.positions.length > 4, 'the rounded corners have points');
+  const ring = got.outline.coordinates[0];
+  assert.deepEqual(
+    got.positions,
+    ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+  );
+  assert.deepEqual(
+    done.resolvedInput.scope,
+    lake,
+    'the run keeps the original',
+  );
+  assert.equal(done.resolvedInput.params.buffer_km, 2);
+});
+
+test("a live run's place is the buffered shape", async () => {
+  const { starts, begin } = liveSetup();
+  const lake = squareArea(39, -120, 10);
+  begin(lake, { params: { buffer_km: 3 } });
+  await tick();
+  await tick();
+  assert.equal(starts.length, 1);
+  const { place } = starts[0];
+  assert.equal(place.kind, 'shape');
+  const dLat = (5 + 3) / KM_PER_DEG;
+  assert.ok(Math.abs(place.bbox.north - (39 + dLat)) < 0.01, 'grown north');
+  assert.ok(Math.abs(place.bbox.south - (39 - dLat)) < 0.01, 'grown south');
+});
+
+test('a buffer that leaves nothing fails the run', async () => {
+  const h = areaSetup();
+  const run = h.begin(squareArea(39, -120, 6), { buffer_km: -5 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.deepEqual(done.error, {
+    code: 'refused',
+    message: 'A −5 km buffer leaves nothing of this area',
+    text: 'A {km} km buffer leaves nothing of this area',
+    values: { km: -5 },
+  });
+  assert.equal(h.seen.length, 0);
+});
+
+test('running again with the same buffer replaces the first run', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const first = h.begin(lake, { buffer_km: 2 });
+  await h.runs.done(first.runId);
+  const again = h.begin(lake, { buffer_km: 2 });
+  await h.runs.done(again.runId);
+  assert.deepEqual(
+    h.runs.list().map((r) => r.runId),
+    [again.runId],
+  );
+  const wider = h.begin(lake, { buffer_km: 4 });
+  await h.runs.done(wider.runId);
+  assert.equal(h.runs.list().length, 2, 'another buffer is another run');
+});
+
+test('a buffer out of range, off the half-kilometre step or shrinking a line is refused', () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  for (const km of [60, -6, 0.3, Number.NaN, '2'])
+    assert.throws(
+      () => h.begin(lake, { buffer_km: km }),
+      (error) => error instanceof RunError && error.code === 'invalid_request',
+      String(km),
+    );
+  assert.throws(
+    () => h.begin(LINE, { buffer_km: -1 }),
+    (error) => error instanceof RunError && error.code === 'invalid_request',
+  );
+});
+
+test("a pin's buffer grows it into a disc the run works on", async () => {
+  const h = areaSetup();
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 39, lon: -120 }],
+    outline: { type: 'Point', coordinates: [-120, 39] },
+    name: 'Pin 1',
+  };
+  const run = h.begin(pin, { buffer_km: 1 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(h.seen[0].geometry, 'polygon');
+  assert.ok(h.seen[0].positions.length > 20, 'a round disc');
+  assert.deepEqual(done.resolvedInput.scope, pin, 'the run keeps the pin');
+  assert.throws(
+    () => h.begin(pin, { buffer_km: -1 }),
+    (error) => error instanceof RunError && error.code === 'invalid_request',
+  );
+});
+
+test('a buffer on the view is dropped, and 0 changes nothing', async () => {
+  const h = areaSetup();
+  const view = {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+    name: 'This view',
+  };
+  const onView = h.begin(view, { buffer_km: 2 });
+  const doneView = await h.runs.done(onView.runId);
+  assert.equal(doneView.status, 'succeeded');
+  assert.equal('buffer_km' in doneView.resolvedInput.params, false);
+  assert.deepEqual(h.seen[0], view);
+  const lake = squareArea(39, -120, 10);
+  const zero = h.begin(lake, { buffer_km: 0 });
+  await h.runs.done(zero.runId);
+  assert.deepEqual(h.seen[1], lake);
+  assert.equal(h.seen[1].buffer, undefined);
+});
+
+test('a buffered run draws its buffer dashed, a run without one draws none', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const run = h.begin(lake, { buffer_km: 2 });
+  const done = await h.runs.done(run.runId);
+  const [first] = done.mapArtifacts;
+  assert.equal(first.kind, 'outline');
+  assert.equal(first.dashed, true);
+  assert.ok(first.positions.length > 4);
+  assert.equal(h.drawn.length, 1, 'shown on the map');
+  const plain = h.begin(squareArea(40, -120, 10), {});
+  const plainDone = await h.runs.done(plain.runId);
+  assert.equal(plainDone.mapArtifacts.length, 0);
+});
+
+test("a live run's buffer is drawn dashed too", async () => {
+  const drawn = [];
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ({ summary: 'on' }),
+      stop: () => {},
+      panel: { name: 'ImageryPanel' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => {
+        drawn.push(artifact);
+        return () => drawn.splice(drawn.indexOf(artifact), 1);
+      },
+    }),
+  });
+  const run = runs.start({
+    workflowId: 'recent_imagery',
+    params: { buffer_km: 1 },
+    scope: squareArea(39, -120, 10),
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0].dashed, true);
+  runs.clear(run.runId);
+  assert.equal(drawn.length, 0, 'clearing the run removes it');
+});
+
+/** A live workflow with a buffer that draws on `drawn`, for the map tests. */
+function liveBufferSetup() {
+  const drawn = [];
+  const layer = { on: false };
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ((layer.on = true), { summary: 'on' }),
+      stop: () => {
+        layer.on = false;
+      },
+      panel: { name: 'ImageryPanel' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => {
+        drawn.push(artifact);
+        return () => drawn.splice(drawn.indexOf(artifact), 1);
+      },
+    }),
+  });
+  const begin = (lat, km = 1, side = 10) =>
+    runs.start({
+      workflowId: 'recent_imagery',
+      params: { buffer_km: km },
+      scope: squareArea(lat, -120, side),
+    });
+  return { runs, drawn, layer, begin };
+}
+
+test("a buffer that leaves nothing does not leave the last run's imagery on with no run holding it", async () => {
+  const h = liveBufferSetup();
+  const first = h.begin(39);
+  await h.runs.done(first.runId);
+  assert.equal(h.layer.on, true);
+  const empty = h.begin(41, -5, 6);
+  assert.equal((await h.runs.done(empty.runId)).status, 'failed');
+  assert.equal(h.layer.on, false, 'the imagery goes off with its run');
+  assert.equal(h.runs.liveRun('recent_imagery'), null);
+  assert.equal(h.drawn.length, 0, 'and so does its outline');
+  assert.equal(h.runs.get(first.runId).liveOn, false);
+});
+
+test("a live run's buffer leaves the map with the run: Hide on map, a newer run, the layer off", async () => {
+  const hidden = liveBufferSetup();
+  const one = hidden.begin(39);
+  await hidden.runs.done(one.runId);
+  assert.equal(hidden.drawn.length, 1);
+  hidden.runs.stopLive(one.runId);
+  assert.equal(hidden.drawn.length, 0, 'Hide on map takes it off');
+  assert.equal(hidden.runs.get(one.runId).artifactsShown, false);
+  hidden.runs.reopen(one.runId);
+  await hidden.runs.done(one.runId);
+  assert.equal(hidden.drawn.length, 1, 'opened again, it shows again');
+
+  const newer = liveBufferSetup();
+  const first = newer.begin(39);
+  await newer.runs.done(first.runId);
+  const second = newer.begin(41);
+  await newer.runs.done(second.runId);
+  assert.equal(newer.drawn.length, 1, 'only the run that holds the map');
+  assert.equal(newer.runs.get(first.runId).artifactsShown, false);
+
+  const off = liveBufferSetup();
+  const only = off.begin(39);
+  await off.runs.done(only.runId);
+  off.runs.release('recent_imagery');
+  assert.equal(off.drawn.length, 0, 'the layer turned off takes it off');
+});
+
+test('a workflow with the default arguments never hands buffer_km to its tool', async () => {
+  const seen = [];
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'plain',
+    tool: 'plain_tool',
+    title: 'Plain',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'] },
+    controls: [{ param: 'limit', kind: 'number', default: 5 }],
+  });
+  const tool = defineTool({
+    name: 'plain_tool',
+    title: 'Plain',
+    description: 'Plain.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'number' } },
+      additionalProperties: false,
+    },
+    run: async (args) => (seen.push(args), { summary: 'ok', data: {} }),
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+  });
+  const run = runs.start({
+    workflowId: 'plain',
+    params: { limit: 5, buffer_km: 2 },
+    scope: squareArea(39, -120, 10),
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.deepEqual(seen, [{ limit: 5 }]);
+});
+
+test('the layer turned off while Run again restarts a buffered live run takes its outline off', async () => {
+  const drawn = [];
+  let gate = null;
+  let starts = 0;
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'imagery',
+    title: 'Imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => {
+        starts += 1;
+        if (gate) await gate;
+        return { summary: 'on' };
+      },
+      stop: () => {},
+      panel: { name: 'P' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => (
+        drawn.push(artifact),
+        () => drawn.splice(drawn.indexOf(artifact), 1)
+      ),
+    }),
+  });
+  const d = 5 / 111.32;
+  const ring = [
+    [-120 - d, 39 - d],
+    [-120 + d, 39 - d],
+    [-120 + d, 39 + d],
+    [-120 - d, 39 + d],
+    [-120 - d, 39 - d],
+  ];
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    outline: { type: 'Polygon', coordinates: [ring] },
+    name: 'A',
+  };
+  const run = runs.start({
+    workflowId: 'imagery',
+    params: { buffer_km: 1 },
+    scope,
+  });
+  await runs.done(run.runId);
+  assert.equal(drawn.length, 1, 'the dashed outline');
+  let open;
+  gate = new Promise((resolve) => (open = resolve));
+  runs.reopen(run.runId);
+  for (let i = 0; i < 3; i += 1) await tick();
+  assert.equal(starts, 2, 'the restart is under way');
+  assert.equal(runs.release('imagery'), true);
+  open();
+  for (let i = 0; i < 3; i += 1) await tick();
+  assert.equal(drawn.length, 0, 'the outline left with the imagery');
+  assert.equal(runs.get(run.runId).artifactsShown, false);
 });

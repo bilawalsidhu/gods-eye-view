@@ -6,11 +6,11 @@
  * The mode is explicit. IMAGE shows one pinned day (slot `a`); VS BASEMAP
  * swipes that day (left) against the basemap (right); A / B swipes day `a`
  * (left) against day `b` (right). While the mode's slot is empty the focused
- * day previews in it. Two draped layers at most, and while any image is on
- * the map it borrows the Esri surface on Google 3D, and keeps it: a manual
- * switch back to Google 3D while a day is shown is answered with a new lease;
- * the map controller's own fallback to Google 3D is not, so a failing Esri
- * map is never retried in a loop.
+ * day previews in it. Two draped layers at most. IMAGE drapes on whatever map
+ * is on, Google 3D included. The swipes borrow the Esri surface on Google 3D,
+ * and keep it: a manual switch back to Google 3D while a swipe is shown is
+ * answered with a new lease; the map controller's own fallback to Google 3D
+ * is not, so a failing Esri map is never retried in a loop.
  */
 import {
   ARCHIVE_SATELLITES,
@@ -32,7 +32,7 @@ import {
   candidateAtPoint,
   dayTime,
   dequantizeBox,
-  boxViewHeightM,
+  boxViewFrame,
   fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
@@ -86,6 +86,8 @@ const RESUME_ORIGINS = new Set(['context-restore', 'context-intent-replay']);
 
 // Kept English in the snapshot (AI tools read it); the card translates them.
 const COMPARISON_IN_USE = msg('Comparison in use by another scene');
+/** The lease policy of the swipes (`wantedPolicy`). */
+const ESRI_POLICY = 'esri-if-photoreal';
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
 const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
@@ -293,6 +295,8 @@ export function createRecentImageryLayer({
   let _autoHeld = false;
   let _notice = null;
   let _split = DEFAULT_SPLIT;
+  /** Where `flyToBox` put the box's centre across the canvas (0..1). */
+  let _framed = null;
   let _splitFromLink = false;
   let _splitTimer = null;
   let _swipeKind = 'none';
@@ -307,6 +311,8 @@ export function createRecentImageryLayer({
   let _showClouds = false;
 
   let _lease = null;
+  /** The switch policy the lease was taken under (`wantedPolicy()`). */
+  let _leasePolicy = null;
   let _leaseFromPhotoreal = false;
   /** The stack the lease switched to, once ready. */
   let _leaseStackId = null;
@@ -747,11 +753,22 @@ export function createRecentImageryLayer({
   function forgetLease() {
     _droppedByFallback = false;
     _lease = null;
+    _leasePolicy = null;
     _leaseFromPhotoreal = false;
     _leaseStackId = null;
     _leaseGeneration = null;
     _comparisonReady = false;
     _comparisonError = null;
+  }
+
+  /**
+   * IMAGE drapes the day on whatever map is on, Google 3D included. The
+   * swipes need the flat Esri surface: Cesium cannot split imagery draped on
+   * 3D tiles, so VS BASEMAP and A / B borrow Esri on Google 3D, and going
+   * back to IMAGE returns it.
+   */
+  function wantedPolicy() {
+    return _mode === 'image' ? 'preserve' : ESRI_POLICY;
   }
 
   function acquireComparison() {
@@ -760,18 +777,22 @@ export function createRecentImageryLayer({
       _comparisonReady = true;
       return;
     }
-    const fromPhotoreal = _mapStackController.getActiveId() === 'photoreal';
+    const policy = wantedPolicy();
+    const fromPhotoreal =
+      policy === ESRI_POLICY &&
+      _mapStackController.getActiveId() === 'photoreal';
     let lease;
     try {
       lease = _mapStackController.acquireImageryComparison({
         owner: 'recent-imagery',
-        switchPolicy: 'esri-if-photoreal',
+        switchPolicy: policy,
       });
     } catch {
       _comparisonError = COMPARISON_IN_USE;
       return;
     }
     _lease = lease;
+    _leasePolicy = policy;
     _leaseFromPhotoreal = fromPhotoreal;
     // Read after the lease issued its switch, so that switch is known as ours.
     _leaseGeneration = _mapStackController.getSwitchGeneration() ?? null;
@@ -805,6 +826,9 @@ export function createRecentImageryLayer({
   function keepEsri() {
     const controller = _mapStackController;
     if (!_enabled || _destroyed || _releasing) return false;
+    // IMAGE keeps the map the operator picks, Google 3D included.
+    if (wantedPolicy() !== ESRI_POLICY) return false;
+    if (_lease && _leasePolicy !== ESRI_POLICY) return false;
     if (!_lease && !_droppedByFallback) return false;
     if (controller?.getActiveId() !== 'photoreal') return false;
     const shown = plan();
@@ -851,16 +875,18 @@ export function createRecentImageryLayer({
     shown.swipe !== 'none' && swipeGranted() && _hostInfo.kind === 'globe';
 
   /**
-   * Every new comparison starts unswapped with the divider centred, except
-   * once for a split restored from a share link (the author's framing).
-   * Scrubbing the second image inside a comparison keeps both as they are.
+   * Every new comparison starts unswapped with the divider over the box's
+   * centre as last framed (the canvas's middle otherwise), except once for a
+   * split restored from a share link (the author's framing). Scrubbing the
+   * second image inside a comparison keeps both as they are.
    */
   function trackSwipeStart(kind) {
     if (kind !== 'none' && kind !== _swipeKind) {
       _swapped = false;
+      const start = _framed?.box === _box ? _framed.x : DEFAULT_SPLIT;
       if (_splitFromLink) _splitFromLink = false;
-      else if (_split !== DEFAULT_SPLIT) {
-        _split = DEFAULT_SPLIT;
+      else if (_split !== start) {
+        _split = start;
         clearSplitTimer();
         publish(['split']);
         notify('split');
@@ -897,7 +923,11 @@ export function createRecentImageryLayer({
       }
     }
     if (!comparison) return;
-    if (shown.a || shown.b) acquireComparison();
+    // A mode change that needs the other policy hands the lease back first;
+    // the release's own syncRender takes the new one once it settles.
+    if ((shown.a || shown.b) && _lease && _leasePolicy !== wantedPolicy())
+      releaseComparison();
+    else if (shown.a || shown.b) acquireComparison();
     // Keep the current basemap while the user's pick has first claim on the slot.
     else if (
       !_handoverDeferred &&
@@ -1126,8 +1156,31 @@ export function createRecentImageryLayer({
     if (_lookbackState === 'searching') _lookbackState = 'none';
   }
 
+  /**
+   * Calendar days the cloud limit hides whole: the window's days with no
+   * listed product, and the look-back's clear days that only the tighter
+   * limit keeps off the list (from its answer in hand, no new search).
+   */
+  function cloudHiddenDays(list) {
+    if (_maxCloud === null) return 0;
+    const listed = new Set(list.map((candidate) => candidate.day));
+    const hidden = _candidates.filter(
+      (c) => sourceOn(c) && satelliteOn(c) && !filterListed(c),
+    );
+    const older = lookbackCurrent()
+      ? clearOlderDays(_lookbackAnswer.candidates, CLEAR_CLOUD).filter(
+          satelliteOn,
+        )
+      : [];
+    return new Set(
+      withoutEmpty([...hidden, ...older])
+        .map((candidate) => candidate.day)
+        .filter((day) => !listed.has(day)),
+    ).size;
+  }
+
   /** The clear days of a look-back answer that may join the list. */
-  function clearOlderDays(candidates) {
+  function clearOlderDays(candidates, maxCloud = clearBar()) {
     return olderClearDays(
       candidates
         .filter(
@@ -1136,7 +1189,7 @@ export function createRecentImageryLayer({
         )
         .map(withSite),
       {
-        maxCloud: clearBar(),
+        maxCloud,
         // Older 10 m days join only once measured clear at the site, or by
         // the tile figure when the mask cannot be read.
         siteRequired: siteCloud !== NO_SITE_CLOUD,
@@ -1945,29 +1998,49 @@ export function createRecentImageryLayer({
      * Fly top-down over the chosen box, high enough above the ground under
      * its centre to see all of it (as ZOOM IN does for a refused one). The
      * flight waits for that ground when it is not loaded yet, and is dropped
-     * if the box changes meanwhile.
+     * if the box changes meanwhile. With `insetsFor`, the box is framed in
+     * the part of the canvas the panels leave clear.
+     * @param {{ insetsFor?: (rect: DOMRect) => { left?: number, right?: number,
+     *   top?: number, bottom?: number } }} [options] `insetsFor` gets the
+     *   canvas's client rect and returns the CSS pixels covered on each side.
      * @returns {Promise<number | null>} The camera height in metres above
      *   the ellipsoid; null without a box or a camera, or when dropped.
      */
-    async flyToBox() {
+    async flyToBox({ insetsFor } = {}) {
       const port = findCamera(_viewer);
       const box = _box;
       const centre = box && boxCentre(box);
       if (!centre || !port) return null;
       const canvas = canvasOf(_viewer);
       const fovy = port.pose().fovy;
-      const view = boxViewHeightM(box, {
+      let insets = null;
+      try {
+        const rect = canvas?.getBoundingClientRect?.();
+        if (rect && typeof insetsFor === 'function') insets = insetsFor(rect);
+      } catch (error) {
+        console.warn('[RecentImagery] measuring the panels failed:', error);
+      }
+      const frame = boxViewFrame(box, {
         width: canvas?.clientWidth,
         height: canvas?.clientHeight,
         fovy,
+        insets,
       });
+      // Known before the ground: a comparison started meanwhile lines up.
+      const framed = { box, x: frame.x };
+      _framed = framed;
       // A site on a plateau: framed from sea level the camera would land
       // inside the ground.
       const ground = await groundOf(_viewer, centre);
-      if (_box !== box || _destroyed) return null;
-      const height = view + (ground ?? UNKNOWN_GROUND_M);
+      // A newer framing of the same box flies instead.
+      if (_box !== box || _framed !== framed || _destroyed) return null;
+      const height = frame.viewM + (ground ?? UNKNOWN_GROUND_M);
       port.flyTo(
-        fromDegrees(centre.lon, fitCentreLat(centre.lat, view, fovy), height),
+        fromDegrees(
+          frame.lon,
+          fitCentreLat(frame.lat, frame.viewM, fovy),
+          height,
+        ),
         {
           orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
           durationS: ZOOM_FIT_SECONDS,
@@ -2069,7 +2142,7 @@ export function createRecentImageryLayer({
       return read.length ? `${utcDay(now())} ${read.join('+')}` : null;
     },
 
-    /** A 10 km box centred on a point. */
+    /** A 15 km box centred on a point. */
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);
       return box ? chooseBox(box) : refuseBox('That point cannot anchor a box');
@@ -2444,6 +2517,8 @@ export function createRecentImageryLayer({
             : withoutEmpty(
                 _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
               ).filter((candidate) => !filterListed(candidate)).length,
+        /** Calendar days the cloud limit hides whole (cloudHiddenCount counts products). */
+        cloudHiddenDays: cloudHiddenDays(list),
         satellite: _satellite,
         /** The satellites the source-on days came from, in display order. */
         satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>

@@ -260,3 +260,119 @@ test('orbital FIRMS Spotlight skips near-side off-screen matches before applying
   assert.equal(admitted[0].frp, fires[24].frp);
   assert.equal(admitted[0].skipLabel, false);
 });
+
+test('the detectable list is refilled in place: it shrinks and grows with each ask and keeps no stale fire', () => {
+  const fires = Array.from({ length: 12 }, (_, i) => ({
+    index: i,
+    lat: 35 + i * 0.1,
+    lon: -120 + i * 0.1,
+    frp: 300 - i,
+    acqDate: '2026-12-12',
+    acqTime: '1600',
+  }));
+  const layerState = {
+    _enabled: true,
+    _firesByFrp: fires,
+    _selectedFire: null,
+    _fireByCardId: new Map(),
+    _labelCandidates: [],
+    _labelLodDistance: 20_000_000,
+    _standIn: null,
+  };
+  const model = createModel({
+    layerState,
+    services: { anchors: { fireAnchorHeight: () => 0 } },
+  });
+  const { methods } = createQueries({
+    layerState,
+    components: {
+      model,
+      viewport: { cameraHeight: () => 800_000 },
+      rendering: {},
+    },
+    config: { id: 'local-firms' },
+  });
+  const frps = (list) => list.map((entry) => entry.frp);
+  const first = methods.getDetectableObjects({ maxCount: 10 });
+  assert.deepEqual(
+    frps(first),
+    fires.slice(0, 10).map((f) => f.frp),
+  );
+  const sameArray = methods.getDetectableObjects({ maxCount: 3 });
+  assert.equal(sameArray, first, 'the same list is handed back');
+  assert.deepEqual(frps(sameArray), [300, 299, 298]);
+  // The selected fire takes slot 0, the strongest follow without it.
+  layerState._selectedFire = fires[7];
+  const withSelected = methods.getDetectableObjects({ maxCount: 5 });
+  assert.deepEqual(frps(withSelected), [293, 300, 299, 298, 297]);
+  assert.equal(withSelected[0].skipLabel, true);
+  assert.equal(withSelected[1].skipLabel, false);
+  layerState._selectedFire = null;
+  assert.deepEqual(
+    frps(methods.getDetectableObjects()),
+    fires.map((f) => f.frp),
+    'all twelve after a short list',
+  );
+  layerState._enabled = false;
+  assert.equal(methods.getDetectableObjects().length, 0);
+});
+
+test('the drawn-only detectable list holds exactly the glows drawn this time', () => {
+  const fires = Array.from({ length: 6 }, (_, i) => ({
+    index: i,
+    lat: 35 + i * 0.1,
+    lon: -120 + i * 0.1,
+    frp: 200 - i,
+    acqDate: '2026-12-12',
+    acqTime: '1600',
+  }));
+  let drawn = fires;
+  const layerState = {
+    _enabled: true,
+    _firesByFrp: fires,
+    _selectedFire: null,
+    _fireByCardId: new Map(),
+    _labelCandidates: [],
+    _labelLodDistance: 20_000_000,
+    _standIn: null,
+  };
+  const model = createModel({
+    layerState,
+    services: { anchors: { fireAnchorHeight: () => 0 } },
+  });
+  const { methods } = createQueries({
+    layerState,
+    components: {
+      model,
+      viewport: { cameraHeight: () => 800_000 },
+      rendering: {
+        visitDrawnGlows(visit) {
+          for (const fire of drawn) visit(fire, model.firePosition(fire), 4);
+        },
+      },
+    },
+    config: { id: 'local-firms' },
+  });
+  const ask = () =>
+    methods.getDetectableObjects({ drawnOnly: true }).map((e) => e.frp);
+  assert.deepEqual(ask(), [200, 199, 198, 197, 196, 195]);
+  drawn = [fires[4], fires[1]];
+  assert.deepEqual(ask(), [196, 199], 'no fire left over from the longer list');
+  drawn = [];
+  assert.deepEqual(ask(), []);
+  // A visitor that throws part way: the kept list holds what it gave first.
+  const kept = methods.getDetectableObjects({ drawnOnly: true });
+  drawn = fires;
+  ask();
+  drawn = {
+    *[Symbol.iterator]() {
+      yield fires[2];
+      throw new Error('glows gone');
+    },
+  };
+  assert.throws(ask, /glows gone/);
+  assert.deepEqual(
+    kept.map((e) => e.frp),
+    [198],
+  );
+});
