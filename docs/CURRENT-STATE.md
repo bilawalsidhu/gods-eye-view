@@ -1004,6 +1004,20 @@ Inspect no longer lists drawn shapes, and a drawn shape's card has no Pin:
 its Areas button opens the shape's page instead, so a drawn shape lives in
 Areas and Pinned keeps the things the map shows (vessels, places, cameras).
 
+An application can add its own section to every area's page and a dot to
+the Areas tab (`src/app/areaHost.js`). `createApplicationTools({
+areaPageSection })` takes `areaPageSection({ element, area, signal })`: the
+page draws an empty element after Run a workflow here (and its workflow
+menu), before the drawn shape's controls and What's inside, and calls it
+with `area` as `{ id, source, title, geometry }` (`source` `drawn` or
+`import`; `geometry` the area's GeoJSON geometry, or null for a shape across
+±180°). It is called again, on a fresh element, only when what it gets
+changes (another area, a new title or outline); `signal` aborts at that
+point and when the page goes. The returned `areas.setAttention(on)` shows a small dot on the Areas
+tab ("something new here") until the application clears it; the tab's
+accessible name then ends ", with something new". The standalone shell
+passes no section, so the page and tab look as before.
+
 What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
 centre, `drawnPlaceIdentity` in `src/ui/placeCard.js`). It leads with the

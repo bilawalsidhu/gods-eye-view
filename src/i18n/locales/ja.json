@@ -4937,6 +4937,7 @@
   "Drawn": "描いた図形",
   "Feature {n}": "地物 {n}",
   "Areas · {n}": "エリア · {n}",
+  "{name}, with something new": "{name}、新着あり",
   "feature {i} of {n}": "{n} 件中 {i} 件目の地物",
   "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
   "All areas": "すべてのエリア",

@@ -34,6 +34,8 @@ import {
 } from '../data/inputOwnership.js';
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
+import { useAreasStore } from '../ui/stores/areas.js';
+import { installAreaHost } from './areaHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
@@ -79,6 +81,9 @@ import { overlayHost } from './layers/overlayHost.js';
  * `library.requireCatalog` offers only what the server's library catalog
  * names, and nothing while it does not answer. `library: false` leaves the
  * Data Library out: no catalog is asked, and no Browse button is drawn.
+ * `areaPageSection({ element, area, signal })` draws an application's own
+ * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
  */
 export function createApplicationTools({
   scene,
@@ -91,6 +96,7 @@ export function createApplicationTools({
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  areaPageSection = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -310,6 +316,10 @@ export function createApplicationTools({
     connect: connectDisplay,
   });
   defer(() => directionsTool?.destroy());
+  const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
+    pageSection: areaPageSection,
+  });
+  defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
@@ -573,6 +583,7 @@ export function createApplicationTools({
     voiceCommands,
     workflows,
     smartLayers: smartLayersController,
+    areas: areaHost.api,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

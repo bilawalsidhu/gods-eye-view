@@ -67,6 +67,13 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // Bumped by each area opened, so Context comes forward on Areas (a click
   // on the map, a shape just drawn); ContextView watches it.
   const revealRevision = ref(0);
+  // A host's "something new" for the Areas tab (a watch that found
+  // something): a dot on the tab until the host clears it.
+  const attention = ref(false);
+  // A host's own section on an area's page (createApplicationTools'
+  // `areaPageSection`), or null: called with `{element, area, signal}`.
+  /** @type {import('vue').ShallowRef<Function | null>} */
+  const pageSection = shallowRef(null);
   // Setup's "Select area…": the workflow (and the run an Edit changes)
   // whose Setup gets the area the person picks in the list, or null.
   /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
@@ -156,6 +163,14 @@ export const useAreasStore = defineStore('gev-areas', () => {
     else delete next[areaId];
     members.value = next;
   }
+  /** @param {boolean} on */
+  function setAttention(on) {
+    attention.value = Boolean(on);
+  }
+  /** @param {Function | null} section */
+  function setPageSection(section) {
+    pageSection.value = typeof section === 'function' ? section : null;
+  }
   /** Close the page of an area that is gone, and take it out of its group. */
   function reconcile(existingIds) {
     if (openId.value && !existingIds?.has(openId.value)) openId.value = null;
@@ -175,6 +190,8 @@ export const useAreasStore = defineStore('gev-areas', () => {
     unfolded,
     folded,
     revealRevision,
+    attention,
+    pageSection,
     picking,
     show,
     leave,
@@ -189,6 +206,8 @@ export const useAreasStore = defineStore('gev-areas', () => {
     renameFolder,
     removeFolder,
     moveToFolder,
+    setAttention,
+    setPageSection,
     reconcile,
   };
 });
