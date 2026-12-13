@@ -1154,6 +1154,49 @@ function hackrfFailureSession(
   };
 }
 
+test('HackRF offsets ATC tuning and keeps showing the selected carrier', async (t) => {
+  const frequencies = [];
+  const configurations = [];
+  const { controller } = hackrfFailureSession(
+    t,
+    {},
+    {
+      onTransfer(direction, setup, data) {
+        if (direction === 'out' && setup.request === 16)
+          frequencies.push(
+            data.getUint32(0, true) * 1_000_000 + data.getUint32(4, true),
+          );
+      },
+    },
+  );
+  const postMessage = FakeWorker.prototype.postMessage;
+  t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
+    postMessage.call(this, message);
+    if (message.type === 'configure') configurations.push(message);
+  });
+
+  assert.equal(await controller.connect('atc'), true);
+  assert.equal(await controller.tuneAtcChannel('118.010'), true);
+  assert.equal(controller.getState().atcChannel, '118.010');
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
+  assert.deepEqual(frequencies, [117_872_000, 117_880_333]);
+  assert.deepEqual(
+    configurations.map(({ mode, frequencyOffsetHz, channelSpacingKhz }) => [
+      mode,
+      frequencyOffsetHz,
+      channelSpacingKhz,
+    ]),
+    [
+      ['atc', 128_000, 25],
+      ['atc', 128_000, 8.33],
+    ],
+  );
+
+  assert.equal(await controller.setMode('fm'), true);
+  assert.equal(frequencies.at(-1), 98_500_000);
+  assert.equal(configurations.at(-1).frequencyOffsetHz, undefined);
+});
+
 test('HackRF FM retune writes only frequency and drains stale IQ before resetting the worker', async (t) => {
   const { controller, device } = hackrfFailureSession(t);
   const events = [];

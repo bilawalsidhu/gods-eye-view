@@ -36,6 +36,9 @@ import {
 
 const FM_MIN_HZ = 87_500_000;
 const FM_MAX_HZ = 108_000_000;
+// Keep the ATC carrier away from the HackRF DC spike. The worker shifts it
+// back to baseband before resampling and AM demodulation.
+const HACKRF_ATC_OFFSET_HZ = 128_000;
 // Seek frames step around a lap one step longer than the band, so the frames
 // either side of the wrap, clamped into the band, each reach their edge.
 const FM_SEEK_STEP_HZ = 1_200_000;
@@ -825,7 +828,7 @@ export class SdrController {
     };
   }
 
-  _configureWorker() {
+  _configureWorker(frequencyOffsetHz) {
     const worker = this._ensureWorker();
     // Every configuration starts a new decoder epoch, so output of blocks
     // queued before it (another mode, or a failed retune) is never current.
@@ -839,7 +842,10 @@ export class SdrController {
       location: this.state.receiverLocation,
       removeDc: this.state.receiverKind === 'hackrf',
       ...(this.state.mode === 'atc'
-        ? { channelSpacingKhz: this._atcChannel.spacingKhz }
+        ? {
+            channelSpacingKhz: this._atcChannel.spacingKhz,
+            frequencyOffsetHz,
+          }
         : {}),
     });
   }
@@ -1045,11 +1051,15 @@ export class SdrController {
     const owned = await this._queueUsb(async () => {
       let actualRate = sampleRate;
       let actualFrequency = tunedFrequency;
+      const frequencyOffsetHz =
+        mode === 'atc' && this.state.receiverKind === 'hackrf'
+          ? HACKRF_ATC_OFFSET_HZ
+          : 0;
       if (this.state.receiverKind === 'hackrf') {
         if (!this._owns(token, device)) return false;
         await device.configure({
           sampleRate,
-          frequencyHz: tunedFrequency,
+          frequencyHz: tunedFrequency - frequencyOffsetHz,
           gain: this.state.hackrfGain,
         });
       } else {
@@ -1077,7 +1087,7 @@ export class SdrController {
         gain,
       });
       if (!this._owns(token, device)) return false;
-      this._configureWorker();
+      this._configureWorker(frequencyOffsetHz);
       this._audioNode?.port.postMessage({ type: 'clear' });
       if (isAudioMode(mode)) this._beginAudioSession();
       else this._endAudioSession();

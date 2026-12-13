@@ -1,7 +1,7 @@
 import '@jtarrio/signals/demod/demodulator.js';
 import { getDemod, getMode } from '@jtarrio/signals/demod/modes.js';
 import { makeLowPassKernel } from '@jtarrio/signals/dsp/coefficients.js';
-import { IqFIRFilter } from '@jtarrio/signals/dsp/filters.js';
+import { FrequencyShifter, IqFIRFilter } from '@jtarrio/signals/dsp/filters.js';
 import { getPower } from '@jtarrio/signals/dsp/power.js';
 import { getIqResampler } from '@jtarrio/signals/dsp/resamplers.js';
 import {
@@ -17,7 +17,7 @@ let mode = 'fm';
 let sampleRate = 2_048_000;
 let receiverLocation = null;
 let demodulator = null;
-let channelSpacingKhz = 25;
+let atcTuning;
 let blockCount = 0;
 let removeDc = false;
 let tune = 0;
@@ -26,9 +26,13 @@ const aircraft = new Map();
 const decoderStats = { positionsRejected: 0 };
 const adsbStream = new AdsbStreamDecoder();
 
-function createAtcDemodulator(inputRate, spacingKhz) {
+function createAtcDemodulator(
+  inputRate,
+  { channelSpacingKhz = 25, frequencyOffsetHz = 0 },
+) {
   const outputRate = 48_000;
-  const bandwidth = spacingKhz === 8.33 ? 7_000 : 10_000;
+  const bandwidth = channelSpacingKhz === 8.33 ? 7_000 : 10_000;
+  const mixer = frequencyOffsetHz ? new FrequencyShifter(inputRate) : null;
   const taps = 151;
   const resampler = getIqResampler(inputRate, outputRate, { legacyTaps: taps });
   const filter = new IqFIRFilter(
@@ -41,6 +45,7 @@ function createAtcDemodulator(inputRate, spacingKhz) {
 
   return {
     demodulate(samplesI, samplesQ) {
+      mixer?.inPlace(samplesI, samplesQ, -frequencyOffsetHz);
       const [i, q] = resampler.resample(samplesI, samplesQ);
       if (!i.length) return { left: i, snr: null };
       const widebandPower = getPower(i, q);
@@ -70,7 +75,7 @@ function createAtcDemodulator(inputRate, spacingKhz) {
   };
 }
 
-function configure(nextMode, nextSampleRate, location, spacingKhz = 25) {
+function configure(nextMode, nextSampleRate, location, tuning = {}) {
   const selectedMode =
     nextMode === 'atc' || nextMode === 'adsb' ? nextMode : 'fm';
   const modeChanged = mode !== selectedMode;
@@ -78,14 +83,13 @@ function configure(nextMode, nextSampleRate, location, spacingKhz = 25) {
   sampleRate =
     Number(nextSampleRate) || (mode === 'adsb' ? 2_000_000 : 2_048_000);
   receiverLocation = location || receiverLocation;
-  channelSpacingKhz = spacingKhz;
+  atcTuning = tuning;
   blockCount = 0;
   demodulator =
     mode === 'fm'
       ? getDemod(sampleRate, 48_000, { ...getMode('WBFM'), stereo: false })
       : null;
-  if (mode === 'atc')
-    demodulator = createAtcDemodulator(sampleRate, channelSpacingKhz);
+  if (mode === 'atc') demodulator = createAtcDemodulator(sampleRate, atcTuning);
   if (modeChanged) {
     adsbStream.reset();
     aircraft.clear();
@@ -164,12 +168,10 @@ function handleMessage(message) {
   if (message.type === 'configure') {
     removeDc = message.removeDc === true;
     if (Number.isSafeInteger(message.tune)) tune = message.tune;
-    configure(
-      message.mode,
-      message.sampleRate,
-      message.location,
-      message.channelSpacingKhz,
-    );
+    configure(message.mode, message.sampleRate, message.location, {
+      channelSpacingKhz: message.channelSpacingKhz,
+      frequencyOffsetHz: message.frequencyOffsetHz,
+    });
     return;
   }
   if (message.type === 'location') {
@@ -184,8 +186,7 @@ function handleMessage(message) {
       aircraft.clear();
       decoderStats.positionsRejected = 0;
     }
-    if (demodulator)
-      configure(mode, sampleRate, receiverLocation, channelSpacingKhz);
+    if (demodulator) configure(mode, sampleRate, receiverLocation, atcTuning);
     return;
   }
   if (message.type !== 'samples' || !(message.buffer instanceof ArrayBuffer))
