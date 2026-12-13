@@ -1,0 +1,1 @@
+- Auto Layers can show measured air quality over a region and bike availability over a city, with lower station limits on constrained devices (Bilawal Sidhu, @bilawalsidhu, #2351).
