@@ -1,0 +1,1 @@
+- A mapped ALPR camera's card links to its OpenStreetMap node as **Fix on OSM**, so a wrong or missing tag is corrected where the camera was mapped. The link is shown only for a camera with an OSM node id. The idea comes from peoplezoo's closed #635, which the maintainers invited again (daikaginza, #2360).
