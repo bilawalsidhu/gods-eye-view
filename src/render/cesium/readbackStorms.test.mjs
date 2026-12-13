@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCesiumQuery } from './query.js';
-import { createCalibrationGizmo, GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
+import {
+  createCalibrationGizmo,
+  GIZMO_ID_PREFIX,
+} from '../../data/cctvGizmo.js';
 import { createRendering as createLaunchRendering } from '../../layers/launches/rendering.js';
 import { createAirQualityLayer } from '../../layers/airQuality/index.js';
 import { createImportedDrawing } from '../../data/geoImportPins.js';
@@ -54,7 +57,11 @@ test('HAL-1939: query.pick bounds under-unpickable drillPick instead of unbounde
   });
   const hit = q.pick(100, 100);
   assert.equal(hit?.id, 'pin0');
-  assert.equal(drillLimit, 16, 'must cap under-unpickable drill at DRILL_DEPTH');
+  assert.equal(
+    drillLimit,
+    16,
+    'must cap under-unpickable drill at DRILL_DEPTH',
+  );
 });
 
 test('HAL-1939: cctvGizmo hover never falls through to multi-pass drillPick', (t) => {
@@ -228,7 +235,77 @@ test('HAL-1939: airQuality getDetectableObjects makes zero synchronous groundHei
   layer.enable(viewer);
   await layer.update(viewer);
   for (let i = 0; i < 10; i++) layer.getDetectableObjects({ maxCount: 64 });
-  assert.equal(probes, 0, 'detection collection must not probe groundHeight');
+  assert.equal(
+    probes,
+    0,
+    'high-altitude / out-of-view detection collection must not probe groundHeight',
+  );
+});
+
+test('HAL-1939: airQuality getDetectableObjects bounds low-altitude in-view probes and backs off misses', async (t) => {
+  const viewer = { canvas: { clientWidth: 1440, clientHeight: 900 } };
+  const { unbind } = bindFakeDraw(viewer, {
+    camera: {
+      pose: () => ({ lon: 0, lat: 0, height: 50_000 }),
+      viewRectangle: () => ({ west: -10, east: 10, south: -10, north: 10 }),
+      on: () => noop,
+    },
+    frame: { on: () => noop, requestRender: noop },
+  });
+  t.after(unbind);
+  let probes = 0;
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: `aq-near-${i}`,
+    provider: 'openaq',
+    stationId: `sn-${i}`,
+    name: `Near ${i}`,
+    lat: 0,
+    lon: i * 0.2,
+    parameter: 'PM2.5',
+    scale: 'PM2.5',
+    units: 'µg/m³',
+    value: 18,
+    kind: 'observation',
+    averagingMinutes: 60,
+    observedMs: Date.now() - 60_000,
+    color: '#8cb4ce',
+    label: '18',
+  }));
+  const layer = createAirQualityLayer({
+    overlayHost: {
+      setEntries: noop,
+      setVisible: noop,
+      clearSource: noop,
+      hitTest: noop,
+    },
+    source: {
+      getSnapshot: async () => ({
+        provider: 'openaq',
+        fetchedAt: Date.now(),
+        readings: rows,
+      }),
+    },
+    groundHeight: () => {
+      probes++;
+      return null;
+    },
+  });
+  t.after(() => layer.destroy(viewer));
+  layer.init(viewer);
+  layer.enable(viewer);
+  await layer.update(viewer);
+  // First pass bounded to <= 4 probes
+  layer.getDetectableObjects({ maxCount: 64 });
+  assert.ok(probes <= 4, `per-pass probe budget must be <= 4 (got ${probes})`);
+  // After draining 2 misses per station (6 passes of 4 for 12 stations), steady-state passes make 0 probes
+  for (let i = 0; i < 12; i++) layer.getDetectableObjects({ maxCount: 64 });
+  const afterBackoff = probes;
+  for (let i = 0; i < 20; i++) layer.getDetectableObjects({ maxCount: 64 });
+  assert.equal(
+    probes,
+    afterBackoff,
+    'failed low-altitude probes must back off instead of retrying every paint',
+  );
 });
 
 test('HAL-1939: geoImportPins skips already-resolved mesh pins on unchanged moveEnd and chunks large batches', async (t) => {

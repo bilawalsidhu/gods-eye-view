@@ -156,6 +156,9 @@ const GROUND_REREAD_ZOOM = 4;
 /** A point with no ground yet is read again after a second, then 2, 4, 8. */
 const GROUND_RETRY_MS = 1_000;
 const GROUND_RETRIES = 4;
+/** Bounded in-view fallback height probes per detection pass and miss backoff. */
+const GROUND_DET_PROBE_BUDGET = 4;
+const GROUND_DET_RETRY_MS = 30_000;
 /** Labels follow the heights read at most this often. */
 const GROUND_LABELS_MS = 500;
 /** A height outside this, read before tiles load, is not taken. */
@@ -761,7 +764,7 @@ export function createAirQualityLayer({
 
   /** The camera's lon/lat rectangle in degrees, or null when unresolvable. */
   const viewRectangle = () =>
-    _viewer ? (findCamera(_viewer)?.viewRectangle() ?? null) : null;
+    _viewer ? (findCamera(_viewer)?.viewRectangle?.() ?? null) : null;
 
   const currentView = () => {
     const rect = viewRectangle();
@@ -1438,6 +1441,22 @@ export function createAirQualityLayer({
   /** The ground read under a point, or null. */
   const groundAt = (lon, lat) =>
     grounds.get(groundKey(lon, lat))?.height ?? null;
+  /** Single validated surface height sample for an in-view station. */
+  const sampleStationGround = (lon, lat) => {
+    let h = null;
+    if (groundHeight) {
+      try {
+        h = groundHeight(_viewer, lon, lat);
+      } catch {
+        return null;
+      }
+    } else if (_viewer) {
+      h = heightsOf(_viewer).now({ lon, lat });
+    }
+    return Number.isFinite(h) && h >= GROUND_MIN_M && h <= GROUND_MAX_M
+      ? h
+      : null;
+  };
   const scheduleGround = (delayMs = 0) => {
     if (groundTimer !== null) return;
     groundTimer = setTimeout(groundPass, delayMs);
@@ -1490,20 +1509,8 @@ export function createAirQualityLayer({
       const { lon, lat } = best.pos;
       const key = groundKey(lon, lat);
       const kept = grounds.get(key);
-      const height = groundHeight
-        ? (() => {
-            try {
-              return groundHeight(_viewer, lon, lat);
-            } catch {
-              return null;
-            }
-          })()
-        : heightsOf(_viewer).now({ lon, lat });
-      if (
-        Number.isFinite(height) &&
-        height >= GROUND_MIN_M &&
-        height <= GROUND_MAX_M
-      ) {
+      const height = sampleStationGround(lon, lat);
+      if (height !== null) {
         grounds.set(key, { height, eyeM, tries: 0, dueMs: 0 });
         const moved = { ...best, pos: { lon, lat, height } };
         _items.set(best.id, moved);
@@ -3591,6 +3598,11 @@ export function createAirQualityLayer({
         maxCount >= total
           ? 0x100000000
           : Math.floor((0x100000000 * maxCount) / total);
+      const eyeM = eyeHeight();
+      let heightSamplesLeft =
+        eyeM <= GROUND_EYE_MAX_M ? GROUND_DET_PROBE_BUDGET : 0;
+      let detRect;
+      let detNowMs = 0;
       for (const drawn of _drawn.values()) {
         // Skip cluster bubbles: stations collapsed into a cluster are not
         // drawn individually and must not receive orphaned station brackets.
@@ -3673,19 +3685,52 @@ export function createAirQualityLayer({
         if (!reading._detPos) {
           reading._detPos = fromDegrees(reading.lon, reading.lat, 0);
           reading._detHeight = null;
+          reading._detHeightMisses = 0;
+          reading._detHeightRetryAt = 0;
         }
-        // Read only the cached elevation owned by the paced, in-view
-        // `groundPass` probe; detection collection must never run synchronous
-        // surface queries over out-of-horizon stations on every paint.
-        const cachedGround = groundAt(reading.lon, reading.lat);
-        if (cachedGround !== null && reading._detHeight !== cachedGround) {
+        // Prefer the cached elevation owned by `groundPass`. When zoomed below
+        // `GROUND_EYE_MAX_M` and a visible station is not cached yet, allow a
+        // small per-pass in-view probe budget with per-station miss backoff so
+        // globe/out-of-horizon views never trigger repeated `gl.readPixels`.
+        let resolvedGround = groundAt(reading.lon, reading.lat);
+        if (
+          resolvedGround === null &&
+          reading._detHeight === null &&
+          heightSamplesLeft > 0
+        ) {
+          if (detNowMs === 0) detNowMs = Date.now();
+          if (!(reading._detHeightRetryAt > detNowMs)) {
+            if (detRect === undefined) detRect = viewRectangle();
+            if (detRect && isInRectangle(reading, detRect)) {
+              heightSamplesLeft--;
+              const sampled = sampleStationGround(reading.lon, reading.lat);
+              if (sampled !== null) {
+                grounds.set(groundKey(reading.lon, reading.lat), {
+                  height: sampled,
+                  eyeM,
+                  tries: 0,
+                  dueMs: 0,
+                });
+                resolvedGround = sampled;
+                reading._detHeightMisses = 0;
+                reading._detHeightRetryAt = 0;
+              } else {
+                reading._detHeightMisses = (reading._detHeightMisses || 0) + 1;
+                if (reading._detHeightMisses >= 2) {
+                  reading._detHeightRetryAt = detNowMs + GROUND_DET_RETRY_MS;
+                }
+              }
+            }
+          }
+        }
+        if (resolvedGround !== null && reading._detHeight !== resolvedGround) {
           fromDegreesInto(
             reading.lon,
             reading.lat,
-            cachedGround,
+            resolvedGround,
             reading._detPos,
           );
-          reading._detHeight = cachedGround;
+          reading._detHeight = resolvedGround;
         }
         const slot = _detectResult.length;
         let entry = _detectPool[slot];
