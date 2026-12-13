@@ -942,3 +942,32 @@ test('a new preset on the same day redraws the slot', () => {
   assert.equal(globe.layers.includes(first), false);
   assert.match(globe.layers.at(-1).spec.url, /OTHER_LAYER/);
 });
+
+test('a bands preset sends its bands with each COG tile request', async () => {
+  const calls = [];
+  const cog = {
+    tile: async (req) => {
+      calls.push(req);
+      return { bytes: new ArrayBuffer(8), drawn: true };
+    },
+  };
+  const { renderer, globe } = fixture({ cog });
+  const ramp = [
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ];
+  renderer.showSlot('a', S2A, BOX, {
+    display: preset({ type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp }, [
+      'S2',
+    ]),
+  });
+  const { spec } = globe.layers[0];
+  await spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.deepEqual(calls[0].display, { bands: ['nir', 'red'], op: 'nd', ramp });
+  // A day the preset does not name draws as before: no display sent.
+  renderer.showSlot('b', S2B, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']),
+  });
+  await globe.layers[1].spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.equal('display' in calls[1], false);
+});

@@ -187,12 +187,28 @@ export function createRecentImageryRenderer({
   /**
    * A cancelled, undrawn or failed tile is missing, never an error. The
    * globe port's tile is `{ x, y, level }`; the worker's is `{ x, y, z }`.
+   * A `bands` recipe travels as the request's `display`.
    */
-  function fetchCogTile(candidate, { tile, signal }) {
+  function fetchCogTile(candidate, { tile, signal }, recipe = null) {
     if (!cog) return Promise.resolve({ missing: true });
     const { x, y, level: z } = tile;
+    const display =
+      recipe?.type === 'bands'
+        ? {
+            bands: recipe.bands,
+            op: recipe.op,
+            ...(recipe.ramp && { ramp: recipe.ramp }),
+          }
+        : null;
     return cog
-      .tile({ tile: { x, y, z }, scenes: candidate.granules }, signal)
+      .tile(
+        {
+          tile: { x, y, z },
+          scenes: candidate.granules,
+          ...(display && { display }),
+        },
+        signal,
+      )
       .then(({ bytes, drawn }) =>
         drawn && bytes
           ? { bytes, contentType: 'image/png' }
@@ -239,7 +255,7 @@ export function createRecentImageryRenderer({
           minLevel: minDrapeLevel(box, product.maxLevel),
           hiddenBelowMinLevel: true,
           url: 'cog://{z}/{x}/{y}',
-          fetchTile: (request) => fetchCogTile(candidate, request),
+          fetchTile: (request) => fetchCogTile(candidate, request, recipe),
         }
       : {
           ...base,

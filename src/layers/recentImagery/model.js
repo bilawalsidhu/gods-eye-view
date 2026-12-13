@@ -48,6 +48,20 @@ export function clampUnit(value, fallback = 1) {
 }
 
 /**
+ * The Sentinel-2 band assets a `bands` display preset may name (Earth Search
+ * asset names), with each one's pixel size in metres.
+ */
+export const S2_BAND_ASSETS = Object.freeze({
+  red: 10,
+  green: 10,
+  blue: 10,
+  nir: 10,
+  nir08: 20,
+  swir16: 20,
+  swir22: 20,
+});
+
+/**
  * Keyless, browser-direct imagery products. HLS products are searched via
  * CMR; the VIIRS overview is a daily global mosaic with no granule catalog.
  * `source` is the on/off group the row chips toggle. Core's four are optical

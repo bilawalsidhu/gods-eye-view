@@ -1,5 +1,6 @@
 import {
   PRODUCTS,
+  S2_BAND_ASSETS,
   addProducts,
   isBuiltInProduct,
   resetProductsForTests,
@@ -157,9 +158,11 @@ function checkRecipe(display, products) {
       if (
         !Array.isArray(bands) ||
         bands.length !== wanted ||
-        !bands.every((b) => typeof b === 'string' && /^[a-z0-9]+$/.test(b))
+        !bands.every((b) => Object.hasOwn(S2_BAND_ASSETS, b))
       )
-        fail(`${where} needs ${wanted} band names`);
+        fail(
+          `${where} needs ${wanted} of ${Object.keys(S2_BAND_ASSETS).join(', ')}`,
+        );
       if (op === 'nd') {
         const ok =
           Array.isArray(ramp) &&

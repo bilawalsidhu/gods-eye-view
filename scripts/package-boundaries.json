@@ -9782,6 +9782,7 @@
       "src/data/commonsVesselPhoto.js",
       "src/data/displayText.js",
       "src/data/flowMatch.js",
+      "src/data/imageryExtensions.js",
       "src/data/imagingSensors.js",
       "src/data/installationNames.js",
       "src/data/local_data/osm_military_names/names.json",
