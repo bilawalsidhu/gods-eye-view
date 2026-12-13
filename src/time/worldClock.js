@@ -203,18 +203,34 @@ export function createWorldClock({
   // inside a listener notifies everyone afresh, and the outer round stops, so
   // nobody is left holding a state that has since changed.
   // A round's state is read once: any change made during it starts a new one.
-  const notify = () => {
+  const notify = (subscribers = listeners) => {
     const round = ++notifying;
     let state = null;
-    for (const listener of [...listeners]) {
+    for (const listener of [...subscribers]) {
       if (round !== notifying) return;
-      if (!listeners.has(listener)) continue;
+      if (!subscribers.has(listener)) continue;
       try {
         listener((state ??= getState()));
       } catch (error) {
         console.error('World clock listener failed', error);
       }
     }
+  };
+  // A readout mounted later must tick with the others. Schedule the next
+  // wall second again after a delayed callback instead of replaying missed
+  // ticks. Only clock faces subscribe, so this never drives a layer read.
+  const secondListeners = new Set();
+  let secondTimer = null;
+  const scheduleSecond = () => {
+    if (secondTimer !== null || !secondListeners.size) return;
+    secondTimer = setTimeout(
+      () => {
+        secondTimer = null;
+        notify(secondListeners);
+        scheduleSecond();
+      },
+      1000 - (now() % 1000),
+    );
   };
   // Playing, the time moves on smoothly: each frame, so the timeline and the
   // globe move with it and a layer's next frame is met as it comes, or each
@@ -519,6 +535,17 @@ export function createWorldClock({
     },
 
     getState,
+    /** One shared state per wall second, including when the cursor is paused. */
+    subscribeSecond(listener) {
+      secondListeners.add(listener);
+      scheduleSecond();
+      return () => {
+        secondListeners.delete(listener);
+        if (secondListeners.size || secondTimer === null) return;
+        clearTimeout(secondTimer);
+        secondTimer = null;
+      };
+    },
     subscribe(listener) {
       listeners.add(listener);
       syncTicker();

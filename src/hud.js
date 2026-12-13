@@ -66,6 +66,8 @@ import { CURSOR_LINE_BLANK, cursorReadout } from './hudCursor.js';
 
 // The HUD stamps its readouts with the world time; its sun is the sky's.
 const hudTime = worldTimeFor('hud');
+const hudTimeAt = (state) =>
+  state && worldClock.follows('hud') ? state.timeMs : hudTime();
 const skyTime = worldTimeFor('sky');
 
 /** Color palettes keyed by shader mode; applied as CSS custom properties. */
@@ -245,7 +247,7 @@ export class IntelHUD {
     this._updateInterval = null;
     this._recBlinkInterval = null;
     this._caretTimeout = null;
-    this._timestampInterval = null;
+    this._stopSeconds = null;
     this._latestMetrics = null;
     this._dataManager = null;
     this._dataManagerUnsubscribe = null;
@@ -369,7 +371,7 @@ export class IntelHUD {
     }
     const orbital = isLive
       ? ''
-      : formatReplayOffset((clockState?.now ?? hudTime()) - Date.now());
+      : formatReplayOffset(hudTimeAt(clockState) - Date.now());
     return {
       timeState,
       recording: isRecording,
@@ -379,16 +381,13 @@ export class IntelHUD {
     };
   }
 
-  /** Update the UTC stamp with the badge, keeping the 1 Hz timer for steady live time. */
+  /** Publish the badge and UTC time from the timeline's own snapshot. */
   _syncTimeState(clockState = worldClock.getState()) {
     if (this._destroyed || !this._view) return;
-    const patch = this._timeViewPatch(clockState);
-    if (
-      patch.timeState === 'replay' ||
-      this._view.timeState !== patch.timeState
-    )
-      patch.timestamp = this._formatUTC();
-    this._present(patch);
+    this._present({
+      ...this._timeViewPatch(clockState),
+      timestamp: this._formatUTC(clockState),
+    });
   }
 
   /**
@@ -411,7 +410,7 @@ export class IntelHUD {
       whereSecondary: '',
       summary: this._composeStatusLine(),
       recShown: null,
-      timestamp: this._formatUTC(),
+      timestamp: this._formatUTC(clockState),
       ...this._timeViewPatch(clockState),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
@@ -454,19 +453,16 @@ export class IntelHUD {
   _startTimers() {
     this._stopTimers();
     // Timestamp + 1 Hz Fusion Bus delta-age tick — every second
-    this._timestampInterval = setInterval(() => {
-      const clockState = worldClock.getState();
-      const patch = { timestamp: this._formatUTC() };
+    this._stopSeconds = worldClock.subscribeSecond((clockState) => {
+      const patch = { timestamp: this._formatUTC(clockState) };
       if (clockState?.live === false) {
-        patch.orbital = formatReplayOffset(
-          (clockState.now ?? hudTime()) - Date.now(),
-        );
+        patch.orbital = formatReplayOffset(hudTimeAt(clockState) - Date.now());
       }
       if (this._visible && !this._moving) {
         patch.summary = this._composeStatusLine();
       }
       this._present(patch);
-    }, 1000);
+    });
 
     // REC blink — every 800ms while actively recording; live/replay stays steady.
     this._recBlinkInterval = setInterval(() => {
@@ -501,11 +497,11 @@ export class IntelHUD {
 
   /** Stop the periodic timers {@link _startTimers} started. */
   _stopTimers() {
-    clearInterval(this._timestampInterval);
+    this._stopSeconds?.();
     clearInterval(this._recBlinkInterval);
     clearTimeout(this._caretTimeout);
     clearInterval(this._updateInterval);
-    this._timestampInterval = null;
+    this._stopSeconds = null;
     this._recBlinkInterval = null;
     this._caretTimeout = null;
     this._updateInterval = null;
@@ -513,10 +509,11 @@ export class IntelHUD {
 
   /**
    * Format the HUD's world time as a UTC Zulu string.
+   * @param {object} [clockState] Shared instant for the current update.
    * @returns {string} Timestamp in `YYYY-MM-DD HH:MM:SSZ` format.
    */
-  _formatUTC() {
-    const now = new Date(hudTime());
+  _formatUTC(clockState) {
+    const now = new Date(hudTimeAt(clockState));
     const y = now.getUTCFullYear();
     const mo = String(now.getUTCMonth() + 1).padStart(2, '0');
     const d = String(now.getUTCDate()).padStart(2, '0');

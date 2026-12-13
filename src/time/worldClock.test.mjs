@@ -30,6 +30,36 @@ function fakeTime() {
   return t;
 }
 
+test('clock faces mounted at different times share one second without waking layers', (t) => {
+  const start = Date.UTC(2026, 0, 1);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start + 420 });
+  const clock = createWorldClock();
+  const layer = [],
+    utc = [],
+    local = [];
+  const off = clock.subscribe((state) => layer.push(state));
+  const stopUtc = clock.subscribeSecond((state) => utc.push(state));
+  t.mock.timers.tick(220);
+  const stopLocal = clock.subscribeSecond((state) => local.push(state));
+  t.mock.timers.tick(359);
+  assert.equal(utc.length, 0);
+  t.mock.timers.tick(1);
+  assert.equal(utc[0].timeMs, start + 1000);
+  assert.equal(utc[0], local[0]);
+  assert.equal(layer.length, 0);
+  clock.seek(start - 120000);
+  assert.equal(layer.length, 1);
+  stopLocal();
+  t.mock.timers.tick(1000);
+  assert.equal(utc[1].timeMs, start - 120000);
+  assert.equal(local.length, 1);
+  assert.equal(layer.length, 1);
+  stopUtc();
+  t.mock.timers.tick(1000);
+  assert.equal(utc.length, 2);
+  off();
+});
+
 test('live is the wall clock for every layer', () => {
   const t = fakeTime();
   const clock = createWorldClock(t.options);

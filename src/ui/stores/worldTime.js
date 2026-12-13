@@ -2,8 +2,6 @@ import { defineStore } from 'pinia';
 import { onScopeDispose, shallowRef } from 'vue';
 import { worldClock } from '../../time/worldClock.js';
 
-/** How often a shown timeline moves its readout and its end on with now. */
-const LIVE_TICK_MS = 1000;
 /** A scrub this close to now, as a share of the track, is a scrub to live. */
 const LIVE_EDGE = 0.005;
 /** The least that counts as at now, past the readout's own second. */
@@ -110,17 +108,17 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
     return best;
   };
   const speed = shallowRef(speedFor(worldClock.getRate()));
-  let ticker = null;
+  let stopSeconds = null;
   const syncTicker = () => {
     // Playing, the clock tells of the time itself.
     const ticking = Boolean(time.value.span) && !time.value.playing;
-    if (ticking && ticker === null)
-      ticker = setInterval(() => {
-        time.value = read();
-      }, LIVE_TICK_MS);
-    else if (!ticking && ticker !== null) {
-      clearInterval(ticker);
-      ticker = null;
+    if (ticking && stopSeconds === null)
+      stopSeconds = worldClock.subscribeSecond((state) => {
+        time.value = read(state);
+      });
+    else if (!ticking && stopSeconds !== null) {
+      stopSeconds();
+      stopSeconds = null;
     }
   };
   const unsubscribe = worldClock.subscribe((state) => {
@@ -133,8 +131,8 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
   syncTicker();
   onScopeDispose(() => {
     unsubscribe();
-    if (ticker !== null) clearInterval(ticker);
-    ticker = null;
+    stopSeconds?.();
+    stopSeconds = null;
   });
 
   return {

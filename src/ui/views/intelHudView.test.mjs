@@ -262,7 +262,7 @@ function countPresents(hud) {
   return counted;
 }
 
-const TIMERS = ['_timestampInterval', '_recBlinkInterval', '_updateInterval'];
+const TIMERS = ['_stopSeconds', '_recBlinkInterval', '_updateInterval'];
 
 test('a HUD that is not displayed works out and publishes no readouts', (t) => {
   const { hud, camera, published } = countedHud(t);
@@ -728,7 +728,7 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
 test('return to live publishes the badge and UTC time together between 1 Hz ticks', async (t) => {
   t.mock.timers.enable({
     apis: ['setInterval', 'setTimeout', 'Date'],
-    now: Date.UTC(2026, 9, 10, 12, 30),
+    now: Date.UTC(2026, 9, 10, 12, 30, 0, 390),
   });
   const { hud, root } = mount(t);
   t.after(() => worldClock.goLive());
@@ -744,7 +744,9 @@ test('return to live publishes the badge and UTC time together between 1 Hz tick
   worldClock.coverageChanged();
   await nextTick();
   assert.equal(views.length, 0);
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(610);
+  await nextTick();
+  assert.equal(stamp(), '2026-10-10 12:30:01Z');
   worldClock.seek(Date.now() - 30 * 60_000);
   await nextTick();
   assert.equal(root.dataset.timeState, 'replay');
