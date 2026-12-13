@@ -410,8 +410,10 @@ test("the drawn point is bit for bit the helpers' (lerpFraction, arcSeconds, arc
 });
 
 test('a clock holds its time as a number, and a time that is not one reads as NaN', () => {
-  assert.ok(Number.isNaN(new MotionClock(undefined).t));
   assert.equal(new MotionClock().t, 0);
+  assert.equal(new MotionClock(undefined).t, 0, 'the default');
+  assert.equal(new MotionClock(null).t, 0);
+  assert.ok(Number.isNaN(new MotionClock('soon').t));
   assert.equal(new MotionClock('1500').t, 1500);
   const lerp = { kind: 'lerp', from: FIX, to: FIX, t0: T0, t1: T0 + 10 };
   const arc = {
