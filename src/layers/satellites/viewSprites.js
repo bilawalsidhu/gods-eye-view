@@ -995,7 +995,10 @@ export function createSatelliteViewSprites({
     // 1 = tracked, 2 = stations (ISS / Tiangong), 4 = nearby payloads & dense.
     const activeStationPositions = [];
     const candidates = [];
-    for (const [noradId, sat] of layerState._catalog) {
+    // Keys, not entries: an entry is a new array each step.
+    const catalog = layerState._catalog;
+    for (const noradId of catalog.keys()) {
+      const sat = catalog.get(noradId);
       const isTracked = noradId === trackedNorad;
       const isStation = STATION_NORAD_SET.has(noradId);
       if (!isTracked && !parts.controls._classVisible(noradId)) continue;
