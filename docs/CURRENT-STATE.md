@@ -40,6 +40,10 @@ available tracks in the preceding two minutes, including positions along
 recorded routes. They can be partial in busy regions. Missing history
 leaves a gap. It never falls back to current traffic or timetable estimates.
 Access to counts does not change the permissions for individual trails.
+On a one-step pullback, a recent recorded group can remain while the
+wider answer loads, including on pause. The new circle must contain the
+old one and the camera must still point inside the old circle. A seek
+clears the old reading.
 
 A reversing desktop view restores a fading layer from its current opacity.
 Street Traffic checks

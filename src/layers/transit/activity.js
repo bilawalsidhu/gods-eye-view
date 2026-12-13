@@ -756,15 +756,28 @@ export function createActivity({ state, source, services, parts }) {
     }
     active = true;
     // An adjacent coarser recording may bridge a zoom only when it
-    // contains the entire new view. Local pans can reuse their small
-    // margin. Never move a cell or transfer a regional count to a street.
-    const overlaps = (old) =>
-      recorded &&
-      old.at != null &&
-      containsActivityArea(old, center, 0) &&
-      (Math.abs(old.radiusNm - retained.radiusNm) <= PAN_MARGIN_NM ||
-        (narrowsActivityRadius(old.radiusNm, retained.radiusNm) &&
-          containsActivityArea(old, retained, retained.radiusNm)));
+    // contains the entire new view. On a pullback, keep the smaller
+    // recording only if the new circle contains it and the camera still
+    // points inside it. Preserve the original cells and observation time.
+    const overlaps = (old) => {
+      if (!recorded || old.at == null || !containsActivityArea(old, center, 0))
+        return false;
+      const radius = retained.radiusNm;
+      if (old.radiusNm < radius) {
+        // A pan may have included a margin in the previous read. The
+        // entire result, including that margin, must fit the new circle.
+        return (
+          (narrowsActivityRadius(radius, old.radiusNm) ||
+            narrowsActivityRadius(radius, old.radiusNm - PAN_MARGIN_NM)) &&
+          containsActivityArea(retained, old, old.radiusNm)
+        );
+      }
+      return (
+        old.radiusNm - radius <= PAN_MARGIN_NM ||
+        (narrowsActivityRadius(old.radiusNm, radius) &&
+          containsActivityArea(old, retained, radius))
+      );
+    };
     if (recorded && clock?.isPlaying?.()) {
       if (fastForward()) {
         stopPlayback();
@@ -809,7 +822,11 @@ export function createActivity({ state, source, services, parts }) {
           frameLimit,
           canBuffer,
           fromPause: starting && displayed?.area.at != null,
-          refining: displayed?.area.radiusNm > area.radiusNm + PAN_MARGIN_NM,
+          // A pan may pad the request. Only a wider viewport needs a
+          // replacement at the current step instead of a page ahead.
+          refining:
+            displayed?.area.radiusNm > area.radiusNm + PAN_MARGIN_NM ||
+            displayed?.area.radiusNm < retained.radiusNm,
           overlap,
           initialLatency: lastLatency,
           current: () => displayed,

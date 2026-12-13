@@ -173,8 +173,8 @@ export function createActivityPlayback({
       gateAt(null);
       return;
     }
-    // Coarser samples cover transport time during a zoom. Fetch the
-    // precise page from the cursor so a slowdown cannot defer it.
+    // Overlapping samples cover transport time during a zoom. Fetch the
+    // new area from the cursor so a slowdown cannot defer it.
     let target = refining || (missing && !queue.length) ? at : boundary;
     if (lookAhead && !buffer && (!refining || sampling)) {
       const predicted = Math.floor(

@@ -2997,6 +2997,90 @@ for (const [latency, slowdown] of [
   );
 }
 
+for (const pause of [true, false]) {
+  test(
+    'a recorded city subset stays visible during a one-step pullback ' +
+      (pause ? 'and pause' : 'while playing'),
+    async (t) => {
+      const location = { ...CITY, height: 21_500 };
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 1,
+        latency: 520,
+        location,
+        lookbackMs: 1_806_000,
+        frameAt(atMs, radiusNm) {
+          return {
+            ...answer(atMs),
+            cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+          };
+        },
+      });
+      for (let i = 0; i < 80; i++) await step();
+      const local = app.layer.getStats();
+      assert.equal(local.count, 12);
+      assert.ok(clock.now() > local.lastUpdate);
+      location.lon += 0.003;
+      location.height = 32_115;
+      // Pause can trigger the first check of the wider view, before the
+      // camera's last debounced change.
+      if (pause) clock.pause();
+      else app.parts().viewport.onCameraChanged();
+      const cursor = Math.floor(clock.now() / 1000);
+      for (let i = 0; i < 30; i++) {
+        await step();
+        assert.equal(app.layer.getStats().count, 12, 'step ' + i);
+        assert.equal(app.layer.getStats().lastUpdate, local.lastUpdate);
+        assert.ok(clock.now() - local.lastUpdate <= 15_000);
+      }
+      const larger = reads.find((r) => r.radiusNm === 30);
+      assert.ok(
+        larger,
+        'request the wider area without waiting for the next interval',
+      );
+      assert.equal(larger.at, pause ? cursor : local.lastUpdate / 1000);
+      await step(100);
+      assert.equal(app.layer.getStats().count, 30);
+      assert.equal(app.layer.getStats().lastUpdate, larger.at * 1000);
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+      clock.seek(local.lastUpdate - 1_000);
+      assert.equal(app.layer.getStats().count, 0);
+    },
+  );
+}
+
+test('a wider recording cannot carry an old subset away from its focus or across two scales', async (t) => {
+  const location = { ...CITY, height: 21_500 };
+  const { app, clock, step } = await recordedView(t, {
+    location,
+    latency: 120,
+    rate: 1,
+  });
+  await step(120);
+  assert.equal(app.layer.getStats().count, 25);
+  location.height = 32_115;
+  location.lat += 0.24;
+  app.parts().viewport.runProximityCheck();
+  assert.equal(
+    app.layer.getStats().count,
+    0,
+    'the old circle misses the new focus',
+  );
+  location.height = 21_500;
+  location.lat = CITY.lat;
+  app.parts().viewport.runProximityCheck();
+  for (let i = 0; i < 80; i++) await step();
+  assert.equal(app.layer.getStats().count, 25);
+  location.height = 100_000;
+  clock.pause();
+  await step();
+  assert.equal(
+    app.layer.getStats().count,
+    0,
+    'a two-step zoom needs a fresh area',
+  );
+});
+
 test('a usable local replay request cannot keep earlier groups outside their coverage', async (t) => {
   const location = { ...CITY, height: 33_500 };
   const { app, clock, reads, step } = await recordedView(t, {
@@ -3040,6 +3124,35 @@ test('a usable local replay request cannot keep earlier groups outside their cov
   assert.equal(local.signal.aborted, false);
   assert.equal(app.layer.getStats().count, 12);
   clock.pause();
+});
+
+test('a covered pullback can keep a recorded subset with its pan margin', async (t) => {
+  const location = { ...CITY, height: 21_500 };
+  const { app, clock, step, reads } = await recordedView(t, {
+    rate: 60,
+    latency: 520,
+    location,
+    frameAt(atMs, radiusNm) {
+      return {
+        ...answer(atMs),
+        cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+      };
+    },
+  });
+  await step(520);
+  location.lat += 0.08;
+  for (let i = 0; i < 75; i++) {
+    app.parts().viewport.onCameraChanged();
+    await step();
+  }
+  assert.equal(app.layer.getStats().count, 15);
+  location.height = 32_115;
+  clock.pause();
+  await step();
+  assert.equal(app.layer.getStats().count, 15);
+  for (let i = 0; i < 70; i++) await step();
+  assert.equal(reads.at(-1).radiusNm, 30);
+  assert.equal(app.layer.getStats().count, 30);
 });
 
 test('the next read drops the recorded pan margin without cancelling a usable response', async (t) => {
