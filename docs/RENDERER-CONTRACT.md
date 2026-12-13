@@ -345,6 +345,9 @@ optional:
   name; a write with a view of a third is refused whole. Until the sheet
   loads, and for good if it fails, the icon draws its fallback along its
   course, upright on screen with `upright: true`, or nothing if omitted.
+  An upright fallback keeps its distance-scaled icon size until the sheet
+  is ready. The loaded view retains true-size scaling and its usual fade
+  to the fallback at a distance.
   Cesium offers this on WebGL 2 and keeps each texture for the context's
   life: each icon set holds its two sheets in two textures, a grey one as
   grey and alpha and a colour one as red, green, blue and alpha, and each

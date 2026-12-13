@@ -415,6 +415,12 @@ test('two view sheets: each row reads its own, a colour one’s views draw white
   );
   // An upright fallback: no turn along the course, nor flattened on the ground.
   assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  // A missing sheet must never give a screen dot a vehicle's physical
+  // diameter. Keep loaded views and their distance blend at the true size.
+  assert.match(
+    vertex,
+    /views = u_viewsReady\[viewSheet\] > 0\.5 && style1\.x >= 0\.0;\s*if \(!views && upright\) effectiveScale = symScale;\s*if \(views &&/,
+  );
   assert.equal(
     vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
     2,

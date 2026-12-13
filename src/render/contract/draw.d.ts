@@ -259,9 +259,9 @@ export interface ViewRef {
   first: number;
   fallback?: ImageRef;
   /**
-   * The fallback is drawn upright on screen, never turned along the
-   * course; the view itself still lies along it. Every renderer with
-   * `viewSheets` honours it. [absent: along the course]
+   * The fallback stays upright on screen. While the sheet is unavailable
+   * it uses the distance-scaled icon size. The loaded view still follows
+   * its course and uses true size when enabled. [absent: along the course]
    */
   upright?: boolean;
 }

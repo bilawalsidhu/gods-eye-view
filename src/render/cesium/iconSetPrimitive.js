@@ -383,6 +383,9 @@ void main() {
     viewSheet = iconFlag(flags, ${ICON_VIEWS_SECOND.toFixed(1)}) ? 1 : 0;
     v_viewSecond = float(viewSheet);
     views = u_viewsReady[viewSheet] > 0.5 && style1.x >= 0.0;
+    // An upright symbol has no physical footprint. Keep it at icon size
+    // until its sheet loads, even when the vehicle spans most of the view.
+    if (!views && upright) effectiveScale = symScale;
     if (views && style1.y >= 0.0 && style1.y < float(ICON_SLOTS)) {
       vec4 fb = u_slots[int(style1.y)];
       if (fb.z > 0.0) {

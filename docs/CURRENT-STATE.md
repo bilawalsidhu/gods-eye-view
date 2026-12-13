@@ -33,6 +33,8 @@ below 72 km brings in individual vehicles. Under a reduced vehicle limit,
 the selected and followed vehicles take precedence, then vehicles inside
 the view, then nearby ones, across the active feeds. A source without summaries
 starts individual vehicles at Regional from Balanced up, or at Metro on Low.
+When arriving directly at street level, upright dots stay at icon size
+while the vehicle images load. Only the loaded vehicles grow to scale.
 
 Where a source authorizes recorded activity, the timeline can show up to
 58 minutes of history in the current area. Dashed counts represent the
