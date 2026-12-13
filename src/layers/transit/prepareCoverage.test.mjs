@@ -3243,6 +3243,64 @@ test('a paused descent requests the finer grid even when the previous radius is 
   assert.equal(reads[1].at, Math.floor(clock.now() / 1000));
 });
 
+for (const [tick, latency, limit] of [
+  [33, 900, 1],
+  [33, 450, 1],
+  [17, 120, 1],
+  [33, 900, 8],
+]) {
+  test(
+    'halving the recorded radius near a step keeps coverage with ' +
+      latency +
+      ' ms replies and a frame limit of ' +
+      limit,
+    async (t) => {
+      const location = { ...CITY, height: 96_000 };
+      const { app, clock, step, reads } = await recordedView(t, {
+        rate: 1,
+        latency,
+        limit,
+        location,
+        lookbackMs: 1_801_200,
+        frameAt(atMs, radiusNm) {
+          return {
+            ...answer(atMs),
+            cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+          };
+        },
+      });
+      await step(latency);
+      assert.equal(app.layer.getStats().count, 60);
+      // Exercise both a covered step still in flight and a queued one.
+      assert.equal(reads[0].frames, Math.min(2, limit));
+      let fine = false;
+      for (let ms = 0; ms < 3_600; ms += tick) {
+        if (ms < 2_100) {
+          location.height =
+            96_000 -
+            45_000 * Math.min(1, ms / 600) -
+            9_000 * Math.max(0, (ms - 600) / 1_500);
+          app.parts().viewport.onCameraChanged();
+        } else if (ms - tick < 2_100) clock.pause();
+        await step(tick);
+        const { count, lastUpdate } = app.layer.getStats();
+        if (count === 30) fine = true;
+        assert.equal(count, fine ? 30 : 60, 'at ' + ms + ' ms');
+        assert.ok(
+          lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
+        );
+        assert.equal(clock.getState().buffering, false);
+        if (ms >= 2_000) assert.ok(fine, 'refine before the pause');
+      }
+      assert.equal(
+        app.layer.getStats().lastUpdate,
+        Math.floor(clock.now() / 1000) * 1000,
+      );
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+    },
+  );
+}
+
 test('a pan before a recorded descent keeps the covered group through pause', async (t) => {
   const location = { ...CITY, height: 33_500 };
   const { app, clock, step, reads } = await recordedView(t, {
@@ -3287,6 +3345,7 @@ test('a slow pan keeps an imminent step in flight only while its focus stays cov
   const { app, clock, step, reads } = await recordedView(t, {
     rate: 1,
     latency: 900,
+    limit: 1,
     location,
     lookbackMs: 1_801_200,
   });

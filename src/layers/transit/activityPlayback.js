@@ -107,7 +107,7 @@ export function createActivityPlayback({
       }
       latency = answer.latency;
       const { following, ...first } = answer;
-      if (refining) {
+      if (refining && sameActivityArea({ ...requested, at: area.at }, area)) {
         while (queue.length && queue.at(-1).area.at >= at) queue.pop();
         refining = false;
       }
@@ -142,11 +142,19 @@ export function createActivityPlayback({
     }
     const rate = clock.getRate?.();
     const lookAhead = Number.isFinite(rate) && rate > 0;
+    // A first answer near the end of a step can expire before the next
+    // read arrives. Include the impending step in that same request
+    // when the source supports batching.
+    const horizonMs = lookAhead ? rate * MAX_BUFFER_MS : 0;
+    const imminent = clock.now() + horizonMs >= (at + PLAY_STEP_S) * 1000;
     const size = lookAhead
       ? Math.min(
           MAX_FRAMES,
           frameLimit(),
-          Math.max(1, Math.ceil((rate * 1.5) / PLAY_STEP_S)),
+          Math.max(
+            imminent && (missing || refining) ? 2 : 1,
+            Math.ceil(horizonMs / (PLAY_STEP_S * 1000)),
+          ),
         )
       : 1;
     // If consuming one page takes less time than acquiring it, transit
@@ -176,6 +184,11 @@ export function createActivityPlayback({
     // Overlapping samples cover transport time during a zoom. Fetch the
     // new area from the cursor so a slowdown cannot defer it.
     let target = refining || (missing && !queue.length) ? at : boundary;
+    // With one sample per read, replacing the outgoing interval can
+    // discard the only covered next step. If a second reply would miss
+    // the boundary, refine that next step instead.
+    if (refining && !missing && imminent && size === 1)
+      target = at + PLAY_STEP_S;
     if (lookAhead && !buffer && (!refining || sampling)) {
       const predicted = Math.floor(
         (clock.now() + rate * latency) / (PLAY_STEP_S * 1000),
@@ -229,18 +242,17 @@ export function createActivityPlayback({
         .slice(0, Math.min(n, MAX_FRAMES))
         .filter((frame) => covers(frame.area));
     },
-    // A pan can add a margin just before the next step arrives. Finish
-    // that read if it still covers the focus at this scale. Only later
-    // reads use the margin. Each queued frame retains its own coverage.
+    // Finish a covered imminent step during a zoom or a pan that adds
+    // a margin. The next read uses the new area. A change of scale also
+    // requires a refinement, even if the incoming step fills the queue.
     follow(next, covered, radiusNm) {
       if (inFlight && !covered(inFlight)) return false;
       if (!sameActivityArea({ ...area, at: next.at }, next)) {
-        if (
-          queue.length ||
-          next.radiusNm <= radiusNm ||
-          inFlight?.radiusNm !== radiusNm ||
-          inFlight.at > next.at + PLAY_STEP_S
-        )
+        if (queue.length || !inFlight || inFlight.at > next.at + PLAY_STEP_S)
+          return false;
+        if ((inFlight.viewRadiusNm ?? inFlight.radiusNm) !== radiusNm)
+          refining = true;
+        else if (next.radiusNm <= radiusNm || inFlight.radiusNm !== radiusNm)
           return false;
         area = next;
       }
