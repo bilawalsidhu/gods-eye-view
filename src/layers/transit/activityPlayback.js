@@ -231,8 +231,11 @@ export function createActivityPlayback({
     },
     // Keep a usable read in flight, but retire the pan margin on the
     // next read. Already accepted frames keep their original coverage.
-    follow(next) {
+    follow(next, covered) {
       if (!sameActivityArea({ ...area, at: next.at }, next)) return false;
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (!covered(queue[i].area)) queue.splice(i, 1);
+      }
       if (next.radiusNm < area.radiusNm) area = next;
       return true;
     },

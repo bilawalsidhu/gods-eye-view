@@ -772,22 +772,23 @@ export function createActivity({ state, source, services, parts }) {
         hide();
         return true;
       }
-      if (!playback?.follow(area)) {
+      // The local request can still fit after the camera leaves the
+      // coarser recording that bridged the zoom. Recheck both the visible
+      // sample and the remaining queue, even if the read can finish.
+      const covered = (old) =>
+        old.at != null &&
+        (sameActivityArea({ ...old, at }, area) || overlaps(old));
+      if (
+        displayed &&
+        (displayed.atMs > clock.now() || !covered(displayed.area))
+      )
+        hide();
+      if (!playback?.follow(area, covered)) {
         const starting = !playback;
         const overlap = playback?.overlap(overlaps);
         stopPlayback();
         revision++;
         cancel();
-        // Starting play from a precise paused sample may be more accurate
-        // than the beginning of its interval. Keep it until the next step.
-        if (
-          displayed &&
-          (displayed.area.at == null ||
-            displayed.atMs > clock.now() ||
-            (!sameActivityArea({ ...displayed.area, at }, area) &&
-              !overlaps(displayed.area)))
-        )
-          hide();
         // A 413 is local to a circle and its track window, not the whole
         // session. A distant seek or a change of area gets a fresh budget.
         const dense = reducedBatch?.area;

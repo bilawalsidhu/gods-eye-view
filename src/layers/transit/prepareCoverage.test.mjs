@@ -2997,6 +2997,51 @@ for (const [latency, slowdown] of [
   );
 }
 
+test('a usable local replay request cannot keep earlier groups outside their coverage', async (t) => {
+  const location = { ...CITY, height: 33_500 };
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 900,
+    location,
+    frameAt(atMs, radiusNm) {
+      return {
+        ...answer(atMs),
+        cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+      };
+    },
+  });
+  await step(900);
+  app.parts().viewport.onCameraChanged();
+  for (let i = 0; i < 33; i++) await step();
+  // At 31 km the new 12 NM circle still fits within the 30 NM recording.
+  location.height = 21_500;
+  location.lat = CITY.lat + 0.282;
+  app.parts().viewport.onCameraChanged();
+  await flush(1);
+  const local = reads.at(-1);
+  assert.equal(local.radiusNm, 12);
+  assert.equal(app.layer.getStats().count, 30);
+  // Four more kilometres leave the old coverage but keep this request.
+  await step(80);
+  location.lat = CITY.lat + 0.32;
+  app.parts().viewport.onCameraChanged();
+  clock.setRate(30);
+  // Keep moving so the world clock is free to cross the next recorded step.
+  await step(280);
+  app.parts().viewport.onCameraChanged();
+  await step(160);
+  app.parts().viewport.onCameraChanged();
+  assert.equal(app.layer.getStats().count, 0);
+  for (let i = 0; i < 22; i++) {
+    await step();
+    assert.equal(app.layer.getStats().count, 0, 'no queued outer sample');
+  }
+  await step(60);
+  assert.equal(local.signal.aborted, false);
+  assert.equal(app.layer.getStats().count, 12);
+  clock.pause();
+});
+
 test('the next read drops the recorded pan margin without cancelling a usable response', async (t) => {
   const location = { ...CITY, height: 21500 };
   const { app, clock, step, reads } = await recordedView(t, {
