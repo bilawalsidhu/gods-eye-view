@@ -3692,7 +3692,6 @@
   "Recent · {n}": "Recientes · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "Terremotos recientes con la vista térmica: California, Japón, Nueva Zelanda y frente a Portugal.",
   "Recent imagery": "Imágenes recientes",
-  "Recent imagery over {place}": "Imágenes recientes de {place}",
   "Shared area": "Área compartida",
   "Saved area": "Área guardada",
   "Any": "Cualquiera",
@@ -3905,6 +3904,7 @@
   "Run a workflow": "Ejecutar un flujo de trabajo",
   "Run a workflow here": "Ejecutar un flujo de trabajo aquí",
   "Run again": "Volver a ejecutar",
+  "Area modified, Run again": "Área modificada, volver a ejecutar",
   "RUN LOG": "REGISTRO DE EJECUCIÓN",
   "running": "activo",
   "Running": "En ejecución",
@@ -5135,13 +5135,7 @@
   "Markers": "Marcadores",
   "Moving traffic markers": "Marcadores de tráfico en movimiento",
   "Moving traffic markers colored by live flow": "Marcadores de tráfico en movimiento coloreados por el flujo en vivo",
-  "About this run": "Sobre esta ejecución",
   "Ran": "Ejecutada",
-  "About this run · {n} notes": {
-    "one": "Sobre esta ejecución · {n} nota",
-    "many": "Sobre esta ejecución · {n} de notas",
-    "other": "Sobre esta ejecución · {n} notas"
-  },
   "{n} runs": {
     "one": "{n} ejecución",
     "many": "{n} de ejecuciones",

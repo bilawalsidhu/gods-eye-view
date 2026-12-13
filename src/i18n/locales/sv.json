@@ -3588,7 +3588,6 @@
   "Recent · {n}": "Senaste · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "Nya jordbävningar i värmekameravyn: Kalifornien, Japan, Nya Zeeland och utanför Portugal.",
   "Recent imagery": "Senaste bilder",
-  "Recent imagery over {place}": "Nya bilder över {place}",
   "Shared area": "Delat område",
   "Saved area": "Sparat område",
   "Any": "Valfri",
@@ -3800,6 +3799,7 @@
   "Run a workflow": "Kör ett arbetsflöde",
   "Run a workflow here": "Kör ett arbetsflöde här",
   "Run again": "Kör igen",
+  "Area modified, Run again": "Området ändrat, kör igen",
   "RUN LOG": "KÖRLOGG",
   "running": "körs",
   "Running": "Körs",
@@ -5025,12 +5025,7 @@
   "Markers": "Markörer",
   "Moving traffic markers": "Rörliga trafikmarkörer",
   "Moving traffic markers colored by live flow": "Rörliga trafikmarkörer färgade efter trafikflödet live",
-  "About this run": "Om den här körningen",
   "Ran": "Kördes",
-  "About this run · {n} notes": {
-    "one": "Om den här körningen · {n} anteckning",
-    "other": "Om den här körningen · {n} anteckningar"
-  },
   "{n} runs": {
     "one": "{n} körning",
     "other": "{n} körningar"

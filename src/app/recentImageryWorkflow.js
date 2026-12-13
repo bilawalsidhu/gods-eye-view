@@ -121,10 +121,8 @@ export function installRecentImageryWorkflow({
   };
 
   async function start({ place, params, run }) {
-    const label = place?.label || t('This view');
-    const summary = {
-      summary: t('Recent imagery over {place}', { place: label }),
-    };
+    // No summary: the run's head line already says where.
+    const summary = { summary: '' };
     // An area the layer turned on with: keep it, its pins and its settings.
     if (adopting.delete(run.runId) && dataManager.isEnabled?.(IMAGERY_LAYER)) {
       if (layer.getSnapshot?.()?.box) {
@@ -208,6 +206,8 @@ export function installRecentImageryWorkflow({
         param: 'maxCloud',
         kind: 'slider',
         label: msg('Max cloud'),
+        // Shown in a run's head, after its place and size.
+        head: true,
         options: [
           { value: 'any', label: msg('Any') },
           { value: '50', label: '50%' },

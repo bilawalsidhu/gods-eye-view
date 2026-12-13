@@ -189,7 +189,11 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', done.error?.message);
   assert.equal(done.liveOn, true);
-  assert.match(done.summary, /Area 3/);
+  assert.equal(
+    done.summary,
+    '',
+    'no summary: the run head says where',
+  );
   const [name, box] = layer.calls.find(([call]) => call === 'setBox');
   assert.equal(name, 'setBox');
   assert.ok(box.west < 4.0 && box.east > 4.3, 'padded on the sides');
@@ -566,13 +570,21 @@ test('a pin buffered by less than its own 15 km box keeps the pin box; a wider b
   const { layer, runs } = setup(t);
   const small = await runs.done(start(runs, { buffer_km: 1 }, pin).runId);
   assert.equal(small.status, 'succeeded', small.error?.message);
-  assert.deepEqual(layer.calls.find(([call]) => call === 'boxFromPinAt' || call === 'setBox'), ['boxFromPinAt', 4.1, 51.95]);
+  assert.deepEqual(
+    layer.calls.find(([call]) => call === 'boxFromPinAt' || call === 'setBox'),
+    ['boxFromPinAt', 4.1, 51.95],
+  );
   layer.calls.length = 0;
   const wide = await runs.done(start(runs, { buffer_km: 10 }, pin).runId);
   assert.equal(wide.status, 'succeeded', wide.error?.message);
-  const [call, box] = layer.calls.find(([name]) => name === 'boxFromPinAt' || name === 'setBox');
+  const [call, box] = layer.calls.find(
+    ([name]) => name === 'boxFromPinAt' || name === 'setBox',
+  );
   assert.equal(call, 'setBox');
-  assert.ok(Math.abs((box.north - box.south) * 111.32 - 20) < 0.2, 'the 20 km disc');
+  assert.ok(
+    Math.abs((box.north - box.south) * 111.32 - 20) < 0.2,
+    'the 20 km disc',
+  );
 });
 
 test('imagery moved to another box while a buffered run is live lets that run and its outline go; the new box gets its own run', async (t) => {
@@ -588,20 +600,42 @@ test('imagery moved to another box while a buffered run is live lets that run an
     clear: (id) => shown.delete(id),
     remove: (id) => shown.delete(id),
   };
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }), artifacts });
-  const remove = installRecentImageryWorkflow({ workflows: { registry, runs }, dataManager, layer, presentation: {} });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts,
+  });
+  const remove = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager,
+    layer,
+    presentation: {},
+  });
   t.after(() => remove());
   const first = await runs.done(start(runs, { buffer_km: 2 }).runId);
   assert.equal(first.status, 'succeeded');
   assert.ok(shown.has(first.runId), 'the buffer drawn dashed');
   layer.change({ a: '2026-01-01' });
-  assert.equal(runs.get(first.runId).liveOn, true, 'the same box: the run stays');
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    true,
+    'the same box: the run stays',
+  );
   // As find_imagery does with the layer on: a new box, no switch.
   layer.setBox({ west: 10, south: 45, east: 10.3, north: 45.2 });
   layer.change({ a: '2026-01-02' });
   assert.equal(shown.has(first.runId), false, 'its outline is gone');
-  assert.equal(runs.get(first.runId).liveOn, false, 'it no longer holds the imagery');
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    false,
+    'it no longer holds the imagery',
+  );
   const next = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
   assert.ok(next && next.runId !== first.runId, 'the new box has a run');
-  assert.deepEqual(next.resolvedInput.scope.bounds, { west: 10, south: 45, east: 10.3, north: 45.2 });
+  assert.deepEqual(next.resolvedInput.scope.bounds, {
+    west: 10,
+    south: 45,
+    east: 10.3,
+    north: 45.2,
+  });
 });

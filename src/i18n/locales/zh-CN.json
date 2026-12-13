@@ -3484,7 +3484,6 @@
   "Recent · {n}": "最近 · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "热成像风格下的近期地震：加利福尼亚、日本、新西兰和葡萄牙近海。",
   "Recent imagery": "近期影像",
-  "Recent imagery over {place}": "{place} 的近期影像",
   "Shared area": "共享区域",
   "Saved area": "已保存区域",
   "Any": "不限",
@@ -3695,6 +3694,7 @@
   "Run a workflow": "运行工作流",
   "Run a workflow here": "在此运行工作流",
   "Run again": "重新运行",
+  "Area modified, Run again": "区域已修改，重新运行",
   "RUN LOG": "运行日志",
   "running": "运行中",
   "Running": "运行中",
@@ -4915,11 +4915,7 @@
   "Markers": "标记",
   "Moving traffic markers": "移动交通标记",
   "Moving traffic markers colored by live flow": "按实时路况着色的移动交通标记",
-  "About this run": "关于此次运行",
   "Ran": "运行于",
-  "About this run · {n} notes": {
-    "other": "关于此次运行 · {n} 条说明"
-  },
   "{n} runs": {
     "other": "{n} 次运行"
   },

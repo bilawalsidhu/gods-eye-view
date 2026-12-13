@@ -3484,7 +3484,6 @@
   "Recent · {n}": "最近 · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "サーマル表示で見る最近の地震：カリフォルニア、日本、ニュージーランド、ポルトガル沖。",
   "Recent imagery": "最近の衛星画像",
-  "Recent imagery over {place}": "{place} の最近の衛星画像",
   "Shared area": "共有されたエリア",
   "Saved area": "保存したエリア",
   "Any": "指定なし",
@@ -3695,6 +3694,7 @@
   "Run a workflow": "ワークフローを実行",
   "Run a workflow here": "ここでワークフローを実行",
   "Run again": "再実行",
+  "Area modified, Run again": "エリアが変更されました。再実行",
   "RUN LOG": "実行ログ",
   "running": "実行中",
   "Running": "実行中",
@@ -4915,11 +4915,7 @@
   "Markers": "マーカー",
   "Moving traffic markers": "移動する交通マーカー",
   "Moving traffic markers colored by live flow": "ライブの交通流で色分けした移動マーカー",
-  "About this run": "この実行について",
   "Ran": "実行日時",
-  "About this run · {n} notes": {
-    "other": "この実行について · 注記{n}件"
-  },
   "{n} runs": {
     "other": "実行{n}件"
   },

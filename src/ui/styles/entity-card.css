@@ -2270,6 +2270,17 @@ body.mobile-shell .areas-tick {
   color: #36dcff;
 }
 
+/* Heard, not seen: a finished run with no summary still says "Done". */
+.run-detail__status--spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
 /* A live run's tag while it holds the map. */
 .run-detail__live,
 .workflow-runs__live {
@@ -2295,13 +2306,24 @@ body.mobile-shell .areas-tick {
   gap: 0.3rem;
 }
 
-/* "‹ All runs" and a live run's Live tag on one line, as Inspect's label
-   line over its title. */
+/* "‹ All runs" and, at the right end, when the run ran (a fresh live run's
+   LIVE tag before it), on one line, as Inspect's label line over its title. */
 .run-detail__label-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+}
+.run-detail__when {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .run-detail__label-line .run-detail__live {
   margin-inline-end: 0;
@@ -2361,16 +2383,29 @@ body.mobile-shell .areas-tick {
   font-size: 1rem;
 }
 
-/* Run again, Edit, Hide and Remove (Cancel while it runs), each an icon over
-   its word in 8px mono capitals; a long word breaks onto a second line. */
+/* Where, how big and the head settings, under the name (runHead.js). */
+.run-detail__place {
+  flex: 1 0 100%;
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
+
+/* Run again, Edit, Hide and Remove (Cancel while it runs) share the width
+   under the name, each a cyan icon over its word in 9px mono capitals; a
+   long word breaks onto a second line. */
 .run-detail__actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
+  flex: 1 0 100%;
+  justify-content: space-between;
+  gap: 0;
   max-width: 100%;
 }
 .run-detail__action {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   align-items: center;
   gap: 2px;
@@ -2379,12 +2414,12 @@ body.mobile-shell .areas-tick {
   border: 0;
   border-radius: 6px;
   background: none;
-  color: rgba(199, 214, 222, 0.85);
+  color: var(--accent);
   cursor: pointer;
 }
 .run-detail__caption {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.06em;
   line-height: 1.15;
   max-width: 4.6rem;
@@ -2400,12 +2435,29 @@ body.mobile-shell .areas-tick {
   opacity: 0.4;
   cursor: default;
 }
-.run-detail__action--danger {
-  color: #ff9a9a;
+/* Its drawn area changed since it ran: a faint amber band across the card
+   that runs it again on the area as it is now. */
+.run-detail__modified {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: stretch;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(255, 181, 71, 0.08);
+  color: #ffb547;
+  font-size: 0.66rem;
+  text-align: start;
+  cursor: pointer;
 }
-.run-detail__action--danger:hover:not(:disabled),
-.run-detail__action--danger:focus-visible {
-  color: #ff7272;
+.run-detail__modified:hover:not(:disabled),
+.run-detail__modified:focus-visible {
+  text-decoration: underline;
+}
+.run-detail__modified:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .run-detail__name .run-detail__title {
   min-width: 0;
@@ -2527,6 +2579,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   gap: 6px;
   min-width: 0;
 }
+.workflow-runs__line[data-modified] {
+  color: #ffb547;
+}
 .workflow-runs__line[data-status='failed'] {
   color: #ffb86b;
 }
@@ -2581,7 +2636,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 
 .run-detail__notes,
 .run-detail__evidence,
-.run-detail__steps ol {
+.run-detail__steps {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
@@ -3137,14 +3192,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin-top: 0.35rem;
 }
 
-.run-detail__steps summary {
-  color: rgba(199, 214, 222, 0.7);
-  font-size: 0.62rem;
-  cursor: pointer;
-}
-
 /* A note that changes the answer (old orbit data, nothing found) stays on
-   top, in amber; the notes that only explain it fold into About this run. */
+   top, in amber; the notes that only explain it fold into the Steps row. */
 .run-detail__warnings {
   display: flex;
   flex-direction: column;
@@ -3165,40 +3214,55 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin-top: 0.05rem;
 }
 
-/* About this run: when it ran, its settings, its notes and Steps, folded
-   into a bar at the panel's foot. Unpainted like Setup's foot: the panel is
-   see-through glass, so what scrolls under it blurs. */
-.run-detail__about {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
+/* Steps: when it ran, its settings, its notes and its steps, folded into
+   one plain row at the run's foot that scrolls with it: small capitals,
+   a chevron at the right end that turns down when open. */
+.run-detail__steps-row {
   margin-top: auto;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--gev-tool-radius, 4px);
-  /* Context's own sticky paint: the rows it sits on must not show through. */
-  background: rgba(12, 12, 20, 0.96);
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
-.run-detail__about > summary {
+.run-detail__steps-row > summary {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.35rem;
-  color: rgba(199, 214, 222, 0.78);
+  color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 9px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
+  list-style: none;
   cursor: pointer;
 }
-.run-detail__about[open] > summary {
+.run-detail__steps-row > summary::-webkit-details-marker {
+  display: none;
+}
+.run-detail__steps-open {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  color: rgba(199, 214, 222, 0.85);
+  transition: transform 120ms ease;
+}
+.run-detail__steps-row > summary:hover .run-detail__steps-open,
+.run-detail__steps-row > summary:focus-visible .run-detail__steps-open {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.run-detail__steps-row[open] .run-detail__steps-open {
+  transform: rotate(90deg);
+}
+.run-detail__steps-row[open] > summary {
   margin-bottom: 0.4rem;
 }
 .run-detail__about-body {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  max-height: 40vh;
-  overflow-y: auto;
 }
 .run-detail__about-line {
   margin: 0;

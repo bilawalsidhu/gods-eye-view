@@ -3796,7 +3796,6 @@
   "Recent · {n}": "Нещодавні · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "Недавні землетруси в тепловому режимі: Каліфорнія, Японія, Нова Зеландія та біля берегів Португалії.",
   "Recent imagery": "Свіжі знімки",
-  "Recent imagery over {place}": "Свіжі знімки: {place}",
   "Shared area": "Спільна область",
   "Saved area": "Збережена область",
   "Any": "Будь-яка",
@@ -4010,6 +4009,7 @@
   "Run a workflow": "Запустити робочий процес",
   "Run a workflow here": "Запустити робочий процес тут",
   "Run again": "Запустити знову",
+  "Area modified, Run again": "Область змінено, запустити знову",
   "RUN LOG": "ЖУРНАЛ ВІДТВОРЕННЯ",
   "running": "працює",
   "Running": "Виконується",
@@ -5245,14 +5245,7 @@
   "Markers": "Маркери",
   "Moving traffic markers": "Рухомі маркери трафіку",
   "Moving traffic markers colored by live flow": "Рухомі маркери трафіку, забарвлені за потоком онлайн",
-  "About this run": "Про цей запуск",
   "Ran": "Запущено",
-  "About this run · {n} notes": {
-    "one": "Про цей запуск · {n} примітка",
-    "few": "Про цей запуск · {n} примітки",
-    "many": "Про цей запуск · {n} приміток",
-    "other": "Про цей запуск · {n} примітки"
-  },
   "{n} runs": {
     "one": "{n} запуск",
     "few": "{n} запуски",
