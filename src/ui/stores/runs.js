@@ -169,8 +169,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
   }
 
   /**
-   * True when the drawn shape a run ran on was moved or reshaped since
-   * (runs-14): its outline now differs from the run's. A removed or hidden
+   * True when the drawn shape a run ran on was moved or reshaped since:
+   * its outline now differs from the run's. A removed or hidden
    * shape is not "modified".
    */
   function areaModified(run) {

@@ -24,7 +24,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { formatRunTime, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
-import { liveFresh, runHeadLine, scopeCentre } from '../../../workflows/runHead.js';
+import { RUN_TOWN_REACH, liveFresh, runHeadLine, scopeCentre } from '../../../workflows/runHead.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
@@ -42,8 +42,10 @@ const def = computed(() => store.workflows.find((item) => item.workflowId === pr
 const live = computed(() => (props.run.live ? def.value?.live ?? null : null));
 const place = computed(() => (live.value ? placeOf(props.run.resolvedInput.scope) : null));
 // A run that succeeded without a summary (Recent imagery: its head line
-// says where) shows no status line rather than "Done".
+// says where) shows no status line rather than "Done"; screen readers still
+// hear "Done" from the status region, which stays mounted.
 const status = computed(() => (props.run.status === 'succeeded' && !props.run.summary ? '' : runText(runStatusText(props.run))));
+const spokenStatus = computed(() => status.value || (props.run.status === 'succeeded' ? t('Done') : ''));
 const hasOverlays = computed(() => props.run.mapArtifacts.length > 0);
 const busy = computed(() =>
   store.runs.some(
@@ -60,9 +62,9 @@ const notes = computed(() => props.run.fallbacks.filter((note) => note?.tone !==
 const ranText = computed(() => formatRunTime(new Date(runRanAt(props.run)).toISOString()));
 const clock = useNow(15_000, () => Boolean(props.run.liveOn));
 const fresh = computed(() => liveFresh(props.run, clock.value));
-// The nearest town to the run's place, from the bundled city index.
+// The town of the run's place from the bundled city index (RUN_TOWN_REACH);
+// no town in reach: the line shows the coordinates.
 const city = ref(null);
-const CITY_KM = 25;
 watch(
   () => scopeCentre(props.run.resolvedInput.scope),
   (centre, _old, onCleanup) => {
@@ -72,7 +74,7 @@ watch(
     onCleanup(() => {
       stale = true;
     });
-    nearestCity(centre.lat, centre.lon, { radiusKm: CITY_KM, nearKm: CITY_KM })
+    nearestCity(centre.lat, centre.lon, RUN_TOWN_REACH)
       .then((found) => {
         if (!stale) city.value = found?.name ?? null;
       })
@@ -213,8 +215,8 @@ const nextPass = computed(() =>
       </div>
     </div>
     <UiButton v-if="modified" class="run-detail__modified" data-run-action="again-area" :disabled="busy || active" @click="store.runAgain(run.runId)"><UiIcon name="warning" :size="14" />{{ t('Area modified, Run again') }}</UiButton>
-    <p v-if="status" class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
-      {{ status }}
+    <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="run.status">
+      {{ spokenStatus }}
     </p>
     <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">
       <li v-for="(note, index) in warnings" :key="index"><UiIcon name="warning" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>

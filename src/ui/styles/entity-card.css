@@ -2270,6 +2270,17 @@ body.mobile-shell .areas-tick {
   color: #36dcff;
 }
 
+/* Heard, not seen: a finished run with no summary still says "Done". */
+.run-detail__status--spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
 /* A live run's tag while it holds the map. */
 .run-detail__live,
 .workflow-runs__live {
@@ -2424,9 +2435,8 @@ body.mobile-shell .areas-tick {
   opacity: 0.4;
   cursor: default;
 }
-/* Its drawn area changed since it ran: the whole amber line runs it again
-   on the area as it is now (runs-14). */
-/* A faint amber band across the card, as in the runs-14 mockup. */
+/* Its drawn area changed since it ran: a faint amber band across the card
+   that runs it again on the area as it is now. */
 .run-detail__modified {
   display: flex;
   align-items: center;
@@ -3205,8 +3215,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 /* Steps: when it ran, its settings, its notes and its steps, folded into
-   one plain row at the run's foot that scrolls with it (wt-11 A): small
-   capitals, an arrow button at the right end that turns down when open. */
+   one plain row at the run's foot that scrolls with it: small capitals,
+   a chevron at the right end that turns down when open. */
 .run-detail__steps-row {
   margin-top: auto;
   padding-top: 0.5rem;

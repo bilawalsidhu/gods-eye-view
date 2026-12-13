@@ -192,7 +192,7 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   assert.equal(
     done.summary,
     '',
-    'no summary: the run head says where (img-06)',
+    'no summary: the run head says where',
   );
   const [name, box] = layer.calls.find(([call]) => call === 'setBox');
   assert.equal(name, 'setBox');

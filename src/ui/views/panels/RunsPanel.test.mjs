@@ -526,7 +526,11 @@ test('one run: when it ran on the back line, LIVE before it only for its first 1
   assert.equal(Boolean(when.querySelector('[data-run-live]')), true, 'fresh: LIVE');
   assert.match(text(when), /^Live · \S/);
   assert.match(text($('[data-run-place]')), /^51\.50, 4\.50 · \d+ × 111 km$/);
-  assert.equal(Boolean($('.run-detail__status')), false, 'no summary: no status line, not "Done"');
+  // No summary: nothing shown, but the live region stays and says "Done".
+  const spoken = $('.run-detail__status');
+  assert.ok(spoken?.classList.contains('run-detail__status--spoken'), 'no visible status line');
+  assert.equal(spoken.getAttribute('aria-live'), 'polite');
+  assert.equal(spoken.textContent.trim(), 'Done', 'a screen reader still hears the run finish');
   const passRun = h.store.start({ workflowId: 'satellite_passes', params: { category: 'imaging', hoursAhead: 24 }, scope: VIEW }).run;
   await h.runs.done(passRun.runId);
   h.store.select(passRun.runId);
