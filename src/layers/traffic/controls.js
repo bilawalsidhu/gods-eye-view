@@ -10,6 +10,7 @@ import {
 } from '../../data/trafficPresetStyle.js';
 import {
   TRAFFIC_TIMING_ENABLED,
+  CITY_OVERVIEW_FRESH_MS,
   VEHICLE_SCALE_BY_DISTANCE,
   VEHICLE_TRUE_SIZE_M,
 } from './policy.js';
@@ -87,18 +88,16 @@ export function createControls({ state: layerState, parts, source }) {
     if (layerState._roadError)
       return t('UNAVAILABLE · {source} · Roads unavailable', { source });
     const notes = [feed.loadingLabel];
-    if (!layerState._liveMode || feed.error)
+    if ((!layerState._liveMode && feed.mode !== 'live') || feed.error)
       notes.push(t('Roads: {source}', { source }));
-    // An explicit TomTom or Hybrid choice without a key draws OpenStreetMap;
-    // a host without OpenStreetMap draws nothing.
+    // Only a simulation-capable source can fall back to other roads.
     const requested = roadModesSimulate(layerState._roadModes)
       ? layerState._roadMode
       : resolveRoadMode(layerState._roadMode, true, layerState._roadModes);
-    // A host without OpenStreetMap waits for the probe before naming a key.
     if (
       !layerState._liveMode &&
       ['tomtom', 'hybrid'].includes(requested) &&
-      (roadModesSimulate(layerState._roadModes) || layerState._flowStatusKnown)
+      roadModesSimulate(layerState._roadModes)
     )
       notes.push(
         layerState._flowStatusUnavailable
@@ -171,9 +170,11 @@ export function createControls({ state: layerState, parts, source }) {
           layerState._retryTimer = null;
           layerState._loadGeneration++;
           layerState._fetching = false;
+          layerState._cityFetching = false;
           layerState._lastBounds = null;
           layerState._lastViewCenter = null;
           parts.animation.clearDots();
+          parts.rendering?.clearCityOverview?.({ resetCooldown: true });
           if (layerState._enabled)
             parts.viewport.onCameraChanged({ immediate: true });
         }
@@ -299,6 +300,10 @@ export function createControls({ state: layerState, parts, source }) {
      * a single mode), then Lines and Dots toggles while live flow colors them.
      */
     getRowControls() {
+      // At city scale only a line summary exists. The marker and line
+      // controls below apply to individual streets once they are loaded.
+      if (layerState._cityActive || layerState._cityFetching)
+        return { chips: [], segmented: null };
       const modes = layerState._roadModes;
       const selected =
         layerState._roadMode ||
@@ -390,7 +395,7 @@ export function createControls({ state: layerState, parts, source }) {
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       result.length = 0;
-      if (!layerState._enabled) return result;
+      if (!layerState._enabled || layerState._cityActive) return result;
       const liveMode = layerState._liveMode === true;
       const jamCallouts =
         liveMode && (layerState._showDots || layerState._showLines)
@@ -602,14 +607,21 @@ export function createControls({ state: layerState, parts, source }) {
               ),
             )
           : 0;
+      const stale =
+        layerState._flowStale ||
+        (layerState._cityActive &&
+          Date.now() - layerState._lastUpdate >= CITY_OVERVIEW_FRESH_MS);
+      const canSimulate = roadModesSimulate(layerState._roadModes);
       const feed = parts.model.trafficFeedPresentation({
         liveMode: layerState._liveMode,
         fetching: loading,
         flowError: layerState._flowError,
-        stale: layerState._flowStale,
+        stale,
         coveragePct: flowCoveragePct,
         statusUnavailable: layerState._flowStatusUnavailable,
         roadSource: layerState._roadSource,
+        canSimulate,
+        statusKnown: Boolean(layerState._flowStatusKnown),
       });
       return {
         count: layerState._count,
@@ -624,7 +636,7 @@ export function createControls({ state: layerState, parts, source }) {
         // DEGRADED instead.
         stale: Boolean(
           layerState._liveMode &&
-          layerState._flowStale &&
+          stale &&
           !(
             layerState._roadError ||
             layerState._roadWarning ||
@@ -654,6 +666,12 @@ export function createControls({ state: layerState, parts, source }) {
         closedRoads: layerState._closedRoads,
         // Jam-viz prototype diagnostics (additive — harness contract untouched).
         heatLines: layerState._heatLineCount,
+        cityOverview: Boolean(layerState._cityActive),
+        cityLines: layerState._cityLineCount || 0,
+        cityPoints: layerState._cityPointCount || 0,
+        cityZoom: layerState._cityZoom ?? null,
+        cityTiles: layerState._cityTileCount || 0,
+        autoManaged: Boolean(layerState._autoManaged),
         jamCallouts: layerState._jamCallouts?.length || 0,
         jamViz: layerState._jamViz,
         dotStyle: layerState._dotStyle,

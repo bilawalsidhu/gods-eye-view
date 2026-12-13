@@ -115,11 +115,14 @@ export function createFlowTileSource({
    * for this request, whether any came from the proxy's stale cache, and when
    * the oldest tile was fetched.
    */
-  async function fetchFlowDetail(bounds, { signal, zoom = 12 } = {}) {
+  async function fetchFlowDetail(
+    bounds,
+    { signal, zoom = 12, tiles: selection } = {},
+  ) {
     const result = await tiles.fetchBounds(bounds, {
       zoom,
       signal,
-      tiles: bounds.coverage?.coarse,
+      tiles: bounds.coverage?.coarse ?? selection,
     });
     partial = result.partial;
     const segments = bounds.coverage
@@ -143,6 +146,7 @@ export function createFlowTileSource({
     async fetchFlowForBounds(bounds, options) {
       return (await fetchFlowDetail(bounds, options)).segments;
     },
+    setFlowCacheLimits: tiles.setCacheLimits,
     getFlowSessionStats: () => ({ ...tiles.getStats(), partial }),
     resetFlowTileCache: () => {
       for (const entry of pending.values()) entry.release();

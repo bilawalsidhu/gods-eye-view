@@ -361,7 +361,7 @@ const LOCAL_FIRST = Object.freeze(
     ['transit'],
     ['transit', 'rail', 'weather-radar'],
     ['transit', 'rail', 'local-datacenters', 'weather-radar'],
-    ['cctv', 'transit', 'rail', 'local-datacenters'],
+    ['transit', 'traffic', 'cctv', 'rail', 'local-datacenters'],
     ['traffic', 'transit', 'cctv', 'rail', 'local-datacenters'],
   ].map(
     (first, band) =>
@@ -457,6 +457,7 @@ function toSet(value) {
  * @param {(id: string) => boolean} [input.eligible] Host eligibility check (`false` blocks).
  * @param {(id: string) => boolean} [input.timeCapable] Replay capability check.
  * @param {Record<string, object[]>|null} [input.coverageOverrides] Host coverage extent overrides.
+ * @param {boolean} [input.cityFlow] The road source can supply coarse live flow for this view.
  * @param {{heightM: number, bounds?: object, mode?: string}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
@@ -488,6 +489,7 @@ export function planSmartLayers({
   coverageOverrides = null,
   transitFeeds,
   transitActivity,
+  cityFlow = false,
   tier,
   camerasNear = undefined,
   allowCctvProbe = true,
@@ -576,6 +578,7 @@ export function planSmartLayers({
         (band === 2 && transitActivity))
     )
       return 'on';
+    if (tier && cityFlow && band === 5 && id === 'traffic') return 'on';
     if (tier && tier !== 'low' && id === 'local-datacenters' && band === 6)
       return 'on';
     return LAYER_POLICY[id]?.roles?.[band];

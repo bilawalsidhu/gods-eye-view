@@ -1,7 +1,11 @@
 import { observeTrafficSurface } from './surface.js';
 import { pruneRoadTileCache } from './ingestion.js';
-import { CAMERA_CHANGED_THRESHOLD, TRAFFIC_TIMING_ENABLED } from './policy.js';
-import { resolveRoadMode } from './roadModes.js';
+import {
+  ACTIVATION_ALTITUDE,
+  CAMERA_CHANGED_THRESHOLD,
+  TRAFFIC_TIMING_ENABLED,
+} from './policy.js';
+import { DIRECT_FLOW_MODE, resolveRoadMode } from './roadModes.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
   cameraOf,
@@ -15,6 +19,18 @@ let instances = 0;
 
 export function createLifecycle({ state: layerState, parts, source }) {
   const { resetFlowTileCache } = source;
+
+  function applyLayerOpacity() {
+    const alpha = layerState._layerOpacity ?? 1;
+    layerState._dotSet?.setOptions?.({ alpha });
+    layerState._heatSet?.setOptions?.({ alpha });
+    layerState._heatOverSet?.setOptions?.({
+      alpha: layerState._heatAlphaModulated
+        ? alpha * (layerState._heatPulseFactor ?? 1)
+        : alpha,
+    });
+    layerState._citySet?.setOptions?.({ alpha });
+  }
 
   const methods = {
     /**
@@ -40,6 +56,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._viewSheets = Boolean(
         gpuDots && layerState._vehicleSprites?.register?.(draw, caps),
       );
+      layerState._lineBreaks = Boolean(caps?.has?.('lineBreaks'));
       layerState._dotSet = gpuDots
         ? draw.icons({
             id: `traffic:${instance}:dots`,
@@ -69,6 +86,14 @@ export function createLifecycle({ state: layerState, parts, source }) {
         clampTo: 'tiles',
         pickable: false,
       });
+      // Single batched overlay line set for auto-managed city overview.
+      layerState._citySet = draw.lines({
+        id: `traffic:${instance}:city`,
+        clampTo: 'overlay',
+        pickable: false,
+        show: false,
+      });
+      if (layerState._layerOpacity !== 1) applyLayerOpacity();
 
       // Preset-aware dot styling: adopt the active post-FX style (persisted
       // style restore may run before layer registration, so read the dataset)
@@ -116,13 +141,25 @@ export function createLifecycle({ state: layerState, parts, source }) {
     enable(viewer) {
       if (layerState._enabled) return;
       layerState._enabled = true;
+      layerState._cameraMoving = false;
+      layerState._retryAttempts = 0;
+      layerState._roadRetryStopped = false;
+      layerState._retryDelayMs = 1500;
+      layerState._cityLastRequestAt = 0;
       layerState._surfaceFrameRemover = observeTrafficSurface(viewer);
-      // OpenFreeMap metadata, unless only TomTom roads can be drawn.
-      if (
+      // Defer detail metadata while the city view needs only flow tiles.
+      const initialAlt = parts.viewport.getCameraAltitude?.() ?? 0;
+      const needsPrefetch =
         resolveRoadMode(layerState._roadMode, true, layerState._roadModes) !==
-        'tomtom'
-      )
-        source.prefetch?.();
+        DIRECT_FLOW_MODE;
+      if (needsPrefetch) {
+        if (layerState._autoManaged && initialAlt > ACTIVATION_ALTITUDE) {
+          layerState._deferredPrefetch = true;
+        } else {
+          layerState._deferredPrefetch = false;
+          source.prefetch?.();
+        }
+      }
       parts.animation.syncRenderDemand();
       layerState._lastAnimTime = 0;
       if (layerState._dotSet) layerState._dotSet.show = layerState._showDots;
@@ -142,6 +179,10 @@ export function createLifecycle({ state: layerState, parts, source }) {
         );
       }
 
+      // Track camera motion so city overview waits for a settled view.
+      layerState._moveStartRemover = camera.on('moveStart', () =>
+        parts.viewport.onCameraMoveStart?.(),
+      );
       // Its own 5% movement threshold: the camera measures it for this
       // listener alone.
       layerState._cameraRemover = camera.on(
@@ -151,9 +192,10 @@ export function createLifecycle({ state: layerState, parts, source }) {
       );
       // Always inspect the final view, even when the last flight step is below
       // the changed threshold.
-      layerState._arrivalRemover = camera.on('moveEnd', () =>
-        parts.viewport.onCameraChanged({ immediate: true }),
-      );
+      layerState._arrivalRemover = camera.on('moveEnd', () => {
+        layerState._cameraMoving = false;
+        parts.viewport.onCameraChanged({ immediate: true });
+      });
 
       // Enabling is explicit intent, not a camera gesture that needs settling.
       parts.viewport.onCameraChanged({ immediate: true });
@@ -199,10 +241,14 @@ export function createLifecycle({ state: layerState, parts, source }) {
       parts.ingestion.cancelActiveFetch();
       layerState._loadGeneration++;
       layerState._fetching = false;
+      layerState._cityFetching = false;
+      layerState._cameraMoving = false;
       layerState._volumeCapRefreshPending = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
+      layerState._roadPartial = false;
       parts.animation.clearDots();
+      parts.rendering?.clearCityOverview?.({ resetCooldown: true });
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
       // A stale outage from the last session would misreport a fresh enable —
@@ -226,11 +272,80 @@ export function createLifecycle({ state: layerState, parts, source }) {
         layerState._trafficTimingCurrentAnchor = null;
       }
 
+      layerState._moveStartRemover?.();
+      layerState._moveStartRemover = null;
       layerState._cameraRemover?.();
       layerState._cameraRemover = null;
       layerState._arrivalRemover?.();
       layerState._arrivalRemover = null;
       if (layerState._dotSet) layerState._dotSet.show = false;
+    },
+
+    /** Adjust the coarse view to the current automatic rendering budget. */
+    setActivityTier(tier) {
+      if (layerState._activityTier === tier) return;
+      layerState._activityTier = tier;
+      if (layerState._cityActive) parts.rendering.rerenderCityOverview();
+    },
+
+    /**
+     * Notify the layer whether Smart Layers currently owns it. While
+     * auto-managed and live direct-flow capable, the layer supports a bounded
+     * city-scale overview above District; returning to manual ownership clears
+     * any city overview without disturbing District vehicles.
+     * @param {boolean} flag
+     * @param {{ promote?: boolean }} [_options]
+     */
+    setAutoManaged(flag, _options = {}) {
+      const next = flag === true;
+      if (next === layerState._autoManaged) return;
+      layerState._autoManaged = next;
+      if (!next) layerState._activityTier = null;
+      if (!layerState._enabled) return;
+      if (next) {
+        const alt = parts.viewport.getCameraAltitude?.() ?? Infinity;
+        if (parts.flow?.isCityOverviewEligible?.(alt))
+          parts.viewport.onCameraChanged({ immediate: true });
+        return;
+      }
+      // Leaving auto-managed ownership restores pure manual behavior: clear
+      // any city overview or in-flight city request without touching District.
+      if (
+        layerState._cityActive ||
+        layerState._cityFetching ||
+        layerState._cityCooldownTimer ||
+        parts.viewport.getCameraAltitude() > ACTIVATION_ALTITUDE
+      ) {
+        clearTimeout(layerState._fetchTimeout);
+        clearTimeout(layerState._retryTimer);
+        layerState._retryTimer = null;
+        parts.ingestion.cancelActiveFetch();
+        layerState._loadGeneration++;
+        layerState._fetching = false;
+        layerState._cityFetching = false;
+        layerState._flowPending = 0;
+        layerState._roadError = null;
+        layerState._roadPartial = false;
+        parts.rendering?.clearCityOverview?.({ resetCooldown: true });
+        layerState._lastBounds = null;
+        layerState._lastViewCenter = null;
+      }
+    },
+
+    /**
+     * Apply a layer-wide opacity multiplier across all traffic draw sets
+     * (district dots, heat/flow lines, and city overview lines).
+     * @param {number} value - Opacity in [0, 1].
+     * @returns {boolean}
+     */
+    setLayerOpacity(value) {
+      const clamped = Number.isFinite(value)
+        ? Math.max(0, Math.min(1, value))
+        : 1;
+      if (clamped === layerState._layerOpacity) return true;
+      layerState._layerOpacity = clamped;
+      applyLayerOpacity();
+      return true;
     },
 
     /**
@@ -247,6 +362,11 @@ export function createLifecycle({ state: layerState, parts, source }) {
         'heatLineCap',
         'tileCacheMaxEntries',
         'tileCacheMaxBytes',
+        'cityMaxTiles',
+        'cityMaxSegments',
+        'cityMaxPoints',
+        'cityMinRequestIntervalMs',
+        'cityMaxZoom',
       ];
       if (
         prev === next ||
@@ -260,12 +380,26 @@ export function createLifecycle({ state: layerState, parts, source }) {
         val(next, 'maxDots') > val(prev, 'maxDots') ||
         val(next, 'flowLineCap') > val(prev, 'flowLineCap') ||
         val(next, 'heatLineCap') > val(prev, 'heatLineCap');
+      const cityLoosened =
+        val(next, 'cityMaxTiles') > val(prev, 'cityMaxTiles') ||
+        val(next, 'cityMaxZoom') > val(prev, 'cityMaxZoom');
       layerState._volumeCap = next;
+      source.setFlowCacheLimits?.({
+        maxEntries: next?.tileCacheMaxEntries,
+        maxCacheBytes: next?.tileCacheMaxBytes,
+      });
       pruneRoadTileCache(layerState._tileCache, {
         maxEntries: next?.tileCacheMaxEntries,
         maxBytes: next?.tileCacheMaxBytes,
       });
       if (!layerState._enabled) return;
+      if (layerState._cityActive) {
+        parts.rendering?.rerenderCityOverview?.();
+        if (cityLoosened && !layerState._cameraMoving) {
+          parts.viewport.onCameraChanged({ immediate: true });
+        }
+        return;
+      }
       if (layerState._roads.length) {
         parts.rendering.renderRoadsForAltitude(
           layerState._roads,
@@ -294,6 +428,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
     releaseMemory() {
       if (layerState._enabled) return false;
       parts.rendering.removeHeatLines();
+      parts.rendering?.clearCityOverview?.({ resetCooldown: true });
       layerState._tileCache.clear();
       resetFlowTileCache();
       layerState._count = 0;
@@ -302,20 +437,24 @@ export function createLifecycle({ state: layerState, parts, source }) {
     },
 
     /**
-     * Permanently tear down the layer. Disables it, lets the dots' and
-     * heat-lines' draw sets go, and clears the tile cache.
+     * Permanently tear down the layer. Disables it, lets the dots',
+     * heat-lines' and city-overview draw sets go, and clears the tile cache.
      *
      * @param {Cesium.Viewer} viewer - The Cesium viewer instance.
      */
     destroy(viewer) {
       this.disable(viewer);
       parts.rendering.removeHeatLines();
+      parts.rendering?.clearCityOverview?.({ resetCooldown: true });
       layerState._dotSet?.dispose();
       layerState._dotSet = null;
       layerState._heatSet?.dispose();
       layerState._heatSet = null;
       layerState._heatOverSet?.dispose();
       layerState._heatOverSet = null;
+      layerState._citySet?.dispose();
+      layerState._citySet = null;
+      layerState._autoManaged = false;
       layerState._tileCache.clear();
       resetFlowTileCache();
       layerState._count = 0;

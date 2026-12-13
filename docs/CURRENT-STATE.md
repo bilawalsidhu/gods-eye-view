@@ -67,9 +67,14 @@ Metro, Cameras on reaching Regional, and Transit, Rail and Data Centers on
 reaching the globe on desktop. Constrained profiles can release local feeds at Continental. Heights at which these layers draw come from
 `src/data/viewBands.js`: camera hover previews are in full to 45 km and gone
 by 50.4 km (`CCTV_HOVER_CARD_FADE_START_M`, `CCTV_HOVER_CARD_FADE_END_M` in
-`src/data/cctvCards.js`). Bulk frame and geometry loading stops above 35 km. Street Traffic draws up to 8.96 km
-(`ACTIVATION_ALTITUDE` in `src/layers/traffic/policy.js`), the heights a
-climbing view leaves City and District.
+`src/data/cctvCards.js`). Bulk frame and geometry loading stops above 35 km. Street Traffic
+keeps its detail threshold of 8.96 km (`ACTIVATION_ALTITUDE` in
+`src/layers/traffic/policy.js`). With Display settings and a source that
+offers coarse live flow, Auto Layers can also draw major road speeds at
+City, up to 50.4 km on ascent. A settled view requests at most four
+tiles after authorization, or two on a constrained device. The overview
+uses one line set without terrain work or animated vehicles. Manual
+activation keeps its original range.
 Rain radar and Lightning density fade with camera height only where Smart
 Layers merely keeps them (`radarAltitudeOpacityFactor`,
 `lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from

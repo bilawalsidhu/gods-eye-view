@@ -57,6 +57,7 @@ export function createTrafficLayer({ services, source }) {
     parts.lifecycle.methods,
     parts.ingestion.methods,
     {
+      canShowCityFlow: parts.flow.canShowCityFlow,
       getTrafficTimingDiagnostics: parts.timing.getTrafficTimingDiagnostics,
       deriveTrafficFlowError: parts.flow.deriveTrafficFlowError,
       trafficFeedPresentation: parts.model.trafficFeedPresentation,

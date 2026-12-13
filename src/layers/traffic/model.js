@@ -438,12 +438,34 @@ export function createModel({ state: layerState, services, parts }) {
     coveragePct = 0,
     statusUnavailable = false,
     roadSource = 'OpenStreetMap',
+    canSimulate = true,
+    statusKnown = true,
   } = {}) {
+    // A live-only source is still syncing until its status probe settles.
+    if (!liveMode && !canSimulate && !statusKnown) {
+      return {
+        mode: 'live',
+        error: null,
+        loadingLabel: t('Syncing flow · Roads: {source}', {
+          source: roadSource,
+        }),
+      };
+    }
+    if (!liveMode && !canSimulate && statusKnown) {
+      const reason = statusUnavailable
+        ? t('Traffic service unavailable')
+        : t('Provider API key required');
+      return { mode: 'live', error: reason, loadingLabel: reason };
+    }
     // `mode` is the CONFIGURED source (live key present vs keyless), not this
     // instant's health — health rides on `error`. The qa-traffic harness pins
     // that meaning.
     const mode = liveMode ? 'live' : 'sim';
     if (liveMode && flowError) {
+      if (!canSimulate) {
+        const reason = translateKnown(flowError);
+        return { mode, error: reason, loadingLabel: reason };
+      }
       // One string for both fields. The manager's meta line renders `error` and
       // drops `loadingLabel` in its error branch, so the owner's SIMULATED copy
       // has to BE the error text or the steady state reverts to a bare

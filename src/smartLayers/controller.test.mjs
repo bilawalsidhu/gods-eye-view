@@ -9151,3 +9151,44 @@ test('a direct replay discovers retained coverage and a seek across a source lim
   assert.ok(!fm.manager.isEnabled('transit'));
   ctrl.destroy();
 });
+
+test('City road flow asks the actual module before starting and respects the mobile volume ceiling', async () => {
+  for (const supported of [false, true]) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 28_000 });
+    const fm = fakeManager();
+    const ownership = [],
+      caps = [];
+    fm.manager.layers.set('traffic', {
+      module: {
+        canShowCityFlow: () => supported,
+        setAutoManaged: (flag) => ownership.push(flag),
+        setVolumeCap: (cap) => caps.push(cap),
+      },
+    });
+    const ctrl = createSmartLayersController({
+      camera: fc.camera,
+      manager: fm.manager,
+      timers,
+      storage: memoryStorage(),
+      displayQuality: { preset: 'low', resolved: 'low' },
+      profile: () => 'constrained',
+    });
+    await advance(3400);
+    assert.equal(fm.manager.isEnabled('traffic'), supported);
+    if (supported) {
+      assert.equal(ownership.at(-1), true);
+      assert.equal(caps.at(-1).tileCacheMaxEntries, 24);
+      assert.equal(caps.at(-1).tileCacheMaxBytes, 6 * 1024 * 1024);
+    }
+    fc.moveTo({ height: 3_000 });
+    await advance(3200);
+    assert.ok(fm.manager.isEnabled('traffic'));
+    fc.moveTo({ height: 68_000 });
+    await advance(3200);
+    assert.equal(fm.manager.isEnabled('traffic'), false);
+    assert.equal(ownership.at(-1), false);
+    assert.equal(caps.at(-1), null);
+    ctrl.destroy();
+  }
+});

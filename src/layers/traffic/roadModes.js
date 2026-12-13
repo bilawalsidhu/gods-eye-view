@@ -15,6 +15,9 @@ import { createFlowSegmentIndex } from '../../data/flowMatch.js';
 
 export const TRAFFIC_ROAD_MODES = Object.freeze(['tomtom', 'osm', 'hybrid']);
 
+// The first canonical mode draws the provider's flow geometry directly.
+export const [DIRECT_FLOW_MODE] = TRAFFIC_ROAD_MODES;
+
 /** Status-line names for the geometry each mode draws. */
 export const ROAD_SOURCE_LABELS = Object.freeze({
   tomtom: 'TomTom',

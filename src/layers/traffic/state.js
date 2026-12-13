@@ -86,6 +86,18 @@ export function createState({ source }) {
   /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
   layerState._cockpitVision = false;
 
+  /** Whether the layer is currently auto-managed by Smart Layers. */
+  layerState._autoManaged = false;
+
+  /** Layer-wide opacity multiplier (0..1), composed with draw sets and pulses. */
+  layerState._layerOpacity = 1;
+
+  /** Whether the renderer supports multi-run `lineBreaks` batching. */
+  layerState._lineBreaks = false;
+
+  /** Whether the camera is currently moving (`moveStart` .. `moveEnd`). */
+  layerState._cameraMoving = false;
+
   /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
   layerState._qualityTier = null;
 
@@ -128,6 +140,7 @@ export function createState({ source }) {
   /** @type {Function|null} Disposers of the camera port's changed and moveEnd listeners */
 
   layerState._cameraRemover = null;
+  layerState._moveStartRemover = null;
   layerState._arrivalRemover = null;
 
   /** @type {ReturnType<typeof setTimeout>|null} Debounce timer for camera-change fetch */
@@ -173,6 +186,7 @@ export function createState({ source }) {
   /** @type {boolean} Live TomTom flow mode — true iff /api/tomtom/status reports a key */
 
   layerState._liveMode = false;
+  layerState._flowStatusKnown = false;
 
   /**
    * Short user-facing reason live flow is currently unavailable, or null while
@@ -268,6 +282,22 @@ export function createState({ source }) {
 
   layerState._heatOverSet = null;
 
+  /** @type {object|null} Single batched overlay line set for auto-managed city scale. */
+  layerState._citySet = null;
+  layerState._activityTier = null;
+  layerState._cityActive = false;
+  layerState._cityFetching = false;
+  layerState._citySegments = null;
+  layerState._cityLastTileKey = null;
+  layerState._cityLastRequestAt = 0;
+  layerState._cityCooldownTimer = null;
+  layerState._cityLineCount = 0;
+  layerState._cityPointCount = 0;
+  layerState._cityTileCount = 0;
+  layerState._cityZoom = null;
+  layerState._cityPartial = false;
+  layerState._cityAltitude = 0;
+
   /** @type {Array} The jam heat-line items, recoloured as they pulse. */
 
   layerState._heatJam = [];
@@ -326,7 +356,7 @@ export function createState({ source }) {
 
   layerState._fadeTransFar = 10000;
 
-  /** @type {Promise<void>|null} Session-cached status check (one fetch per session) */
+  /** @type {Promise<void|Error>|null} Pending probe or confirmed session status */
 
   layerState._flowStatusPromise = null;
   layerState._flowStatusSignal = null;

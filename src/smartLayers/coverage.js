@@ -75,7 +75,12 @@ const TRAFFIC_LAND_EXTENTS = [
     rect.west === -168 ? { ...rect, west: -132 } : rect,
   ),
   { west: -180, south: 49, east: 180, north: 84 },
-  { west: 153, south: -47, east: -125, north: 12 },
+  // Keep the island groups, but do not request city tiles across the
+  // entire central and southeastern Pacific between them.
+  { west: 153, south: -47, east: -166, north: 12 },
+  { west: -166, south: -29, east: -133, north: -7 },
+  { west: -163, south: -6, east: -149, north: 6 },
+  { west: -131, south: -26, east: -127, north: -23 },
   { west: -179, south: 16, east: -153, north: 30 },
   { west: -94, south: -3, east: -87, north: 3 },
   { west: -33, south: 12, east: -12, north: 44 },

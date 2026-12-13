@@ -189,6 +189,8 @@ test('local-datacenters is covered over land, Iceland included, and never over o
 test('Street Traffic skips remote ocean stops and keeps populated coasts and islands', async () => {
   for (const [lat, lon] of [
     [-28, -24],
+    [0, -145],
+    [-38, -140],
     [35, -40],
     [36, -145],
     [-32, 88],
@@ -209,6 +211,8 @@ test('Street Traffic skips remote ocean stops and keeps populated coasts and isl
     [21.3, -157.86],
     [-20.16, 57.5],
     [-17.55, -149.56],
+    [1.87, -157.4],
+    [-25.07, -130.1],
     [32.65, -16.91],
     [60.17, 24.94],
   ]) {

@@ -206,6 +206,16 @@ export function createVectorTileSource({
   const active = new Set();
   const flights = new Map();
   let cacheBytes = 0;
+  let entryLimit = maxEntries;
+  let byteLimit = maxCacheBytes;
+  // Existing entries and outstanding decodes share one LRU and budget.
+  function trimCache() {
+    while (cache.size && (cache.size > entryLimit || cacheBytes > byteLimit)) {
+      const oldest = cache.keys().next().value;
+      cacheBytes -= cache.get(oldest).size;
+      cache.delete(oldest);
+    }
+  }
   let metadata = null;
   let metadataError = null;
   let metadataFlight = null;
@@ -540,16 +550,12 @@ export function createVectorTileSource({
             size = decodedEntry.size;
           }
         }
-        if (epoch === generation && size <= maxCacheBytes) {
+        if (epoch === generation && entryLimit > 0 && size <= byteLimit) {
           if (cache.has(key)) cacheBytes -= cache.get(key).size;
           cache.delete(key);
           cache.set(key, { at: now(), value, size });
           cacheBytes += size;
-          while (cache.size > maxEntries || cacheBytes > maxCacheBytes) {
-            const oldest = cache.keys().next().value;
-            cacheBytes -= cache.get(oldest).size;
-            cache.delete(oldest);
-          }
+          trimCache();
         }
         return value;
       })().finally(() => {
@@ -561,6 +567,16 @@ export function createVectorTileSource({
 
   return {
     getMetadata,
+    /** Tighten retained data in place. Missing limits restore the source defaults. */
+    setCacheLimits(limits = {}) {
+      const clamp = (value, limit) =>
+        Number.isSafeInteger(value) && value >= 0
+          ? Math.min(value, limit)
+          : limit;
+      entryLimit = clamp(limits?.maxEntries, maxEntries);
+      byteLimit = clamp(limits?.maxCacheBytes, maxCacheBytes);
+      trimCache();
+    },
     async fetchBounds(
       box,
       { zoom, signal, onTile, tiles: selectedTiles } = {},

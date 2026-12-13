@@ -538,3 +538,43 @@ test('clear prevents an old generation from starting tile I/O', async () => {
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(requests, 0);
 });
+
+test('tightening the cache trims now and after an in-flight decode without cancelling it', async () => {
+  const pending = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let reads = 0;
+  const source = createVectorTileSource({
+    ...options,
+    maxEntries: 3,
+    maxCacheBytes: 12,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('index.json')) return Response.json(meta);
+      if (++reads === 3) {
+        entered.resolve();
+        await pending.promise;
+      }
+      return new Response(new Uint8Array([1]));
+    },
+  });
+  const read = (lon) =>
+    source.fetchBounds({ ...box, west: lon, east: lon + 0.001 }, { zoom: 10 });
+  await read(-97.7);
+  await read(-95.7);
+  await read(-97.7);
+  const flight = read(-92.7);
+  await entered.promise;
+  source.setCacheLimits({ maxEntries: 1 });
+  assert.equal(source.getStats().cacheEntries, 1);
+  await read(-97.7);
+  assert.equal(reads, 3);
+  source.setCacheLimits({ maxCacheBytes: 3 });
+  assert.equal(source.getStats().cacheEntries, 0);
+  pending.resolve();
+  assert.equal((await flight).tiles.length, 1);
+  assert.equal(source.getStats().cacheBytes, 0);
+  source.setCacheLimits();
+  await read(-97.7);
+  await read(-95.7);
+  assert.equal(source.getStats().cacheEntries, 2);
+  assert.equal(source.getStats().tilesFetched, 5);
+});

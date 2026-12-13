@@ -1,6 +1,7 @@
 import { requestWithDeadline } from '../../sources/requestDeadline.js';
 import {
   defaultRoadSource,
+  DIRECT_FLOW_MODE,
   normalizeRoadMode,
   resolveRoadMode,
   roadModesSimulate,
@@ -343,6 +344,14 @@ export function createIngestion({
     layerState._roadWarning = null;
 
     layerState._fetching = true;
+    if (layerState._deferredPrefetch) {
+      layerState._deferredPrefetch = false;
+      if (
+        resolveRoadMode(layerState._roadMode, true, layerState._roadModes) !==
+        DIRECT_FLOW_MODE
+      )
+        source.prefetch?.();
+    }
     // Only COMMIT these on success. Committing up-front means a failed road
     // fetch (rate-limited / feed down) still trips the overlap gate in
     // onCameraChanged, so a stationary user never retries (H3/H5). Stage the

@@ -139,6 +139,7 @@ export function createStyle({ state: layerState, parts }) {
 
   function restyleDotsInPlace(includeSim = false) {
     refreshBucketColors();
+    if (layerState._cityActive) parts.rendering?.rerenderCityOverview?.();
     if (!layerState._dots.length && !layerState._heatLineCount) return;
     for (const dot of layerState._dots) {
       const bucket = dot.bucket;
@@ -173,6 +174,10 @@ export function createStyle({ state: layerState, parts }) {
     if (next === layerState._qualityTier) return;
     layerState._qualityTier = next;
     parts.animation?.syncRenderDemand?.();
+    if (layerState._enabled && layerState._cityActive) {
+      parts.rendering?.rerenderCityOverview?.();
+      return;
+    }
     if (layerState._enabled && layerState._roads.length) {
       restyleDotsInPlace();
       parts.rendering.renderRoadsForAltitude(

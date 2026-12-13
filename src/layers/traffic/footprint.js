@@ -2,6 +2,9 @@ import { toCartographicRadians } from '../../geo/ellipsoid.js';
 import { toDegrees } from '../../geo/vector.js';
 import { tilesForBounds, tileToBBox } from '../../data/tomtomTiles.js';
 
+// Share the exact same ground grid with the city overview.
+export { tileToBBox, tilesForBounds };
+
 const RETICLE_RANGE_KM = 10;
 const RETICLE_TILE_CAP = 16;
 const tileKey = (tile) => `${tile.z}/${tile.x}/${tile.y}`;

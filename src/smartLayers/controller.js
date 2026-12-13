@@ -2625,6 +2625,9 @@ export function createSmartLayersController({
       tier: quality.tier(),
       transitFeeds,
       transitActivity: activityView(),
+      cityFlow:
+        nextBandValue === 5 &&
+        manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() === true,
       lookAt,
       autoActiveIds,
       enabledIds,
@@ -3029,7 +3032,7 @@ export function createSmartLayersController({
             const firstActiveBand = policy.roles.findIndex(
               (role) => role !== null,
             );
-            // Street Traffic (first active at District) retires as soon as the
+            // Both the coarse and detailed traffic views retire as soon as the
             // camera climbs into Metro (curBand <= 4, >= 45 km on
             // viewBands.js), and Cameras (kept through Metro) as soon as it
             // climbs into Regional (curBand <= 3, >= 120 km), so regional

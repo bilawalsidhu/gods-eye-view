@@ -51,6 +51,28 @@ test('flow caches and diagnostics belong to their constructed source', async () 
   await b.fetchFlowForBounds(bounds);
   assert.equal(requestsB, 1);
 });
+test('explicit coarse tiles are clipped to the original footprint before line selection', async () => {
+  const source = createTrafficSource({
+    fetchImpl: async () => new Response(fixture),
+  });
+  const { west, north } = tileToBBox(8, 58, 105);
+  const footprint = {
+    west: west - 0.2,
+    east: west + 0.2,
+    north: north + 0.2,
+    south: north - 0.2,
+  };
+  const tiles = [104, 105].map((y) => ({ z: 8, x: 58, y }));
+  const result = await source.fetchFlowDetail(footprint, { zoom: 8, tiles });
+  assert.equal(source.getFlowSessionStats().tilesFetched, 2);
+  assert.ok(result.segments.length > 0);
+  for (const { coords } of result.segments) {
+    for (const [lon, lat] of coords) {
+      assert.ok(lon >= west && lon <= footprint.east);
+      assert.ok(lat >= footprint.south && lat <= footprint.north);
+    }
+  }
+});
 test('a cancelled flow body cannot refill its source cache', async () => {
   const controller = new AbortController();
   let calls = 0;

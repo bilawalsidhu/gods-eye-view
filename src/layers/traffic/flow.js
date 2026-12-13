@@ -1,6 +1,11 @@
 import { roadIdentity } from './retention.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
-import { copyInto, distance, distanceSquared } from '../../geo/vector.js';
+import {
+  copyInto,
+  distance,
+  distanceSquared,
+  wrapLongitude,
+} from '../../geo/vector.js';
 import {
   canvasOf,
   findCamera,
@@ -13,15 +18,166 @@ import {
   viewerRoadSurface,
 } from './surface.js';
 import { matchFlowToRoads } from '../../data/flowMatch.js';
+import { tileToBBox, tilesForBounds } from './footprint.js';
+import { isUnavailableCapability } from '../../sources/capability.js';
+import { requestWithDeadline } from '../../sources/requestDeadline.js';
 import {
+  ACTIVATION_ALTITUDE,
+  CITY_OVERVIEW_MAX_ALTITUDE,
+  CITY_OVERVIEW_FRESH_MS,
+  CITY_OVERVIEW_MAX_TILES,
+  CITY_OVERVIEW_MAX_ZOOM,
+  CITY_OVERVIEW_MIN_ZOOM,
   DOT_HEIGHT_OFFSET,
   FAST_FETCH_ALTITUDE,
+  cityOverviewBudget,
   effectiveTrafficDotCap,
   roadDotBudget,
   trafficTierBudget,
 } from './policy.js';
+import {
+  resolveRoadMode,
+  DIRECT_FLOW_MODE,
+  ROAD_SOURCE_LABELS,
+} from './roadModes.js';
+import { prepareCityOverview, UPPER_CITY_ALTITUDE_M } from './rendering.js';
 import { msg } from '../../i18n/index.js';
 import { nextTask } from '../../sources/vectorTiles.js';
+
+const CITY_FETCH_TIMEOUT_MS = 12_000;
+const CITY_OVERLAP_THRESHOLD = 0.72;
+const CITY_MAX_LAT = 85;
+
+/**
+ * Whether `altitude` (metres) falls inside the auto-managed city overview band:
+ * strictly above District (`ACTIVATION_ALTITUDE`, 8 960 m) up to the City
+ * hysteresis ceiling (`CITY_OVERVIEW_MAX_ALTITUDE`, 50 400 m).
+ * @param {number} altitude
+ * @returns {boolean}
+ */
+export function isCityOverviewAltitude(altitude) {
+  return (
+    Number.isFinite(altitude) &&
+    altitude > ACTIVATION_ALTITUDE &&
+    altitude <= CITY_OVERVIEW_MAX_ALTITUDE
+  );
+}
+
+function intersection(a, b) {
+  const west = Math.max(a.west, b.west);
+  const east = Math.min(a.east, b.east);
+  const south = Math.max(a.south, b.south);
+  const north = Math.min(a.north, b.north);
+  return west < east && south < north ? { west, east, south, north } : null;
+}
+
+/** Keep the clipping footprint independent of the coarse tile budget. */
+export function planCityOverviewRequest({
+  viewBounds = null,
+  center = null,
+  altitude,
+  budget = cityOverviewBudget(null),
+}) {
+  if (!isCityOverviewAltitude(altitude)) return null;
+  const view =
+    viewBounds &&
+    [
+      viewBounds.south,
+      viewBounds.west,
+      viewBounds.north,
+      viewBounds.east,
+    ].every(Number.isFinite)
+      ? viewBounds
+      : null;
+  const wraps = view && view.east < view.west;
+  if (!Number.isFinite(center?.lat) || !Number.isFinite(center?.lon)) {
+    if (!view) return null;
+    center = {
+      lat: (view.south + view.north) / 2,
+      lon: wrapLongitude((view.west + view.east + (wraps ? 360 : 0)) / 2),
+    };
+  }
+  const lat = Math.max(-CITY_MAX_LAT, Math.min(CITY_MAX_LAT, center.lat));
+  const lon = Math.max(-180, Math.min(180, center.lon));
+  const spanKm = Math.max(10, Math.min(54, (altitude / 1000) * 1.15));
+  const halfLat = spanKm / (2 * 111.195);
+  const halfLon = halfLat / Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  // The source takes one monotonic box. At the dateline use the visible
+  // side containing the focus, without extending the box away from it.
+  const bounds = intersection(
+    {
+      west: Math.max(-180, lon - halfLon),
+      east: Math.min(180, lon + halfLon),
+      south: Math.max(-CITY_MAX_LAT, lat - halfLat),
+      north: Math.min(CITY_MAX_LAT, lat + halfLat),
+    },
+    {
+      west: wraps && lon < 0 ? -180 : (view?.west ?? -180),
+      east: wraps && lon >= 0 ? 180 : (view?.east ?? 180),
+      south: view?.south ?? -CITY_MAX_LAT,
+      north: view?.north ?? CITY_MAX_LAT,
+    },
+  );
+  if (!bounds) return null;
+
+  const maxTiles = Math.max(
+    1,
+    Math.min(
+      CITY_OVERVIEW_MAX_TILES,
+      Math.floor(budget.maxTiles || CITY_OVERVIEW_MAX_TILES),
+    ),
+  );
+  const preferredZoom =
+    altitude <= 18_000 ? 10 : altitude <= 32_000 ? 9 : CITY_OVERVIEW_MIN_ZOOM;
+  let zoom = Math.max(
+    CITY_OVERVIEW_MIN_ZOOM,
+    Math.min(
+      preferredZoom,
+      Math.floor(budget.maxZoom || CITY_OVERVIEW_MAX_ZOOM),
+    ),
+  );
+  let ranked;
+  do {
+    ranked = tilesForBounds(bounds, zoom)
+      .map((tile) => {
+        const clip = intersection(bounds, tileToBBox(zoom, tile.x, tile.y));
+        const area = clip
+          ? (clip.east - clip.west) * (clip.north - clip.south)
+          : 0;
+        return { tile, area };
+      })
+      .filter(({ area }) => area > 0);
+    if (ranked.length <= maxTiles || zoom === CITY_OVERVIEW_MIN_ZOOM) break;
+    zoom--;
+  } while (true);
+  const tiles = ranked
+    .sort((a, b) => b.area - a.area)
+    .slice(0, maxTiles)
+    .map(({ tile }) => tile);
+  if (!tiles.length) return null;
+  const tileKey = tiles
+    .map(({ z, x, y }) => `${z}/${x}/${y}`)
+    .sort()
+    .join('|');
+  return { bounds, zoom, tiles, tileKey, center: { lat, lon } };
+}
+
+function isNonRetryableCityError(error) {
+  if (!error) return false;
+  if (isUnavailableCapability(error)) return true;
+  if (error.retryable === false) return true;
+  const code = typeof error.code === 'string' ? error.code : null;
+  if (
+    code === 'USAGE_LIMIT_REACHED' ||
+    code === 'RATE_LIMITED' ||
+    code === 'key_rejected' ||
+    code === 'no_key' ||
+    code === 'budget'
+  )
+    return true;
+  const status = Number.isFinite(error.status) ? error.status : null;
+  return status === 401 || status === 403 || status === 429;
+}
 
 export function createFlow({ state: layerState, services, parts, source }) {
   const { registerDynamicCredit, TOMTOM_CREDIT } = services.credits;
@@ -66,25 +222,17 @@ export function createFlow({ state: layerState, services, parts, source }) {
     return msg('TomTom flow unavailable');
   }
 
-  /**
-   * Check `/api/tomtom/status` once per session and cache the result.
-   * Live mode iff the server holds a TomTom key; the TomTom attribution credit
-   * registers the first time live mode activates. Keyless or unreachable →
-   * simulation mode, exactly today's behavior.
-   *
-   * @returns {Promise<void>} Resolves when `_liveMode` is settled.
-   */
-
+  /** Share the probe, retaining confirmed availability (including keyless) only. */
   function ensureFlowStatus(signal) {
     if (layerState._flowStatusSignal?.aborted)
       layerState._flowStatusPromise = null;
     if (!layerState._flowStatusPromise) {
       layerState._flowStatusSignal = signal;
-      layerState._flowStatusPromise = source
+      const promise = source
         .getStatus({ signal })
         .then((status) => {
-          if (layerState._flowStatusSignal === signal)
-            layerState._flowStatusSignal = null;
+          signal?.throwIfAborted();
+          layerState._flowStatusSignal = null;
           layerState._liveMode = Boolean(status?.hasKey);
           layerState._flowStatusUnavailable = false;
           layerState._flowStatusKnown = true;
@@ -94,19 +242,19 @@ export function createFlow({ state: layerState, services, parts, source }) {
           }
         })
         .catch((e) => {
-          if (e?.name === 'AbortError') throw e;
-          if (layerState._flowStatusSignal === signal)
+          if (layerState._flowStatusPromise === promise) {
+            layerState._flowStatusPromise = null;
             layerState._flowStatusSignal = null;
-          // Simulating because we could not ask, which is NOT the same as
-          // "server says no key" — getStats() distinguishes the two.
+          }
+          signal?.throwIfAborted();
+          if (e?.name === 'AbortError') throw e;
           layerState._liveMode = false;
           layerState._flowStatusUnavailable = true;
           layerState._flowStatusKnown = true;
-          console.warn(
-            '[Data:Traffic] TomTom status unreachable — simulated traffic:',
-            e?.message || e,
-          );
+          console.warn('[Data:Traffic] Status unreachable:', e?.message || e);
+          return e;
         });
+      layerState._flowStatusPromise = promise;
     }
     return layerState._flowStatusPromise;
   }
@@ -627,11 +775,216 @@ export function createFlow({ state: layerState, services, parts, source }) {
     return current() && ready.length > 0;
   }
 
+  function canShowCityFlow() {
+    return (
+      typeof source.fetchCityFlow === 'function' &&
+      resolveRoadMode(layerState._roadMode, true, layerState._roadModes) !==
+        'osm'
+    );
+  }
+
+  function isCityOverviewEligible(altitude) {
+    return (
+      layerState._enabled === true &&
+      layerState._autoManaged === true &&
+      canShowCityFlow() &&
+      isCityOverviewAltitude(altitude)
+    );
+  }
+
+  // Invalidate before debounce, overlap or cooldown can return early. Keep
+  // the published view so a return to it needs no further tile requests.
+  function cancelCityRequest() {
+    clearTimeout(layerState._cityCooldownTimer);
+    layerState._cityCooldownTimer = null;
+    if (!layerState._cityFetching) return;
+    layerState._loadGeneration++;
+    parts.ingestion.cancelActiveFetch();
+    layerState._fetching = false;
+    layerState._cityFetching = false;
+    layerState._flowPending = 0;
+  }
+
+  /**
+   * Fetch and render coarse live flow lines for the settled city viewport.
+   * Uses `source.fetchCityFlow(bounds, { zoom, tiles, signal })` exclusively and only
+   * after `ensureFlowStatus` confirms live authorization.
+   */
+  async function loadCityOverviewForView({ viewBounds, center, altitude }) {
+    cancelCityRequest();
+    if (layerState._cameraMoving || !isCityOverviewEligible(altitude)) return;
+    const budget = cityOverviewBudget(
+      layerState._activityTier ?? layerState._qualityTier,
+      layerState._volumeCap,
+    );
+    const plan = planCityOverviewRequest({
+      viewBounds,
+      center,
+      altitude,
+      budget,
+    });
+    if (!plan) return;
+
+    // Skip redundant fetches when the settled view remains in the same healthy
+    // tile set with high overlap.
+    if (
+      layerState._cityActive &&
+      Date.now() - layerState._lastUpdate < CITY_OVERVIEW_FRESH_MS &&
+      !layerState._flowError &&
+      !layerState._cityPartial &&
+      !layerState._roadError &&
+      layerState._cityLastTileKey === plan.tileKey &&
+      layerState._lastBounds &&
+      parts.viewport.boundsOverlap(
+        plan.bounds,
+        layerState._lastBounds,
+        CITY_OVERLAP_THRESHOLD,
+      )
+    ) {
+      const crossedBand =
+        altitude > UPPER_CITY_ALTITUDE_M !==
+        layerState._cityAltitude > UPPER_CITY_ALTITUDE_M;
+      if (crossedBand && layerState._citySegments)
+        parts.rendering.paintCityOverview(layerState._citySegments, altitude);
+      return;
+    }
+
+    // Enforce per-tier minimum interval between distinct city overview fetches.
+    const elapsed = Date.now() - layerState._cityLastRequestAt;
+    if (
+      layerState._cityLastRequestAt > 0 &&
+      elapsed >= 0 &&
+      elapsed < budget.minRequestIntervalMs
+    ) {
+      const waitMs = budget.minRequestIntervalMs - elapsed;
+      layerState._cityCooldownTimer = setTimeout(() => {
+        layerState._cityCooldownTimer = null;
+        if (!layerState._enabled || layerState._cameraMoving) return;
+        parts.viewport.onCameraChanged({ immediate: true });
+      }, waitMs);
+      return;
+    }
+
+    const generation = ++layerState._loadGeneration;
+    parts.ingestion.cancelActiveFetch();
+    clearTimeout(layerState._retryTimer);
+    layerState._retryTimer = null;
+    layerState._activeFetchAbort = new AbortController();
+    const requestSignal = layerState._activeFetchAbort.signal;
+
+    const retryKey = `city:${plan.tileKey}`;
+    if (retryKey !== layerState._retryBoundsKey) {
+      layerState._retryBoundsKey = retryKey;
+      layerState._retryDelayMs = 1500;
+      layerState._retryAttempts = 0;
+      layerState._roadRetryStopped = false;
+    }
+
+    layerState._fetching = true;
+    layerState._cityFetching = true;
+    layerState._flowPending = 1;
+    layerState._roadError = null;
+    layerState._roadWarning = null;
+    layerState._detailError = null;
+    layerState._detailLimited = false;
+    layerState._roadSource = ROAD_SOURCE_LABELS[DIRECT_FLOW_MODE];
+
+    let retryable = false;
+    const isCurrent = () =>
+      generation === layerState._loadGeneration &&
+      !requestSignal.aborted &&
+      !layerState._cameraMoving &&
+      isCityOverviewEligible(parts.viewport.getCameraAltitude());
+
+    try {
+      const statusError = await ensureFlowStatus(requestSignal);
+      if (!isCurrent()) return;
+      if (!layerState._liveMode) {
+        parts.rendering.clearCityOverview({ keepError: false });
+        retryable =
+          layerState._flowStatusUnavailable &&
+          !isNonRetryableCityError(statusError);
+        layerState._roadRetryStopped = !retryable;
+        return;
+      }
+
+      layerState._cityLastRequestAt = Date.now();
+      const detail = await requestWithDeadline(
+        (signal) =>
+          source.fetchCityFlow(plan.bounds, {
+            zoom: plan.zoom,
+            tiles: plan.tiles,
+            signal,
+          }),
+        { signal: requestSignal, timeoutMs: CITY_FETCH_TIMEOUT_MS },
+      );
+      if (!isCurrent()) return;
+
+      const segments = Array.isArray(detail?.segments) ? detail.segments : [];
+      layerState._flowError = null;
+      layerState._flowStale = detail?.stale === true;
+      layerState._flowOldestTileAt = detail?.oldestTileAt ?? null;
+      layerState._cityPartial = detail?.partial === true;
+      layerState._roadPartial = layerState._cityPartial;
+      layerState._citySegments = prepareCityOverview(segments);
+      layerState._cityLastTileKey = plan.tileKey;
+      layerState._cityTileCount = plan.tiles.length;
+      layerState._cityZoom = plan.zoom;
+      layerState._lastBounds = plan.bounds;
+      layerState._lastViewCenter = plan.center;
+      layerState._lastUpdate = Date.now();
+      layerState._retryDelayMs = 1500;
+      layerState._retryAttempts = 0;
+
+      parts.rendering.paintCityOverview(
+        layerState._citySegments,
+        parts.viewport.getCameraAltitude(),
+      );
+    } catch (error) {
+      if (error?.name === 'AbortError' || !isCurrent()) return;
+      const reason = deriveTrafficFlowError(error);
+      parts.rendering.clearCityOverview({ keepError: true });
+      layerState._flowError = reason;
+      layerState._flowStale = false;
+      layerState._flowOldestTileAt = null;
+      layerState._lastBounds = null;
+      layerState._lastViewCenter = null;
+      retryable = !isNonRetryableCityError(error);
+      layerState._roadRetryStopped = !retryable;
+      console.warn(
+        '[Data:Traffic] City overview flow fetch failed:',
+        error?.message || error,
+      );
+    } finally {
+      if (generation === layerState._loadGeneration) {
+        layerState._fetching = false;
+        layerState._cityFetching = false;
+        layerState._flowPending = 0;
+        if (retryable && isCurrent() && layerState._retryAttempts < 3) {
+          layerState._retryAttempts += 1;
+          layerState._retryTimer = setTimeout(() => {
+            layerState._retryTimer = null;
+            if (isCurrent())
+              parts.viewport.onCameraChanged({ immediate: true });
+          }, layerState._retryDelayMs);
+          layerState._retryDelayMs = Math.min(
+            layerState._retryDelayMs * 2,
+            30_000,
+          );
+        }
+      }
+    }
+  }
+
   return {
     deriveTrafficFlowError,
     ensureFlowStatus,
     applyFlowToRoads,
     warmFlow,
     applyFlowThenRender,
+    isCityOverviewEligible,
+    canShowCityFlow,
+    cancelCityRequest,
+    loadCityOverviewForView,
   };
 }
