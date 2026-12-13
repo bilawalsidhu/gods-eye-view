@@ -8,7 +8,7 @@ import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
+import { imageSatelliteByNorad } from '../data/archiveSatellites.js';
 import { placeOf, placePoints } from './place.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
@@ -627,7 +627,7 @@ function passEvidence(row, section, observer) {
     section === 'recent' &&
     row.coverage === 'swath' &&
     row.sun_elevation_deg >= IMAGE_SUN_DEG
-      ? archiveSatelliteByNorad(row.norad)
+      ? imageSatelliteByNorad(row.norad)
       : null;
   const track = (row.track ?? []).map(([lon, lat]) => ({ lat, lon }));
   // What its sensor can do there; a satellite without sensor data only

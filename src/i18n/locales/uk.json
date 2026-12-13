@@ -5523,5 +5523,9 @@
   "CLICK THE GLOBE": "КЛАЦНІТЬ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Спосіб пересування",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
+  "Imagery kind": "Тип знімків",
+  "{name} day": "День {name}",
+  "What am I seeing": "Що я бачу",
+  "true colour": "природні кольори"
 }

@@ -5390,5 +5390,9 @@
   "CLICK THE GLOBE": "לחצו על הגלובוס",
   "MOVE": "הזזה",
   "Travel mode": "אמצעי תחבורה",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)",
+  "Imagery kind": "סוג הדימות",
+  "{name} day": "יום {name}",
+  "What am I seeing": "מה אני רואה",
+  "true colour": "צבע אמיתי"
 }

@@ -5390,5 +5390,9 @@
   "CLICK THE GLOBE": "CLIQUE NO GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Meio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)",
+  "Imagery kind": "Tipo de imagem",
+  "{name} day": "Dia de {name}",
+  "What am I seeing": "O que estou vendo",
+  "true colour": "cor real"
 }
