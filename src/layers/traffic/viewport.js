@@ -226,6 +226,9 @@ export function createViewport({ state: layerState, parts }) {
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
+    // A retained snapshot may belong to the previous view during debounce
+    // or cooldown. Only confirm empty coverage after checking the footprint.
+    layerState._flowViewChecked = false;
     clearTimeout(layerState._fetchTimeout);
     const alt = getCameraAltitude();
     if (alt > ACTIVATION_ALTITUDE) {
@@ -329,6 +332,7 @@ export function createViewport({ state: layerState, parts }) {
             !boundsOverlap(clamped, held.bounds, OVERLAP_THRESHOLD))
         )
           held.clear();
+        layerState._flowViewChecked = true;
         const previous = layerState._lastBounds;
         const shown = getBoundsCenter(clamped);
         const sameCoverage = clamped.coverage

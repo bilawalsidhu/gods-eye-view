@@ -97,6 +97,7 @@ export function createState({ source }) {
 
   /** Whether the camera is currently moving (`moveStart` .. `moveEnd`). */
   layerState._cameraMoving = false;
+  layerState._flowViewChecked = false;
 
   /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
   layerState._qualityTier = null;

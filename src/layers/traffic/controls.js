@@ -625,8 +625,9 @@ export function createControls({ state: layerState, parts, source }) {
         awaitingCoverage:
           layerState._enabled &&
           layerState._autoManaged &&
-          !layerState._cityFlow &&
-          !layerState._detailFlow,
+          (layerState._cameraMoving ||
+            !layerState._flowViewChecked ||
+            (!layerState._cityFlow && !layerState._detailFlow)),
         flowError: layerState._flowError,
         stale,
         coveragePct: flowCoveragePct,

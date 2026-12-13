@@ -870,6 +870,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
         CITY_OVERLAP_THRESHOLD,
       )
     ) {
+      layerState._flowViewChecked = true;
       const crossedBand =
         altitude > UPPER_CITY_ALTITUDE_M !==
         layerState._cityAltitude > UPPER_CITY_ALTITUDE_M;
@@ -954,6 +955,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
         detail,
         CITY_OVERVIEW_FRESH_MS,
       );
+      layerState._flowViewChecked = true;
       layerState._cityPartial = detail?.partial === true;
       layerState._roadPartial = layerState._cityPartial;
       layerState._citySegments = prepareCityOverview(segments);

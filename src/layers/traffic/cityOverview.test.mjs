@@ -807,6 +807,45 @@ test('returning to a cached city aborts the intervening request before debounce 
   }
 });
 
+test('a cancelled City read cannot announce empty coverage borrowed from another city', async (t) => {
+  const pending = deferred();
+  const h = setupCityHarness(t, {
+    fetchCityFlow: async (bounds) =>
+      bounds.west < -95 ? { segments: [] } : pending.promise,
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await settleTraffic(h);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+  await h.flush(5000);
+  h.setView({ nextLon: -90 });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  const busy = reduceTrafficSyncFeedback(null, {
+    enabled: true,
+    stats: h.layer.getStats(),
+  });
+  assert.equal(busy.busy, true);
+  h.setView({ nextLon: -88 });
+  h.camera.emit('changed');
+  assert.equal(h.cityRequests[1].signal.aborted, true);
+  pending.resolve({ segments: [] });
+  await h.flush(CITY_OVERVIEW_DEBOUNCE_MS);
+  const stats = h.layer.getStats();
+  assert.equal(stats.loading, false);
+  assert.equal(stats.loadingLabel, '');
+  assert.equal(
+    reduceTrafficSyncFeedback(busy, { enabled: true, stats }).visible,
+    false,
+  );
+  // Settling back in the original area verifies the cached empty view.
+  h.setView({ nextLon: -97.744 });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+  assert.equal(h.counts.cityFlow, 2);
+});
+
 test('camera.changed without moveStart debounces and enforces per-tier request cooldown', async (t) => {
   const h = setupCityHarness(t, { height: 22_000 });
   h.layer.setAutoManaged(true);
@@ -1068,6 +1107,55 @@ test('a newly allocated invisible icon does not retire the held lines', async (t
   h.animate();
   assert.equal(firstIcon().show, true);
   assert.equal(h.citySet().show, false);
+});
+
+test('an empty District message waits for a cached footprint to be checked after motion', async (t) => {
+  const h = setupCityHarness(t, {
+    height: 5_000,
+    requestRoads: emptyDistrictRoads,
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await settleTraffic(h);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+  h.camera.emit('moveStart');
+  assert.equal(h.layer.getStats().loadingLabel, '');
+  h.setView({ nextLon: -90 });
+  h.camera.emit('changed');
+  h.setView({ nextLon: -97.744 });
+  h.camera.emit('moveEnd');
+  assert.equal(h.layer.getStats().loadingLabel, '');
+  await settleTraffic(h);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
+  assert.equal(h.counts.flowDetail, 1);
+  h.setView({ nextLon: -90 });
+  h.camera.emit('changed');
+  assert.equal(h.layer.getStats().loadingLabel, '');
+});
+
+test('a late empty District reply cannot describe a pan still in debounce', async (t) => {
+  const pending = deferred();
+  const h = setupCityHarness(t, {
+    height: 5_000,
+    fetchFlowDetail: () => pending.promise,
+    requestRoads: async (_, opts) => {
+      await opts.flowSnapshot;
+      return emptyDistrictRoads();
+    },
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await h.flush();
+  assert.equal(h.counts.flowDetail, 1);
+  h.setView({ nextLon: -90 });
+  h.camera.emit('changed');
+  pending.resolve({ segments: [] });
+  await settleTraffic(h);
+  assert.equal(h.layer.getStats().loadingLabel, '');
+  h.camera.emit('moveEnd');
+  await settleTraffic(h);
+  assert.equal(h.counts.flowDetail, 2);
+  assert.match(h.layer.getStats().loadingLabel, /No flow roads in view/);
 });
 
 test('a short reversal has no completion flash until a City or District reply commits', async (t) => {
