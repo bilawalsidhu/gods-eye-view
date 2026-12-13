@@ -152,14 +152,9 @@ export function createCesiumQuery({
    * thing that is not a draw-set item (a tile, the app's own primitives):
    * what is behind it is hidden. With a `limit`, Cesium looks through at
    * most `max(limit, 16)` things of any kind (each a pick pass), as the
-   * contract bounds the work; without one, or with `unbounded` (a `pick`
-   * looking under something unpickable), it picks until nothing is left.
+   * contract bounds the work; without one, it picks until nothing is left.
    */
-  function drill(
-    x,
-    y,
-    { width = 3, height = 3, limit, untilForeign, unbounded = false } = {},
-  ) {
+  function drill(x, y, { width = 3, height = 3, limit, untilForeign } = {}) {
     const hits = [];
     if (limit === 0) return hits;
     const seen = new Set();
@@ -168,9 +163,7 @@ export function createCesiumQuery({
     try {
       drilled = scene.drillPick(
         screen(x, y),
-        limit === undefined || unbounded
-          ? undefined
-          : Math.max(limit, DRILL_DEPTH),
+        limit === undefined ? undefined : Math.max(limit, DRILL_DEPTH),
         width,
         height,
       );
@@ -424,13 +417,13 @@ export function createCesiumQuery({
       const [hit] = owner ? hitsOf(owner) : [];
       if (hit) return hit;
       // Something unpickable is on top: the first pickable item under it,
-      // unless something else hides it.
+      // unless something else hides it (bounded by DRILL_DEPTH so a dense stack
+      // beneath an unpickable marker cannot trigger thousands of pick passes).
       if (owner) {
         const [under] = drill(x, y, {
           ...window,
           limit: 1,
           untilForeign: true,
-          unbounded: true,
         });
         if (under) return under;
       }

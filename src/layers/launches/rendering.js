@@ -212,6 +212,44 @@ export function createRendering({
   }
 
   /**
+   * Cheap hover hit test for cursor feedback: checks projected point/site
+   * markers in CPU screen space and falls back to a single-pass `query.pick`
+   * only when lines are active or projection is unavailable — never running a
+   * multi-pass `drillPick` on plain mouseover.
+   */
+  const HOVER_HIT_RADIUS_SQ = 16 * 16;
+  function launchHoverAt(position) {
+    const query = findQuery(layerState._viewer);
+    if (!query || !position) return false;
+    if (typeof query.project === 'function') {
+      let hasActiveLine = false;
+      for (const record of records.values()) {
+        if (!drawnShow(record)) continue;
+        if (!record.position) {
+          if (record.set === 'lines') hasActiveLine = true;
+          continue;
+        }
+        const pos =
+          typeof record.position === 'function'
+            ? record.position()
+            : record.position;
+        if (!pos) continue;
+        const projected = query.project(pos);
+        if (!projected) continue;
+        const dx = projected.x - position.x;
+        const dy = projected.y - position.y;
+        if (dx * dx + dy * dy <= HOVER_HIT_RADIUS_SQ) return true;
+      }
+      if (!hasActiveLine) return false;
+    }
+    if (typeof query.pick === 'function') {
+      const hit = query.pick(position.x, position.y);
+      return Boolean(hit && missionHit(hit) && launchIdOf(hit.id));
+    }
+    return false;
+  }
+
+  /**
    * Show only the selected mission's items, or every site marker and
    * nothing else when none is selected.
    */
@@ -848,6 +886,7 @@ export function createRendering({
     launchIdFromPicks,
     missionHitsAt,
     launchMarkerAt,
+    launchHoverAt,
     isolateMission,
     projectedOrbitPath,
     updateMissionFrame,

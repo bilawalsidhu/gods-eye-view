@@ -21,8 +21,15 @@ import {
 
 /** Ground pins are placed this many at a time, yielding between batches. */
 const GROUND_BATCH = 256;
+/** Mesh clamps run in smaller bounded sub-batches to avoid single-frame readback spikes. */
+const MESH_CLAMP_BATCH = 32;
 /** Below this camera height, in-view pins over a mesh are clamped to it. */
 const MESH_CLAMP_HEIGHT = 250_000;
+/** Re-sample a resolved mesh pin only when the camera zooms in this much closer. */
+const MESH_REREAD_ZOOM = 0.5;
+/** Backoff base (ms) and cap (ms) after an unresolved mesh clamp miss. */
+const MESH_MISS_BACKOFF_MS = 2_000;
+const MESH_MISS_BACKOFF_MAX_MS = 30_000;
 /** How long the terrain has to say it is the bare ellipsoid (it answers at once). */
 const ELLIPSOID_PROBE_MS = 100;
 
@@ -471,15 +478,36 @@ export function createImportedDrawing(viewer, features) {
       const height = camera?.pose?.()?.height;
       if (mesh && finite(height) && height < MESH_CLAMP_HEIGHT) {
         const rect = camera.viewRectangle?.();
+        const nowMs = Date.now();
         const indices = [];
-        if (rect)
-          for (let i = 0; i < batch.length; i++)
-            if (inRect(rect, batch[i].pin.lon, batch[i].pin.lat))
-              indices.push(i);
-        if (indices.length) {
+        if (rect) {
+          for (let i = 0; i < batch.length; i++) {
+            const entry = batch[i];
+            if (!inRect(rect, entry.pin.lon, entry.pin.lat)) continue;
+            // Reuse valid mesh heights across unchanged camera stops; only
+            // refine when the surface version changed or the camera moved
+            // substantially closer for finer LOD.
+            if (
+              entry.meshResolved &&
+              entry.meshVersion === version &&
+              !(height < entry.meshEyeHeight * MESH_REREAD_ZOOM)
+            ) {
+              continue;
+            }
+            if (!entry.meshResolved && entry.meshRetryAt > nowMs) continue;
+            indices.push(i);
+          }
+        }
+        for (
+          let offset = 0;
+          offset < indices.length;
+          offset += MESH_CLAMP_BATCH
+        ) {
+          signal?.throwIfAborted();
+          const slice = indices.slice(offset, offset + MESH_CLAMP_BATCH);
           const resolved = await boundedImport(
             heights.clampBatch(
-              indices.map((i) =>
+              slice.map((i) =>
                 fromDegrees(
                   batch[i].pin.lon,
                   batch[i].pin.lat,
@@ -489,9 +517,30 @@ export function createImportedDrawing(viewer, features) {
             ),
             signal,
           );
-          for (let k = 0; k < indices.length; k++) {
+          for (let k = 0; k < slice.length; k++) {
+            const idx = slice[k];
+            const entry = batch[idx];
             const h = resolved[k] && toLonLatH(resolved[k])?.height;
-            if (finite(h)) ground[indices[k]] = h;
+            if (finite(h)) {
+              ground[idx] = h;
+              entry.meshResolved = true;
+              entry.meshVersion = version;
+              entry.meshEyeHeight = height;
+              entry.meshMisses = 0;
+              entry.meshRetryAt = 0;
+            } else if (!entry.meshResolved) {
+              const misses = (entry.meshMisses ?? 0) + 1;
+              entry.meshMisses = misses;
+              entry.meshRetryAt =
+                Date.now() +
+                Math.min(
+                  MESH_MISS_BACKOFF_MAX_MS,
+                  MESH_MISS_BACKOFF_MS * 2 ** (misses - 1),
+                );
+            }
+          }
+          if (offset + slice.length < indices.length) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
           }
         }
       }

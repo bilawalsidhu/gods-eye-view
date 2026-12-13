@@ -370,8 +370,6 @@ const AQ_SEVERITY_TIERS = Object.freeze([
   'aq_very_unhealthy',
   'aq_hazardous',
 ]);
-const AQ_HEIGHT_OPTS = Object.freeze({});
-const AQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
 
 export function createAirQualityLayer({
   source,
@@ -424,36 +422,6 @@ export function createAirQualityLayer({
   const _detectResult = [];
   const _detectPool = [];
   let _detectTextRevision = 0;
-  const _heightQueryPoint = { lon: 0, lat: 0 };
-  const _heightProbeBudget = { left: 0 };
-  const resolveGroundHeight = (lon, lat, budget) => {
-    if (groundHeight) {
-      if (budget) budget.left--;
-      try {
-        const h = groundHeight(_viewer, lon, lat);
-        if (Number.isFinite(h) && h >= -500 && h <= 9000) return h;
-      } catch {
-        // ignore height query failure
-      }
-      return null;
-    }
-    const heights = _viewer ? heightsOf(_viewer) : null;
-    if (heights) {
-      if (budget) budget.left--;
-      _heightQueryPoint.lon = lon;
-      _heightQueryPoint.lat = lat;
-      let h = heights.now(_heightQueryPoint, AQ_HEIGHT_OPTS);
-      if (
-        !(Number.isFinite(h) && h >= -500 && h <= 9000) &&
-        (!budget || budget.left > 0)
-      ) {
-        if (budget) budget.left--;
-        h = heights.now(_heightQueryPoint, AQ_HEIGHT_TERRAIN_OPTS);
-      }
-      if (Number.isFinite(h) && h >= -500 && h <= 9000) return h;
-    }
-    return null;
-  };
   let _lastUpdate = null;
   let _enabled = false;
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
@@ -1522,7 +1490,15 @@ export function createAirQualityLayer({
       const { lon, lat } = best.pos;
       const key = groundKey(lon, lat);
       const kept = grounds.get(key);
-      const height = heightsOf(_viewer).now({ lon, lat });
+      const height = groundHeight
+        ? (() => {
+            try {
+              return groundHeight(_viewer, lon, lat);
+            } catch {
+              return null;
+            }
+          })()
+        : heightsOf(_viewer).now({ lon, lat });
       if (
         Number.isFinite(height) &&
         height >= GROUND_MIN_M &&
@@ -3615,7 +3591,6 @@ export function createAirQualityLayer({
         maxCount >= total
           ? 0x100000000
           : Math.floor((0x100000000 * maxCount) / total);
-      _heightProbeBudget.left = 16;
       for (const drawn of _drawn.values()) {
         // Skip cluster bubbles: stations collapsed into a cluster are not
         // drawn individually and must not receive orphaned station brackets.
@@ -3699,21 +3674,18 @@ export function createAirQualityLayer({
           reading._detPos = fromDegrees(reading.lon, reading.lat, 0);
           reading._detHeight = null;
         }
-        // Sample ground height only while unresolved; once resolved, cache it
-        // so steady-state paints make 0 height queries and transient misses
-        // never clobber a resolved elevation back to sea level.
-        if (reading._detHeight === null && _heightProbeBudget.left > 0) {
-          const h = resolveGroundHeight(
+        // Read only the cached elevation owned by the paced, in-view
+        // `groundPass` probe; detection collection must never run synchronous
+        // surface queries over out-of-horizon stations on every paint.
+        const cachedGround = groundAt(reading.lon, reading.lat);
+        if (cachedGround !== null && reading._detHeight !== cachedGround) {
+          fromDegreesInto(
             reading.lon,
             reading.lat,
-            _heightProbeBudget,
+            cachedGround,
+            reading._detPos,
           );
-          if (h !== null) {
-            if (Math.abs(h) > 0.5) {
-              fromDegreesInto(reading.lon, reading.lat, h, reading._detPos);
-            }
-            reading._detHeight = h;
-          }
+          reading._detHeight = cachedGround;
         }
         const slot = _detectResult.length;
         let entry = _detectPool[slot];

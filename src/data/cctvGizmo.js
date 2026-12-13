@@ -388,14 +388,16 @@ export function createCalibrationGizmo({
     return PARTS.has(part) ? part : null;
   }
 
-  function pickGizmoPart(windowPosition) {
+  function pickGizmoPart(windowPosition, { drill = true } = {}) {
+    if (!shown) return null;
     const query = findQuery(viewer);
     if (!query || !windowPosition) return null;
     const { x, y } = windowPosition;
     // Gizmo primitives render depth-test-free and should be the topmost pick.
     // Take the cheap single-result path first: a full drillPick can stall for
     // tens of seconds under software GL even when its first result is already
-    // the gizmo. Retain drillPick for uncommon overlap/fallback cases.
+    // the gizmo. Hover stops here so empty-globe mouseover never triggers
+    // multi-pass drillPick stalls; clicks retain drillPick for overlap cases.
     try {
       const part = gizmoPartFrom(query.pick(x, y, { width: 14, height: 14 }));
       if (part && shown) return part;
@@ -404,6 +406,7 @@ export function createCalibrationGizmo({
         console.debug('[CCTV:gizmo] pick threw:', err?.message || err);
       }
     }
+    if (!drill) return null;
 
     let results = [];
     try {
@@ -672,7 +675,7 @@ export function createCalibrationGizmo({
     }
     if (now - lastHoverAt < HOVER_THROTTLE_MS) return;
     lastHoverAt = now;
-    setHovered(pickGizmoPart(event.endPosition));
+    setHovered(pickGizmoPart(event.endPosition, { drill: false }));
   });
 
   const offUp = input.onPointer('up', () => {

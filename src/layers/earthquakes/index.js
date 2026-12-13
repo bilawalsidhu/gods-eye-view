@@ -4,6 +4,7 @@ import {
   drawOf,
   findCamera,
   findFrame,
+  findGlobe,
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
 import { worldClock } from '../../time/worldClock.js';
@@ -196,12 +197,53 @@ export function createEarthquakesLayer({
   let _markers = null;
   let _stemMoveEndRemover = null;
   let _stemPreRenderRemover = null;
+  let _stemHeightTimer = null;
   let _lastStemWalkMs = Number.NEGATIVE_INFINITY;
   let _lastStemProbeMs = Number.NEGATIVE_INFINITY;
   let _hasStemCameraPos = false;
   const _lastStemCameraPos = { x: 0, y: 0, z: 0 };
   const _scratchBase = { x: 0, y: 0, z: 0 };
   const _scratchTip = { x: 0, y: 0, z: 0 };
+  // Persistent height cache across snapshot polls, invalidated on surface
+  // change or destroy so periodic refreshes never re-probe resolved quakes.
+  const _groundHeights = new Map();
+  let _groundSurfaceVersion = undefined;
+  const STEM_HEIGHT_BUDGET = 8;
+  const STEM_HEIGHT_DRAIN_MS = 80;
+  const STEM_HEIGHT_RETRY_BASE_MS = 1_500;
+  const STEM_HEIGHT_RETRY_MAX_MS = 30_000;
+  const groundHeightKey = (event) =>
+    `${event.stableId}|${Number(event.lon).toFixed(5)}|${Number(event.lat).toFixed(5)}`;
+  function syncGroundSurfaceVersion() {
+    const version = _viewer
+      ? findGlobe(_viewer)?.surfaceVersion?.()
+      : undefined;
+    if (version !== undefined && version !== _groundSurfaceVersion) {
+      if (_groundSurfaceVersion !== undefined) {
+        _groundHeights.clear();
+        for (let i = 0; i < _events.length; i += 1) {
+          _events[i]._detHeight = null;
+          _events[i]._detHeightMisses = 0;
+          _events[i]._detHeightRetryAt = 0;
+        }
+      }
+      _groundSurfaceVersion = version;
+    }
+  }
+  function clearStemHeightTimer() {
+    if (_stemHeightTimer !== null) {
+      clearTimeout(_stemHeightTimer);
+      _stemHeightTimer = null;
+    }
+  }
+  function scheduleStemHeightDrain() {
+    if (_stemHeightTimer !== null || !_enabled) return;
+    _stemHeightTimer = setTimeout(() => {
+      _stemHeightTimer = null;
+      if (_enabled && _events.length > 0) refreshStemsForCurrentPose();
+    }, STEM_HEIGHT_DRAIN_MS);
+    _stemHeightTimer?.unref?.();
+  }
   let _count = 0;
   let _lastUpdate = null;
   let _lastError = null;
@@ -318,26 +360,53 @@ export function createEarthquakesLayer({
     };
   }
 
-  function resolveEventGroundHeight(event, away) {
+  function resolveEventGroundHeight(event, away, budget = null) {
     if (Number.isFinite(event._detHeight)) return event._detHeight;
-    if (groundHeight && _viewer && !(away > 1_000_000)) {
-      try {
-        const sampled = groundHeight(_viewer, event.lon, event.lat);
-        if (Number.isFinite(sampled) && sampled >= -500 && sampled <= 9000) {
-          event._detHeight = sampled;
-          if (event._detPos && Math.abs(sampled) > 0.5) {
-            fromDegreesInto(event.lon, event.lat, sampled, event._detPos);
-          }
-          return sampled;
-        }
-      } catch {
-        // Fall back to ellipsoid height 0 while terrain is unavailable.
+    const cached = _groundHeights.get(groundHeightKey(event));
+    if (Number.isFinite(cached)) {
+      event._detHeight = cached;
+      if (event._detPos && Math.abs(cached) > 0.5) {
+        fromDegreesInto(event.lon, event.lat, cached, event._detPos);
       }
+      return cached;
     }
+    if (!groundHeight || !_viewer || away > 1_000_000 || !budget) return 0;
+    if (budget.viewRect && !inGeoRect(budget.viewRect, event.lon, event.lat)) {
+      return 0;
+    }
+    if (event._detHeightRetryAt > budget.now) return 0;
+    if (budget.left <= 0) {
+      budget.deferred = true;
+      return 0;
+    }
+    budget.left -= 1;
+    try {
+      const sampled = groundHeight(_viewer, event.lon, event.lat);
+      if (Number.isFinite(sampled) && sampled >= -500 && sampled <= 9000) {
+        event._detHeight = sampled;
+        event._detHeightMisses = 0;
+        event._detHeightRetryAt = 0;
+        _groundHeights.set(groundHeightKey(event), sampled);
+        if (event._detPos && Math.abs(sampled) > 0.5) {
+          fromDegreesInto(event.lon, event.lat, sampled, event._detPos);
+        }
+        return sampled;
+      }
+    } catch {
+      // Fall back to ellipsoid height 0 while terrain is unavailable.
+    }
+    const misses = (event._detHeightMisses ?? 0) + 1;
+    event._detHeightMisses = misses;
+    event._detHeightRetryAt =
+      budget.now +
+      Math.min(
+        STEM_HEIGHT_RETRY_MAX_MS,
+        STEM_HEIGHT_RETRY_BASE_MS * 2 ** (misses - 1),
+      );
     return 0;
   }
 
-  function sizeEventStem(event, pose, canvasHeight) {
+  function sizeEventStem(event, pose, canvasHeight, budget = null) {
     const base = (event.basePos ??= copyPoint(event.position));
     const tip = (event.tip ??= copyPoint(base));
     if (!pose?.position) {
@@ -354,7 +423,7 @@ export function createEarthquakesLayer({
       return changed;
     }
     const away = Math.sqrt(distanceSquared(pose.position, base));
-    const baseHeightM = resolveEventGroundHeight(event, away);
+    const baseHeightM = resolveEventGroundHeight(event, away, budget);
     fromDegreesInto(event.lon, event.lat, baseHeightM, _scratchBase);
     const metrics = attenuatedStemMetrics(
       away,
@@ -387,17 +456,42 @@ export function createEarthquakesLayer({
   function refreshStemsForCurrentPose({ force = false } = {}) {
     if (!_enabled || !_viewer || !_events.length || (!_stems && !_markers))
       return;
-    const pose = findCamera(_viewer)?.pose?.();
+    syncGroundSurfaceVersion();
+    const camera = findCamera(_viewer);
+    const pose = camera?.pose?.();
     if (!pose?.position) return;
     const canvasHeight = canvasOf(_viewer)?.clientHeight || 1080;
+    const budget = {
+      left: STEM_HEIGHT_BUDGET,
+      now: performance.now(),
+      viewRect: camera?.viewRectangle?.() ?? null,
+      deferred: false,
+    };
     const changedStems = [];
     const changedMarkers = [];
     let anyFlushTransition = false;
+    // Prioritize the selected quake so its stem resolves immediately within budget.
+    const selected = _selectedId ? _eventById.get(_selectedId) : null;
+    if (selected?.visible) {
+      const wasFlush = selected.stemFlush === true;
+      if (sizeEventStem(selected, pose, canvasHeight, budget) || force) {
+        if ((selected.stemFlush === true) !== wasFlush)
+          anyFlushTransition = true;
+        if (!selected.stemFlush) {
+          changedStems.push(
+            stemItem(selected, selected.dimmed, selected.highlighted),
+          );
+        }
+        changedMarkers.push(
+          markerItem(selected, selected.dimmed, selected.highlighted),
+        );
+      }
+    }
     for (let i = 0; i < _events.length; i += 1) {
       const event = _events[i];
-      if (!event.visible) continue;
+      if (!event.visible || event === selected) continue;
       const wasFlush = event.stemFlush === true;
-      if (sizeEventStem(event, pose, canvasHeight) || force) {
+      if (sizeEventStem(event, pose, canvasHeight, budget) || force) {
         if ((event.stemFlush === true) !== wasFlush) anyFlushTransition = true;
         if (!event.stemFlush) {
           changedStems.push(stemItem(event, event.dimmed, event.highlighted));
@@ -405,6 +499,7 @@ export function createEarthquakesLayer({
         changedMarkers.push(markerItem(event, event.dimmed, event.highlighted));
       }
     }
+    if (budget.deferred) scheduleStemHeightDrain();
     Object.assign(_lastStemCameraPos, copyPoint(pose.position));
     _hasStemCameraPos = true;
     if (anyFlushTransition || force) {
@@ -425,6 +520,7 @@ export function createEarthquakesLayer({
   }
 
   function detachStemListeners() {
+    clearStemHeightTimer();
     _stemMoveEndRemover?.();
     _stemMoveEndRemover = null;
     _stemPreRenderRemover?.();
@@ -480,14 +576,28 @@ export function createEarthquakesLayer({
     const spotlightDims = hasLayerSpotlight(EARTHQUAKES_LAYER_ID);
     if (spotlightTargeted) beginSpotlightReconcile(EARTHQUAKES_LAYER_ID);
 
-    const pose = _viewer ? (findCamera(_viewer)?.pose?.() ?? null) : null;
+    syncGroundSurfaceVersion();
+    const camera = _viewer ? findCamera(_viewer) : null;
+    const pose = camera?.pose?.() ?? null;
     const canvasHeight = _viewer
       ? canvasOf(_viewer)?.clientHeight || 1080
       : 1080;
+    const budget = pose?.position
+      ? {
+          left: STEM_HEIGHT_BUDGET,
+          now: performance.now(),
+          viewRect: camera?.viewRectangle?.() ?? null,
+          deferred: false,
+        }
+      : null;
     const nextDiscs = [];
     const nextStems = [];
     const nextMarkers = [];
     const overlayEntries = [];
+    const selected = _selectedId ? _eventById.get(_selectedId) : null;
+    if (selected && budget) {
+      sizeEventStem(selected, pose, canvasHeight, budget);
+    }
     for (let i = 0; i < _events.length; i += 1) {
       const event = _events[i];
       const id = event.stableId;
@@ -506,7 +616,9 @@ export function createEarthquakesLayer({
       event.visible = true;
       event.highlighted = highlighted;
       event.dimmed = dimmed;
-      sizeEventStem(event, pose, canvasHeight);
+      if (event !== selected || !budget) {
+        sizeEventStem(event, pose, canvasHeight, budget);
+      }
       nextDiscs.push(
         discItem(event, Boolean(ripples) && isSelected, dimmed, highlighted),
       );
@@ -543,6 +655,7 @@ export function createEarthquakesLayer({
     _discs.set(nextDiscs);
     _stems?.set?.(nextStems);
     _markers?.set?.(nextMarkers);
+    if (budget?.deferred) scheduleStemHeightDrain();
     if (pose?.position) {
       Object.assign(_lastStemCameraPos, copyPoint(pose.position));
       _hasStemCameraPos = true;
@@ -1052,6 +1165,8 @@ export function createEarthquakesLayer({
       _eventsByMag = [];
       _detectResult.length = 0;
       _eventById = new Map();
+      _groundHeights.clear();
+      _groundSurfaceVersion = undefined;
       _uncover?.();
       _uncover = null;
       _marksKey = null;
@@ -1152,10 +1267,13 @@ export function createEarthquakesLayer({
         const event = _eventsByMag[i];
         const mag = Number(event.mag) || 0;
         if (!event._detPos) {
-          event._detPos = fromDegrees(event.lon, event.lat, 0);
-          event._detHeight = null;
-          event._detHeightMisses = 0;
-          event._detHeightRetryAt = 0;
+          const cached = Number.isFinite(event._detHeight)
+            ? event._detHeight
+            : (_groundHeights.get(groundHeightKey(event)) ?? null);
+          event._detPos = fromDegrees(event.lon, event.lat, cached ?? 0);
+          event._detHeight = cached;
+          event._detHeightMisses ??= 0;
+          event._detHeightRetryAt ??= 0;
         }
         // Sample ground height only while unresolved and below 1,000 km
         // altitude; once resolved, cache it forever. After two consecutive

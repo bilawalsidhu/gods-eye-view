@@ -284,7 +284,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
           const hit = overlayAt(position);
           return hit
             ? Boolean(markerLaunchId(hit))
-            : parts.rendering.launchMarkerAt(position);
+            : (parts.rendering.launchHoverAt?.(position) ??
+                parts.rendering.launchMarkerAt(position));
         },
       });
       const unsubscribeHover = input.onPointer('move', hover.move);
