@@ -1816,8 +1816,8 @@ export function createAnnotationEngine({
               })
               .catch((error) => {
                 // i18n-ignore: structured annotation tool diagnostic, not UI text.
-                record.error =
-                  error?.message || 'Annotation installation failed';
+                const fallbackError = 'Annotation installation failed';
+                record.error = error?.message || fallbackError;
                 anno.pendingOutline = false;
                 anno.outlineUnavailable = true;
                 const wasSelected = selectedId === anno.id;
