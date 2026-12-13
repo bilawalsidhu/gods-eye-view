@@ -1967,13 +1967,32 @@ function _addIconObstacle(sx, sy, halfW, halfH, layerId, sourceId) {
   }
 }
 
-/** Zero-allocation overlap query for static z4 surface markers yielding to live moving contacts. */
-function _overlapsLiveContact(rect) {
+// The surface paints first. Reuse the last painted plates, including
+// during a held solve. Only count badges opt in to checking text.
+function _overlapsLiveContact(rect, includeLabels = false) {
   if (_mode === MODE_OFF || _suspended || !rect) return false;
   return (
     _airScreenHash.collides(rect, 3) ||
-    _liveContactObstacleHash.collides(rect, 3)
+    _liveContactObstacleHash.collides(rect, 3) ||
+    (includeLabels &&
+      (_rectOverlapsActiveBadges(rect) || !!_overlappingCallout(rect, 2, true)))
   );
+}
+
+function _overlappingCallout(rect, gap = 0, paintedOnly = false) {
+  for (let j = 0; j < _calloutCount; j++) {
+    const other = _calloutPool[j];
+    if (paintedOnly && other.paintAlpha <= 0.001) continue;
+    if (
+      rect.x - gap < other.x + other.w &&
+      rect.x + rect.w + gap > other.x &&
+      rect.y - gap < other.y + other.h &&
+      rect.y + rect.h + gap > other.y
+    ) {
+      return other;
+    }
+  }
+  return null;
 }
 
 /** Release the host lane and all retained detection runtime state. */
@@ -7661,22 +7680,8 @@ function _drawOverlay(frame) {
     }
     return false;
   };
-  const overlappingSibling = (rect, gap = 0) => {
-    for (let j = 0; j < _calloutCount; j++) {
-      const other = _calloutPool[j];
-      if (
-        rect.x - gap < other.x + other.w &&
-        rect.x + rect.w + gap > other.x &&
-        rect.y - gap < other.y + other.h &&
-        rect.y + rect.h + gap > other.y
-      ) {
-        return other;
-      }
-    }
-    return null;
-  };
   const rectBlocked = (rect, cand) =>
-    rectHardBlocked(rect, cand) || overlappingSibling(rect);
+    rectHardBlocked(rect, cand) || _overlappingCallout(rect);
   // Drop the callout replay buffer immediately when the detectable field is
   // empty (even while the last disappearing bracket completes its 120 ms lost
   // fade), so no callsign ever paints after the last data layer goes empty.
@@ -7694,7 +7699,7 @@ function _drawOverlay(frame) {
       const previous = _paintedCallouts.get(cand.key);
       let placement = entry.placement;
       const labelState = _labelArbiter.states.get(cand.key);
-      const sibling = overlappingSibling(placement.rect);
+      const sibling = _overlappingCallout(placement.rect);
       // A higher-ranked plate can take another side between solves. A clear
       // neighbor can dodge that moving plate without fading and reacquiring.
       if (
@@ -7766,7 +7771,7 @@ function _drawOverlay(frame) {
           blockedAnimatingCount++;
         }
       }
-      if (overlappingSibling(checkRect, previous?.holdUntil != null ? 4 : 0)) {
+      if (_overlappingCallout(checkRect, previous?.holdUntil != null ? 4 : 0)) {
         if (previous && previous.exitAt == null)
           markRelease(cand.key, 'collision', 'paint-sibling');
         continue;

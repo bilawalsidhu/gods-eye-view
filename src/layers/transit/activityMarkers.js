@@ -99,11 +99,12 @@ export function createActivityMarkers({
     for (const cell of cells) {
       cell.pos = fromDegrees(cell.lon, cell.lat, 0);
       cell.horizon = liftedForHorizon(cell.pos);
-      cell.label = String(cell.count);
+      // A group of 11 vehicles must read differently from route 11.
+      cell.label = `×${cell.count}`;
     }
   }
 
-  function fits(frame, x, y, w, h) {
+  function fits(frame, x, y, w, h, badge = false) {
     if (x < 2 || y < 2 || x + w > frame.width - 2 || y + h > frame.height - 2)
       return false;
     for (let i = 0; i < used; i++) {
@@ -120,7 +121,11 @@ export function createActivityMarkers({
     rect.y = y;
     rect.w = w;
     rect.h = h;
-    return !frame.overlapsHardUi?.(rect) && !frame.overlapsLiveContact?.(rect);
+    return (
+      !(frame.overlapsUi ?? frame.overlapsHardUi)?.(rect) &&
+      !frame.overlapsLiveContact?.(rect, badge) &&
+      !(badge && frame.occupied?.collides(rect, 2))
+    );
   }
 
   function slotFits(frame, x, y, w, slot) {
@@ -140,7 +145,7 @@ export function createActivityMarkers({
       )
     )
       return false;
-    return fits(frame, cx - w / 2, cy - 10, w, 20);
+    return fits(frame, cx - w / 2, cy - 10, w, 20, true);
   }
 
   function placeLeadingCount(frame, cell, x, y, w) {
@@ -149,12 +154,12 @@ export function createActivityMarkers({
     rect.y = y - 3;
     rect.w = 6;
     rect.h = 6;
-    if (frame.overlapsHardUi?.(rect)) return false;
+    if ((frame.overlapsUi ?? frame.overlapsHardUi)?.(rect)) return false;
     // Hold a free spot through motion. Reconsider on settle, a new
     // grouping or an actual collision, never animate over another label.
     const previous = frame.cameraMoveEnd ? null : cell.slot;
     if (previous && slotFits(frame, x, y, w, previous)) return true;
-    if (fits(frame, x - w / 2, y - 10, w, 20)) {
+    if (fits(frame, x - w / 2, y - 10, w, 20, true)) {
       cell.slot = null;
       return true;
     }
@@ -196,7 +201,7 @@ export function createActivityMarkers({
           cell.count >= 4 &&
           (leading
             ? placeLeadingCount(frame, cell, x, y, w)
-            : fits(frame, x - w / 2, y - 10, w, 20));
+            : fits(frame, x - w / 2, y - 10, w, 20, true));
         leading = false;
         const r = cell.count > 1 ? 4 : 2.8;
         if (!labelled && !fits(frame, x - r, y - r, 2 * r, 2 * r)) continue;

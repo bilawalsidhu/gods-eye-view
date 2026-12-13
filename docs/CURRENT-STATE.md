@@ -28,8 +28,11 @@ away, reversal or seek cancels it. On admission the layer takes over the
 same counts and tap targets.
 At 96 km and above the automatic layer groups reported positions into at
 most 96 cells with eight counts. Low and constrained views use up to 48
-cells and four counts. Tapping a group moves the camera closer. A descent
-below 72 km brings in individual vehicles. Under a reduced vehicle limit,
+cells and four counts. The × before a number distinguishes a count from
+a route. Counts check the last painted labels and current controls.
+One regional count can move aside with a line to its group. Tapping a
+group focuses it. A descent below 72 km brings in individual vehicles.
+Under a reduced vehicle limit,
 the selected and followed vehicles take precedence, then vehicles inside
 the view, then nearby ones, across the active feeds. A source without summaries
 starts individual vehicles at Regional from Balanced up, or at Metro on Low.

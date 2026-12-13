@@ -21,6 +21,7 @@ import {
   destroyWorldOverlay,
   getOverlayPaintRect,
   initWorldOverlay,
+  registerWorldOverlayPaintLane,
   setOverlayEntries,
   setOverlaySourceAlpha,
   setSurfaceBracketMaskQuad,
@@ -889,6 +890,46 @@ function ambientVesselCard(mmsi, position) {
     gapPx: 10,
   });
 }
+
+test('a surface count can avoid the full vessel label while a dot checks just the icon', () => {
+  const env = installEnvironment({ width: 1600, height: 900, dpr: 1 });
+  const ship = shipWithCard('200', new Cesium.Cartesian3(0.1, 0.1, 6_356_752));
+  let lane;
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'ais-live-vessels', getDetectableObjects: () => [ship] }],
+      () => {},
+    );
+    setMode('DENSE');
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    const [label] = getDetectionDiagnostics().calloutRects;
+    assert.ok(label);
+    const probe = { x: label.x + label.w / 2, y: label.y, w: 4, h: 4 };
+    let icon, count;
+    lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        icon = frame.overlapsLiveContact(probe);
+        count = frame.overlapsLiveContact(probe, true);
+      },
+      { id: 'test-contacts', target: 'surface', active: true },
+    );
+    settleFrame(env);
+    assert.equal(icon, false);
+    assert.equal(count, true);
+    setMode('OFF');
+    lane.requestPaint();
+    settleFrame(env);
+    assert.equal(count, false);
+  } finally {
+    lane?.unregister();
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
 
 test('a callout stays readable when its own card is faded out at the keyhole rim', () => {
   // Default keyhole tuning: 7% feather, 1% outside opacity.

@@ -1407,7 +1407,7 @@ async function crowdedRegion(t) {
 test('a crowded regional count keeps its position during motion and only the badge is tappable', async (t) => {
   const { app, draw } = await crowdedRegion(t);
   const anchored = draw();
-  assert.deepEqual(anchored.labels, [{ x: 500, y: 300, w: 49, h: 20 }]);
+  assert.deepEqual(anchored.labels, [{ x: 500, y: 300, w: 57, h: 20 }]);
   assert.equal(anchored.strokes.length, 0);
   const overlapping = ({ x, y, w, h }) =>
     x < 508 && x + w > 492 && y < 308 && y + h > 292;
@@ -1443,6 +1443,21 @@ test('a crowded regional count keeps its position during motion and only the bad
   assert.deepEqual(draw({ cameraMoveEnd: true }).labels, anchored.labels);
   app.input.tap({ x: label.x, y: label.y });
   assert.equal(app.flights.length, 1, 'the old hit target was retired');
+});
+
+test('the leading count avoids label text and cards, and never peeks out from behind the timeline', async (t) => {
+  const { draw } = await crowdedRegion(t);
+  const cover = ({ x, y, w, h }) =>
+    x < 480 && x + w > 470 && y < 310 && y + h > 290;
+  const onText = draw({
+    overlapsLiveContact: (rect, includeLabels) => includeLabels && cover(rect),
+  });
+  assert.equal(onText.labels.length, 1);
+  assert.equal(onText.strokes.length, 2);
+  const onCard = draw({ occupied: { collides: cover }, cameraMoveEnd: true });
+  assert.deepEqual(onCard.labels, onText.labels);
+  const underPanel = draw({ overlapsUi: ({ y, h }) => y + h >= 300 });
+  assert.deepEqual(underPanel, { labels: [], strokes: [], marks: [] });
 });
 
 test('a displaced count still yields to opaque panels, the tube, viewport edges and every occupied slot', async (t) => {
@@ -2500,7 +2515,7 @@ test('an empty refinement clears disproven cells while preserving nearby groups 
       { get: (o, k) => o[k] ?? (() => {}) },
     ),
   });
-  assert.deepEqual(labels, ['8']);
+  assert.deepEqual(labels, ['×8']);
   owner.abort();
   assert.equal(app.calls.painter, null);
 });

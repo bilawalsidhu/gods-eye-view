@@ -360,7 +360,7 @@ class AltitudeOptions {
 
 /** Portable detection-bracket hook: `fn(sourceId, entryId, out)` fills `{ halfW, halfH, side, rect }`. */
 let _protectedBracketLookup = null;
-/** Portable live air/maritime/orbital contact overlap hook: `fn(rect) => boolean`. */
+/** Live contact overlap hook. Counts can also yield to the last painted labels. */
 let _liveContactLookup = null;
 let _surfaceBracketMaskSourceId = null;
 const _surfaceBracketMaskQuad = {
@@ -482,8 +482,10 @@ const _customPaintFrame = {
   // Anchored custom glyphs yield to the same below-host chrome as entries.
   overlapsHardUi: (rect) =>
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
+  overlapsUi: (rect) => overlayRectIntersectsAny(rect, _uiOcclusionRects),
   // Static surface-marker lanes yield to live moving air/maritime/orbital contacts.
-  overlapsLiveContact: (rect) => Boolean(_liveContactLookup?.(rect)),
+  overlapsLiveContact: (rect, includeLabels = false) =>
+    Boolean(_liveContactLookup?.(rect, includeLabels)),
   uiRects: _uiOcclusionRects,
   calloutUiRects: _calloutUiRects,
   annotationCalloutRects: _annotationCalloutRects,
@@ -1508,11 +1510,10 @@ export function setProtectedBracketLookup(fn) {
 }
 
 /**
- * Register a portable overlap check against live air, maritime, and orbital
- * contacts (`fn(rect) => boolean`) so static surface-marker overlays (CCTV
- * count pills, ambient infrastructure labels) yield cleanly instead of covering
- * live moving aircraft icons or targeting reticles.
- * @param {((rect: OverlayRect) => boolean)|null} fn
+ * Register an overlap check against live air, maritime, and orbital contacts
+ * so static overlays can avoid covering moving icons or targeting reticles.
+ * The optional second argument also checks painted labels and group counts.
+ * @param {((rect: OverlayRect, includeLabels?: boolean) => boolean)|null} fn
  */
 export function setLiveContactLookup(fn) {
   _liveContactLookup = typeof fn === 'function' ? fn : null;
