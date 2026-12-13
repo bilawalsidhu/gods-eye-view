@@ -953,16 +953,22 @@ between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
 `src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
 groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
-the Directions layer row, which `LayerPanel` renders into
-`#utilities-toggles`), Imagery (the Recent Imagery row, rendered into
+Directions, `DirectionsControls.vue`, a switch pressed like Draw whose
+settings are a card at the top of Context ▸ Inspect, `DirectionsCard.vue`),
+Imagery (the Recent Imagery row, rendered into
 `#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
 (`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
-Without those two lists (a host that omits the panel) Directions and Recent
-Imagery stay in Data Layers under Tools and Imagery headings. Radio stays in
+`installDirectionsTool` (`src/app/directionsTool.js`) hides the Directions
+layer row and presents the card from the layer's `getSnapshot()` on every
+change `subscribe` reports; where it is not installed the layer row stands in
+`#utilities-toggles` as before. Without those two lists (a host that omits
+the panel) Directions and Recent Imagery stay in Data Layers under Tools and
+Imagery headings. Radio stays in
 Data Layers under "Audio". Like the other side panels it follows the
 one-open-panel rule, remembers its state, and is not part of share links. It
-hides in clean view and recording. In Cockpit it stays with Directions alone,
-as Data Layers does; Draw, Import and Workflows hide there, and opening Tools
+hides in clean view and recording. In Cockpit, Draw, Import, the Directions
+switch and Workflows hide (and Context with the Directions card is hidden
+there too); voice routing still works, and opening Tools
 folds the Cockpit context rail away as Data Layers does (and Contact
 expanding closes it). Voice `show_data_layers_menu` for Directions opens
 Tools, the panel that holds its row, and `set_panel_open` reaches it as
@@ -975,7 +981,7 @@ Context ▸ Areas (`AreasPanel.vue`, model `src/ui/areaList.js`, state
 shapes drawn by hand and every feature of each imported file. The tab
 (`Areas · N`, after Lists) shows while there is an area, or while Draw is
 on. Its head
-has a search, "+" (draws a rectangle and opens it) and an upload pictogram
+has a search, "+" (draws the shape picked in Draw settings and opens it) and an upload pictogram
 (Import's picker); while Draw is on, Draw's settings show here. Groups:
 Drawn first, then one per file in import order, each with its show/hide and
 a file's menu (Zoom to all, Remove file). Remove, as in Runs, puts a tickbox
@@ -997,6 +1003,20 @@ opens its page too; removing the shape or its file returns to the list.
 Inspect no longer lists drawn shapes, and a drawn shape's card has no Pin:
 its Areas button opens the shape's page instead, so a drawn shape lives in
 Areas and Pinned keeps the things the map shows (vessels, places, cameras).
+
+An application can add its own section to every area's page and a dot to
+the Areas tab (`src/app/areaHost.js`). `createApplicationTools({
+areaPageSection })` takes `areaPageSection({ element, area, signal })`: the
+page draws an empty element after Run a workflow here (and its workflow
+menu), before the drawn shape's controls and What's inside, and calls it
+with `area` as `{ id, source, title, geometry }` (`source` `drawn` or
+`import`; `geometry` the area's GeoJSON geometry, or null for a shape across
+±180°). It is called again, on a fresh element, only when what it gets
+changes (another area, a new title or outline); `signal` aborts at that
+point and when the page goes. The returned `areas.setAttention(on)` shows a small dot on the Areas
+tab ("something new here") until the application clears it; the tab's
+accessible name then ends ", with something new". The standalone shell
+passes no section, so the page and tab look as before.
 
 What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
@@ -1039,7 +1059,7 @@ own (None for a line or pin run that had none), and a value a command gave
 between the stops (+2.5 km) is a stop of its own. The Buffer picked stays
 while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
-area"). A buffered pin keeps Recent imagery's 10 km pin box until its disc
+area"). A buffered pin keeps Recent imagery's 15 km pin box until its disc
 is wider, and Live cameras searches the disc, with no point radius beside
 it. The view, a selected item and Next pass of a satellite have none. Opening
 the run frames the buffered area, and its outline leaves the map with the
@@ -1134,7 +1154,9 @@ layer puts in it, so the stations group's CubeSats are no stations; the run
 lists every pass of those satellites in the window, the first 24, with a
 pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
-with Path and Open, a bar for the window and the passes by day). A typed
+with Path and Open, a bar for the window and the passes by day; Open follows
+the satellite and turns Context to its Inspect card, which leads back to the
+run). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
@@ -1153,6 +1175,17 @@ lookup and pass maths the pass tools use (`satelliteCandidates`,
 `LEO_MIN_REVS_PER_DAY`, `DAYLIGHT_SUN_DEG`), and
 `@gods-eye-view/core/geo/distance` the great-circle helpers
 (`src/geoDistance.js`).
+
+A pass row also says which of its track's points lie between rise and set
+(`track_view`, first and last index; `trackSpan` in
+`src/data/satellitePasses.js`, whose track points carry their time `ms`),
+and the pass workflows carry it as `trackView`. Path hands that stretch to
+the overlay as the track's `inView` (`{positions, from, to}`) but Core draws
+nothing more for it: an app marks it with `workflows.addPathMarks(marker)`
+(`installWorkflows` in `src/app/workflows.js`), whose marks, board specs,
+are drawn with every path and go with it. A board line may ask to be dashed
+(`dashed: true`, a thicker cased dash) and to carry no length
+(`measure: false`).
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
@@ -8152,9 +8185,17 @@ Panoramax; stepping, EXPAND, FIT/FILL, the filters and Street View stay with
 the unit tests. CI runs the fixture gate against a production build served by `vite preview` with a dummy token.
 
 Directions is a keyless front end to the routing the voice agent already
-uses. Its row chips are the whole interface: DRIVE / WALK / BIKE pick the
-profile; SET A and SET B arm the next globe click (Escape or a second press
-cancels), placing clamped A/B markers; with both placed the layer requests
+uses. TOOLS ▸ Directions is a switch; turning it on opens Context ▸ Inspect,
+where the DIRECTIONS card sits above the selected item's card or Globe view
+(`directionsCardView` in `src/ui/directionsCard.js`). The card has the
+travel mode (Drive / Walk / Bike icons) and swap; A and B, each with its
+coordinates once placed and a SET / MOVE button that reads CLICK THE GLOBE
+while armed; the hint (`Click the globe to place the start · OSM routing`)
+or the route's summary; the numbered turns; FLY and CLEAR. Turning
+Directions on arms A when no start is placed. Where no Directions tool is
+installed, the same controls are the layer row's chips: DRIVE / WALK / BIKE
+pick the profile; SET A and SET B arm the next globe click (Escape or a
+second press cancels), placing clamped A/B markers; with both placed the layer requests
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white
@@ -10690,7 +10731,7 @@ at the view center as unknown.
 - **Cloud over the box.** A 10 m day is judged by the cloud over the box, not its tile's figure. The COG worker samples each scene's classification file (`SCL.tif`, `sclCloud.js`) at up to 128 × 128 points over the box, at the finest level where the box needs at most 4 blocks. Cloud is classes 3, 8, 9 and 10; no-data (0) is left out; snow (11) counts as clear and its share is returned. With several scenes, the first scene with a class at a point decides it. The worker keeps 512 answers by scenes and box; mask blocks never join the decoded-tile cache. On the layer side (`siteCloud.js`), measurements run 2 at a time: START HERE's days first (newest first, to the first clear at the site), then every 10 m day under a Max cloud limit and the look-back's, then the cards in view. START HERE and the look-back wait up to 3 s for START HERE's days; after that a late measurement moves only an automatic pick. `rankLatest`, the Max cloud filter and the look-back use the measured figure (`siteCloudPct`); older 10 m days join only once measured clear, and look-back days at 99 % tile cloud or more on every scene are never read. A failed or empty measurement keeps the tile figure. Cards read `31% cloud here`, or `12% tile cloud` until measured; an HLS S30 day takes its Sentinel-2 overpass's figure, and L30 keeps its scene figure. A preview, an unpin or Escape stays when a figure lands; a previewed day a figure hides under Max cloud leaves the map. Voice `find_imagery` reports the figure it picked the day by.
 - **Sentinel-2 at 10 m.** Detail (the run's Setup where the app has workflows, else the DETAIL switch in the data-panel row) sets the coarsest resolution listed. The 10 m tier lists Sentinel-2 only, 30 m adds HLS, and 250 m adds the VIIRS overview. Auto (no pick) is Sentinel-2 at 10 m and Landsat at 30 m: an HLS S30 day (Sentinel-2 at 30 m) is left out while the 10 m day of the same date is listed, unless pinned; a date Earth Search has not listed (still searching, failed, a box over its limit, a day it lacks) keeps its S30 day (`tenMetreCopy` in `index.js`). Context's clear-day row still ranks S30 days, behind a 10 m day of the same date. A pick holds for the session, and voice `setSources` counts as a pick. Earth Search lists Sentinel-2 L2A for boxes up to 200 km across while the S2 source is on (every DETAIL tier; voice can turn it off). NASA days can appear while Earth Search is still running. The 10 m tier asks Earth Search only; picking 30 m or 250 m then searches NASA. A deadline of 10 seconds bounds the search, which keeps complete days from earlier pages on failure. The search stops at 400 scenes or 10 pages and drops its oldest, possibly incomplete, day when complete newer days are available.
 - **Sentinel-2 images.** A day's card thumbnail places each scene's `preview.jpg` (about 320 m a pixel) by its raster grid; a box under about 40 km a side, which the preview would blur, is drawn from the true-colour GeoTIFFs at the thumbnail's own scale instead. It reads true-colour GeoTIFF ranges to draw map tiles and export the box in row bands, at native 10 m up to about 4,000 px a side. The footer gives the credit and pixel scale. The PNG also carries the credit in its Copyright text. The Copernicus credit, like the NASA credit, is in the Data attribution list, not on the map's credit line. The imagery tool names the newest 10 m day beside the NASA image. Voice accepts `source: s2`.
-- **Box.** SELECT BOX (`src/ui/imageryBoxTool.js`) claims the pointer like Draw, borrows the stock click actions and freezes the camera only mid-drag; USE VIEW takes the camera rectangle; `boxFromPinAt` grows a 10 km box. Boxes must be ≤ 1,000 km a side and inside the Web-Mercator limit (`validateBox`, size first, so a whole-globe view gets the size refusal; ZOOM IN moves its target towards the equator until the fitted view is inside ±85.05°, `fitCentreLat`). At enable, a box that does not overlap the view gives way to it (`followViewIfAway`: the pins drop and USE VIEW runs; a view over 1,000 km or past ±85.05° is refused and leaves no box, published as cleared; with no ground in view the box stays), unless it was set since the last disable by a person or an action (`setBox`, the panel) or by `setParams` with an origin other than `local-restore` or `share-restore`, or by the share link that turns the layer on (`share-restore` params, then an enable whose `visibilityOrigin` is `share-restore`). So a box the live hash brings back on a reload with the layer off follows the view at the next enable. The lifecycle passes `visibilityOrigin` to `enable()` and `compensation: true` to a cancelled switch-off's compensating enable; that enable and leaving Contacts (`context-restore`, `context-intent-replay`) bring the box and pins back as they were. A drag whose corners are more than 180° of longitude apart is the short box across the dateline (west > east), measured on that short arc. The draw port previews the wrapped rectangle and its dashed outline during the drag. Worldview Snapshots rejects a west > east BBOX, so EXPORT (`Select one side of the dateline`) and `get_recent_imagery` (`The area must not cross the antimeridian`) refuse a dateline box without requesting one. A refusal (`boxError`, including the tool's own via `reportBoxRefusal`) stays at the top of the panel until a box succeeds; a view over the cap is refused with its size, never shrunk. An oversized box or view (`Box is … km wide · limit 1,000 km`, `View is … wide · …`) sets the hint to `Zoom in or draw a smaller box` and enables ZOOM IN: `zoomToFit()` flies top-down (1.2 s) to the refused box's centre, or the ground under the canvas centre for a view, at the height whose view is about 400 km wide for the canvas aspect and the camera's vertical FOV (`fitViewHeightM`, clamped 5–400 km), and returns that height.
+- **Box.** SELECT BOX (`src/ui/imageryBoxTool.js`) claims the pointer like Draw, borrows the stock click actions and freezes the camera only mid-drag; USE VIEW takes the camera rectangle; `boxFromPinAt` grows a 15 km box. Boxes must be ≤ 1,000 km a side and inside the Web-Mercator limit (`validateBox`, size first, so a whole-globe view gets the size refusal; ZOOM IN moves its target towards the equator until the fitted view is inside ±85.05°, `fitCentreLat`). At enable, a box that does not overlap the view gives way to it (`followViewIfAway`: the pins drop and USE VIEW runs; a view over 1,000 km or past ±85.05° is refused and leaves no box, published as cleared; with no ground in view the box stays), unless it was set since the last disable by a person or an action (`setBox`, the panel) or by `setParams` with an origin other than `local-restore` or `share-restore`, or by the share link that turns the layer on (`share-restore` params, then an enable whose `visibilityOrigin` is `share-restore`). So a box the live hash brings back on a reload with the layer off follows the view at the next enable. The lifecycle passes `visibilityOrigin` to `enable()` and `compensation: true` to a cancelled switch-off's compensating enable; that enable and leaving Contacts (`context-restore`, `context-intent-replay`) bring the box and pins back as they were. A drag whose corners are more than 180° of longitude apart is the short box across the dateline (west > east), measured on that short arc. The draw port previews the wrapped rectangle and its dashed outline during the drag. Worldview Snapshots rejects a west > east BBOX, so EXPORT (`Select one side of the dateline`) and `get_recent_imagery` (`The area must not cross the antimeridian`) refuse a dateline box without requesting one. A refusal (`boxError`, including the tool's own via `reportBoxRefusal`) stays at the top of the panel until a box succeeds; a view over the cap is refused with its size, never shrunk. An oversized box or view (`Box is … km wide · limit 1,000 km`, `View is … wide · …`) sets the hint to `Zoom in or draw a smaller box` and enables ZOOM IN: `zoomToFit()` flies top-down (1.2 s) to the refused box's centre, or the ground under the canvas centre for a view, at the height whose view is about 400 km wide for the canvas aspect and the camera's vertical FOV (`fitViewHeightM`, clamped 5–400 km), and returns that height.
 - **Modes, pins and the preview.** The mode is explicit: `image` (one pinned day, slot `a`), `basemap` (that day on the left of a swipe, the basemap on the right: slot `a` splits LEFT and there is no second layer) and `ab` (day `a` left, day `b` right). `setAssignment(slot, key | null)` / `toggleAssignment(slot, key)` pin and unpin; a day is in one slot at most (pinning it in the other slot moves it) and an empty day cannot be pinned. `setMode()` keeps both pins; `b` only drapes in `ab`. In A / B a click on a day's tile pins it in the first empty slot (A, then B), so a satellite filter keeps it; with both pinned a click previews. While the mode's first empty slot exists the focused day previews in it: a click at once outside A / B, arrow keys after 250 ms of quiet (`FOCUS_DEBOUNCE_MS`, one timer, last day wins); an unprobed day is followed and previews when its probe says present, an empty or unknown day never drapes and the previous preview stays. A pin change drops the preview until focus moves again, and unpinning takes that layer off at once. `rankLatest` picks START HERE coverage first (a present optical day whose footprints cover the box, or have none, beats a newer sliver), then newest with all granules ≤ 20% known cloud, then newest; within a tier, automatic DETAIL prefers the newest 10 m day for boxes up to 200 km across, even when an HLS day is newer. A clear HLS day still beats a cloudy 10 m day. Under a picked 30 m or 250 m tier, a 10 m day at most one day older wins, including ties on date. While Earth Search is loading or after it fails, available HLS and VIIRS days retain their usual ranking. S2 days whose previews failed are skipped. Slivers rank as `partial`; else the newest non-empty VIIRS day; it is focused and previewed after each search when nothing is pinned. When that day probes empty the next ranked day takes over, and focus still on the empty day moves with it, so the successor drapes once its probe says present; a day the user picked meanwhile, still being probed or debounced, keeps the slot instead (and the Esri lease while it waits), and if that pick probes empty, fails, loses its source or gives way to an empty card the hand-over goes ahead. Escape clears the preview (`clearPreview()`), then cancels the box tool; with neither, the readout leaves it and it falls through to Context — with SELECT BOX armed too, through the tool's `onEscape` interceptor wired in `createApplicationTools`. Pins, mode, box and split changes made in the panel are published with `adoptLayerParams`, never while a share link is being applied.
 - **Rendering.** Each of the two slots owns up to two imagery layers through the renderer's globe port, one on each side of ±180° for a dateline box. `src/maps/imageryHost.js` resolves the surface: the globe while it shows, the photoreal tileset while the globe is hidden, or none (the panel says so). The port moves layers between surfaces. A new port rebuilds them. `MapSourceController.subscribe()` fires after every settled stack switch (silent switches and fallbacks included) and the layer rebinds on it. Tile requests pass a six-slot semaphore of our own (Cesium's global limits are untouched). Under `requestRenderMode` a deferred tile needs a later frame, but a deferral must never request one itself or a stalled tile keeps the scene rendering every frame: a request that finds the semaphore full asks for nothing (the settling request asks for one frame), and a tile Cesium itself deferred goes through one coalesced 250 ms retry. A dateline probe requests both sides of ±180 concurrently, starting the wider side first. Each has a 15 s header deadline, and caller cancellation reaches both. Either side with data makes the day present. Only two confirmed-empty sides make it empty. A failed or timed-out request leaves that side unproven. Both products omit confirmed-empty sides. VIIRS drapes only confirmed imagery because its JPEG would show an empty side as black. HLS can also drape an unproven side. A re-probe keeps earlier proof, present or empty, for a side it could not reach and reuses the layers when the draped rectangles stay the same. DETAILS shows coverage `partial` when a side is confirmed empty and `unknown` when a side is only unproven. Thumbnails: three days probed at once (two fetches each for a dateline box), sixteen decoded images, least-recently-used where a `get` read is never a use; eviction keeps the probe result. The readout reports the current page's range for thumbnail probes. The layer also probes pinned and previewed days outside the page so their imagery can still drape. After each request pass, `retain()` cancels queued and in-flight work for days no longer needed. A cancelled day already probed present keeps its status. When an automatic day probes empty, its successor is requested again, since scrolling may have cancelled that probe.
 - **Esri surface and the swipe.** While any image is on the map (a preview included) the layer holds the map lease (`acquireImageryComparison`, owner `recent-imagery`, `esri-if-photoreal`): on Google 3D the map switches to Esri, because 30 m pixels over 3D buildings do not read, and Cesium's split only works on the globe. The lease is handed back, and Google 3D restored unless the operator changed maps meanwhile, when the last image leaves the map or the layer is disabled; the notice line says so while it holds. While a day is shown the imagery keeps Esri: a manual switch that lands on Google 3D is answered at once with a new lease under the same policy (`keepEsri`), the notice reads `Imagery stays on Esri · CLEAR to use Google 3D`, and the divider never suspends because of a map switch. It re-leases once per switch generation and only for a manual one (`MapSourceController#getSwitchOrigin()` is `manual` for an outside `setStack`, `automatic` for the controller's own fallback or recovery), never for the lease's own switch and never while releasing, so CLEAR and disable still return to Google 3D; a lease another owner holds stays refused. When Esri fails and the controller falls back to Google 3D on its own, the layer lets the lease go without restoring anything, both days drape on the tileset without a swipe and the guidance reads `Esri map unavailable · no swipe`; only the next manual switch to Google 3D takes Esri again, so a failing Esri map is never retried in a loop. Switching between globe stacks (Esri, OSM, Bing) only rebinds. On a tileset host both images drape without a swipe. The split control (`createImagerySplit`, labels A / B, or IMAGE / BASEMAP) exists only while a swipe is live, recentres on every new comparison (not while scrubbing the second day), except once for a split restored from a link. There is no keyboard shortcut (Space is the app's push-to-talk): SWAP (`#ri-swap`, in the controls row, its slot reserved and the button disabled while no swipe is live) trades the two sides, A to the right and B to the left, or the image to the right of the basemap, and a second click restores; the hint reads `Drag the divider · SWAP trades sides`. The swap is not in the share link, and every new comparison starts unswapped. One opacity applies to both drapes. Another owner holding the lease is reported and the images still drape.

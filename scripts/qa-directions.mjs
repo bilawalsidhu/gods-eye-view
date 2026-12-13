@@ -110,17 +110,15 @@ const layerState = () =>
     const gev = window.__godsEyeView;
     const manager = gev.dataManager;
     const module = manager.layers.get('directions').module;
-    const row = document.querySelector(
-      '#utilities-toggles [data-layer-id="directions"]',
-    );
+    const card = document.querySelector('[data-directions-card]');
     const controls = module.getRowControls();
     const viewer = gev.viewer;
     const entities = [...viewer.entities.values];
     const routeEntities = entities.filter(
       (entity) => String(entity.id) === 'directions:route',
     );
-    const listNodes = row
-      ? [...row.querySelectorAll('.data-row-list-item')]
+    const listNodes = card
+      ? [...card.querySelectorAll('.directions-card__step')]
       : [];
     return {
       stats: module.getStats(),
@@ -136,9 +134,11 @@ const layerState = () =>
       domAllButtons: listNodes.every((node) => node.tagName === 'BUTTON'),
       domInOl:
         listNodes.length > 0 &&
-        listNodes[0].closest('ol')?.classList.contains('data-row-list'),
-      domCurrent: listNodes.findIndex((node) =>
-        node.classList.contains('current'),
+        listNodes[0]
+          .closest('ol')
+          ?.classList.contains('directions-card__steps'),
+      domCurrent: listNodes.findIndex(
+        (node) => node.getAttribute('aria-current') === 'step',
       ),
       routeEntities: routeEntities.length,
       routePositions:
@@ -153,16 +153,29 @@ const layerState = () =>
     };
   });
 
+// TOOLS ▸ Directions is a switch; its controls are the card at the top of
+// Context ▸ Inspect. The old row chip ids name the card's buttons.
+const CARD_BUTTONS = {
+  'set-a': '[data-directions-end="a"] button',
+  'set-b': '[data-directions-end="b"] button',
+  swap: '[data-directions-swap]',
+  fly: '[data-directions-fly]',
+  clear: '[data-directions-clear]',
+};
 const clickChip = async (chipId) => {
-  const clicked = await page.evaluate((id) => {
-    const row = document.querySelector(
-      '#utilities-toggles [data-layer-id="directions"]',
-    );
-    const button = row?.querySelector(`button[data-chip-id="${id}"]`);
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  }, chipId);
+  const clicked = await page.evaluate(
+    ([id, selectors]) => {
+      const card = document.querySelector('[data-directions-card]');
+      const selector = id.startsWith('mode-')
+        ? `[data-directions-mode="${id.slice(5)}"]`
+        : selectors[id];
+      const button = selector ? card?.querySelector(selector) : null;
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    },
+    [chipId, CARD_BUTTONS],
+  );
   await sleep(150);
   return clicked;
 };
@@ -254,20 +267,26 @@ try {
   await sleep(700);
   check('the UTILITIES panel opens from its own header control', opened);
   const toggled = await page.evaluate(() => {
-    const row = document.querySelector(
-      '#utilities-toggles [data-layer-id="directions"]',
-    );
-    const button = row?.querySelector('.data-toggle-btn');
+    const button = document.getElementById('directions-toggle');
     if (!button) return false;
     button.scrollIntoView({ block: 'center' });
     button.click();
     return true;
   });
   await sleep(1200);
+  check('TOOLS ▸ Directions switches on', toggled);
   check(
-    'the Directions row is in the Data Layers panel and toggles on',
-    toggled,
+    'its card opens in Inspect, waiting for a globe click for the start',
+    (
+      await page.evaluate(
+        () =>
+          document.querySelector('[data-directions-end="a"] button')
+            ?.textContent,
+      )
+    )?.trim() === 'CLICK THE GLOBE',
   );
+  // Cancel that, so the steps below arm it themselves.
+  await clickChip('set-a');
   let state = await layerState();
   check(
     'the row guides the operator before anything is placed',
@@ -402,10 +421,9 @@ try {
     driveSummary,
   );
   const focused = await page.evaluate(() => {
-    const row = document.querySelector(
-      '#utilities-toggles [data-layer-id="directions"]',
+    const items = document.querySelectorAll(
+      '[data-directions-card] .directions-card__step',
     );
-    const items = row.querySelectorAll('.data-row-list-item');
     items[2]?.focus();
     const active = document.activeElement === items[2];
     items[2]?.click();
@@ -771,15 +789,10 @@ try {
         shownDots = primitive.show ? primitive.length : 0;
       }
     }
-    const row = document.querySelector(
-      '#utilities-toggles [data-layer-id="directions"]',
-    );
     return {
       entities: left.length,
       shownDots,
-      controlsHidden:
-        row?.querySelector('.data-toggle-controls')?.hidden === true,
-      listHidden: row?.querySelector('.data-row-list')?.hidden === true,
+      cardGone: !document.querySelector('[data-directions-card]'),
       pointerOwner: window.__gevQa.pointerOwner(),
       motion: window.__gevQa.getActiveCameraMotion(),
       totalEntities: viewer.entities.values.length,
@@ -792,9 +805,8 @@ try {
   );
   check('disabling hides the maneuver dots', off.shownDots === 0);
   check(
-    'disabling hides the chips and the turn list',
-    off.controlsHidden && off.listHidden,
-    `controls=${off.controlsHidden} list=${off.listHidden}`,
+    'disabling takes the card, with its turn list, out of Inspect',
+    off.cardGone,
   );
   check(
     'disabling leaves the pointer free',

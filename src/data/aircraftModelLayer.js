@@ -36,6 +36,7 @@ import {
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  Vec3,
 } from '../geo/vector.js';
 import { fleetColor } from './fleetModelDraw.js';
 
@@ -191,6 +192,9 @@ export function createAircraftModels({
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   const screenSpeed = createScreenSpeed();
+  // Each icon's position now and a span on, as the pace reads them.
+  const paceFrom = new Vec3();
+  const paceTo = new Vec3();
   /** How often the icons' on-screen speed is read, in ms. */
   const PACE_READ_MS = 250;
   /** While icons fade for a focus change, they are drawn this often. */
@@ -218,13 +222,21 @@ export function createAircraftModels({
     )
       return 0;
     const t = parts.icons._displayMs();
-    for (const id of icons.ids()) {
+    // The kept id list (`idList`), not a copy of every id a reading.
+    const ids = icons.idList ? icons.idList() : icons.ids();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
+      // Where it will be first: an icon whose move ends out of view is not
+      // counted (screenSpeed.sees), so where it is now is worked out only for
+      // those in view. Written into two kept points, nothing allocated.
+      const to = icons.position(id, t + spanMs, paceTo);
+      if (!screenSpeed.sees(to)) continue;
       screenSpeed.add(
-        icons.position(id, t),
-        icons.position(id, t + spanMs),
+        icons.position(id, t, paceFrom),
+        to,
         PACE_SPAN_MS / spanMs,
       );
     }

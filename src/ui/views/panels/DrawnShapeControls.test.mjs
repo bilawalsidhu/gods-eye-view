@@ -109,14 +109,17 @@ test('a shape the board no longer has shows no controls', async (t) => {
 test('the swatch opens the colours; a colour recolours, and Escape closes them without closing the card', async (t) => {
   const { store, calls, escapes } = mount(t);
   await show(store, [AREA]);
+  assert.ok(control('swatch').classList.contains('color-bubble__circle'), 'one round circle');
   control('swatch').click();
   await nextTick();
   assert.equal(control('swatch').getAttribute('aria-expanded'), 'true');
+  const bubble = document.getElementById('drawn-shape-colors-a1');
+  assert.ok(bubble.classList.contains('color-bubble__colors--start'), 'a bubble from the circle, not a row');
   control('color-red').click();
   await nextTick();
   await nextTick();
   assert.deepEqual(calls, [['recolorDrawMark', 'a1', 'red']]);
-  assert.equal(control('picker'), null, 'choosing closes the picker');
+  assert.equal(document.getElementById('drawn-shape-colors-a1'), null, 'choosing closes the picker');
   assert.equal(document.activeElement, control('swatch'));
   control('swatch').click();
   await nextTick();
@@ -125,7 +128,7 @@ test('the swatch opens the colours; a colour recolours, and Escape closes them w
   assert.deepEqual(escapes, [], 'the card never hears it');
   await nextTick();
   await nextTick();
-  assert.equal(control('picker'), null);
+  assert.equal(document.getElementById('drawn-shape-colors-a1'), null);
   assert.equal(document.activeElement, control('swatch'));
 });
 
@@ -202,4 +205,36 @@ test('an application’s actions on a shape are on its card, with what the last 
   await show(store, [AREA]);
   assert.equal(control('action-tag'), null, 'no actions, no buttons');
   assert.equal(note(), null, 'and no note');
+});
+
+test('a cleared name shows the numbered name the board gives it, and is sent once', async (t) => {
+  const { store } = mount(t);
+  const renames = [];
+  const publish = (name) =>
+    store.publishDraw({ active: false, shape: 'area', color: 'primary', hint: '', marks: presentDrawMarks([{ ...AREA, name }]) });
+  // The board names a cleared shape at once, as the draw tool publishes it.
+  store.connect(
+    new Proxy(
+      {},
+      {
+        get: (_, method) =>
+          method === 'renameDrawMark'
+            ? (id, name) => {
+                renames.push([id, name]);
+                publish(name || 'Area 1');
+              }
+            : () => {},
+      },
+    ),
+  );
+  await show(store, [{ ...AREA, name: 'Yard' }]);
+  const name = control('name');
+  name.focus();
+  name.value = '  ';
+  key(name, 'Enter');
+  assert.equal(name.value, 'Area 1', 'the field shows the name the board gave it');
+  name.blur();
+  await nextTick();
+  assert.deepEqual(renames, [['a1', '']], 'Enter and the blur after it send it once');
+  assert.equal(control('name').value, 'Area 1');
 });

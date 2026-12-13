@@ -733,6 +733,18 @@ try {
   await panelShot('01-enabled-panel');
   const pageSize = 6;
   const dayKeys = current.candidates.map(({ key }) => key);
+  // Two satellites on one day are one calendar day: the range adds "of N"
+  // only when the pictures outnumber the days, and one page has no range.
+  const calendarDays = await page.evaluate(
+    () => new Set(window.__riQa.snap().candidates.map((c) => c.day)).size,
+  );
+  const pageRange = (start) => {
+    if (dayKeys.length <= pageSize) return null;
+    const span = `${start + 1}–${Math.min(start + pageSize, dayKeys.length)}`;
+    return calendarDays === dayKeys.length
+      ? span
+      : `${span} of ${dayKeys.length}`;
+  };
   const expectPage = (start) =>
     until(
       ({ panel, keys, range }) => {
@@ -740,16 +752,19 @@ try {
         const displayed = [...(root?.querySelectorAll('.ri-card') ?? [])].map(
           (card) => card.dataset.key,
         );
+        const shownRange = root?.querySelector('[data-list-range]');
         return (
           displayed.length === keys.length &&
           displayed.every((key, index) => key === keys[index]) &&
-          root?.querySelector('[data-list-range]')?.textContent.trim() === range
+          (range === null
+            ? !shownRange
+            : shownRange?.textContent.trim() === range)
         );
       },
       {
         panel: PANEL,
         keys: dayKeys.slice(start, start + pageSize),
-        range: `${start + 1}–${Math.min(start + pageSize, dayKeys.length)} of ${dayKeys.length}`,
+        range: pageRange(start),
       },
     );
   check(
@@ -932,20 +947,54 @@ try {
     hostsDetail(current),
   );
   // The readout paints on the frame after the layer changes: wait for it.
-  const cardFlag = (key) =>
-    document.querySelector(
-      `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
-    )?.textContent;
-  await until(
-    (key) =>
-      document.querySelector(
-        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
-      )?.textContent === 'PREVIEW',
+  // A previewed day shows by its outline (the card's preview class).
+  check(
+    'the previewed card is outlined as the preview and is the day drawn',
+    await until(
+      (key) => {
+        const snap = window.__riQa.snap();
+        return (
+          Boolean(
+            document
+              .querySelector(
+                `.view-context__imagery .ri-card[data-key="${key}"]`,
+              )
+              ?.classList.contains('preview'),
+          ) &&
+          Boolean(snap.preview.slot) &&
+          snap.shown[snap.preview.slot] === key
+        );
+      },
+      targetKey,
+      2_000,
+    ),
     targetKey,
-    2_000,
   );
-  const flag = await page.evaluate(cardFlag, targetKey);
-  check('the previewed card wears PREVIEW', flag === 'PREVIEW', flag);
+  const cardDate = (key) =>
+    document
+      .querySelector(
+        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-date`,
+      )
+      ?.textContent.trim() ?? '';
+  const listed = await click(`${PANEL} [data-view="list"]`);
+  check(
+    "in the list the previewed day reads '· on the map'",
+    listed &&
+      (await until(
+        (key) =>
+          document
+            .querySelector(
+              `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-date`,
+            )
+            ?.textContent.trim()
+            .endsWith('· on the map'),
+        targetKey,
+        2_000,
+      )),
+    await page.evaluate(cardDate, targetKey),
+  );
+  // Back to pictures: the choice is remembered, and later steps expect it.
+  await click(`${PANEL} [data-view="pictures"]`);
 
   // ── IMAGE: S pins the focused day; focus no longer moves the map ────────
   await pressOnStrip('s');

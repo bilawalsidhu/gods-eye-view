@@ -21,7 +21,7 @@ const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 export const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 /** A pin's box side, in kilometres. */
-export const PIN_BOX_SIDE_KM = 10;
+export const PIN_BOX_SIDE_KM = 15;
 /** A site's box reaches past its outline by this share of its span a side. */
 export const SITE_PADDING = 0.075;
 /**

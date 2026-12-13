@@ -21,10 +21,67 @@ function addLag(reservoir, value) {
   reservoir.cursor = (reservoir.cursor + 1) % reservoir.values.length;
   reservoir.count = Math.min(reservoir.count + 1, reservoir.values.length);
 }
-function percentile(reservoir, rank) {
+// Reused by percentile: one copy of a reservoir's values, partly ordered in place.
+let percentileScratch = new Float64Array(0);
+
+/**
+ * The value at `rank` of the reservoir's values in ascending order (index
+ * `ceil(count * rank) - 1`, undefined past either end), as sorting a copy
+ * gives, -0 before 0 included. Picked by quickselect over a reused copy, so
+ * it allocates nothing after the first call per size and takes linear time on
+ * average (it runs for every accepted fix); an order that keeps the pivots
+ * poor sorts what is left in place after a few rounds, no worse than the sort.
+ */
+export function percentile(reservoir, rank) {
   if (!reservoir?.count) return 0;
-  const sorted = reservoir.values.slice(0, reservoir.count).sort();
-  return sorted[Math.ceil(sorted.length * rank) - 1];
+  const n = reservoir.count;
+  const k = Math.ceil(n * rank) - 1;
+  if (!(k >= 0 && k < n)) return undefined;
+  if (percentileScratch.length < n) percentileScratch = new Float64Array(n);
+  const a = percentileScratch;
+  const values = reservoir.values;
+  for (let i = 0; i < n; i += 1) a[i] = values[i];
+  let lo = 0;
+  let hi = n - 1;
+  // Four times the rounds a fair pivot needs, then the rest is sorted in place.
+  let rounds = 4 * (32 - Math.clz32(n));
+  while (lo < hi) {
+    if (rounds-- === 0) {
+      a.subarray(lo, hi + 1).sort();
+      break;
+    }
+    // Median of three as the pivot; the reservoir holds finite values >= 0.
+    const mid = (lo + hi) >>> 1;
+    let x = a[lo];
+    let y = a[mid];
+    let z = a[hi];
+    const pivot =
+      x < y ? (y < z ? y : x < z ? z : x) : x < z ? x : y < z ? z : y;
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (a[i] < pivot) i += 1;
+      while (a[j] > pivot) j -= 1;
+      if (i <= j) {
+        x = a[i];
+        a[i] = a[j];
+        a[j] = x;
+        i += 1;
+        j -= 1;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else break;
+  }
+  const picked = a[k];
+  if (picked !== 0) return picked;
+  // A sort puts every -0 before every 0, and the reservoir holds no
+  // negatives, so the -0s come first: the pick is -0 when k falls among them.
+  let negativeZeros = 0;
+  for (let i = 0; i < n; i += 1)
+    if (Object.is(values[i], -0)) negativeZeros += 1;
+  return k < negativeZeros ? -0 : 0;
 }
 
 /** Optional shared payload budget. Call trimTrack on lower-priority tracks first. */
