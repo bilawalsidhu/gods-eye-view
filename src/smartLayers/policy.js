@@ -418,6 +418,16 @@ export function priorityFor(band, tier) {
   return (tier && LOCAL_FIRST[band]) || PRIORITY[band];
 }
 
+// Low on desktop has six slots. Keep a running rail feed alongside transit
+// and roads before reserving the last slot for a cold camera probe. A direct
+// arrival and the order of new layers in the notice stay unchanged.
+const KEEP_RAIL = LOCAL_FIRST.map((order, band) => {
+  if (band < 5) return null;
+  const ids = order.filter((id) => id !== 'rail');
+  ids.splice(ids.indexOf('cctv'), 0, 'rail');
+  return Object.freeze(ids);
+});
+
 // The cold charge covers an empty layer. In a retained fleet, records,
 // tracks, prepared paths and indexes grow across successive polls. Reserve
 // 22 kB per contact plus the host's motion buffers, and 200 bytes per
@@ -617,7 +627,12 @@ export function planSmartLayers({
   const protectedIds = toSet(selectionLayerId);
   const resumeAuto = toSet(resumeAutoIds);
 
-  const priority = priorityFor(band, tier);
+  const priority =
+    (tier === 'low' &&
+      profile === 'desktop' &&
+      auto.has('rail') &&
+      KEEP_RAIL[band]) ||
+    priorityFor(band, tier);
   if (!priority) {
     return { enable: [], retire: [], deferred: [], probe: [], skipped: [] };
   }

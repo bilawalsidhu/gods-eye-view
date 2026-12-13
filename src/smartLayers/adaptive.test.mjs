@@ -210,6 +210,57 @@ test('full local coverage across quality levels never spends a phone or desktop 
   }
 });
 
+test('Low keeps covered rail in the last desktop slot during a city approach', () => {
+  const regional = [
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'transit',
+    'rail',
+    'air-quality',
+  ];
+  for (const band of [5, 6]) {
+    const input = {
+      profile: 'desktop',
+      tier: 'low',
+      band,
+      lookAt: { lat: 59.912, lon: 10.751 },
+      cityFlow: true,
+      measuredAir: true,
+      autoBikes: true,
+      autoActiveIds: regional,
+      enabledIds: regional,
+      hydratedIds: regional,
+    };
+    for (const camerasNear of [true, null]) {
+      const plan = planSmartLayers({ ...input, camerasNear });
+      assert.deepEqual(plan.retire, ['air-quality']);
+      assert.deepEqual(plan.enable, ['traffic']);
+      assert.deepEqual(plan.probe, []);
+      const withoutRail = planSmartLayers({
+        ...input,
+        camerasNear,
+        eligible: (id) => id !== 'rail',
+      });
+      assert.ok(withoutRail.retire.includes('rail'));
+      assert.ok(
+        (camerasNear ? withoutRail.enable : withoutRail.probe).includes('cctv'),
+      );
+    }
+    const withCamera = [...regional.slice(0, 5), 'cctv'];
+    const protectedCamera = planSmartLayers({
+      ...input,
+      camerasNear: true,
+      enabledIds: withCamera,
+      hydratedIds: withCamera,
+      autoActiveIds: withCamera,
+      selectionLayerId: 'cctv',
+    });
+    assert.deepEqual(protectedCamera.retire, ['rail']);
+    assert.deepEqual(protectedCamera.enable, ['traffic']);
+  }
+});
+
 test('an off-centre city in Metro stays eligible until the same handoff height as the transit overview', () => {
   const view = (heightM, owned) => {
     const ids = owned ? ['transit'] : [];
