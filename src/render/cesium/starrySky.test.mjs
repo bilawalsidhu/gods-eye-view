@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
+  MILKY_WAY_CONSTRAINED_FACE_SIZE,
+  MILKY_WAY_FACE_SIZE,
   MILKY_WAY_INTENSITY,
   STARRY_SKY_CESIUM_VERSION,
   SKY_ROTATION_EPSILON_SECONDS,
   StarrySky,
   computeSkyRotation,
   icrfToFixedAxes,
+  isConstrainedSkyDevice,
   isSkyRotationCurrent,
+  milkyWayFaceSize,
 } from './starrySky.js';
 import * as neutral from '../../sky/icrf.js';
 
@@ -244,4 +248,401 @@ test('the neutral rotation answers null with nothing provided', () => {
   } finally {
     neutral.provideIcrfToFixed(icrfToFixedAxes);
   }
+});
+
+/** Runs `fn` with mocked browser pointer media queries and `navigator.deviceMemory`. */
+async function inBrowser({ coarse = false, fine = true, deviceMemory }, fn) {
+  const hadNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const hadMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  globalThis.matchMedia = (query) => ({
+    matches:
+      (query === '(pointer: coarse)' && coarse) ||
+      (query === '(any-pointer: fine)' && fine),
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { deviceMemory },
+  });
+  try {
+    return await fn();
+  } finally {
+    if (hadMedia) Object.defineProperty(globalThis, 'matchMedia', hadMedia);
+    else delete globalThis.matchMedia;
+    if (hadNavigator)
+      Object.defineProperty(globalThis, 'navigator', hadNavigator);
+    else delete globalThis.navigator;
+  }
+}
+
+/** Installs a fake `document.createElement('canvas')` recording every canvas created. */
+function installFakeCanvas(t) {
+  const hadDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const canvases = [];
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, 'canvas');
+      const draws = [];
+      const ctx = {
+        imageSmoothingEnabled: false,
+        imageSmoothingQuality: 'low',
+        drawImage(...args) {
+          draws.push({
+            args,
+            imageSmoothingEnabled: ctx.imageSmoothingEnabled,
+            imageSmoothingQuality: ctx.imageSmoothingQuality,
+          });
+        },
+      };
+      const canvas = {
+        width: 0,
+        height: 0,
+        draws,
+        getContext(kind) {
+          return kind === '2d' ? ctx : null;
+        },
+      };
+      canvases.push(canvas);
+      return canvas;
+    },
+  };
+  t.after(() => {
+    if (hadDocument) Object.defineProperty(globalThis, 'document', hadDocument);
+    else delete globalThis.document;
+  });
+  return canvases;
+}
+
+/** Minimal WebGL context recording cube-map uploads and mipmap calls in order. */
+function createCubeMapGl(events) {
+  return {
+    ...Cesium.WebGLConstants,
+    createTexture: () => ({}),
+    activeTexture() {},
+    bindTexture() {},
+    texParameteri() {},
+    pixelStorei() {},
+    hint() {},
+    texImage2D(target, level, internalFormat, format, type, source) {
+      events.push({
+        op: 'texImage2D',
+        target,
+        width: source?.width,
+        height: source?.height,
+        closed: source?.closed ?? false,
+        source,
+      });
+    },
+    generateMipmap(target) {
+      events.push({ op: 'generateMipmap', target });
+    },
+    deleteTexture() {},
+  };
+}
+
+test('milkyWayFaceSize picks 512 on constrained/phone devices and 1024 on desktop', () => {
+  assert.equal(MILKY_WAY_FACE_SIZE, 1024);
+  assert.equal(MILKY_WAY_CONSTRAINED_FACE_SIZE, 512);
+
+  assert.equal(isConstrainedSkyDevice({}), false);
+  assert.equal(milkyWayFaceSize({}), 1024);
+  assert.equal(milkyWayFaceSize({ touchOnly: false, deviceMemory: 8 }), 1024);
+  assert.equal(milkyWayFaceSize({ deviceMemory: undefined }), 1024);
+  assert.equal(milkyWayFaceSize({ deviceMemory: NaN }), 1024);
+
+  assert.equal(isConstrainedSkyDevice({ touchOnly: true }), true);
+  assert.equal(milkyWayFaceSize({ touchOnly: true }), 512);
+  assert.equal(milkyWayFaceSize({ touchOnly: true, deviceMemory: 8 }), 512);
+  assert.equal(milkyWayFaceSize({ deviceMemory: 4 }), 512);
+  assert.equal(milkyWayFaceSize({ deviceMemory: 2 }), 512);
+});
+
+test('StarrySky defaults faceSize to 512 on phone/low-memory browsers, 1024 on desktop, and honours overrides', async () => {
+  await inBrowser(
+    { coarse: true, fine: false, deviceMemory: undefined },
+    () => {
+      const sky = new StarrySky({ requestRender: () => {} });
+      assert.equal(sky.faceSize, 512);
+      sky.destroy();
+
+      const override = new StarrySky({
+        requestRender: () => {},
+        faceSize: 1024,
+      });
+      assert.equal(override.faceSize, 1024);
+      override.destroy();
+    },
+  );
+
+  await inBrowser({ coarse: false, fine: true, deviceMemory: 4 }, () => {
+    const sky = new StarrySky({ requestRender: () => {} });
+    assert.equal(sky.faceSize, 512);
+    sky.destroy();
+  });
+
+  // Tablet with trackpad / touch laptop stays at desktop resolution.
+  await inBrowser({ coarse: true, fine: true, deviceMemory: 8 }, () => {
+    const sky = new StarrySky({ requestRender: () => {} });
+    assert.equal(sky.faceSize, 1024);
+    sky.destroy();
+  });
+
+  await inBrowser({ coarse: false, fine: true, deviceMemory: 8 }, () => {
+    const sky = new StarrySky({ requestRender: () => {} });
+    assert.equal(sky.faceSize, 1024);
+    sky.destroy();
+
+    const forced = new StarrySky({ requestRender: () => {}, faceSize: 512 });
+    assert.equal(forced.faceSize, 512);
+    forced.destroy();
+
+    // Non-power-of-two overrides round down so generateMipmap() stays valid.
+    const rounded = new StarrySky({ requestRender: () => {}, faceSize: 600 });
+    assert.equal(rounded.faceSize, 512);
+    rounded.destroy();
+  });
+});
+
+test('constrained phone sky downscales 1024 faces to 512 and zeroes temporary canvases right after WebGL upload', async (t) => {
+  const canvases = installFakeCanvas(t);
+  const previousMax = Cesium.ContextLimits._maximumCubeMapSize;
+  Cesium.ContextLimits._maximumCubeMapSize = 2048;
+  t.after(() => {
+    Cesium.ContextLimits._maximumCubeMapSize = previousMax;
+  });
+
+  const fetched = [];
+  t.mock.method(Cesium.Resource, 'fetchImage', async ({ url }) => {
+    const img = {
+      url,
+      width: 1024,
+      height: 1024,
+      naturalWidth: 1024,
+      naturalHeight: 1024,
+    };
+    fetched.push(img);
+    return img;
+  });
+  t.mock.method(Cesium.VertexArray, 'fromGeometry', () => ({ destroy() {} }));
+  t.mock.method(Cesium.RenderState, 'fromCache', () => ({}));
+
+  await inBrowser(
+    { coarse: true, fine: false, deviceMemory: undefined },
+    async () => {
+      let renders = 0;
+      const sky = new StarrySky({ requestRender: () => (renders += 1) });
+      assert.equal(sky.faceSize, 512);
+      try {
+        sky._load();
+        await frame();
+        await frame();
+
+        assert.equal(fetched.length, 6);
+        assert.equal(canvases.length, 6);
+        assert.ok(renders >= 1);
+        for (const canvas of canvases) {
+          assert.equal(canvas.width, 512);
+          assert.equal(canvas.height, 512);
+          assert.equal(canvas.draws.length, 1);
+          assert.deepEqual(canvas.draws[0].args.slice(1), [0, 0, 512, 512]);
+          assert.equal(canvas.draws[0].imageSmoothingEnabled, true);
+          assert.equal(canvas.draws[0].imageSmoothingQuality, 'high');
+        }
+
+        const events = [];
+        let zeroedBeforeMipmap = false;
+        const gl = createCubeMapGl(events);
+        const baseGenerateMipmap = gl.generateMipmap;
+        gl.generateMipmap = (target) => {
+          zeroedBeforeMipmap = canvases.every(
+            (c) => c.width === 0 && c.height === 0,
+          );
+          baseGenerateMipmap(target);
+        };
+
+        sky._createMilkyWayCommand({ _gl: gl });
+
+        const uploads = events.filter((e) => e.op === 'texImage2D');
+        assert.equal(uploads.length, 6);
+        assert.equal(new Set(uploads.map((e) => e.target)).size, 6);
+        for (const upload of uploads) {
+          assert.equal(
+            upload.width,
+            512,
+            'canvas must be 512 during texImage2D',
+          );
+          assert.equal(
+            upload.height,
+            512,
+            'canvas must be 512 during texImage2D',
+          );
+        }
+        assert.equal(sky._milkyWayCubeMap.width, 512);
+        assert.equal(sky._milkyWayCubeMap.height, 512);
+        assert.equal(
+          zeroedBeforeMipmap,
+          true,
+          'temporary face canvases are zeroed immediately after upload, before mipmap generation',
+        );
+        assert.equal(sky._faceImages, undefined);
+        for (const canvas of canvases) {
+          assert.equal(canvas.width, 0);
+          assert.equal(canvas.height, 0);
+        }
+      } finally {
+        sky.destroy();
+      }
+    },
+  );
+});
+
+test('desktop sky uploads 1024 faces directly without creating resize canvases and closes ImageBitmap sources after upload', async (t) => {
+  const canvases = installFakeCanvas(t);
+  const previousMax = Cesium.ContextLimits._maximumCubeMapSize;
+  Cesium.ContextLimits._maximumCubeMapSize = 2048;
+  t.after(() => {
+    Cesium.ContextLimits._maximumCubeMapSize = previousMax;
+  });
+
+  const bitmaps = [];
+  t.mock.method(Cesium.Resource, 'fetchImage', async ({ url }) => {
+    const bmp = {
+      url,
+      width: 1024,
+      height: 1024,
+      closed: false,
+      close() {
+        bmp.closed = true;
+      },
+    };
+    bitmaps.push(bmp);
+    return bmp;
+  });
+  t.mock.method(Cesium.VertexArray, 'fromGeometry', () => ({ destroy() {} }));
+  t.mock.method(Cesium.RenderState, 'fromCache', () => ({}));
+
+  await inBrowser({ coarse: false, fine: true, deviceMemory: 8 }, async () => {
+    const sky = new StarrySky({ requestRender: () => {} });
+    assert.equal(sky.faceSize, 1024);
+    try {
+      sky._load();
+      await frame();
+      await frame();
+
+      assert.equal(bitmaps.length, 6);
+      assert.equal(
+        canvases.length,
+        0,
+        'desktop keeps 1024 faces without resize canvases',
+      );
+
+      const events = [];
+      const gl = createCubeMapGl(events);
+      sky._createMilkyWayCommand({ _gl: gl });
+
+      const uploads = events.filter((e) => e.op === 'texImage2D');
+      assert.equal(uploads.length, 6);
+      for (const upload of uploads) {
+        assert.equal(upload.width, 1024);
+        assert.equal(upload.height, 1024);
+        assert.equal(
+          upload.closed,
+          false,
+          'bitmap stays open during texImage2D',
+        );
+      }
+      assert.equal(sky._milkyWayCubeMap.width, 1024);
+      assert.equal(sky._milkyWayCubeMap.height, 1024);
+      for (const bmp of bitmaps) {
+        assert.equal(bmp.closed, true, 'bitmap is closed right after upload');
+      }
+    } finally {
+      sky.destroy();
+    }
+  });
+});
+
+test('destroy before upload zeroes queued temporary face canvases', async (t) => {
+  const canvases = installFakeCanvas(t);
+  t.mock.method(Cesium.Resource, 'fetchImage', async ({ url }) => ({
+    url,
+    width: 1024,
+    height: 1024,
+  }));
+
+  const sky = new StarrySky({ requestRender: () => {}, faceSize: 512 });
+  sky._load();
+  await frame();
+  await frame();
+
+  assert.equal(canvases.length, 6);
+  assert.ok(canvases.every((c) => c.width === 512 && c.height === 512));
+
+  sky.destroy();
+  assert.equal(sky._faceImages, undefined);
+  for (const canvas of canvases) {
+    assert.equal(canvas.width, 0);
+    assert.equal(canvas.height, 0);
+  }
+});
+
+test('destroy or partial fetch failure mid-load zeroes already-created canvases and skips late arrivals', async (t) => {
+  const canvases = installFakeCanvas(t);
+  const resolvers = [];
+  t.mock.method(Cesium.Resource, 'fetchImage', () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    resolvers.push({ resolve, reject });
+    return promise;
+  });
+  t.mock.method(console, 'warn', () => {});
+
+  // 1. Partial fetch rejection releases earlier canvases and ignores later faces.
+  const failing = new StarrySky({ requestRender: () => {}, faceSize: 512 });
+  failing._load();
+  resolvers[0].resolve({ width: 1024, height: 1024 });
+  resolvers[1].resolve({ width: 1024, height: 1024 });
+  await frame();
+  assert.equal(canvases.length, 2);
+  resolvers[2].reject(new Error('network error'));
+  await frame();
+  assert.ok(
+    canvases.every((c) => c.width === 0 && c.height === 0),
+    'earlier canvases are zeroed on fetch failure',
+  );
+  for (let i = 3; i < 6; i++) {
+    resolvers[i].resolve({ width: 1024, height: 1024 });
+  }
+  await frame();
+  assert.equal(
+    canvases.length,
+    2,
+    'late-resolving faces after failure do not allocate canvases',
+  );
+  failing.destroy();
+
+  // 2. destroy() mid-load zeroes already-created canvases immediately and skips late faces.
+  resolvers.length = 0;
+  canvases.length = 0;
+  const aborted = new StarrySky({ requestRender: () => {}, faceSize: 512 });
+  aborted._load();
+  resolvers[0].resolve({ width: 1024, height: 1024 });
+  await frame();
+  assert.equal(canvases.length, 1);
+  assert.equal(canvases[0].width, 512);
+  aborted.destroy();
+  assert.equal(canvases[0].width, 0);
+  assert.equal(canvases[0].height, 0);
+  for (let i = 1; i < 6; i++) {
+    resolvers[i].resolve({ width: 1024, height: 1024 });
+  }
+  await frame();
+  assert.equal(
+    canvases.length,
+    1,
+    'faces resolving after destroy do not allocate canvases',
+  );
 });

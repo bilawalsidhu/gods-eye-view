@@ -20,8 +20,144 @@ export const STARRY_SKY_CESIUM_VERSION = '1.138.0';
 
 /** Brightness of the Milky Way glow; the stars carry the sky. */
 export { MILKY_WAY_INTENSITY };
+/** Full Milky Way cube-map face edge length in pixels on desktop. */
+export const MILKY_WAY_FACE_SIZE = 1024;
+/** Halved Milky Way cube-map face edge length on constrained devices (~8 MiB vs ~32 MiB mipmapped). */
+export const MILKY_WAY_CONSTRAINED_FACE_SIZE = 512;
 /** Clock change, in seconds, below which the sky rotation is reused. */
 export const SKY_ROTATION_EPSILON_SECONDS = 1;
+
+/**
+ * Whether the device should use the constrained Milky Way cube-map budget
+ * (touch-only or <= 4 GB memory), matching `browserMemoryClass` /
+ * `isConstrainedMemoryClass` in `google3d.js` without widening the
+ * `./application/viewer` package boundary.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {boolean}
+ */
+export function isConstrainedSkyDevice(device) {
+  if (device !== undefined) {
+    return (
+      Boolean(device?.touchOnly) ||
+      (Number.isFinite(device?.deviceMemory) && device.deviceMemory <= 4)
+    );
+  }
+  const media = (query) => globalThis.matchMedia?.(query)?.matches === true;
+  const touchOnly = media('(pointer: coarse)') && !media('(any-pointer: fine)');
+  const deviceMemory = globalThis.navigator?.deviceMemory;
+  return touchOnly || (Number.isFinite(deviceMemory) && deviceMemory <= 4);
+}
+
+/**
+ * Target Milky Way cube-map face edge length in pixels: 512 on constrained /
+ * phone devices, 1024 on desktop.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {number}
+ */
+export function milkyWayFaceSize(device) {
+  return isConstrainedSkyDevice(device)
+    ? MILKY_WAY_CONSTRAINED_FACE_SIZE
+    : MILKY_WAY_FACE_SIZE;
+}
+
+function normalizeFaceSize(size) {
+  if (!Number.isFinite(size) || size < 1) return milkyWayFaceSize();
+  // Round down to a power of two so `CubeMap#generateMipmap()` always succeeds.
+  return 2 ** Math.floor(Math.log2(Math.floor(size)));
+}
+
+/** Release an ImageBitmap or zero a temporary canvas backing store. */
+function releaseFaceImage(image) {
+  if (!image) return;
+  if (typeof image.close === 'function') {
+    try {
+      image.close();
+    } catch {
+      // Already closed.
+    }
+  }
+  // Safari / WebKit retains a canvas backing store until its size is zeroed.
+  if (typeof image.getContext === 'function') {
+    try {
+      image.width = 0;
+      image.height = 0;
+    } catch {
+      // Ignore read-only dimensions on non-canvas stubs.
+    }
+  }
+}
+
+function releaseFaceImages(images) {
+  if (!images) return;
+  const list = Array.isArray(images) ? images : Object.values(images);
+  for (const image of list) releaseFaceImage(image);
+}
+
+function createResizeCanvas(size) {
+  if (
+    typeof document !== 'undefined' &&
+    typeof document.createElement === 'function'
+  ) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext?.('2d');
+    if (ctx) return { canvas, ctx };
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  if (typeof OffscreenCanvas === 'function') {
+    const canvas = new OffscreenCanvas(size, size);
+    const ctx = canvas.getContext?.('2d');
+    if (ctx) return { canvas, ctx };
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  return null;
+}
+
+/**
+ * Downscale a cube-map face to `targetSize × targetSize` when it exceeds
+ * `targetSize`, leaving faces already within budget untouched.
+ */
+async function prepareFaceImage(image, targetSize) {
+  if (!image) return image;
+  const width = image.naturalWidth || image.width || 0;
+  const height = image.naturalHeight || image.height || 0;
+  if (!targetSize || (width <= targetSize && height <= targetSize)) {
+    return image;
+  }
+  const surface = createResizeCanvas(targetSize);
+  if (surface) {
+    const { canvas, ctx } = surface;
+    try {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, targetSize, targetSize);
+      releaseFaceImage(image);
+      return canvas;
+    } catch {
+      releaseFaceImage(canvas);
+    }
+  }
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(image, {
+        resizeWidth: targetSize,
+        resizeHeight: targetSize,
+        resizeQuality: 'high',
+      });
+      if (bitmap?.width === targetSize && bitmap?.height === targetSize) {
+        releaseFaceImage(image);
+        return bitmap;
+      }
+      releaseFaceImage(bitmap);
+    } catch {
+      // Fall through to the fetched face image.
+    }
+  }
+  return image;
+}
 
 // Directions, not points: w = 0 drops the camera translation, and z just
 // under w keeps every fragment at the far plane, inside any frustum.
@@ -143,9 +279,13 @@ export class StarrySky {
    * @param {object} [options]
    * @param {() => void} [options.requestRender] renders one frame when an
    *   asset or the precise rotation arrives; the idle governor by default.
+   * @param {number} [options.faceSize] maximum Milky Way cube-map face edge
+   *   length in pixels; defaults to `milkyWayFaceSize()` (512 on constrained
+   *   devices, 1024 on desktop).
    */
   constructor({
     requestRender = () => governorRequestRender('sky-assets'),
+    faceSize = milkyWayFaceSize(),
   } = {}) {
     /** Matches `SkyBox#show`. */
     this.show = true;
@@ -153,6 +293,7 @@ export class StarrySky {
     /** 0..1 multiplier a style sets to hide the glow (see visualEffects.js). */
     this.milkyWayVisibility = 1;
     this._requestRender = requestRender;
+    this._faceSize = normalizeFaceSize(faceSize);
     this._rotation = Cesium.Matrix3.clone(Cesium.Matrix3.IDENTITY);
     this._rotationTime = undefined;
     this._rotationPrecise = false;
@@ -162,6 +303,7 @@ export class StarrySky {
     this._loading = false;
     this._starData = undefined;
     this._faceImages = undefined;
+    this._pendingFaceImages = undefined;
     // Scene reads `_cubeMap` for model lighting. Keep it dark as on main;
     // Cesium's fallback is white, and the ICRF glow is only a background.
     this._cubeMap = undefined;
@@ -192,6 +334,11 @@ export class StarrySky {
     };
   }
 
+  /** Maximum Milky Way cube-map face edge length in pixels. */
+  get faceSize() {
+    return this._faceSize;
+  }
+
   /** Start loading assets; failures leave a plain black sky. */
   _load() {
     if (this._loading) return;
@@ -206,17 +353,49 @@ export class StarrySky {
         console.warn('[sky] star catalogue unavailable', error),
       );
     const faces = Object.entries(MILKY_WAY_FACE_URLS);
+    const pending = [];
+    let cancelled = false;
+    this._pendingFaceImages = pending;
     Promise.all(
-      faces.map(([, url]) => Cesium.Resource.fetchImage({ url: url.href })),
+      faces.map(([, url]) =>
+        Promise.resolve(Cesium.Resource.fetchImage({ url: url.href })).then(
+          async (image) => {
+            if (this._destroyed || cancelled) {
+              releaseFaceImage(image);
+              return undefined;
+            }
+            const prepared = await prepareFaceImage(image, this._faceSize);
+            if (this._destroyed || cancelled) {
+              releaseFaceImage(prepared);
+              return undefined;
+            }
+            pending.push(prepared);
+            return prepared;
+          },
+        ),
+      ),
     )
       .then((images) => {
-        if (this._destroyed) return;
+        if (this._pendingFaceImages === pending) {
+          this._pendingFaceImages = undefined;
+        }
+        if (this._destroyed || images.some((image) => !image)) {
+          releaseFaceImages(pending);
+          return;
+        }
         this._faceImages = Object.fromEntries(
           faces.map(([face], index) => [face, images[index]]),
         );
         this._requestRender();
       })
-      .catch((error) => console.warn('[sky] Milky Way unavailable', error));
+      .catch((error) => {
+        cancelled = true;
+        if (this._pendingFaceImages === pending) {
+          this._pendingFaceImages = undefined;
+        }
+        releaseFaceImages(pending);
+        console.warn('[sky] Milky Way unavailable', error);
+      });
   }
 
   _updateRotation(time) {
@@ -274,17 +453,32 @@ export class StarrySky {
   }
 
   _createMilkyWayCommand(context) {
-    const cubeMap = new Cesium.CubeMap({
-      context,
-      source: this._faceImages,
-      flipY: false,
-    });
-    cubeMap.generateMipmap();
-    cubeMap.sampler = new Cesium.Sampler({
-      minificationFilter: Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
-    });
-    this._milkyWayCubeMap = cubeMap;
+    const faceImages = this._faceImages;
     this._faceImages = undefined;
+    let cubeMap;
+    try {
+      cubeMap = new Cesium.CubeMap({
+        context,
+        source: faceImages,
+        flipY: false,
+      });
+    } finally {
+      // `new Cesium.CubeMap` uploads all six faces synchronously via texImage2D;
+      // zero temporary resize canvases / close bitmaps immediately so Safari
+      // reclaims their backing stores before mipmap allocation.
+      releaseFaceImages(faceImages);
+    }
+    try {
+      cubeMap.generateMipmap();
+      cubeMap.sampler = new Cesium.Sampler({
+        minificationFilter:
+          Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
+      });
+    } catch (error) {
+      cubeMap.destroy();
+      throw error;
+    }
+    this._milkyWayCubeMap = cubeMap;
     const geometry = Cesium.BoxGeometry.createGeometry(
       Cesium.BoxGeometry.fromDimensions({
         dimensions: new Cesium.Cartesian3(2, 2, 2),
@@ -441,6 +635,10 @@ export class StarrySky {
       command.vertexArray?.destroy();
       command.shaderProgram?.destroy();
     }
+    releaseFaceImages(this._faceImages);
+    releaseFaceImages(this._pendingFaceImages);
+    this._faceImages = undefined;
+    this._pendingFaceImages = undefined;
     this._milkyWayCubeMap = this._milkyWayCubeMap?.destroy();
     this._cubeMap = this._cubeMap?.destroy();
     this._milkyWayCommand = undefined;
