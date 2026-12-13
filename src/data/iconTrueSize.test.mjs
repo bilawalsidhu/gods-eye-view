@@ -322,64 +322,95 @@ test('the sizer reads every icon bit for bit as the helpers it stands for', asyn
     { near: 5, nearValue: 1, far: 5, farValue: 2 },
     { near: 0, nearValue: 2, far: Infinity, farValue: 1 },
   ];
+  const { setAircraftRecessionParams, resetAircraftRecessionParams } =
+    await import('./aircraftRecession.js');
   const sizer = new IconSizer();
-  for (const heightM of [-5, 0, 900, 12_000, 400_000, 3e6, 23e6, NaN]) {
-    const eye = fromDegrees(-99, 39.5, heightM > 0 ? heightM : 100);
-    const toward = fromDegrees(-99.5, 39, 0);
-    const len = distance(eye, toward);
-    const pose = {
-      position: eye,
-      direction: {
-        x: (toward.x - eye.x) / len,
-        y: (toward.y - eye.y) / len,
-        z: (toward.z - eye.z) / len,
-      },
-      fovy: Math.PI / 3,
-      height: heightM,
-    };
-    for (const [p, vp, camPos] of [
-      [pose, 900, eye],
-      [pose, 0, eye],
-      [null, 900, eye],
-      [{ ...pose, fovy: 0 }, 900, null],
+  // The production tuning, then one that shrinks with height and starts
+  // receding early; heights inside the globe-view blend band too.
+  for (const tuning of [
+    null,
+    {
+      shrinkFromM: 1e5,
+      shrinkPower: 0.7,
+      shrinkFloor: 0.3,
+      startLimbRatio: 0.1,
+    },
+  ]) {
+    resetAircraftRecessionParams();
+    if (tuning) setAircraftRecessionParams(tuning);
+    for (const heightM of [
+      -5,
+      0,
+      900,
+      12_000,
+      400_000,
+      3e6,
+      3.6e6,
+      4e6,
+      4.4e6,
+      23e6,
+      NaN,
     ]) {
-      sizer.view(p, camPos, vp);
-      sizer.recedeBy(
-        aircraftRecessionFrame(p?.height),
-        getAircraftRecessionParams(),
-      );
-      for (let lon = -110; lon <= -88; lon += 5.5)
-        for (let lat = 30; lat <= 48; lat += 4.5) {
-          const pos = fromDegrees(lon, lat, 10_000);
-          for (const curve of curves) {
-            sizer.measure(pos, curve);
-            const range = camPos ? distance(camPos, pos) : NaN;
-            same(sizer.rangeM, range, 'range');
-            same(sizer.metersPerPixel, cssMetersPerPixel(p, pos, vp), 'mpp');
-            same(
-              sizer.nearFarScale,
-              iconNearFarScale(curve, range),
-              'near-far',
-            );
-            sizer.measureRecede();
-            same(
-              sizer.recedeScale,
-              aircraftRecessionScale(range, p?.height),
-              `recede at ${heightM}`,
-            );
-            for (const symPx of [0, 3.5, 20, 41.25])
-              for (const trueSizeM of [0, -1, 8, 70, 300]) {
-                sizer.symPx = symPx;
-                sizer.trueSizeM = trueSizeM;
-                sizer.drawn();
-                same(
-                  sizer.drawnPx,
-                  iconDrawnPx(symPx, trueSizeM, sizer.metersPerPixel),
-                  'drawn',
-                );
-              }
+      const eye = fromDegrees(-99, 39.5, heightM > 0 ? heightM : 100);
+      const toward = fromDegrees(-99.5, 39, 0);
+      const len = distance(eye, toward);
+      const pose = {
+        position: eye,
+        direction: {
+          x: (toward.x - eye.x) / len,
+          y: (toward.y - eye.y) / len,
+          z: (toward.z - eye.z) / len,
+        },
+        fovy: Math.PI / 3,
+        height: heightM,
+      };
+      for (const [p, vp, camPos] of [
+        [pose, 900, eye],
+        [pose, 0, eye],
+        [null, 900, eye],
+        [{ ...pose, fovy: 0 }, 900, null],
+        [{ ...pose, position: null }, 900, eye],
+        [{ ...pose, direction: undefined }, 900, eye],
+      ]) {
+        sizer.view(p, camPos, vp);
+        sizer.recedeBy(
+          aircraftRecessionFrame(p?.height),
+          getAircraftRecessionParams(),
+        );
+        for (let lon = -110; lon <= -88; lon += 5.5)
+          for (let lat = 30; lat <= 48; lat += 4.5) {
+            const pos = fromDegrees(lon, lat, 10_000);
+            for (const curve of curves) {
+              sizer.measure(pos, curve);
+              const range = camPos ? distance(camPos, pos) : NaN;
+              same(sizer.rangeM, range, 'range');
+              same(sizer.metersPerPixel, cssMetersPerPixel(p, pos, vp), 'mpp');
+              same(
+                sizer.nearFarScale,
+                iconNearFarScale(curve, range),
+                'near-far',
+              );
+              sizer.measureRecede();
+              same(
+                sizer.recedeScale,
+                aircraftRecessionScale(range, p?.height),
+                `recede at ${heightM}`,
+              );
+              for (const symPx of [0, 3.5, 20, 41.25])
+                for (const trueSizeM of [0, -1, 8, 70, 300]) {
+                  sizer.symPx = symPx;
+                  sizer.trueSizeM = trueSizeM;
+                  sizer.drawn();
+                  same(
+                    sizer.drawnPx,
+                    iconDrawnPx(symPx, trueSizeM, sizer.metersPerPixel),
+                    'drawn',
+                  );
+                }
+            }
           }
-        }
+      }
     }
   }
+  resetAircraftRecessionParams();
 });

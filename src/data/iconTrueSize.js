@@ -368,7 +368,7 @@ export class IconSizer {
     this.rangeM = Number.NaN;
     this.metersPerPixel = Number.NaN;
     this.nearFarScale = 1;
-    // Out, from `recedeScale`: the recession scale at that distance.
+    // Out, from `measureRecede`: the recession scale at that distance.
     this.recedeScale = 1;
     // Out, from `drawn`: the drawn size (CSS px).
     this.drawnPx = 0;

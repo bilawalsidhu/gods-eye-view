@@ -110,7 +110,7 @@ export function aircraftRecessionFactors(
   );
 }
 
-/** The sprite scale alone for a detection sweep, with kept factor storage. */
+/** The sprite scale alone, with kept factor storage (a detection sweep sizes through `IconSizer`). */
 export function aircraftRecessionScale(cameraDistanceM, cameraHeightM) {
   return aircraftRecessionFactorsResolved(
     cameraDistanceM,
