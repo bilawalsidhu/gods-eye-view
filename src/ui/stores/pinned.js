@@ -1,8 +1,65 @@
 import { defineStore } from 'pinia';
-import { markRaw, ref, shallowRef } from 'vue';
+import { markRaw, ref, shallowRef, watch } from 'vue';
+import { browserStorage } from '../../browserStorage.js';
 
 /** How long the notice that a pin went stays, once nothing holds it. */
 const NOTICE_MS = 8000;
+
+/**
+ * Where pinned places and views are kept for the next visit, in grid
+ * order. Other pins last only for the page: a camera's frame, a photo's
+ * credit and a station's stream belong to a feed that may be gone.
+ */
+const SAVED_KEY = 'gev.pinnedPlaces';
+const SAVED_KINDS = new Set(['place', 'view']);
+
+const onEarth = (at) =>
+  typeof at?.lat === 'number' &&
+  typeof at.lon === 'number' &&
+  Math.abs(at.lat) <= 90 &&
+  Math.abs(at.lon) <= 180;
+
+/** Whether a saved entry is a place or view pin the grid can draw and open. */
+function isSavedPin(pin) {
+  if (
+    !SAVED_KINDS.has(pin?.kind) ||
+    typeof pin.key !== 'string' ||
+    typeof pin.title !== 'string' ||
+    !onEarth(pin.identity) ||
+    (pin.map != null && !(onEarth(pin.map) && Number.isInteger(pin.map.zoom)))
+  )
+    return false;
+  return (
+    pin.kind === 'place' ||
+    (onEarth(pin.pose) && Number.isFinite(pin.pose.height))
+  );
+}
+
+/** The saved places and views, or none when nothing readable is saved. */
+function readSaved() {
+  try {
+    const saved = JSON.parse(browserStorage()?.getItem(SAVED_KEY) || '{}');
+    const keys = new Set();
+    return (Array.isArray(saved?.pins) ? saved.pins : [])
+      .filter(
+        (pin) => isSavedPin(pin) && !keys.has(pin.key) && keys.add(pin.key),
+      )
+      .map(markRaw);
+  } catch {
+    return [];
+  }
+}
+
+function writeSaved(pins) {
+  try {
+    browserStorage()?.setItem(
+      SAVED_KEY,
+      JSON.stringify({ pins: pins.filter((pin) => SAVED_KINDS.has(pin.kind)) }),
+    );
+  } catch {
+    // Blocked or full: the pins still hold for this visit.
+  }
+}
 
 /**
  * What is pinned to Context's Pinned tab: camera feeds, street-level photos, radio
@@ -12,6 +69,7 @@ const NOTICE_MS = 8000;
  * position, a place's map. Nothing plays or polls from Pinned; tapping a pin
  * opens its card on Inspect. Unpinning says what went and offers Undo. Pins
  * stay until they are unpinned; nothing docks on the globe. The Pinned tab shows while the grid has pins.
+ * Places and views are saved locations: they are still pinned after a reload.
  */
 export const usePinnedStore = defineStore('gev-pinned', () => {
   /**
@@ -20,7 +78,9 @@ export const usePinnedStore = defineStore('gev-pinned', () => {
    * `identity` opens the item's card, and a view's `pose` is the camera it
    * flies back to. A map pin keeps its captured coordinates and zoom in `map`.
    */
-  const pins = ref([]);
+  const pins = ref(readSaved());
+  // Every change replaces the list, so this sees each one as it happens.
+  watch(pins, writeSaved, { flush: 'sync' });
   /** The tab Context shows while something is pinned. */
   const tab = ref('inspect');
   /**

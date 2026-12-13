@@ -1780,6 +1780,11 @@ scrolls, and keeps every pin a still that never plays or polls until it is
 tapped (a camera's frame when pinned, a station's name, a place's map, drawn
 as a card map at a fixed size once it scrolls into view). The map stills'
 credit stays at the foot of the Pinned list while it scrolls.
+Pinned places and views (Pin on a place card, "Pin this view" in Context's
+place header) are saved locations: the browser keeps them under
+`gev.pinnedPlaces`, in grid order, and they are still pinned after a reload.
+A saved entry with coordinates out of range is dropped when it is read back.
+Other pins last only for the page.
 Unpinning offers Undo above the tabs, so it stays when the last pin goes.
 Tapping a pin opens it on Inspect, and a card opened from a pin stays while
 its layer is off (an ordinary pick closes with its layer): it keeps its last

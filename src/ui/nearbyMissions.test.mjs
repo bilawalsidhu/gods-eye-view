@@ -114,6 +114,8 @@ function fixture(t, { pinia = createPinia() } = {}) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('', { status: 503 });
   resetListCardMemory();
+  // Each test starts with no places or views pinned by an earlier one.
+  globalThis.localStorage?.removeItem('gev.pinnedPlaces');
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
   const app = createApp(ContextView).use(pinia);
