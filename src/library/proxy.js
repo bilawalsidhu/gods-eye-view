@@ -293,13 +293,13 @@ export function createLibraryHandler({
         const { response, signal } = await okUpstream(entry, url, {
           timeoutMs: DATASET_TIMEOUT_MS,
         });
-        const text = await readResponseTextCapped(
+        const bytes = await readResponseBytesCapped(
           response,
           budget.remainingBytes,
           signal,
         );
-        budget.remainingBytes -= new TextEncoder().encode(text).byteLength;
-        return text;
+        budget.remainingBytes -= bytes.byteLength;
+        return new TextDecoder().decode(bytes);
       },
       { bbox },
     );

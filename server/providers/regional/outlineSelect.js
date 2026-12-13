@@ -544,10 +544,86 @@ function edgesIntersect(a, b, c, d) {
   );
 }
 
+function ringEdges(ring) {
+  const edges = [];
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1];
+    const b = ring[i];
+    const minX = a[0] < b[0] ? a[0] : b[0];
+    const maxX = a[0] > b[0] ? a[0] : b[0];
+    const minY = a[1] < b[1] ? a[1] : b[1];
+    const maxY = a[1] > b[1] ? a[1] : b[1];
+    edges.push({ i, a, b, minX, maxX, minY, maxY });
+  }
+  edges.sort((u, v) => u.minX - v.minX);
+  return edges;
+}
+
+function ringSelfIntersects(ring) {
+  const last = ring.length - 1;
+  if (last < 3) return false;
+  const edges = ringEdges(ring);
+  const active = [];
+  for (let k = 0; k < edges.length; k++) {
+    const cur = edges[k];
+    let write = 0;
+    for (let m = 0; m < active.length; m++) {
+      const other = active[m];
+      if (other.maxX < cur.minX) continue;
+      active[write++] = other;
+      if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
+      const diff = Math.abs(cur.i - other.i);
+      if (diff <= 1) continue;
+      if (
+        (cur.i === 1 && other.i === last) ||
+        (other.i === 1 && cur.i === last)
+      )
+        continue;
+      if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
+    }
+    active.length = write;
+    active.push(cur);
+  }
+  return false;
+}
+
 function ringsIntersect(a, b) {
-  for (let i = 1; i < a.length; i++)
-    for (let j = 1; j < b.length; j++)
-      if (edgesIntersect(a[i - 1], a[i], b[j - 1], b[j])) return true;
+  const ea = ringEdges(a);
+  const eb = ringEdges(b);
+  if (!ea.length || !eb.length) return false;
+  const activeA = [];
+  const activeB = [];
+  let ia = 0;
+  let ib = 0;
+  while (ia < ea.length || ib < eb.length) {
+    const takeA =
+      ib >= eb.length || (ia < ea.length && ea[ia].minX <= eb[ib].minX);
+    if (takeA) {
+      const cur = ea[ia++];
+      let write = 0;
+      for (let m = 0; m < activeB.length; m++) {
+        const other = activeB[m];
+        if (other.maxX < cur.minX) continue;
+        activeB[write++] = other;
+        if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
+        if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
+      }
+      activeB.length = write;
+      activeA.push(cur);
+    } else {
+      const cur = eb[ib++];
+      let write = 0;
+      for (let m = 0; m < activeA.length; m++) {
+        const other = activeA[m];
+        if (other.maxX < cur.minX) continue;
+        activeA[write++] = other;
+        if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
+        if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
+      }
+      activeA.length = write;
+      activeB.push(cur);
+    }
+  }
   return false;
 }
 
@@ -559,12 +635,7 @@ function simplifiedTopologyFits(polygons) {
   for (const [outer, ...holes] of polygons) {
     for (const ring of [outer, ...holes]) {
       if (ringAreaM2(ring) === 0) return false;
-      for (let i = 1; i < ring.length; i++)
-        for (let j = i + 2; j < ring.length; j++) {
-          if (i === 1 && j === ring.length - 1) continue;
-          if (edgesIntersect(ring[i - 1], ring[i], ring[j - 1], ring[j]))
-            return false;
-        }
+      if (ringSelfIntersects(ring)) return false;
     }
     for (let i = 0; i < holes.length; i++) {
       const hole = holes[i];

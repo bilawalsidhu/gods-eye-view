@@ -198,10 +198,75 @@ export function prepareArea(coordinates) {
     south = Math.min(south, bbox[1]);
     north = Math.max(north, bbox[3]);
   }
+  /** Build a uniform 2D spatial grid over `parts` when a MultiPolygon has many parts. */
+  const PART_GRID_THRESHOLD = 8;
+
+  function buildPartGrid(parts, south, north) {
+    if (parts.length <= PART_GRID_THRESHOLD) return null;
+    const latSpan = Math.max(1e-6, north - south);
+    const side = Math.min(128, Math.max(8, Math.ceil(Math.sqrt(parts.length))));
+    const rows = side;
+    const cols = side;
+    const cells = new Array(rows * cols);
+    const invLat = rows / latSpan;
+    const invLon = cols / 360;
+
+    const insertSpan = (part, w, e, r0, r1) => {
+      const c0 = Math.max(
+        0,
+        Math.min(cols - 1, Math.floor((w + 180) * invLon)),
+      );
+      const c1 = Math.max(
+        0,
+        Math.min(cols - 1, Math.floor((e + 180) * invLon)),
+      );
+      for (let r = r0; r <= r1; r++) {
+        const base = r * cols;
+        for (let c = c0; c <= c1; c++) {
+          let bucket = cells[base + c];
+          if (!bucket) {
+            bucket = [];
+            cells[base + c] = bucket;
+          }
+          if (bucket[bucket.length - 1] !== part) bucket.push(part);
+        }
+      }
+    };
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const [w, s, e, n] = part.bbox;
+      const r0 = Math.max(
+        0,
+        Math.min(rows - 1, Math.floor((s - south) * invLat)),
+      );
+      const r1 = Math.max(
+        0,
+        Math.min(rows - 1, Math.floor((n - south) * invLat)),
+      );
+      if (e - w >= 360) {
+        insertSpan(part, -180, 180, r0, r1);
+        continue;
+      }
+      // Map unwrapped [w, e] into wrapped [-180, 180] longitude bucket(s).
+      let wn = ((((w + 180) % 360) + 360) % 360) - 180;
+      let en = ((((e + 180) % 360) + 360) % 360) - 180;
+      if (en === -180 && e > w) en = 180;
+      if (wn <= en) {
+        insertSpan(part, wn, en, r0, r1);
+      } else {
+        insertSpan(part, wn, 180, r0, r1);
+        insertSpan(part, -180, en, r0, r1);
+      }
+    }
+    return { south, north, invLat, invLon, rows, cols, cells };
+  }
+
   const envelope = longitudeEnvelope(parts);
   const bbox = [envelope.west, south, envelope.east, north];
   crosses ||= envelope.crosses;
-  return { parts, bbox, vertexCount, crossesAntimeridian: crosses };
+  const grid = buildPartGrid(parts, south, north);
+  return { parts, bbox, grid, vertexCount, crossesAntimeridian: crosses };
 }
 
 /**
@@ -253,6 +318,28 @@ export function pointInPreparedArea(prepared, lat, lon) {
     return prepared.crossesAntimeridian
       ? lon >= w || lon <= e
       : lon >= w && lon <= e;
+  }
+  const grid = prepared.grid;
+  if (grid) {
+    if (lat < grid.south || lat > grid.north) return false;
+    const r = Math.max(
+      0,
+      Math.min(grid.rows - 1, Math.floor((lat - grid.south) * grid.invLat)),
+    );
+    const normLon = ((((lon + 180) % 360) + 360) % 360) - 180;
+    const c = Math.max(
+      0,
+      Math.min(grid.cols - 1, Math.floor((normLon + 180) * grid.invLon)),
+    );
+    const bucket = grid.cells[r * grid.cols + c];
+    if (!bucket) return false;
+    for (let i = 0; i < bucket.length; i++) {
+      const part = bucket[i];
+      if (inPart(part, lon, lat)) return true;
+      if (inPart(part, lon + 360, lat)) return true;
+      if (inPart(part, lon - 360, lat)) return true;
+    }
+    return false;
   }
   for (const part of prepared.parts) {
     if (inPart(part, lon, lat)) return true;

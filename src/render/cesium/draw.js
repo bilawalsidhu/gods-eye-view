@@ -2357,8 +2357,12 @@ export function createCesiumDraw({
             }
             const outline = part.outlineGround;
             if (outline && !outline.isDestroyed()) {
-              styleMaterial(outline.appearance.material).uniforms.color =
-                outlineColour;
+              if (outline.appearance?.material) {
+                styleMaterial(outline.appearance.material).uniforms.color =
+                  outlineColour;
+              } else if (outline.ready) {
+                colourOn(outline, part.id, outlineColour);
+              }
             }
           }
         }
@@ -6139,20 +6143,37 @@ export function createCesiumDraw({
         continue;
       }
       const rectangle = instance.geometry.rectangle;
-      let batch = batches.find(
-        (b) =>
-          b.rectangles &&
-          b.clampTo === clampTo &&
-          !b.rectangles.collides(rectangle),
-      );
+      // Cap separate non-overlapping ground fill batches per clampTo so dense
+      // overlapping GeoJSON imports cannot cause O(N^2) collision checks or
+      // mount thousands of GroundPrimitives into scene.primitives.
+      const MAX_GROUND_FILL_BATCHES = 16;
+      let batch;
+      let matchingCount = 0;
+      let smallest = null;
+      for (let bi = 0; bi < batches.length; bi++) {
+        const b = batches[bi];
+        if (!b.rectangles || b.clampTo !== clampTo) continue;
+        matchingCount++;
+        if (!smallest || b.instances.length < smallest.instances.length) {
+          smallest = b;
+        }
+        if (!b.rectangles.collides(rectangle)) {
+          batch = b;
+          break;
+        }
+      }
       if (!batch) {
-        batch = {
-          clampTo,
-          instances: [],
-          parts: [],
-          rectangles: new Cesium.RectangleCollisionChecker(),
-        };
-        batches.push(batch);
+        if (matchingCount >= MAX_GROUND_FILL_BATCHES && smallest) {
+          batch = smallest;
+        } else {
+          batch = {
+            clampTo,
+            instances: [],
+            parts: [],
+            rectangles: new Cesium.RectangleCollisionChecker(),
+          };
+          batches.push(batch);
+        }
       }
       batch.rectangles.insert(String(batch.instances.length), rectangle);
       batch.instances.push(instance);
@@ -6207,52 +6228,78 @@ export function createCesiumDraw({
       for (const part of batch.parts) part.ground = ground;
       return ground;
     });
+    const BATCH_STATIC_OUTLINES_THRESHOLD = 32;
+    const batchStaticOutlines =
+      outlines.length > BATCH_STATIC_OUTLINES_THRESHOLD;
+    const staticOutlineBatches = new Map();
     for (const item of outlines) {
       const rings = outlineRings(item).filter((ring) => ring.length >= 2);
       if (!rings.length) continue;
       const part = parts.get(item.id);
       // Picked as its shape.
       part.id ??= pickId(record, item);
-      if ((item.clampTo ?? record.spec.clampTo) === 'overlay') {
+      const itemClampTo = item.clampTo ?? record.spec.clampTo ?? 'both';
+      if (itemClampTo === 'overlay') {
         part.outlineOverlay = overlayOutline(record, item, part, rings, host);
         continue;
       }
       // A pulsing outline's rings share one colour, its material's.
       const pulsing = Boolean(part.pulse);
-      const outline = new Cesium.GroundPolylinePrimitive({
-        geometryInstances: rings.map(
-          (positions) =>
-            new Cesium.GeometryInstance({
-              geometry: new Cesium.GroundPolylineGeometry({
-                positions,
-                width: item.outlineWidth ?? 1,
-                arcType: Cesium.ArcType.GEODESIC,
-              }),
-              attributes: {
-                color: Cesium.ColorGeometryInstanceAttribute.fromColor(
-                  toColor(item.outline),
-                ),
-                show: new Cesium.ShowGeometryInstanceAttribute(
-                  item.show !== false,
-                ),
-              },
-              id: part.id,
+      const instances = rings.map(
+        (positions) =>
+          new Cesium.GeometryInstance({
+            geometry: new Cesium.GroundPolylineGeometry({
+              positions,
+              width: item.outlineWidth ?? 1,
+              arcType: Cesium.ArcType.GEODESIC,
             }),
-        ),
-        appearance: pulsing
-          ? new Cesium.PolylineMaterialAppearance({
-              material: Cesium.Material.fromType('Color', {
-                color: toColor(item.outline),
-              }),
-            })
-          : new Cesium.PolylineColorAppearance(),
-        classificationType: classificationOf(
-          item.clampTo ?? record.spec.clampTo ?? 'both',
-        ),
+            attributes: {
+              color: Cesium.ColorGeometryInstanceAttribute.fromColor(
+                toColor(item.outline),
+              ),
+              show: new Cesium.ShowGeometryInstanceAttribute(
+                item.show !== false,
+              ),
+            },
+            id: part.id,
+          }),
+      );
+      if (pulsing || !batchStaticOutlines) {
+        const outline = new Cesium.GroundPolylinePrimitive({
+          geometryInstances: instances,
+          appearance: pulsing
+            ? new Cesium.PolylineMaterialAppearance({
+                material: Cesium.Material.fromType('Color', {
+                  color: toColor(item.outline),
+                }),
+              })
+            : new Cesium.PolylineColorAppearance(),
+          classificationType: classificationOf(itemClampTo),
+          allowPicking: pickable,
+        });
+        // Any change to an outlined clamped shape rebuilds the set.
+        part.outlineGround = outline;
+        grounds.push(outline);
+      } else {
+        // Batch large sets of static clamped outlines per clampTo into a single
+        // GroundPolylinePrimitive so large polygon imports keep host.length small.
+        let batch = staticOutlineBatches.get(itemClampTo);
+        if (!batch) {
+          batch = { clampTo: itemClampTo, instances: [], parts: [] };
+          staticOutlineBatches.set(itemClampTo, batch);
+        }
+        for (const inst of instances) batch.instances.push(inst);
+        batch.parts.push(part);
+      }
+    }
+    for (const batch of staticOutlineBatches.values()) {
+      const outline = new Cesium.GroundPolylinePrimitive({
+        geometryInstances: batch.instances,
+        appearance: new Cesium.PolylineColorAppearance(),
+        classificationType: classificationOf(batch.clampTo),
         allowPicking: pickable,
       });
-      // Any change to an outlined clamped shape rebuilds the set.
-      part.outlineGround = outline;
+      for (const part of batch.parts) part.outlineGround = outline;
       grounds.push(outline);
     }
     record.shapeParts = parts;
