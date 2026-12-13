@@ -1512,7 +1512,6 @@
   "Choose files": "اختيار ملفات",
   "Choose GeoJSON, KML, KMZ or GPX files": "اختر ملفات GeoJSON أو KML أو KMZ أو GPX",
   "Choose Internet stations to play this pin.": "اختر محطات الإنترنت لتشغيل هذه المحطة المثبّتة.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · موالف محلي واحد مشترك بين FM وطبقة «ADS-B المحلي».",
   "CINEMATIC": "سينمائي",
   "Cities": "المدن",
   "CITIES": "المدن",
@@ -2977,6 +2976,7 @@
   "LOCAL": "محلي",
   "Local ADS-B": "ADS-B المحلي",
   "Local FM stopped: internet radio started": "توقف FM المحلي: بدأ راديو الإنترنت",
+  "Local ATC paused: internet stations chosen": "تم إيقاف صوت المراقبة الجوية المحلية مؤقتًا بعد اختيار محطات الإنترنت",
   "Local FM stopped: internet stations chosen": "توقف FM المحلي: تم اختيار محطات الإنترنت",
   "Local in the News layer: the day’s news from the outlets of the country in view": "قسم «محلي» في طبقة الأخبار: أخبار اليوم من وسائل إعلام البلد المعروض",
   "LOCAL INFO": "معلومات محلية",
@@ -5791,5 +5791,15 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Receiving ATC on {channel}": "جارٍ استقبال مراقبة الحركة الجوية على القناة {channel}",
+  "Local ATC stopped: internet radio started": "توقف ATC المحلي بعد بدء بث راديو الإنترنت",
+  "Enter a valid ATC channel, such as 118.005.": "أدخل قناة ATC صالحة مثل 118.005.",
+  "receiver is in ATC mode": "المستقبل في وضع ATC",
+  "ATC channel": "قناة ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · موالف محلي واحد لـ FM أو ATC أو ADS-B.",
+  "Tower": "البرج",
+  "Approach": "الاقتراب",
+  "ATC channels": "قنوات المراقبة الجوية",
+  "Nearby airport": "مطار قريب"
 }

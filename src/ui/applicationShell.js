@@ -1251,6 +1251,20 @@ export class StyleManager extends ShellFacade {
             this._dataManager?.setEnabled('local-adsb', enabled, {
               origin: 'user',
             }),
+          revealAtc: () => {
+            this._dataManager?.setLayerParams(
+              'radio',
+              { source: 'local' },
+              { origin: 'user' },
+            );
+            this.setPanelCollapsed('data-panel', false, { explicit: true });
+            void nextTick(() => {
+              this.revealPanel('data-panel');
+              document.getElementById('sdr-radio-card')?.scrollIntoView?.({
+                block: 'nearest',
+              });
+            });
+          },
           scheduleLayout: () => this._scheduleRightPanelLayout(),
         },
       });

@@ -1257,7 +1257,6 @@
   "Choose files": "Elegir archivos",
   "Choose GeoJSON, KML, KMZ or GPX files": "Elige archivos GeoJSON, KML, KMZ o GPX",
   "Choose Internet stations to play this pin.": "Selecciona Emisoras de Internet para reproducir esta emisora fijada.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un sintonizador local compartido entre FM y la capa ADS-B local.",
   "CINEMATIC": "CINEMATOGRÁFICO",
   "Cities": "Ciudades",
   "CITIES": "CIUDADES",
@@ -2689,6 +2688,7 @@
   "LOCAL": "LOCAL",
   "Local ADS-B": "ADS-B local",
   "Local FM stopped: internet radio started": "FM local detenida: se inició la radio por Internet",
+  "Local ATC paused: internet stations chosen": "ATC local en pausa: se eligieron las emisoras por Internet",
   "Local FM stopped: internet stations chosen": "FM local detenida: se eligieron las emisoras de Internet",
   "Local in the News layer: the day’s news from the outlets of the country in view": "Local en la capa de noticias: las noticias del día de los medios del país a la vista",
   "LOCAL INFO": "INFORMACIÓN LOCAL",
@@ -5392,5 +5392,15 @@
   "CLICK THE GLOBE": "HAZ CLIC EN EL GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Medio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicaciones por calles de A a B, giro a giro (enrutamiento OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicaciones por calles de A a B, giro a giro (enrutamiento OSM)",
+  "Receiving ATC on {channel}": "Recibiendo ATC en el canal {channel}",
+  "Local ATC stopped: internet radio started": "Se detuvo el ATC local porque se inició la radio por Internet",
+  "Enter a valid ATC channel, such as 118.005.": "Introduce un canal ATC válido, como 118.005.",
+  "receiver is in ATC mode": "el receptor está en modo ATC",
+  "ATC channel": "Canal ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · un sintonizador local para FM, ATC o ADS-B.",
+  "Tower": "Torre",
+  "Approach": "Aproximación",
+  "ATC channels": "Canales ATC",
+  "Nearby airport": "Aeropuerto cercano"
 }

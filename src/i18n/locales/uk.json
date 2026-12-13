@@ -1342,7 +1342,6 @@
   "Choose files": "Вибрати файли",
   "Choose GeoJSON, KML, KMZ or GPX files": "Виберіть файли GeoJSON, KML, KMZ або GPX",
   "Choose Internet stations to play this pin.": "Виберіть інтернет-станції, щоб увімкнути цю закріплену станцію.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · один локальний тюнер для FM і шару «Локальний ADS-B».",
   "CINEMATIC": "КІНЕМАТОГРАФІЧНИЙ",
   "Cities": "Міста",
   "CITIES": "МІСТА",
@@ -2785,6 +2784,7 @@
   "LOCAL": "МІСЦ.",
   "Local ADS-B": "Локальний ADS-B",
   "Local FM stopped: internet radio started": "Локальний FM зупинено: запущено інтернет-радіо",
+  "Local ATC paused: internet stations chosen": "Місцевий авіадиспетчерський ефір призупинено: вибрано інтернет-станції",
   "Local FM stopped: internet stations chosen": "Локальний FM зупинено: вибрано інтернет-станції",
   "Local in the News layer: the day’s news from the outlets of the country in view": "Розділ «Місцеві» в шарі «Новини»: новини дня від медіа країни в кадрі",
   "LOCAL INFO": "МІСЦЕВІ ДАНІ",
@@ -5525,5 +5525,15 @@
   "CLICK THE GLOBE": "КЛАЦНІТЬ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Спосіб пересування",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
+  "Receiving ATC on {channel}": "Приймання зв’язку з диспетчером на каналі {channel}",
+  "Local ATC stopped: internet radio started": "Локальний прийом ATC припинено після запуску інтернет-радіо",
+  "Enter a valid ATC channel, such as 118.005.": "Введіть дійсний канал ATC, наприклад 118.005.",
+  "receiver is in ATC mode": "приймач працює в режимі ATC",
+  "ATC channel": "Канал ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · один локальний приймач для FM, ATC або ADS-B.",
+  "Tower": "Вежа",
+  "Approach": "Підхід",
+  "ATC channels": "Канали управління повітряним рухом",
+  "Nearby airport": "Аеропорт поблизу"
 }

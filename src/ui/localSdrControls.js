@@ -1,9 +1,10 @@
 import { onLocaleChange, t } from '../i18n/index.js';
+import { parseAtcChannel } from '../sdr/atcChannels.js';
 import {
   internetRadioAudioActive,
   localSdrCardView,
   localSdrFeedLine,
-  localSdrFmAudioActive,
+  localSdrAudioActive,
 } from './localSdrPresentation.js';
 import { useRadioStore } from './stores/radio.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -14,8 +15,7 @@ import { applicationPinia } from './vueRuntime.js';
  * Answers the card's controls and owns its receiver/radio subscriptions; the
  * Radio view renders the card from what this publishes (`gev-radio` store)
  * and sends its controls here through the store's act(). The
- * Radio panel is one listening surface: starting local FM stops internet radio, and
- * starting internet radio stops local FM.
+ * Starting local SDR audio stops internet radio, and vice versa.
  */
 export class LocalSdrControls {
   /**
@@ -27,7 +27,8 @@ export class LocalSdrControls {
    *   has feeds configured.
    * @param {object} [options.radio] Internet-radio port (subscribe, stopPlayback).
    * @param {object} [options.actions] Application actions:
-   *   setLocalAdsbEnabled(enabled), isLocalAdsbEnabled(), scheduleLayout().
+   *   setLocalAdsbEnabled(enabled), isLocalAdsbEnabled(), revealAtc(),
+   *   scheduleLayout().
    * @param {object} [options.store] Store the card's view is published to.
    */
   constructor({
@@ -45,7 +46,9 @@ export class LocalSdrControls {
     this.actions = actions;
     this._state = receiver.getState();
     this._radioState = null;
-    this._fmAudioActive = localSdrFmAudioActive(this._state);
+    this._localAudioActive = localSdrAudioActive(this._state);
+    this._atcHeldForVoice = false;
+    this._invalidAtcChannel = false;
     this._radioAudioActive = false;
     this._renderFrame = null;
     this._destroyed = false;
@@ -93,7 +96,7 @@ export class LocalSdrControls {
           await this.receiver.stop();
           return;
         }
-        if (before.mode === 'fm') this._stopInternetRadio();
+        if (before.mode !== 'adsb') this._stopInternetRadio();
         if (await this.receiver.connect(before.mode))
           await this._enableLayerWhenReceiving();
       },
@@ -101,18 +104,20 @@ export class LocalSdrControls {
         void this.receiver.requestReceiverLocation();
       },
       changeSdrDevice: async () => {
-        if (this.receiver.getState().mode === 'fm') this._stopInternetRadio();
+        if (this.receiver.getState().mode !== 'adsb') this._stopInternetRadio();
         if (await this.receiver.changeDevice())
           await this._enableLayerWhenReceiving();
       },
       setSdrMode: async (mode) => {
-        if (mode === 'fm') {
+        if (mode === 'adsb') {
+          if (await this.receiver.setMode('adsb'))
+            await this._enableLayerWhenReceiving();
+        } else {
           this._stopInternetRadio();
-          if (this.actions.isLocalAdsbEnabled?.())
+          if (mode === 'fm' && this.actions.isLocalAdsbEnabled?.())
             await this.actions.setLocalAdsbEnabled?.(false);
-          await this.receiver.setMode('fm');
-        } else if (await this.receiver.setMode('adsb'))
-          await this._enableLayerWhenReceiving();
+          await this.receiver.setMode(mode);
+        }
       },
       setSdrGain: (value) => {
         void this.receiver.setGain(value);
@@ -120,11 +125,33 @@ export class LocalSdrControls {
       setHackrfGain: (stage, value) => {
         void this.receiver.setHackrfGain(stage, value);
       },
+      tuneAirportAtc: (channel) => {
+        this._invalidAtcChannel = false;
+        this._scheduleRender();
+        return this.receiver.tuneAtcChannel(channel);
+      },
+      openManualAtc: async () => {
+        this.actions.revealAtc?.();
+        if (this.receiver.getState().mode !== 'atc')
+          await this.receiver.setMode('atc');
+      },
       tuneSdr: (value) => {
+        if (this.receiver.getState().mode === 'atc') {
+          const channel = parseAtcChannel(value);
+          this._invalidAtcChannel = !channel;
+          this._scheduleRender();
+          if (channel) void this.receiver.tuneAtcChannel(channel.label);
+          return;
+        }
         const mhz = Number(value);
         if (!Number.isFinite(mhz)) return;
         this._stopInternetRadio();
         void this.receiver.tuneFm(mhz * 1_000_000);
+      },
+      clearSdrTuneError: () => {
+        if (!this._invalidAtcChannel) return;
+        this._invalidAtcChannel = false;
+        this._scheduleRender();
       },
       seekSdr: (direction) => {
         this._stopInternetRadio();
@@ -140,52 +167,89 @@ export class LocalSdrControls {
   }
 
   _onReceiverState(state) {
+    if (state.mode !== 'atc') this._invalidAtcChannel = false;
+    if (state.mode !== 'atc' || state.status !== 'held')
+      this._atcHeldForVoice = false;
     this._state = state;
-    const fmAudioActive = localSdrFmAudioActive(state);
-    const justStarted = fmAudioActive && !this._fmAudioActive;
-    this._fmAudioActive = fmAudioActive;
+    const localAudioActive = localSdrAudioActive(state);
+    const justStarted = localAudioActive && !this._localAudioActive;
+    this._localAudioActive = localAudioActive;
     if (justStarted) {
       // USB setup can finish after the listener switched back to Internet.
-      if (this._radioState?.source === 'internet') this._holdFm();
-      else this._stopInternetRadio();
+      if (this._radioState?.source === 'internet') {
+        this._holdAudio();
+      } else if (state.mode === 'atc' && this._radioState?.voiceDucked) {
+        this._holdAtcForVoice();
+      } else {
+        this._stopInternetRadio();
+      }
     }
     this._scheduleRender();
   }
 
-  _holdFm() {
-    this.receiver.holdFm?.({
-      message: () => t('Local FM stopped: internet stations chosen'),
+  _holdAudio() {
+    const mode = this._state.mode;
+    this.receiver.holdAudio?.({
+      message: () =>
+        mode === 'atc'
+          ? t('Local ATC paused: internet stations chosen')
+          : t('Local FM stopped: internet stations chosen'),
     });
+  }
+
+  _holdAtcForVoice() {
+    // Set ownership before the receiver synchronously publishes "held".
+    this._atcHeldForVoice = true;
+    if (
+      !this.receiver.holdAudio?.({
+        message: () => t('Paused: {reason}', { reason: t('Voice active') }),
+      })
+    ) {
+      this._atcHeldForVoice = false;
+    }
   }
 
   _onRadioState(state, sourceOrigin) {
     const wasSource = this._radioState?.source;
     this._radioState = state;
-    // Radio switched from the local receiver to the internet stations: the
-    // receiver's FM stops and the device stays connected and tuned (its
-    // ADS-B, feeding Local ADS-B, goes on). Back on the local receiver, the
-    // FM it held plays again only on an explicit source choice.
-    if (
-      wasSource === 'local' &&
-      state?.source === 'internet' &&
-      this._fmAudioActive
-    ) {
-      this._holdFm();
+    // Pause local audio as soon as the source changes, keeping the USB
+    // receiver tuned. Only an explicit return to Local receiver resumes it.
+    if (wasSource === 'local' && state?.source === 'internet') {
+      this._atcHeldForVoice = false;
+      if (this._localAudioActive) this._holdAudio();
     } else if (
       sourceOrigin === 'user' &&
       state?.source === 'local' &&
       this._state?.status === 'held'
     ) {
-      this.receiver.resumeFm?.();
+      if (this._state.mode === 'atc' && state.voiceDucked) {
+        this._atcHeldForVoice = true;
+      } else {
+        this.receiver.resumeAudio?.();
+      }
+    }
+    if (state?.source !== 'internet' && this._state.mode === 'atc') {
+      if (state?.voiceDucked && this._localAudioActive) {
+        this._holdAtcForVoice();
+      } else if (!state?.voiceDucked && this._atcHeldForVoice) {
+        this._atcHeldForVoice = false;
+        this.receiver.resumeAudio?.();
+      }
     }
     const radioAudioActive = internetRadioAudioActive(state);
-    // Internet radio just started: it takes over from local FM.
-    if (radioAudioActive && !this._radioAudioActive && this._fmAudioActive) {
-      void this.receiver.stop({
-        message: t('Local FM stopped: internet radio started'),
-      });
+    if (radioAudioActive && !this._radioAudioActive && this._localAudioActive) {
+      this._stopLocalAudio();
     }
     this._radioAudioActive = radioAudioActive;
+  }
+
+  _stopLocalAudio() {
+    void this.receiver.stop({
+      message:
+        this._state.mode === 'atc'
+          ? t('Local ATC stopped: internet radio started')
+          : t('Local FM stopped: internet radio started'),
+    });
   }
 
   _scheduleRender() {
@@ -208,18 +272,17 @@ export class LocalSdrControls {
   _render() {
     const view = localSdrCardView(this._state);
     const feedLine = localSdrFeedLine(this.feeds?.getState?.() || null);
-    // The card leaves a focused field, and the FM frequency outside FM, as
-    // they are.
     this._publish({
       ...view,
       gain: view.gainValue,
       frequency: view.frequencyValue,
+      invalidAtcChannel: this._invalidAtcChannel,
       volume: view.volumePercent,
       volumeText: `${view.volumePercent}%`,
       feedLine,
     });
     // Only structural changes move the rail; per-block text updates do not.
-    const layoutKey = `${view.receiverKind}|${view.statsHidden}|${view.connectionActive}|${feedLine === null}`;
+    const layoutKey = `${view.receiverKind}|${view.statsHidden}|${view.atcActive}|${this._invalidAtcChannel}|${view.connectionActive}|${feedLine === null}`;
     if (layoutKey !== this._layoutKey) {
       this._layoutKey = layoutKey;
       this.actions.scheduleLayout?.();

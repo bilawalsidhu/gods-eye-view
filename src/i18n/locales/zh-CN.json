@@ -1087,7 +1087,6 @@
   "Choose files": "选择文件",
   "Choose GeoJSON, KML, KMZ or GPX files": "选择 GeoJSON、KML、KMZ 或 GPX 文件",
   "Choose Internet stations to play this pin.": "请选择网络电台以播放此固定电台。",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一个本地调谐器由 FM 与本地 ADS-B 图层共享。",
   "CINEMATIC": "电影感",
   "Cities": "城市",
   "CITIES": "城市",
@@ -2497,6 +2496,7 @@
   "LOCAL": "本地",
   "Local ADS-B": "本地 ADS-B",
   "Local FM stopped: internet radio started": "本地 FM 已停止：网络电台已开始播放",
+  "Local ATC paused: internet stations chosen": "已选择网络电台，本地空管音频已暂停",
   "Local FM stopped: internet stations chosen": "本地 FM 已停止：已选择网络电台",
   "Local in the News layer: the day’s news from the outlets of the country in view": "新闻图层的“本地”分区：当前视野所在国家的媒体当天的新闻",
   "LOCAL INFO": "本地信息",
@@ -5126,5 +5126,15 @@
   "CLICK THE GLOBE": "点击地球",
   "MOVE": "移动",
   "Travel mode": "出行方式",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "从 A 到 B 的街道路线，含逐个转弯指引（OSM 路线规划）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "从 A 到 B 的街道路线，含逐个转弯指引（OSM 路线规划）",
+  "Receiving ATC on {channel}": "正在接收 {channel} 信道的空中交通管制通信",
+  "Local ATC stopped: internet radio started": "互联网广播已开始播放，本地 ATC 接收已停止",
+  "Enter a valid ATC channel, such as 118.005.": "请输入有效的 ATC 信道，如 118.005。",
+  "receiver is in ATC mode": "接收器处于 ATC 模式",
+  "ATC channel": "ATC 信道",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 一个本地接收器可接收 FM、ATC 或 ADS-B。",
+  "Tower": "塔台",
+  "Approach": "进近管制",
+  "ATC channels": "空中交通管制信道",
+  "Nearby airport": "附近机场"
 }

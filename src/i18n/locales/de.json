@@ -1172,7 +1172,6 @@
   "Choose files": "Dateien wählen",
   "Choose GeoJSON, KML, KMZ or GPX files": "GeoJSON-, KML-, KMZ- oder GPX-Dateien wählen",
   "Choose Internet stations to play this pin.": "Wähle Internetsender, um diesen angehefteten Sender abzuspielen.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · ein lokaler Tuner, den UKW und die Ebene „Lokales ADS-B“ gemeinsam nutzen.",
   "CINEMATIC": "FILMISCH",
   "Cities": "Städte",
   "CITIES": "STÄDTE",
@@ -2593,6 +2592,7 @@
   "LOCAL": "LOKAL",
   "Local ADS-B": "Lokales ADS-B",
   "Local FM stopped: internet radio started": "Lokales UKW gestoppt: Internetradio gestartet",
+  "Local ATC paused: internet stations chosen": "Lokaler Flugfunk pausiert: Internetsender ausgewählt",
   "Local FM stopped: internet stations chosen": "Lokales UKW gestoppt: Internetsender gewählt",
   "Local in the News layer: the day’s news from the outlets of the country in view": "„Lokal“ in der Ebene „Nachrichten“: die Nachrichten des Tages aus den Medien des Landes im Bild",
   "LOCAL INFO": "LOKALE INFOS",
@@ -5259,5 +5259,15 @@
   "CLICK THE GLOBE": "AUF DEN GLOBUS KLICKEN",
   "MOVE": "VERSCHIEBEN",
   "Travel mode": "Verkehrsmittel",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)",
+  "Receiving ATC on {channel}": "Flugfunk auf Kanal {channel} wird empfangen",
+  "Local ATC stopped: internet radio started": "Lokaler ATC-Empfang beendet: Internetradio gestartet",
+  "Enter a valid ATC channel, such as 118.005.": "Gib einen gültigen ATC-Kanal ein, zum Beispiel 118.005.",
+  "receiver is in ATC mode": "Empfänger im ATC-Modus",
+  "ATC channel": "ATC-Kanal",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · ein lokaler Empfänger für FM, ATC oder ADS-B.",
+  "Tower": "Flugplatzturm",
+  "Approach": "Anflugkontrolle",
+  "ATC channels": "Flugfunkkanäle",
+  "Nearby airport": "Flughafen in der Nähe"
 }
