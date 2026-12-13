@@ -606,3 +606,94 @@ test('disposal does not overwrite a successor update owner', () => {
   assert.equal(f.primitives.update, successor);
   f.primitives.destroy();
 });
+
+test('postUpdate, preRender and postRender listeners detach while modulation is inactive and re-attach when active', () => {
+  const f = fixture();
+  const nativeColor = new Cesium.Color(0.2, 0.4, 0.8, 1);
+  const model = Object.create(Cesium.Model.prototype, {
+    ready: { value: true },
+    show: { value: true },
+    color: { value: nativeColor.clone(), writable: true },
+    modelMatrix: { value: Cesium.Matrix4.IDENTITY },
+  });
+  f.primitives.add(model);
+  try {
+    // Inactive from birth: zero listeners.
+    assert.equal(f.scene.postUpdate.numberOfListeners, 0);
+    assert.equal(f.scene.preRender.numberOfListeners, 0);
+    assert.equal(f.scene.postRender.numberOfListeners, 0);
+
+    // Active: postUpdate & postRender attach, and postUpdate registers preRender.
+    f.part.set(sweep({ radius: 0 }));
+    assert.equal(f.scene.postUpdate.numberOfListeners, 1);
+    assert.equal(f.scene.postRender.numberOfListeners, 1);
+    f.draw();
+    assert.equal(f.scene.preRender.numberOfListeners, 1);
+    assert.notDeepEqual(
+      model.color,
+      nativeColor,
+      'model is shaded when active',
+    );
+
+    // Cleared (inactive): ALL scene listeners detach immediately and model restores.
+    f.part.set(null);
+    assert.equal(f.scene.postUpdate.numberOfListeners, 0);
+    assert.equal(f.scene.preRender.numberOfListeners, 0);
+    assert.equal(f.scene.postRender.numberOfListeners, 0);
+    assert.deepEqual(model.color, nativeColor, 'model restored immediately');
+
+    // Subsequent frames while inactive register zero listeners (no 60 Hz churn).
+    for (let i = 0; i < 5; i += 1) f.draw();
+    assert.equal(f.scene.postUpdate.numberOfListeners, 0);
+    assert.equal(f.scene.preRender.numberOfListeners, 0);
+    assert.equal(f.scene.postRender.numberOfListeners, 0);
+
+    // Re-activating re-attaches listeners and shades models again.
+    f.part.set(sweep({ radius: 0 }));
+    assert.equal(f.scene.postUpdate.numberOfListeners, 1);
+    assert.equal(f.scene.postRender.numberOfListeners, 1);
+    f.draw();
+    assert.equal(f.scene.preRender.numberOfListeners, 1);
+    assert.notDeepEqual(
+      model.color,
+      nativeColor,
+      'model is shaded again after re-activation',
+    );
+  } finally {
+    f.part.dispose();
+    f.primitives.destroy();
+  }
+});
+
+test('shader failure immediately detaches postUpdate, preRender and postRender listeners', () => {
+  const points = new Cesium.PointPrimitiveCollection();
+  const unknown = {
+    owner: points,
+    uniformMap: {},
+    shaderProgram: {
+      vertexShaderSource: new Cesium.ShaderSource({
+        sources: ['void main() {}'],
+      }),
+    },
+  };
+  const f = fixture({ commands: [unknown] });
+  try {
+    f.part.set(sweep({ radius: 0 }));
+    assert.equal(f.scene.postUpdate.numberOfListeners, 1);
+    f.draw();
+    assert.equal(f.part.stats.supported, false);
+    assert.equal(f.scene.postUpdate.numberOfListeners, 0);
+    assert.equal(f.scene.preRender.numberOfListeners, 0);
+    assert.equal(f.scene.postRender.numberOfListeners, 0);
+
+    // Subsequent sets on an unsupported pass do not re-attach listeners.
+    f.part.set(sweep({ angle: 1 }));
+    assert.equal(f.scene.postUpdate.numberOfListeners, 0);
+    assert.equal(f.scene.preRender.numberOfListeners, 0);
+    assert.equal(f.scene.postRender.numberOfListeners, 0);
+  } finally {
+    f.part.dispose();
+    points.destroy();
+    f.primitives.destroy();
+  }
+});

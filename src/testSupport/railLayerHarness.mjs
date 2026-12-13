@@ -115,6 +115,8 @@ export function railLayerHarness(
     fleet = null,
     placement = null,
     capabilities = null,
+    render = null,
+    lookingDownCamera = Boolean(fleet),
   } = {},
 ) {
   const T0 = RAIL_HARNESS_T0;
@@ -177,7 +179,7 @@ export function railLayerHarness(
       position: view.position
         ? { ...view.position }
         : fromDegrees(view.lon, view.lat, view.altitude),
-      ...(fleet
+      ...(lookingDownCamera
         ? lookingDown(view)
         : {
             direction: { x: 0, y: 0, z: -1 },
@@ -386,7 +388,7 @@ export function railLayerHarness(
     // Left out, the layer reads stops from its own schedule tier.
     ...(scheduleStops ? {} : { stops }),
     services: {
-      render: {
+      render: render ?? {
         governorRequestRender() {},
         holdContinuousRender() {},
         releaseContinuousRender() {},

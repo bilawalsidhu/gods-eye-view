@@ -34,8 +34,37 @@ import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
+import { webglContext } from './internals.js';
 
 export { cesiumViewerOf };
+
+/**
+ * Stop the viewer's render loop, destroy it, and explicitly release its
+ * permanently retired WebGL context (`WEBGL_lose_context`) so browsers do not
+ * hold GPU backing stores until garbage collection.
+ * @param {object|null|undefined} viewer
+ */
+function destroyViewer(viewer) {
+  if (!viewer || viewer.isDestroyed?.()) return;
+  let gl = null;
+  try {
+    gl = webglContext(viewer.scene) ?? null;
+  } catch {
+    gl = null;
+  }
+  try {
+    if (typeof viewer.useDefaultRenderLoop === 'boolean')
+      viewer.useDefaultRenderLoop = false;
+    viewer.destroy();
+  } finally {
+    try {
+      if (gl && gl.isContextLost?.() !== true)
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Best-effort context release once the viewer is permanently retired.
+    }
+  }
+}
 
 /** @typedef {import('../contract/renderer').Renderer} TransitionalRenderer */
 
@@ -159,7 +188,7 @@ export function createCesiumRendererPlugin({
         releaseFreeLook();
         input?.dispose();
         ports?.dispose();
-        if (viewer && !viewer.isDestroyed()) viewer.destroy();
+        destroyViewer(viewer);
         creditContainer.remove();
         throw error;
       }
@@ -191,7 +220,7 @@ export function createCesiumRendererPlugin({
             releaseFreeLook();
             input.dispose();
             ports.dispose();
-            if (!viewer.isDestroyed()) viewer.destroy();
+            destroyViewer(viewer);
           } finally {
             // Bound until the viewer is gone: a late `cameraOf` must not
             // build a camera of its own over the application's viewer.

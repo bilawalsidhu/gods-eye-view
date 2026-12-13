@@ -6,6 +6,12 @@ import {
   findGlobe,
   rendererOf,
 } from '../../render/rendererOf.js';
+import { poseSignature } from '../../render/camera/poseSignature.js';
+import {
+  createRenderPace,
+  createScreenSpeed,
+  paceHzForSpeed,
+} from '../../renderPace.js';
 import { heightsOf } from '../../queries/heights.js';
 import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import {
@@ -171,11 +177,15 @@ function drawSprite(category, hollow = false) {
  * @returns {object}
  */
 export function createRendering({ state, services, parts }) {
-  const {
-    governorRequestRender,
-    holdContinuousRender,
-    releaseContinuousRender,
-  } = services.render;
+  const { governorRequestRender } = services.render;
+  const pace = createRenderPace({ owner: 'rail', render: services.render });
+  const screenSpeed = createScreenSpeed();
+  const paceFrom = { x: 0, y: 0, z: 0 };
+  /** How often moving trains' on-screen speed is re-sampled while camera rests (ms). */
+  const PACE_READ_MS = 250;
+  let paceReadMs = -Infinity;
+  let pacePoseSignature = null;
+  let pacePxPerSec = 0;
   const {
     cachedGroundFloor,
     warmGroundFloor,
@@ -309,7 +319,7 @@ export function createRendering({ state, services, parts }) {
   }
 
   /** Push the markers changed since the last push to the set. */
-  function flushMarkers() {
+  function flushMarkers(options) {
     const icons = state._icons;
     if (!icons) {
       dirty.clear();
@@ -320,7 +330,7 @@ export function createRendering({ state, services, parts }) {
     for (const entry of dirty) if (entry.marker) upserts.push(itemOf(entry));
     dirty.clear();
     if (removals.length) icons.remove(removals);
-    if (upserts.length) icons.upsert(upserts);
+    if (upserts.length) icons.upsert(upserts, options);
     removals.length = 0;
     upserts.length = 0;
   }
@@ -980,14 +990,109 @@ export function createRendering({ state, services, parts }) {
     }
   }
 
+  function isDocumentHidden() {
+    const doc = globalThis.document;
+    return Boolean(
+      doc && (doc.hidden === true || doc.visibilityState === 'hidden'),
+    );
+  }
+
+  function hasActiveModel() {
+    if (!fleetModels) return false;
+    if (fleetModels.settling) return true;
+    for (const entry of state._moving)
+      if (entry.modelOwnsVisual || entry.dissolve) return true;
+    return false;
+  }
+
+  /**
+   * Fastest moving train's on-screen speed (px/s), or null without a full
+   * camera pose so the pace falls back to its upper rate.
+   */
+  function readMovingSpeed(pose) {
+    const heightPx = Number(canvasOf(state._viewer)?.clientHeight) || 900;
+    if (!screenSpeed.begin(pose, heightPx)) return null;
+    for (const entry of state._moving) {
+      const pos = entry.marker?.position;
+      if (!pos || !screenSpeed.sees(pos)) continue;
+      const sample = entry.sample;
+      let speedMps = 0;
+      if (entry.placed === true) {
+        if (Number.isFinite(entry.drawnSpeedMps) && entry.drawnSpeedMps > 0) {
+          speedMps = entry.drawnSpeedMps;
+        } else if (
+          Number.isFinite(sample?.segmentSpeedMps) &&
+          sample.segmentSpeedMps > 0
+        ) {
+          speedMps = sample.segmentSpeedMps;
+        } else if (
+          Number.isFinite(entry.record?.speedMps) &&
+          entry.record.speedMps > 0
+        ) {
+          speedMps = entry.record.speedMps;
+        } else if (entry.placedMoving === true) {
+          speedMps = 15;
+        }
+      } else if (
+        Number.isFinite(sample?.segmentSpeedMps) &&
+        sample.segmentSpeedMps > 0
+      ) {
+        speedMps = sample.segmentSpeedMps;
+      }
+      if (!(speedMps > 0)) continue;
+      paceFrom.x = pos.x - speedMps;
+      paceFrom.y = pos.y;
+      paceFrom.z = pos.z;
+      screenSpeed.add(paceFrom, pos);
+    }
+    return screenSpeed.pxPerSec(1);
+  }
+
+  /** Draws a second the moving trains need as the camera stands. */
+  function paceHz(nowMs = performance.now()) {
+    const pose = cameraPose();
+    if (!pose?.position || !pose?.direction || !(pose.fovy > 0))
+      return Infinity;
+    if (
+      state._cockpitSubjectKey !== null ||
+      hasActiveModel() ||
+      (parts.selection.isSelectedFollowed() &&
+        state._moving.has(state._trains.get(state._selectedKey)))
+    )
+      return Infinity;
+    const sig = poseSignature(pose);
+    if (sig !== pacePoseSignature || nowMs - paceReadMs >= PACE_READ_MS) {
+      pacePoseSignature = sig;
+      paceReadMs = nowMs;
+      const pxPerSec = readMovingSpeed(pose);
+      if (pxPerSec === null) return Infinity;
+      pacePxPerSec = pxPerSec;
+    }
+    return paceHzForSpeed(pacePxPerSec);
+  }
+
+  /** Stop the render pace and release any continuous hold or idle timer. */
+  function stopPace() {
+    pace.stop();
+    paceReadMs = -Infinity;
+    pacePoseSignature = null;
+    pacePxPerSec = 0;
+    state._renderHeld = false;
+  }
+
   function syncRenderHold() {
-    const working = state._enabled && state._moving.size > 0;
-    if (working && !state._renderHeld) {
-      holdContinuousRender('rail', { maxFps: 30 });
-      state._renderHeld = true;
-    } else if (!working && state._renderHeld) {
-      releaseContinuousRender('rail');
-      state._renderHeld = false;
+    const working =
+      state._enabled && !isDocumentHidden() && state._moving.size > 0;
+    if (working) {
+      if (!pace.state().running) {
+        paceReadMs = -Infinity;
+        pacePoseSignature = null;
+        pace.start();
+      }
+      pace.set(paceHz());
+      state._renderHeld = pace.state().held;
+    } else if (pace.state().running || state._renderHeld) {
+      stopPace();
       governorRequestRender('rail-settled');
     }
   }
@@ -1026,7 +1131,8 @@ export function createRendering({ state, services, parts }) {
     advanceMoving();
     if (state._enabled && state._selectedKey !== null) cullSelected();
     if (state._enabled) updateModels();
-    flushMarkers();
+    flushMarkers({ requestRender: false });
+    syncRenderHold();
   }
 
   /** Run the per-frame pass before each render, once. */
@@ -1211,11 +1317,8 @@ export function createRendering({ state, services, parts }) {
   }
 
   function advanceMoving() {
-    if (!state._enabled || state._moving.size === 0) {
-      syncRenderHold();
-      return;
-    }
-    if (globalThis.document?.visibilityState === 'hidden') return;
+    if (!state._enabled || state._moving.size === 0) return;
+    if (isDocumentHidden()) return;
     const now = Date.now();
     const monoNow = performance.now();
     for (const entry of state._moving) {
@@ -1233,7 +1336,6 @@ export function createRendering({ state, services, parts }) {
       )
         schedulePlayback(entry);
     }
-    syncRenderHold();
   }
 
   /** Re-apply category visibility to every marker after a toggle. */
@@ -1265,6 +1367,8 @@ export function createRendering({ state, services, parts }) {
     cancelWake,
     schedulePlayback,
     syncRenderHold,
+    stopPace,
+    _paceStateForTest: () => pace.state(),
     warmFloors,
     applyCategoryVisibility,
     categoryShown,

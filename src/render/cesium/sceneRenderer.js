@@ -19,9 +19,37 @@
  */
 import * as Cesium from 'cesium';
 import { createCesiumInput } from './input.js';
+import { webglContext } from './internals.js';
 import { cesiumCapabilities, createCesiumPorts } from './ports.js';
 
 export { toCartesian, toColor, toImage } from './ports.js';
+
+/**
+ * Stop the widget's render loop, destroy it, and release its permanently
+ * retired WebGL context (`WEBGL_lose_context`).
+ * @param {object|null|undefined} widget
+ */
+function destroyWidget(widget) {
+  if (!widget || widget.isDestroyed?.()) return;
+  let gl = null;
+  try {
+    gl = webglContext(widget.scene) ?? null;
+  } catch {
+    gl = null;
+  }
+  try {
+    if (typeof widget.useDefaultRenderLoop === 'boolean')
+      widget.useDefaultRenderLoop = false;
+    widget.destroy();
+  } finally {
+    try {
+      if (gl && gl.isContextLost?.() !== true)
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Best-effort context release once the widget is permanently retired.
+    }
+  }
+}
 
 /** Each renderer's pointer feed, for the conformance harness. */
 const feeds = new WeakMap();
@@ -49,9 +77,10 @@ export async function createCesiumSceneRenderer({
   capabilities: only,
   cameraController,
   now,
+  createWidget = (host, options) => new Cesium.CesiumWidget(host, options),
 }) {
   const credits = document.createElement('div');
-  const widget = new Cesium.CesiumWidget(container, {
+  const widget = createWidget(container, {
     baseLayer: false,
     terrainProvider: new Cesium.EllipsoidTerrainProvider(),
     skyBox: false,
@@ -136,7 +165,7 @@ export async function createCesiumSceneRenderer({
     destroy() {
       input.dispose();
       ports.dispose();
-      widget.destroy();
+      destroyWidget(widget);
     },
   };
   feeds.set(renderer, input.feed);

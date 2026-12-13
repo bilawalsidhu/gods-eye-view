@@ -110,6 +110,16 @@ export function createQueries({ state, parts }) {
     if (!state._detectCache) refreshDetectCache();
     return state._detectCache?.contacts || empty;
   }
+  function isDetectCacheDirty() {
+    const cache = state._detectCache;
+    if (!cache) return false;
+    return (
+      cache.revision !== state._detectRevision ||
+      cache.maxCount !== requestedMax ||
+      cache.seed !== requestedSeed
+    );
+  }
+
   function refreshDetectCache() {
     if (!state._enabled) return;
     const cache = state._detectCache;
@@ -365,5 +375,5 @@ export function createQueries({ state, parts }) {
     },
   };
 
-  return { methods, refreshDetectCache };
+  return { methods, isDetectCacheDirty, refreshDetectCache };
 }

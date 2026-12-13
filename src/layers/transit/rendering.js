@@ -1,4 +1,5 @@
 import {
+  canvasOf,
   drawOf,
   findCamera,
   findFrame,
@@ -7,6 +8,11 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
+import {
+  createRenderPace,
+  createScreenSpeed,
+  paceHzForSpeed,
+} from '../../renderPace.js';
 import { heightsOf } from '../../queries/heights.js';
 import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
@@ -82,11 +88,18 @@ const CULL_RADIUS_M = 5;
  * @returns {object}
  */
 export function createRendering({ state, services, parts }) {
-  const {
-    governorRequestRender,
-    holdContinuousRender,
-    releaseContinuousRender,
-  } = services.render;
+  const { governorRequestRender } = services.render;
+  const pace = createRenderPace({ owner: 'transit', render: services.render });
+  const screenSpeed = createScreenSpeed();
+  const paceFrom = { x: 0, y: 0, z: 0 };
+  /** How often moving vehicles' on-screen speed is re-sampled while camera rests (ms). */
+  const PACE_READ_MS = 250;
+  /** Minimum pace (Hz) while a vehicle is actively turning its heading. */
+  const PACE_TURN_HZ = 10;
+  let paceReadMs = -Infinity;
+  let pacePoseSignature = null;
+  let pacePxPerSec = 0;
+  let paceHasTurning = false;
   // The application's rendered-mesh sampler. Optional so a layer built on a
   // bare floor stub still runs; the application always supplies it.
   const sampleMeshFloorCells = services.mesh?.sampleMeshFloorCells || null;
@@ -293,7 +306,7 @@ export function createRendering({ state, services, parts }) {
    * Push the markers changed since the last push to their sets: a marker
    * that changed set leaves the one it was in first.
    */
-  function flushMarkers() {
+  function flushMarkers(options) {
     const still = state._stillIcons;
     const moving = state._movingIcons;
     if (!still || !moving) return;
@@ -321,8 +334,8 @@ export function createRendering({ state, services, parts }) {
       movingUpserts.length = movingCount;
     if (stillRemovals.length) still.remove(stillRemovals);
     if (movingRemovals.length) moving.remove(movingRemovals);
-    if (stillCount) still.upsert(stillUpserts);
-    if (movingCount) moving.upsert(movingUpserts);
+    if (stillCount) still.upsert(stillUpserts, options);
+    if (movingCount) moving.upsert(movingUpserts, options);
     stillRemovals.length = 0;
     movingRemovals.length = 0;
   }
@@ -987,28 +1000,134 @@ export function createRendering({ state, services, parts }) {
     }
   }
 
-  /** Hold only for visible position or orientation animation. */
+  function isDocumentHidden() {
+    return (
+      typeof document !== 'undefined' &&
+      (document.hidden === true || document.visibilityState === 'hidden')
+    );
+  }
+
+  function hasActiveModel() {
+    if (!fleetModels) return false;
+    if (fleetModels.settling) return true;
+    for (const entry of state._moving)
+      if (entry.modelOwnsVisual || entry.dissolve) return true;
+    return false;
+  }
+
+  /**
+   * Fastest moving vehicle's on-screen speed (px/s), or null without a full
+   * camera pose so the pace falls back to its upper rate.
+   */
+  function readMovingSpeed(pose) {
+    const heightPx = Number(canvasOf(state._viewer)?.clientHeight) || 900;
+    if (!screenSpeed.begin(pose, heightPx)) return null;
+    let hasTurning = false;
+    for (const entry of state._moving) {
+      const pos = entry.marker?.position;
+      if (!pos) continue;
+      const sample = entry.sample;
+      if (
+        Number.isFinite(sample?.segmentCourseDeg) &&
+        Number.isFinite(entry.courseDeg) &&
+        Math.abs(
+          ((sample.segmentCourseDeg - entry.courseDeg + 540) % 360) - 180,
+        ) > 0.01
+      ) {
+        hasTurning = true;
+      }
+      if (!screenSpeed.sees(pos)) continue;
+      let speedMps = 0;
+      if (entry.placed === true) {
+        if (Number.isFinite(entry.drawnSpeedMps) && entry.drawnSpeedMps > 0) {
+          speedMps = entry.drawnSpeedMps;
+        } else if (
+          Number.isFinite(sample?.segmentSpeedMps) &&
+          sample.segmentSpeedMps > 0
+        ) {
+          speedMps = sample.segmentSpeedMps;
+        } else if (
+          Number.isFinite(entry.record?.speedMps) &&
+          entry.record.speedMps > 0
+        ) {
+          speedMps = entry.record.speedMps;
+        } else if (entry.placedMoving === true) {
+          speedMps = 10;
+        }
+      } else if (
+        Number.isFinite(sample?.segmentSpeedMps) &&
+        sample.segmentSpeedMps > 0
+      ) {
+        speedMps = sample.segmentSpeedMps;
+      }
+      if (!(speedMps > 0)) continue;
+      paceFrom.x = pos.x - speedMps;
+      paceFrom.y = pos.y;
+      paceFrom.z = pos.z;
+      screenSpeed.add(paceFrom, pos);
+    }
+    paceHasTurning = hasTurning;
+    return screenSpeed.pxPerSec(1);
+  }
+
+  /** Draws a second the moving fleet needs as the camera stands. */
+  function paceHz(nowMs = performance.now()) {
+    const pose = cameraPose();
+    if (!pose?.position || !pose?.direction || !(pose.fovy > 0))
+      return Infinity;
+    if (
+      state._cockpitSubjectKey !== null ||
+      hasActiveModel() ||
+      (parts.selection.isSelectedFollowed() &&
+        state._moving.has(state._vehicles.get(state._selectedKey)))
+    )
+      return Infinity;
+    const sig = poseSignature(pose);
+    if (sig !== pacePoseSignature || nowMs - paceReadMs >= PACE_READ_MS) {
+      pacePoseSignature = sig;
+      paceReadMs = nowMs;
+      const pxPerSec = readMovingSpeed(pose);
+      if (pxPerSec === null) return Infinity;
+      pacePxPerSec = pxPerSec;
+    }
+    let hz = paceHzForSpeed(pacePxPerSec);
+    if (paceHasTurning && hz < PACE_TURN_HZ) hz = PACE_TURN_HZ;
+    return hz;
+  }
+
+  /** Stop the render pace and release any continuous hold or idle timer. */
+  function stopPace() {
+    pace.stop();
+    paceReadMs = -Infinity;
+    pacePoseSignature = null;
+    pacePxPerSec = 0;
+    paceHasTurning = false;
+    state._renderHeld = false;
+  }
+
+  /** Pace rendering by screen-pixel speed of visible position or heading motion. */
   function syncRenderHold() {
-    // Held for motion only. Ground resolution runs on its own timer off the
+    // Paced for motion only. Ground resolution runs on its own timer off the
     // render path, so a fleet waiting for floors is not a fleet worth burning
     // frames on — it is not moving.
-    const working = state._enabled && state._moving.size > 0;
-    if (working && !state._renderHeld) {
-      holdContinuousRender('transit', { maxFps: 30 });
-      state._renderHeld = true;
-    } else if (!working && state._renderHeld) {
-      releaseContinuousRender('transit');
-      state._renderHeld = false;
+    const working =
+      state._enabled && !isDocumentHidden() && state._moving.size > 0;
+    if (working) {
+      if (!pace.state().running) {
+        paceReadMs = -Infinity;
+        pacePoseSignature = null;
+        pace.start();
+      }
+      pace.set(paceHz());
+      state._renderHeld = pace.state().held;
+    } else if (pace.state().running || state._renderHeld) {
+      stopPace();
       governorRequestRender('transit-settled');
     }
   }
 
   function onPreRender() {
-    if (
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'hidden'
-    )
-      return;
+    if (isDocumentHidden()) return;
     if (!state._enabled) return;
     forgetView();
     const now = state.now();
@@ -1080,7 +1199,7 @@ export function createRendering({ state, services, parts }) {
       }
     }
     updateModels();
-    flushMarkers();
+    flushMarkers({ requestRender: false });
     if (state._heightDirty.size) governorRequestRender('transit-height-batch');
     syncRenderHold();
   }
@@ -1395,10 +1514,17 @@ export function createRendering({ state, services, parts }) {
   }
   // Text and membership refreshes are bounded timer work, never paint work.
   function maintainPresentation() {
-    if (!state._enabled) return;
-    if (state._moving.size) requestVisibility();
-    parts.queries.refreshDetectCache();
-    parts.selection.refreshSelectedCard(false);
+    if (!state._enabled || isDocumentHidden()) return;
+    const moving = state._moving.size > 0;
+    const visibilityDirty = moving || state._visibilityDirty;
+    const detectDirty =
+      state._detectCache !== null &&
+      (moving || parts.queries.isDetectCacheDirty());
+    const hasSelection = state._selectedKey !== null;
+    if (!visibilityDirty && !detectDirty && !hasSelection) return;
+    if (visibilityDirty) requestVisibility();
+    if (detectDirty) parts.queries.refreshDetectCache();
+    if (hasSelection) parts.selection.refreshSelectedCard(false);
   }
 
   /** Grow the selected glyph (or shrink it back) through the one styling path. */
@@ -1449,6 +1575,8 @@ export function createRendering({ state, services, parts }) {
     setStylePreset,
     onPreRender,
     syncRenderHold,
+    stopPace,
+    _paceStateForTest: () => pace.state(),
     startModels,
     /** The model item a vehicle is drawn with this frame, if any (tests). */
     _modelItemForTest: (key) => modelItems.get(key) ?? null,
