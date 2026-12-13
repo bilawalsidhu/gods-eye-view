@@ -932,12 +932,131 @@ function steppedAutoClock(wallMs) {
   });
   return {
     clock,
-    advance(realMs) {
+    advance(realMs, publish = true) {
       mono += realMs;
-      tickFn?.();
+      if (publish) tickFn?.();
     },
   };
 }
+
+test('fast automatic playback coalesces hours and camera changes until slowdown or pause', async (t) => {
+  const wall = Date.UTC(2026, 11, 13, 11, 15);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: wall });
+  const { clock, advance } = steppedAutoClock(wall);
+  let at = null;
+  const h = makeHarness({
+    clock,
+    getSnapshot: async (request) => {
+      at = request.atMs ?? null;
+      return onAqiPeriods([
+        stationRow('visible', 40.7, -74, 8, { observedMs: at ?? wall }),
+      ]);
+    },
+    getCoverage: () => ({ atMs: at }),
+  });
+  try {
+    h.layer.setAutoManaged(true);
+    h.layer.enable();
+    await h.layer.update();
+    const start = wall - 120 * HOUR;
+    clock.seek(start);
+    await settle();
+    assert.equal(h.layer.getStats().count, 1);
+    const before = h.snapshotCalls.length;
+    clock.play({ continuous: true, rate: 36_000 });
+    // A manager update can arrive between the hour boundary and the next
+    // clock notification. It must still drop the previous observation.
+    advance(100, false);
+    assert.equal(await h.layer.update(), true);
+    assert.equal(h.layer.getStats().count, 0);
+    t.mock.timers.tick(100);
+    for (let i = 1; i < 50; i++) {
+      advance(100);
+      t.mock.timers.tick(100);
+      assert.equal(clock.getState().buffering, false);
+      if (i === 4)
+        h.setCamera({
+          viewRect: { west: -75, south: 39, east: -73, north: 41 },
+        });
+    }
+    await settle();
+    assert.equal(clock.now(), start + 50 * HOUR);
+    assert.equal(h.snapshotCalls.length, before);
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(await h.layer.update(), true);
+    assert.equal(h.snapshotCalls.length, before);
+    clock.setRate(600);
+    await settle();
+    assert.equal(h.snapshotCalls.length, before + 1);
+    assert.equal(at, Math.floor(clock.now() / HOUR) * HOUR);
+    assert.equal(h.layer.getStats().count, 1);
+    clock.setRate(7200);
+    advance(5000);
+    await settle();
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(h.snapshotCalls.length, before + 1);
+    clock.pause();
+    await settle();
+    assert.equal(h.snapshotCalls.length, before + 2);
+    assert.equal(at, Math.floor(clock.now() / HOUR) * HOUR);
+    assert.equal(h.layer.getStats().count, 1);
+  } finally {
+    h.layer.destroy();
+    clock.goLive();
+  }
+});
+
+test('station budgets survive hour changes, camera stops and automatic reclamation and retry the last hour', async (t) => {
+  const wall = Date.UTC(2026, 11, 13, 11, 15);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: wall });
+  for (const cached of [false, true]) {
+    const { clock } = steppedAutoClock(wall);
+    const until = Date.now() + 7_000;
+    let calls = 0;
+    const h = makeHarness({
+      clock,
+      getSnapshot: async () => {
+        calls++;
+        if (calls === 1 && !cached)
+          throw Object.assign(new Error('busy'), {
+            code: 'rate_limited',
+            retryAt: until,
+          });
+        return [];
+      },
+      getCoverage: () =>
+        calls === 1 ? { failureStatus: 429, stale: true, retryAt: until } : {},
+    });
+    try {
+      h.layer.setAutoManaged(true);
+      h.layer.enable();
+      await h.layer.update();
+      clock.seek(wall - HOUR);
+      h.setCamera({ viewRect: { west: -75, south: 39, east: -73, north: 41 } });
+      t.mock.timers.tick(500);
+      await settle();
+      assert.equal(calls, 1);
+      h.layer.disable();
+      assert.equal(h.layer.releaseMemory(), true);
+      h.layer.enable();
+      assert.equal(await h.layer.update(), true);
+      clock.seek(wall - 4 * HOUR);
+      t.mock.timers.tick(6499);
+      await settle();
+      assert.equal(calls, 1);
+      t.mock.timers.tick(102);
+      await settle();
+      assert.equal(calls, 2);
+      assert.equal(
+        h.snapshotCalls.at(-1).atMs,
+        Math.floor(clock.now() / HOUR) * HOUR,
+      );
+    } finally {
+      h.layer.destroy();
+      clock.goLive();
+    }
+  }
+});
 
 test('auto mode evaluates held observations honestly on same-hour seek, play crossings and live boundary without refetches', async () => {
   const hourStart = Date.UTC(2026, 10, 26, 12, 0, 0);

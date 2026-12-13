@@ -531,6 +531,9 @@ export function createAirQualityLayer({
    * answer and when it came. Either is guidance, never a failure.
    */
   const parked = new Map();
+  // A provider's 429 survives a change of hour, view or layer residency.
+  // Keep only one deadline per network, independently of retained readings.
+  const budgetUntil = new Map();
   /**
    * Each provider's latest AQI-view station readings and when they came:
    * the tiles of the other views read them, without asking again.
@@ -612,6 +615,7 @@ export function createAirQualityLayer({
   let searchTimer = null;
   /** The last station request bucket, and the bounds of its current-hour readings. */
   let stationsKey = null;
+  let deferredStations = false;
   let withinHour = null;
   /** Merges the drawn set again when its next reading turns too old. */
   let ageTimer = null;
@@ -823,14 +827,19 @@ export function createAirQualityLayer({
     // Under Node (tests, tools) a pending search end keeps no process alive.
     searchTimer?.unref?.();
   };
-  const setRetry = (entry, at) => {
-    stateOf(entry).retryAt =
+  const setRetry = (entry, at, limited = false) => {
+    if (limited && !Number.isFinite(at)) at = Date.now() + 60_000;
+    const state = stateOf(entry);
+    state.retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
         ? Math.min(Date.now() + 24 * HOUR_MS, Math.max(Date.now() + 1000, at))
         : null;
+    if (limited && state.retryAt !== null)
+      budgetUntil.set(entry.id, state.retryAt);
   };
   /** Abort every request and timer; loading states return to idle. */
   const halt = () => {
+    deferredStations = false;
     for (const state of states.values()) {
       state.request?.abort();
       state.request = null;
@@ -2012,7 +2021,7 @@ export function createAirQualityLayer({
       if (asking.mode === 'aqi' && asking.atMs === undefined)
         aqiMemory.set(entry.id, { at: Date.now(), readings: usable });
       state.coverage = coverage;
-      setRetry(entry, coverage?.retryAt);
+      setRetry(entry, coverage?.retryAt, coverage?.failureStatus === 429);
       // A partial answer with a next pass may yet find a station nearer the
       // point: the model waits for it, at most STATION_SEARCH_WAIT_MS per view.
       const continuing =
@@ -2074,7 +2083,7 @@ export function createAirQualityLayer({
           Date.now() + backoff,
         );
       }
-      setRetry(entry, retryAt);
+      setRetry(entry, retryAt, state.rateLimited);
       if (!isParked(state))
         console.warn(
           `[Data:AirQuality] Refresh failed (${entry.id}):`,
@@ -2085,7 +2094,7 @@ export function createAirQualityLayer({
       if (isParked(state)) return 'parked';
       // A failure the network gave a time for is a wait, not a failed
       // update; the backoff retries a failure without one.
-      return ownRetry && state.retryAt !== null;
+      return (ownRetry || state.rateLimited) && state.retryAt !== null;
     } finally {
       armRetry();
       armSearchEnd();
@@ -2128,6 +2137,14 @@ export function createAirQualityLayer({
         });
     });
 
+  // Skip automatic acquisition when an hour passes faster than the first
+  // answer allowance. Continue filtering existing readings at the cursor.
+  const skippingHours = () =>
+    _autoManaged &&
+    !liveTime() &&
+    clock.isPlaying?.() &&
+    clock.getRate?.() * FIRST_ANSWER_CAP_MS > HOUR_MS;
+
   /**
    * Ask the given providers in parallel. Resolves on the first answer, or
    * after a few seconds while all are still asking; the others keep loading
@@ -2146,14 +2163,31 @@ export function createAirQualityLayer({
         ]),
       ];
     }
+    const snapshot = stationTime();
+    const { at: hour, key, timely } = snapshot;
+    // A retry or periodic refresh can see the next hour before the clock
+    // announces it. Reconcile the displayed readings before remembering it.
+    const crossed = stationsKey !== null && stationsKey !== key;
+    stationsKey = key;
+    if (crossed) {
+      apply(snapshot);
+      notify();
+    }
+    deferredStations = skippingHours();
+    if (deferredStations || (_autoManaged && !timely)) return true;
     const rect = currentView();
     const requestedView = JSON.stringify(rect);
-    const { at: hour, key } = stationTime();
-    stationsKey = key;
     let waiting = false;
     const jobs = [];
     for (const entry of entries) {
       const state = stateOf(entry);
+      const until = budgetUntil.get(entry.id);
+      if (until !== undefined && until > Date.now()) {
+        state.retryAt = until;
+        waiting = true;
+        continue;
+      }
+      budgetUntil.delete(entry.id);
       const ask = JSON.stringify([
         entry.viewDriven ? rect : null,
         requestFor(),
@@ -2295,11 +2329,14 @@ export function createAirQualityLayer({
     );
   };
 
-  /** Only a change of hour or coverage needs another station request. */
+  /** Fetch a new hour, or catch up with the last one skipped in fast play. */
   const followTime = (event) => {
     const snapshot = stationTime();
     const { key, live, time } = snapshot;
-    if (key !== stationsKey) {
+    if (
+      key !== stationsKey ||
+      (deferredStations && !skippingHours() && snapshot.timely)
+    ) {
       stationsKey = key;
       apply(snapshot, event);
       if (key !== 'none')
@@ -2934,11 +2971,16 @@ export function createAirQualityLayer({
       (entry) =>
         entry.viewDriven &&
         !isParked(stateOf(entry)) &&
+        (budgetUntil.get(entry.id) ?? 0) <= Date.now() &&
         (stateOf(entry).requestedView !== key ||
           stateOf(entry).requestedAt !== stationsAt() ||
           retryDue(stateOf(entry))),
     );
     if (moved.length) {
+      if (skippingHours()) {
+        deferredStations = true;
+        return;
+      }
       for (const entry of moved) {
         const state = stateOf(entry);
         state.request?.abort();
@@ -3169,6 +3211,8 @@ export function createAirQualityLayer({
       }
       _unpromotedRelease = false;
       apply();
+      if (deferredStations)
+        void refresh(asked().filter((entry) => !isParked(stateOf(entry))));
       syncField();
       notify();
     },
