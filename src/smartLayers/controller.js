@@ -730,7 +730,7 @@ export function createSmartLayersController({
     enabled: smartEnabled,
     phase,
     band,
-    timeMode,
+    timeMode: host?.exactReplay ? readTimeMode() : timeMode,
     profile: readProfile(),
     ...(quality.tier() && { tier: quality.tier() }),
     autoActiveIds: [...autoActiveIds],
@@ -2856,7 +2856,9 @@ export function createSmartLayersController({
     ]);
     return planSmartLayers({
       band: nextBandValue,
-      timeMode: nextTimeMode,
+      // A camera settle can arrive before the seek debounce. Plan
+      // against the actual cursor on hosts that retire live work at once.
+      timeMode: host?.exactReplay ? readTimeMode() : nextTimeMode,
       profile: readProfile(),
       tier: quality.tier(),
       transitFeeds,
@@ -2878,13 +2880,7 @@ export function createSmartLayersController({
       registeredIds: offerableLayerIds(rows),
       coolingDownIds: activeCooldownIds(),
       selectionLayerId: selectionLayerId?.(),
-      // A camera settle during the seek debounce can still have the old
-      // time mode. Do not let it readmit a just-released live source.
-      eligible: (id) =>
-        (!host?.exactReplay ||
-          readTimeMode() !== 'replay' ||
-          timeCapable(id)) &&
-        host?.eligible?.(id) !== false,
+      eligible: (id) => host?.eligible?.(id) !== false,
       timeCapable,
       coverageOverrides: host?.coverage ?? null,
       camerasNear: queryCamerasNear(lookAt, {
@@ -3037,7 +3033,18 @@ export function createSmartLayersController({
       !autoActiveIds.has('transit')
     )
       cancelActivity();
-    const allowToast = trigger !== 'start' && trigger !== 'resume';
+    // Returning to live at the same place restores live-only sources.
+    // No second city arrival or Undo is needed for that restoration.
+    const restoringLive =
+      host?.exactReplay &&
+      trigger === 'time' &&
+      currentTimeMode === 'live' &&
+      nextBandValue === prevBand &&
+      !plan.retire.length &&
+      !plan.probe.length &&
+      plan.enable.every((id) => !timeCapable(id));
+    const allowToast =
+      trigger !== 'start' && trigger !== 'resume' && !restoringLive;
     const run = stageRun ?? {
       evalGen,
       trigger,
@@ -3441,17 +3448,19 @@ export function createSmartLayersController({
       lastClockTimeMs = nowMs;
     }
 
-    if (next === timeMode && nextActivity === plannedActivityMode) {
-      // A quick return can cancel the pending plan after live layers
-      // have already gone. Restore them at the next quiet view.
+    if (strictSwitch && next === 'live') {
+      // An explicit return to live needs no scrub debounce. Credit time
+      // already spent over this place, but never admit during a gesture.
       clearTimeTimer();
-      if (
-        strictSwitch &&
-        next === 'live' &&
-        !cameraMoving &&
-        settleTimer == null
-      )
-        scheduleSettle('time', { delayMs: settleDelay() });
+      if (cameraMoving || settleTimer != null) pendingSettledTimeMode = next;
+      else
+        scheduleSettle('time', {
+          delayMs: Math.max(0, settleDelay() - (timers.now() - lastActivityAt)),
+        });
+      return;
+    }
+    if (next === timeMode && nextActivity === plannedActivityMode) {
+      clearTimeTimer();
       return;
     }
     if (!deliberateSeek && pendingTimeMode === next && timeSettleTimer != null)

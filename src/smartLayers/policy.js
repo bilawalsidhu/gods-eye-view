@@ -696,8 +696,12 @@ export function planSmartLayers({
     )
       return 'on';
     if (tier && cityFlow && band === 5 && id === 'traffic') return 'on';
-    if (tier && tier !== 'low' && id === 'local-datacenters' && band === 6)
-      return 'on';
+    // Static sites can remain as landmarks in a recording. Do not
+    // spend slots just released by live activity on a new static layer.
+    if (tier && id === 'local-datacenters') {
+      if (timeMode === 'replay' && LAYER_POLICY[id].roles[band]) return 'keep';
+      if (tier !== 'low' && band === 6) return 'on';
+    }
     return LAYER_POLICY[id]?.roles?.[band];
   };
 

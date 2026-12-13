@@ -9664,3 +9664,58 @@ test('replay during the first motion releases only automatic live defaults befor
     ctrl.destroy();
   }
 });
+
+test('a camera settle during exact replay cannot fill a freed live slot with new static infrastructure', async () => {
+  for (const visible of [false, true]) {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager();
+    const fc = fakeCamera({ ...BOSTON, height: 33_500 });
+    const time = fakeClock();
+    const id = 'local-datacenters';
+    let available = visible;
+    const ctrl = createSmartLayersController({
+      camera: fc.camera,
+      manager: fm.manager,
+      clock: time.clock,
+      timers,
+      displayQuality: { preset: 'high', resolved: 'high' },
+      storage: memoryStorage(),
+      host: {
+        exactReplay: true,
+        eligible: (key) => key === id && available,
+        timeCapable: (key) => key === id,
+      },
+    });
+    await advance(2500);
+    assert.equal(fm.manager.isEnabled(id), visible);
+    available = true;
+    time.setReplay(30 * 60_000);
+    fc.moveTo({ height: 32_500 });
+    await advance(900);
+    assert.equal(fm.manager.isEnabled(id), visible);
+    assert.equal(ctrl.getState().timeMode, 'replay');
+    await advance(2400);
+    assert.equal(fm.manager.isEnabled(id), visible);
+    ctrl.destroy();
+  }
+});
+test('returning to a quiet live city restores automatic roads without a second arrival notice', async () => {
+  const { ctrl, fm, time, advance } = strictLocalView();
+  const transitions = [];
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') transitions.push(e.transition);
+  });
+  await advance(3200);
+  assert.ok(fm.manager.isEnabled('traffic'));
+  time.setReplay(1_800_000);
+  assert.equal(ctrl.getState().timeMode, 'replay');
+  assert.ok(!fm.manager.isEnabled('traffic'));
+  await advance(4000);
+  time.setLive();
+  assert.equal(ctrl.getState().timeMode, 'live');
+  await advance(300);
+  assert.ok(fm.manager.isEnabled('traffic'));
+  await advance(2600);
+  assert.deepEqual(transitions, []);
+  ctrl.destroy();
+});
