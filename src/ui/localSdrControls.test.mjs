@@ -59,13 +59,13 @@ function stubReceiver() {
       this.emit({ connected: false, status: 'idle' });
       return true;
     },
-    holdFm(options) {
-      calls.push(['holdFm', options?.message?.() ?? null]);
+    holdAudio(options) {
+      calls.push(['holdAudio', options?.message?.() ?? null]);
       this.emit({ status: 'held' });
       return true;
     },
-    resumeFm() {
-      calls.push(['resumeFm']);
+    resumeAudio() {
+      calls.push(['resumeAudio']);
       this.emit({ status: 'streaming' });
       return true;
     },
@@ -321,13 +321,13 @@ test('choosing the internet stations on Radio’s row stops local FM, the receiv
   radio.emit({ audioState: 'idle', source: 'local' });
   receiver.emit({ connected: true, status: 'streaming', mode: 'fm' });
   const stops = () =>
-    receiver.calls.filter(([name]) => ['stop', 'holdFm'].includes(name));
+    receiver.calls.filter(([name]) => ['stop', 'holdAudio'].includes(name));
   // Radio turned off (its stream stopped, its source kept): FM plays on.
   radio.emit({ audioState: 'stopped', source: 'local', enabled: false });
   assert.equal(stops().length, 0, 'Radio off does not stop the receiver');
   radio.emit({ audioState: 'idle', source: 'internet' });
   assert.deepEqual(stops(), [
-    ['holdFm', 'Local FM stopped: internet stations chosen'],
+    ['holdAudio', 'Local FM stopped: internet stations chosen'],
   ]);
   assert.equal(receiver.getState().connected, true, 'still connected');
   // Internet radio starting now does not disconnect a held receiver.
@@ -338,34 +338,72 @@ test('choosing the internet stations on Radio’s row stops local FM, the receiv
   assert.equal(receiver.getState().status, 'held');
   radio.emit({ audioState: 'stopped', source: 'internet' }, 'user');
   radio.emit({ audioState: 'stopped', source: 'local' }, 'user');
-  assert.deepEqual(receiver.calls.at(-1), ['resumeFm']);
+  assert.deepEqual(receiver.calls.at(-1), ['resumeAudio']);
   assert.equal(receiver.getState().status, 'streaming');
 });
 
-test('FM setup completing after Internet is selected leaves the station playing', async (t) => {
+test('switching to Internet pauses ATC immediately and switching back resumes it', (t) => {
   const receiver = stubReceiver();
   const radio = stubRadio();
-  const store = stubStore();
-  const ready = Promise.withResolvers();
-  receiver.connect = async () => {
-    receiver.emit({ status: 'connecting' });
-    await ready.promise;
-    receiver.emit({ status: 'streaming', connected: true });
-    return true;
-  };
   const controls = new LocalSdrControls({
     document: stubDocument(),
     receiver,
     radio,
-    store,
   });
   t.after(() => controls.destroy());
   radio.emit({ source: 'local', audioState: 'stopped' }, 'user');
-  const connect = store.act('toggleSdrConnection');
-  radio.emit({ source: 'internet', audioState: 'playing' }, 'user');
-  ready.resolve();
-  await connect;
+  receiver.emit({
+    mode: 'atc',
+    atcChannel: '118.010',
+    connected: true,
+    status: 'streaming',
+  });
+
+  radio.emit({ source: 'internet', audioState: 'stopped' }, 'user');
+  assert.deepEqual(receiver.calls, [
+    ['holdAudio', 'Local ATC paused: internet stations chosen'],
+  ]);
   assert.equal(receiver.getState().status, 'held');
   assert.equal(receiver.getState().connected, true);
-  assert.deepEqual(radio.calls, []);
+  radio.emit({ source: 'internet', audioState: 'playing' });
+  radio.emit({ source: 'local', audioState: 'stopped' }, 'share-link');
+  assert.equal(receiver.getState().status, 'held');
+  assert.equal(receiver.calls.length, 1);
+
+  radio.emit({ source: 'internet', audioState: 'stopped' }, 'user');
+  radio.emit({ source: 'local', audioState: 'stopped' }, 'user');
+  assert.deepEqual(receiver.calls.at(-1), ['resumeAudio']);
+  assert.equal(receiver.getState().status, 'streaming');
+  assert.equal(receiver.getState().atcChannel, '118.010');
 });
+
+for (const mode of ['fm', 'atc']) {
+  test(`${mode.toUpperCase()} setup completing after Internet is selected leaves the station playing`, async (t) => {
+    const receiver = stubReceiver();
+    const radio = stubRadio();
+    const store = stubStore();
+    const ready = Promise.withResolvers();
+    receiver.connect = async () => {
+      receiver.emit({ status: 'connecting' });
+      await ready.promise;
+      receiver.emit({ status: 'streaming', connected: true });
+      return true;
+    };
+    const controls = new LocalSdrControls({
+      document: stubDocument(),
+      receiver,
+      radio,
+      store,
+    });
+    t.after(() => controls.destroy());
+    radio.emit({ source: 'local', audioState: 'stopped' }, 'user');
+    receiver.emit({ mode });
+    const connect = store.act('toggleSdrConnection');
+    radio.emit({ source: 'internet', audioState: 'playing' }, 'user');
+    ready.resolve();
+    await connect;
+    assert.equal(receiver.getState().status, 'held');
+    assert.equal(receiver.getState().connected, true);
+    assert.deepEqual(radio.calls, []);
+  });
+}

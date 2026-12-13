@@ -174,9 +174,7 @@ export class LocalSdrControls {
     if (justStarted) {
       // USB setup can finish after the listener switched back to Internet.
       if (this._radioState?.source === 'internet') {
-        if (state.mode === 'fm') this._holdFm();
-        else if (internetRadioAudioActive(this._radioState))
-          this._stopLocalAudio();
+        this._holdAudio();
       } else {
         this._stopInternetRadio();
       }
@@ -184,32 +182,33 @@ export class LocalSdrControls {
     this._scheduleRender();
   }
 
-  _holdFm() {
-    this.receiver.holdFm?.({
-      message: () => t('Local FM stopped: internet stations chosen'),
+  _holdAudio() {
+    const mode = this._state.mode;
+    this.receiver.holdAudio?.({
+      message: () =>
+        mode === 'atc'
+          ? t('Local ATC paused: internet stations chosen')
+          : t('Local FM stopped: internet stations chosen'),
     });
   }
 
   _onRadioState(state, sourceOrigin) {
     const wasSource = this._radioState?.source;
     this._radioState = state;
-    // Radio switched from the local receiver to the internet stations: the
-    // receiver's FM stops and the device stays connected and tuned (its
-    // ADS-B, feeding Local ADS-B, goes on). Back on the local receiver, the
-    // FM it held plays again only on an explicit source choice.
+    // Pause local audio as soon as the source changes, keeping the USB
+    // receiver tuned. Only an explicit return to Local receiver resumes it.
     if (
       wasSource === 'local' &&
       state?.source === 'internet' &&
-      this._state.mode === 'fm' &&
       this._localAudioActive
     ) {
-      this._holdFm();
+      this._holdAudio();
     } else if (
       sourceOrigin === 'user' &&
       state?.source === 'local' &&
       this._state?.status === 'held'
     ) {
-      this.receiver.resumeFm?.();
+      this.receiver.resumeAudio?.();
     }
     const radioAudioActive = internetRadioAudioActive(state);
     if (radioAudioActive && !this._radioAudioActive && this._localAudioActive) {

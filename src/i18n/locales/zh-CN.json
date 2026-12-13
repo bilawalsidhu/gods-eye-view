@@ -2496,6 +2496,7 @@
   "LOCAL": "本地",
   "Local ADS-B": "本地 ADS-B",
   "Local FM stopped: internet radio started": "本地 FM 已停止：网络电台已开始播放",
+  "Local ATC paused: internet stations chosen": "已选择网络电台，本地空管音频已暂停",
   "Local FM stopped: internet stations chosen": "本地 FM 已停止：已选择网络电台",
   "Local in the News layer: the day’s news from the outlets of the country in view": "新闻图层的“本地”分区：当前视野所在国家的媒体当天的新闻",
   "LOCAL INFO": "本地信息",

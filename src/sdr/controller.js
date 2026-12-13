@@ -1854,15 +1854,14 @@ export class SdrController {
   }
 
   /**
-   * Silence FM and keep the receiver open: the player takes no more audio
-   * until FM resumes (resumeFm, a tune, or FM chosen again). The device stays
-   * connected and tuned. Used when Radio switches to its internet stations.
+   * Silence local audio and keep the receiver connected and tuned. Used
+   * when Radio switches to its internet stations.
    * @param {object} [options]
    * @param {string|Function} [options.message] Status text explaining it.
-   * @returns {boolean} Whether FM was playing and is now held.
+   * @returns {boolean} Whether audio was playing and is now held.
    */
-  holdFm({ message = null } = {}) {
-    if (!this._device || this.state.mode !== 'fm') return false;
+  holdAudio({ message = null } = {}) {
+    if (!this._device || !isAudioMode(this.state.mode)) return false;
     if (this.state.status !== 'streaming') return false;
     this.cancelSeek();
     this._endAudioSession();
@@ -1874,15 +1873,19 @@ export class SdrController {
   }
 
   /**
-   * Play FM again after holdFm, on the frequency it was tuned to.
-   * @returns {boolean} Whether FM was held and now plays.
+   * Resume local audio on the frequency it was tuned to.
+   * @returns {boolean} Whether audio was held and now plays.
    */
-  resumeFm() {
-    if (!this._device || this.state.mode !== 'fm') return false;
+  resumeAudio() {
+    const mode = this.state.mode;
+    if (!this._device || !isAudioMode(mode)) return false;
     if (this.state.status !== 'held') return false;
     this._audioNode?.port.postMessage({ type: 'clear' });
     this._beginAudioSession();
-    this._setState({ status: 'streaming', message: streamingMessage('fm') });
+    this._setState({
+      status: 'streaming',
+      message: streamingMessage(mode, this._atcChannel.label),
+    });
     return true;
   }
 

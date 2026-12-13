@@ -2496,6 +2496,7 @@
   "LOCAL": "ローカル",
   "Local ADS-B": "ローカルADS-B",
   "Local FM stopped: internet radio started": "ローカルFMを停止しました：インターネットラジオを開始しました",
+  "Local ATC paused: internet stations chosen": "インターネット局を選んだためローカル航空管制の音声を一時停止しました",
   "Local FM stopped: internet stations chosen": "ローカルFMを停止しました：インターネット局を選択しました",
   "Local in the News layer: the day’s news from the outlets of the country in view": "ニュースレイヤーのローカル：表示中の国のメディアによる今日のニュース",
   "LOCAL INFO": "ローカル情報",

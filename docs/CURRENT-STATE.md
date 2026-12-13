@@ -11709,9 +11709,10 @@ CONNECT in desktop Chrome or Edge on localhost or HTTPS. The HackRF One
 receive adapter (`src/sdr/hackrfOne.js`) converts signed IQ bytes to the
 unsigned IQ format used by the shared worker. Demodulation and Mode S decoding
 run in that worker. FM and ATC audio play through the same audio worklet.
-Starting local FM or ATC stops internet-radio playback, and starting internet
-radio stops local SDR audio. ADS-B
-reception does not interrupt internet radio.
+Starting local FM or ATC stops internet-radio playback. Selecting Internet
+stations pauses local FM or ATC while the receiver stays connected and tuned.
+Explicitly selecting Local receiver again resumes that audio. ADS-B reception
+does not interrupt internet radio.
 
 - **Receiver.** Each page load starts with RTL-SDR selected. The selector is
   locked while connecting, receiving or switching modes. On HackRF One, a

@@ -204,7 +204,7 @@ test('holding FM silences it and keeps the receiver connected and tuned; resumin
   const pending = controller.tuneFm(100_700_000);
   await tuning.promise;
   assert.equal(
-    controller.holdFm({
+    controller.holdAudio({
       message: 'Local FM stopped: internet stations chosen',
     }),
     true,
@@ -223,21 +223,48 @@ test('holding FM silences it and keeps the receiver connected and tuned; resumin
   assert.equal(state.message, 'Local FM stopped: internet stations chosen');
   assert.equal(sessions().at(-1).enabled, false, 'the player takes no audio');
   assert.ok(!events.includes('device:close'));
-  assert.equal(controller.holdFm(), false, 'held once');
+  assert.equal(controller.holdAudio(), false, 'held once');
 
-  assert.equal(controller.resumeFm(), true);
+  assert.equal(controller.resumeAudio(), true);
   state = controller.getState();
   assert.equal(state.status, 'streaming');
   assert.equal(state.connected, true);
   assert.equal(sessions().at(-1).enabled, true, 'audio plays again');
   assert.ok(sessions().length > before);
-  assert.equal(controller.resumeFm(), false, 'nothing to resume');
+  assert.equal(controller.resumeAudio(), false, 'nothing to resume');
 
   // A tune while held plays again too.
-  controller.holdFm();
+  controller.holdAudio();
   assert.equal(await controller.tuneFm(101_100_000, { quiet: true }), true);
   assert.equal(controller.getState().status, 'streaming');
   assert.equal(sessions().at(-1).enabled, true);
+
+  assert.equal(await controller.tuneAtcChannel('118.010'), true);
+  const atcSession = sessions().at(-1).sessionId;
+  const usbEvents = events.slice();
+  assert.equal(controller.holdAudio(), true);
+  assert.equal(controller.getState().status, 'held');
+  assert.equal(sessions().at(-1).enabled, false);
+  const deliverAtc = () =>
+    controller._handleWorkerMessage({
+      type: 'atc',
+      tune: controller._fmTune,
+      samples: Float32Array.of(0.3),
+    });
+  const sentAudio = () => posted.filter(({ type }) => type === 'samples');
+  const beforeHold = sentAudio().length;
+  deliverAtc();
+  assert.equal(sentAudio().length, beforeHold, 'held ATC sends no PCM');
+
+  assert.equal(controller.resumeAudio(), true);
+  assert.equal(controller.getState().status, 'streaming');
+  assert.equal(controller.getState().atcChannel, '118.010');
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
+  assert.equal(controller.getState().message, 'Receiving ATC on 118.010');
+  assert.deepEqual(events, usbEvents, 'hold and resume send no tuning writes');
+  deliverAtc();
+  assert.equal(sentAudio().length, beforeHold + 1);
+  assert.ok(sentAudio().at(-1).sessionId > atcSession);
 });
 
 test('ADS-B opens at manual 28.0 dB and gain changes apply live without reconnecting', async (t) => {
