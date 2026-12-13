@@ -1542,14 +1542,15 @@ export function createSmartLayersController({
     const { maxAuto } = layerLimits(activeProfile, quality.tier());
     const maxHeavyAuto =
       MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
+    const costs = activityCosts();
     const activeHeavyIds = new Set();
     for (const activeId of autoActiveIds) {
-      if (activeId !== 'cctv' && costMbOf(activeId) > LIGHT_FLOOR_MB) {
+      if (activeId !== 'cctv' && costMbOf(activeId, costs) > LIGHT_FLOOR_MB) {
         activeHeavyIds.add(activeId);
       }
     }
     for (const rec of inFlightDisables) {
-      if (rec.id !== 'cctv' && costMbOf(rec.id) > LIGHT_FLOOR_MB) {
+      if (rec.id !== 'cctv' && costMbOf(rec.id, costs) > LIGHT_FLOOR_MB) {
         activeHeavyIds.add(rec.id);
       }
     }
@@ -2069,12 +2070,15 @@ export function createSmartLayersController({
       const budgetMb =
         SESSION_BUDGET_MB[activeProfile] ?? SESSION_BUDGET_MB.desktop;
       let availableSlots = Math.max(0, maxAuto - autoActiveIds.size);
+      const costs = activityCosts();
       const activeHeavyIds = new Set();
       for (const activeId of autoActiveIds) {
-        if (costMbOf(activeId) > LIGHT_FLOOR_MB) activeHeavyIds.add(activeId);
+        if (costMbOf(activeId, costs) > LIGHT_FLOOR_MB)
+          activeHeavyIds.add(activeId);
       }
       for (const rec of inFlightDisables) {
-        if (costMbOf(rec.id) > LIGHT_FLOOR_MB) activeHeavyIds.add(rec.id);
+        if (costMbOf(rec.id, costs) > LIGHT_FLOOR_MB)
+          activeHeavyIds.add(rec.id);
       }
       let availableHeavySlots =
         maxHeavyAuto === Infinity
@@ -2086,7 +2090,7 @@ export function createSmartLayersController({
           ...pendingHydrationEpochs.keys(),
         ]);
         let sum = 0;
-        for (const chargedId of charged) sum += costMbOf(chargedId);
+        for (const chargedId of charged) sum += costMbOf(chargedId, costs);
         return sum;
       };
 
@@ -2191,7 +2195,7 @@ export function createSmartLayersController({
         if (availableSlots <= 0) break;
         if (sessionLockedOff.has(id) || sessionLockedOn.has(id)) continue;
         if (autoActiveIds.has(id) || isLayerEnabledOrEnabling(id)) continue;
-        const cost = costMbOf(id);
+        const cost = costMbOf(id, costs);
         const isHeavy = cost > LIGHT_FLOOR_MB;
         const warm = hydratedIds.has(id);
         if (isHeavy && availableHeavySlots <= 0) continue;
@@ -2448,15 +2452,24 @@ export function createSmartLayersController({
   const transitModule = () => manager?.layers?.get?.('transit')?.module;
   const activityMode = () => transitModule()?.activityMode?.();
   let plannedActivityMode = activityMode();
-  const activityView = () =>
+  const activityCosts = () =>
     typeof transitModule()?.prepareActivity === 'function'
       ? {
           heightM: readHeightM(),
-          bounds: camera?.viewRectangle?.(),
           mode: activityMode(),
-          ...transitModule()?.activityCoverage?.(),
+          ...transitModule()?.activityCoverage?.(
+            mobileVolumeCapFor(
+              'transit',
+              quality.tier() === 'low' ? 'constrained' : readProfile(),
+            ),
+          ),
         }
       : undefined;
+  const activityView = () => {
+    const view = activityCosts();
+    if (view) view.bounds = camera?.viewRectangle?.();
+    return view;
+  };
 
   function cancelActivity() {
     timers.clearTimeout(activityTimer);

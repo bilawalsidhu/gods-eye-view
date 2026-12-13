@@ -1191,3 +1191,39 @@ test('a constrained descent is what it was before Cameras and Data Centers moved
   assert.ok(steps[4].owned.has('weather-radar'));
   assert.equal(steps[5].owned.has('weather-radar'), false);
 });
+
+test('the memory budget includes live placement only at detail scale', () => {
+  const detail = { heightM: 30_000, mode: 'live', placementMb: 34 };
+  assert.equal(costMbOf('transit'), 3);
+  assert.equal(costMbOf('transit', detail), 37);
+  assert.equal(costMbOf('transit', { ...detail, placementMb: 6 }), 9);
+  assert.equal(costMbOf('transit', { ...detail, heightM: 300_000 }), 3);
+  assert.equal(costMbOf('transit', { ...detail, mode: 'replay' }), 3);
+  assert.equal(
+    costMbOf('transit', { ...detail, heightM: 80_000, overview: true }),
+    3,
+  );
+  const run = (transitActivity) =>
+    planSmartLayers({
+      band: 5,
+      tier: 'high',
+      profile: 'desktop',
+      timeMode: 'live',
+      lookAt: { lat: 42.36, lon: -71.06 },
+      registeredIds: ['transit'],
+      hydratedIds: [
+        'gnss-integrity',
+        'rocket-launches',
+        'local-datacenters',
+        'military-installations',
+        'local-dams',
+      ],
+      transitActivity,
+    });
+  assert.equal(
+    run(detail).skipped.find((item) => item.id === 'transit')?.reason,
+    'budget',
+  );
+  assert.deepEqual(run({ ...detail, placementMb: 0 }).enable, ['transit']);
+  assert.deepEqual(run({ ...detail, heightM: 300_000 }).enable, ['transit']);
+});

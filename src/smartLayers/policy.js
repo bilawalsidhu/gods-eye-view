@@ -418,8 +418,25 @@ export function priorityFor(band, tier) {
   return (tier && LOCAL_FIRST[band]) || PRIORITY[band];
 }
 
-/** Measured cold heap cost in MB for a layer id. */
-export function costMbOf(layerId) {
+function usesTransitOverview(area, isOn = false) {
+  return (
+    area.heightM >=
+    ((area.overview ?? isOn) ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M)
+  );
+}
+
+/** Cold heap cost plus the host's optional detail placement buffers.
+ * Summaries and recorded counts never allocate live motion samples. */
+export function costMbOf(layerId, transitActivity) {
+  if (
+    layerId === 'transit' &&
+    transitActivity?.mode === 'live' &&
+    Number.isFinite(transitActivity.placementMb) &&
+    transitActivity.placementMb > 0 &&
+    (transitActivity.detailFeedIds?.size ||
+      !usesTransitOverview(transitActivity))
+  )
+    return LAYER_COST_MB.transit + transitActivity.placementMb;
   return Object.hasOwn(LAYER_COST_MB, layerId)
     ? LAYER_COST_MB[layerId]
     : UNKNOWN_LAYER_COST_MB;
@@ -500,7 +517,7 @@ function toSet(value) {
  * @param {boolean} [input.autoBikes] The module offers a single-system availability view.
  * @param {boolean} [input.measuredAir] A keyless, viewport-driven station source is available.
  * @param {boolean} [input.cityFlow] The road source can supply coarse live flow for this view.
- * @param {{heightM: number, bounds?: object, mode?: string, overview?: boolean, detailFeedIds?: Set<string>}} [input.transitActivity] Present only for a source serving compact transit viewports.
+ * @param {{heightM: number, bounds?: object, mode?: string, overview?: boolean, detailFeedIds?: Set<string>, placementMb?: number}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed (no layer has a long dwell today).
@@ -559,7 +576,7 @@ export function planSmartLayers({
   const { maxAuto } = layerLimits(profile, tier);
   const maxHeavyAuto = MAX_HEAVY_AUTO[profile] ?? MAX_HEAVY_AUTO.desktop;
   let spentMb = 0;
-  for (const id of hydrated) spentMb += costMbOf(id);
+  for (const id of hydrated) spentMb += costMbOf(id, transitActivity);
 
   // Reserve cap slots upfront for currently selected/followed automatic layers
   // so they cannot be retired without pushing the live count over `maxAuto`.
@@ -568,7 +585,8 @@ export function planSmartLayers({
   for (const id of auto) {
     if (protectedIds.has(id)) {
       protectedAuto.add(id);
-      if (costMbOf(id) > LIGHT_FLOOR_MB) protectedHeavyCount += 1;
+      if (costMbOf(id, transitActivity) > LIGHT_FLOOR_MB)
+        protectedHeavyCount += 1;
     }
   }
 
@@ -589,11 +607,7 @@ export function planSmartLayers({
       const mode = transitActivity.mode ?? timeMode;
       if (mode === 'unavailable' || (mode === 'replay' && !timeCapable(id)))
         return false;
-      const overview =
-        transitActivity.heightM >=
-        ((transitActivity.overview ?? isOn)
-          ? ACTIVITY_EXIT_HEIGHT_M
-          : ACTIVITY_ENTER_HEIGHT_M);
+      const overview = usesTransitOverview(transitActivity, isOn);
       if ((mode === 'replay' || overview) && !coverageOverrides?.transit) {
         return Boolean(
           transitActivityArea(lookAt, transitActivity.heightM, {
@@ -667,7 +681,7 @@ export function planSmartLayers({
       ) {
         continue;
       }
-      const otherCost = costMbOf(otherId);
+      const otherCost = costMbOf(otherId, transitActivity);
       const bumpedHeavy = fillsHeavyCap && otherCost > LIGHT_FLOOR_MB;
       if (!canKeepOwned(otherId) || bumpedHeavy) {
         ids.push(otherId);
@@ -707,7 +721,7 @@ export function planSmartLayers({
         skipped.push({ id, reason: 'coverage' });
         continue;
       }
-      const isHeavy = policy.costMb > LIGHT_FLOOR_MB;
+      const isHeavy = costMbOf(id, transitActivity) > LIGHT_FLOOR_MB;
       if (!isProtected && ownedCount >= maxAuto) {
         skipped.push({ id, reason: 'cap' });
         continue;
@@ -772,7 +786,7 @@ export function planSmartLayers({
     }
 
     const warm = hydrated.has(id);
-    const cost = policy.costMb;
+    const cost = costMbOf(id, transitActivity);
     const isHeavy = cost > LIGHT_FLOOR_MB;
     if (isHeavy && ownedHeavyCount >= maxHeavyAuto) {
       skipped.push({ id, reason: 'cap' });

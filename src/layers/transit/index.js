@@ -12,7 +12,7 @@ import { createLifecycle } from './lifecycle.js';
 import { createTesting } from './testing.js';
 import { createTransitCockpitSubject } from './cockpitSubject.js';
 import { createControls } from './controls.js';
-import { TRANSIT_POLL_MS } from './policy.js';
+import { MAX_VEHICLES_TOTAL, TRANSIT_POLL_MS } from './policy.js';
 
 /**
  * Construct one Transit layer with its own scene state and supplied services.
@@ -123,10 +123,21 @@ export function createTransitLayer({
     layer.refineActivity = parts.activity.refine;
     layer.presentingActivity = parts.activity.presenting;
     layer.activityMode = parts.activity.mode;
-    layer.activityCoverage = () => ({
-      overview: parts.activity.active || parts.activity.presenting(),
-      detailFeedIds: new Set(state._activeFeeds.keys()),
-    });
+    layer.activityCoverage = (cap = state._volumeCap) => {
+      const bytes = source.placementBytesPerVehicle;
+      const count = Math.min(
+        cap?.maxVehicles ?? MAX_VEHICLES_TOTAL,
+        MAX_VEHICLES_TOTAL,
+      );
+      return {
+        overview: parts.activity.active || parts.activity.presenting(),
+        detailFeedIds: new Set(state._activeFeeds.keys()),
+        placementMb:
+          Number.isFinite(bytes) && bytes > 0
+            ? Math.ceil((count * bytes) / 1_000_000)
+            : 0,
+      };
+    };
     layer.setActivityTier = parts.activity.setTier;
     layer.setAutoManaged = (value, options) =>
       parts.activity.managed(value, options?.promote);
