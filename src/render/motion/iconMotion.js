@@ -62,8 +62,12 @@ function arcOmega(segment) {
  */
 export class MotionClock {
   constructor(t = 0) {
-    /** Epoch ms on the set's motion clock. */
-    this.t = t;
+    /**
+     * Epoch ms on the set's motion clock: always a number (0 when made
+     * with none, NaN for a time that is not one).
+     * One other value written here makes every clock hold its time boxed.
+     */
+    this.t = +t;
   }
 }
 
@@ -85,7 +89,9 @@ const positionClock = new MotionClock();
  * @returns {{x: number, y: number, z: number}}
  */
 export function motionPosition(segment, pos, t, result) {
-  positionClock.t = t;
+  // Always a number: one other value written to a clock's time makes every
+  // clock hold its time boxed (V8 widens the field for the shape).
+  positionClock.t = +t;
   return motionPositionAt(segment, pos, positionClock, result);
 }
 
