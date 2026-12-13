@@ -45,10 +45,6 @@ import { matchesFlightFilter } from './categories.js';
 import { isSimulated } from './recordPolicy.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 
-// Public passenger-airline designators, major scheduled carriers from every
-// region. Cargo and charter operators stay out; a mixed carrier's freighter
-// flights cannot be told apart by callsign. A generic flight callsign or a
-// negative match in the military registry is not civilian identification.
 /**
  * An aircraft's detection object, kept across passes. Made with every field
  * a pass writes on it, in the order it writes them, then detection's own
@@ -99,6 +95,10 @@ class DetectableFlight {
   }
 }
 
+// Public passenger-airline designators, major scheduled carriers from every
+// region. Cargo and charter operators stay out; a mixed carrier's freighter
+// flights cannot be told apart by callsign. A generic flight callsign or a
+// negative match in the military registry is not civilian identification.
 const PASSENGER_AIRLINE_FILTER = Object.freeze({
   airlines: Object.freeze(
     (

@@ -31,8 +31,6 @@ import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 
-// ingestion.js is a portable export (package.json) and writes English labels
-// into state; translate the known ones here, pass anything else through.
 /**
  * A vessel's detection object, kept across passes. Made with every field a
  * pass writes on it, in the order it writes them, then detection's own
@@ -62,8 +60,10 @@ class DetectableVessel {
     this.flag = undefined;
     this.country = undefined;
     this.name = undefined;
-    this.lat = undefined;
-    this.lon = undefined;
+    // Numbers from the first: a field made undefined boxes every number
+    // later written into it.
+    this.lat = Number.NaN;
+    this.lon = Number.NaN;
     this.headingDeg = Number.NaN;
     this.id = undefined;
     this._labelType = undefined;
@@ -74,6 +74,8 @@ class DetectableVessel {
   }
 }
 
+// ingestion.js is a portable export (package.json) and writes English labels
+// into state; translate the known ones here, pass anything else through.
 const FEED_STATE_LABEL_KEYS = Object.freeze({
   'refreshing...': msg('refreshing...'),
   'loading...': msg('loading...'),
