@@ -376,6 +376,35 @@ export const ICELAND_ANCHORS = [
   { lat: 63.9331, lon: -20.9971 }, // Selfoss
 ];
 
+/**
+ * Luxembourg motorway cameras from CITA, the traffic information centre of the
+ * Administration des ponts et chaussées: one keyless KML list of camera points
+ * (94 cameras on A1, A3, A4, A6, A7 and A13, verified 2026-12-13). Frames are
+ * JPEG stills on the same host, rewritten about once a minute. The camera list
+ * is published on data.public.lu under CC0, and CITA's FAQ says its webcam
+ * information "is available without restrictions and can be easily integrated
+ * on intranet or internet sites".
+ */
+export const LUXEMBOURG_CAMERAS_URL = 'https://www.cita.lu/kml/cameras.kml';
+/** The only directory Luxembourg camera frames may come from. */
+export const LUXEMBOURG_IMAGE_ORIGIN =
+  'https://www.cita.lu/info_trafic/cameras/images/';
+/** Byte ceiling for the Luxembourg catalog read (~67 KB observed 2026-12-13). */
+export const LUXEMBOURG_MAX_CATALOG_BYTES = 1024 * 1024;
+/** Ground-elevation prior in metres: the list carries none, and the
+ * motorways run on the plateau at roughly 250 to 400 m. The client's ground
+ * snap corrects this on 3D-tile stacks. */
+export const LUXEMBOURG_GROUND_ELEVATION_M = 300;
+/** Above the ~94 cameras listed, so a default install keeps them all. */
+export const DEFAULT_LUXEMBOURG_MAX_SOURCES = 150;
+/** Prioritization anchors for a lowered cap: the capital and the two other
+ * motorway hubs. */
+export const LUXEMBOURG_ANCHORS = [
+  { lat: 49.6116, lon: 6.1319 }, // Luxembourg City
+  { lat: 49.4958, lon: 5.9806 }, // Esch-sur-Alzette
+  { lat: 49.8472, lon: 6.1042 }, // Ettelbruck
+];
+
 /** Hong Kong Transport Department traffic snapshot cameras: keyless English
  * locations XML on DATA.GOV.HK; frames are stills on the TD CCTV host. */
 export const DEFAULT_HK_CAMERAS_URL =

@@ -9,6 +9,7 @@ import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadLuxembourgSources } from './luxembourg.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadTaiwanSources } from './taiwan.js';
@@ -127,6 +128,11 @@ const LIVE_PACKS = [
     name: 'iceland',
     enabled: () => envEnabled('CCTV_ICELAND_ENABLED'),
     load: loadIcelandSourcesFromOpenData,
+  },
+  {
+    name: 'luxembourg',
+    enabled: () => envEnabled('CCTV_LUXEMBOURG_ENABLED'),
+    load: loadLuxembourgSources,
   },
   {
     name: 'hk',
