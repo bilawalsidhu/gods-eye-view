@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { notifyLocaleChange, setLocale } from '../i18n/index.js';
 import { installDirectionsTool } from './directionsTool.js';
 
 function fakeLayer() {
@@ -115,4 +116,19 @@ test('without a Directions layer nothing is installed', () => {
     connect: () => assert.fail('nothing to connect'),
   });
   assert.equal(tool, null);
+});
+
+test('the card is worded again when the language changes', async (t) => {
+  const layer = fakeLayer();
+  layer.snapshot.enabled = true;
+  layer.snapshot.armed = 'a';
+  const f = fixture(layer);
+  t.after(async () => {
+    f.tool.destroy();
+    await setLocale('en');
+  });
+  assert.equal(f.published.at(-1).ends[0].action.label, 'CLICK THE GLOBE');
+  await setLocale('fr');
+  notifyLocaleChange();
+  assert.notEqual(f.published.at(-1).ends[0].action.label, 'CLICK THE GLOBE');
 });

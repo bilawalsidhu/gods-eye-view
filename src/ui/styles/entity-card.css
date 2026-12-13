@@ -7787,6 +7787,8 @@ button.airport-link:focus-visible {
 .directions-card__steps {
   display: grid;
   gap: 0.1rem;
+  max-height: 12rem;
+  overflow-y: auto;
   margin: 0;
   padding-inline-start: 1.2rem;
   color: rgba(199, 214, 222, 0.8);

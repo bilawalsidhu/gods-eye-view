@@ -4,6 +4,7 @@
  * the card is presented from the layer's snapshot on every change it reports,
  * and its buttons come back here as the layer's params.
  */
+import { onLocaleChange } from '../i18n/index.js';
 import { directionsCardView } from '../ui/directionsCard.js';
 
 const DIRECTIONS_ID = 'directions';
@@ -27,6 +28,7 @@ export function installDirectionsTool({
   if (typeof layer?.subscribe !== 'function') return null;
   const present = () => publish(directionsCardView(layer.getSnapshot()));
   const stop = layer.subscribe(present);
+  const stopLocale = onLocaleChange(present);
   presentation?.setRowHidden?.(DIRECTIONS_ID, true);
   const disconnect = connect({
     async toggleDirections() {
@@ -44,6 +46,7 @@ export function installDirectionsTool({
   return {
     destroy() {
       stop();
+      stopLocale();
       disconnect();
       publish(undefined);
       presentation?.setRowHidden?.(DIRECTIONS_ID, false);
