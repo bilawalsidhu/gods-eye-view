@@ -544,84 +544,152 @@ function edgesIntersect(a, b, c, d) {
   );
 }
 
-function ringEdges(ring) {
-  const edges = [];
-  for (let i = 1; i < ring.length; i++) {
-    const a = ring[i - 1];
-    const b = ring[i];
-    const minX = a[0] < b[0] ? a[0] : b[0];
-    const maxX = a[0] > b[0] ? a[0] : b[0];
-    const minY = a[1] < b[1] ? a[1] : b[1];
-    const maxY = a[1] > b[1] ? a[1] : b[1];
-    edges.push({ i, a, b, minX, maxX, minY, maxY });
+/** Hard cap on pairwise edge intersection tests per polygon before failing closed. */
+const MAX_TOPOLOGY_EDGE_CHECKS = 250_000;
+const BVH_LEAF_SIZE = 8;
+
+/** Partition `order[lo..hi]` around `k` using `keys[order[i]]` (in-place Quickselect). */
+function selectMid(order, keys, lo, hi, k) {
+  let left = lo;
+  let right = hi;
+  while (left < right) {
+    const mid = (left + right) >> 1;
+    const pivot = keys[order[mid]];
+    let i = left;
+    let j = right;
+    while (i <= j) {
+      while (keys[order[i]] < pivot) i++;
+      while (keys[order[j]] > pivot) j--;
+      if (i <= j) {
+        const tmp = order[i];
+        order[i] = order[j];
+        order[j] = tmp;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) right = j;
+    else if (k >= i) left = i;
+    else break;
   }
-  edges.sort((u, v) => u.minX - v.minX);
-  return edges;
 }
 
-function ringSelfIntersects(ring) {
-  const last = ring.length - 1;
-  if (last < 3) return false;
-  const edges = ringEdges(ring);
-  const active = [];
-  for (let k = 0; k < edges.length; k++) {
-    const cur = edges[k];
-    let write = 0;
-    for (let m = 0; m < active.length; m++) {
-      const other = active[m];
-      if (other.maxX < cur.minX) continue;
-      active[write++] = other;
-      if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
-      const diff = Math.abs(cur.i - other.i);
-      if (diff <= 1) continue;
+/** Check all boundaries of one polygon together, including its holes, via a 2D BVH. */
+function polygonRingsIntersect(rings) {
+  const edges = [];
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    const last = ring.length - 1;
+    for (let i = 1; i <= last; i++) {
+      const a = ring[i - 1];
+      const b = ring[i];
+      const minX = a[0] < b[0] ? a[0] : b[0];
+      const maxX = a[0] > b[0] ? a[0] : b[0];
+      const minY = a[1] < b[1] ? a[1] : b[1];
+      const maxY = a[1] > b[1] ? a[1] : b[1];
+      edges.push({ r, i, last, a, b, minX, maxX, minY, maxY });
+    }
+  }
+  const n = edges.length;
+  if (n < 2) return false;
+  const order = new Int32Array(n);
+  const midX = new Float64Array(n);
+  const midY = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    order[i] = i;
+    midX[i] = (edges[i].minX + edges[i].maxX) * 0.5;
+    midY[i] = (edges[i].minY + edges[i].maxY) * 0.5;
+  }
+
+  const maxNodes = Math.max(1, 2 * n);
+  const nodeMinX = new Float64Array(maxNodes);
+  const nodeMaxX = new Float64Array(maxNodes);
+  const nodeMinY = new Float64Array(maxNodes);
+  const nodeMaxY = new Float64Array(maxNodes);
+  const nodeLeft = new Int32Array(maxNodes);
+  const nodeRight = new Int32Array(maxNodes);
+  let nodeCount = 0;
+
+  function build(start, end) {
+    const id = nodeCount++;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let cMinX = Infinity;
+    let cMaxX = -Infinity;
+    let cMinY = Infinity;
+    let cMaxY = -Infinity;
+    for (let p = start; p < end; p++) {
+      const idx = order[p];
+      const e = edges[idx];
+      if (e.minX < minX) minX = e.minX;
+      if (e.maxX > maxX) maxX = e.maxX;
+      if (e.minY < minY) minY = e.minY;
+      if (e.maxY > maxY) maxY = e.maxY;
+      const cx = midX[idx];
+      const cy = midY[idx];
+      if (cx < cMinX) cMinX = cx;
+      if (cx > cMaxX) cMaxX = cx;
+      if (cy < cMinY) cMinY = cy;
+      if (cy > cMaxY) cMaxY = cy;
+    }
+    nodeMinX[id] = minX;
+    nodeMaxX[id] = maxX;
+    nodeMinY[id] = minY;
+    nodeMaxY[id] = maxY;
+    if (end - start <= BVH_LEAF_SIZE) {
+      nodeLeft[id] = ~start;
+      nodeRight[id] = end;
+      return id;
+    }
+    const mid = (start + end) >> 1;
+    const keys = cMaxX - cMinX >= cMaxY - cMinY ? midX : midY;
+    selectMid(order, keys, start, end - 1, mid);
+    nodeLeft[id] = build(start, mid);
+    nodeRight[id] = build(mid, end);
+    return id;
+  }
+
+  build(0, n);
+  const stack = new Int32Array(64);
+  let checks = 0;
+  for (let k = 0; k < n; k++) {
+    const edge = edges[k];
+    const eMinX = edge.minX;
+    const eMaxX = edge.maxX;
+    const eMinY = edge.minY;
+    const eMaxY = edge.maxY;
+    let sp = 0;
+    stack[sp++] = 0;
+    while (sp > 0) {
+      const id = stack[--sp];
       if (
-        (cur.i === 1 && other.i === last) ||
-        (other.i === 1 && cur.i === last)
+        nodeMaxX[id] < eMinX ||
+        nodeMinX[id] > eMaxX ||
+        nodeMaxY[id] < eMinY ||
+        nodeMinY[id] > eMaxY
       )
         continue;
-      if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
-    }
-    active.length = write;
-    active.push(cur);
-  }
-  return false;
-}
-
-function ringsIntersect(a, b) {
-  const ea = ringEdges(a);
-  const eb = ringEdges(b);
-  if (!ea.length || !eb.length) return false;
-  const activeA = [];
-  const activeB = [];
-  let ia = 0;
-  let ib = 0;
-  while (ia < ea.length || ib < eb.length) {
-    const takeA =
-      ib >= eb.length || (ia < ea.length && ea[ia].minX <= eb[ib].minX);
-    if (takeA) {
-      const cur = ea[ia++];
-      let write = 0;
-      for (let m = 0; m < activeB.length; m++) {
-        const other = activeB[m];
-        if (other.maxX < cur.minX) continue;
-        activeB[write++] = other;
-        if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
-        if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
+      const left = nodeLeft[id];
+      if (left < 0) {
+        const start = ~left;
+        const end = nodeRight[id];
+        for (let p = start; p < end; p++) {
+          const otherIdx = order[p];
+          if (otherIdx <= k) continue;
+          const other = edges[otherIdx];
+          if (edge.r === other.r) {
+            const apart = Math.abs(edge.i - other.i);
+            if (apart === 1 || apart === edge.last - 1) continue;
+          }
+          if (++checks > MAX_TOPOLOGY_EDGE_CHECKS) return true;
+          if (edgesIntersect(edge.a, edge.b, other.a, other.b)) return true;
+        }
+      } else {
+        stack[sp++] = left;
+        stack[sp++] = nodeRight[id];
       }
-      activeB.length = write;
-      activeA.push(cur);
-    } else {
-      const cur = eb[ib++];
-      let write = 0;
-      for (let m = 0; m < activeA.length; m++) {
-        const other = activeA[m];
-        if (other.maxX < cur.minX) continue;
-        activeA[write++] = other;
-        if (other.maxY < cur.minY || other.minY > cur.maxY) continue;
-        if (edgesIntersect(cur.a, cur.b, other.a, other.b)) return true;
-      }
-      activeA.length = write;
-      activeB.push(cur);
     }
   }
   return false;
@@ -632,22 +700,20 @@ function ringsIntersect(a, b) {
  * Touching generated boundaries are conservatively unsupported here.
  */
 function simplifiedTopologyFits(polygons) {
-  for (const [outer, ...holes] of polygons) {
-    for (const ring of [outer, ...holes]) {
-      if (ringAreaM2(ring) === 0) return false;
-      if (ringSelfIntersects(ring)) return false;
-    }
+  for (const rings of polygons) {
+    if (
+      rings.some((ring) => ringAreaM2(ring) === 0) ||
+      polygonRingsIntersect(rings)
+    )
+      return false;
+    const [outer, ...holes] = rings;
     for (let i = 0; i < holes.length; i++) {
       const hole = holes[i];
-      if (
-        !hole.every(([lon, lat]) => pointInRing(outer, lat, lon)) ||
-        ringsIntersect(outer, hole)
-      )
-        return false;
+      // Disjoint simple boundaries cannot cross from inside to outside.
+      if (!pointInRing(outer, hole[0][1], hole[0][0])) return false;
       for (let j = 0; j < i; j++) {
         const other = holes[j];
         if (
-          ringsIntersect(hole, other) ||
           pointInRing(other, hole[0][1], hole[0][0]) ||
           pointInRing(hole, other[0][1], other[0][0])
         )
