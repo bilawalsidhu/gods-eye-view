@@ -5118,5 +5118,12 @@
   "up now": "正在過境",
   "{count} · last {when}": "{count} · 上次 {when}",
   "{count} · next {when}": "{count} · 下次 {when}",
-  "Back to the run": "返回運行"
+  "Back to the run": "返回運行",
+  "Start": "起點",
+  "Click the globe to place the start · OSM routing": "點擊地球放置起點 · OSM 路線規劃",
+  "Click the globe to place the destination · OSM routing": "點擊地球放置終點 · OSM 路線規劃",
+  "CLICK THE GLOBE": "點擊地球",
+  "MOVE": "移動",
+  "Travel mode": "出行方式",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）"
 }

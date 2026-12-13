@@ -5783,5 +5783,12 @@
   "up now": "فوقنا الآن",
   "{count} · last {when}": "{count} · الأخير {when}",
   "{count} · next {when}": "{count} · التالي {when}",
-  "Back to the run": "العودة إلى التشغيل"
+  "Back to the run": "العودة إلى التشغيل",
+  "Start": "نقطة البداية",
+  "Click the globe to place the start · OSM routing": "انقر على الكرة الأرضية لوضع نقطة البداية · توجيه OSM",
+  "Click the globe to place the destination · OSM routing": "انقر على الكرة الأرضية لوضع الوجهة · توجيه OSM",
+  "CLICK THE GLOBE": "انقر على الكرة",
+  "MOVE": "نقل",
+  "Travel mode": "وسيلة التنقل",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
 }

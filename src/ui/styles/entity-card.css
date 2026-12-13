@@ -7701,3 +7701,117 @@ button.airport-link:focus-visible {
   grid-column: 1 / -1;
   margin: 0 4px;
 }
+
+/* ── Directions: TOOLS ▸ Directions' settings at the top of Inspect ── */
+.directions-card {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+}
+.directions-card > .view-context__label {
+  margin: 0;
+}
+.directions-card__modes {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.directions-card__mode-seg {
+  flex: 0 0 auto;
+}
+.directions-card__swap {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.directions-card__ends {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directions-card__end {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+  min-height: 1.6rem;
+}
+/* The mockup's colours: A in the accent, B in amber. */
+.directions-card__letter {
+  display: inline-grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  color: var(--bg-dark, #0b0f14);
+  background: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+.directions-card__letter[data-letter='b'] {
+  background: #ffb800;
+}
+.directions-card__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.directions-card__end:not(.is-placed) .directions-card__name {
+  color: rgba(199, 214, 222, 0.7);
+}
+.directions-card__end .ui-button--action.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.directions-card__hint,
+.directions-card__status {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04rem;
+  line-height: 1.4;
+}
+.directions-card__status.is-error {
+  color: #ff6b6b;
+}
+.directions-card__summary {
+  margin: 0.1rem 0 0;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+.directions-card__steps {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: rgba(199, 214, 222, 0.8);
+  font-size: 0.72rem;
+}
+.directions-card__step {
+  padding: 0.05rem 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.directions-card__step:hover,
+.directions-card__steps .is-active .directions-card__step {
+  color: var(--accent);
+}
+.directions-card__step.is-note {
+  cursor: default;
+  color: rgba(199, 214, 222, 0.55);
+}
+.directions-card__actions {
+  display: flex;
+  gap: 0.4rem;
+}

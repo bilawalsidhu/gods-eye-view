@@ -5251,5 +5251,12 @@
   "up now": "uppe nu",
   "{count} · last {when}": "{count} · senast {when}",
   "{count} · next {when}": "{count} · nästa {when}",
-  "Back to the run": "Tillbaka till körningen"
+  "Back to the run": "Tillbaka till körningen",
+  "Start": "Start",
+  "Click the globe to place the start · OSM routing": "Klicka på jordgloben för att sätta start · OSM-ruttning",
+  "Click the globe to place the destination · OSM routing": "Klicka på jordgloben för att sätta målet · OSM-ruttning",
+  "CLICK THE GLOBE": "KLICKA PÅ JORDGLOBEN",
+  "MOVE": "FLYTTA",
+  "Travel mode": "Färdsätt",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)"
 }

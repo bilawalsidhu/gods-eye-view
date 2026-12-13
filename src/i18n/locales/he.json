@@ -5384,5 +5384,12 @@
   "up now": "מעלינו כעת",
   "{count} · last {when}": "{count} · האחרון {when}",
   "{count} · next {when}": "{count} · הבא {when}",
-  "Back to the run": "חזרה להרצה"
+  "Back to the run": "חזרה להרצה",
+  "Start": "נקודת מוצא",
+  "Click the globe to place the start · OSM routing": "לחצו על הגלובוס כדי למקם את נקודת המוצא · ניתוב OSM",
+  "Click the globe to place the destination · OSM routing": "לחצו על הגלובוס כדי למקם את היעד · ניתוב OSM",
+  "CLICK THE GLOBE": "לחצו על הגלובוס",
+  "MOVE": "הזזה",
+  "Travel mode": "אמצעי תחבורה",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)"
 }

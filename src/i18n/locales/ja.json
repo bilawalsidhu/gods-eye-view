@@ -5118,5 +5118,12 @@
   "up now": "通過中",
   "{count} · last {when}": "{count} · 前回 {when}",
   "{count} · next {when}": "{count} · 次 {when}",
-  "Back to the run": "実行に戻る"
+  "Back to the run": "実行に戻る",
+  "Start": "出発地",
+  "Click the globe to place the start · OSM routing": "地球儀をクリックして出発地を置きます · OSM ルート検索",
+  "Click the globe to place the destination · OSM routing": "地球儀をクリックして目的地を置きます · OSM ルート検索",
+  "CLICK THE GLOBE": "地球儀をクリック",
+  "MOVE": "移動",
+  "Travel mode": "移動手段",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）"
 }

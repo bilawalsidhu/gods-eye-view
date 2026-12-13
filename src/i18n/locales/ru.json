@@ -5517,5 +5517,12 @@
   "up now": "сейчас над нами",
   "{count} · last {when}": "{count} · последний {when}",
   "{count} · next {when}": "{count} · следующий {when}",
-  "Back to the run": "Назад к запуску"
+  "Back to the run": "Назад к запуску",
+  "Start": "Старт",
+  "Click the globe to place the start · OSM routing": "Щёлкните по глобусу, чтобы поставить старт · маршруты OSM",
+  "Click the globe to place the destination · OSM routing": "Щёлкните по глобусу, чтобы поставить пункт назначения · маршруты OSM",
+  "CLICK THE GLOBE": "ЩЁЛКНИТЕ ПО ГЛОБУСУ",
+  "MOVE": "ПЕРЕНЕСТИ",
+  "Travel mode": "Способ передвижения",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)"
 }

@@ -794,6 +794,21 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   padding-left: 10px;
 }
 
+/* TOOLS takes Context's text sizes: section heads as Context's (9 px mono
+   capitals), names as a Context list's, and nothing under 9 px. */
+#utilities-panel .tools-heading {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+}
+#utilities-panel :is(.utilities-tools .pp-label, .data-name) {
+  font-size: 0.68rem;
+}
+#utilities-panel .draw-hint {
+  font-size: 0.56rem;
+}
+
 /* TOOLS ▸ Workflows: one row each, pressed while its Setup shows. */
 #utilities-panel .workflow-list .pp-label {
   flex: 1 1 auto;
