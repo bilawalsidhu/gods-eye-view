@@ -1,9 +1,5 @@
 import { findCamera, rendererOf } from '../../render/rendererOf.js';
-import {
-  cssMetersPerPixel,
-  iconDrawnPx,
-  iconNearFarScale,
-} from '../../data/iconTrueSize.js';
+import { IconSizer } from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
 import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
@@ -482,6 +478,7 @@ export function createQueries({
       camPose,
       vpHeight,
       viewHolder,
+      sizer,
     ) {
       if (
         flightState._cockpitContactMode &&
@@ -530,16 +527,17 @@ export function createQueries({
         : Number.NaN;
       const item = icons.item?.(icao24);
       if (item && camPos) {
-        const dx = camPos.x - pos.x;
-        const dy = camPos.y - pos.y;
-        const dz = camPos.z - pos.z;
-        const camDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        const distScale = iconNearFarScale(item.scaleByDistance, camDist);
-        const symPx = (item.size?.[0] ?? 20) * (item.scale ?? 1) * distScale;
+        // Sized through the pass's kept sizer: no number is passed to or
+        // returned from a call per contact (each would be boxed).
+        sizer.measure(pos, item.scaleByDistance);
+        const symPx =
+          (item.size?.[0] ?? 20) * (item.scale ?? 1) * sizer.nearFarScale;
         let drawnPx = symPx;
-        if (item.trueSizeM > 0 && camPose && vpHeight > 0) {
-          const mpp = cssMetersPerPixel(camPose, pos, vpHeight);
-          if (mpp > 0) drawnPx = iconDrawnPx(symPx, item.trueSizeM, mpp);
+        if (item.trueSizeM > 0 && sizer.metersPerPixel > 0) {
+          sizer.symPx = symPx;
+          sizer.trueSizeM = item.trueSizeM;
+          sizer.drawn();
+          drawnPx = sizer.drawnPx;
         }
         const half = Math.max(6, Math.min(44, Math.ceil(drawnPx * 0.46) + 2));
         object.bracketHalfWidth = half;
@@ -595,6 +593,7 @@ export function createQueries({
         vpHeight: 0,
         occluder: null,
         holder: { view: null },
+        sizer: new IconSizer(),
       });
       if (!Number.isInteger(pass) || seen.pass !== pass) {
         const viewer = flightState._viewer;
@@ -606,6 +605,7 @@ export function createQueries({
           : 0;
         seen.occluder = parts.icons._occluder();
         seen.holder.view = null;
+        seen.sizer.view(seen.camPose, seen.camPos, seen.vpHeight);
         seen.pass = Number.isInteger(pass) ? pass : Number.NaN;
       }
       return this._buildDetectableMilitary(
@@ -617,6 +617,7 @@ export function createQueries({
         seen.camPose,
         seen.vpHeight,
         seen.holder,
+        seen.sizer,
       );
     },
 
@@ -654,6 +655,8 @@ export function createQueries({
       const ids = icons.idList ? icons.idList() : icons.ids();
       const holder = (flightState._viewScratch ??= { view: null });
       holder.view = null;
+      const sizer = (flightState._iconSizer ??= new IconSizer());
+      sizer.view(camPose, camPos, vpHeight);
       let count = 0;
       for (let i = start; i < ids.length; i += stride) {
         const object = this._buildDetectableMilitary(
@@ -665,6 +668,7 @@ export function createQueries({
           camPose,
           vpHeight,
           holder,
+          sizer,
         );
         if (!object) continue;
         result[count++] = object;
