@@ -179,10 +179,12 @@ export function createLifecycle({ state: layerState, parts, source }) {
         );
       }
 
-      // Track camera motion so city overview waits for a settled view.
-      layerState._moveStartRemover = camera.on('moveStart', () =>
-        parts.viewport.onCameraMoveStart?.(),
-      );
+      // Only sources offering city flow need a separate motion gate.
+      if (typeof source.fetchCityFlow === 'function') {
+        layerState._moveStartRemover = camera.on('moveStart', () =>
+          parts.viewport.onCameraMoveStart?.(),
+        );
+      }
       // Its own 5% movement threshold: the camera measures it for this
       // listener alone.
       layerState._cameraRemover = camera.on(
