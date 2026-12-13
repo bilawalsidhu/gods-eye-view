@@ -11,14 +11,14 @@
 // Max cloud's: the run grows (or shrinks) the shape by that much. The Buffer
 // belongs to the place picked, not to the workflow's settings, so a new place
 // starts with its own.
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
-import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
+import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
@@ -30,14 +30,22 @@ import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import SetupPicks from './SetupPicks.vue';
-import DrawSwatches from './DrawSwatches.vue';
+import ColorBubble from './ColorBubble.vue';
 
 const store = useRunsStore();
 const display = useDisplayStore();
+const areas = useAreasStore();
 const { workflows, runs, scopeOptions, setupWorkflowId, setupScopeKey, editingRunId, drawing, justDrawnMarkId } = storeToRefs(store);
 const message = ref('');
 /** The select's entry that opens New area's shapes; never a place. */
 const NEW_AREA = '__new_area';
+/** With more than one area, the entry that picks one in Context ▸ Areas. */
+const SELECT_AREA = '__select_area';
+const areaCount = computed(
+  () =>
+    (display.draw?.marks?.length ?? 0) +
+    (display.geoImport?.files ?? []).reduce((n, file) => n + (file.features?.length ?? 0), 0),
+);
 const newAreaOpen = ref(false);
 
 const def = computed(() => workflows.value.find((item) => item.workflowId === setupWorkflowId.value) ?? null);
@@ -60,9 +68,18 @@ const placeChoices = computed(() => [
     value: option.key,
     label: option.markId && option.markId === justDrawnMarkId.value ? t('{place} · just drawn', { place: option.label }) : option.label,
   })),
+  ...(areaCount.value > 1 ? [{ value: SELECT_AREA, label: t('Select area…') }] : []),
   ...(shapes.value.length ? [{ value: NEW_AREA, label: t('+ New area…') }] : []),
 ]);
 function pickPlace(value) {
+  if (value === SELECT_AREA) {
+    // A New area still drawing would replace the area picked.
+    store.cancelDrawing();
+    newAreaOpen.value = false;
+    areas.startPick({ workflowId: setupWorkflowId.value, editRunId: editingRunId.value, label: translateKnown(def.value?.title ?? '') });
+    store.leave();
+    return;
+  }
   if (value === NEW_AREA) {
     newAreaOpen.value = true;
     // The first shape that fits starts at once: a Box where areas fit.
@@ -76,7 +93,6 @@ function pickPlace(value) {
 }
 // A shape pressed while one is drawn switches to it; otherwise it starts.
 async function drawArea(shape) {
-  pickingColor.value = false;
   if (drawing.value) {
     store.switchDrawingShape(shape);
     return;
@@ -100,35 +116,6 @@ const drawingText = computed(() => {
   const started = Boolean(hint) && display.draw?.shape === shape && hint !== drawHint({ shape, vertices: [] });
   return started ? hint : t(DRAWING_START[shape] ?? DRAWING_START.rect);
 });
-// New area's colour: a circle at the end of the shapes opens Draw's five
-// colours floating over the row, as a reaction picker does; a click on one
-// picks it and closes them.
-const pickingColor = ref(false);
-const colorCircle = ref(null);
-async function closeColors() {
-  pickingColor.value = false;
-  await nextTick();
-  colorCircle.value?.$el?.focus?.();
-}
-// A press anywhere but the picker or its circle closes it, picking nothing.
-function closeColorsOutside(event) {
-  if (!pickingColor.value) return;
-  const target = event.target;
-  if (target?.closest?.('.run-setup__colors') || colorCircle.value?.$el?.contains?.(target)) return;
-  pickingColor.value = false;
-}
-watch(pickingColor, (open) => {
-  if (open) document.addEventListener('pointerdown', closeColorsOutside, true);
-  else document.removeEventListener('pointerdown', closeColorsOutside, true);
-});
-onBeforeUnmount(() => document.removeEventListener('pointerdown', closeColorsOutside, true));
-// Escape in the open picker closes it, not Setup.
-function onColorsKey(event) {
-  if (event.key !== 'Escape' || !pickingColor.value) return;
-  event.preventDefault();
-  event.stopPropagation();
-  void closeColors();
-}
 // The run an Edit's Setup changes, while it is listed.
 const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
 const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : t('Setup · {name}', { name: translateKnown(def.value?.title ?? '') })));
@@ -242,7 +229,6 @@ watch(
 watch(setupWorkflowId, () => {
   message.value = '';
   newAreaOpen.value = false;
-  pickingColor.value = false;
 });
 
 // The run takes Setup's place: focus that was on Setup goes on into the run,
@@ -342,12 +328,11 @@ watch(setupWorkflowId, () => (confirming.value = null));
           <UiSelect :model-value="drawing ? NEW_AREA : setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
         </label>
         <!-- With nowhere listed to run, New area's shapes show at once. -->
-        <div v-if="shapes.length && (newAreaOpen || drawing || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
+        <div v-if="shapes.length && (newAreaOpen || drawing || !scopeOptions.length)" class="run-setup__new-area" data-new-area>
           <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
           <div class="run-setup__new-area-shapes">
             <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" :pressed="drawing?.shape === entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
-            <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
-            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" data-owns-escape autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
+            <ColorBubble :id="`run-setup-colors-${def.workflowId}`" class="run-setup__color" data-new-area-color align="end" bubble-class="run-setup__colors" :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" />
           </div>
         </div>
         <!-- New area: Draw takes one shape; Setup comes back when it is done. -->

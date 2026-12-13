@@ -552,7 +552,7 @@ export function initDrawTool({
       return;
     }
     if (event.key === 'Escape') {
-      // A control that takes its own Esc (Setup's New area colours) keeps it.
+      // A control that takes its own Esc (an open colour bubble) keeps it.
       if (event.target?.closest?.('[data-owns-escape]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();

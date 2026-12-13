@@ -2,8 +2,9 @@
 // Context ▸ Runs: a workflow's Setup while TOOLS has one open, else the
 // session's analysis runs, newest first, and one run's detail
 // (src/workflows/runs.js). The tab names the list, so the card's own head
-// is for screen readers only. A count row under it has Remove, as Areas
-// does: tick boxes on the rows, then Remove the ticked runs or Remove
+// is for screen readers only. A count row under it has a trash icon, as Areas
+// does: tick boxes on the rows, Select all / Deselect all, then the trash icon
+// removes the ticked runs or Remove
 // all, each asked first. Each row reads the run's name and one line about it: a passes
 // run's next pass, a refused run's reason, else when it ran. A row opens
 // the run and frames the camera as its workflow says. A run made on an area
@@ -59,22 +60,35 @@ function lineOf(run) {
   return formatRunTime(new Date(runRanAt(run)).toISOString());
 }
 
-// Remove: a tick box on every row (a row click ticks it), then Remove the
-// ticked runs or Remove all. Either asks first: how many go, and what leaves
-// the map with them. A ticked run that is gone leaves the count.
+// Remove: a tick box on every row (a row click ticks it) and Select all /
+// Deselect all; the trash icon asks first: how many go, and what leaves the
+// map with them. A ticked run that is gone leaves the count. While searching,
+// all of this works on the runs the search shows.
 const removing = ref(false);
 const ticked = ref(new Set());
-const asking = ref(null); // 'ticked' | 'all'
-const tickedIds = computed(() => runs.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
+// The ids the confirmation asks about, fixed when it opens; null when closed.
+const askingIds = ref(null);
+const asking = computed(() => askingIds.value !== null);
+const shownRuns = computed(() => (needle.value ? runs.value.filter(matchesRun) : runs.value));
+const tickedIds = computed(() => shownRuns.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
+const allTicked = computed(() => shownRuns.value.length > 0 && tickedIds.value.length === shownRuns.value.length);
+function toggleAll() {
+  const next = new Set(ticked.value);
+  for (const run of shownRuns.value) {
+    if (allTicked.value) next.delete(run.runId);
+    else next.add(run.runId);
+  }
+  ticked.value = next;
+}
 function startRemoving() {
   removing.value = true;
   ticked.value = new Set();
-  asking.value = null;
+  askingIds.value = null;
 }
 function stopRemoving() {
   removing.value = false;
   ticked.value = new Set();
-  asking.value = null;
+  askingIds.value = null;
 }
 function setTick(runId, on) {
   const next = new Set(ticked.value);
@@ -88,16 +102,11 @@ watch(
     if (!count) stopRemoving();
   },
 );
-const going = computed(() => (asking.value === 'all' ? runs.value : runs.value.filter((run) => ticked.value.has(run.runId))));
+const going = computed(() => runs.value.filter((run) => askingIds.value?.includes(run.runId)));
 const leavingMap = computed(() => [...new Set(going.value.filter((run) => run.liveOn).map((run) => translateKnown(run.title)))]);
-const askText = computed(() =>
-  asking.value === 'all'
-    ? tn(runs.value.length, 'Remove the run?', 'Remove all {n} runs?', { n: formatNumber(runs.value.length) })
-    : tn(going.value.length, 'Remove {n} run?', 'Remove {n} runs?', { n: formatNumber(going.value.length) }),
-);
+const askText = computed(() => tn(going.value.length, 'Remove {n} run?', 'Remove {n} runs?', { n: formatNumber(going.value.length) }));
 function confirmRemove() {
-  if (asking.value === 'all') store.clearAll();
-  else for (const run of going.value) store.clear(run.runId);
+  for (const run of going.value) store.clear(run.runId);
   stopRemoving();
 }
 
@@ -106,6 +115,12 @@ const AREAS_SHOWN = 5;
 const query = ref('');
 const needle = computed(() => query.value.trim().toLowerCase());
 const matchesRun = (run) => runName(run).toLowerCase().includes(needle.value);
+// Remove's question is about the runs ticked when it opened: a change of
+// ticks or search asks again.
+watch(
+  () => tickedIds.value.join(' '),
+  () => (askingIds.value = null),
+);
 const areaRows = (search) =>
   areaGroups({ marks: draw.value?.marks ?? [], files: geoImport.value?.files ?? [], query: search }).groups.flatMap((group) => group.rows);
 const foundAreas = computed(() => (needle.value ? areaRows(needle.value) : []));
@@ -154,20 +169,20 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
       <div v-if="runs.length" class="workflow-runs__tools">
         <div v-if="!removing" class="workflow-runs__summary">
           <span data-runs-summary>{{ tn(runs.length, '{n} run', '{n} runs', { n: formatNumber(runs.length) }) }}</span>
-          <UiButton variant="action" data-runs-action="remove" @click="startRemoving">{{ t('Remove') }}</UiButton>
+          <UiButton variant="action" class="workflow-runs__icon-button" data-runs-action="remove" :label="t('Remove')" @click="startRemoving"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
         <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
-          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(runs.length) }) }}</span>
+          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
           <template v-if="!asking">
-            <UiButton variant="action" tone="danger" data-runs-action="remove-ticked" :disabled="!tickedIds.length" @click="asking = 'ticked'">{{ t('Remove') }}</UiButton>
-            <UiButton variant="action" tone="danger" data-runs-action="remove-all" @click="asking = 'all'">{{ t('Remove all') }}</UiButton>
+            <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
+            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
         <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Remove')">
           <span class="workflow-runs__ask" data-runs-ask>{{ askText }} <template v-for="name in leavingMap" :key="name">{{ t('{name} leaves the map.', { name }) }} </template>{{ t('Drawn areas stay.') }}</span>
           <UiButton variant="action" tone="danger" data-runs-action="confirm-remove" @click="confirmRemove">{{ t('Remove') }}</UiButton>
-          <UiButton variant="action" data-runs-action="keep" @click="asking = null">{{ t('Cancel') }}</UiButton>
+          <UiButton variant="action" data-runs-action="keep" @click="askingIds = null">{{ t('Cancel') }}</UiButton>
         </div>
       </div>
     </template>

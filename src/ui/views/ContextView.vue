@@ -308,8 +308,9 @@ const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean
 const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
 const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
 // Areas: drawn shapes and imported files' features. The tab shows while
-// there is one, or while Draw is on (a new shape has a home); with neither,
-// it stays out of the way of people who never draw or import.
+// there is one, or an imported file (one with only a ground overlay is
+// hidden and removed there), or while Draw is on (a new shape has a home);
+// with none, it stays out of the way of people who never draw or import.
 const areasStore = useAreasStore();
 const { shown: areasWanted, revealRevision: areasRevealRevision } = storeToRefs(areasStore);
 const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
@@ -317,7 +318,9 @@ const areaCount = computed(() =>
   (drawShown.value?.marks?.length ?? 0) +
   (geoImportShown.value?.files ?? []).reduce((n, file) => n + (file.count ?? 0), 0),
 );
-const areasTabAvailable = computed(() => areaCount.value > 0 || drawShown.value?.active === true);
+const areasTabAvailable = computed(
+  () => areaCount.value > 0 || (geoImportShown.value?.files?.length ?? 0) > 0 || drawShown.value?.active === true,
+);
 const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
 const areasTabLabel = computed(() => (areaCount.value ? t('Areas · {n}', { n: formatNumber(areaCount.value) }) : t('Areas')));
 const tab = computed(() =>

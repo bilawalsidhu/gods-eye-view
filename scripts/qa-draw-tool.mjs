@@ -378,7 +378,29 @@ try {
 
   // ── an area, coloured and labelled, finished with a double-click ────────
   await page.click('.pp-mode-btn[data-shape="area"]');
-  await page.click('.draw-color[data-color="amber"]');
+  // The colours pop out of Draw's colour circle; choosing one closes it.
+  const drawCircle = '[data-control="draw-color"]';
+  await page.click(drawCircle);
+  await page.waitForSelector('#draw-colors .draw-color[data-color="amber"]', {
+    visible: true,
+    timeout: 5_000,
+  });
+  await page.click('#draw-colors .draw-color[data-color="amber"]');
+  check(
+    "choosing a colour closes Draw's colour circle, and the circle takes it",
+    await page
+      .waitForFunction(
+        (circle) =>
+          !document.getElementById('draw-colors') &&
+          document.querySelector(circle)?.dataset.color === 'amber',
+        { timeout: 5_000 },
+        drawCircle,
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
   const amberBefore = await amberPixels();
   await clickWorld(400, 280);
   await clickWorld(700, 290);

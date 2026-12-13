@@ -457,7 +457,7 @@
       "src/ui/views/panels/DrawControls.vue",
       "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
-      "src/ui/views/panels/DrawnShapeWorkflows.vue",
+      "src/ui/views/panels/ColorBubble.vue",
       "src/ui/views/panels/EntityCard.vue",
       "src/ui/views/panels/EntityMark.vue",
       "src/ui/views/panels/EntityPreview.vue",
@@ -556,6 +556,7 @@
       "src/ui/stores/areas.js",
       "src/ui/views/panels/AreasPanel.vue",
       "src/ui/views/panels/AreaPage.vue",
+      "src/ui/views/panels/AreaInside.vue",
       "src/annotations/drawMode.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
