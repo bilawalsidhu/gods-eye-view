@@ -9073,6 +9073,7 @@
       "src/data/transitViews.js",
       "src/data/transitViews.json",
       "src/data/vesselTypes.js",
+      "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
