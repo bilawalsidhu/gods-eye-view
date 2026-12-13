@@ -199,3 +199,58 @@ test('following the clock, a vessel whose next record carries no fixes is placed
   probe.reconcile([row('111', { lat: 3 })], { follow: true });
   assert.equal(probe.store.byId.get('111').fixes, null);
 });
+
+test('live reconciliation reports visualChanged accurately while still advancing retention metadata', () => {
+  let now = 1000;
+  const store = new VesselRecords({ now: () => now });
+  const updates = [];
+  const effects = {
+    add() {},
+    updated: (record, change) => updates.push([record.id, change]),
+    remove() {},
+    removed() {},
+    staleSelected() {},
+  };
+  store.reconcile(
+    [row('111', { type: 'Cargo', heading: 90, last_position_epoch: 100 })],
+    {},
+    effects,
+  );
+  const record = store.byId.get('111');
+
+  // Identical live replay: visualChanged is false, retention receivedAtMs still advances.
+  now = 2000;
+  store.reconcile(
+    [row('111', { type: 'Cargo', heading: 90, last_position_epoch: 100 })],
+    {},
+    effects,
+  );
+  assert.deepEqual(updates, [['111', { visualChanged: false }]]);
+  assert.equal(record.receivedAtMs, 2000);
+
+  // Changing a visual field (heading) flips visualChanged to true.
+  updates.length = 0;
+  now = 3000;
+  store.reconcile(
+    [row('111', { type: 'Cargo', heading: 95, last_position_epoch: 100 })],
+    {},
+    effects,
+  );
+  assert.deepEqual(updates, [['111', { visualChanged: true }]]);
+
+  // Handover / replace / follow always mark visualChanged true.
+  for (const options of [
+    { handover: true },
+    { replace: true },
+    { follow: true },
+  ]) {
+    updates.length = 0;
+    now += 1000;
+    store.reconcile(
+      [row('111', { type: 'Cargo', heading: 95, last_position_epoch: 100 })],
+      options,
+      effects,
+    );
+    assert.deepEqual(updates, [['111', { visualChanged: true }]]);
+  }
+});

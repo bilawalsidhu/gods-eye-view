@@ -311,7 +311,10 @@ function publishFocusRect({
   const padding = tuning.paddingPx;
   const halfWidth = Math.max(1, widthPx) / 2;
   const halfHeight = Math.max(1, heightPx) / 2;
-  const appeared = !_focusTarget;
+  const prev = _focusTarget;
+  const appeared = !prev;
+  const identityChanged =
+    appeared || prev.ownerLayer !== ownerLayer || prev.id !== id;
   _focusTarget = {
     ownerLayer,
     id,
@@ -334,11 +337,23 @@ function publishFocusRect({
       }
     }
   }
+  if (identityChanged) notifyFocusChange();
   return _focusTarget;
 }
 
 const _focusAppearListeners = new Set();
+const _focusChangeListeners = new Set();
 let _wasSpotlightActive = isSpotlightActive();
+
+function notifyFocusChange() {
+  for (const listener of _focusChangeListeners) {
+    try {
+      listener();
+    } catch (e) {
+      console.warn('[focus] change listener error:', e);
+    }
+  }
+}
 
 subscribeSpotlight((state) => {
   const nowActive = Boolean(state?.active);
@@ -370,6 +385,19 @@ export function onFocusTargetAppear(listener) {
 }
 
 /**
+ * Notify when the shared focus target appears, changes identity (`ownerLayer`
+ * or `id`), or clears. Consumers that release continuous render holds once
+ * dimmed sprites settle (`transitioning === false`) use this to wake for both
+ * entry and release without firing on per-frame rect updates of the same target.
+ * @param {() => void} listener
+ * @returns {() => void} Unsubscribe.
+ */
+export function onFocusTargetChange(listener) {
+  _focusChangeListeners.add(listener);
+  return () => _focusChangeListeners.delete(listener);
+}
+
+/**
  * Clear the focus only when the caller still owns it. This prevents idle
  * tracked-layer ticks from erasing a target just published by another layer.
  * @param {string} [ownerLayer]
@@ -380,6 +408,7 @@ export function clearFocusTarget(ownerLayer, id = null) {
   if (ownerLayer && _focusTarget.ownerLayer !== ownerLayer) return;
   if (id !== null && id !== undefined && _focusTarget.id !== id) return;
   _focusTarget = null;
+  notifyFocusChange();
 }
 
 /** @returns {object|null} The current shared focus target. */

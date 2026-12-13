@@ -456,6 +456,9 @@ export function isFixedMark(record) {
   return recordClass(record).fixed;
 }
 
+/** Whether two values are identical, treating NaN as equal to NaN. */
+const sameNumber = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
 export function createRendering({
   vesselState,
   services,
@@ -1321,6 +1324,61 @@ export function createRendering({
     visual.cullPosition = liftedForHorizon(visual.position);
   }
 
+  /**
+   * Re-sync a live vessel's visual and icon after an unchanged poll row only
+   * when its drawn state is missing, moved (e.g. by host placement), still
+   * carries a world-clock segment/expiry, or changed ground height. Otherwise
+   * skip the redundant draw-port upsert.
+   * @param {Object} record - Vessel record whose normalized visual fields did not change.
+   */
+  function syncLiveRecordIfChanged(record) {
+    const visual = visualRecords.get(record);
+    if (
+      !visual?.position ||
+      !visual.waterline ||
+      !Number.isFinite(visual.drawnLat) ||
+      !Number.isFinite(visual.drawnLon) ||
+      !Number.isNaN(visual.drawnAtMs) ||
+      segmentsOn() ||
+      (state.icons &&
+        (!state.icons.has(visual.iconId) ||
+          state.icons.expiresAt?.(visual.iconId) !== undefined)) ||
+      planFrom.has(visual.iconId)
+    ) {
+      prepareRecordVisual(record);
+      syncRecordIcon(record);
+      return;
+    }
+    const placed = services.placement?.place(
+      record.id,
+      vesselState._aisRuntime.now(),
+    );
+    const lat = placed ? placed.lat : record.lat;
+    const lon = placed ? placed.lon : record.lon;
+    if (lat !== visual.drawnLat || lon !== visual.drawnLon) {
+      prepareRecordVisual(record);
+      syncRecordIcon(record);
+      return;
+    }
+    if (visual.groundWatched) {
+      const groundM = groundFloor.cachedGroundFloor(lat, lon);
+      if (!sameNumber(groundM, visual.groundM)) {
+        prepareRecordVisual(record);
+        syncRecordIcon(record);
+        return;
+      }
+      if (!Number.isFinite(groundM)) {
+        if (onGround(record)) {
+          if (!stationGroundHeld(record))
+            groundFloor.warmGroundFloor([{ lat, lon }]);
+        } else if (aircraftGroundWanted(record, lat, lon)) {
+          groundFloor.warmGroundFloor([{ lat, lon }]);
+          visual.groundAskedCell = stationCellKey(lat, lon);
+        }
+      }
+    }
+  }
+
   /** Draw a vessel's icon item, with when its segment runs out while the
    * icons move on the renderer's clock. */
   function putIcon(visual, item) {
@@ -1957,7 +2015,6 @@ export function createRendering({
       return Number.NaN;
     }
   }
-  const sameNumber = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
   /** The camera's height above the ellipsoid (metres), NaN without one. */
   const poseHeightM = (pose) =>
@@ -2048,7 +2105,6 @@ export function createRendering({
         if (!visual?.position) continue;
         if (!drawnNow(record, visual)) continue;
         const placed = services.placement.place(record.id, nowMs);
-        if (placed) motion.moving = true;
         const { lat, lon } = placed ?? record;
         // How fast it moves is measured over the time since it was last
         // placed.
@@ -2274,9 +2330,15 @@ export function createRendering({
     const focusTarget = getFocusTarget();
     const regularPass =
       force || now - state.lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
+    const focusNeeded =
+      state.focusTransitioning ||
+      focusPassIsNeeded(
+        focusTarget,
+        state.activeFocusCount,
+        'ais-live-vessels',
+      );
     const focusPass =
-      focusPassIsNeeded(focusTarget, state.activeFocusCount) &&
-      (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
+      focusNeeded && (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
     // The pose is read only when a pass runs or a moved camera could still
     // need its trailing pass: most frames fall inside the cadence with one
     // already waiting.
@@ -2326,6 +2388,7 @@ export function createRendering({
       }
       if (focusPass) {
         state.activeFocusCount = 0;
+        state.focusTransitioning = false;
         releaseContinuousRender('ais-vessels');
       }
       return;
@@ -2687,17 +2750,40 @@ export function createRendering({
       const result = applyVesselFocusDeemphasis({
         records: state.records.all,
         target: focusTarget,
-        previousActiveCount: state.activeFocusCount,
+        previousActiveCount:
+          state.activeFocusCount || (state.focusTransitioning ? 1 : 0),
         nowMs: now,
         screenPositionFor: (position) => query.project(position),
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, at the rate fades draw elsewhere.
-      if (result.activeCount > 0 || result.transitioning)
+      state.focusTransitioning = result.transitioning;
+      // Drawn while emphasis changes, at the rate fades draw elsewhere;
+      // settled dimmed sprites release the hold until focus changes again.
+      if (result.transitioning)
         holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
+  }
+
+  /**
+   * Wake the focus pass when the shared focus target appears, changes
+   * identity, or clears so a settled (idle) vessel layer re-enters or
+   * restores focus emphasis without running a full visibility pass.
+   */
+  function wakeFocusPass() {
+    if (!state.feed.enabled) return;
+    if (
+      !state.focusTransitioning &&
+      !focusPassIsNeeded(
+        getFocusTarget(),
+        state.activeFocusCount,
+        'ais-live-vessels',
+      )
+    )
+      return;
+    state.lastFocusUpdate = 0;
+    governorRequestRender('ais-vessels-focus');
   }
 
   /**
@@ -2781,7 +2867,11 @@ export function createRendering({
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
-      if (focusAlphaNeedsWrite(icons.focus(id), focus.factor, params)) {
+      const currentFocus = icons.focus(id);
+      if (
+        focusAlphaNeedsWrite(currentFocus, focus.factor, params) ||
+        (focus.factor === 1 && currentFocus !== 1)
+      ) {
         icons.setFocus(id, focus.factor);
         writes += 1;
       }
@@ -2944,6 +3034,7 @@ export function createRendering({
     disposeCollections,
     addRecordPrimitives,
     syncRecordIcon,
+    syncLiveRecordIfChanged,
     removeRecordPrimitives,
     categoryShown,
     categoryOf,
@@ -2958,6 +3049,7 @@ export function createRendering({
     sizeDetectionBracket,
     installRuntime,
     updateVisibility,
+    wakeFocusPass,
     cancelTrailingVisibilityPass,
     cancelPlacementFrame,
     followPlacements,

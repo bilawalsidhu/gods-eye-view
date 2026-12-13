@@ -134,6 +134,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.lastVisibilityUpdate = 0;
     state.lastFocusUpdate = 0;
     state.activeFocusCount = 0;
+    state.focusTransitioning = false;
     state.activeLabelCount = 0;
     state.selectedRecord = null;
     state.trail = null;
@@ -214,6 +215,12 @@ export function createLifecycle({ vesselState, services, parts: components }) {
           if (state.feed.enabled) components.rendering.updateVisibility(true);
         });
       }
+      if (!vesselState._focusTargetUnsub) {
+        vesselState._focusTargetUnsub =
+          services.focus?.onFocusTargetChange?.(() => {
+            components.rendering.wakeFocusPass();
+          }) ?? null;
+      }
       vesselState.timeline?.start();
       return components.ingestion.loadLivePositions(activeViewer);
     },
@@ -226,11 +233,16 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
       }
+      if (vesselState._focusTargetUnsub) {
+        vesselState._focusTargetUnsub();
+        vesselState._focusTargetUnsub = null;
+      }
       clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);
       vesselState._thinner.clear();
       vesselState._thinHigh = false;
       state.feed.enabled = false;
+      state.focusTransitioning = false;
       components.rendering.forgetStationGround();
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');
@@ -292,6 +304,10 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       if (vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
+      }
+      if (vesselState._focusTargetUnsub) {
+        vesselState._focusTargetUnsub();
+        vesselState._focusTargetUnsub = null;
       }
       clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);

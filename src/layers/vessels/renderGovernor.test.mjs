@@ -7,6 +7,7 @@ import { layerPlacement } from '../../data/placementProvider.js';
 import * as Cesium from 'cesium';
 import { PACE_MAX_HZ, PACE_MIN_HZ } from '../../renderPace.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
+import * as focusDeemphasis from '../../data/focusDeemphasis.js';
 
 // The layer must let the scene idle: it asks for frames for forced passes,
 // for vessels that move, and one trailing frame after the camera stops, and
@@ -266,6 +267,7 @@ test('a placement that places nothing asks for no frames; one that places a draw
   assert.deepEqual(requests, ['ais-vessels-placement']);
 
   // Turning the layer off drops the pending frame.
+  spot = { lat: 51.95, lon: 4.05 };
   mono += 250;
   layer.testing.parts.rendering.followPlacements();
   assert.equal(timers.size, 1);
@@ -273,6 +275,427 @@ test('a placement that places nothing asks for no frames; one that places a draw
   assert.equal(timers.size, 0);
   advance(1_000);
   assert.deepEqual(requests, ['ais-vessels-placement']);
+});
+
+test('stationary live vessel placement produces 0 redundant render requests and stops waking after initial placement (HAL-1828)', (t) => {
+  let mono = 0;
+  t.mock.method(performance, 'now', () => mono);
+  noOverlayDocument(t);
+  let spot = { lat: 51.93, lon: 4.05 };
+  let placeCalls = 0;
+  const { layer, camera, requests, timers, advance } = setup({
+    placement: {
+      layer: () => ({
+        place: () => {
+          placeCalls += 1;
+          return spot;
+        },
+      }),
+    },
+  });
+  const record = { mmsi: '111', lat: 51.93, lon: 4.05 };
+  const viewer = { camera, scene: {} };
+  bindFakeCesiumScene(viewer);
+  layer.testing._setVesselStateForTest({ viewer, records: [record] });
+  const visual = layer.testing.parts.rendering.prepareRecordVisual(record);
+  visual.visible = true;
+  placeCalls = 0;
+
+  // Initial followPlacements check sees unchanged coordinates -> no timer, no render request.
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(placeCalls, 1);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(requests, []);
+
+  // Over 4 seconds of idle time, no timer fires and placement is never polled again.
+  for (let i = 0; i < 12; i += 1) {
+    mono += 334;
+    advance(334);
+  }
+  assert.equal(
+    placeCalls,
+    1,
+    'stationary vessel triggers no idle wakeup reads',
+  );
+  assert.equal(timers.size, 0);
+  assert.deepEqual(
+    requests,
+    [],
+    '0 redundant render requests while stationary',
+  );
+
+  // Once the vessel moves, followPlacements resumes paced frames; holding at the
+  // newest fix stops scheduling again without idle wakeups.
+  spot = { lat: 51.94, lon: 4.05 };
+  mono += 334;
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 1, 'moving vessel schedules follow-up frame');
+  advance(1_000);
+  assert.deepEqual(requests, ['ais-vessels-placement']);
+
+  // Newest-fix hold: coordinates unchanged on the woken frame -> back to idle.
+  mono += 334;
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 0, 'newest-fix hold clears follow-up timers');
+  requests.length = 0;
+  for (let i = 0; i < 6; i += 1) {
+    mono += 334;
+    advance(334);
+  }
+  assert.deepEqual(requests, [], 'no wakeups after holding at newest fix');
+});
+
+test('settled focus dimming releases the 20 FPS continuous hold once transitioning is false and re-acquires on clear (HAL-1828)', (t) => {
+  noOverlayDocument(t);
+  focusDeemphasis.clearFocusTarget();
+  t.after(() => focusDeemphasis.clearFocusTarget());
+
+  let clock = 10_000;
+  const requests = [];
+  const holds = new Map();
+  const focusListeners = new Set();
+  const layer = createVesselLayer({
+    source: { getSnapshot: async () => ({ records: [] }) },
+    services: {
+      context: {
+        clearSelectedEntityContextForLayer: noop,
+        registerEntityContext: () => null,
+      },
+      trails: {
+        createTrail: () => ({ setPositions: noop, clear: noop, destroy: noop }),
+      },
+      labels: {},
+      picking: { registerPickOwner: noop, unregisterPickOwner: noop },
+      overlay: {
+        setOverlayEntries: noop,
+        setOverlaySourceVisible: noop,
+        clearOverlaySource: noop,
+      },
+      geoid: { ensureGeoidReady: () => Promise.resolve() },
+      sprites: {},
+      focus: {
+        ...focusDeemphasis,
+        focusNowMs: () => clock,
+        onFocusTargetChange: (fn) => {
+          focusListeners.add(fn);
+          const off = focusDeemphasis.onFocusTargetChange(fn);
+          return () => {
+            focusListeners.delete(fn);
+            off();
+          };
+        },
+      },
+      worldFocus: {},
+      render: {
+        holdContinuousRender: (id, opts) => holds.set(id, opts ?? {}),
+        releaseContinuousRender: (id) => holds.delete(id),
+        governorRequestRender: (reason) => requests.push(reason),
+      },
+    },
+  });
+
+  const camera = {
+    positionWC: { x: 0, y: 0, z: 0 },
+    heading: 0,
+    pitch: -1.2,
+    roll: 0,
+  };
+  const viewer = {
+    camera,
+    scene: {},
+    canvas: { clientWidth: 1000, clientHeight: 1000 },
+  };
+  const { query } = bindFakeCesiumScene(viewer);
+  query.project = () => ({ x: 50, y: 50 });
+
+  const icons = createIconBook();
+  const record = { id: '111', mmsi: '111', lat: 51.93, lon: 4.05 };
+  layer.testing._setVesselStateForTest({ viewer, records: [record], icons });
+  const visual = layer.testing.parts.rendering.prepareRecordVisual(record);
+  // Place sprite 1200 m from camera (farther than focus target at 1000 m).
+  visual.position = { x: 1200, y: 0, z: 0 };
+  visual.cullPosition = visual.position;
+  visual.visible = true;
+  layer.testing.parts.rendering.addRecordPrimitives(record, null);
+
+  // Subscribe the wake listener as enable() does.
+  const offWake = focusDeemphasis.onFocusTargetChange(() =>
+    layer.testing.parts.rendering.wakeFocusPass(),
+  );
+  t.after(offWake);
+
+  const frame = () => layer.testing.parts.rendering.updateVisibility();
+
+  // Publish focus target overlapping the vessel at distance 1000 m.
+  focusDeemphasis.publishFocusTargetAt({
+    ownerLayer: 'flights',
+    id: 'abc123',
+    viewer,
+    displayPosition: { x: 1000, y: 0, z: 0 },
+    widthPx: 20,
+    heightPx: 20,
+  });
+  assert.deepEqual(
+    requests,
+    ['ais-vessels-focus'],
+    'focus target appearance wakes the vessel focus pass',
+  );
+  requests.length = 0;
+
+  // Entering focus (t=0): transitioning is true -> 20 FPS hold acquired.
+  frame();
+  assert.equal(holds.has('ais-vessels'), true);
+  assert.equal(holds.get('ais-vessels').maxFps, 20);
+  assert.equal(layer.testing.vesselState.state.focusTransitioning, true);
+
+  // Mid-attack (t=+80ms, +160ms, +240ms): still transitioning -> hold stays active.
+  for (const step of [80, 80, 80]) {
+    clock += step;
+    frame();
+    assert.equal(holds.has('ais-vessels'), true);
+    assert.ok(icons.focus('111') < 1 && icons.focus('111') > 0.25);
+  }
+
+  // Converged (t=+320ms > 300ms attack): dimmed at 0.25, activeCount=1,
+  // transitioning=false -> 20 FPS continuous hold MUST be released.
+  clock += 80;
+  frame();
+  assert.equal(icons.focus('111'), 0.25);
+  assert.equal(layer.testing.vesselState.state.activeFocusCount, 1);
+  assert.equal(layer.testing.vesselState.state.focusTransitioning, false);
+  assert.equal(
+    holds.has('ais-vessels'),
+    false,
+    'settled dimmed focus releases the 20 FPS continuous hold',
+  );
+
+  // Subsequent idle checks keep the hold released with no churn.
+  clock += 160;
+  frame();
+  assert.equal(icons.focus('111'), 0.25);
+  assert.equal(holds.has('ais-vessels'), false);
+
+  // Clearing the focus target wakes the settled layer and re-acquires the hold
+  // for the release transition back to 1.0, then releases once restored.
+  focusDeemphasis.clearFocusTarget('flights', 'abc123');
+  assert.deepEqual(
+    requests,
+    ['ais-vessels-focus'],
+    'clearing focus target wakes settled vessel layer to restore emphasis',
+  );
+  clock += 80;
+  frame();
+  assert.equal(
+    holds.has('ais-vessels'),
+    true,
+    'release transition re-acquires the 20 FPS hold',
+  );
+  clock += 300;
+  frame();
+  assert.ok(icons.focus('111') > 0.25 && icons.focus('111') < 1);
+  assert.equal(holds.has('ais-vessels'), true);
+  clock += 320;
+  frame();
+  assert.equal(icons.focus('111'), 1);
+  assert.equal(layer.testing.vesselState.state.activeFocusCount, 0);
+  assert.equal(layer.testing.vesselState.state.focusTransitioning, false);
+  assert.equal(
+    holds.has('ais-vessels'),
+    false,
+    'restored focus releases the 20 FPS hold',
+  );
+});
+
+test('replaying an identical 1,000-row live snapshot emits 0 redundant draw-port upserts while preserving observation, trail, selection, and expiry (HAL-1828)', (t) => {
+  noOverlayDocument(t);
+  let clock = 10_000;
+  const observed = [];
+  const forgotten = [];
+  const overlayPublishes = [];
+  const hudUpdates = [];
+  const trailPositionsWritten = [];
+  const movedSpots = new Map();
+
+  const layer = createVesselLayer({
+    source: { getSnapshot: async () => ({ records: [] }) },
+    services: {
+      context: {
+        clearSelectedEntityContextForLayer: noop,
+        registerEntityContext: (_layer, payload) => {
+          hudUpdates.push(payload);
+          return null;
+        },
+      },
+      trails: {
+        createTrail: () => ({
+          setPositions: (positions) =>
+            trailPositionsWritten.push(positions.length),
+          clear: noop,
+          destroy: noop,
+        }),
+      },
+      labels: {},
+      picking: { unregisterPickOwner: noop },
+      overlay: {
+        setOverlayEntries: (_source, entries) => overlayPublishes.push(entries),
+        setOverlaySourceVisible: noop,
+        clearOverlaySource: noop,
+      },
+      geoid: {},
+      sprites: {},
+      focus: {
+        focusNowMs: () => clock,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        forgetSpriteFocus: noop,
+      },
+      worldFocus: {},
+      render: {
+        holdContinuousRender: noop,
+        releaseContinuousRender: noop,
+        governorRequestRender: noop,
+      },
+      placement: layerPlacement(
+        {
+          layer: () => ({
+            observe: (id, fix) => observed.push([id, fix]),
+            place: (id) => movedSpots.get(id) ?? null,
+            forget: (id) => forgotten.push(id),
+          }),
+        },
+        'vessels',
+      ),
+    },
+  });
+
+  let upsertCalls = 0;
+  let upsertedItems = 0;
+  let removedIds = [];
+  const icons = createIconBook({
+    id: 'ais-vessels:test',
+    upsert: (list) => {
+      upsertCalls += 1;
+      upsertedItems += list.length;
+    },
+    remove: (ids) => {
+      removedIds.push(...ids);
+    },
+  });
+
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(4.05, 51.93, 50_000),
+    heading: 0,
+    pitch: -1.2,
+    roll: 0,
+  };
+  const viewer = {
+    camera,
+    scene: {},
+    canvas: { clientWidth: 1000, clientHeight: 1000 },
+  };
+  bindFakeCesiumScene(viewer);
+  layer.testing._setVesselStateForTest({ viewer, icons });
+  layer.testing._setAisRuntimeForTest({
+    now: () => clock,
+    setTimeout: () => 1,
+    clearTimeout: noop,
+  });
+
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    id: `v-${i}`,
+    mmsi: String(244000000 + i),
+    name: `VESSEL ${i}`,
+    type: i % 2 === 0 ? 'Cargo' : 'Tanker',
+    lat: 51.9 + (i % 50) * 0.001,
+    lon: 4.0 + Math.floor(i / 50) * 0.001,
+    speed: 10,
+    course: 90,
+    heading: 90,
+    length: 120,
+    beam: 20,
+    last_position_epoch: 1_700_000_000,
+  }));
+
+  // Initial live snapshot: all 1,000 rows added & upserted.
+  layer.testing.parts.snapshots.reconcileVessels(viewer, rows);
+  assert.equal(upsertedItems, 1000);
+  assert.equal(observed.length, 1000);
+
+  // Select v-0 with an active trail to verify selection & trail side effects.
+  const selected = layer.testing.vesselState.state.records.byId.get('v-0');
+  layer.testing.vesselState.state.selectedRecord = selected;
+  layer.testing.vesselState.state.trailId = 'v-0';
+  layer.testing.vesselState.state.trail = {
+    setPositions: (positions) => trailPositionsWritten.push(positions.length),
+    clear: noop,
+    destroy: noop,
+  };
+
+  // Replay identical 1,000-row live snapshot 30 s later -> 0 redundant upserts!
+  upsertCalls = 0;
+  upsertedItems = 0;
+  observed.length = 0;
+  hudUpdates.length = 0;
+  clock += 30_000;
+  layer.testing.parts.snapshots.reconcileVessels(
+    viewer,
+    rows.map((r) => ({ ...r })),
+  );
+  assert.equal(upsertCalls, 0, '0 draw-port upsert calls on identical replay');
+  assert.equal(upsertedItems, 0, '0 upserted items on identical replay');
+  assert.equal(
+    observed.length,
+    1000,
+    'host placement still observes every replayed live row',
+  );
+  assert.equal(
+    selected.receivedAtMs,
+    clock,
+    'retention receivedAtMs still advances on replay',
+  );
+  assert.ok(
+    hudUpdates.length > 0,
+    'selected vessel context still refreshes on replay',
+  );
+
+  // Next poll: 1 row moves, 1 row is dropped -> only 1 upsert & 1 expiry/forget.
+  const nextRows = rows
+    .slice(0, 999)
+    .map((r, i) => (i === 42 ? { ...r, lat: r.lat + 0.01 } : { ...r }));
+  clock += 30_000;
+  layer.testing.parts.snapshots.reconcileVessels(viewer, nextRows);
+  assert.equal(upsertedItems, 1, 'only the single changed row emits an upsert');
+  assert.deepEqual(removedIds, ['v-999'], 'missing row removed from draw set');
+  assert.deepEqual(forgotten, ['v-999'], 'missing row forgotten by placement');
+
+  // If the selected vessel moves, its trail still appends and its icon updates.
+  upsertCalls = 0;
+  upsertedItems = 0;
+  trailPositionsWritten.length = 0;
+  const movedSelectedRows = nextRows.map((r, i) =>
+    i === 0
+      ? { ...r, lat: r.lat + 0.01, last_position_epoch: 1_700_000_060 }
+      : r,
+  );
+  clock += 30_000;
+  layer.testing.parts.snapshots.reconcileVessels(viewer, movedSelectedRows);
+  assert.equal(upsertedItems, 1, 'moved selected vessel emits 1 upsert');
+  assert.ok(
+    trailPositionsWritten.length > 0,
+    'selected vessel trail appends on new position',
+  );
+
+  // If host placement moved a row even on an identical poll, it still upserts.
+  upsertCalls = 0;
+  upsertedItems = 0;
+  movedSpots.set('v-5', { lat: 52.5, lon: 4.5 });
+  clock += 30_000;
+  layer.testing.parts.snapshots.reconcileVessels(viewer, movedSelectedRows);
+  assert.equal(
+    upsertedItems,
+    1,
+    'host-placement movement on unchanged row still syncs to draw port',
+  );
 });
 
 test('a vessel moving visibly asks for its next frame as soon as it moves half a pixel, at most 30 a second; a slow one three times a second', (t) => {

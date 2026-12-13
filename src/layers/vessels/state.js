@@ -75,6 +75,7 @@ export function createVesselState({ source, services }) {
   vesselState._thinHigh = false;
   vesselState._thinningHashes = new Map();
   vesselState._spotlightUnsub = null;
+  vesselState._focusTargetUnsub = null;
 
   vesselState.state = {
     feed: createVesselFeed(),
@@ -100,6 +101,8 @@ export function createVesselState({ source, services }) {
     lastFocusUpdate: 0,
     /** Sprites whose animated emphasis remains outside the 1.0 deadband. */
     activeFocusCount: 0,
+    /** Whether any sprite's focus emphasis is still animating toward its target. */
+    focusTransitioning: false,
     activeLabelCount: 0,
     selectedRecord: null,
     /** What the camera follows the selected ship with, while asked to (`followSelected`). */

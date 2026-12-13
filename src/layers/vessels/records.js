@@ -110,6 +110,27 @@ function motionBetween(record, next) {
   };
 }
 
+/** Whether a live refresh changes any field read when preparing or drawing a record's icon. */
+function visualFieldsChanged(record, next) {
+  return (
+    record.lat !== next.lat ||
+    record.lon !== next.lon ||
+    record.name !== next.name ||
+    record.mmsi !== next.mmsi ||
+    record.type !== next.type ||
+    record.typeBroad !== next.typeBroad ||
+    record.destination !== next.destination ||
+    record.length !== next.length ||
+    record.beam !== next.beam ||
+    record.course !== next.course ||
+    record.heading !== next.heading ||
+    record.virtual !== next.virtual ||
+    record.sarAircraft !== next.sarAircraft ||
+    record.altitudeM !== next.altitudeM ||
+    record.altitudeDatum !== next.altitudeDatum
+  );
+}
+
 /** Own stable vessel records and bounded incomplete/selected retention. */
 export class VesselRecords {
   constructor({ now = () => Date.now() } = {}) {
@@ -173,6 +194,15 @@ export class VesselRecords {
       seen.add(next.id);
       const record = this.byId.get(next.id);
       if (record) {
+        const hadTimelineState =
+          (record.fixes !== null && record.fixes !== undefined) ||
+          (record.motion !== null && record.motion !== undefined);
+        const visualChanged =
+          replace ||
+          handover ||
+          follow ||
+          hadTimelineState ||
+          visualFieldsChanged(record, next);
         // A feed re-serving a cached row repeats its fix: the fix keeps the
         // time it was first received, so it goes on ageing.
         if (next.lastPositionEpoch !== record.lastPositionEpoch) {
@@ -217,7 +247,7 @@ export class VesselRecords {
         record.lastPositionEpoch = next.lastPositionEpoch;
         record.missedRefreshes = 0;
 
-        effects.updated(record);
+        effects.updated(record, { visualChanged });
       } else {
         effects.add(next);
         this.byId.set(next.id, next);
