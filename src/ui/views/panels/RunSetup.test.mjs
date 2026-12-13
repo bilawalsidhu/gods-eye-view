@@ -553,6 +553,13 @@ test('a slow run’s card takes the exact count when its workflow finds one, and
   await nextTick();
   assert.equal($('.run-setup__confirm'), null);
   assert.equal(signals[1].aborted, true);
+  // Closing Setup with the card open takes Setup away before its watchers
+  // run; the count stops all the same.
+  submit();
+  await nextTick();
+  store.closeSetup();
+  await nextTick();
+  assert.equal(signals[2].aborted, true, 'closing Setup stops the count');
 });
 
 test('a run its workflow does not warn about starts at once', async (t) => {

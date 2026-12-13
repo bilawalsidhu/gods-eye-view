@@ -11,7 +11,7 @@
 // Max cloud's: the run grows (or shrinks) the shape by that much. The Buffer
 // belongs to the place picked, not to the workflow's settings, so a new place
 // starts with its own.
-import { computed, markRaw, nextTick, ref, watch } from 'vue';
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
@@ -310,6 +310,8 @@ const confirming = ref(null);
 watch(confirming, (now, before) => {
   if (before?.counting && now?.counting !== before.counting) before.counting.abort();
 });
+// So does closing Setup, which takes this panel away before watchers run.
+onBeforeUnmount(() => confirming.value?.counting?.abort());
 function cancelConfirm() {
   confirming.value = null;
   void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
