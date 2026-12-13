@@ -7,8 +7,10 @@ import {
   iconCourse,
   iconPosition,
   motionCourse,
+  MotionClock,
   motionEndsAt,
   motionPosition,
+  motionPositionAt,
 } from './iconMotion.js';
 
 const FIX = fromDegrees(-97.04, 32.9, 10_500);
@@ -258,4 +260,37 @@ test('a position written into a given vector is that vector, bit for bit the fre
   const b = iconPosition({ pos: FIX }, T0);
   assert.notEqual(a, b);
   assert.notEqual(a, FIX);
+});
+
+test('a kept clock reads the same point as its time passed as a number', () => {
+  const to = fromDegrees(-97, 32.95, 10_500);
+  const segments = [
+    { kind: 'lerp', from: FIX, to, t0: T0, t1: T0 + 10_000 },
+    {
+      kind: 'arc',
+      fix: FIX,
+      t0: T0,
+      speedMps: 200,
+      trackDeg: 90,
+      turnRateDps: 3,
+      climbMps: 10,
+      minDtS: -10,
+      maxDtS: 20,
+    },
+    { kind: 'hold', courseDeg: 10 },
+    undefined,
+  ];
+  const clock = new MotionClock();
+  const into = { x: 0, y: 0, z: 0 };
+  for (const segment of segments)
+    for (const dt of [-5_000, 0, 2_500, 7_777, 30_000]) {
+      clock.t = T0 + dt;
+      const kept = motionPositionAt(segment, FIX, clock, into);
+      assert.equal(kept, into, 'written into the one given');
+      assert.deepEqual(
+        { ...kept },
+        motionPosition(segment, FIX, T0 + dt),
+        `${segment?.kind} at ${dt}`,
+      );
+    }
 });
