@@ -49,7 +49,7 @@ const mode = computed(() => view.value?.modes.find((entry) => entry.pressed)?.id
       <p class="directions-card__summary">{{ view.summary }}</p>
       <ol v-if="view.steps" class="directions-card__steps" :aria-label="view.steps.ariaLabel">
         <li v-for="step in view.steps.items" :key="step.id" :class="{ 'is-active': step.active, 'is-current': step.current }">
-          <button v-if="!step.disabled" type="button" class="directions-card__step" :aria-current="step.current ? 'step' : undefined" @click="set(step.params)">{{ step.text }}</button>
+          <UiButton v-if="!step.disabled" class="directions-card__step" :aria-current="step.current ? 'step' : undefined" @click="set(step.params)">{{ step.text }}</UiButton>
           <span v-else class="directions-card__step is-note">{{ step.text }}</span>
         </li>
       </ol>
