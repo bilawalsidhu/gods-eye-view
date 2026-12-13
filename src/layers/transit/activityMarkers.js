@@ -1,6 +1,7 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { liftedForHorizon } from '../../geo/horizon.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import {
   insideAperture,
@@ -87,6 +88,7 @@ export function createActivityMarkers({
   let rows = [];
   let cells = [];
   let recorded = false;
+  let localArea = null;
   let minimumHeight = 0;
   let compact = false;
   let level = -1;
@@ -100,7 +102,13 @@ export function createActivityMarkers({
     const next = activityLevel(height);
     if (level === next) return;
     level = next;
-    cells = groupTransitActivity(rows, next, compact ? 48 : 96);
+    const limit = compact ? 48 : 96;
+    // Read the centre ray only on a new grid in a crowded live landing.
+    const focus =
+      localArea && next >= 17 && rows.length > limit
+        ? (groundAtViewCentre(viewer) ?? localArea)
+        : null;
+    cells = groupTransitActivity(rows, next, limit, focus);
     for (const cell of cells) {
       cell.pos = fromDegrees(cell.lon, cell.lat, 0);
       cell.horizon = liftedForHorizon(cell.pos);
@@ -270,11 +278,13 @@ export function createActivityMarkers({
   }
 
   return {
-    show(next, history, tier, radiusNm) {
+    show(next, history, tier, area) {
       compact =
         (state._volumeCap?.compact ?? Boolean(state._volumeCap)) ||
         tier === 'low';
       recorded = history;
+      const radiusNm = area?.radiusNm;
+      localArea = !history && radiusNm <= 2 ? area : null;
       minimumHeight =
         history || radiusNm <= 6 ? 0 : radiusNm <= 15 ? 1_500 : 15_000;
       rows = next;

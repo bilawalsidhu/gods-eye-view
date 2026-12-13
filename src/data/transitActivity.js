@@ -193,16 +193,18 @@ export function activityLevel(heightM) {
  * @param {Array<[number, number, string, number]>} rows
  * @param {number} level
  * @param {number} limit
+ * @param {{lat:number, lon:number}|null} [focus] Ground focus of a close live approach.
  * @returns {Array<{lat:number, lon:number, count:number}>}
  */
-export function groupTransitActivity(rows, level, limit) {
+export function groupTransitActivity(rows, level, limit, focus = null) {
   const groups = new Map();
-  for (let n = 2 ** level; n >= 1; n /= 2) {
+  const finest = 2 ** level;
+  let n = finest;
+  let budget = limit;
+  for (; n >= 1; n /= 2) {
     groups.clear();
     for (const [lat, lon, , count] of rows) {
-      const x = Math.min(2 * n - 1, Math.floor(((lon + 180) * n) / 180));
-      const y = Math.min(n - 1, Math.floor(((lat + 90) * n) / 180));
-      const key = y * (2 * n) + x;
+      const key = activityCellKey(lat, lon, n);
       let cell = groups.get(key);
       if (!cell) {
         cell = { lat: 0, lon: 0, count: 0 };
@@ -212,14 +214,58 @@ export function groupTransitActivity(rows, level, limit) {
       cell.lon += lon * count;
       cell.count += count;
     }
-    if (groups.size <= limit) break;
+    if (groups.size <= budget) break;
+    // On a crowded landing, reserve half the capacity for detail near the
+    // camera. Wide and recorded views keep the same uniform grid as before.
+    if (focus) budget = Math.max(2, Math.floor(limit / 2));
   }
-  const result = Array.from(groups.values());
+  let result = Array.from(groups.values());
   for (const cell of result) {
     cell.lat /= cell.count;
     cell.lon /= cell.count;
   }
+  if (focus && n < finest && groups.size < limit)
+    result = refineNearFocus(rows, level, limit, focus, n, groups);
   return result.sort(
     (a, b) => b.count - a.count || a.lon - b.lon || a.lat - b.lat,
   );
+}
+
+function activityCellKey(lat, lon, n) {
+  const x = Math.min(2 * n - 1, Math.floor(((lon + 180) * n) / 180));
+  const y = Math.min(n - 1, Math.floor(((lat + 90) * n) / 180));
+  return y * (2 * n) + x;
+}
+
+// Replace whole parent cells, nearest first. Each vehicle contributes once.
+// The child grids have no focus, so there is only one refinement pass.
+function refineNearFocus(rows, level, limit, focus, n, groups) {
+  const members = new Map();
+  for (const row of rows) {
+    const parent = groups.get(activityCellKey(row[0], row[1], n));
+    if (!members.has(parent)) members.set(parent, []);
+    members.get(parent).push(row);
+  }
+  const parents = Array.from(members, ([cell, children]) => ({
+    cell,
+    children,
+    distance: greatCircleKm(focus, cell),
+  }));
+  parents.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.cell.lon - b.cell.lon ||
+      a.cell.lat - b.cell.lat,
+  );
+  const result = [];
+  let spare = limit - parents.length;
+  for (const { cell, children } of parents) {
+    if (children.length === 1 || !spare) result.push(cell);
+    else {
+      const finer = groupTransitActivity(children, level, spare + 1);
+      spare -= finer.length - 1;
+      result.push(...finer);
+    }
+  }
+  return result;
 }

@@ -364,7 +364,7 @@ export function createActivity({ state, source, services, parts }) {
       rows,
       displayed.area.at !== undefined,
       approach?.tier ?? tier,
-      displayed.area.radiusNm,
+      displayed.area,
     );
     state._panel?.invalidate();
   }

@@ -93,6 +93,68 @@ test('dense groups conserve counts under either budget and separate the antimeri
   assert.ok(activityLevel(1_000_000) < activityLevel(100_000));
 });
 
+test('local detail keeps adjacent stops distinct inside a dense approach at either cap', () => {
+  const focus = { lat: 60.1709, lon: 24.9436 };
+  const rows = [
+    [focus.lat, focus.lon, 'bus', 4],
+    [focus.lat + 0.00115, focus.lon, 'bus', 9],
+  ];
+  // More occupied stops outside the square than either screen can show.
+  for (let i = 0; i < 14; i++) {
+    for (let j = 0; j < 14; j++) {
+      const dx = (i - 6.5) * 0.005;
+      const dy = (j - 6.5) * 0.003;
+      if (Math.hypot(dx * 0.5, dy) > 0.003)
+        rows.push([focus.lat + dy, focus.lon + dx, 'tram', 1]);
+    }
+  }
+  for (const limit of [48, 96]) {
+    const level = activityLevel(214);
+    const groups = groupTransitActivity(rows, level, limit, focus);
+    assert.ok(groups.length <= limit);
+    assert.equal(
+      groups.reduce((sum, cell) => sum + cell.count, 0),
+      205,
+    );
+    for (const [lat, lon, , count] of rows.slice(0, 2)) {
+      assert.ok(
+        groups.some(
+          (cell) =>
+            cell.count === count &&
+            Math.abs(cell.lat - lat) < 1e-8 &&
+            Math.abs(cell.lon - lon) < 1e-8,
+        ),
+      );
+    }
+    assert.deepEqual(groupTransitActivity(rows, level, limit, focus), groups);
+  }
+});
+
+test('local refinement at the date line neither duplicates nor wraps a dense group', () => {
+  const focus = { lat: -17.8, lon: 179.99999 };
+  const rows = Array.from({ length: 256 }, (_, i) => [
+    focus.lat + (Math.floor(i / 16) - 8) * 0.001,
+    (i % 2 ? 1 : -1) * (180 - 0.001 * Math.floor((i % 16) / 2)),
+    'bus',
+    1 + (i % 3),
+  ]);
+  for (const limit of [48, 96]) {
+    const groups = groupTransitActivity(rows, 18, limit, focus);
+    assert.ok(groups.length <= limit);
+    assert.ok(groups.every((cell) => Math.abs(cell.lon) > 179.99));
+    for (const sign of [-1, 1]) {
+      const count = groups.reduce(
+        (sum, cell) => sum + (sign * cell.lon > 0 ? cell.count : 0),
+        0,
+      );
+      assert.equal(
+        count,
+        rows.reduce((sum, row) => sum + (sign * row[1] > 0 ? row[3] : 0), 0),
+      );
+    }
+  }
+});
+
 test('a stale, oversized or mistimed answer never masquerades as live or recorded activity', () => {
   const answer = {
     atMs: 1_700_000_000_000,
