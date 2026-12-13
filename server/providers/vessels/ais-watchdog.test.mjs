@@ -459,6 +459,51 @@ test('an auth failure is terminal — no ladder, only a very slow probe', () => 
   assert.equal(h.types().length, before + 1, 'exactly one probe after the cadence');
 });
 
+test('a configuration failure is terminal and reads config-error, not auth-failed', () => {
+  const h = goLive(harness());
+  h.fail(1, { kind: 'config', message: 'Bounding Box Not Allowed For This Key' });
+
+  const snap = h.snapshot();
+  assert.equal(snap.status, 'config-error');
+  assert.equal(snap.error, 'Bounding Box Not Allowed For This Key');
+  assert.equal(
+    snap.nextAttemptAt - h.time.wall, AIS_WATCHDOG_DEFAULTS.authProbeMs,
+    'a refused configuration waits an hour, not five seconds',
+  );
+});
+
+test('every probe outcome after a configuration failure stays at the hourly cadence', () => {
+  for (const outcome of ['close', 'transport', 'rate-limit', 'silence']) {
+    const h = goLive(harness());
+    h.fail(1, { kind: 'config', message: 'Bounding Box Not Allowed For This Key' });
+    let connects = 0;
+
+    for (let second = 0; second <= 3600; second += 1) {
+      for (const action of h.tick()) {
+        if (action.type !== 'connect') continue;
+        connects += 1;
+        if (outcome === 'close') h.close(action.generation);
+        else if (outcome === 'transport') h.fail(action.generation, { kind: 'transport' });
+        else if (outcome === 'rate-limit') h.fail(action.generation, { kind: 'rate-limit' });
+      }
+      h.advance(1_000);
+    }
+    assert.ok(connects <= 1, `${outcome}: ${connects} probes in an hour`);
+    const snap = h.snapshot();
+    assert.equal(snap.status, 'config-error', `${outcome} must stay terminal`);
+    assert.equal(snap.error, 'Bounding Box Not Allowed For This Key');
+  }
+});
+
+test('a changed key clears a configuration failure', () => {
+  const h = goLive(harness());
+  h.fail(1, { kind: 'config', message: 'Bounding Box Not Allowed For This Key' });
+  h.configure({ ...LIVE_ENV });
+  assert.equal(h.snapshot().status, 'config-error', 'the same key proves nothing');
+  h.configure({ ...LIVE_ENV, keyFingerprint: 'key-b' });
+  assert.equal(h.snapshot().status, 'idle');
+});
+
 test('a silent probe socket cannot launder an auth rejection into the fast ladder', () => {
   const h = goLive(harness());
   h.fail(1, { kind: 'auth' });
