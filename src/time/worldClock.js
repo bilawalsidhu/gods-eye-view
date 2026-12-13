@@ -225,12 +225,15 @@ export function createWorldClock({
     if (secondTimer !== null || !secondListeners.size) return;
     const wall = now();
     const due = (Math.floor(wall / 1000) + 1) * 1000;
-    secondTimer = setTimeout(() => {
-      secondTimer = null;
-      // A small wall-clock adjustment can put the timer just ahead.
-      if (now() >= due) notify(secondListeners);
-      scheduleSecond();
-    }, Math.ceil(due - wall));
+    secondTimer = setTimeout(
+      () => {
+        secondTimer = null;
+        // A small wall-clock adjustment can put the timer just ahead.
+        if (now() >= due) notify(secondListeners);
+        scheduleSecond();
+      },
+      Math.ceil(due - wall),
+    );
   };
   // Playing, the time moves on smoothly: each frame, so the timeline and the
   // globe move with it and a layer's next frame is met as it comes, or each
