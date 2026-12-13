@@ -21,6 +21,10 @@ import { discardBody } from './common/http.js';
 import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
+import {
+  ILLINOIS_SOURCE_KIND,
+  isIllinoisUnavailableImage,
+} from './cctv/illinois.js';
 import { ottawaAuthorizedFrameUrl } from './cctv/ottawa.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
@@ -703,21 +707,36 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           res.end();
           return;
         }
-        if (
+        // A provider answers an offline camera with its own fixed picture. It
+        // is not a camera frame, so the card says so and health degrades.
+        const providerNotice =
           source?.sourceKind === 'mlit-river' &&
           isMlitRiverAdjustmentImage(upstreamImage)
-        ) {
+            ? {
+                status: 'CAMERA UNDER ADJUSTMENT',
+                label: source.provider || 'MLIT river cameras',
+                message: 'Provider camera under adjustment',
+              }
+            : source?.sourceKind === ILLINOIS_SOURCE_KIND &&
+                isIllinoisUnavailableImage(upstreamImage)
+              ? {
+                  status: 'CAMERA UNAVAILABLE',
+                  label: source.provider,
+                  message: 'Provider reports the camera unavailable',
+                }
+              : null;
+        if (providerNotice) {
           const svg = buildSyntheticCctvSvg({
             cameraId,
             label,
             city,
-            status: 'CAMERA UNDER ADJUSTMENT',
+            status: providerNotice.status,
           });
           setHealth(cameraId, {
             status: 'degraded',
             sourceKind: 'snapshot',
-            label: source.provider || 'MLIT river cameras',
-            message: 'Provider camera under adjustment',
+            label: providerNotice.label,
+            message: providerNotice.message,
           });
           if (liveOnly) {
             res.writeHead(503, { 'Cache-Control': 'no-store' });

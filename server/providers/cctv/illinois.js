@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   CCTV_SOURCE_FETCH_TIMEOUT_MS,
   DEFAULT_ILLINOIS_MAX_SOURCES,
@@ -18,6 +19,21 @@ import {
 import { discardBody, readResponseJsonCapped } from '../common/http.js';
 
 export const ILLINOIS_SOURCE_KIND = 'illinois-gateway';
+
+// Travel Midwest serves this fixed 360x240 JPEG ("Snapshots Unavailable") in
+// place of a camera that is offline. It was the answer for 4 of 240 sampled
+// frames on 2026-12-13.
+const GATEWAY_UNAVAILABLE_IMAGE_SHA256 =
+  'f6966300e3b0121376e52ba4012ac32002f13b9a483cd443144e84779294dbe5';
+
+export function isIllinoisUnavailableImage(image) {
+  return (
+    image?.ok === true &&
+    Buffer.isBuffer(image.body) &&
+    createHash('sha256').update(image.body).digest('hex') ===
+      GATEWAY_UNAVAILABLE_IMAGE_SHA256
+  );
+}
 
 /** The layer's `CameraDirection` (the way the camera faces) in degrees. */
 const FACING_DEG = Object.freeze({
