@@ -33,7 +33,8 @@ import {
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
  *
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
- * default?, recipe }`. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
+ * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
+ * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
  * gibsLayer }`, `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
  * or `{ ratio: [a, b] }`, and, for Sentinel-2 10 m days, `{ type: 'bands',
  * bands, op: 'rgb'|'nd', ramp? }` (`ramp`: `[value, '#rrggbb']` stops over
@@ -193,8 +194,8 @@ function checkDisplays(displays, kinds) {
     ids.add(id);
     if (!isText(display.label)) fail(`display ${id} needs a label`);
     if (!isText(display.notes)) fail(`display ${id} needs notes`);
-    // The SHOW list's two-word hint, its group heading and swatch tint.
-    for (const field of ['hint', 'group'])
+    // The SHOW list's two-word hint, short reason, group heading and swatch.
+    for (const field of ['hint', 'unavailableHint', 'group'])
       if (display[field] != null && !isText(display[field]))
         fail(`display ${id} ${field} must be text`);
     if (display.swatch != null && !/^#[0-9a-f]{6}$/i.test(display.swatch))

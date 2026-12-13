@@ -535,9 +535,15 @@ html:not([lang='en'])
   opacity: 0.45;
   cursor: default;
 }
-/* A disabled preset's reason wraps rather than lose its end. */
-.recent-imagery-readout .ri-show-option .ri-show-hint.is-reason {
-  white-space: normal;
+/* A disabled preset's full reason, for screen readers only: its short one
+   sits on the row's one line like a hint, so every row keeps one size. */
+.recent-imagery-readout .ri-show-option .ri-show-reason-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* "What am I seeing": a closed fold under SHOW, drawn like Details. */
 .recent-imagery-readout .ri-seeing {

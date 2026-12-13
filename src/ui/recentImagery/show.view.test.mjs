@@ -72,6 +72,7 @@ function register() {
         group: 'Indices',
         swatch: '#3f8f2f',
         unavailable: 'NDVI needs a Sentinel-2 10 m day.',
+        unavailableHint: 'needs Sentinel-2',
         recipe: { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp: RAMP },
       },
       {
@@ -259,18 +260,23 @@ test('a preset the picked day cannot make is disabled with its reason', async (t
   ]);
 });
 
-test('a disabled preset shows its reason in the row, tied to the option', async (t) => {
+test('a disabled preset shows its short reason in the row, the full one tied to the option', async (t) => {
   register();
   const { $, layer, openList } = await mount(t);
   layer.setParams({ a: 'S30:2026-09-18' });
   await settle();
   const list = await openList();
   const row = list.querySelector('[data-show="ndvi"]');
-  const reason = 'NDVI needs a Sentinel-2 10 m day.';
-  assert.equal(row.querySelector('.ri-show-hint').textContent.trim(), reason);
+  assert.equal(
+    row.querySelector('.ri-show-hint').textContent.trim(),
+    'needs Sentinel-2',
+  );
   const described = row.getAttribute('aria-describedby');
   assert.ok(described, 'the option is described by its reason');
-  assert.equal($(`#${described}`).textContent.trim(), reason);
+  assert.equal(
+    $(`#${described}`).textContent.trim(),
+    'NDVI needs a Sentinel-2 10 m day.',
+  );
   // An enabled row keeps its hint and needs no description.
   const enabled = list.querySelector('[aria-disabled="false"]');
   assert.equal(enabled.getAttribute('aria-describedby'), null);

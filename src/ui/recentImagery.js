@@ -860,6 +860,10 @@ export function createRecentImageryPanel({
       swatch: display.swatch ?? '',
       disabled: !can(display),
       title: can(display) ? '' : t(display.unavailable ?? ''),
+      reason:
+        can(display) || !display.unavailableHint
+          ? ''
+          : t(display.unavailableHint),
     });
     const groups = [];
     for (const display of displays) {

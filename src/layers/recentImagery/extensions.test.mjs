@@ -173,10 +173,12 @@ test('a display may carry a hint, a group heading and a swatch colour', () => {
         hint: 'radar grey',
         group: 'Colour views',
         swatch: '#8899aa',
+        unavailableHint: 'needs radar',
       }),
     ],
   });
   const [display] = imageryExtensions().displays;
+  assert.equal(display.unavailableHint, 'needs radar');
   assert.equal(display.hint, 'radar grey');
   assert.equal(display.group, 'Colour views');
   assert.equal(display.swatch, '#8899aa');
@@ -187,6 +189,7 @@ test('a bad hint, group or swatch is refused', () => {
     [{ hint: 4 }, /hint/],
     [{ group: '' }, /group/],
     [{ swatch: 'green' }, /swatch/],
+    [{ unavailableHint: '' }, /unavailableHint/],
   ])
     assert.throws(
       () =>
