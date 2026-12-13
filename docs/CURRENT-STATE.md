@@ -74,9 +74,10 @@ links, never touch layers explicitly chosen by the user, and suppress failure /
 block toasts in `contextLayerChanges.js`. Owned layers display a clickable
 `AUTO` chip in the Data Layers row that pins them via origin `'user'`, and each
 settled transition announces a 4 s action toast with `Undo` (paused on hover or
-focus, hidden as soon as the camera moves, suppressed during pauses, clean
-view, recording, start and resume). The
-master switch lives at the top of Data Layers and persists in
+focus, suppressed during pauses, clean view, recording, start and resume).
+Undo remains available during a quick reversal. Turning off a layer while
+others remain enabled no longer announces that all live data is off.
+The master switch lives at the top of Data Layers and persists in
 `gev:smart-layers:v1`. Panel edge-scroll (`src/ui/railEdgeScroll.js`) bounds
 its edge strip vertically to the rail box and ignores the margin when no panel
 is open; `PanelChrome.suspendPanelPersistence()` holds collapsed-state storage

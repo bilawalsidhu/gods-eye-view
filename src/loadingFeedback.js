@@ -443,6 +443,14 @@ export function presentLoadingFeedback(state, summary, nowMs) {
     // Expected aborts from camera zoom/pan or layer switches dismiss silently
     // rather than flashing an alarming LOAD CANCELLED banner.
     if (state.terminal === 'cancelled') return null;
+    // Undo can stop a refreshing layer while the other feeds keep running.
+    // Only the last layer switching off warrants a global confirmation.
+    if (
+      state.operation === 'disabling' &&
+      state.terminal === 'complete' &&
+      summary.records.some((record) => record.lifecycleState === 'enabled')
+    )
+      return null;
     const labels = {
       complete: 'LOAD COMPLETE',
       cancelled: 'LOAD CANCELLED',

@@ -861,6 +861,45 @@ test('a final failure outranks an earlier success in the same loading epoch', ()
   assert.equal(state.terminal, 'error');
 });
 
+test('Undo during a traffic refresh does not announce that all live data is off', () => {
+  const traffic = { id: 'traffic', name: 'Street Traffic', enabled: true };
+  const transit = { id: 'transit', enabled: true, stats: { count: 12 } };
+  const refreshing = aggregateLayerLoading([
+    { ...traffic, stats: { refreshing: true } },
+    transit,
+  ]);
+  const stopping = aggregateLayerLoading([
+    { ...traffic, lifecycleState: 'disabling' },
+    transit,
+  ]);
+  const pending = reduceLoadingFeedback(null, refreshing, 0);
+  const visible = reduceLoadingFeedback(pending, refreshing, 200);
+  const undo = reduceLoadingFeedback(visible, stopping, 250);
+  const stopped = { ...traffic, enabled: false };
+  const partial = aggregateLayerLoading([stopped, transit]);
+  const done = reduceLoadingFeedback(undo, partial, 300);
+  assert.equal(presentLoadingFeedback(done, partial, 300), null);
+
+  const failed = reduceLoadingFeedback(undo, partial, 300, {
+    type: 'visibility-failed',
+    layerId: 'traffic',
+  });
+  assert.equal(
+    presentLoadingFeedback(failed, partial, 300).label,
+    'LOAD FAILED',
+  );
+
+  const allOff = aggregateLayerLoading([
+    stopped,
+    { ...transit, enabled: false },
+  ]);
+  const last = reduceLoadingFeedback(undo, allOff, 300);
+  assert.equal(
+    presentLoadingFeedback(last, allOff, 300).label,
+    'LIVE DATA OFF',
+  );
+});
+
 test('describes disable work without reporting it as a completed load', () => {
   const summary = aggregateLayerLoading([
     {
