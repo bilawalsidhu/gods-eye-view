@@ -94,6 +94,7 @@ test('the corners are in the document from mount, before IntelHUD presents them'
 });
 
 test('the first view renders strictly 2 top-left lines with universal amber clearance and zero fake props', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 8, 8, 7, 2, 39) });
   const { root } = mount(t);
   await nextTick();
   assert.equal(root.className, '');
@@ -143,7 +144,7 @@ test('the first view renders strictly 2 top-left lines with universal amber clea
   );
   assert.equal(
     root.querySelector('.hud-rec').textContent,
-    '● LIVE  2026-01-01 00:00:00Z',
+    '● LIVE  2026-09-08 07:02:39Z',
   );
   // No fake ORB: 47xxx or BAND: PAN / BITS: 11 / LVL: 1A props.
   assert.equal(root.querySelector('.hud-orbital'), null);
@@ -722,4 +723,42 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   await nextTick();
   assert.equal(root.hasAttribute('data-recording'), false);
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
+});
+
+test('return to live publishes the badge and UTC time together between 1 Hz ticks', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setInterval', 'setTimeout', 'Date'],
+    now: Date.UTC(2026, 9, 10, 12, 30),
+  });
+  const { hud, root } = mount(t);
+  t.after(() => worldClock.goLive());
+  const views = [];
+  const publish = hud._publish;
+  hud._publish = (view) => {
+    views.push([view.timeState, view.timestamp]);
+    publish(view);
+  };
+  const stamp = () => root.querySelector('#hud-timestamp').textContent;
+  await nextTick();
+  assert.equal(stamp(), '2026-10-10 12:30:00Z');
+  worldClock.coverageChanged();
+  await nextTick();
+  assert.equal(views.length, 0);
+  t.mock.timers.tick(1000);
+  worldClock.seek(Date.now() - 30 * 60_000);
+  await nextTick();
+  assert.equal(root.dataset.timeState, 'replay');
+  assert.equal(root.querySelector('.hud-orbital').textContent, 'HIST −00:30');
+  t.mock.timers.tick(1670);
+  await nextTick();
+  assert.equal(stamp(), '2026-10-10 12:00:01Z');
+  views.length = 0;
+  worldClock.goLive();
+  await nextTick();
+  assert.deepEqual(views, [['live', '2026-10-10 12:30:02Z']]);
+  assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
+  assert.equal(stamp(), '2026-10-10 12:30:02Z');
+  t.mock.timers.tick(330);
+  await nextTick();
+  assert.equal(stamp(), '2026-10-10 12:30:03Z');
 });

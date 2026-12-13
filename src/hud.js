@@ -284,7 +284,9 @@ export class IntelHUD {
     };
 
     this._initView();
-    this._clockUnsubscribe = worldClock.subscribe(() => this._syncTimeState());
+    this._clockUnsubscribe = worldClock.subscribe((clockState) =>
+      this._syncTimeState(clockState),
+    );
     this._vesselUnsubscribe = subscribeSelectedVessel((readout) =>
       this._present({
         vessel: readout
@@ -349,9 +351,9 @@ export class IntelHUD {
   /**
    * Build the live/replay/recording view fields from the world clock and
    * recording state.
+   * @param {object} [clockState]
    */
-  _timeViewPatch() {
-    const clockState = worldClock.getState();
+  _timeViewPatch(clockState = worldClock.getState()) {
     const isLive = clockState?.live !== false;
     const isRecording = Boolean(this._recording);
     const timeState = isLive ? 'live' : 'replay';
@@ -377,13 +379,15 @@ export class IntelHUD {
     };
   }
 
-  /** Sync live/replay clock & recording status into the presented HUD view. */
-  _syncTimeState() {
+  /** Update the UTC stamp with the badge, keeping the 1 Hz timer for steady live time. */
+  _syncTimeState(clockState = worldClock.getState()) {
     if (this._destroyed || !this._view) return;
-    const patch = this._timeViewPatch();
-    if (!worldClock.getState()?.live) {
+    const patch = this._timeViewPatch(clockState);
+    if (
+      patch.timeState === 'replay' ||
+      this._view.timeState !== patch.timeState
+    )
       patch.timestamp = this._formatUTC();
-    }
     this._present(patch);
   }
 
@@ -393,6 +397,7 @@ export class IntelHUD {
    */
   _initView() {
     const idParts = formatHudIdentityParts(this._identity);
+    const clockState = worldClock.getState();
     // i18n-ignore: technical telemetry codes; LIVE/REPLAY/REC/AIS use t()
     this._view = {
       active: false,
@@ -406,8 +411,8 @@ export class IntelHUD {
       whereSecondary: '',
       summary: this._composeStatusLine(),
       recShown: null,
-      timestamp: '2026-01-01 00:00:00Z',
-      ...this._timeViewPatch(),
+      timestamp: this._formatUTC(),
+      ...this._timeViewPatch(clockState),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
       cursor: CURSOR_LINE_BLANK,
