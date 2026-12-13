@@ -651,6 +651,7 @@
       "server/providers/inaturalist/queue.js",
       "server/providers/live.js",
       "server/providers/vessels/ais-live.js",
+      "server/providers/vessels/ais-provider.js",
       "server/providers/vessels/ais-store.js",
       "server/providers/vessels/ais-stream-adapter.js",
       "server/providers/vessels/ais-watchdog.js",
