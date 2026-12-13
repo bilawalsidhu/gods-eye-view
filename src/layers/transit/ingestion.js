@@ -266,14 +266,18 @@ export function createIngestion({ state, services, parts, source }) {
     for (const [key, entry] of state._vehicles) {
       if (kept.has(key)) continue;
       const status = state._feedStatus.get(entry.feedId);
-      if (status && status.pollSeq === entry.pollSeq && status.count > 0)
+      if (status && status.pollSeq === entry.pollSeq && status.count > 0) {
         status.count--;
+        if (kept.size === cap) status.clippedNear ??= center;
+      }
       removeVehicle(key);
     }
     if (!feed) return;
     const admitted = [];
     for (const candidate of kept.values())
       if (candidate.record) admitted.push(candidate.record);
+    if (kept.size === cap && admitted.length < records.length)
+      feedStatus(feed.id).clippedNear = center;
     return admitted;
   }
 
@@ -314,6 +318,7 @@ export function createIngestion({ state, services, parts, source }) {
       return;
     }
 
+    status.clippedNear = null;
     status.pollSeq += 1;
     const pollSeq = status.pollSeq;
     let seen = 0;

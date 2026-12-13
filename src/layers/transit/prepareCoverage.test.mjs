@@ -1691,6 +1691,298 @@ test('a pre-funded vehicle cap controls automatic detail without opening a fleet
   assert.ok(app.layer.activityCoverage().detailFeedIds.has('mbta'));
 });
 
+for (const latency of [120, 520, 900, 1200, 1600]) {
+  test(
+    'an owned regional count follows a continuous intercity approach with ' +
+      latency +
+      ' ms responses',
+    async (t) => {
+      t.mock.timers.enable({
+        apis: ['Date', 'setTimeout', 'setInterval'],
+        now: 1_800_000_000_000,
+      });
+      const next = { lat: 43.6532, lon: -79.3832 };
+      const at = { ...CITY, height: 300_000 };
+      const reads = [],
+        polls = [];
+      const app = setup(t, {
+        at,
+        source: activitySource({
+          requestActivity(area, { signal }) {
+            reads.push({ ...area, signal, wall: Date.now() });
+            return new Promise((resolve) =>
+              setTimeout(() => {
+                const toronto = Math.abs(area.lon - next.lon) < 0.65;
+                const cells =
+                  toronto &&
+                  Math.abs(area.lon - next.lon) < 0.02 * area.radiusNm
+                    ? [[next.lat, next.lon, 'bus', 43]]
+                    : Math.abs(area.lon - CITY.lon) < 0.02 * area.radiusNm
+                      ? answer().cells
+                      : [];
+                resolve({
+                  atMs: Date.now(),
+                  cells,
+                  feeds: cells.length ? [toronto ? 'ttc-toronto' : 'mbta'] : [],
+                });
+              }, latency),
+            );
+          },
+          requestSnapshot(id) {
+            polls.push(id);
+            return emptySnapshot(id);
+          },
+        }),
+      });
+      const advance = async (ms) => {
+        t.mock.timers.tick(ms);
+        await flush(1);
+      };
+      app.layer.setAutoManaged(true);
+      app.layer.enable(app.viewer);
+      await advance(latency);
+      assert.equal(app.layer.getStats().count, 25);
+      const start = Date.now();
+      for (let i = 1; i <= 180; i++) {
+        const x = i / 180,
+          f = x * x * (3 - 2 * x);
+        at.lat = CITY.lat + (next.lat - CITY.lat) * f;
+        at.lon = CITY.lon + (next.lon - CITY.lon) * f;
+        at.height = 300_000 * (950 / 300_000) ** x;
+        app.parts().viewport.onCameraChanged();
+        await advance(33);
+      }
+      assert.equal(polls.length, 0);
+      const land = Date.now();
+      const destReads = reads.filter((r) => Math.abs(r.lon - next.lon) < 0.12);
+      assert.ok(
+        destReads.length > 0 && destReads[0].wall < land,
+        JSON.stringify(reads),
+      );
+      assert.ok(
+        reads.length <= 6,
+        'bounded requests despite 180 camera events',
+      );
+      if (latency <= 520) assert.equal(app.layer.getStats().count, 43);
+      for (let i = 0; i < 12; i++) await advance(100);
+      assert.ok(polls.includes('ttc-toronto'));
+      assert.equal(app.layer.getStats().count, 43, JSON.stringify(reads));
+      assert.ok(app.calls.credits.includes('transit-ttc-toronto'));
+      assert.ok(Date.now() - start < 7200);
+    },
+  );
+}
+
+for (const ending of ['visible detail', 'diversion', 'disable']) {
+  test('an in-flight city replacement cannot survive ' + ending, async (t) => {
+    t.mock.timers.enable({
+      apis: ['Date', 'setTimeout', 'setInterval'],
+      now: 1_800_000_000_000,
+    });
+    const at = { ...CITY, height: 300_000 };
+    const replacement = deferred();
+    let signal;
+    const app = setup(t, {
+      at,
+      source: activitySource({
+        async requestActivity(area, options) {
+          if (area.lon > -74) return answer();
+          signal = options.signal;
+          return replacement.promise;
+        },
+      }),
+    });
+    const advance = async (ms) => {
+      t.mock.timers.tick(ms);
+      await flush();
+    };
+    app.layer.setAutoManaged(true);
+    app.layer.enable(app.viewer);
+    await app.layer.update();
+    Object.assign(at, { lat: 43.6532, lon: -79.3832, height: 3000 });
+    for (let i = 0; i < 4; i++) {
+      app.parts().viewport.onCameraChanged();
+      await advance(120);
+    }
+    assert.ok(signal && !signal.aborted);
+    await advance(340);
+    assert.ok(
+      !signal.aborted,
+      'a relevant arrival survives the first detail request',
+    );
+    if (ending === 'visible detail') {
+      const marker = { marker: { show: true } };
+      app.state()._visible.add(marker);
+      app.parts().activity.detailReady();
+      app.state()._visible.delete(marker);
+    } else if (ending === 'diversion') {
+      at.lat = 0;
+      at.lon = 0;
+      app.parts().viewport.runProximityCheck();
+    } else app.layer.disable(app.viewer);
+    assert.equal(signal.aborted, true);
+    replacement.resolve({
+      atMs: Date.now(),
+      feeds: ['ttc-toronto'],
+      cells: [[43.6532, -79.3832, 'bus', 43]],
+    });
+    await flush();
+    assert.ok(!app.calls.active);
+    assert.notEqual(app.layer.getStats().count, 43);
+  });
+}
+
+test('an interrupted handoff can still acquire street scale without extending the original expiry', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: 1_800_000_000_000,
+  });
+  const pending = deferred();
+  const at = { ...CITY, height: 300_000 };
+  const reads = [];
+  const app = setup(t, {
+    at,
+    source: activitySource({
+      async requestActivity(area) {
+        reads.push(area.radiusNm);
+        const result = answer();
+        if (area.radiusNm === 2) result.cells.pop();
+        return result;
+      },
+      requestSnapshot: () => pending.promise,
+    }),
+  });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  at.height = 40_000;
+  app.parts().viewport.onCameraChanged();
+  await advance(340);
+  assert.equal(app.layer.getStats().count, 25);
+  await advance(1100);
+  at.height = 900;
+  app.parts().viewport.onCameraChanged();
+  await advance(50);
+  assert.deepEqual(reads, [120, 12, 2]);
+  assert.equal(app.layer.getStats().count, 17);
+  assert.equal(app.calls.active, true);
+  await advance(340);
+  await advance(6320);
+  assert.equal(app.calls.active, true);
+  await advance(200);
+  assert.equal(app.calls.active, false);
+  pending.resolve(emptySnapshot('mbta'));
+  await flush();
+});
+
+test('a settled long pan re-ranks a clipped fleet before the next periodic poll and coalesces return visits', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: 1_800_000_000_000,
+  });
+  const location = { ...CITY, height: 3000 };
+  const polls = [];
+  const app = setup(t, {
+    at: location,
+    source: activitySource({
+      async requestSnapshot(feedId) {
+        if (feedId !== 'mbta') return emptySnapshot(feedId);
+        polls.push(Date.now());
+        const vehicles = Array.from({ length: 600 }, (_, i) => ({
+          id: String(i),
+          routeId: '1',
+          lat: CITY.lat + (i >= 300 ? 0.3 : 0),
+          lon: CITY.lon,
+          timestamp: Math.floor(Date.now() / 1000),
+          timestampSource: 'vehicle',
+        }));
+        return Response.json({
+          feedId,
+          name: 'Local',
+          fetchedAt: Date.now(),
+          vehicles,
+          count: vehicles.length,
+        });
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.setVolumeCap({
+    maxVehicles: 300,
+    maxTerrainEntries: 3000,
+    compact: true,
+  });
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const local = () =>
+    [...app.state()._vehicles.values()].filter(
+      (v) => Math.abs(v.record.lat - location.lat) < 0.01,
+    ).length;
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  const pan = (offset) => {
+    location.lat = CITY.lat + offset;
+    app.parts().viewport.onCameraChanged();
+  };
+  assert.equal(local(), 300);
+  pan(0.003);
+  await advance(500);
+  assert.equal(polls.length, 1, 'small motions reuse the ranking');
+  for (let i = 1; i <= 10; i++) {
+    pan(0.03 * i);
+    await advance(40);
+  }
+  assert.equal(polls.length, 1, 'no fleet reads during motion');
+  await advance(340);
+  assert.equal(polls.length, 2);
+  assert.equal(local(), 300);
+  pan(0);
+  await advance(400);
+  pan(0.3);
+  await advance(400);
+  pan(0);
+  await advance(400);
+  assert.equal(polls.length, 2, 'a reversal cannot burst full-feed reads');
+  await advance(4000);
+  assert.equal(polls.length, 3);
+  assert.equal(local(), 300);
+  pan(0.3);
+  await advance(400);
+  app.layer.disable(app.viewer);
+  await advance(5500);
+  assert.equal(polls.length, 3, 'disable drops pending retargeting');
+});
+
+test('uncapped and entirely admitted fleets do not refresh on camera arrival', async (t) => {
+  const location = { ...CITY, height: 3000 };
+  const polls = [];
+  const app = setup(t, {
+    at: location,
+    source: activitySource({
+      async requestSnapshot(feedId) {
+        if (feedId === 'mbta') polls.push(feedId);
+        return emptySnapshot(feedId);
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  location.lat += 0.3;
+  app.parts().viewport.runProximityCheck();
+  app.layer.setVolumeCap({ maxVehicles: 300, compact: true });
+  location.lat -= 0.3;
+  app.parts().viewport.runProximityCheck();
+  await flush();
+  assert.equal(polls.length, 1);
+});
+
 test('a summary budget preserves only existing selected and ridden vehicles until release', async (t) => {
   const polls = [];
   const app = setup(t, {
@@ -2060,6 +2352,7 @@ async function recordedView(
     malformed = false,
     refuse,
     oversized = Infinity,
+    maxFrames = () => oversized,
     paused = false,
     retry = 45,
     location = CITY,
@@ -2097,7 +2390,7 @@ async function recordedView(
           lat,
           lon,
         });
-        if (frames > oversized)
+        if (frames > maxFrames())
           throw Object.assign(new Error('too large'), { reduceFrames: true });
         if (reads.length === refuse)
           throw Object.assign(new Error('limited'), {
@@ -2475,6 +2768,106 @@ test('a size refusal halves subsequent batches without overlapping or bypassing 
   assert.equal(clock.getState().buffering, false);
   clock.pause();
 });
+
+for (const recovery of [
+  'another area',
+  'a distant seek',
+  'the next density probe',
+]) {
+  test(
+    'a dense recording limits only its own window and recovers on ' + recovery,
+    async (t) => {
+      const location = { ...CITY, height: 300_000 };
+      let capacity = 1;
+      const { app, clock, reads, step, start } = await recordedView(t, {
+        rate: 120,
+        latency: 160,
+        location,
+        maxFrames: () => capacity,
+      });
+      for (let n = 0; n < 122; n++) await step();
+      assert.deepEqual(
+        reads.slice(0, 4).map((r) => r.frames),
+        [8, 4, 2, 1],
+      );
+      capacity = 8;
+      if (recovery === 'another area') {
+        location.height = 3000;
+        app.parts().viewport.runProximityCheck();
+      } else if (recovery === 'a distant seek') {
+        clock.seek(start - 800_000);
+        clock.play({ rate: 120, continuous: true });
+      } else {
+        // Keep the same geometry and cursor for the wall-time probe.
+        clock.pause();
+        await step(31_000);
+        clock.play({ rate: 120, continuous: true });
+      }
+      const began = reads.length;
+      let visible = 0;
+      for (let i = 0; i < 300; i++) {
+        await step();
+        if (app.layer.getStats().count) visible++;
+      }
+      assert.ok(reads.slice(began).some((r) => r.frames === 8));
+      assert.ok(
+        visible > 245,
+        'the new interval stays populated after reacquisition',
+      );
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+    },
+  );
+}
+
+for (const limited of [false, true]) {
+  test(
+    'a live ' +
+      (limited ? 'account refusal delays' : 'outage permits') +
+      ' a paused read in another area',
+    async (t) => {
+      const { createWorldClock } = await import('../../time/worldClock.js');
+      t.mock.timers.enable({
+        apis: ['Date', 'setTimeout', 'setInterval'],
+        now: 1_800_000_000_000,
+      });
+      const clock = createWorldClock({ now: Date.now });
+      const location = { ...CITY, height: 300_000 };
+      const reads = [];
+      const app = setup(t, {
+        at: location,
+        source: activitySource({
+          activityClock: clock,
+          activityHistory: () => true,
+          async requestActivity({ at, radiusNm }) {
+            reads.push(radiusNm);
+            if (at === undefined)
+              throw Object.assign(new Error('unavailable'), {
+                retryInSec: 15,
+                rateLimited: limited,
+              });
+            return answer(at * 1000);
+          },
+        }),
+      });
+      app.layer.setAutoManaged(true);
+      app.layer.enable(app.viewer);
+      await app.layer.update();
+      assert.deepEqual(reads, [120]);
+      assert.equal(app.layer.getStats().retryInSec, 15);
+      location.height = 3000;
+      clock.seek(Date.now() - 300_000);
+      await flush();
+      if (limited) {
+        assert.deepEqual(reads, [120]);
+        t.mock.timers.tick(15_000);
+        await flush();
+      }
+      assert.deepEqual(reads, [120, 2]);
+      assert.equal(app.layer.getStats().count, 25);
+    },
+  );
+}
 
 test('rapid paused seeks coalesce behind a shared read budget and converge on the last exact second', async (t) => {
   const { app, clock, reads, step, start } = await recordedView(t, {

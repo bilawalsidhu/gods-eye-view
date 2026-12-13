@@ -36,13 +36,18 @@ function inside(center, bounds, heightM) {
  * A loaded timetable alone never supplies recorded positions.
  * @param {{lat:number, lon:number}|null} point Ground under the centre.
  * @param {number} heightM
- * @param {{feeds?: readonly object[], bounds?:object|null, recorded?:boolean}} options
+ * @param {{feeds?: readonly object[], bounds?:object|null, recorded?:boolean, preferCenter?:boolean}} options
  * @returns {{lat:number, lon:number, radiusNm:number}|null}
  */
 export function transitActivityArea(
   point,
   heightM,
-  { feeds = TRANSIT_ENABLED_FEEDS, bounds, recorded = false } = {},
+  {
+    feeds = TRANSIT_ENABLED_FEEDS,
+    bounds,
+    recorded = false,
+    preferCenter = false,
+  } = {},
 ) {
   if (!(heightM > 0 && heightM <= 2_700_000) || !isGeoPoint(point)) return null;
   let nearest;
@@ -71,7 +76,7 @@ export function transitActivityArea(
     distance > radiusNm * NM_KM * 0.65 &&
     inside(nearest.center, bounds, heightM)
       ? nearest.center
-      : heightM > 180_000 && distance < 80
+      : (preferCenter || heightM > 180_000) && distance < 80
         ? nearest.center
         : point;
   return { lat: anchor.lat, lon: anchor.lon, radiusNm };

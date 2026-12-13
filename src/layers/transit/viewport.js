@@ -1,3 +1,4 @@
+import { greatCircleKm } from '../../geoDistance.js';
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
@@ -256,8 +257,8 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   // Admission uses the actual footprint, before the animation margin.
-  // Read once at snapshot time so a pan can replace off-screen residents
-  // without caching the full feed or asking the server on camera changes.
+  // Only admitted tracks survive a snapshot. A clipped feed keeps one
+  // point describing where that decision was made.
   function detailView() {
     const bounds = findCamera(state._viewer)?.viewRectangle() ?? null;
     const center =
@@ -287,9 +288,50 @@ export function createViewport({ state, services, parts, source }) {
     if (!parts.activity?.active) parts.rendering.requestVisibility();
   }
 
+  // A long pan can leave every admitted contact behind. Re-rank clipped
+  // feeds on arrival, after the normal camera debounce. Coalesce rapid
+  // reversals into one check of the latest focus within four seconds.
+  let rerankTimer;
+  function cancelRerank() {
+    clearTimeout(rerankTimer);
+    rerankTimer = null;
+  }
+  function rerankClippedFeeds(center, altitude) {
+    if (
+      !center ||
+      !state._volumeCap?.maxVehicles ||
+      state._cameraDebounceTimer != null
+    )
+      return;
+    const distanceKm = Math.max(0.5, Math.min(12, altitude / 2000));
+    const now = Date.now();
+    let retry = Infinity;
+    for (const [id, feed] of state._activeFeeds) {
+      const status = state._feedStatus.get(id);
+      if (
+        !status?.clippedNear ||
+        status.error ||
+        status.stale ||
+        state._inFlight.has(id) ||
+        greatCircleKm(status.clippedNear, center) < distanceKm
+      )
+        continue;
+      const wait = (status.rerankedAt ?? -Infinity) + 4000 - now;
+      if (wait > 0) {
+        retry = Math.min(retry, wait);
+        continue;
+      }
+      status.rerankedAt = now;
+      void parts.ingestion.pollFeed(feed, state._generation);
+    }
+    if (Number.isFinite(retry))
+      rerankTimer = setTimeout(runProximityCheck, retry);
+  }
+
   // A seek supersedes detail before the next visible frame, even when
   // document visibility prevents starting any new network work.
   function dropLiveFeeds() {
+    cancelRerank();
     parts.ingestion.abortAllInFlight();
     for (const feedId of state._activeFeeds.keys())
       parts.ingestion.removeFeedVehicles(feedId);
@@ -302,6 +344,7 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   function runProximityCheck() {
+    cancelRerank();
     if (
       globalThis.document?.hidden ||
       globalThis.document?.visibilityState === 'hidden'
@@ -376,6 +419,8 @@ export function createViewport({ state, services, parts, source }) {
         changed = true;
       }
     }
+    if (!overview && parts.activity?.automatic)
+      rerankClippedFeeds(center, altitude);
     parts.ingestion.sweepAgedVehicles(Date.now());
     parts.rendering.syncRenderHold();
     governorRequestRender('transit-proximity');
@@ -384,6 +429,7 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   function onCameraChanged() {
+    if (rerankTimer != null) cancelRerank();
     // The bounds update immediately; the feed proximity check stays debounced.
     // A person dragging the globe should not wait a third of a second for the
     // vehicles under the cursor to start moving again.
@@ -400,7 +446,7 @@ export function createViewport({ state, services, parts, source }) {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, CAMERA_DEBOUNCE_MS);
-    if (parts.activity?.active)
+    if (parts.activity?.active || parts.activity?.handingOff())
       parts.activity.cameraMoved(
         getCameraAltitude(),
         () => groundAtViewCentre(state._viewer) || getCameraCenterLatLon(),
@@ -410,6 +456,7 @@ export function createViewport({ state, services, parts, source }) {
   return {
     refreshViewBounds,
     dropLiveFeeds,
+    cancelRerank,
     getCameraAltitude,
     getCameraCenterLatLon,
     detailView,

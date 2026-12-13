@@ -1,3 +1,4 @@
+import { greatCircleKm } from '../../geoDistance.js';
 import { t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { transitCategoryOfMode } from './categories.js';
@@ -49,6 +50,8 @@ export function createActivity({ state, source, services, parts }) {
   let approach = null;
   let lastRefinement = Infinity;
   let motionCheck = -Infinity;
+  let travel;
+  let lastRedirect = -Infinity;
   let recordedView;
   let descent;
   let handoffUntil = null;
@@ -57,7 +60,8 @@ export function createActivity({ state, source, services, parts }) {
   let available = false;
   let tier;
   let lastRead = -Infinity;
-  let frameLimit = source.activityFrameLimit || 1;
+  const maxFrames = source.activityFrameLimit || 1;
+  let reducedBatch;
   let retryTimer;
   let recovering = false;
   let playRate;
@@ -115,7 +119,7 @@ export function createActivity({ state, source, services, parts }) {
     pending = null;
   }
 
-  // A server refusal applies to the account. Other failures apply only to
+  // Only a rate limit applies to the account. Other failures apply only to
   // this viewport and time mode, independent of its moving replay cursor.
   function retryAt(area) {
     if (!failed) return 0;
@@ -126,7 +130,7 @@ export function createActivity({ state, source, services, parts }) {
       : 0;
   }
 
-  function read(area, signal) {
+  function read(area, signal, arrival = false) {
     if (pending && sameActivityArea(pending.area, area)) {
       if (!signal) pending.detach?.();
       return pending.promise;
@@ -141,7 +145,7 @@ export function createActivity({ state, source, services, parts }) {
     if (retryAt(area) > now()) return Promise.resolve(null);
     failed = null;
     const controller = new AbortController();
-    const request = { area, controller, started: now() };
+    const request = { area, controller, started: now(), arrival };
     pending = request;
     if (signal) {
       const abort = () => {
@@ -193,7 +197,11 @@ export function createActivity({ state, source, services, parts }) {
       } catch (error) {
         if (pending === request && !controller.signal.aborted) {
           if (error?.reduceFrames && area.frames > 1) {
-            frameLimit = Math.floor(area.frames / 2);
+            reducedBatch = {
+              area,
+              frames: Math.floor(area.frames / 2),
+              until: now() + 30_000,
+            };
             return null;
           }
           const retry = error?.retryInSec;
@@ -204,13 +212,13 @@ export function createActivity({ state, source, services, parts }) {
           failed = {
             area,
             until: now() + delay,
-            limited: retry > 0,
+            limited: error?.rateLimited === true,
           };
           // A paused cursor has no future clock tick to retry it. Allow
           // one recovery at the specified time, never a parked retry loop.
           if (
-            error?.rateLimited &&
-            area.at !== undefined &&
+            failed.limited &&
+            state._enabled &&
             !recovering &&
             delay <= 60_000
           ) {
@@ -252,6 +260,14 @@ export function createActivity({ state, source, services, parts }) {
     displayed = null;
     markers?.show([], false);
     state._panel?.invalidate();
+  }
+
+  function waitForDetail(until = now() + DETAIL_HANDOFF_MS) {
+    clearTimeout(expireTimer);
+    handoffUntil = displayed
+      ? Math.min(until, displayed.received + EXPIRE_MS)
+      : until;
+    expireTimer = setTimeout(hide, Math.max(0, handoffUntil - now()));
   }
 
   function handingOff() {
@@ -326,6 +342,7 @@ export function createActivity({ state, source, services, parts }) {
     // Publishing an older buffered sample cannot clear a newer transport
     // failure. Only a successful read can clear that retry interval.
     if (failed?.credit) failed = null;
+    const until = handoffUntil;
     if (approach && preview === approach) clearTimeout(expireTimer);
     else hide();
     if (preview && approach !== preview) {
@@ -338,6 +355,7 @@ export function createActivity({ state, source, services, parts }) {
     lastRefinement = answer.area.radiusNm;
     restyle();
     if (answer.area.at === undefined) {
+      if (until != null && !active) return waitForDetail(until);
       expireTimer = setTimeout(
         hide,
         Math.max(0, EXPIRE_MS - (now() - answer.received)),
@@ -359,6 +377,7 @@ export function createActivity({ state, source, services, parts }) {
       (heightM < ACTIVITY_ENTER_HEIGHT_M || heightM < descent?.height * 0.98) &&
       displayed &&
       pending &&
+      !pending.arrival &&
       pending.area.at === undefined &&
       pending.area.radiusNm > displayed.area.radiusNm
     ) {
@@ -372,7 +391,8 @@ export function createActivity({ state, source, services, parts }) {
       !displayed ||
       displayed.area.at != null ||
       pending ||
-      (!approach && (!automatic || !active || !state._enabled)) ||
+      (!approach &&
+        (!automatic || (!active && !handingOff()) || !state._enabled)) ||
       state._selectedKey ||
       state._cockpitSubjectKey ||
       !(heightM > 0 && heightM < 320_000) ||
@@ -417,7 +437,7 @@ export function createActivity({ state, source, services, parts }) {
     const current = revision;
     lastRefinement = radiusNm;
     const area = { lat: point.lat, lon: point.lon, radiusNm };
-    void read(area, owner?.signal).then((answer) => {
+    void read(area, owner?.signal, !owner).then((answer) => {
       if (
         !answer ||
         current !== revision ||
@@ -446,11 +466,92 @@ export function createActivity({ state, source, services, parts }) {
     });
   }
 
+  // Once the layer owns the view it follows lateral travel itself. During
+  // a fast crossing, wait for two matching destination samples and warm a
+  // small circle at the covered hub. It can only appear when the actual
+  // camera focus reaches it. Slow pans use the focus directly.
+  function followLive(heightM, readPoint) {
+    if (
+      !automatic ||
+      released ||
+      !state._enabled ||
+      state._selectedKey ||
+      state._cockpitSubjectKey ||
+      globalThis.document?.hidden
+    )
+      return;
+    refine(heightM, readPoint);
+    const wall = now();
+    if (!active || approach || wall < motionCheck + 100) return;
+    motionCheck = wall;
+    const point = readPoint();
+    const previous = travel;
+    travel = point && { point, wall };
+    if (!point || pending || !(heightM > 0 && heightM <= 2_700_000)) return;
+    if (
+      displayed &&
+      sameActivityArea(
+        { ...displayed.area, ...displayFocus },
+        { ...point, radiusNm: displayed.area.radiusNm },
+      )
+    )
+      return;
+    if (displayed && !containsActivityArea(displayed.area, point, 0)) hide();
+
+    const fast =
+      previous &&
+      wall - previous.wall < 500 &&
+      greatCircleKm(point, previous.point) > (wall - previous.wall) * 0.01;
+    const area = transitActivityArea(point, heightM, {
+      feeds: parts.viewport.pollableFeeds(),
+      preferCenter: fast,
+    });
+    if (!area) return;
+    area.radiusNm = Math.max(area.radiusNm, 5);
+    travel.area = area;
+    if (
+      cached &&
+      cached.area.at === undefined &&
+      wall - cached.received < LIVE_REFRESH_MS &&
+      sameActivityArea(cached.area, area) &&
+      containsActivityArea(cached.area, point, 0)
+    ) {
+      publish(cached, null, point);
+      return;
+    }
+    if (
+      !sameActivityArea(previous?.area, area) ||
+      wall < lastRedirect + 1000 ||
+      retryAt(area) > wall
+    )
+      return;
+    lastRedirect = wall;
+    const current = ++revision;
+    void read(area, undefined, true).then((answer) => {
+      if (
+        !answer ||
+        current !== revision ||
+        !state._enabled ||
+        (!active && !(handoffUntil > now())) ||
+        !automatic ||
+        released ||
+        globalThis.document?.hidden ||
+        instant() !== undefined
+      )
+        return;
+      const focus = readPoint();
+      if (focus && containsActivityArea(answer.area, focus, 0))
+        publish(answer, null, focus);
+    });
+  }
+
   function clear() {
     stopPlayback();
     revision++;
     active = false;
     motionCheck = -Infinity;
+    travel = null;
+    lastRedirect = -Infinity;
     recordedView = null;
     descent = null;
     cancel();
@@ -512,30 +613,37 @@ export function createActivity({ state, source, services, parts }) {
         ? transitActivityArea(center, heightM, { feeds, bounds })
         : null;
     if (!area) {
-      const handingOff =
+      const arriving =
         automatic &&
         !recorded &&
-        displayed &&
-        displayed.area.at === undefined &&
+        !state._selectedKey &&
+        !state._cockpitSubjectKey &&
         heightM > 0 &&
         heightM < ACTIVITY_ENTER_HEIGHT_M &&
-        center &&
+        center;
+      const incoming =
+        arriving &&
+        pending?.arrival &&
+        containsActivityArea(pending.area, center, 0);
+      const handingOff =
+        arriving &&
+        displayed &&
+        displayed.area.at === undefined &&
         sameActivityArea(displayed.area, {
           ...center,
           radiusNm: displayed.area.radiusNm,
         });
-      if (handingOff) {
+      if (handingOff || incoming) {
+        if (!handingOff && displayed) hide();
         // A failed or empty detail feed cannot keep an old summary alive.
         // Rechecks cannot extend the original observation's expiry.
-        clearTimeout(expireTimer);
-        handoffUntil ??= Math.min(
-          now() + DETAIL_HANDOFF_MS,
-          displayed.received + EXPIRE_MS,
-        );
-        expireTimer = setTimeout(hide, Math.max(0, handoffUntil - now()));
-        active = false;
-        revision++;
-        cancel();
+        waitForDetail(handoffUntil ?? undefined);
+        // A destination count can still beat a slow vehicle poll. Cancel
+        // it on the first visible replacement or a further change of view.
+        if (!incoming) {
+          revision++;
+          cancel();
+        }
       } else clear();
       active = recorded || wide;
       return recorded || wide;
@@ -570,6 +678,16 @@ export function createActivity({ state, source, services, parts }) {
               !overlaps(displayed.area)))
         )
           hide();
+        // A 413 is local to a circle and its track window, not the whole
+        // session. A distant seek or a change of area gets a fresh budget.
+        const dense = reducedBatch?.area;
+        if (
+          dense &&
+          (dense.radiusNm !== area.radiusNm ||
+            Math.abs(area.at - dense.at) >= 240 ||
+            !sameActivityArea({ ...dense, at }, area))
+        )
+          reducedBatch = null;
         playback = createActivityPlayback({
           area,
           clock,
@@ -577,7 +695,9 @@ export function createActivity({ state, source, services, parts }) {
           read,
           publish,
           hide,
-          frameLimit: () => frameLimit,
+          // Probe again after 30 seconds on the regular read cadence.
+          frameLimit: () =>
+            now() < reducedBatch?.until ? reducedBatch.frames : maxFrames,
           canBuffer: () => state._cameraDebounceTimer == null,
           overlap,
           initialLatency: lastLatency,
@@ -696,7 +816,7 @@ export function createActivity({ state, source, services, parts }) {
     clearTimeout(timeTimer);
     timeTimer = null;
     lastRead = -Infinity;
-    frameLimit = source.activityFrameLimit || 1;
+    reducedBatch = null;
     lastLatency = undefined;
     clearTimeout(retryTimer);
     recovering = false;
@@ -740,8 +860,8 @@ export function createActivity({ state, source, services, parts }) {
     sync,
     refine,
     cameraMoved(heightM, readPoint) {
+      if (!clock || clock.isLive()) return followLive(heightM, readPoint);
       if (!active) return;
-      if (!clock || clock.isLive()) return refine(heightM, readPoint);
       // Reconcile recorded coverage while the camera is moving. A new
       // area cancels the old queue and releases its time gate. The regular
       // settled check still gets the last position of every gesture.
@@ -751,6 +871,9 @@ export function createActivity({ state, source, services, parts }) {
       parts.viewport.runProximityCheck();
     },
     restyle,
+    get automatic() {
+      return automatic && !released;
+    },
     get active() {
       return active;
     },
@@ -831,9 +954,13 @@ export function createActivity({ state, source, services, parts }) {
         await parts.viewport.prepareCoverage({ signal });
     },
     detailReady() {
-      if (active || !displayed) return;
+      if (active || handoffUntil == null) return;
       for (const entry of state._visible) {
         if (entry.marker?.show) {
+          if (pending?.arrival) {
+            revision++;
+            cancel();
+          }
           hide();
           break;
         }
