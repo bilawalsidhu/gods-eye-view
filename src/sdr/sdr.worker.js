@@ -26,6 +26,27 @@ const aircraft = new Map();
 const decoderStats = { positionsRejected: 0 };
 const adsbStream = new AdsbStreamDecoder();
 
+function hasAtcCarrier(i, q, lag, threshold) {
+  if (i.length < 2 * lag) return false;
+  // Channel-filtered noise loses correlation over this delay. An AM carrier
+  // retains it even when its phase rotates because of a tuning error.
+  let real = 0;
+  let imag = 0;
+  let earlyPower = 0;
+  let latePower = 0;
+  for (let index = lag; index < i.length; index += 1) {
+    const earlyI = i[index - lag];
+    const earlyQ = q[index - lag];
+    const lateI = i[index];
+    const lateQ = q[index];
+    real += lateI * earlyI + lateQ * earlyQ;
+    imag += lateQ * earlyI - lateI * earlyQ;
+    earlyPower += earlyI ** 2 + earlyQ ** 2;
+    latePower += lateI ** 2 + lateQ ** 2;
+  }
+  return real ** 2 + imag ** 2 > threshold ** 2 * earlyPower * latePower;
+}
+
 function createAtcDemodulator(
   inputRate,
   { channelSpacingKhz = 25, frequencyOffsetHz = 0 },
@@ -40,8 +61,12 @@ function createAtcDemodulator(
   );
   const carrierStep = 1 - Math.exp(-1 / (outputRate * 0.008));
   const fadeFrames = Math.round(outputRate * 0.004);
+  const carrierLag = Math.round(outputRate * 0.001);
+  const holdFrames = Math.round(outputRate * 0.12);
+  const minCarrierLevel = 1 / 128;
   let carrier;
   let fade = 0;
+  let hold = 0;
 
   return {
     demodulate(samplesI, samplesQ) {
@@ -50,7 +75,11 @@ function createAtcDemodulator(
       if (!i.length) return { left: i, snr: null };
       const widebandPower = getPower(i, q);
       filter.inPlace(i, q);
-      const snr = (getPower(i, q) * outputRate) / (widebandPower * bandwidth);
+      const channelPower = getPower(i, q);
+      const snr = (channelPower * outputRate) / (widebandPower * bandwidth);
+      const hasCarrier =
+        channelPower > minCarrierLevel ** 2 &&
+        hasAtcCarrier(i, q, carrierLag, hold > 0 ? 0.25 : 0.4);
       let sum = 0;
       for (let index = 0; index < i.length; index += 1) {
         i[index] = Math.sqrt(i[index] * i[index] + q[index] * q[index]);
@@ -61,15 +90,19 @@ function createAtcDemodulator(
       // for gain as soon as a transmission starts, even after a quiet block.
       const mean = sum / i.length;
       carrier ??= mean;
-      const gain = 1 / Math.max(mean, carrier, 1 / 128);
+      const gain = 1 / Math.max(mean, carrier, minCarrierLevel);
       for (let index = 0; index < i.length; index += 1) {
         const amplitude = i[index];
         carrier += carrierStep * (amplitude - carrier);
         const audio = (amplitude - carrier) * gain;
-        // Fade through the filter's first few milliseconds after a retune.
-        fade = Math.min(fade + 1, fadeFrames);
-        i[index] = Math.max(-0.95, Math.min(0.95, audio)) * (fade / fadeFrames);
+        // Keep a short tail between transmissions and ramp both edges.
+        const open = hasCarrier || index < hold;
+        fade = Math.max(0, Math.min(fade + (open ? 1 : -1), fadeFrames));
+        i[index] = fade
+          ? Math.max(-0.95, Math.min(0.95, audio)) * (fade / fadeFrames)
+          : 0;
       }
+      hold = hasCarrier ? holdFrames : Math.max(0, hold - i.length);
       return { left: i, snr };
     },
   };

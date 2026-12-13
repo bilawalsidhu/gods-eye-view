@@ -318,3 +318,99 @@ test('ATC offset tuning rejects a strong DC spike without removing a weak AM car
   assert.ok(wanted > 0.25, `desired AM amplitude ${wanted}`);
   assert.ok(spur < wanted / 30, `DC beat amplitude ${spur}`);
 });
+
+test('ATC squelch mutes noise, opens for weak AM, and holds through short gaps', async (t) => {
+  const { thread, inbox } = realWorker(t);
+  await until(() => inbox.some((message) => message.type === 'ready'));
+  const sampleRate = 2_048_000;
+  const audioRate = 48_000;
+  const toneHz = 1_000;
+  const blockLength = 32_768;
+  const audioBlockLength = (blockLength * audioRate) / sampleRate;
+  const firstTransmission = 12;
+  const gap = firstTransmission + 5;
+  const secondTransmission = gap + 3;
+  const end = secondTransmission + 5;
+  const blockCount = end + 16;
+  let nextId = 0;
+
+  for (const [tune, channelSpacingKhz, frequencyOffsetHz] of [
+    [61, 25, 0],
+    [62, 8.33, 128_000],
+  ]) {
+    thread.postMessage({
+      type: 'configure',
+      mode: 'atc',
+      channelSpacingKhz,
+      frequencyOffsetHz,
+      sampleRate,
+      tune,
+    });
+    let seed = 0x112233;
+    const noise = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return 32 * (seed / 2 ** 32 - 0.5);
+    };
+    for (let block = 0; block < blockCount; block += 1) {
+      const signal =
+        (block >= firstTransmission && block < gap) ||
+        (block >= secondTransmission && block < end);
+      const iq = new Uint8Array(blockLength * 2);
+      for (let index = 0; index < blockLength; index += 1) {
+        const phase =
+          (2 * Math.PI * (block * blockLength + index)) / sampleRate;
+        const carrier = (frequencyOffsetHz + 1_200) * phase;
+        const adjacent = (frequencyOffsetHz + 8_333) * phase;
+        const amplitude = signal
+          ? 2 * (1 + 0.55 * Math.cos(toneHz * phase))
+          : 0;
+        iq[2 * index] = Math.round(
+          127.5 +
+            amplitude * Math.cos(carrier) +
+            32 * Math.cos(adjacent) +
+            noise(),
+        );
+        iq[2 * index + 1] = Math.round(
+          127.5 +
+            amplitude * Math.sin(carrier) +
+            32 * Math.sin(adjacent) +
+            noise(),
+        );
+      }
+      thread.postMessage({ type: 'samples', id: nextId++, buffer: iq.buffer }, [
+        iq.buffer,
+      ]);
+    }
+    await until(
+      () => inbox.filter(({ type }) => type === 'ack').length === nextId,
+    );
+    const audio = inbox
+      .filter((message) => message.type === 'atc' && message.tune === tune)
+      .map(({ samples }) => samples);
+    assert.equal(audio.length, blockCount, 'mute still sends timed PCM');
+    assert.ok(
+      audio
+        .slice(0, firstTransmission)
+        .every((samples) => samples.every((sample) => sample === 0)),
+      'noise and the adjacent carrier leave the squelch closed',
+    );
+    assert.ok(
+      toneAmplitude(
+        audio[firstTransmission].subarray(audioBlockLength / 2),
+        toneHz,
+        audioRate,
+      ) > 0.25,
+      'a weak carrier is audible in its first block',
+    );
+    assert.ok(
+      audio[gap + 1].some((sample) => sample !== 0),
+      'the squelch stays open through the short gap',
+    );
+    assert.ok(
+      audio
+        .slice(-4)
+        .every((samples) => samples.every((sample) => sample === 0)),
+      'the squelch closes once the tail expires',
+    );
+  }
+});
