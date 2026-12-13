@@ -5,12 +5,23 @@
  * tool found: summary, steps, fallbacks, evidence and map overlays. Reopening
  * a run reads that record; it never calls the tool again.
  *
+ * A live workflow's run (`def.live`, see registry.js) calls no tool: its
+ * `start` puts something on the map (Recent Imagery's days over a place) and
+ * the run holds it there until it is removed. One run per live workflow
+ * holds the map (`liveOn`); a newer run of it takes over without `stop`, and
+ * reopening an older one starts it again on its frozen place. `stop` is
+ * called only when the map must let go: the holding run is removed or
+ * cancelled.
+ *
  * Every change replaces the run's record with a new frozen one, so a view can
  * hold records as they are and compare them by identity.
  */
 import { TOOL_ERROR_CODES } from '../tools/catalog.js';
 import { WORKFLOW_GEOMETRY } from './registry.js';
 import { frozenCopy } from './frozenCopy.js';
+import { placeOf } from './place.js';
+import { englishText, msg } from '../i18n/marker.js';
+import { bufferable, bufferProblem } from './bufferRules.js';
 
 /** Where a run was started from. */
 export const RUN_ORIGINS = Object.freeze([
@@ -153,6 +164,8 @@ export function createRuns({
   const byRequest = new Map();
   /** workflowId → the runId it is running. */
   const busy = new Map();
+  /** Live workflowId → the runId that holds the map, starting or on. */
+  const holders = new Map();
   const listeners = new Set();
   let loading = null;
 
@@ -202,8 +215,48 @@ export function createRuns({
   const prune = () => {
     for (const [runId, record] of records) {
       if (records.size <= limit) return;
-      if (ENDED.has(record.status)) forget(runId);
+      // The run that holds the map stays while it does.
+      if (ENDED.has(record.status) && holders.get(record.workflowId) !== runId)
+        forget(runId);
     }
+  };
+
+  /** A live run off the map: its buffer's outline goes with its imagery. */
+  const offMap = (runId) => {
+    const record = records.get(runId);
+    if (!record) return;
+    const patch = {};
+    if (record.liveOn) patch.liveOn = false;
+    if (record.artifactsShown) {
+      artifacts?.hide(runId);
+      patch.artifactsShown = false;
+    }
+    if (Object.keys(patch).length) update(runId, patch);
+  };
+
+  /** The live run `runId` lets go of the map: `stop` once, if it held it. */
+  const letGo = (runId) => {
+    const record = records.get(runId);
+    if (!record?.live || holders.get(record.workflowId) !== runId) return;
+    holders.delete(record.workflowId);
+    offMap(runId);
+    const stop = registry.get(record.workflowId)?.live?.stop;
+    try {
+      const stopping = stop?.(records.get(runId));
+      if (typeof stopping?.catch === 'function')
+        stopping.catch((error) =>
+          console.warn('[Runs] a live run did not stop:', error),
+        );
+    } catch (error) {
+      console.warn('[Runs] a live run did not stop:', error);
+    }
+  };
+
+  /** Run `runId` takes the map over from its workflow's holder, without `stop`. */
+  const hold = (workflowId, runId) => {
+    const previous = holders.get(workflowId);
+    if (previous && previous !== runId) offMap(previous);
+    holders.set(workflowId, runId);
   };
 
   // The same workflow, settings and place: one run, the newest.
@@ -224,9 +277,152 @@ export function createRuns({
     const entry = live.get(runId);
     if (!entry) return false;
     entry.controller.abort();
+    letGo(runId);
     artifacts?.clear(runId);
     finish(runId, { status: 'cancelled', artifactsShown: false });
     return true;
+  };
+
+  /**
+   * The scope a run works on: its area grown by its buffer, or as given.
+   * Null when the buffer leaves nothing; the record keeps the original.
+   */
+  async function runScope(def, params, scope) {
+    const km = params?.buffer_km;
+    if (!km || !bufferable(def, scope)) return scope;
+    const { bufferedScope } = await import('./buffer.js');
+    return bufferedScope(scope, km);
+  }
+
+  /** A buffered area's outer rings, to draw dashed round the run's place. */
+  const bufferArtifacts = (area) => {
+    if (!area?.buffer) return [];
+    const { type, coordinates } = area.outline;
+    const outers =
+      type === 'Polygon'
+        ? [coordinates[0]]
+        : coordinates.map((polygon) => polygon[0]);
+    return outers.map((ring) => ({
+      kind: 'outline',
+      positions: ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+      dashed: true,
+      label: '',
+    }));
+  };
+
+  /**
+   * A run whose shrink leaves nothing, saying which buffer: English in
+   * `message`, and `text` with `values` for the page language (runText.js).
+   */
+  const NOTHING_LEFT = msg('A {km} km buffer leaves nothing of this area');
+  const nothingLeft = (km) => ({
+    code: 'refused',
+    message: englishText(NOTHING_LEFT, {
+      km: `${km < 0 ? '−' : '+'}${Math.abs(km)}`,
+    }),
+    text: NOTHING_LEFT,
+    values: { km },
+  });
+
+  /** A live run's start: no tool, the workflow's own `start` over its place. */
+  async function executeLive(runId, def, controller) {
+    // Settle after the caller has its queued record, as a tool run does.
+    await null;
+    if (controller.signal.aborted) return;
+    update(runId, { status: 'running', startedAt: now() });
+    const record = records.get(runId);
+    const { params, scope } = record.resolvedInput;
+    const lose = () => {
+      if (holders.get(def.workflowId) === runId) holders.delete(def.workflowId);
+    };
+    // This run already took the map from the last one; failing before its
+    // own `start` must not leave that run's layer on with nobody holding it.
+    const abandon = () => {
+      const held = holders.get(def.workflowId) === runId;
+      lose();
+      if (!held) return;
+      try {
+        const stopping = def.live.stop?.(records.get(runId));
+        if (typeof stopping?.catch === 'function')
+          stopping.catch((error) =>
+            console.warn('[Runs] a live run did not stop:', error),
+          );
+      } catch (error) {
+        console.warn('[Runs] a live run did not stop:', error);
+      }
+    };
+    let started = false;
+    try {
+      const area = await runScope(def, params, scope);
+      if (controller.signal.aborted) return;
+      if (area?.buffer) update(runId, { runScope: frozenCopy(area) });
+      if (!area) {
+        abandon();
+        return finish(runId, {
+          status: 'failed',
+          liveOn: false,
+          runScope: null,
+          error: nothingLeft(params.buffer_km),
+        });
+      }
+      started = true;
+      const result = await def.live.start({
+        place: placeOf(area),
+        params,
+        run: record,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (result?.refused) {
+        lose();
+        return finish(runId, {
+          status: 'failed',
+          liveOn: false,
+          error: Object.freeze({
+            code: 'refused',
+            message: String(result.refused),
+          }),
+        });
+      }
+      const outlines = bufferArtifacts(area);
+      if (artifacts && outlines.length) {
+        artifacts.set(runId, outlines);
+        artifacts.show(runId);
+      }
+      finish(runId, {
+        status: 'succeeded',
+        liveOn: holders.get(def.workflowId) === runId,
+        summary: String(result?.summary ?? ''),
+        error: null,
+        ...(outlines.length
+          ? {
+              mapArtifacts: frozenCopy(outlines),
+              artifactsShown: Boolean(artifacts?.shown(runId)),
+            }
+          : {}),
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (started) lose();
+      else abandon();
+      finish(runId, {
+        status: 'failed',
+        liveOn: false,
+        error: Object.freeze(failure(error)),
+      });
+    }
+  }
+
+  /** Track a run as going: its abort, its `done` promise and the busy mark. */
+  const track = (runId, workflowId) => {
+    const controller = new AbortController();
+    let settle;
+    const done = new Promise((resolve) => {
+      settle = resolve;
+    });
+    live.set(runId, { controller, done, settle });
+    busy.set(workflowId, runId);
+    return controller;
   };
 
   async function execute(runId, def, controller) {
@@ -254,14 +450,24 @@ export function createRuns({
         },
       });
     update(runId, { status: 'running', startedAt: now() });
-    const { params, scope } = records.get(runId).resolvedInput;
+    const { params, scope: given } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
       label: { text: def.title },
       status,
       ms: now() - started,
     });
     try {
-      const args = def.toArgs ? def.toArgs(params, scope) : { ...params };
+      const scope = await runScope(def, params, given);
+      if (controller.signal.aborted) return;
+      if (!scope)
+        return finish(runId, {
+          status: 'failed',
+          error: nothingLeft(params.buffer_km),
+        });
+      if (scope.buffer) update(runId, { runScope: frozenCopy(scope) });
+      // The buffer is the run's, applied to the scope: a tool never sees it.
+      const { buffer_km: _buffer, ...toolParams } = params;
+      const args = def.toArgs ? def.toArgs(params, scope) : toolParams;
       const result = await client.call(def.tool, args, {
         signal: controller.signal,
       });
@@ -274,7 +480,9 @@ export function createRuns({
         steps: [callStep('succeeded'), ...listOf(found?.steps)],
         fallbacks: listOf(found?.fallbacks),
         evidence: listOf(found?.evidence),
-        mapArtifacts: listOf(found?.artifacts),
+        mapArtifacts: [...bufferArtifacts(scope), ...listOf(found?.artifacts)],
+        // How the run's results are laid out ('passList'), when not as a list.
+        layout: typeof found?.layout === 'string' ? found.layout : null,
       });
       if (artifacts && kept.mapArtifacts.length) {
         artifacts.set(runId, kept.mapArtifacts);
@@ -299,12 +507,21 @@ export function createRuns({
     /**
      * Start a run, or return the run this `requestId` already started.
      * @param {{workflowId: string, params?: object, scope: object,
-     *   requestId?: string, origin?: string}} request
+     *   requestId?: string, origin?: string, replaces?: string}} request
+     *   `replaces`: a run this one takes the place of (Edit); it is forgotten
+     *   without `stop`, as the new run takes the map over.
      * @returns {Readonly<object>} The run's record, queued.
      * @throws {RunError} Before anything runs, for a bad request or while
      *   the workflow has a run going.
      */
-    start({ workflowId, params = {}, scope, requestId = null, origin = 'ui' }) {
+    start({
+      workflowId,
+      params = {},
+      scope,
+      requestId = null,
+      origin = 'ui',
+      replaces = null,
+    }) {
       if (requestId !== null && byRequest.has(requestId))
         return records.get(byRequest.get(requestId));
       const def = registry.get(workflowId);
@@ -319,9 +536,21 @@ export function createRuns({
         throw new RunError('invalid_request', 'requestId must be text');
       const problem = scopeProblem(def, scope);
       if (problem) throw new RunError('invalid_scope', problem);
+      // A buffer only where it grows an area; elsewhere it is no setting.
+      let runParams = params;
+      if (params && Object.hasOwn(params, 'buffer_km')) {
+        const shape = bufferable(def, scope);
+        if (shape) {
+          const wrong = bufferProblem(params.buffer_km, shape);
+          if (wrong) throw new RunError('invalid_request', wrong);
+        } else {
+          const { buffer_km: _dropped, ...rest } = params;
+          runParams = rest;
+        }
+      }
       let resolvedInput;
       try {
-        resolvedInput = frozenCopy({ params, scope, at: now() });
+        resolvedInput = frozenCopy({ params: runParams, scope, at: now() });
       } catch {
         throw new RunError(
           'invalid_request',
@@ -332,20 +561,24 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(workflowId),
         });
+      // An update keeps the name the person gave the run it replaces.
+      const keptName =
+        replaces !== null ? (records.get(replaces)?.name ?? null) : null;
+      if (replaces !== null && records.has(replaces)) forget(replaces);
       // Run again, or Run pressed twice: the earlier run and its marks go.
       forgetRepeats(workflowId, resolvedInput);
       const runId = newId();
-      const controller = new AbortController();
-      let settle;
-      const done = new Promise((resolve) => {
-        settle = resolve;
-      });
       records.set(
         runId,
         Object.freeze({
           runId,
           workflowId,
           title: def.title,
+          // The person's own name for the run, or null for the default
+          // (runText.js runName: its place and workflow).
+          name: keptName,
+          // Its place's name, which follows a drawn shape's renames.
+          placeName: typeof scope.name === 'string' ? scope.name : null,
           origin,
           requestId,
           resolvedInput,
@@ -360,19 +593,125 @@ export function createRuns({
           fallbacks: Object.freeze([]),
           evidence: Object.freeze([]),
           mapArtifacts: Object.freeze([]),
+          layout: null,
           artifactsShown: false,
           // The evidence item whose path shows with the overlays, or null.
           pathShown: null,
           error: null,
+          live: Boolean(def.live),
+          // A live run that holds the map now.
+          liveOn: false,
+          // A live run's own view of its results, kept to reopen it so.
+          viewState: null,
+          // The buffered area it ran on, when it took a buffer; else null.
+          runScope: null,
         }),
       );
-      live.set(runId, { controller, done, settle });
-      busy.set(workflowId, runId);
+      const controller = track(runId, workflowId);
+      if (def.live) hold(workflowId, runId);
       if (requestId !== null) byRequest.set(requestId, runId);
       prune();
       publish();
-      void execute(runId, def, controller);
+      void (def.live ? executeLive : execute)(runId, def, controller);
       return records.get(runId);
+    },
+    /**
+     * Start an ended live run again on its frozen input: its place is
+     * searched anew and it takes the map over. Null for a run that is not
+     * live or still going.
+     * @throws {RunError} `busy` while another run of its workflow starts.
+     */
+    reopen(runId) {
+      const record = records.get(runId);
+      const def = record && registry.get(record.workflowId);
+      if (!record?.live || !def?.live || live.has(runId)) return null;
+      if (busy.has(record.workflowId))
+        throw new RunError('busy', `${def.title} is already running`, {
+          runId: busy.get(record.workflowId),
+        });
+      const controller = track(runId, record.workflowId);
+      hold(record.workflowId, runId);
+      update(runId, {
+        status: 'running',
+        startedAt: now(),
+        endedAt: null,
+        summary: null,
+        error: null,
+      });
+      void executeLive(runId, def, controller);
+      return records.get(runId);
+    },
+    /** The live workflow's run that holds the map (starting or on), or null. */
+    liveRun(workflowId) {
+      const runId = holders.get(workflowId);
+      return runId ? (records.get(runId) ?? null) : null;
+    },
+    /**
+     * The map let go of a live workflow's run elsewhere (its layer turned
+     * off): the run stays listed, no longer live, and `stop` is not called.
+     * Returns whether a run held the map.
+     */
+    release(workflowId) {
+      const runId = holders.get(workflowId);
+      if (!runId) return false;
+      holders.delete(workflowId);
+      const entry = live.get(runId);
+      if (entry) {
+        entry.controller.abort();
+        finish(runId, { status: 'cancelled', liveOn: false });
+      }
+      // Its outline goes too, shown since the run it restarts.
+      offMap(runId);
+      return true;
+    },
+    /** Keep a live run's view of its results (plain data), to reopen it so. */
+    saveViewState(runId, state) {
+      const record = records.get(runId);
+      if (!record?.live) return;
+      const next = state == null ? null : frozenCopy(state);
+      if (stableJson(next) === stableJson(record.viewState)) return;
+      update(runId, { viewState: next });
+    },
+    /**
+     * Give a run the person's own name; empty text gives it back its
+     * default. The run's record, or null for an unknown run.
+     */
+    rename(runId, name) {
+      if (!records.has(runId)) return null;
+      const next = typeof name === 'string' && name.trim() ? name.trim() : null;
+      return records.get(runId).name === next
+        ? records.get(runId)
+        : update(runId, { name: next });
+    },
+    /**
+     * Drawn shape `markId` is now called `name`: every run on it takes the
+     * new place name. Returns how many changed.
+     */
+    renamePlace(markId, name) {
+      if (typeof name !== 'string' || !name) return 0;
+      const changed = [];
+      for (const [runId, record] of records)
+        if (
+          record.resolvedInput.scope?.markId === markId &&
+          record.placeName !== name
+        ) {
+          records.set(runId, Object.freeze({ ...record, placeName: name }));
+          changed.push(runId);
+        }
+      if (changed.length) publish();
+      return changed.length;
+    },
+    /**
+     * Take a live run off the map (Hide on map): `stop` is called and the
+     * run stays listed, to be opened again. Returns whether it held the map.
+     */
+    stopLive(runId) {
+      const record = records.get(runId);
+      if (!record?.live || holders.get(record.workflowId) !== runId)
+        return false;
+      cancel(runId);
+      letGo(runId);
+      return true;
     },
     /** The run's final record once it ends; null for an unknown run. */
     done(runId) {
@@ -386,6 +725,7 @@ export function createRuns({
     clear(runId) {
       if (!records.has(runId)) return false;
       cancel(runId);
+      letGo(runId);
       forget(runId);
       publish();
       return true;
@@ -405,17 +745,34 @@ export function createRuns({
       if (records.has(runId)) update(runId, { artifactsShown: false });
     },
     /**
-     * Show evidence item `index`'s path (its `track`) with the run's
-     * overlays, in place of any other item's; the shown one hides it again.
-     * Returns whether a path now shows.
+     * Show evidence item `index`'s path (its `track`, with its `band`, the
+     * ground its sensor covers beside it, and `inView`, the stretch from
+     * rise to set its `trackView` names) with the run's overlays, in place
+     * of any other item's; the shown one hides it again, unless Hide on map
+     * took it off, when it draws it again. Returns whether a path now shows.
      */
     showPath(runId, index) {
       const record = records.get(runId);
       const track = record?.evidence[index]?.track;
       if (!artifacts || !record || !Array.isArray(track) || track.length < 2)
         return false;
-      const next = record.pathShown === index ? null : index;
-      const label = record.evidence[index].label;
+      const next =
+        record.pathShown === index && record.artifactsShown ? null : index;
+      const { label, band, trackView, window } = record.evidence[index];
+      // The points from rise to set, with those times: a host may mark them.
+      const inView =
+        Array.isArray(trackView) &&
+        trackView[0] >= 0 &&
+        trackView[1] < track.length &&
+        trackView[0] < trackView[1] &&
+        window?.from &&
+        window?.to
+          ? {
+              positions: track.slice(trackView[0], trackView[1] + 1),
+              from: window.from,
+              to: window.to,
+            }
+          : null;
       artifacts.set(runId, [
         ...record.mapArtifacts,
         ...(next === null
@@ -425,6 +782,8 @@ export function createRuns({
                 kind: 'track',
                 positions: track,
                 label: typeof label === 'string' ? label : '',
+                ...(Array.isArray(band) && band.length > 0 && { band }),
+                ...(inView && { inView }),
               },
             ]),
       ]);

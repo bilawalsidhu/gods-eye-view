@@ -603,3 +603,36 @@ test('installNorthLockGuard holds heading on 70N 3000km diagonal tilt, preserves
 
   dispose();
 });
+
+test('zoomAnchor installs the anchored wheel zoom while it is set', () => {
+  const scene = { ...sceneWithController(), preRender: {}, requestRender() {} };
+  const widget = { scene, camera: {}, canvas: {} };
+  const installed = [];
+  const { controls, dispose } = createCesiumControls({
+    scene,
+    widget,
+    anchoredZoom(viewer, { anchor, controller }) {
+      const zoom = { viewer, anchor, controller, released: false };
+      installed.push(zoom);
+      return () => {
+        zoom.released = true;
+      };
+    },
+  });
+  assert.equal(controls.zoomAnchor, null);
+  const target = { position: { x: 1, y: 2, z: 3 } };
+  const provider = () => target;
+  controls.zoomAnchor = provider;
+  controls.zoomAnchor = provider;
+  assert.equal(installed.length, 1, 'installed once');
+  assert.equal(installed[0].viewer, widget);
+  assert.equal(installed[0].controller, scene.screenSpaceCameraController);
+  assert.equal(installed[0].anchor(), target);
+  assert.throws(() => (controls.zoomAnchor = 'plane'), TypeError);
+  controls.zoomAnchor = null;
+  assert.equal(installed[0].released, true);
+  controls.zoomAnchor = provider;
+  assert.equal(installed.length, 2);
+  dispose();
+  assert.equal(installed[1].released, true);
+});

@@ -45,11 +45,11 @@ export function isConfiguredValue(value) {
 export function classifyNodeVersion(version = process.versions.node) {
   const [major = 0, minor = 0] = String(version).split('.').map(Number);
   if (major === 24 && minor >= 14) {
-    return { level: 'ok', summary: 'supported LTS and calibrated for release gates' };
+    return { level: 'ok', summary: 'supported LTS' };
   }
   if (major === 26) return { level: 'ok', summary: 'supported runtime' };
   if (major === 25) {
-    return { level: 'warn', summary: 'usable but EOL; allocation benchmarks will be skipped' };
+    return { level: 'warn', summary: 'usable but EOL' };
   }
   if (major < 24 || (major === 24 && minor < 14)) {
     return { level: 'error', summary: 'too old; install Node 24.14 or newer' };

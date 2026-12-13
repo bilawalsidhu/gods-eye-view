@@ -16,6 +16,7 @@ import { frameVector } from './geo/frames.js';
 import {
   clamp,
   dot,
+  hypot2,
   magnitude,
   normalize,
   PI_OVER_TWO,
@@ -130,10 +131,7 @@ export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
   )
     return 0;
   const feather = geometry.featherPx;
-  const distance = Math.hypot(
-    labelX - geometry.centerX,
-    labelY - geometry.centerY,
-  );
+  const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
   if (distance <= geometry.radius) return 1;
   if (!(feather > 0) || distance >= geometry.radius + feather)
     return keyholeOutsideOpacity;
@@ -173,7 +171,7 @@ export function celestialScreenAngle(
   upComponent,
   lastAngle = 0,
 ) {
-  const planeLength = Math.hypot(rightComponent, upComponent);
+  const planeLength = hypot2(rightComponent, upComponent);
   if (!Number.isFinite(planeLength) || planeLength < CELESTIAL_PLANE_EPSILON) {
     return {
       angle: normalizeAngle(Number.isFinite(lastAngle) ? lastAngle : 0),
@@ -221,7 +219,7 @@ export function isFullGlobeInsideKeyhole(geometry, wasVisible = false) {
   ];
   if (!values.every(Number.isFinite) || earthRadius <= 0 || keyholeRadius <= 0)
     return false;
-  const offset = Math.hypot(
+  const offset = hypot2(
     earthCenterX - keyholeCenterX,
     earthCenterY - keyholeCenterY,
   );

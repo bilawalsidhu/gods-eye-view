@@ -44,6 +44,7 @@ import {
   describeEarthquake,
   earthquakeSeverityName,
   earthquakeDepthBandName,
+  earthquakeDepthSwatch,
   earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
@@ -859,6 +860,8 @@ export function createEarthquakesLayer({
     id: 'earthquakes',
     name: 'Earthquakes (24h)',
     icon: '🌋',
+    /** The row's swatch: the depth bands' colours, shallow to deep. */
+    getMapSwatch: earthquakeDepthSwatch,
     source: 'USGS',
     updateInterval: 60000,
 
@@ -930,6 +933,26 @@ export function createEarthquakesLayer({
       overlayHost.clearSource(EARTHQUAKE_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(EARTHQUAKE_OVERLAY_SOURCE_ID, false);
       coverageChanged();
+    },
+
+    /**
+     * Reclaim cached earthquake events and GPU draw-set buffers while the
+     * layer is disabled, keeping the draw-set handles alive for clean re-enable.
+     */
+    releaseMemory() {
+      if (_enabled) return false;
+      _discs?.clear?.();
+      _stems?.clear?.();
+      _markers?.clear?.();
+      _events = [];
+      _eventsByMag = [];
+      _detectResult.length = 0;
+      _detectPool.length = 0;
+      _eventById = new Map();
+      _marksKey = null;
+      _count = 0;
+      _lastUpdate = null;
+      return true;
     },
 
     async update(viewer) {

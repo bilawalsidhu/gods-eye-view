@@ -91,6 +91,55 @@ function admitTileRequests(admission, requestRender) {
 /** The fewest pixels across a box at which a COG day is drawn on it. */
 const MIN_DRAPE_BOX_PX = 64;
 
+/** Grey stripes, two pixels in every seven, over a cloud cell. */
+const HATCH_RGBA = Object.freeze([60, 66, 72, 210]);
+const HATCH_PERIOD = 7;
+const HATCH_WIDTH = 2;
+/** The hatching stays crisp this far in; past it Cesium scales the last tiles. */
+const HATCH_MAX_LEVEL = 18;
+
+/**
+ * Draws a geographic tile of a day's cloud mask: diagonal stripes over each
+ * pixel whose mask cell counts as cloud (see sclCloud's cloudMask), nothing
+ * elsewhere. The mask's cells cover `box` row by row from the north-west.
+ * @param {{ cols: number, rows: number, cloud: Uint8Array }} mask
+ * @param {{ west: number, south: number, east: number, north: number }} box
+ * @param {{ x: number, y: number, level: number }} tile
+ * @param {{ width: number, getContext: (kind: '2d') => object }} canvas
+ */
+export function hatchTile(mask, box, { x, y, level }, canvas) {
+  const size = canvas.width;
+  const span = 180 / 2 ** level;
+  const west = -180 + x * span;
+  const north = 90 - y * span;
+  const boxSpan = lonSpanDeg(box.west, box.east);
+  const boxHeight = box.north - box.south;
+  const { cols, rows, cloud } = mask;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  let painted = false;
+  for (let py = 0; py < size; py++) {
+    const lat = north - ((py + 0.5) * span) / size;
+    const row = Math.floor(((box.north - lat) / boxHeight) * rows);
+    if (row < 0 || row >= rows) continue;
+    for (let px = 0; px < size; px++) {
+      // Phase by the pixel's place in the level, so stripes cross tile edges.
+      if ((x * size + px + y * size + py) % HATCH_PERIOD >= HATCH_WIDTH)
+        continue;
+      const lon = west + ((px + 0.5) * span) / size;
+      const east = (((lon - box.west) % 360) + 360) % 360;
+      const col = Math.floor((east / boxSpan) * cols);
+      if (col >= cols || !cloud[row * cols + col]) continue;
+      image.data.set(HATCH_RGBA, (py * size + px) * 4);
+      painted = true;
+    }
+  }
+  if (painted) context.putImageData(image, 0, 0);
+}
+
+/** Whether a mask has a cell to hatch. */
+const hasCloud = (mask) => Boolean(mask?.cloud?.some((value) => value));
+
 /**
  * The coarsest Web Mercator zoom at which `box` spans `MIN_DRAPE_BOX_PX`
  * along its longer side, at most `maxLevel`. Each COG tile is a read through
@@ -198,30 +247,80 @@ export function createRecentImageryRenderer({
     if (!record) return false;
     owned[slotId] = null;
     for (const layer of record.layers) layer.remove();
+    for (const layer of record.hatches) layer.remove();
     return true;
   }
 
+  /** The hatching follows the swipe; the opacity slider leaves it alone. */
   function applyLook(record) {
     for (const layer of record.layers) {
       layer.alpha = record.alpha;
       layer.split = record.split;
     }
+    for (const layer of record.hatches) layer.split = record.split;
   }
 
-  function mount(slotId, { candidate, parts, box, alpha, split }) {
+  /**
+   * The slot's cloud mask over each draped part, right above the slot's
+   * pictures, so the other slot keeps its place against both.
+   */
+  function addHatches(record) {
+    if (!hasCloud(record.clouds)) return [];
+    const list = host.globe.imagery.list();
+    let at = Math.max(...record.layers.map((layer) => list.indexOf(layer))) + 1;
+    // A 10 m picture hides where its box is a speck; its hatching hides with
+    // it. Geographic tiles are a level coarser than Web Mercator ones.
+    const product = PRODUCTS[record.candidate.product];
+    const floor = product?.cog && {
+      minLevel: Math.max(0, minDrapeLevel(record.box, product.maxLevel) - 1),
+      hiddenBelowMinLevel: true,
+    };
+    return record.parts.map((part) => {
+      const layer = host.globe.imagery.add(
+        {
+          kind: 'canvas',
+          tiling: 'geographic',
+          rectangle: {
+            west: part.west,
+            south: part.south,
+            east: part.east,
+            north: part.north,
+          },
+          maxLevel: HATCH_MAX_LEVEL,
+          ...floor,
+          drawTile: (tile, canvas) =>
+            hatchTile(record.clouds, record.box, tile, canvas),
+        },
+        at,
+      );
+      at += 1;
+      layer.split = record.split;
+      return layer;
+    });
+  }
+
+  function rehatch(record) {
+    for (const layer of record.hatches) layer.remove();
+    record.hatches = addHatches(record);
+  }
+
+  function mount(slotId, { candidate, parts, box, alpha, split, clouds }) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
         host.globe.imagery.add(specFor(candidate, part, box)),
       ),
+      hatches: [],
       globe: host.globe,
       candidate,
       parts,
       box,
       alpha,
       split,
+      clouds: clouds ?? null,
     };
     applyLook(owned[slotId]);
+    owned[slotId].hatches = addHatches(owned[slotId]);
     return true;
   }
 
@@ -232,7 +331,9 @@ export function createRecentImageryRenderer({
      * @param {'a'|'b'} slotId
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ alpha?: number, splitDirection?: 'left'|'right'|'none', availableBoxes?: object[] | null, emptyBoxes?: object[] | null }} [look]
+     * `clouds` is the day's cloud mask (see sclCloud's cloudMask), hatched
+     * above the picture; null hatches nothing.
+     * @param {{ alpha?: number, splitDirection?: 'left'|'right'|'none', availableBoxes?: object[] | null, emptyBoxes?: object[] | null, clouds?: object | null }} [look]
      * @returns {boolean} Whether a layer is now draped for the slot.
      */
     showSlot(
@@ -244,6 +345,7 @@ export function createRecentImageryRenderer({
         splitDirection = 'none',
         availableBoxes = null,
         emptyBoxes = null,
+        clouds = null,
       } = {},
     ) {
       if (destroyed || !candidate?.key || !box) return false;
@@ -261,7 +363,8 @@ export function createRecentImageryRenderer({
         sceneKey(current.candidate) === sceneKey(candidate) &&
         parts.length
       ) {
-        if (partsKey(current.parts) !== partsKey(parts)) {
+        const partsChanged = partsKey(current.parts) !== partsKey(parts);
+        if (partsChanged) {
           const previous = new Map(
             current.parts.map((part, i) => [boxKey(part), current.layers[i]]),
           );
@@ -293,10 +396,15 @@ export function createRecentImageryRenderer({
           applyLook(current);
           requestRender('recent-imagery-look');
         }
+        if (partsChanged || current.clouds !== clouds) {
+          current.clouds = clouds;
+          rehatch(current);
+          requestRender('recent-imagery-clouds');
+        }
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, box, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, clouds, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }

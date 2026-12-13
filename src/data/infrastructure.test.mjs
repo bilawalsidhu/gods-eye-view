@@ -97,6 +97,56 @@ test('infrastructure factory preserves identity and creates independent state wi
   });
 });
 
+test('the datacenter layer builds footprints by their size on screen by default, and a presentation override builds them all', async (t) => {
+  const lines = ['dc-a', 'dc-b']
+    .map((id, i) => {
+      const lon = i * 0.02;
+      return JSON.stringify({
+        type: 'Feature',
+        id,
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [lon, 0],
+              [lon + 0.01, 0],
+              [lon + 0.01, 0.01],
+              [lon, 0.01],
+              [lon, 0],
+            ],
+          ],
+        },
+      });
+    })
+    .join('\n');
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    text: async () => lines,
+  }));
+  for (const [presentation, expected] of [
+    [undefined, 0],
+    [{ datacenters: { footprintMinPx: 0 } }, 2],
+  ]) {
+    const [layer] = createInfrastructureLayers(services(), presentation);
+    const viewer = {
+      scene: { screenSpaceCameraController: { enableInputs: true } },
+    };
+    const fake = bindFakeGroundRenderer(viewer, {
+      eye: { lon: 0, lat: 0, height: 5_000_000 },
+    });
+    fakeInput(viewer);
+    t.after(() => {
+      layer.destroy(viewer);
+      fake.unbind();
+    });
+    await layer.enable(viewer);
+    fake.preRender.raise();
+    assert.equal(fake.set('fills').items.size, expected);
+    assert.equal(layer.getLodDiagnostics().footprints, expected);
+  }
+});
+
 test('dataset URLs still name the complete bundled sources', () => {
   for (const [file, count] of [
     ['datacenters', 4352],
@@ -236,7 +286,7 @@ test('two viewers use their supplied contexts and dispose independently', async 
   assert.equal(hosts[0].records.size, 0);
   assert.equal(hosts[1].records.size, 1);
   assert.equal(instances[0].fake.liveSets().length, 0);
-  assert.equal(instances[1].fake.liveSets().length, 6);
+  assert.equal(instances[1].fake.liveSets().length, 7);
 });
 
 test('consumer build includes only infrastructure code and resolves assets under a non-root base', async () => {
@@ -266,6 +316,8 @@ test('consumer build includes only infrastructure code and resolves assets under
   // `./render/cesium/unbound`.
   assert.deepEqual(sources.map((id) => id.split('/').at(-1)).sort(), [
     'analystRecordLimit.js',
+    // The Atlas tier resolvers `atlasTiers` reads (pure, no imports).
+    'atlasMarkers.js',
     'color.js',
     'contextGeometry.js',
     'dispatcher.js',

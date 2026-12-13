@@ -1,7 +1,8 @@
 /**
  * Analysis workflows: each is one tool from the tool catalog
- * (src/tools/catalog.js), plus what it applies to and how its Setup form
- * asks for its arguments. Core registers the workflows that run without a
+ * (src/tools/catalog.js), or a live run that holds something on the map
+ * (`live`), plus what it applies to and how its Setup form asks for its
+ * arguments. Core registers the workflows that run without a
  * server; a host registers its own through the same registry.
  */
 
@@ -23,8 +24,8 @@ export const WORKFLOW_GROUPS = Object.freeze(['verify', 'detect', 'monitor']);
 export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
 /**
  * The Setup form's control kinds. `chips` picks any number of its options
- * (its value is a list), `segmented` and `slider` one of them, the slider
- * stepping through them in order.
+ * (its value is a list), as does `picks`, a dropdown of ticks; `segmented`
+ * and `slider` pick one of them, the slider stepping through them in order.
  */
 export const CONTROL_KINDS = Object.freeze([
   'number',
@@ -33,11 +34,33 @@ export const CONTROL_KINDS = Object.freeze([
   'text',
   'date',
   'chips',
+  'picks',
   'segmented',
   'slider',
 ]);
+/**
+ * How opening a run from the list frames the camera: its place, the district
+ * around its point, the orbit above it, its item, or not at all.
+ */
+export const WORKFLOW_FRAMES = Object.freeze([
+  'place',
+  'district',
+  'orbit',
+  'item',
+  'none',
+]);
+/** The TOOLS sections that list a workflow's row outside Workflows. */
+export const WORKFLOW_SECTIONS = Object.freeze(['imagery']);
 /** The control kinds that pick among their `options`. */
-const OPTION_KINDS = Object.freeze(['select', 'chips', 'segmented', 'slider']);
+const OPTION_KINDS = Object.freeze([
+  'select',
+  'chips',
+  'picks',
+  'segmented',
+  'slider',
+]);
+/** The control kinds whose value is a list of their options. */
+const LIST_KINDS = Object.freeze(['chips', 'picks']);
 
 const fail = (id, what) => {
   throw new TypeError(`Workflow ${id}: ${what}`);
@@ -102,7 +125,7 @@ function defineControl(id, control) {
     if (kind === 'slider' && options.length < 2)
       fail(id, `control ${param} needs two or more options`);
     const values = options.map((o) => o.value);
-    if (kind === 'chips') {
+    if (LIST_KINDS.includes(kind)) {
       if (
         initial !== undefined &&
         (!Array.isArray(initial) || initial.some((v) => !values.includes(v)))
@@ -133,9 +156,18 @@ function defineControl(id, control) {
  * Validate and freeze a workflow definition.
  *
  * - `workflowId`: stable, lowercase with `_`; runs and links keep it.
- * - `tool`: the catalog tool a run calls.
+ * - `tool`: the catalog tool a run calls; or
+ * - `live: {start, stop, panel}`: a run that holds something on the map
+ *   until it is removed (see src/workflows/runs.js). `start({place, params,
+ *   run, signal})` resolves `{summary?}`, or `{refused}` with the reason the
+ *   place cannot be used; `stop(run)` takes it off the map; `panel` is the
+ *   component its run shows in place of the evidence list; `mapToggle`
+ *   (optional boolean, default true) is false where Hide and Show on map
+ *   would mean nothing, and the run card then leaves that action out.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
+ * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
+ *   pass" asks for the ISS); each counts as a phrase (see defaultParams).
  * - `summary`: one English sentence on what a run finds, shown with its
  *   Setup (optional; `msg()`-marked for translation).
  * - `icon`: a Material Symbols name for its row (optional).
@@ -146,12 +178,24 @@ function defineControl(id, control) {
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
- *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value.
+ *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
+ *   shows the control only while that other control holds that value;
+ *   `unbuffered: true` only while the run has no buffer; `head: true` shows
+ *   its value in a run's head line (runHead.js).
+ * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
+ *   (optional).
+ * - `section`: the TOOLS section that lists its row, one of
+ *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
+ * - `buffer`: false when a buffer round the area would change nothing (the
+ *   workflow uses only its centre); true by default. `buffers` on the
+ *   definition says whether Setup offers one: only where an area may run.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
+ * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
+ *   (translated when asked) that Setup shows before it runs, with Cancel and Run
+ *   anyway; null otherwise.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({
@@ -161,16 +205,40 @@ export function defineWorkflow({
   summary,
   icon,
   phrases = [],
+  phraseParams = {},
   group,
   appliesTo,
   controls = [],
   toArgs,
   collect,
+  warning,
+  live,
+  frame,
+  section,
+  buffer = true,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
     fail(id, 'workflowId must be lowercase words joined by _');
-  if (typeof tool !== 'string' || !tool) fail(id, 'needs a tool name');
+  if (live !== undefined) {
+    if (tool !== undefined) fail(id, 'takes either a tool or live, not both');
+    if (
+      typeof live?.start !== 'function' ||
+      typeof live.stop !== 'function' ||
+      !live.panel ||
+      typeof live.panel !== 'object'
+    )
+      fail(id, 'live needs start, stop and panel');
+    if (live.mapToggle !== undefined && typeof live.mapToggle !== 'boolean')
+      fail(id, 'live.mapToggle must be true or false');
+    if (toArgs !== undefined || collect !== undefined)
+      fail(id, 'live workflows take no toArgs or collect');
+  } else if (typeof tool !== 'string' || !tool)
+    fail(id, 'needs a tool name or live');
+  if (frame !== undefined && !WORKFLOW_FRAMES.includes(frame))
+    fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
+  if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
+    fail(id, `section must be one of ${WORKFLOW_SECTIONS.join(', ')}`);
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
   for (const [key, value] of Object.entries({ summary, icon }))
     if (value !== undefined && (typeof value !== 'string' || !value))
@@ -180,6 +248,20 @@ export function defineWorkflow({
     phrases.some((p) => typeof p !== 'string' || !p.trim())
   )
     fail(id, 'phrases must list words');
+  if (
+    !phraseParams ||
+    typeof phraseParams !== 'object' ||
+    Object.values(phraseParams).some((p) => !p || typeof p !== 'object')
+  )
+    fail(id, 'phraseParams must map phrases to params');
+  const presets = Object.fromEntries(
+    Object.entries(phraseParams).map(([p, values]) => [
+      phraseKey(p),
+      Object.freeze({ ...values }),
+    ]),
+  );
+  if (Object.keys(presets).some((p) => !p))
+    fail(id, 'phraseParams must map phrases to params');
   if (!WORKFLOW_GROUPS.includes(group))
     fail(id, `group must be one of ${WORKFLOW_GROUPS.join(', ')}`);
   const scopes = nameList(
@@ -190,6 +272,7 @@ export function defineWorkflow({
   );
   if (!scopes.length) fail(id, 'appliesTo.scopes must name at least one');
   if (!Array.isArray(controls)) fail(id, 'controls must be a list');
+  if (typeof buffer !== 'boolean') fail(id, 'buffer must be true or false');
   const params = new Set();
   const frozenControls = controls.map((control) => {
     const defined = defineControl(id, control);
@@ -201,18 +284,28 @@ export function defineWorkflow({
   for (const { param, when } of frozenControls)
     if (when && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
-  for (const [key, fn] of Object.entries({ toArgs, collect }))
+  for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
   const def = Object.freeze({
     workflowId: id,
-    tool,
+    ...(live
+      ? {
+          live: Object.freeze({
+            start: live.start,
+            stop: live.stop,
+            panel: live.panel,
+            mapToggle: live.mapToggle ?? true,
+          }),
+        }
+      : { tool }),
     title,
     ...(summary ? { summary } : {}),
     ...(icon ? { icon } : {}),
     phrases: Object.freeze([
-      ...new Set(phrases.map((p) => p.trim().toLowerCase())),
+      ...new Set([...phrases.map(phraseKey), ...Object.keys(presets)]),
     ]),
+    phraseParams: Object.freeze(presets),
     group,
     appliesTo: Object.freeze({
       layers: nameList(id, appliesTo?.layers, null, 'appliesTo.layers'),
@@ -226,8 +319,13 @@ export function defineWorkflow({
       moving: appliesTo?.moving !== false,
     }),
     controls: Object.freeze(frozenControls),
+    // Setup offers a buffer round an area (src/workflows/bufferRules.js).
+    buffers: buffer && scopes.includes('aoi'),
+    ...(frame ? { frame } : {}),
+    ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
     ...(collect ? { collect } : {}),
+    ...(warning ? { warning } : {}),
   });
   DEFINED.add(def);
   return def;
@@ -238,10 +336,7 @@ export function defineWorkflow({
  * cameras"), its English title or one of its phrases, in any case.
  */
 export function findWorkflow(defs, name) {
-  const wanted = String(name ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
+  const wanted = phraseKey(name);
   if (!wanted) return null;
   return (
     defs.find(
@@ -268,26 +363,37 @@ export function scopeFits(def, scope) {
   return !(scope.moving === true && def.appliesTo.moving === false);
 }
 
+/** A phrase as phrases are kept: trimmed, lowercase, single spaces. */
+function phraseKey(phrase) {
+  return String(phrase ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
 /**
  * A workflow's params as its controls start: each control's `default` (a
- * list as a copy the form may replace).
+ * list as a copy the form may replace), with the params of the phrase the
+ * line used, when it sets any.
  */
-export function defaultParams(def) {
-  return Object.fromEntries(
+export function defaultParams(def, phrase) {
+  const copy = (value) => (Array.isArray(value) ? [...value] : value);
+  const params = Object.fromEntries(
     (def?.controls ?? [])
       .filter((control) => control.default !== undefined)
-      .map((control) => [
-        control.param,
-        Array.isArray(control.default) ? [...control.default] : control.default,
-      ]),
+      .map((control) => [control.param, copy(control.default)]),
   );
+  const preset = phrase ? def?.phraseParams?.[phraseKey(phrase)] : null;
+  for (const [param, value] of Object.entries(preset ?? {}))
+    params[param] = copy(value);
+  return params;
 }
 
 /**
  * A control's value as a run takes it: a number clamped to its range (an
  * emptied field gives its default), a segmented or slider choice kept only
- * if it is one of the control's options, a chips list kept to its options in
- * their order.
+ * if it is one of the control's options, a chips or picks list kept to its
+ * options in their order (a picks value saved as one word is that one).
  */
 export function cleanControlValue(control, value) {
   if (control.kind === 'number') {
@@ -302,8 +408,13 @@ export function cleanControlValue(control, value) {
   if (!OPTION_KINDS.includes(control.kind) || control.kind === 'select')
     return value;
   const values = control.options.map((option) => option.value);
-  if (control.kind === 'chips') {
-    const picked = new Set(Array.isArray(value) ? value : []);
+  if (LIST_KINDS.includes(control.kind)) {
+    const list = Array.isArray(value)
+      ? value
+      : control.kind === 'picks' && typeof value === 'string'
+        ? [value]
+        : [];
+    const picked = new Set(list);
     return values.filter((v) => picked.has(v));
   }
   return values.includes(value) ? value : control.default;

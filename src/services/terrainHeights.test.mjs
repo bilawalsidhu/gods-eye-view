@@ -250,3 +250,82 @@ test('a synchronous read of an ordinary coordinate formats no numbers', async (t
   toFixed.mock.restore();
   assert.equal(toFixed.mock.callCount(), 0);
 });
+
+test('eviction drops the least recently stored or read entry, over random stores and reads', async () => {
+  const bound = 8;
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: bound,
+  });
+  // The reference: a list from least to most recently used.
+  const order = [];
+  const use = (i) => {
+    const at = order.indexOf(i);
+    if (at >= 0) order.splice(at, 1);
+    order.push(i);
+  };
+  let state = 20261212;
+  const next = (n) => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((state / 4294967296) * n);
+  };
+  for (let step = 0; step < 600; step += 1) {
+    const i = next(24);
+    if (next(3) === 0) {
+      await terrain.resolveEllipsoidalGround([pointAt(i)]);
+      // A warm point is read (and so used) by the resolve, a cold one stored.
+      use(i);
+      while (order.length > bound) order.shift();
+    } else {
+      const warm = order.includes(i);
+      assert.equal(
+        terrain.cachedEllipsoidalGround(0, lonAt(i)),
+        warm ? heightAt(lonAt(i)) : null,
+        `step ${step}: coordinate ${i}`,
+      );
+      if (warm) use(i);
+    }
+  }
+});
+
+test('a read by 3-decimal cell indices finds the entry the read by degrees finds', async () => {
+  const points = [];
+  for (const lat of [-89.999, -45.5, -0.001, 0, 0.0005, 12.345, 89.999])
+    for (const lon of [-179.999, -120.5, -0.001, 0, 10.0015, 179.999])
+      // Snapped to the 3-decimal grid, as the ground floor warms cells.
+      points.push({ lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) });
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map((item) => ({ ellipsoid: item.lat * 1000 + item.lon }));
+      },
+    },
+  });
+  await terrain.resolveEllipsoidalGround(points);
+  for (let latIndex = -90000; latIndex <= 90000; latIndex += 997)
+    for (const lonIndex of [-180000, -120500, -1, 0, 1, 10002, 179999])
+      assert.equal(
+        terrain.cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex),
+        terrain.cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000),
+      );
+  for (const { lat, lon } of points) {
+    const latIndex = Math.round(lat * 1000);
+    const lonIndex = Math.round(lon * 1000);
+    const byDegrees = terrain.cachedRealEllipsoidalGround(
+      latIndex / 1000,
+      lonIndex / 1000,
+    );
+    assert.notEqual(byDegrees, null, `${lat},${lon} is warm`);
+    assert.equal(
+      terrain.cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex),
+      byDegrees,
+    );
+  }
+  // Past the packed range both fall back to the text key: a warm one too.
+  await terrain.resolveEllipsoidalGround([{ lat: 600, lon: 0.5 }]);
+  assert.equal(
+    terrain.cachedRealEllipsoidalGroundAtCell(600000, 500),
+    600 * 1000 + 0.5,
+  );
+  assert.equal(terrain.cachedRealEllipsoidalGroundAtCell(600000, 501), null);
+});

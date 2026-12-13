@@ -9,8 +9,11 @@ import {
   dequantizeBox,
   tenMetreAllowed,
 } from '../layers/recentImagery/model.js';
+import { mapViewInsets } from './mapViewInsets.js';
 
 export const IMAGERY_LAYER = 'recent-imagery';
+/** Recent Imagery's workflow (src/app/recentImageryWorkflow.js). */
+export const IMAGERY_WORKFLOW = 'recent_imagery';
 
 /** Layers whose items are sites: their outlines are worth a look from above. */
 const SITE_LAYERS = new Set([
@@ -40,6 +43,19 @@ export function offersImageryHere(card, module, row) {
 }
 
 /**
+ * Recent Imagery's Setup on one of Context's places (`'view'`, the
+ * `'selected'` site) when its workflow is installed: like every workflow,
+ * nothing goes on the map until Run (src/ui/stores/runs.js `openSetupOn`).
+ * @param {object|null} runsStore The runs store.
+ * @param {string} scopeKey
+ * @returns {true|null} True when Setup opened; null when the workflow or
+ *   that place is not there, for the caller's own way.
+ */
+export function openImagerySetup(runsStore, scopeKey) {
+  return runsStore?.openSetupOn?.(IMAGERY_WORKFLOW, scopeKey) ? true : null;
+}
+
+/**
  * Recent imagery of a card's site, as the person's own action: the site's
  * box chosen in the layer, the layer turned on (origin `user`, as its
  * switch does) and the camera flown over the site. The layer's readout
@@ -62,7 +78,7 @@ export async function showImageryHere(card, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  if (accepted) await layer.flyToBox?.();
+  if (accepted) await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return accepted;
 }
 
@@ -87,6 +103,30 @@ function productFor(family, box) {
 }
 
 /**
+ * The layer params that show a pass's picture over `box`: its day pinned in
+ * IMAGE mode, the list filtered to its satellite, and Detail widened where
+ * the product needs it. Null for an unknown satellite or a malformed day.
+ * @param {{satellite: string, day: string}} pick An ARCHIVE_SATELLITES id
+ *   and a UTC day.
+ * @param {object|null} box Degrees box the layer searches.
+ * @param {string} detail The layer's Detail now (`getParams().detail`).
+ * @returns {object|null}
+ */
+export function passPickParams(pick, box, detail) {
+  const family = ARCHIVE_SATELLITES[pick?.satellite]?.family;
+  if (!family || !/^\d{4}-\d{2}-\d{2}$/.test(String(pick.day))) return null;
+  const product = productFor(family, box);
+  return {
+    a: `${product}:${pick.day}`,
+    mode: 0,
+    satellite: pick.satellite,
+    ...(!LISTED_UNDER[product].includes(detail) && {
+      detail: product === 'VIIRS' ? '250m' : '30m',
+    }),
+  };
+}
+
+/**
  * A satellite's picture of a place on one day, from a past pass: the place's
  * box chosen in Recent Imagery as the person's, the list filtered to that
  * satellite with the day pinned in IMAGE mode (Detail widened where the
@@ -101,10 +141,8 @@ function productFor(family, box) {
  */
 export async function showPassImagery(place, pick, dataManager) {
   const layer = dataManager?.layers?.get?.(IMAGERY_LAYER)?.module;
-  const family = ARCHIVE_SATELLITES[pick?.satellite]?.family;
   if (
-    !family ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(String(pick.day)) ||
+    !passPickParams(pick, null, 'auto') ||
     typeof layer?.setParams !== 'function'
   )
     return false;
@@ -115,15 +153,7 @@ export async function showPassImagery(place, pick, dataManager) {
       : false;
   if (!accepted) return false;
   const params = layer.getParams?.() ?? {};
-  const product = productFor(family, dequantizeBox(params));
-  layer.setParams({
-    a: `${product}:${pick.day}`,
-    mode: 0,
-    satellite: pick.satellite,
-    ...(!LISTED_UNDER[product].includes(params.detail) && {
-      detail: product === 'VIIRS' ? '250m' : '30m',
-    }),
-  });
+  layer.setParams(passPickParams(pick, dequantizeBox(params), params.detail));
   if (!dataManager.isEnabled?.(IMAGERY_LAYER)) {
     try {
       await dataManager.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
@@ -131,6 +161,6 @@ export async function showPassImagery(place, pick, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  await layer.flyToBox?.();
+  await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return true;
 }

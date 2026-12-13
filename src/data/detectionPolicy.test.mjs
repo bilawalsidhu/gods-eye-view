@@ -295,3 +295,41 @@ test('Country all-visible bracket dissolve and wide-map label floor ramp cleanly
   assert.equal(viewRegimeFor(4_897_689), 'continental');
   assert.equal(viewRegimeFor(25_000_000), 'globe');
 });
+
+test('flight subordination scales flight weights, callout caps, and bracket alpha at s = 0, 0.5, 1', async () => {
+  const {
+    flightBracketAlphaScale,
+    flightCalloutCapFor,
+    SUBORDINATED_FLIGHT_CALLOUT_CAP,
+  } = await import('./detectionPolicy.js');
+
+  const baseFlights = layerWeightFor('flights', 3_600_000, 0);
+  const baseAdsb = layerWeightFor('local-adsb', 3_600_000, 0);
+  const baseMil = layerWeightFor('military', 3_600_000, 0);
+  assert.equal(baseFlights, layerWeightFor('flights', 3_600_000));
+  assert.ok(
+    Math.abs(layerWeightFor('flights', 3_600_000, 0.5) - baseFlights * 0.6) <
+      1e-9,
+  );
+  assert.ok(
+    Math.abs(layerWeightFor('flights', 3_600_000, 1) - baseFlights * 0.2) <
+      1e-9,
+  );
+  assert.ok(
+    Math.abs(layerWeightFor('local-adsb', 3_600_000, 1) - baseAdsb * 0.2) <
+      1e-9,
+  );
+  // Military is never subordinated.
+  assert.equal(layerWeightFor('military', 3_600_000, 1), baseMil);
+
+  // Hard callout cap interpolated from unconstrained at s=0 to 3 at s=1.
+  assert.equal(SUBORDINATED_FLIGHT_CALLOUT_CAP, 3);
+  assert.equal(flightCalloutCapFor(26, 0), Number.POSITIVE_INFINITY);
+  assert.equal(flightCalloutCapFor(26, 0.5), 15);
+  assert.equal(flightCalloutCapFor(26, 1), 3);
+
+  // Bracket alpha scale is (1 - s).
+  assert.equal(flightBracketAlphaScale(0), 1);
+  assert.equal(flightBracketAlphaScale(0.5), 0.5);
+  assert.equal(flightBracketAlphaScale(1), 0);
+});

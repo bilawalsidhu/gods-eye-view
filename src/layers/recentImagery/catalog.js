@@ -24,6 +24,13 @@ export const CMR_PAGE_SIZE = 200;
  */
 const CMR_MAX_RECORDS = 2000;
 const CMR_SEARCH_AFTER = 'CMR-Search-After';
+/**
+ * CMR asks every client to name itself so its operators can see and reach
+ * it. CMR's CORS answer allows the header; the browser checks it with one
+ * preflight per new search URL.
+ */
+const CMR_CLIENT_ID = 'Client-Id';
+const CLIENT_NAME = 'gods-eye-view';
 
 /**
  * Read one product's granules across CMR pages, sending back each response's
@@ -46,8 +53,8 @@ export async function fetchCmrPages({
   let capped = 0;
   let cursor = null;
   for (;;) {
-    const init = { signal };
-    if (cursor) init.headers = { [CMR_SEARCH_AFTER]: cursor };
+    const init = { signal, headers: { [CMR_CLIENT_ID]: CLIENT_NAME } };
+    if (cursor) init.headers[CMR_SEARCH_AFTER] = cursor;
     const response = await fetchImpl(url, init);
     if (!response?.ok)
       throw new Error(`HTTP ${response?.status ?? 'error'} from CMR`);

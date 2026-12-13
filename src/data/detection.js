@@ -37,6 +37,7 @@ import {
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactor } from './iconOrientation.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import {
   allocateLayerQuotasInto,
@@ -75,6 +76,9 @@ import {
   defaultDensityForProfile,
   detectionBracketAlpha,
   detectionHorizontalSector,
+  flightBracketAlphaScale,
+  flightCalloutCapFor,
+  isSubordinatedFlightLayer,
   labelBudgetFor,
   layerWeightFor,
   normalizeAllocationStrategy,
@@ -87,6 +91,10 @@ import {
   wideMapLabelOutsideFloor,
 } from './detectionPolicy.js';
 import { detectionBracketOpacity } from './detectionPresentation.js';
+import {
+  flightSubordinationStrength,
+  hasActiveStaticLayer,
+} from './staticLayerPresence.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
 import {
@@ -97,6 +105,7 @@ import {
   warpScenePixel,
 } from '../styles/sensorWarp.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
+import { hypot2, Rect } from '../geo/vector.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
   registerClickClaim,
@@ -365,10 +374,19 @@ let _hostLane = null;
  * additive blending is the whole point. See `paintDetectionCallout`.
  * @type {{surface:HTMLCanvasElement|null,setActive:Function,requestPaint:Function,unregister:Function}|null}
  */
+let _surfaceBracketLane = null;
 let _calloutLane = null;
+const _ambientSurfaceBracketPaths = new Map();
 const _ambientBracketPaths = new Map();
 const _ambientOrbitalPaths = new Map();
 const _protectedBracketPaths = new Map();
+const _maskClipA = new Float64Array(64);
+const _maskClipB = new Float64Array(64);
+const _maskUnwarpedX = new Float64Array(16);
+const _maskUnwarpedY = new Float64Array(16);
+const _maskScreenX = new Float64Array(256);
+const _maskScreenY = new Float64Array(256);
+const _maskWarpPt = { x: 0, y: 0 };
 const _bandArrayPool = [];
 const _bracketGroups = new DetectionBracketGroups();
 const GROUP_CLICK_SOURCE = 'detection-bracket-group';
@@ -565,7 +583,7 @@ function _recordAirScreen(sx, sy, r) {
   const rIdx = _airRectCount++;
   let rect = _airRectPool[rIdx];
   if (!rect) {
-    rect = { x: 0, y: 0, w: 0, h: 0 };
+    rect = new Rect();
     _airRectPool[rIdx] = rect;
   }
   rect.x = sx - r;
@@ -830,6 +848,12 @@ function _useOcclusionProbe(viewer) {
 const _surfaceSuppressedKeys = new Set();
 /** The paint's candidates, refilled by `_collectDetectableObjects`. */
 const _collected = [];
+/**
+ * The detection pass, counted: handed to every `getDetectableObjectById` and
+ * `getTrackedDetectableObject` a pass makes, so a layer reads the camera once
+ * per pass rather than once per object (the camera does not move within one).
+ */
+let _detectionPass = 0;
 let _collectedAllGlyphs = false;
 // Rows are contiguous by layer. Keep one end index per nonempty layer so
 // non-solve paints can refresh visible handles without another catalog scan.
@@ -938,11 +962,14 @@ let _sweepNextInLayer = new Int32Array(256);
 let _boxLayerHead = new Int32Array(16);
 let _rankListStamp = 0;
 let _unsubscribeSpotlight = null;
+let _unsubscribeOpening = null;
 let _spotlightChanged = false;
 const _sweepColor = [];
 const _sweepSourceId = [];
 const _sweepBoxState = [];
 const _layerWeightsMap = new Map();
+const _layerLimitsMap = new Map();
+let _lastFlightSubordination = -1;
 const _demandByLayer = new Map();
 const _boxQuotas = new Map();
 const _boxQuotaWeighted = [];
@@ -1542,6 +1569,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     );
   }
   _hostLane?.unregister?.();
+  _surfaceBracketLane?.unregister?.();
   _calloutLane?.unregister?.();
   _releaseKeptPaintState();
   _initLayers = Array.isArray(layers) ? layers.slice() : [];
@@ -1555,6 +1583,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     typeof window !== 'undefined' ? window.location?.search : '',
   );
   _hostLayoutRevision = -1;
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -1563,19 +1592,37 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _clearBoxStates();
   _hostLane = registerWorldOverlayPaintLane('detection', _paintDetectionLane, {
     id: 'detection',
-    active: _mode !== MODE_OFF && !_suspended,
+    active: _lanesWanted(),
     target: 'detection',
     shouldPaint: _shouldPaintDetectionLane,
   });
-  // Registered AFTER the sensor lane so it replays the callouts that lane just
-  // solved. Both sit in the 'detection' lane — the host's bottom slot — so
-  // callouts still paint under every ordinary overlay card and under the
-  // tracked readout, exactly where they sat before.
-  _calloutLane = registerWorldOverlayPaintLane('detection', _paintCalloutLane, {
-    id: 'detection-callouts',
-    active: _mode !== MODE_OFF && !_suspended,
-    target: 'shared',
-  });
+  // Surface-stratum ambient brackets (street traffic vehicles, ground markers)
+  // replay in the 'detection' lane BEFORE ambient CCTV thumbnails so dense
+  // traffic brackets stay strictly behind camera preview cards while retaining
+  // normal-blend daytime contrast on the shared canvas.
+  _surfaceBracketLane = registerWorldOverlayPaintLane(
+    'detection',
+    _paintSurfaceBracketLane,
+    {
+      id: 'detection-surface-brackets',
+      active: _lanesWanted(),
+      target: 'shared',
+    },
+  );
+  // Registered in 'ambient-label' (whose custom painters run strictly AFTER
+  // ambient CCTV thumbnails and strictly BEFORE ambient labels/cards) so live
+  // Flight/Vessel/Satellite brackets, airport cluster badges, and callouts
+  // remain on top of ambient CCTV thumbnails while still sitting below ordinary
+  // overlay labels, cards, hover/active thumbnails, and the tracked readout.
+  _calloutLane = registerWorldOverlayPaintLane(
+    'ambient-label',
+    _paintCalloutLane,
+    {
+      id: 'detection-callouts',
+      active: _lanesWanted(),
+      target: 'shared',
+    },
+  );
   _hostSurface = _hostLane.surface;
   _cockpitModeListener = (event) => {
     _cockpitActive = event?.detail?.active === true;
@@ -1605,6 +1652,17 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     _labelSolveDirty = true;
     _hostLane?.requestPaint();
     governorRequestRender('detection-spotlight');
+  });
+
+  // Detection sits out the opening as it does a suspension (_lanesWanted).
+  _unsubscribeOpening?.();
+  _unsubscribeOpening = subscribeOpeningState((active) => {
+    _syncSurfaceVisibility();
+    _setLanesActive(_lanesWanted());
+    if (active) return;
+    _labelSolveDirty = true;
+    _hostLane?.requestPaint();
+    governorRequestRender('detection-opening-ended');
   });
 
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
@@ -1664,11 +1722,11 @@ function _makeDetectionLayerEntry(mod, explicitId, record) {
     getDetectableObjects: (opts) => mod.getDetectableObjects(opts),
     getDetectableObjectById:
       typeof mod.getDetectableObjectById === 'function'
-        ? (id) => mod.getDetectableObjectById(id)
+        ? (id, pass) => mod.getDetectableObjectById(id, pass)
         : undefined,
     getTrackedDetectableObject:
       typeof mod.getTrackedDetectableObject === 'function'
-        ? () => mod.getTrackedDetectableObject()
+        ? (pass) => mod.getTrackedDetectableObject(pass)
         : undefined,
   };
 }
@@ -1928,6 +1986,8 @@ export function destroyDetection() {
     _unsubscribeSpotlight();
     _unsubscribeSpotlight = null;
   }
+  _unsubscribeOpening?.();
+  _unsubscribeOpening = null;
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -1941,8 +2001,11 @@ export function destroyDetection() {
   if (_hostSurface) _hostSurface.style.display = 'none';
   _hostLane?.unregister?.();
   _hostLane = null;
+  _surfaceBracketLane?.unregister?.();
+  _surfaceBracketLane = null;
   _calloutLane?.unregister?.();
   _calloutLane = null;
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -2105,7 +2168,18 @@ export function resumeDetection() {
   _suspended = false;
   _suspendReason = '';
   _syncSurfaceVisibility();
-  _setLanesActive(_mode !== MODE_OFF);
+  _setLanesActive(_lanesWanted());
+}
+
+/**
+ * Whether detection's lanes should paint: a mode is on, nothing suspended it,
+ * and no opening plays. The opening flies in from far out; callouts solved and
+ * painted for contacts racing across its frames would cost those frames time
+ * while nobody can read them, so detection sits it out as it does a suspension
+ * and paints on the frame after it ends (the subscription in initDetection).
+ */
+function _lanesWanted() {
+  return _mode !== MODE_OFF && !_suspended && !openingPlaying();
 }
 
 /**
@@ -2118,9 +2192,11 @@ export function resumeDetection() {
 function _setLanesActive(active) {
   const next = active === true;
   _hostLane?.setActive(next);
+  _surfaceBracketLane?.setActive(next);
   _calloutLane?.setActive(next);
   if (!next) {
     _bracketGroups.clear();
+    _releaseBandMap(_ambientSurfaceBracketPaths);
     _releaseBandMap(_ambientBracketPaths);
     _releaseBandMap(_ambientOrbitalPaths);
     _releaseBandMap(_protectedBracketPaths);
@@ -2330,7 +2406,7 @@ function _syncSurfaceVisibility() {
   governorRequestRender('detection-visibility');
   if (!_hostSurface) return;
   _hostSurface.style.display = _mode === MODE_OFF ? 'none' : 'block';
-  _hostSurface.style.opacity = _suspended ? '0' : '1';
+  _hostSurface.style.opacity = _suspended || openingPlaying() ? '0' : '1';
 }
 
 /**
@@ -2385,7 +2461,7 @@ function _applyModeState() {
   } else {
     _enableTime = _nowMs(); // restart the subtle fade-in on (re)activation
     _syncSurfaceVisibility();
-    _setLanesActive(!_suspended);
+    _setLanesActive(_lanesWanted());
     _labelSolveDirty = true;
   }
 
@@ -2519,7 +2595,7 @@ function _paintDetectionLane(frame) {
   // idle. See `detectionRenderDemand.js`.
   if (
     detectionNeedsFollowUpFrame({
-      active: _mode !== MODE_OFF && !_suspended,
+      active: _lanesWanted(),
       // The frame's OWN timestamp, not a fresh sample — re-reading the clock here
       // is what dropped the terminal frame of a fade (paint at 219 ms, policy at
       // 220 ms, and the settled alpha never painted).
@@ -2551,10 +2627,13 @@ const _nonSolveSeenIds = new Set();
  * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
  */
 function _collectNonSolveDetectableObjects(renderIdentities) {
+  _detectionPass += 1;
   _collectedAllGlyphs = false;
   const label = MODE_LABELS[_mode];
+  // Filled in place and cut to `count` on return: emptying it first
+  // (`length = 0`) drops its storage, and refilling grows it again each frame.
   const objects = _collected;
-  objects.length = 0;
+  let count = 0;
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2568,25 +2647,29 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       layerId !== 'satellites' &&
       typeof layer.getDetectableObjectById === 'function'
     ) {
-      _nonSolveSeenIds.clear();
+      // clear() allocates a new table even when the set is empty.
+      if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
       try {
         if (typeof layer.getTrackedDetectableObject === 'function') {
-          const tracked = layer.getTrackedDetectableObject();
+          const tracked = layer.getTrackedDetectableObject(_detectionPass);
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
-            objects.push(tracked);
+            objects[count++] = tracked;
           }
         }
         const bySource = _boxStatesByLayer.get(layerId);
         if (bySource) {
           for (const sourceId of bySource.keys()) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _detectionPass,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects.push(item);
+              objects[count++] = item;
             }
           }
         }
@@ -2594,11 +2677,14 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         if (renderSet) {
           for (const sourceId of renderSet) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _detectionPass,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects.push(item);
+              objects[count++] = item;
             }
           }
         }
@@ -2616,13 +2702,14 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         for (let j = 0; j < items.length; j++) {
           const item = items[j];
           item._layerId = layerId;
-          objects.push(item);
+          objects[count++] = item;
         }
       }
     } catch {
       // layer skipped
     }
   }
+  objects.length = count;
   return objects;
 }
 
@@ -2632,8 +2719,10 @@ function _collectDetectableObjects(allGlyphs = false) {
   // One array and one options object per cap, reused for each collection. The
   // layers hand back their own kept objects, so a paint's collection makes no
   // garbage of its own.
+  // Filled in place and cut to `count` on return: emptying it first
+  // (`length = 0`) drops its storage, and refilling grows it again each frame.
   const objects = _collected;
-  objects.length = 0;
+  let count = 0;
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2644,7 +2733,7 @@ function _collectDetectableObjects(allGlyphs = false) {
     const layer = _layers[i];
     if (layer._record && layer._record.enabled === false) continue;
     if (typeof layer.getDetectableObjects !== 'function') continue;
-    const start = objects.length;
+    const start = count;
     try {
       const items = layer.getDetectableObjects(
         allGlyphs
@@ -2668,21 +2757,22 @@ function _collectDetectableObjects(allGlyphs = false) {
               item.tier?.startsWith('transit_'))
           )
             _hasMovingGlyphs = true;
-          objects.push(item);
+          objects[count++] = item;
         }
       }
     } catch {
       // A layer can be unavailable during teardown.
     }
-    if (allGlyphs && objects.length > start) {
+    if (allGlyphs && count > start) {
       const range = (_collectedRanges[rangeCount] ??= {});
       rangeCount++;
       range.layer = layer;
-      range.end = objects.length;
+      range.end = count;
     }
   }
 
   _collectedRanges.length = rangeCount;
+  objects.length = count;
   return objects;
 }
 
@@ -2962,13 +3052,25 @@ function _paintBracketMap(ctx, map, coreWidth) {
   for (const bands of map.values()) {
     for (const entry of bands) {
       if (entry) {
-        paintDetectionBracket(
-          ctx,
-          entry.path,
-          entry.color,
-          entry.alpha * _bracketPresentationAlpha,
-          coreWidth,
-        );
+        if (entry.strongCasing) {
+          paintDetectionBracket(
+            ctx,
+            entry.path,
+            entry.color,
+            entry.alpha * _bracketPresentationAlpha,
+            Math.max(coreWidth, 1.2),
+            0.56,
+            2.6,
+          );
+        } else {
+          paintDetectionBracket(
+            ctx,
+            entry.path,
+            entry.color,
+            entry.alpha * _bracketPresentationAlpha,
+            coreWidth,
+          );
+        }
       }
     }
   }
@@ -3008,17 +3110,19 @@ function appendBandedBracket(
   halfH,
   bracketShape,
   steps = AMBIENT_BRACKET_ALPHA_STEPS,
+  strongCasing = false,
 ) {
   const band = bracketAlphaBand(alpha, steps);
   if (band === 0) return false;
-  let bands = map.get(color);
+  const mapKey = strongCasing ? `${color}|hi` : color;
+  let bands = map.get(mapKey);
   if (!bands) {
     bands = _bandArrayPool.pop() || new Array(BRACKET_ALPHA_STEPS + 1);
-    map.set(color, bands);
+    map.set(mapKey, bands);
   }
   let entry = bands[band];
   if (!entry) {
-    entry = { color, alpha: band / steps, path: new Path2D() };
+    entry = { color, alpha: band / steps, strongCasing, path: new Path2D() };
     bands[band] = entry;
   }
   if (bracketShape === BRACKET_SHAPE_HALF) {
@@ -3029,17 +3133,26 @@ function appendBandedBracket(
   return true;
 }
 
-function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, orbital) {
-  appendBandedBracket(
-    orbital ? _ambientOrbitalPaths : _ambientBracketPaths,
-    color,
-    alpha,
-    x,
-    y,
-    hw,
-    hh,
-    shape,
-  );
+function _ambientBracketMapForType(type, orbitalOrMatched) {
+  if (orbitalOrMatched || type === 'SAT') return _ambientOrbitalPaths;
+  if (type === 'AIR' || type === 'SEA') return _ambientBracketPaths;
+  return _ambientSurfaceBracketPaths;
+}
+
+function _ambientBracketMapForStratum(stratum) {
+  if (stratum >= STRATUM_ORBITAL) return _ambientOrbitalPaths;
+  if (stratum >= STRATUM_MARITIME) return _ambientBracketPaths;
+  return _ambientSurfaceBracketPaths;
+}
+
+function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, bucket) {
+  const map =
+    bucket === 2 || bucket === true
+      ? _ambientOrbitalPaths
+      : bucket === 0
+        ? _ambientSurfaceBracketPaths
+        : _ambientBracketPaths;
+  appendBandedBracket(map, color, alpha, x, y, hw, hh, shape);
 }
 
 /**
@@ -3091,6 +3204,211 @@ function eraseHudRegions(ctx, frame) {
   ctx.fillStyle = '#000';
   forEachHudRegion(frame, (x, y, w, h) => ctx.fillRect(x, y, w, h));
   ctx.globalCompositeOperation = 'source-over';
+}
+
+function _clipPlaneEval(plane, x, y, z, w) {
+  if (plane === 0) return w - 1e-3;
+  if (plane === 1) return z + w;
+  if (plane === 2) return x + w;
+  if (plane === 3) return w - x;
+  if (plane === 4) return y + w;
+  return w - y;
+}
+
+function _clipMaskPolyAgainstPlane(src, inCount, dst, plane) {
+  if (inCount < 3) return 0;
+  let outCount = 0;
+  let prevIdx = (inCount - 1) * 4;
+  let px = src[prevIdx];
+  let py = src[prevIdx + 1];
+  let pz = src[prevIdx + 2];
+  let pw = src[prevIdx + 3];
+  let prevDist = _clipPlaneEval(plane, px, py, pz, pw);
+  for (let i = 0; i < inCount; i++) {
+    const idx = i * 4;
+    const cx = src[idx];
+    const cy = src[idx + 1];
+    const cz = src[idx + 2];
+    const cw = src[idx + 3];
+    const curDist = _clipPlaneEval(plane, cx, cy, cz, cw);
+    const prevIn = prevDist >= 0;
+    const curIn = curDist >= 0;
+    if (prevIn !== curIn) {
+      const denom = prevDist - curDist;
+      const t = Math.abs(denom) > 1e-12 ? prevDist / denom : 0;
+      const outIdx = outCount * 4;
+      dst[outIdx] = px + (cx - px) * t;
+      dst[outIdx + 1] = py + (cy - py) * t;
+      dst[outIdx + 2] = pz + (cz - pz) * t;
+      dst[outIdx + 3] = pw + (cw - pw) * t;
+      outCount++;
+    }
+    if (curIn) {
+      const outIdx = outCount * 4;
+      dst[outIdx] = cx;
+      dst[outIdx + 1] = cy;
+      dst[outIdx + 2] = cz;
+      dst[outIdx + 3] = cw;
+      outCount++;
+    }
+    px = cx;
+    py = cy;
+    pz = cz;
+    pw = cw;
+    prevDist = curDist;
+  }
+  return outCount;
+}
+
+/**
+ * Project the active 3D CCTV monitor plane's four world-space corners into
+ * clipped CSS screen coordinates for `evenodd` surface-bracket masking.
+ * Uses Sutherland-Hodgman frustum clipping in homogeneous clip space so close
+ * views where one or more quad corners lie behind the near plane never invert.
+ * @param {Object} frame Host paint frame.
+ * @returns {number} Clipped polygon vertex count (`>= 3` when active & visible).
+ */
+function _projectMonitorMaskQuad(frame) {
+  const q = frame.surfaceBracketMaskQuad;
+  const vp = frame.viewProjectionMatrix;
+  const width = frame.width;
+  const height = frame.height;
+  if (!q || !vp || !(width > 0) || !(height > 0)) return 0;
+  const vp0 = vp[0];
+  const vp1 = vp[1];
+  const vp2 = vp[2];
+  const vp3 = vp[3];
+  const vp4 = vp[4];
+  const vp5 = vp[5];
+  const vp6 = vp[6];
+  const vp7 = vp[7];
+  const vp8 = vp[8];
+  const vp9 = vp[9];
+  const vp10 = vp[10];
+  const vp11 = vp[11];
+  const vp12 = vp[12];
+  const vp13 = vp[13];
+  const vp14 = vp[14];
+  const vp15 = vp[15];
+  const p0 = q.tl;
+  _maskClipA[0] = vp0 * p0.x + vp4 * p0.y + vp8 * p0.z + vp12;
+  _maskClipA[1] = vp1 * p0.x + vp5 * p0.y + vp9 * p0.z + vp13;
+  _maskClipA[2] = vp2 * p0.x + vp6 * p0.y + vp10 * p0.z + vp14;
+  _maskClipA[3] = vp3 * p0.x + vp7 * p0.y + vp11 * p0.z + vp15;
+  const p1 = q.tr;
+  _maskClipA[4] = vp0 * p1.x + vp4 * p1.y + vp8 * p1.z + vp12;
+  _maskClipA[5] = vp1 * p1.x + vp5 * p1.y + vp9 * p1.z + vp13;
+  _maskClipA[6] = vp2 * p1.x + vp6 * p1.y + vp10 * p1.z + vp14;
+  _maskClipA[7] = vp3 * p1.x + vp7 * p1.y + vp11 * p1.z + vp15;
+  const p2 = q.br;
+  _maskClipA[8] = vp0 * p2.x + vp4 * p2.y + vp8 * p2.z + vp12;
+  _maskClipA[9] = vp1 * p2.x + vp5 * p2.y + vp9 * p2.z + vp13;
+  _maskClipA[10] = vp2 * p2.x + vp6 * p2.y + vp10 * p2.z + vp14;
+  _maskClipA[11] = vp3 * p2.x + vp7 * p2.y + vp11 * p2.z + vp15;
+  const p3 = q.bl;
+  _maskClipA[12] = vp0 * p3.x + vp4 * p3.y + vp8 * p3.z + vp12;
+  _maskClipA[13] = vp1 * p3.x + vp5 * p3.y + vp9 * p3.z + vp13;
+  _maskClipA[14] = vp2 * p3.x + vp6 * p3.y + vp10 * p3.z + vp14;
+  _maskClipA[15] = vp3 * p3.x + vp7 * p3.y + vp11 * p3.z + vp15;
+  let src = _maskClipA;
+  let dst = _maskClipB;
+  let count = 4;
+  for (let plane = 0; plane < 6; plane++) {
+    count = _clipMaskPolyAgainstPlane(src, count, dst, plane);
+    if (count < 3) return 0;
+    const tmp = src;
+    src = dst;
+    dst = tmp;
+  }
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    const invW = 1 / src[o + 3];
+    const sx = (src[o] * invW * 0.5 + 0.5) * width;
+    const sy = (0.5 - src[o + 1] * invW * 0.5) * height;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 0;
+    _maskUnwarpedX[i] = sx;
+    _maskUnwarpedY[i] = sy;
+  }
+  let outCount = 0;
+  if (_sensor.warp) {
+    for (let i = 0; i < count; i++) {
+      const next = i + 1 < count ? i + 1 : 0;
+      const x0 = _maskUnwarpedX[i];
+      const y0 = _maskUnwarpedY[i];
+      const x1 = _maskUnwarpedX[next];
+      const y1 = _maskUnwarpedY[next];
+      const edgePx = hypot2(x1 - x0, y1 - y0);
+      const steps = Math.max(1, Math.min(16, Math.ceil(edgePx / 32)));
+      for (let s = 0; s < steps && outCount < 256; s++) {
+        const t = s / steps;
+        _maskWarpPt.x = x0 + (x1 - x0) * t;
+        _maskWarpPt.y = y0 + (y1 - y0) * t;
+        warpScenePixel(_maskWarpPt, width, height, _sensor.k1, _sensor.k2);
+        if (!Number.isFinite(_maskWarpPt.x) || !Number.isFinite(_maskWarpPt.y))
+          return 0;
+        _maskScreenX[outCount] = _maskWarpPt.x;
+        _maskScreenY[outCount] = _maskWarpPt.y;
+        outCount++;
+      }
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      _maskScreenX[i] = _maskUnwarpedX[i];
+      _maskScreenY[i] = _maskUnwarpedY[i];
+    }
+    outCount = count;
+  }
+  let area2 = 0;
+  for (let i = 0; i < outCount; i++) {
+    const next = i + 1 < outCount ? i + 1 : 0;
+    area2 +=
+      _maskScreenX[i] * _maskScreenY[next] -
+      _maskScreenX[next] * _maskScreenY[i];
+  }
+  return Math.abs(area2) > 4 ? outCount : 0;
+}
+
+/**
+ * Replay surface-stratum ambient brackets (street traffic vehicles, ground
+ * markers) onto the shared normal-blend canvas in the 'detection' lane so they
+ * sit strictly beneath ambient CCTV thumbnail cards. When an active 3D CCTV
+ * monitor plane is visible, unselected surface brackets are clipped cleanly
+ * around its exact projected quad (matching WebGL compositing where the
+ * translucent monitor quad paints above `traffic:gpu:dots`).
+ *
+ * @param {Object} frame Host paint frame.
+ */
+function _paintSurfaceBracketLane(frame) {
+  if (_mode === MODE_OFF || _suspended) return;
+  if (_ambientSurfaceBracketPaths.size === 0) return;
+  const ctx = frame.ctx;
+  if (!ctx) return;
+  _sensor = frame.sensor || NO_SENSOR;
+  const maskVerts =
+    typeof ctx.clip === 'function' &&
+    typeof ctx.rect === 'function' &&
+    typeof ctx.beginPath === 'function' &&
+    typeof ctx.save === 'function' &&
+    typeof ctx.restore === 'function'
+      ? _projectMonitorMaskQuad(frame)
+      : 0;
+  if (maskVerts >= 3) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, frame.width, frame.height);
+    ctx.moveTo(_maskScreenX[0], _maskScreenY[0]);
+    for (let i = 1; i < maskVerts; i++) {
+      ctx.lineTo(_maskScreenX[i], _maskScreenY[i]);
+    }
+    ctx.closePath();
+    ctx.clip('evenodd');
+    _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+    ctx.restore();
+  } else {
+    _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+  }
+  ctx.globalAlpha = 1;
+  eraseHudRegions(ctx, frame);
 }
 
 /**
@@ -3364,7 +3682,7 @@ function _updateCameraMotion(frame, now, altitude, width, height) {
     const r = Math.sqrt(
       _prevCamX * _prevCamX + _prevCamY * _prevCamY + _prevCamZ * _prevCamZ,
     );
-    const maxPanPx = Math.hypot(width, height) * 2;
+    const maxPanPx = hypot2(width, height) * 2;
     const minVisX = -width * 0.25;
     const maxVisX = width * 1.25;
     const minVisY = -height * 0.25;
@@ -3498,7 +3816,7 @@ function _updateCameraMotion(frame, now, altitude, width, height) {
             );
             if (periphPx > panPx) {
               panPx = periphPx;
-              if (Math.hypot(dx, dy) <= 0.5) {
+              if (hypot2(dx, dy) <= 0.5) {
                 dx = pdx;
                 dy = pdy;
               }
@@ -3713,6 +4031,7 @@ function _projectGlyph(obj, vp, width, height) {
 }
 
 function _bracketShapeFor(obj) {
+  if (obj.bracketShape === 'half') return BRACKET_SHAPE_HALF;
   if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
   const type = obj.type;
   if (type === 'CAM' || type === 'ALPR' || type === 'BIKE' || type === 'SITE') {
@@ -4649,6 +4968,8 @@ function _materializeCandidate(
  * text at every altitude, and ambient brackets above Regional.
  */
 function _drawOverlay(frame) {
+  _detectionPass += 1;
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -4976,6 +5297,23 @@ function _drawOverlay(frame) {
 
   // Regional and closer: record every drawn glyph during the existing projection
   // sweep. Label admission still uses its bounded cohort and spatial checks.
+  const flightSub = flightSubordinationStrength(
+    altitude,
+    hasActiveStaticLayer(),
+  );
+  const flightBracketScale = flightBracketAlphaScale(flightSub);
+  if (flightSub !== _lastFlightSubordination) {
+    _lastFlightSubordination = flightSub;
+    _labelSolveDirty = true;
+  }
+  const flightBracketMult = (layerId, obj, matched) =>
+    flightSub > 0 &&
+    isSubordinatedFlightLayer(layerId) &&
+    !matched &&
+    !obj?.alert
+      ? flightBracketScale
+      : 1;
+
   const recordGlyph = (
     obj,
     state,
@@ -5015,15 +5353,26 @@ function _drawOverlay(frame) {
           hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
           keyholeAlpha,
         );
-    const alpha =
+    const bracketMul =
+      typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
+        ? Math.max(0, Math.min(1, obj.bracketAlpha))
+        : 1;
+    const subMult = flightBracketMult(layerId, obj, matched);
+    const rawAlpha =
       sonar *
       (highlighted && !matched ? 0.35 : 1) *
       glyphRamp *
       surfaceAtten *
-      apertureDim;
-    if (alpha <= 0.01) return false;
-    const paths =
-      obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
+      apertureDim *
+      bracketMul;
+    const alpha = rawAlpha * subMult;
+    if (alpha <= 0.01) {
+      if (subMult < 1 && rawAlpha > 0.01 && hasRenderLabel && state) {
+        state.paintedStamp = _paintFrameStamp;
+      }
+      return false;
+    }
+    const paths = _ambientBracketMapForType(obj.type, matched);
     const glyphColor = _detectionSpotlightColor(
       matched,
       obj,
@@ -5054,10 +5403,25 @@ function _drawOverlay(frame) {
         hw,
         hh,
         shape,
-        paths === ambientOrbitalPaths,
+        paths === ambientOrbitalPaths
+          ? 2
+          : paths === _ambientSurfaceBracketPaths
+            ? 0
+            : 1,
       );
     } else if (
-      !appendBandedBracket(paths, glyphColor, alpha, sx, sy, hw, hh, shape)
+      !appendBandedBracket(
+        paths,
+        glyphColor,
+        alpha,
+        sx,
+        sy,
+        hw,
+        hh,
+        shape,
+        AMBIENT_BRACKET_ALPHA_STEPS,
+        Boolean(obj.bracketCasing),
+      )
     ) {
       bracketOpacityCounts.hidden++;
       return false;
@@ -5501,7 +5865,7 @@ function _drawOverlay(frame) {
           layerIdx = _boxLayerIds.length;
           _boxLayerIds[layerIdx] = layerId;
           _boxLayerIdxById.set(layerId, layerIdx);
-          layerWeight = layerWeightFor(layerId, altitude);
+          layerWeight = layerWeightFor(layerId, altitude, flightSub);
           _layerWeightsMap.set(layerId, layerWeight);
           worldTable = _getOrCreateLayerWorldTable(layerIdx);
           _getOrCreateLayerRankList(layerIdx);
@@ -6342,10 +6706,17 @@ function _drawOverlay(frame) {
     // plate rectangles and waits for clearance before showing the loser again.
     const spotlightChangedNow = _spotlightChanged;
     _spotlightChanged = false;
+    _layerLimitsMap.clear();
+    if (flightSub > 0) {
+      const flightCap = flightCalloutCapFor(effectiveLabelBudget, flightSub);
+      _layerLimitsMap.set('flights', flightCap);
+      _layerLimitsMap.set('local-adsb', flightCap);
+    }
     _labelArbiter.solve(_solveCandidates, {
       capacity: effectiveLabelBudget,
       strategy: _allocationStrategy,
       layerWeights: _layerWeightsMap,
+      limitsByLayer: flightSub > 0 ? _layerLimitsMap : undefined,
       demandByLayer: _demandByLayer,
       now,
       preserveIncumbents: !cameraTeleported && !spotlightChangedNow,
@@ -6466,17 +6837,28 @@ function _drawOverlay(frame) {
           _sweepSpotlight[idx] === 0
             ? surfaceFactor
             : 1;
-        const alpha =
+        const bracketMul =
+          typeof obj.bracketAlpha === 'number' &&
+          Number.isFinite(obj.bracketAlpha)
+            ? Math.max(0, Math.min(1, obj.bracketAlpha))
+            : 1;
+        const subMult = flightBracketMult(
+          layerId,
+          obj,
+          _sweepSpotlight[idx] === 1,
+        );
+        const rawAlpha =
           boxAlpha *
           _sweepSonarFactor[idx] *
           rungAlpha *
           tempAlpha *
           spotDim *
-          surfaceAtten;
-        const targetBracketMap =
-          _sweepStratum[idx] >= STRATUM_ORBITAL
-            ? ambientOrbitalPaths
-            : ambientPaths;
+          surfaceAtten *
+          bracketMul;
+        const alpha = rawAlpha * subMult;
+        const targetBracketMap = _ambientBracketMapForStratum(
+          _sweepStratum[idx],
+        );
         if (
           appendBandedBracket(
             targetBracketMap,
@@ -6487,6 +6869,8 @@ function _drawOverlay(frame) {
             drawW,
             drawH,
             bracketShape,
+            AMBIENT_BRACKET_ALPHA_STEPS,
+            Boolean(obj.bracketCasing),
           )
         ) {
           if (state) state.paintedStamp = _paintFrameStamp;
@@ -6519,6 +6903,13 @@ function _drawOverlay(frame) {
             ]++;
           if (alpha >= 1) bracketOpacityCounts.full++;
           else bracketOpacityCounts.partial++;
+        } else if (
+          subMult < 1 &&
+          isT1 &&
+          state &&
+          bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
+        ) {
+          state.paintedStamp = _paintFrameStamp;
         }
       }
 
@@ -6538,11 +6929,12 @@ function _drawOverlay(frame) {
         const drawW = _t2HalfW(obj.type, _sweepBaseHalfW[i], bracketShape);
         const drawH = _t2HalfH(obj.type, _sweepBaseHalfH[i], bracketShape);
         const alpha =
-          _sweepAdmissionAlpha[i] * _sweepSonarFactor[i] * 0.6 * tempAlpha;
-        const fadeBracketMap =
-          _sweepStratum[i] >= STRATUM_ORBITAL
-            ? ambientOrbitalPaths
-            : ambientPaths;
+          _sweepAdmissionAlpha[i] *
+          _sweepSonarFactor[i] *
+          0.6 *
+          tempAlpha *
+          flightBracketMult(layerId, obj, false);
+        const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
         if (
           appendBandedBracket(
             fadeBracketMap,
@@ -6588,7 +6980,7 @@ function _drawOverlay(frame) {
           (_isTracked(obj) || nearViewport(obj.position, viewProjection))
         ) {
           try {
-            obj = layer.getDetectableObjectById(sourceId);
+            obj = layer.getDetectableObjectById(sourceId, _detectionPass);
           } catch {
             continue;
           }
@@ -6925,17 +7317,25 @@ function _drawOverlay(frame) {
           drawW = _t2HalfW(obj.type, drawW, bracketShape);
           drawH = _t2HalfH(obj.type, drawH, bracketShape);
         }
-        const alpha =
+        const bracketMul =
+          typeof obj.bracketAlpha === 'number' &&
+          Number.isFinite(obj.bracketAlpha)
+            ? Math.max(0, Math.min(1, obj.bracketAlpha))
+            : 1;
+        const subMult = flightBracketMult(layerId, obj, isSpotMatchNonSolve);
+        const rawAlpha =
           admissionAlpha *
           sonarFactor *
           rungAlpha *
           tempAlpha *
           spotDimNonSolve *
-          surfaceAtten;
-        const nonSolveBracketMap =
-          obj.type === 'SAT' || isSpotMatchNonSolve
-            ? ambientOrbitalPaths
-            : ambientPaths;
+          surfaceAtten *
+          bracketMul;
+        const alpha = rawAlpha * subMult;
+        const nonSolveBracketMap = _ambientBracketMapForType(
+          obj.type,
+          isSpotMatchNonSolve,
+        );
         if (
           appendBandedBracket(
             nonSolveBracketMap,
@@ -6946,6 +7346,8 @@ function _drawOverlay(frame) {
             drawW,
             drawH,
             bracketShape,
+            AMBIENT_BRACKET_ALPHA_STEPS,
+            Boolean(obj.bracketCasing),
           )
         ) {
           if (state) state.paintedStamp = _paintFrameStamp;
@@ -6976,11 +7378,18 @@ function _drawOverlay(frame) {
             aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
           if (alpha >= 1) bracketOpacityCounts.full++;
           else bracketOpacityCounts.partial++;
+        } else if (
+          subMult < 1 &&
+          liveForRender &&
+          state &&
+          bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
+        ) {
+          state.paintedStamp = _paintFrameStamp;
         }
       }
 
       if (liveForRender) {
-        const layerWeight = layerWeightFor(layerId, altitude);
+        const layerWeight = layerWeightFor(layerId, altitude, flightSub);
         const priority = _semanticPriority(
           obj,
           layerWeight,
@@ -7100,8 +7509,7 @@ function _drawOverlay(frame) {
     }
     const alpha =
       state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-    const lostBracketMap =
-      state.lastType === 'SAT' ? ambientOrbitalPaths : ambientPaths;
+    const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
     if (
       appendBandedBracket(
         lostBracketMap,

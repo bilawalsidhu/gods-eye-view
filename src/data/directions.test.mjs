@@ -1013,3 +1013,40 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
   directionsLayer.destroy(viewer);
   assert.ok(cleared.includes(DIRECTIONS_MARKER_OVERLAY_SOURCE_ID));
 });
+
+test('the snapshot and change hook follow arming, clearing and the switch', (t) => {
+  ownershipFixture(t);
+  const viewer = {
+    isDestroyed: () => false,
+    scene: {
+      requestRender() {},
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
+  };
+  const { unbind } = bindFakeDraw(viewer);
+  t.after(unbind);
+  const input = fakeInput(viewer);
+  t.after(() => input.destroy());
+  directionsLayer.init(viewer);
+  t.after(() => directionsLayer.destroy(viewer));
+  const seen = [];
+  const stop = directionsLayer.subscribe(() =>
+    seen.push(directionsLayer.getSnapshot()),
+  );
+  directionsLayer.enable(viewer);
+  assert.equal(seen.at(-1).enabled, true, 'switching on is heard');
+  directionsLayer.setParams({ arm: 'a' });
+  assert.equal(seen.at(-1).armed, 'a');
+  directionsLayer.setParams({ mode: 'bike' });
+  assert.equal(seen.at(-1).mode, 'bike');
+  const releaseDraw = claimAs('draw');
+  assert.equal(seen.at(-1).armed, null, 'losing the pointer is heard');
+  releaseDraw();
+  directionsLayer.disable(viewer);
+  assert.equal(seen.at(-1).enabled, false, 'switching off is heard');
+  const count = seen.length;
+  stop();
+  directionsLayer.setParams({ arm: 'b' });
+  assert.equal(seen.length, count, 'a stopped listener hears nothing more');
+});

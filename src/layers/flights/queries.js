@@ -43,6 +43,57 @@ import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
 import { isSimulated } from './recordPolicy.js';
+import { declareDetectionFields } from '../../data/detectionFields.js';
+
+/**
+ * An aircraft's detection object, kept across passes. Made with every field
+ * a pass writes on it, in the order it writes them, then detection's own
+ * (`declareDetectionFields`): every one is one shape, so its numbers (its
+ * `lon` and `lat`, its bracket) are written in place, not boxed. Fields a
+ * pass reads before it writes them start undefined, as unwritten.
+ */
+class DetectableFlight {
+  constructor(icao24) {
+    this.sourceId = icao24;
+    this.type = 'AIR';
+    this._weldPos = new Vec3();
+    this._iconPos = new Vec3();
+    this.position = null;
+    this.tracked = false;
+    this.headingDeg = Number.NaN;
+    this.bracketHalfWidth = 0;
+    this.bracketHalfHeight = 0;
+    this.id = undefined;
+    this._labelUnnamed = undefined;
+    this._labelCallsign = undefined;
+    this._labelRegistration = undefined;
+    this._labelTypeCode = undefined;
+    this._labelOnGround = undefined;
+    this.skipLabel = false;
+    this.operator = undefined;
+    this.aircraftClass = undefined;
+    this.icao24 = icao24;
+    this.callsign = '';
+    this.registration = '';
+    this.typeCode = '';
+    this.category = undefined;
+    this.countryCode = '';
+    this.originCountry = '';
+    this.military = false;
+    this.lon = Number.NaN;
+    this.lat = Number.NaN;
+    this.altitude = undefined;
+    this._altitude = undefined;
+    this.metric = undefined;
+    this._interestKlass = undefined;
+    this._interestOnGround = undefined;
+    this._interestStale = undefined;
+    this.interest = undefined;
+    this.tier = undefined;
+    this.salience = undefined;
+    declareDetectionFields(this);
+  }
+}
 
 // Public passenger-airline designators, major scheduled carriers from every
 // region. Cargo and charter operators stay out; a mixed carrier's freighter
@@ -673,12 +724,7 @@ export function createQueries({
       const info = flightState.records.data.get(icao24);
       let object = flightState._detectionObjects.get(icao24);
       if (!object) {
-        object = {
-          sourceId: icao24,
-          type: 'AIR',
-          _weldPos: new Vec3(),
-          _iconPos: new Vec3(),
-        };
+        object = new DetectableFlight(icao24);
         flightState._detectionObjects.set(icao24, object);
       }
 
@@ -858,41 +904,61 @@ export function createQueries({
      * letting detection's non-solve frames refresh only active/fading handles
      * instead of scanning thousands of rows.
      */
-    getDetectableObjectById(icao24) {
+    getDetectableObjectById(icao24, pass) {
       const icons = flightState._icons;
       if (!icons || !icons.show || !icao24) return null;
-      const viewer = flightState._viewer;
-      const cam = viewer ? findCamera(viewer) : null;
-      const camPose = cam?.pose?.() ?? null;
-      const camPos = camPose?.position ?? cam?.position ?? null;
-      const vpHeight = viewer
-        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
-        : 0;
-      const holder = (flightState._viewScratch ??= { view: null });
-      holder.view = null;
+      // The camera is read once per detection pass (`pass`, a number the
+      // pass gives every lookup it makes), not once per aircraft: it does not
+      // move within a pass, and each read builds a pose (and a horizon) of
+      // its own.
+      const seen = (flightState._passView ??= {
+        pass: Number.NaN,
+        camPose: null,
+        camPos: null,
+        vpHeight: 0,
+        occluder: null,
+        holder: { view: null },
+      });
+      if (!Number.isInteger(pass) || seen.pass !== pass) {
+        const viewer = flightState._viewer;
+        const cam = viewer ? findCamera(viewer) : null;
+        seen.camPose = cam?.pose?.() ?? null;
+        seen.camPos = seen.camPose?.position ?? cam?.position ?? null;
+        seen.vpHeight = viewer
+          ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+          : 0;
+        seen.occluder = parts.icons._occluder();
+        seen.holder.view = null;
+        seen.pass = Number.isInteger(pass) ? pass : Number.NaN;
+      }
       return this._buildDetectableFlight(
         icao24,
         icons,
-        parts.icons._occluder(),
+        seen.occluder,
         parts.icons._displayMs(),
-        camPos,
-        camPose,
-        vpHeight,
-        holder,
+        seen.camPos,
+        seen.camPose,
+        seen.vpHeight,
+        seen.holder,
       );
     },
 
     /** Return the currently tracked aircraft's detectable object if visible. */
-    getTrackedDetectableObject() {
+    getTrackedDetectableObject(pass) {
       const tracked = flightState._trackedIcao;
-      return tracked ? this.getDetectableObjectById(tracked) : null;
+      return tracked ? this.getDetectableObjectById(tracked, pass) : null;
     },
 
     getDetectableObjects(options = {}) {
       const icons = flightState._icons;
+      // Refilled by index and cut to length once at the end: emptying it
+      // first (`length = 0`) drops its storage, which then grows back as
+      // every pass fills it.
       const result = (flightState._detectionResult ??= []);
-      result.length = 0;
-      if (!icons || !icons.show) return result;
+      if (!icons || !icons.show) {
+        result.length = 0;
+        return result;
+      }
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
         : icons.count;
@@ -912,6 +978,7 @@ export function createQueries({
       const ids = icons.idList ? icons.idList() : icons.ids();
       const holder = (flightState._viewScratch ??= { view: null });
       holder.view = null;
+      let count = 0;
       for (let i = start; i < ids.length; i += stride) {
         const object = this._buildDetectableFlight(
           ids[i],
@@ -924,9 +991,10 @@ export function createQueries({
           holder,
         );
         if (!object) continue;
-        result.push(object);
-        if (result.length >= maxCount) break;
+        result[count++] = object;
+        if (count >= maxCount) break;
       }
+      if (result.length !== count) result.length = count;
       if (flightState._detectionObjects.size > icons.count + 512) {
         for (const icao24 of flightState._detectionObjects.keys()) {
           if (!icons.has(icao24)) flightState._detectionObjects.delete(icao24);
@@ -1601,6 +1669,8 @@ export function createQueries({
         source: flightState.feed._lastSource,
         coverage: flightState.feed._lastCoverage,
         loadedCountArea: flightState.feed._loadedCountArea,
+        // The world's count when the snapshot covers it, before filters.
+        worldwideCount: flightState.feed._worldwideCount ?? null,
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(flightState) && { atMs: flightState.now() }),
       };

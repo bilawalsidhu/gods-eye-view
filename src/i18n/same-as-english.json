@@ -244,6 +244,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -338,7 +339,11 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon",
+    "Name",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "es": [
     "1 min/s",
@@ -559,7 +564,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "fr": [
     "1 min/s",
@@ -596,6 +603,7 @@
     "CCTV",
     "CHAT",
     "COMMERCIAL",
+    "Constellation",
     "CONTACT",
     "CONTACTS · 250 KM",
     "CRS {value}°",
@@ -641,6 +649,7 @@
     "HDG {value}°",
     "Hip-Hop",
     "House",
+    "Hyperspectral",
     "ICAO24",
     "IMAGE",
     "Image",
@@ -672,6 +681,7 @@
     "Minutes",
     "Mode",
     "Monorail",
+    "Multispectral",
     "NAV",
     "NE",
     "NNE",
@@ -694,6 +704,7 @@
     "Orthophoto",
     "PACK",
     "PAUSE",
+    "Point {n}",
     "POSITION {age}",
     "PROJ OFF",
     "PROJECTION OFF",
@@ -715,10 +726,10 @@
     "RADAR · {units}",
     "RADIO",
     "REC",
+    "rectangle",
     "REPTILE · {name}",
     "ROUTE",
     "Radio",
-    "Rectangle",
     "Reggae",
     "Reptiles",
     "Rock",
@@ -855,7 +866,11 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Point",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "point"
   ],
   "it": [
     "1 min/s",
@@ -871,6 +886,7 @@
     "AIS: {name}",
     "ALT {altitude} FT · GS {speed} KT · TRK {track}",
     "ANIME",
+    "Area {n}",
     "ASIA",
     "AUTO",
     "AUTO HOP OFF",
@@ -1072,6 +1088,7 @@
     "voice area|Area",
     "voice|OFF",
     "{count} MSGS",
+    "{count} areas",
     "{count} datasets",
     "{count} feeds live",
     "{count} scenes",
@@ -1120,7 +1137,11 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Zoom",
+    "{count} files ({features})",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ja": [
     "1090 MHz",
@@ -1222,7 +1243,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "pt": [
     "1 min/s",
@@ -1445,7 +1468,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "Zoom",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ru": [
     "1900–1945",
@@ -1644,6 +1670,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -1721,7 +1748,11 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "polygon"
   ],
   "uk": [
     "1900–1945",
@@ -1867,7 +1898,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1963,7 +1996,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "he": [
     "1090 MHz",

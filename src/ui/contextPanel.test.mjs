@@ -150,6 +150,7 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { until } from '../testSupport/until.mjs';
 import { lastLoadedCounts } from './contextLists.js';
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -689,8 +690,10 @@ function outlinedFire(
 }
 
 test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => {
-  // This year: an earlier one is dated with its year too.
-  const growth = Date.UTC(new Date().getUTCFullYear(), 6, 15);
+  // This year: an earlier one is dated with its year too. The clock is held
+  // at the imagery's own now, so a New Year never adds the year.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 8, 21, 15) });
+  const growth = Date.UTC(2026, 6, 15);
   const timers = manualTimers();
   const catalog = fakeCatalog();
   const imagery = createRecentImageryLayer({
@@ -1876,6 +1879,8 @@ test('street traffic counts visible road segments at both zoom levels', async (t
 });
 
 test('a worldwide count is visible before the local sample index settles', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const { $, cards, pinia } = fixture(t, [
     flightsOn([flight('near01', HERE.lat, HERE.lon)]),
   ]);
@@ -2763,30 +2768,23 @@ test('More details starts folded for every new pick', async (t) => {
   assert.equal($('.entity-card__more').open, false);
 });
 
-test('a request for Inspect shows its imagery over the open card, and Back returns to the card', async (t) => {
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
+test('a request for Inspect shows its overview over the open card, and Back returns to the card', async (t) => {
   const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
   cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
   await nextTick();
   assert.ok($('#entity-card'));
-  assertSameNode($('.view-context__imagery'), null);
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
       detail: { inspect: true, overview: true },
     }),
   );
   await nextTick();
-  assert.ok($('.view-context__imagery'), 'the imagery shows in Inspect');
+  assert.ok($('.view-context'), 'Inspect shows the view');
   assertSameNode($('#entity-card'), null);
   assert.equal(cards.card?.identity?.id, 'test01', 'the card stays open');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#entity-card'), 'Back returns to the card');
-  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("a request for Inspect's readouts closes the Context search", async (t) => {
@@ -2812,7 +2810,7 @@ test("a request for Inspect's readouts closes the Context search", async (t) => 
     $('#context-body').classList.contains('context-searching'),
     false,
   );
-  assert.ok($('.view-context__imagery'));
+  assert.ok($('.view-context'));
 });
 
 test('an explicit request for the card takes it back from the Inspect overview', async (t) => {
@@ -3261,7 +3259,7 @@ async function recentImageryInContext(t, { inInspect = false } = {}) {
   return { layer, tool, readout };
 }
 
-test("the Recent Imagery walk opens Inspect, not the News list, and points at boxes Inspect's section draws", async (t) => {
+test("the Recent Imagery day step points at boxes its run's panel draws", async (t) => {
   const style = document.createElement('style');
   // Happy DOM needs a single line for selectors split across lines.
   style.textContent = fs
@@ -3271,31 +3269,21 @@ test("the Recent Imagery walk opens Inspect, not the News list, and points at bo
   t.after(() => style.remove());
   const { $ } = fixture(t, [flightsOn([])]);
   const { layer } = await recentImageryInContext(t, { inInspect: true });
-  setContextListPresence('news', { count: 1 });
-  t.after(() => setContextListPresence('news', null));
-  showContextList('news');
+  // The run's panel, as Context ▸ Runs shows it: the readout moves in.
+  const { default: RecentImageryRunPanel } =
+    await import('./views/panels/RecentImageryRunPanel.vue');
+  const panel = createApp(RecentImageryRunPanel, {
+    run: { runId: 'r1', liveOn: true, status: 'succeeded' },
+  });
+  panel.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => panel.unmount());
   await nextTick();
-  assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
+  await nextTick();
   const steps = layerGuide(
     { id: 'recent-imagery', shown: 'Recent Imagery' },
     () => true,
     { readAltitude: () => 0 },
   );
-  const open = steps.find((step) =>
-    step.targets?.()[0]?.matches?.('[role="tab"]'),
-  );
-  assertSameNode(open.targets()[0], $('#context-tab-inspect'));
-  assert.equal(open.skip(), false);
-  assert.equal(open.done(), false);
-  open.targets()[0].click();
-  await nextTick();
-  assert.equal(open.done(), true);
-  // USE VIEW is in the Inspect panel now shown.
-  const useView = steps
-    .find((step) => step.targets?.()[0]?.dataset?.actionId === 'use-view')
-    .targets()[0];
-  assert.ok(useView.closest('.view-context__imagery'));
-  assert.equal(useView.closest('[hidden]'), null);
   // The day step rings something with a box of its own: the days with no
   // day pinned, another day's tile with one.
   const drawn = (element) => {
@@ -5100,6 +5088,8 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
 
 // The source line's age is a number in the locale's own form.
 test('a card’s source line words its age with the locale’s number format', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const observedMs = Date.now() - 1500 * 86_400_000;
   const { $, cards } = fixture(t, [
     {
@@ -7712,6 +7702,8 @@ test('with Radio on, tapping a pinned station plays it on Inspect without touchi
 });
 
 test('with nothing on, display-only tiles show what free layers would show, worldwide and last known', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const satellites = {
     id: 'satellites',
     name: 'Satellites',
@@ -8139,75 +8131,61 @@ test('pinning the Inspector view preserves its camera pose and centre', async (t
   assert.equal(store.pins.length, 0);
 });
 
-// Bounded: without the hand-off this test must fail by name, not hang.
-test(
-  'when the last visible flight leaves, keyboard focus stays in the view',
-  { timeout: 10_000 },
-  async (t) => {
-    const flights = flightsOn([flight('near01', 30.31, -97.74)]);
-    const { $, cards } = fixture(t, [flights]);
-    cards.setView(localView());
-    await settleInspectorIndex();
-    const nearby = '.view-context .nearby-lists';
-    const row = $(`${nearby} [data-row-key]`);
-    assert.ok(row, 'one Nearby row');
-    row.focus();
-    assert.ok(document.activeElement === row);
-    // The aircraft leaves; the next read of the view finds nothing nearby.
-    flights.records = [];
-    flights.stats = {
-      ...flights.stats,
-      count: 0,
-      lastUpdate: flights.stats.lastUpdate + 1,
-    };
-    cards.setView(localView({ ...HERE }));
-    await nextTick();
-    assert.ok(
-      $(`${nearby} [data-row-key]`) === row && document.activeElement === row,
-      'the pending replacement keeps both the old row and its focus',
-    );
-    await settleInspectorIndex();
-    assert.ok(!$(nearby), 'the settled empty Inspector section is gone');
-    assert.ok($('.view-context').contains(document.activeElement));
+test('when the last visible flight leaves, keyboard focus stays in the view', async (t) => {
+  const flights = flightsOn([flight('near01', 30.31, -97.74)]);
+  const { $, cards } = fixture(t, [flights]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const nearby = '.view-context .nearby-lists';
+  const row = $(`${nearby} [data-row-key]`);
+  assert.ok(row, 'one Nearby row');
+  row.focus();
+  assert.ok(document.activeElement === row);
+  // The aircraft leaves; the next read of the view finds nothing nearby.
+  flights.records = [];
+  flights.stats = {
+    ...flights.stats,
+    count: 0,
+    lastUpdate: flights.stats.lastUpdate + 1,
+  };
+  cards.setView(localView({ ...HERE }));
+  await nextTick();
+  assert.ok(
+    $(`${nearby} [data-row-key]`) === row && document.activeElement === row,
+    'the pending replacement keeps both the old row and its focus',
+  );
+  await settleInspectorIndex();
+  assert.ok(!$(nearby), 'the settled empty Inspector section is gone');
+  assert.ok($('.view-context').contains(document.activeElement));
 
-    cards.setView({ center: HERE, heightM: 6_000_000 });
-    await settleInspectorIndex();
-    assert.ok($('.view-context').contains(document.activeElement));
-  },
-);
+  cards.setView({ center: HERE, heightM: 6_000_000 });
+  await settleInspectorIndex();
+  assert.ok($('.view-context').contains(document.activeElement));
+});
 
-test(
-  'a focused globe row that drops out hands the focus to the row now in its place',
-  { timeout: 10_000 },
-  async (t) => {
-    const flights = flightsOn([
-      flight('near01', 1, 1),
-      flight('mid01', 10, 10),
-    ]);
-    const { $, cards } = fixture(t, [flights]);
-    const GLOBE = { center: { lat: 0, lon: 0 }, heightM: 20_000_000 };
-    cards.setView({ ...GLOBE });
-    await settleInspectorIndex();
-    const first = $(
-      '.view-context__block[data-layer="flights"] [data-row-key]',
-    );
-    first.focus();
-    assert.ok(document.activeElement === first);
-    // The nearest aircraft leaves with the next snapshot.
-    flights.records = [flight('mid01', 10, 10)];
-    flights.stats = {
-      ...flights.stats,
-      count: 1,
-      lastUpdate: flights.stats.lastUpdate + 1,
-    };
-    cards.setView({ ...GLOBE });
-    await settleInspectorIndex();
-    await nextTick();
-    const row = $('.view-context__block[data-layer="flights"] [data-row-key]');
-    assert.match(row.textContent, /MID01/);
-    assert.ok(document.activeElement === row, 'the row now in its place');
-  },
-);
+test('a focused globe row that drops out hands the focus to the row now in its place', async (t) => {
+  const flights = flightsOn([flight('near01', 1, 1), flight('mid01', 10, 10)]);
+  const { $, cards } = fixture(t, [flights]);
+  const GLOBE = { center: { lat: 0, lon: 0 }, heightM: 20_000_000 };
+  cards.setView({ ...GLOBE });
+  await settleInspectorIndex();
+  const first = $('.view-context__block[data-layer="flights"] [data-row-key]');
+  first.focus();
+  assert.ok(document.activeElement === first);
+  // The nearest aircraft leaves with the next snapshot.
+  flights.records = [flight('mid01', 10, 10)];
+  flights.stats = {
+    ...flights.stats,
+    count: 1,
+    lastUpdate: flights.stats.lastUpdate + 1,
+  };
+  cards.setView({ ...GLOBE });
+  await settleInspectorIndex();
+  await nextTick();
+  const row = $('.view-context__block[data-layer="flights"] [data-row-key]');
+  assert.match(row.textContent, /MID01/);
+  assert.ok(document.activeElement === row, 'the row now in its place');
+});
 
 test('switching zoom modes preserves the focused item or moves focus to the view', async (t) => {
   const flights = flightsOn([flight('near01', 30.31, -97.74)]);
@@ -8260,50 +8238,45 @@ test('switching zoom modes preserves the focused item or moves focus to the view
   );
 });
 
-test(
-  'globe search keeps focus in Context when the last matching row leaves',
-  { timeout: 10_000 },
-  async (t) => {
-    const flights = flightsOn([
-      flight('near01', 1, 1),
-      flight('mid01', 10, 10),
-    ]);
-    const { $, cards } = fixture(t, [flights]);
-    const globe = { center: { lat: 0, lon: 0 }, heightM: 20_000_000 };
-    cards.setView(globe);
-    contextSearchOpen.value = true;
-    contextSearchText.value = 'near01';
-    await nextTick();
-    const row = $('.view-context__block [data-row-key]');
-    assert.match(row.textContent, /NEAR01/);
-    row.focus();
-    assert.equal(document.activeElement, row);
+test('globe search keeps focus in Context when the last matching row leaves', async (t) => {
+  const flights = flightsOn([flight('near01', 1, 1), flight('mid01', 10, 10)]);
+  const { $, cards } = fixture(t, [flights]);
+  const globe = { center: { lat: 0, lon: 0 }, heightM: 20_000_000 };
+  cards.setView(globe);
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'near01';
+  await nextTick();
+  const row = $('.view-context__block [data-row-key]');
+  assert.match(row.textContent, /NEAR01/);
+  row.focus();
+  assert.equal(document.activeElement, row);
 
-    flights.records = [flight('mid01', 10, 10)];
-    flights.stats = {
-      ...flights.stats,
-      count: 1,
-      lastUpdate: flights.stats.lastUpdate + 1,
-    };
-    cards.setView({ ...globe });
-    await nextTick();
-    await nextTick();
-    assert.ok(
-      document.activeElement === $('.view-context__blocks'),
-      'focus moves to the globe results when the last matching row leaves',
-    );
-    assert.ok(
-      !$('.view-context__blocks .view-context__block'),
-      'the unmatched globe group is gone',
-    );
-    assert.match(
-      $('.view-context__blocks [role="status"]')?.textContent ?? '',
-      /\b0\b/,
-    );
-  },
-);
+  flights.records = [flight('mid01', 10, 10)];
+  flights.stats = {
+    ...flights.stats,
+    count: 1,
+    lastUpdate: flights.stats.lastUpdate + 1,
+  };
+  cards.setView({ ...globe });
+  await nextTick();
+  await nextTick();
+  assert.ok(
+    document.activeElement === $('.view-context__blocks'),
+    'focus moves to the globe results when the last matching row leaves',
+  );
+  assert.ok(
+    !$('.view-context__blocks .view-context__block'),
+    'the unmatched globe group is gone',
+  );
+  assert.match(
+    $('.view-context__blocks [role="status"]')?.textContent ?? '',
+    /\b0\b/,
+  );
+});
 
 test('Flights and vessels show their server counts and ages after their layers are turned off', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const vessels = {
     id: 'ais-live-vessels',
     name: 'Live Vessels',
@@ -8839,6 +8812,8 @@ test('globe view: each block lists a page of its items nearest the centre, on th
 });
 
 test('a dated air-quality reading shows the age of the observation', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const { $, cards } = fixture(t, [
     {
       id: 'air-quality',
@@ -9024,17 +8999,22 @@ for (const [label, reading] of [
         module: { getValueAt: reading },
       },
     ]);
-    for (let i = 0; i < 5; i += 1) {
+    const near = () =>
+      document.querySelector('.spot-conditions__near')?.textContent || '';
+    await until(async () => {
       await settleInspectorIndex();
       await nextTick();
-      await new Promise((r) => setTimeout(r, 20));
-    }
+      return (
+        /Station one/.test(near()) &&
+        /Station two/.test(near()) &&
+        (label !== 'with a reading' ||
+          /US AQI 40/.test(conditionRow('air-quality')?.textContent ?? ''))
+      );
+    });
     if (label === 'with a reading')
       assert.match(conditionRow('air-quality').textContent, /US AQI 40/);
-    const near =
-      document.querySelector('.spot-conditions__near')?.textContent || '';
-    assert.match(near, /Station one/, 'station row listed in Nearby');
-    assert.match(near, /Station two/, 'second station row listed in Nearby');
+    assert.match(near(), /Station one/, 'station row listed in Nearby');
+    assert.match(near(), /Station two/, 'second station row listed in Nearby');
   });
 }
 
@@ -9078,6 +9058,11 @@ test('storms far away fill the Cyclone advisories list, nearest first', async (t
 });
 
 test('a selected flight shows Conditions here: GNSS integrity read at the aircraft, not the view centre', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.UTC(2026, 10, 30, 17, 30),
+  });
   const asked = [];
   const { $ } = await selectedFlightWith(t, [
     fieldLayer('gnss-integrity', 'GNSS integrity', (lat, lon) => {
@@ -9364,6 +9349,8 @@ test('Conditions here shows a model air-quality estimate with its linked credit,
 });
 
 test('a model air-quality estimate is a short row in the weather card, credited, never a Layers tile', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   let reading = null;
   const { $, cards, notifyLayers } = fixture(t, [
     {
@@ -11281,203 +11268,195 @@ async function liveStreetLevel(t, pinia, { hold = null } = {}) {
   return { layer, viewer, announced, reopened };
 }
 
-test(
-  'leaving Data Layers during the Google SDK load withdraws the paid location lookup',
-  { timeout: 5000 },
-  async (t) => {
-    const pinia = applicationPinia();
-    const { $ } = fixture(t, [], { startOpen: false, pinia });
-    const display = useDisplayStore(pinia);
-    const body = document.body;
-    const selectSheet = (sheet) => {
-      body.setAttribute('data-mobile-sheet', sheet);
-      display.publishPhoneShell({ enabled: true, sheet });
-    };
-    body.classList.add('mobile-shell');
-    selectSheet('layers');
-    t.after(() => {
-      body.classList.remove('mobile-shell');
-      body.removeAttribute('data-mobile-sheet');
-      display.publishPhoneShell({ enabled: false, sheet: null });
-    });
-    const started = Promise.withResolvers();
-    const sdk = Promise.withResolvers();
-    const lookups = [];
-    const library = {
-      StreetViewService: class {
-        getPanorama({ location }) {
-          lookups.push(location);
-          return Promise.resolve({ data: null });
-        }
-      },
-      StreetViewSource: { GOOGLE: 'GOOGLE', OUTDOOR: 'OUTDOOR' },
-      StreetViewPreference: { NEAREST: 'NEAREST' },
-    };
-    t.after(() => sdk.resolve(library));
-    const google = createGoogleProvider({
-      getApiKey: () => 'fixture',
-      loader: {
-        authFailed: () => false,
-        onAuthFailure: () => () => {},
-        importLibrary() {
-          started.resolve();
-          return sdk.promise;
-        },
-      },
-    });
-    const viewer = fakeCesiumViewer({ view: true });
-    const layer = createStreetLevelLayer({ providers: [google] });
-    layer.attachMapStackController({
-      getActiveId: () => google.requiresMapStack,
-    });
-    layer.init(viewer);
-    layer.enable(viewer);
-    const shell = {
-      services: { streetLevelLayer: layer },
-      _streetLevelViewer: $('#sl-viewer-root'),
-    };
-    StyleManager.prototype._initStreetLevelControls.call(shell);
-    t.after(() => {
-      shell._streetLevelControls.destroy();
-      shell._streetLevelPhotoUnsubscribe?.();
-      layer.destroy();
-    });
-    await turn();
-    layer.setProviderEnabled('google', true);
-    await turn();
-    const open = () => {
-      const chip = layer
-        .getRowControls()
-        .chips.find(({ id }) => id === 'sl-open-nearest');
-      assert.equal(chip?.disabled, false);
-      return chip.onClick();
-    };
-    const opening = open();
-    await started.promise;
-    selectSheet('context');
-    sdk.resolve(library);
-    await opening;
-    await turn();
-    assert.equal(lookups.length, 0, 'an abandoned OPEN sends no location');
-    selectSheet('layers');
-    await open();
-    assert.equal(
-      lookups.length,
-      1,
-      'a subsequent OPEN on the same sheet reaches the adapter',
-    );
-  },
-);
-
-test(
-  'paid Street Level loads in a visible Inspector and is retired if the phone sheet changes before mount',
-  { timeout: 5000 },
-  async (t) => {
-    const body = document.body;
-    const { $, open } = fixture(t, [], {
-      startOpen: false,
-      pinia: applicationPinia(),
-    });
-    body.classList.add('mobile-shell', 'ui-clean-view');
-    body.setAttribute('data-mobile-sheet', 'layers');
-    t.after(() => {
-      body.classList.remove('mobile-shell', 'ui-embed', 'ui-clean-view');
-      body.removeAttribute('data-mobile-sheet');
-    });
-
-    const started = Promise.withResolvers();
-    const sdk = Promise.withResolvers();
-    t.after(sdk.resolve);
-    const provider = posingStreetLevelProvider('google', {
-      nearestImage: async () => 'A',
-      positionOf: () => HERE,
-    });
-    provider.billedPerImage = true;
-    const create = provider.create;
-    let constructions = 0;
-    provider.create = (context) => {
-      const instance = create(context);
-      instance.viewer.mount = async (_target, { isVisible }) => {
-        started.resolve(isVisible);
-        await sdk.promise;
-        if (!isVisible()) throw new Error('Context is hidden');
-        constructions++;
-      };
-      return instance;
-    };
-
-    const viewer = fakeCesiumViewer();
-    viewer.canvas = viewer.scene.canvas;
-    const layer = createStreetLevelLayer({ providers: [provider] });
-    layer.init(viewer);
-    layer.enable(viewer);
-    const shell = {
-      services: { streetLevelLayer: layer },
-      _streetLevelViewer: $('#sl-viewer-root'),
-      setPanelCollapsed: (_id, collapsed) => {
-        if (!collapsed) open();
-      },
-      _revealContextInspector: StyleManager.prototype._revealContextInspector,
-      revealPanel: () => body.setAttribute('data-mobile-sheet', 'context'),
-      setCleanView: StyleManager.prototype.setCleanView,
-      toggleCleanView: StyleManager.prototype.toggleCleanView,
-      exitContextSelectionView: StyleManager.prototype.exitContextSelectionView,
-      contextSelectionCover: StyleManager.prototype.contextSelectionCover,
-      _scheduleLeftPanelLayout() {},
-    };
-    StyleManager.prototype._initStreetLevelControls.call(shell);
-    t.after(() => {
-      shell._streetLevelControls.destroy();
-      shell._streetLevelPhotoUnsubscribe?.();
-      layer.destroy();
-    });
-    await turn();
-    layer.setProviderEnabled('google', true);
-    // Happy DOM has no layout. Give the visible phone rail and its viewer
-    // overlapping boxes so the real paid-mount visibility guard can run.
-    const wrap = $('#sl-viewer-wrap');
-    t.mock.method(
-      wrap,
-      'getBoundingClientRect',
-      () => new DOMRect(10, 100, 320, 200),
-    );
-    t.mock.method(
-      $('#right-context-rail'),
-      'getBoundingClientRect',
-      () => new DOMRect(0, 80, 360, 500),
-    );
-    const opening = layer.openNearest(HERE, { frame: false });
-    const isVisible = await Promise.race([
-      started.promise,
-      opening.then(() => null),
-    ]);
-    assert.equal(
-      typeof isVisible,
-      'function',
-      'the provider must enter its visible mount',
-    );
-    assert.equal(wrap.parentElement?.id, 'sl-viewer-loading-slot');
-    assert.equal(isVisible(), true);
-    assert.equal(body.classList.contains('ui-clean-view'), false);
-    body.setAttribute('data-mobile-sheet', 'layers');
-    sdk.resolve();
-    assert.equal(await opening, false);
-    assert.equal(constructions, 0);
-    assert.equal(layer.settledPhotoId(), null);
-    assert.equal(body.getAttribute('data-mobile-sheet'), 'layers');
-
-    assert.equal(await layer.openNearest(HERE, { frame: false }), true);
-    assert.equal(constructions, 1);
-    assert.equal(layer.settledPhotoId(), 'google:A');
-
-    layer.closeViewer();
+test('leaving Data Layers during the Google SDK load withdraws the paid location lookup', async (t) => {
+  const pinia = applicationPinia();
+  const { $ } = fixture(t, [], { startOpen: false, pinia });
+  const display = useDisplayStore(pinia);
+  const body = document.body;
+  const selectSheet = (sheet) => {
+    body.setAttribute('data-mobile-sheet', sheet);
+    display.publishPhoneShell({ enabled: true, sheet });
+  };
+  body.classList.add('mobile-shell');
+  selectSheet('layers');
+  t.after(() => {
     body.classList.remove('mobile-shell');
-    body.classList.add('ui-embed', 'ui-clean-view');
-    assert.equal(await layer.openNearest(HERE, { frame: false }), true);
-    assert.equal(wrap.classList.contains('sl-viewer-wrap-embed'), true);
-    assert.equal(wrap.parentElement?.tagName, 'BODY');
-  },
-);
+    body.removeAttribute('data-mobile-sheet');
+    display.publishPhoneShell({ enabled: false, sheet: null });
+  });
+  const started = Promise.withResolvers();
+  const sdk = Promise.withResolvers();
+  const lookups = [];
+  const library = {
+    StreetViewService: class {
+      getPanorama({ location }) {
+        lookups.push(location);
+        return Promise.resolve({ data: null });
+      }
+    },
+    StreetViewSource: { GOOGLE: 'GOOGLE', OUTDOOR: 'OUTDOOR' },
+    StreetViewPreference: { NEAREST: 'NEAREST' },
+  };
+  t.after(() => sdk.resolve(library));
+  const google = createGoogleProvider({
+    getApiKey: () => 'fixture',
+    loader: {
+      authFailed: () => false,
+      onAuthFailure: () => () => {},
+      importLibrary() {
+        started.resolve();
+        return sdk.promise;
+      },
+    },
+  });
+  const viewer = fakeCesiumViewer({ view: true });
+  const layer = createStreetLevelLayer({ providers: [google] });
+  layer.attachMapStackController({
+    getActiveId: () => google.requiresMapStack,
+  });
+  layer.init(viewer);
+  layer.enable(viewer);
+  const shell = {
+    services: { streetLevelLayer: layer },
+    _streetLevelViewer: $('#sl-viewer-root'),
+  };
+  StyleManager.prototype._initStreetLevelControls.call(shell);
+  t.after(() => {
+    shell._streetLevelControls.destroy();
+    shell._streetLevelPhotoUnsubscribe?.();
+    layer.destroy();
+  });
+  await turn();
+  layer.setProviderEnabled('google', true);
+  await turn();
+  const open = () => {
+    const chip = layer
+      .getRowControls()
+      .chips.find(({ id }) => id === 'sl-open-nearest');
+    assert.equal(chip?.disabled, false);
+    return chip.onClick();
+  };
+  const opening = open();
+  await started.promise;
+  selectSheet('context');
+  sdk.resolve(library);
+  await opening;
+  await turn();
+  assert.equal(lookups.length, 0, 'an abandoned OPEN sends no location');
+  selectSheet('layers');
+  await open();
+  assert.equal(
+    lookups.length,
+    1,
+    'a subsequent OPEN on the same sheet reaches the adapter',
+  );
+});
+
+test('paid Street Level loads in a visible Inspector and is retired if the phone sheet changes before mount', async (t) => {
+  const body = document.body;
+  const { $, open } = fixture(t, [], {
+    startOpen: false,
+    pinia: applicationPinia(),
+  });
+  body.classList.add('mobile-shell', 'ui-clean-view');
+  body.setAttribute('data-mobile-sheet', 'layers');
+  t.after(() => {
+    body.classList.remove('mobile-shell', 'ui-embed', 'ui-clean-view');
+    body.removeAttribute('data-mobile-sheet');
+  });
+
+  const started = Promise.withResolvers();
+  const sdk = Promise.withResolvers();
+  t.after(sdk.resolve);
+  const provider = posingStreetLevelProvider('google', {
+    nearestImage: async () => 'A',
+    positionOf: () => HERE,
+  });
+  provider.billedPerImage = true;
+  const create = provider.create;
+  let constructions = 0;
+  provider.create = (context) => {
+    const instance = create(context);
+    instance.viewer.mount = async (_target, { isVisible }) => {
+      started.resolve(isVisible);
+      await sdk.promise;
+      if (!isVisible()) throw new Error('Context is hidden');
+      constructions++;
+    };
+    return instance;
+  };
+
+  const viewer = fakeCesiumViewer();
+  viewer.canvas = viewer.scene.canvas;
+  const layer = createStreetLevelLayer({ providers: [provider] });
+  layer.init(viewer);
+  layer.enable(viewer);
+  const shell = {
+    services: { streetLevelLayer: layer },
+    _streetLevelViewer: $('#sl-viewer-root'),
+    setPanelCollapsed: (_id, collapsed) => {
+      if (!collapsed) open();
+    },
+    _revealContextInspector: StyleManager.prototype._revealContextInspector,
+    revealPanel: () => body.setAttribute('data-mobile-sheet', 'context'),
+    setCleanView: StyleManager.prototype.setCleanView,
+    toggleCleanView: StyleManager.prototype.toggleCleanView,
+    exitContextSelectionView: StyleManager.prototype.exitContextSelectionView,
+    contextSelectionCover: StyleManager.prototype.contextSelectionCover,
+    _scheduleLeftPanelLayout() {},
+  };
+  StyleManager.prototype._initStreetLevelControls.call(shell);
+  t.after(() => {
+    shell._streetLevelControls.destroy();
+    shell._streetLevelPhotoUnsubscribe?.();
+    layer.destroy();
+  });
+  await turn();
+  layer.setProviderEnabled('google', true);
+  // Happy DOM has no layout. Give the visible phone rail and its viewer
+  // overlapping boxes so the real paid-mount visibility guard can run.
+  const wrap = $('#sl-viewer-wrap');
+  t.mock.method(
+    wrap,
+    'getBoundingClientRect',
+    () => new DOMRect(10, 100, 320, 200),
+  );
+  t.mock.method(
+    $('#right-context-rail'),
+    'getBoundingClientRect',
+    () => new DOMRect(0, 80, 360, 500),
+  );
+  const opening = layer.openNearest(HERE, { frame: false });
+  const isVisible = await Promise.race([
+    started.promise,
+    opening.then(() => null),
+  ]);
+  assert.equal(
+    typeof isVisible,
+    'function',
+    'the provider must enter its visible mount',
+  );
+  assert.equal(wrap.parentElement?.id, 'sl-viewer-loading-slot');
+  assert.equal(isVisible(), true);
+  assert.equal(body.classList.contains('ui-clean-view'), false);
+  body.setAttribute('data-mobile-sheet', 'layers');
+  sdk.resolve();
+  assert.equal(await opening, false);
+  assert.equal(constructions, 0);
+  assert.equal(layer.settledPhotoId(), null);
+  assert.equal(body.getAttribute('data-mobile-sheet'), 'layers');
+
+  assert.equal(await layer.openNearest(HERE, { frame: false }), true);
+  assert.equal(constructions, 1);
+  assert.equal(layer.settledPhotoId(), 'google:A');
+
+  layer.closeViewer();
+  body.classList.remove('mobile-shell');
+  body.classList.add('ui-embed', 'ui-clean-view');
+  assert.equal(await layer.openNearest(HERE, { frame: false }), true);
+  assert.equal(wrap.classList.contains('sl-viewer-wrap-embed'), true);
+  assert.equal(wrap.parentElement?.tagName, 'BODY');
+});
 
 const liveStreetRow = (live) => ({
   id: 'street-level',
@@ -12573,7 +12552,30 @@ test('hiding or replacing the mounted Inspector cancels its weather and count re
   assert.equal(weatherRequests.length, transitions.length + 1);
 });
 
+test('an overlay at a past time says how old its frame was then, not how old it is now', async (t) => {
+  const at = Date.now() - 365 * 86_400_000;
+  const { $, cards } = fixture(t, [
+    {
+      id: 'weather-radar',
+      name: 'Rain radar',
+      enabled: true,
+      stats: { lastUpdate: at - 4 * 60_000, atMs: at },
+      module: { getAnalystRecords: undefined },
+    },
+  ]);
+  cards.setView(localView());
+  await nextTick();
+  assert.match(
+    $(
+      '.view-context__tile--value[data-layer="weather-radar"], .view-context__weather-layers [data-layer="weather-radar"] strong',
+    ).textContent,
+    /Updated 4 min ago/,
+  );
+});
+
 test('a map overlay gets a tile with its state and how fresh it is, at a city and at the globe; Directions, a tool, gets none', async (t) => {
+  // Ages are read against a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const { $, cards } = fixture(t, [
     flightsOn([flight('near01', 30.28, -97.74)]),
     {
@@ -14101,41 +14103,37 @@ test('Fly to held by Tracking or Cockpit says so on the card for a few seconds',
   assert.equal(note().textContent, '', 'a flight that goes clears it');
 });
 
-test(
-  'a focused Nearby row that drops out hands focus to the row in its place',
-  { timeout: 10_000 },
-  async (t) => {
-    t.mock.timers.enable({ apis: ['setInterval'] });
-    const flights = flightsOn([
-      flight('near01', 30.28, -97.74),
-      flight('near02', 30.29, -97.74),
-      flight('near03', 30.3, -97.74),
-    ]);
-    const { $, cards } = fixture(t, [flights]);
-    cards.setView(localView());
-    await settleInspectorIndex();
-    const first = '.view-context .nearby-lists [data-row-key="flights:near01"]';
-    const row = $(first);
-    assert.ok(row, 'the nearest row shows');
-    row.focus();
-    assert.equal(document.activeElement?.dataset.rowKey, 'flights:near01');
-    flights.records = flights.records.slice(1);
-    flights.stats = {
-      ...flights.stats,
-      count: flights.records.length,
-      lastUpdate: flights.stats.lastUpdate + 1,
-    };
-    t.mock.timers.tick(4000);
-    await settleInspectorIndex();
-    await nextTick();
-    assert.equal(Boolean($(first)), false, 'the row went');
-    assert.equal(
-      document.activeElement?.dataset.rowKey,
-      'flights:near02',
-      'focus moved to the row now first',
-    );
-  },
-);
+test('a focused Nearby row that drops out hands focus to the row in its place', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const flights = flightsOn([
+    flight('near01', 30.28, -97.74),
+    flight('near02', 30.29, -97.74),
+    flight('near03', 30.3, -97.74),
+  ]);
+  const { $, cards } = fixture(t, [flights]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const first = '.view-context .nearby-lists [data-row-key="flights:near01"]';
+  const row = $(first);
+  assert.ok(row, 'the nearest row shows');
+  row.focus();
+  assert.equal(document.activeElement?.dataset.rowKey, 'flights:near01');
+  flights.records = flights.records.slice(1);
+  flights.stats = {
+    ...flights.stats,
+    count: flights.records.length,
+    lastUpdate: flights.stats.lastUpdate + 1,
+  };
+  t.mock.timers.tick(4000);
+  await settleInspectorIndex();
+  await nextTick();
+  assert.equal(Boolean($(first)), false, 'the row went');
+  assert.equal(
+    document.activeElement?.dataset.rowKey,
+    'flights:near02',
+    'focus moved to the row now first',
+  );
+});
 
 test('a visible flight remains in the In view list as the camera moves closer', async (t) => {
   const { $, cards } = fixture(t, [
@@ -15406,6 +15404,37 @@ test('opening a News report reveals Lists on the phone and leaving the sheet hid
   display.publishPhoneShell({ enabled: true, sheet: 'layers' });
   await nextTick();
   assert.ok(host.hasAttribute('data-news-hidden'));
+});
+
+test('Draw’s request opens a folded Context; a plain Inspect request leaves it folded', async (t) => {
+  const { pinia } = fixture(t, [], { startOpen: false });
+  const chrome = usePanelChromeStore(pinia);
+  const calls = [];
+  const token = chrome.connect({
+    toggle: (id) => {
+      calls.push(['toggle', id]);
+      chrome.publish(token, id, { collapsed: false });
+    },
+    reveal: (id) => calls.push(['reveal', id]),
+  });
+  t.after(() => chrome.detach(token));
+  chrome.publish(token, 'global-context-panel', { collapsed: true });
+  await nextTick();
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', { detail: { inspect: true } }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, []);
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', {
+      detail: { inspect: true, overview: true, reveal: true, section: 'drawn' },
+    }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, [
+    ['toggle', 'global-context-panel'],
+    ['reveal', 'global-context-panel'],
+  ]);
 });
 
 for (const sourceUnavailable of [true, false]) {
@@ -17331,21 +17360,6 @@ test("a search hides the count tiles' pager and fold toggle", async (t) => {
   );
 });
 
-test('a search hides Recent Imagery in Inspect', async (t) => {
-  contextSearchStyles(t);
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
-  const { $ } = countLayerGrid(t);
-  await settleInspectorIndex();
-  contextSearchOpen.value = true;
-  contextSearchText.value = 'zzz';
-  await nextTick();
-  assert.equal(getComputedStyle($('.view-context__imagery')).display, 'none');
-});
-
 function showPadMission(pinia, pad) {
   const missions = useSpaceMissionsStore(pinia);
   missions.connect({ deselectMission() {} });
@@ -17530,30 +17544,23 @@ test('a remembered item inside the view is listed in view', async (t) => {
   assert.doesNotMatch(card.textContent, /None in view|Beyond the view/);
 });
 
-test("a request for Inspect's imagery covers a standalone mission, and Back returns to the mission", async (t) => {
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
+test("a request for Inspect's overview covers a standalone mission, and Back returns to the mission", async (t) => {
   const { $, pinia } = fixture(t, [flightsOn([])]);
   showPadMission(pinia, HERE);
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assertSameNode($('.view-context__imagery'), null);
   const detail = { inspect: true, overview: true };
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail }),
   );
   await nextTick();
   assert.equal(detail.shown, true);
-  assert.ok($('.view-context__imagery'));
+  assert.ok($('.view-context'));
   assertSameNode($('#space-mission-panel'), null);
   assert.equal(useSpaceMissionsStore(pinia).mission.id, 'one');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("Inspect's weather or imagery over a street-level photo stops its sequence", async (t) => {
@@ -18312,7 +18319,7 @@ test('worldwide versus loaded: the headline keeps its Total label beside a Loade
   );
 });
 
-test('one globe imagery section', async (t) => {
+test('Inspect shows no Recent Imagery card while its readout is in its run', async (t) => {
   const { imageryInInspect } = await import('./contextLists.js');
   imageryInInspect.value = true;
   t.after(() => {
@@ -18330,12 +18337,10 @@ test('one globe imagery section', async (t) => {
   cards.setView({ center: HERE, heightM: 20_000_000 });
   await settleInspectorIndex();
   await nextTick();
-  const dedicated = document.querySelectorAll('.view-context__imagery').length;
-  const generic = document.querySelectorAll(
-    '[data-layer-id="recent-imagery"], .view-context__block[data-layer="recent-imagery"]',
+  const inInspect = document.querySelectorAll(
+    '.view-context .view-context__imagery, [data-layer-id="recent-imagery"], .view-context__block[data-layer="recent-imagery"]',
   ).length;
-  assert.equal(dedicated, 1, 'the dedicated imagery section shows');
-  assert.equal(generic, 0, 'no second generic Recent Imagery card');
+  assert.equal(inInspect, 0, 'its readout is its run’s, not a card in Inspect');
 });
 
 test('a search with Recent Imagery in Inspect adds no Recent Imagery item card', async (t) => {
@@ -18584,10 +18589,7 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
       (item) => !item.classList.contains('omnibar-item--ask'),
     );
   await asked;
-  for (let tries = 0; tries < 20 && !cards.card; tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await nextTick();
-  }
+  await until(() => cards.card);
   assert.equal(cards.card?.title, 'Austin');
   assert.equal(document.activeElement, input);
   assert.deepEqual(asks, ['Austin']);
@@ -18694,9 +18696,9 @@ function mountOmnibar(t, { $, pinia }, controls) {
   };
 }
 
-/** Zero-delay ticks until `done()` holds, at most 40. */
+/** Event-loop turns, each with a Vue flush, until `done()` holds. */
 async function ticksUntil(done) {
-  for (let tries = 0; tries < 40 && !done(); tries++) {
+  while (!done()) {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
   }
@@ -19009,14 +19011,10 @@ test('a count question with a time qualifier is not counted around an unrelated 
     [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
       (row) => row.textContent,
     );
-  for (
-    let i = 0;
-    i < 30 && !rows().some((text) => /items? within/.test(text));
-    i++
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(async () => {
     await nextTick();
-  }
+    return rows().some((text) => /items? within/.test(text));
+  });
   const card = context.cards.card;
   assert.ok(
     !rows().some((text) => /within 25 km of Austin right now/.test(text)),
@@ -19060,17 +19058,12 @@ async function countNearOneResult(t, line, properties) {
     [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
       (row) => row.textContent,
     );
-  for (
-    let i = 0;
-    i < 30 &&
-    !rows().some(
+  await until(async () => {
+    await nextTick();
+    return rows().some(
       (text) => /Place not found/.test(text) || /items? within/.test(text),
     );
-    i++
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await nextTick();
-  }
+  });
   return { rows: rows(), card: context.cards.card, POI };
 }
 

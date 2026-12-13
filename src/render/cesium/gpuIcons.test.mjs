@@ -84,6 +84,57 @@ test('a moving item takes its icon set onto the GPU, in its billboards’ place'
   assert.equal(scene.added.length, 0, 'disposed: gone from the scene');
 });
 
+test('an axis-turned still icon goes onto the GPU, which turns it by its projected axis', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:axis' });
+  set.set([
+    icon('a', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.equal(scene.added.length, 1, 'one host');
+  assert.ok(
+    scene.added[0] instanceof IconSetPrimitive,
+    'not a billboard, whose own aligned-axis angle differs',
+  );
+  set.dispose();
+});
+
+test('a KML pin turned by its heading with a hot spot still mounts on WebGL 2, as a billboard', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'kml:pins' });
+  // As geoImportPins.js draws a placemark with a 90 degree heading and a
+  // bottom-centre hot spot: the GPU set has no distance-scaled pixel offsets.
+  assert.doesNotThrow(() =>
+    set.set([
+      icon('kml', {
+        anchor: 'bottom',
+        pixelOffset: { x: 0, y: -8 },
+        offsetScalesByDistance: true,
+        rotationMode: 'axis',
+        alignedAxis: { x: 0, y: 0, z: 1 },
+        rotation: -Math.PI / 2,
+      }),
+    ]),
+  );
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), 1);
+  // An atlas stem in a set of its own still goes onto the GPU at first draw.
+  const stems = draw.icons({ id: 'alpr:stems' });
+  stems.set([
+    icon('stem', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.ok(scene.added.at(-1) instanceof IconSetPrimitive);
+  set.dispose();
+  stems.dispose();
+});
+
 test('segments draw where the contract’s motion puts them, on the scene clock', () => {
   const { part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:motion', motionClock: { kind: 'scene' } });
@@ -133,7 +184,9 @@ test('segments draw where the contract’s motion puts them, on the scene clock'
     }
 });
 
-test('a set’s motion clock is the frame’s scene time, or wall time less its delay', () => {
+test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { scene, part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:live',
@@ -141,9 +194,10 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   });
   live.set([icon('a', { motion: { kind: 'hold' } })]);
   const host = part.sets.get('gpu:live').host;
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 2000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(host.renderTime({})).getTime(),
+    now - 2000,
+  );
   const sceneSet = draw.icons({
     id: 'gpu:scene',
     motionClock: { kind: 'scene' },
@@ -157,7 +211,9 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   assert.equal(scene.frameState.time instanceof Cesium.JulianDate, true);
 });
 
-test('a live clock’s new delay is read the next frame with nothing restyled', () => {
+test('a live clock’s new delay is read the next frame with nothing restyled', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:delay',
@@ -170,14 +226,16 @@ test('a live clock’s new delay is read the next frame with nothing restyled', 
   record.gpu.restyle = () => ((restyles += 1), restyle());
   live.setOptions({ motionClock: { kind: 'live', delayMs: 5000 } });
   assert.equal(restyles, 0, 'a delay alone restyles nothing');
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(record.host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 5000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(record.host.renderTime({})).getTime(),
+    now - 5000,
+  );
   live.setOptions({ motionClock: { kind: 'scene' } });
   assert.equal(restyles, 1, 'a clock of another kind still restyles');
 });
 
-test('rows moving on a live clock keep frames coming until their segments end', () => {
+test('rows moving on a live clock keep frames coming until their segments end', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:animate' });
   const now = Date.now();
@@ -190,6 +248,13 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   const before = scene.renders;
   part.afterRender();
   assert.equal(scene.renders, before + 1, 'still moving: another frame');
+  t.mock.timers.tick(59_999);
+  part.afterRender();
+  assert.equal(scene.renders, before + 2, 'a millisecond before its end');
+  t.mock.timers.tick(1);
+  const ended = scene.renders;
+  part.afterRender();
+  assert.equal(scene.renders, ended, 'its segment over: no frames asked for');
   set.set([icon('a', { motion: { kind: 'hold' } })]);
   const held = scene.renders;
   part.afterRender();
@@ -206,7 +271,8 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   assert.equal(scene.renders, onScene);
 });
 
-test('a live set whose owner asks for its frames asks for none itself', () => {
+test('a live set whose owner asks for its frames asks for none itself', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({
     id: 'gpu:owned',
@@ -530,7 +596,8 @@ test('clamped rows stand on the ground sampled under their segment ends, after a
   assert.deepEqual(s.groundHeights(a), [0, 0]);
 });
 
-test('ground samples are budgeted across frames, the drawn surface the fewest', () => {
+test('ground samples are budgeted across frames, the drawn surface the fewest', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { part, draw, scene } = drawOver();
   let terrain = 0;
   let surface = 0;
@@ -788,7 +855,8 @@ test('re-registering an atlas rewrites the GPU rows drawing from it', () => {
   assert.ok(part.version() > before);
 });
 
-test('held rows still turning keep frames coming until their course settles', () => {
+test('held rows still turning keep frames coming until their course settles', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:turning' });
   const now = Date.now();
@@ -825,6 +893,25 @@ test('an icon set refuses, changing nothing, images the shared atlas has no room
   assert.throws(() => set.upsert(many), /no room for/);
   assert.equal(set.size(), 1);
   assert.equal(rows(part, 'gpu:atlas-room').set.count, 1);
+});
+
+test('an axis-turned icon among more images than the atlas holds keeps its set on billboards', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:optional-room' });
+  // The GPU set is only preferred here (one axis-turned icon): its images
+  // would overflow the shared atlas, so the set stays billboards, whole.
+  const many = Array.from({ length: MAX_ICON_SLOTS + 1 }, (_, i) =>
+    icon(`o${i}`, {
+      image: `optional-room-${i}.png`,
+      ...(i === 0
+        ? { rotationMode: 'axis', alignedAxis: { x: 0, y: 0, z: 1 } }
+        : {}),
+    }),
+  );
+  assert.doesNotThrow(() => set.set(many));
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), MAX_ICON_SLOTS + 1);
+  set.dispose();
 });
 
 test('focus fades a billboard icon as it fades a GPU one', () => {

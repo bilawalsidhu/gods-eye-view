@@ -201,7 +201,11 @@ export function createApplicationCatalog({
           source: sources['wildlife-sightings'],
           groundFloor: surface.groundFloor,
         }),
-        createApplicationAlpr({ surface, source: sources.alpr }),
+        createApplicationAlpr({
+          surface,
+          source: sources.alpr,
+          presentation: layerPresentation?.alpr ?? null,
+        }),
         createApplicationStreetLevel({
           surface,
           sources: { mapillary: sources.mapillary },

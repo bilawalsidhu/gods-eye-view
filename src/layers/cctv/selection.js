@@ -132,8 +132,27 @@ export function createSelection({
       )
     ) {
       // Picking the camera a settled move re-opened is still a pick: later
-      // settled moves must leave it alone.
+      // settled moves must leave it alone, and if the camera was previously
+      // provisional above the altitude gate, wake its projection runtime/loop.
+      const wasProvisional = layerState._openingCameraProvisional;
       if (!opening) layerState._openingCameraProvisional = false;
+      if (!opening && wasProvisional && layerState._enabled && record) {
+        if (
+          !parts.model.isBrowserOverlayCamera(record.camera) &&
+          (layerState._showProjection ||
+            parts.model.isVideoFeedCamera(record.camera))
+        ) {
+          const runtime = parts.projection.ensureProjectionRuntime(record);
+          if (layerState._showProjection && runtime) {
+            parts.projection.setPlaneVisible(runtime, true);
+          }
+          parts.projection.startProjectionLoop();
+          if (layerState._showProjection) {
+            parts.frames.refreshProjectionImage(record, true);
+          }
+        }
+        parts.presentation.notifyListeners();
+      }
       // Browser-only feeds have a separate player; a reselect retries it
       // without re-running activation or touching the projection geometry.
       if (parts.model.isBrowserOverlayCamera(record.camera)) {
@@ -145,6 +164,12 @@ export function createSelection({
     layerState._activeCameraId = cameraId;
     layerState._autoHopSuspended = false;
     layerState._openingCameraProvisional = opening;
+    const onScreen = layerState._viewRecords.includes(record);
+    parts.rendering.beginAtlasSelection?.(cameraId, null, {
+      instant: opening || layerState._quietActivation || !onScreen,
+    });
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {
@@ -187,8 +212,13 @@ export function createSelection({
     // any idle neighbor. The following geometry rewrite welds these entities to
     // the current sampled positions.
     parts.geometry.ensureActiveCoverageEntities(record);
-    parts.projection.ensureProjectionRuntime(record);
-    parts.frames.refreshProjectionImage(record, true);
+    if (
+      parts.model.isExplicitActiveCamera?.(record.camera.id) ||
+      parts.model.isPrefetchAltitudeAllowed?.() !== false
+    ) {
+      parts.projection.ensureProjectionRuntime(record);
+      parts.frames.refreshProjectionImage(record, true);
+    }
     // An explicit user (re)select re-arms one real ground sample for the
     // newly-active camera, then freezes. Idle neighbors keep their resolved state.
     // If tiles are ready this real pass applies + re-resolves
@@ -234,6 +264,9 @@ export function createSelection({
     layerState._autoHopSuspended = true;
     layerState._openingCameraProvisional = false;
     record.activationDone = false;
+    parts.rendering.endAtlasSelection?.(record.camera.id);
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
     parts.geometry.clearProbeClampOnDeactivation(record, (previous) => {
       parts.geometry.applyFrustumGeometry(
         previous,

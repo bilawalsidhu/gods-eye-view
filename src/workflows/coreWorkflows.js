@@ -4,10 +4,12 @@
  * with values, `{text, values}`, translated where it is shown.
  */
 import { ToolError } from '../tools/catalog.js';
-import { formatNumber, msg, tn } from '../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
+import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
+import { placeOf, placePoints } from './place.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
 export function scopePoint(scope) {
@@ -33,6 +35,20 @@ export function scopeBox(scope) {
 /** Far enough to see a pass's path beside the place, never closer than this. */
 const PATH_FRAME_MIN_M = 400_000;
 const PATH_FRAME_MAX_M = 8_000_000;
+
+/**
+ * The first and last index of a track's points from rise to set, as a pass
+ * row gives them (`track_view`); null when it gives none. Core draws no more
+ * than the track; a host may mark this stretch (Path's marks).
+ */
+const spanOf = (span) =>
+  Array.isArray(span) &&
+  span.length === 2 &&
+  Number.isInteger(span[0]) &&
+  Number.isInteger(span[1]) &&
+  span[0] <= span[1]
+    ? [span[0], span[1]]
+    : null;
 
 /**
  * Where the camera looks to show a pass's path (`track`, `[{lat, lon}]`,
@@ -97,6 +113,7 @@ const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
   workflowId: 'live_cameras',
+  frame: 'district',
   tool: 'find_cctv_cameras',
   title: msg('Live cameras here'),
   summary: msg('Public live cameras in the area, or around a point.'),
@@ -116,6 +133,8 @@ export const liveCamerasWorkflow = defineWorkflow({
       param: 'radiusKm',
       kind: 'number',
       label: msg('Radius around a point (km)'),
+      // A buffered pin searches its buffer instead.
+      unbuffered: true,
       min: 0.1,
       max: 50,
       step: 0.1,
@@ -133,6 +152,12 @@ export const liveCamerasWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const limit = Math.round(finite(params.limit, 25));
+    // A buffered pin is a disc: the radius search, its buffer the radius.
+    const { km, original } = scope?.buffer ?? {};
+    if (original?.type === 'Point') {
+      const [lon, lat] = original.coordinates;
+      return { area: { lat, lon, radius_km: km }, limit };
+    }
     const box = scopeBox(scope);
     if (box)
       return {
@@ -154,6 +179,7 @@ export const liveCamerasWorkflow = defineWorkflow({
         text: msg(
           'The camera catalog has no cameras here. It covers selected regions only.',
         ),
+        tone: 'warning',
       });
     if (data.truncated)
       fallbacks.push({
@@ -194,7 +220,6 @@ export const liveCamerasWorkflow = defineWorkflow({
 
 // The Satellites layer's categories (src/layers/satellites/classes.js).
 const SATELLITE_CATEGORIES = [
-  { value: 'any', label: msg('Any category') },
   { value: 'stations', label: msg('Space stations') },
   { value: 'imaging', label: msg('Imaging') },
   { value: 'nav', label: msg('Navigation') },
@@ -204,12 +229,53 @@ const SATELLITE_CATEGORIES = [
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 
+/** What a Category asked for: a list, or one word from a run saved before. */
+const asked = (value) =>
+  (Array.isArray(value) ? value : typeof value === 'string' ? [value] : [])
+    .length > 0;
+/** The categories ticked, kept to `options` in their order. */
+function categoriesPicked(value, options) {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  return options.map((option) => option.value).filter((v) => list.includes(v));
+}
+/** Next pass's categories: nothing ticked searches every one, as all ticked. */
+function passCategories(value) {
+  const picked = categoriesPicked(value, SATELLITE_CATEGORIES);
+  return picked.length
+    ? picked
+    : SATELLITE_CATEGORIES.map((option) => option.value);
+}
+/**
+ * What Next pass searches: a typed ISS among the stations, whatever is
+ * ticked; another name alone with Setup's starting tick (Imaging) or every
+ * category, as the name may be in any; otherwise the name within the ticks.
+ */
+function passSearch(params) {
+  const typed = String(params.satellite ?? '').trim();
+  if (/^iss$/i.test(typed)) return { satellite: 'ISS', picked: ['stations'] };
+  const picked = passCategories(params.category);
+  const open =
+    picked.length === SATELLITE_CATEGORIES.length ||
+    (picked.length === 1 && picked[0] === 'imaging');
+  return { satellite: typed, picked: typed && open ? [] : picked };
+}
+/** One category goes as `category`, several as `categories`. */
+const categoryArgs = (picked) =>
+  picked.length === 1
+    ? { category: picked[0] }
+    : picked.length
+      ? { categories: picked }
+      : {};
+
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
+  frame: 'orbit',
+  // Only the place's centre counts, so a buffer would change nothing.
+  buffer: false,
   tool: 'next_satellite_pass',
-  title: msg('Next satellite pass'),
+  title: msg('Next pass of a satellite'),
   summary: msg(
-    'When a satellite next rises over the place: rise, peak and set.',
+    'Every pass of a satellite over the place in the time window: rise, peak and set.',
   ),
   icon: 'satellite_alt',
   phrases: [
@@ -217,25 +283,28 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
-    'iss pass',
-    'next iss pass',
   ],
+  phraseParams: {
+    'iss pass': { satellite: 'ISS', category: ['stations'] },
+    'next iss pass': { satellite: 'ISS', category: ['stations'] },
+  },
   group: 'monitor',
   // The observer stands still: a selected aircraft or satellite is not one.
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
       param: 'category',
-      kind: 'select',
+      kind: 'picks',
       label: msg('Category'),
       options: SATELLITE_CATEGORIES,
-      default: 'any',
+      default: ['imaging'],
     },
     {
       param: 'satellite',
       kind: 'text',
       label: msg('Satellite name or NORAD number (empty: any in the category)'),
-      default: 'ISS',
+      // Empty, so ticking categories is one step.
+      default: '',
     },
     {
       param: 'minElevationDeg',
@@ -264,27 +333,34 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    // No setting given (a host's own start) is the ISS; an emptied box is not.
-    const typed = String(params.satellite ?? 'ISS').trim();
-    const category =
-      params.category && params.category !== 'any' ? params.category : null;
-    // Setup's ISS left in the box when a category is picked: the ISS is in
-    // no category but stations, so the category is what was asked for.
-    const satellite =
-      category && category !== 'stations' && /^iss$/i.test(typed) ? '' : typed;
-    if (!satellite && !category)
-      throw new ToolError(
-        'invalid_arguments',
-        'Give a satellite name or pick a category.',
-      );
+    const { satellite, picked } = passSearch(params);
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),
-      ...(category ? { category } : {}),
+      ...categoryArgs(picked),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       visible_only: Boolean(params.visibleOnly),
       hours: finite(params.hours, 24),
     };
+  },
+  warning(params) {
+    const { satellite, picked } = passSearch(params);
+    if (satellite) return null;
+    if (picked.length === SATELLITE_CATEGORIES.length)
+      return {
+        title: t('This run checks thousands of satellites'),
+        detail: t(
+          'Any category checks every tracked satellite · this run can take a minute or more.',
+        ),
+      };
+    if (picked.includes('starlink'))
+      return {
+        title: t('This run checks thousands of satellites'),
+        detail: t(
+          'Starlink alone holds thousands of satellites · this run can take a minute or more.',
+        ),
+      };
+    return null;
   },
   collect(result, { params, scope }) {
     const data = result?.data ?? {};
@@ -299,70 +375,105 @@ export const satellitePassWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
-    const evidence = [];
-    if (data.satellite)
-      evidence.push({
-        label: data.satellite,
-        detail: Number.isFinite(data.norad) ? `NORAD ${data.norad}` : '',
-        open: Number.isFinite(data.norad)
-          ? { layerId: 'satellites', id: String(data.norad) }
-          : null,
-      });
-    if (data.searched > 1 && data.pass)
-      fallbacks.push({
-        text: msg('The first of the matching satellites to rise.'),
-      });
-    const pass = data.pass;
+    const passes = Array.isArray(data.passes) ? data.passes : [];
+    const hours = finite(params.hours, 24);
+    const satellites = new Set(passes.map((pass) => pass.norad)).size;
+    // One row per pass, soonest first; the card above the rows shows one in
+    // full and its rows the rest (RunPassList.vue).
+    const evidence = passes.map((pass) => ({
+      section: 'upcoming',
+      label: pass.satellite,
+      time: pass.rise,
+      window: { from: pass.rise, to: pass.set },
+      track: (pass.track ?? []).map(([lon, lat]) => ({ lat, lon })),
+      trackView: spanOf(pass.track_view),
+      open: Number.isFinite(pass.norad)
+        ? { layerId: 'satellites', id: String(pass.norad) }
+        : null,
+      at: observer,
+      pass: {
+        peak: pass.peak,
+        set: pass.set,
+        maxDeg: pass.max_elevation_deg,
+        riseDir: pass.rise_direction,
+        setDir: pass.set_direction,
+        visible: Boolean(pass.visible),
+        sunlit: Boolean(pass.sunlit),
+        observerDark: Boolean(pass.observer_dark),
+        before: Boolean(pass.rises_before_window),
+        after: Boolean(pass.sets_after_window),
+      },
+    }));
+    if (data.searched > 1 && passes.length)
+      fallbacks.push(
+        tn(
+          data.searched,
+          'Passes of {count} matching satellite, soonest first.',
+          'Passes of {count} matching satellites, soonest first.',
+          { count: formatNumber(data.searched) },
+        ),
+      );
     // With "Only visible passes" on, a pass may well come, just not one to see.
     const visibleOnly = Boolean(params.visibleOnly);
-    if (!pass)
+    if (!passes.length)
       fallbacks.push({
         text: visibleOnly
           ? msg('No visible pass above {deg}° in the next {hours} hours.')
           : msg('No pass above {deg}° in the next {hours} hours.'),
-        values: {
-          deg: finite(params.minElevationDeg, 10),
-          hours: finite(params.hours, 24),
-        },
+        values: { deg: finite(params.minElevationDeg, 10), hours },
+        tone: 'warning',
       });
+    const n = passes.length;
+    const values = { count: formatNumber(n), hours: formatNumber(hours) };
+    let summary;
+    if (!n)
+      summary = {
+        text: visibleOnly
+          ? msg('No visible pass in the next {hours} hours')
+          : msg('No pass in the next {hours} hours'),
+        values: { hours },
+      };
+    else if (data.searched <= 1)
+      summary = data.capped
+        ? tn(
+            n,
+            '{satellite} · first {count} pass, until {time}',
+            '{satellite} · first {count} passes, until {time}',
+            {
+              ...values,
+              satellite: passes[0].satellite,
+              time: listedUntil(passes[n - 1].rise, data.window?.from),
+            },
+          )
+        : tn(
+            n,
+            '{satellite} · {count} pass in the next {hours} hours',
+            '{satellite} · {count} passes in the next {hours} hours',
+            { ...values, satellite: passes[0].satellite },
+          );
+    else if (data.capped)
+      summary = tn(
+        n,
+        'First {count} pass of {m} satellites, until {time}',
+        'First {count} passes of {m} satellites, until {time}',
+        {
+          ...values,
+          m: formatNumber(data.searched),
+          time: listedUntil(passes[n - 1].rise, data.window?.from),
+        },
+      );
     else
-      evidence.push(
-        {
-          label: { text: msg('Rises') },
-          time: pass.rise,
-          detail: {
-            text: msg('in the {direction}'),
-            // A compass code (NNE), translated where it is shown.
-            values: { direction: { text: pass.rise_direction } },
-          },
-          at: observer,
-        },
-        {
-          label: { text: msg('Highest') },
-          time: pass.peak,
-          detail: {
-            text: pass.visible
-              ? msg('{deg}° above the horizon, visible')
-              : msg('{deg}° above the horizon'),
-            values: { deg: pass.max_elevation_deg },
-          },
-          at: observer,
-        },
-        { label: { text: msg('Sets') }, time: pass.set, at: observer },
+      summary = tn(
+        n,
+        '{count} pass of {m} satellites in the next {hours} hours',
+        '{count} passes of {m} satellites in the next {hours} hours',
+        { ...values, m: formatNumber(data.searched) },
       );
     return {
-      summary: pass
-        ? {
-            text: msg('{satellite} rises at {time}'),
-            values: { satellite: data.satellite, time: { time: pass.rise } },
-          }
-        : {
-            text: visibleOnly
-              ? msg('No visible pass in the next {hours} hours')
-              : msg('No pass in the next {hours} hours'),
-            values: { hours: finite(params.hours, 24) },
-          },
+      summary,
+      layout: 'passList',
       evidence,
       fallbacks,
       artifacts: pinned
@@ -378,11 +489,11 @@ export const satellitePassWorkflow = defineWorkflow({
   },
 });
 
-// A passes list searches a whole category in low orbit; Starlink's
-// thousands and "any" are left to Next satellite pass, and Telecom (GPS,
-// Galileo, GLONASS, geostationary) has no satellite low enough.
+// A passes list searches whole categories in low orbit; Starlink's
+// thousands are left to Next pass of a satellite, and Telecom (GPS, Galileo,
+// GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
-  (option) => !['any', 'starlink', 'nav', 'telecom'].includes(option.value),
+  (option) => !['starlink', 'nav', 'telecom'].includes(option.value),
 );
 
 /** What a pass row says it can do for the place, by its coverage. */
@@ -396,18 +507,31 @@ const COVERAGE_TEXT = {
 };
 
 /**
- * A section's rows with each constellation's passes together, in the order
- * its first pass comes; a satellite of no known constellation stands alone.
+ * A radar row's text, by its coverage and the side of its track it would
+ * look to: the incidence there, and for a pointed radar the off-nadir angle.
  */
-function byConstellation(rows) {
-  const clusters = new Map();
-  rows.forEach((row, index) => {
-    const key = row.constellation ? `c:${row.constellation}` : `r:${index}`;
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(row);
-  });
-  return [...clusters.values()].flat();
-}
+const RADAR_COVERAGE_TEXT = {
+  swath: {
+    right: msg('In its swath · {inc}° incidence · {km} km right of its track'),
+    left: msg('In its swath · {inc}° incidence · {km} km left of its track'),
+  },
+  reach: {
+    right: msg(
+      'In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track',
+    ),
+    left: msg(
+      'In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track',
+    ),
+  },
+  edge: {
+    right: msg(
+      'Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track',
+    ),
+    left: msg(
+      'Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track',
+    ),
+  },
+};
 
 /**
  * How far a run's place reaches from its point, in km: a drawn line or
@@ -436,9 +560,25 @@ function scopeRadiusKm(scope) {
  */
 const IMAGE_SUN_DEG = 5;
 
-/** One pass row of a Satellite passes run, and the path it draws. */
-function passEvidence(row, section) {
-  const covered = COVERAGE_TEXT[row.coverage];
+/**
+ * Satellites an Imaging passes run asks for: every one it finds, as its
+ * list shows them 20 at a time (the tool's most).
+ */
+const EVERY_SATELLITE = 1000;
+
+/** Items by their `time`, soonest first (`order` 1) or newest first (-1). */
+const byTime = (items, order) =>
+  items.sort((a, b) => order * (Date.parse(a.time) - Date.parse(b.time)));
+
+/**
+ * One satellite's row of an Imaging passes run (its next pass, or its last
+ * one in `section` 'recent'), seen from `observer`, and the path it draws.
+ */
+function passEvidence(row, section, observer) {
+  const radarText = Number.isFinite(row.incidence_deg)
+    ? RADAR_COVERAGE_TEXT[row.coverage]?.[row.aim_side]
+    : null;
+  const covered = radarText ?? COVERAGE_TEXT[row.coverage];
   // A past daylight pass with the place in the swath of a satellite whose
   // images are open: Recent Imagery can show that day's image. A sensor that
   // also images at night (VIIRS) is in its swath in the dark too, but the
@@ -449,10 +589,13 @@ function passEvidence(row, section) {
     row.sun_elevation_deg >= IMAGE_SUN_DEG
       ? archiveSatelliteByNorad(row.norad)
       : null;
+  const track = (row.track ?? []).map(([lon, lat]) => ({ lat, lon }));
+  // What its sensor can do there; a satellite without sensor data only
+  // rises and sets.
+  const imaging = row.field && row.coverage !== 'overhead';
   return {
     section,
     label: row.satellite,
-    ...(row.constellation && { group: row.constellation }),
     // An imaging pass is about its closest approach; one only overhead
     // about its rise (or, past, its peak).
     time: covered ? row.closest : section === 'recent' ? row.peak : row.rise,
@@ -462,10 +605,11 @@ function passEvidence(row, section) {
       ? {
           text: covered,
           values: {
-            // The place's near edge, where the angle points.
+            // Where it would look, as far from its track.
             km: Math.round(row.edge_km ?? row.closest_km),
             deg: Math.round(row.off_nadir_deg),
             sun: Math.round(row.sun_elevation_deg),
+            ...(radarText && { inc: Math.round(row.incidence_deg) }),
           },
         }
       : {
@@ -481,7 +625,41 @@ function passEvidence(row, section) {
     open: Number.isFinite(row.norad)
       ? { layerId: 'satellites', id: String(row.norad) }
       : null,
-    track: (row.track ?? []).map(([lon, lat]) => ({ lat, lon })),
+    // What Group by groups it by: its sensor's constellation, operator and
+    // type; none without sensor data (it goes under Others).
+    groups: {
+      constellation: row.constellation ?? null,
+      operator: row.operator ?? null,
+      type: row.sensor_type ?? null,
+    },
+    track,
+    trackView: spanOf(row.track_view),
+    at: observer,
+    // The card's facts (RunPassList.vue), with how many passes the
+    // satellite has in the window.
+    pass: {
+      peak: row.peak,
+      set: row.set,
+      maxDeg: row.max_elevation_deg,
+      riseDir: row.rise_direction,
+      setDir: row.set_direction,
+      passes: row.passes,
+      ...(imaging
+        ? {
+            imaging: {
+              coverage: row.coverage,
+              closest: row.closest,
+              // How far its track passes the place.
+              km: row.track_km ?? row.edge_km ?? row.closest_km,
+              offNadir: row.off_nadir_deg,
+              sun: row.sun_elevation_deg,
+              daylight: row.sun_elevation_deg >= IMAGE_SUN_DEG,
+              sensor: row.sensor,
+              field: row.field,
+            },
+          }
+        : {}),
+    },
     ...(archive && {
       imagery: { satellite: archive, day: String(row.closest).slice(0, 10) },
     }),
@@ -490,22 +668,24 @@ function passEvidence(row, section) {
 
 export const satellitePassesWorkflow = defineWorkflow({
   workflowId: 'satellite_passes',
+  frame: 'orbit',
   tool: 'satellite_passes',
-  title: msg('Satellite passes'),
+  title: msg('Imaging passes'),
   summary: msg(
     'The satellites that can image the place, from each sensor’s swath and reach, coming up and recent, each with its path.',
   ),
   icon: 'radar',
-  phrases: ['satellite passes over', 'satellites passing', 'imaging passes'],
+  // Its name before it was Imaging passes still finds it.
+  phrases: ['satellite passes over', 'satellite passes', 'satellites passing'],
   group: 'monitor',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
       param: 'category',
-      kind: 'select',
+      kind: 'picks',
       label: msg('Category'),
       options: PASS_LIST_CATEGORIES,
-      default: 'imaging',
+      default: ['imaging'],
     },
     {
       param: 'show',
@@ -555,20 +735,25 @@ export const satellitePassesWorkflow = defineWorkflow({
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     const satellite = String(params.satellite ?? '').trim();
-    const category = PASS_LIST_CATEGORIES.some(
-      (option) => option.value === params.category,
-    )
-      ? params.category
-      : 'imaging';
+    // A shape or a box is judged by its outline, not a circle round its centre.
+    const area = placePoints(placeOf(scope));
+    // Nothing ticked is all of them; one it cannot list is imaging, as before.
+    let picked = categoriesPicked(params.category, PASS_LIST_CATEGORIES);
+    if (!picked.length)
+      picked = asked(params.category)
+        ? ['imaging']
+        : PASS_LIST_CATEGORIES.map((option) => option.value);
     return {
       location: { lat, lon },
-      category,
+      ...categoryArgs(picked),
       ...(satellite ? { satellite } : {}),
       hours_ahead: finite(params.hoursAhead, 24),
       hours_back: finite(params.hoursBack, 24),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       radius_km: scopeRadiusKm(scope),
+      ...(area.length >= 2 && { area }),
       show: params.show === 'all' ? 'all' : 'imaging',
+      limit: EVERY_SATELLITE,
     };
   },
   collect(result, { params, scope }) {
@@ -581,25 +766,16 @@ export const satellitePassesWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
-    for (const [side, label] of [
-      [upcoming, msg('Coming up')],
-      [recent, msg('Recent passes')],
-    ])
-      if (side.total > side.rows.length)
-        fallbacks.push({
-          text: msg('{section}: the first {shown} of {total} satellites.'),
-          values: {
-            section: { text: label },
-            shown: side.rows.length,
-            total: side.total,
-          },
-        });
+    // It changes the answer (passes by height, not by what they image), so
+    // it shows above the results.
     if (data.no_sensor_data)
       fallbacks.push({
         text: msg(
           'None of these satellites has sensor data, so they are listed by how high they rise.',
         ),
+        tone: 'warning',
       });
     else if (data.show !== 'all' && data.without_sensor_data > 0)
       fallbacks.push({
@@ -643,12 +819,17 @@ export const satellitePassesWorkflow = defineWorkflow({
               ),
               values,
             },
+      layout: 'passList',
+      // By the time each row shows (when it images the place, or rises),
+      // so the times under the names run in order.
       evidence: [
-        ...byConstellation(upcoming.rows).map((row) =>
-          passEvidence(row, 'upcoming'),
+        ...byTime(
+          upcoming.rows.map((row) => passEvidence(row, 'upcoming', observer)),
+          1,
         ),
-        ...byConstellation(recent.rows).map((row) =>
-          passEvidence(row, 'recent'),
+        ...byTime(
+          recent.rows.map((row) => passEvidence(row, 'recent', observer)),
+          -1,
         ),
       ],
       fallbacks,

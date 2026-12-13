@@ -931,3 +931,33 @@ test('leaving the Context sheet stops painting the camera canvas and returning s
     'projection was the last consumer',
   );
 });
+
+test('a camera card keeps its stream while it waits for video', async (t) => {
+  const { controls, byId } = panel(t);
+  const consumers = [];
+  controls.cctv = {
+    setVideoConsumer: (surface, id) => consumers.push([surface, id]),
+    setPreviewedCamera() {},
+    getActiveVideoElement: () => null,
+  };
+  controls.store.showPreviewCard(camera.id, true);
+  const card = document.body.appendChild(document.createElement('div'));
+  card.className = 'cctv-preview';
+  card.appendChild(byId('cctv-video'));
+  t.after(() => card.remove());
+  const render = (activeCamera) =>
+    controls._renderCctvState({
+      enabled: true,
+      count: 1,
+      cameraIndex: [camera],
+      activeCameraId: 'a',
+      activeCamera,
+    });
+  render({ ...camera, isVideo: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  // Its plane shows stills while the stream waits: the card keeps it.
+  render({ ...camera, isVideo: false, videoWaiting: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  render({ ...camera, isVideo: false });
+  assert.deepEqual(consumers.at(-1), ['card', null]);
+});

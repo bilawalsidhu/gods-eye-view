@@ -19,7 +19,10 @@ import {
   lastLoadedCounts,
   showImageryInInspect,
 } from '../ui/contextLists.js';
-import { showPassImagery } from '../ui/imageryHere.js';
+import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
+import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { installDirectionsTool } from './directionsTool.js';
+import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -31,6 +34,8 @@ import {
 } from '../data/inputOwnership.js';
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
+import { useAreasStore } from '../ui/stores/areas.js';
+import { installAreaHost } from './areaHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
@@ -76,6 +81,9 @@ import { overlayHost } from './layers/overlayHost.js';
  * `library.requireCatalog` offers only what the server's library catalog
  * names, and nothing while it does not answer. `library: false` leaves the
  * Data Library out: no catalog is asked, and no Browse button is drawn.
+ * `areaPageSection({ element, area, signal })` draws an application's own
+ * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
  */
 export function createApplicationTools({
   scene,
@@ -88,6 +96,7 @@ export function createApplicationTools({
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  areaPageSection = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -260,7 +269,15 @@ export function createApplicationTools({
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
         currentView: () => viewOf(viewBoundsOf(viewer)),
-        showImagery: async (place, pick) => {
+        showImagery: async (place, pick, scope, params = {}) => {
+          // A run on the pass's own place, with its buffer, where Recent
+          // Imagery is a workflow.
+          const started = useRunsStore(applicationPinia()).startWith(
+            IMAGERY_WORKFLOW,
+            scope,
+            { ...params, pick },
+          );
+          if (started?.run) return { run: started.run };
           const shown = await showPassImagery(place, pick, dataManager);
           if (shown) void showImageryInInspect();
           return shown;
@@ -290,6 +307,19 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
+  // TOOLS ▸ Directions: a switch like Draw; its settings are a card at the
+  // top of Context ▸ Inspect, presented from the layer's snapshot.
+  const directionsTool = installDirectionsTool({
+    dataManager,
+    presentation: data.presentation,
+    publish: (view) => displayStore.publishDirections(view),
+    connect: connectDisplay,
+  });
+  defer(() => directionsTool?.destroy());
+  const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
+    pageSection: areaPageSection,
+  });
+  defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
@@ -387,11 +417,24 @@ export function createApplicationTools({
           viewer,
           layer: recentImagery,
           tool: imageryBoxTool,
+          // With workflows a run sets the area (recentImageryWorkflow.js).
+          placeControls: !workflows,
           onPresence: (state) => {
             imageryInInspect.value = Boolean(state);
           },
         })),
     );
+    // TOOLS ▸ Imagery: a run in Context ▸ Runs drives the layer, whose switch
+    // row goes (src/app/recentImageryWorkflow.js).
+    if (workflows) {
+      const removeImageryWorkflow = installRecentImageryWorkflow({
+        workflows,
+        dataManager,
+        layer: recentImagery,
+        presentation: data.presentation,
+      });
+      defer(removeImageryWorkflow);
+    }
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
     window.__gevRecentImagery = recentImageryHandle;
@@ -540,6 +583,7 @@ export function createApplicationTools({
     voiceCommands,
     workflows,
     smartLayers: smartLayersController,
+    areas: areaHost.api,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

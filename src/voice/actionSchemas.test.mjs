@@ -104,8 +104,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // spotlight_entities and legacy analyst_query.spotlight internal for
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
-    // run_workflow adds one tool.
-    'bb3de4bb41a3fd032292623a2dbe9d53e02c374ebf3f819084da520c6186387f',
+    // run_workflow adds one tool, then areaId and buffer_km.
+    // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
+    'd98b6cebe2c7db1061d09959a4c2d3e117b2d59e449daf87f6c550395afb7791',
   );
 });
 
@@ -508,4 +509,30 @@ test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, 
   ).parameters;
   assert.deepEqual(validateArgs(clear, {}), []);
   assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
+});
+
+test('run_workflow accepts areaId and buffer_km', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'recent_imagery',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -5 }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: 51 }).length >
+      0,
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -6 }).length >
+      0,
+  );
 });

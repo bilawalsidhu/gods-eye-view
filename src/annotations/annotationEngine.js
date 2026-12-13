@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
+import { distance, hypot3, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -15,7 +15,12 @@ import {
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
+import {
+  AREA_SHAPES,
+  pathLengthM,
+  ringAreaM2,
+  ringCentroid,
+} from './drawMode.js';
 import {
   createWorkTrace,
   phaseTiming,
@@ -23,6 +28,7 @@ import {
 } from '../sources/phaseTiming.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { ANNOTATION_COLORS } from './annotationPalette.js';
+import { drawMarkAt } from './drawMarks.js';
 
 /**
  * Annotation engine — the voice agent's "whiteboard" over the 3D world.
@@ -229,7 +235,7 @@ export function createAnnotationEngine({
   // hidden from Draw's list lets the scene idle.
   function syncAnnotationHold() {
     const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations');
+    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
   }
 
@@ -1547,6 +1553,14 @@ export function createAnnotationEngine({
       // there. `name` is the person's own label, before any distance is added.
       manual: spec?.manual === true,
       name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
+      // How a hand-drawn area was drawn: `area` (point by point), `rect` or
+      // `free`; null for anything else.
+      drawnAs:
+        spec?.manual === true &&
+        type === 'area' &&
+        AREA_SHAPES.has(spec?.drawnAs)
+          ? spec.drawnAs
+          : null,
       owner,
       hidden: false,
       // Single-focus automatic search outlines set `transient: true` so the UI
@@ -1564,13 +1578,22 @@ export function createAnnotationEngine({
       }));
       return {
         ...base,
-        label: composeRouteLabel(
-          base.label,
-          resolved.distanceM,
-          resolved.durationS,
-          resolved.mode,
-          resolved.fallback,
-        ),
+        // A line that asks not to be measured (a pass's in-view stretch)
+        // keeps its label bare.
+        label:
+          spec?.measure === false
+            ? base.label
+            : composeRouteLabel(
+                base.label,
+                resolved.distanceM,
+                resolved.durationS,
+                resolved.mode,
+                resolved.fallback,
+              ),
+        // A line that asks to be dashed draws dashed (worldAnnotationRenderer).
+        dashed: spec?.dashed === true,
+        // Kept so a rename keeps the label bare too (restyle).
+        ...(spec?.measure === false ? { unmeasured: true } : {}),
         anchor: path[0],
         to: null,
         path,
@@ -1605,10 +1628,13 @@ export function createAnnotationEngine({
     // its size on its label as a drawn line keeps its length. A voice area
     // handle (a state, a country) is not: its outline came from a boundary,
     // often in parts with holes, and the main ring alone would mis-state it.
+    // Nor is an area that asks not to be (`measure: false`): a band a
+    // workflow draws beside a satellite's path, whose size says nothing.
     const measure =
       type === 'area' &&
       spec?.manual === true &&
       spec.origin !== 'area' &&
+      spec.measure !== false &&
       Array.isArray(resolved.ring)
         ? measureDrawnRing(resolved.ring)
         : null;
@@ -1672,9 +1698,9 @@ export function createAnnotationEngine({
     return n;
   }
 
-  function snapshotForUndo() {
+  function snapshotForUndo(marks) {
     const out = [];
-    for (const anno of boardMarks()) {
+    for (const anno of marks) {
       const clone = { ...anno };
       clone.selected = false;
       clone.expiring = false;
@@ -1689,6 +1715,12 @@ export function createAnnotationEngine({
     return out;
   }
 
+  /**
+   * Remove the person's marks, keeping a snapshot that `undoClear()` restores.
+   * @param {{recordUndo?: boolean, keep?: (anno: object) => boolean}} [opts]
+   *   `keep` names marks the clear leaves on the board (the search-bar pill
+   *   clears what it counts, not the shapes drawn by hand).
+   */
   function clear(opts = {}) {
     // Bump first so any in-flight annotate() sees itself as superseded, and abort
     // its pending fetches so a slow resolve can never redraw onto the cleared board.
@@ -1696,8 +1728,12 @@ export function createAnnotationEngine({
     abortPending();
     dropQueuedOutlineUpgrades();
     const recordUndo = opts?.recordUndo !== false && !destroyed;
+    const keep =
+      !destroyed && typeof opts?.keep === 'function' ? opts.keep : null;
     // Owned marks stay: their owner removes them. Destroy takes them all.
-    const doomed = destroyed ? Array.from(annotations.values()) : boardMarks();
+    const doomed = destroyed
+      ? Array.from(annotations.values())
+      : boardMarks().filter((anno) => !keep?.(anno));
     if (!doomed.length) {
       if (!recordUndo && undoSnapshot) {
         undoSnapshot = null;
@@ -1705,10 +1741,15 @@ export function createAnnotationEngine({
       }
       return;
     }
-    undoSnapshot = recordUndo ? snapshotForUndo() : null;
-    const prevSelected = selectedId;
-    selectedId = null;
-    for (const anno of annotations.values()) anno.selected = false;
+    undoSnapshot = recordUndo ? snapshotForUndo(doomed) : null;
+    // A clear that keeps marks keeps the selection on one of them.
+    const prevSelected =
+      !keep || doomed.some((anno) => anno.id === selectedId)
+        ? selectedId
+        : null;
+    if (prevSelected != null) selectedId = null;
+    for (const anno of keep ? doomed : annotations.values())
+      anno.selected = false;
     let failure;
     for (const anno of doomed) {
       try {
@@ -1925,7 +1966,7 @@ export function createAnnotationEngine({
     if (name !== undefined) {
       anno.name = cleanLabel(name) || null;
       anno.label =
-        anno.type === 'route'
+        anno.type === 'route' && !anno.unmeasured
           ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
           : Number.isFinite(anno.areaM2)
             ? composeAreaLabel(anno.name, anno.areaM2)
@@ -2066,7 +2107,7 @@ export function createAnnotationEngine({
         const c = at(3, 2) + sign * at(axis, 2);
         const d = at(3, 3) + sign * at(axis, 3);
         const distanceM =
-          (a * pos.x + b * pos.y + c * pos.z + d) / Math.hypot(a, b, c);
+          (a * pos.x + b * pos.y + c * pos.z + d) / hypot3(a, b, c);
         if (distanceM < -1) return false;
       }
       // On the near side of the globe.
@@ -2168,6 +2209,12 @@ export function createAnnotationEngine({
      */
     generation: () => generation,
     list: boardMarks,
+    /**
+     * The id of the person's drawn shape at `{lon, lat}`, or null; a pin,
+     * line or area edge within `reachM` metres counts (drawMarkAt). Drawn
+     * shapes take no picks, so a click finds them through this.
+     */
+    drawnMarkAt: (at, reachM) => drawMarkAt(boardMarks(), at, reachM),
 
     /**
      * Subscribe to deferred-outline outcomes. Listener receives

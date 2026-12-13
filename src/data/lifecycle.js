@@ -1,5 +1,6 @@
 import { cancelCameraArrival } from './cameraArrival.js';
 import { libraryEntryIdOf } from './libraryLayerIds.js';
+import { setStaticLayerEnabled } from './staticLayerPresence.js';
 
 function cloneLayerParams(value) {
   if (Array.isArray(value)) return value.map(cloneLayerParams);
@@ -22,6 +23,24 @@ const VALID_LAYER_SERIALIZATION_DISPOSITIONS = new Set([
   // Registered but never serialized (for example hardware-local layers).
   'local-only',
 ]);
+
+/**
+ * The colours a layer's map marks are drawn in, from its optional
+ * `getMapSwatch()`: `[{ color, label? }]`, each a CSS colour and the kind of
+ * mark it stands for, in the UI language (or English as `labelKey`, with its
+ * `labelContext`, for the panel to translate). A layer names them from the
+ * constants it draws with.
+ */
+function mapSwatchOf(id, module) {
+  if (typeof module?.getMapSwatch !== 'function') return null;
+  try {
+    const swatch = module.getMapSwatch();
+    return Array.isArray(swatch) && swatch.length ? swatch : null;
+  } catch (error) {
+    console.warn(`[Data] ${id} getMapSwatch error:`, error);
+    return null;
+  }
+}
 
 function isAbortError(error) {
   return error?.name === 'AbortError';
@@ -950,6 +969,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
       entry.lifecycleUncertain = false;
       if (!settleLifecycle() || signal?.aborted)
         return finishCancelledDisable('settle');
@@ -1138,6 +1158,7 @@ export class LayerLifecycle {
       entry.managerRefreshError = null;
 
       entry.enabled = true;
+      setStaticLayerEnabled(layerId, true);
       entry.lifecycleUncertain = false;
       this._setVisibilityIntentPhase(entry, intentEpoch, 'settle');
       if (!settleLifecycle() || signal?.aborted)
@@ -2337,6 +2358,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
     }
     if (typeof entry.module.destroy === 'function') {
       try {
@@ -2403,6 +2425,9 @@ export class LayerLifecycle {
         // stats.keyRequired while a key is absent; the panel builds the
         // guidance text from the pair.
         requiresKeyId: entry.module.requiresKeyId || null,
+        // The colours of the layer's map marks, for the row's swatch; a
+        // layer that names none (a field, a raster) has no swatch.
+        mapSwatch: mapSwatchOf(id, entry.module),
         // Data Library entry id; the panel groups these under Library.
         libraryEntryId: this._libraryLayerIds.has(id)
           ? libraryEntryIdOf(id)

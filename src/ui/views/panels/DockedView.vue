@@ -297,15 +297,21 @@ const live = computed(() => {
 // stalled, paused on its last frame, or a failed frame say so instead.
 const CAMERA_STATES = {
   live: { dot: 'live', tag: msg('Docked · live') },
+  replay: { dot: 'replay', tag: msg('Docked · replay') },
   loading: { dot: 'loading', tag: msg('Docked · loading') },
   stalled: { dot: 'paused', tag: msg('Docked · stalled') },
   paused: { dot: 'paused', tag: msg('Docked · paused') },
   failed: { dot: 'lost', tag: msg('Docked · frame unavailable') },
 };
+// A playing stream of the past is a replay (the host plays recorded footage).
+// A still is not: the dock reads the camera's latest one.
+const cameraState = computed(() =>
+  cameraFeed.value === 'live' && streamOn.value && cctvView.value?.showingPast ? 'replay' : cameraFeed.value,
+);
 const dotState = computed(() => {
   if (away.value) return 'paused';
   if (streetLoading.value) return 'loading';
-  if (view.value?.kind === 'camera') return CAMERA_STATES[cameraFeed.value]?.dot || 'lost';
+  if (view.value?.kind === 'camera') return CAMERA_STATES[cameraState.value]?.dot || 'lost';
   return live.value ? 'live' : paused.value ? 'paused' : 'lost';
 });
 const waitText = computed(() => {
@@ -319,7 +325,7 @@ const pausedReason = computed(() => view.value?.kind === 'street' && hasStreetSt
 const tag = computed(() => {
   if (away.value) return t('Docked · paused');
   if (streetLoading.value) return t(CAMERA_STATES.loading.tag);
-  if (view.value?.kind === 'camera') return t(CAMERA_STATES[cameraFeed.value]?.tag || 'Docked · out of feed');
+  if (view.value?.kind === 'camera') return t(CAMERA_STATES[cameraState.value]?.tag || 'Docked · out of feed');
   return live.value ? t('Docked · live') : t('Docked · out of feed');
 });
 // What the dock shows, published for the docked item's pin and card, so
@@ -363,7 +369,7 @@ watch(
         <UiButton v-if="cancelOffered" ref="cancelButton" class="docked-view__cancel-photo" @click="streetLevel.act('cancelDockedPhoto')">{{ t('Cancel') }}</UiButton>
       </div>
       <PausedChip v-else-if="paused" :reason="pausedReason" />
-      <span v-else class="docked-view__tag" :data-feed="view.kind === 'camera' ? cameraFeed : undefined">{{ tag }}</span>
+      <span v-else class="docked-view__tag" :data-feed="view.kind === 'camera' ? cameraState : undefined">{{ tag }}</span>
       <p v-if="streetStatus && !streetLoading" class="docked-view__notice" aria-hidden="true">{{ streetStatus }}</p>
       <p v-else-if="reopenFailed" class="docked-view__notice" role="status">{{ t('Could not open this in Context') }}</p>
     </div>

@@ -14,6 +14,16 @@ import {
   cityMarkerScene,
 } from '../../testSupport/cityMarkerScene.mjs';
 import { greatCircleKm } from '../../geoDistance.js';
+import { turns, until } from '../../testSupport/until.mjs';
+
+/** Counts a scene's finished coverage reads: each ends with state.notify. */
+function finishedReads(scene) {
+  const reads = { done: 0 };
+  scene.state.notify = () => {
+    reads.done += 1;
+  };
+  return reads;
+}
 
 const ROWS = [
   ...CITY_ROWS,
@@ -124,7 +134,8 @@ test('markers follow the lit sources: Mapillary overview with the key, keyless p
       ],
     });
     const { markers } = scene;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const reads = finishedReads(scene);
+    await until(() => reads.done === 1);
     const points = scene.points();
     assert.equal(Boolean(points?.show), expected.length > 0);
     assert.deepEqual(
@@ -163,9 +174,11 @@ function retryScene(
       },
     ],
   });
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const reads = finishedReads(scene);
+  /** Until `count` coverage reads have finished in all. */
+  const readsDone = (count) => until(() => reads.done === count);
   const name = () => scene.markers.cities()?.[0]?.name ?? null;
-  return { ...scene, clock, wait, name };
+  return { ...scene, clock, readsDone, name };
 }
 
 test('a failed overview read is asked again after the wait, alone', async (t) => {
@@ -179,15 +192,15 @@ test('a failed overview read is asked again after the wait, alone', async (t) =>
     },
     probe: async (city) => (probes++, city.name === 'Paris'),
   });
-  await scene.wait();
+  await scene.readsDone(1);
   assert.equal(scene.name(), null);
   assert.equal(probes, 0, 'a switched-off provider is not probed');
   scene.markers.update();
-  await scene.wait();
+  await turns();
   assert.equal(asks, 1, 'not asked again before the wait');
   scene.clock.now += COVERAGE_RETRY_MS;
   scene.markers.update();
-  await scene.wait();
+  await scene.readsDone(2);
   assert.equal(asks, 2);
   assert.equal(probes, 0);
   assert.equal(scene.name(), 'Lyon', 'the overview’s cities once it answers');
@@ -210,13 +223,14 @@ test('a rejected key is not asked again; probes all failing are', async (t) => {
       return city.name === 'Paris';
     },
   });
-  await scene.wait();
+  // The overview's refusal and the probes' failure.
+  await scene.readsDone(2);
   assert.equal(scene.name(), null, 'nothing to show yet');
   offline = false;
   const probed = probes;
   scene.clock.now += COVERAGE_RETRY_MS;
   scene.markers.update();
-  await scene.wait();
+  await scene.readsDone(3);
   assert.equal(asks, 1, 'the rejected key is left alone');
   assert.ok(probes > probed, 'the probes are asked again');
   assert.equal(scene.name(), 'Paris');
@@ -228,7 +242,7 @@ test('with the overview’s cities and only Mapillary lit, no keyless probe is s
     overview: async () => ({ configured: true, cells: [[4.84, 45.76, 3]] }),
     probe: async () => (probes++, true),
   });
-  await scene.wait();
+  await scene.readsDone(1);
   assert.equal(scene.name(), 'Lyon');
   assert.equal(probes, 0);
 });
@@ -269,12 +283,14 @@ test('city markers do not stand in for the lines below their own height', async 
     height: 10_000,
     linesHidden: () => true,
   });
-  await scene.wait();
+  // Below the marker height nothing is read.
+  await turns();
   assert.equal(scene.markers.shownCount(), null);
   assert.ok(!scene.points()?.show);
   scene.camera.height = 40_000;
   scene.markers.update();
-  await scene.wait();
+  // The overview (unconfigured) and the KartaView probes.
+  await scene.readsDone(2);
   assert.equal(scene.markers.shownCount(), 1);
 });
 
@@ -288,7 +304,7 @@ test('below the marker height no ground height is sampled for the city dots', as
     },
     providers: [{ on: true, def: { id: 'mapillary' }, instance: {} }],
   });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns();
   samples = 0;
   for (let i = 0; i < 60; i++) markers.update();
   assert.equal(samples, 0, 'below marker height no surface sample is needed');
@@ -362,7 +378,7 @@ const PARIS_ONLY = [CITY_ROWS[0]];
 const COVERED = { lat: 49.0814, lon: 2.3522 };
 
 test('a city marker flight frames the coverage that put it on the globe', async (t) => {
-  const { markers, points, flights } = cityMarkerScene(t, {
+  const { markers, points, flights, state } = cityMarkerScene(t, {
     rows: PARIS_ONLY,
     providers: [
       {
@@ -377,7 +393,8 @@ test('a city marker flight frames the coverage that put it on the globe', async 
       },
     ],
   });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  const reads = finishedReads({ state });
+  await until(() => reads.done === 1);
   assert.equal(points()?.items?.length, 1, 'Paris is marked');
   assert.equal(markers.handlePick(points().items[0].id), true);
   const target = flights[0];
@@ -395,7 +412,7 @@ test('a city marker flight frames the coverage that put it on the globe', async 
 test('a flight into a cell with two clusters lands on real coverage, not between them', async (t) => {
   // The cell's mean sits 10 km east of the cluster that put Paris on the globe.
   const mean = { lat: COVERED.lat, lon: COVERED.lon + 0.137 };
-  const { markers, points, flights } = cityMarkerScene(t, {
+  const { markers, points, flights, state } = cityMarkerScene(t, {
     rows: PARIS_ONLY,
     providers: [
       {
@@ -410,7 +427,8 @@ test('a flight into a cell with two clusters lands on real coverage, not between
       },
     ],
   });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  const reads = finishedReads({ state });
+  await until(() => reads.done === 1);
   assert.equal(points()?.items?.length, 1, 'Paris is marked');
   assert.equal(markers.handlePick(points().items[0].id), true);
   const target = flights[0];

@@ -188,3 +188,15 @@ test('close rejects pending calls as aborted and the next call starts a new work
   assert.deepEqual(await next, { bytes: null, drawn: false });
   client.destroy();
 });
+
+test("a cloud request posts its type and resolves the worker's result", async () => {
+  const { workers, createWorker } = fakeWorkers();
+  const client = createCogClient({ createWorker });
+  const pending = client.cloud({ box: { west: 1 }, scenes: [{ id: 'a' }] });
+  const [sent] = workers[0].posted;
+  assert.equal(sent.type, 'cloud');
+  assert.deepEqual(sent.box, { west: 1 });
+  const result = { cloudPct: 12, snowPct: 0, validPx: 9 };
+  workers[0].answer({ id: sent.id, ok: true, result });
+  assert.deepEqual((await pending).result, result);
+});

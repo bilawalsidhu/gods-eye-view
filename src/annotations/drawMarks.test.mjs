@@ -6,15 +6,17 @@ import {
   DRAW_COLOR_CSS,
   drawMarkActions,
   drawMarkActionsFor,
+  drawMarkAt,
   drawMarkFallbackName,
   drawMarkGeometry,
+  nextDrawMarkName,
   presentDrawMarks,
 } from './drawMarks.js';
 import { inLocale } from '../testSupport/inLocale.mjs';
 
 test('an unnamed shape is called by its kind; its size is on its own line', () => {
   assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
-  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Pin');
+  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Point');
   assert.equal(
     drawMarkFallbackName({ type: 'route', label: '300 m', distanceM: 300 }),
     'Line',
@@ -114,7 +116,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       {
         id: 'a3',
         name: 'Camp',
-        placeholder: 'Pin',
+        placeholder: 'Point',
         color: 'primary',
         hidden: true,
       },
@@ -127,7 +129,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
   assert.equal(rows[0].title, 'Line');
   assert.equal(rows[1].title, 'Camp');
   assert.equal(rows[0].labels.details, 'Details of Line');
-  assert.equal(rows[1].summary, null, 'a pin has no figures');
+  assert.equal(rows[1].summary, null, 'a pin with no spot has no figures');
 });
 
 test("a drawn shape's summary: kind, points, its box with centre, width and height, and its size", () => {
@@ -177,6 +179,26 @@ test("a drawn shape's summary: kind, points, its box with centre, width and heig
   assert.equal(line.lengthM, 222_000);
   assert.equal(line.areaM2, null);
   assert.equal(drawMarkSummary({ id: 'p', type: 'pin', manual: true }), null);
+  assert.deepEqual(
+    drawMarkSummary({
+      id: 'p',
+      type: 'pin',
+      manual: true,
+      anchor: { lon: 362, lat: 5, height: 10 },
+    }),
+    {
+      kind: 'point',
+      points: 1,
+      centre: { lat: 5, lon: 2 },
+      extent: { west: 2, south: 5, east: 2, north: 5 },
+      widthM: 0,
+      heightM: 0,
+      areaM2: null,
+      perimeterM: null,
+      lengthM: null,
+    },
+    'a pin is one point, its longitude wrapped',
+  );
   assert.equal(
     drawMarkSummary({
       id: 'x',
@@ -191,6 +213,145 @@ test("a drawn shape's summary: kind, points, its box with centre, width and heig
     null,
     'a shape across the antimeridian has no summary',
   );
+});
+
+test('the drawn shape at a spot: a near pin or line first, else the smallest area holding it', () => {
+  // A degree of latitude is about 111 km; 0.001° about 111 m.
+  const field = {
+    id: 'field',
+    type: 'area',
+    manual: true,
+    ring: [
+      [0, 0],
+      [0.1, 0],
+      [0.1, 0.1],
+      [0, 0.1],
+    ],
+    areaM2: 123e6,
+  };
+  const barn = {
+    id: 'barn',
+    type: 'area',
+    manual: true,
+    ring: [
+      [0.04, 0.04],
+      [0.06, 0.04],
+      [0.06, 0.06],
+      [0.04, 0.06],
+    ],
+    areaM2: 4.9e6,
+  };
+  const well = {
+    id: 'well',
+    type: 'pin',
+    manual: true,
+    anchor: { lon: 0.02, lat: 0.02 },
+  };
+  const track = {
+    id: 'track',
+    type: 'route',
+    manual: true,
+    path: [
+      [0.08, 0],
+      [0.08, 0.1],
+    ],
+  };
+  const marks = [field, barn, well, track];
+  assert.equal(drawMarkAt(marks, { lon: 0.01, lat: 0.09 }, 50), 'field');
+  assert.equal(
+    drawMarkAt(marks, { lon: 0.05, lat: 0.05 }, 50),
+    'barn',
+    'the smaller area drawn inside the field',
+  );
+  assert.equal(
+    drawMarkAt(marks, { lon: 0.0203, lat: 0.02 }, 50),
+    'well',
+    'a pin 33 m away, inside the field',
+  );
+  assert.equal(
+    drawMarkAt(marks, { lon: 0.0803, lat: 0.03 }, 50),
+    'track',
+    'a line 33 m away',
+  );
+  assert.equal(
+    drawMarkAt(marks, { lon: 0.1003, lat: 0.05 }, 50),
+    'field',
+    'just outside an area, by its edge',
+  );
+  assert.equal(drawMarkAt(marks, { lon: 0.2, lat: 0.05 }, 50), null);
+  assert.equal(
+    drawMarkAt(marks, { lon: 0.1003, lat: 0.05 }, 0),
+    null,
+    'no reach: only inside counts',
+  );
+  assert.equal(
+    drawMarkAt(marks, { lon: 360.05, lat: 0.05 }, 50),
+    'barn',
+    'the spot’s longitude is wrapped',
+  );
+  assert.equal(
+    drawMarkAt(
+      [field, { ...barn, hidden: true }],
+      { lon: 0.05, lat: 0.05 },
+      50,
+    ),
+    'field',
+    'a hidden shape is skipped',
+  );
+  assert.equal(
+    drawMarkAt(
+      [
+        { ...field, manual: false },
+        { ...barn, owner: 'imagery' },
+      ],
+      { lon: 0.05, lat: 0.05 },
+      50,
+    ),
+    null,
+    'marks that are not the person’s own are skipped',
+  );
+  const twin = { ...barn, id: 'twin' };
+  assert.equal(
+    drawMarkAt([barn, twin], { lon: 0.05, lat: 0.05 }, 50),
+    'twin',
+    'the one drawn last lies on top',
+  );
+  const yard = {
+    id: 'yard',
+    type: 'area',
+    manual: true,
+    polygons: [
+      [
+        [
+          [0, 0],
+          [0.1, 0],
+          [0.1, 0.1],
+          [0, 0.1],
+        ],
+        [
+          [0.04, 0.04],
+          [0.06, 0.04],
+          [0.06, 0.06],
+          [0.04, 0.06],
+        ],
+      ],
+      [
+        [
+          [1, 1],
+          [1.1, 1],
+          [1.1, 1.1],
+        ],
+      ],
+    ],
+  };
+  assert.equal(drawMarkAt([yard], { lon: 0.05, lat: 0.05 }, 0), null, 'a hole');
+  assert.equal(drawMarkAt([yard], { lon: 0.02, lat: 0.05 }, 0), 'yard');
+  assert.equal(
+    drawMarkAt([yard], { lon: 1.08, lat: 1.02 }, 0),
+    'yard',
+    'its second part',
+  );
+  assert.equal(drawMarkAt(marks, { lon: Number.NaN, lat: 0 }, 50), null);
 });
 
 test('every colour has its swatch', () => {
@@ -411,4 +572,93 @@ test('row actions are checked once: malformed ones and repeated ids are dropped'
       .actions,
     [],
   );
+});
+
+test("a drawn area's row says how it was drawn", () => {
+  const ring = [
+    [30, 50],
+    [30.02, 50],
+    [30.02, 50.01],
+    [30, 50],
+  ];
+  const [box, plain] = presentDrawMarks([
+    { id: 'a1', type: 'area', manual: true, ring, drawnAs: 'rect' },
+    { id: 'a2', type: 'area', manual: true, ring },
+  ]);
+  assert.equal(box.drawnAs, 'rect');
+  assert.equal(plain.drawnAs, null);
+});
+
+test('a new shape is named by its kind and the next number, in the page language', () => {
+  assert.equal(nextDrawMarkName('area', []), 'Area 1');
+  const board = [
+    { type: 'area', name: 'Area 1' },
+    { type: 'area', name: 'Area 3' },
+    { type: 'area', name: 'Yard 9' },
+    { type: 'area', name: 'Area 2b' },
+    { type: 'route', name: 'Line 2' },
+    { type: 'pin', label: 'Point 4' },
+  ];
+  assert.equal(
+    nextDrawMarkName('area', board),
+    'Area 4',
+    'never a name in use',
+  );
+  assert.equal(nextDrawMarkName('route', board), 'Line 3');
+  assert.equal(nextDrawMarkName('pin', board), 'Point 5');
+  assert.equal(
+    inLocale('de', () =>
+      nextDrawMarkName('area', [{ type: 'area', name: 'Fläche 2' }]),
+    ),
+    'Fläche 3',
+  );
+});
+
+test("a row carries its shape's GeoJSON, so Copy needs no run place", () => {
+  const ring = [
+    [11.2, 43.7],
+    [11.3, 43.7],
+    [11.3, 43.8],
+    [11.2, 43.8],
+    [11.2, 43.7],
+  ];
+  const [area, line, pin, seam] = presentDrawMarks([
+    { id: 'a', type: 'area', manual: true, ring },
+    {
+      id: 'l',
+      type: 'route',
+      manual: true,
+      path: [
+        [11.2, 43.7],
+        [11.3, 43.8],
+      ],
+    },
+    { id: 'p', type: 'pin', manual: true, anchor: { lat: 43.7, lon: 11.2 } },
+    {
+      id: 's',
+      type: 'area',
+      manual: true,
+      ring: [
+        [179.9, 0],
+        [-179.9, 0],
+        [-179.9, 0.1],
+        [179.9, 0.1],
+        [179.9, 0],
+      ],
+    },
+  ]);
+  assert.deepEqual(area.geometry, { type: 'Polygon', coordinates: [ring] });
+  assert.equal(area.crossesDateLine, false);
+  assert.deepEqual(line.geometry, {
+    type: 'LineString',
+    coordinates: [
+      [11.2, 43.7],
+      [11.3, 43.8],
+    ],
+  });
+  assert.deepEqual(pin.geometry, { type: 'Point', coordinates: [11.2, 43.7] });
+  assert.equal(seam.geometry, null, 'a shape over ±180° has none');
+  assert.equal(seam.crossesDateLine, true);
+  // Frozen, so the display store does not make every point reactive.
+  assert.equal(Object.isFrozen(area.geometry), true);
 });
