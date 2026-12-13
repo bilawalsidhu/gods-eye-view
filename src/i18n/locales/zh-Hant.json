@@ -5126,5 +5126,6 @@
   "CLICK THE GLOBE": "點擊地球",
   "MOVE": "移動",
   "Travel mode": "出行方式",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）",
+  "Fix on OSM": "在 OSM 上修正"
 }

@@ -5392,5 +5392,6 @@
   "CLICK THE GLOBE": "CLIQUE NO GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Meio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)",
+  "Fix on OSM": "Corrigir no OSM"
 }

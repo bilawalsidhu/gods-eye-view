@@ -5259,5 +5259,6 @@
   "CLICK THE GLOBE": "AUF DEN GLOBUS KLICKEN",
   "MOVE": "VERSCHIEBEN",
   "Travel mode": "Verkehrsmittel",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)",
+  "Fix on OSM": "Auf OSM korrigieren"
 }

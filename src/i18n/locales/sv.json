@@ -5259,5 +5259,6 @@
   "CLICK THE GLOBE": "KLICKA PÅ JORDGLOBEN",
   "MOVE": "FLYTTA",
   "Travel mode": "Färdsätt",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)",
+  "Fix on OSM": "Rätta på OSM"
 }

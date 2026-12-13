@@ -5392,5 +5392,6 @@
   "CLICK THE GLOBE": "CLIQUEZ SUR LE GLOBE",
   "MOVE": "DÉPLACER",
   "Travel mode": "Mode de transport",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)",
+  "Fix on OSM": "Corriger sur OSM"
 }
