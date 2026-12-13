@@ -4,6 +4,7 @@ import { nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useRunsStore } from '../ui/stores/runs.js';
+import { useDisplayStore } from '../ui/stores/display.js';
 import { composeCatalog, defineTool } from '../tools/catalog.js';
 import {
   annotationOverlay,
@@ -954,4 +955,58 @@ test('a host adds marks to every path while its hook is on', async (t) => {
   workflows.runs.showPath(run.runId, 0);
   await settle();
   assert.equal(dashed().length, 0, 'with the hook off the path is plain');
+});
+
+test('an application lists the workflows for the selected item and opens Setup on it', (t) => {
+  const { workflows, cards, store } = installed(t);
+  assert.deepEqual(workflows.forSelected(), [], 'nothing selected');
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  const ids = workflows.forSelected().map((def) => def.workflowId);
+  assert.ok(ids.includes('live_cameras'));
+  assert.equal(workflows.openSetup('live_cameras'), true);
+  assert.equal(store.setupWorkflowId, 'live_cameras');
+  assert.equal(store.setupScopeKey, 'selected', 'on the item');
+  assert.equal(workflows.openSetup('no_such_workflow'), false);
+});
+
+test('an application opens Setup only on a listed selected item, never on This view instead', (t) => {
+  const { workflows, store } = installed(t, {
+    currentView: () => viewOf('30.0000,-98.0000|31.0000,-97.0000'),
+  });
+  assert.deepEqual(workflows.forSelected(), []);
+  assert.equal(workflows.openSetup('live_cameras'), false);
+  assert.equal(store.setupWorkflowId, null, 'Setup stays closed');
+});
+
+test('an application opening Setup on the selected item ends a New area still being drawn', async (t) => {
+  const { workflows, store, cards } = installed(t, {
+    currentView: () => viewOf('30.0000,-98.0000|31.0000,-97.0000'),
+  });
+  const display = useDisplayStore(store.$pinia);
+  let finish;
+  display.connect({
+    drawOnce: () => new Promise((resolve) => (finish = resolve)),
+    toggleDraw() {},
+  });
+  display.publishDraw({ active: false });
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  store.openSetup('live_cameras', { scopeKey: 'view' });
+  const drawing = store.drawNewArea('pin');
+  assert.equal(workflows.openSetup('live_cameras'), true);
+  assert.equal(store.drawing, null, 'the drawing ends');
+  finish(null);
+  await drawing;
+  assert.equal(store.setupScopeKey, 'selected', 'still on the item');
 });
