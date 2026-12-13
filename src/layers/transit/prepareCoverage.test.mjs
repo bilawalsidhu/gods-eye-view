@@ -1444,6 +1444,10 @@ async function crowdedRegion(t) {
   app.layer.setAutoManaged(true);
   app.layer.enable(app.viewer);
   await app.layer.update();
+  return countPainter(app);
+}
+
+function countPainter(app) {
   const viewProjectionMatrix = new Float64Array(16);
   viewProjectionMatrix[15] = 1;
   function draw(options = {}) {
@@ -1521,7 +1525,135 @@ test('a crowded regional count keeps its position during motion and only the bad
   assert.equal(app.flights.length, 1, 'the old hit target was retired');
 });
 
-test('the main total clears a dense contact cluster without adding placement probes', async (t) => {
+test('a fast pan keeps the same count on its clear side until the camera settles', async (t) => {
+  const { draw, viewProjectionMatrix: m } = await crowdedRegion(t);
+  const [badge] = draw({ overlapsLiveContact: (r) => r.x < 550 }).labels;
+  assert.equal(badge.x, 584);
+  m[12] = 0.042;
+  assert.deepEqual(draw().labels, [{ ...badge, x: 605 }]);
+  assert.deepEqual(draw({ cameraMoveEnd: true }).labels, [
+    { ...badge, x: 521 },
+  ]);
+});
+
+test('a busy approach can use a gap between rows of live contacts', async (t) => {
+  const { app, draw } = await crowdedRegion(t);
+  for (const [width, height] of [
+    [1180, 760],
+    [390, 844],
+    [844, 390],
+  ]) {
+    const x = width / 2;
+    const y = height / 2;
+    let calls = 0;
+    const crosses = (r) => {
+      const dx = Math.abs(r.x + r.w / 2 - x);
+      const dy = Math.abs(r.y + r.h / 2 - y);
+      return (
+        (dx < 24 + r.w / 2 && dy < 90 + r.h / 2) ||
+        (dx < 110 + r.w / 2 && dy < 12 + r.h / 2)
+      );
+    };
+    const group = draw({
+      width,
+      height,
+      overlapsLiveContact(rect) {
+        calls++;
+        return crosses(rect);
+      },
+    });
+    assert.equal(group.labels.length, 1);
+    assert.ok(calls <= 13);
+    const [badge] = group.labels;
+    assert.equal(
+      crosses({ ...badge, x: badge.x - badge.w / 2, y: badge.y - badge.h / 2 }),
+      false,
+    );
+    assert.ok(Math.hypot(badge.x - x, badge.y - y) <= 84);
+    assert.deepEqual(group.strokes, [
+      [x, y],
+      [
+        badge.x - Math.sign(badge.x - x) * 10,
+        badge.y - Math.sign(badge.y - y) * 10,
+      ],
+    ]);
+    const before = app.flights.length;
+    app.input.tap({ x, y });
+    app.input.tap({ x: (x + badge.x) / 2, y: (y + badge.y) / 2 });
+    assert.equal(app.flights.length, before);
+    app.input.tap(badge);
+    assert.equal(app.flights.length, before + 1);
+  }
+});
+
+test('the leading count keeps a clear side across grid changes and chooses a close alternative on collision', async (t) => {
+  const { app, draw, viewProjectionMatrix: m } = await crowdedRegion(t);
+  const right = draw({ overlapsLiveContact: (r) => r.x < 550 }).labels[0];
+  assert.equal(right.x, 584);
+  assert.deepEqual(draw({ cameraHeight: 350_000 }).labels, [right]);
+  assert.deepEqual(
+    draw({
+      cameraHeight: 350_000,
+      cameraMoveEnd: true,
+      overlapsLiveContact: ({ x, y, w, h }) =>
+        x < 505 && x + w > 495 && y < 305 && y + h > 295,
+    }).labels,
+    [right],
+    'settling over an occupied anchor keeps the clear tap target',
+  );
+  const blocked = ({ x, y, w, h }) =>
+    Math.abs(x + w / 2 - 500) < 50 || Math.abs(y + h / 2 - 300) < 40;
+  const next = draw({ cameraHeight: 350_000, occupied: { collides: blocked } });
+  assert.equal(next.labels.length, 1);
+  assert.ok(
+    Math.hypot(right.x - next.labels[0].x, right.y - next.labels[0].y) < 70,
+  );
+  app.input.tap(right);
+  assert.equal(app.flights.length, 0);
+  app.input.tap(next.labels[0]);
+  assert.equal(app.flights.length, 1);
+  assert.deepEqual(
+    draw({ cameraHeight: 350_000, cameraTeleported: true }).labels.map(
+      ({ x, y }) => [x, y],
+    ),
+    [[500, 300]],
+  );
+  assert.deepEqual(draw({ overlapsLiveContact: (r) => r.x < 550 }).labels, [
+    right,
+  ]);
+  m[12] = 0.3;
+  assert.deepEqual(
+    draw({ cameraHeight: 350_000 }).labels.map(({ x, y }) => [x, y]),
+    [[650, 300]],
+  );
+});
+
+test('only a recorded city count can move aside for a passing contact below the regional cutoff', async (t) => {
+  const { app, step } = await recordedView(t, {
+    paused: true,
+    latency: 100,
+    frameAt: (atMs) => ({
+      ...answer(atMs),
+      cells: [[CITY.lat, CITY.lon, 'bus', 118]],
+    }),
+  });
+  await step(150);
+  const { draw } = countPainter(app);
+  const nearHarbour = {
+    overlapsLiveContact: ({ x, y, w, h }) =>
+      x < 515 && x + w > 485 && y < 309 && y + h > 291,
+  };
+  const city = draw({ cameraHeight: 32_000, ...nearHarbour });
+  assert.equal(city.labels.length, 1);
+  assert.ok(Math.hypot(city.labels[0].x - 500, city.labels[0].y - 300) <= 56);
+  assert.equal(draw({ cameraHeight: 4300, ...nearHarbour }).labels.length, 0);
+  assert.equal(
+    draw({ cameraHeight: 32_000, overlapsUi: () => true }).labels.length,
+    0,
+  );
+});
+
+test('the main total clears a dense contact cluster without extra probes when an axis is free', async (t) => {
   const { app, draw } = await crowdedRegion(t);
   for (const [width, height, limitX, limitY] of [
     [1000, 600, 84, 84],
@@ -1635,7 +1767,7 @@ test('a displaced count still yields to opaque panels, the tube, viewport edges 
       return true;
     },
   });
-  assert.ok(calls <= 10, 'one anchor, at most eight alternatives and one dot');
+  assert.ok(calls <= 14, 'one anchor, at most twelve alternatives and one dot');
   assert.deepEqual(blocked, { labels: [], strokes: [], marks: [] });
   // A valid anchor just inside the tube. No space to the right for a badge.
   m[12] = 0.68;

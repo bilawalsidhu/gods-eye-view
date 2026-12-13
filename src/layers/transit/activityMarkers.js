@@ -2,6 +2,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { liftedForHorizon } from '../../geo/horizon.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
 import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import {
   insideAperture,
@@ -18,11 +19,10 @@ import { TRANSIT_MODE_COLORS } from './policy.js';
 let instance = 0;
 const ink = '#071c1c';
 const mint = TRANSIT_MODE_COLORS.bus;
-// Keep a nearby diagonal for an isolated contact. At a crowded hub
-// the four compass points need to clear the whole row of labels.
-// Only the leading group tries these eight positions.
+// Only the leading count can move aside. Try a short leader first, then
+// clear a row of labels. Wider diagonals fit between two crossing rows.
 function countSlots(horizontal, vertical) {
-  return [
+  const slots = [
     [31, -31],
     [-31, -31],
     [31, 31],
@@ -32,6 +32,18 @@ function countSlots(horizontal, vertical) {
     [0, -vertical],
     [0, vertical],
   ];
+  if (horizontal >= 84 || vertical >= 84)
+    slots.push([56, -56], [-56, -56], [56, 56], [-56, 56]);
+  // Sort once, outside paint. When a moving contact takes a slot, prefer
+  // another on the same side of the city to a jump across the map.
+  const order = slots.map((_, i) => i);
+  const alternatives = slots.map(([x, y], i) => {
+    const distance = (j) => (slots[j][0] - x) ** 2 + (slots[j][1] - y) ** 2;
+    return order
+      .filter((j) => j !== i)
+      .sort((a, b) => distance(a) - distance(b));
+  });
+  return { slots, order, alternatives };
 }
 // A portrait screen has room above and below a busy cluster. Landscape
 // has that room to either side. Short edges keep the shorter leader.
@@ -39,6 +51,12 @@ const regularSlots = countSlots(84, 84);
 const portraitSlots = countSlots(56, 84);
 const landscapeSlots = countSlots(84, 56);
 const compactSlots = countSlots(56, 56);
+
+function countLayout({ cameraHeight, width, height }) {
+  if (cameraHeight < ACTIVITY_EXIT_HEIGHT_M) return compactSlots;
+  if (width < 600) return height < 600 ? compactSlots : portraitSlots;
+  return height < 600 ? landscapeSlots : regularSlots;
+}
 
 /** Project into the host's CSS pixels, with the same lens and horizon as the globe. */
 function project(
@@ -101,6 +119,11 @@ export function createActivityMarkers({
   const rect = {};
   const hits = [];
   let used = 0;
+  let lastLayout = null;
+  let lastCell = null;
+  let lastSlot = -1;
+  let anchorX = 0,
+    anchorY = 0;
 
   function prepare(height, settled) {
     const next = activityLevel(height);
@@ -164,33 +187,41 @@ export function createActivityMarkers({
     return fits(frame, cx - w / 2, cy - 10, w, 20, true);
   }
 
-  function placeLeadingCount(frame, cell, x, y, w) {
+  function placeLeadingCount(frame, cell, x, y, w, previous) {
     // A label hiding behind a panel must not peek out from its edge.
     rect.x = x - 3;
     rect.y = y - 3;
     rect.w = 6;
     rect.h = 6;
     if ((frame.overlapsUi ?? frame.overlapsHardUi)?.(rect)) return false;
-    // Hold a free spot through motion. Reconsider on settle, a new
-    // grouping or an actual collision, never animate over another label.
-    const slots =
-      frame.width < 600
-        ? frame.height < 600
-          ? compactSlots
-          : portraitSlots
-        : frame.height < 600
-          ? landscapeSlots
-          : regularSlots;
-    const previous = frame.cameraMoveEnd ? null : slots[cell.slot];
-    if (previous && slotFits(frame, x, y, w, previous)) return true;
-    if (fits(frame, x - w / 2, y - 10, w, 20, true)) {
-      cell.slot = null;
+    const layout = countLayout(frame);
+    // Keep the same side on a fast pan. When the grid splits, transfer
+    // only the slot preference and only within one badge height. Check
+    // geometry and obstacles again on every frame.
+    const { slots, order, alternatives } = layout;
+    const hold =
+      previous >= 0 &&
+      layout === lastLayout &&
+      !frame.cameraTeleported &&
+      (cell === lastCell || (x - anchorX) ** 2 + (y - anchorY) ** 2 <= 20 ** 2);
+    lastLayout = layout;
+    lastCell = cell;
+    anchorX = x;
+    anchorY = y;
+    // On settle go back to the anchor if it is clear. If it is still
+    // occupied, keep the same tap target as long as it fits.
+    const recenter = hold && frame.cameraMoveEnd;
+    if (recenter && fits(frame, x - w / 2, y - 10, w, 20, true)) return true;
+    if (hold && slotFits(frame, x, y, w, slots[previous])) {
+      lastSlot = previous;
       return true;
     }
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
-      if (slot === previous || !slotFits(frame, x, y, w, slot)) continue;
-      cell.slot = i;
+    if (!recenter && fits(frame, x - w / 2, y - 10, w, 20, true)) return true;
+    const candidates = hold ? alternatives[previous] : order;
+    for (let i = 0; i < candidates.length; i++) {
+      const index = candidates[i];
+      if (!slotFits(frame, x, y, w, slots[index])) continue;
+      lastSlot = index;
       return true;
     }
     return false;
@@ -198,6 +229,8 @@ export function createActivityMarkers({
 
   function paint(frame) {
     used = 0;
+    const previous = lastSlot;
+    lastSlot = -1;
     if (!rows.length || opacity <= 0 || !(frame.cameraHeight > 0)) return;
     const { ctx, cameraHeight } = frame;
     // A citywide centroid cannot stand in for street detail. A close
@@ -210,7 +243,11 @@ export function createActivityMarkers({
     if (!(alpha > 0) || cameraHeight > 2_700_000) return;
     prepare(cameraHeight, frame.cameraMoveEnd);
     let labels = frame.width < 600 || compact ? 4 : 8;
-    let leading = cameraHeight >= ACTIVITY_EXIT_HEIGHT_M;
+    // Recorded city views retain counts in place of the live fleet. A
+    // short leader there keeps the centre readable near a busy harbour.
+    let leading =
+      cameraHeight >= ACTIVITY_EXIT_HEIGHT_M ||
+      (recorded && cameraHeight >= VIEW_BAND_BOUNDS_M[5]);
     ctx.save();
     try {
       ctx.font = WORLD_OVERLAY_STYLE.fontTitle;
@@ -225,7 +262,7 @@ export function createActivityMarkers({
           labels > 0 &&
           cell.count >= 4 &&
           (leading
-            ? placeLeadingCount(frame, cell, x, y, w)
+            ? placeLeadingCount(frame, cell, x, y, w, previous)
             : fits(frame, x - w / 2, y - 10, w, 20, true));
         leading = false;
         const r = cell.count > 1 ? 4 : 2.8;
@@ -291,6 +328,8 @@ export function createActivityMarkers({
       compact =
         (state._volumeCap?.compact ?? Boolean(state._volumeCap)) ||
         tier === 'low';
+      if (recorded !== history || !next.length) lastSlot = -1;
+      lastCell = null;
       recorded = history;
       const radiusNm = area?.radiusNm;
       localArea = !history && radiusNm <= 2 ? area : null;
