@@ -652,18 +652,88 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
-.draw-mark-swatch {
-  flex: 0 0 10px;
-  width: 10px;
-  height: 10px;
+/* A shape's colour: one round circle; its five colours pop over what is
+   beneath in a pill with a point towards the circle (ColorBubble.vue). */
+.color-bubble {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+.color-bubble__circle {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 0;
-  border-radius: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
-.draw-mark-swatch:focus-visible {
+.color-bubble__circle:is(:hover, [aria-expanded='true']) {
+  border-color: var(--text-primary);
+}
+.color-bubble__circle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.color-bubble__colors {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 20;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: #161c23;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  transform: translateX(-50%);
+}
+.color-bubble__colors::after {
+  position: absolute;
+  bottom: -6px;
+  left: var(--tail, 50%);
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  background: #161c23;
+  transform: translateX(-50%) rotate(45deg);
+  content: '';
+}
+/* From the circle's start or end, in the reading direction: the point stays
+   over the circle. */
+.color-bubble__colors--start {
+  --tail: 24px;
+  left: auto;
+  inset-inline-start: -13px;
+  transform: none;
+}
+.color-bubble__colors--end {
+  --tail: calc(100% - 24px);
+  left: auto;
+  inset-inline-end: -13px;
+  transform: none;
+}
+[dir='rtl'] .color-bubble__colors--start {
+  --tail: calc(100% - 24px);
+}
+[dir='rtl'] .color-bubble__colors--end {
+  --tail: 24px;
+}
+.color-bubble .color-bubble__colors .draw-color {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+.color-bubble .color-bubble__colors .draw-color:is(.active, :focus-visible) {
+  outline: none;
+  box-shadow:
+    0 0 0 2px #161c23,
+    0 0 0 4px rgba(255, 255, 255, 0.9);
 }
 /* On a shape's card the name reads as text until it is clicked into. */
 .drawn-shape-controls__name-row .draw-mark-name {
@@ -718,72 +788,7 @@ body.gev-drawing #cesiumContainer canvas {
   cursor: crosshair;
 }
 
-/* TOOLS ▸ Import: one row per imported file, and the drop-target outline */
-.geo-import-list {
-  display: none;
-  flex-direction: column;
-  gap: 4px;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.geo-import-list.visible {
-  display: flex;
-}
-.geo-import-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.geo-import-swatch {
-  flex: 0 0 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-/* KML/KMZ draw with the styles written in the file, so the swatch shows a
-   hatch instead of a color the globe does not use. */
-.geo-import-swatch.own-styles {
-  background: repeating-linear-gradient(
-    45deg,
-    var(--text-dim) 0 1px,
-    transparent 1px 3px
-  );
-  box-shadow: inset 0 0 0 1px var(--text-dim);
-}
-.geo-import-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.6px;
-  color: var(--text-primary);
-}
-.geo-import-action {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.geo-import-action:hover,
-.geo-import-action:focus-visible {
-  color: var(--text-primary);
-  border-color: var(--accent);
-}
-.geo-import-action .material-symbols-outlined {
-  font-size: 14px;
-}
+/* TOOLS ▸ Import: the hint, and the drop-target outline */
 .geo-import-hint:empty {
   display: none;
 }
@@ -1043,13 +1048,11 @@ html:not([lang='en']) .param-slider-row {
 
 /* Touch: Draw's swatches keep their small dots but answer a 24px target. */
 @media (pointer: coarse) {
-  :is(.drawn-shape-controls, .draw-settings) .draw-color,
-  .drawn-shape-controls .draw-mark-swatch {
+  :is(.drawn-shape-controls, .draw-settings) .draw-color {
     position: relative;
   }
 
-  :is(.drawn-shape-controls, .draw-settings) .draw-color::before,
-  .drawn-shape-controls .draw-mark-swatch::before {
+  :is(.drawn-shape-controls, .draw-settings) .draw-color::before {
     position: absolute;
     inset: 50% auto auto 50%;
     width: 24px;

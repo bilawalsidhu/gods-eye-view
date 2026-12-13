@@ -37,6 +37,20 @@ const PATH_FRAME_MIN_M = 400_000;
 const PATH_FRAME_MAX_M = 8_000_000;
 
 /**
+ * The first and last index of a track's points from rise to set, as a pass
+ * row gives them (`track_view`); null when it gives none. Core draws no more
+ * than the track; a host may mark this stretch (Path's marks).
+ */
+const spanOf = (span) =>
+  Array.isArray(span) &&
+  span.length === 2 &&
+  Number.isInteger(span[0]) &&
+  Number.isInteger(span[1]) &&
+  span[0] <= span[1]
+    ? [span[0], span[1]]
+    : null;
+
+/**
  * Where the camera looks to show a pass's path (`track`, `[{lat, lon}]`,
  * longitudes possibly past ±180°) with the run's place: above the place,
  * from far enough out that the track's nearest point is in view. Null
@@ -374,6 +388,7 @@ export const satellitePassWorkflow = defineWorkflow({
       time: pass.rise,
       window: { from: pass.rise, to: pass.set },
       track: (pass.track ?? []).map(([lon, lat]) => ({ lat, lon })),
+      trackView: spanOf(pass.track_view),
       open: Number.isFinite(pass.norad)
         ? { layerId: 'satellites', id: String(pass.norad) }
         : null,
@@ -610,7 +625,15 @@ function passEvidence(row, section, observer) {
     open: Number.isFinite(row.norad)
       ? { layerId: 'satellites', id: String(row.norad) }
       : null,
+    // What Group by groups it by: its sensor's constellation, operator and
+    // type; none without sensor data (it goes under Others).
+    groups: {
+      constellation: row.constellation ?? null,
+      operator: row.operator ?? null,
+      type: row.sensor_type ?? null,
+    },
     track,
+    trackView: spanOf(row.track_view),
     at: observer,
     // The card's facts (RunPassList.vue), with how many passes the
     // satellite has in the window.

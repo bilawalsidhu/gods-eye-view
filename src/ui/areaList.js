@@ -177,12 +177,49 @@ function withRuns(row, byArea) {
   };
 }
 
+/** "Group: kind"'s groups, in this order, each titled for its kind. */
+const KIND_GROUPS = [
+  ['area', () => t('Areas')],
+  ['line', () => t('Lines')],
+  ['point', () => t('Points')],
+];
+
+/** A group from all its rows (`match` marks the search's), the matches sorted. */
+function groupOf(fields, rows, sort) {
+  const matches = rows.filter((row) => row.match);
+  return {
+    color: null,
+    ...fields,
+    count: rows.length,
+    matched: matches.length,
+    foldedByDefault: rows.length > AREA_FOLD_AFTER,
+    // Every member, matched or not, so the group's eye hides them all.
+    members: rows.map(({ source, markId, importId, hidden }) => ({
+      source,
+      markId,
+      importId,
+      hidden,
+    })),
+    rows: sorted(
+      matches.map(({ match, ...row }) => row),
+      sort,
+    ),
+  };
+}
+
 /**
- * The Areas tab's groups: Drawn first (when anything is drawn), then one
- * per imported file in import order. Each keeps its whole `count` and how
- * many match the search (`matched`); its rows are the matches, sorted.
+ * The Areas tab's groups. By folder (any sort): the person's own groups
+ * first (`folders`, with `members` naming each area's group), then one per
+ * imported file in import order for the features not moved, then the drawn
+ * shapes not moved: "Drawn" first when there is no group of one's own,
+ * "Not in a group" last when there is. "Group: kind" (`sort: 'kind'`,
+ * rows by last used): Areas, Lines and Points, drawn and imported together.
+ * Each keeps its whole `count` and how many match the search (`matched`);
+ * its rows are the matches, sorted.
  * @param {{marks?: object[], files?: object[], runs?: object[],
- *   query?: string, sort?: 'used'|'name'|'size'}} input
+ *   query?: string, sort?: 'used'|'name'|'size'|'kind',
+ *   folders?: {id: string, name: string}[],
+ *   members?: Record<string, string>}} input
  */
 export function areaGroups({
   marks = [],
@@ -190,104 +227,162 @@ export function areaGroups({
   runs = [],
   query = '',
   sort = 'used',
+  folders = [],
+  members = {},
 } = {}) {
   const needle = String(query ?? '')
     .trim()
     .toLowerCase();
+  const byKind = sort === 'kind';
+  const rowSort = byKind ? 'used' : sort;
   const byArea = runsByArea(runs);
-  const groups = [];
+  const folderIds = new Set(folders.map((folder) => folder.id));
+  const folderOf = (id) => (folderIds.has(members?.[id]) ? members[id] : null);
   const drawn = marks.filter((mark) => DRAWN_KINDS.includes(mark?.kind));
-  if (drawn.length) {
-    const rows = [];
-    drawn.forEach((mark, order) => {
-      if (!matchesNeedle(needle, mark.title)) return;
-      const summary = mark.summary ?? {};
-      const centre = summary.centre;
-      const size =
-        mark.kind === 'area'
-          ? summary.areaM2
-          : mark.kind === 'line'
-            ? summary.lengthM
-            : null;
-      rows.push(
-        withRuns(
-          {
-            id: drawnId(mark.id),
-            source: 'drawn',
-            markId: mark.id,
-            kind: mark.kind,
-            icon: DRAWN_KIND_ICONS[mark.kind],
-            name: mark.title,
-            color: mark.color,
-            sizeText:
-              mark.kind === 'area'
-                ? formatAreaText(size)
-                : mark.kind === 'line'
-                  ? formatDistanceText(size)
-                  : pointText(centre?.lon, centre?.lat),
-            hidden: Boolean(mark.hidden),
-            order,
-            size: Number.isFinite(size) ? size : 0,
-          },
-          byArea,
-        ),
-      );
-    });
-    groups.push({
-      id: 'drawn',
-      title: t('Drawn'),
-      color: null,
-      count: drawn.length,
-      matched: rows.length,
-      foldedByDefault: drawn.length > AREA_FOLD_AFTER,
-      rows: sorted(rows, sort),
-    });
-  }
+  const drawnRows = drawn.map((mark, order) => {
+    const summary = mark.summary ?? {};
+    const centre = summary.centre;
+    const size =
+      mark.kind === 'area'
+        ? summary.areaM2
+        : mark.kind === 'line'
+          ? summary.lengthM
+          : null;
+    const id = drawnId(mark.id);
+    return withRuns(
+      {
+        id,
+        source: 'drawn',
+        markId: mark.id,
+        kind: mark.kind,
+        icon: DRAWN_KIND_ICONS[mark.kind],
+        name: mark.title,
+        color: mark.color,
+        sizeText:
+          mark.kind === 'area'
+            ? formatAreaText(size)
+            : mark.kind === 'line'
+              ? formatDistanceText(size)
+              : pointText(centre?.lon, centre?.lat),
+        hidden: Boolean(mark.hidden),
+        folderId: folderOf(id),
+        match: matchesNeedle(needle, mark.title),
+        order,
+        size: Number.isFinite(size) ? size : 0,
+      },
+      byArea,
+    );
+  });
   let featureCount = 0;
-  for (const file of files) {
+  const fileRows = files.map((file) => {
     const features = file.features ?? [];
     featureCount += features.length;
-    const rows = [];
-    for (const feature of features) {
+    return features.map((feature) => {
       const name = featureName(feature);
-      if (!matchesNeedle(needle, name)) continue;
       const kind = FEATURE_KINDS[feature.kind] ?? 'area';
       const measure = featureSize(feature);
-      rows.push(
-        withRuns(
+      return withRuns(
+        {
+          id: feature.id,
+          source: 'import',
+          importId: file.id,
+          index: feature.index,
+          kind,
+          icon: DRAWN_KIND_ICONS[kind],
+          name,
+          color: file.color,
+          sizeText: measure.text,
+          hidden: !file.visible,
+          folderId: folderOf(feature.id),
+          match: matchesNeedle(needle, name),
+          order: feature.index,
+          size: measure.value,
+        },
+        byArea,
+      );
+    });
+  });
+  const groups = [];
+  const fileGroup = (file, rows) =>
+    groupOf(
+      {
+        id: file.id,
+        type: 'file',
+        title: file.name,
+        color: file.color ?? null,
+        icon: 'category',
+      },
+      rows,
+      rowSort,
+    );
+  if (byKind) {
+    const every = [...drawnRows, ...fileRows.flat()];
+    for (const [kind, title] of KIND_GROUPS) {
+      const rows = every.filter((row) => row.kind === kind);
+      if (rows.length)
+        groups.push(
+          groupOf(
+            {
+              id: `kind:${kind}`,
+              type: 'kind',
+              title: title(),
+              icon: DRAWN_KIND_ICONS[kind],
+            },
+            rows,
+            rowSort,
+          ),
+        );
+    }
+    // A file with nothing to list (a ground overlay only) keeps its own
+    // group, so it can still be hidden, zoomed to and removed.
+    for (const file of files)
+      if (!file.features?.length) groups.push(fileGroup(file, []));
+  } else {
+    const own = folders.length > 0;
+    const loose = drawnRows.filter((row) => !row.folderId);
+    const drawnGroup = () =>
+      groupOf(
+        {
+          id: 'drawn',
+          type: 'drawn',
+          title: own ? t('Not in a group') : t('Drawn'),
+          icon: 'draw',
+        },
+        loose,
+        rowSort,
+      );
+    if (!own && loose.length) groups.push(drawnGroup());
+    const every = [...drawnRows, ...fileRows.flat()];
+    for (const folder of folders)
+      groups.push(
+        groupOf(
           {
-            id: feature.id,
-            source: 'import',
-            importId: file.id,
-            index: feature.index,
-            kind,
-            icon: DRAWN_KIND_ICONS[kind],
-            name,
-            color: file.color,
-            sizeText: measure.text,
-            hidden: !file.visible,
-            order: feature.index,
-            size: measure.value,
+            id: `folder:${folder.id}`,
+            type: 'folder',
+            folderId: folder.id,
+            title: folder.name,
+            icon: 'category',
           },
-          byArea,
+          every.filter((row) => row.folderId === folder.id),
+          rowSort,
         ),
       );
-    }
-    groups.push({
-      id: file.id,
-      title: file.name,
-      color: file.color ?? null,
-      count: features.length,
-      matched: rows.length,
-      foldedByDefault: features.length > AREA_FOLD_AFTER,
-      rows: sorted(rows, sort),
-    });
+    files.forEach((file, i) =>
+      groups.push(
+        fileGroup(
+          file,
+          fileRows[i].filter((row) => !row.folderId),
+        ),
+      ),
+    );
+    if (own && loose.length) groups.push(drawnGroup());
   }
   return {
     total: drawn.length + featureCount,
     drawnCount: drawn.length,
     fileCount: files.length,
     featureCount,
+    folderCount: folders.length,
     groups,
   };
 }
@@ -326,19 +421,16 @@ export function importedScopeOf(feature) {
 }
 
 /**
- * One area by id: a drawn shape (`{source:'drawn', id, mark, scope}`, its
- * run place when the runs store offers one) or a file's feature
- * (`{source:'import', id, feature, file, fileName}`); null when gone.
+ * One area by id: a drawn shape (`{source:'drawn', id, mark}`, its Draw row)
+ * or a file's feature (`{source:'import', id, feature, file, fileName}`);
+ * null when gone.
  */
-export function areaById(id, { marks = [], files = [], scopes = [] } = {}) {
+export function areaById(id, { marks = [], files = [] } = {}) {
   if (typeof id !== 'string') return null;
   if (id.startsWith('drawn:')) {
     const markId = id.slice('drawn:'.length);
     const mark = marks.find((entry) => entry?.id === markId);
-    if (!mark) return null;
-    const scope =
-      scopes.find((option) => option?.markId === markId)?.scope ?? null;
-    return { source: 'drawn', id, mark, scope };
+    return mark ? { source: 'drawn', id, mark } : null;
   }
   for (const file of files) {
     const feature = (file.features ?? []).find((entry) => entry.id === id);
@@ -356,11 +448,13 @@ export function areaGeoJson(area) {
       properties: { name: featureName(area.feature) },
       geometry: area.feature.geometry,
     };
-  if (area?.source === 'drawn' && area.scope?.outline)
+  // A drawn shape's Draw row carries its outline (drawMarks.js
+  // presentDrawMarks), so Copy works whether or not workflows are installed.
+  if (area?.source === 'drawn' && area.mark?.geometry)
     return {
       type: 'Feature',
-      properties: { name: area.scope.name ?? area.mark?.title },
-      geometry: area.scope.outline,
+      properties: { name: area.mark.title },
+      geometry: area.mark.geometry,
     };
   return null;
 }

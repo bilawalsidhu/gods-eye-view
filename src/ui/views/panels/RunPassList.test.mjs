@@ -362,7 +362,7 @@ test('a radar card says where it looks and that it images in the dark; a tasked 
  * A satellite's row in an Imaging passes run: its next pass, or its last
  * (`section: 'recent'`), with how many it has in the window.
  */
-function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, km = 300, coverage = 'swath', imagery } = {}) {
+function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, km = 300, coverage = 'swath', imagery, groups } = {}) {
   const item = pass(rise, minutes, {
     name,
     maxDeg: 61,
@@ -381,7 +381,7 @@ function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, 
       field: { kind: 'reach', inner_km: 0, outer_km: 480, side: null },
     },
   });
-  return { ...item, section, time: item.pass.imaging.closest, ...(imagery ? { imagery } : {}) };
+  return { ...item, section, time: item.pass.imaging.closest, ...(imagery ? { imagery } : {}), ...(groups ? { groups } : {}) };
 }
 
 test('Imaging passes: a row per satellite, named first, with its time, distance and passes under it', async (t) => {
@@ -449,6 +449,114 @@ test('Imaging passes shows 20 satellites at a time; Show more adds the next 20',
   assert.equal($('[data-run-section="recent"] [data-run-more]'), null, 'one recent satellite needs no more');
 });
 
+/** Sensor groups, as an Imaging passes row carries them. */
+const ICEYE = { constellation: 'ICEYE', operator: 'ICEYE', type: 'SAR' };
+const STRIX = { constellation: 'StriX', operator: 'Synspective', type: 'SAR' };
+const S2 = { constellation: 'Sentinel-2', operator: 'ESA / EU Copernicus', type: 'multispectral' };
+const NONE = { constellation: null, operator: null, type: null };
+const groupBy = (section = 'upcoming') => $(`[data-run-section="${section}"] [data-run-group-by]`);
+const heads = (section = 'upcoming') => $$(`[data-run-section="${section}"] [data-run-group]`);
+const headName = (head) => text(head.querySelector('.run-passes__group-name'));
+const headMeta = (head) => words(head.querySelector('.run-passes__group-meta'));
+
+async function chooseGroup(label, section = 'upcoming') {
+  groupBy(section).click();
+  await nextTick();
+  const item = $$('[data-run-group-menu] [role="menuitemradio"]').find((el) => words(el) === label);
+  item.click();
+  await nextTick();
+}
+
+test('Imaging passes: Group by sits on each section line; its menu offers None, Constellation, Operator and Sensor type, None ticked', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [satellite('ICEYE-X1', 10, { groups: ICEYE }), satellite('ALOS-4', -60, { section: 'recent', groups: NONE })],
+  });
+  assert.equal(words(groupBy()), 'Group by');
+  assert.equal(words(groupBy('recent')), 'Group by');
+  assert.equal($('[data-run-group-menu]'), null, 'shut at first');
+  groupBy().click();
+  await nextTick();
+  const items = $$('[data-run-group-menu] [role="menuitemradio"]');
+  assert.deepEqual(items.map(words), ['None', 'Constellation', 'Operator', 'Sensor type']);
+  assert.deepEqual(items.map((el) => el.getAttribute('aria-checked')), ['true', 'false', 'false', 'false']);
+  assert.equal(groupBy().getAttribute('aria-expanded'), 'true');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await nextTick();
+  assert.equal($('[data-run-group-menu]'), null, 'Escape shuts it');
+});
+
+test('grouped by constellation: a line per group in order of its next pass, the soonest open, the rest folded, Others last', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('NONAME-1', 2, { groups: NONE }),
+      satellite('STRIX-1', 5, { groups: STRIX }),
+      satellite('ICEYE-X1', 10, { groups: ICEYE }),
+      satellite('SENTINEL-2B', 15, { groups: S2 }),
+      satellite('ICEYE-X2', 20, { groups: ICEYE }),
+    ],
+  });
+  await chooseGroup('Constellation');
+  assert.equal(words(groupBy()), 'Constellation');
+  assert.deepEqual(heads().map(headName), ['StriX', 'ICEYE', 'Sentinel-2', 'Others']);
+  assert.match(headMeta(heads()[0]), /^1 · next in \d/);
+  assert.match(headMeta(heads()[1]), /^2 · next in \d/);
+  assert.deepEqual(heads().map((head) => head.getAttribute('aria-expanded')), ['true', 'false', 'false', 'false']);
+  const names = () => $$('[data-run-section="upcoming"] .run-passes__name').map(text);
+  assert.deepEqual(names(), ['STRIX-1'], 'only the open group’s rows show');
+  heads()[1].click();
+  await nextTick();
+  assert.equal(heads()[1].getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(names(), ['STRIX-1', 'ICEYE-X1', 'ICEYE-X2']);
+  heads()[0].click();
+  await nextTick();
+  assert.deepEqual(names(), ['ICEYE-X1', 'ICEYE-X2'], 'a click folds an open group');
+  await chooseGroup('None');
+  assert.equal(heads().length, 0);
+  assert.equal(names().length, 5, 'None gives today’s list back');
+});
+
+test('grouped by operator or sensor type, and the recent section groups too', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('ICEYE-X1', 10, { groups: ICEYE }),
+      satellite('SENTINEL-2B', 15, { groups: S2 }),
+      satellite('STRIX-1', 20, { groups: STRIX }),
+      satellite('ICEYE-X9', -30, { section: 'recent', groups: ICEYE }),
+      satellite('ALOS-4', -60, { section: 'recent', groups: NONE }),
+    ],
+  });
+  await chooseGroup('Sensor type');
+  assert.deepEqual(heads().map(headName), ['SAR', 'Multispectral']);
+  assert.match(headMeta(heads()[0]), /^2 · next in \d/);
+  assert.deepEqual(heads('recent').map(headName), ['SAR', 'Others']);
+  assert.match(headMeta(heads('recent')[0]), /^1 · last .* ago$/);
+  assert.equal(words(groupBy('recent')), 'Sensor type', 'one choice for both sections');
+  await chooseGroup('Operator');
+  assert.deepEqual(heads().map(headName), ['ICEYE', 'ESA / EU Copernicus', 'Synspective']);
+});
+
+test('a group under way says up now; a group past 20 satellites shows 20 and its own Show more', async (t) => {
+  const many = Array.from({ length: 25 }, (_, i) => satellite(`ICEYE-X${i}`, 10 + i, { groups: ICEYE }));
+  await mount(t, { back: 24, evidence: [satellite('STRIX-1', -2, { minutes: 10, groups: STRIX }), ...many] });
+  await chooseGroup('Constellation');
+  assert.deepEqual(heads().map(headName), ['StriX', 'ICEYE']);
+  assert.equal(headMeta(heads()[0]), '1 · next up now');
+  heads()[1].click();
+  await nextTick();
+  const iceye = () => $$('[data-run-section="upcoming"] [data-run-group-rows="ICEYE"] [data-run-pass-row]');
+  const more = () => $('[data-run-section="upcoming"] [data-run-group-rows="ICEYE"] [data-run-more]');
+  assert.equal(iceye().length, 20);
+  assert.equal(text(more()), 'Show 5 more · 20 of 25');
+  more().click();
+  await nextTick();
+  assert.equal(iceye().length, 25);
+  assert.equal(more(), null);
+  assert.equal($('[data-run-section="upcoming"] > [data-run-more]'), null, 'no section-wide Show more while grouped');
+});
+
 test('a recent pass picked: the card says when it imaged the place, and Image shows that day in Recent Imagery', async (t) => {
   const h = await mount(t, {
     back: 24,
@@ -478,15 +586,16 @@ test('the bar runs from hours back to hours ahead, with a now line and a tick pe
   });
   const scale = $$('.run-passes__scale span').map(text);
   assert.equal(scale[0], '-24 h');
-  assert.match(scale[1], /^\d{1,2}:\d\d/);
+  assert.match(scale[1], /^now \d{1,2}:\d\d( [AP]M)?$/);
   assert.equal(scale[2], '+24 h');
+  assert.match($('[data-run-scale-now]').style.getPropertyValue('--at'), /^(49|50)(\.\d+)?%$/);
   assert.equal($$('[data-run-window] .run-passes__tick').length, 2);
   const line = $('[data-run-window] .run-passes__now');
   assert.ok(line, 'a now line');
   assert.match(line.style.insetInlineStart, /^(49|50)(\.|%)/);
 });
 
-test('a run opened again later marks the time it ran mid-bar, not now', async (t) => {
+test('a run opened again later puts now where the clock is, with the line, not at the time it ran', async (t) => {
   await mount(t, {
     back: 24,
     ranAt: -120,
@@ -494,9 +603,35 @@ test('a run opened again later marks the time it ran mid-bar, not now', async (t
   });
   const scale = $$('.run-passes__scale span').map(text);
   assert.equal(scale[0], '-24 h');
-  assert.doesNotMatch(scale[1], /now/);
+  assert.match(scale[1], /^now \d{1,2}:\d\d( [AP]M)?$/);
+  assert.equal(scale[2], '+24 h');
+  // Two hours into a 48-hour bar that began 24 hours before the run.
+  const at = parseFloat($('[data-run-scale-now]').style.getPropertyValue('--at'));
+  assert.ok(at > 53.5 && at < 55, String(at));
+  assert.ok(Math.abs(parseFloat($('[data-run-window] .run-passes__now').style.insetInlineStart) - at) < 0.5, 'label on the line');
+});
+
+test('near the window’s end the now label stays clear of +24 h; the line keeps the true time', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -23 * 60,
+    evidence: [satellite('ICEYE-X66', 10), satellite('ICEYE-X52', -16, { section: 'recent' })],
+  });
+  assert.equal($('[data-run-scale-now]').style.getPropertyValue('--at'), '78%');
+  assert.ok(parseFloat($('[data-run-window] .run-passes__now').style.insetInlineStart) > 97);
+});
+
+test('a run opened after its window ended marks the time it ran mid-bar, without now', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -25 * 60,
+    evidence: [satellite('ICEYE-X52', -26 * 60, { section: 'recent' })],
+  });
+  const scale = $$('.run-passes__scale span').map(text);
+  assert.equal(scale[0], '-24 h');
   assert.match(scale[1], /^\d{1,2}:\d\d( [AP]M)?$/);
   assert.equal(scale[2], '+24 h');
+  assert.equal($('[data-run-scale-now]'), null);
 });
 
 test('Imaging passes: a later satellite picked is named by its place in the list, not as the next pass', async (t) => {
@@ -535,4 +670,51 @@ test('Every pass overhead: a satellite without sensor data rises and sets, one i
   $('[data-run-pass-row="1"]').click();
   await nextTick();
   assert.equal(text($('[data-run-pass-card] dt')), 'Closest');
+});
+
+test('Group by menu by keyboard: arrows reach the options, and a choice returns focus to the pill', async (t) => {
+  await mount(t, { back: 24, evidence: [satellite('ICEYE-X1', 10, { groups: ICEYE }), satellite('STRIX-1', 20, { groups: STRIX })] });
+  const pill = groupBy();
+  pill.focus();
+  pill.click();
+  await nextTick();
+  pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await nextTick();
+  assert.equal(document.activeElement?.getAttribute('role'), 'menuitemradio', 'ArrowDown moves focus into the menu');
+  const option = $$('[data-run-group-menu] [role="menuitemradio"]')[2];
+  option.focus();
+  option.click();
+  await nextTick();
+  await nextTick();
+  assert.equal(document.activeElement, groupBy(), 'choosing returns focus to the pill');
+});
+
+test('an Upcoming group whose only pass has ended does not call it next', async (t) => {
+  // Run made 30 min ago; STRIX-1 was coming up then, rose 20 min ago and set 12 min ago.
+  await mount(t, {
+    back: 24,
+    ranAt: -30,
+    evidence: [satellite('STRIX-1', -20, { minutes: 8, groups: STRIX }), satellite('ICEYE-X1', 30, { groups: ICEYE })],
+  });
+  await chooseGroup('Operator');
+  const meta = heads().map(headMeta);
+  assert.ok(!meta.some((line) => /next .* ago$/.test(line)), `no group reads "next … ago": ${JSON.stringify(meta)}`);
+  assert.match(meta[1], /^1 · last /, 'the ended group says when its pass was');
+  assert.equal(heads()[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(headName(heads()[0]), 'ICEYE', 'the group with a pass still to come leads and opens');
+});
+
+test('Sensor type group headings are in the reader’s language; the rows stay in their group', async (t) => {
+  const { setLocale } = await import('../../../i18n/index.js');
+  setLocale('fr');
+  t.after(() => setLocale('en'));
+  const LANDSAT = { constellation: 'Landsat', operator: 'USGS', type: 'multispectral / thermal' };
+  await mount(t, {
+    back: 24,
+    evidence: [satellite('LANDSAT 9', 10, { groups: LANDSAT }), satellite('ICEYE-X1', 20, { groups: ICEYE })],
+  });
+  await chooseGroup('Type de capteur');
+  assert.deepEqual(heads().map(headName), ['Multispectral et thermique', 'SAR']);
+  assert.equal(heads()[0].dataset.runGroup, 'multispectral / thermal', 'the group keeps the pack’s value as its key');
+  assert.ok($$('[data-run-section="upcoming"] .run-passes__name').map(text).includes('LANDSAT 9'));
 });

@@ -16,7 +16,7 @@ import { inLocale } from '../testSupport/inLocale.mjs';
 
 test('an unnamed shape is called by its kind; its size is on its own line', () => {
   assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
-  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Pin');
+  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Point');
   assert.equal(
     drawMarkFallbackName({ type: 'route', label: '300 m', distanceM: 300 }),
     'Line',
@@ -116,7 +116,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       {
         id: 'a3',
         name: 'Camp',
-        placeholder: 'Pin',
+        placeholder: 'Point',
         color: 'primary',
         hidden: true,
       },
@@ -574,6 +574,21 @@ test('row actions are checked once: malformed ones and repeated ids are dropped'
   );
 });
 
+test("a drawn area's row says how it was drawn", () => {
+  const ring = [
+    [30, 50],
+    [30.02, 50],
+    [30.02, 50.01],
+    [30, 50],
+  ];
+  const [box, plain] = presentDrawMarks([
+    { id: 'a1', type: 'area', manual: true, ring, drawnAs: 'rect' },
+    { id: 'a2', type: 'area', manual: true, ring },
+  ]);
+  assert.equal(box.drawnAs, 'rect');
+  assert.equal(plain.drawnAs, null);
+});
+
 test('a new shape is named by its kind and the next number, in the page language', () => {
   assert.equal(nextDrawMarkName('area', []), 'Area 1');
   const board = [
@@ -597,4 +612,53 @@ test('a new shape is named by its kind and the next number, in the page language
     ),
     'Fläche 3',
   );
+});
+
+test("a row carries its shape's GeoJSON, so Copy needs no run place", () => {
+  const ring = [
+    [11.2, 43.7],
+    [11.3, 43.7],
+    [11.3, 43.8],
+    [11.2, 43.8],
+    [11.2, 43.7],
+  ];
+  const [area, line, pin, seam] = presentDrawMarks([
+    { id: 'a', type: 'area', manual: true, ring },
+    {
+      id: 'l',
+      type: 'route',
+      manual: true,
+      path: [
+        [11.2, 43.7],
+        [11.3, 43.8],
+      ],
+    },
+    { id: 'p', type: 'pin', manual: true, anchor: { lat: 43.7, lon: 11.2 } },
+    {
+      id: 's',
+      type: 'area',
+      manual: true,
+      ring: [
+        [179.9, 0],
+        [-179.9, 0],
+        [-179.9, 0.1],
+        [179.9, 0.1],
+        [179.9, 0],
+      ],
+    },
+  ]);
+  assert.deepEqual(area.geometry, { type: 'Polygon', coordinates: [ring] });
+  assert.equal(area.crossesDateLine, false);
+  assert.deepEqual(line.geometry, {
+    type: 'LineString',
+    coordinates: [
+      [11.2, 43.7],
+      [11.3, 43.8],
+    ],
+  });
+  assert.deepEqual(pin.geometry, { type: 'Point', coordinates: [11.2, 43.7] });
+  assert.equal(seam.geometry, null, 'a shape over ±180° has none');
+  assert.equal(seam.crossesDateLine, true);
+  // Frozen, so the display store does not make every point reactive.
+  assert.equal(Object.isFrozen(area.geometry), true);
 });
