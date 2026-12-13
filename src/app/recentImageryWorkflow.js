@@ -162,9 +162,11 @@ export function installRecentImageryWorkflow({
       satellite: 'any',
     };
     const { alpha, clouds, byKind, ...viewParams } = view;
-    applyParams({ ...settings, ...viewParams });
+    // A first open, or a run saved before kinds existed, starts optical on
+    // the default look: nothing carries over from the layer's last run.
+    applyParams({ kind: 'optical', show: '', ...settings, ...viewParams });
     // The other kinds come back once the kind on screen is set.
-    if (byKind) layer.restoreKindStashes?.(byKind);
+    layer.restoreKindStashes?.(byKind ?? {});
     if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
     // Show clouds is the run's own: a first open starts with them hidden.
     layer.setShowClouds?.(clouds === true);

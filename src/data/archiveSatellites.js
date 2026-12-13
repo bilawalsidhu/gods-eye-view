@@ -111,3 +111,19 @@ export function archiveSatellite(platform) {
 export function archiveSatelliteByNorad(norad) {
   return BY_NORAD.get(Number(norad)) ?? null;
 }
+
+/** The families whose days Recent Imagery has a product for. */
+const IMAGE_FAMILIES = Object.freeze(['s2', 'landsat', 'viirs']);
+
+/**
+ * The archive satellite with this NORAD number when Recent Imagery can show
+ * its days (a family with a product), or null.
+ * @param {unknown} norad
+ * @returns {string | null}
+ */
+export function imageSatelliteByNorad(norad) {
+  const id = archiveSatelliteByNorad(norad);
+  return id && IMAGE_FAMILIES.includes(ARCHIVE_SATELLITES[id].family)
+    ? id
+    : null;
+}

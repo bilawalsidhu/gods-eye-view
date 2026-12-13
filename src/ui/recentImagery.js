@@ -581,9 +581,14 @@ export function createRecentImageryPanel({
     // list says how.
     const draw = !candidates.length && !snapshot.box && !snapshot.toolActive;
     const failed = Boolean(snapshot.box && snapshot.error);
+    // Core's sources are optical's; another kind searches its own products.
+    const optical = (snapshot.kind ?? 'optical') === 'optical';
     // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
     const narrow =
-      snapshot.box && snapshot.sources.s2 && !snapshot.tenMetreAllowed
+      optical &&
+      snapshot.box &&
+      snapshot.sources.s2 &&
+      !snapshot.tenMetreAllowed
         ? t('Narrow the box to 200 km for 10 m')
         : '';
     return {
@@ -616,7 +621,8 @@ export function createRecentImageryPanel({
             ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
-              : !snapshot.sources.s2 &&
+              : optical &&
+                  !snapshot.sources.s2 &&
                   !snapshot.sources.hls &&
                   !snapshot.sources.viirs
                 ? t('Sources off')

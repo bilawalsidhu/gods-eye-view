@@ -285,8 +285,34 @@ export function createRecentImageryLayer({
     s2Supported && Boolean(_box) && tenMetreAllowed(_box);
   const optical = () => _kind === 'optical';
   const s2Eligible = () => optical() && _sources.s2 && tenMetreBox();
-  /** Whether the NASA catalogs are asked: always, for a registered kind. */
-  const nasaWanted = () => !optical() || _sources.hls || _sources.viirs;
+  /** Optical products an app registered (searched next to Core's own). */
+  const registeredOptical = () =>
+    productKeys('optical').filter((key) => !isBuiltInProduct(key));
+  /**
+   * Whether the NASA catalogs are asked: always for a registered kind, and
+   * for optical when an app registered optical products of its own.
+   */
+  const nasaWanted = () =>
+    !optical() ||
+    _sources.hls ||
+    _sources.viirs ||
+    registeredOptical().length > 0;
+  /**
+   * The products a search asks for: a registered kind's own; for optical,
+   * Core's as the sources say plus any registered optical ones; undefined
+   * leaves Core's optical defaults to the catalog.
+   */
+  const searchProducts = () => {
+    if (!optical()) return productKeys(_kind);
+    const extra = registeredOptical();
+    if (!extra.length) return undefined;
+    return [
+      'S2',
+      ...(_sources.hls ? ['S30', 'L30'] : []),
+      ...(_sources.viirs ? ['VIIRS'] : []),
+      ...extra,
+    ];
+  };
   const kindList = () => {
     const ids = kindIds();
     if (ids.length < 2) return [];
@@ -1395,6 +1421,8 @@ export function createRecentImageryLayer({
         signal: abort.signal,
         s2: product === 'S2',
         nasa: product !== 'S2',
+        // Its own catalog only: another's answer cannot rule the day out.
+        products: [product],
       });
     } catch {
       // A failed search keeps the pin, as an unanswered catalog does.
@@ -1557,7 +1585,7 @@ export function createRecentImageryLayer({
         s2: askedS2,
         nasa: askedNasa,
         // Another kind searches only its own products.
-        ...(!optical() && { products: productKeys(_kind) }),
+        ...(searchProducts() && { products: searchProducts() }),
         onEarly(early) {
           if (abort.signal.aborted) return;
           adopt(early, { final: false, askedS2, askedNasa });
@@ -1745,14 +1773,20 @@ export function createRecentImageryLayer({
     return _catalogError;
   }
 
-  /** Whether every queried catalog failed without leaving a day. VIIRS needs no catalog search. */
+  /**
+   * Whether every catalog the kind on screen queried failed without leaving
+   * a day. VIIRS needs no catalog search.
+   */
   function catalogsFailed(errors) {
     const failed = (product) =>
       errors.some((e) => e.product === product) &&
       !_candidates.some((c) => c.product === product);
     const groups = [];
     if (s2Eligible()) groups.push(failed('S2'));
-    if (_sources.hls) groups.push(failed('S30') && failed('L30'));
+    if (optical() && _sources.hls) groups.push(failed('S30') && failed('L30'));
+    const registered = optical() ? registeredOptical() : productKeys(_kind);
+    for (const key of registered)
+      if (PRODUCTS[key]?.cmrCollection) groups.push(failed(key));
     return groups.length > 0 && groups.every(Boolean);
   }
 
@@ -2167,10 +2201,13 @@ export function createRecentImageryLayer({
     clearDayIn(answer, view) {
       if (!answer) return null;
       const tenMetreView = tenMetreAllowed(view);
+      // Optical's own satellite filter, kept aside while another kind shows.
+      const kept = optical() ? _satellite : _byKind.optical?.satellite;
+      const satellite = kept && kept !== 'any' ? kept : null;
       const days = hlsDaysOver(answer, view).filter(
         (c) =>
           withinMaxCloud(c, _maxCloud) &&
-          satelliteOn(c) &&
+          (satellite === null || Boolean(c.satellites?.includes(satellite))) &&
           (!PRODUCTS[c.product].cog || tenMetreView),
       );
       const rules = rankRules(tenMetreView);
@@ -2188,7 +2225,7 @@ export function createRecentImageryLayer({
       const cut = answer.s2Cutoff;
       const tenMetreUnread =
         tenMetreView &&
-        (_satellite === null || _satellite.startsWith('S2')) &&
+        (satellite === null || satellite.startsWith('S2')) &&
         resolutionM > 10 &&
         cut &&
         (rules.tenMetre === 'prefer' ||
@@ -2554,6 +2591,12 @@ export function createRecentImageryLayer({
       _assigned.b = null;
       _previewKey = null;
       _split = DEFAULT_SPLIT;
+      // The kinds off screen lose their pins too: their days were this box's.
+      for (const view of Object.values(_byKind)) {
+        view.a = null;
+        view.b = null;
+        view.split = Math.round(DEFAULT_SPLIT * 100);
+      }
       _swapped = false;
       if (_alpha !== 1) {
         _alpha = 1;
@@ -2712,7 +2755,9 @@ export function createRecentImageryLayer({
         toolActive: _toolActive,
         error:
           guidance() ||
-          (!_searching && !_sources.viirs && catalogsFailed(_catalogErrors)
+          (!_searching &&
+          !(optical() && _sources.viirs) &&
+          catalogsFailed(_catalogErrors)
             ? msg('Imagery catalog unavailable')
             : null),
         notice: _notice,

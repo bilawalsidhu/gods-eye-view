@@ -675,3 +675,52 @@ test('imagery moved to another box while a buffered run is live lets that run an
     north: 45.2,
   });
 });
+
+// What the shared layer holds after an earlier run left it on another kind.
+const LEFT_OVER = {
+  optical: {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 2,
+    split: 50,
+    satellite: 'L9',
+    show: '',
+  },
+};
+
+test('a fresh run starts optical, on the default preset, with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  // What the shared layer holds after an earlier run left it on another kind.
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
+
+test('a run saved before kinds existed reopens optical with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  // The record as an older build saved it: no kind, show or byKind.
+  runs.saveViewState(run.runId, {
+    a: 'S30:2026-12-01',
+    b: null,
+    mode: 0,
+    split: 50,
+    satellite: 'any',
+    alpha: 1,
+    clouds: false,
+  });
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
