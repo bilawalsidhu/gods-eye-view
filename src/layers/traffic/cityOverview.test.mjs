@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTrafficLayer } from './index.js';
+import { createTrafficLayer, createTrafficSource } from './index.js';
 import {
   ACTIVATION_ALTITUDE,
   CITY_OVERVIEW_DEBOUNCE_MS,
@@ -62,6 +62,7 @@ function makeSegment(
 function setupCityHarness(
   t,
   {
+    createAdapter,
     height = 20_000,
     lat = 30.267,
     lon = -97.744,
@@ -232,7 +233,7 @@ function setupCityHarness(
   };
 
   const layer = createTrafficLayer({
-    source,
+    source: createAdapter?.() ?? source,
     services: {
       credits: { registerDynamicCredit() {} },
       render: {
@@ -317,7 +318,8 @@ test('city overview altitude band spans strictly >8960 m to 50400 m', () => {
   assert.equal(isCityOverviewAltitude(NaN), false);
 });
 
-test('planCityOverviewRequest bounds to 1–4 coarse tiles and min z8 across tiers, altitudes, and extreme views', () => {
+test('planCityOverviewRequest bounds to 1–4 coarse tiles and service zooms across tiers, altitudes, and extreme views', () => {
+  assert.equal(CITY_OVERVIEW_MIN_ZOOM, 9);
   const cases = [
     { alt: 9_200, lat: 37.77, lon: -122.42, span: 0.4 },
     { alt: 17_500, lat: 40.71, lon: -74.0, span: 1.5 },
@@ -368,7 +370,7 @@ test('planCityOverviewRequest bounds to 1–4 coarse tiles and min z8 across tie
 });
 
 test('a city tile corner preserves the 46 km footprint and selects the largest intersections', () => {
-  const corner = tileToBBox(8, 58, 105);
+  const corner = tileToBBox(9, 116, 210);
   for (const offset of [0, 0.01]) {
     const center = {
       lat: corner.north + offset,
@@ -389,8 +391,8 @@ test('a city tile corner preserves the 46 km footprint and selects the largest i
       );
       assert.equal(plan.tiles.length, maxTiles);
       if (offset && maxTiles <= 2) {
-        assert.deepEqual(plan.tiles[0], { z: 8, x: 58, y: 104 });
-        if (maxTiles === 2) assert.equal(plan.tiles[1].x, 58);
+        assert.deepEqual(plan.tiles[0], { z: 9, x: 116, y: 209 });
+        if (maxTiles === 2) assert.equal(plan.tiles[1].x, 116);
       }
     }
   }
@@ -1266,7 +1268,7 @@ async function emptyDistrictRoads() {
   return { ok: true, json: async () => ({ roads: [] }) };
 }
 
-async function settleDistrict(h) {
+async function settleTraffic(h) {
   await h.flush();
   for (let i = 0; i < 20 && h.layer.getStats().loading; i++) await h.flush();
   assert.equal(h.layer.getStats().loading, false);
@@ -1285,13 +1287,13 @@ test('parked District ages from the oldest tile and rechecks identical coverage 
   });
   h.layer.setAutoManaged(true);
   h.layer.enable(h.viewer);
-  await settleDistrict(h);
+  await settleTraffic(h);
   const live = h.layer.getStats();
   assert.equal(live.stale, false);
   await h.flush(29_999);
   h.setView({ nextHeight: 5200 });
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.layer.getStats().stale, false);
   assert.equal(h.counts.flowDetail, 1);
   await h.flush(1);
@@ -1314,7 +1316,7 @@ test('parked District ages from the oldest tile and rechecks identical coverage 
   await h.flush();
   assert.equal(h.counts.flowDetail, 2);
   pending.resolve({ segments: [], oldestTileAt: Date.now() });
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.layer.getStats().stale, false);
   assert.equal(h.counts.status, 1);
   assert.equal(h.counts.cityFlow, 0);
@@ -1329,7 +1331,7 @@ test('manual District ages missing timestamps and keeps stale responses on a bou
     fetchFlowDetail: async () => ({ segments: [], stale }),
   });
   h.layer.enable(h.viewer);
-  await settleDistrict(h);
+  await settleTraffic(h);
   await h.flush(120_000);
   assert.equal(h.layer.getStats().stale, true);
   assert.equal(h.layer.getStats().oldestTileAt, null);
@@ -1338,11 +1340,11 @@ test('manual District ages missing timestamps and keeps stale responses on a bou
   assert.equal(h.counts.flowDetail, 1);
   stale = true;
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.counts.flowDetail, 2);
   assert.equal(h.layer.getStats().stale, true);
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.counts.flowDetail, 2);
   h.layer.disable(h.viewer);
   await h.flush(360_000);
@@ -1365,23 +1367,23 @@ test('a denied District recheck spends no further requests while parked or on re
     },
   });
   h.layer.enable(h.viewer);
-  await settleDistrict(h);
+  await settleTraffic(h);
   await h.flush(120_000);
   allowed = false;
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.counts.flowDetail, 2);
   assert.ok(h.layer.getStats().error);
   await h.flush(1500);
   await h.flush(1000);
   assert.equal(h.counts.flowDetail, 2);
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.counts.flowDetail, 2);
   allowed = true;
   h.setView({ nextLon: -97.9 });
   h.camera.emit('moveEnd');
-  await settleDistrict(h);
+  await settleTraffic(h);
   assert.equal(h.layer.getStats().error, null);
   assert.equal(h.counts.flowDetail, 3);
 });
@@ -1393,7 +1395,7 @@ test('an empty District snapshot cannot age a later City view', async (t) => {
   });
   h.layer.setAutoManaged(true);
   h.layer.enable(h.viewer);
-  await settleDistrict(h);
+  await settleTraffic(h);
   await h.flush(119_999);
   h.setView({ nextHeight: 20_000 });
   h.camera.emit('moveEnd');
@@ -1417,15 +1419,219 @@ for (const status of ['keyless', 'unreachable']) {
       requestRoads: emptyDistrictRoads,
     });
     h.layer.enable(h.viewer);
-    await settleDistrict(h);
+    await settleTraffic(h);
     await h.flush(240_000);
     h.camera.emit('moveEnd');
-    await settleDistrict(h);
+    await settleTraffic(h);
     assert.equal(h.layer.getStats().mode, 'sim');
     assert.equal(h.layer.getStats().stale, false);
     assert.equal(h.counts.status, 1);
     assert.equal(h.counts.requestRoads, 1);
     assert.equal(h.counts.flowDetail, 0);
     assert.equal(h.counts.flowForBounds, 0);
+  });
+}
+
+function flowTileResponse(age, stale = false) {
+  return new Response(new Uint8Array(), {
+    headers: {
+      [`x-${DIRECT_FLOW_MODE}-fetched-at`]: String(Date.now() - age),
+      [`x-${DIRECT_FLOW_MODE}-cache`]: stale ? 'STALE-ERROR' : 'HIT',
+    },
+  });
+}
+
+function setupDirectFlow(t, height, respond) {
+  const calls = { status: 0, tile: 0 };
+  function createAdapter() {
+    const adapter = createTrafficSource({
+      roadModes: [DIRECT_FLOW_MODE],
+      fetchImpl: async (url, { signal }) => {
+        signal.throwIfAborted();
+        const kind = url.endsWith('/status') ? 'status' : 'tile';
+        calls[kind]++;
+        return (
+          respond(kind) ??
+          (kind === 'status'
+            ? Response.json({ hasKey: true })
+            : new Response(new Uint8Array()))
+        );
+      },
+    });
+    return { ...adapter, fetchCityFlow: adapter.fetchFlowDetail };
+  }
+  const h = setupCityHarness(t, { height, createAdapter });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  return { ...h, calls };
+}
+
+for (const [view, height] of [
+  ['District', 5000],
+  ['City', 20_000],
+]) {
+  test(`${view} revalidates decoded tiles on the first arrival after upstream expiry`, async (t) => {
+    let age = 90_000;
+    let stale = false;
+    const h = setupDirectFlow(t, height, (kind) => {
+      if (kind === 'tile') return flowTileResponse(age, stale);
+    });
+    await settleTraffic(h);
+    const batch = h.calls.tile;
+    assert.ok(batch > 0);
+    const arrive = async () => {
+      h.camera.emit('moveEnd');
+      await settleTraffic(h);
+    };
+    assert.equal(h.layer.getStats().oldestTileAt, Date.now() - age);
+    await h.flush(29_999);
+    await arrive();
+    assert.equal(h.layer.getStats().stale, false);
+    assert.equal(h.calls.tile, batch);
+    await h.flush(1001);
+    assert.equal(h.layer.getStats().stale, true);
+    assert.equal(h.calls.tile, batch, 'parked expiry is passive');
+    age = 0;
+    await arrive();
+    assert.equal(h.calls.tile, 2 * batch);
+    assert.equal(h.layer.getStats().stale, false);
+    assert.equal(h.layer.getStats().oldestTileAt, Date.now());
+    await h.flush(90_000);
+    await arrive();
+    assert.equal(h.calls.tile, 2 * batch);
+    await h.flush(30_000);
+    for (const explicit of [true, false]) {
+      stale = explicit;
+      age = explicit ? 0 : 130_000;
+      const before = h.calls.tile;
+      await arrive();
+      assert.equal(h.calls.tile, before + batch);
+      assert.equal(h.layer.getStats().stale, true);
+      await h.flush(29_999);
+      await arrive();
+      assert.equal(
+        h.calls.tile,
+        before + batch,
+        'stale response holds briefly',
+      );
+      await h.flush(1);
+    }
+    age = 0;
+    await arrive();
+    assert.equal(h.layer.getStats().stale, false);
+    assert.equal(h.calls.status, 1);
+  });
+
+  for (const endpoint of ['status', 'tile']) {
+    for (const [status, code] of [
+      [403, null],
+      [429, 'RATE_LIMITED'],
+      [503, 'USAGE_LIMIT_REACHED'],
+    ]) {
+      test(`${view} holds initial ${endpoint} ${code ?? status} across parked time and repeat arrivals`, async (t) => {
+        let refused = true;
+        const h = setupDirectFlow(t, height, (kind) => {
+          if (kind === endpoint && refused)
+            return Response.json({ code }, { status });
+        });
+        await settleTraffic(h);
+        assert.ok(h.layer.getStats().error);
+        assert.equal(h.calls.status, 1);
+        if (endpoint === 'status') assert.equal(h.calls.tile, 0);
+        else assert.ok(h.calls.tile > 0);
+        const initial = { ...h.calls };
+        for (let i = 0; i < 20; i++) await h.flush(1000);
+        assert.deepEqual(h.calls, initial);
+        for (let i = 0; i < 3; i++) {
+          h.camera.emit('moveEnd');
+          await settleTraffic(h);
+          await h.flush(5000);
+        }
+        assert.deepEqual(h.calls, initial);
+        refused = false;
+        h.setView({ nextLon: -90 });
+        h.camera.emit('moveEnd');
+        await settleTraffic(h);
+        assert.ok(h.calls.tile > initial.tile);
+        assert.equal(h.layer.getStats().error, null);
+      });
+    }
+
+    test(`${view} recovers from a transient ${endpoint} failure while parked`, async (t) => {
+      let unavailable = true;
+      const h = setupDirectFlow(t, height, (kind) => {
+        if (kind === endpoint && unavailable)
+          return Response.json(
+            { error: 'service temporarily unavailable' },
+            { status: 503 },
+          );
+      });
+      await settleTraffic(h);
+      assert.ok(h.layer.getStats().error);
+      const initial = h.calls[endpoint];
+      unavailable = false;
+      await h.flush(1499);
+      assert.equal(h.calls[endpoint], initial);
+      for (let i = 0; i < 6; i++) await h.flush(1000);
+      await settleTraffic(h);
+      assert.equal(h.calls[endpoint], initial * 2);
+      assert.equal(h.layer.getStats().error, null);
+      const recovered = { ...h.calls };
+      await h.flush(60_000);
+      assert.deepEqual(h.calls, recovered);
+    });
+  }
+}
+
+test('a mixed-age view revalidates only the expired tile', async (t) => {
+  let first = true;
+  const h = setupDirectFlow(t, 5000, (kind) => {
+    if (kind !== 'tile') return;
+    const age = first ? 90_000 : 0;
+    first = false;
+    return flowTileResponse(age);
+  });
+  await settleTraffic(h);
+  const batch = h.calls.tile;
+  assert.ok(batch > 1);
+  await h.flush(31_000);
+  h.camera.emit('moveEnd');
+  await settleTraffic(h);
+  assert.equal(h.calls.tile, batch + 1);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.layer.getStats().oldestTileAt, Date.now() - 31_000);
+});
+
+for (const endpoint of ['status', 'tile']) {
+  test(`disabling aborts pending ${endpoint} error reads and allows a clean restart`, async (t) => {
+    let cancelled = 0;
+    let blocked = true;
+    const h = setupDirectFlow(t, 5000, (kind) => {
+      if (kind === endpoint && blocked)
+        return new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled++;
+            },
+          }),
+          {
+            status: 403,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+    });
+    for (let i = 0; i < 4; i++) await h.flush();
+    const started = h.calls[endpoint];
+    assert.ok(started > 0);
+    assert.equal(h.layer.getStats().loading, true);
+    h.layer.disable(h.viewer);
+    await h.flush(20_000);
+    assert.equal(cancelled, started);
+    assert.equal(h.calls[endpoint], started);
+    blocked = false;
+    h.layer.enable(h.viewer);
+    await settleTraffic(h);
+    assert.equal(h.layer.getStats().error, null);
+    assert.ok(h.calls[endpoint] > started);
   });
 }

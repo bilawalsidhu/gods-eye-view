@@ -10,7 +10,6 @@ import {
 } from '../../data/trafficPresetStyle.js';
 import {
   TRAFFIC_TIMING_ENABLED,
-  CITY_OVERVIEW_FRESH_MS,
   VEHICLE_SCALE_BY_DISTANCE,
   VEHICLE_TRUE_SIZE_M,
 } from './policy.js';
@@ -82,12 +81,9 @@ function vehicleDistanceScale(camPos, pos) {
 }
 
 /** Age the parked snapshot once on read, including the analyst record cache. */
-function expireDetailFlow(state) {
-  if (
-    state._detailFlow &&
-    !state._flowStale &&
-    Date.now() >= state._detailFlow.expiresAt
-  ) {
+function expireFlow(state) {
+  const timing = state._cityActive ? state._cityFlow : state._detailFlow;
+  if (timing && !state._flowStale && Date.now() >= timing.expiresAt) {
     state._flowStale = true;
     state._flowRevision++;
   }
@@ -592,7 +588,7 @@ export function createControls({ state: layerState, parts, source }) {
 
     /** The drawn road segments as plain records (records.js). */
     getAnalystRecords(maxCount = Infinity) {
-      expireDetailFlow(layerState);
+      expireFlow(layerState);
       return trafficAnalystRecords(layerState, maxCount);
     },
 
@@ -620,11 +616,8 @@ export function createControls({ state: layerState, parts, source }) {
               ),
             )
           : 0;
-      expireDetailFlow(layerState);
-      const stale =
-        layerState._flowStale ||
-        (layerState._cityActive &&
-          Date.now() - layerState._lastUpdate >= CITY_OVERVIEW_FRESH_MS);
+      expireFlow(layerState);
+      const stale = layerState._flowStale;
       const canSimulate = roadModesSimulate(layerState._roadModes);
       const feed = parts.model.trafficFeedPresentation({
         liveMode: layerState._liveMode,

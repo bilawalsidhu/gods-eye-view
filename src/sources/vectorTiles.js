@@ -192,6 +192,8 @@ export function createVectorTileSource({
   maxTiles = 16,
   concurrency = 4,
   ttlMs = Infinity,
+  // Optional absolute deadline in ms for the selected tile in the local cache.
+  tileExpiresAt = null,
   maxEntries = 64,
   maxCacheBytes = 24 * 1024 * 1024,
   maxResponseBytes = 4 * 1024 * 1024,
@@ -464,7 +466,7 @@ export function createVectorTileSource({
     const key = `${meta.template}:${tile.z}/${tile.x}/${tile.y}`;
     const sharedKey = `${sharedDecoderKey(decode)}:${key}`;
     const hit = cache.get(key);
-    if (hit && now() - hit.at < ttlMs) {
+    if (hit && now() < hit.expiresAt) {
       cache.delete(key);
       cache.set(key, hit);
       return hit.value;
@@ -553,7 +555,12 @@ export function createVectorTileSource({
         if (epoch === generation && entryLimit > 0 && size <= byteLimit) {
           if (cache.has(key)) cacheBytes -= cache.get(key).size;
           cache.delete(key);
-          cache.set(key, { at: now(), value, size });
+          const deadline = now() + ttlMs;
+          const upstream = tileExpiresAt?.(value);
+          const expiresAt = Number.isFinite(upstream)
+            ? Math.min(deadline, upstream)
+            : deadline;
+          cache.set(key, { expiresAt, value, size });
           cacheBytes += size;
           trimCache();
         }

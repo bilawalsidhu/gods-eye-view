@@ -282,12 +282,6 @@ export function createViewport({ state: layerState, parts }) {
               layerState._lastViewCenter.lat,
               layerState._lastViewCenter.lon,
             ) < MIN_CENTER_SHIFT_KM;
-        if (
-          sameCoverage &&
-          layerState._roadRetryStopped &&
-          layerState._flowError
-        )
-          return;
         // Only a real arrival may refresh the same District snapshot. Debounce,
         // startup kicks and retries should reuse the current flow.
         const detail = layerState._detailFlow;

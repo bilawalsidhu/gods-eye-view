@@ -8,7 +8,7 @@ import {
   ROAD_SOURCE_LABELS,
 } from './roadModes.js';
 import { phaseTiming } from '../../sources/phaseTiming.js';
-import { createFlowTileSource } from './flowSource.js';
+import { createFlowTileSource, flowFailureCode } from './flowSource.js';
 import { tileToBBox, tilesForBounds } from '../../data/tomtomTiles.js';
 import { clipTileLine } from '../../sources/openFreeMap.js';
 import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
@@ -298,12 +298,16 @@ export function createTrafficSource({
     async getStatus({ signal } = {}) {
       const start = performance.now();
       const timeout = AbortSignal.timeout(8000);
+      const requestSignal = signal
+        ? AbortSignal.any([signal, timeout])
+        : timeout;
       const response = await fetchImpl('/api/tomtom/status', {
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: requestSignal,
       });
       if (!response.ok)
         throw Object.assign(new Error('TomTom status unavailable'), {
           status: Number.isFinite(response.status) ? response.status : null,
+          code: await flowFailureCode(response, requestSignal),
         });
       const status = await response.json();
       signal?.throwIfAborted();

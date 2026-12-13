@@ -751,6 +751,7 @@ export function createRendering({ state: layerState, parts }) {
       layerState._citySet.show = false;
     }
     layerState._cityActive = false;
+    layerState._cityFlow = null;
     layerState._citySegments = null;
     layerState._cityLastTileKey = null;
     layerState._cityLineCount = 0;

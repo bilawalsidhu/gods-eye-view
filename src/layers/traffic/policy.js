@@ -30,7 +30,7 @@ export const CITY_OVERVIEW_MAX_ALTITUDE = Math.round(
 );
 
 /** @const {number} Lowest coarse tile zoom supported by the flow tile proxy. */
-export const CITY_OVERVIEW_MIN_ZOOM = 8;
+export const CITY_OVERVIEW_MIN_ZOOM = 9;
 
 /** @const {number} Highest coarse tile zoom used for city-scale overview lines. */
 export const CITY_OVERVIEW_MAX_ZOOM = 10;

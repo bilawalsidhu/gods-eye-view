@@ -1,4 +1,5 @@
 import { isDrivableFlowSegment } from './roadModes.js';
+import { readResponseJsonCapped } from '../../sources/httpBody.js';
 import { createVectorTileSource } from '../../sources/vectorTiles.js';
 import { clipTileLine } from '../../sources/openFreeMap.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
@@ -6,31 +7,48 @@ import { decodeFlowTile } from './flowDecode.js';
 
 /** The decoded flow tile cache and District reports use the same lifetime. */
 export const FLOW_TILE_FRESH_MS = 120_000;
+const STALE_RECHECK_MS = 30_000;
+
+/** Keep stale replies visible during a short hold. Only a later request rechecks them. */
+export function flowFreshness(
+  oldestTileAt,
+  stale,
+  lifetime = FLOW_TILE_FRESH_MS,
+) {
+  const now = Date.now();
+  const oldest = Number.isFinite(oldestTileAt)
+    ? Math.min(now, oldestTileAt)
+    : now;
+  const expiresAt = oldest + lifetime;
+  const expired = stale === true || expiresAt <= now;
+  return {
+    stale: expired,
+    expiresAt,
+    refreshAt: expired ? now + STALE_RECHECK_MS : expiresAt,
+  };
+}
 
 const FLOW_TILE_PATH = (z, x, y) => `/api/tomtom/flow/${z}/${x}/${y}.pbf`;
 
 /**
- * Whether the proxy answered a tile from its cache past the refresh window
- * (STALE-BUDGET once the daily budget is spent, STALE-ERROR when TomTom
- * fails), and when the proxy fetched it.
- */
-/**
- * The machine-readable reason a failed tile carries: `code` (hosted usage,
+ * The machine-readable reason for a status or tile failure: `code` (hosted usage,
  * e.g. USAGE_LIMIT_REACHED or RATE_LIMITED) or the local proxy's `error`
  * (`no_key`, `budget`). Only short identifiers are kept; prose is ignored.
  */
-async function failureCode(response) {
-  if (!/json/i.test(response.headers?.get?.('content-type') || '')) return null;
+export async function flowFailureCode(response, signal) {
   try {
-    const text = await response.text();
-    if (text.length > 4096) return null;
-    const body = JSON.parse(text);
+    if (!/json/i.test(response.headers?.get?.('content-type') || ''))
+      return null;
+    const body = await readResponseJsonCapped(response, 4096, signal);
     const code = body?.code ?? body?.error;
     return typeof code === 'string' && /^[A-Za-z_]{1,40}$/.test(code)
       ? code
       : null;
   } catch {
+    signal?.throwIfAborted();
     return null;
+  } finally {
+    void response.body?.cancel().catch(() => {});
   }
 }
 
@@ -39,7 +57,7 @@ function tileFreshness(response) {
   const fetchedAt = Number(response.headers?.get?.('x-tomtom-fetched-at'));
   return {
     stale: status.startsWith('STALE'),
-    fetchedAt: fetchedAt > 0 ? fetchedAt : null,
+    fetchedAt: Number.isFinite(fetchedAt) && fetchedAt > 0 ? fetchedAt : null,
   };
 }
 
@@ -78,14 +96,16 @@ export function createFlowTileSource({
       const segments = decodeFlowTile(bytes, z, x, y, { strict: true })
         .filter(isDrivableFlowSegment)
         .flatMap((segment) => clipFlowSegment(segment, tileToBBox(z, x, y)));
-      if (mark) freshness.set(segments, mark);
+      if (mark) {
+        mark.refreshAt = flowFreshness(mark.fetchedAt, mark.stale).refreshAt;
+        freshness.set(segments, mark);
+      }
       return segments;
     },
     fetchImpl: async (url, init) => {
       const response = await fetchImpl(url, init);
       if (!response.ok) {
-        const code = await failureCode(response);
-        await response.body?.cancel().catch(() => {});
+        const code = await flowFailureCode(response, init.signal);
         throw Object.assign(
           // Classified for display by deriveTrafficFlowError.
           new Error(`TomTom flow unavailable (HTTP ${response.status})`),
@@ -110,6 +130,7 @@ export function createFlowTileSource({
       return response;
     },
     ttlMs: FLOW_TILE_FRESH_MS,
+    tileExpiresAt: (value) => freshness.get(value)?.refreshAt,
     maxTiles: 16,
   });
   let partial = false;
@@ -133,7 +154,9 @@ export function createFlowTileSource({
       : result.tiles
           .flat()
           .flatMap((segment) => clipFlowSegment(segment, bounds));
-    const marks = result.tiles.map((tile) => freshness.get(tile) || {});
+    const marks = result.tiles
+      .map((tile) => freshness.get(tile))
+      .filter(Boolean);
     const times = marks
       .map((mark) => mark.fetchedAt)
       .filter((at) => Number.isFinite(at));
@@ -142,6 +165,10 @@ export function createFlowTileSource({
       partial: result.partial === true,
       stale: marks.some((mark) => mark.stale === true),
       oldestTileAt: times.length ? Math.min(...times) : null,
+      // Reusing a decoded tile must not restart its cooldown on a new view.
+      refreshAt: marks.length
+        ? Math.min(...marks.map((mark) => mark.refreshAt))
+        : null,
     };
   }
   return {

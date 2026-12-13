@@ -578,3 +578,31 @@ test('tightening the cache trims now and after an in-flight decode without cance
   assert.equal(source.getStats().cacheEntries, 2);
   assert.equal(source.getStats().tilesFetched, 5);
 });
+
+test('local cache expiry honors an earlier source deadline and falls back to the configured TTL', async () => {
+  let time = 0;
+  const deadlines = [30, undefined, Infinity, 10_000];
+  const source = createVectorTileSource({
+    ...options,
+    template: meta.tiles[0],
+    now: () => time,
+    ttlMs: 120,
+    fetchImpl: async () => new Response(new Uint8Array([1])),
+    decode: () => ({ deadline: deadlines.shift() }),
+    tileExpiresAt: (tile) => tile.deadline,
+  });
+  for (const [at, expected] of [
+    [0, 1],
+    [29, 1],
+    [30, 2],
+    [149, 2],
+    [150, 3],
+    [270, 4],
+    [390, 5],
+  ]) {
+    time = at;
+    await source.fetchBounds(box, { zoom: 12 });
+    assert.equal(source.getStats().tilesFetched, expected);
+    assert.equal(source.getStats().cacheEntries, 1);
+  }
+});

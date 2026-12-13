@@ -283,6 +283,16 @@ export function createIngestion({
    */
 
   async function loadRoadsForBounds(bounds, altitude, trace = null) {
+    const clamped = parts.viewport.clampBounds(bounds);
+    // Cache key: fixed-precision bounding-box string for deterministic lookups
+    const cacheKey =
+      clamped.coverage?.key ||
+      `${clamped.south.toFixed(4)},${clamped.west.toFixed(4)},${clamped.north.toFixed(4)},${clamped.east.toFixed(4)}`;
+    const retryKey = `${layerState._roadMode || 'auto'}:${cacheKey}`;
+    // A refused first load has no published bounds to compare on arrival.
+    if (layerState._roadRetryStopped && retryKey === layerState._retryBoundsKey)
+      return;
+
     // Increment generation to invalidate any in-flight responses from prior calls
     const generation = ++layerState._loadGeneration;
     cancelActiveFetch();
@@ -292,7 +302,6 @@ export function createIngestion({
     layerState._flowPending = 0;
     layerState._activeFetchAbort = new AbortController();
     const requestSignal = layerState._activeFetchAbort.signal;
-    const clamped = parts.viewport.clampBounds(bounds);
     // This single local estimate is only for visibility selection. Every road
     // still needs measured height stations before any dots can be admitted.
     // Zero-height provisional roads misproject badly in elevated cities.
@@ -325,11 +334,6 @@ export function createIngestion({
               layerState._roadModes,
             )
           : null;
-    // Cache key: fixed-precision bounding-box string for deterministic lookups
-    const cacheKey =
-      clamped.coverage?.key ||
-      `${clamped.south.toFixed(4)},${clamped.west.toFixed(4)},${clamped.north.toFixed(4)},${clamped.east.toFixed(4)}`;
-    const retryKey = `${layerState._roadMode || 'auto'}:${cacheKey}`;
     const retainSnapshot = (data, roads) =>
       data?.roadMode === 'osm' &&
       !layerState._roadPartial &&
@@ -648,7 +652,8 @@ export function createIngestion({
             )
           ];
       retryable = retryable && !isUnavailableCapability(e);
-      layerState._roadRetryStopped = !retryable;
+      if (generation === layerState._loadGeneration)
+        layerState._roadRetryStopped = !retryable;
       if (generation === layerState._loadGeneration && !renderedSomething)
         layerState._roadError =
           e instanceof RoadRequestError

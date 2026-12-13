@@ -1,4 +1,4 @@
-import { FLOW_TILE_FRESH_MS } from './flowSource.js';
+import { flowFreshness } from './flowSource.js';
 import { roadIdentity } from './retention.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import {
@@ -129,7 +129,7 @@ export function planCityOverviewRequest({
     ),
   );
   const preferredZoom =
-    altitude <= 18_000 ? 10 : altitude <= 32_000 ? 9 : CITY_OVERVIEW_MIN_ZOOM;
+    altitude <= 18_000 ? CITY_OVERVIEW_MAX_ZOOM : CITY_OVERVIEW_MIN_ZOOM;
   let zoom = Math.max(
     CITY_OVERVIEW_MIN_ZOOM,
     Math.min(
@@ -163,22 +163,20 @@ export function planCityOverviewRequest({
   return { bounds, zoom, tiles, tileKey, center: { lat, lon } };
 }
 
-function recordDetailFreshness(state, detail) {
-  const now = Date.now();
-  const oldest = Number.isFinite(detail.oldestTileAt)
+function recordFlowFreshness(state, detail, lifetime) {
+  const oldest = Number.isFinite(detail?.oldestTileAt)
     ? detail.oldestTileAt
     : null;
-  const expiresAt = Math.min(oldest ?? now, now) + FLOW_TILE_FRESH_MS;
+  const timing = flowFreshness(oldest, detail?.stale, lifetime);
+  // A tile reused from a previous view may have less time remaining.
+  if (Number.isFinite(detail?.refreshAt)) {
+    timing.refreshAt = Math.min(timing.refreshAt, detail.refreshAt);
+    if (!timing.stale) timing.expiresAt = timing.refreshAt;
+  }
   state._flowError = null;
   state._flowOldestTileAt = oldest;
-  state._flowStale = detail.stale === true || expiresAt <= now;
-  state._detailFlow = {
-    generation: state._loadGeneration,
-    expiresAt,
-    // An already stale response can still be in the decoded cache. Avoid
-    // recomposing the same roads on every small camera gesture.
-    refreshAt: state._flowStale ? now + FLOW_TILE_FRESH_MS : expiresAt,
-  };
+  state._flowStale = timing.stale;
+  return { generation: state._loadGeneration, ...timing };
 }
 
 export function isNonRetryableFlowError(error) {
@@ -382,17 +380,20 @@ export function createFlow({ state: layerState, services, parts, source }) {
       return layerState._warmFlow;
     layerState._warmFlowGeneration = generation;
     const signal = layerState._activeFetchAbort?.signal;
-    layerState._warmFlow = ensureFlowStatus(signal).then(async () => {
-      if (!layerState._liveMode || generation !== layerState._loadGeneration)
-        return [];
-      const detail =
-        typeof source.fetchFlowDetail === 'function'
-          ? await source.fetchFlowDetail(clamped, { signal })
-          : { segments: await fetchFlowForBounds(clamped, { signal }) };
-      if (generation === layerState._loadGeneration && !signal?.aborted)
-        recordDetailFreshness(layerState, detail);
-      return detail.segments;
-    });
+    layerState._warmFlow = ensureFlowStatus(signal).then(
+      async (statusError) => {
+        if (isNonRetryableFlowError(statusError)) throw statusError;
+        if (!layerState._liveMode || generation !== layerState._loadGeneration)
+          return [];
+        const detail =
+          typeof source.fetchFlowDetail === 'function'
+            ? await source.fetchFlowDetail(clamped, { signal })
+            : { segments: await fetchFlowForBounds(clamped, { signal }) };
+        if (generation === layerState._loadGeneration && !signal?.aborted)
+          layerState._detailFlow = recordFlowFreshness(layerState, detail);
+        return detail.segments;
+      },
+    );
     layerState._warmFlow.catch(() => {});
     return layerState._warmFlow;
   }
@@ -840,12 +841,15 @@ export function createFlow({ state: layerState, services, parts, source }) {
       budget,
     });
     if (!plan) return;
+    const retryKey = `city:${plan.tileKey}`;
+    if (layerState._roadRetryStopped && retryKey === layerState._retryBoundsKey)
+      return;
 
     // Skip redundant fetches when the settled view remains in the same healthy
     // tile set with high overlap.
     if (
       layerState._cityActive &&
-      Date.now() - layerState._lastUpdate < CITY_OVERVIEW_FRESH_MS &&
+      Date.now() < layerState._cityFlow?.refreshAt &&
       !layerState._flowError &&
       !layerState._cityPartial &&
       !layerState._roadError &&
@@ -888,7 +892,6 @@ export function createFlow({ state: layerState, services, parts, source }) {
     layerState._activeFetchAbort = new AbortController();
     const requestSignal = layerState._activeFetchAbort.signal;
 
-    const retryKey = `city:${plan.tileKey}`;
     if (retryKey !== layerState._retryBoundsKey) {
       layerState._retryBoundsKey = retryKey;
       layerState._retryDelayMs = 1500;
@@ -937,9 +940,11 @@ export function createFlow({ state: layerState, services, parts, source }) {
       if (!isCurrent()) return;
 
       const segments = Array.isArray(detail?.segments) ? detail.segments : [];
-      layerState._flowError = null;
-      layerState._flowStale = detail?.stale === true;
-      layerState._flowOldestTileAt = detail?.oldestTileAt ?? null;
+      layerState._cityFlow = recordFlowFreshness(
+        layerState,
+        detail,
+        CITY_OVERVIEW_FRESH_MS,
+      );
       layerState._cityPartial = detail?.partial === true;
       layerState._roadPartial = layerState._cityPartial;
       layerState._citySegments = prepareCityOverview(segments);
