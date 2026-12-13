@@ -9,6 +9,7 @@ import {
   dequantizeBox,
   tenMetreAllowed,
 } from '../layers/recentImagery/model.js';
+import { mapViewInsets } from './mapViewInsets.js';
 
 export const IMAGERY_LAYER = 'recent-imagery';
 /** Recent Imagery's workflow (src/app/recentImageryWorkflow.js). */
@@ -42,17 +43,16 @@ export function offersImageryHere(card, module, row) {
 }
 
 /**
- * Recent Imagery as a run on one of Context's places (`'view'`, the
- * `'selected'` site) when its workflow is installed (src/ui/stores/runs.js
- * `startOn`).
+ * Recent Imagery's Setup on one of Context's places (`'view'`, the
+ * `'selected'` site) when its workflow is installed: like every workflow,
+ * nothing goes on the map until Run (src/ui/stores/runs.js `openSetupOn`).
  * @param {object|null} runsStore The runs store.
  * @param {string} scopeKey
- * @returns {boolean|null} Whether a run started; null when the workflow or
+ * @returns {true|null} True when Setup opened; null when the workflow or
  *   that place is not there, for the caller's own way.
  */
-export function startImageryRun(runsStore, scopeKey) {
-  const started = runsStore?.startOn?.(IMAGERY_WORKFLOW, scopeKey);
-  return started ? Boolean(started.run) : null;
+export function openImagerySetup(runsStore, scopeKey) {
+  return runsStore?.openSetupOn?.(IMAGERY_WORKFLOW, scopeKey) ? true : null;
 }
 
 /**
@@ -78,7 +78,7 @@ export async function showImageryHere(card, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  if (accepted) await layer.flyToBox?.();
+  if (accepted) await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return accepted;
 }
 
@@ -161,6 +161,6 @@ export async function showPassImagery(place, pick, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  await layer.flyToBox?.();
+  await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return true;
 }

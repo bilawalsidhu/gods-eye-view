@@ -1008,14 +1008,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Unified analyst_query.show replaces model-facing spotlight_entities and
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
-  // run_workflow adds one tool.
+  // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '2583a680d2711f33d4db676026d210eb9e240d4b33cd0e1a7fc71759bee02e6d',
+    '91f60d290579254801a389c6c60ee5badcdc5c2d0edcdad5ccc290ac87cfb075',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

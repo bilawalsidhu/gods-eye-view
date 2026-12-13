@@ -319,6 +319,8 @@ export function createCesiumControls({
         releaseAnchoredZoom = anchoredZoom(widget, {
           anchor: () => zoomAnchor?.() ?? null,
           controller,
+          // A camera command takes the camera from an anchored gesture.
+          subscribeCameraHandoff: (listener) => onCommand?.(listener),
         });
       else if (!zoomAnchor && releaseAnchoredZoom) {
         releaseAnchoredZoom();

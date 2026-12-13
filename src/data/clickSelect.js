@@ -38,6 +38,7 @@ import {
 } from './trackedCamera.js';
 import { announceNavigationAuthority } from '../navigationPolicy.js';
 import { endSelectionSlide, noteSelectionSlide } from './selectionSlide.js';
+import { hypot3 } from '../geo/vector.js';
 
 /** Seconds a click's centring flight takes. */
 export const CLICK_CENTER_S = SELECTION_FOLLOW_TRANSITION_S;
@@ -124,7 +125,7 @@ function framingOf(pose, at) {
 function squareUp(direction, up, fallback) {
   for (const candidate of [up, fallback]) {
     const side = cross(direction, candidate);
-    const length = Math.hypot(side.x, side.y, side.z);
+    const length = hypot3(side.x, side.y, side.z);
     if (length > 1e-9)
       return normalize(cross(scale(side, 1 / length), direction));
   }

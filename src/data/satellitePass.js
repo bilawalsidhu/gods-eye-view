@@ -8,6 +8,7 @@
  */
 import { propagate, gstime, eciToEcf, ecfToLookAngles } from 'satellite.js';
 import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
+import { hypot3 } from '../geo/vector.js';
 
 const R2D = 180 / Math.PI;
 const D2R = Math.PI / 180;
@@ -81,7 +82,7 @@ export function solarPositionECI(dateMs) {
 export function isSatelliteSunlit(satECI, dateMs) {
   if (!satECI || typeof satECI === 'boolean') return false;
   const sun = solarPositionECI(dateMs);
-  const sunLen = Math.hypot(sun.x, sun.y, sun.z);
+  const sunLen = hypot3(sun.x, sun.y, sun.z);
   const sx = sun.x / sunLen;
   const sy = sun.y / sunLen;
   const sz = sun.z / sunLen;
@@ -90,7 +91,7 @@ export function isSatelliteSunlit(satECI, dateMs) {
   const dx = satECI.x - proj * sx;
   const dy = satECI.y - proj * sy;
   const dz = satECI.z - proj * sz;
-  return Math.hypot(dx, dy, dz) > EARTH_RADIUS_KM;
+  return hypot3(dx, dy, dz) > EARTH_RADIUS_KM;
 }
 
 /**

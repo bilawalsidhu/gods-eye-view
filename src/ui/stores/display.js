@@ -82,6 +82,18 @@ export const useDisplayStore = defineStore('gev-display', () => {
     draw.value = markRaw(next);
   }
 
+  /**
+   * The Directions card (directionsCardView in src/ui/directionsCard.js);
+   * null while Directions is off, undefined where no Directions tool is
+   * installed (then TOOLS shows no switch for it).
+   */
+  const directions = shallowRef(undefined);
+
+  /** @param {?object|undefined} next A fresh presentation of the card. */
+  function publishDirections(next) {
+    directions.value = next ? markRaw(next) : next;
+  }
+
   /** The imported files and hint; null until the file import renders. */
   const geoImport = shallowRef(null);
 
@@ -153,6 +165,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishQuality,
     draw,
     publishDraw,
+    directions,
+    publishDirections,
     geoImport,
     publishGeoImport,
     style,

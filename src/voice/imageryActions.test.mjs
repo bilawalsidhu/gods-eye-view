@@ -4,6 +4,7 @@
 // Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { turns } from '../testSupport/until.mjs';
 import {
   findImagery,
   imageryDateRange,
@@ -971,22 +972,37 @@ test('a pick that is itself the only day before beforeDate shows alone, said as 
   assert.match(result.say, /no day earlier than it up to 2026-09-14/);
 });
 
-test(
-  'a swipe still starting when the wait ends is said to be loading, not refused',
-  async () => {
-    const result = await findImagery(
-      deps(fakeLayer({ comparison: 'pending' })).value,
-      {
-        dateRange: { from: '2026-09-15', to: '2026-09-23' },
-        beforeDate: '2026-09-14',
-      },
+test('a swipe still starting when the wait ends is said to be loading, not refused', async (t) => {
+  // The fixture's 5 ms answers and the 8 s drape wait run on mocked time.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const layer = fakeLayer({ comparison: 'pending' });
+  let settled = false;
+  const pending = findImagery(deps(layer).value, {
+    dateRange: { from: '2026-09-15', to: '2026-09-23' },
+    beforeDate: '2026-09-14',
+  }).finally(() => (settled = true));
+  // A millisecond at a time until both days are pinned: the drape wait starts.
+  const pinned = () =>
+    layer.calls.some(
+      ([name, slot]) => name === 'setAssignment' && slot === 'b',
     );
-    assert.equal(result.ok, true);
-    assert.equal(result.sideBySide, false);
-    assert.match(result.say, /the swipe is still loading$/);
-  },
-  { timeout: 15_000 },
-);
+  for (;;) {
+    await turns();
+    if (pinned()) break;
+    t.mock.timers.tick(1);
+  }
+  const drapeStart = Date.now();
+  t.mock.timers.tick(drapeStart + 7_999 - Date.now());
+  await turns();
+  assert.equal(settled, false, 'still waiting a millisecond before 8 s');
+  t.mock.timers.tick(1);
+  await turns();
+  assert.equal(settled, true, 'answered at 8 s');
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.sideBySide, false);
+  assert.match(result.say, /the swipe is still loading$/);
+});
 
 test('a rejected after pin puts A and the mode back as they were', async () => {
   const layer = fakeLayer({ rejectKeys: ['S30:2026-09-18'] });

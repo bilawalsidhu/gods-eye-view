@@ -21,6 +21,8 @@ test('stand-off is ten seconds of motion, floored at the follow minimum', () => 
   // Low orbit, and the cap.
   assert.equal(anchoredStandoffM({ speedMps: 7600 }), 76_000);
   assert.equal(anchoredStandoffM({ speedMps: 50_000 }), 100_000);
+  // The cap is on the speed's part: a larger follow minimum still holds.
+  assert.equal(anchoredStandoffM({ minRangeM: 200_000, speedMps: 50_000 }), 200_000);
   assert.equal(anchoredStandoffM({ speedMps: Number.NaN }), 150);
 });
 

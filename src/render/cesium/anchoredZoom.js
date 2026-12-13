@@ -6,13 +6,17 @@
  *
  * It listens on the canvas in the capture phase, so it sees each wheel event
  * (a trackpad pinch arrives as the pinch relay's own Ctrl+wheel there) before
- * Cesium's handler. A gesture's first event with travel decides it: a
- * zoom-in with the cursor on the selected thing anchors the gesture until
- * the wheel rests, on the thing it started on; one that starts zooming out
- * stays Cesium's.
+ * Cesium's handler, and in the window's capture phase, so it knows which
+ * wheel events inside the viewer are still on their way (a pinch's stopped
+ * original included) when a camera command comes. A gesture's first event
+ * with travel while the camera is free decides it: a zoom-in with the cursor
+ * on the selected thing anchors the gesture until the wheel rests, on the
+ * thing it started on (already inside its stop, the gesture holds there);
+ * one that starts zooming out stays Cesium's. A camera command that is not
+ * the wheel's own ends the gesture's moves.
  *
- * Every wheel event still reaches every listener, so whatever watches for
- * the user's camera input sees it as it would any wheel. For an anchored
+ * It stops no wheel event on its way, so whatever watches for the user's
+ * camera input sees it as it would any wheel. For an anchored
  * gesture only Cesium's own wheel zoom is held: the controller's
  * `zoomEventTypes` reads without its wheel bindings until the gesture and
  * its coast are over (what is set meanwhile is kept, and read back by
@@ -21,11 +25,14 @@
  * it never coasts on them. Meanwhile the gesture moves the eye as Cesium's
  * zoom would (each frame the last event's travel, else its coast, with
  * Cesium's step, movement cap and zoom inertia), along the ray to the thing,
- * and never farther out than where the gesture started.
+ * and never farther out than where the gesture started (or than the stop,
+ * when it started inside it).
  *
  * It zooms only where Cesium's own wheel zoom would (the controller's wheel
  * bindings, modifier keys included), only in 3D, never on a thing the Earth
- * hides, and never takes the eye under the surface while collision is on.
+ * hides, and, while collision is on, stops a step short of the surface where
+ * the eye would end (the surface's height asked for there, as Cesium's own
+ * collision asks for it under the eye).
  */
 import * as Cesium from 'cesium';
 import {
@@ -48,12 +55,17 @@ const scratchTarget = new Cesium.Cartesian3();
 const scratchToTarget = new Cesium.Cartesian3();
 const scratchScreen = new Cesium.Cartesian2();
 const scratchMoved = new Cesium.Cartesian3();
-const scratchStart = new Cesium.Cartesian3();
-const scratchGoal = new Cesium.Cartesian3();
 const scratchCarto = new Cesium.Cartographic();
+const scratchEyeCarto = new Cesium.Cartographic();
+const scratchGoal = new Cesium.Cartesian3();
 
-/** Bisection steps when a move would end under the surface. */
-const FLOOR_STEPS = 12;
+/**
+ * Halvings that find where a step comes down to its floor: heights only, no
+ * ground asked for, to a centimetre on a step of up to about 170 km.
+ */
+const FLOOR_HALVINGS = 24;
+/** Tries at that point, each asking for the ground under the last one. */
+const FLOOR_TRIES = 3;
 
 /** Cesium's modifier for a DOM event, as `ScreenSpaceEventHandler` reads it. */
 function wheelModifier(event) {
@@ -93,7 +105,7 @@ export function configuredZoomEventTypes(controller) {
  * @returns {(() => void)|null} Give it back; null where the bindings cannot
  *   be held (not a plain property).
  */
-function holdWheelZoom(controller) {
+function holdWheelZoom(controller, onSet) {
   if (heldBindings.has(controller)) return null;
   const own = Object.getOwnPropertyDescriptor(controller, 'zoomEventTypes');
   if (!own?.configurable || !('value' in own)) return null;
@@ -111,6 +123,7 @@ function holdWheelZoom(controller) {
     set(value) {
       held.configured = value;
       apply();
+      onSet?.(value);
     },
   });
   heldBindings.set(controller, held);
@@ -145,10 +158,13 @@ export function wheelZooms(zoomEventTypes, event) {
  *   trackedEntity?: object}} widget A Cesium Viewer or CesiumWidget.
  * @param {{anchor: () => ({position: {x: number, y: number, z: number},
  *   key?: string, minRangeM?: number, speedMps?: number}|null),
- *   controller: object, now?: () => number, project?: Function}} options
+ *   controller: object,
+ *   subscribeCameraHandoff?: (listener: () => void) => () => void,
+ *   now?: () => number, project?: Function}} options
  *   `anchor` answers the selected thing, or null when nothing selected can
- *   be zoomed on; `project` puts a world point on the canvas (Cesium's own
- *   by default).
+ *   be zoomed on; `subscribeCameraHandoff` tells of each camera command (the
+ *   camera port's `onCommand`); `project` puts a world point on the canvas
+ *   (Cesium's own by default).
  * @returns {() => void} Uninstall.
  */
 export function installAnchoredZoom(
@@ -156,6 +172,7 @@ export function installAnchoredZoom(
   {
     anchor,
     controller,
+    subscribeCameraHandoff,
     now = () => performance.now(),
     project = (scene, target, out) =>
       Cesium.SceneTransforms.worldToWindowCoordinates(scene, target, out),
@@ -173,30 +190,39 @@ export function installAnchoredZoom(
     return occluder.isPointVisible(target);
   };
   // The ground at `carto`: 3D tiles and terrain, as Cesium's collision
-  // finds them, else the globe's, else the ellipsoid.
+  // finds them (the shown globe and collidable tilesets), else the
+  // ellipsoid. A scene without that lookup reads its shown globe.
   const groundAt = (carto) => {
-    const tiles = surfaceHeight(
-      scene,
-      carto,
-      Cesium.HeightReference.CLAMP_TO_GROUND,
-    );
-    if (Number.isFinite(tiles)) return tiles;
-    const globe = scene.globe?.getHeight?.(carto);
-    return Number.isFinite(globe) ? globe : 0;
+    const height =
+      typeof scene.getHeight === 'function'
+        ? surfaceHeight(scene, carto, Cesium.HeightReference.CLAMP_TO_GROUND)
+        : scene.globe?.show !== false
+          ? scene.globe?.getHeight?.(carto)
+          : undefined;
+    return Number.isFinite(height) ? height : 0;
   };
-  // Whether the eye may be at `point`: the controller's minimum zoom
-  // distance above the ground, as Cesium's own collision keeps it, or
-  // anywhere with collision off.
+  const collides = () => controller.enableCollisionDetection !== false;
+  const clearance = () => Math.max(1, controller.minimumZoomDistance || 0);
+  // The lowest the eye may be at `carto`: the controller's minimum zoom
+  // distance above the ground, as Cesium's own collision keeps it.
+  const floorAt = (carto) => groundAt(carto) + clearance();
+  // Height over the ellipsoid of the point `t` along `from`→`to`, into `out`.
+  const heightAlong = (from, to, t, out) => {
+    Cesium.Cartesian3.lerp(from, to, t, out);
+    return (
+      Cesium.Cartographic.fromCartesian(out, ellipsoid, scratchCarto)?.height ??
+      Number.NaN
+    );
+  };
+  // Whether the eye may be at `point` (anywhere with collision off).
   const floorOk = (point) => {
-    if (controller.enableCollisionDetection === false) return true;
+    if (!collides()) return true;
     const carto = Cesium.Cartographic.fromCartesian(
       point,
       ellipsoid,
       scratchCarto,
     );
-    if (!carto) return false;
-    const clearance = Math.max(1, controller.minimumZoomDistance || 0);
-    return carto.height >= groundAt(carto) + clearance;
+    return Boolean(carto) && carto.height >= floorAt(carto);
   };
   // Whether the camera is free for a wheel zoom on the world.
   const cameraFree = () =>
@@ -208,9 +234,9 @@ export function installAnchoredZoom(
 
   // The gesture under way: when its last event came, whether its first
   // zoom-in has decided it, the thing it is anchored on (its `key`), how far
-  // the eye was from it at the start (no zoom out goes farther), and whether
-  // the thing has been let go or replaced since (the rest of the gesture then
-  // moves nothing).
+  // the eye was from it at the start, or the stop when inside it (no zoom out
+  // goes farther), and whether the thing has been let go or replaced since
+  // (the rest of the gesture then moves nothing).
   let lastEventMs = -Infinity;
   let decided = false;
   let anchored = false;
@@ -222,6 +248,42 @@ export function installAnchoredZoom(
   // with the last wheel event of a frame, and coasts from its time.
   let pending = null;
   let coast = null;
+  // The wheel events still on their way through their listeners: those
+  // that reached the canvas, and those they were sent from inside (the
+  // pinch relay stops the original and sends its own wheel to the canvas).
+  // While one is (its `eventPhase`, none once its dispatch is over, stopped
+  // or not), camera commands are theirs (the app ends its own camera motions
+  // on any wheel), not a command that takes the camera. A wheel some other
+  // listener takes before the canvas (a rail stepping its panel) is not.
+  const wheels = [];
+  // The wheel events met in the window's capture phase, inside the viewer.
+  const met = [];
+  const viewer = widget.container ?? canvas;
+  const prune = (list) => {
+    let kept = 0;
+    for (const w of list) if (w.eventPhase > 0) list[kept++] = w;
+    list.length = kept;
+  };
+  const meetWheel = (event) => {
+    const target = event.target;
+    // Only nodes can be inside the viewer (a wheel sent on the window is not).
+    if (
+      typeof viewer.contains === 'function' &&
+      !(typeof target?.nodeType === 'number' && viewer.contains(target))
+    )
+      return;
+    prune(met);
+    if (!met.includes(event)) met.push(event);
+  };
+  const noteWheel = (event) => {
+    prune(wheels);
+    prune(met);
+    for (const w of met) if (!wheels.includes(w)) wheels.push(w);
+    if (!wheels.includes(event)) wheels.push(event);
+  };
+  const inWheel = () => wheels.some((w) => w.eventPhase > 0);
+  // The keys of the gesture's last wheel event, kept after its coast.
+  let lastKeys = null;
   let giveBack = null;
   let removeFrame = null;
 
@@ -263,8 +325,9 @@ export function installAnchoredZoom(
       heightPx: canvas.clientHeight,
       maximumMovementRatio: controller.maximumMovementRatio,
     });
-    // Back along the ray no farther than where the gesture started (or than
-    // the eye already is, when the thing has drawn away meanwhile).
+    // Back along the ray no farther than where the gesture started, or the
+    // stop when it started inside it (or than the eye already is, when the
+    // thing has drawn away meanwhile).
     const next =
       stepped > distanceM
         ? Math.min(stepped, Math.max(startDistanceM, distanceM))
@@ -277,22 +340,50 @@ export function installAnchoredZoom(
       moved.z,
       scratchMoved,
     );
-    // Never under the surface: a step that would end there stops short, at
-    // the farthest point along it that stays above.
-    if (!floorOk(to)) {
-      if (!floorOk(eye)) return;
-      const start = Cesium.Cartesian3.clone(eye, scratchStart);
-      const goal = Cesium.Cartesian3.clone(to, scratchGoal);
-      let lo = 0;
-      let hi = 1;
-      for (let i = 0; i < FLOOR_STEPS; i++) {
-        const mid = (lo + hi) / 2;
-        Cesium.Cartesian3.lerp(start, goal, mid, to);
-        if (floorOk(to)) lo = mid;
-        else hi = mid;
+    // Never under the surface: a step that would end there stops short,
+    // where it comes down to the floor (found along the step, the Earth's
+    // curve included), checked against the ground under where it stops.
+    if (collides()) {
+      const end = Cesium.Cartographic.fromCartesian(
+        to,
+        ellipsoid,
+        scratchCarto,
+      );
+      if (!end) return;
+      let floor = floorAt(end);
+      if (end.height < floor) {
+        const fromHeight = Cesium.Cartographic.fromCartesian(
+          eye,
+          ellipsoid,
+          scratchEyeCarto,
+        )?.height;
+        const goal = Cesium.Cartesian3.clone(to, scratchGoal);
+        let stopped = false;
+        for (let tries = 0; tries < FLOOR_TRIES && !stopped; tries++) {
+          // A centimetre over it, so rounding never leaves the eye under.
+          const aim = floor + 0.01;
+          if (!(fromHeight > aim)) return;
+          // The farthest point along the step still over the aim.
+          let lo = 0;
+          let hi = 1;
+          for (let i = 0; i < FLOOR_HALVINGS; i++) {
+            const mid = (lo + hi) / 2;
+            if (heightAlong(eye, goal, mid, to) >= aim) lo = mid;
+            else hi = mid;
+          }
+          if (!(lo > 0)) return;
+          const at = heightAlong(eye, goal, lo, to);
+          const there = Cesium.Cartographic.fromCartesian(
+            to,
+            ellipsoid,
+            scratchCarto,
+          );
+          if (!there) return;
+          floor = floorAt(there);
+          stopped = at >= floor;
+        }
+        if (!stopped) return;
       }
-      if (!(lo > 0)) return;
-      Cesium.Cartesian3.lerp(start, goal, lo, to);
     }
     camera.position = Cesium.Cartesian3.clone(to, camera.position);
   };
@@ -304,17 +395,31 @@ export function installAnchoredZoom(
   // coast has died out.
   const frame = () => {
     const at = now();
-    // The thing the gesture started on, still there: once it is let go,
-    // replaced by another selection or set behind the Earth, the rest of
+    // The thing the gesture started on, still there and ahead of the eye:
+    // once it is let go, replaced by another selection, set behind the Earth
+    // or behind the eye, or a camera command has moved the eye, the rest of
     // the gesture moves nothing.
     const found = lost ? null : resolve(camera.positionWC);
-    if (!found || found.key !== anchorKey) lost = true;
-    // Nor does an event whose wheel binding has been taken out meanwhile.
-    const last = pending ?? coast;
     if (
-      lost ||
-      (last && !wheelZooms(configuredZoomEventTypes(controller), last.keys))
-    ) {
+      !found ||
+      found.key !== anchorKey ||
+      !(
+        Cesium.Cartesian3.dot(
+          Cesium.Cartesian3.subtract(
+            found.target,
+            camera.positionWC,
+            scratchToTarget,
+          ),
+          camera.directionWC,
+        ) > 0
+      )
+    )
+      lost = true;
+    // Nor does one whose wheel binding has been taken out meanwhile, even if
+    // it comes back.
+    if (lastKeys && !wheelZooms(configuredZoomEventTypes(controller), lastKeys))
+      lost = true;
+    if (lost) {
       pending = null;
       coast = null;
     }
@@ -341,6 +446,7 @@ export function installAnchoredZoom(
   // events to coast on.
   const end = () => {
     anchored = false;
+    lastKeys = null;
     pending = null;
     coast = null;
     removeFrame?.();
@@ -364,8 +470,9 @@ export function installAnchoredZoom(
       eye,
       scratchToTarget,
     );
+    // Within the stop distance too: the gesture is the anchor's, and holds
+    // there rather than diving past it.
     const distanceM = Cesium.Cartesian3.magnitude(toTarget);
-    if (!(distanceM > anchoredStandoffM(found))) return null;
     if (!(Cesium.Cartesian3.dot(toTarget, camera.directionWC) > 0)) return null;
     const screen = project(scene, found.target, scratchScreen);
     const rect = canvas.getBoundingClientRect();
@@ -392,6 +499,7 @@ export function installAnchoredZoom(
 
   const onWheel = (event) => {
     const at = now();
+    noteWheel(event);
     if (at - lastEventMs > ANCHOR_GESTURE_GAP_MS) {
       // A new gesture, decided afresh: one that comes while the last
       // anchored one still coasts ends that coast.
@@ -407,35 +515,61 @@ export function installAnchoredZoom(
       // An event without travel replaces the last one too, as in Cesium.
       event.preventDefault();
       pending = wheelStep(event, delta, at);
+      lastKeys = pending.keys;
       scene.requestRender?.();
       return;
     }
-    // Events without travel decide nothing; a gesture that starts zooming
-    // out is Cesium's.
-    if (decided || !delta) return;
+    // Events without travel decide nothing, nor do events while the camera
+    // is not free (a flight to a clicked thing still under way): the first
+    // one after decides. A gesture that starts zooming out is Cesium's.
+    if (decided || !delta || !cameraFree()) return;
     decided = true;
     if (delta < 0) return;
     const found = startsOnAnchor(event);
     if (!found) return;
     // Cesium's wheel zoom, and every coast it was running, stop here; the
     // anchored zoom moves from the next frame.
-    giveBack = holdWheelZoom(controller);
+    giveBack = holdWheelZoom(controller, (bindings) => {
+      // Bindings that no longer zoom on the gesture's wheel end its moves,
+      // even if the wheel comes back before the next frame.
+      if (lastKeys && !wheelZooms(bindings, lastKeys)) lost = true;
+    });
     if (!giveBack) return;
     stopCameraCoasts(controller);
     anchored = true;
     anchorKey = found.key;
-    startDistanceM = found.distanceM;
+    // A gesture that starts inside the stop may back out to it.
+    startDistanceM = Math.max(found.distanceM, anchoredStandoffM(found));
     lost = false;
     event.preventDefault();
     pending = wheelStep(event, delta, at);
+    lastKeys = pending.keys;
     coast = null;
     removeFrame = scene.preRender.addEventListener(frame);
     scene.requestRender?.();
   };
 
   canvas.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  const view = canvas.ownerDocument?.defaultView;
+  view?.addEventListener?.('wheel', meetWheel, {
+    capture: true,
+    passive: true,
+  });
+  // A camera command (a view set, a flight, a follow) takes the camera: the
+  // rest of an anchored gesture moves nothing, unless a wheel event is still
+  // on its way through its listeners.
+  const unsubscribe = subscribeCameraHandoff?.(() => {
+    if (!anchored || inWheel()) return;
+    lost = true;
+    pending = null;
+    coast = null;
+  });
   return () => {
+    unsubscribe?.();
     canvas.removeEventListener('wheel', onWheel, { capture: true });
     end();
+    view?.removeEventListener?.('wheel', meetWheel, { capture: true });
+    wheels.length = 0;
+    met.length = 0;
   };
 }

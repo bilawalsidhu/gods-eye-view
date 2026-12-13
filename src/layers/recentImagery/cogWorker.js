@@ -32,6 +32,10 @@ import {
   SCL_NODATA,
   sclLevel,
 } from './sclCloud.js';
+import { withRetry } from './retryFetch.js';
+
+/** The global fetch, asking again when a host says it is busy. */
+const fetchWithRetry = withRetry((...args) => globalThis.fetch(...args));
 
 // Eight scenes of a day, each opened as a TCI or as three reflectance bands.
 // Cloud masks (SCL) take slots from the same files.
@@ -292,7 +296,7 @@ export function createOpenCache(open, limit = OPEN_LIMIT) {
 }
 
 export function createCogOpener({
-  fetchImpl = (...args) => globalThis.fetch(...args),
+  fetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   // A cloud mask's few small reads go ahead of queued image reads, so a
   // large drape cannot hold back the day's cloud figure.
   urgent = (url) => /\/SCL\.tif$/.test(url),
@@ -362,7 +366,7 @@ function jpegSize(bytes) {
  * transparent; the decoded bitmap is released at once.
  */
 async function loadPreviewImage(url, signal) {
-  const response = await fetch(url, { signal });
+  const response = await fetchWithRetry(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = await readResponseBytesCapped(
     response,

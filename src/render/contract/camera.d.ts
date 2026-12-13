@@ -242,10 +242,11 @@ export interface CameraControls {
    * gesture that starts zooming in with the cursor on the point it answers
    * zooms toward that point instead of the surface under the cursor, keeping
    * it on the same pixel, and stops `render/camera/anchoredZoom.js`'s
-   * stand-off short of it (ten seconds of `speedMps`, never under
-   * `minRangeM`). The gesture stays on the thing it started on (`key`) until
-   * the wheel rests. Answer null when nothing selected can be zoomed on.
-   * Null (the default) leaves the wheel as it is.
+   * stand-off short of it (ten seconds of `speedMps`, that part at most
+   * 100 km, never under `minRangeM`), holding there when it starts inside
+   * it. The gesture stays on the thing it started on (`key`) until the wheel
+   * rests, and a camera command ends its moves. Answer null when nothing
+   * selected can be zoomed on. Null (the default) leaves the wheel as it is.
    */
   zoomAnchor?: (() => ZoomAnchor | null) | null;
 }

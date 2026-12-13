@@ -125,12 +125,12 @@ test('a busy workflow disables Run again but keeps its caption', async (t) => {
   assert.equal(text(again.querySelector('.run-detail__caption')), tr('Run again'));
 });
 
-test('the name and its pencil share one box beside the actions; renaming, the field takes its place', async (t) => {
+test('the name and its pencil share one box, the place line and the actions under it; renaming, the field takes its place', async (t) => {
   await mount(t);
   const row = $('.run-detail__head-row');
   assert.deepEqual(
     [...row.children].map((el) => el.className.split(' ')[0]),
-    ['run-detail__name', 'run-detail__actions'],
+    ['run-detail__name', 'run-detail__place', 'run-detail__actions'],
   );
   assert.ok($('.run-detail__name .run-detail__title'));
   assert.ok($('.run-detail__name [data-run-action="rename"]'));
@@ -138,14 +138,14 @@ test('the name and its pencil share one box beside the actions; renaming, the fi
   await nextTick();
   assert.deepEqual(
     [...row.children].map((el) => el.className.split(' ')[0]),
-    ['run-detail__rename', 'run-detail__actions'],
+    ['run-detail__rename', 'run-detail__place', 'run-detail__actions'],
   );
 });
 
 // A layout engine is not available here, so the rules that keep the title
 // readable in Context's 290px card are checked as written; the browser check
 // measured them with the longest shipped captions (es, de, ru).
-test('the head row wraps the actions under the name instead of squeezing it', () => {
+test('the actions take a line of their own under the name, sharing its width', () => {
   const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
   const rule = (selector) => {
     const at = css.indexOf(`\n${selector} {`);
@@ -156,7 +156,9 @@ test('the head row wraps the actions under the name instead of squeezing it', ()
   assert.match(rule('.run-detail__name'), /flex: 1 1 10rem;/);
   assert.match(rule('.run-detail__name'), /min-width: 0;/);
   assert.doesNotMatch(rule('.run-detail__actions'), /flex: none;/);
-  assert.match(rule('.run-detail__actions'), /flex-wrap: wrap;/);
+  assert.match(rule('.run-detail__actions'), /flex: 1 0 100%;/);
+  assert.match(rule('.run-detail__actions'), /justify-content: space-between;/);
+  assert.match(rule('.run-detail__action'), /flex: 1 1 0;/);
   // The field takes the name's size, so the actions stay put when it closes.
   assert.match(rule('.run-detail__rename'), /flex: 1 1 10rem;/);
   assert.doesNotMatch(rule('.run-detail__caption'), /nowrap/);

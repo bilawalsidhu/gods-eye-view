@@ -4,10 +4,12 @@ import { nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useRunsStore } from '../ui/stores/runs.js';
+import { useDisplayStore } from '../ui/stores/display.js';
 import { composeCatalog, defineTool } from '../tools/catalog.js';
 import {
   annotationOverlay,
   drawnScope,
+  drawnScopeOf,
   imageryPlace,
   installWorkflows,
   runFrame,
@@ -109,6 +111,70 @@ test('a pass path across the antimeridian is drawn whole, its longitudes wrapped
       [-179, -16],
       [-169.5, -14],
     ],
+  );
+});
+
+test('a host’s marks for a path are drawn over it and go with it', async () => {
+  const board = fakeBoard();
+  const seen = [];
+  const remove = annotationOverlay(board, {
+    pathMarks: (artifact) => {
+      seen.push(artifact.label);
+      return [
+        {
+          type: 'route',
+          manual: true,
+          path: [
+            [0, 0],
+            [0, 1],
+          ],
+          label: '',
+          color: 'cyan',
+          dashed: true,
+        },
+      ];
+    },
+  })({
+    kind: 'track',
+    label: 'METOP-B',
+    positions: [
+      { lat: -1, lon: 0 },
+      { lat: 2, lon: 0 },
+    ],
+  });
+  await settle();
+  assert.deepEqual(seen, ['METOP-B']);
+  const { specs } = board.calls[0];
+  assert.deepEqual(
+    specs.map((spec) => [spec.type, spec.color, spec.dashed === true]),
+    [
+      ['route', 'amber', false],
+      ['route', 'cyan', true],
+    ],
+  );
+  remove();
+  await settle();
+  assert.equal(board.marks.size, 0, 'path and marks removed together');
+  // Marks are for paths only, and a failing host leaves the path drawn.
+  annotationOverlay(board, { pathMarks: () => [{ type: 'pin' }] })({
+    kind: 'marker',
+    position: { lat: 1, lon: 1 },
+  });
+  annotationOverlay(board, {
+    pathMarks: () => {
+      throw new Error('host');
+    },
+  })({
+    kind: 'track',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    board.calls.slice(1).map((call) => call.specs.map((spec) => spec.type)),
+    [['pin'], ['route']],
   );
 });
 
@@ -335,7 +401,8 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
   assert.deepEqual(alone[0], {
     key: 'drawn',
     label: 'Drawn: Spot',
-    detail: '',
+    // Where it is, as an area's detail says how big it is.
+    detail: '50.0000° N, 30.0000° E',
     markId: 'p',
     scope: {
       kind: 'aoi',
@@ -611,6 +678,97 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
   assert.equal(shown.length, 1);
 });
 
+test('a buffered run frames and images its buffered area', async (t) => {
+  const pinia = createPinia();
+  const shown = [];
+  const passes = defineTool({
+    name: 'satellite_passes',
+    title: 'Imaging passes',
+    description: 'Passes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: async () => ({
+      summary: 'Passes.',
+      data: {
+        show: 'imaging',
+        upcoming: { total: 0, rows: [] },
+        recent: {
+          total: 1,
+          rows: [
+            {
+              satellite: 'SENTINEL-2B',
+              norad: 42063,
+              coverage: 'swath',
+              rise: '2026-12-06T09:00:00Z',
+              closest: '2026-12-06T09:04:00Z',
+              peak: '2026-12-06T09:04:00Z',
+              set: '2026-12-06T09:08:00Z',
+              duration_s: 480,
+              max_elevation_deg: 80,
+              rise_direction: 'N',
+              set_direction: 'S',
+              closest_km: 10,
+              off_nadir_deg: 1,
+              sun_elevation_deg: 20,
+              track: [],
+            },
+          ],
+        },
+      },
+    }),
+  });
+  const workflows = installWorkflows({
+    pinia,
+    annotations: null,
+    catalog: composeCatalog({ tools: [passes] }),
+    run: async () => ({}),
+    showImagery: async (place, pick, scope, params) =>
+      shown.push({ place, pick, scope, params }) > 0,
+  });
+  t.after(() => workflows.destroy());
+  const store = useRunsStore(pinia);
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50.44, lon: 30.5 },
+      { lat: 50.46, lon: 30.5 },
+      { lat: 50.46, lon: 30.53 },
+    ],
+    drawn: true,
+  };
+  const { run } = store.start({
+    workflowId: 'satellite_passes',
+    scope,
+    params: { buffer_km: 5 },
+  });
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.equal(workflows.runs.get(run.runId).status, 'succeeded');
+  assert.equal(await store.showImagery(run.runId, 0), true);
+  const { bounds } = shown[0].place;
+  // 5 km round a box 30.5–30.53° E, 50.44–50.46° N.
+  assert.ok(
+    bounds.west < 30.5 - 0.06 && bounds.east > 30.53 + 0.06,
+    JSON.stringify(bounds),
+  );
+  assert.ok(
+    bounds.south < 50.44 - 0.04 && bounds.north > 50.46 + 0.04,
+    JSON.stringify(bounds),
+  );
+  assert.deepEqual(
+    shown[0].scope,
+    scope,
+    'a Recent Imagery run takes the place as given',
+  );
+  assert.deepEqual(shown[0].params, { buffer_km: 5 }, 'with its buffer');
+  const record = workflows.runs.get(run.runId);
+  const framed = runFrame('place', record);
+  const plain = runFrame('place', { resolvedInput: { scope, params: {} } });
+  assert.ok(
+    framed.rangeM > plain.rangeM * 3,
+    `${framed.rangeM} vs ${plain.rangeM}`,
+  );
+});
+
 test('a run opened from the list frames its place by its workflow: the area, the district, the orbit', () => {
   const box = {
     kind: 'scene',
@@ -672,4 +830,207 @@ test('a drawn shape renamed on the board renames its runs’ place', async (t) =
   marks = [area({ name: 'Harbour' })];
   for (const fn of listeners) fn();
   assert.equal(workflows.runs.get(run.runId).placeName, 'Harbour');
+});
+
+test('a dashed outline becomes an approximate area with no size', async () => {
+  const board = fakeBoard();
+  const remove = annotationOverlay(board)({
+    kind: 'outline',
+    dashed: true,
+    positions: [
+      { lat: 1, lon: 2 },
+      { lat: 3, lon: 4 },
+      { lat: 5, lon: 6 },
+    ],
+  });
+  await settle();
+  const [spec] = board.calls[0].specs;
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.approximate, true, 'the board draws it dashed');
+  assert.equal(spec.measure, false, 'no size on a buffer');
+  assert.equal(board.calls[0].options.owner, 'workflow');
+  remove();
+  await settle();
+  assert.deepEqual(board.removed, ['m1']);
+});
+
+test('an outline resolve_area drew is listed after the view, never as the drawn shape or here', () => {
+  const view = { rect: { west: -98, south: 30, east: -97, north: 31 } };
+  const mine = area({ id: 'a1', name: 'Depot' });
+  const paris = area({
+    id: 'a2',
+    name: 'Paris',
+    origin: 'area',
+    areaId: 'osm:r7444',
+  });
+  const scopes = runScopes({ view, marks: [mine, paris] });
+  assert.deepEqual(
+    scopes.map((s) => s.key),
+    ['drawn', 'view', 'area:a2'],
+    'the hand-drawn shape stays `drawn`; the resolved outline comes last',
+  );
+  assert.equal(scopes[0].scope.name, 'Depot');
+  assert.equal(scopes[2].scope.resolvedAreaId, 'osm:r7444');
+  assert.deepEqual(
+    runScopes({ view, marks: [paris] }).map((s) => s.key),
+    ['view', 'area:a2'],
+    'alone, it still does not come before the view',
+  );
+});
+
+test('a resolved area’s scope keeps its board id', () => {
+  const square = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [0, 0],
+  ];
+  const mark = {
+    id: 'm9',
+    type: 'area',
+    manual: true,
+    name: 'Lake Tahoe',
+    polygons: [[square]],
+  };
+  const found = drawnScopeOf({ ...mark, areaId: 'osm:r42' });
+  assert.equal(found.resolvedAreaId, 'osm:r42');
+  assert.equal(
+    found.areaId,
+    'drawn:m9',
+    'Areas still finds the run by its mark',
+  );
+  assert.equal(
+    'resolvedAreaId' in drawnScopeOf(mark),
+    false,
+    'a shape drawn by hand has none',
+  );
+});
+
+test('a host adds marks to every path while its hook is on', async (t) => {
+  const board = fakeBoard();
+  const pinia = createPinia();
+  const answer = {
+    summary: 'One pass.',
+    data: {
+      evidence: [
+        {
+          label: 'METOP-B',
+          track: [
+            { lat: 0, lon: 0 },
+            { lat: 1, lon: 1 },
+            { lat: 2, lon: 2 },
+          ],
+          trackView: [0, 1],
+          window: { from: '2026-12-12T21:30:00Z', to: '2026-12-12T21:41:00Z' },
+        },
+      ],
+    },
+  };
+  const workflows = installWorkflows({
+    pinia,
+    annotations: board,
+    catalog: { get: () => ({ name: 'pass_tool' }), call: async () => answer },
+    run: async () => ({}),
+  });
+  t.after(() => workflows.destroy());
+  workflows.registry.register({
+    workflowId: 'host_pass',
+    tool: 'pass_tool',
+    title: 'Host pass',
+    group: 'monitor',
+    appliesTo: { scopes: ['scene'] },
+  });
+  const seen = [];
+  const off = workflows.addPathMarks((artifact) => {
+    seen.push(artifact.inView);
+    return [
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [0, 0],
+          [1, 1],
+        ],
+        dashed: true,
+      },
+    ];
+  });
+  const run = workflows.runs.start({
+    workflowId: 'host_pass',
+    scope: {
+      kind: 'scene',
+      name: 'View',
+      bounds: { west: 0, south: 0, east: 1, north: 1 },
+    },
+  });
+  await workflows.runs.done(run.runId);
+  workflows.runs.showPath(run.runId, 0);
+  await settle();
+  assert.equal(seen.length, 1);
+  assert.deepEqual(
+    seen[0].positions,
+    answer.data.evidence[0].track.slice(0, 2),
+  );
+  const dashed = () => [...board.marks.values()].filter((spec) => spec.dashed);
+  assert.equal(dashed().length, 1, 'the host’s mark is on the map');
+  off();
+  workflows.runs.showPath(run.runId, 0);
+  workflows.runs.showPath(run.runId, 0);
+  await settle();
+  assert.equal(dashed().length, 0, 'with the hook off the path is plain');
+});
+
+test('an application lists the workflows for the selected item and opens Setup on it', (t) => {
+  const { workflows, cards, store } = installed(t);
+  assert.deepEqual(workflows.forSelected(), [], 'nothing selected');
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  const ids = workflows.forSelected().map((def) => def.workflowId);
+  assert.ok(ids.includes('live_cameras'));
+  assert.equal(workflows.openSetup('live_cameras'), true);
+  assert.equal(store.setupWorkflowId, 'live_cameras');
+  assert.equal(store.setupScopeKey, 'selected', 'on the item');
+  assert.equal(workflows.openSetup('no_such_workflow'), false);
+});
+
+test('an application opens Setup only on a listed selected item, never on This view instead', (t) => {
+  const { workflows, store } = installed(t, {
+    currentView: () => viewOf('30.0000,-98.0000|31.0000,-97.0000'),
+  });
+  assert.deepEqual(workflows.forSelected(), []);
+  assert.equal(workflows.openSetup('live_cameras'), false);
+  assert.equal(store.setupWorkflowId, null, 'Setup stays closed');
+});
+
+test('an application opening Setup on the selected item ends a New area still being drawn', async (t) => {
+  const { workflows, store, cards } = installed(t, {
+    currentView: () => viewOf('30.0000,-98.0000|31.0000,-97.0000'),
+  });
+  const display = useDisplayStore(store.$pinia);
+  let finish;
+  display.connect({
+    drawOnce: () => new Promise((resolve) => (finish = resolve)),
+    toggleDraw() {},
+  });
+  display.publishDraw({ active: false });
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  store.openSetup('live_cameras', { scopeKey: 'view' });
+  const drawing = store.drawNewArea('pin');
+  assert.equal(workflows.openSetup('live_cameras'), true);
+  assert.equal(store.drawing, null, 'the drawing ends');
+  finish(null);
+  await drawing;
+  assert.equal(store.setupScopeKey, 'selected', 'still on the item');
 });

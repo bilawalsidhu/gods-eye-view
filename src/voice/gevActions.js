@@ -3901,7 +3901,9 @@ export function createGevActionRunner({
     if (name === 'run_workflow')
       return runWorkflowAction(workflows, args, {
         placeSearch,
+        areaOf: (areaId) => voiceAreas.store.get(areaId),
         signal: runOptions.signal,
+        origin: runOptions.textChat === true ? 'chat' : 'voice',
       });
 
     if (name === 'control_cctv') {

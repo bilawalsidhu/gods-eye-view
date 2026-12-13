@@ -19,6 +19,7 @@ import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** Street-level ambient bracket alpha multiplier (close zoom <= 350 m). */
 const BRACKET_ALPHA_NEAR = Object.freeze({
@@ -553,7 +554,7 @@ export function createControls({ state: layerState, parts, source }) {
         for (let i = 0; i < road.waypoints.length; i++) {
           const a = road.waypoints[i],
             b = road.targetWaypoints[i];
-          const residual = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+          const residual = hypot3(a.x - b.x, a.y - b.y, a.z - b.z);
           if (residual >= 0.01) movingWaypoints++;
           maxResidualM = Math.max(maxResidualM, residual);
         }

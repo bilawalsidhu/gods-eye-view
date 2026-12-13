@@ -307,6 +307,9 @@ export function createSelection({
     clearSelection({ preserveTrail: reuseTrail, keepFollow: again });
     state.selectedRecord = record;
     state.followTarget = followTarget;
+    // A station picked from a whole-globe view (a list, the bridge) asks for
+    // the ground it stands on now, not at the next poll: it is drawn selected.
+    components.rendering.warmStationGround?.([record]);
     // The one selection: any other layer's selected thing lets go.
     // It has no selected-thing card subject, but a wheel zoom on it still
     // heads for the ship as drawn (data/selectionZoomAnchor.js).

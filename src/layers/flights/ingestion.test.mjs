@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindRenderer } from '../../render/rendererOf.js';
-import { createFlightFeed, createIngestion } from './ingestion.js';
+import { countReal, createFlightFeed, createIngestion } from './ingestion.js';
 import { flightQuery } from './queries.js';
+import { ERROR_BACKOFF_INTERVAL } from './recordPolicy.js';
 
 function setup(source, getQuery = () => ({ latitude: 39 })) {
   const feed = {
@@ -164,7 +165,9 @@ test('an older live poll that fails after a newer one applied leaves the feed he
   assert.equal(feed._activeUpdateControllers.size, 0);
 });
 
-test('a refill says whether a poll drew the layer, not just that none was made', async () => {
+test('a refill says whether a poll drew the layer, not just that none was made', async (t) => {
+  const now = Date.UTC(2026, 10, 30, 17, 30);
+  t.mock.timers.enable({ apis: ['Date'], now });
   let fail = false;
   const probe = setup({
     getSnapshot: async () => {
@@ -177,7 +180,7 @@ test('a refill says whether a poll drew the layer, not just that none was made',
   assert.equal(await probe.refill(null), false, 'the poll failed');
   // Backing off after the failure: no poll is made, and none drew the layer.
   fail = false;
-  assert.ok(probe.feed._retryAt > Date.now());
+  assert.equal(probe.feed._retryAt, now + ERROR_BACKOFF_INTERVAL);
   const accepted = probe.accepted.length;
   assert.equal(await probe.refill(null), false);
   assert.equal(probe.accepted.length, accepted, 'nothing was polled');
@@ -222,4 +225,26 @@ test('regional flight coverage belongs to the applied request, then clears for a
   };
   await probe.update();
   assert.equal(probe.feed._loadedCountArea, undefined);
+
+  // A snapshot of every aircraft says so: its area is null, worldwide.
+  probe.feed._source = {
+    getSnapshot: async () => ({
+      records: [],
+      source: 'OpenSky',
+      observedAtMs: 1236,
+      freshness: 'fresh',
+      coverage: 'worldwide upstream snapshot',
+      loadedCountArea: null,
+    }),
+  };
+  await probe.update();
+  assert.equal(probe.feed._loadedCountArea, null);
+  assert.equal(probe.feed._worldwideCount, 0);
+});
+
+test('a worldwide count leaves out simulated records', () => {
+  assert.equal(
+    countReal([{ id: 'a' }, { id: 'santa', simulated: true }, { id: 'b' }]),
+    2,
+  );
 });

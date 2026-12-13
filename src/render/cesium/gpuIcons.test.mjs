@@ -184,7 +184,9 @@ test('segments draw where the contract’s motion puts them, on the scene clock'
     }
 });
 
-test('a set’s motion clock is the frame’s scene time, or wall time less its delay', () => {
+test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { scene, part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:live',
@@ -192,9 +194,10 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   });
   live.set([icon('a', { motion: { kind: 'hold' } })]);
   const host = part.sets.get('gpu:live').host;
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 2000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(host.renderTime({})).getTime(),
+    now - 2000,
+  );
   const sceneSet = draw.icons({
     id: 'gpu:scene',
     motionClock: { kind: 'scene' },
@@ -208,7 +211,9 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   assert.equal(scene.frameState.time instanceof Cesium.JulianDate, true);
 });
 
-test('a live clock’s new delay is read the next frame with nothing restyled', () => {
+test('a live clock’s new delay is read the next frame with nothing restyled', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:delay',
@@ -221,14 +226,16 @@ test('a live clock’s new delay is read the next frame with nothing restyled', 
   record.gpu.restyle = () => ((restyles += 1), restyle());
   live.setOptions({ motionClock: { kind: 'live', delayMs: 5000 } });
   assert.equal(restyles, 0, 'a delay alone restyles nothing');
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(record.host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 5000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(record.host.renderTime({})).getTime(),
+    now - 5000,
+  );
   live.setOptions({ motionClock: { kind: 'scene' } });
   assert.equal(restyles, 1, 'a clock of another kind still restyles');
 });
 
-test('rows moving on a live clock keep frames coming until their segments end', () => {
+test('rows moving on a live clock keep frames coming until their segments end', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:animate' });
   const now = Date.now();
@@ -241,6 +248,13 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   const before = scene.renders;
   part.afterRender();
   assert.equal(scene.renders, before + 1, 'still moving: another frame');
+  t.mock.timers.tick(59_999);
+  part.afterRender();
+  assert.equal(scene.renders, before + 2, 'a millisecond before its end');
+  t.mock.timers.tick(1);
+  const ended = scene.renders;
+  part.afterRender();
+  assert.equal(scene.renders, ended, 'its segment over: no frames asked for');
   set.set([icon('a', { motion: { kind: 'hold' } })]);
   const held = scene.renders;
   part.afterRender();
@@ -257,7 +271,8 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   assert.equal(scene.renders, onScene);
 });
 
-test('a live set whose owner asks for its frames asks for none itself', () => {
+test('a live set whose owner asks for its frames asks for none itself', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({
     id: 'gpu:owned',
@@ -581,7 +596,8 @@ test('clamped rows stand on the ground sampled under their segment ends, after a
   assert.deepEqual(s.groundHeights(a), [0, 0]);
 });
 
-test('ground samples are budgeted across frames, the drawn surface the fewest', () => {
+test('ground samples are budgeted across frames, the drawn surface the fewest', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { part, draw, scene } = drawOver();
   let terrain = 0;
   let surface = 0;
@@ -839,7 +855,8 @@ test('re-registering an atlas rewrites the GPU rows drawing from it', () => {
   assert.ok(part.version() > before);
 });
 
-test('held rows still turning keep frames coming until their course settles', () => {
+test('held rows still turning keep frames coming until their course settles', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:turning' });
   const now = Date.now();

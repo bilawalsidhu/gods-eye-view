@@ -6,6 +6,7 @@ import {
   SIMPLIFY_TOLERANCE_UNITS,
   panoramaxTimeMs,
 } from './policy.js';
+import { hypot2 } from '../../../../geo/vector.js';
 
 /**
  * Douglas–Peucker in tile units: the points of `line` ({x, y}) that keep
@@ -38,7 +39,7 @@ export function simplifyLine(line, tolerance) {
             Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / span2),
           )
         : 0;
-      const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      const d = hypot2(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
       if (d > farthest) {
         farthest = d;
         far = i;
@@ -124,7 +125,7 @@ function* coverageSteps(bytes, address) {
       for (const line of feature.loadGeometry()) {
         if (line.length < 2) continue;
         for (let k = 1; k < line.length; k++)
-          length += Math.hypot(
+          length += hypot2(
             line[k].x - line[k - 1].x,
             line[k].y - line[k - 1].y,
           );

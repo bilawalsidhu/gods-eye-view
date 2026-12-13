@@ -8,6 +8,7 @@ import {
   ANNOTATION_CASING_CSS,
   ANNOTATION_COLOR_CSS,
 } from './annotationPalette.js';
+import { hypot2 } from '../geo/vector.js';
 
 /**
  * World-space annotation renderer: the hybrid renderer's draped area
@@ -566,7 +567,31 @@ function itemsOf(anno, options) {
     // Manual lines and searched waterways render as crisp cased solid strokes;
     // voice-narrated directional routes use a restrained flow cadence.
     const positions = anno.path.map((p) => fromDegrees(p.lon, p.lat, 0));
-    if (anno.manual) {
+    if (anno.manual && anno.dashed) {
+      // A drawn line that asks to be dashed (a pass's in-view stretch): a
+      // thicker cased dash over whatever line runs under it.
+      lines.push(
+        draped(
+          'route-casing',
+          positions,
+          (selected) => (selected ? 7 : 6),
+          (alpha) => ({
+            kind: 'solid',
+            color: withAlpha(CASING, 0.56 * alpha),
+          }),
+        ),
+        draped(
+          'route',
+          positions,
+          (selected) => (selected ? 5 : 4),
+          (alpha, selected) => ({
+            kind: 'dash',
+            color: withAlpha(base, (selected ? 1.0 : 0.94) * alpha),
+            length: 16,
+          }),
+        ),
+      );
+    } else if (anno.manual) {
       lines.push(
         draped(
           'route-casing',
@@ -645,7 +670,7 @@ function groundProbePositions(ring) {
   const lonS = latS * Math.cos((clat * Math.PI) / 180);
   let maxR = 0;
   for (const [lon, lat] of ring) {
-    maxR = Math.max(maxR, Math.hypot((lon - clon) * lonS, (lat - clat) * latS));
+    maxR = Math.max(maxR, hypot2((lon - clon) * lonS, (lat - clat) * latS));
   }
   const out = maxR * 1.5 + 12;
   const dirs = [
@@ -684,7 +709,7 @@ function bufferRing(ring, meters) {
   return ring.map(([lon, lat]) => {
     const dx = (lon - clon) * lonScale;
     const dy = (lat - clat) * latScale;
-    const d = Math.hypot(dx, dy) || 1;
+    const d = hypot2(dx, dy) || 1;
     const k = (d + meters) / d;
     return [clon + (dx * k) / lonScale, clat + (dy * k) / latScale];
   });

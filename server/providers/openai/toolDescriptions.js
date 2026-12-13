@@ -775,6 +775,14 @@ export const ACTION_DESCRIPTIONS = {
           description: 'here: selected item, else drawn shape, else view.',
           $position: 1,
         },
+        areaId: {
+          description: 'resolve_area id or drawn area; beats place.',
+          $position: 1,
+        },
+        buffer_km: {
+          description: 'Grow (+) or shrink (-) it, km.',
+          $position: 1,
+        },
       },
     },
   },

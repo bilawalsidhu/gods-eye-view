@@ -187,6 +187,8 @@ const layerRows = computed(() =>
         ? ''
         : [...new Set([source, words, status, error].filter(Boolean))].join(' · '),
       statusText: typeof stats.status === 'string' && stats.status !== 'ok' ? status : '',
+      // A layer that counts the whole world itself gives its own count (ownWorldwideCount).
+      stats: row.enabled ? row.stats : null,
     };
   }),
 );
@@ -367,7 +369,7 @@ function layerKind(layerId) {
 // how fresh its picture is.
 function stateText(layer) {
   if (layer.tone === 'loading') return '…';
-  if (layer.updatedAt) return t('Updated {age}', { age: contextAgeText(Date.now() - layer.updatedAt) });
+  if (layer.updatedAt) return t('Updated {age}', { age: contextAgeText((layer.atMs ?? Date.now()) - layer.updatedAt) });
   return layer.toneText;
 }
 
@@ -433,7 +435,7 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        const known = worldwideCountOf(counts, layer.id, layer.tone);
+        const known = worldwideCountOf(counts, layer.id, layer.tone, layer.stats);
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {
@@ -905,13 +907,19 @@ const IMAGERY_SHOW_WAIT_MS = 2_000;
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
 
-// When the row goes, hand its focus to the run's imagery days unless the user moved it.
+// The row opens Recent imagery's Setup. Without the workflow the layer turns
+// on: when the row goes, hand its focus to the imagery days unless the user moved it.
 async function openImagery(event) {
   const button = event.currentTarget;
   const doc = globalThis.document;
   const held = button?.contains(doc?.activeElement);
-  await store.openViewImagery();
+  const opened = await store.openViewImagery();
   await nextTick();
+  // A workflow's Setup: focus goes to its Run, as nothing is on the map yet.
+  if (opened === 'setup') {
+    if (held) doc.querySelector('#workflow-setup-recent_imagery [data-workflow-action="run"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (!held || button.isConnected) return;
   const fell = doc.activeElement;
   if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;

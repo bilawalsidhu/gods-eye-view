@@ -14,6 +14,8 @@
  * Pure: no Cesium, no DOM.
  */
 
+import { hypot2 } from '../../geo/vector.js';
+
 /** Metres per degree of latitude (and of longitude at the equator). */
 const M_PER_DEG = 111_320;
 /** Coverage grid cell (m). A track within about one cell is already drawn. */
@@ -36,7 +38,7 @@ function wrapLon(delta) {
 function shapeLength(coords, kx) {
   let length = 0;
   for (let i = 2; i + 1 < coords.length; i += 2)
-    length += Math.hypot(
+    length += hypot2(
       wrapLon(coords[i + 1] - coords[i - 1]) * kx,
       (coords[i] - coords[i - 2]) * M_PER_DEG,
     );
@@ -202,7 +204,7 @@ export function* railNetworkLineSteps(raw, categoryOf, options = {}) {
     const runYs = ys.slice(from, to + 1);
     let length = 0;
     for (let i = 1; i < runXs.length; i++)
-      length += Math.hypot(runXs[i] - runXs[i - 1], runYs[i] - runYs[i - 1]);
+      length += hypot2(runXs[i] - runXs[i - 1], runYs[i] - runYs[i - 1]);
     if (length < minRunM) return;
     const kept = simplifyIndices(runXs, runYs, simplifyM);
     const coords = new Float64Array(kept.length * 2);
@@ -228,7 +230,7 @@ export function* railNetworkLineSteps(raw, categoryOf, options = {}) {
       if (xs.length) {
         const px = xs[xs.length - 1];
         const py = ys[ys.length - 1];
-        const steps = Math.ceil(Math.hypot(x - px, y - py) / NETWORK_STEP_M);
+        const steps = Math.ceil(hypot2(x - px, y - py) / NETWORK_STEP_M);
         for (let k = 1; k < steps; k++) {
           xs.push(px + ((x - px) * k) / steps);
           ys.push(py + ((y - py) * k) / steps);
@@ -302,8 +304,7 @@ export function cumulativeChords(path) {
   const out = new Float64Array(path?.n || 0);
   for (let i = 1; i < out.length; i++)
     out[i] =
-      out[i - 1] +
-      Math.hypot(path.x[i] - path.x[i - 1], path.y[i] - path.y[i - 1]);
+      out[i - 1] + hypot2(path.x[i] - path.x[i - 1], path.y[i] - path.y[i - 1]);
   return out;
 }
 
