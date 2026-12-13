@@ -29,6 +29,8 @@ export function declareDetectionFields(object) {
   object._detKey = undefined;
   object._detKeyLayer = undefined;
   object._detKeySource = undefined;
+  // Its admission band (0 to 8) in the cohort pass.
+  object._cohortBand = undefined;
   // Its cohort hash, and the layer and source it was made for.
   object._cohortHash = undefined;
   object._cohortHashLayer = undefined;

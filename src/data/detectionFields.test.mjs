@@ -16,7 +16,7 @@ test('it declares every field detection writes on a layer object, each unwritten
   );
   // Detection's names for a layer's object: `obj`, `item`, `tracked`.
   const written = new Set(
-    [...source.matchAll(/\b(?:obj|item|tracked)\.(_[A-Za-z]+) = /g)].map(
+    [...source.matchAll(/\b(?:obj|item|tracked)\.(_[A-Za-z]+) =\s/g)].map(
       (m) => m[1],
     ),
   );
