@@ -384,6 +384,14 @@ export const DATA_CREDITS = [
       'no endorsement by IRCA is implied',
   },
   {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
+  },
+  {
     key: 'kingcounty-cctv',
     html:
       'CCTV cameras &amp; frames (King County, WA): King County Road Services — ' +
