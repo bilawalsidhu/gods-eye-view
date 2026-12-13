@@ -1,0 +1,1 @@
+- Auto Layers can show the first transit counts during an uninterrupted descent and release live-only layers as soon as recorded playback begins (Bilawal Sidhu, @bilawalsidhu, #2352).
