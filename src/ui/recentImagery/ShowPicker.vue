@@ -5,6 +5,7 @@
 // Space picks, Escape or a press elsewhere closes; a disabled preset says why
 // in its title and cannot be picked.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 
 const props = defineProps({
@@ -43,7 +44,7 @@ async function openList() {
 async function close() {
   open.value = false;
   await nextTick();
-  field.value?.focus();
+  field.value?.$el?.focus();
 }
 function pick(option) {
   if (!option || option.disabled) return;
@@ -103,15 +104,15 @@ onBeforeUnmount(() =>
 
 <template>
   <div ref="root" class="ri-show-picker"
-    ><button
+    ><UiButton
       id="ri-show-field"
       ref="field"
-      type="button"
       class="ri-show-field"
       aria-haspopup="listbox"
       aria-controls="ri-show-list"
       :aria-expanded="String(open)"
-      :aria-label="`${props.label}: ${props.show.chosen?.label ?? ''}`"
+      :label="`${props.label}: ${props.show.chosen?.label ?? ''}`"
+      :native-title="false"
       @click="open ? close() : openList()"
       @keydown="onFieldKey"
       ><span
@@ -124,7 +125,7 @@ onBeforeUnmount(() =>
       ><UiIcon
         class="ri-show-caret"
         name="arrow_drop_down"
-        :size="null" /></button
+        :size="null" /></UiButton
     ><div
       v-if="open"
       id="ri-show-list"
