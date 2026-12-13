@@ -80,7 +80,9 @@ export const KEY_SETUP_KEYS = Object.freeze([
   Object.freeze({
     id: 'aisstream',
     title: 'AISSTREAM', // i18n-ignore: provider product name
-    unlocks: msg('Live ships, worldwide'),
+    unlocks: msg(
+      'Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026',
+    ),
     getUrl: 'https://aisstream.io',
     envVars: Object.freeze(['AISSTREAM_API_KEY']),
     tier: 'free',

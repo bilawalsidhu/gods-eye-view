@@ -2542,7 +2542,6 @@
   "Live GPS": "Live-GPS",
   "Live HLS connected": "Live-HLS verbunden",
   "Live HLS unavailable": "Live-HLS nicht verfügbar",
-  "Live ships, worldwide": "Live-Schiffe, weltweit",
   "Live signals": "Live-Signale",
   "LIVE SIGNALS": "LIVE-SIGNALE",
   "Live sources beyond the core layers. Each one is fetched from its provider while it is on; nothing is stored in this app. Add one and it appears in Data Layers under Library.": "Live-Quellen über die Kernebenen hinaus. Jede wird von ihrem Anbieter abgerufen, solange sie eingeschaltet ist; in dieser App wird nichts gespeichert. Hinzugefügte Quellen erscheinen in den Datenebenen unter „Bibliothek“.",
@@ -5259,5 +5258,6 @@
   "CLICK THE GLOBE": "AUF DEN GLOBUS KLICKEN",
   "MOVE": "VERSCHIEBEN",
   "Travel mode": "Verkehrsmittel",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)",
+  "Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026": "Live-Schiffe, weltweit. AISStream gibt keine neuen Schlüssel mehr aus und wird am 31. Dez. 2026 abgeschaltet"
 }
