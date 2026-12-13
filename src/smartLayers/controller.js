@@ -2537,8 +2537,16 @@ export function createSmartLayersController({
     }
     let showing = false;
     try {
+      // More than fivefold zoom per second reaches the local bands in
+      // about two seconds. A wide response could already be obsolete.
+      const elapsed = lastActivityAt - seed?.time;
+      const rapid =
+        elapsed >= 60 &&
+        elapsed <= 500 &&
+        view.heightM < seed.low * Math.exp((-1.6 * elapsed) / 1000);
       const answer = await mod.prepareActivity({
         ...view,
+        rapid,
         point,
         feeds: transitFeeds,
         signal: controller.signal,
@@ -2583,8 +2591,14 @@ export function createSmartLayersController({
         return;
       if (sameApproach(approach, currentFocus(), height)) {
         approach.checkedAt = now;
-        if (moving && !autoActiveIds.has('transit'))
-          mod.refineActivity?.(height, currentFocus);
+        if (moving && !autoActiveIds.has('transit')) {
+          const target = approach;
+          mod.refineActivity?.(height, currentFocus, (point) => {
+            // The geographic tolerance follows the most recent measured
+            // circle. A failed read cannot move it along with a pan.
+            if (approach === target) target.point = point;
+          });
+        }
         return;
       }
       cancelActivity();
@@ -2604,7 +2618,9 @@ export function createSmartLayersController({
       return;
     }
     if (preview && now < nextApproachAt) return;
-    const seed = preview ? { point: currentFocus(), low: height } : null;
+    const seed = preview
+      ? { point: currentFocus(), low: height, time: now }
+      : null;
     if (seed && !seed.point) return;
     activityTimer = timers.setTimeout(() => void warmDestination(seed), 120);
   }

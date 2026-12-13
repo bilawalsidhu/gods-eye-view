@@ -55,8 +55,10 @@ export function createLifecycle({ state, services, parts }) {
   let visibilityDocument = null,
     hidden = false;
   function onVisibilityChange() {
-    if (visibilityDocument.visibilityState === 'hidden') hidden = true;
-    else if (hidden) {
+    if (visibilityDocument.visibilityState === 'hidden') {
+      hidden = true;
+      parts.activity?.suspend();
+    } else if (hidden) {
       hidden = false;
       parts.viewport.runProximityCheck();
       if (!parts.activity?.active) parts.rendering.resumePlayback();
