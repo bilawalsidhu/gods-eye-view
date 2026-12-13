@@ -1,5 +1,6 @@
 import { greatCircleKm, isGeoPoint } from '../geoDistance.js';
 import { TRANSIT_ENABLED_FEEDS } from './transitFeeds.js';
+import { VIEW_BAND_HYSTERESIS } from './viewBands.js';
 
 /** The largest summary is a 120 nautical mile circle with 256 occupied cells. */
 export const ACTIVITY_MAX_CELLS = 256;
@@ -36,7 +37,7 @@ function inside(center, bounds, heightM) {
  * A loaded timetable alone never supplies recorded positions.
  * @param {{lat:number, lon:number}|null} point Ground under the centre.
  * @param {number} heightM
- * @param {{feeds?: readonly object[], bounds?:object|null, recorded?:boolean, preferCenter?:boolean}} options
+ * @param {{feeds?: readonly object[], bounds?:object|null, recorded?:boolean, previousRadiusNm?:number, preferCenter?:boolean}} options
  * @returns {{lat:number, lon:number, radiusNm:number}|null}
  */
 export function transitActivityArea(
@@ -46,6 +47,7 @@ export function transitActivityArea(
     feeds = TRANSIT_ENABLED_FEEDS,
     bounds,
     recorded = false,
+    previousRadiusNm,
     preferCenter = false,
   } = {},
 ) {
@@ -70,7 +72,18 @@ export function transitActivityArea(
     nearest = feed;
   }
   if (!nearest) return null;
-  const radiusNm = RADII.find((r) => r * NM_KM >= heightM * 0.0007) ?? 120;
+  const spanKm = heightM * 0.0007;
+  let radiusNm = RADII.find((r) => r * NM_KM >= spanKm) ?? 120;
+  // Preserve a covered recording across small changes in tilt. Enter
+  // the next smaller circle only once the camera has moved clearly
+  // inside it. Outward travel still expands coverage immediately.
+  if (
+    recorded &&
+    previousRadiusNm != null &&
+    previousRadiusNm === RADII[RADII.indexOf(radiusNm) + 1] &&
+    spanKm >= radiusNm * NM_KM * (1 - VIEW_BAND_HYSTERESIS)
+  )
+    radiusNm = previousRadiusNm;
   // Keep the viewport centre at street scale, including on national feeds.
   const anchor =
     distance > radiusNm * NM_KM * 0.65 &&

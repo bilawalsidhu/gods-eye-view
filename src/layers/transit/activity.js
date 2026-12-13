@@ -153,8 +153,8 @@ export function createActivity({ state, source, services, parts }) {
 
   // Only the last working size can justify holding the shared clock.
   // A larger speculative read may spend its entire latency on a refusal.
-  function canBuffer() {
-    if (state._cameraDebounceTimer != null) return false;
+  function canBuffer(starting) {
+    if (!starting && state._cameraDebounceTimer != null) return false;
     if (!reducedBatch) return true;
     if (reducedBatch.probeFailed && now() < reducedBatch.probeAt) return false;
     return canSustainActivity(
@@ -674,6 +674,7 @@ export function createActivity({ state, source, services, parts }) {
         ? transitActivityArea(center, heightM, {
             feeds,
             recorded: true,
+            previousRadiusNm: recordedView?.radiusNm,
             bounds,
           })
         : null;
@@ -764,6 +765,7 @@ export function createActivity({ state, source, services, parts }) {
         return true;
       }
       if (!playback?.matches(area)) {
+        const starting = !playback;
         const overlap = playback?.overlap(overlaps);
         stopPlayback();
         revision++;
@@ -797,6 +799,7 @@ export function createActivity({ state, source, services, parts }) {
           hide,
           frameLimit,
           canBuffer,
+          fromPause: starting && displayed?.area.at != null,
           overlap,
           initialLatency: lastLatency,
           current: () => displayed,
@@ -821,8 +824,15 @@ export function createActivity({ state, source, services, parts }) {
           ...center,
           radiusNm: displayed.area.radiusNm,
         });
-      if (!subset && !(displayed.area.at === at && overlaps(displayed.area)))
-        hide();
+      // A pause requests the exact second. Keep the last eligible step
+      // over the same ground until that replacement arrives. A real
+      // seek, including one backwards inside this step, clears first.
+      const paused =
+        recorded &&
+        overlaps(displayed.area) &&
+        displayed.atMs <= clock.now() &&
+        clock.now() - displayed.atMs <= PLAY_STEP_S * 1000;
+      if (!subset && !paused) hide();
     }
     if (
       cached &&
@@ -860,9 +870,25 @@ export function createActivity({ state, source, services, parts }) {
       next === previous &&
       !jump &&
       wasPlaying === playing &&
-      playRate === previousRate
+      (!playing || playRate === previousRate)
     )
       return;
+    if (!jump && wasPlaying && !playing && next != null && previous != null) {
+      // A speed change can pause and resume in the same task. Let it
+      // retain the queued window. Only a lasting pause needs an exact
+      // read, still paced against all prior reads.
+      const current = revision;
+      queueMicrotask(() => {
+        if (
+          state._enabled &&
+          !playing &&
+          current === revision &&
+          timeTimer == null
+        )
+          tick();
+      });
+      return;
+    }
     if (
       !jump &&
       playing &&

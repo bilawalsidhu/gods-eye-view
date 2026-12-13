@@ -3545,3 +3545,115 @@ for (const latency of [140, 900]) {
     },
   );
 }
+
+test('speed selection and pause keep an eligible recorded fix until the exact second replaces it', async (t) => {
+  const { app, clock, reads, step, start } = await recordedView(t, {
+    rate: 1,
+    paused: true,
+    latency: 180,
+    lookbackMs: 1_803_000,
+  });
+  await step(600);
+  assert.equal(app.layer.getStats().lastUpdate, start);
+  for (const speed of [10, 30, 60, 120]) {
+    clock.setRate(speed);
+    await step(16);
+    assert.equal(
+      app.layer.getStats().lastUpdate,
+      start,
+      'speed selection must not clear a paused frame',
+    );
+    assert.equal(reads.length, 1);
+  }
+  clock.play({ continuous: true });
+  function timely() {
+    const { count, lastUpdate } = app.layer.getStats();
+    assert.equal(count, 25);
+    assert.ok(lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000);
+  }
+  for (let i = 0; i < 100; i++) {
+    await step();
+    timely();
+  }
+  // Each speed button can stop a step driver and restart continuous playback
+  // in the same task. These are not seeks.
+  for (const rate of [60, 30, 10, 1]) {
+    clock.setRate(rate);
+    clock.pause();
+    clock.play({ continuous: true });
+    await step();
+    timely();
+  }
+  clock.pause();
+  const at = Math.floor(clock.now() / 1000) * 1000;
+  timely();
+  for (let i = 0; i < 50; i++) {
+    await step();
+    timely();
+  }
+  assert.equal(app.layer.getStats().lastUpdate, at);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.seek(at - 60000);
+  assert.equal(
+    app.layer.getStats().count,
+    0,
+    'a seek must never keep a later observation',
+  );
+});
+
+test('a slight inward tilt at a city radius boundary preserves a playing history window', async (t) => {
+  const location = { ...CITY, height: 32_114 };
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 220,
+    location,
+  });
+  await step(220);
+  assert.equal(reads[0].radiusNm, 30);
+  for (let i = 0; i < 290; i++) {
+    location.height = 32_114 - i * 3;
+    location.lat = CITY.lat + i * 0.000005;
+    app.parts().viewport.onCameraChanged();
+    await step();
+    const { count, lastUpdate } = app.layer.getStats();
+    assert.equal(count, 25, 'lost a covered frame at ' + location.height);
+    assert.ok(lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000);
+    assert.equal(clock.getState().buffering, false);
+  }
+  assert.ok(reads.every((r) => r.radiusNm === 30 && !r.signal.aborted));
+  location.height = 24000;
+  app.parts().viewport.onCameraChanged();
+  for (let i = 0; i < 80; i++) await step();
+  assert.equal(reads.at(-1).radiusNm, 12);
+  clock.pause();
+});
+
+test('starting play during a pan can finish the first window without repeatedly holding the clock', async (t) => {
+  const location = { ...CITY, height: 33_500 };
+  const { app, clock, step, start, reads } = await recordedView(t, {
+    rate: 1,
+    paused: true,
+    latency: 220,
+    location,
+    lookbackMs: 1_801_000,
+  });
+  await step(220);
+  for (let i = 0; i < 80; i++) {
+    location.height -= 15;
+    app.parts().viewport.onCameraChanged();
+    await step();
+  }
+  clock.play({ rate: 120, continuous: true });
+  for (let i = 0; i < 250; i++) {
+    location.height -= 4;
+    app.parts().viewport.onCameraChanged();
+    await step();
+    const { count, lastUpdate } = app.layer.getStats();
+    assert.equal(count, 25, 'lost the exact reading on frame ' + i);
+    assert.ok(lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000);
+    if (i > 14) assert.equal(clock.getState().buffering, false);
+  }
+  assert.ok(clock.now() - start >= 120 * 3750);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});

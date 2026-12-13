@@ -49,6 +49,7 @@ export function createActivityPlayback({
   retryAt,
   frameLimit,
   canBuffer,
+  fromPause = false,
   overlap = [],
   initialLatency,
   current,
@@ -94,6 +95,7 @@ export function createActivityPlayback({
     void read(query).then((answer) => {
       if (stopped) return;
       inFlight = false;
+      fromPause = false;
       timedOut = false;
       resume();
       gateAt(null);
@@ -147,9 +149,10 @@ export function createActivityPlayback({
     // arrival, aligned to the start of its 15-second interval. No sample
     // (even on a fast response) becomes visible until the cursor reaches it.
     sampling = lookAhead && !canSustainActivity(rate, latency, size);
-    // A pan can replace several windows before any of them arrives.
-    // Only a settled area can hold other layers while loading.
-    const buffer = !sampling && canBuffer();
+    // Play can start between two steps with a precise paused frame.
+    // Let the first sustainable read keep that frame up to its boundary.
+    // Pans that replace this window release the hold and cannot renew it.
+    const buffer = !sampling && canBuffer(fromPause);
     if (!buffer && shown != null && shown < at) hide();
     if (!missing || !buffer) resume();
     if (!buffer || missing) gateAt(null);
