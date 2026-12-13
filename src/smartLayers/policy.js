@@ -1,4 +1,5 @@
 import { layerLimits } from './adaptive.js';
+import { transitActivityArea } from '../data/transitActivity.js';
 import { covers } from './coverage.js';
 
 import {
@@ -357,7 +358,7 @@ const LOCAL_FIRST = Object.freeze(
   [
     null,
     null,
-    null,
+    ['transit'],
     ['transit', 'rail', 'weather-radar'],
     ['transit', 'rail', 'local-datacenters', 'weather-radar'],
     ['cctv', 'transit', 'rail', 'local-datacenters'],
@@ -456,6 +457,7 @@ function toSet(value) {
  * @param {(id: string) => boolean} [input.eligible] Host eligibility check (`false` blocks).
  * @param {(id: string) => boolean} [input.timeCapable] Replay capability check.
  * @param {Record<string, object[]>|null} [input.coverageOverrides] Host coverage extent overrides.
+ * @param {{heightM: number, bounds?: object, mode?: string}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed (no layer has a long dwell today).
@@ -485,6 +487,7 @@ export function planSmartLayers({
   timeCapable = (id) => CORE_REPLAY_LAYERS.has(id),
   coverageOverrides = null,
   transitFeeds,
+  transitActivity,
   tier,
   camerasNear = undefined,
   allowCctvProbe = true,
@@ -534,6 +537,22 @@ export function planSmartLayers({
   let projectedSpentMb = spentMb;
 
   const isCovered = (id, isOn) => {
+    if (id === 'transit' && transitActivity) {
+      // The global clock has a minute of live-edge slack. This source
+      // requires an actual recording even for a seek inside that minute.
+      const mode = transitActivity.mode ?? timeMode;
+      if (mode === 'unavailable' || (mode === 'replay' && !timeCapable(id)))
+        return false;
+      if ((mode === 'replay' || band <= 3) && !coverageOverrides?.transit) {
+        return Boolean(
+          transitActivityArea(lookAt, transitActivity.heightM, {
+            bounds: transitActivity.bounds,
+            feeds: transitFeeds,
+            recorded: mode === 'replay',
+          }),
+        );
+      }
+    }
     if (id === 'cctv') {
       if (camerasNear === false) return false;
       if (camerasNear === true) return true;
@@ -547,9 +566,24 @@ export function planSmartLayers({
     });
   };
 
+  // A full vehicle source cannot draw an entire country. A compact
+  // viewport can, including on a device whose render budget has fallen.
+  const roleOf = (id) => {
+    if (
+      tier &&
+      id === 'transit' &&
+      ((band === 3 && (tier !== 'low' || transitActivity)) ||
+        (band === 2 && transitActivity))
+    )
+      return 'on';
+    if (tier && tier !== 'low' && id === 'local-datacenters' && band === 6)
+      return 'on';
+    return LAYER_POLICY[id]?.roles?.[band];
+  };
+
   const canKeepOwned = (otherId) => {
     const otherPolicy = LAYER_POLICY[otherId];
-    if (!otherPolicy?.roles?.[band]) return false;
+    if (!roleOf(otherId)) return false;
     if (registered && !registered.has(otherId)) return false;
     if (profile === 'constrained' && !otherPolicy.constrained) return false;
     if (timeMode === 'replay' && !timeCapable(otherId)) return false;
@@ -591,15 +625,7 @@ export function planSmartLayers({
   for (const id of priority) {
     const policy = LAYER_POLICY[id];
     if (!policy) continue;
-    // The smallest profile waits until Metro. A direct descent to
-    // District should have the same sites as one with a stop at City.
-    const role =
-      tier &&
-      tier !== 'low' &&
-      ((id === 'transit' && band === 3) ||
-        (id === 'local-datacenters' && band === 6))
-        ? 'on'
-        : policy.roles[band];
+    const role = roleOf(id);
     if (!role) continue;
 
     const isOwned = auto.has(id);

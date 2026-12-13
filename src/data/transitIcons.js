@@ -149,7 +149,8 @@ export function transitPipIcon(style = 'normal') {
       profile === 'crt' ? '0.66' : profile === 'mono' ? '0.56' : '0.60';
     const haloMid =
       profile === 'crt' ? '0.30' : profile === 'mono' ? '0.24' : '0.26';
-    const coreR = profile === 'normal' ? 21 : 23;
+    // Keep a solid centre on bright imagery even after the far-size ramp.
+    const coreR = profile === 'normal' ? 28 : 27;
     const coreOpacity = profile === 'normal' ? '0.96' : '0.98';
     const pinR = profile === 'normal' ? 10 : 11;
     const svg =

@@ -502,6 +502,8 @@ export function createQueries({ state, parts }) {
     },
 
     getStats() {
+      const activity = parts.activity?.stats();
+      if (activity) return activity;
       const active = [...state._activeFeeds.values()];
       const statuses = active.map((feed) =>
         parts.ingestion.feedStatus(feed.id),

@@ -1438,6 +1438,7 @@ export function createRendering({ state, services, parts }) {
     }
     flushMarkers();
     state._shownCount = state._visible.size;
+    parts.activity?.detailReady();
     if (changed) {
       state._detectRevision++;
       // A vehicle that came into view or was shown is turned on the next

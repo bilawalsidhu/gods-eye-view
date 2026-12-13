@@ -34,6 +34,12 @@ test('regional transit and direct district arrivals respect local priorities, lo
       const start = { tier, profile, lookAt, camerasNear: true };
       const regional = planSmartLayers({ ...start, band: 3 });
       assert.equal(regional.enable.includes('transit'), tier !== 'low');
+      const summary = planSmartLayers({
+        ...start,
+        band: 3,
+        transitActivity: { heightM: 290_000 },
+      });
+      assert.ok(summary.enable.includes('transit'));
       const district = planSmartLayers({ ...start, band: 6 });
       assert.ok(district.enable.includes('traffic'));
       assert.ok(district.enable.includes('transit'));
@@ -51,6 +57,43 @@ test('regional transit and direct district arrivals respect local priorities, lo
       assert.ok(
         !locked.enable.includes('traffic') &&
           !locked.enable.includes('transit'),
+      );
+    }
+  }
+});
+
+test('country admission is conditional on compact coverage and honors every tier, lock and time source', () => {
+  const lookAt = { lat: 42.36, lon: -71.06 };
+  for (const tier of ['low', 'balanced', 'high', 'ultra']) {
+    for (const profile of ['desktop', 'constrained']) {
+      const options = { tier, profile, lookAt, band: 2 };
+      const admits = (changes) =>
+        planSmartLayers({ ...options, ...changes }).enable.includes('transit');
+      assert.ok(!admits({}));
+      const transitActivity = { heightM: 1_150_000 };
+      assert.ok(admits({ transitActivity }));
+      assert.ok(!admits({ transitActivity, sessionLockedOff: ['transit'] }));
+      assert.ok(
+        !admits({ transitActivity, eligible: (id) => id !== 'transit' }),
+      );
+      assert.ok(!admits({ transitActivity, lookAt: { lat: 0, lon: -31 } }));
+      assert.ok(!admits({ transitActivity, timeMode: 'replay' }));
+      assert.ok(
+        admits({
+          transitActivity,
+          timeMode: 'replay',
+          timeCapable: (id) => id === 'transit',
+        }),
+      );
+      assert.ok(
+        !admits({
+          transitActivity,
+          timeMode: 'replay',
+          timeCapable: () => true,
+          transitFeeds: [
+            { center: lookAt, loadRadiusKm: 15, historyRetention: false },
+          ],
+        }),
       );
     }
   }

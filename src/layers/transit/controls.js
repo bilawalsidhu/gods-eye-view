@@ -44,6 +44,8 @@ function categoryLabel(category) {
 export function createControls({ state, parts }) {
   /** Vehicles per category, shown or not. */
   function categoryCounts() {
+    const activity = parts.activity?.counts();
+    if (activity) return activity;
     const counts = new Map();
     for (const entry of state._vehicles.values()) {
       const category = transitCategoryOfMode(entry.mode);
@@ -86,6 +88,7 @@ export function createControls({ state, parts }) {
       // Held vehicles stay; the rest are hidden or shown again at once, from
       // what the layer holds: nothing is fetched again.
       parts.rendering.applyCategoryVisibility();
+      parts.activity?.restyle();
       state._panel?.invalidate();
       return true;
     },

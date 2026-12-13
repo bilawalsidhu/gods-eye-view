@@ -1,0 +1,217 @@
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { liftedForHorizon } from '../../geo/horizon.js';
+import { cameraOf } from '../../render/rendererOf.js';
+import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
+import {
+  insideAperture,
+  TUBE_ANCHOR_CULL_RADIUS,
+  warpScenePixel,
+} from '../../styles/sensorWarp.js';
+import {
+  activityLevel,
+  groupTransitActivity,
+} from '../../data/transitActivity.js';
+import { TRANSIT_MODE_COLORS } from './policy.js';
+
+let instance = 0;
+const ink = '#071c1c';
+const mint = TRANSIT_MODE_COLORS.bus;
+
+/** Project into the host's CSS pixels, with the same lens and horizon as the globe. */
+function project(
+  cell,
+  { viewProjectionMatrix: m, occluder, sensor, width, height },
+  out,
+) {
+  const { x, y, z } = cell.pos;
+  const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (!(w > 0) || (occluder && !occluder.isPointVisible(cell.horizon)))
+    return false;
+  out.x = (0.5 + (0.5 * (m[0] * x + m[4] * y + m[8] * z + m[12])) / w) * width;
+  out.y = (0.5 - (0.5 * (m[1] * x + m[5] * y + m[9] * z + m[13])) / w) * height;
+  if (out.x < 0 || out.y < 0 || out.x > width || out.y > height) return false;
+  if (sensor?.warp) warpScenePixel(out, width, height, sensor.k1, sensor.k2);
+  return (
+    !sensor?.tube ||
+    insideAperture(out.x, out.y, width, height, TUBE_ANCHOR_CULL_RADIUS)
+  );
+}
+
+/** Small front-facing vehicle mark, with two separate lamps. */
+function vehicle(ctx, x, y) {
+  ctx.fillStyle = mint;
+  ctx.beginPath();
+  ctx.roundRect(x - 5, y - 6, 10, 11, 2);
+  ctx.fill();
+  ctx.fillRect(x - 4, y + 4, 2, 2);
+  ctx.fillRect(x + 2, y + 4, 2, 2);
+  ctx.fillStyle = ink;
+  ctx.fillRect(x - 3.5, y - 4, 7, 4);
+  ctx.fillRect(x - 3.5, y + 2, 1.5, 1.5);
+  ctx.fillRect(x + 2, y + 2, 1.5, 1.5);
+}
+
+/**
+ * A small number of counts on the shared surface. Smaller groups remain
+ * points. Only geometry for the current ground grid is held. No texture per
+ * count, no individual vehicle projection, and no separate animation loop.
+ */
+export function createActivityMarkers({ state, services }) {
+  const lane = services.overlays.registerWorldOverlayPaintLane(
+    'surface-marker',
+    paint,
+    { id: `transit:activity:${++instance}`, target: 'surface', active: false },
+  );
+  let rows = [];
+  let cells = [];
+  let recorded = false;
+  let compact = false;
+  let level = -1;
+  let opacity = 1;
+  const point = {};
+  const rect = {};
+  const hits = [];
+  let used = 0;
+
+  function prepare(height) {
+    const next = activityLevel(height);
+    if (level === next) return;
+    level = next;
+    cells = groupTransitActivity(rows, next, compact ? 48 : 96);
+    for (const cell of cells) {
+      cell.pos = fromDegrees(cell.lon, cell.lat, 0);
+      cell.horizon = liftedForHorizon(cell.pos);
+      cell.label = String(cell.count);
+    }
+  }
+
+  function fits(frame, x, y, w, h) {
+    if (x < 2 || y < 2 || x + w > frame.width - 2 || y + h > frame.height - 2)
+      return false;
+    for (let i = 0; i < used; i++) {
+      const other = hits[i];
+      if (
+        x < other.x + other.w + 4 &&
+        x + w + 4 > other.x &&
+        y < other.y + other.h + 4 &&
+        y + h + 4 > other.y
+      )
+        return false;
+    }
+    rect.x = x;
+    rect.y = y;
+    rect.w = w;
+    rect.h = h;
+    return !frame.overlapsHardUi?.(rect) && !frame.overlapsLiveContact?.(rect);
+  }
+
+  function paint(frame) {
+    used = 0;
+    if (!rows.length || opacity <= 0 || !(frame.cameraHeight > 0)) return;
+    const { ctx, cameraHeight } = frame;
+    // On a steep dive never let the previous city's counts ride down to the street.
+    const alpha =
+      opacity * (recorded ? 1 : Math.min(1, (cameraHeight - 18_000) / 32_000));
+    if (!(alpha > 0) || cameraHeight > 2_700_000) return;
+    prepare(cameraHeight);
+    let labels = frame.width < 600 || compact ? 4 : 8;
+    ctx.save();
+    try {
+      ctx.font = WORLD_OVERLAY_STYLE.fontTitle;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      for (const cell of cells) {
+        if (!project(cell, frame, point)) continue;
+        const x = Math.round(point.x),
+          y = Math.round(point.y);
+        const w = 25 + 8 * cell.label.length;
+        const labelled =
+          labels > 0 &&
+          cell.count >= 4 &&
+          fits(frame, x - w / 2, y - 10, w, 20);
+        const r = cell.count > 1 ? 4 : 2.8;
+        if (!labelled && !fits(frame, x - r, y - r, 2 * r, 2 * r)) continue;
+        ctx.globalAlpha = alpha;
+        if (labelled) {
+          labels--;
+          ctx.beginPath();
+          ctx.roundRect(rect.x, rect.y, w, 20, 7);
+          ctx.fillStyle = 'rgba(5, 23, 25, 0.94)';
+          ctx.fill();
+          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = mint;
+          if (recorded) ctx.setLineDash([3, 2]);
+          ctx.stroke();
+          if (recorded) ctx.setLineDash([]);
+          vehicle(ctx, rect.x + 10, y);
+          ctx.fillStyle = '#f0fff8';
+          ctx.fillText(cell.label, rect.x + 19, y + 0.5);
+        } else {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, 2 * Math.PI);
+          ctx.fillStyle = recorded ? ink : mint;
+          ctx.fill();
+          ctx.strokeStyle = recorded ? mint : 'rgba(4, 22, 20, 0.86)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        const hit = (hits[used++] ??= {});
+        Object.assign(hit, rect);
+        hit.cell = cell;
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  return {
+    show(next, history, tier) {
+      compact = Boolean(state._volumeCap) || tier === 'low';
+      recorded = history;
+      rows = next;
+      used = 0;
+      level = -1;
+      if (!rows.length) {
+        cells = [];
+        hits.length = 0;
+      }
+      lane.setActive(rows.length > 0);
+      lane.requestPaint();
+    },
+    opacity(value) {
+      if (opacity === value) return;
+      opacity = value;
+      if (rows.length) lane.requestPaint();
+    },
+    click({ x, y }) {
+      for (let i = 0; i < used; i++) {
+        const hit = hits[i];
+        if (
+          x < hit.x - 3 ||
+          x > hit.x + hit.w + 3 ||
+          y < hit.y - 3 ||
+          y > hit.y + hit.h + 3
+        )
+          continue;
+        const camera = cameraOf(state._viewer);
+        const height = Math.min(
+          40_000,
+          Math.max(1_500, camera.pose().height / 4),
+        );
+        const { lat, lon } = hit.cell;
+        const fly = () =>
+          camera.flyTo(
+            { lat, lon, height },
+            { orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } },
+          );
+        if (state._runNavigation) state._runNavigation(fly);
+        else fly();
+        return true;
+      }
+      return false;
+    },
+    dispose() {
+      lane.unregister();
+    },
+  };
+}

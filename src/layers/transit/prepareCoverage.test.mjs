@@ -50,6 +50,7 @@ function makeViewer({ at = SYDNEY, altitude = 4_000, onCameraRead } = {}) {
     },
   };
   const draw = fakeDrawPort();
+  const flights = [];
   const unbind = bindRenderer(host, {
     draw,
     frame: {
@@ -60,7 +61,7 @@ function makeViewer({ at = SYDNEY, altitude = 4_000, onCameraRead } = {}) {
       on: () => () => {},
       pose() {
         onCameraRead?.();
-        return { lat: at.lat, lon: at.lon, height: altitude };
+        return { lat: at.lat, lon: at.lon, height: at.height ?? altitude };
       },
       viewRectangle() {
         onCameraRead?.();
@@ -71,7 +72,9 @@ function makeViewer({ at = SYDNEY, altitude = 4_000, onCameraRead } = {}) {
           north: at.lat + 0.1,
         };
       },
-      flyTo() {},
+      flyTo(destination) {
+        flights.push(destination);
+      },
       cancelFlight() {},
       follow() {},
       followed: null,
@@ -91,6 +94,8 @@ function makeViewer({ at = SYDNEY, altitude = 4_000, onCameraRead } = {}) {
   const input = fakeInput(host);
   return {
     viewer: host,
+    input,
+    flights,
     draw,
     unbind() {
       input.destroy();
@@ -113,7 +118,7 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
     cameraReads: 0,
     overlays: [],
   };
-  const { viewer, draw, unbind } = makeViewer({
+  const { viewer, draw, unbind, input, flights } = makeViewer({
     at,
     altitude,
     onCameraRead() {
@@ -145,6 +150,18 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
         unregisterPickOwner() {},
       },
       overlays: {
+        registerWorldOverlayPaintLane(lane, painter) {
+          calls.painter = painter;
+          return {
+            setActive(value) {
+              calls.active = value;
+            },
+            requestPaint() {},
+            unregister() {
+              calls.painter = null;
+            },
+          };
+        },
         setOverlayEntries(id, entries) {
           calls.overlays.push(['setEntries', id, entries]);
         },
@@ -156,7 +173,9 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
         },
       },
       credits: {
-        registerDynamicCredit() {},
+        registerDynamicCredit(_, credit) {
+          (calls.credits ??= []).push(credit.key);
+        },
         transitFeedCredit: (feed) => ({
           key: `transit-${feed.id}`,
           html: feed.name,
@@ -178,6 +197,8 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
   return {
     layer,
     viewer,
+    input,
+    flights,
     draw,
     calls,
     state: () => layer.testing._transitStateForTest(),
@@ -708,4 +729,569 @@ test('prepareCoverage failing after enable coalesced still schedules live retry,
   assert.ok(
     app.state()._catalogFeeds?.some((feed) => feed.id === SERVER_FEED.id),
   );
+});
+
+const CITY = { lat: 42.36, lon: -71.06 };
+function answer(atMs = Date.now()) {
+  return {
+    atMs,
+    feeds: ['mbta'],
+    cells: [
+      [42.36, -71.06, 'bus', 17],
+      [42.41, -71.03, 'tram', 8],
+    ],
+  };
+}
+function activitySource(options = {}) {
+  return {
+    requestActivity: async () => answer(),
+    getHistory() {
+      throw new Error('a summary has no vehicle');
+    },
+    requestSnapshot: async (feed) => emptySnapshot(feed),
+    ...options,
+  };
+}
+
+test('one city answer warms without a viewer, transfers to the admitted layer and honors filters', async (t) => {
+  const gate = deferred();
+  let reads = 0,
+    snapshots = 0,
+    inner;
+  const source = activitySource({
+    requestActivity(area, { signal }) {
+      reads++;
+      inner = signal;
+      assert.equal(area.radiusNm, 120);
+      return gate.promise;
+    },
+    requestSnapshot() {
+      snapshots++;
+    },
+  });
+  const app = setup(t, { source, at: CITY, altitude: 300_000, init: false });
+  const owner = new AbortController();
+  const warm = app.layer.prepareActivity({
+    point: CITY,
+    heightM: 310_000,
+    signal: owner.signal,
+  });
+  assert.equal(app.calls.cameraReads, 0);
+  assert.ok(!app.calls.painter);
+  assert.equal(reads, 1);
+  app.layer.init(app.viewer);
+  app.layer.setAutoManaged(true);
+  app.layer.setVolumeCap({ maxVehicles: 2500 });
+  app.layer.enable(app.viewer);
+  owner.abort();
+  assert.ok(!inner.aborted);
+  const update = app.layer.update();
+  gate.resolve(answer());
+  await Promise.all([warm, update]);
+  await flush();
+  assert.equal(reads, 1);
+  assert.equal(snapshots, 0);
+  assert.deepEqual(app.calls.credits, ['transit-mbta']);
+  assert.equal(app.layer.getStats().count, 25);
+  assert.equal(app.state()._maintenanceTimer == null, true);
+  assert.equal(app.calls.active, true);
+  app.layer.setParams({ bus: false });
+  assert.equal(app.layer.getStats().count, 8);
+  assert.equal(
+    app.layer.getRowControls().chips.find((c) => c.id === 'transit-tram').count,
+    8,
+  );
+  app.layer.disable(app.viewer);
+  assert.equal(app.calls.painter, null);
+});
+
+test('only an active area can publish, even when an aborted transport answers late', async (t) => {
+  const reads = [];
+  const source = activitySource({
+    requestActivity(area, { signal }) {
+      const gate = deferred();
+      reads.push({ gate, signal });
+      return gate.promise;
+    },
+  });
+  const app = setup(t, { source, at: CITY, altitude: 300_000 });
+  const owner = new AbortController();
+  const warm = app.layer.prepareActivity({
+    point: CITY,
+    heightM: 310_000,
+    signal: owner.signal,
+  });
+  owner.abort();
+  assert.ok(reads[0].signal.aborted);
+  reads[0].gate.resolve(answer());
+  await warm;
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  assert.equal(reads.length, 2);
+  app.layer.disable(app.viewer);
+  assert.ok(reads[1].signal.aborted);
+  reads[1].gate.resolve(answer());
+  await flush();
+  assert.ok(!app.calls.painter);
+  assert.equal(app.layer.getStats().count, 0);
+});
+
+test('a descent resolves to full feeds and a manual pin stops automatic grouping', async (t) => {
+  const at = { ...CITY, height: 280_000 };
+  const snapshots = [];
+  const app = setup(t, {
+    at,
+    source: activitySource({
+      requestSnapshot: async (feed) => {
+        snapshots.push(feed);
+        return emptySnapshot(feed);
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(app.layer.getStats().count, 25);
+  at.height = 82_000;
+  app.parts().viewport.runProximityCheck();
+  assert.equal(snapshots.length, 0);
+  at.height = 52_000;
+  app.parts().viewport.runProximityCheck();
+  await flush();
+  assert.ok(snapshots.includes('mbta'));
+  const count = snapshots.length;
+  at.height = 130_000;
+  app.parts().viewport.runProximityCheck();
+  await flush();
+  assert.equal(app.layer.getStats().count, 25);
+  app.layer.setAutoManaged(false, { promote: true });
+  await flush();
+  assert.ok(snapshots.length > count);
+  assert.equal(app.calls.active, false);
+});
+
+test('a replay seek revokes live detail immediately, keeps only recorded tracks and never falls back', async (t) => {
+  let at,
+    onTime,
+    snapshots = 0,
+    history = true;
+  const reads = [];
+  const wall = Date.now();
+  const clock = {
+    wallNow: () => wall,
+    isLive: () => at === undefined,
+    now: () => at ?? wall,
+    subscribe(fn) {
+      onTime = fn;
+      return () => {
+        onTime = null;
+      };
+    },
+  };
+  const app = setup(t, {
+    at: CITY,
+    altitude: 5_000,
+    source: activitySource({
+      activityClock: clock,
+      activityHistory: () => history,
+      requestActivity: async (area) => {
+        reads.push(area.at);
+        return answer(area.at * 1000);
+      },
+      requestSnapshot: async (id) => {
+        snapshots++;
+        return emptySnapshot(id);
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.ok(snapshots > 0);
+  const live = snapshots;
+  at = wall - 180_000;
+  onTime();
+  assert.equal(app.state()._activeFeeds.size, 0);
+  await flush();
+  assert.equal(snapshots, live);
+  assert.deepEqual(reads, [Math.floor(at / 1000)]);
+  assert.equal(app.layer.getStats().count, 25);
+  at = wall - 3_700_000;
+  onTime();
+  await app.layer.update();
+  assert.equal(app.layer.getStats().count, 0);
+  assert.equal(snapshots, live);
+  history = false;
+  at = wall - 300_000;
+  onTime();
+  await app.layer.update();
+  assert.equal(reads.length, 1);
+  assert.equal(snapshots, live);
+  at = undefined;
+  onTime();
+  await flush();
+  assert.ok(snapshots > live);
+  app.layer.disable(app.viewer);
+  assert.equal(onTime, null);
+});
+
+test('a failed summary reports initial unavailability and retry time, while a confirmed empty area stays empty', async (t) => {
+  for (const failed of [false, true]) {
+    const app = setup(t, {
+      source: activitySource({
+        requestActivity: async () => {
+          if (failed)
+            throw Object.assign(new Error('unavailable'), { retryInSec: 45 });
+          return { atMs: Date.now(), feeds: [], cells: [] };
+        },
+      }),
+      at: CITY,
+      altitude: 350000,
+    });
+    app.layer.setAutoManaged(true);
+    app.layer.enable(app.viewer);
+    await app.layer.update();
+    await flush();
+    const stats = app.layer.getStats();
+    assert.equal(stats.count, 0);
+    assert.equal(stats.loading, false);
+    if (failed) {
+      assert.ok(stats.error);
+      assert.equal(stats.lastUpdate, null);
+      assert.ok(stats.retryInSec > 40);
+    } else {
+      assert.equal(stats.error, null);
+      assert.ok(stats.lastUpdate > 0);
+    }
+    app.layer.disable(app.viewer);
+  }
+});
+
+test('the timeline discovers only supported areas and a hidden seek revokes live ownership immediately', async (t) => {
+  const { createWorldClock } = await import('../../time/worldClock.js');
+  const clock = createWorldClock({ now: () => 1_790_000_000_000 });
+  const pending = deferred();
+  const reads = [],
+    aborted = [];
+  const app = setup(t, {
+    at: CITY,
+    altitude: 5000,
+    source: activitySource({
+      activityClock: clock,
+      activityHistory: () => true,
+      requestActivity: async (area) => {
+        reads.push(area.at);
+        return answer(area.at * 1000);
+      },
+      requestSnapshot(id, { signal }) {
+        signal.addEventListener('abort', () => aborted.push(id));
+        return pending.promise;
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  assert.ok(clock.isSupported());
+  assert.equal(clock.coverage().end - clock.coverage().start, 58 * 60_000);
+  assert.ok(app.state()._activeFeeds.size);
+  app.state()._detectCache = { contacts: [{}] };
+  document.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  clock.seek(clock.wallNow() - 300000);
+  assert.ok(aborted.includes('mbta'));
+  assert.equal(app.state()._activeFeeds.size, 0);
+  assert.equal(app.state()._detectCache, null);
+  pending.resolve(emptySnapshot('mbta'));
+  await flush();
+  assert.deepEqual(reads, []);
+  assert.equal(app.state()._vehicles.size, 0);
+  document.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flush();
+  assert.deepEqual(reads, [Math.floor(clock.now() / 1000)]);
+  assert.equal(app.layer.getStats().count, 25);
+  app.layer.disable(app.viewer);
+  assert.equal(clock.coverage(), null);
+  assert.equal(clock.follows('transit'), false);
+});
+
+test('accelerated playback completes a slow read, skips obsolete responses and serves the latest instant', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout'],
+    now: 1_800_000_000_000,
+  });
+  let onTime;
+  let at = Date.now() - 720_000;
+  const clock = {
+    wallNow: Date.now,
+    isLive: () => false,
+    isPlaying: () => true,
+    now: () => at,
+    getState: () => ({ jumps: 1 }),
+    subscribe(fn) {
+      onTime = fn;
+      return () => (onTime = null);
+    },
+  };
+  const reads = [],
+    gate = deferred();
+  const app = setup(t, {
+    at: CITY,
+    altitude: 350000,
+    source: activitySource({
+      activityClock: clock,
+      activityHistory: () => true,
+      requestActivity(area, { signal }) {
+        reads.push({ at: area.at, signal });
+        if (reads.length === 2) return gate.promise;
+        return Promise.resolve(answer(area.at * 1000));
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(app.layer.getStats().count, 25);
+  async function advance(n) {
+    for (let i = 0; i < n; i++) {
+      t.mock.timers.tick(125);
+      at += 15_000;
+      onTime({ jumps: 1 });
+      await flush();
+    }
+  }
+  await advance(6);
+  assert.equal(reads.length, 2);
+  assert.equal(reads[1].signal.aborted, false);
+  assert.equal(app.layer.getStats().count, 0, 'an old frame must expire');
+  gate.resolve(answer(reads[1].at * 1000));
+  await flush();
+  assert.equal(app.layer.getStats().count, 0);
+  await advance(6);
+  assert.ok(reads.length >= 3 && reads.length <= 4);
+  assert.ok(reads.every((r) => !r.signal.aborted));
+  assert.ok(app.layer.getStats().lastUpdate >= at - 15000);
+  assert.ok(app.layer.getStats().lastUpdate <= at);
+  app.layer.disable(app.viewer);
+});
+
+test('the next replay interval buffers a slow read briefly, and seek and teardown release it', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout'],
+    now: 1_800_000_000_000,
+  });
+  let onTime;
+  let at = Date.now() - 720_000;
+  let held = 0;
+  const clock = {
+    wallNow: Date.now,
+    isLive: () => false,
+    isPlaying: () => true,
+    now: () => at,
+    getState: () => ({ jumps: 1 }),
+    wait(id) {
+      assert.equal(id, 'transit');
+      held++;
+      return () => held--;
+    },
+    subscribe(fn) {
+      onTime = fn;
+      return () => (onTime = null);
+    },
+  };
+  const reads = [];
+  const app = setup(t, {
+    at: CITY,
+    altitude: 350000,
+    source: activitySource({
+      activityClock: clock,
+      activityHistory: () => true,
+      requestActivity(area, { signal }) {
+        const gate = deferred();
+        reads.push({ at: area.at, signal, gate });
+        return gate.promise;
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  function advance(jumps) {
+    at += 15_000;
+    onTime({ jumps });
+  }
+  advance(1);
+  assert.equal(held, 1);
+  reads[0].gate.resolve(answer(reads[0].at * 1000));
+  await flush();
+  assert.equal(held, 0);
+  assert.equal(app.layer.getStats().count, 25);
+  t.mock.timers.tick(500);
+  advance(1);
+  assert.equal(held, 1);
+  t.mock.timers.tick(1500);
+  assert.equal(held, 0, 'a stalled source must not freeze the world clock');
+  advance(2);
+  assert.ok(reads[1].signal.aborted);
+  t.mock.timers.tick(160);
+  advance(2);
+  assert.equal(held, 1);
+  advance(3);
+  assert.equal(held, 0);
+  t.mock.timers.tick(160);
+  advance(3);
+  assert.equal(held, 1);
+  app.layer.disable(app.viewer);
+  assert.equal(held, 0);
+  assert.ok(reads.at(-1).signal.aborted);
+});
+
+test('replay respects retry limits across changing timestamps', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout'],
+    now: 1_800_000_000_000,
+  });
+  let onTime,
+    reads = 0,
+    held = 0;
+  let at = Date.now() - 720_000;
+  const gate = deferred();
+  const clock = {
+    wallNow: Date.now,
+    isLive: () => false,
+    isPlaying: () => true,
+    now: () => at,
+    getState: () => ({ jumps: 1 }),
+    wait() {
+      held++;
+      return () => held--;
+    },
+    subscribe(fn) {
+      onTime = fn;
+      return () => (onTime = null);
+    },
+  };
+  const app = setup(t, {
+    at: CITY,
+    altitude: 350000,
+    source: activitySource({
+      activityClock: clock,
+      activityHistory: () => true,
+      requestActivity: () => {
+        reads++;
+        return gate.promise;
+      },
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  at += 15_000;
+  onTime({ jumps: 1 });
+  assert.equal(held, 1);
+  gate.reject(Object.assign(new Error('retry later'), { retryInSec: 45 }));
+  await flush();
+  assert.equal(held, 0);
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(500);
+    at += 15_000;
+    onTime({ jumps: 1 });
+    await flush();
+  }
+  assert.equal(reads, 1);
+  assert.ok(app.layer.getStats().retryInSec > 40);
+});
+
+test('a count waits for its attribution and an unknown feed cannot announce a successful arrival', async (t) => {
+  const gate = deferred();
+  const app = setup(t, {
+    at: CITY,
+    altitude: 350000,
+    source: activitySource({
+      getFeeds: () => gate.promise,
+      requestActivity: async () => ({ ...answer(), feeds: [SERVER_FEED.id] }),
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  const updating = app.layer.update();
+  await flush();
+  assert.equal(app.layer.getStats().count, 0);
+  assert.ok(!app.calls.active);
+  gate.resolve([SERVER_FEED]);
+  await updating;
+  assert.equal(app.layer.getStats().count, 25);
+  assert.deepEqual(app.calls.credits, ['transit-' + SERVER_FEED.id]);
+  assert.equal(app.layer.getStats().error, null);
+  app.layer.disable(app.viewer);
+  const unknown = setup(t, {
+    at: CITY,
+    altitude: 350000,
+    source: activitySource({
+      requestActivity: async () => ({ ...answer(), feeds: ['unlisted'] }),
+    }),
+  });
+  unknown.layer.setAutoManaged(true);
+  unknown.layer.enable(unknown.viewer);
+  await unknown.layer.update();
+  assert.ok(unknown.layer.getStats().error);
+  assert.ok(!unknown.calls.active);
+});
+
+test('painted activity claims a clean tap in screen space and respects a card or a drag', async (t) => {
+  const { setClickCardHitTest } = await import('../../data/pickRegistry.js');
+  t.after(() => setClickCardHitTest(null));
+  const app = setup(t, {
+    at: CITY,
+    altitude: 300000,
+    source: activitySource(),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const rects = [];
+  const ctx = new Proxy(
+    {
+      roundRect(...xywh) {
+        rects.push(xywh);
+      },
+    },
+    {
+      get: (target, key) => target[key] ?? (() => {}),
+    },
+  );
+  const m = new Float64Array(16);
+  m[12] = 0.8;
+  m[15] = 1;
+  app.calls.painter({
+    ctx,
+    width: 1000,
+    height: 600,
+    viewProjectionMatrix: m,
+    cameraHeight: 300000,
+    sensor: { warp: true, k1: 0.35, k2: 0 },
+  });
+  const [x, y, w, h] = rects[0];
+  const point = { x: x + w / 2, y: y + h / 2 };
+  assert.ok(point.x < 870, 'the painted hit box moved under the lens');
+  let claimed;
+  app.input.input.onClick((event) => {
+    claimed = event.overlay;
+  });
+  app.input.tap({ x: 900, y: 300 });
+  assert.equal(app.flights.length, 0);
+  setClickCardHitTest(() => ({ sourceId: 'above', entryId: 'one' }));
+  app.input.tap(point);
+  assert.equal(app.flights.length, 0);
+  setClickCardHitTest(null);
+  app.input.down(point);
+  app.input.move({ ...point, x: point.x - 50 }, point);
+  app.input.up(point);
+  app.input.click(point);
+  assert.equal(app.flights.length, 0);
+  app.input.tap(point);
+  assert.equal(claimed, true);
+  assert.equal(app.flights.length, 1);
+  assert.equal(app.flights[0].height, 40000);
+  app.layer.disable(app.viewer);
+  app.input.tap(point);
+  assert.equal(app.flights.length, 1);
 });

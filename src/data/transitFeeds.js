@@ -2456,7 +2456,27 @@ export function transitFeedFromCatalog(entry) {
  * @returns {ReadonlyArray<Readonly<object>>}
  */
 export function transitFeedsWithCatalog(catalog) {
-  const feeds = [...TRANSIT_ENABLED_FEEDS];
+  // The host may retain aggregate observations independently of
+  // individual trails. Never change a registered feed's own permissions.
+  const availability = new Map();
+  for (const entry of Array.isArray(catalog) ? catalog : []) {
+    if (!entry?.id || availability.has(entry.id)) continue;
+    if (
+      typeof entry.activityHistory === 'boolean' ||
+      entry.positions === 'schedule'
+    )
+      availability.set(entry.id, {
+        ...(typeof entry.activityHistory === 'boolean'
+          ? { activityHistory: entry.activityHistory }
+          : {}),
+        ...(entry.positions === 'schedule' ? { positions: 'schedule' } : {}),
+      });
+  }
+  const withAvailability = (feed) => {
+    const extra = availability.get(feed.id);
+    return extra ? Object.freeze({ ...feed, ...extra }) : feed;
+  };
+  const feeds = TRANSIT_ENABLED_FEEDS.map(withAvailability);
   const seen = new Set(feeds.map((feed) => feed.id));
   for (const entry of Array.isArray(catalog) ? catalog : []) {
     if (feeds.length - TRANSIT_ENABLED_FEEDS.length >= CATALOG_MAX_ADDED_FEEDS)
@@ -2465,7 +2485,7 @@ export function transitFeedsWithCatalog(catalog) {
     const feed = ANY_FEED_BY_ID.get(entry?.id) || transitFeedFromCatalog(entry);
     if (!feed) continue;
     seen.add(feed.id);
-    feeds.push(feed);
+    feeds.push(withAvailability(feed));
   }
   return Object.freeze(feeds);
 }

@@ -18,12 +18,25 @@ during camera motion. Two slow windows of 30 samples lower the working
 tier one step. Four fast windows restore a step up to the detected tier.
 These decisions never change the saved preset or the frame rate limit.
 
-Public Transit can start at Regional from Balanced up, or at Metro on Low.
-The controller can prepare the live feed catalog one band ahead on a
-desktop descent. Vehicle requests wait for admission. Built-in coverage
-remains available if the catalog is missing. A constrained device waits
-for the stop before requesting the catalog. A reversing desktop view
-restores a fading layer from its current opacity. Street Traffic checks
+On sources with compact transit activity, all Display tiers can show Public
+Transit at Country over a covered city. The controller can prepare a feed
+catalog one band ahead and one small snapshot after 120 ms of quiet. A new
+destination cancels the request. The layer takes it over on admission.
+At 96 km and above the automatic layer groups reported positions into at
+most 96 cells with eight counts. Low and constrained views use up to 48
+cells and four counts. Tapping a group moves the camera closer. A descent
+below 72 km brings in individual vehicles. A source without summaries
+starts individual vehicles at Regional from Balanced up, or at Metro on Low.
+
+Where a source authorizes recorded activity, the timeline can show up to
+58 minutes of history in the current area. Dashed counts represent the
+available tracks in the preceding two minutes, including positions along
+recorded routes. They can be partial in busy regions. Missing history
+leaves a gap. It never falls back to current traffic or timetable estimates.
+Access to counts does not change the permissions for individual trails.
+
+A reversing desktop view restores a fading layer from its current opacity.
+Street Traffic checks
 coarse continental and island coverage before loading, so an open ocean
 stop can skip the road request. Automatically managed cameras group into
 wider cells on approach. At street scale, up to three ambient camera

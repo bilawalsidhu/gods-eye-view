@@ -1,5 +1,6 @@
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { inflateViewBounds } from './policy.js';
 import {
@@ -271,7 +272,21 @@ export function createViewport({ state, services, parts, source }) {
     // this is meant to remove.
     state._visibilityDirty = true;
     state._cameraRevision++;
-    parts.rendering.requestVisibility();
+    if (!parts.activity?.active) parts.rendering.requestVisibility();
+  }
+
+  // A seek supersedes detail before the next visible frame, even when
+  // document visibility prevents starting any new network work.
+  function dropLiveFeeds() {
+    parts.ingestion.abortAllInFlight();
+    for (const feedId of state._activeFeeds.keys())
+      parts.ingestion.removeFeedVehicles(feedId);
+    state._activeFeeds.clear();
+    state._feedStatus.clear();
+    state._lastUpdate = null;
+    parts.rendering.flushMarkers();
+    parts.lifecycle.vehicleWork(false);
+    parts.rendering.syncRenderHold();
   }
 
   function runProximityCheck() {
@@ -289,12 +304,17 @@ export function createViewport({ state, services, parts, source }) {
     // The catalog's feeds are marked too, so it is asked for whatever the
     // height.
     loadCatalog();
-    // Too high for vehicles: the globe marks every feed the layer can load.
-    state._coverage?.place(pollableFeeds());
-    state._coverage?.show(!state._altitudeGateOpen);
-    const center = state._altitudeGateOpen ? getCameraCenterLatLon() : null;
+    const center = state._altitudeGateOpen
+      ? (parts.activity && groundAtViewCentre(state._viewer)) ||
+        getCameraCenterLatLon()
+      : null;
+    const overview = parts.activity?.sync(center, altitude, pollableFeeds());
+    // The worldwide feed directory belongs to a manual pullback only.
+    const directory = !overview && !state._altitudeGateOpen;
+    if (directory) state._coverage?.place(pollableFeeds());
+    state._coverage?.show(directory);
     const desired = new Map();
-    if (center) {
+    if (center && !overview) {
       const feeds = pollableFeeds();
       for (const feed of transitFeedsInRange(
         center.lat,
@@ -316,7 +336,7 @@ export function createViewport({ state, services, parts, source }) {
     }
     // A vehicle a first-person view rides keeps its feed polled.
     const held = state._vehicles.get(state._cockpitSubjectKey);
-    if (held && state._activeFeeds.has(held.feedId))
+    if (!overview && held && state._activeFeeds.has(held.feedId))
       desired.set(held.feedId, state._activeFeeds.get(held.feedId));
     for (const feedId of [...state._activeFeeds.keys()]) {
       if (!desired.has(feedId)) {
@@ -328,6 +348,9 @@ export function createViewport({ state, services, parts, source }) {
         changed = true;
       }
     }
+    if (overview && changed) parts.rendering.flushMarkers();
+    if (parts.activity)
+      parts.lifecycle.vehicleWork(!overview && desired.size > 0);
     // Nothing is left on the map to date.
     if (desired.size === 0) state._lastUpdate = null;
     for (const [feedId, feed] of desired) {
@@ -365,6 +388,7 @@ export function createViewport({ state, services, parts, source }) {
 
   return {
     refreshViewBounds,
+    dropLiveFeeds,
     getCameraAltitude,
     getCameraCenterLatLon,
     altitudeGateOpen,

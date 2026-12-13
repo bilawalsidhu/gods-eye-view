@@ -1,5 +1,6 @@
 import { createTransitSource } from './source.js';
 import { createTrails } from './trails.js';
+import { createActivity } from './activity.js';
 import { createState } from './state.js';
 import { createHeight } from './height.js';
 import { createRendering } from './rendering.js';
@@ -45,6 +46,7 @@ export function createTransitLayer({
   const state = createState({ services });
   const parts = {};
   const context = { state, services, parts, source };
+  parts.activity = createActivity(context);
   parts.trails = createTrails(context);
   parts.height = createHeight(context);
   parts.selection = createSelection(context);
@@ -114,6 +116,15 @@ export function createTransitLayer({
       },
     },
   );
+  if (parts.activity) {
+    // Only a source that serves compact viewports can start at country scale.
+    layer.prepareActivity = parts.activity.prepare;
+    layer.activityMode = parts.activity.mode;
+    layer.setActivityTier = parts.activity.setTier;
+    layer.setAutoManaged = (value, options) =>
+      parts.activity.managed(value, options?.promote);
+    layer.setLayerOpacity = parts.activity.opacity;
+  }
   Object.defineProperty(layer, 'testing', { value: parts.testing });
   return layer;
 }

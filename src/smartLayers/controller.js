@@ -4,6 +4,7 @@ import {
   isExplicitLayerStateOrigin,
 } from '../data/layerState.js';
 import { layerOfferable } from '../data/layerOfferable.js';
+import { groundAtViewCentre } from '../render/viewCentre.js';
 import { findDraw } from '../render/rendererOf.js';
 import { covers, lookAtPoint } from './coverage.js';
 import { createLayerQuality, layerLimits } from './adaptive.js';
@@ -267,7 +268,7 @@ export function createSmartLayersController({
         }
       }
       const prefixes = LAYER_DRAW_PREFIXES[id];
-      if (prefixes && (!handled || id === 'local-firms')) {
+      if (prefixes && (!handled || id === 'local-firms' || id === 'transit')) {
         const draw = findDraw(manager?.viewer);
         if (typeof draw?.setPrefixAlpha === 'function') {
           try {
@@ -747,6 +748,7 @@ export function createSmartLayersController({
       if (typeof mod?.setAutoManaged === 'function') {
         try {
           if (next) {
+            mod.setActivityTier?.(quality.tier());
             mod.setAutoManaged(true);
           } else if (!clearAll && sessionLockedOn.has(id)) {
             mod.setAutoManaged(false, { promote: true });
@@ -1144,6 +1146,12 @@ export function createSmartLayersController({
     return ids;
   };
 
+  // An oblique camera's footprint may stretch far past the city under
+  // the crosshair. Use the renderer's centre ray when it hits the ground.
+  const currentFocus = () =>
+    (manager?.viewer && groundAtViewCentre(manager.viewer)) ||
+    lookAtPoint(camera);
+
   const readHeightM = () => {
     const pose = typeof camera?.pose === 'function' ? camera.pose() : null;
     return typeof pose?.height === 'number' && !Number.isNaN(pose.height)
@@ -1497,7 +1505,7 @@ export function createSmartLayersController({
     // Never announce before enable() has succeeded and the first update drew.
     if (!currentProbe.enableSucceeded || !isCctvDrawnAndReady()) return;
 
-    const lookAt = lookAtPoint(camera) || currentProbe.lookAt;
+    const lookAt = currentFocus() || currentProbe.lookAt;
     const near = queryCamerasNear(lookAt);
     if (near === null) return; // Still loading catalog.
 
@@ -1661,8 +1669,7 @@ export function createSmartLayersController({
         !destroyed &&
         smartEnabled &&
         phase === 'active' &&
-        (!timedOut ||
-          queryCamerasNear(lookAtPoint(camera) || lookAt) != null) &&
+        (!timedOut || queryCamerasNear(currentFocus() || lookAt) != null) &&
         !probe &&
         !autoActiveIds.has('cctv') &&
         !sessionLockedOn.has('cctv') &&
@@ -2397,15 +2404,78 @@ export function createSmartLayersController({
     }
   };
 
-  // Only the area catalog is shared between locations. Never request
-  // snapshots or start layer hydration for a view the user flies through.
+  // The catalog is shared between locations. An optional compact view
+  // follows only a stable destination. Neither path enables a layer.
   let transitFeeds;
   let coverageRequest;
   let applying;
   let retryCoverageAt = 0;
   let previousHeight;
   let previousAt;
+  let activityTimer;
+  let activityController;
+  const transitModule = () => manager?.layers?.get?.('transit')?.module;
+  const activityMode = () => transitModule()?.activityMode?.();
+  let plannedActivityMode = activityMode();
+  const activityView = () =>
+    typeof transitModule()?.prepareActivity === 'function'
+      ? {
+          heightM: readHeightM(),
+          bounds: camera?.viewRectangle?.(),
+          mode: activityMode(),
+        }
+      : undefined;
+
+  function cancelActivity() {
+    timers.clearTimeout(activityTimer);
+    activityTimer = null;
+    activityController?.abort();
+    activityController = null;
+  }
+
+  function warmDestination() {
+    activityTimer = null;
+    const mod = transitModule();
+    if (
+      typeof mod?.prepareActivity !== 'function' ||
+      destroyed ||
+      !smartEnabled ||
+      phase !== 'active' ||
+      isPaused() ||
+      isClearAllActive() ||
+      camera?.flying ||
+      timeModeOf(clock) !== 'live' ||
+      (activityMode() ?? 'live') !== 'live' ||
+      sessionLockedOn.has('transit') ||
+      sessionLockedOff.has('transit') ||
+      isLayerEnabledOrEnabling('transit') ||
+      host?.coverage?.transit ||
+      host?.eligible?.('transit') === false ||
+      !offerableLayerIds(readRows()).has('transit') ||
+      activeCooldownIds().has('transit')
+    )
+      return;
+    const controller = new AbortController();
+    activityController = controller;
+    const done = () => {
+      if (activityController === controller) activityController = null;
+    };
+    try {
+      Promise.resolve(
+        mod.prepareActivity({
+          ...activityView(),
+          point: currentFocus(),
+          feeds: transitFeeds,
+          signal: controller.signal,
+        }),
+      ).then(done, done);
+    } catch {
+      done();
+    }
+  }
+
   function cancelCoverage() {
+    cancelActivity();
     if (!coverageRequest) return;
     const request = coverageRequest;
     coverageRequest = null;
@@ -2415,11 +2485,24 @@ export function createSmartLayersController({
 
   function prepareTransit(height, moving) {
     const tier = quality.tier();
-    if (!tier || transitFeeds || !Number.isFinite(height)) return;
+    if (!tier || !Number.isFinite(height)) return;
+    const overview = typeof transitModule()?.prepareActivity === 'function';
+    if (overview && moving) cancelActivity();
+    if (
+      overview &&
+      height >= 96_000 &&
+      height <= 2_700_000 &&
+      !autoActiveIds.has('transit') &&
+      !activityController &&
+      !activityTimer
+    ) {
+      if (moving) activityTimer = timers.setTimeout(warmDestination, 120);
+      else warmDestination();
+    }
+    if (transitFeeds) return;
     const now = timers.now();
     const descending = previousHeight > height && now > previousAt;
-    // Lead a rapid descent by up to one band. A phone waits until it
-    // settles. The first sample, orbiting and level pans have no lead.
+    // Lead a rapid descent by one band. A level pan has no lead.
     const projected =
       descending && moving
         ? height *
@@ -2430,15 +2513,21 @@ export function createSmartLayersController({
         : height;
     previousHeight = height;
     previousAt = now;
-    const entry = tier === 'low' ? 4 : 3;
-    if (bandFor(height) < entry - 1 || timeModeOf(clock) !== 'live') {
+    const entry = overview ? 2 : tier === 'low' ? 4 : 3;
+    const mode = activityMode() ?? timeModeOf(clock);
+    const mayDiscover =
+      mode === 'live' ||
+      (mode === 'replay' && overview && host?.timeCapable?.('transit'));
+    if (bandFor(height) < entry - 1 || !mayDiscover) {
       cancelCoverage();
       return;
     }
     if (
       coverageRequest ||
       now < retryCoverageAt ||
-      (moving && (readProfile() === 'constrained' || camera?.flying)) ||
+      (moving &&
+        !overview &&
+        (readProfile() === 'constrained' || camera?.flying)) ||
       bandFor(projected) < entry ||
       phase !== 'active' ||
       isClearAllActive() ||
@@ -2484,16 +2573,18 @@ export function createSmartLayersController({
           settleTimer != null ||
           isPaused() ||
           band < entry ||
-          timeMode !== 'live' ||
+          (activityMode() ?? timeModeOf(clock)) !== mode ||
           autoActiveIds.has('transit')
         )
           return;
-        const point = lookAtPoint(camera);
+        const point = currentFocus();
         if (
-          !covers('transit', point) &&
-          covers('transit', point, { transitFeeds })
+          overview ||
+          (!covers('transit', point) &&
+            covers('transit', point, { transitFeeds }))
         ) {
-          scheduleSettle('pan', { delayMs: settleDelay() });
+          // Quiet time was already credited before the first plan.
+          scheduleSettle('pan', { delayMs: 0 });
         }
       } catch {
         // A missing catalog leaves the built-in coverage in force.
@@ -2533,6 +2624,7 @@ export function createSmartLayersController({
       profile: readProfile(),
       tier: quality.tier(),
       transitFeeds,
+      transitActivity: activityView(),
       lookAt,
       autoActiveIds,
       enabledIds,
@@ -2630,7 +2722,7 @@ export function createSmartLayersController({
         !sessionLockedOff.has('cctv') &&
         isLayerEnabledOrEnabling('cctv')
       ) {
-        const near = queryCamerasNear(lookAtPoint(camera));
+        const near = queryCamerasNear(currentFocus());
         if (near === true) {
           autoActiveIds.add('cctv');
         } else {
@@ -2674,10 +2766,11 @@ export function createSmartLayersController({
 
     band = nextBandValue;
     timeMode = currentTimeMode;
+    plannedActivityMode = activityMode();
     reconcile();
 
     prepareTransit(heightM, false);
-    const lookAt = lookAtPoint(camera);
+    const lookAt = currentFocus();
     const useResumeAutoIds =
       isSessionResume ||
       (trigger === 'switch_on' && pendingResumeAutoIds.size > 0);
@@ -2842,6 +2935,7 @@ export function createSmartLayersController({
     if (!smartEnabled) return;
     syncPause();
     if (kind === 'moveStart') {
+      cancelActivity();
       generation += 1;
       clearSettleTimers();
       invalidateProbe();
@@ -3015,6 +3109,7 @@ export function createSmartLayersController({
       }
       return;
     }
+    prepareTransit(readHeightM(), true);
     scheduleSettle('camera', {
       delayMs: settleDelay(),
       activityAt: lastActivityAt,
@@ -3026,7 +3121,10 @@ export function createSmartLayersController({
     suppressNextResumeEval = false;
     syncPause();
     const next = timeModeOf(clock);
-    if (next !== 'live') cancelCoverage();
+    const nextActivity = activityMode();
+    if ((nextActivity ?? next) !== 'live') cancelActivity();
+    if (nextActivity === 'unavailable' || (next === 'replay' && !nextActivity))
+      cancelCoverage();
 
     let deliberateSeek = false;
     const jumps =
@@ -3056,7 +3154,7 @@ export function createSmartLayersController({
       lastClockTimeMs = nowMs;
     }
 
-    if (next === timeMode) {
+    if (next === timeMode && nextActivity === plannedActivityMode) {
       // Returned to the previous mode within TIME_SETTLE_MS: cancel pending flip.
       clearTimeTimer();
       return;

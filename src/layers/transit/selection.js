@@ -1,3 +1,4 @@
+import { isTrackingClickGesture } from '../../data/trackingClickGesture.js';
 import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   SELECTED_CARD_REFRESH_MS,
@@ -34,6 +35,7 @@ export function createSelection({ state, services, parts }) {
   const { governorRequestRender } = services.render;
   /** Off for the one-selection rule's listener, while clicks are heard. */
   let offSelectionYield = null;
+  let offActivityClick;
   /** The viewer clicks are heard on, while they are. */
   let boundViewer = null;
 
@@ -213,7 +215,19 @@ export function createSelection({ state, services, parts }) {
     if (state._clickSubscription) return;
     // The dispatcher maps a sensor-style click back into the pick buffer
     // (src/input/sensorPick.js) and skips it while a tool holds the pointer.
-    state._clickSubscription = inputFor(viewer).onClick((event) => {
+    const input = inputFor(viewer);
+    if (parts.activity) {
+      offActivityClick = input.onOverlayClick(
+        (event) =>
+          !state._cockpitSubjectKey &&
+          !cockpitHoldsCamera() &&
+          isTrackingClickGesture(event.gesture) &&
+          !isUnderOtherCard(event) &&
+          parts.activity.click(event.screenPosition),
+      );
+    }
+    state._clickSubscription = input.onClick((event) => {
+      if (event.overlay) return;
       // A held vehicle keeps the selection until its view lets it go.
       if (state._cockpitSubjectKey || cockpitHoldsCamera()) return;
       const position = event.position;
@@ -271,6 +285,8 @@ export function createSelection({ state, services, parts }) {
     boundViewer = null;
     offSelectionYield?.();
     offSelectionYield = null;
+    offActivityClick?.();
+    offActivityClick = null;
     state._clickSubscription?.();
     state._clickSubscription = null;
     document.removeEventListener('keydown', onKeyDown);

@@ -9003,3 +9003,151 @@ test('intentional catalog cancellation is immediately reversible and Clear All s
   assert.equal(fm.calls.length, n);
   ctrl.destroy();
 });
+
+test('automatic activity waits for a stable destination and abandons predictions on reversal, lock or shutdown', async () => {
+  for (const profile of ['desktop', 'constrained']) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 8_000_000 });
+    const fm = fakeManager();
+    const requests = [];
+    fm.manager.layers.set('transit', {
+      module: {
+        prepareCoverage: async () => [
+          { center: BOSTON, id: 'boston', loadRadiusKm: 70 },
+        ],
+        prepareActivity(request) {
+          requests.push(request);
+          return new Promise((resolve) =>
+            request.signal.addEventListener('abort', () => resolve(), {
+              once: true,
+            }),
+          );
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      camera: fc.camera,
+      manager: fm.manager,
+      timers,
+      storage: memoryStorage(),
+      profile: () => profile,
+      displayQuality: { preset: 'low', resolved: 'low' },
+    });
+    await advance(2000);
+    fc.emit('moveStart');
+    fc.moveTo({ height: 1_440_000 });
+    await advance(80);
+    fc.moveTo({ height: 1_200_000 });
+    await advance(100);
+    assert.equal(requests.length, 0);
+    await advance(20);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].heightM, 1_200_000);
+    assert.ok(!fm.manager.isEnabled('transit'));
+    fc.moveTo({ height: 6_000_000 });
+    assert.ok(requests[0].signal.aborted);
+    fc.moveTo({ height: 380_000 });
+    await advance(150);
+    assert.equal(requests.length, 2);
+    await fm.manager.setEnabled('transit', true);
+    await fm.manager.setEnabled('transit', false);
+    assert.ok(requests[1].signal.aborted);
+    fc.moveTo({ height: 250_000 });
+    fc.emit('moveEnd');
+    await advance(2100);
+    assert.equal(requests.length, 2);
+    assert.ok(!fm.manager.isEnabled('transit'));
+    ctrl.destroy();
+  }
+});
+
+test('only compact data warms before settling and a newly covered area does not pay a second full wait', async () => {
+  const { timers, advance } = fakeTimers();
+  const focus = { lat: 0, lon: -30 };
+  const fc = fakeCamera({ ...focus, height: 8_000_000 });
+  const fm = fakeManager();
+  let resolve;
+  fm.manager.layers.set('transit', {
+    module: {
+      prepareCoverage: () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+      prepareActivity() {},
+    },
+  });
+  const ctrl = createSmartLayersController({
+    camera: fc.camera,
+    manager: fm.manager,
+    timers,
+    storage: memoryStorage(),
+    profile: () => 'constrained',
+    displayQuality: { preset: 'low', resolved: 'low' },
+  });
+  await advance(2000);
+  fc.emit('moveStart');
+  fc.moveTo({ height: 350_000 });
+  await advance(200);
+  assert.equal(fm.manager.isEnabled('transit'), false);
+  fc.emit('moveEnd');
+  await advance(1400);
+  assert.equal(fm.manager.isEnabled('transit'), false);
+  resolve([{ center: focus, id: 'extra', loadRadiusKm: 60 }]);
+  await advance(360);
+  assert.equal(fm.manager.isEnabled('transit'), true);
+  ctrl.destroy();
+});
+
+test('a direct replay discovers retained coverage and a seek across a source limit replans within the same band', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ lat: 0, lon: -30, height: 340000 });
+  const fm = fakeManager();
+  const time = fakeClock();
+  time.setReplay(300000);
+  let mode = 'replay',
+    catalogs = 0;
+  fm.manager.layers.set('transit', {
+    module: {
+      activityMode: () => mode,
+      prepareActivity() {
+        assert.fail('never warm a live view during replay');
+      },
+      async prepareCoverage() {
+        catalogs++;
+        return [
+          {
+            id: 'extra',
+            center: { lat: 0, lon: -30 },
+            loadRadiusKm: 60,
+            activityHistory: true,
+          },
+        ];
+      },
+    },
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    clock: time.clock,
+    storage: memoryStorage(),
+    displayQuality: { preset: 'low', resolved: 'low' },
+    host: { timeCapable: (id) => id === 'transit' },
+  });
+  await advance(4000);
+  assert.equal(catalogs, 1);
+  assert.ok(fm.manager.isEnabled('transit'));
+  mode = 'unavailable';
+  time.setReplay(7_200_000);
+  await advance(2400);
+  assert.ok(!fm.manager.isEnabled('transit'));
+  mode = 'replay';
+  time.setReplay(120000);
+  await advance(2400);
+  assert.ok(fm.manager.isEnabled('transit'));
+  mode = 'unavailable';
+  time.setReplay(30000);
+  await advance(2400);
+  assert.ok(!fm.manager.isEnabled('transit'));
+  ctrl.destroy();
+});

@@ -66,6 +66,9 @@ export function createIngestion({ state, services, parts, source }) {
     if (state._cockpitSubjectKey === key) state._cockpitSubjectKey = null;
     if (state._selectedKey === key) parts.selection.clearSelection();
     parts.rendering.removeMarker(entry);
+    // The current detection pass may still hold this entry. A later camera
+    // frame must not read its position after its marker was removed.
+    state._detectCache = null;
     entry.marker = null;
     entry.detectContact = null;
     state._visible.delete(entry);
@@ -456,6 +459,7 @@ export function createIngestion({ state, services, parts, source }) {
         if (
           !state._enabled ||
           generation !== state._generation ||
+          controller.signal.aborted ||
           !state._activeFeeds.has(feed.id)
         ) {
           return;
@@ -469,7 +473,7 @@ export function createIngestion({ state, services, parts, source }) {
           contactedAt: Number.isFinite(contactHeader) ? contactHeader : null,
         });
       } catch (error) {
-        if (error?.name === 'AbortError') return;
+        if (controller.signal.aborted || error?.name === 'AbortError') return;
         if (generation !== state._generation) return;
         console.warn(
           `[Data:Transit] ${feed.id} poll failed:`,

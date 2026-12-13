@@ -58,8 +58,8 @@ export function createLifecycle({ state, services, parts }) {
     if (visibilityDocument.visibilityState === 'hidden') hidden = true;
     else if (hidden) {
       hidden = false;
-      parts.rendering.resumePlayback();
       parts.viewport.runProximityCheck();
+      if (!parts.activity?.active) parts.rendering.resumePlayback();
     }
   }
   function bindVisibility() {
@@ -75,6 +75,30 @@ export function createLifecycle({ state, services, parts }) {
     );
     visibilityDocument = null;
     hidden = false;
+  }
+
+  // No model assets, frame listener or marker maintenance timer while
+  // a single viewport summary answers the whole view.
+  function vehicleWork(enabled) {
+    if (enabled === (state._maintenanceTimer != null)) return;
+    if (!enabled) {
+      clearInterval(state._maintenanceTimer);
+      state._maintenanceTimer = null;
+      parts.rendering.stopFrames();
+      state._detectCache = null;
+      state._detectBuiltAt = -Infinity;
+      clearTimeout(state._visibilityTimer);
+      state._visibilityTimer = null;
+      parts.rendering.stopModels();
+      parts.height.clear();
+      return;
+    }
+    state._maintenanceTimer = setInterval(
+      parts.rendering.maintainPresentation,
+      250,
+    );
+    parts.rendering.startFrames(state._viewer);
+    parts.rendering.startModels();
   }
 
   const methods = {
@@ -117,13 +141,10 @@ export function createLifecycle({ state, services, parts }) {
     enable(viewer) {
       state._enabled = true;
       bindVisibility();
+      parts.activity?.enable();
       state._generation += 1;
       state._error = null;
       parts.rendering.showMarkers();
-      state._maintenanceTimer = setInterval(
-        parts.rendering.maintainPresentation,
-        250,
-      );
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
       registerPickOwner(
@@ -136,8 +157,7 @@ export function createLifecycle({ state, services, parts }) {
       // has a camera, so a later enable retries.
       if (!state._cameraChangedOff)
         parts.rendering.watchCamera(viewer, parts.viewport.onCameraChanged);
-      parts.rendering.startFrames(viewer);
-      parts.rendering.startModels();
+      if (!parts.activity) vehicleWork(true);
       parts.viewport.runProximityCheck();
     },
 
@@ -148,6 +168,7 @@ export function createLifecycle({ state, services, parts }) {
     disable(viewer) {
       state._enabled = false;
       unbindVisibility();
+      parts.activity?.disable();
       parts.testing._stopTransitProbeForTest();
       state._qaFixtureFloors?.clear();
       state._generation += 1;
@@ -200,6 +221,7 @@ export function createLifecycle({ state, services, parts }) {
       const prevCap = parts.ingestion.effectiveVehicleCap();
       state._volumeCap = cap && typeof cap === 'object' ? cap : null;
       const nextCap = parts.ingestion.effectiveVehicleCap();
+      if (nextCap !== prevCap) parts.activity?.restyle();
       if (nextCap === prevCap) return;
       if (nextCap < prevCap) {
         parts.ingestion.reconcileVolumeCap();
@@ -223,8 +245,12 @@ export function createLifecycle({ state, services, parts }) {
      * quiet region does not keep an old fleet on screen.
      * @returns {Promise<void>}
      */
-    async update() {
+    async update(_viewer, options) {
       if (!state._enabled) return;
+      if (parts.activity?.active) {
+        await parts.activity.update(options);
+        return;
+      }
       parts.ingestion.sweepAgedVehicles(Date.now());
       if (state._activeFeeds.size === 0) return;
       const generation = state._generation;
@@ -254,5 +280,5 @@ export function createLifecycle({ state, services, parts }) {
     },
   };
 
-  return { methods };
+  return { methods, vehicleWork };
 }
