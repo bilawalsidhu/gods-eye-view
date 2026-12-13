@@ -1354,6 +1354,137 @@ test('painted activity claims a clean tap in screen space and respects a card or
   assert.equal(app.flights.length, 1);
 });
 
+async function crowdedRegion(t) {
+  const app = setup(t, {
+    at: CITY,
+    altitude: 1_200_000,
+    source: activitySource({
+      requestActivity: async () => ({
+        ...answer(),
+        cells: [[CITY.lat, CITY.lon, 'bus', 132]],
+      }),
+    }),
+  });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const viewProjectionMatrix = new Float64Array(16);
+  viewProjectionMatrix[15] = 1;
+  function draw(options = {}) {
+    const labels = [],
+      strokes = [],
+      marks = [];
+    const ctx = new Proxy(
+      {
+        roundRect(x, y, w, h) {
+          if (h === 20) labels.push({ x: x + w / 2, y: y + h / 2, w, h });
+        },
+        moveTo(x, y) {
+          strokes.push([x, y]);
+        },
+        lineTo(x, y) {
+          strokes.push([x, y]);
+        },
+        arc(x, y) {
+          marks.push([x, y]);
+        },
+      },
+      { get: (target, key) => target[key] ?? (() => {}) },
+    );
+    app.calls.painter({
+      ctx,
+      width: 1000,
+      height: 600,
+      cameraHeight: 1_200_000,
+      viewProjectionMatrix,
+      ...options,
+    });
+    return { labels, strokes, marks };
+  }
+  return { app, draw, viewProjectionMatrix };
+}
+
+test('a crowded regional count keeps its position during motion and only the badge is tappable', async (t) => {
+  const { app, draw } = await crowdedRegion(t);
+  const anchored = draw();
+  assert.deepEqual(anchored.labels, [{ x: 500, y: 300, w: 49, h: 20 }]);
+  assert.equal(anchored.strokes.length, 0);
+  const overlapping = ({ x, y, w, h }) =>
+    x < 508 && x + w > 492 && y < 308 && y + h > 292;
+  const crowded = draw({ overlapsLiveContact: overlapping });
+  assert.equal(crowded.labels.length, 1);
+  const [label] = crowded.labels;
+  const dx = label.x - 500,
+    dy = label.y - 300;
+  assert.ok(Math.hypot(dx, dy) > 20 && Math.hypot(dx, dy) <= 45);
+  assert.ok(
+    !overlapping({
+      ...label,
+      x: label.x - label.w / 2,
+      y: label.y - label.h / 2,
+    }),
+  );
+  assert.deepEqual(crowded.strokes, [
+    [500, 300],
+    [label.x, label.y],
+  ]);
+  assert.deepEqual(
+    draw().labels,
+    crowded.labels,
+    'the passing contact does not make the label jump back',
+  );
+  app.input.tap({ x: 500, y: 300 });
+  app.input.tap({ x: 500 + dx / 3, y: 300 + dy / 3 });
+  assert.equal(app.flights.length, 0);
+  app.input.tap({ x: label.x, y: label.y });
+  assert.equal(app.flights.length, 1);
+  assert.ok(Math.abs(app.flights[0].lat - CITY.lat) < 1e-8);
+  assert.ok(Math.abs(app.flights[0].lon - CITY.lon) < 1e-8);
+  assert.deepEqual(draw({ cameraMoveEnd: true }).labels, anchored.labels);
+  app.input.tap({ x: label.x, y: label.y });
+  assert.equal(app.flights.length, 1, 'the old hit target was retired');
+});
+
+test('a displaced count still yields to opaque panels, the tube, viewport edges and every occupied slot', async (t) => {
+  const { draw, viewProjectionMatrix: m } = await crowdedRegion(t);
+  const panel = ({ x, y, w, h }) =>
+    x < 502 && x + w > 498 && y < 302 && y + h > 298;
+  assert.deepEqual(draw({ overlapsHardUi: panel }), {
+    labels: [],
+    strokes: [],
+    marks: [],
+  });
+  const moved = draw({ overlapsLiveContact: panel });
+  assert.equal(moved.labels.length, 1);
+  let calls = 0;
+  const blocked = draw({
+    overlapsLiveContact: () => {
+      calls++;
+      return true;
+    },
+  });
+  assert.ok(calls <= 10, 'one anchor, at most eight alternatives and one dot');
+  assert.deepEqual(blocked, { labels: [], strokes: [], marks: [] });
+  // A valid anchor just inside the tube. No space to the right for a badge.
+  m[12] = 0.68;
+  const outward = ({ x }) => x < 845;
+  assert.equal(
+    draw({ sensor: { tube: true }, overlapsLiveContact: outward }).labels
+      .length,
+    0,
+  );
+  m[12] = 0.99;
+  assert.equal(
+    draw({ overlapsLiveContact: ({ x }) => x < 990 }).labels.length,
+    0,
+  );
+  m[12] = 0;
+  assert.equal(
+    draw({ cameraHeight: 65_000, overlapsLiveContact: panel }).labels.length,
+    0,
+  );
+});
+
 async function descent(
   t,
   {

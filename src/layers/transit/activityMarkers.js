@@ -8,6 +8,7 @@ import {
   warpScenePixel,
 } from '../../styles/sensorWarp.js';
 import {
+  ACTIVITY_EXIT_HEIGHT_M,
   activityLevel,
   groupTransitActivity,
 } from '../../data/transitActivity.js';
@@ -16,6 +17,18 @@ import { TRANSIT_MODE_COLORS } from './policy.js';
 let instance = 0;
 const ink = '#071c1c';
 const mint = TRANSIT_MODE_COLORS.bus;
+// Clockwise around a congested city. Only the largest visible regional
+// group can try these slots, regardless of the number of cells in a frame.
+const slots = [
+  [28, -28],
+  [42, 0],
+  [28, 28],
+  [0, 36],
+  [-28, 28],
+  [-42, 0],
+  [-28, -28],
+  [0, -36],
+];
 
 /** Project into the host's CSS pixels, with the same lens and horizon as the globe. */
 function project(
@@ -110,6 +123,49 @@ export function createActivityMarkers({
     return !frame.overlapsHardUi?.(rect) && !frame.overlapsLiveContact?.(rect);
   }
 
+  function slotFits(frame, x, y, w, slot) {
+    // Even the badge's tap padding must clear the true anchor.
+    if (slot[1] === 0 && w / 2 + 3 >= Math.abs(slot[0])) return false;
+    const cx = x + slot[0];
+    const cy = y + slot[1];
+    // The farthest corner of the displaced badge must stay inside the lens.
+    if (
+      frame.sensor?.tube &&
+      !insideAperture(
+        cx + (cx < frame.width / 2 ? -w / 2 : w / 2),
+        cy + (cy < frame.height / 2 ? -10 : 10),
+        frame.width,
+        frame.height,
+        TUBE_ANCHOR_CULL_RADIUS,
+      )
+    )
+      return false;
+    return fits(frame, cx - w / 2, cy - 10, w, 20);
+  }
+
+  function placeLeadingCount(frame, cell, x, y, w) {
+    // A label hiding behind a panel must not peek out from its edge.
+    rect.x = x - 3;
+    rect.y = y - 3;
+    rect.w = 6;
+    rect.h = 6;
+    if (frame.overlapsHardUi?.(rect)) return false;
+    // Hold a free spot through motion. Reconsider on settle, a new
+    // grouping or an actual collision, never animate over another label.
+    const previous = frame.cameraMoveEnd ? null : cell.slot;
+    if (previous && slotFits(frame, x, y, w, previous)) return true;
+    if (fits(frame, x - w / 2, y - 10, w, 20)) {
+      cell.slot = null;
+      return true;
+    }
+    for (const slot of slots) {
+      if (slot === previous || !slotFits(frame, x, y, w, slot)) continue;
+      cell.slot = slot;
+      return true;
+    }
+    return false;
+  }
+
   function paint(frame) {
     used = 0;
     if (!rows.length || opacity <= 0 || !(frame.cameraHeight > 0)) return;
@@ -124,6 +180,7 @@ export function createActivityMarkers({
     if (!(alpha > 0) || cameraHeight > 2_700_000) return;
     prepare(cameraHeight);
     let labels = frame.width < 600 || compact ? 4 : 8;
+    let leading = cameraHeight >= ACTIVITY_EXIT_HEIGHT_M;
     ctx.save();
     try {
       ctx.font = WORLD_OVERLAY_STYLE.fontTitle;
@@ -137,12 +194,33 @@ export function createActivityMarkers({
         const labelled =
           labels > 0 &&
           cell.count >= 4 &&
-          fits(frame, x - w / 2, y - 10, w, 20);
+          (leading
+            ? placeLeadingCount(frame, cell, x, y, w)
+            : fits(frame, x - w / 2, y - 10, w, 20));
+        leading = false;
         const r = cell.count > 1 ? 4 : 2.8;
         if (!labelled && !fits(frame, x - r, y - r, 2 * r, 2 * r)) continue;
         ctx.globalAlpha = alpha;
         if (labelled) {
           labels--;
+          const cy = rect.y + 10;
+          const cx = rect.x + w / 2;
+          if (cy !== y || cx !== x) {
+            // This surface paints below live contacts. The line and the
+            // true anchor are deliberately absent from the pick list.
+            ctx.globalAlpha = alpha * 0.6;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(cx, cy);
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = mint;
+            ctx.stroke();
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.arc(x, y, 2.5, 0, 2 * Math.PI);
+            ctx.fillStyle = mint;
+            ctx.fill();
+          }
           ctx.beginPath();
           ctx.roundRect(rect.x, rect.y, w, 20, 7);
           ctx.fillStyle = 'rgba(5, 23, 25, 0.94)';
@@ -152,9 +230,9 @@ export function createActivityMarkers({
           if (recorded) ctx.setLineDash([3, 2]);
           ctx.stroke();
           if (recorded) ctx.setLineDash([]);
-          vehicle(ctx, rect.x + 10, y);
+          vehicle(ctx, rect.x + 10, cy);
           ctx.fillStyle = '#f0fff8';
-          ctx.fillText(cell.label, rect.x + 19, y + 0.5);
+          ctx.fillText(cell.label, rect.x + 19, cy + 0.5);
         } else {
           ctx.beginPath();
           ctx.arc(x, y, r, 0, 2 * Math.PI);
