@@ -531,9 +531,12 @@ export function installWorkflows({
     },
     /** The workflows that can run on the selected item, as it is now. */
     forSelected: () => store.workflowsForSelected(),
-    /** Open a workflow's Setup in Context on the selected item. */
+    /**
+     * Open a workflow's Setup in Context on the selected item; false when
+     * no item it can run on is selected or the workflow is unknown.
+     */
     openSetup: (workflowId) =>
-      store.openSetup(workflowId, { scopeKey: 'selected' }) === true,
+      store.openSetupOn(workflowId, 'selected') === true,
     destroy() {
       stopCard();
       offBoard?.();

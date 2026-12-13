@@ -308,7 +308,8 @@ function onConfirmKey(event) {
   event.stopPropagation();
   cancelConfirm();
 }
-watch(setupWorkflowId, () => (confirming.value = null));
+// Asked for one workflow on one place: another of either drops it.
+watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
 </script>
 
 <template>

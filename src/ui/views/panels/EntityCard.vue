@@ -94,20 +94,20 @@ store.setViewSaver(saveView);
 onBeforeUnmount(() => store.dropViewSaver(saveView));
 
 // The host's own sections (ui/context/card's addContextCardSection), with
-// the item they are on.
+// the item they are on: no position the card withholds or blurs.
 const hostSections = shallowRef(_contextCardSections());
 onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
-const hostItem = computed(() =>
-  card.value
-    ? {
-        layerId: card.value.layerId,
-        id: card.value.identity?.id ?? null,
-        label: card.value.title ?? '',
-        lat: card.value.lat,
-        lon: card.value.lon,
-      }
-    : null,
-);
+const hostItem = computed(() => {
+  if (!card.value) return null;
+  const exact = !locationWithheld.value && !card.value.obscured;
+  return {
+    layerId: card.value.layerId,
+    id: card.value.identity?.id ?? null,
+    label: shownTitle.value ?? '',
+    lat: exact ? card.value.lat : null,
+    lon: exact ? card.value.lon : null,
+  };
+});
 watch(
   [restoreView, cardRoot],
   ([view, root]) => {

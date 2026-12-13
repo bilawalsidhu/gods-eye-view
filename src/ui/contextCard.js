@@ -83,9 +83,11 @@ export function onMapSelectionChanged(cb) {
 }
 
 /**
- * Add a section of the host's own to every item's card, under the card's
- * actions (not a drawn shape's card, which lists its own workflows). The
- * component gets `item`: `{layerId, id, label, lat, lon}` of the card's item.
+ * Add a section of the host's own under an item card's actions. Not shown on
+ * a drawn shape's card, a mission's card, a camera in the Cameras list, or
+ * under a search needle. The component gets `item`: `{layerId, id, label,
+ * lat, lon}` of the card's item; `lat`/`lon` are null while the card withholds
+ * or blurs the position.
  * @param {object|Function} component A Vue component.
  * @returns {() => void} Remove it again.
  */

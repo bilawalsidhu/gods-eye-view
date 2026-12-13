@@ -4,10 +4,11 @@ import '../testSupport/registerDom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPinia } from 'pinia';
-import { createApp, defineComponent, h, nextTick } from 'vue';
+import { createApp, defineComponent, h, markRaw, nextTick } from 'vue';
 import { normalizeMilitaryInstallations } from '../data/militaryInstallationData.js';
 import { createControls } from '../layers/installations/controls.js';
 import { addContextCardSection } from './contextCard.js';
+import { describePlace, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import EntityCard from './views/panels/EntityCard.vue';
 
@@ -56,6 +57,7 @@ function mountCard(t) {
   });
   return {
     host,
+    cards,
     select: () =>
       cards.select({ layerId: 'military-installations', id: records[0].id }),
   };
@@ -108,4 +110,42 @@ test('only a component can be added; removing twice is harmless', () => {
   const remove = addContextCardSection(Section);
   remove();
   remove();
+});
+
+test('a position the card withholds does not reach a host section', async (t) => {
+  seen.length = 0;
+  t.after(addContextCardSection(Section));
+  const { cards, select } = mountCard(t);
+  select();
+  await nextTick();
+  assert.equal(seen.at(-1).lat, 33.9, 'a position the card shows is given');
+  // A position the feed no longer confirms: the card withholds it.
+  cards.card = markRaw({ ...cards.card, positionUnconfirmed: true });
+  await nextTick();
+  assert.equal(cards.locationWithheld, true);
+  assert.equal(seen.at(-1).lat, null);
+  assert.equal(seen.at(-1).lon, null);
+  // A position the card blurs to a cell.
+  cards.card = markRaw({
+    ...cards.card,
+    positionUnconfirmed: false,
+    obscured: true,
+  });
+  await nextTick();
+  assert.equal(cards.locationWithheld, false);
+  assert.equal(seen.at(-1).lat, null);
+  assert.equal(seen.at(-1).lon, null);
+});
+
+test('a host section gets the name the card shows', async (t) => {
+  seen.length = 0;
+  t.after(addContextCardSection(Section));
+  const { host, cards } = mountCard(t);
+  cards.card = markRaw(
+    describePlace(placeIdentity({ name: '', lat: 1.5, lon: 2.5 })),
+  );
+  await nextTick();
+  const head = host.querySelector('.entity-card__name')?.textContent ?? '';
+  assert.ok(head.includes('Picked spot'), 'the card shows Picked spot');
+  assert.equal(seen.at(-1).label, 'Picked spot');
 });
