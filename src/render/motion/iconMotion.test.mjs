@@ -408,3 +408,23 @@ test("the drawn point is bit for bit the helpers' (lerpFraction, arcSeconds, arc
           );
         }
 });
+
+test('a clock holds its time as a number, and a time that is not one reads as NaN', () => {
+  assert.ok(Number.isNaN(new MotionClock(undefined).t));
+  assert.equal(new MotionClock().t, 0);
+  assert.equal(new MotionClock('1500').t, 1500);
+  const lerp = { kind: 'lerp', from: FIX, to: FIX, t0: T0, t1: T0 + 10 };
+  const arc = {
+    kind: 'arc',
+    fix: FIX,
+    t0: T0,
+    speedMps: 200,
+    minDtS: -10,
+    maxDtS: 20,
+  };
+  for (const segment of [lerp, arc]) {
+    const none = motionPosition(segment, FIX, undefined);
+    const nan = motionPosition(segment, FIX, Number.NaN);
+    for (const k of ['x', 'y', 'z']) assert.ok(Object.is(none[k], nan[k]), k);
+  }
+});

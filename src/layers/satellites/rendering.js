@@ -1,5 +1,5 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { worldClock } from '../../time/worldClock.js';
@@ -788,7 +788,7 @@ export function createRendering({
     }
   }
 
-  const _spotlightGeo = { lat: 0, lon: 0 };
+  const _spotlightGeo = new LonLat();
   let spotlightPositionsDirty = false;
   function _spotlightRecord(noradId, pos = null) {
     if (typeof parts.controls?._spotlightRecord === 'function')
