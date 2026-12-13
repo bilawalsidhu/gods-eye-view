@@ -377,6 +377,47 @@ test('switching to Internet pauses ATC immediately and switching back resumes it
   assert.equal(receiver.getState().atcChannel, '118.010');
 });
 
+test('voice pauses ATC and resumes the same channel when it goes quiet', (t) => {
+  const receiver = stubReceiver();
+  const radio = stubRadio();
+  const controls = new LocalSdrControls({
+    document: stubDocument(),
+    receiver,
+    radio,
+  });
+  t.after(() => controls.destroy());
+  const local = { source: 'local', audioState: 'stopped' };
+  radio.emit({ ...local, voiceDucked: true });
+  // The receiver can finish tuning while the assistant already owns audio.
+  receiver.emit({
+    mode: 'atc',
+    atcChannel: '118.010',
+    connected: true,
+    status: 'streaming',
+  });
+  radio.emit({ ...local, voiceDucked: true });
+  assert.equal(receiver.getState().status, 'held');
+  assert.equal(receiver.calls.length, 1);
+  radio.emit({ ...local, voiceDucked: false });
+  assert.equal(receiver.getState().status, 'streaming');
+  assert.equal(receiver.getState().connected, true);
+  assert.equal(receiver.getState().atcChannel, '118.010');
+
+  radio.emit({ ...local, voiceDucked: true });
+  radio.emit({ ...local, source: 'internet', voiceDucked: true }, 'user');
+  radio.emit({ ...local, voiceDucked: false }, 'share-link');
+  assert.equal(receiver.getState().status, 'held');
+
+  radio.emit({ ...local, voiceDucked: true }, 'user');
+  assert.equal(receiver.getState().status, 'held');
+  radio.emit({ ...local, voiceDucked: false });
+  assert.equal(receiver.getState().status, 'streaming');
+
+  receiver.emit({ mode: 'fm' });
+  radio.emit({ ...local, voiceDucked: true });
+  assert.equal(receiver.getState().status, 'streaming');
+});
+
 for (const mode of ['fm', 'atc']) {
   test(`${mode.toUpperCase()} setup completing after Internet is selected leaves the station playing`, async (t) => {
     const receiver = stubReceiver();

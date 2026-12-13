@@ -40,6 +40,8 @@ after choosing the channel. The field accepts 25 and 8.33 kHz channel
 designators, such as `118.005`. Volume and receiver gain remain available while
 listening. An SDR tuned to ATC pauses that device's USB ADS-B reception.
 Configured ADS-B decoder feeds continue while the Local ADS-B layer is enabled.
+ATC audio pauses while the voice assistant needs the audio output and resumes
+on the same channel when voice goes quiet, provided Local receiver is still selected.
 
 **ATC channels** on an aircraft card opens **Radio → Local SDR** in ATC mode.
 Presets appear at the bottom of the receiver card while ATC mode is selected.

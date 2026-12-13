@@ -47,6 +47,7 @@ export class LocalSdrControls {
     this._state = receiver.getState();
     this._radioState = null;
     this._localAudioActive = localSdrAudioActive(this._state);
+    this._atcHeldForVoice = false;
     this._invalidAtcChannel = false;
     this._radioAudioActive = false;
     this._renderFrame = null;
@@ -167,6 +168,8 @@ export class LocalSdrControls {
 
   _onReceiverState(state) {
     if (state.mode !== 'atc') this._invalidAtcChannel = false;
+    if (state.mode !== 'atc' || state.status !== 'held')
+      this._atcHeldForVoice = false;
     this._state = state;
     const localAudioActive = localSdrAudioActive(state);
     const justStarted = localAudioActive && !this._localAudioActive;
@@ -175,6 +178,8 @@ export class LocalSdrControls {
       // USB setup can finish after the listener switched back to Internet.
       if (this._radioState?.source === 'internet') {
         this._holdAudio();
+      } else if (state.mode === 'atc' && this._radioState?.voiceDucked) {
+        this._holdAtcForVoice();
       } else {
         this._stopInternetRadio();
       }
@@ -192,23 +197,44 @@ export class LocalSdrControls {
     });
   }
 
+  _holdAtcForVoice() {
+    // Set ownership before the receiver synchronously publishes "held".
+    this._atcHeldForVoice = true;
+    if (
+      !this.receiver.holdAudio?.({
+        message: () => t('Paused: {reason}', { reason: t('Voice active') }),
+      })
+    ) {
+      this._atcHeldForVoice = false;
+    }
+  }
+
   _onRadioState(state, sourceOrigin) {
     const wasSource = this._radioState?.source;
     this._radioState = state;
     // Pause local audio as soon as the source changes, keeping the USB
     // receiver tuned. Only an explicit return to Local receiver resumes it.
-    if (
-      wasSource === 'local' &&
-      state?.source === 'internet' &&
-      this._localAudioActive
-    ) {
-      this._holdAudio();
+    if (wasSource === 'local' && state?.source === 'internet') {
+      this._atcHeldForVoice = false;
+      if (this._localAudioActive) this._holdAudio();
     } else if (
       sourceOrigin === 'user' &&
       state?.source === 'local' &&
       this._state?.status === 'held'
     ) {
-      this.receiver.resumeAudio?.();
+      if (this._state.mode === 'atc' && state.voiceDucked) {
+        this._atcHeldForVoice = true;
+      } else {
+        this.receiver.resumeAudio?.();
+      }
+    }
+    if (state?.source !== 'internet' && this._state.mode === 'atc') {
+      if (state?.voiceDucked && this._localAudioActive) {
+        this._holdAtcForVoice();
+      } else if (!state?.voiceDucked && this._atcHeldForVoice) {
+        this._atcHeldForVoice = false;
+        this.receiver.resumeAudio?.();
+      }
     }
     const radioAudioActive = internetRadioAudioActive(state);
     if (radioAudioActive && !this._radioAudioActive && this._localAudioActive) {
