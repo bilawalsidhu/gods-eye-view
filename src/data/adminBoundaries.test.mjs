@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import {
   decodeRing,
+  countriesAtPoints,
   findAdminArea,
   findAdminAreaAt,
   findAdminCandidates,
+  listAdminCountries,
   normalizeAdminName,
   packLoads,
   parseAdminQuery,
@@ -502,4 +504,32 @@ test('UK constituent countries retain their own identity and extent from any cam
     (await findAdminArea('County Durham, England', { near: AUSTIN })).country,
     'United Kingdom',
   );
+});
+
+test('country catalog and camera coordinate lookup use Natural Earth boundaries', async () => {
+  const countries = await listAdminCountries();
+  assert.ok(
+    countries.some(({ code, name }) => code === 'NG' && name === 'Nigeria'),
+  );
+  assert.equal(
+    new Set(countries.map(({ code }) => code)).size,
+    countries.length,
+  );
+  assert.ok(countries.every(({ code }) => /^[A-Z]{2}$/.test(code)));
+  assert.equal(
+    countries.find(({ code }) => code === 'GB')?.name,
+    'United Kingdom',
+  );
+  const [lagos, london, edinburgh, ocean, invalid] = await countriesAtPoints([
+    { lat: 6.5244, lon: 3.3792 },
+    { lat: 51.5074, lon: -0.1278 },
+    { lat: 55.9533, lon: -3.1883 },
+    { lat: 0, lon: 0 },
+    { lat: 91, lon: 0 },
+  ]);
+  assert.equal(lagos?.code, 'NG');
+  assert.equal(london?.code, 'GB');
+  assert.equal(edinburgh?.code, 'GB');
+  assert.equal(ocean, null);
+  assert.equal(invalid, null);
 });
