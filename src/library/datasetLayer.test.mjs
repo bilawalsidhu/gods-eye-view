@@ -8,6 +8,7 @@ import {
 } from '../data/contextStore.js';
 import { describeEntity, findRecord } from '../data/entityContext.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
+import { boundLibraryFeatures } from './formats.js';
 import { createLibraryDatasetLayer } from './layers.js';
 
 const entry = {
@@ -387,5 +388,52 @@ test('library card lines reach the label copy, the first two only', async () => 
       'lib-test',
     ),
     { title: 'Dam', details: ['River: Nile'] },
+  );
+});
+
+test('an unranked dataset seen from afar draws the features that come first, not the ones under the camera', async (t) => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  const viewer = {};
+  // A row of points along the equator, the camera above the last of them,
+  // high enough that the level of detail draws only some of them.
+  const fake = bindFakeGroundRenderer(viewer, {
+    eye: { lon: 19.9, lat: 0, height: 5_000_000 },
+  });
+  const candidates = Array.from({ length: 200 }, (_, index) => ({
+    type: 'Feature',
+    properties: { name: `site ${index}` },
+    geometry: { type: 'Point', coordinates: [index / 10, 0] },
+  }));
+  const layer = createLibraryDatasetLayer(entry, {
+    services: {
+      ...localGeoJsonServices,
+      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    },
+    source: {
+      loadDataset: async () =>
+        boundLibraryFeatures(candidates, { maxFeatures: 1000, display: {} }),
+    },
+    inputFor: () => ({ onClick: () => () => {}, onPointer: () => () => {} }),
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  await layer.enable(viewer);
+  fake.preRender.raise();
+  const { budgetLimit } = layer.getLodDiagnostics();
+  assert.ok(budgetLimit < candidates.length);
+  const drawn = [...fake.set('dots').items.values()]
+    .filter((dot) => dot.show !== false)
+    .map((dot) => dot.meta.record.properties.name);
+  assert.deepEqual(
+    drawn.sort(),
+    candidates
+      .slice(0, budgetLimit)
+      .map(({ properties }) => properties.name)
+      .sort(),
   );
 });
