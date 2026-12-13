@@ -5259,5 +5259,16 @@
   "CLICK THE GLOBE": "KLICKA PÅ JORDGLOBEN",
   "MOVE": "FLYTTA",
   "Travel mode": "Färdsätt",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)",
+  "Live Camera could not be opened.": "Det gick inte att öppna livekameran.",
+  "Browse available cameras by country and location": "Bläddra bland tillgängliga kameror efter land och plats",
+  "Live Camera": "Livekamera",
+  "Filter cameras by country": "Filtrera kameror efter land",
+  "Counts reflect camera locations in connected sources only.": "Antalen visar endast kameraplatser i anslutna källor.",
+  "All countries": "Alla länder",
+  "Country filter is unavailable.": "Landfiltret är inte tillgängligt.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "Landet härleds från katalogens koordinater; platserna kan vara ofullständiga eller felaktiga.",
+  "No cameras located in {country} in connected sources.": "Inga kameror är lokaliserade i {country} i anslutna källor.",
+  "No cameras in this view for {country}.": "Inga kameror i den här vyn för {country}.",
+  "Loading country locations…": "Läser in länders platser…"
 }

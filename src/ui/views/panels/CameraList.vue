@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
+import { countriesAtPoints, listAdminCountries } from '../../../data/adminBoundaries.js';
+import { countryName } from '../../../data/wikidataCities.js';
 import { inViewTest, recordMatches } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
@@ -13,6 +15,7 @@ import { contextRadiusKm } from '../../contextRadius.js';
 import { contextNeedle, contextSearchText } from '../../contextSearch.js';
 import EntityCard from './EntityCard.vue';
 import ContextListCard from '../../kit/ContextListCard.vue';
+import UiSelect from '../../kit/UiSelect.js';
 import CityFilterChips from './CityFilterChips.vue';
 
 const props = defineProps({
@@ -71,6 +74,73 @@ const catalog = computed((previous) => {
     return { module, items: [], failed: true };
   }
 });
+const countryData = shallowRef({
+  state: 'loading',
+  countries: [],
+  byCamera: new Map(),
+  counts: new Map(),
+});
+const selectedCountry = ref('');
+watch(
+  [catalogKey, () => props.shown],
+  async ([key, shown], _previous, onCleanup) => {
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    if (key === null || !shown) {
+      countryData.value = {
+        state: 'ready',
+        countries: [],
+        byCamera: new Map(),
+        counts: new Map(),
+      };
+      return;
+    }
+
+    countryData.value = {
+      state: 'loading',
+      countries: [],
+      byCamera: new Map(),
+      counts: new Map(),
+    };
+    try {
+      const items = catalog.value.items;
+      const [countries, assignments] = await Promise.all([
+        listAdminCountries(),
+        countriesAtPoints(items, { signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
+      const byCamera = new Map();
+      const counts = new Map(countries.map(({ code }) => [code, 0]));
+      items.forEach((camera, index) => {
+        const code = assignments[index]?.code;
+        if (!code) return;
+        byCamera.set(String(camera.id), code);
+        counts.set(code, (counts.get(code) ?? 0) + 1);
+      });
+      countryData.value = {
+        state: 'ready',
+        countries: countries.sort((a, b) =>
+          new Intl.Collator(getLocale()).compare(
+            countryName(a.code, getLocale()) || a.name,
+            countryName(b.code, getLocale()) || b.name,
+          ),
+        ),
+        byCamera,
+        counts,
+      };
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.warn('[Live Camera] Could not classify camera countries:', error);
+      countryData.value = {
+        state: 'failed',
+        countries: [],
+        byCamera: new Map(),
+        counts: new Map(),
+      };
+    }
+  },
+  { immediate: true, flush: 'post' },
+);
 const catalogState = computed(() => {
   void store.layerRevision;
   if (catalog.value.items.length) return 'ready';
@@ -105,13 +175,44 @@ const rankedCatalog = computed(() => {
 const selectedCity = ref('');
 watch(() => props.near, (near) => { if (near) selectedCity.value = ''; });
 const cameraCity = (camera) => camera.city?.trim() ?? '';
+const cameraCountry = (camera) => countryData.value.byCamera.get(String(camera.id)) ?? '';
+watch(selectedCountry, () => { selectedCity.value = ''; });
+const countryOptions = computed(() =>
+  countryData.value.countries.map((country) => ({
+    ...country,
+    label: countryName(country.code, getLocale()) || country.name,
+    count: countryData.value.counts.get(country.code) ?? 0,
+  })),
+);
+const countrySelectOptions = computed(() => [
+  {
+    value: '',
+    label: `${t('All countries')} · ${formatNumber(catalog.value.items.length)}`,
+  },
+  ...countryOptions.value.map(({ code, label, count }) => ({
+    value: code,
+    label: `${label} · ${formatNumber(count)}`,
+  })),
+]);
+const countryLabels = computed(
+  () => new Map(countryOptions.value.map(({ code, label }) => [code, label])),
+);
+const selectedCountryInfo = computed(() =>
+  countryOptions.value.find(({ code }) => code === selectedCountry.value) ?? null,
+);
+const countryCount = computed(() =>
+  countryData.value.counts.get(selectedCountry.value) ?? 0,
+);
 const cityChoices = (cameras) => new Set(
   cameras.map(cameraCity).filter((city) => city && city.toLowerCase() !== 'global'),
 );
-const matchesCity = computed(() => {
-  const city = selectedCity.value;
-  return city ? (camera) => cameraCity(camera) === city : null;
-});
+const matchesCountry = computed(() => (camera) =>
+  !selectedCountry.value || cameraCountry(camera) === selectedCountry.value,
+);
+const matchesLocation = computed(() => (camera) =>
+  matchesCountry.value(camera) &&
+  (!selectedCity.value || cameraCity(camera) === selectedCity.value),
+);
 const searching = computed(() => Boolean(contextNeedle.value));
 const scoped = computed(() => {
   const items = catalog.value.items;
@@ -172,18 +273,31 @@ watch(catalogCities, (choices) => {
 });
 const searchedCameras = computed(() => {
   const needle = contextNeedle.value;
-  const items = scoped.value.items;
+  const items = scoped.value.items.filter(matchesCountry.value);
   if (!needle) return items;
   const title = t('Cameras');
   const name = layerName.value.toLowerCase();
-  return name.includes(needle) ? items : items.filter((camera) => recordMatches(camera, needle, title, 'cctv'));
+  return name.includes(needle) ? items : items.filter((camera) => {
+    const country = countryLabels.value.get(cameraCountry(camera));
+    return recordMatches(camera, needle, title, 'cctv') ||
+      country?.toLowerCase().includes(needle);
+  });
 });
 const cities = computed(() => {
-  const choices = cityChoices(scoped.value.cityItems ?? searchedCameras.value);
+  const source = selectedCountry.value
+    ? scoped.value.items
+    : scoped.value.cityItems ?? searchedCameras.value;
+  const choices = cityChoices(source.filter(matchesCountry.value));
   if (selectedCity.value) choices.add(selectedCity.value);
   return [...choices].sort(new Intl.Collator(getLocale()).compare);
 });
-const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value), props.near]));
+const listQuery = computed(() => JSON.stringify([
+  contextNeedle.value,
+  selectedCountry.value,
+  selectedCity.value,
+  Boolean(localView.value),
+  props.near,
+]));
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
@@ -304,7 +418,7 @@ function openCamera(camera) {
     :item-key="(camera) => String(camera.id)"
     :query="listQuery"
     :page-size="5"
-    :filter="matchesCity"
+    :filter="matchesLocation"
     :group-by="providerOf"
     :summary-filter="summaryFilter"
     :return-revision="store.view?.manualInputCount ?? 0"
@@ -315,7 +429,38 @@ function openCamera(camera) {
     @order="order = $event"
     @select="openCamera"
   >
-    <template #filter><CityFilterChips v-model="selectedCity" :cities="cities" /></template>
+    <template #filter>
+      <label class="camera-list__country-filter">
+        <span>{{ t('Country') }}</span>
+        <UiSelect
+          id="cctv-country-filter"
+          v-model="selectedCountry"
+          class="gev-field"
+          :options="countrySelectOptions"
+          :disabled="countryData.state !== 'ready'"
+          :aria-label="t('Filter cameras by country')"
+          :title="t('Counts reflect camera locations in connected sources only.')"
+        />
+      </label>
+      <p v-if="countryData.state === 'failed'" class="camera-list__country-error" role="status">
+        {{ t('Country filter is unavailable.') }}
+      </p>
+      <p
+        v-else-if="countryData.state === 'loading'"
+        class="camera-list__country-note"
+        role="status"
+      >
+        {{ t('Loading country locations…') }}
+      </p>
+      <p class="camera-list__country-note">
+        {{
+          t(
+            'Country is inferred from catalog coordinates; locations may be incomplete or mislocated.',
+          )
+        }}
+      </p>
+      <CityFilterChips v-model="selectedCity" :cities="cities" />
+    </template>
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
     <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected ?? held))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
@@ -326,7 +471,15 @@ function openCamera(camera) {
       </span>
       <span v-if="Number.isFinite(camera.distanceKm)" class="nearby-lists__meta">{{ distanceText(camera.distanceKm) }}</span>
     </template>
-    <template #empty>{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</template>
+    <template #empty>
+      <span v-if="selectedCountry && countryData.state === 'ready' && countryCount === 0">
+        {{ t('No cameras located in {country} in connected sources.', { country: selectedCountryInfo?.label || selectedCountry }) }}
+      </span>
+      <span v-else-if="selectedCountry && countryData.state === 'ready'">
+        {{ t('No cameras in this view for {country}.', { country: selectedCountryInfo?.label || selectedCountry }) }}
+      </span>
+      <span v-else>{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</span>
+    </template>
     <template #no-matches>{{ contextNeedle ? noMatches() : inspectorScopeLabel('none') }}</template>
   </ContextListCard>
 </template>
@@ -351,5 +504,30 @@ function openCamera(camera) {
   inline-size: 1px;
   block-size: 1px;
   clip-path: inset(50%);
+}
+
+.camera-list__country-filter {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  margin: 0.35rem 0.5rem;
+  color: rgba(225, 236, 242, 0.8);
+  font-size: 0.68rem;
+}
+
+.camera-list__country-filter select {
+  inline-size: 100%;
+}
+
+.camera-list__country-note {
+  margin: 0.25rem 0.5rem;
+  color: rgba(225, 236, 242, 0.62);
+  font-size: 0.65rem;
+}
+
+.camera-list__country-error {
+  margin: 0.35rem 0.5rem;
+  color: var(--warning, #ffd27a);
+  font-size: 0.72rem;
 }
 </style>

@@ -16,6 +16,7 @@ import SceneShotList from './SceneShotList.vue';
 import DirectionsControls from './panels/DirectionsControls.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
+import LiveCameraEntry from './panels/LiveCameraEntry.vue';
 import WorkflowsSection from './panels/WorkflowsSection.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
@@ -106,6 +107,10 @@ onBeforeUnmount(() => stopOpenClass?.());
       <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
       <div class="utilities-tools"><GeoImport /><DrawControls /><DirectionsControls /></div>
       <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
+    </section>
+    <section class="tools-section" data-section="cameras" :aria-label="t('Cameras')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="cameras">{{ t('Cameras') }}</h3>
+      <div class="utilities-tools"><LiveCameraEntry /></div>
     </section>
     <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">
       <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Imagery') }}</h3>

@@ -5525,5 +5525,16 @@
   "CLICK THE GLOBE": "ЩЁЛКНИТЕ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Способ передвижения",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)",
+  "Live Camera could not be opened.": "Не удалось открыть камеру в реальном времени.",
+  "Browse available cameras by country and location": "Просматривать доступные камеры по стране и местоположению",
+  "Live Camera": "Камера в реальном времени",
+  "Filter cameras by country": "Фильтровать камеры по стране",
+  "Counts reflect camera locations in connected sources only.": "В счёт включены только местоположения камер из подключённых источников.",
+  "All countries": "Все страны",
+  "Country filter is unavailable.": "Фильтр по стране недоступен.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "Страна определяется по координатам каталога; данные о местоположении могут быть неполными или неточными.",
+  "No cameras located in {country} in connected sources.": "В подключённых источниках нет камер, расположенных в {country}.",
+  "No cameras in this view for {country}.": "В этом представлении нет камер для {country}.",
+  "Loading country locations…": "Загружаются местоположения стран…"
 }

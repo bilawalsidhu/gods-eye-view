@@ -43,6 +43,13 @@ const FOLD = {
   œ: 'oe',
   þ: 'th',
 };
+let countryDisplayNames;
+
+function countryDisplayName(code, fallback) {
+  if (typeof Intl.DisplayNames !== 'function') return fallback;
+  countryDisplayNames ||= new Intl.DisplayNames(['en'], { type: 'region' });
+  return countryDisplayNames.of(code) || fallback;
+}
 
 /** Fold a name for matching: case, accents, punctuation, "the", "saint". */
 export function normalizeAdminName(value) {
@@ -365,6 +372,7 @@ const loadCountries = createRetryableLoader(async () => {
   packLoads.countries += 1;
   const pack = await loadBundledJson(PACKS.countries.url);
   const index = new Map();
+  const entries = [];
   for (const feature of pack.features || []) {
     const entry = {
       kind: 'country',
@@ -374,11 +382,87 @@ const loadCountries = createRetryableLoader(async () => {
       country: normalizeAdminName(feature.country),
       iso2: feature.iso2?.toLowerCase(),
     };
+    entries.push(entry);
     for (const name of [feature.name, ...(feature.alt || [])])
       addKey(index, normalizeAdminName(name), entry, 0);
   }
-  return { index };
+  return { index, entries };
 });
+
+/** Countries in the bundled Natural Earth catalog, with their ISO 3166-1 codes. */
+export async function listAdminCountries() {
+  const { entries } = await loadCountries();
+  const countries = new Map();
+  for (const entry of entries) {
+    if (!/^[a-z]{2}$/i.test(entry.iso2 || '')) continue;
+    const code = entry.iso2.toUpperCase();
+    if (countries.has(code)) continue;
+    countries.set(code, {
+      code,
+      name: countryDisplayName(
+        code,
+        entry.feature.nameEn || entry.feature.name,
+      ),
+    });
+  }
+  return [...countries.values()];
+}
+
+function countryEntryAt(entries, lat, lon) {
+  if (
+    !Number.isFinite(lat) ||
+    Math.abs(lat) > 90 ||
+    !Number.isFinite(lon) ||
+    Math.abs(lon) > 180
+  )
+    return null;
+
+  const matches = [];
+  for (const entry of entries) {
+    const geometry = geometryOf(entry);
+    const reference = geometry.polygons[0]?.[0]?.[0]?.[0] ?? 0;
+    const framedLon = lon - 360 * Math.round((lon - reference) / 360);
+    const [west, south, east, north] = geometry.bbox;
+    if (
+      lat < south ||
+      lat > north ||
+      framedLon < west ||
+      framedLon > east ||
+      !containsAnchor(geometry.polygons, lat, lon)
+    )
+      continue;
+    matches.push(entry);
+  }
+  const codes = new Set(matches.map((entry) => entry.iso2?.toUpperCase()));
+  if (codes.size !== 1) return null;
+  const [code] = codes;
+  if (!/^[A-Z]{2}$/.test(code || '')) return null;
+  const entry = matches[0];
+  return {
+    code,
+    name: countryDisplayName(code, entry.feature.nameEn || entry.feature.name),
+  };
+}
+
+/**
+ * Resolve camera coordinates to unambiguous countries in the bundled country
+ * boundaries. Ambiguous borders, ocean points and invalid coordinates return null.
+ */
+export async function countriesAtPoints(points, { signal } = {}) {
+  signal?.throwIfAborted();
+  const { entries } = await loadCountries();
+  signal?.throwIfAborted();
+  const found = [];
+  for (let index = 0; index < points.length; index++) {
+    if (index && index % 100 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+    }
+    const point = points[index];
+    found.push(countryEntryAt(entries, point?.lat, point?.lon));
+  }
+  return found;
+}
 
 async function countryCandidates(parsed) {
   if (!['any', 'country'].includes(parsed.kind)) return [];

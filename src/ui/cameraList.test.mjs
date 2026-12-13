@@ -9,6 +9,8 @@ import LayerCard from './views/panels/LayerCard.vue';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive } from 'vue';
 import CameraList from './views/panels/CameraList.vue';
+import LiveCameraEntry from './views/panels/LiveCameraEntry.vue';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useCctvStore } from './stores/cctv.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
@@ -151,9 +153,15 @@ function fixture(t, cameras = CAMERAS) {
   const owner = chrome.connect({});
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const listeners = new Set();
+  const enabledChanges = [];
   const manager = {
     layers: new Map([['cctv', layer]]),
     isEnabled: (id) => id === 'cctv' && layer.enabled,
+    async setEnabled(id, enabled, options) {
+      enabledChanges.push({ id, enabled, origin: options?.origin });
+      layer.enabled = enabled;
+      listeners.forEach((listener) => listener({ type: 'visibility' }));
+    },
     getAll: () => [layer],
     subscribe(listener) {
       listeners.add(listener);
@@ -187,7 +195,17 @@ function fixture(t, cameras = CAMERAS) {
     ].map((el) => el.textContent);
   const setCollapsed = (collapsed) =>
     chrome.publish(owner, 'global-context-panel', { collapsed });
-  return { store, cctv, layer, pinia, changeLayers, names, list, setCollapsed };
+  return {
+    store,
+    cctv,
+    layer,
+    pinia,
+    changeLayers,
+    enabledChanges,
+    names,
+    list,
+    setCollapsed,
+  };
 }
 
 test('an explicit camera scope lists only catalog rows within the place radius', async (t) => {
@@ -494,6 +512,53 @@ test('a camera city filters the catalog and resets paging and the walk', async (
   );
   assert.equal(list.hasMatches, true);
   assert.deepEqual(cctv.state._nearbyArea.order, ['dallas']);
+});
+
+test('country filtering uses camera coordinates and reports catalog-relative zero', async (t) => {
+  const { names } = fixture(t);
+  await indexReady();
+  const card = document.querySelector('[data-list-card="cctv"]');
+  const country = card.querySelector('#cctv-country-filter');
+  assert.equal(country.disabled, false);
+  assert.match(
+    [...country.options].find((option) => option.value === 'US').textContent,
+    /6/,
+  );
+  country.value = 'NG';
+  country.dispatchEvent(new Event('change', { bubbles: true }));
+  await nextTick();
+  assert.deepEqual(names(), []);
+  assert.match(
+    card.querySelector('.context-list-card__state').textContent,
+    /No cameras located in Nigeria in connected sources/,
+  );
+});
+
+test('Live Camera entry enables CCTV and opens Context inspection', async (t) => {
+  const { pinia, store, layer, enabledChanges } = fixture(t);
+  layer.enabled = false;
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp({ render: () => h(LiveCameraEntry) }).use(pinia);
+  app.mount(host);
+  let request = null;
+  const onShow = (event) => {
+    request = event.detail;
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow);
+  t.after(() => {
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow);
+    app.unmount();
+    store.syncDataManager();
+    host.remove();
+  });
+
+  host.querySelector('#live-camera-entry').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.deepEqual(enabledChanges, [
+    { id: 'cctv', enabled: true, origin: 'user' },
+  ]);
+  assert.deepEqual(request, { inspect: true, overview: true, reveal: true });
 });
 
 test('the settled catalog page remains in place while its source refreshes', async (t) => {

@@ -5126,5 +5126,16 @@
   "CLICK THE GLOBE": "地球儀をクリック",
   "MOVE": "移動",
   "Travel mode": "移動手段",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）",
+  "Live Camera could not be opened.": "ライブカメラを開けませんでした。",
+  "Browse available cameras by country and location": "国や場所から利用可能なカメラを閲覧",
+  "Live Camera": "ライブカメラ",
+  "Filter cameras by country": "国でカメラを絞り込む",
+  "Counts reflect camera locations in connected sources only.": "件数は接続済みソースにあるカメラの位置のみを反映します。",
+  "All countries": "すべての国",
+  "Country filter is unavailable.": "国フィルターは利用できません。",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "国はカタログの座標から推定されます。位置情報が不完全または誤っている場合があります。",
+  "No cameras located in {country} in connected sources.": "接続済みソースに{country}内のカメラはありません。",
+  "No cameras in this view for {country}.": "この表示範囲に{country}のカメラはありません。",
+  "Loading country locations…": "国の位置情報を読み込み中…"
 }

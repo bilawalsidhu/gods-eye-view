@@ -5392,5 +5392,16 @@
   "CLICK THE GLOBE": "HAZ CLIC EN EL GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Medio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicaciones por calles de A a B, giro a giro (enrutamiento OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicaciones por calles de A a B, giro a giro (enrutamiento OSM)",
+  "Live Camera could not be opened.": "No se pudo abrir la cámara en directo.",
+  "Browse available cameras by country and location": "Explorar cámaras disponibles por país y ubicación",
+  "Live Camera": "Cámara en directo",
+  "Filter cameras by country": "Filtrar cámaras por país",
+  "Counts reflect camera locations in connected sources only.": "Los recuentos reflejan únicamente las ubicaciones de cámaras en fuentes conectadas.",
+  "All countries": "Todos los países",
+  "Country filter is unavailable.": "El filtro por país no está disponible.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "El país se infiere a partir de las coordenadas del catálogo; las ubicaciones pueden ser incompletas o imprecisas.",
+  "No cameras located in {country} in connected sources.": "No hay cámaras ubicadas en {country} en las fuentes conectadas.",
+  "No cameras in this view for {country}.": "No hay cámaras en esta vista para {country}.",
+  "Loading country locations…": "Cargando ubicaciones de países…"
 }

@@ -5791,5 +5791,16 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Live Camera could not be opened.": "تعذّر فتح الكاميرا المباشرة.",
+  "Browse available cameras by country and location": "تصفّح الكاميرات المتاحة حسب البلد والموقع",
+  "Live Camera": "كاميرا مباشرة",
+  "Filter cameras by country": "تصفية الكاميرات حسب البلد",
+  "Counts reflect camera locations in connected sources only.": "تعكس الأعداد مواقع الكاميرات في المصادر المتصلة فقط.",
+  "All countries": "جميع البلدان",
+  "Country filter is unavailable.": "مرشح البلد غير متاح.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "يُستدل على البلد من إحداثيات الفهرس؛ وقد تكون المواقع غير مكتملة أو غير دقيقة.",
+  "No cameras located in {country} in connected sources.": "لا توجد كاميرات مسجّلة في {country} ضمن المصادر المتصلة.",
+  "No cameras in this view for {country}.": "لا توجد كاميرات في هذا العرض لـ {country}.",
+  "Loading country locations…": "جارٍ تحميل مواقع البلدان…"
 }

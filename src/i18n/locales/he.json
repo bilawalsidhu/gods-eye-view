@@ -5392,5 +5392,16 @@
   "CLICK THE GLOBE": "לחצו על הגלובוס",
   "MOVE": "הזזה",
   "Travel mode": "אמצעי תחבורה",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)",
+  "Live Camera could not be opened.": "לא ניתן לפתוח את המצלמה בשידור חי.",
+  "Browse available cameras by country and location": "עיון במצלמות זמינות לפי מדינה ומיקום",
+  "Live Camera": "מצלמה בשידור חי",
+  "Filter cameras by country": "סינון מצלמות לפי מדינה",
+  "Counts reflect camera locations in connected sources only.": "הספירות משקפות רק מיקומי מצלמות במקורות מחוברים.",
+  "All countries": "כל המדינות",
+  "Country filter is unavailable.": "מסנן המדינה אינו זמין.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "המדינה מוסקת מקואורדינטות הקטלוג; ייתכן שהמיקומים חלקיים או שגויים.",
+  "No cameras located in {country} in connected sources.": "לא נמצאו מצלמות הממוקמות ב־{country} במקורות המחוברים.",
+  "No cameras in this view for {country}.": "אין מצלמות בתצוגה זו עבור {country}.",
+  "Loading country locations…": "טעינת מיקומי מדינות…"
 }

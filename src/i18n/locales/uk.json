@@ -5525,5 +5525,16 @@
   "CLICK THE GLOBE": "КЛАЦНІТЬ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Спосіб пересування",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
+  "Live Camera could not be opened.": "Не вдалося відкрити камеру наживо.",
+  "Browse available cameras by country and location": "Переглядайте доступні камери за країною та місцем",
+  "Live Camera": "Камера наживо",
+  "Filter cameras by country": "Фільтрувати камери за країною",
+  "Counts reflect camera locations in connected sources only.": "Кількість відображає розташування камер лише з підключених джерел.",
+  "All countries": "Усі країни",
+  "Country filter is unavailable.": "Фільтр країни недоступний.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "Країна визначається за координатами каталогу; розташування можуть бути неповними або неточними.",
+  "No cameras located in {country} in connected sources.": "У підключених джерелах немає камер, розташованих у {country}.",
+  "No cameras in this view for {country}.": "У цьому поданні немає камер для {country}.",
+  "Loading country locations…": "Завантаження розташування країн…"
 }

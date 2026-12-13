@@ -1021,6 +1021,17 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return layerOf(layerId)?.setParams?.(params);
   }
 
+  async function setLayerEnabled(layerId, enabled) {
+    const manager = dataManager();
+    if (
+      !manager?.layers?.has?.(layerId) ||
+      typeof manager.setEnabled !== 'function'
+    )
+      throw new Error(`Layer is unavailable: ${layerId}`);
+    if (manager.isEnabled?.(layerId) === enabled) return;
+    await manager.setEnabled(layerId, enabled, { origin: 'user' });
+  }
+
   function dataManager() {
     const manager = shell.value?.dataManager?.() || null;
     listen(manager);
@@ -3124,6 +3135,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     layerModule,
     isLocalOnly,
     setLayerParams,
+    setLayerEnabled,
     nearbySelected,
     countNear,
     countInside,
