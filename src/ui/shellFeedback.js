@@ -244,6 +244,14 @@ export class ShellFeedback {
     this._publishLoading({
       hidden: false,
       state: presentation.state,
+      // Let the view switch a pending chip at the same time as the clock,
+      // without matching translated text or waiting for a new loading event.
+      liveProgress:
+        presentation.label === 'LOADING LIVE DATA' ||
+        presentation.label === 'REFRESHING LIVE DATA',
+      liveRetirement:
+        presentation.label === 'TURNING OFF LIVE DATA' ||
+        presentation.label === 'LIVE DATA OFF',
       label: localized.label,
       detail: localized.detail,
     });

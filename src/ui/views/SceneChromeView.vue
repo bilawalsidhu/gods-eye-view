@@ -1,10 +1,12 @@
 <script setup>
+import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import { useDisplayStore } from '../stores/display.js';
 import { useLocationStore } from '../stores/location.js';
 import { useRecordingStore } from '../stores/recording.js';
 import { useStatusStore } from '../stores/status.js';
+import { useWorldTimeStore } from '../stores/worldTime.js';
 import { useWorldOverlayActionsStore } from '../stores/worldOverlayActions.js';
 import { vClassToggle } from '../rail/classToggle.js';
 import ImagerySplitView from './panels/ImagerySplitView.vue';
@@ -29,7 +31,28 @@ const globeActions = useGlobeActionsStore();
 const { style, phoneShell } = storeToRefs(useDisplayStore());
 // The status chips, toast and FPS readout show what ShellFeedback,
 // CctvControls, createToast() and createFrameRateMonitor() publish.
-const { loading, traffic, cctv, toast, fps } = storeToRefs(useStatusStore());
+const { loading: status, traffic, cctv, toast, fps } = storeToRefs(useStatusStore());
+const world = useWorldTimeStore();
+const replay = computed(() => !world.time.live);
+const waiting = ref(false);
+const loading = computed(() => {
+  const chip = status.value;
+  if (!replay.value) return chip;
+  if (
+    waiting.value &&
+    (!chip || chip.hidden || chip.liveProgress || chip.liveRetirement || chip.state === 'complete')
+  ) {
+    return {
+      hidden: false,
+      state: 'loading',
+      label: t('Loading next frame…'),
+      detail: chip?.liveProgress && !chip.hidden ? chip.detail : '',
+    };
+  }
+  if (chip?.liveRetirement) return { ...chip, hidden: true };
+  if (chip?.liveProgress) return { ...chip, label: t('LOADING') };
+  return chip;
+});
 // The safe frame a recording composes in, as RecordingControls publishes it.
 const { safeFrame } = storeToRefs(useRecordingStore());
 // The ORBIT indicator LocationControls offers.
@@ -112,7 +135,7 @@ function onToastLeave(kind, event) {
   <GlobeActions />
   <Omnibar />
   <div id="global-loading-status" role="status" aria-live="polite" aria-atomic="true" :hidden="loading ? loading.hidden : true" :data-state="loading?.state ?? undefined">
-    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="!!loading?.stopped || !!phoneShell?.enabled" />
+    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="replay || !!loading?.stopped || !!phoneShell?.enabled" />
     <span id="global-loading-detail">{{ loading ? loading.detail : '' }}</span>
   </div>
   <div id="traffic-sync-chip" aria-live="polite" v-class-toggle="{ visible: !!traffic?.visible }">
@@ -144,5 +167,5 @@ function onToastLeave(kind, event) {
   <MissionReplayOverlay />
   <ScreenAnnotations />
   <AwarenessDirection />
-  <WorldTimeline />
+  <WorldTimeline @waiting="waiting = $event" />
 </template>

@@ -7,6 +7,8 @@ import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { FLAP_SETTLE_SLACK_MS, planSplitFlap } from '../splitFlap.js';
 import { useDisplayStore } from './stores/display.js';
+import { worldClock } from '../time/worldClock.js';
+import { ShellFeedback } from './shellFeedback.js';
 import { useStatusStore } from './stores/status.js';
 import SceneChromeView from './views/SceneChromeView.vue';
 import SplitFlapText from './views/panels/SplitFlapText.vue';
@@ -211,6 +213,87 @@ test('before anything publishes, the chips hold their resting labels', (t) => {
   assert.equal($('#cctv-sync-chip').classList.contains('visible'), false);
   assert.equal($('#cctv-sync-label').textContent, 'loading frames');
   assert.equal($('#cctv-sync-progress').textContent, '0/0');
+});
+
+test('replay relabels a pending live refresh immediately and keeps its layer name and errors', async (t) => {
+  const { store } = mountChrome(t);
+  const feedback = new ShellFeedback({
+    store,
+    readLayers: () => [
+      {
+        id: 'flights',
+        name: 'Flights',
+        enabled: true,
+        stats: { refreshing: true },
+      },
+    ],
+  });
+  t.after(() => {
+    worldClock.goLive();
+    feedback.destroy();
+  });
+  const label = () => $('#global-loading-label').textContent;
+  feedback._updateGlobalLoadingFeedback(0);
+  feedback._updateGlobalLoadingFeedback(600);
+  await rendered();
+  assert.equal(label(), 'REFRESHING LIVE DATA');
+  onScreen = true;
+  worldClock.seek(worldClock.wallNow() - 30 * 60_000);
+  await rendered();
+  assert.equal(label(), 'LOADING');
+  assert.match($('#global-loading-detail').textContent, /Flights/);
+  assert.equal($('#global-loading-label .gev-flap-cell'), null);
+  worldClock.goLive();
+  await rendered();
+  assert.equal(label(), 'REFRESHING LIVE DATA');
+  worldClock.seek(worldClock.wallNow() - 30 * 60_000);
+  store.publishLoading({ state: 'error', label: 'LOAD FAILED', hidden: false });
+  await rendered();
+  assert.equal(label(), 'LOAD FAILED');
+});
+
+test('the clock announces a sustained playback wait on a phone and clears it on resume or pause', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { display, store } = mountChrome(t);
+  display.publishPhoneShell({ enabled: true });
+  const label = () =>
+    $('#global-loading-status').hidden
+      ? ''
+      : $('#global-loading-label').textContent;
+  worldClock.seek(worldClock.wallNow() - 30 * 60_000);
+  let release = worldClock.wait('slow-frame');
+  t.after(() => {
+    release();
+    worldClock.goLive();
+  });
+  worldClock.play({ continuous: true });
+  await rendered();
+  t.mock.timers.tick(299);
+  await rendered();
+  assert.equal(label(), '');
+  t.mock.timers.tick(1);
+  await rendered();
+  assert.equal(label(), 'Loading next frame…');
+  release();
+  worldClock.coverageChanged();
+  await rendered();
+  assert.equal(label(), '');
+  t.mock.timers.tick(500);
+  await rendered();
+
+  release = worldClock.wait('second-frame');
+  worldClock.coverageChanged();
+  await rendered();
+  t.mock.timers.tick(300);
+  await rendered();
+  assert.equal(label(), 'Loading next frame…');
+  store.publishLoading({ state: 'error', label: 'LOAD FAILED', hidden: false });
+  await rendered();
+  assert.equal(label(), 'LOAD FAILED');
+  store.publishLoading({ hidden: true });
+  worldClock.pause();
+  await rendered();
+  assert.equal(label(), '');
 });
 
 test('the chips render what the status store publishes', async (t) => {

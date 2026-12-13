@@ -74,6 +74,13 @@ const bubble = computed(() =>
 const WAIT_SHOWN_MS = 300;
 const WAIT_HIDDEN_MS = 500;
 const waiting = shallowRef(false);
+const emit = defineEmits(['waiting']);
+// Share the spinner's delay with the scene status, including when a host
+// covers this bar. Clear the announcement as soon as time runs again.
+watch(
+  () => waiting.value && time.value.buffering,
+  (held) => emit('waiting', held),
+);
 let waitTimer = null;
 watch(
   () => time.value.buffering,
@@ -89,6 +96,7 @@ watch(
       buffering ? WAIT_SHOWN_MS : WAIT_HIDDEN_MS,
     );
   },
+  { immediate: true },
 );
 onBeforeUnmount(() => clearTimeout(waitTimer));
 const span = computed(() => time.value.span);

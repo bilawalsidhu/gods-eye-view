@@ -514,6 +514,7 @@ test('promotion restores full manual presentation and field without refetching s
   });
   try {
     h.layer.setAutoManaged(true);
+    assert.equal(h.layer.managesTimelineReads, true);
     h.layer.setVolumeCap({ maxStations: 48 });
     h.layer.enable();
     assert.equal(await h.layer.update(), true);
@@ -529,6 +530,7 @@ test('promotion restores full manual presentation and field without refetching s
     // Controller promotion sequence: setAutoManaged(false, { promote: true }) + setVolumeCap(null).
     const stationCallsBeforePromote = h.snapshotCalls.length;
     h.layer.setAutoManaged(false, { promote: true });
+    assert.equal(h.layer.managesTimelineReads, false);
     h.layer.setVolumeCap(null);
     await settle();
 

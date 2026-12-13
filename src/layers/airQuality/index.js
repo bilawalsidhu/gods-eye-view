@@ -3009,6 +3009,11 @@ export function createAirQualityLayer({
     get canAutoManage() {
       return canAutoManage;
     },
+    // The station-only view follows the clock itself. A second, blocking
+    // host refresh would stop playback while a previous hour is loading.
+    get managesTimelineReads() {
+      return _autoManaged;
+    },
     updateInterval: 60_000,
 
     init(viewer, { panel = null } = {}) {

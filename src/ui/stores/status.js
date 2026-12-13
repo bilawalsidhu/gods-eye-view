@@ -13,7 +13,8 @@ import { presented } from './presented.js';
  */
 export const useStatusStore = defineStore('gev-status', () => {
   /**
-   * `{hidden, state, label, detail, stopped}`; null until first published.
+   * `{hidden, state, label, detail, stopped, liveProgress?, liveRetirement?}`.
+   * Null until first published. Live-specific progress adapts to replay.
    * `stopped` rests a label for good once its owner is destroyed.
    */
   const [loading, publishLoading] = presented();
