@@ -53,6 +53,11 @@ export function installRailEdgeScroll(doc = globalThis.document) {
   if (!doc || !win) return () => {};
   const coarse = win.matchMedia?.('(pointer: coarse)');
 
+  let width = doc.documentElement.clientWidth;
+  let rails = [];
+  let dirty = true;
+  let moveFrame = null;
+  let move = null;
   let hot = null;
   let travel = 0;
   let lastWheel = 0;
@@ -70,28 +75,13 @@ export function installRailEdgeScroll(doc = globalThis.document) {
 
   // Clean view and recording hide the rails with visibility and opacity,
   // which keep their boxes, so a box alone does not mean the rail shows.
-  const showing = (node) =>
-    node.getBoundingClientRect().width > 0 &&
+  const showing = (node, box = node.getBoundingClientRect()) =>
+    box.width > 0 &&
     (typeof node.checkVisibility !== 'function' ||
       node.checkVisibility({
         visibilityProperty: true,
         opacityProperty: true,
       }));
-
-  // Which screen edge a rail is on comes from where it is, not its name: in a
-  // right-to-left language the left stack sits on the right.
-  const rails = () =>
-    ['left', 'right']
-      .map((name) => doc.querySelector(`.ui-rail--${name}`))
-      .filter((rail) => rail && showing(rail))
-      .map((rail) => {
-        const box = rail.getBoundingClientRect();
-        const middle = doc.documentElement.clientWidth / 2;
-        return {
-          side: box.left + box.width / 2 < middle ? 'left' : 'right',
-          rail,
-        };
-      });
 
   const items = (rail) =>
     // Only items that show: a theme or mode may hide some, and the wheel must
@@ -107,7 +97,7 @@ export function installRailEdgeScroll(doc = globalThis.document) {
   // highlight is showing is kept here, and the classes are put back each time.
   const gliding = new WeakSet();
 
-  function glide(rail) {
+  function glide(rail, railBox) {
     if (removed) return;
     rail.classList.toggle('ui-rail--edge-hot', rail === hot);
     const on = rail.querySelector('.ui-rail__item[aria-pressed="true"]');
@@ -116,7 +106,6 @@ export function installRailEdgeScroll(doc = globalThis.document) {
       rail.classList.remove('ui-rail--glide');
       return;
     }
-    const railBox = rail.getBoundingClientRect();
     const box = on.getBoundingClientRect();
     const shown = gliding.has(rail);
     // A rail opening its first panel folds its labelled pills to icons, the
@@ -156,8 +145,8 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     let left = frames;
     const tick = () => {
       if (removed) return;
-      watchRails();
-      doc.querySelectorAll('.ui-rail').forEach(glide);
+      measureRails();
+      for (const { rail, box } of rails) glide(rail, box);
       if ((left -= 1) > 0) frame = win.requestAnimationFrame(tick);
     };
     tick();
@@ -172,8 +161,10 @@ export function installRailEdgeScroll(doc = globalThis.document) {
             records.some((record) =>
               record.target.classList?.contains('ui-rail__item'),
             )
-          )
+          ) {
+            dirty = true;
             win.requestAnimationFrame(() => follow());
+          }
         })
       : null;
   observer?.observe(doc.body, {
@@ -190,28 +181,54 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     typeof win.ResizeObserver === 'function'
       ? new win.ResizeObserver(() => follow(2))
       : null;
-  const watched = new WeakSet();
-  const watchRails = () => {
-    if (!sized) return;
-    doc.querySelectorAll('.ui-rail').forEach((rail) => {
-      if (watched.has(rail)) return;
-      watched.add(rail);
-      sized.observe(rail);
-    });
+  // Ancestors can hide or reposition a rail without resizing it. Invalidate
+  // lazily so our own highlight style writes never trigger another glide.
+  const invalidate = () => {
+    dirty = true;
   };
-  watchRails();
+  const layout = win.MutationObserver
+    ? new win.MutationObserver(invalidate)
+    : null;
+  const watched = new WeakSet();
+  function measureRails() {
+    dirty = false;
+    rails = [];
+    for (const rail of doc.querySelectorAll(
+      '.ui-rail--left, .ui-rail--right',
+    )) {
+      if (!watched.has(rail)) {
+        watched.add(rail);
+        sized?.observe(rail);
+        for (let node = rail; node; node = node.parentElement)
+          layout?.observe(node, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'hidden', 'dir'],
+          });
+      }
+      const box = rail.getBoundingClientRect();
+      // The left stack sits on the right in RTL. Use its physical edge.
+      const side = box.left + box.width / 2 < width / 2 ? 'left' : 'right';
+      rails.push({ rail, box, side, visible: showing(rail, box) });
+    }
+  }
 
   // ── The edge strip ──
   /** The rail whose strip holds the point, unless a control there owns it. */
   function railAt(x, y, target) {
-    if (doc.body.classList.contains('mobile-shell') || coarse?.matches)
+    const modes = doc.body.classList;
+    if (
+      coarse?.matches ||
+      modes.contains('mobile-shell') ||
+      modes.contains('ui-clean-view') ||
+      modes.contains('recording-mode')
+    )
       return null;
-    for (const { side, rail } of rails()) {
-      const box = rail.getBoundingClientRect();
+    if (dirty) measureRails();
+    for (const { side, rail, box, visible } of rails) {
+      if (!visible) continue;
       // From the screen edge to just past the rail, but never wider than a
       // rail's own column: a rail laid out as a row across the top of its
       // panels would otherwise claim most of the panel's width.
-      const width = doc.documentElement.clientWidth;
       const inStrip =
         side === 'left'
           ? x <= Math.min(box.right + STRIP_MARGIN, STRIP_MAX)
@@ -243,15 +260,37 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     hot = rail;
     travel = 0;
     hot?.classList.add('ui-rail--edge-hot');
-    follow(2);
+  }
+
+  function cancelMove() {
+    if (moveFrame !== null) win.cancelAnimationFrame(moveFrame);
+    moveFrame = null;
+    move = null;
+  }
+
+  function checkMove() {
+    const { clientX, clientY, target } = move;
+    moveFrame = null;
+    move = null;
+    setHot(railAt(clientX, clientY, target));
   }
 
   function onMove(event) {
-    setHot(railAt(event.clientX, event.clientY, event.target));
+    const x = event.clientX;
+    if (x > STRIP_MAX && x < width - STRIP_MAX) {
+      // A sweep can enter and leave a strip within the same frame.
+      if (move) cancelMove();
+      if (hot) setHot(null);
+      return;
+    }
+    move = event;
+    moveFrame ??= win.requestAnimationFrame(checkMove);
   }
 
   function onLeave(event) {
-    if (!event.relatedTarget) setHot(null);
+    if (event.relatedTarget) return;
+    cancelMove();
+    setHot(null);
   }
 
   function step(direction) {
@@ -296,10 +335,14 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     if (event.ctrlKey || !event.deltaY) return;
     const now = win.performance?.now?.() ?? Date.now();
     const inGesture = now - lastWheel <= GESTURE_GAP_MS;
-    // Recheck: the pointer may not have moved since the panels changed.
-    const stillHot =
-      Boolean(hot) &&
-      railAt(event.clientX, event.clientY, event.target) === hot;
+    // The wheel can beat the hover frame, or arrive before an observer
+    // reports a hidden rail. Decide ownership synchronously in either case.
+    const pending = Boolean(move);
+    if (pending) cancelMove();
+    const rail =
+      (pending || hot) && railAt(event.clientX, event.clientY, event.target);
+    const stillHot = rail && (pending || rail === hot) && showing(rail);
+    if (pending && stillHot) setHot(rail);
     if (!stillHot) {
       setHot(null);
       // The rest of a gesture that has already stepped is used up here, so
@@ -375,7 +418,15 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     }, wait);
   }
 
-  const onResize = () => follow(2);
+  const onResize = () => {
+    width = doc.documentElement.clientWidth;
+    follow(2);
+  };
+  // Panel layout animates the rail's top offset without changing its size.
+  const onTransition = (event) => {
+    if (event.propertyName === 'top') invalidate();
+  };
+  doc.addEventListener('transitionend', onTransition);
   doc.addEventListener('pointermove', onMove, { passive: true });
   doc.addEventListener('pointerout', onLeave, { passive: true });
   win.addEventListener('wheel', onWheel, { capture: true, passive: false });
@@ -386,9 +437,12 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     removed = true;
     win.clearTimeout(heldStep);
     setHot(null);
+    cancelMove();
+    layout?.disconnect();
     observer?.disconnect();
     sized?.disconnect();
     win.cancelAnimationFrame(frame);
+    doc.removeEventListener('transitionend', onTransition);
     doc.removeEventListener('pointermove', onMove);
     doc.removeEventListener('pointerout', onLeave);
     win.removeEventListener('wheel', onWheel, { capture: true });

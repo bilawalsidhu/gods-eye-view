@@ -64,9 +64,10 @@ export function initLogoGaze(root = document) {
   const logos = [...root.querySelectorAll('[data-logo-gaze]')];
   if (!logos.length) return () => {};
 
-  const reducedMotion = prefersReducedMotion();
+  if (prefersReducedMotion()) return () => {};
   const states = logos.map((element) => ({
     element,
+    rect: null,
     parts: [],
     currentX: 0,
     currentY: 0,
@@ -75,6 +76,39 @@ export function initLogoGaze(root = document) {
   }));
   let animationFrame = 0;
   let disposed = false;
+
+  // The loader fades out without losing its box. Exclude it as soon as the
+  // fade starts, and measure other visibility changes outside pointer events.
+  const measure = () => {
+    for (const state of states) {
+      const el = state.element;
+      state.rect = null;
+      if (
+        el.closest('#loading-screen.hidden, [hidden]') ||
+        el.checkVisibility?.({
+          visibilityProperty: true,
+          opacityProperty: true,
+        }) === false
+      )
+        continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) state.rect = rect;
+    }
+  };
+  const sized = window.ResizeObserver && new window.ResizeObserver(measure);
+  const visibility =
+    window.MutationObserver && new window.MutationObserver(measure);
+  for (const element of logos) {
+    sized?.observe(element);
+    for (let node = element; node; node = node.parentElement)
+      visibility?.observe(node, {
+        attributes: true,
+        attributeFilter: ['class', 'hidden', 'dir'],
+      });
+  }
+  measure();
+  window.addEventListener('resize', measure);
+  window.addEventListener('scroll', measure, { capture: true, passive: true });
 
   const applyTransform = (state) => {
     const transform = `translate(${state.currentX.toFixed(2)} ${state.currentY.toFixed(2)})`;
@@ -86,6 +120,7 @@ export function initLogoGaze(root = document) {
     let keepAnimating = false;
 
     for (const state of states) {
+      if (!state.rect) continue;
       const deltaX = state.targetX - state.currentX;
       const deltaY = state.targetY - state.currentY;
 
@@ -107,7 +142,8 @@ export function initLogoGaze(root = document) {
   };
 
   const scheduleAnimation = () => {
-    if (!animationFrame) animationFrame = window.requestAnimationFrame(animate);
+    if (!animationFrame && states.some((state) => state.rect))
+      animationFrame = window.requestAnimationFrame(animate);
   };
 
   const loadInlineLogos = async () => {
@@ -144,16 +180,13 @@ export function initLogoGaze(root = document) {
     }
   };
 
-  if (!reducedMotion) loadInlineLogos();
+  loadInlineLogos();
 
   const onPointerMove = (event) => {
-    if (reducedMotion || event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch') return;
     for (const state of states) {
-      const gaze = calculateLogoGaze(
-        event.clientX,
-        event.clientY,
-        state.element.getBoundingClientRect(),
-      );
+      if (!state.rect) continue;
+      const gaze = calculateLogoGaze(event.clientX, event.clientY, state.rect);
       state.targetX = gaze.x;
       state.targetY = gaze.y;
     }
@@ -174,6 +207,10 @@ export function initLogoGaze(root = document) {
 
   return () => {
     disposed = true;
+    sized?.disconnect();
+    visibility?.disconnect();
+    window.removeEventListener('resize', measure);
+    window.removeEventListener('scroll', measure, true);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('blur', resetGaze);
     document.documentElement.removeEventListener('pointerleave', resetGaze);

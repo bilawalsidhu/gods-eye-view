@@ -9,6 +9,7 @@ import {
 } from './gevActions.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import {
+  initGevVoiceCommands,
   computeDownscale,
   renderFreshCesiumFrame,
   estimateDataUrlBytes,
@@ -4752,4 +4753,83 @@ test('Radio stays muted until the assistant has finished speaking, then fades ba
     false,
     'Radio comes back once the reply has played',
   );
+});
+
+test('Voice off skips canvas layout and both GPU picks, including a pending dwell', async (t) => {
+  const prior = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => (globalThis.window = prior));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const canvas = Object.assign(new EventTarget(), {
+    clientWidth: 800,
+    clientHeight: 600,
+    getBoundingClientRect: t.mock.fn(() => ({ left: 10, top: 20 })),
+  });
+  const viewer = { canvas };
+  const query = {
+    pick: t.mock.fn(() => null),
+    pickPosition: t.mock.fn(() => ({ x: 6378137, y: 0, z: 0 })),
+  };
+  t.after(bindRenderer(viewer, { canvas, query }));
+  const commands = initGevVoiceCommands({
+    viewer,
+    createControl: createTestVoiceUi,
+    createSession: () => ({
+      start(options) {
+        this.options = options;
+      },
+      getStartOptions() {
+        return this.options ?? {};
+      },
+      stop() {},
+      sendText() {},
+      sendMapEvent() {},
+    }),
+  });
+  t.after(() => commands.session.destroy());
+  const move = (clientX) =>
+    canvas.dispatchEvent(
+      Object.assign(new Event('pointermove'), { clientX, clientY: 200 }),
+    );
+  const counts = () =>
+    [canvas.getBoundingClientRect, query.pick, query.pickPosition].map((fn) =>
+      fn.mock.callCount(),
+    );
+  for (let x = 100; x < 110; x++) move(x);
+  t.mock.timers.tick(250);
+  assert.deepEqual(counts(), [0, 0, 0]);
+  await commands.session.start();
+  move(300);
+  t.mock.timers.tick(250);
+  assert.deepEqual(commands.pointer.capture('speech_start').screenPx, {
+    x: 290,
+    y: 180,
+  });
+  assert.deepEqual(counts(), [1, 1, 1], 'active snapshot reuses the dwell');
+  move(400);
+  commands.session.stop();
+  move(500);
+  t.mock.timers.tick(250);
+  assert.deepEqual(counts(), [2, 1, 1]);
+
+  // Space can start a new session. Keep the keydown pixel even if the
+  // pointer moves before the microphone opens or audio arrives late.
+  const held = commands.pointer.hold();
+  move(600);
+  assert.deepEqual(counts(), [2, 1, 1]);
+  commands.pointer.clear({ keepHold: true });
+  await commands.session.start({ pushToTalk: true });
+  const turn = commands.pointer.beginTurn('speech_start');
+  assert.deepEqual(turn.screenPx, { x: 490, y: 180 });
+  commands.pointer.releaseHold();
+  assert.equal(
+    commands.pointer.beginTurn('speech_start', { capturedSnapshot: held }),
+    turn,
+  );
+  assert.deepEqual(counts(), [3, 2, 2]);
+  commands.session.stop();
+  await commands.session.start({ textOnly: true });
+  move(700);
+  t.mock.timers.tick(250);
+  assert.deepEqual(counts(), [3, 2, 2], 'text chat leaves the microphone off');
 });

@@ -13,12 +13,31 @@ import {
 import { lonSpanDeg, validateBox } from '../layers/recentImagery/model.js';
 import { boxToolFakes } from '../layers/recentImagery/testDoubles.mjs';
 import { createImageryBoxPreview } from '../layers/recentImagery/rendering.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { fromDegrees } from '../geo/index.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 
 function fixture(options = {}) {
   resetPointerOwnership();
   const fakes = boxToolFakes();
   const draw = fakeDrawPort();
+  let frame;
+  fakes.documentRef.defaultView = {
+    requestAnimationFrame(fn) {
+      frame = fn;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      frame = null;
+    },
+  };
+  const query = {
+    pickEllipsoid(x, y) {
+      const p = fakes.pickWorld(fakes.viewer, x / 1000, y / 500);
+      return p && fromDegrees(p.lon, p.lat);
+    },
+  };
+  bindRenderer(fakes.viewer, { canvas: fakes.viewer.canvas, query });
   const boxes = [];
   const cancels = [];
   const actives = [];
@@ -61,6 +80,12 @@ function fixture(options = {}) {
     });
   return {
     ...fakes,
+    query,
+    flushFrame() {
+      const run = frame;
+      frame = null;
+      run?.();
+    },
     draw,
     previewSet,
     tool,
@@ -85,6 +110,7 @@ test('a session claims the pointer, borrows the stock clicks, freezes the camera
   assert.equal(f.camera.enableInputs, false);
   assert.equal(f.preview(), false, 'a press alone has no box to draw');
   f.fire('MOUSE_MOVE', { endPosition: { x: 500, y: 250 } });
+  f.flushFrame();
   assert.equal(f.preview(), true, 'the box shows as it is dragged');
   const rect = () => f.previewSet('fill').items.get('box').geometry.rect;
   assert.deepEqual(
@@ -94,6 +120,7 @@ test('a session claims the pointer, borrows the stock clicks, freezes the camera
   assert.equal(f.previewSet('outline').items.get('edge').style.kind, 'dash');
   assert.equal(f.previewSet('outline').items.get('edge').mode, 'draped');
   f.fire('MOUSE_MOVE', { endPosition: { x: 500, y: 10 } }); // sky: ignored
+  f.flushFrame();
   f.fire('LEFT_UP', { position: { x: 500, y: 250 } });
   assert.equal(f.boxes.length, 1);
   const { west, south, east, north } = f.boxes[0];
@@ -112,6 +139,34 @@ test('a session claims the pointer, borrows the stock clicks, freezes the camera
   assert.equal(f.documentRef.listeners.length, 0);
   assert.equal(f.bound(), false);
   assert.deepEqual(f.actives, [true, false]);
+  await f.tool.destroy();
+});
+
+test('live drag samples the ellipsoid once per frame and release uses its own depth pick', async (t) => {
+  const f = fixture({ pickWorld: undefined });
+  f.query.pickPosition = t.mock.fn(f.query.pickEllipsoid);
+  const cpu = t.mock.method(f.query, 'pickEllipsoid');
+  const raf = t.mock.method(f.documentRef.defaultView, 'requestAnimationFrame');
+  f.tool.start();
+  f.fire('LEFT_DOWN', { position: { x: 250, y: 125 } });
+  for (let x = 491; x <= 500; x++)
+    f.fire('MOUSE_MOVE', { endPosition: { x, y: 250 } });
+  f.flushFrame();
+  assert.deepEqual(
+    [f.query.pickPosition.mock.callCount(), cpu.mock.callCount()],
+    [1, 1],
+  );
+  assert.equal(raf.mock.callCount(), 1);
+  assert.deepEqual(cpu.mock.calls[0].arguments, [500, 250]);
+  f.fire('MOUSE_MOVE', { endPosition: { x: 550, y: 300 } });
+  f.fire('LEFT_UP', { position: { x: 600, y: 350 } });
+  f.flushFrame();
+  assert.deepEqual(
+    f.query.pickPosition.mock.calls.at(-1).arguments,
+    [600, 350],
+  );
+  assert.equal(cpu.mock.callCount(), 1);
+  assert.equal(f.boxes.length, 1);
   await f.tool.destroy();
 });
 

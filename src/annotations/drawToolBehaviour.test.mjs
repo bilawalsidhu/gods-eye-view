@@ -238,12 +238,21 @@ function harness({
   const { draw, unbind: unbindDraw } = bindFakeDraw(viewer, {
     canvas: viewer.scene.canvas,
     ...(query && { query }),
+    frame: viewer.scene,
   });
   const annotations = fakeAnnotations();
   const previousDocument = globalThis.document;
   const previousWindow = globalThis.window;
   globalThis.document = documentDouble;
-  globalThis.window = globalThis.window || {};
+  const frames = new Map();
+  let nextFrame = 0;
+  globalThis.window = {
+    requestAnimationFrame(fn) {
+      frames.set(++nextFrame, fn);
+      return nextFrame;
+    },
+    cancelAnimationFrame: (id) => frames.delete(id),
+  };
   const shown = { view: null };
   // The controls' actions, as the display store holds them.
   const controls = { actions: null };
@@ -260,6 +269,13 @@ function harness({
   });
   return {
     tool,
+    frames,
+    flushFrame() {
+      for (const [id, fn] of [...frames]) {
+        frames.delete(id);
+        fn();
+      }
+    },
     shown,
     viewer,
     draw,
@@ -1150,6 +1166,66 @@ const settleFinish = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };
 
+test('empty shapes and sub-3px freehand moves do no depth picks or renders', (t) => {
+  const query = groundQuery();
+  const pick = t.mock.method(query, 'pickPosition');
+  const h = harness({ query });
+  t.after(() => h.restore());
+  const render = t.mock.method(h.viewer.scene, 'requestRender');
+  h.tool.setActive(true);
+  for (const shape of ['area', 'line', 'rect', 'free']) {
+    h.tool.setShape(shape);
+    render.mock.resetCalls();
+    for (let x = 100; x < 110; x++) h.input.move({ x, y: 100 });
+    h.flushFrame();
+    assert.deepEqual(
+      [pick.mock.callCount(), render.mock.callCount()],
+      [0, 0],
+      shape,
+    );
+  }
+  h.input.down({ x: 100, y: 100 });
+  render.mock.resetCalls();
+  h.input.move({ x: 102, y: 100 });
+  assert.deepEqual([pick.mock.callCount(), render.mock.callCount()], [1, 0]);
+  h.input.move({ x: 103, y: 100 });
+  h.input.move({ x: 106, y: 100 });
+  assert.equal(pick.mock.callCount(), 3);
+  assert.equal(h.tool.session.vertices.length, 3);
+});
+
+test('rubber band picks only the latest pixel per frame and drops superseded moves', (t) => {
+  const query = groundQuery();
+  const pick = t.mock.method(query, 'pickPosition');
+  const h = harness({ query });
+  t.after(() => h.restore());
+  h.tool.setActive(true);
+  h.input.click({ x: 100, y: 100 });
+  const render = t.mock.method(h.viewer.scene, 'requestRender');
+  for (let x = 191; x <= 200; x++) h.input.move({ x, y: 150 });
+  h.flushFrame();
+  assert.deepEqual([pick.mock.callCount(), render.mock.callCount()], [2, 1]);
+  assert.deepEqual(pick.mock.calls.at(-1).arguments, [200, 150]);
+  h.input.move({ x: 210, y: 150 });
+  h.input.click({ x: 225, y: 150 });
+  assert.deepEqual(pick.mock.calls.at(-1).arguments, [225, 150]);
+  assert.equal(h.frames.size, 0);
+  h.input.move({ x: 230, y: 150 });
+  h.tool.cancel();
+  assert.equal(h.frames.size, 0);
+  h.tool.setShape('rect');
+  h.input.down({ x: 100, y: 100 });
+  h.input.move({ x: 200, y: 150 });
+  h.input.up({ x: 300, y: 300 });
+  assert.deepEqual(pick.mock.calls.at(-1).arguments, [300, 300]);
+  assert.equal(h.frames.size, 0);
+  h.tool.setShape('line');
+  h.input.click({ x: 100, y: 100 });
+  h.input.move({ x: 200, y: 150 });
+  h.tool.destroy();
+  assert.equal(h.frames.size, 0);
+});
+
 test('a rectangle is dragged corner to corner, with the camera held only while the drag lasts', async () => {
   const h = harness({ query: groundQuery() });
   try {
@@ -1159,6 +1235,7 @@ test('a rectangle is dragged corner to corner, with the camera held only while t
     h.input.down({ x: 100, y: 100 });
     assert.equal(h.tool.diagnostics().cameraHeld, true);
     h.input.move({ x: 300, y: 250 });
+    h.flushFrame();
     const band = [...h.draw.sets.values()]
       .find((set) => !set.disposed && set.kind === 'lines')
       .items.get('band');

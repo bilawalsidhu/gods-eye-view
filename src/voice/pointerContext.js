@@ -241,6 +241,7 @@ export function pointerAnnouncement(snapshot, announced) {
  * @param {HTMLElement} options.element Canvas to observe.
  * @param {(x: number, y: number) => object|null} options.pick Lazy pick at
  *   element-relative CSS pixels: `{entity?, ground?, radiusKm?}`.
+ * @param {() => boolean} [options.isActive] Whether voice may measure and pick.
  * @param {() => number} [options.now] Monotonic clock (ms).
  * @param {() => string|null} [options.cameraKey] Camera identity; a dwell
  *   pick taken under another camera pose is never reused.
@@ -250,11 +251,17 @@ export function pointerAnnouncement(snapshot, announced) {
 export function createPointerTracker({
   element,
   pick,
+  isActive = () => true,
   now = () => performance.now(),
   cameraKey = () => null,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
 }) {
+  // Space can start voice from idle. Remember only viewport coordinates
+  // until the gesture is admitted, without measuring the canvas or picking.
+  let idleX, idleY;
+  let idleAt = -Infinity;
+  const pendingHolds = new WeakMap();
   let inside = false;
   let x = 0;
   let y = 0;
@@ -300,17 +307,25 @@ export function createPointerTracker({
     cancelDwell();
     dwellTimer = setTimer(() => {
       dwellTimer = null;
-      if (destroyed || !inside || !anchor) return;
+      if (destroyed || !inside || !anchor || !isActive()) return;
       dwell = { x, y, at: now(), camera: cameraKey(), pick: safePick(x, y) };
     }, POINTER_DWELL_MS);
   }
 
   function onMove(event) {
+    if (!isActive()) {
+      idleX = event.clientX;
+      idleY = event.clientY;
+      idleAt = now();
+      return;
+    }
+    idleAt = -Infinity;
     const rect = element.getBoundingClientRect?.() || { left: 0, top: 0 };
     moveTo(event.clientX - rect.left, event.clientY - rect.top);
   }
 
   function onLeave() {
+    idleAt = -Infinity;
     inside = false;
     anchor = null;
     dwell = null;
@@ -326,9 +341,12 @@ export function createPointerTracker({
 
   /** Is the pointer a referent right now? */
   function isFresh(recentMs = POINTER_FRESH_MS) {
-    if (destroyed || !inside) return false;
+    if (destroyed || !inside || !isActive()) return false;
     if (now() - lastMoveAt > Math.min(recentMs, POINTER_FRESH_MS)) return false;
-    const { width, height } = size();
+    return inBounds(x, y, size());
+  }
+
+  function inBounds(x, y, { width, height }) {
     if (!width || !height) return false;
     return (
       x >= POINTER_EDGE_PX &&
@@ -360,6 +378,30 @@ export function createPointerTracker({
     });
   }
 
+  // Either provider may pass the held snapshot back after Space was released.
+  // Resolve its original pixel once, even if the pointer has since moved.
+  function resolveHold(snapshot) {
+    const point = pendingHolds.get(snapshot);
+    if (!point || destroyed || !isActive()) return snapshot;
+    pendingHolds.delete(snapshot);
+    const rect = element.getBoundingClientRect?.() || { left: 0, top: 0 };
+    const x = point.x - rect.left;
+    const y = point.y - rect.top;
+    const bounds = size();
+    if (inBounds(x, y, bounds))
+      Object.assign(
+        snapshot,
+        buildPointerSnapshot({
+          at: snapshot.at,
+          x,
+          y,
+          ...bounds,
+          pick: safePick(x, y),
+        }),
+      );
+    return snapshot;
+  }
+
   return {
     element,
     capture,
@@ -367,6 +409,8 @@ export function createPointerTracker({
     /** Push-to-talk keydown: snapshot now, keep it for the hold. */
     hold(at = 'keydown') {
       held = { snapshot: capture(at), heldAt: now() };
+      if (held.heldAt - idleAt <= POINTER_FRESH_MS)
+        pendingHolds.set(held.snapshot, { x: idleX, y: idleY });
       return held.snapshot;
     },
     /** The Space gesture ended (tap, release or blur): its snapshot goes too. */
@@ -387,13 +431,17 @@ export function createPointerTracker({
       // Delayed admitted audio keeps its capture's pointer without replacing a
       // newer physical hold. Undefined preserves existing caller behavior.
       if (capturedSnapshot !== undefined) {
-        const snapshot = destroyed ? { fresh: false, at } : capturedSnapshot;
+        const snapshot = destroyed
+          ? { fresh: false, at }
+          : resolveHold(capturedSnapshot);
         active = snapshot?.fresh ? snapshot : null;
         return snapshot;
       }
       const reuse =
         at !== 'text' && held && now() - held.heldAt <= POINTER_HOLD_MS;
-      const snapshot = reuse ? held.snapshot : capture(at, { recentMs });
+      const snapshot = reuse
+        ? resolveHold(held.snapshot)
+        : capture(at, { recentMs });
       if (!reuse && at !== 'text') held = null;
       active = snapshot?.fresh ? snapshot : null;
       return snapshot;
@@ -404,13 +452,14 @@ export function createPointerTracker({
     },
     /** Test and harness hook: place the pointer at element pixels. */
     moveTo(px, py) {
-      if (!destroyed) moveTo(Number(px), Number(py));
+      if (!destroyed && isActive()) moveTo(Number(px), Number(py));
     },
     /**
      * Session end: forget every snapshot. A Space hold that is starting the
      * next session keeps its keydown snapshot.
      */
     clear({ keepHold = false } = {}) {
+      onLeave();
       if (!keepHold) held = null;
       active = null;
     },

@@ -12,7 +12,8 @@ import { inputFor as defaultInputFor } from '../input/dispatcher.js';
 import { validateBox } from '../layers/recentImagery/model.js';
 import { createImageryBoxPreview } from '../layers/recentImagery/rendering.js';
 import { msg } from '../i18n/index.js';
-import { canvasOf } from '../render/rendererOf.js';
+import { toLonLatH } from '../geo/ellipsoid.js';
+import { canvasOf, findQuery } from '../render/rendererOf.js';
 
 /** The id this tool claims the pointer under. */
 export const IMAGERY_BOX_POINTER_OWNER = 'recent-imagery-box';
@@ -39,6 +40,9 @@ export function initImageryBoxTool({
 } = {}) {
   if (!viewer || typeof onBox !== 'function') return null;
 
+  const win = documentRef?.defaultView ?? globalThis;
+  let dragFrame = null;
+  let pendingCorner = null;
   let active = false;
   let destroyed = false;
   /** Drag corners in degrees; `anchor` is null while no drag is live. */
@@ -85,6 +89,9 @@ export function initImageryBoxTool({
   }
 
   function endDrag() {
+    if (dragFrame !== null) win.cancelAnimationFrame(dragFrame);
+    dragFrame = null;
+    pendingCorner = null;
     anchor = null;
     corner = null;
     thawCamera();
@@ -103,11 +110,22 @@ export function initImageryBoxTool({
     freezeCamera();
     setPreview(true);
   };
-  const onMove = (event) => {
-    const point = anchor && !destroyed && worldAt(event.endPosition);
+  // The live outline needs only degrees. Reserve depth picks for the two
+  // committed corners, even when many pointer events arrive between paints.
+  const paintDrag = () => {
+    dragFrame = null;
+    const { x, y } = pendingCorner;
+    pendingCorner = null;
+    const hit = findQuery(viewer)?.pickEllipsoid(x, y);
+    const point = hit && toLonLatH(hit);
     if (!point) return;
     corner = point;
     preview.changed();
+  };
+  const onMove = (event) => {
+    if (!anchor || destroyed) return;
+    pendingCorner = event.endPosition;
+    dragFrame ??= win.requestAnimationFrame(paintDrag);
   };
   const onUp = (event) => {
     if (!anchor || destroyed) return;

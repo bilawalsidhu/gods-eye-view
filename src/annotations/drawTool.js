@@ -314,12 +314,22 @@ export function initDrawTool({
     const h = canvas.clientHeight || canvas.height || 1;
     return pickWorldFromScreen(viewer, position.x / w, position.y / h);
   };
+  // Only the latest hover can be painted. A press or edit supersedes it.
+  let hoverFrame = null;
+  let hover = null;
+  const cancelHover = () => {
+    if (hoverFrame !== null) window.cancelAnimationFrame(hoverFrame);
+    hoverFrame = null;
+    hover = null;
+  };
   const onClick = (event) => {
+    cancelHover();
     if (!session || destroyed || isDragShape(session.shape)) return;
     const p = worldAt(event.position);
     if (!p) return;
     const { added, reason } = addVertex(session, p);
     if (added) {
+      cursor = null; // A cancelled hover must not leave the band pointing back.
       syncPreview();
       return;
     }
@@ -335,21 +345,32 @@ export function initDrawTool({
     else if (reason === 'invalid')
       setHint(() => t('That point is off the globe — click on the world.'));
   };
-  const onMove = (event) => {
-    if (!session || session.shape === 'pin' || destroyed) return;
-    // The click's own position is sensor-corrected; the rubber band must
-    // follow the same point the click would place.
+  const paintHover = () => {
+    const event = hover;
+    hoverFrame = null;
+    hover = null;
+    // Defer even the sensor correction (a lazy getter) to the painted frame.
     const p = worldAt(event.pickPosition ?? event.endPosition);
     cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
     cursorPoint = p;
-    if (session.shape === 'free') {
-      // A sample every few pixels while the button is down.
-      if (!drag || !p || !farOnScreen(drag.lastAt, event.endPosition, 3))
-        return;
-      if (addVertex(session, p).added) drag.lastAt = event.endPosition;
-    }
     syncPreviewLine();
     requestRender();
+  };
+  const onMove = (event) => {
+    if (!session?.vertices.length || session.shape === 'pin' || destroyed)
+      return;
+    if (session.shape === 'free') {
+      // Stroke samples are vertices, so keep every accepted pixel immediately.
+      if (!drag || !farOnScreen(drag.lastAt, event.endPosition, 3)) return;
+      const p = worldAt(event.pickPosition ?? event.endPosition);
+      if (!p || !addVertex(session, p).added) return;
+      drag.lastAt = event.endPosition;
+      syncPreviewLine();
+      requestRender();
+      return;
+    }
+    hover = event;
+    hoverFrame ??= window.requestAnimationFrame(paintHover);
   };
 
   // ---- drag shapes: a rectangle or a freehand stroke ------------------
@@ -363,10 +384,12 @@ export function initDrawTool({
     releaseCamera = null;
   };
   const endDrag = () => {
+    cancelHover();
     drag = null;
     letCameraGo();
   };
   const onDown = (event) => {
+    cancelHover();
     if (!session || destroyed || !isDragShape(session.shape)) return;
     // A release the map never reports (one with a modifier key held) leaves
     // the last drag open: this press closes it. A freehand stroke finishes
@@ -394,6 +417,7 @@ export function initDrawTool({
     syncPreview();
   };
   const onUp = (event) => {
+    cancelHover();
     if (!drag || !session || destroyed) return;
     const pressed = drag;
     endDrag();
@@ -427,6 +451,7 @@ export function initDrawTool({
     spec.label = nextDrawMarkName(spec.type, annotations.list?.() || []);
     // Start a fresh session BEFORE awaiting, so a second Enter or the second
     // half of a double-click cannot submit the same shape twice.
+    cancelHover();
     session = createDrawSession(shape);
     cursor = null;
     syncPreview();
@@ -477,6 +502,7 @@ export function initDrawTool({
   };
   /** Wipe the board: the shape in progress AND every mark already placed. */
   const clearAll = () => {
+    endDrag();
     generation += 1;
     cursor = null;
     if (session) session = createDrawSession(shape);
@@ -562,6 +588,7 @@ export function initDrawTool({
     }
     if (event.key === 'Backspace') {
       if (!isDragShape(session?.shape) && removeLastVertex(session)) {
+        cancelHover();
         event.preventDefault();
         syncPreview();
       }

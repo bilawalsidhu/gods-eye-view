@@ -20,7 +20,10 @@ function page({ rtl = false } = {}) {
   window.clearTimeout = (id) => timers.delete(id);
   window.requestAnimationFrame = () => 0;
   window.cancelAnimationFrame = () => {};
-  Object.defineProperty(doc.documentElement, 'clientWidth', { value: 1600 });
+  Object.defineProperty(doc.documentElement, 'clientWidth', {
+    configurable: true,
+    get: () => 1600,
+  });
   const box = (el, left, top, width, height) => {
     el.getBoundingClientRect = () => ({
       left,
@@ -209,4 +212,76 @@ test('with no panel open, a wheel in the margin beside the rail does not step, w
   assert.equal(onRailEvent.defaultPrevented, true);
   assert.deepEqual(p.clicks, ['left-2']);
   p.remove();
+});
+
+test('centre moves never inspect the DOM and edge moves share one frame', (t) => {
+  const p = page();
+  t.after(p.remove);
+  const frames = new Map();
+  let next = 0;
+  p.window.requestAnimationFrame = (fn) => {
+    frames.set(++next, fn);
+    return next;
+  };
+  p.window.cancelAnimationFrame = (id) => frames.delete(id);
+  const move = (x) => {
+    const event = new p.window.PointerEvent('pointermove', { bubbles: true });
+    Object.defineProperties(event, {
+      clientX: { value: x },
+      clientY: { value: 250 },
+    });
+    p.doc.body.dispatchEvent(event);
+  };
+  const lookup = t.mock.method(p.doc, 'querySelector');
+  const boxes = [p.left, p.right].map((rail) =>
+    t.mock.method(rail, 'getBoundingClientRect'),
+  );
+  const visible = t.mock.fn(() => true);
+  p.left.checkVisibility = p.right.checkVisibility = visible;
+  const width = t.mock.getter(p.doc.documentElement, 'clientWidth');
+  for (let x = 800; x < 810; x++) move(x);
+  assert.deepEqual(
+    [lookup, ...boxes, visible, width].map((fn) => fn.mock.callCount()),
+    [0, 0, 0, 0, 0],
+  );
+  assert.equal(frames.size, 0);
+  move(20);
+  move(800);
+  assert.equal(
+    frames.size,
+    0,
+    'returning to the centre drops the pending edge',
+  );
+  for (let x = 10; x < 20; x++) move(x);
+  move(1580);
+  assert.equal(frames.size, 1);
+  assert.ok(boxes.every((fn) => fn.mock.callCount() === 0));
+  frames.values().next().value();
+  assert.ok(p.right.classList.contains('ui-rail--edge-hot'));
+  assert.ok(!p.left.classList.contains('ui-rail--edge-hot'));
+});
+
+test('rail geometry follows direction changes, visibility and viewport resize', async (t) => {
+  const p = page();
+  t.after(p.remove);
+  const leftBox = p.left.getBoundingClientRect;
+  p.left.getBoundingClientRect = p.right.getBoundingClientRect;
+  p.right.getBoundingClientRect = leftBox;
+  p.doc.documentElement.dir = 'rtl';
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  p.wheel(20, 120);
+  assert.deepEqual(p.clicks, ['right-1']);
+  p.advance(1000);
+  p.doc.body.classList.add('ui-clean-view');
+  assert.equal(p.wheel(20, 120).defaultPrevented, false);
+  p.doc.body.classList.remove('ui-clean-view');
+  Object.defineProperty(p.doc.documentElement, 'clientWidth', { value: 1200 });
+  p.left.getBoundingClientRect = () => ({
+    ...leftBox(),
+    left: 1150,
+    right: 1190,
+  });
+  p.window.dispatchEvent(new p.window.Event('resize'));
+  p.wheel(1180, 120);
+  assert.deepEqual(p.clicks, ['right-1', 'left-1']);
 });
