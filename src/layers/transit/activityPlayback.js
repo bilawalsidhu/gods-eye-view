@@ -45,6 +45,7 @@ export function createActivityPlayback({
   clock,
   instant,
   read,
+  cancel,
   lastRead,
   retryAt,
   frameLimit,
@@ -94,7 +95,7 @@ export function createActivityPlayback({
     if (count > 1) query.frames = count;
     inFlight = query;
     void read(query).then((answer) => {
-      if (stopped) return;
+      if (stopped || inFlight !== query) return;
       inFlight = null;
       fromPause = false;
       timedOut = false;
@@ -107,7 +108,7 @@ export function createActivityPlayback({
       }
       latency = answer.latency;
       const { following, ...first } = answer;
-      if (refining && sameActivityArea({ ...requested, at: area.at }, area)) {
+      if (refining && sameView(requested)) {
         while (queue.length && queue.at(-1).area.at >= at) queue.pop();
         refining = false;
       }
@@ -142,17 +143,25 @@ export function createActivityPlayback({
     }
     const rate = clock.getRate?.();
     const lookAhead = Number.isFinite(rate) && rate > 0;
-    // A first answer near the end of a step can expire before the next
-    // read arrives. Include the impending step in that same request
-    // when the source supports batching.
+    // Include an imminent step in a cold read. A refinement must also
+    // last until the following read can finish. Count the fraction of
+    // the current interval that has already elapsed.
+    const refillMs = latency + Math.max(READ_INTERVAL_MS, latency);
     const horizonMs = lookAhead ? rate * MAX_BUFFER_MS : 0;
+    const untilRefill =
+      lookAhead && refining
+        ? Math.ceil(
+            (clock.now() - at * 1000 + rate * refillMs) / (PLAY_STEP_S * 1000),
+          )
+        : 1;
     const imminent = clock.now() + horizonMs >= (at + PLAY_STEP_S) * 1000;
     const size = lookAhead
       ? Math.min(
           MAX_FRAMES,
           frameLimit(),
           Math.max(
-            imminent && (missing || refining) ? 2 : 1,
+            imminent && missing ? 2 : 1,
+            untilRefill,
             Math.ceil(horizonMs / (PLAY_STEP_S * 1000)),
           ),
         )
@@ -164,8 +173,11 @@ export function createActivityPlayback({
     const sampling = lookAhead && !canSustainActivity(rate, latency, size);
     // Play can start between two steps with a precise paused frame.
     // Let the first sustainable read keep that frame up to its boundary.
-    // Pans that replace this window release the hold and cannot renew it.
-    const buffer = !sampling && canBuffer(fromPause);
+    // A camera move can finish a wait for a contiguous page already
+    // in flight, but cannot start another one.
+    const buffer =
+      !sampling &&
+      (canBuffer(fromPause) || (gate !== null && inFlight?.at === gate));
     if (!buffer && shown != null && shown < at) hide();
     if (!missing || !buffer) resume();
     if (!buffer || missing) gateAt(null);
@@ -181,14 +193,12 @@ export function createActivityPlayback({
       gateAt(null);
       return;
     }
-    // Overlapping samples cover transport time during a zoom. Fetch the
-    // new area from the cursor so a slowdown cannot defer it.
+    // During a zoom start at the cursor when possible.
     let target = refining || (missing && !queue.length) ? at : boundary;
-    // With one sample per read, replacing the outgoing interval can
-    // discard the only covered next step. If a second reply would miss
-    // the boundary, refine that next step instead.
-    if (refining && !missing && imminent && size === 1)
-      target = at + PLAY_STEP_S;
+    // If a full page would run out early, keep only as many covered
+    // steps as necessary. Never leave a hole ahead of the new page.
+    if (refining && !missing && untilRefill > size)
+      target = Math.min(boundary, at + (untilRefill - size) * PLAY_STEP_S);
     if (lookAhead && !buffer && (!refining || sampling)) {
       const predicted = Math.floor(
         (clock.now() + rate * latency) / (PLAY_STEP_S * 1000),
@@ -219,17 +229,41 @@ export function createActivityPlayback({
     } else load(target, count);
   }
 
+  function sameView(query, next = area) {
+    return query && sameActivityArea({ ...query, at: next.at }, next);
+  }
+
+  // A moving camera can predict ahead even at a sustainable rate.
+  // Check for missing steps in both queued and outstanding samples.
+  function skipsInterval(at) {
+    let next = current()?.area.at >= at ? at + PLAY_STEP_S : at;
+    for (const frame of queue) {
+      if (frame.area.at > next) return true;
+      if (frame.area.at === next) next += PLAY_STEP_S;
+    }
+    return inFlight != null && inFlight.at > next;
+  }
+
   return {
-    // A moving camera can predict ahead even at a sustainable rate.
-    // On slowdown retain a contiguous window, but never wait at the new
-    // rate for a skipped interval. Include requests still in flight.
-    skipsInterval(at) {
-      let next = current()?.area.at >= at ? at + PLAY_STEP_S : at;
-      for (const frame of queue) {
-        if (frame.area.at > next) return true;
-        if (frame.area.at === next) next += PLAY_STEP_S;
+    skipsInterval,
+    // A covered coarser page can be temporally contiguous while the
+    // first local sample is still far away at the new rate. Keep the
+    // covered queue and redirect only a prediction for the new area.
+    slowDown() {
+      const shown = current()?.area;
+      if (!shown || sameView(shown)) return;
+      const first =
+        queue.find((frame) => sameView(frame.area))?.area ?? inFlight;
+      if (
+        !sameView(first) ||
+        first.at * 1000 <= clock.now() + clock.getRate() * latency
+      )
+        return;
+      if (inFlight) {
+        inFlight = null;
+        cancel();
       }
-      return inFlight != null && inFlight.at > next;
+      refining = true;
     },
     // During a local pan, already verified samples can fill the time
     // until the next read arrives. Never carry more than one page.
@@ -247,12 +281,20 @@ export function createActivityPlayback({
     // requires a refinement, even if the incoming step fills the queue.
     follow(next, covered, radiusNm) {
       if (inFlight && !covered(inFlight)) return false;
-      if (!sameActivityArea({ ...area, at: next.at }, next)) {
-        if (queue.length || !inFlight || inFlight.at > next.at + PLAY_STEP_S)
-          return false;
-        if ((inFlight.viewRadiusNm ?? inFlight.radiusNm) !== radiusNm)
+      if (!sameView(area, next)) {
+        if (!inFlight) return false;
+        if ((inFlight.viewRadiusNm ?? inFlight.radiusNm) !== radiusNm) {
+          // The incoming page must continue the covered queue without
+          // skipping a step. A prediction beyond it cannot bridge a zoom.
+          if (skipsInterval(next.at) || !queue.every((v) => covered(v.area)))
+            return false;
           refining = true;
-        else if (next.radiusNm <= radiusNm || inFlight.radiusNm !== radiusNm)
+        } else if (
+          queue.length ||
+          next.radiusNm <= radiusNm ||
+          inFlight.radiusNm !== radiusNm ||
+          inFlight.at > next.at + PLAY_STEP_S
+        )
           return false;
         area = next;
       }

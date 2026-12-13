@@ -817,6 +817,7 @@ export function createActivity({ state, source, services, parts }) {
           clock,
           instant,
           read,
+          cancel,
           publish,
           hide,
           frameLimit,
@@ -930,8 +931,10 @@ export function createActivity({ state, source, services, parts }) {
         }
         // A window predicted for fast playback can be minutes ahead at
         // the new speed. Start from the cursor on the same read budget.
-        if (playRate < previousRate && playback?.skipsInterval(next))
-          stopPlayback();
+        if (playRate < previousRate && playback) {
+          if (playback.skipsInterval(next)) stopPlayback();
+          else playback.slowDown();
+        }
         if (playback) playback.advance();
         else tick();
       }

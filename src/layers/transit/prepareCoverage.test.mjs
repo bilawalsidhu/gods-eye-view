@@ -3021,10 +3021,13 @@ for (const [latency, slowdown] of [
           lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
           'observation age at frame ' + i,
         );
-        if (i >= 135)
+        // A late slowdown can invalidate a prediction just after it
+        // starts. Allow at most one read interval and the response time
+        // from that first rate change, plus a tick for each timer.
+        if ((i - slowdown) * 16 >= 500 + latency + 32)
           assert.ok(
             precise,
-            'an earlier page must not delay the local reading at 1x',
+            'a covered page must not defer the local reading at 1x',
           );
       }
       assert.ok(held * 16 <= latency, 'no repeated clock holds on slowdown');
@@ -3118,50 +3121,64 @@ test('a wider recording cannot carry an old subset away from its focus or across
   );
 });
 
-test('a usable local replay request cannot keep earlier groups outside their coverage', async (t) => {
-  const location = { ...CITY, height: 33_500 };
-  const { app, clock, reads, step } = await recordedView(t, {
-    rate: 120,
-    latency: 900,
-    location,
-    frameAt(atMs, radiusNm) {
-      return {
-        ...answer(atMs),
-        cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
-      };
+for (const crossing of ['before', 'after']) {
+  test(
+    'drop uncovered groups when a pan crosses the edge ' +
+      crossing +
+      ' the finer request starts',
+    async (t) => {
+      const location = { ...CITY, height: 33_500 };
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 120,
+        latency: 900,
+        location,
+        frameAt(atMs, radiusNm) {
+          return {
+            ...answer(atMs),
+            cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+          };
+        },
+      });
+      await step(900);
+      app.parts().viewport.onCameraChanged();
+      for (let i = 0; i < 33; i++) await step();
+      // At 31 km the new 12 NM circle still fits within the 30 NM recording.
+      location.height = 21_500;
+      location.lat = CITY.lat + 0.282;
+      app.parts().viewport.onCameraChanged();
+      const bridging = reads.at(-1);
+      assert.equal(bridging.radiusNm, 30);
+      assert.equal(bridging.signal.aborted, false);
+      await step(80);
+      // Four more kilometres leave the old coverage but keep the local view.
+      if (crossing === 'before') {
+        location.lat = CITY.lat + 0.32;
+        app.parts().viewport.onCameraChanged();
+      }
+      clock.setRate(30);
+      // Finish the covered batch and start the finer read.
+      for (let i = 0; i < 19; i++) await step();
+      const local = reads.at(-1);
+      assert.equal(local.radiusNm, 12);
+      assert.equal(app.layer.getStats().count, 30);
+      if (crossing === 'after') location.lat = CITY.lat + 0.32;
+      app.parts().viewport.onCameraChanged();
+      // Keep moving so the world clock is free to cross the next recorded step.
+      await step(136);
+      app.parts().viewport.onCameraChanged();
+      assert.equal(app.layer.getStats().count, 0);
+      for (let i = 0; i < 46; i++) {
+        await step();
+        if (i % 12 === 0) app.parts().viewport.onCameraChanged();
+        assert.equal(app.layer.getStats().count, 0, 'no queued outer sample');
+      }
+      await step(60);
+      assert.equal(local.signal.aborted, false);
+      assert.equal(app.layer.getStats().count, 12);
+      clock.pause();
     },
-  });
-  await step(900);
-  app.parts().viewport.onCameraChanged();
-  for (let i = 0; i < 33; i++) await step();
-  // At 31 km the new 12 NM circle still fits within the 30 NM recording.
-  location.height = 21_500;
-  location.lat = CITY.lat + 0.282;
-  app.parts().viewport.onCameraChanged();
-  await flush(1);
-  const local = reads.at(-1);
-  assert.equal(local.radiusNm, 12);
-  assert.equal(app.layer.getStats().count, 30);
-  // Four more kilometres leave the old coverage but keep this request.
-  await step(80);
-  location.lat = CITY.lat + 0.32;
-  app.parts().viewport.onCameraChanged();
-  clock.setRate(30);
-  // Keep moving so the world clock is free to cross the next recorded step.
-  await step(280);
-  app.parts().viewport.onCameraChanged();
-  await step(160);
-  app.parts().viewport.onCameraChanged();
-  assert.equal(app.layer.getStats().count, 0);
-  for (let i = 0; i < 22; i++) {
-    await step();
-    assert.equal(app.layer.getStats().count, 0, 'no queued outer sample');
-  }
-  await step(60);
-  assert.equal(local.signal.aborted, false);
-  assert.equal(app.layer.getStats().count, 12);
-  clock.pause();
-});
+  );
+}
 
 test('a covered pullback can keep a recorded subset with its pan margin', async (t) => {
   const location = { ...CITY, height: 21_500 };
@@ -3243,62 +3260,63 @@ test('a paused descent requests the finer grid even when the previous radius is 
   assert.equal(reads[1].at, Math.floor(clock.now() / 1000));
 });
 
-for (const [tick, latency, limit] of [
-  [33, 900, 1],
-  [33, 450, 1],
-  [17, 120, 1],
-  [33, 900, 8],
+for (const [rate, tick, latency, limit] of [
+  [1, 33, 900, 1],
+  [1, 33, 450, 1],
+  [1, 17, 120, 1],
+  [1, 33, 900, 8],
+  [30, 33, 900, 8],
+  [60, 33, 900, 8],
+  [120, 33, 900, 8],
 ]) {
-  test(
-    'halving the recorded radius near a step keeps coverage with ' +
-      latency +
-      ' ms replies and a frame limit of ' +
+  test(`halving the recorded radius near a step keeps coverage at ${rate}x with ${latency} ms replies and a frame limit of ${limit}`, async (t) => {
+    const location = { ...CITY, height: 96_000 };
+    const { app, clock, step, reads } = await recordedView(t, {
+      rate,
+      latency,
       limit,
-    async (t) => {
-      const location = { ...CITY, height: 96_000 };
-      const { app, clock, step, reads } = await recordedView(t, {
-        rate: 1,
-        latency,
-        limit,
-        location,
-        lookbackMs: 1_801_200,
-        frameAt(atMs, radiusNm) {
-          return {
-            ...answer(atMs),
-            cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
-          };
-        },
-      });
-      await step(latency);
-      assert.equal(app.layer.getStats().count, 60);
-      // Exercise both a covered step still in flight and a queued one.
-      assert.equal(reads[0].frames, Math.min(2, limit));
-      let fine = false;
-      for (let ms = 0; ms < 3_600; ms += tick) {
-        if (ms < 2_100) {
-          location.height =
-            96_000 -
-            45_000 * Math.min(1, ms / 600) -
-            9_000 * Math.max(0, (ms - 600) / 1_500);
-          app.parts().viewport.onCameraChanged();
-        } else if (ms - tick < 2_100) clock.pause();
-        await step(tick);
-        const { count, lastUpdate } = app.layer.getStats();
-        if (count === 30) fine = true;
-        assert.equal(count, fine ? 30 : 60, 'at ' + ms + ' ms');
-        assert.ok(
-          lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
-        );
-        assert.equal(clock.getState().buffering, false);
-        if (ms >= 2_000) assert.ok(fine, 'refine before the pause');
-      }
-      assert.equal(
-        app.layer.getStats().lastUpdate,
-        Math.floor(clock.now() / 1000) * 1000,
+      location,
+      lookbackMs: 1_801_200,
+      frameAt(atMs, radiusNm) {
+        return {
+          ...answer(atMs),
+          cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+        };
+      },
+    });
+    await step(latency);
+    assert.equal(app.layer.getStats().count, 60);
+    // Exercise both a covered step still in flight and a queued one.
+    if (rate === 1) assert.equal(reads[0].frames, Math.min(2, limit));
+    const incoming = reads.at(-1);
+    let held = 0;
+    let fine = false;
+    for (let ms = 0; ms < 3_600; ms += tick) {
+      if (ms < 2_100) {
+        location.height =
+          96_000 -
+          45_000 * Math.min(1, ms / 600) -
+          9_000 * Math.max(0, (ms - 600) / 1_500);
+        app.parts().viewport.onCameraChanged();
+      } else if (ms - tick < 2_100) clock.pause();
+      await step(tick);
+      const { count, lastUpdate } = app.layer.getStats();
+      if (count === 30) fine = true;
+      assert.equal(count, fine ? 30 : 60, 'at ' + ms + ' ms');
+      assert.ok(
+        lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
       );
-      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
-    },
-  );
+      if (clock.getState().buffering) held += tick;
+      if (ms >= 2_000) assert.ok(fine, 'refine before the pause');
+    }
+    assert.ok(held <= (rate === 120 ? tick : 0));
+    assert.equal(incoming.signal.aborted, false);
+    assert.equal(
+      app.layer.getStats().lastUpdate,
+      Math.floor(clock.now() / 1000) * 1000,
+    );
+    assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  });
 }
 
 test('a pan before a recorded descent keeps the covered group through pause', async (t) => {
