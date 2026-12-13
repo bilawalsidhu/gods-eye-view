@@ -222,7 +222,10 @@ export function createAircraftModels({
     )
       return 0;
     const t = parts.icons._displayMs();
-    for (const id of icons.ids()) {
+    // The kept id list (`idList`), not a copy of every id a reading.
+    const ids = icons.idList ? icons.idList() : icons.ids();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
