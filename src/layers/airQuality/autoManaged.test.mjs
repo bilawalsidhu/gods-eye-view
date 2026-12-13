@@ -908,3 +908,331 @@ test('automatic station acquisition skips globe sentinels and pullbacks and limi
     h.layer.destroy();
   }
 });
+
+/** Real worldClock with controllable wall time, monotonic time and tick callback. */
+function steppedAutoClock(wallMs) {
+  let wall = wallMs;
+  let mono = 0;
+  let tickFn = null;
+  const clock = createWorldClock({
+    follow: ['air-quality'],
+    now: () => wall,
+    monotonicNow: () => mono,
+    setInterval: (fn) => {
+      tickFn = fn;
+      return 1;
+    },
+    clearInterval: () => {
+      tickFn = null;
+    },
+    requestFrame: null,
+    cancelFrame: null,
+  });
+  return {
+    clock,
+    advance(realMs) {
+      mono += realMs;
+      tickFn?.();
+    },
+  };
+}
+
+test('auto mode evaluates held observations honestly on same-hour seek, play crossings and live boundary without refetches', async () => {
+  const hourStart = Date.UTC(2026, 10, 26, 12, 0, 0);
+  const wallNow = hourStart + 45 * 60_000;
+  const { clock, advance } = steppedAutoClock(wallNow);
+  // Pre-folded AQI stations matching Hosted's live snapshot contract, including
+  // a multi-pollutant monitor and a low-cost sensor with distinct valueTimes.
+  const heldStations = [
+    {
+      id: 'network:early:aqi',
+      provider: 'network',
+      stationId: 'early',
+      name: 'Early Station',
+      zone: 'Metro',
+      lat: 40.5,
+      lon: -74.0,
+      parameter: 'aqi',
+      scale: 'US AQI',
+      kind: 'observation',
+      monitor: true,
+      values: { pm25: 10 },
+      valueTimes: { pm25: hourStart + 5 * 60_000 },
+      observedMs: hourStart + 5 * 60_000,
+    },
+    {
+      id: 'network:late:aqi',
+      provider: 'network',
+      stationId: 'late',
+      name: 'Late Station',
+      zone: 'Metro',
+      lat: 40.6,
+      lon: -73.9,
+      parameter: 'aqi',
+      scale: 'US AQI',
+      kind: 'observation',
+      monitor: true,
+      values: { pm25: 60 },
+      valueTimes: { pm25: hourStart + 30 * 60_000 },
+      observedMs: hourStart + 30 * 60_000,
+    },
+    {
+      id: 'network:expiring:aqi',
+      provider: 'network',
+      stationId: 'expiring',
+      name: 'Expiring Station',
+      zone: 'Metro',
+      lat: 40.7,
+      lon: -73.8,
+      parameter: 'aqi',
+      scale: 'US AQI',
+      kind: 'observation',
+      monitor: true,
+      values: { pm25: 20 },
+      valueTimes: { pm25: hourStart - 6 * HOUR + 20 * 60_000 },
+      observedMs: hourStart - 6 * HOUR + 20 * 60_000,
+    },
+    {
+      id: 'network:mixed:aqi',
+      provider: 'network',
+      stationId: 'mixed',
+      name: 'Mixed Monitor',
+      zone: 'Metro',
+      lat: 40.8,
+      lon: -73.7,
+      parameter: 'aqi',
+      scale: 'US AQI',
+      kind: 'observation',
+      monitor: true,
+      // PM2.5 (10 µg/m³ -> Good/Moderate ~53) at 12:05; high NO2 (~160) at 12:30.
+      values: { pm25: 10, no2: 400 },
+      hourValues: { pm25: 11, no2: 400 },
+      valueTimes: {
+        pm25: hourStart + 5 * 60_000,
+        no2: hourStart + 30 * 60_000,
+      },
+      observedMs: hourStart + 30 * 60_000,
+    },
+    {
+      id: 'network:sensor:aqi',
+      provider: 'network',
+      stationId: 'sensor',
+      name: 'Mixed Sensor',
+      zone: 'Metro',
+      lat: 40.9,
+      lon: -73.6,
+      parameter: 'aqi',
+      scale: 'US AQI',
+      kind: 'observation',
+      monitor: false,
+      values: { pm25: 8, no2: 30 },
+      valueTimes: {
+        pm25: hourStart + 5 * 60_000,
+        no2: hourStart + 30 * 60_000,
+      },
+      observedMs: hourStart + 30 * 60_000,
+    },
+  ];
+  const h = makeHarness({
+    clock,
+    getSnapshot: async () => heldStations,
+    getCoverage: () => ({ stale: false, partial: false, atMs: null }),
+    viewRect: { west: -75.0, south: 39.8, east: -73.0, north: 41.5 },
+    degPerPx: 0.0001,
+  });
+  try {
+    h.layer.setAutoManaged(true);
+    h.layer.enable();
+    assert.equal(await h.layer.update(), true);
+    assert.equal(h.snapshotCalls.length, 1);
+
+    // Live at 12:45: early, late, mixed (led by 12:30 NO2) and sensor draw; expiring (06:20) is >6h old.
+    assert.equal(h.points().items.has('air-quality:network:early:aqi'), true);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), true);
+    assert.equal(
+      h.points().items.has('air-quality:network:expiring:aqi'),
+      false,
+    );
+    assert.equal(
+      h.points().items.get('air-quality:network:mixed:aqi').meta.aqi?.leading,
+      'no2',
+    );
+    assert.equal(
+      h.points().items.get('air-quality:network:sensor:aqi').meta.observedMs,
+      hourStart + 30 * 60_000,
+    );
+
+    // Seek back within the current hour to 12:15: no refetch, 12:30 observations drop,
+    // 06:20 expiring observation is valid, and mixed/sensor stay at their honest 12:05 times.
+    clock.seek(hourStart + 15 * 60_000);
+    assert.equal(h.snapshotCalls.length, 1);
+    assert.equal(h.points().items.has('air-quality:network:early:aqi'), true);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), false);
+    assert.equal(
+      h.points().items.has('air-quality:network:expiring:aqi'),
+      true,
+    );
+    const mixedAt15 = h.points().items.get('air-quality:network:mixed:aqi');
+    assert.ok(mixedAt15);
+    assert.equal(mixedAt15.meta.aqi?.leading, 'pm25');
+    const mixed = h.layer
+      .getContextPopulation()
+      .find((row) => row.stationId === 'mixed');
+    assert.deepEqual(mixed.values, { pm25: 10 });
+    assert.deepEqual(mixed.hourValues, { pm25: 11 });
+    assert.deepEqual(mixed.valueTimes, { pm25: hourStart + 5 * 60_000 });
+    assert.equal(mixedAt15.meta.observedMs, hourStart + 5 * 60_000);
+    const sensorAt15 = h.points().items.get('air-quality:network:sensor:aqi');
+    assert.ok(sensorAt15);
+    assert.equal(sensorAt15.meta.observedMs, hourStart + 5 * 60_000);
+    assert.equal(sensorAt15.color, AIR_QUALITY_UNRATED_COLOR);
+
+    // Play forward from 12:15 at 60x: non-crossing ticks perform zero apply work.
+    clock.play({ rate: 60 });
+    const revStart = h.layer.getStats().recordsRevision;
+    for (let m = 1; m <= 5; m++) advance(1000); // 12:16 .. 12:20:00 (still valid)
+    assert.equal(h.layer.getStats().recordsRevision, revStart);
+    assert.equal(
+      h.points().items.has('air-quality:network:expiring:aqi'),
+      true,
+    );
+
+    // Cross 12:20:00 -> 12:20:06: expiring leaves.
+    advance(100);
+    assert.equal(h.layer.getStats().recordsRevision, revStart + 1);
+    assert.equal(
+      h.points().items.has('air-quality:network:expiring:aqi'),
+      false,
+    );
+
+    // Non-crossing ticks up to 12:29:06: zero apply work.
+    const revMid = h.layer.getStats().recordsRevision;
+    for (let m = 0; m < 9; m++) advance(1000);
+    assert.equal(h.layer.getStats().recordsRevision, revMid);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), false);
+
+    // Cross 12:30:00 -> 12:30:06: late appears, mixed updates to 12:30 NO2, sensor updates to 12:30.
+    advance(1000);
+    assert.equal(h.layer.getStats().recordsRevision, revMid + 1);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), true);
+    assert.equal(
+      h.points().items.get('air-quality:network:mixed:aqi').meta.aqi?.leading,
+      'no2',
+    );
+    assert.equal(
+      h.points().items.get('air-quality:network:sensor:aqi').meta.observedMs,
+      hourStart + 30 * 60_000,
+    );
+    assert.equal(h.snapshotCalls.length, 1);
+
+    // Seek back to 12:10, then goLive() -> live boundary restores 12:30 readings without refetching.
+    clock.seek(hourStart + 10 * 60_000);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), false);
+    clock.goLive();
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), true);
+    assert.equal(h.snapshotCalls.length, 1);
+  } finally {
+    h.layer.destroy();
+  }
+});
+
+test('auto mode filters a live response arriving after same-hour rewind and drops one arriving after cross-hour rewind', async () => {
+  const hourStart = Date.UTC(2026, 10, 26, 12, 0, 0);
+  const wallNow = hourStart + 45 * 60_000;
+  const { clock, advance } = steppedAutoClock(wallNow);
+  const pending = [];
+  let answeredAt = null;
+  const h = makeHarness({
+    clock,
+    getSnapshot: (request) =>
+      new Promise((resolve) => {
+        pending.push({ request, resolve });
+      }),
+    getCoverage: () => ({ stale: false, partial: false, atMs: answeredAt }),
+    viewRect: { west: -75.0, south: 39.8, east: -73.0, north: 41.5 },
+    degPerPx: 0.0001,
+  });
+  try {
+    h.layer.setAutoManaged(true);
+    h.layer.enable();
+
+    // Start a live request while live at 12:45, then rewind within the same hour to 12:15 before it lands.
+    const liveUpdate = h.layer.update();
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].request.atMs, undefined);
+
+    clock.seek(hourStart + 15 * 60_000);
+    assert.equal(
+      pending.length,
+      1,
+      'same-hour rewind keeps the in-flight live request without starting another',
+    );
+    assert.equal(pending[0].request.signal.aborted, false);
+
+    // Resolve the live response after rewind with both pre-cursor (12:05) and post-cursor (12:30) rows.
+    answeredAt = null;
+    pending[0].resolve(
+      onAqiPeriods([
+        stationRow('early', 40.5, -74.0, 12, {
+          observedMs: hourStart + 5 * 60_000,
+        }),
+        stationRow('late', 40.6, -73.9, 45, {
+          observedMs: hourStart + 30 * 60_000,
+        }),
+      ]),
+    );
+    assert.equal(await liveUpdate, true);
+
+    // Only the 12:05 observation draws at 12:15; the 12:30 observation is held unshown.
+    assert.equal(h.points().items.has('air-quality:network:early:aqi'), true);
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), false);
+
+    // Playing past 12:30 reveals the held 12:30 observation without another fetch.
+    clock.play({ rate: 60 });
+    advance(15_000); // 12:15 -> 12:30
+    assert.equal(h.points().items.has('air-quality:network:late:aqi'), true);
+    assert.equal(pending.length, 1);
+
+    // Now go live and start another live request, then rewind across an hour boundary to 10:30.
+    clock.goLive();
+    const secondLive = h.layer.update();
+    assert.equal(pending.length, 2);
+    assert.equal(pending[1].request.atMs, undefined);
+
+    const pastHour = hourStart - 2 * HOUR;
+    clock.seek(pastHour + 30 * 60_000);
+    assert.equal(pending.length, 3);
+    assert.equal(pending[1].request.signal.aborted, true);
+    assert.equal(pending[2].request.atMs, pastHour);
+    assert.equal(h.points().show, false);
+
+    // Even if the superseded live request ignores abort and resolves late, it never draws at 10:30.
+    answeredAt = null;
+    pending[1].resolve(
+      onAqiPeriods([
+        stationRow('late-live', 40.5, -74.0, 90, {
+          observedMs: wallNow - 5 * 60_000,
+        }),
+      ]),
+    );
+    await secondLive;
+    assert.equal(h.points().show, false);
+    assert.equal(h.points().items.size, 0);
+
+    // Resolving the 10:00 archive request draws the 10:00 observation.
+    answeredAt = pastHour;
+    pending[2].resolve(
+      onAqiPeriods([
+        stationRow('archived', 40.5, -74.0, 22, { observedMs: pastHour }),
+      ]),
+    );
+    await settle();
+    assert.equal(h.points().show, true);
+    assert.equal(
+      h.points().items.has('air-quality:network:archived:aqi'),
+      true,
+    );
+  } finally {
+    h.layer.destroy();
+  }
+});

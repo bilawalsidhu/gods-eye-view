@@ -54,12 +54,21 @@ export function currentStationValues(station, isCurrent) {
   if (!old.length)
     return station.valueTimes ? station : { ...station, valueTimes: times };
   const values = { ...station.values };
+  const valueTimes = { ...times };
   const excluded = { ...station.excluded };
   for (const key of old) {
     delete values[key];
+    delete valueTimes[key];
     excluded[key] = 'too-old';
   }
-  return { ...station, values, excluded };
+  const current = { ...station, values, valueTimes, excluded };
+  // The inspector and merged sites also receive the underlying measurements.
+  for (const field of ['hourValues', 'dayValues']) {
+    if (!station[field]) continue;
+    current[field] = { ...station[field] };
+    for (const key of old) delete current[field][key];
+  }
+  return current;
 }
 
 /**
