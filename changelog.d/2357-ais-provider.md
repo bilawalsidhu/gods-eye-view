@@ -4,4 +4,4 @@
   row says so. `AIS_PROVIDER=openwaters` reads an Open Waters token's box over
   the same socket adapter; a box over `OPENWATERS_MAX_AREA_SQ_DEG` or one Open
   Waters refuses reads `feed settings rejected` instead of reconnecting. An
-  existing AISStream key keeps AISStream (daikaginza, #0000, for issue #2253).
+  existing AISStream key keeps AISStream (daikaginza, #2357, for issue #2253).
