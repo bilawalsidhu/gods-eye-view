@@ -534,6 +534,68 @@ test('country filtering uses camera coordinates and reports catalog-relative zer
   );
 });
 
+test('country options stay enabled through a refresh and update counts for new camera IDs', async (t) => {
+  const { cctv, layer, changeLayers } = fixture(t);
+  await indexReady();
+  const country = document.querySelector('#cctv-country-filter');
+  country.focus();
+  const optionValues = [...country.options].map((option) => option.value);
+  const refreshed = CAMERAS.slice(1).concat({
+    id: 'lagos',
+    name: 'Lagos cam',
+    city: 'Lagos',
+    provider: 'Test',
+    lat: 6.5244,
+    lon: 3.3792,
+  });
+
+  cctv.state._records = refreshed.map((camera) => ({ camera }));
+  layer.stats = { count: refreshed.length, lastUpdate: 1 };
+  changeLayers();
+  await nextTick();
+
+  assert.equal(country.disabled, false);
+  assert.equal(document.activeElement, country);
+  assert.deepEqual(
+    [...country.options].map((option) => option.value),
+    optionValues,
+  );
+
+  await indexReady();
+  assert.equal(country.disabled, false);
+  assert.match(
+    [...country.options].find((option) => option.value === 'US').textContent,
+    /5/,
+  );
+  assert.match(
+    [...country.options].find((option) => option.value === 'NG').textContent,
+    /1/,
+  );
+});
+
+test('country classification skips catalog revisions with the same camera IDs', async (t) => {
+  const { cctv, layer, changeLayers } = fixture(t);
+  await indexReady();
+  const country = document.querySelector('#cctv-country-filter');
+
+  cctv.state._records = CAMERAS.map((camera) => ({
+    camera:
+      camera.id === 'cam1' ? { ...camera, lat: 6.5244, lon: 3.3792 } : camera,
+  }));
+  layer.stats = { count: CAMERAS.length, lastUpdate: 1 };
+  changeLayers();
+  await indexReady();
+
+  assert.match(
+    [...country.options].find((option) => option.value === 'US').textContent,
+    /6/,
+  );
+  assert.match(
+    [...country.options].find((option) => option.value === 'NG').textContent,
+    /0/,
+  );
+});
+
 test('Live Camera entry enables CCTV and opens Context inspection', async (t) => {
   const { pinia, store, layer, enabledChanges } = fixture(t);
   layer.enabled = false;

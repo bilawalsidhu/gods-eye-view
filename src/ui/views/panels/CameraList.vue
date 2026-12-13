@@ -81,12 +81,19 @@ const countryData = shallowRef({
   counts: new Map(),
 });
 const selectedCountry = ref('');
+const sameCameraIds = (left, right) =>
+  left?.size === right?.size && [...right].every((id) => left.has(id));
+let observedCameraIds = null;
+let classifiedCameraIds = null;
+let activeCountryClassification = null;
 watch(
   [catalogKey, () => props.shown],
-  async ([key, shown], _previous, onCleanup) => {
-    const controller = new AbortController();
-    onCleanup(() => controller.abort());
+  async ([key, shown]) => {
     if (key === null || !shown) {
+      activeCountryClassification?.controller.abort();
+      activeCountryClassification = null;
+      observedCameraIds = null;
+      classifiedCameraIds = null;
       countryData.value = {
         state: 'ready',
         countries: [],
@@ -96,19 +103,35 @@ watch(
       return;
     }
 
-    countryData.value = {
-      state: 'loading',
-      countries: [],
-      byCamera: new Map(),
-      counts: new Map(),
-    };
+    const items = catalog.value.items;
+    const ids = new Set(items.map((camera) => String(camera.id)));
+    if (sameCameraIds(ids, observedCameraIds)) return;
+    observedCameraIds = ids;
+    if (sameCameraIds(ids, classifiedCameraIds)) {
+      activeCountryClassification?.controller.abort();
+      activeCountryClassification = null;
+      return;
+    }
+    if (sameCameraIds(ids, activeCountryClassification?.ids)) return;
+
+    activeCountryClassification?.controller.abort();
+    const controller = new AbortController();
+    const classification = { ids, controller };
+    activeCountryClassification = classification;
+    if (classifiedCameraIds === null) {
+      countryData.value = {
+        state: 'loading',
+        countries: [],
+        byCamera: new Map(),
+        counts: new Map(),
+      };
+    }
     try {
-      const items = catalog.value.items;
       const [countries, assignments] = await Promise.all([
         listAdminCountries(),
         countriesAtPoints(items, { signal: controller.signal }),
       ]);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || activeCountryClassification !== classification) return;
       const byCamera = new Map();
       const counts = new Map(countries.map(({ code }) => [code, 0]));
       items.forEach((camera, index) => {
@@ -128,15 +151,23 @@ watch(
         byCamera,
         counts,
       };
+      classifiedCameraIds = ids;
+      activeCountryClassification = null;
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (
+        controller.signal.aborted ||
+        activeCountryClassification !== classification
+      ) return;
       console.warn('[Live Camera] Could not classify camera countries:', error);
-      countryData.value = {
-        state: 'failed',
-        countries: [],
-        byCamera: new Map(),
-        counts: new Map(),
-      };
+      activeCountryClassification = null;
+      if (classifiedCameraIds === null) {
+        countryData.value = {
+          state: 'failed',
+          countries: [],
+          byCamera: new Map(),
+          counts: new Map(),
+        };
+      }
     }
   },
   { immediate: true, flush: 'post' },
@@ -373,6 +404,7 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
+  activeCountryClassification?.controller.abort();
   try {
     cctv()?.setNearbyArea?.(walkedFor != null ? { restart: true } : null);
   } catch {
