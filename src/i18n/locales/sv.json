@@ -5259,5 +5259,7 @@
   "CLICK THE GLOBE": "KLICKA PÅ JORDGLOBEN",
   "MOVE": "FLYTTA",
   "Travel mode": "Färdsätt",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Endast Finland och Östersjön. Det finns inget gratis globalt AIS-flöde.",
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
 }

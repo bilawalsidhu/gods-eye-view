@@ -5791,5 +5791,7 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "فنلندا وبحر البلطيق فقط. لا يوجد مصدر AIS عالمي مجاني.",
+  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}"
 }

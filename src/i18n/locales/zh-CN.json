@@ -5126,5 +5126,7 @@
   "CLICK THE GLOBE": "点击地球",
   "MOVE": "移动",
   "Travel mode": "出行方式",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "从 A 到 B 的街道路线，含逐个转弯指引（OSM 路线规划）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "从 A 到 B 的街道路线，含逐个转弯指引（OSM 路线规划）",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "仅限芬兰和波罗的海。目前没有免费的全球 AIS 数据源。",
+  "feed settings rejected — {detail}": "数据源设置被拒绝——{detail}"
 }

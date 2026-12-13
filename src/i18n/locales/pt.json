@@ -5392,5 +5392,7 @@
   "CLICK THE GLOBE": "CLIQUE NO GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Meio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Apenas Finlândia e Báltico. Não existe feed AIS mundial gratuito.",
+  "feed settings rejected — {detail}": "configurações do feed recusadas — {detail}"
 }
