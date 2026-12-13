@@ -98,16 +98,15 @@ export function createActivityMarkers({
   const hits = [];
   let used = 0;
 
-  function prepare(height) {
+  function prepare(height, settled) {
     const next = activityLevel(height);
-    if (level === next) return;
-    level = next;
     const limit = compact ? 48 : 96;
-    // Read the centre ray only on a new grid in a crowded live landing.
-    const focus =
-      localArea && next >= 17 && rows.length > limit
-        ? (groundAtViewCentre(viewer) ?? localArea)
-        : null;
+    // A pan can end over another block at the same height. Reconsider
+    // focus on that stop, never on each frame of the gesture.
+    const crowded = localArea && next >= 17 && rows.length > limit;
+    if (level === next && !(settled && crowded)) return;
+    level = next;
+    const focus = crowded ? (groundAtViewCentre(viewer) ?? localArea) : null;
     cells = groupTransitActivity(rows, next, limit, focus);
     for (const cell of cells) {
       cell.pos = fromDegrees(cell.lon, cell.lat, 0);
@@ -199,7 +198,7 @@ export function createActivityMarkers({
         ? Math.min(1, (cameraHeight - minimumHeight) / minimumHeight)
         : 1);
     if (!(alpha > 0) || cameraHeight > 2_700_000) return;
-    prepare(cameraHeight);
+    prepare(cameraHeight, frame.cameraMoveEnd);
     let labels = frame.width < 600 || compact ? 4 : 8;
     let leading = cameraHeight >= ACTIVITY_EXIT_HEIGHT_M;
     ctx.save();

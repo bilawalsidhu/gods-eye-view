@@ -238,7 +238,8 @@ function activityCellKey(lat, lon, n) {
 }
 
 // Replace whole parent cells, nearest first. Each vehicle contributes once.
-// The child grids have no focus, so there is only one refinement pass.
+// Only a strictly smaller parent can refine again. Each split descends
+// at least one ground level and the children share the remaining budget.
 function refineNearFocus(rows, level, limit, focus, n, groups) {
   const members = new Map();
   for (const row of rows) {
@@ -262,7 +263,12 @@ function refineNearFocus(rows, level, limit, focus, n, groups) {
   for (const { cell, children } of parents) {
     if (children.length === 1 || !spare) result.push(cell);
     else {
-      const finer = groupTransitActivity(children, level, spare + 1);
+      const finer = groupTransitActivity(
+        children,
+        level,
+        spare + 1,
+        children.length < rows.length ? focus : null,
+      );
       spare -= finer.length - 1;
       result.push(...finer);
     }

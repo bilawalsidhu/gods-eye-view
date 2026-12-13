@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTransitLayer } from './index.js';
+import { createActivityMarkers } from './activityMarkers.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { createTransitSource } from './source.js';
 import { CATALOG_RETRY_FIRST_MS, catalogRetryDelayMs } from './viewport.js';
 import { containsActivityArea } from '../../data/transitActivity.js';
@@ -1352,6 +1354,80 @@ test('painted activity claims a clean tap in screen space and respects a card or
   app.layer.disable(app.viewer);
   app.input.tap(point);
   assert.equal(app.flights.length, 1);
+});
+
+test('a settled low-altitude pan can redirect a dense local grid without a read per frame', (t) => {
+  const start = { lat: 60.1709, lon: 24.9436, radiusNm: 2 };
+  const end = { lat: 60.1697, lon: 24.9364 };
+  const viewer = {};
+  let focus = start,
+    reads = 0,
+    paint;
+  t.after(
+    bindRenderer(viewer, {
+      canvas: { width: 1000, height: 600 },
+      query: {
+        pickEllipsoid() {
+          reads++;
+          return fromDegrees(focus.lon, focus.lat, 0);
+        },
+      },
+    }),
+  );
+  const markers = createActivityMarkers({
+    state: {},
+    viewer,
+    services: {
+      overlays: {
+        registerWorldOverlayPaintLane(_, draw) {
+          paint = draw;
+          return { setActive() {}, requestPaint() {}, unregister() {} };
+        },
+      },
+    },
+  });
+  t.after(() => markers.dispose());
+  const rows = Array.from({ length: 256 }, (_, i) => [
+    start.lat + ((i >> 4) - 8) * 0.0012,
+    start.lon + ((i % 16) - 8) * 0.0024,
+    'bus',
+    i === 117 ? 4 : 1,
+  ]);
+  const m = new Float64Array(16);
+  m[15] = 1;
+  const labels = [];
+  const frame = {
+    cameraHeight: 214,
+    width: 1000,
+    height: 600,
+    viewProjectionMatrix: m,
+    ctx: new Proxy(
+      {
+        fillText(value) {
+          labels.push(value);
+        },
+      },
+      { get: (o, k) => o[k] ?? (() => {}) },
+    ),
+    occluder: {
+      isPointVisible(point) {
+        const { lat, lon } = toLonLatH(point);
+        return Math.hypot(lat - end.lat, lon - end.lon) < 0.0002;
+      },
+    },
+  };
+  markers.show(rows, false, 'low', start);
+  paint(frame);
+  focus = end;
+  for (let i = 0; i < 60; i++) paint(frame);
+  assert.equal(reads, 1);
+  labels.length = 0;
+  paint({ ...frame, cameraMoveEnd: true });
+  assert.equal(reads, 2);
+  assert.deepEqual(labels, ['×4']);
+  markers.show(rows, true, 'low', start);
+  paint({ ...frame, cameraMoveEnd: true });
+  assert.equal(reads, 2, 'the recorded grid stays independent of the camera');
 });
 
 async function crowdedRegion(t) {

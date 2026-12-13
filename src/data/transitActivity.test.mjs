@@ -130,6 +130,27 @@ test('local detail keeps adjacent stops distinct inside a dense approach at eith
   }
 });
 
+test('a dense block containing the focus can split again within the small budget', () => {
+  const focus = { lat: 60.1661, lon: 24.934 };
+  const rows = Array.from({ length: 13 * 13 }, (_, i) => [
+    focus.lat + (Math.floor(i / 13) - 4) * 0.0024,
+    focus.lon + ((i % 13) - 4) * 0.0048,
+    'bus',
+    i === 56 ? 4 : 1,
+  ]);
+  const groups = groupTransitActivity(rows, 18, 48, focus);
+  assert.ok(groups.length <= 48);
+  assert.equal(
+    groups.reduce((n, cell) => n + cell.count, 0),
+    172,
+  );
+  assert.ok(
+    groups.some(
+      (g) => g.lat === focus.lat && g.lon === focus.lon && g.count === 4,
+    ),
+  );
+});
+
 test('local refinement at the date line neither duplicates nor wraps a dense group', () => {
   const focus = { lat: -17.8, lon: 179.99999 };
   const rows = Array.from({ length: 256 }, (_, i) => [
