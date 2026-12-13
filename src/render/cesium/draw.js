@@ -1169,6 +1169,7 @@ export function createCesiumDraw({
           kind === 'icons' && !record.gpu && Boolean(options.recede);
         if (record.gpu) gpu.check([], { ...spec, ...options });
         else if (toGpu) gpu.check(items.values(), { ...spec, ...options });
+        const wasShown = spec.show !== false;
         const culled = spec.horizonCull;
         const clampTo = spec.clampTo;
         const blend = spec.blend;
@@ -1199,6 +1200,7 @@ export function createCesiumDraw({
           record.gpu.sync();
         }
         record.gpu?.restyle();
+        if (!wasShown && spec.show !== false) record.gpu?.invalidateGround?.();
         if (Object.hasOwn(options, 'alpha')) applySetAlpha(record);
         if (kind === 'models') modelSets.restyle(record);
         setsVersion += 1;
@@ -1217,6 +1219,7 @@ export function createCesiumDraw({
         const next = value !== false;
         if ((spec.show !== false) === next) return;
         spec.show = value;
+        if (next) record.gpu?.invalidateGround?.();
         showHosts(record);
         requestRender();
       },

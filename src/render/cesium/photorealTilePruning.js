@@ -58,14 +58,16 @@ const ACTIVE = 2;
 
 /**
  * Prunes one tileset's tree in slices. `begin` starts a pass; `step` works
- * until `shouldStop()` answers true (asked every `checkEvery` tiles) or the
- * pass is done, and the next `step` carries on where it stopped.
+ * until `shouldStop()` answers true (asked every `checkEvery` work units) or
+ * the pass is done, and the next `step` carries on where it stopped.
  *
  * A pass walks the tree depth first and decides each nested tileset once
- * the walk has seen every tile under it. If the page drew between the
- * slices of that walk, the subtree is looked at again whole, in one go,
- * before it is pruned: a frame may have used a tile the walk had passed.
- * Detached tiles are destroyed in later work units, before the walk goes on.
+ * the walk has seen every tile under it. If the walk spanned slices (so a
+ * frame may have used a tile the walk had passed), the subtree is revalidated
+ * incrementally inside the step budget and liveness is rechecked right before
+ * detaching. Held-list snapshots are also collected incrementally inside the
+ * step budget. Detached tiles are destroyed in later work units, before the
+ * walk goes on.
  *
  * A pass that keeps a nested tileset only because a traversal reached a tile
  * in it recently says so (`keptAsRecent`): a later pass, with an older frame
@@ -95,8 +97,13 @@ export function createTileTreePruner(
   let frameNow = Infinity;
   let keptAsRecent = false;
   let held = EMPTY;
-  /** Tiles taken out of the tree, waiting to be destroyed. */
-  const detached = [];
+  let heldLists = [];
+  let heldReady = false;
+  let heldBuild = null;
+  /** Incremental revalidation state for a candidate nested tileset. */
+  let revalidate = null;
+  /** Slices of detached tile arrays waiting to be destroyed incrementally. */
+  const detachedLists = [];
   const totals = { pruned: 0, destroyed: 0 };
 
   function active(tile) {
@@ -118,16 +125,13 @@ export function createTileTreePruner(
     return touched >= olderThan || (touched >= 1 && touched <= frameNow);
   }
 
-  function subtreeUse(top) {
-    let use = IDLE;
-    const stack = [top];
-    while (stack.length > 0) {
-      const tile = stack.pop();
-      if (active(tile)) return ACTIVE;
-      if (recent(tile)) use = RECENT;
-      for (const child of tile.children) stack.push(child);
-    }
-    return use;
+  function isPrunableExternal(tile) {
+    return (
+      !tile.isDestroyed() &&
+      tile.hasTilesetContent &&
+      tileContentState(tile) === READY &&
+      tile.children.length > 0
+    );
   }
 
   function enter(tile) {
@@ -139,10 +143,130 @@ export function createTileTreePruner(
     depth += 1;
   }
 
+  function finishNode(at, busy, reached) {
+    depth = at;
+    path[at] = undefined;
+    if (at > 0) {
+      if (busy) inUse[at - 1] = true;
+      if (reached) reachedRecently[at - 1] = true;
+    }
+  }
+
   function prune(tile) {
-    for (const child of tile.children) detached.push(child);
+    const children = tile.children;
+    if (children.length > 0) detachedLists.push({ list: children, index: 0 });
     unloadExternalTileset(tile);
     totals.pruned += 1;
+  }
+
+  function startRevalidate(tile, at) {
+    revalidate = {
+      tile,
+      at,
+      nodes: [tile],
+      next: [0],
+      depth: 1,
+      use: IDLE,
+      checkedRootInSlice: 0,
+      startedSlice: slice,
+      heldCheck: null,
+    };
+  }
+
+  function revalidateOne() {
+    const rev = revalidate;
+    const root = rev.tile;
+    // Recheck the candidate root once per slice (both on start and whenever
+    // revalidation resumes in a later slice after frames may have rendered).
+    if (rev.checkedRootInSlice !== slice) {
+      rev.checkedRootInSlice = slice;
+      if (!isPrunableExternal(root)) {
+        revalidate = null;
+        const alive = !root.isDestroyed();
+        finishNode(rev.at, alive && active(root), alive && recent(root));
+        return;
+      }
+      if (active(root)) {
+        revalidate = null;
+        finishNode(rev.at, true, false);
+        return;
+      }
+      if (recent(root)) rev.use = RECENT;
+      return;
+    }
+
+    // Incrementally walk the candidate subtree, one tile/pop per work unit.
+    if (rev.depth > 0) {
+      const d = rev.depth - 1;
+      const parent = rev.nodes[d];
+      if (parent.isDestroyed()) {
+        revalidate = null;
+        finishNode(rev.at, true, false);
+        return;
+      }
+      const children = parent.children;
+      const idx = rev.next[d];
+      if (idx < children.length) {
+        rev.next[d] = idx + 1;
+        const child = children[idx];
+        if (child.isDestroyed() || active(child)) {
+          revalidate = null;
+          finishNode(rev.at, true, false);
+          return;
+        }
+        if (recent(child)) rev.use = RECENT;
+        if (child.children.length > 0) {
+          rev.nodes[rev.depth] = child;
+          rev.next[rev.depth] = 0;
+          rev.depth += 1;
+        }
+        return;
+      }
+      rev.depth = d;
+      rev.nodes[d] = undefined;
+      return;
+    }
+
+    // If revalidation spanned multiple slices, check whether any currently
+    // held tile descends from `root` (via `.parent`), one held tile per unit.
+    if (rev.use === IDLE && rev.startedSlice !== slice) {
+      if (!rev.heldCheck)
+        rev.heldCheck = { lists: heldLists, listIndex: 0, itemIndex: 0 };
+      const hc = rev.heldCheck;
+      while (
+        hc.listIndex < hc.lists.length &&
+        hc.itemIndex >= hc.lists[hc.listIndex].length
+      ) {
+        hc.listIndex += 1;
+        hc.itemIndex = 0;
+      }
+      if (hc.listIndex < hc.lists.length) {
+        let cur = hc.lists[hc.listIndex][hc.itemIndex++];
+        while (cur) {
+          if (cur === root) {
+            revalidate = null;
+            finishNode(rev.at, true, false);
+            return;
+          }
+          cur = cur.parent;
+        }
+        return;
+      }
+    }
+
+    // Final liveness recheck right before detach.
+    revalidate = null;
+    if (!isPrunableExternal(root)) {
+      finishNode(rev.at, false, false);
+      return;
+    }
+    const busy = active(root);
+    const reached = rev.use === RECENT || recent(root);
+    if (!busy) {
+      if (reached) keptAsRecent = true;
+      else prune(root);
+    }
+    finishNode(rev.at, busy, reached);
   }
 
   function walkOne() {
@@ -150,57 +274,107 @@ export function createTileTreePruner(
     const tile = path[at];
     const { children } = tile;
     if (nextChild[at] < children.length) {
-      enter(children[nextChild[at]++]);
+      const child = children[nextChild[at]++];
+      if (child.isDestroyed()) {
+        depth = 0;
+        path.length = 0;
+        startAtRoot = Boolean(tileset.root) && !tileset.root.isDestroyed();
+        return;
+      }
+      enter(child);
       return;
     }
-    depth = at;
-    path[at] = undefined;
-    let busy = inUse[at];
-    let reached = reachedRecently[at];
+    const busy = inUse[at];
+    const reached = reachedRecently[at];
     // The root stays: the tileset's bounds and traversal start there.
-    if (
-      !busy &&
-      at > 0 &&
-      tile.hasTilesetContent &&
-      tileContentState(tile) === READY &&
-      children.length > 0
-    ) {
+    if (!busy && at > 0 && isPrunableExternal(tile)) {
       if (reachedIn[at] !== slice) {
-        const use = subtreeUse(tile);
-        busy = use === ACTIVE;
-        reached = use === RECENT;
+        // Keep `tile` on `path[at]` while revalidating incrementally inside
+        // the step budget so destroyed-ancestor detection still covers it.
+        startRevalidate(tile, at);
+        return;
       }
-      if (!busy) {
-        if (reached) keptAsRecent = true;
-        else prune(tile);
-      }
+      if (reached) keptAsRecent = true;
+      else if (!active(tile) && !recent(tile)) prune(tile);
     }
-    if (at > 0) {
-      if (busy) inUse[at - 1] = true;
-      if (reached) reachedRecently[at - 1] = true;
-    }
+    finishNode(at, busy, reached);
   }
 
   function destroyOne() {
-    const tile = detached.pop();
-    for (const child of tile.children) detached.push(child);
+    const top = detachedLists[detachedLists.length - 1];
+    const tile = top.list[top.index++];
+    if (top.index >= top.list.length) detachedLists.pop();
+    if (tile.children.length > 0)
+      detachedLists.push({ list: tile.children, index: 0 });
     if (tile.isDestroyed()) return;
     tile.destroy();
     tileset.statistics.numberOfTilesTotal -= 1;
     totals.destroyed += 1;
   }
 
-  function heldTiles() {
-    const tiles = new Set();
-    for (const list of tilesetTileLists(tileset))
-      for (const tile of list) tiles.add(tile);
-    return tiles;
+  /**
+   * Advance held-tile set construction by one item inside the step budget.
+   * Returns true once `held` is ready for walk/revalidation work in this slice.
+   */
+  function ensureHeldStep() {
+    if (heldReady) return true;
+    if (!heldBuild) {
+      heldBuild = {
+        set: new Set(),
+        lists: tilesetTileLists(tileset),
+        listIndex: 0,
+        itemIndex: 0,
+        frame: frameNow,
+        restarts: 0,
+      };
+    } else if (
+      Number.isFinite(frameNow) &&
+      heldBuild.frame !== frameNow &&
+      heldBuild.restarts < 1
+    ) {
+      heldBuild = {
+        set: new Set(),
+        lists: tilesetTileLists(tileset),
+        listIndex: 0,
+        itemIndex: 0,
+        frame: frameNow,
+        restarts: heldBuild.restarts + 1,
+      };
+    }
+    const hb = heldBuild;
+    while (
+      hb.listIndex < hb.lists.length &&
+      hb.itemIndex >= hb.lists[hb.listIndex].length
+    ) {
+      hb.listIndex += 1;
+      hb.itemIndex = 0;
+    }
+    if (hb.listIndex < hb.lists.length) {
+      hb.set.add(hb.lists[hb.listIndex][hb.itemIndex++]);
+      return false;
+    }
+    held = hb.set;
+    heldLists = hb.lists;
+    heldBuild = null;
+    heldReady = true;
+    return true;
+  }
+
+  function clearHeldTransient() {
+    held = EMPTY;
+    heldLists = [];
+    heldReady = false;
   }
 
   return {
     /** Whether a pass or destroying detached tiles is unfinished. */
     get busy() {
-      return startAtRoot || depth > 0 || detached.length > 0;
+      return (
+        startAtRoot ||
+        depth > 0 ||
+        revalidate !== null ||
+        detachedLists.length > 0
+      );
     },
     /** Tiles put back to unloaded and tiles destroyed, since creation. */
     get totals() {
@@ -227,6 +401,9 @@ export function createTileTreePruner(
       keptAsRecent = false;
       path.length = 0;
       depth = 0;
+      revalidate = null;
+      heldBuild = null;
+      clearHeldTransient();
       startAtRoot = Boolean(tileset.root);
     },
     /**
@@ -239,39 +416,60 @@ export function createTileTreePruner(
       slice += 1;
       if (tileset.isDestroyed()) {
         depth = 0;
+        path.length = 0;
         startAtRoot = false;
-        while (detached.length > 0) destroyOne();
+        revalidate = null;
+        heldBuild = null;
+        clearHeldTransient();
+        while (detachedLists.length > 0) destroyOne();
         return true;
       }
       // Cesium destroys a subtree whose nested tileset expired: start over.
       for (let at = 0; at < depth; at += 1)
         if (path[at].isDestroyed()) {
           depth = 0;
-          startAtRoot = Boolean(tileset.root);
+          path.length = 0;
+          revalidate = null;
+          startAtRoot = Boolean(tileset.root) && !tileset.root.isDestroyed();
           break;
         }
-      held = heldTiles();
       frameNow = latestFrame();
-      if (startAtRoot) {
-        startAtRoot = false;
-        enter(tileset.root);
-      }
       let work = 0;
       try {
-        while (detached.length > 0 || depth > 0) {
-          if (detached.length > 0) destroyOne();
-          else walkOne();
+        while (
+          detachedLists.length > 0 ||
+          startAtRoot ||
+          revalidate !== null ||
+          depth > 0
+        ) {
+          if (detachedLists.length > 0) {
+            destroyOne();
+          } else if (!ensureHeldStep()) {
+            // One held tile added to snapshot; count toward step budget.
+          } else if (startAtRoot) {
+            startAtRoot = false;
+            if (tileset.root && !tileset.root.isDestroyed())
+              enter(tileset.root);
+          } else if (revalidate !== null) {
+            revalidateOne();
+          } else {
+            walkOne();
+          }
           work += 1;
           if (work % checkEvery === 0 && shouldStop()) return false;
         }
+        heldBuild = null;
         return true;
       } finally {
-        held = EMPTY;
+        clearHeldTransient();
       }
     },
     /** Destroy every detached tile now (the tileset is going away). */
     destroyDetached() {
-      while (detached.length > 0) destroyOne();
+      revalidate = null;
+      heldBuild = null;
+      clearHeldTransient();
+      while (detachedLists.length > 0) destroyOne();
     },
   };
 }

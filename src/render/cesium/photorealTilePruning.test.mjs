@@ -678,3 +678,141 @@ test('with real Cesium tiles, a pruned nested tileset loads again under the same
   assert.ok(again.children.every((t) => t.hasUnloadedRenderableContent));
   assert.equal(set.statistics.numberOfTilesTotal, 5);
 });
+
+test('revalidating a 10,000-child subtree stays strictly within the step budget', () => {
+  let stateReads = 0;
+  const countedUnloaded = () => {
+    const t = unloaded();
+    let state = t._contentState;
+    Object.defineProperty(t, '_contentState', {
+      get() {
+        stateReads += 1;
+        return state;
+      },
+      set(value) {
+        state = value;
+      },
+    });
+    return t;
+  };
+  const N = 10_000;
+  const children = Array.from({ length: N }, countedUnloaded);
+  const nested = external({}, ...children);
+  const set = tileset(tile({ touched: 10 }, nested));
+  const pruner = createTileTreePruner(set, { checkEvery: 64 });
+  pruner.begin({ olderThan: 5, latestFrame: () => 10 });
+
+  let steps = 0;
+  let maxReadsInStep = 0;
+  let done = false;
+  while (!done) {
+    const before = stateReads;
+    let checks = 0;
+    // Allow 2 clock checks = 128 work units per step.
+    done = pruner.step(() => ++checks >= 2);
+    const delta = stateReads - before;
+    if (delta > maxReadsInStep) maxReadsInStep = delta;
+    steps += 1;
+    assert.ok(steps < 5000, 'bounded total steps');
+  }
+  assert.ok(
+    maxReadsInStep <= 200,
+    `each step stays bounded (got ${maxReadsInStep} reads; old subtreeUse did 10,018)`,
+  );
+  assert.deepEqual(pruner.totals, { pruned: 1, destroyed: N });
+  assert.equal(nested.children.length, 0);
+  assert.equal(set.statistics.numberOfTilesTotal, 2);
+});
+
+test('large held tile lists are collected incrementally inside the step budget', () => {
+  const N = 2_000;
+  const heldLeaf = unloaded();
+  const nested = external({}, unloaded(), heldLeaf);
+  const other = Array.from({ length: N }, unloaded);
+  const rawSelected = [...other, heldLeaf];
+  let listReads = 0;
+  const selectedProxy = new Proxy(rawSelected, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) listReads += 1;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const set = tileset(tile({ touched: 10 }, nested), {
+    _selectedTiles: selectedProxy,
+  });
+  const pruner = createTileTreePruner(set, { checkEvery: 1 });
+  pruner.begin({ olderThan: 5, latestFrame: () => 10 });
+
+  let maxListReadsInStep = 0;
+  let done = false;
+  let steps = 0;
+  while (!done) {
+    const before = listReads;
+    let work = 0;
+    done = pruner.step(() => ++work >= 50);
+    const delta = listReads - before;
+    if (delta > maxListReadsInStep) maxListReadsInStep = delta;
+    steps += 1;
+    assert.ok(steps < 200);
+  }
+  assert.ok(
+    maxListReadsInStep <= 60,
+    `held-list reads stay within step budget (got ${maxListReadsInStep})`,
+  );
+  assert.equal(pruner.totals.pruned, 0, 'held leaf prevents pruning');
+  assert.equal(nested.children.length, 2);
+});
+
+test('incremental revalidation rechecks liveness and held descendants before detach', () => {
+  // Case 1: candidate root becomes recently touched mid-revalidation.
+  {
+    const children = Array.from({ length: 120 }, unloaded);
+    const nested = external({}, ...children);
+    for (const c of children) c.parent = nested;
+    const set = tileset(tile({ touched: 10 }, nested));
+    const pruner = createTileTreePruner(set, { checkEvery: 1 });
+    pruner.begin({ olderThan: 5, latestFrame: () => 11 });
+    // Walk through DFS across multiple slices into mid-revalidation.
+    let work = 0;
+    pruner.step(() => ++work >= 60);
+    work = 0;
+    pruner.step(() => ++work >= 120);
+    // Revalidation is now underway; simulate a traversal touching `nested`.
+    nested._touchedFrame = 11;
+    assert.equal(pruner.step(), true);
+    assert.equal(pruner.totals.pruned, 0, 'kept when touched mid-revalidation');
+    assert.equal(pruner.keptAsRecent, true);
+    assert.equal(nested.children.length, 120);
+  }
+
+  // Case 2: a child already passed during revalidation enters _selectedTiles before detach.
+  {
+    const children = Array.from({ length: 120 }, unloaded);
+    const nested = external({}, ...children);
+    for (const c of children) c.parent = nested;
+    const set = tileset(tile({ touched: 10 }, nested));
+    const pruner = createTileTreePruner(set, { checkEvery: 1 });
+    pruner.begin({ olderThan: 5, latestFrame: () => 11 });
+    // Slice 1: enter root, nested, first 58 children.
+    let work = 0;
+    assert.equal(
+      pruner.step(() => ++work >= 60),
+      false,
+    );
+    // Slice 2: finish DFS of children 58..119, start revalidation, check children 0..20.
+    work = 0;
+    assert.equal(
+      pruner.step(() => ++work >= 150),
+      false,
+    );
+    // Child 0 (already checked during revalidation!) becomes held before final detach.
+    set._selectedTiles.push(children[0]);
+    assert.equal(pruner.step(), true);
+    assert.equal(
+      pruner.totals.pruned,
+      0,
+      'kept when an already-checked child becomes held before detach',
+    );
+    assert.equal(nested.children.length, 120);
+  }
+});

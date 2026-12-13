@@ -773,16 +773,39 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
       writeExtra(row, GROUND_TO, to);
     },
     /** The segment's ends the ground is taken along, ECEF. */
-    groundSpan(row) {
+    groundSpan(row, result) {
       const o = row * EXTRA_STRIDE;
-      return [SPAN_FROM, SPAN_TO].map((at) => ({
-        x: extras[o + at],
-        y: extras[o + at + 1],
-        z: extras[o + at + 2],
-      }));
+      if (result) {
+        const from = result[0];
+        const to = result[1];
+        from.x = extras[o + SPAN_FROM];
+        from.y = extras[o + SPAN_FROM + 1];
+        from.z = extras[o + SPAN_FROM + 2];
+        to.x = extras[o + SPAN_TO];
+        to.y = extras[o + SPAN_TO + 1];
+        to.z = extras[o + SPAN_TO + 2];
+        return result;
+      }
+      return [
+        {
+          x: extras[o + SPAN_FROM],
+          y: extras[o + SPAN_FROM + 1],
+          z: extras[o + SPAN_FROM + 2],
+        },
+        {
+          x: extras[o + SPAN_TO],
+          y: extras[o + SPAN_TO + 1],
+          z: extras[o + SPAN_TO + 2],
+        },
+      ];
     },
-    groundHeights(row) {
+    groundHeights(row, result) {
       const o = row * EXTRA_STRIDE;
+      if (result) {
+        result[0] = extras[o + GROUND_FROM];
+        result[1] = extras[o + GROUND_TO];
+        return result;
+      }
       return [extras[o + GROUND_FROM], extras[o + GROUND_TO]];
     },
 

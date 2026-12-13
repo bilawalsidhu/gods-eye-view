@@ -77,12 +77,97 @@ export function createAtlas() {
   const slotsOfUrl = new Map();
   const entries = [];
   const listeners = new Set();
+  // Incremental shelf cursor and deferred canvas draw queue: burst inserts
+  // update rects/readiness synchronously in O(1) each, coalesce into a single
+  // version bump, and flush canvas blits once when the renderer reads the
+  // canvas (incrementally when appending to an unchanged canvas size).
+  const dirtyEntries = [];
+  let backingCanvas = null;
+  let backingSize = 0;
+  let packedSize = 0;
+  let cursorX = 0;
+  let cursorY = 0;
+  let shelfH = 0;
+  let needsFullRepack = false;
+  let canvasReleased = false;
+  let dirty = false;
+
+  const hasCanvasApi = () =>
+    typeof document !== 'undefined' || typeof OffscreenCanvas !== 'undefined';
+
+  function writeRect(entry, size) {
+    const o = entry.slot * 4;
+    atlas.rects[o] = entry.x / size;
+    atlas.rects[o + 1] = entry.y / size;
+    atlas.rects[o + 2] = (entry.x + entry.sizePx) / size;
+    atlas.rects[o + 3] = (entry.y + entry.sizePx) / size;
+  }
+
+  function markDirty() {
+    if (!dirty) {
+      dirty = true;
+      atlas.version++;
+    }
+  }
+
+  function notifyListeners() {
+    for (const listener of listeners) listener();
+  }
+
+  function flushCanvas() {
+    if (!hasCanvasApi() || packedSize === 0) return null;
+    if (!backingCanvas || backingSize !== packedSize) {
+      if (backingCanvas) {
+        backingCanvas.width = 0;
+        backingCanvas.height = 0;
+      }
+      backingCanvas =
+        typeof document !== 'undefined'
+          ? Object.assign(document.createElement('canvas'), {
+              width: packedSize,
+              height: packedSize,
+            })
+          : new OffscreenCanvas(packedSize, packedSize);
+      backingSize = packedSize;
+      needsFullRepack = true;
+    }
+    if (needsFullRepack) {
+      const g = backingCanvas.getContext('2d');
+      g.clearRect(0, 0, packedSize, packedSize);
+      for (const entry of entries) {
+        if (!entry.image) continue;
+        g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
+      }
+      needsFullRepack = false;
+      dirtyEntries.length = 0;
+      dirty = false;
+    } else if (dirtyEntries.length > 0) {
+      const g = backingCanvas.getContext('2d');
+      for (const entry of dirtyEntries) {
+        if (!entry.image) continue;
+        g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
+      }
+      dirtyEntries.length = 0;
+      dirty = false;
+    } else {
+      dirty = false;
+    }
+    return backingCanvas;
+  }
+
   const atlas = {
-    /** Bumped whenever the canvas or a slot rectangle changes. */
+    /** Bumped once per dirty batch before the canvas is read or rebuilt. */
     version: 0,
-    canvas: null,
-    width: 0,
-    height: 0,
+    get canvas() {
+      if (canvasReleased || packedSize === 0 || !hasCanvasApi()) return null;
+      return flushCanvas();
+    },
+    get width() {
+      return canvasReleased ? 0 : packedSize;
+    },
+    get height() {
+      return canvasReleased ? 0 : packedSize;
+    },
     /** Per slot `[u0, v0, u1, v1]`, zero until the image is packed. */
     rects: new Float32Array(MAX_ICON_SLOTS * 4),
     get size() {
@@ -137,30 +222,37 @@ export function createAtlas() {
      * glyphs never thrash and can be repacked immediately via `ensureCanvas()`.
      */
     releaseCanvas() {
-      const prev = atlas.canvas;
-      if (!prev) return;
-      prev.width = 0;
-      prev.height = 0;
-      atlas.canvas = null;
-      atlas.width = 0;
-      atlas.height = 0;
+      if (backingCanvas) {
+        backingCanvas.width = 0;
+        backingCanvas.height = 0;
+        backingCanvas = null;
+        backingSize = 0;
+      }
+      canvasReleased = true;
+      needsFullRepack = true;
+      dirtyEntries.length = 0;
+      dirty = false;
     },
 
     /**
-     * Return the backing canvas, repacking cached loaded images into a fresh
-     * canvas if `releaseCanvas()` previously freed it. Returns `null` when no
-     * images are loaded or no canvas API is available.
+     * Return the backing canvas, flushing pending blits or repacking cached
+     * loaded images into a fresh canvas if `releaseCanvas()` previously freed
+     * it. Returns `null` when no images are loaded or no canvas API is
+     * available.
      */
     ensureCanvas() {
-      if (atlas.canvas) return atlas.canvas;
-      if (
-        typeof document === 'undefined' &&
-        typeof OffscreenCanvas === 'undefined'
-      )
-        return null;
+      if (!hasCanvasApi()) return null;
       if (!entries.some((entry) => entry.image)) return null;
-      pack(false);
-      return atlas.canvas;
+      if (packedSize === 0) {
+        if (!layoutAll()) return null;
+        markDirty();
+      }
+      if (canvasReleased) {
+        canvasReleased = false;
+        needsFullRepack = true;
+        markDirty();
+      }
+      return flushCanvas();
     },
 
     /**
@@ -175,23 +267,89 @@ export function createAtlas() {
     },
   };
 
+  /** Append one entry onto the current shelf if it fits within `packedSize`. */
+  function tryAppend(entry) {
+    const cell = entry.sizePx + PADDING_PX * 2;
+    if (packedSize === 0) {
+      if (cell > START_SIZE_PX) return false;
+      packedSize = START_SIZE_PX;
+      cursorX = 0;
+      cursorY = 0;
+      shelfH = 0;
+      needsFullRepack = true;
+    }
+    let x = cursorX;
+    let y = cursorY;
+    let shelf = shelfH;
+    if (x + cell > packedSize) {
+      x = 0;
+      y += shelf;
+      shelf = 0;
+    }
+    if (x + cell > packedSize || y + cell > packedSize) return false;
+    entry.x = x + PADDING_PX;
+    entry.y = y + PADDING_PX;
+    cursorX = x + cell;
+    cursorY = y;
+    shelfH = Math.max(shelf, cell);
+    writeRect(entry, packedSize);
+    if (!needsFullRepack) dirtyEntries.push(entry);
+    return true;
+  }
+
+  /**
+   * Non-mutating full shelf layout (largest first), growing up to `MAX_SIZE_PX`
+   * if needed. Leaves existing layout, rects and canvas untouched on failure.
+   */
+  function layoutAll() {
+    const loaded = entries.filter((entry) => entry.image);
+    loaded.sort((a, b) => b.sizePx - a.sizePx);
+    const xs = new Array(loaded.length);
+    const ys = new Array(loaded.length);
+    let size = Math.max(packedSize, START_SIZE_PX);
+    let tail = null;
+    while (!(tail = placeAll(loaded, size, xs, ys))) {
+      size *= 2;
+      if (size > MAX_SIZE_PX) return false;
+    }
+    for (let i = 0; i < loaded.length; i++) {
+      loaded[i].x = xs[i];
+      loaded[i].y = ys[i];
+    }
+    packedSize = size;
+    cursorX = tail.x;
+    cursorY = tail.y;
+    shelfH = tail.shelf;
+    atlas.rects.fill(0);
+    for (const entry of loaded) writeRect(entry, size);
+    if (backingCanvas && backingSize !== size) {
+      backingCanvas.width = 0;
+      backingCanvas.height = 0;
+      backingCanvas = null;
+      backingSize = 0;
+    }
+    needsFullRepack = true;
+    dirtyEntries.length = 0;
+    return true;
+  }
+
   /** Pack an entry's loaded image, or leave its slot empty when it does not fit. */
   function placeLoaded(entry, image) {
     entry.image = image;
     // Node: nothing to pack into.
-    if (
-      typeof document === 'undefined' &&
-      typeof OffscreenCanvas === 'undefined'
-    )
+    if (!hasCanvasApi()) return;
+    if (tryAppend(entry) || layoutAll()) {
+      canvasReleased = false;
+      markDirty();
+      notifyListeners();
       return;
-    if (!pack()) {
-      entry.image = null; // does not fit: leave its slot empty, keep the rest
-      entry.failed = true;
-      console.warn(
-        `[iconAtlas] No room for ${entry.sizePx} px icon; slot stays empty`,
-      );
-      pack();
     }
+    entry.image = null; // does not fit: leave its slot empty, keep the rest
+    entry.failed = true;
+    console.warn(
+      `[iconAtlas] No room for ${entry.sizePx} px icon; slot stays empty`,
+    );
+    notifyListeners();
   }
 
   function load(entry) {
@@ -212,72 +370,29 @@ export function createAtlas() {
       console.warn(
         `[iconAtlas] Icon failed to load: ${entry.url.slice(0, 80)}`,
       );
-      for (const listener of listeners) listener();
+      notifyListeners();
     };
     image.src = entry.url;
   }
 
-  // Shelf packing over every loaded image, largest first, growing the canvas
-  // until they fit. Rebuilt in full: the set is a few dozen images. Returns false,
-  // changing nothing, when they cannot fit at the largest size.
-  function pack(notify = true) {
-    const loaded = entries.filter((entry) => entry.image);
-    loaded.sort((a, b) => b.sizePx - a.sizePx);
-    let size = Math.max(atlas.width, START_SIZE_PX);
-    while (!place(loaded, size)) {
-      size *= 2;
-      if (size > MAX_SIZE_PX) return false;
-    }
-    if (!atlas.canvas || atlas.width !== size) {
-      const prev = atlas.canvas;
-      atlas.canvas =
-        typeof document !== 'undefined'
-          ? Object.assign(document.createElement('canvas'), {
-              width: size,
-              height: size,
-            })
-          : new OffscreenCanvas(size, size);
-      if (prev) {
-        prev.width = 0;
-        prev.height = 0;
-      }
-      atlas.width = size;
-      atlas.height = size;
-    }
-    const g = atlas.canvas.getContext('2d');
-    g.clearRect(0, 0, size, size);
-    atlas.rects.fill(0);
-    for (const entry of loaded) {
-      g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
-      const o = entry.slot * 4;
-      atlas.rects[o] = entry.x / size;
-      atlas.rects[o + 1] = entry.y / size;
-      atlas.rects[o + 2] = (entry.x + entry.sizePx) / size;
-      atlas.rects[o + 3] = (entry.y + entry.sizePx) / size;
-    }
-    atlas.version++;
-    if (notify) for (const listener of listeners) listener();
-    return true;
-  }
-
-  function place(loaded, size) {
+  function placeAll(loaded, size, xs, ys) {
     let x = 0;
     let y = 0;
     let shelf = 0;
-    for (const entry of loaded) {
-      const cell = entry.sizePx + PADDING_PX * 2;
+    for (let i = 0; i < loaded.length; i++) {
+      const cell = loaded[i].sizePx + PADDING_PX * 2;
       if (x + cell > size) {
         x = 0;
         y += shelf;
         shelf = 0;
       }
-      if (y + cell > size) return false;
-      entry.x = x + PADDING_PX;
-      entry.y = y + PADDING_PX;
+      if (x + cell > size || y + cell > size) return null;
+      xs[i] = x + PADDING_PX;
+      ys[i] = y + PADDING_PX;
       x += cell;
       shelf = Math.max(shelf, cell);
     }
-    return true;
+    return { x, y, shelf };
   }
 
   return atlas;

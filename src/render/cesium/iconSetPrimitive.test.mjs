@@ -390,9 +390,15 @@ test('two view sheets: each row reads its own, a colour one’s views draw white
     .split('const FRAGMENT_SHADER')
     .map((shader) => shader.replace(/\/\/.*$/gm, ''));
   // The row's flag picks its sheet, its readiness and its layout.
-  assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
+  assert.match(
+    vertex,
+    /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/,
+  );
   assert.match(vertex, /u_viewsReady\[viewSheet\]/);
-  assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
+  assert.match(
+    source,
+    /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/,
+  );
   // A colour sheet's views take a white tint, and only they: the item's
   // tint stays on the row, so the fallback glyph a view fades with keeps it.
   assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
@@ -414,7 +420,10 @@ test('two view sheets: each row reads its own, a colour one’s views draw white
     /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
   );
   // An upright fallback: no turn along the course, nor flattened on the ground.
-  assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  assert.match(
+    vertex,
+    /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/,
+  );
   assert.equal(
     vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
     2,
@@ -669,7 +678,11 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   assert.ok(slotB >= 0);
   const cmds2 = [];
   primitive.update(makeFrameState(cmds2));
-  assert.equal(atlasTex1.isDestroyed(), true, 'replaced atlas texture destroyed');
+  assert.equal(
+    atlasTex1.isDestroyed(),
+    true,
+    'replaced atlas texture destroyed',
+  );
   const atlasTex2 = primitive._texture;
   assert.notEqual(atlasTex2, atlasTex1);
   assert.equal(atlasTex2.isDestroyed(), false);
@@ -765,7 +778,11 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   const cmds4 = [];
   primitive.update(makeFrameState(cmds4));
   assert.equal(cmds4.length, 0);
-  assert.equal(atlasTex4.isDestroyed(), true, 'atlas texture released when empty');
+  assert.equal(
+    atlasTex4.isDestroyed(),
+    true,
+    'atlas texture released when empty',
+  );
   assert.equal(vao2.isDestroyed(), true, 'VAO released when empty');
   assert.equal(extrasTex2.isDestroyed(), true, 'extras released when empty');
   assert.equal(iconAtlas.canvas, null, 'backing canvas freed when empty');
@@ -789,9 +806,22 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   assert.ok(extrasTex3 && !extrasTex3.isDestroyed());
   assert.ok(vao3 && !vao3.isDestroyed());
 
+  // 6b. A burst of 40 distinct atlas inserts before the next frame creates only ONE GL texture.
+  const texCountBeforeBurst = createdTextures.length;
+  for (let i = 0; i < 40; i++) iconAtlas.slot(`hal1830-burst-${i}.png`, 32, {});
+  primitive.update(makeFrameState([]));
+  assert.equal(
+    createdTextures.length - texCountBeforeBurst,
+    1,
+    'burst of 40 icons uploads a single WebGL atlas texture',
+  );
+  assert.equal(atlasTex5.isDestroyed(), true);
+  const atlasTex6 = primitive._texture;
+  assert.ok(atlasTex6 && !atlasTex6.isDestroyed());
+
   // 7. Destroy cleans up every GL texture, buffer, VAO, pickId, and backing canvas.
   primitive.destroy();
-  assert.equal(atlasTex5.isDestroyed(), true);
+  assert.equal(atlasTex6.isDestroyed(), true);
   assert.equal(extrasTex3.isDestroyed(), true);
   assert.equal(vao3.isDestroyed(), true);
   assert.equal(

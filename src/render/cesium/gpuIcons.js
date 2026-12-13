@@ -132,37 +132,102 @@ const GROUND_MODES = {
 
 /** Segment ends sampled for their ground after a frame, across the sets. */
 const GROUND_SAMPLES_PER_FRAME = 256;
+/** Maximum ground-queue row visits per frame across all sets. */
+const GROUND_VISITS_PER_FRAME = 256;
 /** Of those, how many also sample the drawn surface (each draws a view). */
 const SURFACE_SAMPLES_PER_FRAME = 8;
+/** Maximum surface-only refresh visits per frame across all sets. */
+const SURFACE_VISITS_PER_FRAME = 16;
+/** Consecutive budget-skip visits before stopping a queue scan for this frame. */
+const MAX_BUDGET_SKIPS = 8;
 /** How often rows clamped to more than terrain are sampled again, ms. */
 const GROUND_REFRESH_MS = 5000;
 
-/**
- * An image's atlas key: a URL itself, SVG as a data URL, a blob as its
- * object URL, a generated canvas by its key; else null.
- */
-function imageUrl(image) {
-  if (typeof image === 'string') return image;
-  if (typeof image?.svg === 'string')
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image.svg)}`;
-  if (image?.blob) return blobUrl(image.blob);
-  if (image?.canvas && typeof image.key === 'string')
-    return `\u0000key\u0000${image.key}`;
-  return null;
+/** Whether two positions (ECEF `{x,y,z}` / Cartesian3 or `{lon,lat,height}`) are equal. */
+function samePos(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if ('x' in a && 'x' in b) return a.x === b.x && a.y === b.y && a.z === b.z;
+  return sameValue(a, b);
+}
+
+function copyPos(pos) {
+  if (!pos) return undefined;
+  return 'x' in pos ? { x: pos.x, y: pos.y, z: pos.z } : { ...pos };
+}
+
+function sameMotionObject(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'hold':
+      return a.courseDeg === b.courseDeg;
+    case 'lerp':
+      return (
+        a.t0 === b.t0 &&
+        a.t1 === b.t1 &&
+        a.course0Deg === b.course0Deg &&
+        a.courseSlopeDeg === b.courseSlopeDeg &&
+        samePos(a.from, b.from) &&
+        samePos(a.to, b.to)
+      );
+    case 'arc':
+      return (
+        a.t0 === b.t0 &&
+        a.minDtS === b.minDtS &&
+        a.maxDtS === b.maxDtS &&
+        a.speedMps === b.speedMps &&
+        a.trackDeg === b.trackDeg &&
+        a.turnRateDps === b.turnRateDps &&
+        a.climbMps === b.climbMps &&
+        samePos(a.fix, b.fix)
+      );
+    default:
+      return sameValue(a, b);
+  }
+}
+
+function copyMotion(motion) {
+  if (!motion) return undefined;
+  const out = { ...motion };
+  if (motion.from && typeof motion.from === 'object')
+    out.from = copyPos(motion.from);
+  if (motion.to && typeof motion.to === 'object') out.to = copyPos(motion.to);
+  if (motion.fix && typeof motion.fix === 'object')
+    out.fix = copyPos(motion.fix);
+  return out;
+}
+
+function sameGlide(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.fromCourseDeg === b.fromCourseDeg &&
+    a.t0 === b.t0 &&
+    a.rateDps === b.rateDps
+  );
 }
 
 /** What a row's segment and course easing are written from. */
 function motionOf(item) {
   return {
-    pos: item.pos ? { ...item.pos } : undefined,
+    pos: copyPos(item.pos),
     course: item.course,
-    motion: item.motion ? { ...item.motion } : undefined,
+    motion: copyMotion(item.motion),
     courseGlide: item.courseGlide ? { ...item.courseGlide } : undefined,
   };
 }
 
-/** Whether two `motionOf`s write the same segment. */
-const sameMotion = (a, b) => Boolean(a) && sameValue(a, b);
+/** Whether `item` writes the same segment and course easing as snapshot `prev`. */
+function sameMotion(prev, item) {
+  return (
+    prev !== undefined &&
+    prev.course === item.course &&
+    samePos(prev.pos, item.pos || undefined) &&
+    sameMotionObject(prev.motion, item.motion || undefined) &&
+    sameGlide(prev.courseGlide, item.courseGlide || undefined)
+  );
+}
 
 /** Whether a value is an array or a typed array, read by value. */
 const listLike = (value) =>
@@ -293,14 +358,83 @@ function sameLook(look, item) {
   );
 }
 
-/** SVG URLs' own raster sizes (px; null: none given), as parsed. */
-const svgSizes = new Map();
-const SVG_SIZES_KEPT = 128;
+/** Entry- and byte-bounded LRU cache backed by Map insertion order. */
+function createByteLru({ maxEntries, maxBytes }) {
+  const map = new Map();
+  let totalBytes = 0;
+  return {
+    get(key) {
+      const entry = map.get(key);
+      if (entry === undefined) return undefined;
+      map.delete(key);
+      map.set(key, entry);
+      return entry.value;
+    },
+    set(key, value, bytes) {
+      if (bytes > maxBytes) return;
+      const prev = map.get(key);
+      if (prev !== undefined) {
+        totalBytes -= prev.bytes;
+        map.delete(key);
+      }
+      while (
+        map.size > 0 &&
+        (map.size >= maxEntries || totalBytes + bytes > maxBytes)
+      ) {
+        const oldestKey = map.keys().next().value;
+        const oldest = map.get(oldestKey);
+        map.delete(oldestKey);
+        totalBytes -= oldest.bytes;
+      }
+      map.set(key, { value, bytes });
+      totalBytes += bytes;
+    },
+  };
+}
+
+const SVG_CACHE_MAX_ENTRIES = 512;
+const SVG_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+/** SVG URLs' own raster sizes (px; null: none given), as parsed (LRU). */
+const svgSizes = createByteLru({
+  maxEntries: SVG_CACHE_MAX_ENTRIES,
+  maxBytes: SVG_CACHE_MAX_BYTES,
+});
+/** Raw SVG strings -> `{ url, intrinsicPx }` (LRU), shared across fresh `{ svg }` wrappers. */
+const svgSources = createByteLru({
+  maxEntries: SVG_CACHE_MAX_ENTRIES,
+  maxBytes: SVG_CACHE_MAX_BYTES,
+});
+/** `{ svg }` object -> `{ svg, resolved }`, checked against `.svg` so in-place mutation is safe. */
+const svgObjects = new WeakMap();
+
+const SVG_DATA_URL_RE = /^data:image\/svg\+xml[;,]/i;
+const BASE64_SUFFIX_RE = /;base64$/i;
+const XML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+const SVG_ROOT_RE = /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+const SVG_WIDTH_RE = /\swidth\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+const SVG_HEIGHT_RE = /\sheight\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+
 /**
  * The largest an SVG is rasterised at its own size (px): past it, at this,
  * so an icon exported at 1024 px still packs.
  */
 const MAX_OWN_RASTER_PX = 256;
+
+/** Parse an SVG document's root `width` and `height` (px / unitless), capped. */
+function parseSvgTextPx(text) {
+  const root = SVG_ROOT_RE.exec(text.replace(XML_COMMENT_RE, ''))?.[0] ?? '';
+  if (!root) return null;
+  const wm = SVG_WIDTH_RE.exec(root);
+  const hm = SVG_HEIGHT_RE.exec(root);
+  const width = wm ? Number(wm[1]) : NaN;
+  const height = hm ? Number(hm[1]) : NaN;
+  if (width > 0 && height > 0)
+    return Math.min(
+      MAX_OWN_RASTER_PX,
+      Math.max(1, Math.round(Math.max(width, height))),
+    );
+  return null;
+}
 
 /**
  * An SVG data URL's own raster size: the larger of its root's `width` and
@@ -308,47 +442,105 @@ const MAX_OWN_RASTER_PX = 256;
  * when it gives no such size.
  */
 export function svgRasterPx(url) {
-  if (!/^data:image\/svg\+xml[;,]/i.test(url)) return null;
+  if (typeof url !== 'string') return null;
+  const first = url.charCodeAt(0);
+  if ((first !== 100 && first !== 68) || !SVG_DATA_URL_RE.test(url))
+    return null;
   let px = svgSizes.get(url);
   if (px !== undefined) return px;
   px = null;
   try {
     const comma = url.indexOf(',');
-    const body = url.slice(comma + 1);
-    const text = /;base64$/i.test(url.slice(0, comma))
-      ? atob(body)
-      : decodeURIComponent(body);
-    // The root tag, comments aside, quoted values whole.
-    const root =
-      /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(
-        text.replace(/<!--[\s\S]*?-->/g, ''),
-      )?.[0] ?? '';
-    const side = (name) => {
-      const m = new RegExp(
-        `\\s${name}\\s*=\\s*["']\\s*([0-9]*\\.?[0-9]+)\\s*(px)?\\s*["']`,
-        'i',
-      ).exec(root);
-      return m ? Number(m[1]) : NaN;
-    };
-    const width = side('width');
-    const height = side('height');
-    if (width > 0 && height > 0)
-      px = Math.min(
-        MAX_OWN_RASTER_PX,
-        Math.max(1, Math.round(Math.max(width, height))),
-      );
+    if (comma >= 0) {
+      const body = url.slice(comma + 1);
+      const text = BASE64_SUFFIX_RE.test(url.slice(0, comma))
+        ? atob(body)
+        : decodeURIComponent(body);
+      px = parseSvgTextPx(text);
+    }
   } catch {
     // Not decodable: drawn at the item's size.
   }
-  if (svgSizes.size >= SVG_SIZES_KEPT) svgSizes.clear();
-  svgSizes.set(url, px);
+  svgSizes.set(url, px, url.length * 2);
   return px;
 }
 
-/** The square raster size an image (its atlas URL) takes for an item. */
-function rasterPxOf(url, item) {
-  const own = url === null ? null : svgRasterPx(url);
-  if (own !== null) return own;
+/** Resolve an `{ svg }` image wrapper to `{ url, intrinsicPx }`, caching by wrapper & raw SVG. */
+function resolveSvgObject(image) {
+  const svg = image.svg;
+  const cached = svgObjects.get(image);
+  if (cached !== undefined && cached.svg === svg) return cached.resolved;
+  let resolved = svgSources.get(svg);
+  if (resolved === undefined) {
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const intrinsicPx = parseSvgTextPx(svg);
+    resolved = { url, intrinsicPx };
+    svgSources.set(svg, resolved, (svg.length + url.length) * 2);
+    svgSizes.set(url, intrinsicPx, url.length * 2);
+  }
+  svgObjects.set(image, { svg, resolved });
+  return resolved;
+}
+
+const resolvedImageScratch = { url: null, intrinsicPx: null };
+
+/**
+ * Resolve an image spec (URL, `{ svg }`, `{ blob }`, `{ canvas, key }`) into
+ * `{ url, intrinsicPx }` (reusing `out` to avoid per-call allocations), or null.
+ */
+function resolveImage(image, out = resolvedImageScratch) {
+  if (typeof image === 'string') {
+    out.url = image;
+    out.intrinsicPx = svgRasterPx(image);
+    return out;
+  }
+  if (image && typeof image === 'object') {
+    if (typeof image.svg === 'string') {
+      const resolved = resolveSvgObject(image);
+      out.url = resolved.url;
+      out.intrinsicPx = resolved.intrinsicPx;
+      return out;
+    }
+    if (image.blob) {
+      out.url = blobUrl(image.blob);
+      out.intrinsicPx = null;
+      return out;
+    }
+    if (image.canvas && typeof image.key === 'string') {
+      out.url = `\u0000key\u0000${image.key}`;
+      out.intrinsicPx = null;
+      return out;
+    }
+  }
+  return null;
+}
+
+/** Scratch Date/GregorianDate reused to convert epoch ms <-> JulianDate without allocating. */
+const scratchDate = new Date(0);
+const scratchGregorian = new Cesium.GregorianDate();
+
+function julianFromMs(ms, result) {
+  scratchDate.setTime(ms);
+  return Cesium.JulianDate.fromDate(scratchDate, result);
+}
+
+function julianToMs(julianDate) {
+  const g = Cesium.JulianDate.toGregorianDate(julianDate, scratchGregorian);
+  const second = g.isLeapSecond ? g.second - 1 : g.second;
+  return Date.UTC(
+    g.year,
+    g.month - 1,
+    g.day,
+    g.hour,
+    g.minute,
+    second,
+    g.millisecond,
+  );
+}
+
+/** The square raster size an image takes for an item, given its intrinsic SVG size. */
+function rasterPxFrom(intrinsicPx, item) {
+  if (intrinsicPx !== null) return intrinsicPx;
   const [width = 0, height = 0] = item.size ?? [];
   return Math.max(1, Math.round(Math.max(width, height)));
 }
@@ -476,13 +668,16 @@ export function createGpuIcons({
         // An atlas slot as what it holds now (none yet draws once it does).
         const image =
           typeof given?.atlas === 'string' ? peekImage(given) : given;
-        const url = image === undefined ? null : imageUrl(image);
-        if (image !== undefined && url === null)
+        const info = image === undefined ? null : resolveImage(image);
+        if (image !== undefined && info === null)
           throw new TypeError(
             'an image is a URL, SVG, blob, keyed canvas or atlas slot',
           );
-        const px = rasterPxOf(url, item);
-        if (url !== null && !iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
+        if (info !== null) {
+          const url = info.url;
+          const px = rasterPxFrom(info.intrinsicPx, item);
+          if (!iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
+        }
       }
     }
     // As many as this scene's context addresses (all of them on WebGL 2).
@@ -501,18 +696,18 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
+    const renderScratch = new Cesium.JulianDate();
     // The motion clock's time now, and in the frame being drawn.
     function clockTime(frameState, result = scratch) {
       const clock = spec.motionClock;
-      if (clock?.kind === 'scene')
-        return Cesium.JulianDate.clone(
-          frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
-          result,
-        );
+      if (clock?.kind === 'scene') {
+        const source = frameState?.time ?? scene.frameState?.time;
+        return source
+          ? Cesium.JulianDate.clone(source, result)
+          : julianFromMs(Date.now(), result);
+      }
       return Cesium.JulianDate.addSeconds(
-        date
-          ? Cesium.JulianDate.fromDate(new Date(date()), result)
-          : Cesium.JulianDate.now(result),
+        julianFromMs(date ? date() : Date.now(), result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
       );
@@ -520,12 +715,10 @@ export function createGpuIcons({
     // Its epoch starts at the clock, and the primitive keeps it near it.
     const set = createIconSet({ epoch: clockTime() });
     const msScratch = new Cesium.JulianDate();
-    const tauOf = (ms) =>
-      set.seconds(Cesium.JulianDate.fromDate(new Date(ms), msScratch));
+    const tauOf = (ms) => set.seconds(julianFromMs(ms, msScratch));
     const host = new IconSetPrimitive({
       set,
-      renderTime: (frameState) =>
-        clockTime(frameState, new Cesium.JulianDate()),
+      renderTime: (frameState) => clockTime(frameState, renderScratch),
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
       positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
@@ -554,7 +747,7 @@ export function createGpuIcons({
     record.atlases ??= new Set();
     // Until when (epoch ms on the motion clock) a row may still move or turn.
     let movingUntil = -Infinity;
-    const clockMs = () => Cesium.JulianDate.toDate(clockTime()).getTime();
+    const clockMs = () => julianToMs(clockTime());
     // Rows drawn as part of a cluster, hidden.
     let clustered = new Set();
     // Active view-sheet slot (0 or 1) per row id, and live row counts per slot.
@@ -727,9 +920,12 @@ export function createGpuIcons({
     function slotOf(image, item) {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return -1;
-      const url = imageUrl(resolved);
-      if (url !== null)
-        return iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const info = resolveImage(resolved);
+      if (info !== null) {
+        const url = info.url;
+        const px = rasterPxFrom(info.intrinsicPx, item);
+        return iconAtlas.slot(url, px, resolved?.canvas);
+      }
       throw new TypeError(
         'an image is a URL, SVG, blob, keyed canvas or atlas slot',
       );
@@ -930,49 +1126,52 @@ export function createGpuIcons({
     function writeSegment(row, item, added, motion) {
       if (!motion && !added) return;
       // A write moving it as it already moves (a restyle, a focus change)
-      // keeps its segment and course easing as they are.
+      // keeps its segment and course easing as they are without snapshotting.
+      if (!added && sameMotion(written.get(item.id), item)) return;
       const from = motionOf(item);
-      if (!added && sameMotion(written.get(item.id), from)) return;
       written.set(item.id, from);
       writeMotion(row, item);
-      // The row as the renderer reads it (copies, as `written`'s are): its
-      // motion, without a glide yet.
-      const along = {
-        pos: from.pos,
-        course: from.course,
-        motion: can('motionSegments') ? from.motion : undefined,
-      };
-      // A glide written with the offset the app reads, so a half turn goes the
-      // way `iconMotion` says.
-      const writeGlide = (g) =>
+      const activeMotion = can('motionSegments') ? from.motion : undefined;
+      const glide = can('courseGlide') ? from.courseGlide : undefined;
+      if (glide) {
+        // A glide written with the offset the app reads, so a half turn goes
+        // the way `iconMotion` says.
         writeCourseGlide(
           set.segments,
           row,
-          g.fromCourseDeg,
-          tauOf(g.t0),
-          g.rateDps,
-          glideOffset(along.motion, along.course, g),
+          glide.fromCourseDeg,
+          tauOf(glide.t0),
+          glide.rateDps,
+          glideOffset(activeMotion, from.course, glide),
         );
-      let end = motionEndsAt(along);
-      const glide = can('courseGlide') ? from.courseGlide : undefined;
-      if (glide) {
-        writeGlide(glide);
-        end = motionEndsAt({ ...along, courseGlide: glide });
       }
+      const end = motionEndsAt({ motion: activeMotion, courseGlide: glide });
       set.segmentWritten(row);
       if (end > movingUntil) movingUntil = end;
     }
 
-    // Clamped rows by id, those whose ground is still to sample, those never
-    // sampled yet, and what each row's ground was last written from.
+    // Clamped rows by id, split into initial samples (new or moved rows that
+    // may take a terrain fallback when surface budget is spent) and refresh
+    // samples (terrain fallbacks awaiting surface, reveal/refinement/periodic).
     const grounded = new Set();
-    const groundQueue = new Set();
-    const unsampled = new Set();
+    const initialQueue = new Set();
+    const refreshQueue = new Set();
     const groundKeys = new Map();
     let groundRefreshedAt = -Infinity;
     let tilesWereLoaded = false;
+    let surfaceWasSupported = false;
+    let wasHidden = false;
+    let groundRefreshPending = false;
+    let lastClampTo = spec.clampTo ?? 'both';
+    const spanFromScratch = { x: 0, y: 0, z: 0 };
+    const spanToScratch = { x: 0, y: 0, z: 0 };
+    const groundSpanScratch = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    const groundHeightsScratch = [0, 0];
 
-    /** The two ends of a row's segment, ECEF. */
+    /** The two ends of a row's segment, ECEF (into scratch objects). */
     function spanOf(row, item) {
       const motion = can('motionSegments') ? item.motion : undefined;
       let t0 = 0;
@@ -985,35 +1184,34 @@ export function createGpuIcons({
         t0 = t + motion.minDtS;
         t1 = t + motion.maxDtS;
       }
-      return [
-        set.position(row, t0, { x: 0, y: 0, z: 0 }),
-        set.position(row, t1, { x: 0, y: 0, z: 0 }),
-      ];
+      set.position(row, t0, spanFromScratch);
+      set.position(row, t1, spanToScratch);
     }
 
-    /** A row's ground mode and segment ends, queued to sample when new. */
+    /** A row's ground mode and segment ends, queued to sample when new or moved. */
     function writeGround(row, item) {
       const mode = GROUND_MODES[item.height] ?? ICON_GROUND_NONE;
       if (mode === ICON_GROUND_NONE) {
         if (grounded.delete(item.id)) {
           set.setGround(row, ICON_GROUND_NONE);
           set.setGroundHeights(row, 0, 0);
-          groundQueue.delete(item.id);
-          unsampled.delete(item.id);
+          initialQueue.delete(item.id);
+          refreshQueue.delete(item.id);
           groundKeys.delete(item.id);
         }
         return;
       }
-      const [from, to] = spanOf(row, item);
+      spanOf(row, item);
+      const from = spanFromScratch;
+      const to = spanToScratch;
       const key = `${mode}|${from.x}|${from.y}|${from.z}|${to.x}|${to.y}|${to.z}`;
-      if (!grounded.has(item.id)) {
-        grounded.add(item.id);
-        unsampled.add(item.id);
-      }
-      if (groundKeys.get(item.id) === key) return;
+      const isNew = !grounded.has(item.id);
+      if (isNew) grounded.add(item.id);
+      if (!isNew && groundKeys.get(item.id) === key) return;
       groundKeys.set(item.id, key);
       set.setGround(row, mode, from, to);
-      groundQueue.add(item.id);
+      initialQueue.add(item.id);
+      refreshQueue.delete(item.id);
     }
 
     /**
@@ -1089,10 +1287,73 @@ export function createGpuIcons({
       looks.delete(id);
       held.delete(id);
       grounded.delete(id);
-      groundQueue.delete(id);
-      unsampled.delete(id);
+      initialQueue.delete(id);
+      refreshQueue.delete(id);
       groundKeys.delete(id);
       setRowSheet(id, -1);
+    }
+
+    /** Drain one ground queue under shared sample and visit budgets, rotating skipped rows. */
+    function drainGroundQueue(queue, isInitial, surface, budget) {
+      if (queue.size === 0) return false;
+      if (
+        !isInitial &&
+        surface &&
+        (budget.surface < 1 || budget.surfaceVisits < 1)
+      )
+        return false;
+      if (budget.ends < 1 || budget.visits < 1) return false;
+      let changed = false;
+      let remaining = queue.size;
+      let skips = 0;
+      while (remaining > 0 && budget.ends >= 1 && budget.visits >= 1) {
+        if (
+          !isInitial &&
+          surface &&
+          (budget.surface < 1 || budget.surfaceVisits < 1)
+        )
+          break;
+        const id = queue.values().next().value;
+        remaining--;
+        budget.visits--;
+        if (!isInitial && surface) budget.surfaceVisits--;
+        const row = set.row(id);
+        if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
+          queue.delete(id);
+          grounded.delete(id);
+          initialQueue.delete(id);
+          refreshQueue.delete(id);
+          groundKeys.delete(id);
+          continue;
+        }
+        const [from, to] = set.groundSpan(row, groundSpanScratch);
+        const same = from.x === to.x && from.y === to.y && from.z === to.z;
+        const ends = same ? 1 : 2;
+        const drawn = surface && budget.surface >= ends;
+        if (budget.ends < ends || (!isInitial && surface && !drawn)) {
+          queue.delete(id);
+          queue.add(id);
+          skips += 1;
+          if (skips >= MAX_BUDGET_SKIPS) break;
+          continue;
+        }
+        skips = 0;
+        queue.delete(id);
+        if (isInitial && surface && !drawn) refreshQueue.add(id);
+        budget.ends -= ends;
+        if (drawn) {
+          budget.surface -= ends;
+          if (isInitial && budget.surfaceVisits > 0) budget.surfaceVisits--;
+        }
+        const h0 = groundHeight(from, drawn) ?? 0;
+        const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
+        const [g0, g1] = set.groundHeights(row, groundHeightsScratch);
+        if (g0 !== Math.fround(h0) || g1 !== Math.fround(h1)) {
+          set.setGroundHeights(row, h0, h1);
+          changed = true;
+        }
+      }
+      return changed;
     }
 
     /** Bring the rows in line with every item. */
@@ -1133,9 +1394,11 @@ export function createGpuIcons({
         looks.clear();
         confirmed.clear();
         grounded.clear();
-        groundQueue.clear();
-        unsampled.clear();
+        initialQueue.clear();
+        refreshQueue.clear();
         groundKeys.clear();
+        groundRefreshPending = false;
+        wasHidden = false;
         if (!host.isDestroyed?.()) host.releaseGpuResources();
         if (record.gpu === api) record.gpu = null;
       },
@@ -1233,14 +1496,23 @@ export function createGpuIcons({
         releaseSheetResources();
       },
       /**
-       * After `setOptions`: the cull lift follows `horizonCull`, and every
-       * row recedes while the set does.
+       * After `setOptions`: the cull lift follows `horizonCull`, every row
+       * recedes while the set does, and a `clampTo` change invalidates ground.
        */
       restyle() {
         for (let row = 0; row < set.count; row++) {
           set.setFlag(row, ICON_CULL_LIFT, spec.horizonCull === true);
           set.setFlag(row, ICON_RECEDES, Boolean(spec.recede));
         }
+        const nextClampTo = spec.clampTo ?? 'both';
+        if (nextClampTo !== lastClampTo) {
+          lastClampTo = nextClampTo;
+          groundRefreshPending = true;
+        }
+      },
+      /** Mark clamped rows for ground re-sampling on the next visible draw. */
+      invalidateGround() {
+        if (grounded.size > 0) groundRefreshPending = true;
       },
       /** Rewrite the rows drawing from atlas `id`. */
       reatlas(id) {
@@ -1257,59 +1529,57 @@ export function createGpuIcons({
       },
       /**
        * After a frame: sample the ground under clamped rows' segment ends,
-       * from `budget` (`{ends, surface}`, spent). Whether a row's ground
-       * changed.
+       * from `budget` (`{ends, surface, visits, surfaceVisits}`, spent).
+       * Hidden sets suspend sampling and refresh on reveal. Returns whether a
+       * row's ground changed.
        */
       ground(budget) {
         if (grounded.size === 0) return false;
+        const visible =
+          spec.show !== false && host.show !== false && set.show !== false;
+        if (!visible) {
+          wasHidden = true;
+          return false;
+        }
         const loaded = scene.globe?.tilesLoaded === true;
         const now = Date.now();
         const clampTo = spec.clampTo ?? 'both';
-        if (
-          (loaded && !tilesWereLoaded) ||
-          (clampTo !== 'terrain' &&
-            now - groundRefreshedAt >= GROUND_REFRESH_MS)
-        ) {
-          for (const id of grounded) groundQueue.add(id);
-          groundRefreshedAt = now;
-        }
-        tilesWereLoaded = loaded;
         const surface =
           clampTo !== 'terrain' && scene.sampleHeightSupported === true;
-        let changed = false;
-        const later = [];
-        for (const id of groundQueue) {
-          if (budget.ends < 1) break;
-          const row = set.row(id);
-          if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
-            groundQueue.delete(id);
-            grounded.delete(id);
-            unsampled.delete(id);
-            groundKeys.delete(id);
-            continue;
-          }
-          const [from, to] = set.groundSpan(row);
-          const same = from.x === to.x && from.y === to.y && from.z === to.z;
-          const ends = same ? 1 : 2;
-          if (budget.ends < ends) continue;
-          const drawn = surface && budget.surface >= ends;
-          // Out of surface samples: a row never sampled takes the terrain
-          // for now and waits; the rest wait as they stand.
-          if (surface && !drawn && !unsampled.has(id)) continue;
-          groundQueue.delete(id);
-          if (surface && !drawn) later.push(id);
-          budget.ends -= ends;
-          if (drawn) budget.surface -= ends;
-          const h0 = groundHeight(from, drawn) ?? 0;
-          const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
-          unsampled.delete(id);
-          const [g0, g1] = set.groundHeights(row);
-          if (g0 !== Math.fround(h0) || g1 !== Math.fround(h1)) {
-            set.setGroundHeights(row, h0, h1);
-            changed = true;
-          }
+        let queueRefresh = false;
+        if (wasHidden || groundRefreshPending) {
+          wasHidden = false;
+          groundRefreshPending = false;
+          queueRefresh = true;
         }
-        for (const id of later) groundQueue.add(id);
+        if (loaded && !tilesWereLoaded) queueRefresh = true;
+        if (surface && !surfaceWasSupported) queueRefresh = true;
+        if (groundRefreshedAt === -Infinity) {
+          groundRefreshedAt = now;
+        } else if (
+          clampTo !== 'terrain' &&
+          now - groundRefreshedAt >= GROUND_REFRESH_MS
+        ) {
+          queueRefresh = true;
+        }
+        tilesWereLoaded = loaded;
+        surfaceWasSupported = surface;
+        if (queueRefresh) {
+          for (const id of grounded)
+            if (!initialQueue.has(id)) refreshQueue.add(id);
+          groundRefreshedAt = now;
+        }
+        if (initialQueue.size === 0 && refreshQueue.size === 0) return false;
+        if (budget.visits === undefined)
+          budget.visits = Math.max(GROUND_VISITS_PER_FRAME, budget.ends);
+        if (budget.surfaceVisits === undefined)
+          budget.surfaceVisits = Math.max(
+            SURFACE_VISITS_PER_FRAME,
+            budget.surface * 2,
+          );
+        let changed = drainGroundQueue(initialQueue, true, surface, budget);
+        if (drainGroundQueue(refreshQueue, false, surface, budget))
+          changed = true;
         return changed;
       },
       /**
@@ -1365,11 +1635,7 @@ export function createGpuIcons({
       },
       /** Whether rows still move at the motion clock's time in `frameState`. */
       moving(frameState) {
-        return (
-          set.count > 0 &&
-          Cesium.JulianDate.toDate(clockTime(frameState)).getTime() <
-            movingUntil
-        );
+        return set.count > 0 && julianToMs(clockTime(frameState)) < movingUntil;
       },
       /** Whether a live-clock row is still moving: frames should keep coming. */
       animating() {
@@ -1436,9 +1702,11 @@ export function createGpuIcons({
     const warmOne = (image, item) => {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return 'ready';
-      const url = imageUrl(resolved);
-      if (url === null) return 'ready';
-      const slot = iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const info = resolveImage(resolved);
+      if (info === null) return 'ready';
+      const url = info.url;
+      const px = rasterPxFrom(info.intrinsicPx, item);
+      const slot = iconAtlas.slot(url, px, resolved?.canvas);
       if (iconAtlas.failed(slot)) return 'failed';
       return iconAtlas.ready(slot) ? 'ready' : 'loading';
     };
@@ -1463,10 +1731,12 @@ export function createGpuIcons({
     return loading ? 'loading' : 'ready';
   }
 
-  /** A frame's ground samples, shared by the port's GPU icon sets. */
+  /** A frame's ground samples and visit caps, shared by the port's GPU icon sets. */
   const groundBudget = () => ({
     ends: GROUND_SAMPLES_PER_FRAME,
     surface: SURFACE_SAMPLES_PER_FRAME,
+    visits: GROUND_VISITS_PER_FRAME,
+    surfaceVisits: SURFACE_VISITS_PER_FRAME,
   });
 
   return {
