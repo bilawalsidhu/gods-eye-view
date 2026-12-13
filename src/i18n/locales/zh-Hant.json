@@ -5102,5 +5102,21 @@
   },
   "Point": "點",
   "Click where the point goes.": "點擊點的放置位置。",
-  "Enter to place the point, Esc to cancel.": "按 Enter 放置點，按 Esc 取消。"
+  "Enter to place the point, Esc to cancel.": "按 Enter 放置點，按 Esc 取消。",
+  "Constellation": "星座",
+  "Group by": "分組",
+  "Group the satellites by": "衛星分組方式",
+  "now {time}": "現在 {time}",
+  "Others": "其他",
+  "Sensor type": "傳感器類型",
+  "Multispectral": "多光譜",
+  "Multispectral and thermal": "多光譜與熱紅外",
+  "Optical": "光學",
+  "Hyperspectral": "高光譜",
+  "Multispectral and hyperspectral": "多光譜與高光譜",
+  "Thermal and low-light": "熱紅外與微光",
+  "up now": "正在過境",
+  "{count} · last {when}": "{count} · 上次 {when}",
+  "{count} · next {when}": "{count} · 下次 {when}",
+  "Back to the run": "返回運行"
 }

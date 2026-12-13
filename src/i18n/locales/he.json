@@ -5368,5 +5368,21 @@
   },
   "Point": "נקודה",
   "Click where the point goes.": "לחץ היכן שהנקודה תוצב.",
-  "Enter to place the point, Esc to cancel.": "Enter להצבת הנקודה, Esc לביטול."
+  "Enter to place the point, Esc to cancel.": "Enter להצבת הנקודה, Esc לביטול.",
+  "Constellation": "קבוצת לוויינים",
+  "Group by": "קיבוץ לפי",
+  "Group the satellites by": "קיבוץ הלוויינים לפי",
+  "now {time}": "עכשיו {time}",
+  "Others": "אחרים",
+  "Sensor type": "סוג חיישן",
+  "Multispectral": "רב-ספקטרלי",
+  "Multispectral and thermal": "רב-ספקטרלי ותרמי",
+  "Optical": "אופטי",
+  "Hyperspectral": "היפר-ספקטרלי",
+  "Multispectral and hyperspectral": "רב-ספקטרלי והיפר-ספקטרלי",
+  "Thermal and low-light": "תרמי ולתאורה חלשה",
+  "up now": "מעלינו כעת",
+  "{count} · last {when}": "{count} · האחרון {when}",
+  "{count} · next {when}": "{count} · הבא {when}",
+  "Back to the run": "חזרה להרצה"
 }

@@ -5102,5 +5102,21 @@
   },
   "Point": "地点",
   "Click where the point goes.": "地点を置く場所をクリックしてください。",
-  "Enter to place the point, Esc to cancel.": "Enterで地点を配置、Escでキャンセル。"
+  "Enter to place the point, Esc to cancel.": "Enterで地点を配置、Escでキャンセル。",
+  "Constellation": "コンステレーション",
+  "Group by": "グループ化",
+  "Group the satellites by": "衛星のグループ化",
+  "now {time}": "現在 {time}",
+  "Others": "その他",
+  "Sensor type": "センサーの種類",
+  "Multispectral": "マルチスペクトル",
+  "Multispectral and thermal": "マルチスペクトル・熱赤外",
+  "Optical": "光学",
+  "Hyperspectral": "ハイパースペクトル",
+  "Multispectral and hyperspectral": "マルチスペクトル・ハイパースペクトル",
+  "Thermal and low-light": "熱赤外・微光",
+  "up now": "通過中",
+  "{count} · last {when}": "{count} · 前回 {when}",
+  "{count} · next {when}": "{count} · 次 {when}",
+  "Back to the run": "実行に戻る"
 }

@@ -806,6 +806,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   text-transform: uppercase;
   color: var(--accent);
 }
+#utilities-panel .workflow-row .workflow-row__open {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 16px;
+  color: var(--text-secondary);
+}
+[dir='rtl'] #utilities-panel .workflow-row .workflow-row__open {
+  transform: scaleX(-1);
+}
 
 /* Context ▸ Runs ▸ Setup: the place, the options, and Run held at the foot
    of the panel while the options scroll above it. */

@@ -1942,6 +1942,46 @@ test('an area that asks not to be measured carries no size', async (t) => {
   assert.equal(area.areaM2, undefined);
 });
 
+test('a line can ask to be dashed and to carry no length', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const added = [];
+  renderer.add = (anno) => added.push(anno);
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const path = [
+    [-97.75, 30.26],
+    [-97.7, 30.3],
+  ];
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path,
+        label: '',
+        dashed: true,
+        measure: false,
+      },
+      { type: 'route', manual: true, path, label: '' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    added.map((anno) => anno.dashed === true),
+    [true, false],
+  );
+  const [dashed, plain] = added;
+  assert.equal(dashed.label || null, null, 'no length on it');
+  assert.match(plain.label, /km|m$/, 'a plain line keeps its length');
+  // Draw lists the line, and a rename keeps it bare.
+  engine.restyle(dashed.id, { name: 'Renamed' });
+  assert.equal(added.at(-1).label, 'Renamed', 'no length comes back on rename');
+  engine.restyle(plain.id, { name: 'Plain' });
+  assert.match(added.at(-1).label, /^Plain — /, 'a plain line keeps its length on rename');
+});
+
 // A voice area handle (a state, a country) is listed under Draw too, but its
 // outline came from a boundary, often in several parts with holes: no size is
 // put on it from the main ring alone.

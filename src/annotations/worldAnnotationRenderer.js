@@ -567,7 +567,31 @@ function itemsOf(anno, options) {
     // Manual lines and searched waterways render as crisp cased solid strokes;
     // voice-narrated directional routes use a restrained flow cadence.
     const positions = anno.path.map((p) => fromDegrees(p.lon, p.lat, 0));
-    if (anno.manual) {
+    if (anno.manual && anno.dashed) {
+      // A drawn line that asks to be dashed (a pass's in-view stretch): a
+      // thicker cased dash over whatever line runs under it.
+      lines.push(
+        draped(
+          'route-casing',
+          positions,
+          (selected) => (selected ? 7 : 6),
+          (alpha) => ({
+            kind: 'solid',
+            color: withAlpha(CASING, 0.56 * alpha),
+          }),
+        ),
+        draped(
+          'route',
+          positions,
+          (selected) => (selected ? 5 : 4),
+          (alpha, selected) => ({
+            kind: 'dash',
+            color: withAlpha(base, (selected ? 1.0 : 0.94) * alpha),
+            length: 16,
+          }),
+        ),
+      );
+    } else if (anno.manual) {
       lines.push(
         draped(
           'route-casing',

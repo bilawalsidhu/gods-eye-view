@@ -1134,7 +1134,9 @@ layer puts in it, so the stations group's CubeSats are no stations; the run
 lists every pass of those satellites in the window, the first 24, with a
 pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
-with Path and Open, a bar for the window and the passes by day). A typed
+with Path and Open, a bar for the window and the passes by day; Open follows
+the satellite and turns Context to its Inspect card, which leads back to the
+run). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
@@ -1153,6 +1155,17 @@ lookup and pass maths the pass tools use (`satelliteCandidates`,
 `LEO_MIN_REVS_PER_DAY`, `DAYLIGHT_SUN_DEG`), and
 `@gods-eye-view/core/geo/distance` the great-circle helpers
 (`src/geoDistance.js`).
+
+A pass row also says which of its track's points lie between rise and set
+(`track_view`, first and last index; `trackSpan` in
+`src/data/satellitePasses.js`, whose track points carry their time `ms`),
+and the pass workflows carry it as `trackView`. Path hands that stretch to
+the overlay as the track's `inView` (`{positions, from, to}`) but Core draws
+nothing more for it: an app marks it with `workflows.addPathMarks(marker)`
+(`installWorkflows` in `src/app/workflows.js`), whose marks, board specs,
+are drawn with every path and go with it. A board line may ask to be dashed
+(`dashed: true`, a thicker cased dash) and to carry no length
+(`measure: false`).
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live

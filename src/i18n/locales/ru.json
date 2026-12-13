@@ -5501,5 +5501,21 @@
   },
   "Point": "Точка",
   "Click where the point goes.": "Щёлкните там, где нужно поставить точку.",
-  "Enter to place the point, Esc to cancel.": "Enter — поставить точку, Esc — отменить."
+  "Enter to place the point, Esc to cancel.": "Enter — поставить точку, Esc — отменить.",
+  "Constellation": "Группировка",
+  "Group by": "Группировать",
+  "Group the satellites by": "Группировать спутники по",
+  "now {time}": "сейчас {time}",
+  "Others": "Прочие",
+  "Sensor type": "Тип сенсора",
+  "Multispectral": "Мультиспектральный",
+  "Multispectral and thermal": "Мультиспектральный и тепловой",
+  "Optical": "Оптический",
+  "Hyperspectral": "Гиперспектральный",
+  "Multispectral and hyperspectral": "Мультиспектральный и гиперспектральный",
+  "Thermal and low-light": "Тепловой и для слабого освещения",
+  "up now": "сейчас над нами",
+  "{count} · last {when}": "{count} · последний {when}",
+  "{count} · next {when}": "{count} · следующий {when}",
+  "Back to the run": "Назад к запуску"
 }

@@ -5235,5 +5235,21 @@
   },
   "Point": "Punkt",
   "Click where the point goes.": "Klicka där punkten ska sitta.",
-  "Enter to place the point, Esc to cancel.": "Enter placerar punkten, Esc avbryter."
+  "Enter to place the point, Esc to cancel.": "Enter placerar punkten, Esc avbryter.",
+  "Constellation": "Konstellation",
+  "Group by": "Gruppera efter",
+  "Group the satellites by": "Gruppera satelliterna efter",
+  "now {time}": "nu {time}",
+  "Others": "Övriga",
+  "Sensor type": "Sensortyp",
+  "Multispectral": "Multispektral",
+  "Multispectral and thermal": "Multispektral och termisk",
+  "Optical": "Optisk",
+  "Hyperspectral": "Hyperspektral",
+  "Multispectral and hyperspectral": "Multispektral och hyperspektral",
+  "Thermal and low-light": "Termisk och för svagt ljus",
+  "up now": "uppe nu",
+  "{count} · last {when}": "{count} · senast {when}",
+  "{count} · next {when}": "{count} · nästa {when}",
+  "Back to the run": "Tillbaka till körningen"
 }

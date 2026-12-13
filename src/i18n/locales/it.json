@@ -5368,5 +5368,21 @@
   },
   "Point": "Punto",
   "Click where the point goes.": "Fai clic dove va il punto.",
-  "Enter to place the point, Esc to cancel.": "Premi Enter per posizionare il punto, Esc per annullare."
+  "Enter to place the point, Esc to cancel.": "Premi Enter per posizionare il punto, Esc per annullare.",
+  "Constellation": "Costellazione",
+  "Group by": "Raggruppa per",
+  "Group the satellites by": "Raggruppa i satelliti per",
+  "now {time}": "ora {time}",
+  "Others": "Altri",
+  "Sensor type": "Tipo di sensore",
+  "Multispectral": "Multispettrale",
+  "Multispectral and thermal": "Multispettrale e termico",
+  "Optical": "Ottico",
+  "Hyperspectral": "Iperspettrale",
+  "Multispectral and hyperspectral": "Multispettrale e iperspettrale",
+  "Thermal and low-light": "Termico e per scarsa luminosità",
+  "up now": "ora in vista",
+  "{count} · last {when}": "{count} · ultimo {when}",
+  "{count} · next {when}": "{count} · prossimo {when}",
+  "Back to the run": "Torna all'esecuzione"
 }

@@ -5767,5 +5767,21 @@
   },
   "Point": "نقطة",
   "Click where the point goes.": "انقر حيث تريد وضع النقطة.",
-  "Enter to place the point, Esc to cancel.": "Enter لوضع النقطة، وEsc للإلغاء."
+  "Enter to place the point, Esc to cancel.": "Enter لوضع النقطة، وEsc للإلغاء.",
+  "Constellation": "كوكبة",
+  "Group by": "تجميع حسب",
+  "Group the satellites by": "تجميع الأقمار الصناعية حسب",
+  "now {time}": "الآن {time}",
+  "Others": "أخرى",
+  "Sensor type": "نوع المستشعر",
+  "Multispectral": "متعدد الأطياف",
+  "Multispectral and thermal": "متعدد الأطياف وحراري",
+  "Optical": "بصري",
+  "Hyperspectral": "فائق الطيفية",
+  "Multispectral and hyperspectral": "متعدد الأطياف وفائق الطيفية",
+  "Thermal and low-light": "حراري وللإضاءة المنخفضة",
+  "up now": "فوقنا الآن",
+  "{count} · last {when}": "{count} · الأخير {when}",
+  "{count} · next {when}": "{count} · التالي {when}",
+  "Back to the run": "العودة إلى التشغيل"
 }
