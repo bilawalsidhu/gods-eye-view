@@ -1122,7 +1122,7 @@ export function createActivity({ state, source, services, parts }) {
     detailReady() {
       if (active || handoffUntil == null) return;
       for (const entry of state._visible) {
-        if (entry.marker?.show) {
+        if (entry.marker?.show || entry.modelOwnsVisual === true) {
           if (pending?.arrival) {
             revision++;
             cancel();

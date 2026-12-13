@@ -2355,6 +2355,28 @@ test('a second movement during the first vehicle poll keeps the adopted count an
   assert.ok(!app.calls.active, 'a second move cannot renew the handoff');
 });
 
+test('a visible 3D vehicle can replace a group even after its flat marker is hidden', async (t) => {
+  const at = { ...CITY, height: 105_000 };
+  const app = setup(t, { at, source: activitySource() });
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(app.layer.getStats().count, 25);
+  at.height = 2_000;
+  app.parts().viewport.runProximityCheck();
+  const vehicle = { marker: { show: false }, modelOwnsVisual: false };
+  app.state()._visible.add(vehicle);
+  app.parts().activity.detailReady();
+  assert.ok(
+    app.calls.active,
+    'a vehicle with neither visual cannot replace the group',
+  );
+  vehicle.modelOwnsVisual = true;
+  app.parts().activity.detailReady();
+  app.state()._visible.delete(vehicle);
+  assert.equal(app.calls.active, false);
+});
+
 test('a real overview in the transition band stays compact on adoption and expires once on an empty detail handoff', async (t) => {
   t.mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
