@@ -19,12 +19,6 @@ export function liveFresh(run, now = Date.now()) {
   return Number.isFinite(ranAt) && now - ranAt < LIVE_MINUTES * 60_000;
 }
 
-/** The milliseconds until a fresh live run stops reading LIVE, or null. */
-export function liveLeftMs(run, now = Date.now()) {
-  if (!liveFresh(run, now)) return null;
-  return Number(run.startedAt ?? run.createdAt) + LIVE_MINUTES * 60_000 - now;
-}
-
 const finite = (...values) => values.every(Number.isFinite);
 
 /** A box's eastward width in degrees: past ±180° the east edge runs on from the west. */
