@@ -25,7 +25,7 @@ export const NEW_AREA_SHAPES = Object.freeze([
   shapeOf('area', 'polygon', 'pentagon', msg('Area')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
-  shapeOf('pin', 'point', 'location_on', msg('Pin')),
+  shapeOf('pin', 'point', 'location_on', msg('Point')),
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';

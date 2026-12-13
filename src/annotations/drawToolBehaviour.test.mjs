@@ -745,12 +745,15 @@ test('each drawn shape is a row whose actions reach the board, and fly-to is a n
       'only hand-drawn marks are listed, an unnamed one by its kind',
     );
     h.act('renameDrawMark', 'a1', 'Ridge walk');
+    // A cleared name is a numbered one again, never a bare kind.
+    h.act('renameDrawMark', 'a1', '  ');
     h.act('recolorDrawMark', 'a1', 'green');
     h.act('toggleDrawMark', 'a1');
     h.act('flyToDrawMark', 'a1');
     h.act('removeDrawMark', 'a1');
     assert.deepEqual(board.calls.restyle, [
       ['a1', { name: 'Ridge walk' }],
+      ['a1', { name: 'Line 1' }],
       ['a1', { color: 'green' }],
     ]);
     assert.deepEqual(board.calls.setHidden, [['a1', true]]);
