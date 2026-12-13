@@ -83,8 +83,16 @@ export function createViewport({ state, services, parts, source }) {
   function loadCatalog() {
     if (state._catalog || state._catalogRequest) return;
     if (typeof source.getFeeds !== 'function') return;
-    clearTimeout(state._catalogRetryTimer);
-    state._catalogRetryTimer = null;
+    // Turning the layer off and on never brings a failed catalog forward.
+    const waitMs = state._catalogRetryAt - Date.now();
+    if (waitMs > 0) {
+      if (state._catalogRetryTimer === null && state._enabled)
+        state._catalogRetryTimer = setTimeout(() => {
+          state._catalogRetryTimer = null;
+          if (state._enabled) loadCatalog();
+        }, waitMs);
+      return;
+    }
     const controller = new AbortController();
     const request = { controller };
     state._catalogRequest = request;
@@ -102,6 +110,7 @@ export function createViewport({ state, services, parts, source }) {
         );
         state._catalog = Object.freeze(usable);
         state._catalogFailures = 0;
+        state._catalogRetryAt = 0;
         state._catalogRequest = null;
         console.log(`[Data:Rail] Catalog lists ${usable.length} train feeds`);
         runProximityCheck();
@@ -110,6 +119,7 @@ export function createViewport({ state, services, parts, source }) {
           return;
         state._catalogFailures += 1;
         const delay = scheduleRetryDelayMs(state._catalogFailures);
+        state._catalogRetryAt = Date.now() + delay;
         console.warn(
           `[Data:Rail] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
           error?.message || error,
