@@ -685,3 +685,22 @@ export const CCTV_MEDIA_FETCH_TIMEOUT_MS = 15 * 1000;
 export const CCTV_MEDIA_IDLE_TIMEOUT_MS = 30 * 1000;
 /** Declared size ceiling for fixed media responses. */
 export const CCTV_MEDIA_MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+/**
+ * USGS stream and river cameras (HIVIS): the keyless camera list of the USGS
+ * National Imagery Management System, the same list the HIVIS viewer reads.
+ * An API key only raises the rate limit, and the pack sends none. 1,461
+ * cameras on 2026-12-13, 1,188 of them shown in HIVIS and 923 of those with
+ * an image in the last day. USGS imagery is in the U.S. public domain.
+ */
+export const USGS_HIVIS_CAMERAS_URL =
+  'https://api.waterdata.usgs.gov/nims/v0/cameras';
+/** The only directory USGS camera frames may come from: the 720 px stills. */
+export const USGS_HIVIS_IMAGE_ORIGIN =
+  'https://usgs-nims-images.s3.amazonaws.com/720/';
+/** Byte cap for the camera list (1.45 MB measured). */
+export const USGS_HIVIS_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+/** A camera with no image this recent is offline. A day keeps the cameras
+ * that shoot in daylight only. */
+export const USGS_HIVIS_MAX_IMAGE_AGE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_USGS_HIVIS_MAX_SOURCES = 500;
