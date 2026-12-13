@@ -5392,5 +5392,5 @@
   "MOVE": "MOVER",
   "Travel mode": "Meio de transporte",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)",
-  "Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026": "Embarcações ao vivo, no mundo todo. A AISStream não emite novas chaves e será encerrada em 31 de dez. de 2026"
+  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Embarcações ao vivo, no mundo todo. A AISStream está fechada para novas chaves e termina em 31 de dez. de 2026"
 }

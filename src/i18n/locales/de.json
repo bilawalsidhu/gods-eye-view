@@ -5259,5 +5259,5 @@
   "MOVE": "VERSCHIEBEN",
   "Travel mode": "Verkehrsmittel",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)",
-  "Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026": "Live-Schiffe, weltweit. AISStream gibt keine neuen Schlüssel mehr aus und wird am 31. Dez. 2026 abgeschaltet"
+  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Live-Schiffe, weltweit. AISStream ist für neue Schlüssel geschlossen und endet am 31. Dez. 2026"
 }

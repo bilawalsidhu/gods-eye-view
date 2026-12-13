@@ -83,7 +83,7 @@ export const KEY_SETUP_KEYS = Object.freeze([
     id: 'aisstream',
     title: 'AISSTREAM', // i18n-ignore: provider product name
     unlocks: msg(
-      'Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026',
+      'Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026',
     ),
     envVars: Object.freeze(['AISSTREAM_API_KEY']),
     tier: 'closed',

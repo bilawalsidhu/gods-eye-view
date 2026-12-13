@@ -5126,5 +5126,5 @@
   "MOVE": "移動",
   "Travel mode": "出行方式",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）",
-  "Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026": "全球實時船舶。AISStream 不再發放新密鑰，並將於 2026 年 12 月 31 日停止服務"
+  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "全球實時船舶。AISStream 已停止受理新密鑰，並將於 2026 年 12 月 31 日結束服務"
 }

@@ -5392,5 +5392,5 @@
   "MOVE": "הזזה",
   "Travel mode": "אמצעי תחבורה",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "הוראות נסיעה ברחובות מ-A ל-B, פנייה אחר פנייה (ניתוב OSM)",
-  "Live ships, worldwide. AISStream issues no new keys and shuts down on 31 Dec 2026": "אוניות בזמן אמת, בכל העולם. AISStream לא מנפיקה מפתחות חדשים ותפסיק לפעול ב-31 בדצמבר 2026"
+  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "אוניות בזמן אמת, בכל העולם. AISStream סגורה למפתחות חדשים והשירות שלה מסתיים ב-31 בדצמבר 2026"
 }
