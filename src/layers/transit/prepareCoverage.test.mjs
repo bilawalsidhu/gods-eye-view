@@ -1426,7 +1426,7 @@ test('a crowded regional count keeps its position during motion and only the bad
   );
   assert.deepEqual(crowded.strokes, [
     [500, 300],
-    [label.x, label.y],
+    [label.x - Math.sign(dx) * 10, label.y - Math.sign(dy) * 10],
   ]);
   assert.deepEqual(
     draw().labels,
@@ -1443,6 +1443,51 @@ test('a crowded regional count keeps its position during motion and only the bad
   assert.deepEqual(draw({ cameraMoveEnd: true }).labels, anchored.labels);
   app.input.tap({ x: label.x, y: label.y });
   assert.equal(app.flights.length, 1, 'the old hit target was retired');
+});
+
+test('the main total clears a dense contact cluster without adding placement probes', async (t) => {
+  const { app, draw } = await crowdedRegion(t);
+  for (const [width, height, limit] of [
+    [1000, 600, 84],
+    [390, 844, 56],
+    [844, 390, 56],
+  ]) {
+    const x = width / 2,
+      y = height / 2;
+    let calls = 0;
+    const crowded = draw({
+      width,
+      height,
+      overlapsLiveContact(rect) {
+        calls++;
+        // A hub with live flight labels on both sides and a vessel below.
+        return (
+          rect.x < x + 56 &&
+          rect.x + rect.w > x - 56 &&
+          rect.y < y + 37 &&
+          rect.y + rect.h > y - 37
+        );
+      },
+    });
+    assert.equal(crowded.labels.length, 1, 'a readable total at ' + width);
+    assert.ok(calls <= 9);
+    const [label] = crowded.labels;
+    const radius = Math.hypot(label.x - x, label.y - y);
+    assert.ok(radius > 45 && radius <= limit, 'bounded leader after resize');
+    assert.deepEqual(crowded.strokes, [
+      [x, y],
+      [
+        label.x - (Math.sign(label.x - x) * label.w) / 2,
+        label.y - (Math.sign(label.y - y) * label.h) / 2,
+      ],
+    ]);
+    const n = app.flights.length;
+    app.input.tap({ x, y });
+    app.input.tap({ x: (x + label.x) / 2, y: (y + label.y) / 2 });
+    assert.equal(app.flights.length, n, 'the leader is not a target');
+    app.input.tap(label);
+    assert.equal(app.flights.length, n + 1);
+  }
 });
 
 test('the leading count avoids label text and cards, and never peeks out from behind the timeline', async (t) => {
