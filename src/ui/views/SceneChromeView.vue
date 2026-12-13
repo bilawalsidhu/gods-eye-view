@@ -135,7 +135,8 @@ function onToastLeave(kind, event) {
   <GlobeActions />
   <Omnibar />
   <div id="global-loading-status" role="status" aria-live="polite" aria-atomic="true" :hidden="loading ? loading.hidden : true" :data-state="loading?.state ?? undefined">
-    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="replay || !!loading?.stopped || !!phoneShell?.enabled" />
+    <!-- Live batches can finish or restart before their letters settle. -->
+    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :immediate="loading?.liveProgress || loading?.liveRetirement || loading?.state === 'complete'" :stopped="replay || !!loading?.stopped || !!phoneShell?.enabled" />
     <span id="global-loading-detail">{{ loading ? loading.detail : '' }}</span>
   </div>
   <div id="traffic-sync-chip" aria-live="polite" v-class-toggle="{ visible: !!traffic?.visible }">

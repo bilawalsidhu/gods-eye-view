@@ -242,10 +242,19 @@ test('replay relabels a pending live refresh immediately and keeps its layer nam
   await rendered();
   assert.equal(label(), 'LOADING');
   assert.match($('#global-loading-detail').textContent, /Flights/);
-  assert.equal($('#global-loading-label .gev-flap-cell'), null);
+  assert.ok(!$('#global-loading-label .gev-flap-cell'));
   worldClock.goLive();
   await rendered();
   assert.equal(label(), 'REFRESHING LIVE DATA');
+  assert.ok(!$('#global-loading-label .gev-flap-cell'));
+  store.publishLoading({
+    hidden: false,
+    state: 'complete',
+    label: 'LOAD COMPLETE',
+  });
+  await rendered();
+  assert.equal(label(), 'LOAD COMPLETE');
+  assert.ok(!$('#global-loading-label .gev-flap-cell'));
   worldClock.seek(worldClock.wallNow() - 30 * 60_000);
   store.publishLoading({ state: 'error', label: 'LOAD FAILED', hidden: false });
   await rendered();

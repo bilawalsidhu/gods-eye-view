@@ -237,10 +237,8 @@ export class ShellFeedback {
     }
     this._loadingSource = presentation;
     const localized = localizeLoadingPresentation(presentation);
-    // The LABEL flaps ("LOADING LIVE DATA" -> "LOAD COMPLETE") only when it
-    // changes, which matters here: this runs on every 60 ms and 500 ms tick.
-    // The detail is the live layer roster inside an ellipsised, width-capped
-    // span; flapping a list that churns as layers join would be noise.
+    // Live batches can change faster than a label animation. The view
+    // uses the operation to show their labels and layer names together.
     this._publishLoading({
       hidden: false,
       state: presentation.state,
