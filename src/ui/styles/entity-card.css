@@ -7763,7 +7763,7 @@ button.airport-link:focus-visible {
 .directions-card__end:not(.is-placed) .directions-card__name {
   color: rgba(199, 214, 222, 0.7);
 }
-.directions-card__end .ui-button.active {
+.directions-card__end .ui-button--action.active {
   color: var(--accent);
   border-color: var(--accent);
 }
