@@ -868,22 +868,26 @@ function addDataCredit(viewer, credit, { catalog = false } = {}) {
   return true;
 }
 
-/** @type {Set<string>} Keys of dynamic credits already registered this session. */
-const _dynamicCreditKeys = new Set();
+// A renderer replacement disposes its own list, even on the same viewer.
+// Weak keys release the old list together with its renderer.
+const dynamicKeysByPort = new WeakMap();
 
 /**
  * Register a conditional credit at the moment its data source activates.
- * Idempotent per `credit.key`; lands in the active section of the Sources
- * list through the renderer's credits port.
+ * Each renderer lists a key once in its active Sources section.
  * @param {object} viewer — the scene object the renderer is bound to
  * @param {{ key: string, html: string }} credit — e.g. `TOMTOM_CREDIT`
  * @returns {boolean} True when the credit is (now) registered.
  */
 export function registerDynamicCredit(viewer, credit) {
   if (!viewer || !credit?.key || !credit?.html) return false;
-  if (_dynamicCreditKeys.has(credit.key)) return Boolean(findCredits(viewer));
+  const port = findCredits(viewer);
+  if (!port) return false;
+  let keys = dynamicKeysByPort.get(port);
+  if (keys?.has(credit.key)) return true;
   if (!addDataCredit(viewer, credit)) return false;
-  _dynamicCreditKeys.add(credit.key);
+  if (!keys) dynamicKeysByPort.set(port, (keys = new Set()));
+  keys.add(credit.key);
   return true;
 }
 

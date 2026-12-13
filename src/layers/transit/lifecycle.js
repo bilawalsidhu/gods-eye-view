@@ -218,6 +218,7 @@ export function createLifecycle({ state, services, parts }) {
 
     /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
     setVolumeCap(cap) {
+      if (!cap && parts.activity?.released) return;
       const prevCap = parts.ingestion.effectiveVehicleCap();
       state._volumeCap = cap && typeof cap === 'object' ? cap : null;
       const nextCap = parts.ingestion.effectiveVehicleCap();

@@ -274,6 +274,27 @@ test('data credits go through the renderer to the attribution list', async () =>
   assert.equal(registerDynamicCredit({}, { key: 'none', html: 'x' }), false);
 });
 
+test('a replacement renderer receives its own copy of each active credit', async () => {
+  const { registerDynamicCredit } = await import('./dataCredits.js');
+  const { bindRenderer } = await import('../render/rendererOf.js');
+  const credit = { key: 'local-measurements', html: 'Transit service' };
+  const viewer = {};
+  for (let n = 0; n < 2; n++) {
+    const additions = [];
+    const unbind = bindRenderer(viewer, {
+      credits: { addStatic: (entry) => additions.push(entry) },
+    });
+    try {
+      assert.equal(registerDynamicCredit(viewer, credit), true);
+      assert.equal(registerDynamicCredit(viewer, credit), true);
+      assert.equal(additions.length, 1);
+    } finally {
+      unbind();
+    }
+    assert.equal(registerDynamicCredit(viewer, credit), false);
+  }
+});
+
 test('the News layer credits its built-in sources', () => {
   const credit = (key) => DATA_CREDITS.find((entry) => entry.key === key);
   // GDELT's terms ask for a citation and a link.

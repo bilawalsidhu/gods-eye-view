@@ -69,6 +69,7 @@ export function createActivityMarkers({
   let rows = [];
   let cells = [];
   let recorded = false;
+  let minimumHeight = 0;
   let compact = false;
   let level = -1;
   let opacity = 1;
@@ -113,9 +114,13 @@ export function createActivityMarkers({
     used = 0;
     if (!rows.length || opacity <= 0 || !(frame.cameraHeight > 0)) return;
     const { ctx, cameraHeight } = frame;
-    // On a steep dive never let the previous city's counts ride down to the street.
+    // A citywide centroid cannot stand in for street detail. A close
+    // viewport can remain visible until a real vehicle takes its place.
     const alpha =
-      opacity * (recorded ? 1 : Math.min(1, (cameraHeight - 18_000) / 32_000));
+      opacity *
+      (minimumHeight
+        ? Math.min(1, (cameraHeight - minimumHeight) / minimumHeight)
+        : 1);
     if (!(alpha > 0) || cameraHeight > 2_700_000) return;
     prepare(cameraHeight);
     let labels = frame.width < 600 || compact ? 4 : 8;
@@ -169,9 +174,11 @@ export function createActivityMarkers({
   }
 
   return {
-    show(next, history, tier) {
+    show(next, history, tier, radiusNm) {
       compact = Boolean(state._volumeCap) || tier === 'low';
       recorded = history;
+      minimumHeight =
+        history || radiusNm <= 6 ? 0 : radiusNm <= 15 ? 1_500 : 15_000;
       rows = next;
       used = 0;
       level = -1;

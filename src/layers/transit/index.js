@@ -120,8 +120,13 @@ export function createTransitLayer({
     // Only a source that serves compact viewports can start at country scale.
     layer.prepareActivity = parts.activity.prepare;
     layer.presentActivity = parts.activity.present;
+    layer.refineActivity = parts.activity.refine;
     layer.presentingActivity = parts.activity.presenting;
     layer.activityMode = parts.activity.mode;
+    layer.activityCoverage = () => ({
+      overview: parts.activity.active || parts.activity.presenting(),
+      detailFeedIds: new Set(state._activeFeeds.keys()),
+    });
     layer.setActivityTier = parts.activity.setTier;
     layer.setAutoManaged = (value, options) =>
       parts.activity.managed(value, options?.promote);

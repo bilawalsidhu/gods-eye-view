@@ -169,13 +169,13 @@ export function lookAtPoint(camera) {
  *
  * @param {string} layerId
  * @param {{ lat: number, lon: number }|null|undefined} lookAt
- * @param {{ on?: boolean, overrides?: Record<string, object[]>|null, transitFeeds?: readonly object[] }} [options]
+ * @param {{ on?: boolean, overrides?: Record<string, object[]>|null, transitFeeds?: readonly object[], detailFeedIds?: Set<string> }} [options]
  * @returns {boolean}
  */
 export function covers(
   layerId,
   lookAt,
-  { on = false, overrides = null, transitFeeds } = {},
+  { on = false, overrides = null, transitFeeds, detailFeedIds } = {},
 ) {
   if (overrides && Object.hasOwn(overrides, layerId)) {
     return insideAnyRect(lookAt, overrides[layerId], on ? RECT_SLACK_DEG : 0);
@@ -183,13 +183,19 @@ export function covers(
   if (layerId === 'transit') {
     if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
       return false;
-    return (
-      transitFeedsInRange(
-        lookAt.lat,
-        lookAt.lon,
-        on ? TRANSIT_SLACK_KM : 0,
-        transitFeeds,
-      ).length > 0
+    // Only feeds actually polling can use exit slack. An overview alone
+    // does not establish a detail feed beyond its normal service radius.
+    return transitFeedsInRange(
+      lookAt.lat,
+      lookAt.lon,
+      on ? TRANSIT_SLACK_KM : 0,
+      transitFeeds,
+    ).some(
+      (feed) =>
+        !on ||
+        !detailFeedIds ||
+        detailFeedIds.has(feed.id) ||
+        greatCircleKm(lookAt, feed.center) <= feed.loadRadiusKm,
     );
   }
   if (layerId === 'rail') {

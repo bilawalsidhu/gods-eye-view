@@ -9549,3 +9549,49 @@ test('an approach cannot publish after a pan, reversal, replay seek, manual lock
     ctrl.destroy();
   }
 });
+
+test('replay during the first motion releases only automatic live defaults before any settle', async () => {
+  for (const ownership of ['automatic', 'pin', 'share']) {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({ enabled: ['flights'] });
+    const time = fakeClock();
+    const fc = fakeCamera();
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      clock: time.clock,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+      hasShareState: () => ownership === 'share',
+      host: { exactReplay: true, timeCapable: () => false },
+    });
+    await advance(200);
+    assert.equal(
+      ctrl.getState().phase,
+      ownership === 'share' ? 'dormant' : 'starting',
+    );
+    if (ownership === 'pin') assert.ok(await ctrl.pin('flights'));
+    fc.emit('moveStart');
+    time.setReplay(5_000);
+    assert.equal(
+      fm.manager.isEnabled('flights'),
+      ownership !== 'automatic',
+      ownership,
+    );
+    await advance(4000);
+    assert.equal(
+      fm.manager.isEnabled('flights'),
+      ownership !== 'automatic',
+      ownership,
+    );
+    fc.emit('moveEnd');
+    await advance(2000);
+    assert.equal(
+      fm.manager.isEnabled('flights'),
+      ownership !== 'automatic',
+      ownership,
+    );
+    ctrl.destroy();
+  }
+});

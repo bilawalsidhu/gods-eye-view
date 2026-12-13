@@ -236,3 +236,28 @@ test('an off-centre city in Metro stays eligible until the same handoff height a
   assert.ok(!view(72_000, true).retire.includes('transit'));
   assert.ok(view(71_999, true).retire.includes('transit'));
 });
+
+test('a Metro overview does not confer detail coverage outside a feed service area', () => {
+  const view = (heightM, overview, feeds = []) =>
+    planSmartLayers({
+      tier: 'low',
+      profile: 'constrained',
+      band: 4,
+      registeredIds: ['transit'],
+      autoActiveIds: ['transit'],
+      enabledIds: ['transit'],
+      lookAt: { lat: 44.24, lon: -76.2 },
+      transitActivity: {
+        heightM,
+        overview,
+        detailFeedIds: new Set(feeds),
+        bounds: { west: -76.8, east: -75.6, south: 43.8, north: 44.6 },
+      },
+    }).retire.includes('transit');
+  assert.equal(view(105_000, false), false);
+  assert.equal(view(82_000, true), false);
+  assert.equal(view(70_000, true), true);
+  assert.equal(view(80_000, false), true);
+  assert.equal(view(70_000, false, ['other']), true);
+  assert.equal(view(70_000, false, ['kingston-transit']), false);
+});

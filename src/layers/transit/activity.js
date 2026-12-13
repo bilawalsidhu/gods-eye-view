@@ -12,6 +12,7 @@ import {
 
 const LIVE_REFRESH_MS = 15_000;
 const EXPIRE_MS = 45_000;
+const DETAIL_HANDOFF_MS = 8_000;
 // The oldest available second still needs the preceding two minutes of fixes.
 const TRACK_WINDOW_MS = 58 * 60_000;
 const PLAY_STEP_S = 15;
@@ -33,6 +34,7 @@ export function createActivity({ state, source, services, parts }) {
   const clock = source.activityClock;
   const now = () => clock?.wallNow() ?? Date.now();
   let automatic = false;
+  let released = false;
   let active = false;
   let pending = null;
   let cached = null;
@@ -40,6 +42,8 @@ export function createActivity({ state, source, services, parts }) {
   let failed = null;
   let markers = null;
   let approach = null;
+  let lastRefinement = Infinity;
+  let handoffUntil = null;
   let opacity = 1;
   let expireTimer, timeTimer, unsubscribe, release, unregister;
   let available = false;
@@ -202,6 +206,7 @@ export function createActivity({ state, source, services, parts }) {
 
   function hide() {
     clearTimeout(expireTimer);
+    handoffUntil = null;
     releaseApproach();
     if (!displayed) return;
     displayed = null;
@@ -220,7 +225,12 @@ export function createActivity({ state, source, services, parts }) {
       viewer: approach?.viewer,
     });
     markers.opacity(approach ? 1 : opacity);
-    markers.show(rows, displayed.area.at !== undefined, approach?.tier ?? tier);
+    markers.show(
+      rows,
+      displayed.area.at !== undefined,
+      approach?.tier ?? tier,
+      displayed.area.radiusNm,
+    );
     state._panel?.invalidate();
   }
 
@@ -243,25 +253,31 @@ export function createActivity({ state, source, services, parts }) {
     // The catalog can still be arriving. Its completion runs the view check
     // again, with the newly attributed feeds available. Never announce a
     // successful arrival for an answer we cannot display.
-    if (ids.size) {
+    if (
+      ids.size ||
+      sources.some(
+        (feed) =>
+          credits.registerDynamicCredit(
+            preview?.viewer ?? state._viewer,
+            credits.transitFeedCredit(feed, { fetchedAt: answer.atMs }),
+          ) === false,
+      )
+    ) {
       hide();
       failed = { area: answer.area, until: now() + LIVE_REFRESH_MS };
       state._panel?.invalidate();
       return;
     }
     failed = null;
-    for (const feed of sources)
-      credits.registerDynamicCredit(
-        preview?.viewer ?? state._viewer,
-        credits.transitFeedCredit(feed, { fetchedAt: answer.atMs }),
-      );
-    hide();
-    if (preview) {
+    if (approach && preview === approach) clearTimeout(expireTimer);
+    else hide();
+    if (preview && approach !== preview) {
       approach = preview;
       approach.signal.addEventListener('abort', hide, { once: true });
       approach.offClick = parts.selection.watchActivityClick(approach.viewer);
     }
     displayed = answer;
+    lastRefinement = answer.area.radiusNm;
     restyle();
     if (answer.area.at === undefined) {
       expireTimer = setTimeout(
@@ -269,6 +285,57 @@ export function createActivity({ state, source, services, parts }) {
         Math.max(0, EXPIRE_MS - (now() - answer.received)),
       );
     }
+  }
+
+  // A rapid dive outgrows a regional grid before a stationary camera
+  // could admit the fleet. Lead the descent by at most two smaller
+  // measured views. Both reuse the same single-flight read and tap lane.
+  function refine(heightM, readPoint) {
+    if (
+      !displayed ||
+      displayed.area.at != null ||
+      pending ||
+      (!approach && (!automatic || !active || !state._enabled)) ||
+      state._selectedKey ||
+      state._cockpitSubjectKey ||
+      !(heightM > 0 && heightM < ACTIVITY_EXIT_HEIGHT_M) ||
+      globalThis.document?.hidden ||
+      instant() !== undefined
+    )
+      return;
+    const radiusNm = heightM <= 14_000 ? 2 : 12;
+    if (lastRefinement <= radiusNm) return;
+    const point = readPoint();
+    if (
+      !point ||
+      !transitActivityArea(point, heightM, {
+        feeds: parts.viewport.pollableFeeds(),
+      }) ||
+      !sameActivityArea(displayed.area, {
+        ...point,
+        radiusNm: displayed.area.radiusNm,
+      })
+    )
+      return;
+    const previous = displayed;
+    const owner = approach;
+    const current = revision;
+    lastRefinement = radiusNm;
+    const area = { lat: point.lat, lon: point.lon, radiusNm };
+    void read(area, owner?.signal).then((answer) => {
+      if (
+        !answer ||
+        current !== revision ||
+        previous !== displayed ||
+        approach !== owner ||
+        owner?.signal.aborted ||
+        instant() !== undefined
+      )
+        return;
+      const here = readPoint();
+      if (!here || !sameActivityArea(area, { ...here, radiusNm })) return;
+      publish(answer, owner);
+    });
   }
 
   function clear() {
@@ -312,7 +379,7 @@ export function createActivity({ state, source, services, parts }) {
         !recorded &&
         displayed &&
         displayed.area.at === undefined &&
-        heightM >= 18_000 &&
+        heightM > 0 &&
         heightM < ACTIVITY_ENTER_HEIGHT_M &&
         center &&
         sameActivityArea(displayed.area, {
@@ -320,6 +387,14 @@ export function createActivity({ state, source, services, parts }) {
           radiusNm: displayed.area.radiusNm,
         });
       if (handingOff) {
+        // A failed or empty detail feed cannot keep an old summary alive.
+        // Rechecks cannot extend the original observation's expiry.
+        clearTimeout(expireTimer);
+        handoffUntil ??= Math.min(
+          now() + DETAIL_HANDOFF_MS,
+          displayed.received + EXPIRE_MS,
+        );
+        expireTimer = setTimeout(hide, Math.max(0, handoffUntil - now()));
         active = false;
         revision++;
         cancel();
@@ -418,6 +493,11 @@ export function createActivity({ state, source, services, parts }) {
   }
 
   function disable() {
+    if (released) {
+      automatic = false;
+      released = false;
+      state._volumeCap = null;
+    }
     unsubscribe?.();
     unsubscribe = null;
     unregister?.();
@@ -438,6 +518,9 @@ export function createActivity({ state, source, services, parts }) {
 
   return {
     enable() {
+      // A visible preview has already entered the overview band. Continue
+      // using its exit threshold when the manager adopts it in Metro.
+      if (approach && displayed && automatic) active = true;
       releaseApproach(true);
       if (!clock || unsubscribe) return;
       if (source.activityHistory?.()) {
@@ -456,12 +539,19 @@ export function createActivity({ state, source, services, parts }) {
       restyle();
     },
     sync,
+    refine,
     restyle,
     get active() {
       return active;
     },
+    get released() {
+      return released;
+    },
     managed(value, promote) {
-      if (automatic === value) return;
+      // The controller also clears caps when it stops or the renderer is
+      // replaced. Keep this presentation until disable or explicit promotion.
+      released = !!(automatic && state._enabled && !value && !promote);
+      if (released || automatic === value) return;
       automatic = value;
       if (state._enabled && (value || promote))
         parts.viewport.runProximityCheck();

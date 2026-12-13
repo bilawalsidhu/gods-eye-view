@@ -2454,6 +2454,7 @@ export function createSmartLayersController({
           heightM: readHeightM(),
           bounds: camera?.viewRectangle?.(),
           mode: activityMode(),
+          ...transitModule()?.activityCoverage?.(),
         }
       : undefined;
 
@@ -2469,7 +2470,7 @@ export function createSmartLayersController({
     return (
       !destroyed &&
       smartEnabled &&
-      phase === 'active' &&
+      (phase === 'active' || phase === 'starting') &&
       !isPaused() &&
       !isClearAllActive() &&
       !globalThis.document?.hidden &&
@@ -2503,9 +2504,10 @@ export function createSmartLayersController({
   function sameApproach(target, point, heightM) {
     return (
       point &&
-      heightM >= 18_000 &&
+      heightM > 0 &&
       heightM <= target.low * 1.12 &&
-      greatCircleKm(target.point, point) <= Math.min(22, heightM / 3000)
+      greatCircleKm(target.point, point) <=
+        Math.min(22, Math.max(0.7, heightM / 3000))
     );
   }
 
@@ -2555,6 +2557,7 @@ export function createSmartLayersController({
         signal: controller.signal,
         tier: readProfile() === 'constrained' ? 'low' : quality.tier(),
       });
+      if (showing && approach) approach.shown = true;
     } catch {
       // A failed prediction never blocks the normal admission path.
     } finally {
@@ -2566,11 +2569,13 @@ export function createSmartLayersController({
     const mod = transitModule();
     const preview = typeof mod.presentActivity === 'function' && manager.viewer;
     const now = timers.now();
+    if (approach?.shown && mod.presentingActivity?.() === false)
+      cancelActivity();
     if (approach) {
       approach.low = Math.min(height, approach.low);
       // Sample the centre ray at most every 120 ms during a dive.
       if (
-        height >= 18_000 &&
+        height > 0 &&
         height <= approach.low * 1.12 &&
         moving &&
         now - approach.checkedAt < 120
@@ -2578,6 +2583,8 @@ export function createSmartLayersController({
         return;
       if (sameApproach(approach, currentFocus(), height)) {
         approach.checkedAt = now;
+        if (moving && !autoActiveIds.has('transit'))
+          mod.refineActivity?.(height, currentFocus);
         return;
       }
       cancelActivity();
@@ -2646,7 +2653,7 @@ export function createSmartLayersController({
         !overview &&
         (readProfile() === 'constrained' || camera?.flying)) ||
       bandFor(projected) < entry ||
-      phase !== 'active' ||
+      (phase !== 'active' && !(overview && phase === 'starting')) ||
       isClearAllActive() ||
       isPaused() ||
       sessionLockedOn.has('transit') ||
@@ -3033,7 +3040,7 @@ export function createSmartLayersController({
     if (
       destroyed ||
       !smartEnabled ||
-      phase !== 'active' ||
+      (phase !== 'active' && phase !== 'starting') ||
       isPaused() ||
       isClearAllActive() ||
       !autoActiveIds.has(id) ||
@@ -3275,7 +3282,7 @@ export function createSmartLayersController({
     const strictSwitch =
       switched &&
       host?.exactReplay &&
-      phase === 'active' &&
+      (phase === 'active' || phase === 'starting') &&
       !isPaused() &&
       !isClearAllActive();
     if (strictSwitch && next === 'replay') {

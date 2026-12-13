@@ -129,7 +129,9 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
     source,
     services: {
       ground: {
-        cachedGroundFloor: () => null,
+        cachedGroundFloor: () => calls.floor ?? null,
+        GROUND_FLOOR_LIFT_M: 1,
+        neighborFloorM: () => null,
         coarseFloorCoord: (lat, lon) => ({ lat, lon }),
         lowestWarmGroundFloor: () => null,
         warmGroundFloor() {},
@@ -175,6 +177,7 @@ function setup(t, { source, init = true, at = SYDNEY, altitude = 4_000 } = {}) {
       credits: {
         registerDynamicCredit(_, credit) {
           (calls.credits ??= []).push(credit.key);
+          return calls.allowCredit !== false;
         },
         transitFeedCredit: (feed) => ({
           key: `transit-${feed.id}`,
@@ -1296,13 +1299,21 @@ test('painted activity claims a clean tap in screen space and respects a card or
   assert.equal(app.flights.length, 1);
 });
 
-test('a continuous descent can show one authorized count before the manager starts transit and keeps it on admission', async (t) => {
+async function descent(
+  t,
+  { detail, tier = 'low', profile = 'constrained' } = {},
+) {
   const { LayerLifecycle } = await import('../../data/lifecycle.js');
   const { createSmartLayersController } =
     await import('../../smartLayers/controller.js');
   t.mock.timers.enable({
     apis: ['Date', 'setTimeout', 'setInterval'],
     now: Date.now(),
+  });
+  let ctrl, manager;
+  t.after(async () => {
+    ctrl?.destroy();
+    await manager?.destroyLayer('transit');
   });
   const at = { ...CITY, height: 12_000_000 };
   const reads = [],
@@ -1314,16 +1325,22 @@ test('a continuous descent can show one authorized count before the manager star
       requestActivity(area, { signal }) {
         reads.push({ area, signal });
         return new Promise((resolve) =>
-          setTimeout(() => resolve(answer()), 340),
+          setTimeout(() => {
+            const value = answer();
+            if (area.radiusNm === 2) value.cells.pop();
+            resolve(value);
+          }, 340),
         );
       },
       requestSnapshot(feed) {
         snapshots.push(feed);
-        return Promise.resolve(emptySnapshot(feed));
+        return detail && feed === 'mbta'
+          ? detail.promise
+          : Promise.resolve(emptySnapshot(feed));
       },
     }),
   });
-  const manager = new LayerLifecycle(app.viewer);
+  manager = new LayerLifecycle(app.viewer);
   manager.register(app.layer);
   const events = new Map();
   const camera = {
@@ -1335,22 +1352,24 @@ test('a continuous descent can show one authorized count before the manager star
       return () => events.delete(name);
     },
   };
-  const ctrl = createSmartLayersController({
+  ctrl = createSmartLayersController({
     manager,
     camera,
-    displayQuality: { preset: 'low', resolved: 'low' },
-    profile: () => 'constrained',
+    displayQuality: { preset: tier, resolved: tier },
+    profile: () => profile,
     storage: null,
     reducedMotion: true,
-  });
-  t.after(async () => {
-    ctrl.destroy();
-    await manager.destroyLayer('transit');
   });
   const advance = async (ms) => {
     t.mock.timers.tick(ms);
     await flush(1);
   };
+  return { app, manager, camera, events, at, reads, snapshots, advance, ctrl };
+}
+
+test('a continuous descent can show one authorized count before the manager starts transit and keeps it on admission', async (t) => {
+  const { app, manager, camera, events, at, reads, snapshots, advance } =
+    await descent(t);
   await advance(2400);
   assert.equal(reads.length, 0);
   camera.flying = true;
@@ -1445,4 +1464,248 @@ test('revoking a prepared area drops temporary paint, attribution work and hit t
   assert.deepEqual(app.calls.credits, ['transit-mbta']);
   assert.equal(app.state()._viewer, null);
   assert.equal(app.state()._activeFeeds.size, 0);
+});
+
+test('a cold uninterrupted approach refines the area twice and waits for a visible replacement', async (t) => {
+  const detail = deferred();
+  const { app, manager, camera, events, at, reads, snapshots, advance, ctrl } =
+    await descent(t, { detail });
+  app.calls.floor = 12;
+  await advance(200);
+  camera.flying = true;
+  events.get('moveStart')();
+  let paint;
+  const m = new Float64Array(16);
+  m[15] = 1;
+  const labels = [];
+  const ctx = new Proxy(
+    {
+      fillText(label) {
+        labels.push(label);
+      },
+    },
+    { get: (o, k) => o[k] ?? (() => {}) },
+  );
+  function expectCount() {
+    labels.length = 0;
+    assert.equal(app.calls.painter, paint);
+    assert.ok(app.calls.active);
+    paint({
+      ctx,
+      width: 1000,
+      height: 600,
+      viewProjectionMatrix: m,
+      cameraHeight: at.height,
+    });
+    assert.ok(
+      labels.length > 0,
+      'one measured group remains visible at ' + at.height,
+    );
+  }
+  for (let i = 1; i <= 360; i++) {
+    at.height = 12_000_000 * (1 / 6000) ** (i / 360);
+    events.get('changed')();
+    await advance(17);
+    if (!paint && app.calls.active) paint = app.calls.painter;
+    if (at.height <= 800_000)
+      assert.ok(paint, 'already visible at regional arrival');
+    if (paint) expectCount();
+  }
+  assert.deepEqual(
+    reads.map(({ area }) => area.radiusNm),
+    [120, 12, 2],
+  );
+  assert.ok(reads.every(({ signal }) => !signal.aborted));
+  assert.equal(snapshots.length, 0);
+  assert.equal(manager.layers.get('transit').initialized, false);
+  assert.ok(app.layer.presentingActivity());
+  camera.flying = false;
+  events.get('moveEnd')();
+  for (let i = 0; i < 20; i++) {
+    await advance(100);
+    expectCount();
+  }
+  assert.equal(snapshots.filter((id) => id === 'mbta').length, 1);
+  assert.equal(app.layer.presentingActivity(), false);
+  assert.equal(app.layer.activityCoverage().overview, false);
+  assert.ok(app.layer.activityCoverage().detailFeedIds.has('mbta'));
+  const now = Date.now();
+  detail.resolve(
+    Response.json({
+      feedId: 'mbta',
+      name: 'Local',
+      fetchedAt: now,
+      feedTimestamp: null,
+      version: '2.0',
+      entityCount: 1,
+      truncated: false,
+      count: 1,
+      vehicles: [
+        {
+          id: '42',
+          ...CITY,
+          timestamp: Math.floor(now / 1000),
+          timestampSource: 'vehicle',
+          routeId: '1',
+        },
+      ],
+    }),
+  );
+  await flush();
+  assert.equal(app.state()._vehicles.size, 1);
+  expectCount();
+  await advance(300);
+  assert.ok([...app.state()._visible].some((entry) => entry.marker.show));
+  assert.equal(app.calls.active, false);
+  assert.ok(manager.isEnabled('transit'));
+  assert.equal(reads.length, 3);
+  app.input.tap({ x: 500, y: 300 });
+  assert.equal(
+    app.flights.length,
+    0,
+    'the retired count cannot capture another tap',
+  );
+  const previous = snapshots.length;
+  ctrl.destroy();
+  await flush();
+  assert.equal(
+    snapshots.length,
+    previous,
+    'releasing Auto cannot start a full fleet poll',
+  );
+  assert.equal(app.state()._volumeCap.maxVehicles, 2500);
+  await manager.setEnabled('transit', false);
+  assert.equal(app.state()._volumeCap, null);
+});
+
+test('a real overview in the transition band stays compact on adoption and expires once on an empty detail handoff', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: Date.now(),
+  });
+  const at = { ...CITY, height: 105_000 };
+  const app = setup(t, { at, init: false, source: activitySource() });
+  const owner = new AbortController();
+  const warmed = await app.layer.prepareActivity({
+    point: CITY,
+    heightM: at.height,
+    signal: owner.signal,
+  });
+  assert.ok(
+    app.layer.presentActivity(warmed, {
+      viewer: app.viewer,
+      signal: owner.signal,
+    }),
+  );
+  at.height = 82_000;
+  app.layer.init(app.viewer);
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  owner.abort();
+  await flush();
+  assert.ok(app.layer.activityCoverage().overview);
+  assert.equal(app.layer.getStats().count, 25);
+  assert.equal(app.state()._activeFeeds.size, 0);
+  at.height = 48_000;
+  app.parts().viewport.runProximityCheck();
+  await flush();
+  assert.ok(app.layer.activityCoverage().detailFeedIds.has('mbta'));
+  assert.ok(app.calls.active);
+  t.mock.timers.tick(7_900);
+  app.parts().viewport.runProximityCheck();
+  assert.ok(app.calls.active);
+  t.mock.timers.tick(101);
+  assert.equal(
+    app.calls.active,
+    false,
+    'another camera check cannot renew the deadline',
+  );
+});
+
+test('a refused credit prevents a preview, a count and a successful arrival', async (t) => {
+  const app = setup(t, {
+    at: CITY,
+    altitude: 300_000,
+    source: activitySource(),
+  });
+  app.calls.allowCredit = false;
+  const owner = new AbortController();
+  const warmed = await app.layer.prepareActivity({
+    point: CITY,
+    heightM: 300_000,
+    signal: owner.signal,
+  });
+  assert.equal(
+    app.layer.presentActivity(warmed, {
+      viewer: app.viewer,
+      signal: owner.signal,
+    }),
+    false,
+  );
+  assert.ok(!app.calls.painter);
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(app.layer.getStats().count, 0);
+  assert.ok(app.layer.getStats().error);
+  assert.ok(!app.calls.active);
+  app.calls.allowCredit = true;
+  await app.layer.update();
+  assert.equal(app.layer.getStats().count, 25);
+});
+
+test('a cancelled or diverted approach cannot relabel the next view with a late refinement', async (t) => {
+  for (const reason of ['cancel', 'pan', 'seek', 'empty', 'fail']) {
+    const gate = deferred();
+    let next = CITY;
+    let live = true;
+    let signal;
+    const app = setup(t, {
+      at: CITY,
+      init: false,
+      source: activitySource({
+        activityClock: {
+          isLive: () => live,
+          now: () => Date.now() - 2000,
+          wallNow: Date.now,
+        },
+        requestActivity(area, options) {
+          signal = options.signal;
+          return area.radiusNm === 120
+            ? Promise.resolve(answer())
+            : gate.promise;
+        },
+      }),
+    });
+    const owner = new AbortController();
+    const warmed = await app.layer.prepareActivity({
+      point: CITY,
+      heightM: 300_000,
+      signal: owner.signal,
+    });
+    assert.ok(
+      app.layer.presentActivity(warmed, {
+        viewer: app.viewer,
+        signal: owner.signal,
+      }),
+    );
+    app.layer.refineActivity(39_000, () => next);
+    if (reason === 'cancel') owner.abort();
+    if (reason === 'pan') next = SYDNEY;
+    if (reason === 'seek') live = false;
+    if (reason === 'fail') gate.reject(new Error('timeout'));
+    else
+      gate.resolve(
+        reason === 'empty'
+          ? { atMs: Date.now(), cells: [], feeds: [] }
+          : answer(),
+      );
+    await flush();
+    assert.equal(signal.aborted, reason === 'cancel');
+    assert.deepEqual(app.calls.credits, ['transit-mbta']);
+    if (reason === 'empty') assert.equal(app.calls.active, false);
+    owner.abort();
+    assert.equal(app.calls.painter, null);
+    assert.equal(app.state()._activeFeeds.size, 0);
+  }
 });

@@ -500,7 +500,7 @@ function toSet(value) {
  * @param {boolean} [input.autoBikes] The module offers a single-system availability view.
  * @param {boolean} [input.measuredAir] A keyless, viewport-driven station source is available.
  * @param {boolean} [input.cityFlow] The road source can supply coarse live flow for this view.
- * @param {{heightM: number, bounds?: object, mode?: string}} [input.transitActivity] Present only for a source serving compact transit viewports.
+ * @param {{heightM: number, bounds?: object, mode?: string, overview?: boolean, detailFeedIds?: Set<string>}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed (no layer has a long dwell today).
@@ -591,7 +591,9 @@ export function planSmartLayers({
         return false;
       const overview =
         transitActivity.heightM >=
-        (isOn ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M);
+        ((transitActivity.overview ?? isOn)
+          ? ACTIVITY_EXIT_HEIGHT_M
+          : ACTIVITY_ENTER_HEIGHT_M);
       if ((mode === 'replay' || overview) && !coverageOverrides?.transit) {
         return Boolean(
           transitActivityArea(lookAt, transitActivity.heightM, {
@@ -612,6 +614,7 @@ export function planSmartLayers({
       on: isOn,
       overrides: coverageOverrides,
       transitFeeds,
+      detailFeedIds: transitActivity?.detailFeedIds,
     });
   };
 
