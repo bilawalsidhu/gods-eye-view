@@ -48,8 +48,8 @@ const LIGHT_CHANGES = new Set(['split', 'alpha', 'thumbnail']);
 
 const OVERVIEW_MIN_BOX_KM = 25;
 const MODE_LABELS = [
-  ['image', msg('IMAGE')],
-  ['basemap', msg('VS BASEMAP')],
+  ['image', msg('Image')],
+  ['basemap', msg('Vs basemap')],
   ['ab', msg('A / B')],
 ];
 const START_HERE_TITLES = {
@@ -105,18 +105,26 @@ const KEY_STEPS = {
 };
 
 const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+const satelliteShort = (id) =>
+  ARCHIVE_SATELLITES[id]?.short ?? satelliteName(id);
+// A product's short name on a day card, where it has one.
+const PRODUCT_SHORT = { S2: 'S-2', S30: 'S-2', L30: 'L8/9' }; // i18n-ignore: satellite codes
 /**
  * A day's satellites and detail ("Sentinel-2B · 10 m"); the product's name
- * when they are unknown, and for the daily overview.
+ * when they are unknown, and for the daily overview. `short` gives the day
+ * card's codes ("S-2B · 10 m", "L8/9 · 30 m").
  */
-const sensorLine = (candidate) => {
+const sensorLine = (candidate, { short = false } = {}) => {
   const spec = PRODUCTS[candidate?.product];
   if (!spec) return candidate?.product || '';
   const names =
     candidate.product === 'VIIRS'
       ? []
-      : (candidate.satellites ?? []).map(satelliteName);
-  return `${names.length ? names.join(' + ') : t(spec.name)} · ${displayMetres(spec.resolutionM)}`;
+      : (candidate.satellites ?? []).map(
+          short ? satelliteShort : satelliteName,
+        );
+  const product = (short && PRODUCT_SHORT[candidate.product]) || t(spec.name);
+  return `${names.length ? names.join(' + ') : product} · ${displayMetres(spec.resolutionM)}`;
 };
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
 const longerSideKm = (size) =>
@@ -217,7 +225,7 @@ function dayCount(snapshot) {
 /** The one-line hint under the strip: the next thing to do, per state. */
 function hintText(snapshot) {
   if (snapshot.zoomToFit) return t('Zoom in or draw a smaller box');
-  if (!snapshot.box) return t('Select a box or use the view');
+  if (!snapshot.box) return t('Pick an area: Edit ▸ Runs on');
   if (snapshot.searching) return t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error
@@ -462,11 +470,8 @@ export function createRecentImageryPanel({
     const objectUrl = candidate.thumbnail?.objectUrl || null;
     const shown = status === 'present' && Boolean(objectUrl);
     if (shown) imaged.add(candidate.key);
-    const flag = candidate.preview
-      ? t('PREVIEW')
-      : candidate.pending
-        ? t('LOADING')
-        : '';
+    // A previewed day shows by its outline; START HERE is its only badge.
+    const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
     const chips = ['a', 'b'].map((slotId) => {
@@ -491,11 +496,15 @@ export function createRecentImageryPanel({
       : candidate.preview
         ? t('preview')
         : '';
+    // On the map: only the days the layer actually draws.
+    const onMap =
+      candidate.key === snapshot.shown.a || candidate.key === snapshot.shown.b;
     return {
       key: candidate.key,
       focused,
       pinned: Boolean(candidate.pinned),
       preview: Boolean(candidate.preview),
+      onMap: Boolean(onMap),
       status,
       image: imaged.has(candidate.key)
         ? { src: shown ? objectUrl : '', hidden: !shown }
@@ -510,7 +519,8 @@ export function createRecentImageryPanel({
           : startHereTitle(snapshot.recommended)
         : '',
       date: day,
-      sensor: sensorLine(candidate),
+      sensor: sensorLine(candidate, { short: true }),
+      sensorFull: sensorLine(candidate),
       cloud: cloudText(candidate),
       cloudPct: cloudPercent(candidate),
       cloudFigure: cloudFigure(candidate),

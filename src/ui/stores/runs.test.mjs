@@ -222,7 +222,7 @@ test('New area offers the shapes the workflow can run on, with Draw’s own icon
       ['area', 'pentagon', 'Area'],
       ['free', 'gesture', 'Freehand'],
       ['line', 'timeline', 'Line'],
-      ['pin', 'location_on', 'Pin'],
+      ['pin', 'location_on', 'Point'],
     ],
   );
 });

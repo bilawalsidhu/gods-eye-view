@@ -2,7 +2,13 @@ import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
 import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
-import { formatNumber, t, tn } from '../../i18n/index.js';
+import {
+  formatNumber,
+  getLocale,
+  onLocaleChange,
+  t,
+  tn,
+} from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
   SATELLITE_CLASS_DISPLAY,
@@ -21,6 +27,28 @@ import { modelFor, trackedStation } from './stationModels.js';
 /** satelliteClassText's options, made once rather than per satellite per paint. */
 const ISS_CLASS_TEXT = Object.freeze({ isIss: true });
 const OTHER_CLASS_TEXT = Object.freeze({ isIss: false });
+
+/**
+ * A satellite's detection mark, kept across calls. Its own shape, with its
+ * numbers set in the constructor, so writing them each call stores them in
+ * place rather than allocating them.
+ */
+class DetectionMark {
+  constructor(sourceId, id) {
+    this.sourceId = sourceId;
+    this.id = id;
+    this.type = 'SAT';
+    this.lon = Number.NaN;
+    this.lat = Number.NaN;
+  }
+}
+
+// Counts the times the language or its wording changed: a host replacing a
+// translation in the language shown tells the locale's listeners too.
+let wordingRevision = 0;
+onLocaleChange(() => {
+  wordingRevision++;
+});
 
 export function createControls({ state: layerState, services, parts, source }) {
   const { isExplicitLayerStateOrigin } = services.layerState;
@@ -246,6 +274,54 @@ export function createControls({ state: layerState, services, parts, source }) {
     };
   }
 
+  /** Whether a station model takes a docked companion's mark. */
+  function _stationSuppresses(noradId) {
+    const models = parts.stationModels;
+    if (!Array.isArray(models)) return false;
+    for (let i = 0; i < models.length; i++)
+      if (models[i]._suppressesCompanion?.(noradId)) return true;
+    return false;
+  }
+
+  // Each detection object's class text as last worked out, and what from:
+  // it is worked out again when its class, group or constellation changed
+  // (SATCAT can reclassify a satellite), or the language or its wording did
+  // (`wordingRevision`). Kept as long as the object is.
+  const classTexts = new WeakMap();
+  function _classTextOf(object, noradId, cat) {
+    const satelliteClass = cat?.satelliteClass;
+    const group = cat?.group;
+    const constellation = cat?.constellation;
+    const locale = getLocale();
+    let kept = classTexts.get(object);
+    if (
+      kept &&
+      kept.satelliteClass === satelliteClass &&
+      kept.group === group &&
+      kept.constellation === constellation &&
+      kept.locale === locale &&
+      kept.wording === wordingRevision
+    )
+      return kept.text;
+    const text = satelliteClassText(
+      satelliteClass,
+      group,
+      constellation
+        ? { isIss: noradId === ISS_NORAD, constellation }
+        : noradId === ISS_NORAD
+          ? ISS_CLASS_TEXT
+          : OTHER_CLASS_TEXT,
+    );
+    if (!kept) classTexts.set(object, (kept = {}));
+    kept.satelliteClass = satelliteClass;
+    kept.group = group;
+    kept.constellation = constellation;
+    kept.locale = locale;
+    kept.wording = wordingRevision;
+    kept.text = text;
+    return text;
+  }
+
   const methods = {
     id: 'satellites',
 
@@ -264,8 +340,13 @@ export function createControls({ state: layerState, services, parts, source }) {
       // own object, so a paint allocates nothing here. The result is valid
       // until the next call.
       const result = (layerState._detectionResult ??= []);
-      result.length = 0;
-      if (!parts.rendering._pointsShown()) return result;
+      // Filled in place and its length set after: emptied and pushed again,
+      // an array gives up its storage and grows it anew.
+      let count = 0;
+      if (!parts.rendering._pointsShown()) {
+        result.length = 0;
+        return result;
+      }
       const activeConstellation = layerState._constellationHighlight ?? null;
       // Dense extras are points-only: excluded from the detection overlay.
       // When a GNSS constellation highlight is active, only the tracked craft,
@@ -322,42 +403,20 @@ export function createControls({ state: layerState, services, parts, source }) {
           (!isTracked || stationModel.norad === noradId)
         )
           continue;
-        if (
-          !isTracked &&
-          Array.isArray(parts.stationModels) &&
-          parts.stationModels.some((model) =>
-            model._suppressesCompanion?.(noradId),
-          )
-        )
-          continue;
+        if (!isTracked && _stationSuppresses(noradId)) continue;
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
         let object = layerState._detectionObjects.get(noradId);
         if (!object) {
-          object = {
-            sourceId: noradId,
-            id: cat?.name || `SAT-${noradId}`,
-            type: 'SAT',
-          };
+          object = new DetectionMark(noradId, cat?.name || `SAT-${noradId}`);
           layerState._detectionObjects.set(noradId, object);
         }
         // Human class ("TELECOM · GPS"), not the raw CelesTrak tag
         // ("GPS-OPS"). The detection canvas composites ABOVE the post-FX
         // chain, so this is how class survives NVG/FLIR once the dot colors
         // are collapsed. Read each time: SATCAT can reclassify a satellite.
-        object.klass = satelliteClassText(
-          cat?.satelliteClass,
-          cat?.group,
-          cat?.constellation
-            ? {
-                isIss: noradId === ISS_NORAD,
-                constellation: cat.constellation,
-              }
-            : noradId === ISS_NORAD
-              ? ISS_CLASS_TEXT
-              : OTHER_CLASS_TEXT,
-        );
+        object.klass = _classTextOf(object, noradId, cat);
         object.salience =
           noradId === ISS_NORAD
             ? 3
@@ -382,9 +441,10 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.countryCode = cat?.countryCode || cat?.country || '';
         toLonLatInto(position, object);
         object.skipLabel = isTracked;
-        result.push(object);
-        if (result.length >= maxCount) break;
+        result[count++] = object;
+        if (count >= maxCount) break;
       }
+      result.length = count;
       return result;
     },
 
