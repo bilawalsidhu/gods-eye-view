@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import { WGS84, fromDegrees } from '../../geo/ellipsoid.js';
 import { eastNorthUp } from '../../geo/frames.js';
 import {
   iconCourse,
@@ -293,4 +293,118 @@ test('a kept clock reads the same point as its time passed as a number', () => {
         `${segment?.kind} at ${dt}`,
       );
     }
+});
+
+test("the drawn point is bit for bit the helpers' (lerpFraction, arcSeconds, arcOmega, sinc)", () => {
+  // The helpers as they stood, composed as motionPosition composed them.
+  const DEG = Math.PI / 180;
+  const lerpFraction = (s, t) =>
+    Math.min(1, Math.max(0, (t - s.t0) / Math.max(s.t1 - s.t0, 1)));
+  const arcSeconds = (s, t) =>
+    Math.min(s.maxDtS, Math.max(s.minDtS, (t - s.t0) / 1000));
+  const arcOmega = (s) => {
+    const omega = (s.turnRateDps || 0) * DEG;
+    return Math.abs(omega) < 1e-4 ? 0 : omega;
+  };
+  const sinc = (x) => (Math.abs(x) < 1e-4 ? 1 - (x * x) / 6 : Math.sin(x) / x);
+  const o = WGS84.oneOverRadiiSquared;
+  /** The east, north and up axes at `fix`, as motionPosition works them out. */
+  const axes = (fix) => {
+    if (Math.abs(fix.x - 0) <= 1e-14 && Math.abs(fix.y - 0) <= 1e-14) {
+      const sign = Math.sign(fix.z) || 1;
+      return [0, 1, 0, -sign, 0, 0, 0, 0, sign];
+    }
+    const gx = fix.x * o.x;
+    const gy = fix.y * o.y;
+    const gz = fix.z * o.z;
+    const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+    const ux = gx / gm;
+    const uy = gy / gm;
+    const uz = gz / gm;
+    const ax = -fix.y;
+    const ay = fix.x;
+    const am = Math.sqrt(ax * ax + ay * ay + 0 * 0);
+    const ex = ax / am;
+    const ey = ay / am;
+    const ez = 0 / am;
+    return [
+      ex,
+      ey,
+      ez,
+      uy * ez - uz * ey,
+      uz * ex - ux * ez,
+      ux * ey - uy * ex,
+      ux,
+      uy,
+      uz,
+    ];
+  };
+  const clock = new MotionClock();
+  const into = { x: 0, y: 0, z: 0 };
+  const same = (want, what) => {
+    for (const k of ['x', 'y', 'z'])
+      assert.ok(
+        Object.is(into[k], want[k]),
+        `${what} ${k}: ${into[k]} vs ${want[k]}`,
+      );
+  };
+  const to = fromDegrees(-96.9, 33.1, 9_000);
+  for (const t1 of [T0 - 500, T0, T0 + 1, T0 + 9_000, undefined])
+    for (const dt of [-1_000, -0, 0, 0.5, 4_321.25, 9_000, 20_000, NaN]) {
+      const lerp = { kind: 'lerp', from: FIX, to, t0: T0, t1 };
+      clock.t = T0 + dt;
+      motionPositionAt(lerp, FIX, clock, into);
+      const f = lerpFraction(lerp, T0 + dt);
+      same(
+        {
+          x: FIX.x + (to.x - FIX.x) * f,
+          y: FIX.y + (to.y - FIX.y) * f,
+          z: FIX.z + (to.z - FIX.z) * f,
+        },
+        `lerp ${t1 - T0} ${dt}`,
+      );
+    }
+  // Turn rates either side of the straight threshold (1e-4 rad/s), and
+  // none; times where half the turn is under sinc's 1e-4 too.
+  const edge = 1e-4 / DEG;
+  const rates = [undefined, 0, -0, 1e-6, edge * 0.999, edge * 1.001, -3, 3, 25];
+  const fixes = [
+    FIX,
+    { x: 0, y: 0, z: 6356752 },
+    { x: 1e-14, y: -1e-14, z: -6356752 },
+    { x: 1.0000001e-14, y: 0, z: 6356752 },
+  ];
+  for (const turnRateDps of rates)
+    for (const fix of fixes)
+      for (const dt of [-12_000, 0, 1, 750, 7_500.5, 25_000])
+        for (const fields of [
+          {
+            speedMps: 230,
+            trackDeg: 47,
+            climbMps: -4,
+            minDtS: -10,
+            maxDtS: 20,
+          },
+          { minDtS: 5, maxDtS: 2 },
+        ]) {
+          const arc = { kind: 'arc', fix, t0: T0, turnRateDps, ...fields };
+          clock.t = T0 + dt;
+          motionPositionAt(arc, FIX, clock, into);
+          const s = arcSeconds(arc, T0 + dt);
+          const half = arcOmega(arc) * s * 0.5;
+          const reach = (arc.speedMps || 0) * s * sinc(half);
+          const heading = (arc.trackDeg || 0) * DEG + half;
+          const e = reach * Math.sin(heading);
+          const n = reach * Math.cos(heading);
+          const u = (arc.climbMps || 0) * s;
+          const [ex, ey, ez, nx, ny, nz, ux, uy, uz] = axes(fix);
+          same(
+            {
+              x: fix.x + ex * e + nx * n + ux * u,
+              y: fix.y + ey * e + ny * n + uy * u,
+              z: fix.z + ez * e + nz * n + uz * u,
+            },
+            `arc ${turnRateDps} ${dt}`,
+          );
+        }
 });

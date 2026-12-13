@@ -23,12 +23,7 @@
  *   `fromCourseDeg` for the whole segment.
  */
 import { WGS84, fromDegreesInto } from '../../geo/ellipsoid.js';
-import {
-  EPSILON14,
-  equalsEpsilon,
-  norm180,
-  norm360,
-} from '../../geo/vector.js';
+import { EPSILON14, norm180, norm360 } from '../../geo/vector.js';
 
 export { norm180, norm360 };
 
@@ -39,13 +34,13 @@ export const LERP_STEP_MS = 1;
 
 const DEG = Math.PI / 180;
 
-/** A lerp's elapsed fraction at `t`, 0..1. */
+/** A lerp's elapsed fraction at `t`, 0..1 (as `motionPositionAt` writes it out). */
 function lerpFraction(segment, t) {
   const span = Math.max(segment.t1 - segment.t0, LERP_STEP_MS);
   return Math.min(1, Math.max(0, (t - segment.t0) / span));
 }
 
-/** An arc's elapsed seconds at `t`, clamped to `[minDtS, maxDtS]`. */
+/** An arc's elapsed seconds at `t`, clamped to `[minDtS, maxDtS]` (as `motionPositionAt` writes it out). */
 function arcSeconds(segment, t) {
   return Math.min(
     segment.maxDtS,
@@ -53,14 +48,10 @@ function arcSeconds(segment, t) {
   );
 }
 
-/** An arc's turn rate, rad/s: 0 under the straight threshold. */
+/** An arc's turn rate, rad/s: 0 under the straight threshold (as `motionPositionAt` writes it out). */
 function arcOmega(segment) {
   const omega = (segment.turnRateDps || 0) * DEG;
   return Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S ? 0 : omega;
-}
-
-function sinc(x) {
-  return Math.abs(x) < 1e-4 ? 1 - (x * x) / 6 : Math.sin(x) / x;
 }
 
 /**
@@ -110,8 +101,16 @@ export function motionPositionAt(segment, pos, clock, result) {
   const t = clock.t;
   const out = result || { x: 0, y: 0, z: 0 };
   switch (segment?.kind) {
+    // The helpers' maths (lerpFraction, arcSeconds, arcOmega, sinc,
+    // equalsEpsilon) is written out here, in their order of operations: a
+    // number passed to or returned from a call the optimizer does not inline
+    // is boxed into a new heap number, and this is read per icon per frame.
+    // A change to the helpers (which the course functions use) is made here
+    // too.
     case 'lerp': {
-      const f = lerpFraction(segment, t);
+      const t0 = segment.t0;
+      const span = Math.max(segment.t1 - t0, LERP_STEP_MS);
+      const f = Math.min(1, Math.max(0, (t - t0) / span));
       const { from, to } = segment;
       out.x = from.x + (to.x - from.x) * f;
       out.y = from.y + (to.y - from.y) * f;
@@ -119,11 +118,18 @@ export function motionPositionAt(segment, pos, clock, result) {
       return out;
     }
     case 'arc': {
-      const dt = arcSeconds(segment, t);
+      const dt = Math.min(
+        segment.maxDtS,
+        Math.max(segment.minDtS, (t - segment.t0) / 1000),
+      );
+      let omega = (segment.turnRateDps || 0) * DEG;
+      if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
       // cos a − cos(a+b) = 2 sin(b/2) sin(a+b/2): the same path straight or
       // turning, with no cancellation.
-      const half = arcOmega(segment) * dt * 0.5;
-      const reach = (segment.speedMps || 0) * dt * sinc(half);
+      const half = omega * dt * 0.5;
+      const sincHalf =
+        Math.abs(half) < 1e-4 ? 1 - (half * half) / 6 : Math.sin(half) / half;
+      const reach = (segment.speedMps || 0) * dt * sincHalf;
       const heading = (segment.trackDeg || 0) * DEG + half;
       const e = reach * Math.sin(heading);
       const n = reach * Math.cos(heading);
@@ -133,7 +139,7 @@ export function motionPositionAt(segment, pos, clock, result) {
       const fy = fix.y;
       const fz = fix.z;
       let ex, ey, ez, nx, ny, nz, ux, uy, uz;
-      if (equalsEpsilon(fx, 0, EPSILON14) && equalsEpsilon(fy, 0, EPSILON14)) {
+      if (Math.abs(fx - 0) <= EPSILON14 && Math.abs(fy - 0) <= EPSILON14) {
         // At a pole: east is +y, north points away from the pole.
         const sign = Math.sign(fz) || 1;
         ex = 0;
