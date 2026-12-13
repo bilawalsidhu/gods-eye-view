@@ -30,6 +30,7 @@ import {
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
+import { IconSizer } from '../../data/iconTrueSize.js';
 
 /**
  * A vessel's detection object, kept across passes. Made with every field a
@@ -175,6 +176,8 @@ export function createQueries({
 
   /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
   const view = { pose: null, viewportHeight: 0 };
+  // Sizes each vessel's bracket against the camera a pass reads once.
+  const sizer = new IconSizer();
 
   function readCameraPosition() {
     if (!state.viewer) return null;
@@ -259,16 +262,18 @@ export function createQueries({
       );
       detectionObjects.set(record, object);
     }
-    const eyePos = camPos === undefined ? readCameraPosition() : camPos;
-    const rangeM = eyePos ? distance(eyePos, position) : NaN;
+    // A lone lookup reads the camera itself; a pass has set the sizer.
+    if (camPos === undefined) {
+      const eye = readCameraPosition();
+      sizer.view(view.pose, eye, view.viewportHeight);
+    }
     object.position = position;
     components.rendering.sizeDetectionBracket(
       object,
       record,
-      rangeM,
       position,
       view.pose,
-      view.viewportHeight,
+      sizer,
     );
     object.skipLabel = record === state.selectedRecord;
     object.shipType = record.type;
@@ -1156,6 +1161,7 @@ export function createQueries({
       const start = seed % stride;
 
       const camPos = readCameraPosition();
+      sizer.view(view.pose, camPos, view.viewportHeight);
       const selected = state.selectedRecord;
       const selectedObject = selected
         ? detectableObject(selected, camPos)
