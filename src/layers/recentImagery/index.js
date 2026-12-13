@@ -2142,7 +2142,7 @@ export function createRecentImageryLayer({
       return read.length ? `${utcDay(now())} ${read.join('+')}` : null;
     },
 
-    /** A 10 km box centred on a point. */
+    /** A 15 km box centred on a point. */
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);
       return box ? chooseBox(box) : refuseBox('That point cannot anchor a box');

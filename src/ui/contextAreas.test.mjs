@@ -178,14 +178,26 @@ test('the Areas tab shows while there are areas, or while Draw is on', async (t)
   f.store.start({ workflowId: 'live_cameras', scope: view });
   await settle();
   const runsOnly = ['context-tab-inspect', 'context-tab-runs'];
-  const withAreas = ['context-tab-inspect', 'context-tab-areas', 'context-tab-runs'];
+  const withAreas = [
+    'context-tab-inspect',
+    'context-tab-areas',
+    'context-tab-runs',
+  ];
   assert.deepEqual(f.tabs(), runsOnly);
   publishDraw(f, []);
   await settle();
-  assert.deepEqual(f.tabs(), runsOnly, 'Draw there but off, nothing drawn: no tab');
+  assert.deepEqual(
+    f.tabs(),
+    runsOnly,
+    'Draw there but off, nothing drawn: no tab',
+  );
   f.display.publishDraw({ active: true, marks: [] });
   await settle();
-  assert.deepEqual(f.tabs(), withAreas, 'Draw on: the tab is there for the new shape');
+  assert.deepEqual(
+    f.tabs(),
+    withAreas,
+    'Draw on: the tab is there for the new shape',
+  );
   f.display.publishDraw({ active: false, marks: [mark('anno-1')] });
   await settle();
   assert.deepEqual(f.tabs(), withAreas, 'a shape keeps it');
@@ -198,6 +210,27 @@ test('the Areas tab shows while there are areas, or while Draw is on', async (t)
   publishImport(f, []);
   await settle();
   assert.deepEqual(f.tabs(), runsOnly);
+});
+
+test('a file with nothing to list (a ground overlay only) keeps the tab, so it can be hidden or removed', async (t) => {
+  const f = fixture(t);
+  f.display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      {
+        id: 'import-1',
+        name: 'overlay.kmz',
+        color: '#39d0ff',
+        visible: true,
+        count: 0,
+        features: [],
+      },
+    ],
+  });
+  await settle();
+  assert.ok(f.tabs().includes('context-tab-areas'));
+  assert.equal(f.$('#context-tab-areas').textContent.trim(), 'Areas');
 });
 
 test('its label carries the count', async (t) => {
