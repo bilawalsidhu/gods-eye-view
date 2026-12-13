@@ -63,7 +63,8 @@ function arcOmega(segment) {
 export class MotionClock {
   constructor(t = 0) {
     /**
-     * Epoch ms on the set's motion clock: always a number (NaN for none).
+     * Epoch ms on the set's motion clock: always a number (0 when made
+     * with none, NaN for a time that is not one).
      * One other value written here makes every clock hold its time boxed.
      */
     this.t = +t;
