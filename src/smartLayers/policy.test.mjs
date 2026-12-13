@@ -198,7 +198,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
   }
   assert.ok(owned.size <= 10);
 
-  // Direct G6 arrival admits CCTV, traffic, transit, rail, and fire-perimeters (never bikeshare).
+  // Direct G6 arrival admits CCTV, traffic, transit, rail, and fire-perimeters without a station provider.
   const directG6 = planSmartLayers({
     band: 6,
     profile: 'desktop',
@@ -976,7 +976,7 @@ function walkBands(bands, { profile = 'desktop', lookAt = BOSTON } = {}) {
   return steps;
 }
 
-test('a full desktop descent loads 276.4 MB of the 300 MB budget and never passes ten layers', () => {
+test('a default desktop descent uses 276.4 MB of the planning budget and never passes ten layers', () => {
   const steps = walkBands([0, 1, 2, 3, 4, 5, 6]);
   const expectedSpentMb = [136.7, 156.8, 167.2, 175.2, 225.9, 265.9, 276.4];
   const expectedCounts = [6, 9, 10, 10, 9, 9, 10];
@@ -1003,9 +1003,9 @@ test('a full desktop descent loads 276.4 MB of the 300 MB budget and never passe
     (sum, id) => sum + LAYER_POLICY[id].costMb,
     0,
   );
-  assert.equal(Math.round(everyLayerMb * 10) / 10, 276.4);
+  assert.equal(Math.round(everyLayerMb * 10) / 10, 286.4);
   assert.ok(everyLayerMb <= SESSION_BUDGET_MB.desktop);
-  assert.equal(ALL_IDS.length, 15);
+  assert.equal(ALL_IDS.length, 17);
 });
 
 test('Cameras start at City, are kept through Metro and retire at Regional', () => {
@@ -1149,8 +1149,6 @@ test('ALPR cameras and the other manual layers are in no band', () => {
     'telegeography-submarine-cables',
     'military-installations',
     'local-dams',
-    'air-quality',
-    'bikeshare',
     'gnss-integrity',
     'rocket-launches',
     'wind',

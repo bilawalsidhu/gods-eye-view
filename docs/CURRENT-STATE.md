@@ -75,6 +75,24 @@ City, up to 50.4 km on ascent. A settled view requests at most four
 tiles after authorization, or two on a constrained device. The overview
 uses one line set without terrain work or animated vehicles. Manual
 activation keeps its original range.
+
+With Display quality configured, Bike Share can join at City or District
+in supported areas. It shows availability from the nearest system within
+60 km, with 15 km of exit slack. It draws up to 256 stations, keeps the
+selected station and never draws the worldwide coverage markers. Air
+Quality can join at Regional, Metro or City, and stay on at District
+when a single keyless source provides measured stations for the current
+view. It draws up to 120 groups with a label only for a selected station.
+Automatic station requests skip whole-globe views. Responses have a
+4 MiB limit and stations are grounded only below 60 km. Low quality
+and constrained devices use at most 96 bike stations and 48 air groups.
+Pinning either layer restores its manual controls and density.
+
+A host with `exactReplay` releases live-only automatic layers on a
+settled seek, including seeks within the last minute. Other hosts keep
+the live-edge allowance. Recorded air readings are hourly and are shown
+only for the hour answered by the source.
+
 Rain radar and Lightning density fade with camera height only where Smart
 Layers merely keeps them (`radarAltitudeOpacityFactor`,
 `lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from

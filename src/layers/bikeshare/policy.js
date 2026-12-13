@@ -50,6 +50,23 @@ export const CAMERA_CHANGED_THRESHOLD = 0.05;
 
 export const CITY_RANGE_BASE_KM = 100;
 
+// --- Automatic (Smart Layers) selection & capping ---
+/** Max enter radius (km) per city in auto mode: min(city.loadRadiusKm, this). */
+
+export const AUTO_CITY_MAX_RADIUS_KM = 60;
+
+/** Exit slack (km) added to the active auto city so edge panning never flaps. */
+
+export const AUTO_CITY_EXIT_SLACK_KM = 15;
+
+/** Minimum distance advantage (km) a challenger must hold before replacing the active auto city. */
+
+export const AUTO_CITY_SWITCH_HYSTERESIS_KM = 5;
+
+/** Default automatic cap on drawn and retained stations (desktop). */
+
+export const AUTO_MAX_STATIONS = 256;
+
 /** Polling interval (ms) for refreshing station status data. */
 
 export const STATUS_POLL_MS = 60000;
@@ -62,6 +79,14 @@ export const POINT_SIZE_MIN = 4;
 /** Maximum rendered point size in pixels. */
 
 export const POINT_SIZE_MAX = 12;
+
+/** Compact minimum point size in pixels for automatic presentation. */
+
+export const AUTO_POINT_SIZE_MIN = 3.5;
+
+/** Compact maximum point size in pixels for automatic presentation. */
+
+export const AUTO_POINT_SIZE_MAX = 7.5;
 
 /** Fallback station capacity when real data is unavailable. */
 
@@ -112,6 +137,14 @@ export const COLOR_MUTED = hex('#687581', 0.48);
 
 export const COLOR_OUTLINE = Object.freeze([0, 0, 0, 0.25]);
 
+/** Stronger dark rim in automatic mode so compact dots stay legible on light and dark maps. */
+
+export const AUTO_COLOR_OUTLINE = Object.freeze([0.04, 0.06, 0.09, 0.78]);
+
+/** Outline width in pixels for automatic station points. */
+
+export const AUTO_OUTLINE_WIDTH = 1.25;
+
 // --- Selected-station highlight ---
 
 /** The selected station's dot: cyan, outlined black, drawn over everything. */
@@ -141,6 +174,25 @@ export const POINT_FADE_BY_DISTANCE = Object.freeze({
   near: 200,
   nearValue: 1.0,
   far: 50000,
+  farValue: 0.0,
+});
+
+/** Automatic station dots stay compact up close and crisp through City band (35–45 km). */
+
+export const AUTO_POINT_SCALE_BY_DISTANCE = Object.freeze({
+  near: 300,
+  nearValue: 1.2,
+  far: 60000,
+  farValue: 0.72,
+});
+
+// Keep dots legible through City and the 48 km entry gate. The point
+// shader raises normalized squared distance to 0.2, so even the first
+// few kilometres of a fade would lose most of the station's opacity.
+export const AUTO_POINT_FADE_BY_DISTANCE = Object.freeze({
+  near: ACTIVATION_ENTER_ALTITUDE_M,
+  nearValue: 0.92,
+  far: 75000,
   farValue: 0.0,
 });
 

@@ -409,7 +409,13 @@ export function createSmartLayersController({
   };
 
   let band = null;
-  let timeMode = timeModeOf(clock);
+  // With a recorded timeline even a brief pause just behind now must
+  // release live-only layers. Other hosts retain the live-edge allowance.
+  const readTimeMode = () =>
+    host?.exactReplay && clock?.isLive?.() === false
+      ? 'replay'
+      : timeModeOf(clock);
+  let timeMode = readTimeMode();
   let phase = 'starting';
   let lastTransition = null;
   let transitionSeq = 0;
@@ -725,9 +731,13 @@ export function createSmartLayersController({
   // here: a module built after its layer was adopted (a renderer switch hands
   // the ownership over in `host.session`) has not heard it yet.
   const autoManagedNotified = new Set();
+  let syncedTier;
+  let syncedProfile;
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const activeProfile = readProfile();
+    syncedTier = quality.tier();
+    syncedProfile = activeProfile;
     // A layer Smart Layers is switching on, or probing, is told before its
     // enable runs: what it draws on arrival must already be the automatic
     // presentation, not the one a person's own toggle gets.
@@ -761,7 +771,14 @@ export function createSmartLayersController({
       }
       if (typeof mod?.setVolumeCap === 'function') {
         try {
-          mod.setVolumeCap(next ? mobileVolumeCapFor(id, activeProfile) : null);
+          const lowLocal =
+            (id === 'air-quality' || id === 'bikeshare' || id === 'transit') &&
+            syncedTier === 'low';
+          mod.setVolumeCap(
+            next
+              ? mobileVolumeCapFor(id, lowLocal ? 'constrained' : activeProfile)
+              : null,
+          );
         } catch {
           // Isolate volume-cap hooks so Smart Layers never stalls.
         }
@@ -2444,7 +2461,7 @@ export function createSmartLayersController({
       isPaused() ||
       isClearAllActive() ||
       camera?.flying ||
-      timeModeOf(clock) !== 'live' ||
+      readTimeMode() !== 'live' ||
       (activityMode() ?? 'live') !== 'live' ||
       sessionLockedOn.has('transit') ||
       sessionLockedOff.has('transit') ||
@@ -2514,7 +2531,7 @@ export function createSmartLayersController({
     previousHeight = height;
     previousAt = now;
     const entry = overview ? 2 : tier === 'low' ? 4 : 3;
-    const mode = activityMode() ?? timeModeOf(clock);
+    const mode = activityMode() ?? readTimeMode();
     const mayDiscover =
       mode === 'live' ||
       (mode === 'replay' && overview && host?.timeCapable?.('transit'));
@@ -2573,7 +2590,7 @@ export function createSmartLayersController({
           settleTimer != null ||
           isPaused() ||
           band < entry ||
-          (activityMode() ?? timeModeOf(clock)) !== mode ||
+          (activityMode() ?? readTimeMode()) !== mode ||
           autoActiveIds.has('transit')
         )
           return;
@@ -2625,6 +2642,11 @@ export function createSmartLayersController({
       tier: quality.tier(),
       transitFeeds,
       transitActivity: activityView(),
+      autoBikes:
+        typeof manager?.layers?.get?.('bikeshare')?.module?.setAutoManaged ===
+        'function',
+      measuredAir:
+        manager?.layers?.get?.('air-quality')?.module?.canAutoManage === true,
       cityFlow:
         nextBandValue === 5 &&
         manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() === true,
@@ -2676,7 +2698,7 @@ export function createSmartLayersController({
       prevBand == null ? bandFor(heightM) : nextBand(prevBand, heightM);
     if (nextBandValue == null) return;
 
-    const liveClockMode = timeModeOf(clock);
+    const liveClockMode = readTimeMode();
     const isInitialBaseline =
       phase === 'starting' || (phase === 'dormant' && !dormantBaselineReady);
     let promotedTimeTrigger = false;
@@ -2771,6 +2793,10 @@ export function createSmartLayersController({
     timeMode = currentTimeMode;
     plannedActivityMode = activityMode();
     reconcile();
+    // A quality change need not change ownership. Refresh existing limits
+    // on the settled view even when no layer joins or leaves.
+    if (syncedTier !== quality.tier() || syncedProfile !== readProfile())
+      syncAutoManagedModules();
 
     prepareTransit(heightM, false);
     const lookAt = currentFocus();
@@ -3123,7 +3149,7 @@ export function createSmartLayersController({
     if (destroyed || !smartEnabled) return;
     suppressNextResumeEval = false;
     syncPause();
-    const next = timeModeOf(clock);
+    const next = readTimeMode();
     const nextActivity = activityMode();
     if ((nextActivity ?? next) !== 'live') cancelActivity();
     if (nextActivity === 'unavailable' || (next === 'replay' && !nextActivity))
@@ -3179,7 +3205,7 @@ export function createSmartLayersController({
       pendingTimeMode = null;
       if (destroyed || !smartEnabled || isPaused() || isClearAllActive())
         return;
-      if (timeModeOf(clock) !== target) return;
+      if (readTimeMode() !== target) return;
       // If the camera is moving or still settling, defer until settle fires so
       // layers never change mid-zoom.
       if (cameraMoving || settleTimer != null) {
@@ -3393,7 +3419,7 @@ export function createSmartLayersController({
         clearSettleTimers();
         if (timeSettleTimer != null || pendingSettledTimeMode != null) {
           clearTimeTimer();
-          timeMode = timeModeOf(clock);
+          timeMode = readTimeMode();
         }
         if (cameraMoving || camera?.flying === true) {
           suppressCurrentMotionEnd = true;
@@ -3484,7 +3510,7 @@ export function createSmartLayersController({
               clearSettleTimers();
               if (timeSettleTimer != null || pendingSettledTimeMode != null) {
                 clearTimeTimer();
-                timeMode = timeModeOf(clock);
+                timeMode = readTimeMode();
               }
               invalidateProbe();
               abortActiveApply();
@@ -3577,7 +3603,7 @@ export function createSmartLayersController({
             cancelIdleRetries();
             clearSettleTimers();
             clearTimeTimer();
-            timeMode = timeModeOf(clock);
+            timeMode = readTimeMode();
             invalidateProbe();
             abortActiveApply();
             if (isPaused()) suppressNextResumeEval = true;

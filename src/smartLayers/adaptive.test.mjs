@@ -98,3 +98,114 @@ test('country admission is conditional on compact coverage and honors every tier
     }
   }
 });
+
+test('station layers require compact sources and a tier, respect live coverage and release reservations', () => {
+  const lookAt = { lat: 42.36, lon: -71.06 };
+  const registeredIds = ['air-quality', 'bikeshare'];
+  const config = {
+    registeredIds,
+    lookAt,
+    band: 5,
+    tier: 'high',
+    autoBikes: true,
+    measuredAir: true,
+  };
+  const plan = (changes = {}) => planSmartLayers({ ...config, ...changes });
+  assert.deepEqual(plan().enable, ['bikeshare', 'air-quality']);
+  assert.deepEqual(plan({ autoBikes: false, measuredAir: false }).enable, []);
+  assert.deepEqual(plan({ tier: undefined }).enable, []);
+  assert.deepEqual(plan({ lookAt: null }).enable, []);
+  assert.deepEqual(plan({ lookAt: { lat: 0, lon: -145 } }).enable, []);
+  assert.deepEqual(plan({ coverageOverrides: { 'air-quality': [] } }).enable, [
+    'bikeshare',
+  ]);
+  assert.deepEqual(plan({ eligible: () => false }).enable, []);
+  assert.deepEqual(plan({ band: 2 }).enable, []);
+  assert.deepEqual(plan({ band: 3 }).enable, ['air-quality']);
+  assert.deepEqual(plan({ band: 4 }).enable, ['air-quality']);
+  assert.deepEqual(plan({ band: 6 }).enable, ['bikeshare']);
+  const owned = {
+    enabledIds: registeredIds,
+    autoActiveIds: registeredIds,
+    hydratedIds: registeredIds,
+  };
+  assert.deepEqual(plan({ ...owned, band: 6 }).retire, []);
+  assert.deepEqual(plan({ ...owned, band: 4 }).retire, ['bikeshare']);
+  assert.deepEqual(plan({ ...owned, band: 2 }).retire.sort(), registeredIds);
+  assert.deepEqual(
+    plan({ ...owned, autoBikes: false, measuredAir: false }).retire.sort(),
+    registeredIds,
+  );
+  assert.deepEqual(
+    plan({ ...owned, band: 2, selectionLayerId: 'bikeshare' }).retire,
+    ['air-quality'],
+  );
+  assert.deepEqual(plan({ sessionLockedOff: registeredIds }).enable, []);
+  assert.deepEqual(plan({ sessionLockedOn: registeredIds }).enable, []);
+  assert.deepEqual(plan({ timeMode: 'replay' }).enable, []);
+  assert.deepEqual(
+    plan({ timeMode: 'replay', timeCapable: (id) => id === 'air-quality' })
+      .enable,
+    ['air-quality'],
+  );
+});
+
+test('full local coverage across quality levels never spends a phone or desktop slot twice', () => {
+  const lookAt = { lat: 42.36, lon: -71.06 };
+  for (const tier of ['low', 'balanced', 'high', 'ultra']) {
+    for (const profile of ['desktop', 'constrained']) {
+      const options = {
+        tier,
+        profile,
+        lookAt,
+        cityFlow: true,
+        autoBikes: true,
+        measuredAir: true,
+        camerasNear: true,
+      };
+      const ceiling = layerLimits(profile, tier).maxAuto;
+      const active = new Set();
+      const hydrated = new Set();
+      for (const band of [0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0]) {
+        const heightM = [
+          12_000_000, 4_000_000, 1_200_000, 280_000, 75_000, 24_000, 2200,
+        ][band];
+        const result = planSmartLayers({
+          ...options,
+          band,
+          transitActivity: { heightM, mode: 'live' },
+          autoActiveIds: active,
+          enabledIds: active,
+          hydratedIds: hydrated,
+        });
+        for (const id of result.retire) {
+          active.delete(id);
+          if (profile === 'constrained') hydrated.delete(id);
+        }
+        for (const id of result.enable) {
+          assert.ok(!active.has(id));
+          active.add(id);
+          hydrated.add(id);
+        }
+        const trace = JSON.stringify({
+          tier,
+          profile,
+          band,
+          enabled: [...active],
+        });
+        assert.ok(active.size <= ceiling, trace);
+        assert.equal(active.has('transit'), band >= 2, trace);
+        assert.equal(active.has('traffic'), band >= 5, trace);
+        if (band === 5 && tier === 'high')
+          assert.ok(active.has('bikeshare'), trace);
+        if (band === 3 && tier !== 'low')
+          assert.ok(active.has('air-quality'), trace);
+        if (profile === 'constrained')
+          assert.ok(
+            !active.has('cctv') && !active.has('local-datacenters'),
+            trace,
+          );
+      }
+    }
+  }
+});

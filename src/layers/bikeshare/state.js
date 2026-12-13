@@ -13,6 +13,17 @@ export function createState() {
     /** Draw set of the selected station's highlight dot, or null. */
     _selectedSet: null,
     _enabled: false,
+    /** Whether Smart Layers currently owns the layer (lightweight automatic mode). */
+    _autoManaged: false,
+    /**
+     * Set when Smart Layers releases automatic ownership without promotion
+     * (e.g. during retirement dissolve) so subsequent cap clears, timers, or
+     * polls do not flash manual presentation or start new requests until
+     * explicitly promoted, re-adopted, or re-enabled.
+     */
+    _unpromotedRelease: false,
+    /** @type {{ maxStations?: number }|null} Optional controller volume cap override. */
+    _volumeCap: null,
     _cameraDebounceTimer: null,
     /** @type {(() => void)|null} */
     _cameraChangedOff: null,
@@ -52,4 +63,9 @@ export function createState() {
     _failedCityIds: new Set(),
     _limitWarned: false,
   };
+}
+
+/** Whether the layer is currently in automatic mode (including unpromoted retirement). */
+export function isAutoSession(layerState) {
+  return Boolean(layerState._autoManaged || layerState._unpromotedRelease);
 }

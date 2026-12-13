@@ -44,7 +44,7 @@ export function createAirQualitySnapshotSource({
     });
   const failure = (code) =>
     Object.assign(new Error(msg('Air quality provider unavailable')), { code });
-  async function fetchPayload(url, signal) {
+  async function fetchPayload(url, signal, automatic) {
     return requestWithDeadline(
       async (requestSignal) => {
         let response;
@@ -123,7 +123,7 @@ export function createAirQualitySnapshotSource({
         try {
           payload = await readResponseJsonCapped(
             response,
-            64 * 1024 * 1024,
+            (automatic ? 4 : 64) * 1024 * 1024,
             requestSignal,
           );
         } catch (error) {
@@ -161,6 +161,7 @@ export function createAirQualitySnapshotSource({
       signal,
       view,
       atMs,
+      automatic = false,
       onCoverage,
     } = {}) {
       const allPollutants = mode === 'aqi';
@@ -183,7 +184,7 @@ export function createAirQualitySnapshotSource({
       const payload =
         reusable && reused?.url === url && now() - reused.at < reuseMs
           ? reused.payload
-          : await fetchPayload(url, signal);
+          : await fetchPayload(url, signal, automatic);
       if (reusable && reused?.payload !== payload && payload.stale !== true)
         reused = { url, payload, at: now() };
       signal?.throwIfAborted();

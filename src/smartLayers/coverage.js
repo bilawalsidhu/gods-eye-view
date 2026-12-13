@@ -70,7 +70,7 @@ export const DEFAULT_DATACENTER_LAND_EXTENTS = Object.freeze(
 // announce traffic even though no roads load. Include island groups and
 // the far north beyond the continental envelopes. This is a coarse guard,
 // not a street map. Coastlines and harbours still use the actual road feed.
-const TRAFFIC_LAND_EXTENTS = [
+const LOCAL_LAND_EXTENTS = [
   ...DEFAULT_DATACENTER_LAND_EXTENTS.map((rect) =>
     rect.west === -168 ? { ...rect, west: -132 } : rect,
   ),
@@ -245,9 +245,9 @@ export function covers(
       on ? RECT_SLACK_DEG * 2 : 0,
     );
   }
-  if (layerId === 'traffic') {
+  if (layerId === 'traffic' || layerId === 'air-quality') {
     if (!lookAt) return on;
-    return insideAnyRect(lookAt, TRAFFIC_LAND_EXTENTS, on ? RECT_SLACK_DEG : 0);
+    return insideAnyRect(lookAt, LOCAL_LAND_EXTENTS, on ? RECT_SLACK_DEG : 0);
   }
   if (layerId === 'local-datacenters') {
     // As for fires: an owned layer survives an unknown lookAt, and open

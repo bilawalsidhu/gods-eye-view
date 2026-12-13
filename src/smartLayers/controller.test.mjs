@@ -9192,3 +9192,158 @@ test('City road flow asks the actual module before starting and respects the mob
     ctrl.destroy();
   }
 });
+
+test('automatic stations follow real module capabilities, quality, pinning and exact timeline changes', async () => {
+  for (const [profile, tier, reduced] of [
+    ['constrained', 'high', true],
+    ['desktop', 'low', true],
+    ['desktop', 'high', false],
+  ]) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 23_000 });
+    const fm = fakeManager();
+    const time = fakeClock();
+    const caps = new Map(),
+      promotions = new Set(),
+      reclaimed = new Set();
+    const stationIds = ['bikeshare', 'air-quality'];
+    for (const id of stationIds) {
+      fm.manager.layers.set(id, {
+        module: {
+          canAutoManage: id === 'air-quality',
+          setAutoManaged(flag, options) {
+            if (!flag && options?.promote) promotions.add(id);
+          },
+          setVolumeCap(cap) {
+            caps.set(id, cap);
+          },
+          releaseMemory() {
+            reclaimed.add(id);
+            return true;
+          },
+        },
+      });
+    }
+    const ctrl = createSmartLayersController({
+      camera: fc.camera,
+      manager: fm.manager,
+      clock: time.clock,
+      timers,
+      storage: memoryStorage(),
+      displayQuality: { preset: tier, resolved: tier },
+      profile: () => profile,
+      host: {
+        eligible: (id) => stationIds.includes(id),
+        exactReplay: true,
+        timeCapable: (id) => id === 'air-quality',
+      },
+    });
+    await advance(4000);
+    assert.ok(fm.manager.isEnabled('bikeshare'));
+    assert.ok(fm.manager.isEnabled('air-quality'));
+    assert.deepEqual(
+      caps.get('bikeshare'),
+      reduced ? { maxStations: 96 } : null,
+    );
+    assert.deepEqual(
+      caps.get('air-quality'),
+      reduced ? { maxStations: 48 } : null,
+    );
+    time.setReplay(15_000);
+    await advance(3500);
+    assert.equal(ctrl.getState().timeMode, 'replay');
+    assert.ok(!fm.manager.isEnabled('bikeshare'));
+    assert.ok(fm.manager.isEnabled('air-quality'));
+    assert.equal(caps.get('bikeshare'), null);
+    if (profile === 'constrained') assert.ok(reclaimed.has('bikeshare'));
+    time.setLive();
+    await advance(3500);
+    assert.ok(fm.manager.isEnabled('bikeshare'));
+    assert.ok(await ctrl.pin('bikeshare'));
+    assert.ok(promotions.has('bikeshare'));
+    assert.equal(caps.get('bikeshare'), null);
+    fm.manager.layers.get('air-quality').module.canAutoManage = false;
+    fc.moveTo({ height: 75_000 });
+    await advance(3500);
+    assert.equal(fm.manager.isEnabled('air-quality'), false);
+    assert.ok(fm.manager.isEnabled('bikeshare'));
+    assert.equal(caps.get('air-quality'), null);
+    ctrl.destroy();
+  }
+});
+
+test('quality changes update active local limits even when ownership is unchanged', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 24_000 });
+  const fm = fakeManager();
+  const events = new EventTarget();
+  const caps = new Map(),
+    tiers = new Map();
+  const ids = ['bikeshare', 'air-quality', 'transit'];
+  for (const id of ids)
+    fm.manager.layers.set(id, {
+      module: {
+        canAutoManage: true,
+        setAutoManaged() {},
+        setActivityTier(value) {
+          tiers.set(id, value);
+        },
+        setVolumeCap(value) {
+          caps.set(id, value);
+        },
+      },
+    });
+  let sample;
+  const ctrl = createSmartLayersController({
+    camera: fc.camera,
+    manager: fm.manager,
+    timers,
+    storage: memoryStorage(),
+    displayQuality: { preset: 'auto', resolved: 'high' },
+    qualityEvents: events,
+    frameSignals: {
+      on(_name, fn) {
+        sample = fn;
+        return () => {
+          sample = null;
+        };
+      },
+    },
+    profile: () => 'desktop',
+    host: { eligible: (id) => ids.includes(id) },
+  });
+  await advance(3200);
+  assert.deepEqual(
+    ids.map((id) => caps.get(id)),
+    [null, null, null],
+  );
+  const count = fm.calls.length;
+  fc.emit('moveStart');
+  for (let i = 0; i < 120; i++) sample({ cpuMs: 65 });
+  fc.emit('moveEnd');
+  await advance(2500);
+  assert.deepEqual(
+    ids.map((id) => tiers.get(id)),
+    ['low', 'low', 'low'],
+  );
+  assert.deepEqual(
+    ids.map((id) => caps.get(id)),
+    [{ maxStations: 96 }, { maxStations: 48 }, { maxVehicles: 2500 }],
+  );
+  events.dispatchEvent(
+    new CustomEvent('gev:quality-change', {
+      detail: { preset: 'high', resolved: 'high' },
+    }),
+  );
+  await advance(2500);
+  assert.deepEqual(
+    ids.map((id) => tiers.get(id)),
+    ['high', 'high', 'high'],
+  );
+  assert.deepEqual(
+    ids.map((id) => caps.get(id)),
+    [null, null, null],
+  );
+  assert.equal(fm.calls.length, count);
+  ctrl.destroy();
+});

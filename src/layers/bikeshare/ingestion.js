@@ -1,4 +1,5 @@
 import { CITY_BY_ID } from './registry.js';
+import { isAutoSession } from './state.js';
 import {
   parseStationInformation,
   parseStationStatus,
@@ -88,6 +89,9 @@ export function createIngestion({ state: layerState, parts, source }) {
         const payload = await source.getStations(city.stationInformationUrl, {
           signal: controller.signal,
         });
+        if (controller.signal.aborted) {
+          throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        }
         const stationMap = stationsWithinCity(
           city,
           parseStationInformation(payload),
@@ -95,7 +99,12 @@ export function createIngestion({ state: layerState, parts, source }) {
         if (stationMap.size === 0) {
           throw new Error(`No station information for ${city.city}`);
         }
-        layerState._stationInfoCache.set(cityId, stationMap);
+        if (
+          !isAutoSession(layerState) ||
+          layerState._activeCityIds?.has(cityId)
+        ) {
+          layerState._stationInfoCache.set(cityId, stationMap);
+        }
         return stationMap;
       } finally {
         endLoading();
@@ -134,6 +143,9 @@ export function createIngestion({ state: layerState, parts, source }) {
         const payload = await source.getStations(city.stationStatusUrl, {
           signal: controller.signal,
         });
+        if (controller.signal.aborted) {
+          throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        }
         const statusMap = parseStationStatus(payload);
         layerState._statusCache.set(cityId, {
           statusMap,
@@ -160,25 +172,37 @@ export function createIngestion({ state: layerState, parts, source }) {
      * @returns {Promise<void>}
      */
     async update() {
-      if (!layerState._enabled || layerState._activeCityIds.size === 0) return;
+      if (
+        !layerState._enabled ||
+        layerState._unpromotedRelease ||
+        layerState._activeCityIds.size === 0
+      )
+        return;
 
-      const generation = layerState._proximityGeneration;
-      const cityIds = Array.from(layerState._activeCityIds);
-      const isCurrent = (cityId) =>
+      const targets = [];
+      for (const cityId of layerState._activeCityIds) {
+        const runtime = layerState._cityRuntime.get(cityId);
+        if (runtime) targets.push({ cityId, runtime });
+      }
+      if (targets.length === 0) return;
+
+      const isCurrent = (cityId, runtime) =>
         layerState._enabled &&
+        !layerState._unpromotedRelease &&
         layerState._activeCityIds.has(cityId) &&
-        generation === layerState._proximityGeneration;
+        layerState._cityRuntime.get(cityId) === runtime;
       let refreshed = false;
       await Promise.all(
-        cityIds.map(async (cityId) => {
+        targets.map(async ({ cityId, runtime }) => {
           try {
             const statusMap = await loadCityStationStatus(cityId);
-            if (!isCurrent(cityId)) return;
+            if (!isCurrent(cityId, runtime)) return;
             parts.rendering.applyStatusToPoints(cityId, statusMap);
             layerState._failedCityIds.delete(cityId);
             refreshed = true;
           } catch (error) {
-            if (error?.name === 'AbortError' || !isCurrent(cityId)) return;
+            if (error?.name === 'AbortError' || !isCurrent(cityId, runtime))
+              return;
             console.warn(
               `[Data:Bikeshare] ${cityId} status update error:`,
               error,

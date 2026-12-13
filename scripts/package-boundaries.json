@@ -9876,6 +9876,7 @@
       "src/data/detectionCohort.js",
       "src/data/insertRanked.js",
       "src/data/trackingClickGesture.js",
+      "src/data/viewBands.js",
       "src/geo/ellipsoid.js",
       "src/geo/vector.js",
       "src/geoDistance.js",

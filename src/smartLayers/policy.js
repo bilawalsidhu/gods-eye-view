@@ -95,6 +95,8 @@ export const MOBILE_LAYER_VOLUME_CAPS = Object.freeze({
   'local-firms': Object.freeze({ maxMarkers: 2500 }),
   satellites: Object.freeze({ maxSamplesPerFrame: 200, denseCatalog: false }),
   transit: Object.freeze({ maxVehicles: 2500 }),
+  bikeshare: Object.freeze({ maxStations: 96 }),
+  'air-quality': Object.freeze({ maxStations: 48 }),
   rail: Object.freeze({ maxTrains: 1000 }),
   traffic: Object.freeze({
     maxDots: 1200,
@@ -256,6 +258,18 @@ export const LAYER_POLICY = Object.freeze({
     constrained: false,
     roles: Object.freeze([null, null, null, null, 'keep', 'on', 'on']),
   }),
+  'air-quality': Object.freeze({
+    costMb: LAYER_COST_MB['air-quality'],
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze([null, null, null, 'on', 'on', 'on', 'keep']),
+  }),
+  bikeshare: Object.freeze({
+    costMb: LAYER_COST_MB.bikeshare,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze([null, null, null, null, null, 'on', 'on']),
+  }),
   traffic: Object.freeze({
     costMb: 10.5,
     dwell: 'short',
@@ -310,6 +324,7 @@ export const PRIORITY = Object.freeze([
     'earthquakes',
     'weather-cyclones',
     'transit',
+    'air-quality',
   ]),
   // Metro: Rain radar stays ahead of Transit so a phone's six slots keep it
   // until its fade ends at City.
@@ -324,6 +339,7 @@ export const PRIORITY = Object.freeze([
     'local-datacenters',
     'transit',
     'cctv',
+    'air-quality',
   ]),
   // City and District: Cameras come fourth, so the notice names them first
   // among the layers that arrive there.
@@ -337,6 +353,8 @@ export const PRIORITY = Object.freeze([
     'local-datacenters',
     'local-firms',
     'fire-perimeters',
+    'bikeshare',
+    'air-quality',
   ]),
   Object.freeze([
     'flights',
@@ -349,6 +367,8 @@ export const PRIORITY = Object.freeze([
     'local-datacenters',
     'local-firms',
     'fire-perimeters',
+    'bikeshare',
+    'air-quality',
   ]),
 ]);
 
@@ -359,10 +379,26 @@ const LOCAL_FIRST = Object.freeze(
     null,
     null,
     ['transit'],
-    ['transit', 'rail', 'weather-radar'],
-    ['transit', 'rail', 'local-datacenters', 'weather-radar'],
-    ['transit', 'traffic', 'cctv', 'rail', 'local-datacenters'],
-    ['traffic', 'transit', 'cctv', 'rail', 'local-datacenters'],
+    ['transit', 'rail', 'air-quality', 'weather-radar'],
+    ['transit', 'rail', 'air-quality', 'local-datacenters', 'weather-radar'],
+    [
+      'transit',
+      'traffic',
+      'cctv',
+      'bikeshare',
+      'rail',
+      'air-quality',
+      'local-datacenters',
+    ],
+    [
+      'traffic',
+      'transit',
+      'cctv',
+      'bikeshare',
+      'rail',
+      'local-datacenters',
+      'air-quality',
+    ],
   ].map(
     (first, band) =>
       first &&
@@ -457,6 +493,8 @@ function toSet(value) {
  * @param {(id: string) => boolean} [input.eligible] Host eligibility check (`false` blocks).
  * @param {(id: string) => boolean} [input.timeCapable] Replay capability check.
  * @param {Record<string, object[]>|null} [input.coverageOverrides] Host coverage extent overrides.
+ * @param {boolean} [input.autoBikes] The module offers a single-system availability view.
+ * @param {boolean} [input.measuredAir] A keyless, viewport-driven station source is available.
  * @param {boolean} [input.cityFlow] The road source can supply coarse live flow for this view.
  * @param {{heightM: number, bounds?: object, mode?: string}} [input.transitActivity] Present only for a source serving compact transit viewports.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
@@ -490,6 +528,8 @@ export function planSmartLayers({
   transitFeeds,
   transitActivity,
   cityFlow = false,
+  autoBikes = false,
+  measuredAir = false,
   tier,
   camerasNear = undefined,
   allowCctvProbe = true,
@@ -571,6 +611,8 @@ export function planSmartLayers({
   // A full vehicle source cannot draw an entire country. A compact
   // viewport can, including on a device whose render budget has fallen.
   const roleOf = (id) => {
+    if (id === 'bikeshare' && !(tier && autoBikes)) return null;
+    if (id === 'air-quality' && !(tier && measuredAir)) return null;
     if (
       tier &&
       id === 'transit' &&

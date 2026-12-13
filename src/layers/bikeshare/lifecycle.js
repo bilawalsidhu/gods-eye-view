@@ -57,6 +57,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
      */
     enable(viewer) {
       layerState._enabled = true;
+      layerState._unpromotedRelease = false;
       layerState._failedCityIds.clear();
       layerState._stationSet.show = true;
       setOverlaySourceVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, true);
@@ -66,7 +67,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
         'bikeshare',
         (pickedId) =>
           layerState._stationRenderMap.has(pickedId) ||
-          parts.selection.coverageCityOf(pickedId) !== null,
+          (layerState._coverageSet?.show === true &&
+            parts.selection.coverageCityOf(pickedId) !== null),
       );
 
       if (!layerState._cameraChangedOff) {
@@ -104,11 +106,86 @@ export function createLifecycle({ state: layerState, services, parts }) {
 
       parts.ingestion.abortAllInFlight();
       parts.viewport.deactivateAllCities();
+      layerState._unpromotedRelease = false;
       layerState._cityRuntime.clear();
+      layerState._statusCache.clear();
       if (layerState._stationSet) layerState._stationSet.show = false;
       parts.viewport.showCoverage(false);
       layerState._count = 0;
       layerState._loadingOps = 0;
+    },
+
+    /**
+     * Set whether Smart Layers owns the bikeshare layer. Idempotent; safe to
+     * call before `enable()` and on every ownership change. While auto-managed,
+     * the layer never shows worldwide coverage markers, keeps only the nearest
+     * eligible city with hysteresis, caps drawn/retained stations, and uses a
+     * compact high-contrast presentation. Passing `{ promote: true }` when
+     * releasing auto ownership immediately promotes an enabled layer to full
+     * manual behavior.
+     * @param {boolean} flag
+     * @param {{ promote?: boolean }} [options]
+     */
+    setAutoManaged(flag, { promote = false } = {}) {
+      const next = flag === true;
+      const promotingRetiring =
+        !next && promote && layerState._unpromotedRelease;
+      if (next === layerState._autoManaged && !promotingRetiring) return;
+      layerState._autoManaged = next;
+      if (!layerState._enabled) {
+        layerState._unpromotedRelease = false;
+        if (next) layerState._stationInfoCache.clear();
+        return;
+      }
+
+      if (next) {
+        layerState._unpromotedRelease = false;
+        parts.viewport.showCoverage(false);
+        layerState._enabling = parts.viewport.runProximityCheck();
+        return;
+      }
+
+      if (!promote) {
+        layerState._unpromotedRelease = true;
+        clearTimeout(layerState._cameraDebounceTimer);
+        layerState._cameraDebounceTimer = null;
+        return;
+      }
+      layerState._unpromotedRelease = false;
+      layerState._limitWarned = false;
+      layerState._enabling = parts.viewport.runProximityCheck();
+    },
+
+    /**
+     * Set or clear a constrained-device station volume cap (`null` restores
+     * the default cap for the active mode). Reconciles loaded stations
+     * immediately without redundant network fetches.
+     * @param {{ maxStations?: number }|null} cap
+     */
+    setVolumeCap(cap) {
+      const prevCap = parts.rendering.effectiveStationCap();
+      layerState._volumeCap =
+        cap && typeof cap === 'object' ? { ...cap } : null;
+      if (layerState._unpromotedRelease) return;
+      const nextCap = parts.rendering.effectiveStationCap();
+      if (nextCap === prevCap) return;
+      if (nextCap > prevCap) layerState._limitWarned = false;
+      if (layerState._enabled && layerState._cityRuntime.size > 0) {
+        parts.rendering.reconcileActiveCities();
+        layerState._panel?.invalidate();
+      }
+    },
+
+    /**
+     * Release cached city station and status maps while disabled so
+     * constrained-device retirement reclaims memory cleanly.
+     * @returns {boolean}
+     */
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      layerState._stationInfoCache.clear();
+      layerState._statusCache.clear();
+      return true;
     },
 
     /** Permanently release draw sets, handlers, and the selected host source. */
@@ -125,6 +202,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
       detachCamera();
       parts.ingestion.abortAllInFlight();
       parts.rendering.detachSets();
+      layerState._unpromotedRelease = false;
       layerState._panel = null;
       layerState._viewer = null;
     },
