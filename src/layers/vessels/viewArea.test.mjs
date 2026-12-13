@@ -27,4 +27,9 @@ test('a view asks again only after moving or zooming a quarter of its radius', (
   assert.equal(viewAreaMovedEnough(here, { ...here, lat: 37.9 }), true);
   assert.equal(viewAreaMovedEnough(here, { ...here, radiusKm: 45 }), false);
   assert.equal(viewAreaMovedEnough(here, { ...here, radiusKm: 55 }), true);
+  const dateline = { lat: 0, lon: 179.99, radiusKm: 10 };
+  assert.equal(
+    viewAreaMovedEnough(dateline, { ...dateline, lon: -179.99 }),
+    false,
+  );
 });
