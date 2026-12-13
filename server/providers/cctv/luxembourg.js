@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   CCTV_SOURCE_FETCH_TIMEOUT_MS,
   DEFAULT_LUXEMBOURG_MAX_SOURCES,
@@ -18,6 +19,21 @@ import {
 import { discardBody, readResponseTextCapped } from '../common/http.js';
 
 export const LUXEMBOURG_SOURCE_KIND = 'luxembourg-cita';
+
+// CITA serves this fixed 159x119 JPEG ("Cette caméra est momentanément
+// indisponible") in place of a camera that is offline. It was the answer for
+// 5 of the 94 cameras on 2026-12-13.
+const CITA_UNAVAILABLE_IMAGE_SHA256 =
+  '8aafed3f2412f087a21f2901a35e5add3bdc63ccff6534096e2e4da3d0d9b2b7';
+
+export function isLuxembourgUnavailableImage(image) {
+  return (
+    image?.ok === true &&
+    Buffer.isBuffer(image.body) &&
+    createHash('sha256').update(image.body).digest('hex') ===
+      CITA_UNAVAILABLE_IMAGE_SHA256
+  );
+}
 
 /**
  * Placemarks of the CITA camera KML: `<Placemark id="camera_3">` with a name

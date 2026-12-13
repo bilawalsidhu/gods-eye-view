@@ -14,6 +14,7 @@ import {
 import { fetchCctvImageFromUpstream, fetchWithinHost } from './media.js';
 import { isLikelyLuxembourgCoordinate } from './normalize.js';
 import {
+  isLuxembourgUnavailableImage,
   loadLuxembourgSources,
   luxembourgCameraToSource,
   parseLuxembourgKml,
@@ -22,6 +23,7 @@ import {
   expectFetchRefusals,
   expectUpstreamFailureEmpty,
 } from '../../../src/testSupport/cctvPackFixture.mjs';
+import { mountCctvProvider } from '../../../src/testSupport/cctvProviderHarness.mjs';
 
 /** Set (or, for `undefined`, delete) environment variables for one test. */
 function withEnv(t, env) {
@@ -35,6 +37,100 @@ function withEnv(t, env) {
     else process.env[name] = value;
   }
 }
+
+/**
+ * The 159x119 card CITA serves for a camera that is offline, as served on
+ * 2026-12-13 (6,024 bytes).
+ */
+const UNAVAILABLE_JPEG = Buffer.from(
+  [
+    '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',
+  ].join(''),
+  'base64',
+);
 
 /** Any other JPEG: the SOI marker, a JFIF header and the EOI marker. */
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
@@ -327,6 +423,62 @@ test('a frame is the JPEG CITA serves, and an oversized body is refused', async 
     }),
     null,
   );
+});
+
+test('only the exact CITA offline card is recognised', () => {
+  assert.equal(UNAVAILABLE_JPEG.length, 6024);
+  assert.equal(
+    isLuxembourgUnavailableImage({ ok: true, body: UNAVAILABLE_JPEG }),
+    true,
+  );
+  assert.equal(isLuxembourgUnavailableImage({ ok: true, body: JPEG }), false);
+  assert.equal(
+    isLuxembourgUnavailableImage({
+      ok: true,
+      body: Buffer.concat([UNAVAILABLE_JPEG, Buffer.from([0])]),
+    }),
+    false,
+  );
+  assert.equal(isLuxembourgUnavailableImage(null), false);
+  assert.equal(
+    isLuxembourgUnavailableImage({ ok: false, body: UNAVAILABLE_JPEG }),
+    false,
+  );
+});
+
+test('the frame route serves a live frame and reports the offline card as unavailable', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const [live, offline] = [
+    { id: '3', coordinates: '5.92,49.64,0' },
+    { id: '53', coordinates: '6.01,49.50,0' },
+  ].map((row) => luxembourgCameraToSource({ name: 'A6', ...row }));
+  const requested = [];
+  const app = mountCctvProvider(t, {
+    cameras: [live, offline],
+    fetch: async (url) => {
+      requested.push(String(url));
+      const body = String(url) === offline.url ? UNAVAILABLE_JPEG : JPEG;
+      return new Response(body, { headers: { 'content-type': 'image/jpeg' } });
+    },
+  });
+
+  const frame = await app.call(`/frame/${live.id}`);
+  assert.equal(frame.headers['Content-Type'], 'image/jpeg');
+  assert.equal(frame.headers['X-CCTV-Source'], 'upstream-image');
+  assert.equal((await app.health(live.id)).status, 'ok');
+  assert.ok(requested.includes(live.url), 'the registered URL is fetched');
+
+  const card = await app.call(`/frame/${offline.id}`);
+  assert.equal(card.headers['Content-Type'], 'image/svg+xml');
+  assert.equal(card.headers['X-CCTV-Source'], 'provider-maintenance');
+  assert.match(card.body, /CAMERA UNAVAILABLE/);
+  const health = await app.health(offline.id);
+  assert.equal(health.status, 'degraded');
+  assert.equal(health.message, 'Provider reports the camera unavailable');
+
+  // The docked camera plays only a current frame, never the offline card.
+  const docked = await app.call(`/frame/${offline.id}?liveOnly=1`);
+  assert.equal(docked.statusCode, 503);
 });
 
 test('CCTV catalog merges Luxembourg cameras and CCTV_LUXEMBOURG_ENABLED=0 skips the request', async (t) => {
