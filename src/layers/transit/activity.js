@@ -3,6 +3,7 @@ import { t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { transitCategoryOfMode } from './categories.js';
 import {
+  canSustainActivity,
   createActivityPlayback,
   MAX_ACTIVITY_RATE,
   PLAY_STEP_S,
@@ -133,6 +134,39 @@ export function createActivity({ state, source, services, parts }) {
       : 0;
   }
 
+  // The cursor can cross several complete upstream windows without a
+  // seek or a camera event. Probe only on the regular read cadence.
+  function frameLimit() {
+    if (!reducedBatch || now() >= reducedBatch.until) return maxFrames;
+    const { area, frames, probeFrames, probeAt, probeFailed } = reducedBatch;
+    // After a larger probe fails, leave sustainable playback alone.
+    // Retest sooner only if speed or latency requires it.
+    if (
+      probeFailed &&
+      canSustainActivity(clock.getRate?.(), lastLatency, frames)
+    )
+      return frames;
+    const moved = Math.abs(instant() - area.at) >= NEW_TRACK_WINDOW_S;
+    return moved && now() >= probeAt ? probeFrames : frames;
+  }
+
+  function limitBatch(
+    area,
+    frames,
+    probeFrames = maxFrames,
+    probeFailed = false,
+  ) {
+    const wall = now();
+    reducedBatch = {
+      area,
+      frames,
+      probeFrames,
+      probeFailed,
+      probeAt: wall + (probeFailed ? 3000 : 2500),
+      until: wall + 30_000,
+    };
+  }
+
   function read(area, signal, arrival = false) {
     if (pending && sameActivityArea(pending.area, area)) {
       if (!signal) pending.detach?.();
@@ -195,24 +229,29 @@ export function createActivity({ state, source, services, parts }) {
         };
         failed = null;
         if (area.frames === maxFrames) reducedBatch = null;
+        else if (reducedBatch && area.frames > reducedBatch.frames) {
+          // Keep a successful intermediate size for subsequent windows.
+          // A larger probe may still exceed the track or response limit.
+          limitBatch(area, area.frames);
+        }
         clearTimeout(retryTimer);
         recovering = false;
         return cached;
       } catch (error) {
         if (pending === request && !controller.signal.aborted) {
           if (error?.reduceFrames && area.frames > 1) {
-            const probe = reducedBatch && area.frames > reducedBatch.frames;
-            reducedBatch = {
+            const known = reducedBatch?.frames ?? maxFrames;
+            const half = Math.floor(area.frames / 2);
+            const probe = area.frames > known;
+            // Use the last working size immediately. On the next window
+            // try the intermediate size before probing a full page again.
+            // This avoids repeating an entire chain of size refusals.
+            limitBatch(
               area,
-              frames: Math.min(
-                reducedBatch?.frames ?? maxFrames,
-                Math.floor(area.frames / 2),
-              ),
-              // Give an uninterrupted fast cursor a chance to leave a
-              // dense window. A failed probe goes back to the known size.
-              probeAt: now() + (probe ? 5000 : 2500),
-              until: now() + 30_000,
-            };
+              Math.min(known, half),
+              half > known ? half : maxFrames,
+              probe,
+            );
             return null;
           }
           const retry = error?.retryInSec;
@@ -741,17 +780,12 @@ export function createActivity({ state, source, services, parts }) {
           read,
           publish,
           hide,
-          // The cursor can cross several complete upstream windows without
-          // a seek or a camera event. Probe on the regular read cadence.
-          frameLimit: () => {
-            if (!reducedBatch || now() >= reducedBatch.until) return maxFrames;
-            const moved =
-              Math.abs(instant() - reducedBatch.area.at) >= NEW_TRACK_WINDOW_S;
-            return moved && now() >= reducedBatch.probeAt
-              ? maxFrames
-              : reducedBatch.frames;
-          },
-          canBuffer: () => state._cameraDebounceTimer == null,
+          frameLimit,
+          // A refused density probe must not stop other layers to wait
+          // for a smaller read. Let the cursor run while recovering.
+          canBuffer: () =>
+            state._cameraDebounceTimer == null &&
+            !(reducedBatch?.probeFailed && now() < reducedBatch.probeAt),
           overlap,
           initialLatency: lastLatency,
           current: () => displayed,

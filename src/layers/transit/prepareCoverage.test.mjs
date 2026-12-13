@@ -2499,6 +2499,7 @@ async function recordedView(
     refuse,
     oversized = Infinity,
     maxFrames = () => oversized,
+    lookbackMs = 1_800_000,
     paused = false,
     retry = 45,
     location = CITY,
@@ -2515,7 +2516,7 @@ async function recordedView(
     requestFrame: (fn) => setTimeout(fn, 16),
     cancelFrame: clearTimeout,
   });
-  const start = Date.now() - 1_800_000;
+  const start = Date.now() - lookbackMs;
   clock.seek(start);
   if (!paused) clock.play({ rate, continuous: true });
   const reads = [];
@@ -3119,6 +3120,58 @@ test('a second dense window falls back to its known size and still recovers duri
   assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
   clock.pause();
 });
+
+for (const available of [2, 4]) {
+  test(
+    'playback uses an intermediate capacity of ' +
+      available +
+      ' frames when a full batch still fails',
+    async (t) => {
+      let capacity = 1;
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 120,
+        latency: 160,
+        lookbackMs: 45 * 60_000,
+        maxFrames: () => capacity,
+      });
+      for (let i = 0; i < 390; i++) await step();
+      assert.deepEqual(
+        reads.slice(0, 4).map((r) => r.frames),
+        [8, 4, 2, 1],
+      );
+      capacity = available;
+      const resumed = reads.length;
+      const began = clock.now();
+      let shown = 0;
+      for (let i = 0; i < 810; i++) {
+        await step();
+        if (app.layer.getStats().count) shown++;
+        const at = app.layer.getStats().lastUpdate;
+        assert.ok(!at || at <= clock.now());
+      }
+      assert.ok(
+        clock.now() - began > 810 * 16 * 110,
+        'a rejected probe cannot repeatedly slow the shared clock',
+      );
+      const recovered = reads
+        .slice(resumed)
+        .findIndex((r) => r.frames === available);
+      assert.ok(
+        recovered >= 0 && recovered < 13,
+        JSON.stringify(reads.map((r) => r.frames)),
+      );
+      const later = reads.slice(resumed + recovered);
+      assert.ok(later.every((r) => r.frames >= available));
+      assert.ok(later.filter((r) => r.frames === available).length >= 8);
+      assert.ok(
+        shown >= (available === 4 ? 600 : 200),
+        'visible ' + shown + ' of 810 ticks',
+      );
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+    },
+  );
+}
 
 for (const limited of [false, true]) {
   test(

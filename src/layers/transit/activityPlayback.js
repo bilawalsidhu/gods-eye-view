@@ -11,6 +11,14 @@ const MAX_FRAMES = 8;
 // Keep the timeline free and resume from the cursor on slowdown or pause.
 export const MAX_ACTIVITY_RATE = (MAX_FRAMES * PLAY_STEP_S) / 0.2;
 
+/** Can these samples last until another request could complete? */
+export function canSustainActivity(rate, latency, frames) {
+  return (
+    rate * Math.max(READ_INTERVAL_MS, latency ?? 0) <=
+    frames * PLAY_STEP_S * 1000
+  );
+}
+
 /** Check the entire requested sequence before any of it becomes pickable. */
 export function validActivitySequence(value, area, now) {
   if (!validTransitActivity(value, area.at, now)) return false;
@@ -138,9 +146,7 @@ export function createActivityPlayback({
     // must not slow the entire timeline. Sample at the expected time of
     // arrival, aligned to the start of its 15-second interval. No sample
     // (even on a fast response) becomes visible until the cursor reaches it.
-    sampling =
-      lookAhead &&
-      rate * Math.max(READ_INTERVAL_MS, latency) > size * PLAY_STEP_S * 1000;
+    sampling = lookAhead && !canSustainActivity(rate, latency, size);
     // A pan can replace several windows before any of them arrives.
     // Only a settled area can hold other layers while loading.
     const buffer = !sampling && canBuffer();
