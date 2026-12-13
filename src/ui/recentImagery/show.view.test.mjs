@@ -56,6 +56,9 @@ function register() {
         kinds: ['optical'],
         products: ['S2', 'S30', 'L30'],
         notes: 'True colour notes.',
+        hint: 'natural',
+        group: 'Colour views',
+        swatch: '#8a7a5c',
         default: true,
         recipe: { type: 'tile' },
       },
@@ -65,6 +68,9 @@ function register() {
         kinds: ['optical'],
         products: ['S2'],
         notes: 'NDVI notes.',
+        hint: 'plants',
+        group: 'Indices',
+        swatch: '#3f8f2f',
         unavailable: 'NDVI needs a Sentinel-2 10 m day.',
         recipe: { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp: RAMP },
       },
@@ -138,15 +144,34 @@ async function mount(t, days = [candidate('S30', '2026-09-18')]) {
     await settle();
   };
   const $ = (selector) => body.querySelector(selector);
-  const chips = () =>
-    [...body.querySelectorAll('#ri-show button')].map((button) => ({
-      text: button.textContent.trim(),
-      disabled: button.disabled,
-      checked: button.getAttribute('aria-checked') === 'true',
-      title: button.title,
+  const field = () => $('#ri-show-field');
+  const openList = async () => {
+    if (field().getAttribute('aria-expanded') !== 'true') field().click();
+    await settle();
+    return $('#ri-show-list');
+  };
+  // The list's rows, opened first; it is left open.
+  const chips = async () =>
+    [...(await openList()).querySelectorAll('[role="option"]')].map((row) => ({
+      text: row.querySelector('.ri-show-name').textContent.trim(),
+      disabled: row.getAttribute('aria-disabled') === 'true',
+      checked: row.getAttribute('aria-selected') === 'true',
+      title: row.title,
     }));
-  const notes = () => $('#ri-details [data-card-id="seeing"]');
-  return { layer, catalog, $, chips, notes, answer };
+  const pick = async (name) => {
+    [...(await openList()).querySelectorAll('[role="option"]')]
+      .find(
+        (row) => row.querySelector('.ri-show-name').textContent.trim() === name,
+      )
+      .click();
+    await settle();
+  };
+  const notes = () => $('#ri-seeing');
+  const openNotes = async () => {
+    $('#ri-seeing-fold').click();
+    await settle();
+  };
+  return { layer, catalog, $, field, chips, pick, notes, openNotes, answer };
 }
 
 test('no displays registered: no SHOW row and no notes card', async (t) => {
@@ -154,7 +179,57 @@ test('no displays registered: no SHOW row and no notes card', async (t) => {
   layer.setParams({ a: 'S30:2026-09-18' });
   await settle();
   assert.equal($('#ri-show'), null);
+  assert.equal($('#ri-seeing-fold'), null);
   assert.equal(notes(), null);
+});
+
+test('SHOW is one field: the chosen preset, its hint and swatch, and a list behind it', async (t) => {
+  register();
+  const { $, field, layer } = await mount(t, [candidate('S2', '2026-09-18')]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  assert.equal(field().getAttribute('aria-haspopup'), 'listbox');
+  assert.equal(field().getAttribute('aria-expanded'), 'false');
+  assert.equal($('#ri-show-list'), null, 'the list starts closed');
+  assert.equal(
+    field().querySelector('.ri-show-name').textContent,
+    'True colour',
+  );
+  assert.equal(field().querySelector('.ri-show-hint').textContent, 'natural');
+  const swatch = field().querySelector('.ri-show-swatch');
+  assert.equal(swatch.style.getPropertyValue('--ri-swatch'), '#8a7a5c');
+  assert.match($('#ri-show .ri-show-day').textContent, /day/);
+  // SHOW sits above Compare.
+  const blocks = [...document.querySelectorAll('#ri-show, #ri-selection')];
+  assert.deepEqual(
+    blocks.map((el) => el.id),
+    ['ri-show', 'ri-selection'],
+  );
+});
+
+test('the list groups the presets under their headings', async (t) => {
+  register();
+  const { $, field, layer } = await mount(t, [candidate('S2', '2026-09-18')]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  field().click();
+  await settle();
+  const list = $('#ri-show-list');
+  assert.equal(list.getAttribute('role'), 'listbox');
+  assert.equal(field().getAttribute('aria-expanded'), 'true');
+  const groups = [...list.querySelectorAll('[role="group"]')].map((group) => [
+    group.querySelector('.ri-show-group').textContent,
+    [...group.querySelectorAll('[role="option"] .ri-show-name')].map(
+      (n) => n.textContent,
+    ),
+    [...group.querySelectorAll('[role="option"] .ri-show-hint')].map(
+      (n) => n.textContent,
+    ),
+  ]);
+  assert.deepEqual(groups, [
+    ['Colour views', ['True colour'], ['natural']],
+    ['Indices', ['NDVI'], ['plants']],
+  ]);
 });
 
 test('a preset the picked day cannot make is disabled with its reason', async (t) => {
@@ -162,7 +237,7 @@ test('a preset the picked day cannot make is disabled with its reason', async (t
   const { chips, layer } = await mount(t);
   layer.setParams({ a: 'S30:2026-09-18' });
   await settle();
-  assert.deepEqual(chips(), [
+  assert.deepEqual(await chips(), [
     { text: 'True colour', disabled: false, checked: true, title: '' },
     {
       text: 'NDVI',
@@ -173,28 +248,112 @@ test('a preset the picked day cannot make is disabled with its reason', async (t
   ]);
 });
 
-test('the notes follow the chosen preset and carry its colour key', async (t) => {
+test('a click on a disabled preset changes nothing and keeps the list open', async (t) => {
   register();
-  const { $, notes, layer } = await mount(t, [candidate('S2', '2026-09-18')]);
+  const { $, pick, layer } = await mount(t);
+  layer.setParams({ a: 'S30:2026-09-18' });
+  await settle();
+  await pick('NDVI');
+  assert.equal(layer.getParams().show, '');
+  assert.ok($('#ri-show-list'), 'still open');
+});
+
+test('picking a preset sets it, closes the list and shows it in the field', async (t) => {
+  register();
+  const { $, field, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
   layer.setParams({ a: 'S2:2026-09-18' });
   await settle();
-  assert.match(notes().textContent, /What am I seeing/);
-  assert.match(notes().textContent, /True colour notes\./);
-  assert.equal(notes().querySelector('.rail-card-ramp')?.hidden ?? true, true);
-  [...$('#ri-show').querySelectorAll('button')]
-    .find((button) => button.textContent.trim() === 'NDVI')
-    .click();
-  await settle();
+  await pick('NDVI');
   assert.equal(layer.getParams().show, 'ndvi');
-  assert.match(notes().textContent, /NDVI notes\./);
-  const ramp = notes().querySelector('.rail-card-ramp');
-  assert.ok(ramp && !ramp.hidden, 'the colour key shows');
+  assert.equal($('#ri-show-list'), null);
+  assert.equal(field().querySelector('.ri-show-name').textContent, 'NDVI');
+  assert.equal(field().querySelector('.ri-show-hint').textContent, 'plants');
   // Back to the default stores no preset, so links stay short.
-  [...$('#ri-show').querySelectorAll('button')]
-    .find((button) => button.textContent.trim() === 'True colour')
-    .click();
-  await settle();
+  await pick('True colour');
   assert.equal(layer.getParams().show, '');
+});
+
+test('keys: arrows open and move, Enter picks, Escape closes back to the field', async (t) => {
+  register();
+  const { $, field, layer } = await mount(t, [candidate('S2', '2026-09-18')]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  const key = async (target, k) => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+    );
+    await settle();
+  };
+  field().focus();
+  await key(field(), 'ArrowDown');
+  const list = $('#ri-show-list');
+  assert.ok(list, 'ArrowDown opens the list');
+  const active = () =>
+    list.querySelector(`#${list.getAttribute('aria-activedescendant')}`);
+  assert.equal(
+    active().querySelector('.ri-show-name').textContent,
+    'True colour',
+  );
+  await key(list, 'ArrowDown');
+  assert.equal(active().querySelector('.ri-show-name').textContent, 'NDVI');
+  await key(list, 'Enter');
+  assert.equal(layer.getParams().show, 'ndvi');
+  assert.equal($('#ri-show-list'), null);
+  await key(field(), 'Enter');
+  assert.ok($('#ri-show-list'));
+  await key($('#ri-show-list'), 'Escape');
+  assert.equal($('#ri-show-list'), null);
+  assert.equal(document.activeElement, field());
+});
+
+test('a press outside the list closes it', async (t) => {
+  register();
+  const { $, field, layer } = await mount(t, [candidate('S2', '2026-09-18')]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  field().click();
+  await settle();
+  assert.ok($('#ri-show-list'));
+  document.body.dispatchEvent(
+    new PointerEvent('pointerdown', { bubbles: true }),
+  );
+  await settle();
+  assert.equal($('#ri-show-list'), null);
+});
+
+test('What am I seeing: a closed fold under SHOW with the chosen preset notes', async (t) => {
+  register();
+  const { $, notes, openNotes, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  const fold = $('#ri-seeing-fold');
+  assert.match(fold.textContent, /What am I seeing/);
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  assert.equal(
+    notes().hidden || notes().style.display === 'none',
+    true,
+    'closed at first',
+  );
+  assert.equal(
+    $('#ri-details [data-card-id="seeing"]'),
+    null,
+    'no longer in Details',
+  );
+  // The fold follows SHOW, before Compare.
+  assert.equal(fold.closest('#ri-show')?.id, 'ri-show');
+  await openNotes();
+  assert.equal($('#ri-seeing-fold').getAttribute('aria-expanded'), 'true');
+  assert.match(notes().textContent, /True colour notes\./);
+  assert.equal(notes().querySelector('.ri-seeing-ramp'), null);
+  await pick('NDVI');
+  assert.match(notes().textContent, /NDVI notes\./);
+  const ramp = notes().querySelector('.ri-seeing-ramp');
+  assert.ok(ramp, 'the colour key shows');
+  assert.equal(ramp.querySelectorAll('.ri-seeing-stop').length, 3);
 });
 
 test('choosing a preset is kept per kind', async (t) => {
@@ -205,7 +364,7 @@ test('choosing a preset is kept per kind', async (t) => {
   layer.setShow('vh');
   assert.equal(layer.getParams().show, 'vh');
   assert.deepEqual(
-    chips().map((chip) => [chip.text, chip.checked]),
+    (await chips()).map((chip) => [chip.text, chip.checked]),
     [
       ['VV', false],
       ['VH', true],

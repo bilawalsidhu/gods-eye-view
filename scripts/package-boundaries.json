@@ -6544,6 +6544,7 @@
       "src/ui/recentImagery.js",
       "src/ui/recentImagery/RecentImageryCard.vue",
       "src/ui/recentImagery/RecentImageryReadout.vue",
+      "src/ui/recentImagery/ShowPicker.vue",
       "src/ui/recentImagery/buttonLabels.js",
       "src/ui/recentImagery/notices.js",
       "src/ui/recordingControls.js",

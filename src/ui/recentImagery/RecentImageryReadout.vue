@@ -10,6 +10,7 @@ import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
+import ShowPicker from './ShowPicker.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import UiSlider from '../kit/UiSlider.js';
 
@@ -42,6 +43,8 @@ function storedDayView() {
 const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
+// "What am I seeing" under SHOW starts closed.
+const seeingOpen = ref(false);
 function setDayView(value) {
   dayView.value = value;
   try {
@@ -174,10 +177,10 @@ const modeOptions = computed(() =>
           :label="t('Imagery kind')"
           :options="view.kinds"
           :model-value="view.kind"
-          @update:model-value="onSetKind" /><p
-          v-if="view.inRun && view.satellite"
-          class="ri-label"
-          >{{ t('Satellites') }}</p
+          @update:model-value="onSetKind"
+        /><p v-if="view.inRun && view.satellite" class="ri-label">{{
+          t('Satellites')
+        }}</p
         ><CityFilterChips
           v-if="view.satellite"
           class="ri-satellites ri-satellites--wrap"
@@ -255,14 +258,37 @@ const modeOptions = computed(() =>
         ><p v-if="view.show.day" class="ri-label ri-show-day">{{
           view.show.day
         }}</p></div
-      ><UiSegmented
-        class="ri-show-row"
-        item-class="ri-show-btn"
-        keyboard="arrows"
+      ><ShowPicker
+        :show="view.show"
         :label="t('Show')"
-        :options="view.show.options"
-        :model-value="view.show.value"
-        @update:model-value="onSetShow" /></section
+        @pick="onSetShow"
+      /><UiButton
+        id="ri-seeing-fold"
+        class="view-context__imagery-more context-fold-button ri-seeing-fold"
+        aria-controls="ri-seeing"
+        :aria-expanded="String(seeingOpen)"
+        @click="seeingOpen = !seeingOpen"
+        >{{ t('What am I seeing')
+        }}<UiIcon name="chevron_right" :size="null" /></UiButton
+      ><div
+        v-if="view.show.notes"
+        v-show="seeingOpen"
+        id="ri-seeing"
+        class="ri-seeing"
+        ><p class="ri-seeing-text">{{ view.show.notes.text }}</p
+        ><p v-if="view.show.notes.fallback" class="ri-seeing-text is-muted">{{
+          view.show.notes.fallback
+        }}</p
+        ><div v-if="view.show.notes.ramp" class="ri-seeing-ramp"
+          ><span
+            v-for="stop in view.show.notes.ramp"
+            :key="stop.label"
+            class="ri-seeing-stop"
+            :style="{ '--ri-stop': stop.colour }"
+            >{{ stop.label }}</span
+          ></div
+        ></div
+      ></section
     ><div
       v-if="!view.inRun"
       id="ri-hint"

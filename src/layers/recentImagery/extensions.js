@@ -190,6 +190,12 @@ function checkDisplays(displays, kinds) {
     ids.add(id);
     if (!isText(display.label)) fail(`display ${id} needs a label`);
     if (!isText(display.notes)) fail(`display ${id} needs notes`);
+    // The SHOW list's two-word hint, its group heading and swatch tint.
+    for (const field of ['hint', 'group'])
+      if (display[field] != null && !isText(display[field]))
+        fail(`display ${id} ${field} must be text`);
+    if (display.swatch != null && !/^#[0-9a-f]{6}$/i.test(display.swatch))
+      fail(`display ${id} swatch must be '#rrggbb'`);
     if (!Array.isArray(display.kinds) || !display.kinds.length)
       fail(`display ${id} needs kinds`);
     for (const kind of display.kinds)

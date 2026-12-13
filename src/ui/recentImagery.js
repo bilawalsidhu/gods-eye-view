@@ -347,8 +347,6 @@ export function createRecentImageryPanel({
   const exportAborts = new Set();
   let destroyed = false;
   let detailsOpen = false;
-  // "What am I seeing" starts open: Details itself is folded in a run.
-  let seeingOpen = true;
   let stripKeys = '';
   // Days whose thumbnail has been shown: their image stays, hidden when gone.
   const imaged = new Set();
@@ -832,9 +830,10 @@ export function createRecentImageryPanel({
   }
 
   /**
-   * The SHOW row: the app's presets for the kind on screen. A preset the
-   * day on the map cannot make is offered disabled, its reason as the
-   * title; null when the app registered none.
+   * The SHOW field: the app's presets for the kind on screen, in their
+   * groups. A preset the day on the map cannot make is offered disabled,
+   * its reason as the title. Swatches tint the day's own picture. Null when
+   * the app registered none.
    */
   function showView() {
     const kind = snapshot.kind ?? 'optical';
@@ -843,65 +842,51 @@ export function createRecentImageryPanel({
     const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
     const dayKey = snapshot.preview?.key || snapshot.shown?.a || null;
     const product = dayKey ? parseCandidateKey(dayKey)?.product : null;
+    const picture = dayKey
+      ? snapshot.candidates.find((c) => c.key === dayKey)?.thumbnail
+          ?.objectUrl || ''
+      : '';
     const can = (display) => !product || canShow(display, product);
-    const ramp = chosen?.recipe.ramp ?? null;
+    const option = (display) => ({
+      value: display.id,
+      label: t(display.label),
+      hint: display.hint ? t(display.hint) : '',
+      swatch: display.swatch ?? '',
+      disabled: !can(display),
+      title: can(display) ? '' : t(display.unavailable ?? ''),
+    });
+    const groups = [];
+    for (const display of displays) {
+      const name = display.group ? t(display.group) : '';
+      const last = groups.at(-1);
+      if (last && last.name === name) last.options.push(option(display));
+      else groups.push({ name, options: [option(display)] });
+    }
     return {
       day: product
         ? t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
         : '',
-      options: displays.map((display) => ({
-        value: display.id,
-        label: t(display.label),
-        disabled: !can(display),
-        attrs: {
-          'data-show': display.id,
-          title: can(display) ? '' : t(display.unavailable ?? ''),
-        },
-      })),
+      picture,
+      groups,
       value: chosen?.id,
+      chosen: chosen ? option(chosen) : null,
       notes: chosen && {
-        label: t(chosen.label),
         text: t(chosen.notes),
         // Picked, but the day on the map cannot make it.
         fallback: can(chosen) ? '' : t(chosen.unavailable ?? ''),
-        ramp,
+        ramp:
+          chosen.recipe.ramp?.map(([value, colour]) => ({
+            label: formatNumber(value),
+            colour,
+          })) ?? null,
       },
-    };
-  }
-
-  /** "What am I seeing": the chosen preset's notes and colour key. */
-  function seeingCard() {
-    const notes = showView()?.notes;
-    if (!notes) return null;
-    const lines = [{ id: 'text', text: notes.text }];
-    if (notes.fallback)
-      lines.push({ id: 'fallback', text: notes.fallback, muted: true });
-    const blocks = [{ id: 'notes', type: 'lines', lines }];
-    if (notes.ramp)
-      blocks.push({
-        id: 'key',
-        type: 'legend',
-        legend: {
-          colors: notes.ramp.map((stop) => stop[1]),
-          labels: notes.ramp.map((stop) => formatNumber(stop[0])),
-          units: '',
-        },
-      });
-    return {
-      id: 'seeing',
-      title: t('What am I seeing'),
-      open: seeingOpen,
-      compact: notes.label,
-      blocks,
     };
   }
 
   function detailsView() {
     const hidden = snapshot.hiddenCount;
     const showing = snapshot.showUnavailable;
-    const seeing = seeingCard();
     return [
-      ...(seeing ? [seeing] : []),
       {
         id: 'details',
         title: t('Details'),
@@ -932,11 +917,6 @@ export function createRecentImageryPanel({
   }
 
   function onOpenDetails(id) {
-    if (id === 'seeing') {
-      seeingOpen = !seeingOpen;
-      render();
-      return;
-    }
     detailsOpen = !detailsOpen;
     render();
     // After the render: preserveScroll() puts the old position back.

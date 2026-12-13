@@ -7,6 +7,7 @@ import {
 } from './extensions.js';
 import { PRODUCTS } from './model.js';
 import {
+  ARCHIVE_SATELLITES,
   ARCHIVE_SATELLITE_IDS,
   archiveSatellite,
   archiveSatelliteByNorad,
@@ -162,4 +163,53 @@ test('kind labels are kept for the switch', () => {
     optical: 'Optical',
     test: 'Test',
   });
+});
+
+test('a display may carry a hint, a group heading and a swatch colour', () => {
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [
+      testDisplay({
+        hint: 'radar grey',
+        group: 'Colour views',
+        swatch: '#8899aa',
+      }),
+    ],
+  });
+  const [display] = imageryExtensions().displays;
+  assert.equal(display.hint, 'radar grey');
+  assert.equal(display.group, 'Colour views');
+  assert.equal(display.swatch, '#8899aa');
+});
+
+test('a bad hint, group or swatch is refused', () => {
+  for (const [over, pattern] of [
+    [{ hint: 4 }, /hint/],
+    [{ group: '' }, /group/],
+    [{ swatch: 'green' }, /swatch/],
+  ])
+    assert.throws(
+      () =>
+        registerRecentImageryExtensions({
+          products: { X1: testProduct() },
+          displays: [testDisplay(over)],
+        }),
+      pattern,
+    );
+});
+
+test('a registered satellite keeps its short name for day cards', () => {
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    satellites: {
+      S1C: {
+        name: 'Sentinel-1C',
+        short: 'S-1C',
+        norad: 1,
+        family: 's1',
+        code: '1c',
+      },
+    },
+  });
+  assert.equal(ARCHIVE_SATELLITES.S1C.short, 'S-1C');
 });
