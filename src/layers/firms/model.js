@@ -238,7 +238,9 @@ export function createModel({
 
   function firePosition(fire) {
     const height = fireAnchorHeight(fire.lat, fire.lon);
-    if (!fire.position || fire.positionHeight !== height) {
+    // Object.is: a height that is not a number (an unwarmed floor) is the
+    // same height on the next frame, not a new position every frame.
+    if (!fire.position || !Object.is(fire.positionHeight, height)) {
       fire.position = fromDegrees(fire.lon, fire.lat, height);
       fire.positionHeight = height;
     }

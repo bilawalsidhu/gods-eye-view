@@ -848,6 +848,12 @@ function _useOcclusionProbe(viewer) {
 const _surfaceSuppressedKeys = new Set();
 /** The paint's candidates, refilled by `_collectDetectableObjects`. */
 const _collected = [];
+/**
+ * The detection pass, counted: handed to every `getDetectableObjectById` and
+ * `getTrackedDetectableObject` a pass makes, so a layer reads the camera once
+ * per pass rather than once per object (the camera does not move within one).
+ */
+let _detectionPass = 0;
 let _collectedAllGlyphs = false;
 // Rows are contiguous by layer. Keep one end index per nonempty layer so
 // non-solve paints can refresh visible handles without another catalog scan.
@@ -1716,11 +1722,11 @@ function _makeDetectionLayerEntry(mod, explicitId, record) {
     getDetectableObjects: (opts) => mod.getDetectableObjects(opts),
     getDetectableObjectById:
       typeof mod.getDetectableObjectById === 'function'
-        ? (id) => mod.getDetectableObjectById(id)
+        ? (id, pass) => mod.getDetectableObjectById(id, pass)
         : undefined,
     getTrackedDetectableObject:
       typeof mod.getTrackedDetectableObject === 'function'
-        ? () => mod.getTrackedDetectableObject()
+        ? (pass) => mod.getTrackedDetectableObject(pass)
         : undefined,
   };
 }
@@ -2621,6 +2627,7 @@ const _nonSolveSeenIds = new Set();
  * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
  */
 function _collectNonSolveDetectableObjects(renderIdentities) {
+  _detectionPass = (_detectionPass + 1) | 0;
   _collectedAllGlyphs = false;
   const label = MODE_LABELS[_mode];
   // Filled in place and cut to `count` on return: emptying it first
@@ -2644,7 +2651,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
       try {
         if (typeof layer.getTrackedDetectableObject === 'function') {
-          const tracked = layer.getTrackedDetectableObject();
+          const tracked = layer.getTrackedDetectableObject(_detectionPass);
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
@@ -2655,7 +2662,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         if (bySource) {
           for (const sourceId of bySource.keys()) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _detectionPass,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
@@ -2667,7 +2677,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         if (renderSet) {
           for (const sourceId of renderSet) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _detectionPass,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
@@ -4955,6 +4968,7 @@ function _materializeCandidate(
  * text at every altitude, and ambient brackets above Regional.
  */
 function _drawOverlay(frame) {
+  _detectionPass = (_detectionPass + 1) | 0;
   _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
@@ -6966,7 +6980,7 @@ function _drawOverlay(frame) {
           (_isTracked(obj) || nearViewport(obj.position, viewProjection))
         ) {
           try {
-            obj = layer.getDetectableObjectById(sourceId);
+            obj = layer.getDetectableObjectById(sourceId, _detectionPass);
           } catch {
             continue;
           }
