@@ -23,6 +23,10 @@
   "Setup · {name}": "Einrichtung · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlink allein umfasst Tausende Satelliten · dieser Lauf kann eine Minute oder länger dauern.",
   "This run checks thousands of satellites": "Dieser Lauf prüft Tausende Satelliten",
+  "This run checks {n} satellites": {
+    "one": "Dieser Lauf prüft {n} Satelliten",
+    "other": "Dieser Lauf prüft {n} Satelliten"
+  },
   "… PLAYING SCENE": "… SZENE LÄUFT",
   "… PLAYING SHOT": "… AUFNAHME LÄUFT",
   "(+{minutes} min late)": "(+{minutes} min Verspätung)",
@@ -464,8 +468,8 @@
     "one": "{n} Satellit",
     "other": "{n} Satelliten"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} Satelliten ohne Sensordaten sind ausgelassen; Zeigen ▸ Jeden Überflug listet sie.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} Satelliten erreichen den Ort nur am Rand, über die Winkel hinaus, die ihre Betreiber üblicherweise nutzen; Zeigen ▸ Jeden Überflug listet sie.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} Satelliten ohne Sensordaten sind ausgelassen; Alle zeigen listet sie.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} Satelliten erreichen den Ort nur am Rand, über die Winkel hinaus, die ihre Betreiber üblicherweise nutzen; Alle zeigen listet sie.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} Sequenz im Bild · Linie anklicken für das nächstgelegene Foto",
     "other": "{n} Sequenzen im Bild · Linie anklicken für das nächstgelegene Foto"
@@ -1088,7 +1092,7 @@
   "Cameras list|{n} loaded": "{n} geladen",
   "Cameras off": "Kameras aus",
   "Cameras off · last frame": "Kameras aus · letztes Bild",
-  "Can image it": "Können ihn aufnehmen",
+  "Show all": "Alle zeigen",
   "Canadarm2 (degrees)": "Canadarm2 (Grad)",
   "Cancel": "Abbrechen",
   "Cancel replay": "Wiedergabe abbrechen",
@@ -1764,7 +1768,6 @@
   "Every GeoJSON feature must have type Feature.": "Jedes GeoJSON-Feature muss den Typ Feature haben.",
   "Every layer gets an equal share of boxes and labels": "Jede Ebene erhält den gleichen Anteil an Rahmen und Beschriftungen",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "Alle Live-Ebenen auf einmal, von Tokio hinaus bis zum ganzen Planeten.",
-  "Every pass overhead": "Jeden Überflug",
   "Every provider is switched off: light a chip to draw its coverage.": "Alle Anbieter sind ausgeschaltet: einen Chip einschalten, um seine Abdeckung zu zeichnen.",
   "evidence": "Beleg",
   "EVIDENCE": "BELEGE",

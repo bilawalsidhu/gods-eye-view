@@ -1122,10 +1122,11 @@ ground nearest the track inside its field; the card's distance is how far
 the track passes the place. A radar on a standing plan (`tasked: false`:
 Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
 usually looks to; a radar row gives the incidence there and which side of
-its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
+its track the place is on. With the Show all tick off, the default, it keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
-"Every pass overhead" adds edge and dark passes and satellites without
-sensor data, and only then shows the lowest peak elevation for them. The run
+Show all adds edge and dark passes and satellites without
+sensor data, and only then shows the lowest peak elevation for them (a run
+saved with the older Show ▸ Every pass overhead keeps it). The run
 asks for every satellite (`limit` up to 1,000; a chat answer keeps 60) and
 shows it in `src/ui/views/panels/RunPassList.vue`, a row per satellite: a
 card for the soonest pass that can image the place (when it images it, how
@@ -1156,7 +1157,11 @@ pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
 with Path and Open, a bar for the window and the passes by day; Open follows
 the satellite and turns Context to its Inspect card, which leads back to the
-run). A typed
+run; with Starlink or every category ticked and no name typed, Run first
+shows a card, "This run checks thousands of satellites", with Cancel and Run
+anyway, and while it is open reads the catalog the run will read to put the
+exact count in its title, "This run checks 9,214 satellites"; a catalog it
+cannot read leaves the card as it was). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
@@ -6190,11 +6195,12 @@ single hue.
 Selecting a stemmed marker plays a shared three-phase collapse-then-zoom
 transition (`createAtlasSelectionCollapse`, `src/data/atlasMarkers.js`) across
 CCTV, ALPR, installations, datacenters and dams:
+
 - **Collapse** (`ATLAS_SELECT_COLLAPSE_MS = 240 ms`, `easeInOutCubic`): the orb
   descends its stem to the ground anchor with zero frames showing a flat badge
   while the stem is still visible.
 - **Handoff** (`ATLAS_SELECT_HANDOFF_MS = 160 ms`): camera flight (`easing:
-  'cubicInOut'`) begins once the orb reaches the ground point; under
+'cubicInOut'`) begins once the orb reaches the ground point; under
   `prefers-reduced-motion: reduce`, collapse completes in 0 ms and flight starts
   immediately.
 - **Bloom / Release**: the flat focus-bracket badge blooms over 220 ms at the
