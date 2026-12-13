@@ -412,6 +412,7 @@
       "src/ui/views/DisplayControlsView.vue",
       "src/ui/views/IntelHudView.vue",
       "src/ui/views/LayerPanelsView.vue",
+      "src/ui/views/panels/LiveCameraEntry.vue",
       "src/ui/views/ProviderSettingsView.vue",
       "src/ui/views/SceneChromeView.vue",
       "src/ui/views/SceneOptions.vue",

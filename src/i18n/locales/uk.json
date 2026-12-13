@@ -5462,5 +5462,16 @@
   "Drawing an area: click its corners on the map.": "Малюється область: клацайте її кути на карті.",
   "Drawing freehand: press and drag round the area.": "Малювання від руки: затисніть і обведіть область.",
   "Drawing a line: click its points on the map.": "Малюється лінія: клацайте її точки на карті.",
-  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде."
+  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде.",
+  "Live Camera could not be opened.": "Не вдалося відкрити камеру наживо.",
+  "Browse available cameras by country and location": "Переглядайте доступні камери за країною та місцем",
+  "Live Camera": "Камера наживо",
+  "Filter cameras by country": "Фільтрувати камери за країною",
+  "Counts reflect camera locations in connected sources only.": "Кількість відображає розташування камер лише з підключених джерел.",
+  "All countries": "Усі країни",
+  "Country filter is unavailable.": "Фільтр країни недоступний.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "Країна визначається за координатами каталогу; розташування можуть бути неповними або неточними.",
+  "No cameras located in {country} in connected sources.": "У підключених джерелах немає камер, розташованих у {country}.",
+  "No cameras in this view for {country}.": "У цьому поданні немає камер для {country}.",
+  "Loading country locations…": "Завантаження розташування країн…"
 }

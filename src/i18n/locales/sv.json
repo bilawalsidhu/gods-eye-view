@@ -5202,5 +5202,16 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "Live Camera could not be opened.": "Det gick inte att öppna livekameran.",
+  "Browse available cameras by country and location": "Bläddra bland tillgängliga kameror efter land och plats",
+  "Live Camera": "Livekamera",
+  "Filter cameras by country": "Filtrera kameror efter land",
+  "Counts reflect camera locations in connected sources only.": "Antalen visar endast kameraplatser i anslutna källor.",
+  "All countries": "Alla länder",
+  "Country filter is unavailable.": "Landfiltret är inte tillgängligt.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "Landet härleds från katalogens koordinater; platserna kan vara ofullständiga eller felaktiga.",
+  "No cameras located in {country} in connected sources.": "Inga kameror är lokaliserade i {country} i anslutna källor.",
+  "No cameras in this view for {country}.": "Inga kameror i den här vyn för {country}.",
+  "Loading country locations…": "Läser in länders platser…"
 }

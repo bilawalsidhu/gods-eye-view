@@ -5722,5 +5722,16 @@
   "Drawing an area: click its corners on the map.": "رسم منطقة: انقر زواياها على الخريطة.",
   "Drawing freehand: press and drag round the area.": "رسم حر: اضغط واسحب حول المنطقة.",
   "Drawing a line: click its points on the map.": "رسم خط: انقر نقاطه على الخريطة.",
-  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع."
+  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع.",
+  "Live Camera could not be opened.": "تعذّر فتح الكاميرا المباشرة.",
+  "Browse available cameras by country and location": "تصفّح الكاميرات المتاحة حسب البلد والموقع",
+  "Live Camera": "كاميرا مباشرة",
+  "Filter cameras by country": "تصفية الكاميرات حسب البلد",
+  "Counts reflect camera locations in connected sources only.": "تعكس الأعداد مواقع الكاميرات في المصادر المتصلة فقط.",
+  "All countries": "جميع البلدان",
+  "Country filter is unavailable.": "مرشح البلد غير متاح.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "يُستدل على البلد من إحداثيات الفهرس؛ وقد تكون المواقع غير مكتملة أو غير دقيقة.",
+  "No cameras located in {country} in connected sources.": "لا توجد كاميرات مسجّلة في {country} ضمن المصادر المتصلة.",
+  "No cameras in this view for {country}.": "لا توجد كاميرات في هذا العرض لـ {country}.",
+  "Loading country locations…": "جارٍ تحميل مواقع البلدان…"
 }

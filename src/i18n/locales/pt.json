@@ -5332,5 +5332,16 @@
   "Drawing an area: click its corners on the map.": "Desenhando uma área: clique nos cantos no mapa.",
   "Drawing freehand: press and drag round the area.": "Desenhando à mão livre: pressione e arraste em volta da área.",
   "Drawing a line: click its points on the map.": "Desenhando uma linha: clique nos pontos no mapa.",
-  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica."
+  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica.",
+  "Live Camera could not be opened.": "Não foi possível abrir a câmera ao vivo.",
+  "Browse available cameras by country and location": "Navegar pelas câmeras disponíveis por país e localidade",
+  "Live Camera": "Câmera ao vivo",
+  "Filter cameras by country": "Filtrar câmeras por país",
+  "Counts reflect camera locations in connected sources only.": "As contagens refletem apenas as localizações das câmeras nas fontes conectadas.",
+  "All countries": "Todos os países",
+  "Country filter is unavailable.": "O filtro por país está indisponível.",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "O país é inferido pelas coordenadas do catálogo; as localizações podem estar incompletas ou incorretas.",
+  "No cameras located in {country} in connected sources.": "Não há câmeras localizadas em {country} nas fontes conectadas.",
+  "No cameras in this view for {country}.": "Não há câmeras nesta visualização para {country}.",
+  "Loading country locations…": "Carregando localizações dos países…"
 }

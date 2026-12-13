@@ -5072,5 +5072,16 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。"
+  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "Live Camera could not be opened.": "無法打開實時攝像頭。",
+  "Browse available cameras by country and location": "按國家和地點瀏覽可用攝像頭",
+  "Live Camera": "實時攝像頭",
+  "Filter cameras by country": "按國家篩選攝像頭",
+  "Counts reflect camera locations in connected sources only.": "數量僅反映已連接來源中的攝像頭位置。",
+  "All countries": "所有國家",
+  "Country filter is unavailable.": "國家篩選不可用。",
+  "Country is inferred from catalog coordinates; locations may be incomplete or mislocated.": "國家根據目錄座標推斷；位置可能不完整或有誤。",
+  "No cameras located in {country} in connected sources.": "已連接來源中沒有位於{country}的攝像頭。",
+  "No cameras in this view for {country}.": "此視圖中沒有適用於{country}的攝像頭。",
+  "Loading country locations…": "正在加載國家位置…"
 }
