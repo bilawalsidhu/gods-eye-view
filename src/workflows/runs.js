@@ -599,6 +599,8 @@ export function createRuns({
           pathShown: null,
           error: null,
           live: Boolean(def.live),
+          // False for a live run whose workflow never reads LIVE (registry.js `badge`).
+          liveBadge: def.live ? def.live.badge !== false : false,
           // A live run that holds the map now.
           liveOn: false,
           // A live run's own view of its results, kept to reopen it so.

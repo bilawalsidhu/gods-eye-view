@@ -12,9 +12,12 @@ import { runText } from './runText.js';
 /** A live run reads LIVE for this long after it ran; its time stays. */
 export const LIVE_MINUTES = 15;
 
-/** True while a live run holds the map and ran less than LIVE_MINUTES ago. */
+/**
+ * True while a live run holds the map and ran less than LIVE_MINUTES ago;
+ * never for a run whose workflow has no LIVE badge (registry.js `badge`).
+ */
 export function liveFresh(run, now = Date.now()) {
-  if (!run?.liveOn) return false;
+  if (!run?.liveOn || run.liveBadge === false) return false;
   const ranAt = Number(run.startedAt ?? run.createdAt);
   return Number.isFinite(ranAt) && now - ranAt < LIVE_MINUTES * 60_000;
 }

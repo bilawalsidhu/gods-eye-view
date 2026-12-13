@@ -34,6 +34,11 @@ test('a live run reads LIVE for its first 15 minutes while it holds the map, the
     true,
     'not started yet: when it was made',
   );
+  assert.equal(
+    liveFresh({ liveOn: true, liveBadge: false, startedAt: ago(1) }, NOW),
+    false,
+    'a workflow without the badge never reads LIVE',
+  );
   assert.equal(liveFresh({ liveOn: true }, NOW), false, 'no time at all');
 });
 
