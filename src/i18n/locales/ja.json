@@ -5165,5 +5165,7 @@
   "From {time} · {direction}, low": "{time}から · {direction}、低い",
   "Until {time} · {direction}": "{time}まで · {direction}",
   "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い"
+  "{from}–{to}, low": "{from}–{to}、低い",
+  "{from} – {to} UTC": "{from}～{to} UTC",
+  "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません"
 }

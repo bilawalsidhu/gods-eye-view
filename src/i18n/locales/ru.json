@@ -5564,5 +5564,7 @@
   "From {time} · {direction}, low": "С {time} · {direction}, низко",
   "Until {time} · {direction}": "До {time} · {direction}",
   "Until {time} · {direction}, low": "До {time} · {direction}, низко",
-  "{from}–{to}, low": "{from}–{to}, низко"
+  "{from}–{to}, low": "{from}–{to}, низко",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "За этот промежуток нет новостей по этим фильтрам"
 }

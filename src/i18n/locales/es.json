@@ -5431,5 +5431,7 @@
   "From {time} · {direction}, low": "Desde {time} · {direction}, bajo",
   "Until {time} · {direction}": "Hasta {time} · {direction}",
   "Until {time} · {direction}, low": "Hasta {time} · {direction}, bajo",
-  "{from}–{to}, low": "{from}–{to}, bajo"
+  "{from}–{to}, low": "{from}–{to}, bajo",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "Ninguna noticia de este intervalo coincide con estos filtros"
 }

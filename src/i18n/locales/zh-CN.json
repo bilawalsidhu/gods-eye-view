@@ -5165,5 +5165,7 @@
   "From {time} · {direction}, low": "{time}起 · {direction}，低空",
   "Until {time} · {direction}": "至{time} · {direction}",
   "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空"
+  "{from}–{to}, low": "{from}–{to}，低空",
+  "{from} – {to} UTC": "UTC {from}–{to}",
+  "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻"
 }
