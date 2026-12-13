@@ -207,6 +207,7 @@ export function createState({ source }) {
 
   layerState._flowStale = false;
   layerState._flowOldestTileAt = null;
+  layerState._detailFlow = null;
 
   /**
    * True when `/api/tomtom/status` itself could not be reached, so the layer is

@@ -3,13 +3,13 @@ import { findCamera } from '../../render/rendererOf.js';
 import { transitCategoryOfMode } from './categories.js';
 import { createActivityMarkers } from './activityMarkers.js';
 import {
+  ACTIVITY_ENTER_HEIGHT_M,
+  ACTIVITY_EXIT_HEIGHT_M,
   sameActivityArea,
   transitActivityArea,
   validTransitActivity,
 } from '../../data/transitActivity.js';
 
-const START_M = 96_000;
-const END_M = 72_000;
 const LIVE_REFRESH_MS = 15_000;
 const EXPIRE_MS = 45_000;
 // The oldest available second still needs the preceding two minutes of fixes.
@@ -39,6 +39,7 @@ export function createActivity({ state, source, services, parts }) {
   let displayed = null;
   let failed = null;
   let markers = null;
+  let approach = null;
   let opacity = 1;
   let expireTimer, timeTimer, unsubscribe, release, unregister;
   let available = false;
@@ -185,8 +186,23 @@ export function createActivity({ state, source, services, parts }) {
     return request.promise;
   }
 
+  // Before manager admission the compact response owns only its shared
+  // paint registration and tap handler. Admission transfers the picture
+  // intact and replaces the temporary handler with the normal layer one.
+  function releaseApproach(adopt = false) {
+    if (!approach) return;
+    approach.signal.removeEventListener('abort', hide);
+    approach.offClick?.();
+    approach = null;
+    if (!adopt) {
+      markers?.dispose();
+      markers = null;
+    }
+  }
+
   function hide() {
     clearTimeout(expireTimer);
+    releaseApproach();
     if (!displayed) return;
     displayed = null;
     markers?.show([], false);
@@ -198,13 +214,17 @@ export function createActivity({ state, source, services, parts }) {
     const rows = displayed.cells.filter(
       (row) => state._categories[transitCategoryOfMode(row[2])] !== false,
     );
-    markers ??= createActivityMarkers({ state, services });
-    markers.opacity(opacity);
-    markers.show(rows, displayed.area.at !== undefined, tier);
+    markers ??= createActivityMarkers({
+      state,
+      services,
+      viewer: approach?.viewer,
+    });
+    markers.opacity(approach ? 1 : opacity);
+    markers.show(rows, displayed.area.at !== undefined, approach?.tier ?? tier);
     state._panel?.invalidate();
   }
 
-  function publish(answer) {
+  function publish(answer, preview) {
     if (!answer || answer === displayed) return;
     if (answer.area.at !== undefined) {
       const at = instant();
@@ -232,10 +252,15 @@ export function createActivity({ state, source, services, parts }) {
     failed = null;
     for (const feed of sources)
       credits.registerDynamicCredit(
-        state._viewer,
+        preview?.viewer ?? state._viewer,
         credits.transitFeedCredit(feed, { fetchedAt: answer.atMs }),
       );
     hide();
+    if (preview) {
+      approach = preview;
+      approach.signal.addEventListener('abort', hide, { once: true });
+      approach.offClick = parts.selection.watchActivityClick(approach.viewer);
+    }
     displayed = answer;
     restyle();
     if (answer.area.at === undefined) {
@@ -260,7 +285,7 @@ export function createActivity({ state, source, services, parts }) {
       automatic &&
       !state._selectedKey &&
       !state._cockpitSubjectKey &&
-      heightM >= (active ? END_M : START_M);
+      heightM >= (active ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M);
     const bounds = findCamera(state._viewer)?.viewRectangle();
     const retained =
       center && source.activityHistory?.()
@@ -288,7 +313,7 @@ export function createActivity({ state, source, services, parts }) {
         displayed &&
         displayed.area.at === undefined &&
         heightM >= 18_000 &&
-        heightM < START_M &&
+        heightM < ACTIVITY_ENTER_HEIGHT_M &&
         center &&
         sameActivityArea(displayed.area, {
           ...center,
@@ -413,6 +438,7 @@ export function createActivity({ state, source, services, parts }) {
 
   return {
     enable() {
+      releaseApproach(true);
       if (!clock || unsubscribe) return;
       if (source.activityHistory?.()) {
         unregister = clock.register?.({ id: 'transit', coverage });
@@ -446,11 +472,33 @@ export function createActivity({ state, source, services, parts }) {
         state._enabled ||
         signal?.aborted ||
         instant() !== undefined ||
-        heightM < START_M
+        heightM < ACTIVITY_ENTER_HEIGHT_M
       )
         return;
       const area = transitActivityArea(point, heightM, { feeds, bounds });
       if (area) return read(area, signal);
+    },
+    presenting() {
+      return Boolean(approach);
+    },
+    // Never initialize the fleet, clock, timers for polling, or models
+    // just to draw one already authorized and attributed area.
+    present(answer, { viewer, signal, tier }) {
+      if (
+        !viewer ||
+        state._destroyed ||
+        state._enabled ||
+        !signal ||
+        signal.aborted ||
+        globalThis.document?.hidden ||
+        instant() !== undefined ||
+        answer !== cached ||
+        !answer?.cells.length ||
+        now() - answer.received >= LIVE_REFRESH_MS
+      )
+        return false;
+      publish(answer, { viewer, signal, tier });
+      return Boolean(approach);
     },
     async update({ signal } = {}) {
       if (active) parts.viewport.runProximityCheck();

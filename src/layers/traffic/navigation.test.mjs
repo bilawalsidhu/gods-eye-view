@@ -303,7 +303,7 @@ test('the camera tells the layer once the view has moved 5%', (t) => {
   camera.stepChanged();
   assert.deepEqual(calls, [undefined], '7% is, debounced as a camera move');
   camera.emit('moveEnd');
-  assert.deepEqual(calls[1], { immediate: true }, 'arrival is immediate');
+  assert.deepEqual(calls[1], { immediate: true, settled: true });
   lifecycle.disable(viewer);
   assert.equal(camera.listenerCount('changed'), 0);
   assert.equal(camera.listenerCount('moveEnd'), 0);

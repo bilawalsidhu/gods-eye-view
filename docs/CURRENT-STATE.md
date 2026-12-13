@@ -20,12 +20,18 @@ These decisions never change the saved preset or the frame rate limit.
 
 On sources with compact transit activity, all Display tiers can show Public
 Transit at Country over a covered city. The controller can prepare a feed
-catalog one band ahead and one small snapshot after 120 ms of quiet. A new
-destination cancels the request. The layer takes it over on admission.
+catalog one band ahead. After 120 ms over a consistent destination,
+a single small snapshot can appear during a continuous descent. This
+requires the same coverage, priority and access as admission. The
+temporary view starts no vehicle polling, models or clock work. A pan
+away, reversal or seek cancels it. On admission the layer takes over the
+same counts and tap targets.
 At 96 km and above the automatic layer groups reported positions into at
 most 96 cells with eight counts. Low and constrained views use up to 48
 cells and four counts. Tapping a group moves the camera closer. A descent
-below 72 km brings in individual vehicles. A source without summaries
+below 72 km brings in individual vehicles. Under a reduced vehicle limit,
+the selected and followed vehicles take precedence, then vehicles inside
+the view, then nearby ones, across the active feeds. A source without summaries
 starts individual vehicles at Regional from Balanced up, or at Metro on Low.
 
 Where a source authorizes recorded activity, the timeline can show up to
@@ -74,7 +80,9 @@ offers coarse live flow, Auto Layers can also draw major road speeds at
 City, up to 50.4 km on ascent. A settled view requests at most four
 tiles after authorization, or two on a constrained device. The overview
 uses one line set without terrain work or animated vehicles. Manual
-activation keeps its original range.
+activation keeps its original range. The detailed road view reports its
+flow as stale after two minutes. A return to the same view can refresh it
+after expiry without starting a polling loop.
 
 With Display quality configured, Bike Share can join at City or District
 in supported areas. It shows availability from the nearest system within
@@ -88,8 +96,9 @@ Automatic station requests skip whole-globe views. Responses have a
 and constrained devices use at most 96 bike stations and 48 air groups.
 Pinning either layer restores its manual controls and density.
 
-A host with `exactReplay` releases live-only automatic layers on a
-settled seek, including seeks within the last minute. Other hosts keep
+A host with `exactReplay` releases live-only automatic layers as soon as
+the clock leaves live time, including during motion and seeks within
+the last minute. Other hosts keep
 the live-edge allowance. Recorded air readings are hourly and are shown
 only for the hour answered by the source.
 

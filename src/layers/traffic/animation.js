@@ -773,6 +773,7 @@ export function createAnimation({ state: layerState, services, parts }) {
 
   /** Remove all primitives and reset dot/road arrays and counters. */
   function clearDots() {
+    layerState._detailFlow = null;
     parts.retention.clear();
     if (layerState._dots.length) layerState._motion.rebuilds++;
     layerState._dotSet?.clear();

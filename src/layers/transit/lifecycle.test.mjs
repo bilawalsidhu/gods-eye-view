@@ -4952,6 +4952,167 @@ test('turning the layer off and on never brings a failed catalog forward', async
   assert.equal(asked(), 2);
 });
 
+test('capped detail skips far-first, stale and unsupported reports before requesting floors', async (t) => {
+  const app = harness(t);
+  const { height } = app.layer.testing._transitPartsForTest();
+  const reads = t.mock.method(height, 'requestHeight');
+  const fleet = [
+    ...Array.from({ length: 2500 }, (_, i) =>
+      vehicle(String(i), BOSTON.lat + 0.3, BOSTON.lon),
+    ),
+    vehicle('old', BOSTON.lat, BOSTON.lon, reported() - 3600),
+    vehicle('unknown', BOSTON.lat, BOSTON.lon, reported(), {
+      positionSource: 'unknown',
+    }),
+    vehicle('invalid', BOSTON.lat, NaN),
+    vehicle('local', BOSTON.lat + 0.01, BOSTON.lon),
+    vehicle('local', BOSTON.lat + 0.01, BOSTON.lon),
+    vehicle('next', BOSTON.lat + 0.02, BOSTON.lon),
+  ];
+  serveMbta(app, () => fleet);
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.deepEqual(
+    app
+      .vehicles()
+      .map((v) => v.record.id)
+      .sort(),
+    ['local', 'next'],
+  );
+  assert.deepEqual(
+    new Set(reads.mock.calls.map((call) => call.arguments[0])),
+    new Set([BOSTON.lat + 0.01, BOSTON.lat + 0.02]),
+  );
+});
+
+test('capped detail shares slots across feeds in either arrival order and breaks ties by key', (t) => {
+  const app = harness(t);
+  const { ingestion, viewport } = app.layer.testing._transitPartsForTest();
+  viewport.refreshViewBounds();
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  function apply(id, offsets) {
+    ingestion.applySnapshot(
+      { id, defaultMode: 'bus' },
+      {
+        vehicles: offsets.map(([key, offset]) =>
+          vehicle(key, BOSTON.lat + offset, BOSTON.lon),
+        ),
+      },
+      { stale: false },
+    );
+    assert.ok(app.vehicles().length <= 2);
+  }
+  const first = () =>
+    apply('first', [
+      ['b', 0.05],
+      ['a', 0.05],
+    ]);
+  const second = () =>
+    apply('second', [
+      ['a', 0.4],
+      ['b', 0.01],
+    ]);
+  for (const order of [
+    [first, second],
+    [second, first],
+  ]) {
+    for (const poll of order) poll();
+    assert.deepEqual([...app.state()._vehicles.keys()].sort(), [
+      'first:a',
+      'second:b',
+    ]);
+    for (const id of ['first', 'second']) {
+      assert.equal(ingestion.feedStatus(id).count, 1);
+      ingestion.removeFeedVehicles(id);
+    }
+  }
+});
+
+test('capped detail ranks shown categories inside a narrow view across the date line first', (t) => {
+  const app = harness(t, {
+    view: { west: 179.6, east: -179.8, south: -0.01, north: 0.01 },
+  });
+  app.layer.setVolumeCap({ maxVehicles: 1 });
+  app.layer.setParams({ bus: false });
+  app.layer.testing._transitPartsForTest().ingestion.applySnapshot(
+    { id: 'islands', defaultMode: 'tram' },
+    {
+      vehicles: [
+        vehicle('hidden', 0, 179.9, reported(), { routeType: 3 }),
+        vehicle('outside', 0.011, 179.9),
+        vehicle('west', 0, 179.65),
+        vehicle('east', 0, -179.99),
+      ],
+    },
+    { stale: false },
+  );
+  assert.deepEqual([...app.state()._vehicles.keys()], ['islands:east']);
+});
+
+test('a cockpit hold keeps its slot after the card is dismissed', async (t) => {
+  const app = harness(t);
+  serveMbta(app, () => [
+    vehicle('near', BOSTON.lat, BOSTON.lon),
+    vehicle('held', BOSTON.lat + 0.3, BOSTON.lon),
+  ]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const held = app.vehicles().find((entry) => entry.record.id === 'held');
+  assert.ok(app.layer.setCockpitSubject(held.key));
+  app.layer.clearSelection();
+  app.layer.setVolumeCap({ maxVehicles: 1 });
+  await app.layer.update();
+  assert.equal(app.state()._cockpitSubjectKey, held.key);
+  assert.equal(app.vehicles()[0], held);
+  app.layer.setCockpitSubject(null);
+  await app.layer.update();
+  assert.equal(app.vehicles()[0].record.id, 'near');
+});
+
+test('cap tightening and a pan keep the followed track and replace the other slot on refresh', async (t) => {
+  const app = harness(t);
+  const fleet = [
+    vehicle('east', BOSTON.lat, BOSTON.lon + 0.25, reported()),
+    vehicle('west', BOSTON.lat, BOSTON.lon, reported()),
+    vehicle('held', BOSTON.lat, BOSTON.lon - 0.4, reported()),
+  ];
+  serveMbta(app, () => fleet);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const held = app.vehicles().find((entry) => entry.record.id === 'held');
+  assert.ok(app.layer.trackById(held.key));
+  const target = app.followed();
+  const track = held.track;
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  assert.deepEqual(
+    app
+      .vehicles()
+      .map((v) => v.record.id)
+      .sort(),
+    ['held', 'west'],
+  );
+  app.lookAt({ west: BOSTON.lon + 0.15, east: BOSTON.lon + 0.35 });
+  app.advance(500);
+  await app.layer.update();
+  assert.deepEqual(
+    app
+      .vehicles()
+      .map((v) => v.record.id)
+      .sort(),
+    ['east', 'held'],
+  );
+  assert.equal(app.state()._vehicles.get(held.key).track, track);
+  assert.equal(app.followed(), target);
+  assert.ok(app.layer.isSelected(held.key));
+  fleet.pop();
+  await app.layer.update();
+  assert.equal(app.followed(), target, 'one missed poll keeps the follow');
+  await app.layer.update();
+  assert.equal(app.followed(), null, 'normal expiry still releases it');
+  assert.equal(app.vehicles().length, 2);
+});
+
 test('HAL-1704: setVolumeCap reconciles loaded transit vehicles immediately and restores full fleet when cleared', async (t) => {
   const app = harness(t);
   const fleet = [1, 2, 3, 4, 5].map((i) =>

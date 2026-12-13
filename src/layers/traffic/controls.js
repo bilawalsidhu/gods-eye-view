@@ -81,6 +81,18 @@ function vehicleDistanceScale(camPos, pos) {
   return nearValue + (farValue - nearValue) * t;
 }
 
+/** Age the parked snapshot once on read, including the analyst record cache. */
+function expireDetailFlow(state) {
+  if (
+    state._detailFlow &&
+    !state._flowStale &&
+    Date.now() >= state._detailFlow.expiresAt
+  ) {
+    state._flowStale = true;
+    state._flowRevision++;
+  }
+}
+
 export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
   function roadStatusLabel(feed) {
@@ -580,6 +592,7 @@ export function createControls({ state: layerState, parts, source }) {
 
     /** The drawn road segments as plain records (records.js). */
     getAnalystRecords(maxCount = Infinity) {
+      expireDetailFlow(layerState);
       return trafficAnalystRecords(layerState, maxCount);
     },
 
@@ -607,6 +620,7 @@ export function createControls({ state: layerState, parts, source }) {
               ),
             )
           : 0;
+      expireDetailFlow(layerState);
       const stale =
         layerState._flowStale ||
         (layerState._cityActive &&

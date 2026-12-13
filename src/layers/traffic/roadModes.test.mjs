@@ -443,7 +443,8 @@ test('flow application preserves direct values and leaves Hybrid fill simulated'
   assert.equal(state._flowPending, 0);
 });
 
-test('stale proxy flow tiles reach the layer stats and never read LIVE', async () => {
+test('stale proxy flow tiles reach the layer stats and never read LIVE', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 2000 });
   const { createFlow } = await import('./flow.js');
   const { createModel } = await import('./model.js');
   const { createControls } = await import('./controls.js');
@@ -494,11 +495,20 @@ test('stale proxy flow tiles reach the layer stats and never read LIVE', async (
     oldestTileAt: 2000,
   };
   state._loadGeneration = 2;
-  await parts.flow.applyFlowToRoads([{ coords: coordinates }], box, 2);
+  state._roads = [{ coords: coordinates, type: 'primary' }];
+  await parts.flow.applyFlowToRoads(state._roads, box, 2);
   const live = controls.methods.getStats();
   assert.equal(live.stale, false);
   assert.match(live.loadingLabel, /^LIVE · Roads: OpenStreetMap/);
   assert.equal(layerFeedState(live), 'nominal');
+  const [record] = controls.methods.getAnalystRecords();
+  assert.equal(record.simulated, false);
+  t.mock.timers.tick(120_000);
+  assert.notEqual(
+    controls.methods.getAnalystRecords()[0].source,
+    record.source,
+  );
+  assert.equal(controls.methods.getStats().stale, true);
 });
 
 test('status names the drawn road source for each mode', async () => {

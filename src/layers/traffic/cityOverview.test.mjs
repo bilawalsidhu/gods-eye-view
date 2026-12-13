@@ -1261,3 +1261,171 @@ test('a parked city view ages without spending requests and moving back refreshe
   await h.flush(0);
   assert.ok(h.layer.getRowControls().chips.some((c) => c.id === 'dots'));
 });
+
+async function emptyDistrictRoads() {
+  return { ok: true, json: async () => ({ roads: [] }) };
+}
+
+async function settleDistrict(h) {
+  await h.flush();
+  for (let i = 0; i < 20 && h.layer.getStats().loading; i++) await h.flush();
+  assert.equal(h.layer.getStats().loading, false);
+}
+
+test('parked District ages from the oldest tile and rechecks identical coverage only on arrival', async (t) => {
+  const pending = deferred();
+  let calls = 0;
+  const h = setupCityHarness(t, {
+    height: 5000,
+    requestRoads: emptyDistrictRoads,
+    fetchFlowDetail: async () => {
+      if (++calls === 2) return pending.promise;
+      return { segments: [], oldestTileAt: Date.now() - 90_000 };
+    },
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await settleDistrict(h);
+  const live = h.layer.getStats();
+  assert.equal(live.stale, false);
+  await h.flush(29_999);
+  h.setView({ nextHeight: 5200 });
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.counts.flowDetail, 1);
+  await h.flush(1);
+  const expired = h.layer.getStats();
+  assert.equal(expired.stale, true);
+  assert.match(expired.loadingLabel, /^STALE/);
+  assert.notEqual(expired.recordsRevision, live.recordsRevision);
+  await h.flush(360_000);
+  assert.equal(h.counts.flowDetail, 1);
+  h.camera.emit('moveStart');
+  h.setView({ nextLon: -97.9 });
+  h.camera.emit('changed');
+  await h.flush(1000);
+  assert.equal(h.counts.flowDetail, 1);
+  h.setView({ nextLon: -97.744 });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.counts.flowDetail, 2);
+  h.camera.emit('moveEnd');
+  await h.flush();
+  assert.equal(h.counts.flowDetail, 2);
+  pending.resolve({ segments: [], oldestTileAt: Date.now() });
+  await settleDistrict(h);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.counts.status, 1);
+  assert.equal(h.counts.cityFlow, 0);
+});
+
+test('manual District ages missing timestamps and keeps stale responses on a bounded cadence', async (t) => {
+  let stale = false;
+  const h = setupCityHarness(t, {
+    height: 5000,
+    withCityFlow: false,
+    requestRoads: emptyDistrictRoads,
+    fetchFlowDetail: async () => ({ segments: [], stale }),
+  });
+  h.layer.enable(h.viewer);
+  await settleDistrict(h);
+  await h.flush(120_000);
+  assert.equal(h.layer.getStats().stale, true);
+  assert.equal(h.layer.getStats().oldestTileAt, null);
+  h.camera.emit('changed');
+  await h.flush(1000);
+  assert.equal(h.counts.flowDetail, 1);
+  stale = true;
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.counts.flowDetail, 2);
+  assert.equal(h.layer.getStats().stale, true);
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.counts.flowDetail, 2);
+  h.layer.disable(h.viewer);
+  await h.flush(360_000);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.counts.flowDetail, 2);
+});
+
+test('a denied District recheck spends no further requests while parked or on repeat arrivals', async (t) => {
+  let allowed = true;
+  const h = setupCityHarness(t, {
+    height: 5000,
+    requestRoads: async (_, { flowSnapshot }) => {
+      const flow = await flowSnapshot;
+      if (flow.error) throw new Error(flow.error);
+      return emptyDistrictRoads();
+    },
+    fetchFlowDetail: async () => {
+      if (!allowed) throw Object.assign(new Error('denied'), { status: 403 });
+      return { segments: [] };
+    },
+  });
+  h.layer.enable(h.viewer);
+  await settleDistrict(h);
+  await h.flush(120_000);
+  allowed = false;
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.counts.flowDetail, 2);
+  assert.ok(h.layer.getStats().error);
+  await h.flush(1500);
+  await h.flush(1000);
+  assert.equal(h.counts.flowDetail, 2);
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.counts.flowDetail, 2);
+  allowed = true;
+  h.setView({ nextLon: -97.9 });
+  h.camera.emit('moveEnd');
+  await settleDistrict(h);
+  assert.equal(h.layer.getStats().error, null);
+  assert.equal(h.counts.flowDetail, 3);
+});
+
+test('an empty District snapshot cannot age a later City view', async (t) => {
+  const h = setupCityHarness(t, {
+    height: 5000,
+    requestRoads: emptyDistrictRoads,
+  });
+  h.layer.setAutoManaged(true);
+  h.layer.enable(h.viewer);
+  await settleDistrict(h);
+  await h.flush(119_999);
+  h.setView({ nextHeight: 20_000 });
+  h.camera.emit('moveEnd');
+  await h.flush();
+  await h.flush(1);
+  assert.equal(h.layer.getStats().cityOverview, true);
+  assert.equal(h.layer.getStats().stale, false);
+  assert.equal(h.counts.flowDetail, 1);
+  assert.equal(h.counts.cityFlow, 1);
+});
+
+for (const status of ['keyless', 'unreachable']) {
+  test(`District with ${status} status has no live expiry or repeat acquisition`, async (t) => {
+    const h = setupCityHarness(t, {
+      height: 5000,
+      roadModes: TRAFFIC_ROAD_MODES,
+      getStatus: async () => {
+        if (status === 'unreachable') throw new Error('unavailable');
+        return { hasKey: false };
+      },
+      requestRoads: emptyDistrictRoads,
+    });
+    h.layer.enable(h.viewer);
+    await settleDistrict(h);
+    await h.flush(240_000);
+    h.camera.emit('moveEnd');
+    await settleDistrict(h);
+    assert.equal(h.layer.getStats().mode, 'sim');
+    assert.equal(h.layer.getStats().stale, false);
+    assert.equal(h.counts.status, 1);
+    assert.equal(h.counts.requestRoads, 1);
+    assert.equal(h.counts.flowDetail, 0);
+    assert.equal(h.counts.flowForBounds, 0);
+  });
+}

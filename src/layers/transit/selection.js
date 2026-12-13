@@ -211,21 +211,23 @@ export function createSelection({ state, services, parts }) {
     if (event.key === 'Escape' && state._selectedKey) clearSelection();
   }
 
+  function watchActivityClick(viewer) {
+    return inputFor(viewer).onOverlayClick(
+      (event) =>
+        !state._cockpitSubjectKey &&
+        !cockpitHoldsCamera() &&
+        isTrackingClickGesture(event.gesture) &&
+        !isUnderOtherCard(event) &&
+        parts.activity.click(event.screenPosition),
+    );
+  }
+
   function installClickHandler(viewer) {
     if (state._clickSubscription) return;
     // The dispatcher maps a sensor-style click back into the pick buffer
     // (src/input/sensorPick.js) and skips it while a tool holds the pointer.
     const input = inputFor(viewer);
-    if (parts.activity) {
-      offActivityClick = input.onOverlayClick(
-        (event) =>
-          !state._cockpitSubjectKey &&
-          !cockpitHoldsCamera() &&
-          isTrackingClickGesture(event.gesture) &&
-          !isUnderOtherCard(event) &&
-          parts.activity.click(event.screenPosition),
-      );
-    }
+    if (parts.activity) offActivityClick = watchActivityClick(viewer);
     state._clickSubscription = input.onClick((event) => {
       if (event.overlay) return;
       // A held vehicle keeps the selection until its view lets it go.
@@ -340,6 +342,7 @@ export function createSelection({ state, services, parts }) {
     isSelectedFollowed,
     trackVehicle,
     onKeyDown,
+    watchActivityClick,
     installClickHandler,
     removeClickHandler,
   };

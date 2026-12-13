@@ -1,3 +1,4 @@
+import { FLOW_TILE_FRESH_MS } from './flowSource.js';
 import { roadIdentity } from './retention.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import {
@@ -162,7 +163,25 @@ export function planCityOverviewRequest({
   return { bounds, zoom, tiles, tileKey, center: { lat, lon } };
 }
 
-function isNonRetryableCityError(error) {
+function recordDetailFreshness(state, detail) {
+  const now = Date.now();
+  const oldest = Number.isFinite(detail.oldestTileAt)
+    ? detail.oldestTileAt
+    : null;
+  const expiresAt = Math.min(oldest ?? now, now) + FLOW_TILE_FRESH_MS;
+  state._flowError = null;
+  state._flowOldestTileAt = oldest;
+  state._flowStale = detail.stale === true || expiresAt <= now;
+  state._detailFlow = {
+    generation: state._loadGeneration,
+    expiresAt,
+    // An already stale response can still be in the decoded cache. Avoid
+    // recomposing the same roads on every small camera gesture.
+    refreshAt: state._flowStale ? now + FLOW_TILE_FRESH_MS : expiresAt,
+  };
+}
+
+export function isNonRetryableFlowError(error) {
   if (!error) return false;
   if (isUnavailableCapability(error)) return true;
   if (error.retryable === false) return true;
@@ -366,15 +385,12 @@ export function createFlow({ state: layerState, services, parts, source }) {
     layerState._warmFlow = ensureFlowStatus(signal).then(async () => {
       if (!layerState._liveMode || generation !== layerState._loadGeneration)
         return [];
-      if (typeof source.fetchFlowDetail !== 'function')
-        return fetchFlowForBounds(clamped, { signal });
-      // The proxy serves cached tiles once the TomTom budget is spent or the
-      // upstream fails; carry that mark so getStats() reads STALE, not LIVE.
-      const detail = await source.fetchFlowDetail(clamped, { signal });
-      if (generation === layerState._loadGeneration) {
-        layerState._flowStale = detail.stale === true;
-        layerState._flowOldestTileAt = detail.oldestTileAt ?? null;
-      }
+      const detail =
+        typeof source.fetchFlowDetail === 'function'
+          ? await source.fetchFlowDetail(clamped, { signal })
+          : { segments: await fetchFlowForBounds(clamped, { signal }) };
+      if (generation === layerState._loadGeneration && !signal?.aborted)
+        recordDetailFreshness(layerState, detail);
       return detail.segments;
     });
     layerState._warmFlow.catch(() => {});
@@ -903,7 +919,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
         parts.rendering.clearCityOverview({ keepError: false });
         retryable =
           layerState._flowStatusUnavailable &&
-          !isNonRetryableCityError(statusError);
+          !isNonRetryableFlowError(statusError);
         layerState._roadRetryStopped = !retryable;
         return;
       }
@@ -949,7 +965,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
       layerState._flowOldestTileAt = null;
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
-      retryable = !isNonRetryableCityError(error);
+      retryable = !isNonRetryableFlowError(error);
       layerState._roadRetryStopped = !retryable;
       console.warn(
         '[Data:Traffic] City overview flow fetch failed:',

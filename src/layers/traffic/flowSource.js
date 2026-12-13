@@ -4,6 +4,9 @@ import { clipTileLine } from '../../sources/openFreeMap.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
 import { decodeFlowTile } from './flowDecode.js';
 
+/** The decoded flow tile cache and District reports use the same lifetime. */
+export const FLOW_TILE_FRESH_MS = 120_000;
+
 const FLOW_TILE_PATH = (z, x, y) => `/api/tomtom/flow/${z}/${x}/${y}.pbf`;
 
 /**
@@ -106,7 +109,7 @@ export function createFlowTileSource({
       }
       return response;
     },
-    ttlMs: 120_000,
+    ttlMs: FLOW_TILE_FRESH_MS,
     maxTiles: 16,
   });
   let partial = false;

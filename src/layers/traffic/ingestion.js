@@ -7,6 +7,7 @@ import {
   roadModesSimulate,
   ROAD_SOURCE_LABELS,
 } from './roadModes.js';
+import { isNonRetryableFlowError } from './flow.js';
 import { phaseTiming } from '../../sources/phaseTiming.js';
 import { RoadRequestError, roadRequestError } from './source.js';
 import { viewerRoadSurface } from './surface.js';
@@ -344,13 +345,12 @@ export function createIngestion({
     layerState._roadWarning = null;
 
     layerState._fetching = true;
+    const directFlow =
+      resolveRoadMode(layerState._roadMode, true, layerState._roadModes) ===
+      DIRECT_FLOW_MODE;
     if (layerState._deferredPrefetch) {
       layerState._deferredPrefetch = false;
-      if (
-        resolveRoadMode(layerState._roadMode, true, layerState._roadModes) !==
-        DIRECT_FLOW_MODE
-      )
-        source.prefetch?.();
+      if (!directFlow) source.prefetch?.();
     }
     // Only COMMIT these on success. Committing up-front means a failed road
     // fetch (rate-limited / feed down) still trips the overlap gate in
@@ -421,6 +421,9 @@ export function createIngestion({
           }),
           (error) => {
             if (error?.name === 'AbortError') throw error;
+            // The road source receives a display reason only. Keep any
+            // denial here so a failed direct-flow refresh cannot retry it.
+            if (directFlow && isNonRetryableFlowError(error)) retryable = false;
             const reason = parts.flow.deriveTrafficFlowError(error);
             if (generation === layerState._loadGeneration)
               layerState._flowError = reason;
@@ -437,8 +440,7 @@ export function createIngestion({
       // This uses the same shared XYZ cache and cap, with no extra ring.
       if (
         altitude <= FAST_FETCH_ALTITUDE &&
-        resolveRoadMode(layerState._roadMode, true, layerState._roadModes) !==
-          'tomtom' &&
+        !directFlow &&
         (roadModesSimulate(layerState._roadModes) || layerState._liveMode)
       ) {
         source
@@ -645,7 +647,7 @@ export function createIngestion({
               layerState._roadModes,
             )
           ];
-      retryable = !isUnavailableCapability(e);
+      retryable = retryable && !isUnavailableCapability(e);
       layerState._roadRetryStopped = !retryable;
       if (generation === layerState._loadGeneration && !renderedSomething)
         layerState._roadError =

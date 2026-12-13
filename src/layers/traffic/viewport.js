@@ -194,6 +194,7 @@ export function createViewport({ state: layerState, parts }) {
       // Climbing out of District into City scale immediately drops District
       // visuals and cancels any in-flight District load.
       if (
+        layerState._detailFlow ||
         layerState._dots.length ||
         layerState._roads.length ||
         layerState._heatLineCount ||
@@ -252,7 +253,7 @@ export function createViewport({ state: layerState, parts }) {
       : null;
     layerState._fetchTimeout = setTimeout(
       () => {
-        if (!layerState._enabled) return;
+        if (!layerState._enabled || layerState._cameraMoving) return;
         const currentAlt = getCameraAltitude();
         if (currentAlt > ACTIVATION_ALTITUDE) return onCameraChanged(options);
         const footprint = reticleFootprint(
@@ -283,6 +284,26 @@ export function createViewport({ state: layerState, parts }) {
             ) < MIN_CENTER_SHIFT_KM;
         if (
           sameCoverage &&
+          layerState._roadRetryStopped &&
+          layerState._flowError
+        )
+          return;
+        // Only a real arrival may refresh the same District snapshot. Debounce,
+        // startup kicks and retries should reuse the current flow.
+        const detail = layerState._detailFlow;
+        const refreshDetail =
+          options?.settled &&
+          detail &&
+          detail.generation === layerState._loadGeneration &&
+          layerState._liveMode &&
+          !layerState._flowStatusUnavailable &&
+          !layerState._flowError &&
+          !layerState._fetching &&
+          !layerState._flowPending &&
+          Date.now() >= detail.refreshAt;
+        if (
+          sameCoverage &&
+          !refreshDetail &&
           !layerState._roadPartial &&
           !layerState._detailError &&
           !layerState._roadError

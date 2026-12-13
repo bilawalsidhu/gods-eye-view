@@ -6,6 +6,8 @@ import {
 import { layerOfferable } from '../data/layerOfferable.js';
 import { groundAtViewCentre } from '../render/viewCentre.js';
 import { findDraw } from '../render/rendererOf.js';
+import { ACTIVITY_ENTER_HEIGHT_M } from '../data/transitActivity.js';
+import { greatCircleKm } from '../geoDistance.js';
 import { covers, lookAtPoint } from './coverage.js';
 import { createLayerQuality, layerLimits } from './adaptive.js';
 import {
@@ -113,7 +115,8 @@ function orderByPriority(layerIds, bandIndex, tier) {
  * Reads the settled camera height, look-at point and world clock, and turns a
  * bounded set of layers on/off with origin `'smart'`. Never alters a layer the
  * person explicitly turned on or off, never writes durable layer state, and
- * starts no new loads while paused or while the camera is moving or flying.
+ * starts no new loads while paused. During motion only coverage metadata
+ * and a compact, cancellable transit summary can precede normal admission.
  *
  * @param {object} ports
  * @param {object} ports.manager LayerLifecycle-compatible manager.
@@ -416,6 +419,11 @@ export function createSmartLayersController({
       ? 'replay'
       : timeModeOf(clock);
   let timeMode = readTimeMode();
+  let observedTimeMode = timeMode;
+  const timeCapable = (id) =>
+    typeof host?.timeCapable === 'function'
+      ? Boolean(host.timeCapable(id))
+      : CORE_REPLAY_LAYERS.has(id);
   let phase = 'starting';
   let lastTransition = null;
   let transitionSeq = 0;
@@ -1726,8 +1734,12 @@ export function createSmartLayersController({
   const loadLayer = async (id, enable) => {
     latestEnableById.set(id, enable);
     cancelDissolve(id, { restoreFull: false });
+    const visibleSummary =
+      id === 'transit' && transitModule()?.presentingActivity?.();
     const primedDissolve =
-      canDissolve() && applyLayerOpacity(id, 0, { forEnable: true });
+      !visibleSummary &&
+      canDissolve() &&
+      applyLayerOpacity(id, 0, { forEnable: true });
     if (!primedDissolve && isReducedMotion()) {
       applyLayerOpacity(id, 1, { forEnable: true });
     } else if (!primedDissolve && dimmedLayerIds.has(id)) {
@@ -1744,6 +1756,7 @@ export function createSmartLayersController({
       ok = false;
     }
     const stillLatestEnable = latestEnableById.get(id) === enable;
+    if (id === 'transit' && stillLatestEnable && approach) cancelActivity();
     if (destroyed || !smartEnabled || enable.controller.signal.aborted) {
       if (inFlightSmartEnables.get(id) === enable) {
         inFlightSmartEnables.delete(id);
@@ -1754,9 +1767,8 @@ export function createSmartLayersController({
       if (!destroyed && stillLatestEnable && dimmedLayerIds.has(id)) {
         applyLayerOpacity(id, 1);
       }
-      // On constrained devices, clean up only when this aborted operation still
-      // owns cleanup (never let a stale completion disable or strip ownership
-      // from a newer enable that succeeded at the settled view):
+      // After a replay seek or on a constrained device, only clean up a
+      // cancelled arrival if no newer enable has taken ownership.
       // - If a slow/stub layer ignored the abort signal and finished enabling
       //   anyway (`ok`), disable and reclaim it.
       // - If production LayerLifecycle honoured the abort signal, ran its
@@ -1766,7 +1778,7 @@ export function createSmartLayersController({
         !destroyed &&
         stillLatestEnable &&
         enable.controller.signal.aborted &&
-        readProfile() === 'constrained' &&
+        (enable.retireAfterCancel || readProfile() === 'constrained') &&
         !sessionLockedOn.has(id) &&
         !sessionLockedOff.has(id) &&
         !inFlightSmartEnables.has(id)
@@ -2431,6 +2443,8 @@ export function createSmartLayersController({
   let previousAt;
   let activityTimer;
   let activityController;
+  let approach;
+  let nextApproachAt = 0;
   const transitModule = () => manager?.layers?.get?.('transit')?.module;
   const activityMode = () => transitModule()?.activityMode?.();
   let plannedActivityMode = activityMode();
@@ -2448,47 +2462,144 @@ export function createSmartLayersController({
     activityTimer = null;
     activityController?.abort();
     activityController = null;
+    approach = null;
   }
 
-  function warmDestination() {
+  function canWarmTransit() {
+    return (
+      !destroyed &&
+      smartEnabled &&
+      phase === 'active' &&
+      !isPaused() &&
+      !isClearAllActive() &&
+      !globalThis.document?.hidden &&
+      readTimeMode() === 'live' &&
+      (activityMode() ?? 'live') === 'live' &&
+      !sessionLockedOn.has('transit') &&
+      !sessionLockedOff.has('transit') &&
+      !isLayerEnabledOrEnabling('transit') &&
+      !autoActiveIds.has('transit') &&
+      !host?.coverage?.transit &&
+      host?.eligible?.('transit') !== false &&
+      offerableLayerIds(readRows()).has('transit') &&
+      !activeCooldownIds().has('transit')
+    );
+  }
+
+  // A temporary summary must qualify for the same view, priority and
+  // budget as the layer which will take it over when motion stops.
+  function plansTransit(point, heightM) {
+    return (
+      point &&
+      computePlan({
+        nextBandValue: nextBand(band, heightM),
+        nextTimeMode: 'live',
+        lookAt: point,
+        includeLongDwell: false,
+      }).enable.includes('transit')
+    );
+  }
+
+  function sameApproach(target, point, heightM) {
+    return (
+      point &&
+      heightM >= 18_000 &&
+      heightM <= target.low * 1.12 &&
+      greatCircleKm(target.point, point) <= Math.min(22, heightM / 3000)
+    );
+  }
+
+  async function warmDestination(seed) {
     activityTimer = null;
     const mod = transitModule();
+    if (typeof mod?.prepareActivity !== 'function' || !canWarmTransit()) return;
+    const preview = typeof mod.presentActivity === 'function' && manager.viewer;
+    const view = activityView();
+    const point = currentFocus();
+    // Do not chase a flyover or a pan. A continuous inward zoom over the
+    // same city can complete one read without restarting on each frame.
     if (
-      typeof mod?.prepareActivity !== 'function' ||
-      destroyed ||
-      !smartEnabled ||
-      phase !== 'active' ||
-      isPaused() ||
-      isClearAllActive() ||
-      camera?.flying ||
-      readTimeMode() !== 'live' ||
-      (activityMode() ?? 'live') !== 'live' ||
-      sessionLockedOn.has('transit') ||
-      sessionLockedOff.has('transit') ||
-      isLayerEnabledOrEnabling('transit') ||
-      host?.coverage?.transit ||
-      host?.eligible?.('transit') === false ||
-      !offerableLayerIds(readRows()).has('transit') ||
-      activeCooldownIds().has('transit')
+      seed &&
+      (!sameApproach(seed, point, view.heightM) ||
+        (view.heightM > seed.low * 0.98 &&
+          (camera?.flying || timers.now() - lastActivityAt < 100)))
     )
       return;
+    if (camera?.flying && !seed) return;
+    if (preview && !plansTransit(point, view.heightM)) return;
     const controller = new AbortController();
     activityController = controller;
-    const done = () => {
-      if (activityController === controller) activityController = null;
-    };
-    try {
-      Promise.resolve(
-        mod.prepareActivity({
-          ...activityView(),
-          point: currentFocus(),
-          feeds: transitFeeds,
-          signal: controller.signal,
-        }),
-      ).then(done, done);
-    } catch {
-      done();
+    if (preview) {
+      approach = { point, low: view.heightM, checkedAt: timers.now() };
+      nextApproachAt = timers.now() + 1000;
     }
+    let showing = false;
+    try {
+      const answer = await mod.prepareActivity({
+        ...view,
+        point,
+        feeds: transitFeeds,
+        signal: controller.signal,
+      });
+      if (!preview || !answer || controller.signal.aborted || !canWarmTransit())
+        return;
+      const here = currentFocus(),
+        heightM = readHeightM();
+      if (
+        !sameApproach(approach, here, heightM) ||
+        !plansTransit(here, heightM)
+      )
+        return;
+      showing = mod.presentActivity(answer, {
+        viewer: manager.viewer,
+        signal: controller.signal,
+        tier: readProfile() === 'constrained' ? 'low' : quality.tier(),
+      });
+    } catch {
+      // A failed prediction never blocks the normal admission path.
+    } finally {
+      if (activityController === controller && !showing) cancelActivity();
+    }
+  }
+
+  function prepareSummary(height, moving) {
+    const mod = transitModule();
+    const preview = typeof mod.presentActivity === 'function' && manager.viewer;
+    const now = timers.now();
+    if (approach) {
+      approach.low = Math.min(height, approach.low);
+      // Sample the centre ray at most every 120 ms during a dive.
+      if (
+        height >= 18_000 &&
+        height <= approach.low * 1.12 &&
+        moving &&
+        now - approach.checkedAt < 120
+      )
+        return;
+      if (sameApproach(approach, currentFocus(), height)) {
+        approach.checkedAt = now;
+        return;
+      }
+      cancelActivity();
+    }
+    if (moving && !preview) cancelActivity();
+    if (
+      height < ACTIVITY_ENTER_HEIGHT_M ||
+      height > 2_700_000 ||
+      autoActiveIds.has('transit')
+    ) {
+      if (activityTimer != null) cancelActivity();
+      return;
+    }
+    if (activityController || activityTimer != null) return;
+    if (!moving) {
+      void warmDestination();
+      return;
+    }
+    if (preview && now < nextApproachAt) return;
+    const seed = preview ? { point: currentFocus(), low: height } : null;
+    if (seed && !seed.point) return;
+    activityTimer = timers.setTimeout(() => void warmDestination(seed), 120);
   }
 
   function cancelCoverage() {
@@ -2504,18 +2615,7 @@ export function createSmartLayersController({
     const tier = quality.tier();
     if (!tier || !Number.isFinite(height)) return;
     const overview = typeof transitModule()?.prepareActivity === 'function';
-    if (overview && moving) cancelActivity();
-    if (
-      overview &&
-      height >= 96_000 &&
-      height <= 2_700_000 &&
-      !autoActiveIds.has('transit') &&
-      !activityController &&
-      !activityTimer
-    ) {
-      if (moving) activityTimer = timers.setTimeout(warmDestination, 120);
-      else warmDestination();
-    }
+    if (overview) prepareSummary(height, moving);
     if (transitFeeds) return;
     const now = timers.now();
     const descending = previousHeight > height && now > previousAt;
@@ -2659,14 +2759,14 @@ export function createSmartLayersController({
       registeredIds: offerableLayerIds(rows),
       coolingDownIds: activeCooldownIds(),
       selectionLayerId: selectionLayerId?.(),
+      // A camera settle during the seek debounce can still have the old
+      // time mode. Do not let it readmit a just-released live source.
       eligible: (id) =>
-        typeof host?.eligible === 'function'
-          ? host.eligible(id) !== false
-          : true,
-      timeCapable: (id) =>
-        typeof host?.timeCapable === 'function'
-          ? Boolean(host.timeCapable(id))
-          : CORE_REPLAY_LAYERS.has(id),
+        (!host?.exactReplay ||
+          readTimeMode() !== 'replay' ||
+          timeCapable(id)) &&
+        host?.eligible?.(id) !== false,
+      timeCapable,
       coverageOverrides: host?.coverage ?? null,
       camerasNear: queryCamerasNear(lookAt, {
         on: autoActiveIds.has('cctv'),
@@ -2812,6 +2912,12 @@ export function createSmartLayersController({
       resumeAutoIds,
     });
 
+    if (
+      approach &&
+      !plan.enable.includes('transit') &&
+      !autoActiveIds.has('transit')
+    )
+      cancelActivity();
     const allowToast = trigger !== 'start' && trigger !== 'resume';
     const run = stageRun ?? {
       evalGen,
@@ -2920,6 +3026,75 @@ export function createSmartLayersController({
     );
   };
 
+  // During motion or a switch away from live, silently release only our
+  // own layers. The manager can notify synchronously, so check ownership
+  // and selection separately for every retirement.
+  function retireImmediately(id, cancelPending) {
+    if (
+      destroyed ||
+      !smartEnabled ||
+      phase !== 'active' ||
+      isPaused() ||
+      isClearAllActive() ||
+      !autoActiveIds.has(id) ||
+      sessionLockedOn.has(id) ||
+      sessionLockedOff.has(id)
+    )
+      return;
+    if (
+      normalizeProtectedIds(selectionLayerId?.()).has(id) ||
+      hasInFlightDisable(id)
+    ) {
+      return;
+    }
+    if (activeToastTransitionId != null && lastTransition?.enabled.includes(id))
+      dismissMotionToast();
+    if (inFlightSmartEnables.has(id)) {
+      if (!cancelPending) return;
+      inFlightSmartEnables.get(id).retireAfterCancel = true;
+      cancelEnable(id);
+      const row = readRows().find((entry) => entry.id === id);
+      if (!isRowSettledEnabled(row)) {
+        abortedEnableIds.add(id);
+        if (autoActiveIds.delete(id)) emitChange();
+        return;
+      }
+    }
+    const disableRec = startDisable(id);
+    void Promise.resolve(
+      manager?.setEnabled?.(id, false, {
+        origin: SMART_LAYER_ORIGIN,
+      }),
+    )
+      .then((res) => res !== false)
+      .catch(() => false)
+      .then((ok) => {
+        finishDisable(disableRec);
+        if (destroyed) return;
+        if (ok) {
+          if (!inFlightSmartEnables.has(id) && !isLayerEnabledOrEnabling(id)) {
+            autoActiveIds.delete(id);
+            void reclaimRetiredLayer(id, {
+              hydrationEpoch: disableRec.hydrationEpoch,
+            });
+            emitChange();
+          }
+        } else if (
+          !handleClearDisableFailure(disableRec, false) &&
+          !disableRec.superseded &&
+          !destroyed &&
+          smartEnabled &&
+          !isPaused() &&
+          !sessionLockedOn.has(id) &&
+          !sessionLockedOff.has(id) &&
+          isLayerEnabledOrEnabling(id)
+        ) {
+          autoActiveIds.add(id);
+          emitChange();
+        }
+      });
+  }
+
   const handleCameraActivity = (kind) => {
     if (destroyed) return;
     // Always track physical camera motion even while Smart Layers is switched
@@ -2964,7 +3139,7 @@ export function createSmartLayersController({
     if (!smartEnabled) return;
     syncPause();
     if (kind === 'moveStart') {
-      cancelActivity();
+      if (!approach) cancelActivity();
       generation += 1;
       clearSettleTimers();
       invalidateProbe();
@@ -3076,63 +3251,7 @@ export function createSmartLayersController({
                 ? Math.max(retireAtOrBelow, firstActiveBand - 2)
                 : retireAtOrBelow;
             if (firstActiveBand < 3 || curBand > exitBand) continue;
-            if (
-              normalizeProtectedIds(selectionLayerId?.()).has(id) ||
-              hasInFlightDisable(id)
-            ) {
-              continue;
-            }
-            if (
-              activeToastTransitionId != null &&
-              lastTransition?.enabled.includes(id)
-            )
-              dismissMotionToast();
-            if (inFlightSmartEnables.has(id)) {
-              if (readProfile() !== 'constrained') continue;
-              cancelEnable(id);
-              const row = readRows().find((entry) => entry.id === id);
-              if (!isRowSettledEnabled(row)) {
-                abortedEnableIds.add(id);
-                if (autoActiveIds.delete(id)) emitChange();
-                continue;
-              }
-            }
-            const disableRec = startDisable(id);
-            void Promise.resolve(
-              manager?.setEnabled?.(id, false, {
-                origin: SMART_LAYER_ORIGIN,
-              }),
-            )
-              .then((res) => res !== false)
-              .catch(() => false)
-              .then((ok) => {
-                finishDisable(disableRec);
-                if (destroyed) return;
-                if (ok) {
-                  if (
-                    !inFlightSmartEnables.has(id) &&
-                    !isLayerEnabledOrEnabling(id)
-                  ) {
-                    autoActiveIds.delete(id);
-                    void reclaimRetiredLayer(id, {
-                      hydrationEpoch: disableRec.hydrationEpoch,
-                    });
-                    emitChange();
-                  }
-                } else if (
-                  !handleClearDisableFailure(disableRec, false) &&
-                  !disableRec.superseded &&
-                  !destroyed &&
-                  smartEnabled &&
-                  !isPaused() &&
-                  !sessionLockedOn.has(id) &&
-                  !sessionLockedOff.has(id) &&
-                  isLayerEnabledOrEnabling(id)
-                ) {
-                  autoActiveIds.add(id);
-                  emitChange();
-                }
-              });
+            retireImmediately(id, readProfile() === 'constrained');
           }
         }
       }
@@ -3151,6 +3270,26 @@ export function createSmartLayersController({
     syncPause();
     const next = readTimeMode();
     const nextActivity = activityMode();
+    const switched = observedTimeMode !== next;
+    observedTimeMode = next;
+    const strictSwitch =
+      switched &&
+      host?.exactReplay &&
+      phase === 'active' &&
+      !isPaused() &&
+      !isClearAllActive();
+    if (strictSwitch && next === 'replay') {
+      // Stop queued admissions and revoke live-only automatic layers on
+      // the clock edge. Waiting for a stationary camera can take seconds.
+      generation++;
+      clearLongDwellTimer();
+      abortRun();
+      for (const id of [...autoActiveIds]) {
+        if (readTimeMode() !== next) return;
+        if (!timeCapable(id)) retireImmediately(id, true);
+      }
+      if (readTimeMode() !== next) return;
+    }
     if ((nextActivity ?? next) !== 'live') cancelActivity();
     if (nextActivity === 'unavailable' || (next === 'replay' && !nextActivity))
       cancelCoverage();
@@ -3184,8 +3323,16 @@ export function createSmartLayersController({
     }
 
     if (next === timeMode && nextActivity === plannedActivityMode) {
-      // Returned to the previous mode within TIME_SETTLE_MS: cancel pending flip.
+      // A quick return can cancel the pending plan after live layers
+      // have already gone. Restore them at the next quiet view.
       clearTimeTimer();
+      if (
+        strictSwitch &&
+        next === 'live' &&
+        !cameraMoving &&
+        settleTimer == null
+      )
+        scheduleSettle('time', { delayMs: settleDelay() });
       return;
     }
     if (!deliberateSeek && pendingTimeMode === next && timeSettleTimer != null)

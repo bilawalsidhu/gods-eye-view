@@ -1295,3 +1295,154 @@ test('painted activity claims a clean tap in screen space and respects a card or
   app.input.tap(point);
   assert.equal(app.flights.length, 1);
 });
+
+test('a continuous descent can show one authorized count before the manager starts transit and keeps it on admission', async (t) => {
+  const { LayerLifecycle } = await import('../../data/lifecycle.js');
+  const { createSmartLayersController } =
+    await import('../../smartLayers/controller.js');
+  t.mock.timers.enable({
+    apis: ['Date', 'setTimeout', 'setInterval'],
+    now: Date.now(),
+  });
+  const at = { ...CITY, height: 12_000_000 };
+  const reads = [],
+    snapshots = [];
+  const app = setup(t, {
+    at,
+    init: false,
+    source: activitySource({
+      requestActivity(area, { signal }) {
+        reads.push({ area, signal });
+        return new Promise((resolve) =>
+          setTimeout(() => resolve(answer()), 340),
+        );
+      },
+      requestSnapshot(feed) {
+        snapshots.push(feed);
+        return Promise.resolve(emptySnapshot(feed));
+      },
+    }),
+  });
+  const manager = new LayerLifecycle(app.viewer);
+  manager.register(app.layer);
+  const events = new Map();
+  const camera = {
+    pose: () => at,
+    viewRectangle: () => null,
+    flying: false,
+    on(name, fn) {
+      events.set(name, fn);
+      return () => events.delete(name);
+    },
+  };
+  const ctrl = createSmartLayersController({
+    manager,
+    camera,
+    displayQuality: { preset: 'low', resolved: 'low' },
+    profile: () => 'constrained',
+    storage: null,
+    reducedMotion: true,
+  });
+  t.after(async () => {
+    ctrl.destroy();
+    await manager.destroyLayer('transit');
+  });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush(1);
+  };
+  await advance(2400);
+  assert.equal(reads.length, 0);
+  camera.flying = true;
+  events.get('moveStart')();
+  for (let i = 1; i <= 180; i++) {
+    at.height = 12_000_000 * (1 / 40) ** (i / 180);
+    events.get('changed')();
+    await advance(17);
+  }
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].signal.aborted, false);
+  assert.equal(snapshots.length, 0);
+  assert.equal(manager.isEnabled('transit'), false);
+  assert.equal(manager.layers.get('transit').initialized, false);
+  assert.equal(app.state()._maintenanceTimer == null, true);
+  assert.deepEqual(app.calls.credits, ['transit-mbta']);
+  assert.ok(app.calls.active && app.layer.presentingActivity());
+  const painter = app.calls.painter;
+  const m = new Float64Array(16);
+  m[15] = 1;
+  const labels = [];
+  const ctx = new Proxy(
+    {
+      fillText(label) {
+        labels.push(label);
+      },
+    },
+    { get: (o, k) => o[k] ?? (() => {}) },
+  );
+  painter({
+    ctx,
+    width: 1000,
+    height: 600,
+    viewProjectionMatrix: m,
+    cameraHeight: at.height,
+  });
+  assert.ok(labels.length > 0);
+  app.input.tap({ x: 500, y: 300 });
+  assert.equal(app.flights.length, 1, 'the temporary count accepts taps');
+  camera.flying = false;
+  events.get('moveEnd')();
+  await advance(1600);
+  await flush();
+  assert.ok(manager.isEnabled('transit'));
+  assert.equal(app.layer.getStats().count, 25);
+  assert.equal(app.layer.presentingActivity(), false);
+  assert.equal(reads.length, 1);
+  assert.equal(snapshots.length, 0);
+  assert.equal(app.calls.painter, painter);
+  assert.deepEqual(app.calls.credits, ['transit-mbta']);
+  painter({
+    ctx,
+    width: 1000,
+    height: 600,
+    viewProjectionMatrix: m,
+    cameraHeight: at.height,
+  });
+  app.input.tap({ x: 500, y: 300 });
+  assert.equal(
+    app.flights.length,
+    2,
+    'exactly one tap handler survives adoption',
+  );
+  await manager.setEnabled('transit', false);
+  assert.equal(app.calls.painter, null);
+});
+
+test('revoking a prepared area drops temporary paint, attribution work and hit testing without fleet startup', async (t) => {
+  const app = setup(t, {
+    at: CITY,
+    altitude: 300_000,
+    init: false,
+    source: activitySource(),
+  });
+  const owner = new AbortController();
+  const options = { viewer: app.viewer, signal: owner.signal, tier: 'low' };
+  const warmed = await app.layer.prepareActivity({
+    point: CITY,
+    heightM: 300_000,
+    signal: owner.signal,
+  });
+  assert.ok(
+    !app.layer.presentActivity({ ...warmed }, options),
+    'only the validated answer can be published',
+  );
+  assert.ok(app.layer.presentActivity(warmed, options));
+  assert.ok(app.calls.painter);
+  owner.abort();
+  assert.equal(app.calls.painter, null);
+  assert.equal(app.layer.presentingActivity(), false);
+  assert.ok(!app.layer.presentActivity(warmed, options));
+  assert.deepEqual(app.calls.credits, ['transit-mbta']);
+  assert.equal(app.state()._viewer, null);
+  assert.equal(app.state()._activeFeeds.size, 0);
+});

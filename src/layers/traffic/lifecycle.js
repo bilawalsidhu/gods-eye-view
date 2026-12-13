@@ -196,7 +196,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
       // the changed threshold.
       layerState._arrivalRemover = camera.on('moveEnd', () => {
         layerState._cameraMoving = false;
-        parts.viewport.onCameraChanged({ immediate: true });
+        parts.viewport.onCameraChanged({ immediate: true, settled: true });
       });
 
       // Enabling is explicit intent, not a camera gesture that needs settling.

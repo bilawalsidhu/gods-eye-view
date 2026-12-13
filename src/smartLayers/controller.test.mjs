@@ -9347,3 +9347,205 @@ test('quality changes update active local limits even when ownership is unchange
   assert.equal(fm.calls.length, count);
   ctrl.destroy();
 });
+
+function strictLocalView({
+  selected = null,
+  profile = 'desktop',
+  beforeStart,
+} = {}) {
+  const { timers, advance } = fakeTimers();
+  const camera = fakeCamera({ ...BOSTON, height: 24_000 });
+  const fm = fakeManager();
+  const time = fakeClock();
+  const local = ['traffic', 'bikeshare', 'air-quality'];
+  for (const id of local)
+    fm.manager.layers.set(id, {
+      module: {
+        setAutoManaged() {},
+        canAutoManage: id === 'air-quality',
+        canShowCityFlow: () => id === 'traffic',
+      },
+    });
+  beforeStart?.(fm);
+  const ctrl = createSmartLayersController({
+    camera: camera.camera,
+    manager: fm.manager,
+    clock: time.clock,
+    timers,
+    storage: memoryStorage(),
+    displayQuality: { preset: 'high', resolved: 'high' },
+    profile: () => profile,
+    selectionLayerId: () => selected,
+    host: {
+      exactReplay: true,
+      eligible: (id) => local.includes(id),
+      timeCapable: (id) => id === 'air-quality',
+    },
+  });
+  return { advance, camera, fm, ctrl, time };
+}
+
+test('leaving live retires live-only local layers before a moving camera stops, and never retires a recorded source', async () => {
+  for (const profile of ['constrained', 'desktop']) {
+    const { advance, camera, fm, ctrl, time } = strictLocalView({ profile });
+    await advance(3000);
+    for (const id of ['traffic', 'bikeshare', 'air-quality'])
+      assert.ok(fm.manager.isEnabled(id), id);
+    camera.emit('moveStart');
+    time.setReplay(15_000);
+    for (const id of ['traffic', 'bikeshare'])
+      assert.equal(fm.manager.isEnabled(id), false, id);
+    assert.ok(fm.manager.isEnabled('air-quality'));
+    await advance(3500);
+    camera.emit('moveEnd');
+    await advance(1600);
+    assert.equal(ctrl.getState().timeMode, 'replay');
+    for (const id of ['traffic', 'bikeshare']) {
+      assert.equal(fm.manager.isEnabled(id), false, id);
+      assert.equal(fm.calls.filter((c) => c.id === id && !c.enabled).length, 1);
+    }
+    time.setLive();
+    await advance(2200);
+    assert.ok(fm.manager.isEnabled('bikeshare'));
+    assert.ok(fm.manager.isEnabled('traffic'));
+    ctrl.destroy();
+  }
+});
+
+test('a quick return to live restores automatic arrivals and a short seek still respects pins and selection', async () => {
+  const { advance, camera, fm, ctrl, time } = strictLocalView();
+  await advance(3000);
+  time.setReplay(5000);
+  camera.moveTo({ height: 23000 });
+  await advance(870);
+  assert.ok(
+    !fm.manager.isEnabled('bikeshare'),
+    'settling inside the debounce cannot restart live work',
+  );
+  time.setLive();
+  await advance(1200);
+  assert.ok(fm.manager.isEnabled('bikeshare'));
+  assert.ok(fm.manager.isEnabled('traffic'));
+  ctrl.destroy();
+  const pinned = strictLocalView({ selected: 'bikeshare' });
+  await pinned.advance(3000);
+  assert.ok(await pinned.ctrl.pin('traffic'));
+  pinned.time.setReplay(5000);
+  await pinned.advance(2400);
+  assert.ok(pinned.fm.manager.isEnabled('traffic'));
+  assert.ok(pinned.fm.manager.isEnabled('bikeshare'));
+  pinned.ctrl.destroy();
+});
+
+test('a replay seek cancels pending desktop arrivals even if a live-only source ignores cancellation', async () => {
+  let release, signal;
+  const { advance, fm, ctrl, time } = strictLocalView({
+    beforeStart({ manager }) {
+      const enable = manager.setEnabled;
+      manager.setEnabled = (id, next, options) => {
+        if (id !== 'traffic' || !next) return enable(id, next, options);
+        signal = options.signal;
+        return new Promise((resolve) => {
+          release = () => resolve(enable(id, next, options));
+        });
+      };
+    },
+  });
+  await advance(3000);
+  assert.ok(signal && !signal.aborted);
+  time.setReplay(30_000);
+  assert.ok(signal.aborted);
+  release();
+  await advance(20);
+  assert.ok(!fm.manager.isEnabled('traffic'));
+  assert.ok(!ctrl.getState().autoActiveIds.includes('traffic'));
+  ctrl.destroy();
+});
+
+test('an approach cannot publish after a pan, reversal, replay seek, manual lock or teardown', async () => {
+  for (const reason of [
+    'pan',
+    'reverse',
+    'replay',
+    'lock',
+    'disable',
+    'destroy',
+    'clear',
+    'denied',
+    'flying-across',
+  ]) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 8_000_000 });
+    const fm = fakeManager();
+    fm.manager.viewer = {};
+    const time = fakeClock();
+    let reads = 0,
+      shown = 0,
+      token,
+      answer;
+    fm.manager.layers.set('transit', {
+      module: {
+        prepareActivity({ signal }) {
+          reads++;
+          token = signal;
+          return new Promise((r) => {
+            answer = r;
+          });
+        },
+        presentActivity() {
+          shown++;
+          return true;
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      clock: time.clock,
+      storage: memoryStorage(),
+      displayQuality: { preset: 'high', resolved: 'high' },
+      host: {
+        exactReplay: true,
+        eligible: (id) => id === 'transit' && reason !== 'denied',
+      },
+    });
+    await advance(2000);
+    fc.camera.flying = true;
+    fc.emit('moveStart');
+    for (let i = 0; i < 16; i++) {
+      fc.moveTo({
+        height: 1_300_000 - 20_000 * i,
+        ...(reason === 'flying-across' ? { lon: BOSTON.lon + i * 0.18 } : {}),
+      });
+      await advance(17);
+    }
+    if (reason === 'denied' || reason === 'flying-across') {
+      assert.equal(reads, 0, reason);
+      ctrl.destroy();
+      continue;
+    }
+    assert.equal(reads, 1, reason);
+    if (reason === 'pan') {
+      await advance(130);
+      fc.moveTo({ lon: BOSTON.lon + 8 });
+    }
+    if (reason === 'reverse') fc.moveTo({ height: 2_000_000 });
+    if (reason === 'replay') time.setReplay(5000);
+    if (reason === 'lock') await fm.manager.setEnabled('transit', false);
+    if (reason === 'disable') ctrl.setEnabled(false);
+    if (reason === 'destroy') ctrl.destroy();
+    if (reason === 'clear')
+      fm.emitChange({
+        type: 'selection-cleared',
+        origin: 'user',
+        enabledLayerIds: [],
+      });
+    assert.equal(token.aborted, true, reason);
+    answer({ cells: [[42, -71, 'bus', 6]] });
+    await advance(80);
+    assert.equal(shown, 0, reason);
+    assert.ok(!fm.manager.isEnabled('transit'));
+    ctrl.destroy();
+  }
+});

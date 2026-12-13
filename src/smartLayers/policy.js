@@ -1,5 +1,9 @@
 import { layerLimits } from './adaptive.js';
-import { transitActivityArea } from '../data/transitActivity.js';
+import {
+  ACTIVITY_ENTER_HEIGHT_M,
+  ACTIVITY_EXIT_HEIGHT_M,
+  transitActivityArea,
+} from '../data/transitActivity.js';
 import { covers } from './coverage.js';
 
 import {
@@ -585,7 +589,10 @@ export function planSmartLayers({
       const mode = transitActivity.mode ?? timeMode;
       if (mode === 'unavailable' || (mode === 'replay' && !timeCapable(id)))
         return false;
-      if ((mode === 'replay' || band <= 3) && !coverageOverrides?.transit) {
+      const overview =
+        transitActivity.heightM >=
+        (isOn ? ACTIVITY_EXIT_HEIGHT_M : ACTIVITY_ENTER_HEIGHT_M);
+      if ((mode === 'replay' || overview) && !coverageOverrides?.transit) {
         return Boolean(
           transitActivityArea(lookAt, transitActivity.heightM, {
             bounds: transitActivity.bounds,

@@ -7,7 +7,9 @@ import {
   MAX_VEHICLES_TOTAL,
   TERRAIN_NEED,
   transitVehicleKey,
+  withinViewBounds,
 } from './policy.js';
+import { transitCategoryOfMode } from './categories.js';
 import {
   vehicleFix,
   FEED_EVICT_AFTER_MS,
@@ -30,6 +32,46 @@ import {
   updatePlayback,
   syncPlayback,
 } from '../../data/transitMovement.js';
+
+// Worst first. A full heap rejects a less useful record in constant time.
+// The map deduplicates vehicle ids and lets survivors keep their own tracks.
+function detailCandidates(cap) {
+  const heap = [];
+  const kept = new Map();
+  function worse(a, b) {
+    if (a.priority !== b.priority) return a.priority > b.priority;
+    if (a.distance !== b.distance) return a.distance > b.distance;
+    return a.key > b.key;
+  }
+
+  function offer(candidate) {
+    if (kept.has(candidate.key)) return;
+    let i = heap.length;
+    if (i < cap) {
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (!worse(candidate, heap[parent])) break;
+        heap[i] = heap[parent];
+        i = parent;
+      }
+    } else {
+      if (!cap || !worse(heap[0], candidate)) return;
+      kept.delete(heap[0].key);
+      i = 0;
+      while (2 * i + 1 < cap) {
+        let child = 2 * i + 1;
+        if (child + 1 < cap && worse(heap[child + 1], heap[child])) child++;
+        if (!worse(heap[child], candidate)) break;
+        heap[i] = heap[child];
+        i = child;
+      }
+    }
+    heap[i] = candidate;
+    kept.set(candidate.key, candidate);
+  }
+
+  return { kept, offer };
+}
 
 /**
  * Fetching feeds through the proxy and turning snapshots into rendered points.
@@ -95,6 +137,23 @@ export function createIngestion({ state, services, parts, source }) {
     return removed;
   }
 
+  function expiredFeeds(nowMs) {
+    const deadFeeds = new Set();
+    for (const [feedId, status] of state._feedStatus) {
+      // `upstreamAt` records when the operator last answered. The proxy can
+      // re-serve its cached copy during an outage.
+      if (
+        Number.isFinite(status.upstreamAt) &&
+        nowMs - status.upstreamAt > FEED_EVICT_AFTER_MS
+      ) {
+        deadFeeds.add(feedId);
+        status.count = 0;
+        status.stale = true;
+      }
+    }
+    return deadFeeds;
+  }
+
   /**
    * Drop what has aged out, whatever the reason.
    *
@@ -106,17 +165,7 @@ export function createIngestion({ state, services, parts, source }) {
    */
   function sweepAgedVehicles(nowMs) {
     let removed = 0;
-    const deadFeeds = new Set();
-    for (const [feedId, status] of state._feedStatus) {
-      // `upstreamAt` records when the operator last answered. The proxy can
-      // re-serve its cached copy during an outage.
-      if (
-        Number.isFinite(status.upstreamAt) &&
-        nowMs - status.upstreamAt > FEED_EVICT_AFTER_MS
-      ) {
-        deadFeeds.add(feedId);
-      }
-    }
+    const deadFeeds = expiredFeeds(nowMs);
     for (const [key, entry] of state._vehicles) {
       if (
         deadFeeds.has(entry.feedId) ||
@@ -127,13 +176,6 @@ export function createIngestion({ state, services, parts, source }) {
       }
     }
     if (removed > 0) {
-      for (const feedId of deadFeeds) {
-        const status = state._feedStatus.get(feedId);
-        if (status) {
-          status.count = 0;
-          status.stale = true;
-        }
-      }
       // Removing the last vehicle is the moment the layer stops having work.
       // Nothing else would notice: the per-frame pass returns early on an empty
       // fleet, so the hold would sit there held by a fleet that no longer exists.
@@ -142,6 +184,93 @@ export function createIngestion({ state, services, parts, source }) {
       state._panel?.invalidate();
     }
     return removed;
+  }
+
+  // The incoming feed competes for the same slots as every resident feed.
+  // Keep only a cap's worth of candidates, before creating tracks or reading
+  // heights. No snapshot, camera work or ranking survives into the frame loop.
+  function prioritizeDetail(
+    cap,
+    now,
+    feed = null,
+    records = [],
+    fetchedAt = now,
+  ) {
+    const { bounds, center } = parts.viewport.detailView();
+    const scale = center ? Math.cos((center.lat * Math.PI) / 180) : 1;
+    const { kept, offer } = detailCandidates(cap);
+    const updates = new Map();
+    const filtered = Object.values(state._categories).includes(false);
+
+    function consider(key, record, entry) {
+      // Use the last accepted position for a resident. A rejected jump must
+      // not evict the track that would have rejected it.
+      const at = entry?.record ?? record;
+      const dy = center ? at.lat - center.lat : 0;
+      const lon = center ? Math.abs(at.lon - center.lon) : 0;
+      const dx = Math.min(lon, 360 - lon) * scale;
+      let priority = withinViewBounds(bounds, at) ? 1 : 2;
+      if (key === state._selectedKey || key === state._cockpitSubjectKey) {
+        priority = 0;
+      } else if (filtered) {
+        const mode =
+          entry?.mode ?? transitModeFor(feed, at.routeId, at.id, at.routeType);
+        if (state._categories[transitCategoryOfMode(mode)] === false)
+          priority = 3;
+      }
+      offer({ key, record, priority, distance: dx * dx + dy * dy });
+    }
+
+    for (const record of records) {
+      if (
+        !record ||
+        !isDrawnTransitPositionSource(record) ||
+        isStaleVehicleFix(record, now, fetchedAt) ||
+        !Number.isFinite(record.lat) ||
+        Math.abs(record.lat) > 90 ||
+        !Number.isFinite(record.lon) ||
+        Math.abs(record.lon) > 180
+      )
+        continue;
+      const key = transitVehicleKey(feed.id, record.id);
+      if (state._vehicles.has(key)) updates.set(key, record);
+      else consider(key, record, null);
+    }
+
+    // A steady feed often contains only updates. No slot is contested.
+    if (feed && !kept.size && state._vehicles.size <= cap)
+      return updates.values();
+
+    const deadFeeds = expiredFeeds(now);
+    const pollSeq = state._feedStatus.get(feed?.id)?.pollSeq;
+    for (const [key, entry] of state._vehicles) {
+      const record = updates.get(key);
+      if (!record) {
+        if (
+          entry.feedId === feed?.id &&
+          pollSeq - entry.pollSeq >= MISSED_POLLS_TO_DROP
+        )
+          continue;
+        if (
+          deadFeeds.has(entry.feedId) ||
+          isStaleVehicleFix(entry.record, now, entry.fetchedAt)
+        )
+          continue;
+      }
+      consider(key, record, entry);
+    }
+
+    for (const [key, entry] of state._vehicles) {
+      if (kept.has(key)) continue;
+      const status = state._feedStatus.get(entry.feedId);
+      if (status && status.pollSeq === entry.pollSeq && status.count > 0)
+        status.count--;
+      removeVehicle(key);
+    }
+    const admitted = [];
+    for (const candidate of kept.values())
+      if (candidate.record) admitted.push(candidate.record);
+    return admitted;
   }
 
   function applySnapshot(feed, snapshot, { stale, contactedAt = null }) {
@@ -186,7 +315,13 @@ export function createIngestion({ state, services, parts, source }) {
     let seen = 0;
     let rejectedFixes = 0;
 
-    const records = snapshot.vehicles || [];
+    const vehicles = snapshot.vehicles || [];
+    const vehicleCap = effectiveVehicleCap();
+    const records =
+      vehicleCap < MAX_VEHICLES_TOTAL &&
+      vehicles.length + state._vehicles.size > vehicleCap
+        ? prioritizeDetail(vehicleCap, now, feed, vehicles, fetchedAt)
+        : vehicles;
     if (!status.lag) status.lag = createLagReservoir();
     const replayed = status.snapshotAt === fetchedAt || stale === true;
     status.snapshotAt = fetchedAt;
@@ -293,7 +428,6 @@ export function createIngestion({ state, services, parts, source }) {
           state._heightDirty.add(entry);
         }
       } else {
-        const vehicleCap = effectiveVehicleCap();
         if (state._vehicles.size >= vehicleCap) {
           if (!state._limitWarned) {
             state._limitWarned = true;
@@ -510,22 +644,10 @@ export function createIngestion({ state, services, parts, source }) {
   function reconcileVolumeCap() {
     const cap = effectiveVehicleCap();
     if (state._vehicles.size <= cap) return 0;
-    const keys = [...state._vehicles.keys()];
-    let removed = 0;
-    for (let i = keys.length - 1; i >= 0 && state._vehicles.size > cap; i--) {
-      const key = keys[i];
-      if (key === state._selectedKey) continue;
-      removeVehicle(key);
-      removed += 1;
-    }
+    const before = state._vehicles.size;
+    prioritizeDetail(cap, Date.now());
+    const removed = before - state._vehicles.size;
     if (removed > 0) {
-      for (const [feedId, status] of state._feedStatus) {
-        let count = 0;
-        for (const entry of state._vehicles.values()) {
-          if (entry.feedId === feedId) count += 1;
-        }
-        status.count = count;
-      }
       parts.rendering.flushMarkers();
       parts.rendering.requestVisibility();
       parts.rendering.syncRenderHold();

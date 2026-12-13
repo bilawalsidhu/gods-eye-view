@@ -56,7 +56,11 @@ function vehicle(ctx, x, y) {
  * points. Only geometry for the current ground grid is held. No texture per
  * count, no individual vehicle projection, and no separate animation loop.
  */
-export function createActivityMarkers({ state, services }) {
+export function createActivityMarkers({
+  state,
+  services,
+  viewer = state._viewer,
+}) {
   const lane = services.overlays.registerWorldOverlayPaintLane(
     'surface-marker',
     paint,
@@ -193,7 +197,7 @@ export function createActivityMarkers({ state, services }) {
           y > hit.y + hit.h + 3
         )
           continue;
-        const camera = cameraOf(state._viewer);
+        const camera = cameraOf(viewer);
         const height = Math.min(
           40_000,
           Math.max(1_500, camera.pose().height / 4),

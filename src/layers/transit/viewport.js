@@ -236,9 +236,10 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   /** Where the camera looks: its view rectangle's middle, else under the eye. */
-  function getCameraCenterLatLon(viewer = state._viewer) {
-    const camera = findCamera(viewer);
-    const rect = camera?.viewRectangle();
+  function getCameraCenterLatLon(
+    viewer = state._viewer,
+    rect = findCamera(viewer)?.viewRectangle(),
+  ) {
     if (rect) {
       const center = rectangleCenter({
         west: toRadians(rect.west),
@@ -248,10 +249,21 @@ export function createViewport({ state, services, parts, source }) {
       });
       return { lat: toDegrees(center.lat), lon: toDegrees(center.lon) };
     }
-    const pose = camera?.pose();
+    const pose = findCamera(viewer)?.pose();
     if (pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon))
       return { lat: pose.lat, lon: pose.lon };
     return null;
+  }
+
+  // Admission uses the actual footprint, before the animation margin.
+  // Read once at snapshot time so a pan can replace off-screen residents
+  // without caching the full feed or asking the server on camera changes.
+  function detailView() {
+    const bounds = findCamera(state._viewer)?.viewRectangle() ?? null;
+    const center =
+      (parts.activity && groundAtViewCentre(state._viewer)) ||
+      getCameraCenterLatLon(state._viewer, bounds);
+    return { bounds, center };
   }
 
   function altitudeGateOpen(altitude) {
@@ -391,6 +403,7 @@ export function createViewport({ state, services, parts, source }) {
     dropLiveFeeds,
     getCameraAltitude,
     getCameraCenterLatLon,
+    detailView,
     altitudeGateOpen,
     runProximityCheck,
     onCameraChanged,

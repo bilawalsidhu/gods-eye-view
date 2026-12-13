@@ -3,6 +3,10 @@ import { TRANSIT_ENABLED_FEEDS } from './transitFeeds.js';
 
 /** The largest summary is a 120 nautical mile circle with 256 occupied cells. */
 export const ACTIVITY_MAX_CELLS = 256;
+// The planner and the layer must agree on which views can use an
+// off-centre summary while crossing Metro in either direction.
+export const ACTIVITY_ENTER_HEIGHT_M = 96_000;
+export const ACTIVITY_EXIT_HEIGHT_M = 72_000;
 const NM_KM = 1.852;
 const RADII = [2, 5, 12, 30, 60, 120];
 

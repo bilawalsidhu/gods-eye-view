@@ -209,3 +209,30 @@ test('full local coverage across quality levels never spends a phone or desktop 
     }
   }
 });
+
+test('an off-centre city in Metro stays eligible until the same handoff height as the transit overview', () => {
+  const view = (heightM, owned) => {
+    const ids = owned ? ['transit'] : [];
+    return planSmartLayers({
+      tier: 'low',
+      profile: 'constrained',
+      band: 4,
+      registeredIds: ['transit'],
+      autoActiveIds: ids,
+      enabledIds: ids,
+      lookAt: { lat: 44.39, lon: -79.69 },
+      transitFeeds: [
+        { id: 'city', center: { lat: 43.65, lon: -79.38 }, loadRadiusKm: 20 },
+      ],
+      transitActivity: {
+        heightM,
+        bounds: { south: 43.55, north: 44.6, west: -80.2, east: -79.1 },
+      },
+    });
+  };
+  assert.ok(view(100_000, false).enable.includes('transit'));
+  assert.ok(view(96_000, false).enable.includes('transit'));
+  assert.ok(!view(95_999, false).enable.includes('transit'));
+  assert.ok(!view(72_000, true).retire.includes('transit'));
+  assert.ok(view(71_999, true).retire.includes('transit'));
+});
