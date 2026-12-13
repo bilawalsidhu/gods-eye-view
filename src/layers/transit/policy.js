@@ -415,10 +415,7 @@ export function buildTransitSelectionCopy(
   const reportedMotion = reportedMotionText(record, t);
   if (reportedMotion) details.push(reportedMotion);
   if (state.length) details.push(state.join(' · '));
-  // Underground services are drawn on the surface directly above themselves.
-  // That is a deliberate choice — a train nobody can see is not worth drawing —
-  // but it has to be stated, or a metro sitting on a road looks like an error.
-  if (UNDERGROUND_MODES.has(mode)) {
+  if (transitLacksDepth(mode)) {
     details.push(t('Shown at street level · depth not in the feed'));
   }
   details.push(vehicleIdText(record, t));
@@ -460,8 +457,10 @@ export function createTransitSelectedOverlayEntry(key, position, copy, mode) {
   );
 }
 
-/** Modes that ordinarily run below the street, drawn on the surface above themselves. */
-const UNDERGROUND_MODES = new Set(['subway']);
+/** A subway fix gives a map location without identifying surface sections. */
+export function transitLacksDepth(mode) {
+  return mode === 'subway';
+}
 
 /** The mode in plain words, for a card a person reads rather than scans. */
 const TRANSIT_MODE_WORD = Object.freeze({

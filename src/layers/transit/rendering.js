@@ -44,6 +44,7 @@ import {
   TRANSIT_SCALE_BY_DISTANCE,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
+  transitLacksDepth,
   transitSilhouetteSwitchPx,
   vehicleNearView,
 } from './policy.js';
@@ -857,10 +858,11 @@ export function createRendering({ state, services, parts }) {
         style,
         heading,
         timetable,
+        projected: projectedLocation(entry),
       },
     );
     const pip = transitPipIcon(style);
-    const model = timetable ? null : modelOfVehicle(entry, heading);
+    const model = modelOfVehicle(entry, heading);
     // Unselected view-sheet vehicles use the borderless luminous corridor pip
     // as their upright far-zoom fallback so the GPU smoothly cross-fades from
     // 3D views into glowing pips as `scaleByDistance` shrinks past 16 -> 10 px.
@@ -895,6 +897,34 @@ export function createRendering({ state, services, parts }) {
     dirty.add(entry);
   }
 
+  // Auto represents a subway at its reported position with a heading glyph.
+  // Without depth, a physical train could appear to drive through a plaza.
+  function projectedLocation(entry) {
+    return (
+      transitLacksDepth(entry.mode) && parts.activity?.automaticPresentation
+    );
+  }
+
+  function canUseVehicleModel(entry) {
+    return (
+      entry.mode !== 'unknown' &&
+      entry.timetable !== true &&
+      !projectedLocation(entry)
+    );
+  }
+
+  // Ownership can change while the same vehicles stay in view. The proximity
+  // check requests the frame that hands the model back to its marker.
+  function restyleProjectedVehicles() {
+    for (const entry of state._vehicles.values()) {
+      if (!transitLacksDepth(entry.mode)) continue;
+      applySpriteStyle(entry);
+      entry.rotationCourse = undefined;
+      state._rotationAt = -Infinity;
+      state._rotationDirty = true;
+    }
+  }
+
   /**
    * The fleet model a vehicle's icon draws the view of and grows to the true
    * size of (the one it is drawn as up close), `{model, length}`. Null
@@ -907,7 +937,7 @@ export function createRendering({ state, services, parts }) {
    */
   function modelOfVehicle(entry, heading) {
     const set = state._views || state._trueSize ? fleetModelSet() : null;
-    if (!set || !heading || entry.mode === 'unknown') return null;
+    if (!set || !heading || !canUseVehicleModel(entry)) return null;
     return resolveTransit(set.types, {
       routeType: entry.routeType,
       mode: entry.mode,
@@ -1236,14 +1266,7 @@ export function createRendering({ state, services, parts }) {
     const next = spareItems;
     next.clear();
     for (const entry of state._visible) {
-      // A vehicle of no known mode keeps its icon: no model says what it is;
-      // nor does one placed from its timetable, whose icon says so.
-      if (
-        !entry.marker ||
-        !entry.hasRendered ||
-        entry.mode === 'unknown' ||
-        entry.timetable === true
-      )
+      if (!entry.marker || !entry.hasRendered || !canUseVehicleModel(entry))
         continue;
       let item = modelItems.get(entry.key);
       if (!item || item.entry !== entry) {
@@ -1527,6 +1550,7 @@ export function createRendering({ state, services, parts }) {
     paintMode,
     paintSelected,
     applySpriteStyle,
+    restyleProjectedVehicles,
     setStylePreset,
     onPreRender,
     syncRenderHold,

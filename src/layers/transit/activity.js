@@ -1040,6 +1040,9 @@ export function createActivity({ state, source, services, parts }) {
     get automatic() {
       return automatic && !released;
     },
+    get automaticPresentation() {
+      return automatic;
+    },
     get active() {
       return active;
     },
@@ -1053,8 +1056,10 @@ export function createActivity({ state, source, services, parts }) {
       released = !!(automatic && state._enabled && !value && !promote);
       if (released || automatic === value) return;
       automatic = value;
-      if (state._enabled && (value || promote))
+      if (state._enabled && (value || promote)) {
+        parts.rendering.restyleProjectedVehicles();
         parts.viewport.runProximityCheck();
+      }
     },
     prepare({
       point,

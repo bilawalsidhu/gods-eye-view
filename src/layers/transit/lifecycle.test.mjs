@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createTransitLayer } from './index.js';
+import { createTransitSource } from './source.js';
 import { createTrack, insertFix } from '../../data/contactPlayback.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
@@ -262,6 +263,7 @@ function harness(
   t,
   {
     source,
+    capabilities,
     altitude = 4_000,
     floorAt = () => 12,
     at = BOSTON,
@@ -413,6 +415,11 @@ function harness(
         unregisterPickOwner: (id) => pickOwners.delete(id),
       },
       overlays: {
+        registerWorldOverlayPaintLane: () => ({
+          setActive() {},
+          requestPaint() {},
+          unregister() {},
+        }),
         setOverlayEntries: (id, entries) => overlaySources.set(id, entries),
         setOverlaySourceVisible() {},
         clearOverlaySource: (id) => overlaySources.delete(id),
@@ -437,6 +444,7 @@ function harness(
   let followed = null;
   const unbindCamera = bindRenderer(viewer, {
     draw,
+    capabilities,
     query: {
       ...fakeSceneQuery(viewer),
       // A 1000 px square pinhole through the test's `view`; none without.
@@ -4339,6 +4347,85 @@ test('a vehicle read again while nothing changed is the snapshot read before', a
   assert.equal(moved.stop, first.stop);
   assert.equal(moved.provenance, first.provenance);
   assert.equal(app.layer.getSelectedVehicle(), moved);
+});
+
+test('Auto marks subway locations without putting a train on the street', async (t) => {
+  const models = await fleetModelFakes();
+  const app = harness(t, {
+    fleet: models.fleet,
+    altitude: 1_000,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    source: { ...createTransitSource(), requestActivity: assert.fail },
+  });
+  models.watch(app.draw);
+  const vehicles = ['subway', 'tram', 'rail', 'bus'];
+  serveMbta(app, () =>
+    vehicles.map((mode, i) =>
+      vehicle(mode, 42.36 + i * 0.0003, -71.06, reported(), {
+        routeType: [1, 0, 2, 3][i],
+        routeId: ['Red', 'Green-E', 'CR-Fitchburg', '742'][i],
+        bearing: 90,
+      }),
+    ),
+  );
+  const { rendering } = app.layer.testing._transitPartsForTest();
+  const frame = async () => {
+    app.advance(250);
+    app.settle();
+    models.load();
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    app.settle();
+  };
+  app.layer.setAutoManaged(true);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  await frame();
+  const key = 'mbta:subway';
+  const subway = app.state()._vehicles.get(key);
+  const projected = () => {
+    assert.equal(subway.mode, 'subway');
+    assert.equal(subway.marker.trueSizeM, 0);
+    assert.equal(subway.marker.view, false);
+    const svg = Buffer.from(
+      subway.marker.image.split(',')[1],
+      'base64',
+    ).toString();
+    assert.match(svg, /<path d="[^"]+ A/);
+    assert.ok(!svg.includes(TIMETABLE_RING));
+    assert.equal(rendering._modelItemForTest(key), null);
+    assert.equal(models.drawn(key).length, 0);
+    assert.equal(iconOf(app, key).show, true);
+    assert.equal(iconOf(app, key).rotationMode, 'screen');
+    assert.equal(iconOf(app, key).trueSizeM, undefined);
+  };
+  projected();
+  assert.ok(Math.abs(subway.marker.rotation) > 1, 'eastward heading');
+  for (const mode of vehicles.slice(1)) {
+    const entry = app.state()._vehicles.get('mbta:' + mode);
+    assert.equal(entry.mode, mode);
+    assert.ok(entry.marker.trueSizeM > 0, mode);
+    assert.equal(entry.marker.view, true, mode);
+    assert.ok(rendering._modelItemForTest(entry.key), mode);
+  }
+  app.viewer.scene.pick = () => app.pickOf(subway);
+  app.input.click(new Cesium.Cartesian2(500, 400));
+  assert.equal(app.layer.getSelectedVehicle().key, key);
+  const card = app.overlaySources.get('transit-selected')[0];
+  assert.match(card.details.join(' '), /depth not in the feed/);
+  assert.ok(app.layer.trackById(key));
+  app.layer.setAutoManaged(false);
+  app.style('thermal');
+  await frame();
+  projected();
+  app.layer.setAutoManaged(false, { promote: true });
+  await frame();
+  assert.ok(subway.marker.trueSizeM > 0);
+  assert.equal(subway.marker.view, true);
+  assert.equal(models.drawn(key).length, 1);
+  app.layer.setAutoManaged(true);
+  app.frame();
+  projected();
+  assert.ok(app.layer.isFollowed());
 });
 
 test('a held vehicle draws no 3D model either; let go, its model draws again', async (t) => {

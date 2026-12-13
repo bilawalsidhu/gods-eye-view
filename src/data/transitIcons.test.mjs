@@ -333,3 +333,28 @@ test('transitPipIcon renders a soft borderless luminous glow pip with no dark ri
   assert.notEqual(transitPipIcon('normal'), transitPipIcon('retro'));
   assert.notEqual(transitPipIcon('normal'), transitPipIcon('thermal'));
 });
+
+test('a projected location keeps its heading and stays distinct from a timetable', () => {
+  for (const px of [48, 96]) {
+    for (const style of ['normal', 'thermal', 'retro']) {
+      for (const heading of [true, false]) {
+        const options = { style, heading };
+        const plain = transitIcon('subway', px, options);
+        const projected = { ...options, projected: true };
+        const before = transitIconCacheSize();
+        const marked = transitIcon('subway', px, projected);
+        assert.notEqual(marked, plain);
+        assert.equal(transitIcon('subway', px, projected), marked);
+        assert.equal(transitIconCacheSize(), before + 1);
+        assert.equal(
+          decode(marked).replace(/<path d="[^"]+ A[^"]+"[^>]+\/>/g, ''),
+          decode(plain),
+        );
+        assert.equal(
+          transitIcon('subway', px, { ...projected, timetable: true }),
+          transitIcon('subway', px, { ...options, timetable: true }),
+        );
+      }
+    }
+  }
+});
