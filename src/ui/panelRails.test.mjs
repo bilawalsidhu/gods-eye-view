@@ -1056,3 +1056,150 @@ test('showing the first-visit Stories card leaves the Context top and height alo
   shown = false;
   assert.deepEqual(bounds(), closed);
 });
+
+test('PanelLayoutController batches left and right rail measurements into one frame with shared obstacle reads', async (t) => {
+  const { PanelLayoutController, isSizeInvariantRailMutation } =
+    await import('./panelLayoutController.js');
+  const left = fixture('left');
+  const right = fixture('right');
+  const titleBar = element('title-bar', {
+    left: 20,
+    top: 10,
+    width: 1200,
+    height: 40,
+  });
+  let rectReads = 0;
+  const origGetRect = titleBar.getBoundingClientRect.bind(titleBar);
+  titleBar.getBoundingClientRect = () => {
+    rectReads += 1;
+    return origGetRect();
+  };
+  const frames = [];
+  const savedRaf = globalThis.requestAnimationFrame;
+  const savedCaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => {
+    frames.push(cb);
+    return frames.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.document = {
+    getElementById: (id) => {
+      if (id === 'left-panel-stack') return left.stack;
+      if (id === 'right-context-rail') return right.stack;
+      return null;
+    },
+    querySelectorAll: (selector) =>
+      selector.includes('#title-bar') ? [titleBar] : [],
+  };
+  globalThis.window = left.options.windowRef;
+  t.after(() => {
+    globalThis.requestAnimationFrame = savedRaf;
+    globalThis.cancelAnimationFrame = savedCaf;
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+
+  const controller = new PanelLayoutController({
+    readHud: () => left.options.hud,
+    scheduleCockpitLayout() {},
+    presentPanel: left.options.onCollapse,
+    readDisplayScrollTop: () => 0,
+  });
+  controller._scheduleAdaptivePanelLayout();
+  assert.equal(frames.length, 1, 'both rails batch into one animation frame');
+  frames.shift()();
+  assert.equal(
+    rectReads,
+    1,
+    'shared obstacle getBoundingClientRect is read once across both rails',
+  );
+
+  // Size-invariant characterData filtering vs real structural/wrapping changes.
+  const countEl = {
+    nodeType: 1,
+    closest: (sel) => (sel.includes('.data-count') ? countEl : null),
+  };
+  const textEl = { nodeType: 1, closest: () => null };
+  const collapsedEl = {
+    nodeType: 1,
+    closest: (sel) => (sel.includes('.collapsed') ? collapsedEl : null),
+  };
+  assert.equal(
+    isSizeInvariantRailMutation({
+      type: 'characterData',
+      target: { nodeType: 3, data: '1,243 flights', parentElement: textEl },
+      oldValue: '1,242 flights',
+    }),
+    true,
+    'digit-only single-line ticks are filtered',
+  );
+  assert.equal(
+    isSizeInvariantRailMutation({
+      type: 'characterData',
+      target: { nodeType: 3, data: '12,345', parentElement: countEl },
+      oldValue: '99',
+    }),
+    true,
+    'fixed single-line count badges are filtered',
+  );
+  assert.equal(
+    isSizeInvariantRailMutation({
+      type: 'characterData',
+      target: { nodeType: 3, data: 'anything', parentElement: collapsedEl },
+      oldValue: '',
+    }),
+    true,
+    'characterData inside collapsed panels is filtered',
+  );
+  assert.equal(
+    isSizeInvariantRailMutation({
+      type: 'characterData',
+      target: {
+        nodeType: 3,
+        data: 'A long multi-line event description',
+        parentElement: textEl,
+      },
+      oldValue: 'Short',
+    }),
+    false,
+    'text changes that can wrap still schedule layout',
+  );
+  assert.equal(
+    isSizeInvariantRailMutation({
+      type: 'childList',
+      target: textEl,
+    }),
+    false,
+    'childList mutations still schedule layout',
+  );
+  controller.destroy();
+});
+
+test('unchanged left and right rail passes skip redundant style writes and onAligned cascades', () => {
+  const left = fixture('left');
+  left.run();
+  assert.equal(left.aligned(), 1);
+  // Second identical pass must not cascade onAligned again.
+  left.run();
+  assert.equal(
+    left.aligned(),
+    1,
+    'unchanged left rail does not re-trigger right rail',
+  );
+
+  const right = fixture('right');
+  right.expand(right.first, 240);
+  right.run();
+  let styleWrites = 0;
+  const origSet = right.stack.style.setProperty;
+  right.stack.style.setProperty = (...args) => {
+    styleWrites += 1;
+    return origSet(...args);
+  };
+  right.run();
+  assert.equal(
+    styleWrites,
+    0,
+    'unchanged right rail pass writes no CSS custom properties to the stack',
+  );
+});

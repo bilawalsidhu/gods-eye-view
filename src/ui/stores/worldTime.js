@@ -35,10 +35,9 @@ const WORLD_TIME_SPEEDS = Object.freeze({
  */
 export const useWorldTimeStore = defineStore('gev-world-time', () => {
   // The time the layers cover, reaching to now.
-  const reach = () => {
+  const reach = (now = worldClock.wallNow()) => {
     const coverage = worldClock.coverage();
     if (!coverage) return null;
-    const now = worldClock.wallNow();
     return {
       start: Math.min(coverage.start, now),
       end: Math.max(coverage.end, now),
@@ -46,34 +45,47 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
       markDetails: coverage.markDetails,
     };
   };
-  const spanOf = (state) => {
-    if (!state.supported) return null;
-    const covered = reach();
-    if (!covered) return null;
-    return Object.freeze({
-      start: Math.min(covered.start, state.timeMs),
-      end: Math.max(covered.end, state.timeMs),
+  let lastSpan = null;
+  const spanOf = (state, covered = state.supported ? reach() : null) => {
+    if (!state.supported || !covered) {
+      lastSpan = null;
+      return null;
+    }
+    const start = Math.min(covered.start, state.timeMs);
+    const end = Math.max(covered.end, state.timeMs);
+    if (
+      lastSpan &&
+      lastSpan.start === start &&
+      lastSpan.end === end &&
+      lastSpan.marks === covered.marks &&
+      lastSpan.markDetails === covered.markDetails
+    ) {
+      return lastSpan;
+    }
+    lastSpan = Object.freeze({
+      start,
+      end,
       marks: covered.marks,
       markDetails: covered.markDetails,
     });
+    return lastSpan;
   };
   const nearNow = (ms, length) =>
     Math.abs(ms - worldClock.wallNow()) <=
     Math.max(LIVE_EDGE_MS, Math.min(LIVE_EDGE_MAX_MS, length * LIVE_EDGE));
   // Whether the track ends at now (and moves on with it), not past it.
-  const endsAtNow = (covered) =>
-    covered.end - worldClock.wallNow() <= LIVE_EDGE_MS;
+  const endsAtNow = (covered, now = worldClock.wallNow()) =>
+    covered.end - now <= LIVE_EDGE_MS;
   // Play stops at the end of the track: at now it goes live, past now (a
   // satellite's future) it holds there.
   let stopping = false;
-  const stopAtEnd = (state) => {
+  const stopAtEnd = (state, covered, now) => {
     if (stopping || !state.playing || state.live || !state.supported)
       return false;
-    const covered = reach();
     if (!covered || state.timeMs < covered.end) return false;
     stopping = true;
     try {
-      if (endsAtNow(covered)) worldClock.goLive();
+      if (endsAtNow(covered, now)) worldClock.goLive();
       else {
         // Back to the end first, so nothing hears the overshoot as paused.
         worldClock.seek(covered.end);
@@ -85,7 +97,7 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
     }
     return true;
   };
-  const read = (state = worldClock.getState()) =>
+  const read = (state = worldClock.getState(), covered) =>
     Object.freeze({
       live: state.live,
       playing: state.playing,
@@ -93,7 +105,7 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
       buffering: state.buffering,
       timeMs: state.timeMs,
       supported: state.supported,
-      span: spanOf(state),
+      span: spanOf(state, covered),
     });
   const time = shallowRef(read());
   // The speed shown follows the world clock's rate, whoever set it: a rate
@@ -126,8 +138,10 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
   const unsubscribe = worldClock.subscribe((state) => {
     if (speed.value !== speedFor(state.rate))
       speed.value = speedFor(state.rate);
-    if (stopAtEnd(state)) return;
-    time.value = read(state);
+    const now = state.supported ? worldClock.wallNow() : 0;
+    const covered = state.supported ? reach(now) : null;
+    if (stopAtEnd(state, covered, now)) return;
+    time.value = read(state, covered);
     syncTicker();
   });
   syncTicker();

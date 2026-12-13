@@ -236,6 +236,7 @@ export class IntelHUD {
     /** The presented HUD; see {@link IntelHUD#_initView}. */
     this._view = null;
     this._viewSignature = '';
+    this._viewSynced = false;
     this._variant = DEFAULT_HUD_LAYOUT;
     this._hudStyle =
       hudStyle != null ? normalizeHudStyle(hudStyle) : readSavedHudStyle();
@@ -266,6 +267,12 @@ export class IntelHUD {
     this._whereCellKey = null;
     this._whereCity = null;
     this._whereSeq = 0;
+    // Cached pose-derived conversions so 4 Hz telemetry ticks on a still
+    // camera skip redundant DMS, MGRS, view-window, solar, and where work.
+    this._coordCache = null;
+    this._viewWindowCache = null;
+    this._sunCache = null;
+    this._whereCache = null;
 
     this._onCameraMoveStart = () => {
       this._moving = true;
@@ -284,7 +291,9 @@ export class IntelHUD {
     };
 
     this._initView();
-    this._clockUnsubscribe = worldClock.subscribe(() => this._syncTimeState());
+    this._clockUnsubscribe = worldClock.subscribe((state) =>
+      this._syncTimeState(state),
+    );
     this._vesselUnsubscribe = subscribeSelectedVessel((readout) =>
       this._present({
         vessel: readout
@@ -335,6 +344,8 @@ export class IntelHUD {
 
   /** Show the HUD's localized chrome words in the new locale. */
   _relocalize() {
+    this._viewWindowCache = null;
+    this._whereCache = null;
     this._present({
       ...this._timeViewPatch(),
       ...(this._view.vessel.active
@@ -349,10 +360,10 @@ export class IntelHUD {
   /**
    * Build the live/replay/recording view fields from the world clock and
    * recording state.
+   * @param {{live?: boolean, now?: number}|null} [clockState]
    */
-  _timeViewPatch() {
-    const clockState = worldClock.getState();
-    const isLive = clockState?.live !== false;
+  _timeViewPatch(clockState = null) {
+    const isLive = clockState ? clockState.live !== false : worldClock.isLive();
     const isRecording = Boolean(this._recording);
     const timeState = isLive ? 'live' : 'replay';
     let rec;
@@ -378,10 +389,20 @@ export class IntelHUD {
   }
 
   /** Sync live/replay clock & recording status into the presented HUD view. */
-  _syncTimeState() {
+  _syncTimeState(clockState = null) {
     if (this._destroyed || !this._view) return;
-    const patch = this._timeViewPatch();
-    if (!worldClock.getState()?.live) {
+    const isLive = clockState ? clockState.live !== false : worldClock.isLive();
+    const timeState = isLive ? 'live' : 'replay';
+    const isRecording = Boolean(this._recording);
+    if (
+      !this._displayed &&
+      this._view.timeState === timeState &&
+      this._view.recording === isRecording
+    ) {
+      return;
+    }
+    const patch = this._timeViewPatch(clockState ?? { live: isLive });
+    if (!isLive && this._displayed) {
       patch.timestamp = this._formatUTC();
     }
     this._present(patch);
@@ -428,7 +449,22 @@ export class IntelHUD {
    * @param {object} patch
    */
   _present(patch) {
+    if (this._viewSynced && this._displayed) {
+      let changed = false;
+      for (const key of Object.keys(patch)) {
+        const next = patch[key];
+        if (
+          (next !== null && typeof next === 'object') ||
+          !Object.is(this._view[key], next)
+        ) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return;
+    }
     Object.assign(this._view, patch);
+    if (!this._displayed) this._viewSynced = false;
     // Not displayed: only the view's own attributes are published, which the
     // page's stylesheets and layout read from #intel-hud while it is hidden
     // too; the readouts wait until it is displayed again.
@@ -436,26 +472,46 @@ export class IntelHUD {
       ? this._view
       : { ...this._shown, ...pickFrame(this._view) };
     const signature = JSON.stringify(view);
-    if (signature === this._viewSignature) return;
+    if (signature === this._viewSignature) {
+      if (this._displayed) this._viewSynced = true;
+      return;
+    }
     this._viewSignature = signature;
     this._shown = Object.freeze({ ...view });
+    if (this._displayed) this._viewSynced = true;
     this._publish(this._shown);
+  }
+
+  /** Arm the 800 ms REC blink timer only while recording and displayed. */
+  _syncRecBlinkTimer() {
+    const shouldBlink = !this._destroyed && this._displayed && this._recording;
+    if (shouldBlink) {
+      if (this._recBlinkInterval !== null) return;
+      this._recBlinkInterval = setInterval(() => {
+        if (!this._recording) return;
+        this._recBlinkState = !this._recBlinkState;
+        this._present({ recShown: this._recBlinkState });
+      }, 800);
+      return;
+    }
+    if (this._recBlinkInterval !== null) {
+      clearInterval(this._recBlinkInterval);
+      this._recBlinkInterval = null;
+    }
   }
 
   /**
    * Start all periodic update timers (timestamp + 1 Hz Fusion Bus tick,
-   * REC blink, caret blink, 4 Hz camera telemetry). Cleaned up in {@link destroy}.
+   * REC blink while recording, caret blink, 4 Hz camera telemetry). Cleaned up
+   * in {@link destroy}.
    */
   _startTimers() {
     this._stopTimers();
     // Timestamp + 1 Hz Fusion Bus delta-age tick — every second
     this._timestampInterval = setInterval(() => {
-      const clockState = worldClock.getState();
       const patch = { timestamp: this._formatUTC() };
-      if (clockState?.live === false) {
-        patch.orbital = formatReplayOffset(
-          (clockState.now ?? hudTime()) - Date.now(),
-        );
+      if (!worldClock.isLive()) {
+        patch.orbital = formatReplayOffset(hudTime() - Date.now());
       }
       if (this._visible && !this._moving) {
         patch.summary = this._composeStatusLine();
@@ -464,11 +520,7 @@ export class IntelHUD {
     }, 1000);
 
     // REC blink — every 800ms while actively recording; live/replay stays steady.
-    this._recBlinkInterval = setInterval(() => {
-      if (!this._recording) return;
-      this._recBlinkState = !this._recBlinkState;
-      this._present({ recShown: this._recBlinkState });
-    }, 800);
+    this._syncRecBlinkTimer();
 
     // Summary caret blink — a 1.1 s cycle, shown for its first 55%. A timer,
     // not a CSS animation: an infinite animation keeps the page drawing every
@@ -624,34 +676,77 @@ export class IntelHUD {
     const lonDeg = pose.lon;
     const latDeg = pose.lat;
     const altM = pose.height;
-    const latDMS = this._toDMS(latDeg, 'lat');
-    const lonDMS = this._toDMS(lonDeg, 'lon');
-    let mgrsLabel = '---';
+    const viewportW = globalThis.window?.innerWidth ?? 0;
+    const viewportH = globalThis.window?.innerHeight ?? 0;
 
-    // MGRS
-    try {
-      const mgrsStr = toMGRS([lonDeg, latDeg], 4); // 4 = 10m precision
-      // Format: 18SUJ23370716 → 18S UJ 2337 0716
-      mgrsLabel = this._formatMGRS(mgrsStr);
-    } catch {
-      /* the readout keeps its dashes */
+    let coords = this._coordCache;
+    if (!coords || coords.latDeg !== latDeg || coords.lonDeg !== lonDeg) {
+      const latDMS = this._toDMS(latDeg, 'lat');
+      const lonDMS = this._toDMS(lonDeg, 'lon');
+      let mgrsLabel = '---';
+
+      // MGRS
+      try {
+        const mgrsStr = toMGRS([lonDeg, latDeg], 4); // 4 = 10m precision
+        // Format: 18SUJ23370716 → 18S UJ 2337 0716
+        mgrsLabel = this._formatMGRS(mgrsStr);
+      } catch {
+        /* the readout keeps its dashes */
+      }
+      coords = {
+        latDeg,
+        lonDeg,
+        // i18n-ignore: sensor codes
+        mgrs: `MGRS: ${mgrsLabel}`,
+        // Lat/Lon DMS
+        latlon: `${latDMS} ${lonDMS}`,
+        // i18n-ignore: sensor codes
+        bottom: `MGRS: ${mgrsLabel}  LAT: ${latDMS}  LON: ${lonDMS}`,
+      };
+      this._coordCache = coords;
     }
-    // i18n-ignore: sensor codes
-    const readouts = { mgrs: `MGRS: ${mgrsLabel}` };
+    const readouts = {
+      mgrs: coords.mgrs,
+      latlon: coords.latlon,
+      bottom: coords.bottom,
+    };
 
-    // Lat/Lon DMS
-    readouts.latlon = `${latDMS} ${lonDMS}`;
-    // i18n-ignore: sensor codes
-    readouts.bottom = `MGRS: ${mgrsLabel}  LAT: ${latDMS}  LON: ${lonDMS}`;
-
-    // Off-nadir angle (ONA): camera pitch of -90 deg is nadir (straight down),
-    // so ONA = 90 + pitch gives 0 at nadir and increases toward the horizon.
-    const pitchDeg = toDegrees(pose.pitch);
-    const ona = Math.max(0, 90 + pitchDeg);
-
-    // Honest viewport ground scale (from live camera rectangle, or ONA at horizon).
-    const viewWindow = this._viewWindowKm(latDeg);
-    readouts.gsd = formatViewportScale(viewWindow, ona);
+    // Off-nadir angle (ONA) and viewport ground scale depend on camera pose
+    // and viewport dimensions; cache across unchanged ticks.
+    let viewScale = this._viewWindowCache;
+    if (
+      !viewScale ||
+      viewScale.latDeg !== latDeg ||
+      viewScale.lonDeg !== lonDeg ||
+      viewScale.altM !== altM ||
+      viewScale.pitch !== pose.pitch ||
+      viewScale.heading !== pose.heading ||
+      viewScale.roll !== pose.roll ||
+      viewScale.viewportW !== viewportW ||
+      viewScale.viewportH !== viewportH
+    ) {
+      // Off-nadir angle (ONA): camera pitch of -90 deg is nadir (straight down),
+      // so ONA = 90 + pitch gives 0 at nadir and increases toward the horizon.
+      const pitchDeg = toDegrees(pose.pitch);
+      const ona = Math.max(0, 90 + pitchDeg);
+      // Honest viewport ground scale (from live camera rectangle, or ONA at horizon).
+      const viewWindow = this._viewWindowKm(latDeg);
+      viewScale = {
+        latDeg,
+        lonDeg,
+        altM,
+        pitch: pose.pitch,
+        heading: pose.heading,
+        roll: pose.roll,
+        viewportW,
+        viewportH,
+        ona,
+        gsd: formatViewportScale(viewWindow, ona),
+      };
+      this._viewWindowCache = viewScale;
+    }
+    const { ona } = viewScale;
+    readouts.gsd = viewScale.gsd;
 
     // Altitude — reported as height above MEAN SEA LEVEL. `altM` is the raw
     // ellipsoidal camera height, which reads far below zero wherever the geoid
@@ -660,15 +755,55 @@ export class IntelHUD {
     // number a viewer expects without touching the camera or any render path.
     const geoidN = this._geoidUndulationM(latDeg, lonDeg);
     const altMslM = ellipsoidalToMslDisplayM(altM, geoidN);
-    const sunEl = this._estimateSunElevation(latDeg, lonDeg);
-    const sunTag = (Number(sunEl.toFixed(1)) + 0).toFixed(1);
+    const skySec = Math.floor(skyTime() / 1000);
+    let sun = this._sunCache;
+    if (
+      !sun ||
+      sun.latDeg !== latDeg ||
+      sun.lonDeg !== lonDeg ||
+      sun.skySec !== skySec
+    ) {
+      const sunEl = this._estimateSunElevation(latDeg, lonDeg);
+      const sunTag = (Number(sunEl.toFixed(1)) + 0).toFixed(1);
+      sun = { latDeg, lonDeg, skySec, sunEl, sunTag };
+      this._sunCache = sun;
+    }
+    const { sunEl, sunTag } = sun;
     // i18n-ignore: sensor codes
     readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${sunTag}° EL`;
 
     if (this._moving) {
       this._slewTracker.sample(pose, this._monotonicNow());
     }
-    const where = this._resolveWhere(latDeg, lonDeg, altM);
+    let where = this._whereCache;
+    if (
+      !where ||
+      where.latDeg !== latDeg ||
+      where.lonDeg !== lonDeg ||
+      where.altM !== altM ||
+      where.pitch !== pose.pitch ||
+      where.heading !== pose.heading ||
+      where.roll !== pose.roll ||
+      where.viewportW !== viewportW ||
+      where.viewportH !== viewportH ||
+      where.whereCity !== this._whereCity
+    ) {
+      const resolved = this._resolveWhere(latDeg, lonDeg, altM);
+      where = {
+        latDeg,
+        lonDeg,
+        altM,
+        pitch: pose.pitch,
+        heading: pose.heading,
+        roll: pose.roll,
+        viewportW,
+        viewportH,
+        whereCity: this._whereCity,
+        primary: resolved.primary,
+        secondary: resolved.secondary,
+      };
+      this._whereCache = where;
+    }
     readouts.wherePrimary = where.primary;
     readouts.whereSecondary = where.secondary;
     readouts.summary = this._composeStatusLine(pose);
@@ -925,6 +1060,7 @@ export class IntelHUD {
     if (this._destroyed || displayed === this._displayed) return;
     this._displayed = displayed;
     if (!displayed) {
+      this._viewSynced = false;
       this._stopTimers();
       this._slewTracker.reset();
       return;
@@ -934,6 +1070,7 @@ export class IntelHUD {
     this._startTimers();
     // Publishes the whole view: what changed while it was not displayed.
     this._present({
+      ...this._timeViewPatch(),
       timestamp: this._formatUTC(),
       summary: this._composeStatusLine(),
     });
@@ -1048,6 +1185,7 @@ export class IntelHUD {
     if (next === this._recording) return;
     this._recording = next;
     this._recBlinkState = true;
+    this._syncRecBlinkTimer();
     this._syncTimeState();
   }
 

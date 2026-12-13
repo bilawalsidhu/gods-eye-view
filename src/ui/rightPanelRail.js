@@ -79,6 +79,7 @@ export function layoutRightPanelRail({
   leftStack,
   displayPanel,
   readDisplayScrollTop,
+  obstacleCache = null,
   documentRef = stack?.ownerDocument,
   getComputedStyle = (element) => windowRef.getComputedStyle(element),
 }) {
@@ -130,11 +131,20 @@ export function layoutRightPanelRail({
     // Only on a change: a class write lays the rail out again
     // (see leftPanelRail.js).
     stack.classList.toggle('layout-focus', false);
-    stack.style.removeProperty('--right-stack-safe-top');
-    stack.style.removeProperty('--right-stack-max-height');
-    for (const panel of panels)
-      panel.style.removeProperty('--right-panel-allocated-height');
-    stack.dataset.layoutMode = 'mobile';
+    if (stack.style.getPropertyValue('--right-stack-safe-top')) {
+      stack.style.removeProperty('--right-stack-safe-top');
+    }
+    if (stack.style.getPropertyValue('--right-stack-max-height')) {
+      stack.style.removeProperty('--right-stack-max-height');
+    }
+    for (const panel of panels) {
+      if (panel.style.getPropertyValue('--right-panel-allocated-height')) {
+        panel.style.removeProperty('--right-panel-allocated-height');
+      }
+    }
+    if (stack.dataset.layoutMode !== 'mobile') {
+      stack.dataset.layoutMode = 'mobile';
+    }
     return;
   }
 
@@ -167,7 +177,14 @@ export function layoutRightPanelRail({
     obstacles,
     stack,
     getComputedStyle,
+    obstacleCache,
   ).map(({ rect }) => rect);
+  const stackStyle = getComputedStyle(stack);
+  const gap = parseFloat(stackStyle.rowGap) || 0;
+  const soleOpen = Boolean(stack.querySelector?.('.ui-rail--sole-open'));
+  const gutter = soleOpen
+    ? parseFloat(stackStyle.getPropertyValue('--panel-rail-clearance')) || 48
+    : 0;
 
   // Auto-collapsed headers contribute the same need even when exclusive
   // presentation hides them. Manually collapsed launchers keep their policy.
@@ -192,30 +209,31 @@ export function layoutRightPanelRail({
   // Remove live height allocations through a synchronous CSS override. Keeping
   // the stored properties intact avoids REMOVE/SET churn on unchanged panels.
   // Do not toggle layout classes here: the class observer schedules new passes.
-  stack.setAttribute('data-rail-measuring', '');
-  try {
-    for (const panel of measuredPanels) {
-      const collapsed = panel.classList.contains('collapsed');
-      const context = panel.id === 'global-context-panel' && !collapsed;
-      const moving =
-        context && panel.getAttribute('data-context-moving') === 'true';
-      const settled = moving ? settledContextHeights.get(panel) : undefined;
-      const height =
-        settled ??
-        Math.max(
-          panel.getBoundingClientRect().height,
-          panel.scrollHeight || 0,
-          collapsed ? 42 : 0,
-        );
-      if (context && !moving) settledContextHeights.set(panel, height);
-      naturalHeights.set(panel, height);
+  if (measuredPanels.length) {
+    stack.setAttribute('data-rail-measuring', '');
+    try {
+      for (const panel of measuredPanels) {
+        const collapsed = panel.classList.contains('collapsed');
+        const context = panel.id === 'global-context-panel' && !collapsed;
+        const moving =
+          context && panel.getAttribute('data-context-moving') === 'true';
+        const settled = moving ? settledContextHeights.get(panel) : undefined;
+        const height =
+          settled ??
+          Math.max(
+            panel.getBoundingClientRect().height,
+            panel.scrollHeight || 0,
+            collapsed ? 42 : 0,
+          );
+        if (context && !moving) settledContextHeights.set(panel, height);
+        naturalHeights.set(panel, height);
+      }
+    } finally {
+      stack.removeAttribute('data-rail-measuring');
+      for (const [node, top] of scrollers)
+        if (node.scrollTop !== top) node.scrollTop = top;
     }
-  } finally {
-    stack.removeAttribute('data-rail-measuring');
-    for (const [node, top] of scrollers)
-      if (node.scrollTop !== top) node.scrollTop = top;
   }
-  const gap = parseFloat(getComputedStyle(stack).rowGap) || 0;
   const naturalHeight =
     measuredPanels.reduce(
       (total, panel) => total + naturalHeights.get(panel),
@@ -234,12 +252,6 @@ export function layoutRightPanelRail({
   // push this column down). Context is the only panel that stretches to the bottom.
   // One panel alone in this column (its rail hidden while it is open): its
   // lane includes the rail's gutter it moves over.
-  const soleOpen = Boolean(stack.querySelector?.('.ui-rail--sole-open'));
-  const gutter = soleOpen
-    ? parseFloat(
-        getComputedStyle(stack).getPropertyValue('--panel-rail-clearance'),
-      ) || 48
-    : 0;
   const rtl = documentRef?.documentElement?.dir === 'rtl';
   const reserve = Number(stack.dataset.cornerReserve) || 0;
   const layoutFrom = (baseTop) =>
@@ -266,8 +278,13 @@ export function layoutRightPanelRail({
     const fitsAligned =
       reserve === 0 && naturalHeight + margin <= layout.maxHeight;
     if (!fitsAligned) layout = layoutFrom(0);
-    stack.dataset.soleTop = fitsAligned ? 'aligned' : 'raised';
-  } else delete stack.dataset.soleTop;
+    const nextSoleTop = fitsAligned ? 'aligned' : 'raised';
+    if (stack.dataset.soleTop !== nextSoleTop) {
+      stack.dataset.soleTop = nextSoleTop;
+    }
+  } else if ('soleTop' in stack.dataset) {
+    delete stack.dataset.soleTop;
+  }
   if (!layout) return;
   // The docked view and the mini player sit under Context in this column
   // (ContextView.vue): the room they need comes off its bottom.
@@ -360,28 +377,55 @@ export function layoutRightPanelRail({
   });
   for (const panel of panels) {
     if (expandedPanels.includes(panel)) continue;
-    panel.style.removeProperty('--right-panel-allocated-height');
+    if (panel.style.getPropertyValue('--right-panel-allocated-height')) {
+      panel.style.removeProperty('--right-panel-allocated-height');
+    }
   }
 
-  stack.style.setProperty(
-    '--right-stack-safe-top',
-    `${layoutTop.toFixed(1)}px`,
-  );
-  stack.style.setProperty(
-    '--right-stack-max-height',
-    `${Math.max(0, safeBottom - layoutTop).toFixed(1)}px`,
-  );
+  const nextSafeTopPx = `${layoutTop.toFixed(1)}px`;
+  if (
+    stack.style.getPropertyValue('--right-stack-safe-top') !== nextSafeTopPx
+  ) {
+    stack.style.setProperty('--right-stack-safe-top', nextSafeTopPx);
+  }
+  const nextMaxHeightPx = `${Math.max(0, safeBottom - layoutTop).toFixed(1)}px`;
+  if (
+    stack.style.getPropertyValue('--right-stack-max-height') !== nextMaxHeightPx
+  ) {
+    stack.style.setProperty('--right-stack-max-height', nextMaxHeightPx);
+  }
   stack.classList.toggle('layout-focus', shouldFocus);
-  stack.dataset.layoutMode = shouldFocus ? 'focus' : 'normal';
-  stack.dataset.safeTop = layoutTop.toFixed(1);
-  stack.dataset.safeBottom = safeBottom.toFixed(1);
+  const nextLayoutMode = shouldFocus ? 'focus' : 'normal';
+  if (stack.dataset.layoutMode !== nextLayoutMode) {
+    stack.dataset.layoutMode = nextLayoutMode;
+  }
+  const nextSafeTop = layoutTop.toFixed(1);
+  if (stack.dataset.safeTop !== nextSafeTop) {
+    stack.dataset.safeTop = nextSafeTop;
+  }
+  const nextSafeBottom = safeBottom.toFixed(1);
+  if (stack.dataset.safeBottom !== nextSafeBottom) {
+    stack.dataset.safeBottom = nextSafeBottom;
+  }
   // Where the column could end with no room kept under it: the dock and the
   // mini player stand on this line (ContextView.vue), so where they sit
   // never depends on how tall the panel above them is.
-  stack.dataset.columnBottom = layout.safeBottom.toFixed(1);
-  stack.dataset.availableHeight = availableHeight.toFixed(1);
-  stack.dataset.requiredHeight = naturalHeight.toFixed(1);
-  stack.dataset.expandedCount = String(expandedPanels.length);
+  const nextColumnBottom = layout.safeBottom.toFixed(1);
+  if (stack.dataset.columnBottom !== nextColumnBottom) {
+    stack.dataset.columnBottom = nextColumnBottom;
+  }
+  const nextAvailableHeight = availableHeight.toFixed(1);
+  if (stack.dataset.availableHeight !== nextAvailableHeight) {
+    stack.dataset.availableHeight = nextAvailableHeight;
+  }
+  const nextRequiredHeight = naturalHeight.toFixed(1);
+  if (stack.dataset.requiredHeight !== nextRequiredHeight) {
+    stack.dataset.requiredHeight = nextRequiredHeight;
+  }
+  const nextExpandedCount = String(expandedPanels.length);
+  if (stack.dataset.expandedCount !== nextExpandedCount) {
+    stack.dataset.expandedCount = nextExpandedCount;
+  }
 
   if (displayPanel && expandedPanels.includes(displayPanel)) {
     const scroller = displayPanel;

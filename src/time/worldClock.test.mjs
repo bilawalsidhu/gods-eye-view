@@ -251,7 +251,10 @@ test('coverage is the union of the registered sources', () => {
     id: 'radar',
     coverage: () => ({ start: 100, end: 200, marks: [100, 150, 200] }),
   });
-  clock.register({ id: 'satellites', coverage: () => ({ start: 50, end: 180 }) });
+  clock.register({
+    id: 'satellites',
+    coverage: () => ({ start: 50, end: 180 }),
+  });
   clock.register({ id: 'empty', coverage: () => null });
   assert.deepEqual(clock.coverage(), {
     start: 50,
@@ -373,7 +376,11 @@ test('continuous play runs past every driver, and live keeps the rate chosen', (
   assert.equal(clock.now(), t.wall - 61_000 + 30_000);
   clock.goLive();
   assert.equal(clock.getRate(), 30);
-  assert.equal(clock.now(), t.wall, 'live is the wall clock, whatever the rate');
+  assert.equal(
+    clock.now(),
+    t.wall,
+    'live is the wall clock, whatever the rate',
+  );
   // Play with no rate given runs at the one chosen.
   clock.seek(t.wall - 60_000);
   clock.play({ continuous: true });
@@ -523,7 +530,9 @@ test('marks merge on their whole label, so labels alike up to the cut stay two',
       coverage: () => ({
         start: 5,
         end: 5,
-        marks: [{ time: 5, label: `${stem}${id === 'one' ? ' FIRST' : ' SECOND'}` }],
+        marks: [
+          { time: 5, label: `${stem}${id === 'one' ? ' FIRST' : ' SECOND'}` },
+        ],
       }),
     });
   const covered = clock.coverage();
@@ -533,4 +542,98 @@ test('marks merge on their whole label, so labels alike up to the cut stay two',
     assert.equal(mark.label, `${stem}…`);
     assert.equal(Object.isFrozen(mark), true);
   }
+});
+
+test('continuous playback shares notification state/coverage and caches merged marks by revision while keeping moving endpoints fresh', () => {
+  const t = fakeTime();
+  const frames = new Map();
+  let nextFrame = 1;
+  const clock = createWorldClock({
+    ...t.options,
+    follow: ['events'],
+    requestFrame: (fn) => {
+      frames.set(nextFrame, fn);
+      return nextFrame++;
+    },
+    cancelFrame: (id) => frames.delete(id),
+  });
+  const baseStart = t.wall - 3_600_000;
+  let extraMark = null;
+  const baseMarks = Array.from({ length: 100 }, (_, i) => ({
+    time: baseStart + i * 30_000,
+    label: `Event ${i}`,
+    id: `ev-${i}`,
+    kind: 'event',
+  }));
+  let coverageCalls = 0;
+  clock.register({
+    id: 'events',
+    coverage: () => {
+      coverageCalls += 1;
+      return {
+        start: baseStart,
+        end: t.wall + 60_000,
+        marks: extraMark ? [...baseMarks, extraMark] : baseMarks,
+      };
+    },
+  });
+
+  // Two subscribers that both inspect getState() and coverage() on every frame
+  // (modeling Core's worldTime store + Hosted's GlobeTimeline).
+  const observed = [];
+  const offA = clock.subscribe(() => {
+    const state = clock.getState();
+    const cov = clock.coverage();
+    observed.push({ state, cov });
+  });
+  const offB = clock.subscribe(() => {
+    clock.getState();
+    clock.coverage();
+  });
+
+  clock.seek(baseStart);
+  clock.play({ rate: 1, continuous: true });
+  const initialCov = clock.coverage();
+  assert.equal(initialCov.marks.length, 100);
+  coverageCalls = 0;
+  observed.length = 0;
+
+  const runFrame = () => {
+    const [[id, fn]] = frames;
+    frames.delete(id);
+    fn();
+  };
+
+  for (let i = 0; i < 60; i += 1) {
+    t.advance(16);
+    runFrame();
+  }
+
+  // At most one source.coverage() read per frame across all subscribers.
+  assert.equal(coverageCalls, 60);
+  assert.equal(observed.length, 60);
+  // Moving endpoints stay fresh on every frame while merged marks keep identity.
+  assert.equal(observed[0].cov.end, baseStart + 3_600_000 + 16 + 60_000);
+  assert.equal(observed.at(-1).cov.end, t.wall + 60_000);
+  for (const { cov } of observed) {
+    assert.equal(cov.marks, initialCov.marks);
+    assert.equal(cov.markDetails, initialCov.markDetails);
+  }
+
+  // coverageChanged() bumps the revision and rebuilds merged marks.
+  extraMark = {
+    time: baseStart + 100 * 30_000,
+    label: 'Event 100',
+    id: 'ev-100',
+    kind: 'event',
+  };
+  clock.coverageChanged();
+  const updated = clock.coverage();
+  assert.notEqual(updated.marks, initialCov.marks);
+  assert.equal(updated.marks.length, 101);
+  assert.equal(updated.markDetails.at(-1).label, 'Event 100');
+
+  clock.pause();
+  offA();
+  offB();
 });

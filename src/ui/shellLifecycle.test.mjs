@@ -142,29 +142,31 @@ test('one-time UI listeners and cancelled notice timers release their registrati
   }
 });
 
-test('panel layout coalesces each rail and cannot rearm after destruction', () => {
+test('panel layout coalesces both rails into one frame and cannot rearm after destruction', () => {
   const f = fixture();
   try {
-    let layouts = 0;
+    let leftLayouts = 0;
+    let rightLayouts = 0;
     const owner = new PanelLayoutController({
       readHud: () => ({}),
       scheduleCockpitLayout() {},
       presentPanel() {},
       readDisplayScrollTop: () => 0,
     });
-    owner._syncLeftPanelAdaptiveLayout = () => layouts++;
+    owner._syncLeftPanelAdaptiveLayout = () => leftLayouts++;
+    owner._syncRightPanelAdaptiveLayout = () => rightLayouts++;
     owner._scheduleLeftPanelLayout();
     owner._scheduleLeftPanelLayout();
     assert.equal(f.frames.size, 1);
     owner._scheduleAdaptivePanelLayout({ settle: true });
-    assert.equal(f.frames.size, 2);
+    assert.equal(f.frames.size, 1, 'left and right share one batched frame');
     assert.equal(f.timers.size, 1);
     const late = [...f.frames.values(), ...f.timers.values()];
     owner.destroy();
     owner.destroy();
     late.forEach((callback) => callback());
     owner._scheduleAdaptivePanelLayout({ settle: true });
-    assert.equal(layouts, 0);
+    assert.equal(leftLayouts + rightLayouts, 0);
     assert.equal(f.frames.size + f.timers.size, 0);
   } finally {
     f.restore();
@@ -366,6 +368,52 @@ test('busy traffic completion is polled promptly without accelerating idle or gl
     assert.equal(traffic, 2, 'hidden pages do no polling');
     owner.destroy();
     assert.equal(f.timers.size, 0);
+  } finally {
+    f.restore();
+  }
+});
+
+test('ShellFeedback shares one readLayers snapshot when 500 ms traffic and global polls coincide', (t) => {
+  const f = fixture();
+  let now = 500;
+  t.mock.method(performance, 'now', () => now);
+  try {
+    let reads = 0;
+    const owner = new ShellFeedback({
+      readLayers: () => {
+        reads += 1;
+        return [
+          {
+            id: 'traffic',
+            enabled: true,
+            stats: { loading: false, phaseProgressPct: 100 },
+          },
+        ];
+      },
+      store: {
+        publishLoading() {},
+        publishTraffic() {},
+        publishToast() {},
+      },
+    });
+    owner._startTrafficChipTicker();
+    const tick = f.timers.get(owner._trafficChipTicker);
+    // At t=500 both traffic and global 500 ms cadences fire together: one snapshot.
+    tick();
+    assert.equal(
+      reads,
+      1,
+      'coinciding 500 ms polls share one readLayers() call',
+    );
+    // At t=600 (idle) neither cadence is due: zero reads.
+    now = 600;
+    tick();
+    assert.equal(reads, 1);
+    // At t=1000 both fire again: still one snapshot.
+    now = 1000;
+    tick();
+    assert.equal(reads, 2);
+    owner.destroy();
   } finally {
     f.restore();
   }

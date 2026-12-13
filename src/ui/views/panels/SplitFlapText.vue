@@ -42,6 +42,8 @@ const active = ref(false);
 const sizing = shallowRef(null);
 // The cascade in flight: its plan, start and the one settle timer.
 let flap = null;
+// Pending frame handle that commits the start width before transitioning.
+let easeFrame = null;
 // Bumped by every change; a stale continuation finds it moved on.
 let run = 0;
 
@@ -58,13 +60,21 @@ function clearFlap() {
   flap = null;
 }
 
+function clearEaseFrame() {
+  if (easeFrame === null) return;
+  cancelAnimationFrame(easeFrame);
+  easeFrame = null;
+}
+
 /**
- * Ease between two measured widths. The start width lays out before the end
- * width renders, so the transition runs; it ends on transitionend, not a
- * timer. A growing label eases as its cells go in, a shrinking one once the
- * flaps have landed.
+ * Ease between two measured widths. The start width commits on the next paint
+ * before the end width renders, so the transition runs without a synchronous
+ * `offsetWidth` reflow barrier; it ends on transitionend, not a timer. A
+ * growing label eases as its cells go in, a shrinking one once the flaps have
+ * landed.
  */
 async function easeWidth(from, to, totalMs, change) {
+  clearEaseFrame();
   if (!(from > 0.5) || Math.abs(to - from) <= 0.5) {
     sizing.value = null;
     return;
@@ -72,8 +82,19 @@ async function easeWidth(from, to, totalMs, change) {
   sizing.value = { width: from, totalMs };
   await nextTick();
   if (change !== run || !root.value) return;
-  void root.value.offsetWidth;
-  sizing.value = { width: to, totalMs };
+  if (typeof requestAnimationFrame !== 'function') {
+    sizing.value = { width: to, totalMs };
+    return;
+  }
+  easeFrame = requestAnimationFrame(() => {
+    easeFrame = null;
+    if (change !== run || !root.value) return;
+    easeFrame = requestAnimationFrame(() => {
+      easeFrame = null;
+      if (change !== run || !root.value) return;
+      sizing.value = { width: to, totalMs };
+    });
+  });
 }
 
 function endEase(event) {
@@ -85,6 +106,11 @@ function endEase(event) {
 async function settle(change, easeMs) {
   flap = null;
   if (change !== run) return;
+  if (props.stopped || prefersReducedMotion() || !isOnScreen(root.value)) {
+    sizing.value = null;
+    rest();
+    return;
+  }
   const cascadeWidth = measure();
   sizing.value = null;
   rest();
@@ -101,22 +127,32 @@ watch(
   () => props.text,
   async (next, settled) => {
     const change = ++run;
+    const activeFlap = flap;
+    clearFlap();
+    clearEaseFrame();
+    if (props.immediate || props.stopped || prefersReducedMotion()) {
+      sizing.value = null;
+      rest();
+      return;
+    }
     // What the viewer sees right now: mid-cascade, columns whose stagger has
     // not elapsed still show the previous label (invariant 3).
-    const displayed = flap
-      ? visibleGlyphs(flap.plan, now() - flap.startedAt, {
+    const displayed = activeFlap
+      ? visibleGlyphs(activeFlap.plan, now() - activeFlap.startedAt, {
           charMs: FLAP_CHAR_MS,
         })
       : settled;
-    clearFlap();
+    const plan = planSplitFlap(displayed, next);
+    if (!plan.changedCount) {
+      sizing.value = null;
+      rest();
+      return;
+    }
     const beforeWidth = measure();
     sizing.value = null;
     rest();
-    if (props.immediate || props.stopped || prefersReducedMotion()) return;
     await nextTick();
     if (change !== run || !isOnScreen(root.value)) return;
-    const plan = planSplitFlap(displayed, next);
-    if (!plan.changedCount) return;
     // Every column holds its width and index for the whole cascade; one the
     // new string does not reach flaps to a blank (invariant 4).
     cells.value = plan.cells.map((cell) => ({
@@ -144,6 +180,7 @@ watch(
 function stop() {
   run += 1;
   clearFlap();
+  clearEaseFrame();
 }
 
 watch(

@@ -18,6 +18,12 @@ import UiSelect from '../../kit/UiSelect.js';
 // while a layer with a time of its own (weather, satellites, launches,
 // or one a host follows) is on with time to show; with only live feeds such
 // as flights on, the bar stays hidden.
+const props = defineProps({
+  // Hide Core's own controls while keeping the #world-timeline sizing shell
+  // intact (e.g. when a host renders its own timeline over the box).
+  hidden: { type: Boolean, default: false },
+});
+
 const store = useWorldTimeStore();
 const { time, speed } = storeToRefs(store);
 const speeds = computed(() => [
@@ -75,8 +81,109 @@ const WAIT_SHOWN_MS = 300;
 const WAIT_HIDDEN_MS = 500;
 const waiting = shallowRef(false);
 let waitTimer = null;
+const root = shallowRef(null);
+const probe = shallowRef(null);
+const cssHidden = shallowRef(false);
+
+const span = computed(() => time.value.span);
+// Whether the bar shows. The template reads this rather than `time`, which is
+// a new value at every clock tick: hidden, the bar is not drawn again for one.
+const visible = computed(() => Boolean(time.value.supported && span.value));
+// Whether Core's own controls should render and react to ticks inside the
+// #world-timeline shell. When Hosted hides `#world-timeline > *` via CSS (or
+// clean-view/cockpit hides `#world-timeline` or a host passes `:hidden`), the
+// sizing shell stays mounted while tick/DOM recomputation is skipped.
+const controlsActive = computed(
+  () => visible.value && !props.hidden && !cssHidden.value,
+);
+
+function syncCssHidden() {
+  const el = root.value;
+  if (!el || !el.isConnected) {
+    cssHidden.value = false;
+    return;
+  }
+  if (el.hidden) {
+    cssHidden.value = true;
+    return;
+  }
+  const viewRef = el.ownerDocument?.defaultView;
+  const readStyle = viewRef?.getComputedStyle;
+  if (typeof readStyle !== 'function') {
+    cssHidden.value = false;
+    return;
+  }
+  const rootStyle = readStyle.call(viewRef, el);
+  if (rootStyle?.display === 'none' || rootStyle?.visibility === 'hidden') {
+    cssHidden.value = true;
+    return;
+  }
+  const child = probe.value;
+  if (child) {
+    const childStyle = readStyle.call(viewRef, child);
+    if (
+      childStyle?.display === 'none' ||
+      childStyle?.visibility === 'hidden'
+    ) {
+      cssHidden.value = true;
+      return;
+    }
+  }
+  cssHidden.value = false;
+}
+
+let visibilityMutationObserver = null;
+let visibilityHeadObserver = null;
+let visibilityResizeObserver = null;
+
+function stopVisibilityObservers() {
+  visibilityMutationObserver?.disconnect();
+  visibilityMutationObserver = null;
+  visibilityHeadObserver?.disconnect();
+  visibilityHeadObserver = null;
+  visibilityResizeObserver?.disconnect();
+  visibilityResizeObserver = null;
+}
+
 watch(
-  () => time.value.buffering,
+  root,
+  (el) => {
+    stopVisibilityObservers();
+    if (!el) {
+      cssHidden.value = false;
+      return;
+    }
+    syncCssHidden();
+    const doc = el.ownerDocument;
+    const viewRef = doc?.defaultView;
+    const MutationObs =
+      viewRef?.MutationObserver ?? globalThis.MutationObserver;
+    if (typeof MutationObs === 'function') {
+      visibilityMutationObserver = new MutationObs(syncCssHidden);
+      for (const target of [doc?.documentElement, doc?.body, el]) {
+        if (target) {
+          visibilityMutationObserver.observe(target, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'hidden'],
+          });
+        }
+      }
+      if (doc?.head) {
+        visibilityHeadObserver = new MutationObs(syncCssHidden);
+        visibilityHeadObserver.observe(doc.head, { childList: true });
+      }
+    }
+    const ResizeObs = viewRef?.ResizeObserver ?? globalThis.ResizeObserver;
+    if (typeof ResizeObs === 'function') {
+      visibilityResizeObserver = new ResizeObs(syncCssHidden);
+      visibilityResizeObserver.observe(el);
+    }
+  },
+  { flush: 'post' },
+);
+
+watch(
+  () => (controlsActive.value ? time.value.buffering : false),
   (buffering) => {
     clearTimeout(waitTimer);
     waitTimer = null;
@@ -90,11 +197,10 @@ watch(
     );
   },
 );
-onBeforeUnmount(() => clearTimeout(waitTimer));
-const span = computed(() => time.value.span);
-// Whether the bar shows. The template reads this rather than `time`, which is
-// a new value at every clock tick: hidden, the bar is not drawn again for one.
-const visible = computed(() => Boolean(time.value.supported && span.value));
+onBeforeUnmount(() => {
+  clearTimeout(waitTimer);
+  stopVisibilityObservers();
+});
 // Where the handle is, or null with no track.
 const at = computed(() => {
   if (!span.value) return null;
@@ -156,16 +262,22 @@ watch(span, (next) => {
   if (zoom.value && (!next || zoom.value.length >= next.end - next.start))
     showWhole();
 });
-watch(at, (ms) => {
-  if (!zoom.value || ms === null || !offView(ms)) return;
-  if (panned && time.value.live && !time.value.playing) return;
-  follow(ms);
-});
+watch(
+  () => (controlsActive.value && zoom.value ? at.value : null),
+  (ms) => {
+    if (!zoom.value || ms === null || !offView(ms)) return;
+    if (panned && time.value.live && !time.value.playing) return;
+    follow(ms);
+  },
+);
 // Left behind as now moves the view on, the handle takes the view back.
-watch(view, () => {
-  if (zoom.value && !panned && at.value !== null && offView(at.value))
-    follow(at.value);
-});
+watch(
+  () => (controlsActive.value && zoom.value ? view.value : null),
+  () => {
+    if (zoom.value && !panned && at.value !== null && offView(at.value))
+      follow(at.value);
+  },
+);
 const pan = (ms) => {
   panned = true;
   showView(zoom.value.length, view.value.end + ms);
@@ -298,9 +410,12 @@ const place = (ms) => {
   return end > start ? ((ms - start) / (end - start)) * 100 : 100;
 };
 // The labels of the marks at each time marked; a time may have none.
+// Keyed on the cached markDetails array reference so moving endpoints alone
+// do not rebuild the lookup map on every tick.
+const markDetails = computed(() => span.value?.markDetails ?? null);
 const markLabels = computed(() => {
   const labels = new Map();
-  for (const mark of span.value?.markDetails ?? []) {
+  for (const mark of markDetails.value ?? []) {
     if (!labels.has(mark.time)) labels.set(mark.time, []);
     if (mark.label) labels.get(mark.time).push(mark.label);
   }
@@ -404,32 +519,35 @@ const onKey = (event) => {
 </script>
 
 <template>
-  <div v-if="visible" id="world-timeline" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
-    ><UiButton class="world-timeline-play" :label="time.playing ? t('Pause') : t('Play')" @click="store.togglePlay()"
-      ><UiIcon :name="time.playing ? 'pause' : 'play_arrow'" :size="20" /></UiButton
-    ><UiSelect class="gev-field gev-field--compact world-timeline-speed" :aria-label="t('Play speed')" :title="t('Play speed')" :options="speeds" :model-value="speed" @update:model-value="store.setSpeed($event)"
-    /><div class="world-timeline-track" :class="{ 'is-zoomed': zoomed }" :title="markTip?.hover ? undefined : t('Scroll or pinch to zoom, drag to move along · double-click to see it all')" @wheel="onWheel" @dblclick="showAll" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @pointerleave="hovered = null"
-      ><time class="world-timeline-time" :class="{ 'is-waiting': waiting }" :style="{ '--at': place(shown) / 100 }" :datetime="new Date(time.timeMs).toISOString()" aria-live="off"
-        ><span v-if="waiting" class="world-timeline-spinner" aria-hidden="true"></span>{{ bubble }}</time
-      ><span v-if="markTip" class="world-timeline-mark-label" :style="{ '--at': markTip.share }" aria-hidden="true">{{ markTip.text }}</span
-      ><span v-for="tick in ticks" :key="tick.time" class="world-timeline-tick" :style="{ left: `${tick.share * 100}%` }" aria-hidden="true"></span
-      ><span class="world-timeline-fill" :style="{ width: `${place(shown)}%` }" aria-hidden="true"></span
-      ><input
-        class="world-timeline-scrub"
-        :class="{ 'is-off-view': handleOff }"
-        type="range"
-        :aria-label="t('World time')"
-        :aria-valuetext="valueText"
-        :min="view.start"
-        :max="view.end"
-        step="any"
-        :value="shown"
-        @input="scrub"
-        aria-keyshortcuts="+ - 0"
-        @keydown="onKey"
-        @focus="focused = true"
-        @blur="focused = false"
-    /></div
-    ><UiButton class="world-timeline-live" :label="time.live ? t('Live') : t('Back to live')" :pressed="time.live" pressed-class="is-live" :disabled="time.live" @click="store.goLive()">{{ t('Live') }}</UiButton
+  <div v-if="visible" id="world-timeline" ref="root" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
+    ><span ref="probe" class="world-timeline-probe" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none"></span
+    ><template v-if="controlsActive"
+      ><UiButton class="world-timeline-play" :label="time.playing ? t('Pause') : t('Play')" @click="store.togglePlay()"
+        ><UiIcon :name="time.playing ? 'pause' : 'play_arrow'" :size="20" /></UiButton
+      ><UiSelect class="gev-field gev-field--compact world-timeline-speed" :aria-label="t('Play speed')" :title="t('Play speed')" :options="speeds" :model-value="speed" @update:model-value="store.setSpeed($event)"
+      /><div class="world-timeline-track" :class="{ 'is-zoomed': zoomed }" :title="markTip?.hover ? undefined : t('Scroll or pinch to zoom, drag to move along · double-click to see it all')" @wheel="onWheel" @dblclick="showAll" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @pointerleave="hovered = null"
+        ><time class="world-timeline-time" :class="{ 'is-waiting': waiting }" :style="{ '--at': place(shown) / 100 }" :datetime="new Date(time.timeMs).toISOString()" aria-live="off"
+          ><span v-if="waiting" class="world-timeline-spinner" aria-hidden="true"></span>{{ bubble }}</time
+        ><span v-if="markTip" class="world-timeline-mark-label" :style="{ '--at': markTip.share }" aria-hidden="true">{{ markTip.text }}</span
+        ><span v-for="tick in ticks" :key="tick.time" class="world-timeline-tick" :style="{ left: `${tick.share * 100}%` }" aria-hidden="true"></span
+        ><span class="world-timeline-fill" :style="{ width: `${place(shown)}%` }" aria-hidden="true"></span
+        ><input
+          class="world-timeline-scrub"
+          :class="{ 'is-off-view': handleOff }"
+          type="range"
+          :aria-label="t('World time')"
+          :aria-valuetext="valueText"
+          :min="view.start"
+          :max="view.end"
+          step="any"
+          :value="shown"
+          @input="scrub"
+          aria-keyshortcuts="+ - 0"
+          @keydown="onKey"
+          @focus="focused = true"
+          @blur="focused = false"
+      /></div
+      ><UiButton class="world-timeline-live" :label="time.live ? t('Live') : t('Back to live')" :pressed="time.live" pressed-class="is-live" :disabled="time.live" @click="store.goLive()">{{ t('Live') }}</UiButton
+    ></template
   ></div>
 </template>

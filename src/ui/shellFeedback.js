@@ -170,11 +170,15 @@ export class ShellFeedback {
       this._loadingVisibilityHandler,
     );
   }
-  _updateTrafficSyncChip(forceShow = false, now = performance.now()) {
+  _updateTrafficSyncChip(
+    forceShow = false,
+    now = performance.now(),
+    layers = undefined,
+  ) {
     if (this.destroyed) return;
-    const layers = this.readLayers();
-    const traffic = Array.isArray(layers)
-      ? layers.find((layer) => layer.id === 'traffic')
+    const list = layers === undefined ? this.readLayers() : layers;
+    const traffic = Array.isArray(list)
+      ? list.find((layer) => layer.id === 'traffic')
       : null;
     this._trafficSyncFeedbackState = reduceTrafficSyncFeedback(
       this._trafficSyncFeedbackState,
@@ -201,9 +205,10 @@ export class ShellFeedback {
     });
   }
 
-  _updateGlobalLoadingFeedback(now = performance.now()) {
+  _updateGlobalLoadingFeedback(now = performance.now(), layers = undefined) {
     if (this.destroyed) return;
-    const summary = aggregateLayerLoading(this.readLayers() || []);
+    const list = layers === undefined ? this.readLayers() : layers;
+    const summary = aggregateLayerLoading(list || []);
     this._loadingFeedbackState = reduceLoadingFeedback(
       this._loadingFeedbackState,
       summary,
@@ -297,17 +302,21 @@ export class ShellFeedback {
     this._trafficChipTicker = setInterval(() => {
       if (document.hidden) return;
       const now = performance.now();
-      // Poll busy traffic promptly; retain the idle/global 500 ms read budget.
-      if (
+      const pollTraffic =
         this._trafficSyncFeedbackState.busy ||
-        now - this._lastTrafficChipUpdateAt >= 500
-      ) {
+        now - this._lastTrafficChipUpdateAt >= 500;
+      const pollGlobal = now - this._lastTrafficGlobalUpdateAt >= 500;
+      if (!pollTraffic && !pollGlobal) return;
+      // Share one layer snapshot when both 500 ms polls land on the same tick.
+      const layers = this.readLayers();
+      // Poll busy traffic promptly; retain the idle/global 500 ms read budget.
+      if (pollTraffic) {
         this._lastTrafficChipUpdateAt = now;
-        this._updateTrafficSyncChip(false, now);
+        this._updateTrafficSyncChip(false, now, layers);
       }
-      if (now - this._lastTrafficGlobalUpdateAt >= 500) {
+      if (pollGlobal) {
         this._lastTrafficGlobalUpdateAt = now;
-        this._updateGlobalLoadingFeedback(now);
+        this._updateGlobalLoadingFeedback(now, layers);
       }
     }, 100);
   }

@@ -1,8 +1,46 @@
 /** Own rail measurement and layout scheduling. */
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
+import { visibleObstacles } from './panelRailGeometry.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
+const SINGLE_LINE_DATA_SELECTOR =
+  '.data-count, .data-toggle-btn, .data-auto-chip';
+const DIGIT_RUN_RE = /\d+/g;
+
+/**
+ * Whether a stack MutationRecord cannot change panel height or lane geometry:
+ * mutations inside the icon rail, or single-line/numeric `characterData` ticks
+ * inside collapsed, hidden, or fixed-line readouts.
+ * @param {MutationRecord} record Observed mutation.
+ */
+export function isSizeInvariantRailMutation(record) {
+  if (!record) return true;
+  if (isPanelRailMutation(record)) return true;
+  if (record.type !== 'characterData') return false;
+  const node = record.target;
+  const element = node?.nodeType === 1 ? node : node?.parentElement;
+  if (!element) return true;
+  if (element.closest?.('.collapsed, [hidden]')) return true;
+  const next = typeof node?.data === 'string' ? node.data : null;
+  const prev = typeof record.oldValue === 'string' ? record.oldValue : null;
+  if (prev !== null && next !== null) {
+    if (prev === next) return true;
+    if (prev.includes('\n') || next.includes('\n')) return false;
+    if (!prev.trim() || !next.trim()) return false;
+    if (element.closest?.(SINGLE_LINE_DATA_SELECTOR)) return true;
+    if (
+      Math.abs(prev.length - next.length) <= 3 &&
+      prev.replace(DIGIT_RUN_RE, '#') === next.replace(DIGIT_RUN_RE, '#')
+    ) {
+      return true;
+    }
+    const whiteSpace =
+      globalThis.window?.getComputedStyle?.(element)?.whiteSpace;
+    if (whiteSpace === 'nowrap') return true;
+  }
+  return false;
+}
 /** The fixed UI regions either accordion's lane can meet. */
 const SHARED_STACK_OBSTACLES = [
   '#cockpit-hud .cockpit-topline',
@@ -72,13 +110,14 @@ export class PanelLayoutController {
     this._leftStackCockpitModeHandler = null;
     this._leftStackCollapsedHeights = new Map();
     this._leftStackHudTransitionHandler = null;
-    this._leftStackLayoutFrame = null;
+    this._panelLayoutFrame = null;
+    this._leftStackLayoutPending = false;
+    this._rightStackLayoutPending = false;
     this._leftStackMutationObserver = null;
     this._leftStackPreferredPanelId = null;
     this._leftStackReconsiderAutoCollapse = false;
     this._leftStackResizeObserver = null;
     this._rightStackHudTransitionHandler = null;
-    this._rightStackLayoutFrame = null;
     this._rightStackMutationObserver = null;
     this._rightStackPreferredPanelId = null;
     this._rightStackReconsiderAutoCollapse = false;
@@ -136,7 +175,7 @@ export class PanelLayoutController {
 
     if (typeof MutationObserver !== 'undefined') {
       this._rightStackMutationObserver = new MutationObserver((records) => {
-        if (records.every(isPanelRailMutation)) return;
+        if (records.every(isSizeInvariantRailMutation)) return;
         this._scheduleRightPanelLayout({
           reconsiderAutoCollapse: records.some(
             (record) =>
@@ -149,6 +188,7 @@ export class PanelLayoutController {
         subtree: true,
         childList: true,
         characterData: true,
+        characterDataOldValue: true,
         attributes: true,
         attributeFilter: [
           'class',
@@ -187,29 +227,80 @@ export class PanelLayoutController {
     this._scheduleRightPanelLayout();
   }
 
-  _scheduleRightPanelLayout({ reconsiderAutoCollapse = false } = {}) {
-    if (this.destroyed) return;
-    if (reconsiderAutoCollapse) this._rightStackReconsiderAutoCollapse = true;
-    if (!this._rightPanelStack || this._rightStackLayoutFrame !== null) return;
-    this._rightStackLayoutFrame = requestAnimationFrame(() => {
+  _schedulePanelLayoutFrame() {
+    if (this.destroyed || this._panelLayoutFrame !== null) return;
+    this._panelLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
-      this._rightStackLayoutFrame = null;
-      // Whatever showed a panel since (a mode, a class), its content is
-      // current before this pass measures it.
-      flushDisplayedPanelContent();
-      if (this._rightStackReconsiderAutoCollapse) {
-        this._rightStackReconsiderAutoCollapse = false;
-        for (const panel of this._rightPanelStack.querySelectorAll(
-          '.layout-auto-collapsed',
-        )) {
-          this._presentPanel(panel, { collapsed: false, auto: null });
-        }
-      }
-      this._syncRightPanelAdaptiveLayout();
+      this._panelLayoutFrame = null;
+      this._flushPanelLayout();
     });
   }
 
-  _syncRightPanelAdaptiveLayout() {
+  _flushPanelLayout() {
+    if (this.destroyed) return;
+    const runLeft =
+      this._leftStackLayoutPending && Boolean(this._leftPanelStack);
+    let runRight =
+      this._rightStackLayoutPending && Boolean(this._rightPanelStack);
+    this._leftStackLayoutPending = false;
+    this._rightStackLayoutPending = false;
+    if (!runLeft && !runRight) return;
+    // Whatever showed a panel since (a mode, a class), its content is
+    // current before either rail measures it.
+    flushDisplayedPanelContent();
+    if (runLeft && this._leftStackReconsiderAutoCollapse) {
+      this._leftStackReconsiderAutoCollapse = false;
+      for (const panel of this._leftPanelStack.querySelectorAll(
+        '.layout-auto-collapsed',
+      )) {
+        this._presentPanel(panel, { collapsed: false, auto: null });
+      }
+    }
+    if (runRight && this._rightStackReconsiderAutoCollapse) {
+      this._rightStackReconsiderAutoCollapse = false;
+      for (const panel of this._rightPanelStack.querySelectorAll(
+        '.layout-auto-collapsed',
+      )) {
+        this._presentPanel(panel, { collapsed: false, auto: null });
+      }
+    }
+    // Share obstacle visibility + rect reads across both rails in one frame so
+    // shared obstacles are measured once before either rail writes styles.
+    const obstacleCache = new Map();
+    if (
+      runLeft &&
+      runRight &&
+      typeof window?.getComputedStyle === 'function' &&
+      typeof this._rightPanelStack?.contains === 'function'
+    ) {
+      visibleObstacles(
+        document.querySelectorAll(RIGHT_STACK_OBSTACLE_SELECTOR),
+        this._rightPanelStack,
+        (element) => window.getComputedStyle(element),
+        obstacleCache,
+      );
+    }
+    if (runLeft) {
+      this._syncLeftPanelAdaptiveLayout({
+        obstacleCache,
+        onAligned: () => {
+          if (this._rightPanelStack) runRight = true;
+        },
+      });
+    }
+    if (runRight) {
+      this._syncRightPanelAdaptiveLayout({ obstacleCache });
+    }
+  }
+
+  _scheduleRightPanelLayout({ reconsiderAutoCollapse = false } = {}) {
+    if (this.destroyed || !this._rightPanelStack) return;
+    if (reconsiderAutoCollapse) this._rightStackReconsiderAutoCollapse = true;
+    this._rightStackLayoutPending = true;
+    this._schedulePanelLayoutFrame();
+  }
+
+  _syncRightPanelAdaptiveLayout({ obstacleCache = null } = {}) {
     if (this.destroyed) return;
     layoutRightPanelRail({
       stack: this._rightPanelStack,
@@ -222,6 +313,7 @@ export class PanelLayoutController {
       leftStack: this._leftPanelStack,
       displayPanel: this._ppToggles,
       readDisplayScrollTop: this.readDisplayScrollTop,
+      obstacleCache,
     });
   }
 
@@ -251,13 +343,14 @@ export class PanelLayoutController {
 
     if (typeof MutationObserver !== 'undefined') {
       this._leftStackMutationObserver = new MutationObserver((records) => {
-        if (records.every(isPanelRailMutation)) return;
+        if (records.every(isSizeInvariantRailMutation)) return;
         this._scheduleLeftPanelLayout();
       });
       this._leftStackMutationObserver.observe(stack, {
         subtree: true,
         childList: true,
         characterData: true,
+        characterDataOldValue: true,
         attributes: true,
         attributeFilter: ['class'],
       });
@@ -326,28 +419,16 @@ export class PanelLayoutController {
   }
 
   _scheduleLeftPanelLayout({ reconsiderAutoCollapse = false } = {}) {
-    if (this.destroyed) return;
+    if (this.destroyed || !this._leftPanelStack) return;
     if (reconsiderAutoCollapse) this._leftStackReconsiderAutoCollapse = true;
-    if (!this._leftPanelStack || this._leftStackLayoutFrame !== null) return;
-    this._leftStackLayoutFrame = requestAnimationFrame(() => {
-      if (this.destroyed) return;
-      this._leftStackLayoutFrame = null;
-      // Whatever showed a panel since (a mode, a class), its content is
-      // current before this pass measures it.
-      flushDisplayedPanelContent();
-      if (this._leftStackReconsiderAutoCollapse) {
-        this._leftStackReconsiderAutoCollapse = false;
-        for (const panel of this._leftPanelStack.querySelectorAll(
-          '.layout-auto-collapsed',
-        )) {
-          this._presentPanel(panel, { collapsed: false, auto: null });
-        }
-      }
-      this._syncLeftPanelAdaptiveLayout();
-    });
+    this._leftStackLayoutPending = true;
+    this._schedulePanelLayoutFrame();
   }
 
-  _syncLeftPanelAdaptiveLayout() {
+  _syncLeftPanelAdaptiveLayout({
+    obstacleCache = null,
+    onAligned = () => this._scheduleRightPanelLayout(),
+  } = {}) {
     if (this.destroyed) return;
     const orbitalReadout = document.getElementById('cockpit-orbital-readout');
     if (
@@ -368,17 +449,16 @@ export class PanelLayoutController {
       onCollapse: (panel, patch) => this._presentPanel(panel, patch),
       onRetry: () => this._scheduleLeftPanelLayout(),
       collapsedHeights: this._leftStackCollapsedHeights,
-      onAligned: () => this._scheduleRightPanelLayout(),
+      onAligned,
+      obstacleCache,
     });
   }
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    for (const field of [
-      '_leftStackLayoutFrame',
-      '_rightStackLayoutFrame',
-      '_cockpitLayoutFrame',
-    ]) {
+    this._leftStackLayoutPending = false;
+    this._rightStackLayoutPending = false;
+    for (const field of ['_panelLayoutFrame', '_cockpitLayoutFrame']) {
       if (this[field] !== null) cancelAnimationFrame(this[field]);
       this[field] = null;
     }

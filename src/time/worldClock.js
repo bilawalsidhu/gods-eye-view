@@ -147,6 +147,14 @@ export function createWorldClock({
   let active = null;
   let ticker = null;
   let notifying = 0;
+  let coverageRevision = 0;
+  let marksCacheRevision = -1;
+  let marksCache = null;
+  let marksCacheSources = null;
+  let cachedFollowed = null;
+  let roundState = null;
+  let roundSpans = null;
+  let roundCoverage = undefined;
   // Layers loading what the cursor needs; continuous play holds while any is.
   const waits = new Map();
   // Times continuous play may not pass yet, by layer: each one's next frame.
@@ -155,12 +163,22 @@ export function createWorldClock({
   const continuous = () => playing && !active;
   const buffering = () => waits.size > 0;
   const isFollowed = (id) => following.has(id) || (holds.get(id) ?? 0) > 0;
-  const followedIds = () => [
-    ...new Set([...following, ...[...holds.keys()].filter(isFollowed)]),
-  ];
+  const followedIds = () =>
+    (cachedFollowed ??= Object.freeze([
+      ...new Set([...following, ...[...holds.keys()].filter(isFollowed)]),
+    ]));
+  const invalidateCoverage = () => {
+    coverageRevision += 1;
+    marksCache = null;
+    marksCacheRevision = -1;
+    marksCacheSources = null;
+    roundSpans = null;
+    roundCoverage = undefined;
+    roundState = null;
+  };
   // A host's coverage that throws counts as none, so it cannot break the
   // listeners every state reaches.
-  const spanOf = (source) => {
+  const readSpan = (source) => {
     let span;
     try {
       span = source.coverage();
@@ -169,6 +187,13 @@ export function createWorldClock({
       return null;
     }
     return span && span.end >= span.start ? span : null;
+  };
+  const spanOf = (source) => {
+    if (!roundSpans) return readSpan(source);
+    if (roundSpans.has(source)) return roundSpans.get(source);
+    const span = readSpan(source);
+    roundSpans.set(source, span);
+    return span;
   };
   // Whether a layer that moves with the clock has time to show: only then is
   // there anything for a timeline to play.
@@ -185,7 +210,7 @@ export function createWorldClock({
       if (gate >= cursorMs) at = Math.min(at, gate);
     return at;
   };
-  const getState = () =>
+  const buildState = () =>
     Object.freeze({
       live,
       timeMs: time(),
@@ -199,20 +224,37 @@ export function createWorldClock({
       supported: isSupported(),
       jumps,
     });
+  const getState = () => {
+    if (roundState !== null) return roundState;
+    const state = buildState();
+    if (roundSpans) roundState = state;
+    return state;
+  };
   // Each listener hears the state as it is when called. A change made from
   // inside a listener notifies everyone afresh, and the outer round stops, so
   // nobody is left holding a state that has since changed.
-  // A round's state is read once: any change made during it starts a new one.
+  // A round's state and source coverage reads are shared across listeners: any
+  // change made during the round starts a new one.
   const notify = () => {
     const round = ++notifying;
-    let state = null;
-    for (const listener of [...listeners]) {
-      if (round !== notifying) return;
-      if (!listeners.has(listener)) continue;
-      try {
-        listener((state ??= getState()));
-      } catch (error) {
-        console.error('World clock listener failed', error);
+    roundState = null;
+    roundSpans = new Map();
+    roundCoverage = undefined;
+    try {
+      for (const listener of [...listeners]) {
+        if (round !== notifying) return;
+        if (!listeners.has(listener)) continue;
+        try {
+          listener(getState());
+        } catch (error) {
+          console.error('World clock listener failed', error);
+        }
+      }
+    } finally {
+      if (round === notifying) {
+        roundState = null;
+        roundSpans = null;
+        roundCoverage = undefined;
       }
     }
   };
@@ -322,6 +364,7 @@ export function createWorldClock({
     wait(id) {
       settle();
       waits.set(id, (waits.get(id) ?? 0) + 1);
+      roundState = null;
       let held = true;
       return () => {
         if (!held) return;
@@ -332,6 +375,7 @@ export function createWorldClock({
           return;
         }
         waits.delete(id);
+        roundState = null;
         // Play goes on from where it held, not from where it would have been.
         if (!buffering()) anchorMono = monotonicNow();
       };
@@ -343,6 +387,7 @@ export function createWorldClock({
      */
     gate(id, ms) {
       settle();
+      roundState = null;
       if (ms === null || ms === undefined) gates.delete(id);
       else if (isWorldTime(ms)) gates.set(id, ms);
     },
@@ -412,6 +457,7 @@ export function createWorldClock({
       if (on === following.has(id)) return;
       if (on) following.add(id);
       else following.delete(id);
+      cachedFollowed = null;
       changed();
     },
     /**
@@ -421,7 +467,10 @@ export function createWorldClock({
     hold(id) {
       const was = isFollowed(id);
       holds.set(id, (holds.get(id) ?? 0) + 1);
-      if (!was) changed();
+      if (!was) {
+        cachedFollowed = null;
+        changed();
+      }
       let held = true;
       return () => {
         if (!held) return;
@@ -429,7 +478,10 @@ export function createWorldClock({
         const count = holds.get(id) - 1;
         if (count > 0) holds.set(id, count);
         else holds.delete(id);
-        if (!isFollowed(id)) changed();
+        if (!isFollowed(id)) {
+          cachedFollowed = null;
+          changed();
+        }
       };
     },
     follows: isFollowed,
@@ -465,13 +517,20 @@ export function createWorldClock({
       // Each registration is its own, even under a shared id.
       const entry = { source };
       sources.add(entry);
+      invalidateCoverage();
       changed();
       return () => {
-        if (sources.delete(entry)) changed();
+        if (sources.delete(entry)) {
+          invalidateCoverage();
+          changed();
+        }
       };
     },
     /** A source's coverage changed (frames loaded, the layer paused). */
-    coverageChanged: () => changed(),
+    coverageChanged: () => {
+      invalidateCoverage();
+      changed();
+    },
     /** Whether a followed layer has time to show; see getState().supported. */
     isSupported,
     /**
@@ -484,38 +543,82 @@ export function createWorldClock({
      * @returns {{start: number, end: number, marks: number[], markDetails: WorldClockMark[]} | null}
      */
     coverage() {
+      if (roundSpans && roundCoverage !== undefined) return roundCoverage;
       let start = Infinity;
       let end = -Infinity;
-      const details = new Map();
+      let reuseMarks =
+        marksCacheRevision === coverageRevision &&
+        marksCache !== null &&
+        marksCacheSources !== null;
+      const activeSources = [];
+      const activeSpans = [];
+      let activeIndex = 0;
       for (const { source } of sources) {
         const span = spanOf(source);
         if (!span) continue;
         start = Math.min(start, span.start);
         end = Math.max(end, span.end);
-        for (const input of span.marks ?? []) {
-          const mark = readMark(input);
-          if (!mark) continue;
-          const key = JSON.stringify([
-            mark.time,
-            mark.label,
-            mark.id,
-            mark.kind,
-          ]);
-          if (!details.has(key)) details.set(key, mark);
+        activeSources.push(source);
+        activeSpans.push(span);
+        if (
+          reuseMarks &&
+          (activeIndex >= marksCacheSources.length ||
+            marksCacheSources[activeIndex] !== source)
+        ) {
+          reuseMarks = false;
         }
+        activeIndex += 1;
       }
-      if (start > end) return null;
-      const told = new Set();
-      for (const mark of details.values())
-        if (Object.keys(mark).length > 1) told.add(mark.time);
-      // Marks merge on their whole label, and are cut for showing after, so
-      // two whose labels only differ past the cut stay two.
-      const markDetails = [...details.values()]
-        .filter((mark) => Object.keys(mark).length > 1 || !told.has(mark.time))
-        .sort(byMark)
-        .map(shownMark);
-      const marks = [...new Set(markDetails.map((mark) => mark.time))];
-      return { start, end, marks, markDetails };
+      if (start > end) {
+        if (roundSpans) roundCoverage = null;
+        return null;
+      }
+      if (reuseMarks && activeIndex !== marksCacheSources.length) {
+        reuseMarks = false;
+      }
+      let marks;
+      let markDetails;
+      if (reuseMarks) {
+        ({ marks, markDetails } = marksCache);
+      } else {
+        const details = new Map();
+        for (const span of activeSpans) {
+          if (!span.marks) continue;
+          for (const input of span.marks) {
+            const mark = readMark(input);
+            if (!mark) continue;
+            const key = JSON.stringify([
+              mark.time,
+              mark.label,
+              mark.id,
+              mark.kind,
+            ]);
+            if (!details.has(key)) details.set(key, mark);
+          }
+        }
+        const told = new Set();
+        for (const mark of details.values())
+          if (Object.keys(mark).length > 1) told.add(mark.time);
+        // Marks merge on their whole label, and are cut for showing after, so
+        // two whose labels only differ past the cut stay two.
+        markDetails = Object.freeze(
+          [...details.values()]
+            .filter(
+              (mark) => Object.keys(mark).length > 1 || !told.has(mark.time),
+            )
+            .sort(byMark)
+            .map(shownMark),
+        );
+        marks = Object.freeze([
+          ...new Set(markDetails.map((mark) => mark.time)),
+        ]);
+        marksCacheRevision = coverageRevision;
+        marksCache = { marks, markDetails };
+        marksCacheSources = activeSources;
+      }
+      const result = { start, end, marks, markDetails };
+      if (roundSpans) roundCoverage = result;
+      return result;
     },
 
     getState,

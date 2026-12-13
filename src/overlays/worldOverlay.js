@@ -198,6 +198,7 @@ let _detectionCtx = null;
 let _removePostRender = null;
 /** @type {Function|null} */
 let _removeMoveEnd = null;
+let _rootResizeObserver = null;
 let _resizeObserver = null;
 let _mutationObserver = null;
 let _observedOccluderElements = new WeakSet();
@@ -413,6 +414,11 @@ const _calloutUiRects = [];
 const _emptyAnnotationRects = Object.freeze([]);
 const _annotationCalloutRects = { rects: _emptyAnnotationRects, count: 0 };
 const _uiOcclusionRectPool = [];
+let _hasOccluderSnapshot = false;
+const _uiOcclusionSnapshot = [];
+let _uiOcclusionSnapshotCount = 0;
+const _calloutUiSnapshot = [];
+let _calloutUiSnapshotCount = 0;
 const AMBIENT_LABEL_LANE = PAINT_LANE_INDEX.get('ambient-label');
 const AMBIENT_TRACK_LANE = PAINT_LANE_INDEX.get('ambient-track');
 const AMBIENT_CARD_LANE = PAINT_LANE_INDEX.get('ambient-card');
@@ -2197,6 +2203,61 @@ function refreshUiOccluders(timestamp, force = false) {
   // panels collapsed into one enormous rectangle that swept unrelated world
   // space, jumped in size whenever a panel expanded, and in cockpit coalesced
   // to 94-98 % of the viewport. Per-rect exclusions hug the real chrome.
+  // Only invalidate placement solves and custom detection lanes when the
+  // effective padded exclusion rectangles or visibility actually changed.
+  let changed =
+    !_hasOccluderSnapshot ||
+    _uiOcclusionRects.length !== _uiOcclusionSnapshotCount ||
+    _calloutUiRects.length !== _calloutUiSnapshotCount;
+  if (!changed) {
+    for (let i = 0; i < _uiOcclusionRects.length; i++) {
+      const a = _uiOcclusionRects[i];
+      const b = _uiOcclusionSnapshot[i];
+      if (
+        a.x !== b.x ||
+        a.y !== b.y ||
+        a.w !== b.w ||
+        a.h !== b.h ||
+        a.hard !== b.hard ||
+        a.hudText !== b.hudText
+      ) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) {
+    for (let i = 0; i < _calloutUiRects.length; i++) {
+      const a = _calloutUiRects[i];
+      const b = _calloutUiSnapshot[i];
+      if (a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) return false;
+  _hasOccluderSnapshot = true;
+  _uiOcclusionSnapshotCount = _uiOcclusionRects.length;
+  for (let i = 0; i < _uiOcclusionRects.length; i++) {
+    const src = _uiOcclusionRects[i];
+    const dst = _uiOcclusionSnapshot[i] || (_uiOcclusionSnapshot[i] = {});
+    dst.x = src.x;
+    dst.y = src.y;
+    dst.w = src.w;
+    dst.h = src.h;
+    dst.hard = src.hard;
+    dst.hudText = src.hudText;
+  }
+  _calloutUiSnapshotCount = _calloutUiRects.length;
+  for (let i = 0; i < _calloutUiRects.length; i++) {
+    const src = _calloutUiRects[i];
+    const dst = _calloutUiSnapshot[i] || (_calloutUiSnapshot[i] = {});
+    dst.x = src.x;
+    dst.y = src.y;
+    dst.w = src.w;
+    dst.h = src.h;
+  }
   _solveDirty = true;
   _layoutRevision++;
   return true;
@@ -2212,7 +2273,7 @@ function markLayoutDirty() {
 function markOccludersDirty() {
   _occludersDirty = true;
   if (!overlayHasPaintWork()) return;
-  invalidateHost({ solve: true });
+  requestOverlayRender();
 }
 
 /**
@@ -2305,11 +2366,11 @@ function installUiOccluderObservers() {
     });
   }
   if (typeof ResizeObserver === 'function') {
-    _resizeObserver = new ResizeObserver(markLayoutDirty);
+    _rootResizeObserver = new ResizeObserver(markLayoutDirty);
     if (_root) {
-      _resizeObserver.observe(_root);
-      _observedOccluderElements.add(_root);
+      _rootResizeObserver.observe(_root);
     }
+    _resizeObserver = new ResizeObserver(markOccludersDirty);
     for (const selector of WORLD_OVERLAY_OCCLUDER_SELECTORS) {
       const matches = document.querySelectorAll?.(selector) || [];
       for (const element of matches) {
@@ -4548,6 +4609,8 @@ export function destroyWorldOverlay() {
   _windowResizeHandler = null;
   _stopTouchOnlyWatch?.();
   _stopTouchOnlyWatch = null;
+  _rootResizeObserver?.disconnect?.();
+  _rootResizeObserver = null;
   _resizeObserver?.disconnect?.();
   _resizeObserver = null;
   _observedOccluderElements = new WeakSet();
@@ -4624,6 +4687,11 @@ export function destroyWorldOverlay() {
   _annotationCalloutRects.rects = _emptyAnnotationRects;
   _annotationCalloutRects.count = 0;
   _uiOcclusionRectPool.length = 0;
+  _hasOccluderSnapshot = false;
+  _uiOcclusionSnapshot.length = 0;
+  _uiOcclusionSnapshotCount = 0;
+  _calloutUiSnapshot.length = 0;
+  _calloutUiSnapshotCount = 0;
   _destroyed = hadHost || _destroyed;
   _viewer = null;
   _root = null;

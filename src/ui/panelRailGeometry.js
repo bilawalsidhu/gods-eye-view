@@ -160,27 +160,40 @@ export function shouldHideCollapsedRightPanels({
 /**
  * The obstacles a rail must keep clear of, with their rectangles: those outside
  * `stack`, with no hidden ancestor (`display: none`, `visibility: hidden` or
- * zero opacity) and a non-empty box.
+ * zero opacity) and a non-empty box. When `cache` is provided, each element's
+ * visibility and rectangle are measured at most once across a batched pass.
  */
-export function visibleObstacles(obstacles, stack, getComputedStyle) {
+export function visibleObstacles(
+  obstacles,
+  stack,
+  getComputedStyle,
+  cache = null,
+) {
   const visible = [];
   for (const element of obstacles) {
     if (stack.contains(element)) continue;
-    let hiddenByAncestor = false;
-    for (let node = element; node; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        Number(style.opacity) === 0
-      ) {
-        hiddenByAncestor = true;
-        break;
+    let rect = cache?.get(element);
+    if (rect === undefined) {
+      let hiddenByAncestor = false;
+      for (let node = element; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (
+          style.display === 'none' ||
+          style.visibility === 'hidden' ||
+          Number(style.opacity) === 0
+        ) {
+          hiddenByAncestor = true;
+          break;
+        }
       }
+      const measured = hiddenByAncestor
+        ? null
+        : element.getBoundingClientRect();
+      rect =
+        measured && measured.width > 0 && measured.height > 0 ? measured : null;
+      cache?.set(element, rect);
     }
-    if (hiddenByAncestor) continue;
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (!rect) continue;
     visible.push({ element, rect });
   }
   return visible;

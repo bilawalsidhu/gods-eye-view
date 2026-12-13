@@ -25,6 +25,10 @@ HTMLElement.prototype.getBoundingClientRect = function () {
 const rendered = async () => {
   for (let flush = 0; flush < 4; flush += 1) await nextTick();
 };
+const nextFrames = () =>
+  new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+  );
 
 function mountLabel(t, initial = 'LOADING LIVE DATA') {
   onScreen = true;
@@ -133,12 +137,30 @@ test('a completion, a hidden label or an unchanged label swaps without flaps', a
   assert.equal(label.classList.contains('gev-flap-active'), false);
 });
 
-test('a growing label eases to its cascade width and ends on transitionend', async (t) => {
+test('a growing label eases to its cascade width without offsetWidth reflow and ends on transitionend', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { text, label } = mountLabel(t, 'OFF');
+  let offsetWidthReads = 0;
+  Object.defineProperty(label, 'offsetWidth', {
+    configurable: true,
+    get() {
+      offsetWidthReads += 1;
+      return 50;
+    },
+  });
   text.value = 'LOADING';
-  // The ease renders its start width, lays it out, then renders the end.
+  // The ease renders its start width first, then transitions on a subsequent
+  // animation frame without reading offsetWidth as a synchronous reflow barrier.
   for (let flush = 0; flush < 2; flush += 1) await rendered();
+  assert.equal(label.classList.contains('gev-flap-sizing'), true);
+  assert.equal(label.style.width, '50px');
+  await nextFrames();
+  await rendered();
+  assert.equal(
+    offsetWidthReads,
+    0,
+    'must not trigger synchronous offsetWidth reflow',
+  );
   assert.equal(label.classList.contains('gev-flap-sizing'), true);
   assert.equal(label.style.width, '80px');
   const other = new Event('transitionend');
@@ -152,6 +174,79 @@ test('a growing label eases to its cascade width and ends on transitionend', asy
   await rendered();
   assert.equal(label.classList.contains('gev-flap-sizing'), false);
   assert.equal(label.style.width, '');
+});
+
+test('SplitFlapText skips DOM layout measurements for immediate, stopped, and reduced-motion swaps', async (t) => {
+  const { text, immediate, label } = mountLabel(t, 'LOADING');
+  let rectReads = 0;
+  let offsetReads = 0;
+  label.getBoundingClientRect = () => {
+    rectReads += 1;
+    return { width: 50, height: 10, left: 0, top: 0, right: 50, bottom: 10 };
+  };
+  Object.defineProperty(label, 'offsetWidth', {
+    configurable: true,
+    get() {
+      offsetReads += 1;
+      return 50;
+    },
+  });
+
+  // 1. immediate swap skips measurement.
+  immediate.value = true;
+  text.value = 'DONE';
+  await rendered();
+  assert.equal(
+    rectReads,
+    0,
+    'immediate swap does not call getBoundingClientRect',
+  );
+  assert.equal(offsetReads, 0);
+
+  // 2. prefers-reduced-motion skips measurement.
+  immediate.value = false;
+  const savedMatchMedia = globalThis.window.matchMedia;
+  globalThis.window.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    globalThis.window.matchMedia = savedMatchMedia;
+  });
+  text.value = 'REDUCED';
+  await rendered();
+  assert.equal(
+    rectReads,
+    0,
+    'reduced-motion swap does not call getBoundingClientRect',
+  );
+  assert.equal(offsetReads, 0);
+
+  // 3. stopped swap skips measurement.
+  globalThis.window.matchMedia = () => ({ matches: false });
+  const stopped = ref(true);
+  const stoppedText = ref('START');
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp({
+    render: () =>
+      h(SplitFlapText, {
+        id: 'stopped-label',
+        text: stoppedText.value,
+        stopped: stopped.value,
+      }),
+  });
+  app.mount(host);
+  t.after(() => app.unmount());
+  const stoppedEl = document.getElementById('stopped-label');
+  let stoppedRectReads = 0;
+  stoppedEl.getBoundingClientRect = () => {
+    stoppedRectReads += 1;
+    return { width: 50, height: 10, left: 0, top: 0, right: 50, bottom: 10 };
+  };
+  stoppedText.value = 'NEXT';
+  await rendered();
+  assert.equal(
+    stoppedRectReads,
+    0,
+    'stopped swap does not call getBoundingClientRect',
+  );
 });
 
 test('a stopped label rests at once and changes without flaps from then on', async (t) => {

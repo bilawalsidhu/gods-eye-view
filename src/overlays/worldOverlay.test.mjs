@@ -392,10 +392,13 @@ function installMockEnvironment({
   globalThis.ResizeObserver = class {
     constructor(callback) {
       this.callback = callback;
+      this.observed = [];
       this.disconnected = false;
       resizeObservers.push(this);
     }
-    observe() {}
+    observe(target) {
+      this.observed.push(target);
+    }
     disconnect() {
       this.disconnected = true;
     }
@@ -3129,9 +3132,18 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const calloutDrawIdx = env.ctx.calls.findIndex(
     (call) => call[0] === 'fillText' && call[1] === 'UAL123',
   );
-  assert.ok(trafficBracketIdx >= 0, 'surface traffic brackets paint on z6 shared canvas');
-  assert.ok(thumbDrawIdx >= 0, 'ambient CCTV thumbnail paints on z6 shared canvas');
-  assert.ok(calloutDrawIdx >= 0, 'detection callout paints on z6 shared canvas');
+  assert.ok(
+    trafficBracketIdx >= 0,
+    'surface traffic brackets paint on z6 shared canvas',
+  );
+  assert.ok(
+    thumbDrawIdx >= 0,
+    'ambient CCTV thumbnail paints on z6 shared canvas',
+  );
+  assert.ok(
+    calloutDrawIdx >= 0,
+    'detection callout paints on z6 shared canvas',
+  );
   assert.ok(
     trafficBracketIdx < thumbDrawIdx && thumbDrawIdx < calloutDrawIdx,
     `expected traffic brackets (${trafficBracketIdx}) < ambient CCTV thumbnail (${thumbDrawIdx}) < detection callouts (${calloutDrawIdx})`,
@@ -3158,7 +3170,8 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const rect = getOverlayPaintRect('cctv', 'cam-i80');
   assert.ok(rect);
   assert.equal(
-    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ?? false,
+    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ??
+      false,
     false,
     'ambient CCTV thumbnail does not block live detection callout placement',
   );
@@ -3168,7 +3181,9 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    dimmedDrawAlpha > 0 && dimmedDrawAlpha <= 0.36 && normalDrawAlpha > dimmedDrawAlpha * 2,
+    dimmedDrawAlpha > 0 &&
+      dimmedDrawAlpha <= 0.36 &&
+      normalDrawAlpha > dimmedDrawAlpha * 2,
     `ambient CCTV thumbnail preserves 0.35x live-contact dimming (dimmed=${dimmedDrawAlpha}, normal=${normalDrawAlpha})`,
   );
 
@@ -5048,6 +5063,115 @@ test('badges that have not moved solve and paint nothing again', () => {
     setOverlayMarkerObstacles('facilities', discs, 3, 16);
     env.postRender.raise();
     assert.ok(getWorldOverlayDiagnostics().solveRevision > solved);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('WorldOverlay skips _layoutRevision bump and canvas resize when chrome occluder geometry/visibility is unchanged', () => {
+  const env = installMockEnvironment({
+    width: 400,
+    height: 300,
+    dpr: 1,
+    occluders: [
+      {
+        id: 'pp-toggles',
+        rect: { left: 300, top: 40, width: 60, height: 180 },
+      },
+    ],
+  });
+  try {
+    initWorldOverlay(env.viewer);
+    const seenLayoutRevisions = [];
+    const lane = registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => {
+        seenLayoutRevisions.push(frame.layoutRevision);
+      },
+      { active: true },
+    );
+    setOverlayEntries('occluder-dedupe', [selectedEntry('live-entry')]);
+    env.postRender.raise();
+
+    const settledLayoutRev = seenLayoutRevisions.at(-1);
+    const settledSolveRev = getWorldOverlayDiagnostics().solveRevision;
+    assert.ok(settledLayoutRev > 0);
+    assert.ok(
+      env.resizeObservers.length >= 2,
+      'root and chrome ResizeObservers are separated',
+    );
+
+    // Chrome-only attribute mutation and chrome ResizeObserver callback with
+    // IDENTICAL occluder rect and visibility must not bump layoutRevision or solveRevision.
+    const panel = env.document.getElementById('pp-toggles');
+    env.mutationObservers[0].callback([
+      { type: 'attributes', target: panel, attributeName: 'class' },
+    ]);
+    // Trigger the chrome occluder ResizeObserver (second observer, not root).
+    const chromeResizeObserver = env.resizeObservers.find((obs) =>
+      obs.observed.includes(panel),
+    );
+    const rootResizeObserver = env.resizeObservers.find((obs) =>
+      obs.observed.includes(env.document.getElementById('world-overlay-root')),
+    );
+    assert.ok(chromeResizeObserver, 'chrome ResizeObserver tracks occluder');
+    assert.ok(rootResizeObserver, 'root ResizeObserver tracks overlay root');
+    assert.notEqual(
+      chromeResizeObserver,
+      rootResizeObserver,
+      'canvas root and chrome occluder ResizeObservers are separated',
+    );
+    const settledContainerRectReads = env.layoutReads.containerRect;
+    chromeResizeObserver.callback([{ target: panel }]);
+
+    env.advanceTime(150);
+    env.postRender.raise();
+    assert.equal(
+      env.layoutReads.containerRect,
+      settledContainerRectReads,
+      'chrome-only ResizeObserver must not trigger canvas resize check',
+    );
+    assert.equal(
+      seenLayoutRevisions.at(-1),
+      settledLayoutRev,
+      'unchanged occluder rects must not bump layoutRevision',
+    );
+    assert.equal(
+      getWorldOverlayDiagnostics().solveRevision,
+      settledSolveRev,
+      'unchanged occluder rects must not force a domain re-solve',
+    );
+
+    // Changing the occluder rect MUST bump layoutRevision and re-solve.
+    panel._rect = { left: 300, top: 40, width: 60, height: 240 };
+    chromeResizeObserver.callback([{ target: panel }]);
+    env.advanceTime(150);
+    env.postRender.raise();
+    assert.equal(
+      seenLayoutRevisions.at(-1),
+      settledLayoutRev + 1,
+      'changed occluder geometry bumps layoutRevision',
+    );
+    assert.ok(
+      getWorldOverlayDiagnostics().solveRevision > settledSolveRev,
+      'changed occluder geometry triggers domain re-solve',
+    );
+
+    // Hiding the occluder MUST bump layoutRevision too.
+    const beforeHideRev = seenLayoutRevisions.at(-1);
+    panel.hidden = true;
+    env.mutationObservers[0].callback([
+      { type: 'attributes', target: panel, attributeName: 'hidden' },
+    ]);
+    env.advanceTime(150);
+    env.postRender.raise();
+    assert.equal(
+      seenLayoutRevisions.at(-1),
+      beforeHideRev + 1,
+      'occluder visibility change bumps layoutRevision',
+    );
+
+    lane.unregister();
   } finally {
     env.cleanup();
   }

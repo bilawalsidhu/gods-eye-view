@@ -61,6 +61,7 @@ export function layoutLeftPanelRail({
   onRetry,
   collapsedHeights,
   onAligned,
+  obstacleCache = null,
   documentRef = stack?.ownerDocument,
   getComputedStyle = (element) => windowRef.getComputedStyle(element),
 }) {
@@ -85,17 +86,27 @@ export function layoutLeftPanelRail({
     // write in it, so it would run on every frame.
     stack.classList.toggle('layout-focus', false);
     stack.classList.toggle('layout-tail', false);
-    stack.style.removeProperty('--left-stack-safe-top');
-    stack.style.removeProperty('--left-stack-safe-bottom');
-    stack.style.removeProperty('--left-stack-centered-height');
-    stack.style.removeProperty('--panel-rail-offset');
-    stack.style.removeProperty('--panel-rail-lift');
+    for (const property of [
+      '--left-stack-safe-top',
+      '--left-stack-safe-bottom',
+      '--left-stack-centered-height',
+      '--panel-rail-offset',
+      '--panel-rail-lift',
+    ]) {
+      if (stack.style.getPropertyValue(property)) {
+        stack.style.removeProperty(property);
+      }
+    }
     stack.classList.toggle('layout-exclusive', false);
-    stack.dataset.layoutMode = 'mobile';
+    if (stack.dataset.layoutMode !== 'mobile') {
+      stack.dataset.layoutMode = 'mobile';
+    }
     settleSideAccordion({ panels, enabled: false, onCollapse });
     for (const panel of panels) {
       panel.removeAttribute('aria-hidden');
-      panel.style.removeProperty('--left-panel-allocated-height');
+      if (panel.style.getPropertyValue('--left-panel-allocated-height')) {
+        panel.style.removeProperty('--left-panel-allocated-height');
+      }
     }
     return;
   }
@@ -127,17 +138,21 @@ export function layoutLeftPanelRail({
   let safeBottom = viewportHeight - baseBottomInset;
   const bottomObstacles = [];
   const inLane = [];
+  let laidOutPanelRects = null;
 
   for (const { element: obstacle, rect } of visibleObstacles(
     obstacles,
     stack,
     getComputedStyle,
+    obstacleCache,
   )) {
     // The centered controls can enter the stack's transparent outer gutter.
     // Only constrain the lane if they reach an expanded panel itself, whose
     // actual bounds also include the edge-rail offset.
     const lanes = ['world-timeline', 'gev-voice-control'].includes(obstacle.id)
-      ? laidOutPanels.map((panel) => panel.getBoundingClientRect())
+      ? (laidOutPanelRects ??= laidOutPanels.map((panel) =>
+          panel.getBoundingClientRect(),
+        ))
       : [stackRect];
     const overlapsHorizontally = lanes.some(
       (lane) => rect.right > lane.left && rect.left < lane.right,
@@ -194,11 +209,13 @@ export function layoutLeftPanelRail({
   }));
   const viewportMidpoint = viewportHeight * 0.5;
   for (const panel of panels) {
+    if (!panel.classList.contains('collapsed')) continue;
     const rect = panel.getBoundingClientRect();
-    if (panel.classList.contains('collapsed') && rect.height > 0) {
+    if (rect.height > 0) {
       collapsedHeights.set(panel.id, rect.height);
     }
   }
+  const rowGap = parseFloat(getComputedStyle(stack).rowGap) || 0;
 
   const expandedPanelsInDomOrder = panels.filter(
     (panel) => !panel.classList.contains('collapsed'),
@@ -218,7 +235,9 @@ export function layoutLeftPanelRail({
   // outer height and the inner scroller otherwise feed their constrained
   // size back into the next HUD-mode calculation.
   for (const panel of expandedPanels) {
-    panel.style.removeProperty('--left-panel-allocated-height');
+    if (panel.style.getPropertyValue('--left-panel-allocated-height')) {
+      panel.style.removeProperty('--left-panel-allocated-height');
+    }
   }
   const availableHeight = Math.max(0, safeBottom - safeTop);
   const naturalExpandedHeights = expandedPanels.map((panel) =>
@@ -235,7 +254,6 @@ export function layoutLeftPanelRail({
   }, 0);
   let requiredHeight = siblingHeight;
 
-  const rowGap = parseFloat(getComputedStyle(stack).rowGap) || 0;
   if (expandedPanels.length) requiredHeight += naturalExpandedHeight;
   requiredHeight += rowGap * Math.max(0, laidOutPanels.length - 1);
 
@@ -320,8 +338,10 @@ export function layoutLeftPanelRail({
     onRetry();
     return;
   }
+  let alignmentChanged = false;
   if (stack.style.getPropertyValue('--left-stack-safe-top') !== topValue) {
     stack.style.setProperty('--left-stack-safe-top', topValue);
+    alignmentChanged = true;
   }
   if (
     stack.style.getPropertyValue('--left-stack-safe-bottom') !== bottomValue
@@ -335,40 +355,60 @@ export function layoutLeftPanelRail({
   const railOffset = `${(safeTop + lift(safeTop) - layoutTop - lift(layoutTop)).toFixed(1)}px`;
   if (stack.style.getPropertyValue('--panel-rail-offset') !== railOffset) {
     stack.style.setProperty('--panel-rail-offset', railOffset);
+    alignmentChanged = true;
   }
   // How far the column can rise before it meets the HUD readout, so the rail
   // and any open panel sit just under it, whether or not a panel is open.
   const railLift = `${lift(layoutTop).toFixed(1)}px`;
   if (stack.style.getPropertyValue('--panel-rail-lift') !== railLift) {
     stack.style.setProperty('--panel-rail-lift', railLift);
+    alignmentChanged = true;
   }
-  stack.style.removeProperty('--left-stack-centered-height');
-  for (const panel of panels)
-    panel.style.removeProperty('--left-panel-allocated-height');
+  if (stack.style.getPropertyValue('--left-stack-centered-height')) {
+    stack.style.removeProperty('--left-stack-centered-height');
+  }
+  for (const panel of panels) {
+    if (expandedPanels.includes(panel)) continue;
+    if (panel.style.getPropertyValue('--left-panel-allocated-height')) {
+      panel.style.removeProperty('--left-panel-allocated-height');
+    }
+  }
   expandedPanels.forEach((panel, index) => {
-    panel.style.setProperty(
-      '--left-panel-allocated-height',
-      `${allocatedExpandedHeights[index].toFixed(1)}px`,
-    );
+    const next = `${allocatedExpandedHeights[index].toFixed(1)}px`;
+    if (
+      panel.style.getPropertyValue('--left-panel-allocated-height') !== next
+    ) {
+      panel.style.setProperty('--left-panel-allocated-height', next);
+    }
   });
 
   stack.classList.toggle('layout-focus', shouldFocus);
   stack.classList.toggle('layout-tail', shouldTail);
-  stack.dataset.layoutMode = shouldFocus
-    ? 'focus'
-    : shouldTail
-      ? 'tail'
-      : 'normal';
-  stack.dataset.safeTopPct = topPct.toFixed(2);
-  stack.dataset.safeBottomPct = (100 - bottomPct).toFixed(2);
-  stack.dataset.expandedCount = String(expandedPanels.length);
+  const nextLayoutMode = shouldFocus ? 'focus' : shouldTail ? 'tail' : 'normal';
+  if (stack.dataset.layoutMode !== nextLayoutMode) {
+    stack.dataset.layoutMode = nextLayoutMode;
+    alignmentChanged = true;
+  }
+  const nextSafeTopPct = topPct.toFixed(2);
+  if (stack.dataset.safeTopPct !== nextSafeTopPct) {
+    stack.dataset.safeTopPct = nextSafeTopPct;
+    alignmentChanged = true;
+  }
+  const nextSafeBottomPct = (100 - bottomPct).toFixed(2);
+  if (stack.dataset.safeBottomPct !== nextSafeBottomPct) {
+    stack.dataset.safeBottomPct = nextSafeBottomPct;
+  }
+  const nextExpandedCount = String(expandedPanels.length);
+  if (stack.dataset.expandedCount !== nextExpandedCount) {
+    stack.dataset.expandedCount = nextExpandedCount;
+  }
 
   for (const panel of panels) {
     if (exclusive && panel.classList.contains('collapsed'))
       panel.setAttribute('aria-hidden', 'true');
     else panel.removeAttribute('aria-hidden');
   }
-  // The right controls share this top baseline; update them after the left
-  // accordion commits an HUD-variant or obstacle-driven position change.
-  onAligned();
+  // The right controls share this top baseline; update them only after the
+  // left accordion commits an HUD-variant or obstacle-driven position change.
+  if (alignmentChanged) onAligned();
 }

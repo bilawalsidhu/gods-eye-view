@@ -723,3 +723,140 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   assert.equal(root.hasAttribute('data-recording'), false);
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
 });
+
+test('IntelHUD gates the 800 ms REC blink timer to active recording and caches unchanged pose conversions', (t) => {
+  const { hud, camera, published } = countedHud(t);
+  // Idle: REC blink interval must not be armed when not recording.
+  assert.equal(hud._recBlinkInterval, null, 'REC timer stays off when idle');
+  t.mock.timers.tick(2_400);
+  assert.equal(hud._recBlinkInterval, null);
+
+  // Starting recording arms the 800 ms blink timer and toggles recShown.
+  hud.setRecording(true);
+  assert.notEqual(
+    hud._recBlinkInterval,
+    null,
+    'REC timer arms while recording',
+  );
+  t.mock.timers.tick(800);
+  assert.equal(published.at(-1).recShown, false);
+  t.mock.timers.tick(800);
+  assert.equal(published.at(-1).recShown, true);
+
+  // Hiding the HUD stops the timer; re-displaying re-arms it while recording.
+  hud.setDisplayed(false);
+  assert.equal(hud._recBlinkInterval, null);
+  hud.setDisplayed(true);
+  assert.notEqual(hud._recBlinkInterval, null);
+
+  // Stopping recording disarms the timer immediately.
+  hud.setRecording(false);
+  assert.equal(
+    hud._recBlinkInterval,
+    null,
+    'REC timer clears when recording stops',
+  );
+  assert.equal(published.at(-1).recShown, null);
+
+  // Unchanged camera pose reuses cached DMS, MGRS, view-window, solar, and where work.
+  hud.setMode('on');
+  let dmsCalls = 0;
+  let mgrsCalls = 0;
+  let viewWindowCalls = 0;
+  let sunCalls = 0;
+  let whereCalls = 0;
+  const origDms = hud._toDMS.bind(hud);
+  const origMgrs = hud._formatMGRS.bind(hud);
+  const origViewWindow = hud._viewWindowKm.bind(hud);
+  const origSun = hud._estimateSunElevation.bind(hud);
+  const origWhere = hud._resolveWhere.bind(hud);
+  hud._toDMS = (...args) => {
+    dmsCalls += 1;
+    return origDms(...args);
+  };
+  hud._formatMGRS = (...args) => {
+    mgrsCalls += 1;
+    return origMgrs(...args);
+  };
+  hud._viewWindowKm = (...args) => {
+    viewWindowCalls += 1;
+    return origViewWindow(...args);
+  };
+  hud._estimateSunElevation = (...args) => {
+    sunCalls += 1;
+    return origSun(...args);
+  };
+  hud._resolveWhere = (...args) => {
+    whereCalls += 1;
+    return origWhere(...args);
+  };
+
+  camera.setPose({ lat: 37.77, lon: -122.42, height: 1_200 });
+  hud._updateCameraData();
+  for (let i = 0; i < 4; i += 1) hud._updateCameraData();
+  assert.equal(dmsCalls, 2, 'DMS computed once (lat + lon) for unchanged pose');
+  assert.equal(mgrsCalls, 1, 'MGRS formatted once for unchanged pose');
+  assert.equal(
+    viewWindowCalls,
+    1,
+    'view window computed once for unchanged pose',
+  );
+  assert.equal(
+    sunCalls,
+    1,
+    'sun elevation computed once within the same second',
+  );
+  assert.equal(whereCalls, 1, 'where line resolved once for unchanged pose');
+
+  // Moving the camera invalidates the pose caches.
+  camera.setPose({ lat: 38.0, lon: -122.0, height: 1_500 });
+  hud._updateCameraData();
+  assert.equal(dmsCalls, 4);
+  assert.equal(mgrsCalls, 2);
+  assert.equal(viewWindowCalls, 2);
+  assert.equal(sunCalls, 2);
+  assert.equal(whereCalls, 2);
+});
+
+test('IntelHUD playback clock notifications never trigger extra worldClock source coverage reads', (t) => {
+  const { hud } = countedHud(t);
+  t.after(() => worldClock.goLive());
+  const now = Date.now();
+  let coverageReads = 0;
+  const release = worldClock.hold('hud-test-source');
+  const unregister = worldClock.register({
+    id: 'hud-test-source',
+    coverage: () => {
+      coverageReads += 1;
+      return { start: now - 3_600_000, end: now + 3_600_000 };
+    },
+  });
+  t.after(() => {
+    unregister();
+    release();
+  });
+
+  // With HUD hidden and displayed, _syncTimeState uses the notification state
+  // instead of re-reading worldClock.getState().
+  hud.setDisplayed(false);
+  coverageReads = 0;
+  for (let i = 0; i < 60; i += 1) {
+    hud._syncTimeState({ live: false, timeMs: now - 60_000 + i * 16 });
+  }
+  assert.equal(
+    coverageReads,
+    0,
+    'hidden HUD reads zero clock coverage on playback ticks',
+  );
+
+  hud.setDisplayed(true);
+  coverageReads = 0;
+  for (let i = 0; i < 60; i += 1) {
+    hud._syncTimeState({ live: false, timeMs: now - 60_000 + i * 16 });
+  }
+  assert.equal(
+    coverageReads,
+    0,
+    'displayed HUD reads zero clock coverage on playback ticks',
+  );
+});

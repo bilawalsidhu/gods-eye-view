@@ -798,3 +798,157 @@ test('the speed shown follows the world clock, and Play runs at its rate', async
   assert.equal(worldClock.getRate(), 604_800);
   assert.equal(select().value, 'week');
 });
+
+test('hidden Core timeline keeps its #world-timeline shell intact and skips tick/DOM updates', async (t) => {
+  const style = document.createElement('style');
+  style.textContent = '#world-timeline > * { visibility: hidden; }';
+  document.head.appendChild(style);
+  t.after(() => style.remove());
+
+  const bar = mount(t);
+  const now = Date.now();
+  const start = now - 3_600_000;
+  const marks = Array.from({ length: 100 }, (_, i) => ({
+    time: start + i * 30_000,
+    label: `Mark ${i}`,
+  }));
+  const release = worldClock.hold('test-hidden');
+  const unregister = worldClock.register({
+    id: 'test-hidden',
+    coverage: () => ({ start, end: now + 3_600_000, marks }),
+  });
+  t.after(() => {
+    unregister();
+    release();
+  });
+  await nextTick();
+  await nextTick();
+
+  // Shell stays mounted with has-world-timeline so Hosted's timeline can size to it.
+  assert.ok(bar(), 'sizing shell remains mounted');
+  assert.equal(
+    document.documentElement.classList.contains('has-world-timeline'),
+    true,
+    'has-world-timeline root class remains active',
+  );
+  assert.equal(
+    bar().querySelector('.world-timeline-track'),
+    null,
+    'inner controls unmount while replaced via CSS',
+  );
+
+  // Count component renders across playback seeks.
+  const view = document.body.querySelector('div').__vue_app__._instance;
+  let renders = 0;
+  const run = view.effect.run;
+  view.effect.run = function (...args) {
+    renders += 1;
+    return run.apply(this, args);
+  };
+  for (let i = 0; i < 60; i += 1) {
+    worldClock.seek(start + i * 1_000);
+    await nextTick();
+  }
+  assert.equal(renders, 0, 'hidden timeline does not re-render on ticks');
+
+  // Removing Hosted's CSS restores Core's controls immediately with current time.
+  style.remove();
+  await nextTick();
+  await nextTick();
+  assert.ok(bar().querySelector('.world-timeline-track'));
+  assert.equal(bar().querySelectorAll('.world-timeline-tick').length, 100);
+});
+
+test('WorldTimeline hidden prop keeps sizing shell intact and skips tick renders', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
+  document.body.replaceChildren();
+  const pinia = createPinia();
+  const app = createApp(WorldTimeline, { hidden: true }).use(pinia);
+  const host = document.body.appendChild(document.createElement('div'));
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    useWorldTimeStore(pinia).$dispose();
+    worldClock.goLive();
+    worldClock.setRate(1);
+  });
+  const start = NOW - 3_600_000;
+  const release = worldClock.hold('test-prop-hidden');
+  const unregister = worldClock.register({
+    id: 'test-prop-hidden',
+    coverage: () => ({ start, end: NOW + 3_600_000, marks: [start, NOW] }),
+  });
+  t.after(() => {
+    unregister();
+    release();
+  });
+  await nextTick();
+  const el = document.getElementById('world-timeline');
+  assert.ok(el, 'sizing shell stays mounted');
+  assert.equal(el.hasAttribute('hidden'), false, 'shell itself is not hidden');
+  assert.equal(el.querySelector('.world-timeline-track'), null);
+
+  const view = host.__vue_app__._instance;
+  let renders = 0;
+  const run = view.effect.run;
+  view.effect.run = function (...args) {
+    renders += 1;
+    return run.apply(this, args);
+  };
+  for (let i = 0; i < 20; i += 1) {
+    worldClock.seek(start + i * 1_000);
+    await nextTick();
+  }
+  assert.equal(renders, 0);
+});
+
+test('worldTime store shares one coverage read per tick and reuses unchanged span references', async (t) => {
+  mount(t);
+  const start = NOW - 3_600_000;
+  const end = NOW + 3_600_000;
+  const marks = Array.from({ length: 100 }, (_, i) => ({
+    time: start + i * 30_000,
+    label: `M${i}`,
+  }));
+  let coverageReads = 0;
+  const release = worldClock.hold('test-store-cache');
+  const unregister = worldClock.register({
+    id: 'test-store-cache',
+    coverage: () => {
+      coverageReads += 1;
+      return { start, end, marks };
+    },
+  });
+  t.after(() => {
+    unregister();
+    release();
+  });
+  await nextTick();
+  const pinia = document.body.querySelector('div').__vue_app__._context.provides[
+    Object.getOwnPropertySymbols(
+      document.body.querySelector('div').__vue_app__._context.provides,
+    ).find((sym) => sym.toString().includes('pinia'))
+  ];
+  const store = useWorldTimeStore(pinia);
+  const initialSpan = store.time.span;
+  coverageReads = 0;
+  worldClock.seek(start + 1_000);
+  worldClock.play({ rate: 1, continuous: true });
+  coverageReads = 0;
+  for (let i = 1; i <= 10; i += 1) {
+    worldClock.seek(start + i * 10_000);
+    assert.equal(
+      store.time.span,
+      initialSpan,
+      'unchanged bounds and marks reuse the same span object',
+    );
+  }
+  assert.equal(coverageReads, 10, 'one source coverage read per clock notification');
+  // Stop-at-end still clamps and pauses when playback reaches the future end.
+  worldClock.seek(end + 5_000);
+  assert.equal(worldClock.isPlaying(), false);
+  assert.equal(worldClock.isLive(), false);
+  assert.equal(worldClock.now(), end);
+});
