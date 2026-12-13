@@ -60,6 +60,26 @@ test('clock faces mounted at different times share one second without waking lay
   off();
 });
 
+test('an early timer waits for the new second before publishing to the faces', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 7500 });
+  let adjustment = 0;
+  const clock = createWorldClock({ now: () => Date.now() + adjustment });
+  const stamps = [];
+  const stop = clock.subscribeSecond(({ timeMs }) => {
+    stamps.push(timeMs);
+    adjustment += 2;
+  });
+  t.after(stop);
+  // The wall clock moves back 1 ms while the timer is pending.
+  adjustment = -1;
+  t.mock.timers.tick(500);
+  assert.deepEqual(stamps, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(stamps, [8000]);
+  t.mock.timers.tick(998);
+  assert.deepEqual(stamps, [8000, 9000]);
+});
+
 test('live is the wall clock for every layer', () => {
   const t = fakeTime();
   const clock = createWorldClock(t.options);

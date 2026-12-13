@@ -218,19 +218,19 @@ export function createWorldClock({
   };
   // A readout mounted later must tick with the others. Schedule the next
   // wall second again after a delayed callback instead of replaying missed
-  // ticks. Only clock faces subscribe, so this never drives a layer read.
+  // ticks. Only clock faces receive this update.
   const secondListeners = new Set();
   let secondTimer = null;
   const scheduleSecond = () => {
     if (secondTimer !== null || !secondListeners.size) return;
-    secondTimer = setTimeout(
-      () => {
-        secondTimer = null;
-        notify(secondListeners);
-        scheduleSecond();
-      },
-      1000 - (now() % 1000),
-    );
+    const wall = now();
+    const due = (Math.floor(wall / 1000) + 1) * 1000;
+    secondTimer = setTimeout(() => {
+      secondTimer = null;
+      // A small wall-clock adjustment can put the timer just ahead.
+      if (now() >= due) notify(secondListeners);
+      scheduleSecond();
+    }, Math.ceil(due - wall));
   };
   // Playing, the time moves on smoothly: each frame, so the timeline and the
   // globe move with it and a layer's next frame is met as it comes, or each
