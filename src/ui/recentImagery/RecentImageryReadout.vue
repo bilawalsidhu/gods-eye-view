@@ -24,7 +24,7 @@ const props = defineProps({
   onSetMode: { type: Function, default: () => {} },
   // A satellite chip, by its name; '' is All.
   onSetSatellite: { type: Function, default: () => {} },
-  // The kind switch (Optical / Radar), by kind id.
+  // The kind switch (Optical and any registered kind), by kind id.
   onSetKind: { type: Function, default: () => {} },
   // A SHOW preset, by id.
   onSetShow: { type: Function, default: () => {} },

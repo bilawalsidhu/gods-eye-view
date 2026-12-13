@@ -171,7 +171,18 @@ async function mount(t, days = [candidate('S30', '2026-09-18')]) {
     $('#ri-seeing-fold').click();
     await settle();
   };
-  return { layer, catalog, $, field, chips, pick, notes, openNotes, answer };
+  return {
+    layer,
+    catalog,
+    $,
+    field,
+    openList,
+    chips,
+    pick,
+    notes,
+    openNotes,
+    answer,
+  };
 }
 
 test('no displays registered: no SHOW row and no notes card', async (t) => {
@@ -246,6 +257,23 @@ test('a preset the picked day cannot make is disabled with its reason', async (t
       title: 'NDVI needs a Sentinel-2 10 m day.',
     },
   ]);
+});
+
+test('a disabled preset shows its reason in the row, tied to the option', async (t) => {
+  register();
+  const { $, layer, openList } = await mount(t);
+  layer.setParams({ a: 'S30:2026-09-18' });
+  await settle();
+  const list = await openList();
+  const row = list.querySelector('[data-show="ndvi"]');
+  const reason = 'NDVI needs a Sentinel-2 10 m day.';
+  assert.equal(row.querySelector('.ri-show-hint').textContent.trim(), reason);
+  const described = row.getAttribute('aria-describedby');
+  assert.ok(described, 'the option is described by its reason');
+  assert.equal($(`#${described}`).textContent.trim(), reason);
+  // An enabled row keeps its hint and needs no description.
+  const enabled = list.querySelector('[aria-disabled="false"]');
+  assert.equal(enabled.getAttribute('aria-describedby'), null);
 });
 
 test('a click on a disabled preset changes nothing and keeps the list open', async (t) => {

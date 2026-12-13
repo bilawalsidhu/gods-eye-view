@@ -64,12 +64,30 @@ test('paintIndex colours -1, 0 and 1 by the ramp ends and middle', () => {
     const drawn = paint([Uint16Array.of(a), Uint16Array.of(b)], 0, rgba, 0);
     return drawn ? [...rgba] : null;
   };
-  assert.deepEqual(at(0, 3000), [0, 0, 255, 255], '-1');
+  assert.deepEqual(at(1, 30000), [0, 0, 255, 255], '-1');
   assert.deepEqual(at(2000, 2000), [255, 255, 255, 255], '0');
-  assert.deepEqual(at(3000, 0), [0, 255, 0, 255], '1');
+  assert.deepEqual(at(30000, 1), [0, 255, 0, 255], '1');
   // Half way from 0 to 1 is half way between the colours.
   assert.deepEqual(at(3000, 1000), [128, 255, 128, 255], '0.5');
   assert.equal(at(0, 0), null, 'both bands 0 is no data');
+});
+
+test('paintIndex leaves a pixel with either band 0 transparent', () => {
+  const paint = paintIndex([
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ]);
+  const drawn = (a, b) =>
+    paint(
+      [Uint16Array.of(a), Uint16Array.of(b)],
+      0,
+      new Uint8ClampedArray(4),
+      0,
+    );
+  // One band's no-data fill would otherwise read as an index extreme.
+  assert.equal(drawn(0, 3000), false);
+  assert.equal(drawn(3000, 0), false);
+  assert.equal(drawn(2000, 2000), true);
 });
 
 /** A one-sample 16-bit image whose pixel (col, row) holds valueAt(col, row). */

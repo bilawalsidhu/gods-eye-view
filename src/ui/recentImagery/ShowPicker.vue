@@ -3,7 +3,7 @@
 // the chosen preset with its swatch and two-word hint. It opens a list of the
 // presets in their groups, each row the same size. Arrows move, Enter or
 // Space picks, Escape or a press elsewhere closes; a disabled preset says why
-// in its title and cannot be picked.
+// in place of its hint and cannot be picked.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
@@ -26,6 +26,9 @@ const options = computed(() =>
   props.show.groups.flatMap((group) => group.options),
 );
 const optionId = (value) => `ri-show-option-${value}`;
+const reasonId = (value) => `ri-show-reason-${value}`;
+/** Why a disabled preset cannot be picked, shown in its hint's place. */
+const reason = (option) => (option.disabled && option.title) || '';
 const swatchStyle = (option) => ({
   '--ri-swatch': option?.swatch || '',
   ...(props.show.picture
@@ -162,6 +165,9 @@ onBeforeUnmount(() =>
           :data-show="option.value"
           :aria-selected="String(option.value === props.show.value)"
           :aria-disabled="String(option.disabled)"
+          :aria-describedby="
+            reason(option) ? reasonId(option.value) : undefined
+          "
           :title="option.title"
           @pointermove="option.disabled || (active = option.value)"
           @click="pick(option)"
@@ -170,7 +176,11 @@ onBeforeUnmount(() =>
             aria-hidden="true"
             :style="swatchStyle(option)"
           /><span class="ri-show-name">{{ option.label }}</span
-          ><span class="ri-show-hint">{{ option.hint }}</span></div
+          ><span
+            :id="reason(option) ? reasonId(option.value) : undefined"
+            :class="['ri-show-hint', { 'is-reason': reason(option) }]"
+            >{{ reason(option) || option.hint }}</span
+          ></div
         ></div
       ></div
     ></div

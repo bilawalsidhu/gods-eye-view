@@ -59,8 +59,8 @@ const INDEX_STEPS = 2000;
 /**
  * Painter for a `bands` preset with `op: 'nd'`: (a − b) / (a + b) of its two
  * bands, coloured by linear interpolation between the ramp's
- * `[value, '#rrggbb']` stops (clamped to the end stops). No pixel where both
- * bands are 0 (no data).
+ * `[value, '#rrggbb']` stops (clamped to the end stops). No pixel where
+ * either band is 0 (no data).
  * @param {Array<[number, string]>} ramp
  * @returns {(bands: ArrayLike<number>[], k: number, rgba: Uint8ClampedArray, o: number) => boolean}
  */
@@ -88,7 +88,8 @@ export function paintIndex(ramp) {
   return (bands, k, rgba, o) => {
     const a = bands[0][k];
     const b = bands[1][k];
-    if (!a && !b) return false;
+    // 0 is a band's no-data fill: without both bands there is no index.
+    if (!a || !b) return false;
     const t = Math.round((((a - b) / (a + b) + 1) * INDEX_STEPS) / 2) * 3;
     rgba[o] = table[t];
     rgba[o + 1] = table[t + 1];

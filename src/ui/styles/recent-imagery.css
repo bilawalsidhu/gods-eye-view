@@ -502,7 +502,7 @@ html:not([lang='en'])
   top: calc(100% + 4px);
   inset-inline: 0;
   z-index: 5;
-  /* Nine presets in two groups fit without scrolling. */
+  /* About nine rows in two groups fit without scrolling. */
   max-height: 420px;
   overflow-y: auto;
   padding: 4px;
@@ -535,6 +535,10 @@ html:not([lang='en'])
   opacity: 0.45;
   cursor: default;
 }
+/* A disabled preset's reason wraps rather than lose its end. */
+.recent-imagery-readout .ri-show-option .ri-show-hint.is-reason {
+  white-space: normal;
+}
 /* "What am I seeing": a closed fold under SHOW, drawn like Details. */
 .recent-imagery-readout .ri-seeing {
   display: flex;
@@ -563,8 +567,8 @@ html:not([lang='en'])
   font: 9px var(--font-mono);
   text-align: center;
 }
-/* The kind switch (Optical / Radar): full width, one equal column per kind,
-   first under the run title. */
+/* The kind switch (optical and the kinds an app registered): full width,
+   one equal column per kind, first under the run title. */
 .recent-imagery-readout .ri-kind {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
