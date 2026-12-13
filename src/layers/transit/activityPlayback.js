@@ -89,10 +89,10 @@ export function createActivityPlayback({
   }
 
   function load(at, count) {
-    inFlight = at;
     const requested = area;
     const query = { ...requested, at };
     if (count > 1) query.frames = count;
+    inFlight = query;
     void read(query).then((answer) => {
       if (stopped) return;
       inFlight = null;
@@ -216,7 +216,7 @@ export function createActivityPlayback({
         if (frame.area.at > next) return true;
         if (frame.area.at === next) next += PLAY_STEP_S;
       }
-      return inFlight != null && inFlight > next;
+      return inFlight != null && inFlight.at > next;
     },
     // During a local pan, already verified samples can fill the time
     // until the next read arrives. Never carry more than one page.
@@ -229,10 +229,21 @@ export function createActivityPlayback({
         .slice(0, Math.min(n, MAX_FRAMES))
         .filter((frame) => covers(frame.area));
     },
-    // Keep a usable read in flight, but retire the pan margin on the
-    // next read. Already accepted frames keep their original coverage.
-    follow(next, covered) {
-      if (!sameActivityArea({ ...area, at: next.at }, next)) return false;
+    // A pan can add a margin just before the next step arrives. Finish
+    // that read if it still covers the focus at this scale. Only later
+    // reads use the margin. Each queued frame retains its own coverage.
+    follow(next, covered, radiusNm) {
+      if (inFlight && !covered(inFlight)) return false;
+      if (!sameActivityArea({ ...area, at: next.at }, next)) {
+        if (
+          queue.length ||
+          next.radiusNm <= radiusNm ||
+          inFlight?.radiusNm !== radiusNm ||
+          inFlight.at > next.at + PLAY_STEP_S
+        )
+          return false;
+        area = next;
+      }
       for (let i = queue.length - 1; i >= 0; i--) {
         if (!covered(queue[i].area)) queue.splice(i, 1);
       }

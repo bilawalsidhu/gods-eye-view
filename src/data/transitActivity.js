@@ -125,14 +125,17 @@ export function convergesOnActivity(area, start, point) {
   );
 }
 
-/** A small pan or an inward zoom can reuse the same circle and timestamp. */
+/** A small pan can reuse the same circle and timestamp. A full halving
+ * of the recorded radius requests a finer grid even at the same second. */
 export function sameActivityArea(previous, next) {
   return (
     previous &&
     next &&
     previous.at === next.at &&
     previous.radiusNm >= next.radiusNm &&
-    previous.radiusNm <= next.radiusNm * 2 &&
+    (previous.at == null
+      ? previous.radiusNm <= next.radiusNm * 2
+      : previous.radiusNm < next.radiusNm * 2) &&
     greatCircleKm(previous, next) <= previous.radiusNm * NM_KM * 0.2
   );
 }

@@ -229,7 +229,10 @@ export function createActivity({ state, source, services, parts }) {
           }
           lastRead = request.started = now();
         }
-        const result = await source.requestActivity(area, {
+        // The viewport size is local tracking state. Send only the
+        // requested circle and time window to the source.
+        const { viewRadiusNm, ...query } = area;
+        const result = await source.requestActivity(query, {
           signal: controller.signal,
         });
         if (controller.signal.aborted || pending !== request) return null;
@@ -657,6 +660,7 @@ export function createActivity({ state, source, services, parts }) {
         radiusNm: area.radiusNm,
         area: {
           ...area,
+          viewRadiusNm: area.radiusNm,
           radiusNm: Math.min(120, area.radiusNm + PAN_MARGIN_NM),
         },
       };
@@ -762,21 +766,17 @@ export function createActivity({ state, source, services, parts }) {
     const overlaps = (old) => {
       if (!recorded || old.at == null || !containsActivityArea(old, center, 0))
         return false;
+      // A padded 2 NM pan and an unpadded 5 NM view both read 5 NM.
+      // Compare the actual zoom steps and use the full measured circle
+      // for the containment check.
+      const previous = old.viewRadiusNm ?? old.radiusNm;
       const radius = retained.radiusNm;
-      if (old.radiusNm < radius) {
-        // A pan may have included a margin in the previous read. The
-        // entire result, including that margin, must fit the new circle.
-        return (
-          (narrowsActivityRadius(radius, old.radiusNm) ||
-            narrowsActivityRadius(radius, old.radiusNm - PAN_MARGIN_NM)) &&
-          containsActivityArea(retained, old, old.radiusNm)
-        );
-      }
-      return (
-        old.radiusNm - radius <= PAN_MARGIN_NM ||
-        (narrowsActivityRadius(old.radiusNm, radius) &&
-          containsActivityArea(old, retained, radius))
-      );
+      if (previous === radius) return true;
+      return previous < radius
+        ? narrowsActivityRadius(radius, previous) &&
+            containsActivityArea(retained, old, old.radiusNm)
+        : narrowsActivityRadius(previous, radius) &&
+            containsActivityArea(old, retained, radius);
     };
     if (recorded && clock?.isPlaying?.()) {
       if (fastForward()) {
@@ -796,7 +796,7 @@ export function createActivity({ state, source, services, parts }) {
         (displayed.atMs > clock.now() || !covered(displayed.area))
       )
         hide();
-      if (!playback?.follow(area, covered)) {
+      if (!playback?.follow(area, covered, retained.radiusNm)) {
         const starting = !playback;
         const overlap = playback?.overlap(overlaps);
         stopPlayback();
@@ -822,10 +822,10 @@ export function createActivity({ state, source, services, parts }) {
           frameLimit,
           canBuffer,
           fromPause: starting && displayed?.area.at != null,
-          // A pan may pad the request. Only a wider viewport needs a
-          // replacement at the current step instead of a page ahead.
+          // A pan can pad the request. Only a finer grid or an actual
+          // pullback needs a replacement at the current step.
           refining:
-            displayed?.area.radiusNm > area.radiusNm + PAN_MARGIN_NM ||
+            displayed?.area.radiusNm >= area.radiusNm * 2 ||
             displayed?.area.radiusNm < retained.radiusNm,
           overlap,
           initialLatency: lastLatency,

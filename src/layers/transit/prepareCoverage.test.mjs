@@ -3192,6 +3192,125 @@ test('a covered pullback can keep a recorded subset with its pan margin', async 
   assert.equal(app.layer.getStats().count, 30);
 });
 
+test('a 5 NM viewport is distinct from a 2 NM viewport with a pan margin', async (t) => {
+  const location = { ...CITY, height: 9_100 };
+  const { app, step, reads } = await recordedView(t, {
+    rate: 1,
+    paused: true,
+    latency: 120,
+    location,
+  });
+  await step(120);
+  assert.equal(reads[0].radiusNm, 5);
+  assert.equal(app.layer.getStats().count, 25);
+  // The new focus is 4 NM away. Its 2 NM circle protrudes by 1 NM.
+  location.lat += 4 / 60;
+  location.height = 2_100;
+  app.parts().viewport.runProximityCheck();
+  assert.equal(app.layer.getStats().count, 0);
+  await step(380);
+  await step(120);
+  assert.equal(reads.at(-1).radiusNm, 2);
+  assert.equal(app.layer.getStats().count, 25);
+});
+
+test('a paused descent requests the finer grid even when the previous radius is exactly twice as large', async (t) => {
+  const location = { ...CITY, height: 96_000 };
+  const { app, clock, step, reads } = await recordedView(t, {
+    rate: 1,
+    paused: true,
+    latency: 120,
+    location,
+    frameAt(atMs, radiusNm) {
+      return {
+        ...answer(atMs),
+        cells: [[CITY.lat, CITY.lon, 'bus', radiusNm]],
+      };
+    },
+  });
+  await step(120);
+  assert.equal(app.layer.getStats().count, 60);
+  location.height = 51_000;
+  app.parts().viewport.runProximityCheck();
+  await step(380);
+  assert.equal(app.layer.getStats().count, 60);
+  await step(120);
+  assert.equal(app.layer.getStats().count, 30);
+  assert.deepEqual(
+    reads.map((r) => r.radiusNm),
+    [60, 30],
+  );
+  assert.equal(reads[1].at, Math.floor(clock.now() / 1000));
+});
+
+test('a pan before a recorded descent keeps the covered group through pause', async (t) => {
+  const location = { ...CITY, height: 33_500 };
+  const { app, clock, step, reads } = await recordedView(t, {
+    rate: 1,
+    latency: 520,
+    location,
+    lookbackMs: 1_801_200,
+    frameAt(atMs) {
+      return {
+        ...answer(atMs),
+        cells: [[CITY.lat + 0.12, CITY.lon, 'bus', 17]],
+      };
+    },
+  });
+  await step(520);
+  for (let ms = 0; ms < 3_200; ms += 16) {
+    if (ms < 2_112) {
+      location.lat = CITY.lat + 0.12 * Math.min(1, ms / 250);
+      location.height =
+        33_500 - 12_000 * Math.max(0, Math.min(1, (ms - 1_500) / 600));
+      app.parts().viewport.onCameraChanged();
+    } else if (ms === 2_112) clock.pause();
+    await step();
+    const stats = app.layer.getStats();
+    assert.equal(stats.count, 17, 'lost the covered group at ' + ms);
+    assert.ok(
+      stats.lastUpdate <= clock.now() &&
+        clock.now() - stats.lastUpdate <= 15_000,
+    );
+  }
+  assert.ok(reads.some((r) => r.radiusNm === 33));
+  assert.equal(reads.at(-1).radiusNm, 12);
+  assert.equal(
+    app.layer.getStats().lastUpdate,
+    Math.floor(clock.now() / 1000) * 1000,
+  );
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+});
+
+test('a slow pan keeps an imminent step in flight only while its focus stays covered', async (t) => {
+  const location = { ...CITY, height: 33_500 };
+  const { app, clock, step, reads } = await recordedView(t, {
+    rate: 1,
+    latency: 900,
+    location,
+    lookbackMs: 1_801_200,
+  });
+  await step(900);
+  const imminent = reads.at(-1);
+  assert.ok(imminent.at * 1000 > clock.now());
+  for (let ms = 0; ms < 1_450; ms += 33) {
+    location.lat = CITY.lat + 0.12 * Math.min(1, ms / 250);
+    app.parts().viewport.onCameraChanged();
+    await step(33);
+    assert.ok(!imminent.signal.aborted);
+    assert.equal(app.layer.getStats().count, 25);
+    assert.equal(clock.getState().buffering, false);
+  }
+  assert.equal(imminent.at * 1000, app.layer.getStats().lastUpdate);
+  const padded = reads.at(-1);
+  assert.equal(padded.radiusNm, 33);
+  location.lat = CITY.lat + 0.87;
+  app.parts().viewport.runProximityCheck();
+  assert.ok(padded.signal.aborted);
+  assert.equal(app.layer.getStats().count, 0);
+  clock.pause();
+});
+
 test('the next read drops the recorded pan margin without cancelling a usable response', async (t) => {
   const location = { ...CITY, height: 21500 };
   const { app, clock, step, reads } = await recordedView(t, {
