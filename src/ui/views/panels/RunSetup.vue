@@ -11,7 +11,7 @@
 // Max cloud's: the run grows (or shrinks) the shape by that much. The Buffer
 // belongs to the place picked, not to the workflow's settings, so a new place
 // starts with its own.
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
@@ -282,7 +282,20 @@ function run() {
   // A slow run asks first: a card over Setup, Cancel or Run anyway.
   const warning = workflow.warning?.(clean) ?? null;
   if (!warning) return go();
-  confirming.value = { ...warning, go };
+  const { exact, ...words } = warning;
+  const counting = typeof exact === 'function' ? markRaw(new AbortController()) : null;
+  const card = { ...words, go, counting };
+  confirming.value = card;
+  // A count read while the card is open replaces its words; one that comes
+  // after it closed shows nowhere.
+  if (counting)
+    void Promise.resolve()
+      .then(() => exact(counting.signal))
+      .then((better) => {
+        if (better && !counting.signal.aborted && confirming.value?.counting === counting)
+          confirming.value = { ...confirming.value, ...better };
+      })
+      .catch(() => {});
   void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
 }
 function startRun(workflow, params, scope, from) {
@@ -291,8 +304,14 @@ function startRun(workflow, params, scope, from) {
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }
-// The card a slow run shows before it starts: { title, detail, go }.
+// The card a slow run shows before it starts: { title, detail, go, counting }.
 const confirming = ref(null);
+// Closing the card stops its count.
+watch(confirming, (now, before) => {
+  if (before?.counting && now?.counting !== before.counting) before.counting.abort();
+});
+// So does closing Setup, which takes this panel away before watchers run.
+onBeforeUnmount(() => confirming.value?.counting?.abort());
 function cancelConfirm() {
   confirming.value = null;
   void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
@@ -308,7 +327,8 @@ function onConfirmKey(event) {
   event.stopPropagation();
   cancelConfirm();
 }
-watch(setupWorkflowId, () => (confirming.value = null));
+// Asked for one workflow on one place: another of either drops it.
+watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
 </script>
 
 <template>

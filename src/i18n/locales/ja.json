@@ -23,6 +23,9 @@
   "Setup · {name}": "設定 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlinkだけで数千基の衛星があります · この実行には1分以上かかることがあります。",
   "This run checks thousands of satellites": "この実行は数千基の衛星を調べます",
+  "This run checks {n} satellites": {
+    "other": "この実行は{n}基の衛星を調べます"
+  },
   "… PLAYING SCENE": "… シーン再生中",
   "… PLAYING SHOT": "… ショット再生中",
   "(+{minutes} min late)": "（{minutes}分遅れ）",
@@ -388,8 +391,8 @@
   "{n} satellites": {
     "other": "衛星{n}基"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "センサーデータのない{n}機の衛星は除外しています。表示 ▸ 上空を通るすべての通過で一覧できます。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。表示 ▸ 上空を通るすべての通過で一覧できます。",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "センサーデータのない{n}機の衛星は除外しています。すべて表示で一覧できます。",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。すべて表示で一覧できます。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "表示範囲内のシーケンス {n}件 · 線をクリックで最寄りの写真を表示"
   },
@@ -1003,7 +1006,7 @@
   "Cameras list|{n} loaded": "読み込み済み {n} 台",
   "Cameras off": "カメラ オフ",
   "Cameras off · last frame": "カメラ オフ · 最後のフレーム",
-  "Can image it": "撮影可能",
+  "Show all": "すべて表示",
   "Canadarm2 (degrees)": "Canadarm2（度）",
   "Cancel": "キャンセル",
   "Cancel replay": "リプレイを中止",
@@ -1674,7 +1677,6 @@
   "Every GeoJSON feature must have type Feature.": "GeoJSONのすべてのフィーチャーはtypeがFeatureである必要があります。",
   "Every layer gets an equal share of boxes and labels": "すべてのレイヤーに枠とラベルを均等に配分",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "すべてのライブレイヤーを同時に表示し、東京から地球全体へ引いていく。",
-  "Every pass overhead": "上空を通るすべての通過",
   "Every provider is switched off: light a chip to draw its coverage.": "すべてのプロバイダーがオフです。カバー範囲を描画するには、いずれかのチップをオンにしてください。",
   "evidence": "証拠",
   "EVIDENCE": "証拠",
@@ -3484,7 +3486,6 @@
   "Recent · {n}": "最近 · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "サーマル表示で見る最近の地震：カリフォルニア、日本、ニュージーランド、ポルトガル沖。",
   "Recent imagery": "最近の衛星画像",
-  "Recent imagery over {place}": "{place} の最近の衛星画像",
   "Shared area": "共有されたエリア",
   "Saved area": "保存したエリア",
   "Any": "指定なし",
@@ -3695,6 +3696,7 @@
   "Run a workflow": "ワークフローを実行",
   "Run a workflow here": "ここでワークフローを実行",
   "Run again": "再実行",
+  "Area modified, Run again": "エリアが変更されました。再実行",
   "RUN LOG": "実行ログ",
   "running": "実行中",
   "Running": "実行中",
@@ -4915,11 +4917,7 @@
   "Markers": "マーカー",
   "Moving traffic markers": "移動する交通マーカー",
   "Moving traffic markers colored by live flow": "ライブの交通流で色分けした移動マーカー",
-  "About this run": "この実行について",
   "Ran": "実行日時",
-  "About this run · {n} notes": {
-    "other": "この実行について · 注記{n}件"
-  },
   "{n} runs": {
     "other": "実行{n}件"
   },
@@ -5126,5 +5124,9 @@
   "CLICK THE GLOBE": "地球儀をクリック",
   "MOVE": "移動",
   "Travel mode": "移動手段",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）",
+  "Imagery kind": "画像の種類",
+  "{name} day": "{name}の日",
+  "What am I seeing": "何が見えているか",
+  "true colour": "トゥルーカラー"
 }

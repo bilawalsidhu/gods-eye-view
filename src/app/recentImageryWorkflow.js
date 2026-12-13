@@ -41,7 +41,7 @@ const sameBox = (a, b) =>
   );
 
 /** What a run keeps of the readout, to reopen it as it was left. */
-const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite'];
+const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
 /**
  * @param {object} options
@@ -121,10 +121,8 @@ export function installRecentImageryWorkflow({
   };
 
   async function start({ place, params, run }) {
-    const label = place?.label || t('This view');
-    const summary = {
-      summary: t('Recent imagery over {place}', { place: label }),
-    };
+    // No summary: the run's head line already says where.
+    const summary = { summary: '' };
     // An area the layer turned on with: keep it, its pins and its settings.
     if (adopting.delete(run.runId) && dataManager.isEnabled?.(IMAGERY_LAYER)) {
       if (layer.getSnapshot?.()?.box) {
@@ -163,8 +161,12 @@ export function installRecentImageryWorkflow({
       mode: 0,
       satellite: 'any',
     };
-    const { alpha, clouds, ...viewParams } = view;
-    applyParams({ ...settings, ...viewParams });
+    const { alpha, clouds, byKind, ...viewParams } = view;
+    // A first open, or a run saved before kinds existed, starts optical on
+    // the default look: nothing carries over from the layer's last run.
+    applyParams({ kind: 'optical', show: '', ...settings, ...viewParams });
+    // The other kinds come back once the kind on screen is set.
+    layer.restoreKindStashes?.(byKind ?? {});
     if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
     // Show clouds is the run's own: a first open starts with them hidden.
     layer.setShowClouds?.(clouds === true);
@@ -208,6 +210,8 @@ export function installRecentImageryWorkflow({
         param: 'maxCloud',
         kind: 'slider',
         label: msg('Max cloud'),
+        // Shown in a run's head, after its place and size.
+        head: true,
         options: [
           { value: 'any', label: msg('Any') },
           { value: '50', label: '50%' },
@@ -289,6 +293,7 @@ export function installRecentImageryWorkflow({
     const state = Object.fromEntries(
       VIEW_PARAMS.map((key) => [key, params[key]]),
     );
+    state.byKind = layer.getKindStashes?.() ?? {};
     state.alpha = snapshot?.alpha ?? layer.getSnapshot?.()?.alpha ?? 1;
     state.clouds = Boolean((snapshot ?? layer.getSnapshot?.())?.showClouds);
     runs.saveViewState(record.runId, state);

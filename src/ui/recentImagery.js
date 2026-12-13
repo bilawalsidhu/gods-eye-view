@@ -17,12 +17,21 @@ import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
   boxKey,
+  hasCloudFigure,
   hhmm,
   nonCrossingBoxes,
+  parseCandidateKey,
+  productKeys,
   siteCloudPct,
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import {
+  canShow,
+  defaultDisplay,
+  displayFor,
+  displaysFor,
+} from '../layers/recentImagery/displays.js';
 import {
   ARCHIVE_SATELLITES,
   ARCHIVE_SATELLITE_IDS,
@@ -215,6 +224,22 @@ export function cloudFigure(candidate) {
   return min === max ? `${min}%` : `${min}–${max}%`;
 }
 
+/**
+ * The times a day's passes began, `HH:MMZ` in order, for a product with no
+ * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". Scenes of one
+ * pass share its minute. Exported for tests.
+ * @param {{ granules?: Array<{ timeStart?: string }> }} candidate
+ * @returns {string}
+ */
+export function passTimes(candidate) {
+  const times = new Set(
+    (candidate?.granules ?? [])
+      .map((granule) => utcTime(granule?.timeStart))
+      .filter(Boolean),
+  );
+  return [...times].sort().join(' · ');
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -342,6 +367,8 @@ export function createRecentImageryPanel({
         onOpenDetails,
         onDrawArea,
         onSetMode: (mode) => layer.setMode(mode),
+        onSetKind: (kind) => layer.setKind(kind),
+        onSetShow: (id) => layer.setShow(id),
         onSetSatellite: (name) =>
           layer.setParams({
             satellite:
@@ -389,6 +416,9 @@ export function createRecentImageryPanel({
    * with none keeps the button, unpressable, and says why in its tooltip.
    */
   function cloudsView() {
+    // A kind without cloud figures (radar) has no clouds to show.
+    if (!productKeys(snapshot.kind ?? 'optical').some(hasCloudFigure))
+      return { hidden: true, available: false, shown: false, label: '' };
     const available = Boolean(snapshot.cloudsAvailable);
     // Left on, it waits for the next day with a cloud map.
     const shown = available && Boolean(snapshot.showClouds);
@@ -474,6 +504,13 @@ export function createRecentImageryPanel({
     const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
+    // No cloud figure: the card names when the passes were instead.
+    const passes =
+      PRODUCTS[candidate.product]?.cloud === false
+        ? empty
+          ? null
+          : passTimes(candidate) || '?'
+        : undefined;
     const chips = ['a', 'b'].map((slotId) => {
       const live = slotId === 'a' || ab;
       return {
@@ -521,14 +558,14 @@ export function createRecentImageryPanel({
       date: day,
       sensor: sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
-      cloud: cloudText(candidate),
-      cloudPct: cloudPercent(candidate),
-      cloudFigure: cloudFigure(candidate),
+      cloud: passes === undefined ? cloudText(candidate) : '',
+      cloudPct: passes === undefined ? cloudPercent(candidate) : null,
+      cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
       chips,
       ariaLabel: [
         day,
         sensorLine(candidate),
-        cloudText(candidate),
+        passes === undefined ? cloudText(candidate) : passes,
         ...[recommended ? t('start here') : '', state].filter(Boolean),
       ].join(' · '),
     };
@@ -544,9 +581,14 @@ export function createRecentImageryPanel({
     // list says how.
     const draw = !candidates.length && !snapshot.box && !snapshot.toolActive;
     const failed = Boolean(snapshot.box && snapshot.error);
+    // Core's sources are optical's; another kind searches its own products.
+    const optical = (snapshot.kind ?? 'optical') === 'optical';
     // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
     const narrow =
-      snapshot.box && snapshot.sources.s2 && !snapshot.tenMetreAllowed
+      optical &&
+      snapshot.box &&
+      snapshot.sources.s2 &&
+      !snapshot.tenMetreAllowed
         ? t('Narrow the box to 200 km for 10 m')
         : '';
     return {
@@ -579,7 +621,8 @@ export function createRecentImageryPanel({
             ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
-              : !snapshot.sources.s2 &&
+              : optical &&
+                  !snapshot.sources.s2 &&
                   !snapshot.sources.hls &&
                   !snapshot.sources.viirs
                 ? t('Sources off')
@@ -640,6 +683,14 @@ export function createRecentImageryPanel({
     return null;
   }
 
+  /** Whether the SHOW preset is one the day `key` cannot make. */
+  function fallsBack(key) {
+    const kind = snapshot.kind ?? 'optical';
+    const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
+    const product = key ? parseCandidateKey(key)?.product : null;
+    return Boolean(chosen && product && !canShow(chosen, product));
+  }
+
   function slotsView() {
     const { mode } = snapshot;
     const ab = mode === 'ab';
@@ -653,6 +704,7 @@ export function createRecentImageryPanel({
         text = [
           image.sourceOff ? t('Source off') : '',
           image.label,
+          fallsBack(image.key) ? t('true colour') : '',
           image.preview
             ? t('preview')
             : image.candidate && !image.drapable && !image.sourceOff
@@ -783,6 +835,64 @@ export function createRecentImageryPanel({
     return lines;
   }
 
+  /**
+   * The SHOW field: the app's presets for the kind on screen, in their
+   * groups. A preset the day on the map cannot make is offered disabled,
+   * its reason as the title. Swatches tint the day's own picture. Null when
+   * the app registered none.
+   */
+  function showView() {
+    const kind = snapshot.kind ?? 'optical';
+    const displays = displaysFor(kind);
+    if (!displays.length) return null;
+    const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
+    const dayKey = snapshot.preview?.key || snapshot.shown?.a || null;
+    const product = dayKey ? parseCandidateKey(dayKey)?.product : null;
+    const picture = dayKey
+      ? snapshot.candidates.find((c) => c.key === dayKey)?.thumbnail
+          ?.objectUrl || ''
+      : '';
+    const can = (display) => !product || canShow(display, product);
+    const option = (display) => ({
+      value: display.id,
+      label: t(display.label),
+      hint: display.hint ? t(display.hint) : '',
+      swatch: display.swatch ?? '',
+      disabled: !can(display),
+      title: can(display) ? '' : t(display.unavailable ?? ''),
+      reason:
+        can(display) || !display.unavailableHint
+          ? ''
+          : t(display.unavailableHint),
+    });
+    const groups = [];
+    for (const display of displays) {
+      const name = display.group ? t(display.group) : '';
+      const last = groups.at(-1);
+      if (last && last.name === name) last.options.push(option(display));
+      else groups.push({ name, options: [option(display)] });
+    }
+    return {
+      day: product
+        ? t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
+        : '',
+      picture,
+      groups,
+      value: chosen?.id,
+      chosen: chosen ? option(chosen) : null,
+      notes: chosen && {
+        text: t(chosen.notes),
+        // Picked, but the day on the map cannot make it.
+        fallback: can(chosen) ? '' : t(chosen.unavailable ?? ''),
+        ramp:
+          chosen.recipe.ramp?.map(([value, colour]) => ({
+            label: formatNumber(value),
+            colour,
+          })) ?? null,
+      },
+    };
+  }
+
   function detailsView() {
     const hidden = snapshot.hiddenCount;
     const showing = snapshot.showUnavailable;
@@ -816,12 +926,15 @@ export function createRecentImageryPanel({
     ];
   }
 
-  function onOpenDetails() {
+  function onOpenDetails(id) {
     detailsOpen = !detailsOpen;
     render();
     // After the render: preserveScroll() puts the old position back.
     if (detailsOpen)
-      revealCard(container, root.querySelector('#ri-details > [data-card-id]'));
+      revealCard(
+        container,
+        root.querySelector('#ri-details > [data-card-id="details"]'),
+      );
   }
 
   function buildView() {
@@ -839,6 +952,13 @@ export function createRecentImageryPanel({
       dayPickShown: dayPick && pickedKey === dayPick.key,
       actions: actionsView(),
       notice: noticeView(),
+      kinds: (snapshot.kinds ?? []).map((kind) => ({
+        value: kind.id,
+        label: t(kind.label),
+        attrs: { 'data-kind': kind.id },
+      })),
+      kind: snapshot.kind ?? 'optical',
+      show: showView(),
       satellite: satelliteView(),
       strip: stripView(),
       hint: hintText(snapshot),

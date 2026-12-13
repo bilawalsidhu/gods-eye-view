@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createVesselLayer } from './index.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
+import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
@@ -207,6 +208,27 @@ test('the detection overlay reads a vessel where it is at the time drawn', (t) =
   const [object] = layer.getDetectableObjects();
   assert.equal(object.sourceId, '111');
   assert.ok(Math.abs(visual.drawnLat - (51.93 + 0.01 * (40 / 60))) < 1e-6);
+});
+
+test("a vessel's detection object keeps one shape whatever a pass finds", (t) => {
+  const { layer, viewer } = setup(t);
+  layer.testing._followClockForTest(T + 10_000);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [row(minuteFixes)]);
+  layer.testing._runClockPassForTest(T + 10_000);
+  const record = layer.testing.vesselState.state.records.byId.get('111');
+  layer.testing.parts.rendering.getVisual(record).visible = true;
+  const [object] = layer.getDetectableObjects();
+  assertOneShape(object, () => {
+    // Renamed, a new type and speed, an aircraft searching.
+    Object.assign(record, {
+      name: 'OTHER',
+      type: 'Tanker',
+      speed: 12.5,
+      sarAircraft: true,
+      altitudeM: 300,
+    });
+    return layer.getDetectableObjects()[0];
+  });
 });
 
 /** Three vessels a little apart, each on the minute fixes. */

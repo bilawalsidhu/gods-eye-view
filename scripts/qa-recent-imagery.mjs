@@ -651,7 +651,8 @@ try {
   };
   /** Open the run's "Opacity, details" fold (each run starts it folded). */
   const openMore = async () => {
-    await page.waitForSelector('.run-imagery .recent-imagery-readout', {
+    // The readout has no box of its own (display: contents): wait on its card.
+    await page.waitForSelector('.run-imagery:has(.recent-imagery-readout)', {
       visible: true,
       timeout: STEP_TIMEOUT,
     });
@@ -676,7 +677,9 @@ try {
       () =>
         Boolean(document.querySelector('.run-detail [data-run-live]')) &&
         document
-          .querySelector('.run-detail .run-imagery .recent-imagery-readout')
+          .querySelector(
+            '.run-detail .run-imagery:has(.recent-imagery-readout)',
+          )
           ?.checkVisibility(),
     ),
   );

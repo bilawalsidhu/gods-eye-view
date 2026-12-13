@@ -11,7 +11,7 @@
  * less its `delayMs` for a live clock, the frame port's time for a scene
  * clock). An item's course eases only by its `courseGlide`.
  */
-import { iconCourse, motionPosition } from './iconMotion.js';
+import { iconCourse, motionPosition, motionPositionAt } from './iconMotion.js';
 
 /**
  * @param {import('../contract/draw').DrawSet<object>|null} [drawSet] Where
@@ -260,6 +260,20 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
         motionSegments ? item.motion : undefined,
         item.pos,
         t,
+        result,
+      );
+    },
+    /**
+     * Where an id is drawn at `clock.t` (a kept `MotionClock`), into
+     * `result`, or null: for a reader working out a new time per icon.
+     */
+    positionAt(id, clock, result) {
+      const item = items.get(id);
+      if (!item?.pos) return null;
+      return motionPositionAt(
+        motionSegments ? item.motion : undefined,
+        item.pos,
+        clock,
         result,
       );
     },

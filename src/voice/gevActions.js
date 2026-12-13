@@ -3901,6 +3901,7 @@ export function createGevActionRunner({
     if (name === 'run_workflow')
       return runWorkflowAction(workflows, args, {
         placeSearch,
+        areaOf: (areaId) => voiceAreas.store.get(areaId),
         signal: runOptions.signal,
         origin: runOptions.textChat === true ? 'chat' : 'voice',
       });
@@ -4628,7 +4629,8 @@ export async function controlCctv(
       .trim()
       .toLowerCase();
     if (!query) throw new Error('control_cctv select needs cameraQuery');
-    const cams = cctv.getUIState?.()?.cameras || [];
+    const cams =
+      cctv.getAnalystRecords?.() ?? cctv.getUIState?.()?.cameras ?? [];
     const match =
       cams.find((cam) => String(cam.id || '').toLowerCase() === query) ||
       cams.find((cam) => String(cam.name || '').toLowerCase() === query) ||

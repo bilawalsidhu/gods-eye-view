@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
 import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
-import { defaultParams, scopeFits } from '../../workflows/registry.js';
+import {
+  defaultParams,
+  scopeFits,
+  workflowApplies,
+} from '../../workflows/registry.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -29,6 +33,10 @@ export const NEW_AREA_SHAPES = Object.freeze([
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';
+
+/** A drawn shape's outline as a key that changes when the shape does. */
+const outlineKey = (scope) =>
+  scope?.outline ? JSON.stringify(scope.outline) : null;
 
 export const useRunsStore = defineStore('gev-runs', () => {
   const display = useDisplayStore();
@@ -61,6 +69,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * and the connection change. The scope itself is read when a run starts.
    */
   const scopeOptions = shallowRef([]);
+  /** Each drawn shape's outline as it is now (`outlineKey`), by its mark id. */
+  const markOutlines = shallowRef(new Map());
   /**
    * The workflow whose Setup shows in Context ▸ Runs (its row in TOOLS is
    * pressed meanwhile), or null.
@@ -144,7 +154,38 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /** Replace the listed places a run can start from, when they changed. */
   function publishScopes(list) {
     listed = (list ?? []).map(optionOf);
+    const outlines = new Map(
+      (list ?? [])
+        .filter((option) => option?.markId && option.scope)
+        .map((option) => [option.markId, outlineKey(option.scope)]),
+    );
+    const before = markOutlines.value;
+    if (
+      outlines.size !== before.size ||
+      [...outlines].some(([id, key]) => before.get(id) !== key)
+    )
+      markOutlines.value = outlines;
     showPlaces();
+  }
+
+  /**
+   * True when the drawn shape a run ran on was moved or reshaped since:
+   * its outline now differs from the run's. A removed or hidden
+   * shape is not "modified".
+   */
+  function areaModified(run) {
+    const scope = run?.resolvedInput?.scope;
+    const now = scope?.markId ? markOutlines.value.get(scope.markId) : null;
+    return Boolean(now) && now !== outlineKey(scope);
+  }
+
+  /** The drawn shape a run ran on as it is now, or null. */
+  function currentScopeOf(run) {
+    const markId = run?.resolvedInput?.scope?.markId;
+    if (!markId) return null;
+    return (
+      host?.scopes?.().find((option) => option.markId === markId)?.scope ?? null
+    );
   }
 
   function showPlaces() {
@@ -214,12 +255,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
       showPlaces();
     }
     if (given) scopeKey = GIVEN_PLACE_KEY;
-    if (markId) {
-      // The places as they are now: a shape drawn a moment ago is listed.
+    if (markId || (scopeKey && scopeKey !== GIVEN_PLACE_KEY)) {
+      // The places as they are now: a shape drawn or an item picked a
+      // moment ago is listed.
       publishScopes(host?.scopes?.() ?? []);
-      scopeKey =
-        scopeOptions.value.find((option) => option.markId === markId)?.key ??
-        scopeKey;
+      if (markId)
+        scopeKey =
+          scopeOptions.value.find((option) => option.markId === markId)?.key ??
+          scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
     setupBuffer.value = null;
@@ -327,6 +370,25 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const option = host?.scopes?.().find((entry) => entry.markId === markId);
     return option
       ? workflows.value.filter((def) => scopeFits(def, option.scope))
+      : [];
+  }
+
+  /**
+   * The workflows that can run on the selected item, as it is now: those
+   * its kind of place fits (a moving item is no observer) and, where a
+   * workflow names layers, those of the item's layer.
+   */
+  function workflowsForSelected() {
+    const option = host?.scopes?.().find((entry) => entry.key === 'selected');
+    return option
+      ? workflows.value.filter(
+          (def) =>
+            scopeFits(def, option.scope) &&
+            workflowApplies(def, {
+              scope: 'entity',
+              layer: option.scope.layer,
+            }),
+        )
       : [];
   }
 
@@ -445,6 +507,17 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function runAgain(runId) {
     const record = host?.runs.get(runId);
     if (!record) return { error: new Error('No such run') };
+    // Its area moved or changed shape: run again on the area as it is now,
+    // in place of this run (as Edit's Run does).
+    const moved = areaModified(record) ? currentScopeOf(record) : null;
+    if (moved)
+      return start({
+        workflowId: record.workflowId,
+        params: record.resolvedInput.params,
+        scope: moved,
+        origin: 'ui',
+        replaces: runId,
+      });
     if (record.live) {
       try {
         const run = host.runs.reopen?.(runId) ?? null;
@@ -537,6 +610,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     cancelDrawing,
     clearAll,
     runAgain,
+    areaModified,
+    markOutlines,
     toggleOnMap,
     editRun,
     backToResults,
@@ -554,6 +629,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     openSetup,
     closeSetup,
     workflowsForMark,
+    workflowsForSelected,
     workflowsForScope,
     /** Open a workflow's Setup, or close it when it is the one showing. */
     toggleSetup: (workflowId) =>

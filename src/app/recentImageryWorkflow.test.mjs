@@ -33,7 +33,10 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
+    stashes: {},
   };
   const take = (name, next) => {
     if (refuse) {
@@ -86,6 +89,11 @@ function fakeLayer({ box = null, refuse = null } = {}) {
     setShowClouds: (on) => {
       calls.push(['setShowClouds', on]);
       state.showClouds = on;
+    },
+    getKindStashes: () => structuredClone(state.stashes),
+    restoreKindStashes: (stashes) => {
+      calls.push(['restoreKindStashes', stashes]);
+      state.stashes = structuredClone(stashes ?? {});
     },
     getParams: () => ({ ...quantized(), ...state.params, viirs: false }),
     getSnapshot: () => ({
@@ -189,7 +197,11 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', done.error?.message);
   assert.equal(done.liveOn, true);
-  assert.match(done.summary, /Area 3/);
+  assert.equal(
+    done.summary,
+    '',
+    'no summary: the run head says where',
+  );
   const [name, box] = layer.calls.find(([call]) => call === 'setBox');
   assert.equal(name, 'setBox');
   assert.ok(box.west < 4.0 && box.east > 4.3, 'padded on the sides');
@@ -325,10 +337,38 @@ test('the view state follows the layer', async (t) => {
     mode: 2,
     split: 40,
     satellite: 'any',
+    kind: 'optical',
+    show: '',
+    byKind: {},
     alpha: 1,
     clouds: false,
   });
   assert.deepEqual(runs.get(run.runId).viewState, saved.at(-1));
+});
+
+test('a run keeps every kind and reopening puts the other kinds back after the kind on screen', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  const optical = { a: 'S2:2026-12-04', b: null, mode: 1, split: 50, satellite: 'any', show: '' };
+  layer.state.stashes = { optical };
+  layer.change({ kind: 'radar', show: 'vh', a: 'R1:2026-12-10' });
+  assert.equal(saved.at(-1).kind, 'radar');
+  assert.equal(saved.at(-1).show, 'vh');
+  assert.deepEqual(saved.at(-1).byKind, { optical });
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.state.stashes = {};
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  const order = layer.calls
+    .map(([call]) => call)
+    .filter((call) => call === 'setParams' || call === 'restoreKindStashes');
+  assert.deepEqual(order.slice(0, 2), ['setParams', 'restoreKindStashes']);
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.kind, 'radar');
+  assert.equal('byKind' in params, false);
+  assert.deepEqual(layer.state.stashes, { optical });
 });
 
 test('a run keeps Show clouds and reopening it restores them', async (t) => {
@@ -566,13 +606,21 @@ test('a pin buffered by less than its own 15 km box keeps the pin box; a wider b
   const { layer, runs } = setup(t);
   const small = await runs.done(start(runs, { buffer_km: 1 }, pin).runId);
   assert.equal(small.status, 'succeeded', small.error?.message);
-  assert.deepEqual(layer.calls.find(([call]) => call === 'boxFromPinAt' || call === 'setBox'), ['boxFromPinAt', 4.1, 51.95]);
+  assert.deepEqual(
+    layer.calls.find(([call]) => call === 'boxFromPinAt' || call === 'setBox'),
+    ['boxFromPinAt', 4.1, 51.95],
+  );
   layer.calls.length = 0;
   const wide = await runs.done(start(runs, { buffer_km: 10 }, pin).runId);
   assert.equal(wide.status, 'succeeded', wide.error?.message);
-  const [call, box] = layer.calls.find(([name]) => name === 'boxFromPinAt' || name === 'setBox');
+  const [call, box] = layer.calls.find(
+    ([name]) => name === 'boxFromPinAt' || name === 'setBox',
+  );
   assert.equal(call, 'setBox');
-  assert.ok(Math.abs((box.north - box.south) * 111.32 - 20) < 0.2, 'the 20 km disc');
+  assert.ok(
+    Math.abs((box.north - box.south) * 111.32 - 20) < 0.2,
+    'the 20 km disc',
+  );
 });
 
 test('imagery moved to another box while a buffered run is live lets that run and its outline go; the new box gets its own run', async (t) => {
@@ -588,20 +636,91 @@ test('imagery moved to another box while a buffered run is live lets that run an
     clear: (id) => shown.delete(id),
     remove: (id) => shown.delete(id),
   };
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }), artifacts });
-  const remove = installRecentImageryWorkflow({ workflows: { registry, runs }, dataManager, layer, presentation: {} });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts,
+  });
+  const remove = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager,
+    layer,
+    presentation: {},
+  });
   t.after(() => remove());
   const first = await runs.done(start(runs, { buffer_km: 2 }).runId);
   assert.equal(first.status, 'succeeded');
   assert.ok(shown.has(first.runId), 'the buffer drawn dashed');
   layer.change({ a: '2026-01-01' });
-  assert.equal(runs.get(first.runId).liveOn, true, 'the same box: the run stays');
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    true,
+    'the same box: the run stays',
+  );
   // As find_imagery does with the layer on: a new box, no switch.
   layer.setBox({ west: 10, south: 45, east: 10.3, north: 45.2 });
   layer.change({ a: '2026-01-02' });
   assert.equal(shown.has(first.runId), false, 'its outline is gone');
-  assert.equal(runs.get(first.runId).liveOn, false, 'it no longer holds the imagery');
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    false,
+    'it no longer holds the imagery',
+  );
   const next = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
   assert.ok(next && next.runId !== first.runId, 'the new box has a run');
-  assert.deepEqual(next.resolvedInput.scope.bounds, { west: 10, south: 45, east: 10.3, north: 45.2 });
+  assert.deepEqual(next.resolvedInput.scope.bounds, {
+    west: 10,
+    south: 45,
+    east: 10.3,
+    north: 45.2,
+  });
+});
+
+// What the shared layer holds after an earlier run left it on another kind.
+const LEFT_OVER = {
+  optical: {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 2,
+    split: 50,
+    satellite: 'L9',
+    show: '',
+  },
+};
+
+test('a fresh run starts optical, on the default preset, with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  // What the shared layer holds after an earlier run left it on another kind.
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
+
+test('a run saved before kinds existed reopens optical with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  // The record as an older build saved it: no kind, show or byKind.
+  runs.saveViewState(run.runId, {
+    a: 'S30:2026-12-01',
+    b: null,
+    mode: 0,
+    split: 50,
+    satellite: 'any',
+    alpha: 1,
+    clouds: false,
+  });
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
 });

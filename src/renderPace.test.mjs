@@ -317,3 +317,21 @@ test('scheduleCoalescedIdle invokes clearTimeout without a plain-object receiver
   assert.doesNotThrow(() => cancel());
   assert.equal(timers.size, 0);
 });
+
+test('screen speed: sees(to) is true exactly for the moves add counts', () => {
+  const pose = poseAt(1000);
+  const ends = [];
+  for (let x = -3000; x <= 3000; x += 250)
+    for (let z = -2000; z <= 2000; z += 250) ends.push({ x, y: 0, z });
+  ends.push(null);
+  for (const to of ends) {
+    const speed = createScreenSpeed();
+    speed.begin(pose, 1000);
+    const from = to && { x: to.x - 10, y: to.y, z: to.z };
+    const seen = speed.sees(to);
+    speed.add(from, to);
+    assert.equal(seen, speed.pxPerSec(1) > 0, JSON.stringify(to));
+  }
+  // Before begin, nothing is seen.
+  assert.equal(createScreenSpeed().sees({ x: 0, y: 0, z: 0 }), false);
+});

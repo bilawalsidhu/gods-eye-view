@@ -23,6 +23,11 @@
   "Setup · {name}": "Configuração · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Só a Starlink tem milhares de satélites · esta execução pode levar um minuto ou mais.",
   "This run checks thousands of satellites": "Esta execução verifica milhares de satélites",
+  "This run checks {n} satellites": {
+    "one": "Esta execução verifica {n} satélite",
+    "many": "Esta execução verifica {n} de satélites",
+    "other": "Esta execução verifica {n} satélites"
+  },
   "… PLAYING SCENE": "… REPRODUZINDO CENA",
   "… PLAYING SHOT": "… REPRODUZINDO PLANO",
   "(+{minutes} min late)": "(+{minutes} min de atraso)",
@@ -540,8 +545,8 @@
     "many": "{n} de satélites",
     "other": "{n} satélites"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} satélites sem dados de sensor ficam de fora; Mostrar ▸ Toda passagem por cima os lista.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} satélites só alcançam o local no limite, além dos ângulos que seus operadores costumam usar; Mostrar ▸ Toda passagem por cima os lista.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} satélites sem dados de sensor ficam de fora; Mostrar todos os lista.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} satélites só alcançam o local no limite, além dos ângulos que seus operadores costumam usar; Mostrar todos os lista.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} sequência na vista · clique em uma linha para ver a foto mais próxima",
     "many": "{n} de sequências na vista · clique em uma linha para ver a foto mais próxima",
@@ -1173,7 +1178,7 @@
   "Cameras list|{n} loaded": "{n} carregadas",
   "Cameras off": "Câmaras desligadas",
   "Cameras off · last frame": "Câmaras desligadas · último fotograma",
-  "Can image it": "Podem imageá-lo",
+  "Show all": "Mostrar todos",
   "Canadarm2 (degrees)": "Canadarm2 (graus)",
   "Cancel": "Cancelar",
   "Cancel replay": "Cancelar reprise",
@@ -1854,7 +1859,6 @@
   "Every GeoJSON feature must have type Feature.": "Todo elemento GeoJSON deve ter o tipo Feature.",
   "Every layer gets an equal share of boxes and labels": "Cada camada recebe uma parcela igual de quadros e rótulos",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "Todas as camadas ao vivo de uma vez, afastando-se de Tóquio até o planeta inteiro.",
-  "Every pass overhead": "Toda passagem por cima",
   "Every provider is switched off: light a chip to draw its coverage.": "Todos os provedores estão desligados: ative um para desenhar a cobertura dele.",
   "evidence": "evidência",
   "EVIDENCE": "EVIDÊNCIA",
@@ -3692,7 +3696,6 @@
   "Recent · {n}": "Recentes · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "Terremotos recentes na visão térmica: Califórnia, Japão, Nova Zelândia e ao largo de Portugal.",
   "Recent imagery": "Imagens recentes",
-  "Recent imagery over {place}": "Imagens recentes de {place}",
   "Shared area": "Área compartilhada",
   "Saved area": "Área salva",
   "Any": "Qualquer",
@@ -3905,6 +3908,7 @@
   "Run a workflow": "Executar um fluxo de trabalho",
   "Run a workflow here": "Executar um fluxo de trabalho aqui",
   "Run again": "Executar de novo",
+  "Area modified, Run again": "Área modificada, executar de novo",
   "RUN LOG": "REGISTRO",
   "running": "ativo",
   "Running": "Em execução",
@@ -5135,13 +5139,7 @@
   "Markers": "Marcadores",
   "Moving traffic markers": "Marcadores de tráfego em movimento",
   "Moving traffic markers colored by live flow": "Marcadores de tráfego em movimento coloridos pelo fluxo ao vivo",
-  "About this run": "Sobre esta execução",
   "Ran": "Executada",
-  "About this run · {n} notes": {
-    "one": "Sobre esta execução · {n} nota",
-    "many": "Sobre esta execução · {n} de notas",
-    "other": "Sobre esta execução · {n} notas"
-  },
   "{n} runs": {
     "one": "{n} execução",
     "many": "{n} de execuções",
@@ -5392,5 +5390,9 @@
   "CLICK THE GLOBE": "CLIQUE NO GLOBO",
   "MOVE": "MOVER",
   "Travel mode": "Meio de transporte",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Rota por ruas de A a B, curva a curva (rotas OSM)",
+  "Imagery kind": "Tipo de imagem",
+  "{name} day": "Dia de {name}",
+  "What am I seeing": "O que estou vendo",
+  "true colour": "cor real"
 }

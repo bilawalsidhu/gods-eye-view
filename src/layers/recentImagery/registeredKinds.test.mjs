@@ -1,0 +1,254 @@
+// A kind or product an app registered, through the layer: an optical
+// product is searched with Core's, an older pin is looked up in its own
+// catalog, a failed catalog reads as unavailable, Clear reaches every kind,
+// and Context's clear-day lookup stays optical.
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRecentImageryLayer } from './index.js';
+import { productKeys } from './model.js';
+import { createRecentImagerySource } from './source.js';
+import {
+  registerRecentImageryExtensions,
+  resetRecentImageryExtensionsForTests,
+} from './extensions.js';
+import {
+  candidate,
+  fakeCatalog,
+  fakeController,
+  fakeRenderer,
+  fakeThumbnails,
+  manualTimers,
+  response,
+  settle,
+} from './testDoubles.mjs';
+import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
+
+afterEach(() => resetRecentImageryExtensionsForTests());
+
+const QBOX = { west: -9780000, south: 3020000, east: -9770000, north: 3030000 };
+const NOW = new Date('2026-09-21T15:00:00Z');
+
+const x1 = (over = {}) => ({
+  label: 'X1 TEST',
+  name: 'Test one',
+  source: 'xone',
+  sensor: 'Test sensor',
+  resolutionM: 30,
+  gibsLayer: 'TEST_LAYER',
+  maxLevel: 12,
+  format: 'png',
+  cmrCollection: 'C1-TEST',
+  kind: 'test',
+  cloud: false,
+  linkLetter: 'X',
+  credit: 'Test credit',
+  ...over,
+});
+
+function registerTest(extra = {}) {
+  registerRecentImageryExtensions({
+    products: { X1: x1() },
+    satellites: {
+      X1A: { name: 'Test-1A', norad: 99001, family: 'example', code: 'x1' },
+    },
+    kindLabels: { test: 'Test kind' },
+    ...extra,
+  });
+}
+
+const xday = (day, sats = ['X1A']) => ({
+  ...candidate('X1', day),
+  cloud: null,
+  satellites: sats,
+});
+
+function build({ catalog = fakeCatalog(), register } = {}) {
+  const timers = manualTimers();
+  const renderer = fakeRenderer();
+  const layer = createRecentImageryLayer({
+    catalog,
+    renderer,
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+    now: () => NOW,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+  });
+  register?.();
+  layer.setParams({ detail: '30m' });
+  const viewer = { camera: {} };
+  bindFakeCesiumCamera(viewer, {});
+  layer.init(viewer, { panel: { invalidate() {} } });
+  layer.attachMapStackController(fakeController());
+  layer.attachDataManager({ adoptLayerParams: () => true });
+  return { layer, catalog, renderer };
+}
+
+async function enabled(opts) {
+  const f = build(opts);
+  f.layer.enable();
+  f.layer.setParams(QBOX);
+  return f;
+}
+
+test('a registered optical product is searched by the optical run', async () => {
+  registerRecentImageryExtensions({
+    products: { X1: x1({ kind: undefined }) },
+  });
+  assert.ok(productKeys('optical').includes('X1'));
+  // Layer -> request.
+  const { catalog } = await enabled();
+  const { request } = catalog.searches.at(-1);
+  // Real source: which CMR collections does that request reach?
+  const urls = [];
+  const source = createRecentImagerySource({
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return response({ json: { hits: 0, items: [] } });
+    },
+  });
+  await source.search({
+    ...request,
+    signal: undefined,
+    box: { west: -97.9, south: 30.1, east: -97.7, north: 30.3 },
+    s2: false,
+    now: '2026-09-21T12:00:00Z',
+    days: 1,
+  });
+  assert.ok(
+    urls.some((u) => u.includes('C1-TEST')),
+    `C1-TEST never requested; requests: ${urls.map((u) => u.match(/collection_concept_id=([^&]+)/)?.[1]).join(',')}`,
+  );
+});
+
+test('an older registered pin is looked up in its own collection', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test', a: 'X1:2026-07-01' });
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  const pinSearch = catalog.searches.find((s) => s.request.days === 1);
+  assert.ok(pinSearch, 'a one-day search was made');
+  assert.deepEqual(pinSearch.request.products, ['X1']);
+  pinSearch.resolve({ candidates: [xday('2026-07-01')], errors: [] });
+  await settle();
+  assert.equal(layer.getParams().a, 'X1:2026-07-01');
+});
+
+test("a failed lookup in the pin's own catalog keeps the pin", async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test', a: 'X1:2026-07-01' });
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  const pinSearch = catalog.searches.find((s) => s.request.days === 1);
+  pinSearch.resolve({
+    candidates: [],
+    errors: [{ product: 'X1', message: 'down' }],
+  });
+  await settle();
+  assert.equal(layer.getParams().a, 'X1:2026-07-01');
+});
+
+test('a registered kind whose only catalog failed is reported unavailable', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test' });
+  catalog.searches.splice(0).forEach((s) =>
+    s.resolve({
+      candidates: [],
+      errors: [{ product: 'X1', message: 'HTTP 503' }],
+    }),
+  );
+  await settle();
+  const snap = layer.getSnapshot();
+  const stats = layer.getStats();
+  assert.ok(
+    snap.notes.some((n) => /X1 TEST/.test(n)),
+    'error is in notes',
+  );
+  assert.equal(stats.status, 'unavailable');
+  assert.ok(snap.error);
+});
+
+test('Clear forgets pins kept for kinds off screen', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches.splice(0).forEach((s) =>
+    s.resolve({
+      candidates: [
+        candidate('S30', '2026-09-20'),
+        candidate('L30', '2026-09-19'),
+      ],
+      errors: [],
+    }),
+  );
+  await settle();
+  layer.setParams({
+    a: 'S30:2026-09-20',
+    b: 'L30:2026-09-19',
+    mode: 2,
+    split: 37,
+  });
+  layer.setParams({ kind: 'test' });
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.clear();
+  assert.equal(layer.getSnapshot().notice, 'Box and images cleared');
+  assert.equal(layer.getKindStashes().optical.a, null);
+  layer.setParams(QBOX);
+  layer.setParams({ kind: 'optical' });
+  assert.deepEqual(
+    { a: layer.getParams().a, b: layer.getParams().b },
+    { a: null, b: null },
+  );
+});
+
+test("Context's clear-day lookup ignores a registered kind's satellite filter", async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test', satellite: 'X1A' });
+  catalog.searches
+    .splice(0)
+    .forEach((s) =>
+      s.resolve({ candidates: [xday('2026-09-20')], errors: [] }),
+    );
+  await settle();
+  assert.equal(layer.getParams().satellite, 'X1A');
+  layer.disable();
+  const box = { west: -97.9, south: 30.1, east: -97.7, north: 30.3 };
+  const reading = layer.readClearDays(box);
+  const s = catalog.searches.at(-1);
+  s.resolve({
+    candidates: [{ ...candidate('L30', '2026-09-19', 2), satellites: ['L9'] }],
+    truncated: false,
+    errors: [],
+  });
+  const answer = await reading;
+  assert.deepEqual(layer.clearDayIn(answer, box), {
+    day: '2026-09-19',
+    resolutionM: 30,
+  });
+});

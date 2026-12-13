@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -41,6 +41,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
+import { _contextCardSections, _onContextCardSections } from '../../contextCard.js';
 import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
@@ -91,6 +92,22 @@ const cardRoot = ref(null);
 const saveView = () => readCardView(cardRoot.value);
 store.setViewSaver(saveView);
 onBeforeUnmount(() => store.dropViewSaver(saveView));
+
+// The host's own sections (ui/context/card's addContextCardSection), with
+// the item they are on: no position the card withholds or blurs.
+const hostSections = shallowRef(_contextCardSections());
+onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
+const hostItem = computed(() => {
+  if (!card.value) return null;
+  const exact = !locationWithheld.value && !card.value.obscured;
+  return {
+    layerId: card.value.layerId,
+    id: card.value.identity?.id ?? null,
+    label: shownTitle.value ?? '',
+    lat: exact ? card.value.lat : null,
+    lon: exact ? card.value.lon : null,
+  };
+});
 watch(
   [restoreView, cardRoot],
   ([view, root]) => {
@@ -805,6 +822,7 @@ watch(
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <template v-if="!card.place?.drawn && !contextNeedle && !embedded"><component :is="section.component" v-for="section in hostSections" :key="section.key" :item="hostItem" /></template>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

@@ -23,6 +23,14 @@
   "Setup · {name}": "إعداد · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "يضم Starlink وحده آلاف الأقمار الصناعية · قد يستغرق هذا التشغيل دقيقة أو أكثر.",
   "This run checks thousands of satellites": "يفحص هذا التشغيل آلاف الأقمار الصناعية",
+  "This run checks {n} satellites": {
+    "zero": "يفحص هذا التشغيل {n} قمر صناعي",
+    "one": "يفحص هذا التشغيل {n} قمرًا صناعيًا",
+    "two": "يفحص هذا التشغيل {n} قمرين صناعيين",
+    "few": "يفحص هذا التشغيل {n} أقمار صناعية",
+    "many": "يفحص هذا التشغيل {n} قمرًا صناعيًا",
+    "other": "يفحص هذا التشغيل {n} قمر صناعي"
+  },
   "… PLAYING SCENE": "… جارٍ تشغيل المشهد",
   "… PLAYING SHOT": "… جارٍ تشغيل اللقطة",
   "(+{minutes} min late)": "(تأخير {minutes} د)",
@@ -768,8 +776,8 @@
     "many": "{n} قمرًا صناعيًا",
     "other": "{n} قمر صناعي"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} قمرًا بلا بيانات مستشعر مستبعدة؛ يعرضها عرض ▸ كل مرور فوق المكان.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} قمرًا لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها عرض ▸ كل مرور فوق المكان.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} قمرًا بلا بيانات مستشعر مستبعدة؛ يعرضها عرض الكل.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} قمرًا لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها عرض الكل.",
   "{n} sequences in view · click a line for its nearest photo": {
     "zero": "{n} تسلسل في نطاق العرض · انقر على خط لأقرب صورة له",
     "one": "تسلسل واحد ({n}) في نطاق العرض · انقر على خط لأقرب صورة له",
@@ -1428,7 +1436,7 @@
   "Cameras list|{n} loaded": "{n} محمّلة",
   "Cameras off": "الكاميرات متوقفة",
   "Cameras off · last frame": "الكاميرات متوقفة · آخر إطار",
-  "Can image it": "قادرة على تصويره",
+  "Show all": "عرض الكل",
   "Canadarm2 (degrees)": "Canadarm2 (درجات)",
   "Cancel": "إلغاء",
   "Cancel replay": "إلغاء إعادة العرض",
@@ -2124,7 +2132,6 @@
   "Every GeoJSON feature must have type Feature.": "يجب أن يكون نوع كل عنصر GeoJSON هو Feature.",
   "Every layer gets an equal share of boxes and labels": "تحصل كل طبقة على حصة متساوية من الإطارات والتسميات",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "كل الطبقات المباشرة معًا، مع الابتعاد من طوكيو إلى الكوكب بأكمله.",
-  "Every pass overhead": "كل مرور فوق المكان",
   "Every provider is switched off: light a chip to draw its coverage.": "كل المزوّدين متوقفون: فعّل أحدهم لرسم تغطيته.",
   "evidence": "دليل",
   "EVIDENCE": "الأدلة",
@@ -4004,7 +4011,6 @@
   "Recent · {n}": "حديثة · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "زلازل حديثة بالمظهر الحراري: كاليفورنيا واليابان ونيوزيلندا وقبالة البرتغال.",
   "Recent imagery": "الصور الحديثة",
-  "Recent imagery over {place}": "صور حديثة فوق {place}",
   "Shared area": "منطقة مشتركة",
   "Saved area": "منطقة محفوظة",
   "Any": "أي",
@@ -4220,6 +4226,7 @@
   "Run a workflow": "تشغيل مسار عمل",
   "Run a workflow here": "شغّل مسار عمل هنا",
   "Run again": "تشغيل مرة أخرى",
+  "Area modified, Run again": "تم تعديل المنطقة، تشغيل مرة أخرى",
   "RUN LOG": "سجل التشغيل",
   "running": "يعمل",
   "Running": "قيد التشغيل",
@@ -5465,16 +5472,7 @@
   "Markers": "علامات",
   "Moving traffic markers": "علامات حركة مرور متحركة",
   "Moving traffic markers colored by live flow": "علامات حركة مرور متحركة ملوّنة حسب التدفق المباشر",
-  "About this run": "حول هذا التشغيل",
   "Ran": "شُغِّل",
-  "About this run · {n} notes": {
-    "zero": "حول هذا التشغيل · {n} ملاحظة",
-    "one": "حول هذا التشغيل · ملاحظة واحدة ({n})",
-    "two": "حول هذا التشغيل · ملاحظتان ({n})",
-    "few": "حول هذا التشغيل · {n} ملاحظات",
-    "many": "حول هذا التشغيل · {n} ملاحظة",
-    "other": "حول هذا التشغيل · {n} ملاحظة"
-  },
   "{n} runs": {
     "zero": "{n} تشغيل",
     "one": "تشغيل واحد ({n})",
@@ -5791,5 +5789,9 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Imagery kind": "نوع الصور",
+  "{name} day": "يوم {name}",
+  "What am I seeing": "ماذا أرى",
+  "true colour": "ألوان حقيقية"
 }
