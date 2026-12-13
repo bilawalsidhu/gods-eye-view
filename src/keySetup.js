@@ -237,7 +237,9 @@ function presentRow(key) {
         ? t('Metered — a billing-enabled account')
         : key.tier === 'paid'
           ? t('Optional paid token — public access works without one')
-          : t('Free key — register, paste, done'),
+          : key.tier === 'closed'
+            ? ''
+            : t('Free key — register, paste, done'),
     clientExposed: Boolean(key.clientExposed),
     getUrl: key.getUrl,
     unlocks: t(key.unlocks),

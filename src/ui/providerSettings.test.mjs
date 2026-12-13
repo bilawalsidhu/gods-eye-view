@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { initKeySetup } from '../keySetup.js';
+import { keySetupStatus } from '../keySetupCore.mjs';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from '../voice/cloudVoiceAuth.js';
 import { turns, until } from '../testSupport/until.mjs';
 import { useProviderSettingsStore } from './stores/providerSettings.js';
@@ -160,6 +161,26 @@ test('the chip counts what is missing and the rows render from the status', asyn
     'configured externally',
   );
   assert.equal(firms.querySelector('.key-setup-fields') === null, true);
+});
+
+test('a provider closed to new keys has no free-key tooltip and no sign-up link', async (t) => {
+  const { $ } = await fixture(t, { status: keySetupStatus({}) });
+  const closed = $('[data-key-id="aisstream"]');
+  assert.equal(closed.querySelector('.key-setup-get') === null, true);
+  const tier = closed.querySelector('.key-setup-tier');
+  assert.equal(tier.textContent, '');
+  assert.doesNotMatch(tier.title, /free key/i);
+  assert.equal(
+    closed.querySelector('input[data-env-var="AISSTREAM_API_KEY"]') !== null,
+    true,
+  );
+
+  const firms = $('[data-key-id="firms"]');
+  assert.equal(firms.querySelector('.key-setup-get').textContent, 'GET KEY ↗');
+  assert.equal(
+    firms.querySelector('.key-setup-tier').title,
+    'Free key — register, paste, done',
+  );
 });
 
 test('the chip opens the dialog onto its first field; closing fades it and restores the status line', async (t) => {
