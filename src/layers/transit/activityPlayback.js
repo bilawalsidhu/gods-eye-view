@@ -4,7 +4,7 @@ import {
 } from '../../data/transitActivity.js';
 
 export const PLAY_STEP_S = 15;
-const READ_INTERVAL_MS = 500;
+export const READ_INTERVAL_MS = 500;
 const MAX_BUFFER_MS = 1_500;
 const MAX_FRAMES = 8;
 
@@ -37,6 +37,8 @@ export function createActivityPlayback({
   lastRead,
   retryAt,
   frameLimit,
+  canBuffer,
+  initialLatency,
   current,
   publish,
   hide,
@@ -45,6 +47,10 @@ export function createActivityPlayback({
   let stopped = false;
   let inFlight = false;
   let timedOut = false;
+  let sampling = false;
+  // Until the first read completes, lead by a quarter of the read
+  // interval. At extreme rates even one sample window can pass in 30 ms.
+  let latency = initialLatency ?? READ_INTERVAL_MS / 4;
   let timer, bufferTimer, release;
   let gate = null;
 
@@ -80,9 +86,11 @@ export function createActivityPlayback({
       resume();
       gateAt(null);
       if (!answer) {
-        if (!current()) hide();
+        // A dense area can fit a shorter batch. The same rate limit applies.
+        if (count > frameLimit()) advance();
         return;
       }
+      latency = answer.latency;
       const { following, ...first } = answer;
       queue.push(first);
       for (const frame of following ?? []) {
@@ -107,7 +115,6 @@ export function createActivityPlayback({
     const shown = current()?.area.at;
     if (shown != null && at - shown > PLAY_STEP_S) hide();
     const missing = shown == null || shown < at;
-    if (!missing) resume();
     const now = clock.wallNow();
     if (retryAt() > now || globalThis.document?.hidden) {
       gateAt(null);
@@ -116,25 +123,47 @@ export function createActivityPlayback({
     }
     const rate = clock.getRate?.();
     const lookAhead = Number.isFinite(rate) && rate > 0;
-    // One to one and a half seconds of motion per read at the common
-    // playback speeds. Never request an instant beyond the wall clock.
     const size = lookAhead
       ? Math.min(
           MAX_FRAMES,
-          frameLimit || 1,
+          frameLimit(),
           Math.max(1, Math.ceil((rate * 1.5) / PLAY_STEP_S)),
         )
       : 1;
-    const target = missing ? at : (queue.at(-1)?.area.at ?? at) + PLAY_STEP_S;
-    if (missing && (inFlight || timer != null)) {
-      gateAt(null);
-      wait();
+    // If consuming one page takes less time than acquiring it, transit
+    // must not slow the entire timeline. Sample at the expected time of
+    // arrival, leaving two early frames for latency variation. No sample
+    // (even on a fast response) becomes visible until the cursor reaches it.
+    sampling =
+      lookAhead &&
+      rate * Math.max(READ_INTERVAL_MS, latency) > size * PLAY_STEP_S * 1000;
+    // A pan can replace several windows before any of them arrives.
+    // Only a settled area can hold other layers while loading.
+    const buffer = !sampling && canBuffer();
+    if (sampling && shown != null && shown < at) hide();
+    if (!missing || !buffer) resume();
+    if (!buffer || missing) gateAt(null);
+    if (inFlight || timer != null) {
+      if (missing && buffer) wait();
+      return;
     }
-    if (inFlight || timer != null) return;
-    if (
-      !missing &&
-      (!lookAhead || queue.length >= size || target * 1000 > now - 1000)
-    ) {
+    if (queue.length >= size || (!missing && !lookAhead)) {
+      gateAt(null);
+      return;
+    }
+    const end = queue.at(-1)?.area.at;
+    let target =
+      end != null ? end + PLAY_STEP_S : missing ? at : at + PLAY_STEP_S;
+    if (sampling) {
+      const predicted = Math.floor(
+        (clock.now() + rate * latency) / (PLAY_STEP_S * 1000),
+      );
+      target = Math.max(
+        target,
+        (predicted - Math.floor(size / 4)) * PLAY_STEP_S,
+      );
+    }
+    if (target > at && target * 1000 > now - 1000) {
       gateAt(null);
       return;
     }
@@ -145,10 +174,8 @@ export function createActivityPlayback({
         1 + Math.floor((now - 1000 - target * 1000) / (PLAY_STEP_S * 1000)),
       ),
     );
-    if (missing) {
-      gateAt(null);
-      if (lookAhead) wait();
-    } else gateAt(target);
+    if (buffer && missing && lookAhead && target === at) wait();
+    else if (buffer && !missing) gateAt(target);
     const delay = READ_INTERVAL_MS - (now - lastRead());
     if (delay > 0) {
       timer = setTimeout(() => {
@@ -159,6 +186,9 @@ export function createActivityPlayback({
   }
 
   return {
+    get sampling() {
+      return sampling;
+    },
     matches: (next) => sameActivityArea({ ...area, at: next.at }, next),
     advance,
     stop() {

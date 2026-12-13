@@ -384,11 +384,6 @@ export function createViewport({ state, services, parts, source }) {
     // A person dragging the globe should not wait a third of a second for the
     // vehicles under the cursor to start moving again.
     refreshViewBounds();
-    if (parts.activity?.active)
-      parts.activity.refine(
-        getCameraAltitude(),
-        () => groundAtViewCentre(state._viewer) || getCameraCenterLatLon(),
-      );
     clearTimeout(state._cameraDebounceTimer);
     // Retiring above the altitude ceiling runs immediately so continuous rapid
     // zoom-out never drags local city buses into orbital space.
@@ -401,6 +396,11 @@ export function createViewport({ state, services, parts, source }) {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, CAMERA_DEBOUNCE_MS);
+    if (parts.activity?.active)
+      parts.activity.cameraMoved(
+        getCameraAltitude(),
+        () => groundAtViewCentre(state._viewer) || getCameraCenterLatLon(),
+      );
   }
 
   return {

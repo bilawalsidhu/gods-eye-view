@@ -2536,7 +2536,8 @@ export function createSmartLayersController({
     if (
       seed &&
       (!sameApproach(seed, point, view.heightM) ||
-        (view.heightM > seed.low * 0.98 &&
+        (!seed.replacement &&
+          view.heightM > seed.low * 0.98 &&
           (camera?.flying || timers.now() - lastActivityAt < 100)))
     )
       return;
@@ -2545,7 +2546,12 @@ export function createSmartLayersController({
     const controller = new AbortController();
     activityController = controller;
     if (preview) {
-      approach = { point, low: view.heightM, checkedAt: timers.now() };
+      approach = {
+        point,
+        low: view.heightM,
+        checkedAt: timers.now(),
+        replacement: seed?.replacement,
+      };
       nextApproachAt = timers.now() + 1000;
     }
     let showing = false;
@@ -2560,6 +2566,7 @@ export function createSmartLayersController({
       const answer = await mod.prepareActivity({
         ...view,
         rapid,
+        replacement: seed?.replacement,
         point,
         feeds: transitFeeds,
         signal: controller.signal,
@@ -2574,6 +2581,7 @@ export function createSmartLayersController({
       )
         return;
       showing = mod.presentActivity(answer, {
+        point,
         viewer: manager.viewer,
         signal: controller.signal,
         tier: readProfile() === 'constrained' ? 'low' : quality.tier(),
@@ -2602,7 +2610,8 @@ export function createSmartLayersController({
         now - approach.checkedAt < 120
       )
         return;
-      if (sameApproach(approach, currentFocus(), height)) {
+      const point = currentFocus();
+      if (sameApproach(approach, point, height)) {
         approach.checkedAt = now;
         if (moving && !autoActiveIds.has('transit')) {
           const target = approach;
@@ -2614,7 +2623,35 @@ export function createSmartLayersController({
         }
         return;
       }
+      // A modest shift can leave the small circle after the entry band.
+      // Allow one replacement per proven approach once the new focus holds.
+      // Never follow an extended pan, climb or a flight to another city.
+      const replace =
+        approach.shown &&
+        !approach.replacement &&
+        point &&
+        height > 0 &&
+        height < ACTIVITY_ENTER_HEIGHT_M &&
+        height <= approach.low * 1.12 &&
+        greatCircleKm(approach.point, point) <= 22 &&
+        canWarmTransit();
       cancelActivity();
+      if (replace) {
+        const seed = {
+          point,
+          low: height,
+          time: now,
+          checkedAt: now,
+          replacement: true,
+        };
+        approach = seed;
+        activityTimer = timers.setTimeout(() => {
+          if (approach !== seed) return;
+          approach = null;
+          void warmDestination(seed);
+        }, 120);
+        return;
+      }
     }
     if (moving && !preview) cancelActivity();
     if (

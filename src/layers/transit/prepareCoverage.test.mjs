@@ -1354,7 +1354,13 @@ test('painted activity claims a clean tap in screen space and respects a card or
 
 async function descent(
   t,
-  { detail, tier = 'low', profile = 'constrained', latency = 340 } = {},
+  {
+    detail,
+    tier = 'low',
+    profile = 'constrained',
+    latency = 340,
+    destination = CITY,
+  } = {},
 ) {
   const { LayerLifecycle } = await import('../../data/lifecycle.js');
   const { createSmartLayersController } =
@@ -1368,7 +1374,7 @@ async function descent(
     ctrl?.destroy();
     await manager?.destroyLayer('transit');
   });
-  const at = { ...CITY, height: 12_000_000 };
+  const at = { ...destination, height: 12_000_000 };
   const reads = [],
     snapshots = [];
   const app = setup(t, {
@@ -1380,6 +1386,8 @@ async function descent(
         return new Promise((resolve) =>
           setTimeout(() => {
             const value = answer();
+            if (destination !== CITY)
+              value.cells[0] = [destination.lat, destination.lon, 'bus', 17];
             if (area.radiusNm === 2) value.cells.pop();
             resolve(value);
           }, latency),
@@ -1843,7 +1851,17 @@ for (const [profile, tier, frameMs, latency] of [
 
 async function recordedView(
   t,
-  { rate, latency, limit = 8, malformed = false, refuse },
+  {
+    rate,
+    latency,
+    limit = 8,
+    malformed = false,
+    refuse,
+    oversized = Infinity,
+    paused = false,
+    retry = 45,
+    location = CITY,
+  },
 ) {
   const { createWorldClock } = await import('../../time/worldClock.js');
   t.mock.timers.enable({
@@ -1858,19 +1876,32 @@ async function recordedView(
   });
   const start = Date.now() - 1_800_000;
   clock.seek(start);
-  clock.play({ rate, continuous: true });
+  if (!paused) clock.play({ rate, continuous: true });
   const reads = [];
   const app = setup(t, {
-    at: CITY,
+    at: location,
     altitude: 300_000,
     source: activitySource({
       activityClock: clock,
       activityHistory: () => true,
       activityFrameLimit: limit,
-      requestActivity({ at, frames = 1 }, { signal }) {
-        reads.push({ at, frames, signal, wall: Date.now() });
+      requestActivity({ at, frames = 1, radiusNm, lat, lon }, { signal }) {
+        reads.push({
+          at,
+          frames,
+          signal,
+          wall: Date.now(),
+          radiusNm,
+          lat,
+          lon,
+        });
+        if (frames > oversized)
+          throw Object.assign(new Error('too large'), { reduceFrames: true });
         if (reads.length === refuse)
-          throw Object.assign(new Error('limited'), { retryInSec: 45 });
+          throw Object.assign(new Error('limited'), {
+            retryInSec: retry,
+            rateLimited: true,
+          });
         return new Promise((resolve) =>
           setTimeout(() => {
             const result = answer(at * 1000);
@@ -1896,12 +1927,14 @@ async function recordedView(
 }
 
 for (const [rate, latency, limit] of [
+  [1, 120, 8],
+  [10, 120, 8],
   [30, 120, 8],
   [60, 520, 8],
   [120, 120, 8],
   [120, 520, 8],
   [120, 900, 8],
-  [120, 520, 1],
+  [25, 520, 1],
 ]) {
   test(
     'sustained ' +
@@ -1932,7 +1965,10 @@ for (const [rate, latency, limit] of [
         sampled.add(stats.lastUpdate);
         if (clock.getState().buffering) held++;
       }
-      assert.ok(sampled.size >= 12, 'many different instants shown');
+      assert.ok(
+        sampled.size >= Math.min(12, 1 + Math.floor((rate * 8) / 15)),
+        'receive every sustainable interval',
+      );
       assert.ok(
         reads.every(
           (read, index) =>
@@ -1968,6 +2004,12 @@ test('a scrub or hidden tab revokes outstanding lookahead and resumes at the act
   assert.equal(app.layer.getStats().count, 0);
   clock.pause();
   await step(160);
+  assert.equal(
+    reads.length,
+    2,
+    'a seek cannot reset the interval between reads',
+  );
+  await step(340);
   assert.equal(reads.at(-1).frames, 1);
   await step(520);
   assert.equal(app.layer.getStats().lastUpdate, start + 432_000);
@@ -2030,3 +2072,348 @@ test('draining buffered frames after a refusal cannot bypass the shared retry in
   assert.equal(reads.length, 2, 'a seek still respects the refusal');
   clock.pause();
 });
+
+for (const rate of [300, 600, 1800, 3600, 7200, 18000, 36000]) {
+  test(
+    'a ' +
+      rate +
+      'x cursor never waits for slow transit or requests the future',
+    async (t) => {
+      const { app, clock, reads, step, start } = await recordedView(t, {
+        rate,
+        latency: 120,
+      });
+      let displayed = 0;
+      for (let i = 1; i <= 310; i++) {
+        await step();
+        assert.equal(clock.getState().buffering, false);
+        assert.equal(clock.now() - start, 16 * i * rate);
+        const { count, lastUpdate } = app.layer.getStats();
+        if (count) {
+          displayed++;
+          assert.ok(lastUpdate <= clock.now());
+          assert.ok(clock.now() - lastUpdate <= 15_000);
+        }
+      }
+      // At the fastest rates the entire local history can pass before
+      // one response arrives. Returning to a paused instant must still work.
+      if (rate <= 3600) assert.ok(displayed > 0);
+      assert.ok(
+        reads.every(
+          (read, i) =>
+            (read.at + (read.frames - 1) * 15) * 1000 <= read.wall &&
+            (!i || read.wall - reads[i - 1].wall >= 500),
+        ),
+      );
+      clock.pause();
+      clock.seek(start + 113_000);
+      await step(500);
+      await step(120);
+      assert.equal(app.layer.getStats().lastUpdate, start + 113_000);
+    },
+  );
+}
+
+for (const [latency, limit] of [
+  [2700, 8],
+  [520, 1],
+]) {
+  test(
+    '120x samples usable instants when the source cannot sustain every frame (' +
+      latency +
+      ' ms)',
+    async (t) => {
+      const { app, clock, step, start, reads } = await recordedView(t, {
+        rate: 120,
+        latency,
+        limit,
+      });
+      const samples = new Set();
+      let waits = 0;
+      for (let i = 0; i < 625; i++) {
+        await step();
+        if (clock.getState().buffering) waits++;
+        const stats = app.layer.getStats();
+        if (stats.count) {
+          assert.ok(stats.lastUpdate <= clock.now());
+          assert.ok(clock.now() - stats.lastUpdate <= 15_000);
+          samples.add(stats.lastUpdate);
+        }
+      }
+      assert.ok(samples.size >= 6, 'skip to the expected arrival time');
+      assert.ok(waits <= 94, 'at most one initial 1.5 s wait');
+      assert.ok(clock.now() - start >= 120 * 8_480);
+      assert.ok(reads.length <= 21);
+      clock.pause();
+    },
+  );
+}
+
+for (const untilChange of [16, 128]) {
+  test(
+    'returning to real time replaces fast lookahead after ' +
+      untilChange +
+      ' ms without waiting for its future instant',
+    async (t) => {
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 3600,
+        latency: 120,
+      });
+      await step(untilChange);
+      clock.setRate(1);
+      const changedAt = clock.now();
+      for (let i = 0; i < 65; i++) await step();
+      const { count, lastUpdate } = app.layer.getStats();
+      assert.equal(count, 25);
+      assert.ok(lastUpdate <= clock.now());
+      assert.ok(clock.now() - lastUpdate <= 15_000);
+      assert.ok(clock.now() > changedAt);
+      assert.ok(!clock.getState().buffering);
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      clock.pause();
+    },
+  );
+}
+
+test('speeding past the capacity of a pending window releases its time hold immediately', async (t) => {
+  const { app, clock, step } = await recordedView(t, {
+    rate: 60,
+    latency: 520,
+  });
+  await step(16);
+  assert.equal(clock.getState().buffering, true);
+  clock.setRate(600);
+  const then = clock.now();
+  await step(160);
+  assert.equal(clock.getState().buffering, false);
+  assert.equal(clock.now() - then, 600 * 160);
+  assert.equal(app.layer.getStats().count, 0);
+  clock.pause();
+});
+
+test('a size refusal halves subsequent batches without overlapping or bypassing pacing', async (t) => {
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 130,
+    oversized: 4,
+  });
+  await step(1);
+  await step(499);
+  await step(130);
+  assert.deepEqual(
+    reads.map((r) => r.frames),
+    [8, 4],
+  );
+  assert.equal(app.layer.getStats().count, 25);
+  for (let i = 0; i < 128; i++) await step();
+  assert.ok(
+    reads
+      .slice(1)
+      .every((read, i) => read.frames <= 4 && read.wall - reads[i].wall >= 500),
+  );
+  assert.equal(clock.getState().buffering, false);
+  clock.pause();
+});
+
+test('rapid paused seeks coalesce behind a shared read budget and converge on the last exact second', async (t) => {
+  const { app, clock, reads, step, start } = await recordedView(t, {
+    paused: true,
+    latency: 30,
+  });
+  await step(30);
+  for (let i = 1; i <= 31; i++) {
+    clock.seek(start + i * 5000);
+    await step(160);
+    await step(40);
+  }
+  await step(500);
+  await step(30);
+  assert.ok(reads.length <= 14);
+  assert.ok(
+    reads.every((read, i) => !i || read.wall - reads[i - 1].wall >= 500),
+  );
+  assert.equal(app.layer.getStats().lastUpdate, start + 31 * 5000);
+});
+
+test('a paused rate limit retries the current cursor once after the stated second', async (t) => {
+  const { app, clock, reads, step, start } = await recordedView(t, {
+    paused: true,
+    latency: 30,
+    refuse: 1,
+    retry: 1,
+  });
+  await step(15);
+  clock.seek(start + 321_000);
+  await step(984);
+  assert.equal(reads.length, 1);
+  await step(1);
+  assert.equal(reads.length, 2);
+  await step(30);
+  assert.equal(app.layer.getStats().lastUpdate, start + 321_000);
+  await step(2000);
+  assert.equal(reads.length, 2);
+});
+
+for (const [profile, tier, frame, latency] of [
+  ['constrained', 'low', 33, 900],
+  ['constrained', 'balanced', 17, 360],
+  ['constrained', 'low', 33, 450],
+  ['desktop', 'balanced', 17, 120],
+  ['desktop', 'balanced', 25, 300],
+  ['desktop', 'high', 17, 120],
+]) {
+  test(
+    'a destination far from the feed centre refines to its own neighbourhood on ' +
+      profile +
+      ' ' +
+      tier +
+      ' at ' +
+      latency +
+      ' ms',
+    async (t) => {
+      const destination = { ...CITY, lat: 42.86 };
+      const { at, app, camera, events, advance, reads } = await descent(t, {
+        profile,
+        tier,
+        latency,
+        destination,
+      });
+      await advance(250);
+      camera.flying = true;
+      events.get('moveStart')();
+      for (let i = 1; i <= Math.ceil(8000 / frame); i++) {
+        at.height =
+          12_000_000 * (1 / 60_000) ** Math.min(1, (i * frame) / 8000);
+        events.get('changed')();
+        await advance(frame);
+      }
+      assert.deepEqual(
+        reads.map((r) => r.area.radiusNm),
+        [120, 12, 2],
+      );
+      assert.ok(
+        Math.abs(reads[0].area.lat - CITY.lat) < 0.005,
+        'wide circle starts at feed',
+      );
+      assert.equal(reads.at(-1).area.lat, destination.lat);
+      assert.ok(app.layer.presentingActivity());
+      assert.ok(app.calls.active);
+    },
+  );
+}
+
+test('a cancelled admission mid-descent cannot retire an already adopted small area', async (t) => {
+  const { at, app, camera, events, advance, reads } = await descent(t, {
+    latency: 900,
+  });
+  await advance(300);
+  async function move(start, end, ms) {
+    camera.flying = true;
+    events.get('moveStart')();
+    for (let i = 1; i <= Math.ceil(ms / 33); i++) {
+      at.height = start * (end / start) ** Math.min(1, (i * 33) / ms);
+      events.get('changed')();
+      if (app.state()._enabled) app.parts().viewport.onCameraChanged();
+      await advance(33);
+    }
+    camera.flying = false;
+    events.get('moveEnd')();
+  }
+  await move(12_000_000, 300_000, 2000);
+  for (let i = 0; i < 13; i++) await advance(100);
+  assert.ok(app.calls.active);
+  const painter = app.calls.painter;
+  await move(300_000, 200, 2200);
+  assert.equal(app.calls.painter, painter);
+  assert.ok(app.calls.active);
+  assert.deepEqual(
+    reads.map((r) => r.area.radiusNm),
+    [12, 120, 2],
+  );
+  assert.equal(reads.at(-1).area.radiusNm, 2);
+  assert.ok(
+    reads.find((r) => r.area.radiusNm === 120)?.signal.aborted,
+    'wider request revoked when the dive resumes',
+  );
+});
+
+test('a covered change of destination below the entry band can replace the count just once', async (t) => {
+  const { at, app, camera, events, advance, reads, snapshots } = await descent(
+    t,
+    { latency: 120 },
+  );
+  await advance(300);
+  camera.flying = true;
+  events.get('moveStart')();
+  for (let i = 1; i <= 120; i++) {
+    at.height = 12_000_000 * (25_000 / 12_000_000) ** (i / 120);
+    events.get('changed')();
+    await advance(33);
+  }
+  assert.ok(app.layer.presentingActivity());
+  await advance(150);
+  const earlier = reads.length;
+  at.lat += 0.09;
+  events.get('changed')();
+  assert.ok(!app.layer.presentingActivity());
+  await advance(130);
+  await advance(130);
+  assert.equal(reads.length, earlier + 1);
+  assert.ok(app.layer.presentingActivity());
+  assert.equal(reads.at(-1).area.lat, at.lat);
+  assert.equal(reads.at(-1).area.radiusNm, 12);
+  at.lat += 0.09;
+  events.get('changed')();
+  await advance(500);
+  assert.ok(!app.layer.presentingActivity());
+  assert.equal(
+    reads.length,
+    earlier + 1,
+    'an extended pan does not chase new areas',
+  );
+  assert.equal(snapshots.length, 0);
+});
+
+for (const paused of [true, false]) {
+  test(
+    'recorded ' +
+      (paused ? 'paused' : 'playing') +
+      ' camera work keeps up with a moving viewport without a request per event',
+    async (t) => {
+      const location = { ...CITY, height: 300_000 };
+      const { app, clock, reads, step } = await recordedView(t, {
+        rate: 120,
+        latency: 240,
+        location,
+        paused,
+      });
+      await step(240);
+      assert.equal(reads[0].radiusNm, 120);
+      const beforeMove = clock.now();
+      for (let i = 1; i <= 160; i++) {
+        location.height = 300_000 * (3000 / 300_000) ** (i / 160);
+        location.lat = CITY.lat + (0.2 * i) / 160;
+        app.parts().viewport.onCameraChanged();
+        await step(33);
+      }
+      if (!paused)
+        assert.ok(
+          clock.now() - beforeMove >= 120 * 5000,
+          'moving between recorded areas must not repeatedly hold the timeline',
+        );
+      assert.ok(
+        reads.some((r) => r.radiusNm === 2),
+        'the local read starts during descent',
+      );
+      for (let i = 0; i < 45; i++) await step(33);
+      const last = reads.at(-1);
+      assert.equal(last.radiusNm, 2);
+      assert.ok(Math.abs(last.lat - location.lat) < 0.007);
+      assert.ok(reads.length <= 15);
+      assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+      assert.ok(app.layer.getStats().count);
+      assert.ok(app.layer.getStats().lastUpdate <= clock.now());
+      clock.pause();
+    },
+  );
+}

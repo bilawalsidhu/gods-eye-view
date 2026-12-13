@@ -4,12 +4,14 @@ import { transitCategoryOfMode } from './categories.js';
 import {
   createActivityPlayback,
   PLAY_STEP_S,
+  READ_INTERVAL_MS,
   validActivitySequence,
 } from './activityPlayback.js';
 import { createActivityMarkers } from './activityMarkers.js';
 import {
   ACTIVITY_ENTER_HEIGHT_M,
   ACTIVITY_EXIT_HEIGHT_M,
+  containsActivityArea,
   sameActivityArea,
   transitActivityArea,
 } from '../../data/transitActivity.js';
@@ -40,10 +42,12 @@ export function createActivity({ state, source, services, parts }) {
   let pending = null;
   let cached = null;
   let displayed = null;
+  let displayFocus;
   let failed = null;
   let markers = null;
   let approach = null;
   let lastRefinement = Infinity;
+  let motionCheck = -Infinity;
   let descent;
   let handoffUntil = null;
   let opacity = 1;
@@ -51,6 +55,11 @@ export function createActivity({ state, source, services, parts }) {
   let available = false;
   let tier;
   let lastRead = -Infinity;
+  let frameLimit = source.activityFrameLimit || 1;
+  let retryTimer;
+  let recovering = false;
+  let playRate;
+  let lastLatency;
   let lastJump;
   let playback;
   let playing = false;
@@ -128,7 +137,6 @@ export function createActivity({ state, source, services, parts }) {
     const controller = new AbortController();
     const request = { area, controller, started: now() };
     pending = request;
-    if (area.at !== undefined) lastRead = now();
     if (signal) {
       const abort = () => {
         if (pending === request) cancel();
@@ -138,6 +146,26 @@ export function createActivity({ state, source, services, parts }) {
     }
     request.promise = (async () => {
       try {
+        if (area.at !== undefined) {
+          // Pausing, seeking and changing the viewport share playback's
+          // read budget. An obsolete timer is cancelled with its request.
+          const delay = lastRead + READ_INTERVAL_MS - now();
+          if (delay > 0) {
+            await new Promise((resolve) => {
+              const finish = () => {
+                clearTimeout(timer);
+                controller.signal.removeEventListener('abort', finish);
+                resolve();
+              };
+              const timer = setTimeout(finish, delay);
+              controller.signal.addEventListener('abort', finish, {
+                once: true,
+              });
+            });
+            if (controller.signal.aborted || pending !== request) return null;
+          }
+          lastRead = request.started = now();
+        }
         const result = await source.requestActivity(area, {
           signal: controller.signal,
         });
@@ -145,25 +173,47 @@ export function createActivity({ state, source, services, parts }) {
         if (!validActivitySequence(result, area, now()))
           throw new Error('Invalid transit activity');
         const received = now();
+        lastLatency = Math.max(0, received - request.started);
         cached = {
           ...result,
           area,
           received,
-          latency: received - request.started,
+          latency: lastLatency,
         };
         failed = null;
+        clearTimeout(retryTimer);
+        recovering = false;
         return cached;
       } catch (error) {
         if (pending === request && !controller.signal.aborted) {
-          const delay = Math.max(
-            LIVE_REFRESH_MS,
-            (error?.retryInSec || 0) * 1000,
-          );
+          if (error?.reduceFrames && area.frames > 1) {
+            frameLimit = Math.floor(area.frames / 2);
+            return null;
+          }
+          const retry = error?.retryInSec;
+          const delay =
+            Number.isFinite(retry) && retry > 0
+              ? retry * 1000
+              : LIVE_REFRESH_MS;
           failed = {
             area,
             until: now() + delay,
-            limited: error?.retryInSec > 0,
+            limited: retry > 0,
           };
+          // A paused cursor has no future clock tick to retry it. Allow
+          // one recovery at the specified time, never a parked retry loop.
+          if (
+            error?.rateLimited &&
+            area.at !== undefined &&
+            !recovering &&
+            delay <= 60_000
+          ) {
+            recovering = true;
+            retryTimer = setTimeout(() => {
+              if (state._enabled && instant() != null && timeTimer == null)
+                tick();
+            }, delay);
+          }
         }
         return null;
       } finally {
@@ -218,7 +268,7 @@ export function createActivity({ state, source, services, parts }) {
     state._panel?.invalidate();
   }
 
-  function publish(answer, preview) {
+  function publish(answer, preview, focus = answer?.area) {
     if (!answer || answer === displayed) return;
     if (answer.area.at !== undefined) {
       const at = instant();
@@ -268,6 +318,7 @@ export function createActivity({ state, source, services, parts }) {
       approach.offClick = parts.selection.watchActivityClick(approach.viewer);
     }
     displayed = answer;
+    displayFocus = { lat: focus.lat, lon: focus.lon };
     lastRefinement = answer.area.radiusNm;
     restyle();
     if (answer.area.at === undefined) {
@@ -286,6 +337,18 @@ export function createActivity({ state, source, services, parts }) {
     // Estimate the altitude on arrival from the last actual request cost.
     // A level pan or a reversal gets no lead.
     const time = now();
+    // A covered stop can start a wider refresh, then resume the dive
+    // before it returns. Keep the small answer and make room for detail.
+    if (
+      (heightM < ACTIVITY_ENTER_HEIGHT_M || heightM < descent?.height * 0.98) &&
+      displayed &&
+      pending &&
+      pending.area.at === undefined &&
+      pending.area.radiusNm > displayed.area.radiusNm
+    ) {
+      revision++;
+      cancel();
+    }
     const prior = descent;
     if (!prior || time - prior.time >= 100 || heightM > prior.height)
       descent = { height: heightM, time };
@@ -323,10 +386,14 @@ export function createActivity({ state, source, services, parts }) {
       !transitActivityArea(point, heightM, {
         feeds: parts.viewport.pollableFeeds(),
       }) ||
-      !sameActivityArea(displayed.area, {
-        ...point,
-        radiusNm: displayed.area.radiusNm,
-      })
+      !containsActivityArea(displayed.area, point, radiusNm) ||
+      !sameActivityArea(
+        { ...displayed.area, ...displayFocus },
+        {
+          ...point,
+          radiusNm: displayed.area.radiusNm,
+        },
+      )
     )
       return;
     const previous = displayed;
@@ -355,6 +422,7 @@ export function createActivity({ state, source, services, parts }) {
     stopPlayback();
     revision++;
     active = false;
+    motionCheck = -Infinity;
     descent = null;
     cancel();
     hide();
@@ -440,7 +508,9 @@ export function createActivity({ state, source, services, parts }) {
           read,
           publish,
           hide,
-          frameLimit: source.activityFrameLimit,
+          frameLimit: () => frameLimit,
+          canBuffer: () => state._cameraDebounceTimer == null,
+          initialLatency: lastLatency,
           current: () => displayed,
           lastRead: () => lastRead,
           retryAt: () => retryAt(area),
@@ -470,10 +540,10 @@ export function createActivity({ state, source, services, parts }) {
       sameActivityArea(cached.area, area) &&
       (recorded || now() - cached.received < EXPIRE_MS)
     )
-      publish(cached);
+      publish(cached, null, center);
     void read(area).then((answer) => {
       if (current !== revision || !state._enabled || !active) return;
-      if (answer) publish(answer);
+      if (answer) publish(answer, null, center);
       else {
         hide();
         state._panel?.invalidate();
@@ -495,7 +565,15 @@ export function createActivity({ state, source, services, parts }) {
     const wasPlaying = playing;
     playing = !!clock.isPlaying?.();
     cursor = next;
-    if (next === previous && !jump && wasPlaying === playing) return;
+    const previousRate = playRate;
+    playRate = clock.getRate?.();
+    if (
+      next === previous &&
+      !jump &&
+      wasPlaying === playing &&
+      playRate === previousRate
+    )
+      return;
     if (
       !jump &&
       playing &&
@@ -504,6 +582,9 @@ export function createActivity({ state, source, services, parts }) {
       (next >= previous || !wasPlaying)
     ) {
       if (timeTimer == null) {
+        // A window predicted for fast playback can be minutes ahead at
+        // the new speed. Start from the cursor on the same read budget.
+        if (playback?.sampling && playRate < previousRate) stopPlayback();
         if (playback) playback.advance();
         else tick();
       }
@@ -513,7 +594,6 @@ export function createActivity({ state, source, services, parts }) {
     timeTimer = null;
     clear();
     cached = null;
-    if (jump) lastRead = -Infinity;
     if (next == null || previous == null) {
       if (!failed?.limited) failed = null;
       // Revoke live ownership synchronously even in a background tab.
@@ -541,6 +621,10 @@ export function createActivity({ state, source, services, parts }) {
     clearTimeout(timeTimer);
     timeTimer = null;
     lastRead = -Infinity;
+    frameLimit = source.activityFrameLimit || 1;
+    lastLatency = undefined;
+    clearTimeout(retryTimer);
+    recovering = false;
     clear();
     cached = failed = null;
     markers?.dispose();
@@ -562,6 +646,7 @@ export function createActivity({ state, source, services, parts }) {
       lastJump = clock.getState?.().jumps;
       cursor = instant();
       playing = !!clock.isPlaying?.();
+      playRate = clock.getRate?.();
       unsubscribe = clock.subscribe(onTime);
     },
     disable,
@@ -579,6 +664,17 @@ export function createActivity({ state, source, services, parts }) {
     },
     sync,
     refine,
+    cameraMoved(heightM, readPoint) {
+      if (!active) return;
+      if (!clock || clock.isLive()) return refine(heightM, readPoint);
+      // Reconcile recorded coverage while the camera is moving. A new
+      // area cancels the old queue and releases its time gate. The regular
+      // settled check still gets the last position of every gesture.
+      const wall = now();
+      if (wall < motionCheck + READ_INTERVAL_MS || timeTimer != null) return;
+      motionCheck = wall;
+      parts.viewport.runProximityCheck();
+    },
     restyle,
     get active() {
       return active;
@@ -595,15 +691,22 @@ export function createActivity({ state, source, services, parts }) {
       if (state._enabled && (value || promote))
         parts.viewport.runProximityCheck();
     },
-    prepare({ point, heightM, feeds, bounds, signal, rapid }) {
+    prepare({ point, heightM, feeds, bounds, signal, rapid, replacement }) {
       if (
         state._destroyed ||
         state._enabled ||
         signal?.aborted ||
         instant() !== undefined ||
-        heightM < ACTIVITY_ENTER_HEIGHT_M
+        (!replacement && heightM < ACTIVITY_ENTER_HEIGHT_M)
       )
         return;
+      if (replacement) {
+        const local = transitActivityArea(point, Math.min(30_000, heightM), {
+          feeds,
+        });
+        if (local) return read(local, signal);
+        return;
+      }
       // A steep approach only needs the near city when the centre itself
       // is covered. Keep the broad answer for off-centre coverage.
       const area =
@@ -616,7 +719,7 @@ export function createActivity({ state, source, services, parts }) {
     },
     // Never initialize the fleet, clock, timers for polling, or models
     // just to draw one already authorized and attributed area.
-    present(answer, { viewer, signal, tier }) {
+    present(answer, { viewer, signal, tier, point }) {
       if (
         !viewer ||
         state._destroyed ||
@@ -630,11 +733,21 @@ export function createActivity({ state, source, services, parts }) {
         now() - answer.received >= LIVE_REFRESH_MS
       )
         return false;
-      publish(answer, { viewer, signal, tier });
+      publish(answer, { viewer, signal, tier }, point);
       return Boolean(approach);
     },
     async update({ signal } = {}) {
       if (active) parts.viewport.runProximityCheck();
+      // An attributed local answer is already a usable first load. A
+      // background expansion must not keep admission cancellable until
+      // the next gesture, which would destroy the adopted summary.
+      if (
+        displayed?.cells.length &&
+        displayed.area.at === undefined &&
+        pending &&
+        pending.area.radiusNm > displayed.area.radiusNm
+      )
+        return;
       await pending?.promise;
       // If a response included a new feed, let the existing metadata read
       // finish before the manager decides whether the first load succeeded.

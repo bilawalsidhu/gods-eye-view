@@ -77,6 +77,15 @@ export function transitActivityArea(
   return { lat: anchor.lat, lon: anchor.lon, radiusNm };
 }
 
+/** Refinement must lie inside the measured area, even when a wide
+ * query was anchored on the feed instead of the camera focus. */
+export function containsActivityArea(outer, center, radiusNm) {
+  return (
+    outer.radiusNm >= radiusNm &&
+    greatCircleKm(outer, center) <= (outer.radiusNm - radiusNm) * NM_KM
+  );
+}
+
 /** A small pan or an inward zoom can reuse the same circle and timestamp. */
 export function sameActivityArea(previous, next) {
   return (
