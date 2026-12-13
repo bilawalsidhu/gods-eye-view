@@ -899,8 +899,17 @@ export function createActivity({ state, source, services, parts }) {
       !jump &&
       wasPlaying === playing &&
       (!playing || playRate === previousRate)
-    )
+    ) {
+      // A wait can release at the boundary with the next page still
+      // missing. The cursor then moves inside the same 15-second step.
+      if (
+        playing &&
+        displayed?.area.at < next &&
+        clock.now() - displayed.atMs > PLAY_STEP_S * 1000
+      )
+        hide();
       return;
+    }
     if (!jump && wasPlaying && !playing && next != null && previous != null) {
       // A speed change can pause and resume in the same task. Let it
       // retain the queued window. Only a lasting pause needs an exact

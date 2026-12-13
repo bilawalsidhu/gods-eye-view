@@ -175,9 +175,12 @@ export function createActivityPlayback({
     // Let the first sustainable read keep that frame up to its boundary.
     // A camera move can finish a wait for a contiguous page already
     // in flight, but cannot start another one.
+    // A prediction made during motion may skip the next step. Settling
+    // cannot fill that gap by waiting for a later sample.
     const buffer =
       !sampling &&
-      (canBuffer(fromPause) || (gate !== null && inFlight?.at === gate));
+      (canBuffer(fromPause) || (gate !== null && inFlight?.at === gate)) &&
+      !skipsInterval(at);
     if (!buffer && shown != null && shown < at) hide();
     if (!missing || !buffer) resume();
     if (!buffer || missing) gateAt(null);

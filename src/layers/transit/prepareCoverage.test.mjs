@@ -2973,6 +2973,61 @@ test('a scrub or hidden tab revokes outstanding lookahead and resumes at the act
   assert.equal(app.layer.getStats().count, 0);
 });
 
+test('settling after a delayed frame never holds the clock for a page that skips the missing step', async (t) => {
+  const location = { ...CITY, height: 33_500 };
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 440,
+    location,
+  });
+  for (let elapsed = 20; elapsed <= 3600; elapsed += 20) {
+    if (elapsed >= 800 && elapsed <= 1500) {
+      location.height = 21_500;
+      app.parts().viewport.onCameraChanged();
+    }
+    // The free-running camera predicts past the last covered interval.
+    if (elapsed === 1500) await step(250);
+    await step(20);
+    const { count, lastUpdate } = app.layer.getStats();
+    if (count)
+      assert.ok(
+        lastUpdate <= clock.now() && clock.now() - lastUpdate <= 15_000,
+      );
+    if (reads.at(-1).at * 1000 > clock.now())
+      assert.equal(clock.getState().buffering, false);
+  }
+  assert.equal(reads.at(-1).radiusNm, 12);
+  assert.equal(app.layer.getStats().count, 25);
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});
+
+test('an expired count disappears as soon as playback resumes after a slow size refusal', async (t) => {
+  let request = 0;
+  const { app, clock, reads, step } = await recordedView(t, {
+    rate: 120,
+    latency: 120,
+    maxFrames: () => (++request === 2 ? 1 : 8),
+    refusalLatency: 3100,
+  });
+  let heldAtBoundary = false;
+  let cleared = false;
+  for (let elapsed = 20; elapsed <= 4800; elapsed += 20) {
+    await step(20);
+    const { count, lastUpdate } = app.layer.getStats();
+    if (count) {
+      const age = clock.now() - lastUpdate;
+      if (age === 15_000 && clock.getState().buffering) heldAtBoundary = true;
+      assert.ok(age >= 0 && age <= 15_000, 'sample age ' + age);
+    } else if (heldAtBoundary && !clock.getState().buffering) cleared = true;
+  }
+  assert.ok(heldAtBoundary, 'the eligible count stays through a bounded wait');
+  assert.ok(cleared, 'the clock moves on while the next page is missing');
+  assert.equal(app.layer.getStats().count, 25, 'smaller pages recover');
+  assert.ok(reads.every((r, i) => !i || r.wall - reads[i - 1].wall >= 500));
+  clock.pause();
+});
+
 test('a mismatched trailing sample fails the whole sequence and releases the clock', async (t) => {
   const { app, clock, reads, step } = await recordedView(t, {
     rate: 120,
