@@ -50,7 +50,9 @@ export function parseLuxembourgKml(kml) {
     new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`, 'i').exec(body)?.[1] ??
     '';
   let match;
-  while ((match = blockRe.exec(String(kml || ''))) !== null) {
+  // The list keeps retired cameras as commented-out placemarks.
+  const live = String(kml || '').replace(/<!--[\s\S]*?-->/g, '');
+  while ((match = blockRe.exec(live)) !== null) {
     rows.push({
       id: match[1],
       name: tag(match[2], 'name'),

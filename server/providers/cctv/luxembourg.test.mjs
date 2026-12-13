@@ -228,6 +228,20 @@ test('only camera placemarks are read, with their own name and point', () => {
   assert.deepEqual(parseLuxembourgKml('<html>not kml</html>'), []);
 });
 
+test('a placemark the list has commented out is not a camera', () => {
+  // The live list keeps retired cameras 57 and 58 as <!--<Placemark …>-->.
+  const rows = parseLuxembourgKml(
+    kml(placemark({ id: '56' })).replace(
+      '<Folder>',
+      `<Folder><!--${placemark({ id: '57' })}-->`,
+    ),
+  );
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['56'],
+  );
+});
+
 test('the label decodes entities and falls back to the camera id', () => {
   const label = (name) =>
     luxembourgCameraToSource({ id: '12', name, coordinates: '6.1,49.6,0' })
