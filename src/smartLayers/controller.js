@@ -6,7 +6,10 @@ import {
 import { layerOfferable } from '../data/layerOfferable.js';
 import { groundAtViewCentre } from '../render/viewCentre.js';
 import { findDraw } from '../render/rendererOf.js';
-import { ACTIVITY_ENTER_HEIGHT_M } from '../data/transitActivity.js';
+import {
+  ACTIVITY_ENTER_HEIGHT_M,
+  convergesOnActivity,
+} from '../data/transitActivity.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { covers, lookAtPoint } from './coverage.js';
 import { createLayerQuality, layerLimits } from './adaptive.js';
@@ -2552,8 +2555,10 @@ export function createSmartLayersController({
       point &&
       heightM > 0 &&
       heightM <= target.low * 1.12 &&
-      greatCircleKm(target.point, point) <=
-        Math.min(22, Math.max(0.7, heightM / 3000))
+      (greatCircleKm(target.point, point) <=
+        Math.min(22, Math.max(0.7, heightM / 3000)) ||
+        (heightM < target.startHeight * 0.9 &&
+          convergesOnActivity(target.area, target.point, point)))
     );
   }
 
@@ -2581,6 +2586,7 @@ export function createSmartLayersController({
     if (preview) {
       approach = {
         point,
+        startHeight: view.heightM,
         low: view.heightM,
         checkedAt: timers.now(),
         replacement: seed?.replacement,
@@ -2596,10 +2602,14 @@ export function createSmartLayersController({
         elapsed >= 60 &&
         elapsed <= 500 &&
         view.heightM < seed.low * Math.exp((-1.6 * elapsed) / 1000);
+      const target = approach;
       const answer = await mod.prepareActivity({
         ...view,
         rapid,
         replacement: seed?.replacement,
+        onArea(area) {
+          if (target) target.area = area;
+        },
         point,
         feeds: transitFeeds,
         signal: controller.signal,
@@ -2651,7 +2661,10 @@ export function createSmartLayersController({
           mod.refineActivity?.(height, currentFocus, (point) => {
             // The geographic tolerance follows the most recent measured
             // circle. A failed read cannot move it along with a pan.
-            if (approach === target) target.point = point;
+            if (approach === target) {
+              target.point = point;
+              target.area = point;
+            }
           });
         }
         return;

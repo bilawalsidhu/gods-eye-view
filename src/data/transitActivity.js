@@ -91,6 +91,22 @@ export function containsActivityArea(outer, center, radiusNm) {
   );
 }
 
+/**
+ * On an oblique descent the centre ray can travel tens of kilometres
+ * toward the hub used by a regional query. Accept that displacement
+ * only inside the original circle and only when at least four fifths
+ * of the travel closes the distance to the hub. A sideways pan or a
+ * local request must still pass the normal, tighter test.
+ */
+export function convergesOnActivity(area, start, point) {
+  if (!area || area.radiusNm < 30) return false;
+  const distance = greatCircleKm(start, area);
+  return (
+    distance <= Math.min(80, area.radiusNm * NM_KM) &&
+    distance - greatCircleKm(point, area) >= greatCircleKm(start, point) * 0.8
+  );
+}
+
 /** A small pan or an inward zoom can reuse the same circle and timestamp. */
 export function sameActivityArea(previous, next) {
   return (

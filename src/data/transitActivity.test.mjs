@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activityLevel,
+  convergesOnActivity,
   groupTransitActivity,
   sameActivityArea,
   transitActivityArea,
@@ -27,6 +28,19 @@ test('wide activity admits a city at the edge of a view, including across the da
   assert.equal(transitActivityArea(point, 5_000_000, { feeds, bounds }), null);
   assert.equal(transitActivityArea(null, 50_000), null);
   assert.ok(transitActivityArea(boston, 5_000, { recorded: true }));
+});
+
+test('only motion toward the measured regional centre can exceed the normal drift allowance', () => {
+  const area = { lat: 0, lon: 179.9, radiusNm: 120 };
+  const start = { lat: 0, lon: -179.6 };
+  const near = { lat: 0, lon: -179.99 };
+  assert.ok(convergesOnActivity(area, start, near));
+  assert.ok(!convergesOnActivity(area, near, start));
+  assert.ok(!convergesOnActivity(area, start, { ...near, lat: 0.4 }));
+  assert.ok(!convergesOnActivity(area, start, { ...near, lon: 179.6 }));
+  assert.ok(!convergesOnActivity({ ...area, radiusNm: 12 }, start, near));
+  assert.ok(!convergesOnActivity(area, { ...start, lon: -178 }, near));
+  assert.ok(!convergesOnActivity(area, start, null));
 });
 
 test('the reader reuses nearby circles only at the same time and at a comparable scale', () => {

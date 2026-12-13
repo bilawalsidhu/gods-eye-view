@@ -15,6 +15,7 @@ import {
   ACTIVITY_ENTER_HEIGHT_M,
   ACTIVITY_EXIT_HEIGHT_M,
   containsActivityArea,
+  convergesOnActivity,
   sameActivityArea,
   transitActivityArea,
 } from '../../data/transitActivity.js';
@@ -486,13 +487,14 @@ export function createActivity({ state, source, services, parts }) {
         feeds: parts.viewport.pollableFeeds(),
       }) ||
       !containsActivityArea(displayed.area, point, radiusNm) ||
-      !sameActivityArea(
+      (!sameActivityArea(
         { ...displayed.area, ...displayFocus },
         {
           ...point,
           radiusNm: displayed.area.radiusNm,
         },
-      )
+      ) &&
+        !convergesOnActivity(displayed.area, displayFocus, point))
     )
       return;
     const previous = displayed;
@@ -988,7 +990,16 @@ export function createActivity({ state, source, services, parts }) {
       if (state._enabled && (value || promote))
         parts.viewport.runProximityCheck();
     },
-    prepare({ point, heightM, feeds, bounds, signal, rapid, replacement }) {
+    prepare({
+      point,
+      heightM,
+      feeds,
+      bounds,
+      signal,
+      rapid,
+      replacement,
+      onArea,
+    }) {
       if (
         state._destroyed ||
         state._enabled ||
@@ -1009,7 +1020,10 @@ export function createActivity({ state, source, services, parts }) {
       const area =
         (rapid && transitActivityArea(point, 30_000, { feeds })) ||
         transitActivityArea(point, heightM, { feeds, bounds });
-      if (area) return read(area, signal);
+      if (area) {
+        onArea?.(area);
+        return read(area, signal);
+      }
     },
     presenting() {
       return Boolean(approach);

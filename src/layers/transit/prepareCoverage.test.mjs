@@ -3487,3 +3487,61 @@ for (const paused of [true, false]) {
     },
   );
 }
+
+for (const latency of [140, 900]) {
+  test(
+    'an oblique approach converging on a measured city keeps the same presentation at ' +
+      latency +
+      ' ms',
+    async (t) => {
+      const { at, app, camera, events, advance, reads, snapshots } =
+        await descent(t, { latency });
+      await advance(2400);
+      camera.flying = true;
+      events.get('moveStart')();
+      // A tilt moves the centre ray by tens of kilometres at high altitude
+      // even though the camera is descending towards the same city.
+      const path = [
+        [3_000_000, 68, 10],
+        [1_860_000, 48, 12],
+        [1_300_000, 30, 8],
+        [1_025_000, 21, 5],
+        [390_000, 5, 21],
+        [250_000, 2.4, 9],
+        [65_000, 0.4, 28],
+        [12_000, 0.1, 38],
+        [2_000, 0, 50],
+      ];
+      let painter;
+      for (const [height, offsetKm, frames] of path) {
+        const start = at.height,
+          lat = at.lat;
+        for (let i = 1; i <= frames; i++) {
+          at.height = start * (height / start) ** (i / frames);
+          at.lat = lat + (CITY.lat + offsetKm / 111.2 - lat) * (i / frames);
+          events.get('changed')();
+          await advance(33);
+          if (app.calls.active) painter ??= app.calls.painter;
+          if (painter)
+            assert.equal(
+              app.calls.painter,
+              painter,
+              'lost the group at ' + at.height,
+            );
+        }
+      }
+      assert.ok(painter && app.layer.presentingActivity());
+      assert.deepEqual(
+        reads.map((r) => r.area.radiusNm),
+        [120, 12, 2],
+      );
+      assert.ok(reads.every((r) => !r.signal.aborted));
+      assert.deepEqual(snapshots, []);
+      // Leaving the local circle is still a diversion.
+      at.lon += 0.4;
+      await advance(180);
+      events.get('changed')();
+      assert.equal(app.layer.presentingActivity(), false);
+    },
+  );
+}
