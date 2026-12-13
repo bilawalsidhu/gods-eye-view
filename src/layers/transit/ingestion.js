@@ -515,6 +515,21 @@ export function createIngestion({ state, services, parts, source }) {
     }
     sweepAgedVehicles(now);
 
+    // Give a source with its own motion data only this poll's survivors.
+    // A repeat or rejected jump keeps the last accepted record. Reading the
+    // map also deduplicates ids without retaining the incoming snapshot.
+    if (typeof source.onVehiclesApplied === 'function') {
+      const admitted = [];
+      for (const entry of state._vehicles.values())
+        if (entry.feedId === feed.id && entry.pollSeq === pollSeq)
+          admitted.push(entry.record);
+      try {
+        source.onVehiclesApplied(feed.id, admitted, transitVehicleKey);
+      } catch {
+        // Optional placement must never prevent a poll or its attribution.
+      }
+    }
+
     status.count = seen;
     status.lastUpdate = fetchedAt;
     status.receivedAt = now;

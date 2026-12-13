@@ -5232,3 +5232,49 @@ test('a marker belongs to the layer and its click flies straight down over its f
   assert.equal(options.orientation.pitch, -Math.PI / 2);
   assert.equal(app.state()._selectedKey, null, 'nothing is selected');
 });
+
+test('a source receives only retained records, with manual placement and credit independent of its hook', (t) => {
+  const applied = [];
+  const observed = [];
+  const forgotten = [];
+  const app = harness(t, {
+    source: {
+      requestSnapshot() {},
+      getHistory() {},
+      onVehiclesApplied(feed, records, keyOf) {
+        applied.push(records.map((record) => [keyOf(feed, record.id), record]));
+        throw new Error('optional motion unavailable');
+      },
+    },
+    placement: {
+      layer: () => ({
+        observe: (id) => observed.push(id),
+        place: () => null,
+        forget: (id) => forgotten.push(id),
+      }),
+    },
+  });
+  const { ingestion } = app.layer.testing._transitPartsForTest();
+  const apply = (vehicles) =>
+    ingestion.applySnapshot(
+      { id: 'local', defaultMode: 'bus' },
+      { vehicles },
+      { stale: false },
+    );
+  const accepted = vehicle('a', BOSTON.lat, BOSTON.lon, reported(), {
+    motion: { prev: [[15, 40, -70]], path: '??gE?' },
+  });
+  apply([
+    accepted,
+    { ...accepted },
+    { ...accepted, id: 'old', timestamp: reported() - 3600 },
+    { ...accepted, id: 'unsupported', positionSource: 'unknown' },
+  ]);
+  apply([{ ...accepted, lat: BOSTON.lat + 1, timestamp: reported() + 1 }]);
+  assert.deepEqual(applied, [[['local:a', accepted]], [['local:a', accepted]]]);
+  assert.equal(applied[0][0][1], accepted);
+  assert.deepEqual(observed, ['local:a']);
+  assert.deepEqual(app.credits, ['transit-local', 'transit-local']);
+  ingestion.removeFeedVehicles('local');
+  assert.deepEqual(forgotten, ['local:a']);
+});
