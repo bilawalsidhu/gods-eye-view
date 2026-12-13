@@ -8,8 +8,9 @@
  * segments with it on the CPU, and the Cesium port's GPU icons draw the
  * same path (`data/iconSegment.js` packs it, the shader evaluates it).
  *
- * Times are epoch ms on the set's motion clock. Plain numbers and `{x, y, z}`
- * objects only: no renderer is imported.
+ * Times are epoch ms on the set's motion clock, as numbers or in a kept
+ * `MotionClock`. Plain numbers and `{x, y, z}` objects only: no renderer is
+ * imported.
  *
  * Choices the contract leaves open, as the default renderer takes them:
  * - A `lerp` whose `t1` is not after `t0` runs from `from` to `to` over the
@@ -63,6 +64,21 @@ function sinc(x) {
 }
 
 /**
+ * A time on a set's motion clock, kept and written in place: a reader that
+ * works out a new time for each icon (where it will be a moment ahead) hands
+ * it over in one of these, as a number worked out and passed to a call is
+ * boxed into a new heap number each time.
+ */
+export class MotionClock {
+  constructor(t = 0) {
+    /** Epoch ms on the set's motion clock. */
+    this.t = t;
+  }
+}
+
+const positionClock = new MotionClock();
+
+/**
  * Where `segment` puts an icon at `t`, ECEF.
  *
  * Read every frame for every moving contact (labels, brackets, picks), so it
@@ -81,21 +97,6 @@ export function motionPosition(segment, pos, t, result) {
   positionClock.t = t;
   return motionPositionAt(segment, pos, positionClock, result);
 }
-
-/**
- * A time on a set's motion clock, kept and written in place: a reader that
- * works out a new time for each icon (where it will be a moment ahead) hands
- * it over in one of these, as a number worked out and passed to a call is
- * boxed into a new heap number each time.
- */
-export class MotionClock {
-  constructor(t = 0) {
-    /** Epoch ms on the set's motion clock. */
-    this.t = t;
-  }
-}
-
-const positionClock = new MotionClock();
 
 /**
  * `motionPosition` at `clock.t`.

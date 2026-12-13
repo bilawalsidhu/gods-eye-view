@@ -1335,6 +1335,6 @@ test('the pace works out where an icon is now only for those whose move ends in 
   assert.ok(Number.isFinite(hz), `hz: ${hz}`);
   // Two positions for the icon in view (where it ends, then where it is);
   // one for the icon behind the eye, whose move is not counted.
-  assert.deepEqual(asked.filter((id) => id === 'seen').length, 2);
-  assert.deepEqual(asked.filter((id) => id === 'behind').length, 1);
+  assert.equal(asked.filter((id) => id === 'seen').length, 2);
+  assert.equal(asked.filter((id) => id === 'behind').length, 1);
 });

@@ -194,8 +194,8 @@ export function createAircraftModels({
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   const screenSpeed = createScreenSpeed();
   // Each icon's position now and a span on, as the pace reads them, and the
-  // two times they are read at: kept clocks (MotionClock), as a time worked
-  // out per icon and passed as a number is boxed into a new heap number.
+  // two times they are read at, in kept clocks (MotionClock): a time worked
+  // out per icon and passed as a number would be boxed into a new heap number.
   const paceFrom = new Vec3();
   const paceTo = new Vec3();
   const paceNow = new MotionClock();
@@ -242,16 +242,20 @@ export function createAircraftModels({
       const to = icons.positionAt(id, paceEnd, paceTo);
       if (!screenSpeed.sees(to)) continue;
       const from = icons.positionAt(id, paceNow, paceFrom);
-      // A path that ends sooner is read over what is left of it, stretched
-      // to PACE_SPAN_MS: `from` is moved back along the move, so `add` reads
-      // the stretched move with no scale handed over (boxed, as a number).
-      if (from && spanMs !== PACE_SPAN_MS) {
-        const scale = PACE_SPAN_MS / spanMs;
-        from.x = to.x - (to.x - from.x) * scale;
-        from.y = to.y - (to.y - from.y) * scale;
-        from.z = to.z - (to.z - from.z) * scale;
+      if (!from) continue;
+      if (spanMs === PACE_SPAN_MS) {
+        screenSpeed.add(from, to);
+        continue;
       }
-      screenSpeed.add(from, to);
+      // A path that ends sooner is read over what is left of it, stretched
+      // to PACE_SPAN_MS: its start is moved back along the move into the
+      // kept `paceFrom`, so no scale number is passed to `add` (it would be
+      // boxed).
+      const scale = PACE_SPAN_MS / spanMs;
+      paceFrom.x = to.x - (to.x - from.x) * scale;
+      paceFrom.y = to.y - (to.y - from.y) * scale;
+      paceFrom.z = to.z - (to.z - from.z) * scale;
+      screenSpeed.add(paceFrom, to);
     }
     return screenSpeed.pxPerSec(PACE_SPAN_MS / 1000);
   }
