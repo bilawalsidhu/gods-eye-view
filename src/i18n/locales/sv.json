@@ -5189,7 +5189,7 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "Drawing a point: click where it goes.": "Sätter en punkt: klicka där den ska vara.",
   "polygon": "polygon",
   "line": "linje",
   "point": "punkt",

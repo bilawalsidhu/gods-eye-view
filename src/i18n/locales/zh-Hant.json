@@ -5060,7 +5060,7 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "Drawing a point: click where it goes.": "正在放置點：點擊它要放的位置。",
   "polygon": "多邊形",
   "line": "線",
   "point": "點",

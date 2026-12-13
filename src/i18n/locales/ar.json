@@ -5705,7 +5705,7 @@
   "Drawing an area: click its corners on the map.": "رسم منطقة: انقر زواياها على الخريطة.",
   "Drawing freehand: press and drag round the area.": "رسم حر: اضغط واسحب حول المنطقة.",
   "Drawing a line: click its points on the map.": "رسم خط: انقر نقاطه على الخريطة.",
-  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع.",
+  "Drawing a point: click where it goes.": "رسم نقطة: انقر حيث توضع.",
   "polygon": "مضلع",
   "line": "خط",
   "point": "نقطة",

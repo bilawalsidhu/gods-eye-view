@@ -5318,7 +5318,7 @@
   "Drawing an area: click its corners on the map.": "Tracé d’une zone : cliquez ses coins sur la carte.",
   "Drawing freehand: press and drag round the area.": "Tracé à main levée : maintenez et tracez autour de la zone.",
   "Drawing a line: click its points on the map.": "Tracé d’une ligne : cliquez ses points sur la carte.",
-  "Drawing a pin: click where it goes.": "Pose d’une épingle : cliquez là où elle va.",
+  "Drawing a point: click where it goes.": "Pose d’un point : cliquez là où il va.",
   "polygon": "polygone",
   "line": "ligne",
   "point": "point",

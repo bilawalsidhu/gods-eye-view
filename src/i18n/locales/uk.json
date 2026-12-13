@@ -5447,7 +5447,7 @@
   "Drawing an area: click its corners on the map.": "Малюється область: клацайте її кути на карті.",
   "Drawing freehand: press and drag round the area.": "Малювання від руки: затисніть і обведіть область.",
   "Drawing a line: click its points on the map.": "Малюється лінія: клацайте її точки на карті.",
-  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде.",
+  "Drawing a point: click where it goes.": "Ставиться точка: клацніть, де вона буде.",
   "polygon": "багатокутник",
   "line": "лінія",
   "point": "точка",

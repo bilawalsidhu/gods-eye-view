@@ -5189,7 +5189,7 @@
   "Drawing an area: click its corners on the map.": "Fläche zeichnen: ihre Ecken auf der Karte anklicken.",
   "Drawing freehand: press and drag round the area.": "Freihand zeichnen: gedrückt halten und um das Gebiet ziehen.",
   "Drawing a line: click its points on the map.": "Linie zeichnen: ihre Punkte auf der Karte anklicken.",
-  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll.",
+  "Drawing a point: click where it goes.": "Punkt setzen: dorthin klicken, wo er hin soll.",
   "polygon": "Polygon",
   "line": "Linie",
   "point": "Punkt",

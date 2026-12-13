@@ -5318,7 +5318,7 @@
   "Drawing an area: click its corners on the map.": "ציור אזור: לחצו על פינותיו במפה.",
   "Drawing freehand: press and drag round the area.": "ציור חופשי: לחצו וגררו סביב האזור.",
   "Drawing a line: click its points on the map.": "ציור קו: לחצו על נקודותיו במפה.",
-  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה.",
+  "Drawing a point: click where it goes.": "הצבת נקודה: לחצו היכן שהיא תהיה.",
   "polygon": "מצולע",
   "line": "קו",
   "point": "נקודה",

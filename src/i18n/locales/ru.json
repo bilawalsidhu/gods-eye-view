@@ -5447,7 +5447,7 @@
   "Drawing an area: click its corners on the map.": "Рисуется область: щёлкайте её углы на карте.",
   "Drawing freehand: press and drag round the area.": "Рисование от руки: зажмите и обведите область.",
   "Drawing a line: click its points on the map.": "Рисуется линия: щёлкайте её точки на карте.",
-  "Drawing a pin: click where it goes.": "Ставится метка: щёлкните, где она будет.",
+  "Drawing a point: click where it goes.": "Ставится точка: щёлкните, где она будет.",
   "polygon": "многоугольник",
   "line": "линия",
   "point": "точка",

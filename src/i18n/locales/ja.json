@@ -5060,7 +5060,7 @@
   "Drawing an area: click its corners on the map.": "範囲を描画中：地図上で角をクリックします。",
   "Drawing freehand: press and drag round the area.": "フリーハンドで描画中：押したまま範囲の周りをドラッグします。",
   "Drawing a line: click its points on the map.": "線を描画中：地図上で点をクリックします。",
-  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。",
+  "Drawing a point: click where it goes.": "地点を配置中：置く場所をクリックします。",
   "polygon": "ポリゴン",
   "line": "ライン",
   "point": "ポイント",
