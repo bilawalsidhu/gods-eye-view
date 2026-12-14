@@ -18,6 +18,7 @@ import {
   dequantizeBox,
 } from '../layers/recentImagery/model.js';
 import { areaForPlace } from '../layers/recentImagery/placeArea.js';
+import { keptThumbnailRequest } from '../ui/imageryHost.js';
 import { mapViewInsets } from '../ui/mapViewInsets.js';
 import {
   IMAGERY_LAYER,
@@ -42,17 +43,16 @@ const sameBox = (a, b) =>
 
 /**
  * What a run keeps of the readout to show it again after a reload: the days
- * the layer listed and the one on the map, as plain data. Picture thumbnails
- * are blob addresses that die with the page, so a day keeps one only when it
- * is a lasting address; the panel's thumbnails then come from that address.
+ * the layer listed and the one on the map, as plain data. A picture is a blob
+ * address that dies with the page, so a day keeps what the thumbnail request
+ * needs instead (`candidate`: its product, day and scenes) and the panel
+ * fetches the picture again over `scene`.
  * @param {?object} snapshot The layer's snapshot.
  * @returns {?object} Null when the layer holds no box.
  */
 export function keepImageryView(snapshot) {
   const box = snapshot?.box;
   if (!box) return null;
-  const lasting = (url) =>
-    typeof url === 'string' && !url.startsWith('blob:') ? url : null;
   return {
     scene: {
       west: box.west,
@@ -64,7 +64,13 @@ export function keepImageryView(snapshot) {
       id: candidate.key,
       date: candidate.day,
       cloud: Number.isFinite(candidate.cloud?.max) ? candidate.cloud.max : null,
-      thumb: lasting(candidate.thumbnail?.objectUrl),
+      candidate: {
+        key: candidate.key,
+        product: candidate.product,
+        day: candidate.day,
+        granules: candidate.granules ?? [],
+        ...(candidate.satellites && { satellites: [...candidate.satellites] }),
+      },
     })),
     shownDayId: snapshot.shown?.a ?? null,
     kind: snapshot.kind ?? 'optical',
@@ -283,6 +289,8 @@ export function installRecentImageryWorkflow({
   };
   const unregister = registry.register(def);
   presentation?.setRowHidden?.(IMAGERY_LAYER, true);
+  if (typeof layer.requestThumbnail === 'function')
+    keptThumbnailRequest.value = (...args) => layer.requestThumbnail(...args);
 
   /** A run for imagery the layer shows without one, named `name`. */
   const adopt = (name) => {
@@ -357,6 +365,7 @@ export function installRecentImageryWorkflow({
     offLayer?.();
     offManager?.();
     unregister();
+    keptThumbnailRequest.value = null;
     presentation?.setRowHidden?.(IMAGERY_LAYER, false);
   };
 }

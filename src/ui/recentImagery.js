@@ -133,7 +133,7 @@ const PRODUCT_SHORT = { S2: 'S-2', S30: 'S-2', L30: 'L8/9' }; // i18n-ignore: sa
  * when they are unknown, and for the daily overview. `short` gives the day
  * card's codes ("S-2B · 10 m", "L8/9 · 30 m").
  */
-const sensorLine = (candidate, { short = false } = {}) => {
+export const sensorLine = (candidate, { short = false } = {}) => {
   const spec = PRODUCTS[candidate?.product];
   if (!spec) return candidate?.product || '';
   const names =

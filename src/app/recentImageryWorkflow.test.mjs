@@ -735,6 +735,9 @@ test('keep returns plain data: the days, the shown day, the kind and the outline
     {
       key: 's2:2026-12-10',
       day: '2026-12-10',
+      product: 'S2',
+      granules: [{ id: 'g1' }],
+      satellites: ['S2B'],
       cloud: { min: 4, max: 12 },
       thumbnail: { status: 'present', objectUrl: 'blob:http://x/1' },
     },
@@ -753,10 +756,21 @@ test('keep returns plain data: the days, the shown day, the kind and the outline
   });
   const live = registry.get(RECENT_IMAGERY_WORKFLOW).live;
   const view = structuredClone(live.keep({}));
-  assert.deepEqual(view.days, [
-    { id: 's2:2026-12-10', date: '2026-12-10', cloud: 12, thumb: null },
-    { id: 's2:2026-12-08', date: '2026-12-08', cloud: null, thumb: null },
-  ]);
+  // Each day keeps what the thumbnail request needs, not a blob address.
+  assert.deepEqual(view.days[0], {
+    id: 's2:2026-12-10',
+    date: '2026-12-10',
+    cloud: 12,
+    candidate: {
+      key: 's2:2026-12-10',
+      product: 'S2',
+      day: '2026-12-10',
+      granules: [{ id: 'g1' }],
+      satellites: ['S2B'],
+    },
+  });
+  assert.equal(view.days[1].cloud, null);
+  assert.equal(JSON.stringify(view).includes('blob:'), false);
   assert.equal(view.shownDayId, 's2:2026-12-10');
   assert.equal(view.kind, 'optical');
   assert.equal(view.preset, '');

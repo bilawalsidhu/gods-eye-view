@@ -180,3 +180,48 @@ test('keptRecords copes with a non-JSON readout', async () => {
   assert.equal(kept.keptView, null);
   await tick();
 });
+
+test('Show on a restored live run draws what the workflow draws from its readout', () => {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ({}),
+      stop() {},
+      panel: { name: 'ImageryPanel' },
+      artifacts: (view) => [{ kind: 'outline', positions: view.ring }],
+    },
+  });
+  const stored = [];
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+    artifacts: {
+      set: (runId, list) => stored.push([runId, list]),
+      show: () => 1,
+      hide() {},
+      clear() {},
+      shown: () => true,
+    },
+  });
+  runs.restore([
+    {
+      runId: 'k1',
+      workflowId: 'recent_imagery',
+      title: 'Recent imagery',
+      resolvedInput: { params: {}, scope: AREA, at: 1 },
+      status: 'succeeded',
+      createdAt: 1,
+      endedAt: 2,
+      live: true,
+      keptView: { ring: [{ lat: 1, lon: 2 }] },
+    },
+  ]);
+  runs.showArtifacts('k1');
+  assert.deepEqual(stored, [
+    ['k1', [{ kind: 'outline', positions: [{ lat: 1, lon: 2 }] }]],
+  ]);
+});

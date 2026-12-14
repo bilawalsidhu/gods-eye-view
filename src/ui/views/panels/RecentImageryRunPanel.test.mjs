@@ -5,6 +5,7 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
+import { keptThumbnailRequest } from '../../imageryHost.js';
 import RecentImageryRunPanel from './RecentImageryRunPanel.vue';
 
 test('the run hosts the readout and nothing else: Details is the readout’s own', async (t) => {
@@ -71,4 +72,71 @@ test('a kept run with nothing kept shows nothing', async (t) => {
   t.after(() => app.unmount());
   await nextTick();
   assert.equal(document.querySelector('.run-imagery'), null);
+});
+
+const keptDays = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `d${index}`,
+    date: `2026-12-${String(20 - index).padStart(2, '0')}`,
+    cloud: 10,
+    candidate: {
+      key: `d${index}`,
+      product: 'S2',
+      day: `2026-12-${String(20 - index).padStart(2, '0')}`,
+      satellites: ['S2B'],
+      granules: [],
+    },
+  }));
+
+test('a kept imagery run asks for one picture per visible day and never searches', async (t) => {
+  document.body.replaceChildren();
+  const asked = [];
+  let fetched = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => {
+    fetched += 1;
+    return Promise.reject(new Error('no search in a kept run'));
+  };
+  keptThumbnailRequest.value = async (candidate, box) => {
+    asked.push([candidate.key, box]);
+    return {
+      ok: true,
+      headers: new Headers({ 'Data-Present': 'true' }),
+      blob: async () => new Blob(['png'], { type: 'image/png' }),
+    };
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    keptThumbnailRequest.value = null;
+  });
+  const box = { west: 4, south: 51, east: 5, north: 52 };
+  const app = createApp(RecentImageryRunPanel, {
+    run: {
+      runId: 'r4',
+      kept: true,
+      liveOn: false,
+      status: 'succeeded',
+      keptView: {
+        scene: box,
+        days: keptDays(8),
+        shownDayId: 'd0',
+        kind: 'optical',
+        preset: '',
+      },
+    },
+  });
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
+  // One page of six days is visible: one request each, for the kept box.
+  assert.deepEqual(
+    asked.map(([key]) => key).sort(),
+    ['d0', 'd1', 'd2', 'd3', 'd4', 'd5'],
+  );
+  assert.deepEqual(asked[0][1], box);
+  assert.equal(fetched, 0);
+  assert.equal(document.querySelectorAll('.ri-thumb-img').length > 0, true);
+  // The heading and each day's sensor read as in the live readout.
+  assert.match(document.body.textContent, /Days/);
+  assert.match(document.querySelector('.ri-card-sensor').textContent, /S-2B|Sentinel/);
 });
