@@ -33,7 +33,7 @@ function publicCamera(feedType) {
       normalizeCalibration: () => ({}),
       deriveCalBadge: () => 'raw',
     },
-    model: { isVideoFeedType: (v) => v === 'hls' },
+    model: { isVideoFeedCamera: (v) => v.feedType === 'hls' },
     frames: {
       frameUrlFor: () => {
         counts.frames += 1;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CctvControls } from './cctvControls.js';
+import { CCTV_FRAME_DECODE_WAIT_MS } from './cctvFrames.js';
 
 function element() {
   const classes = new Set();
@@ -59,6 +60,50 @@ test('a late image completion cannot replace a newer camera preview', (t) => {
   assert.equal(controls._frame.cameraId, 'b');
 });
 
+test('a camera frame settles once decoded, and a stale decode cannot land', async (t) => {
+  const { controls, requests } = fixture(t);
+  const decodes = [];
+  const queue = (src, id) => {
+    controls._queueCctvFrame(src, id, true);
+    const request = requests.at(-1);
+    request.decode = () =>
+      new Promise((resolve) => decodes.push({ src, resolve }));
+    return request;
+  };
+  const first = queue('first.jpg', 'a');
+  first.onload();
+  assert.equal(controls._frame.hasFrame, false);
+  const second = queue('second.jpg', 'b');
+  second.onload();
+  decodes[1].resolve();
+  await Promise.resolve();
+  decodes[0].resolve();
+  await Promise.resolve();
+  assert.equal(controls._frame.src, 'second.jpg');
+  assert.equal(controls._frame.cameraId, 'b');
+  assert.equal(controls._frame.hasFrame, true);
+});
+
+test('a loaded frame shows when its decode rejects or never settles', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { controls, requests } = fixture(t);
+  controls._queueCctvFrame('broken.jpg', 'a', true);
+  requests[0].decode = () => Promise.reject(new Error('EncodingError'));
+  requests[0].onload();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(controls._frame.src, 'broken.jpg');
+  assert.equal(controls._frame.hasFrame, true);
+
+  controls._queueCctvFrame('hidden.jpg', 'b', true);
+  requests[1].decode = () => new Promise(() => {});
+  requests[1].onload();
+  assert.equal(controls._frame.hasFrame, false);
+  t.mock.timers.tick(CCTV_FRAME_DECODE_WAIT_MS);
+  assert.equal(controls._frame.src, 'hidden.jpg');
+  assert.equal(controls._frame.hasFrame, true);
+});
+
 test('failed refresh preserves settled pixels, but changing cameras clears them', (t) => {
   const { controls, requests } = fixture(t);
   controls._queueCctvFrame('first.jpg', 'a', true);
@@ -70,99 +115,6 @@ test('failed refresh preserves settled pixels, but changing cameras clears them'
   controls._queueCctvFrame('other.jpg', 'b', true);
   assert.equal(controls._frame.src, '');
   assert.equal(controls._frame.hasFrame, false);
-});
-
-test('the camera panel owns the embedded player across visibility, selection and disable transitions', (t) => {
-  const { controls, requests } = fixture(t);
-  const prior = globalThis.document;
-  const children = new Set();
-  globalThis.document = {
-    hidden: false,
-    createElement(tag) {
-      return {
-        tag,
-        setAttribute() {},
-        remove() {
-          children.delete(this);
-        },
-      };
-    },
-  };
-  t.after(() => {
-    globalThis.document = prior;
-  });
-  controls._cctvFrameWrap.appendChild = (node) => children.add(node);
-  controls._cctvPanel = element();
-  controls._cctvSourceBadge = element();
-  controls.actions.setPanelCollapsed = () => {};
-  const camera = {
-    id: 'youtube-buenos-aires',
-    name: 'Buenos Aires',
-    feedType: 'embed',
-    embedUrl:
-      'https://www.youtube-nocookie.com/embed/r8Busmkpsh8?playsinline=1',
-    sourcePageUrl: 'https://www.youtube.com/watch?v=r8Busmkpsh8',
-  };
-  const state = {
-    enabled: true,
-    activeCameraId: camera.id,
-    activeCamera: camera,
-    cameras: [camera],
-  };
-  const render = () => controls._renderCctvState(state);
-  render();
-  assert.equal(children.size, 2);
-  assert.equal(
-    requests.length,
-    0,
-    'no synthetic/still preview for a public player',
-  );
-  assert.equal(controls.store.view.embedded, true);
-  assert.equal(controls.store.sourceBadge.label, 'PUBLIC PLAYER · EXTERNAL');
-  const player = [...children][0];
-  render();
-  assert.equal(
-    [...children][0],
-    player,
-    'health refreshes do not reload the player',
-  );
-  controls._cctvPanel.getClientRects = () => [];
-  render();
-  assert.equal(
-    children.size,
-    0,
-    'a sheet-hidden expanded panel unloads its player',
-  );
-  controls._cctvPanel.getClientRects = () => [{}];
-  render();
-  assert.equal(
-    children.size,
-    2,
-    'showing the sheet recreates the selected player',
-  );
-  controls._cctvPanel.classList.add('collapsed');
-  render();
-  assert.equal(children.size, 0);
-  controls._cctvPanel.classList.remove('collapsed');
-  render();
-  assert.equal(children.size, 2);
-  document.hidden = true;
-  render();
-  assert.equal(children.size, 0);
-  document.hidden = false;
-  render();
-  controls._renderCctvState({ ...state, enabled: false });
-  assert.equal(children.size, 0);
-  render();
-  controls._renderCctvState({
-    ...state,
-    activeCameraId: null,
-    activeCamera: null,
-  });
-  assert.equal(children.size, 0);
-  render();
-  controls.destroy();
-  assert.equal(children.size, 0);
 });
 
 test('destroy invalidates image callbacks and releases each subscription once', (t) => {
@@ -188,33 +140,19 @@ test('destroy invalidates image callbacks and releases each subscription once', 
   assert.equal(requests.length, 1);
 });
 
-test('disposing during camera enable prevents the delayed focus and future clicks', async () => {
+test('disposing stops the camera tools listening', () => {
   const button = new EventTarget();
-  let resolveEnable;
-  let enables = 0;
-  let focuses = 0;
+  const params = [];
   const controls = new CctvControls({
-    elements: { _cctvPanel: {}, _cctvNextBtn: button },
+    elements: { _cctvPanel: {}, _cctvAutoHopBtn: button },
     cctv: {},
     actions: {
       isEnabled: () => true,
-      syncViewport() {},
-      toggleEnabled() {
-        enables++;
-        return new Promise((resolve) => {
-          resolveEnable = resolve;
-        });
-      },
-      runExplicitFocus() {
-        focuses++;
-      },
+      setParams: (next) => params.push(next),
     },
   });
   button.dispatchEvent(new Event('click'));
   controls.destroy();
-  resolveEnable(true);
-  await new Promise((resolve) => setImmediate(resolve));
   button.dispatchEvent(new Event('click'));
-  assert.equal(enables, 1);
-  assert.equal(focuses, 0);
+  assert.deepEqual(params, [{ autoHop: true }]);
 });

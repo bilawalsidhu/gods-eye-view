@@ -11,7 +11,7 @@ const catalog = JSON.parse(
 );
 
 for (const feedType of ['embed', 'hls', 'image', 'none']) {
-  test(`an off-screen Argentina ${feedType} camera activates by ID and stays in the light picker`, () => {
+  test(`an off-screen Argentina ${feedType} camera activates by ID and stays active without enumerating the catalog`, () => {
     const camera = {
       ...catalog.find(
         (entry) =>
@@ -44,7 +44,8 @@ for (const feedType of ['embed', 'hls', 'image', 'none']) {
       model: {
         sectorAreaKm2: () => 0,
         currentViewContext: () => 'global',
-        isVideoFeedType: (type) => type === 'hls',
+        isBrowserOverlayCamera: (camera) => camera.feedType === 'embed',
+        isVideoFeedCamera: (camera) => camera.feedType === 'hls',
         cctvRecordNeedsActivation: (id, active, record) =>
           id !== active || !record.activationDone,
       },
@@ -73,6 +74,7 @@ for (const feedType of ['embed', 'hls', 'image', 'none']) {
         },
       },
       geometryQueue: {
+        prioritizeActiveCctvGeometryRecord: noop,
         enqueueViewGeometry: () => {
           geometryQueues++;
         },
@@ -101,28 +103,16 @@ for (const feedType of ['embed', 'hls', 'image', 'none']) {
     });
     parts.selection = selection;
     const presentation = createPresentation({ state, parts, services: {} });
-    assert.deepEqual(
-      presentation.uiState().cameraIndex.map((entry) => entry.id),
-      ['visible'],
-    );
+    assert.equal(presentation.uiState().activeCamera, null);
     assert.equal(selection.setActiveCamera(camera.id), 'activated');
     assert.equal(selection.getActiveRecord(), target);
-    assert.deepEqual(
-      presentation.uiState().cameraIndex.map((entry) => entry.id),
-      [camera.id, 'visible'],
-    );
-    assert.equal(viewPasses, 1, 'activation reruns visibility');
-    assert.equal(geometryQueues, 1, 'activation queues its new working set');
-    const index = presentation.uiState().cameraIndex;
+    assert.equal(presentation.uiState().activeCamera.id, camera.id);
+    assert.equal(viewPasses, 1);
+    assert.equal(geometryQueues, 1);
     state._viewRecords = [];
-    assert.deepEqual(
-      presentation.uiState().cameraIndex.map((entry) => entry.id),
-      [camera.id],
-      'panning away retains the active camera',
-    );
-    assert.notEqual(presentation.uiState().cameraIndex, index);
+    assert.equal(presentation.uiState().activeCameraId, camera.id);
     assert.equal(selection.setActiveCamera(camera.id), 'unchanged');
-    assert.equal(notifications, 1, 'reselect does not restart the player');
+    assert.equal(notifications, feedType === 'embed' ? 2 : 1);
     assert.equal(selection.setActiveCamera('unknown'), 'not-found');
     assert.equal(selection.getActiveRecord(), target);
   });

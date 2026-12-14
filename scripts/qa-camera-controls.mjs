@@ -1,17 +1,7 @@
 #!/usr/bin/env node
-/**
- * Camera-panel browser acceptance with controlled sources, images and terrain.
- * Run npm run build and npm run preview, then node scripts/qa-camera-controls.mjs
- * Use a built preview so dev-server HMR cannot reload a suspended page.
- * Provider pages are intercepted fixtures, not evidence of live availability.
- */
+/** Camera controls browser acceptance with controlled sources, images and terrain. */
 import fs from 'node:fs';
 import puppeteer from 'puppeteer';
-import {
-  answerEmbedRequest,
-  checkCameraEmbeds,
-  embedSources,
-} from './qa-camera-embeds.mjs';
 const origin = process.env.QA_BASE_URL || 'http://localhost:4173';
 const selectAllModifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const sources = [
@@ -43,10 +33,6 @@ const sources = [
 }));
 const browser = await puppeteer.launch({
   headless: true,
-  pipe: true,
-  ...(process.env.PUPPETEER_EXECUTABLE_PATH
-    ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
-    : {}),
   args: [
     '--no-sandbox',
     ...(process.platform === 'darwin'
@@ -56,7 +42,6 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 const errors = [];
-const embeddedNativeRequests = [];
 page.on('pageerror', (error) => errors.push(error.message));
 let failures = 0;
 const check = (name, ok, detail) => {
@@ -68,17 +53,10 @@ const check = (name, ok, detail) => {
 let delayCameraA = false;
 const delayedFrames = new Set();
 try {
-  await page.setViewport({ width: 1440, height: 900, hasTouch: true });
+  await page.setViewport({ width: 1440, height: 900 });
   await page.setRequestInterception(true);
   page.on('request', (request) => {
-    if (answerEmbedRequest(request)) return;
     const url = new URL(request.url());
-    if (
-      /^\/api\/cctv\/(frame|media|stream|thumbnail)\//.test(url.pathname) &&
-      embedSources.some(({ id }) => url.pathname.includes(id))
-    ) {
-      embeddedNativeRequests.push(url.pathname);
-    }
     if (url.origin !== new URL(origin).origin) return void request.continue();
     const json = (body) =>
       request.respond({
@@ -86,8 +64,7 @@ try {
         contentType: 'application/json',
         body: JSON.stringify(body),
       });
-    if (url.pathname === '/api/cctv/sources')
-      return void json({ sources: [...sources, ...embedSources] });
+    if (url.pathname === '/api/cctv/sources') return void json({ sources });
     if (url.pathname === '/api/cctv/health')
       return void json({
         cameras: sources.map((camera) => ({
@@ -135,47 +112,84 @@ try {
       document.getElementById('loading-screen')?.classList.contains('hidden'),
     { timeout: 60000 },
   );
-  // Lower only the globe render resolution on software GPUs; DOM layout,
-  // viewport sizes, touch input and provider media remain at their real sizes.
-  if (process.env.QA_GLOBE_RESOLUTION_SCALE) {
-    await page.evaluate((scale) => {
-      window.__godsEyeView.viewer.resolutionScale = scale;
-    }, Number(process.env.QA_GLOBE_RESOLUTION_SCALE));
-  }
-  await page.$eval('[data-collapse-target="cctv-panel"]', (button) =>
-    button.click(),
-  );
-  await page.click('#cctv-enable-btn');
+  // Cameras is switched on from its Data Layers row; a camera's card opens in
+  // Context, and its tools are the card's Camera settings tab.
+  const cctvRow = '#data-toggles [data-layer-id="cctv"]';
+  const toggleCctv = async () => {
+    await page.evaluate(() =>
+      window.__godsEyeView.styleManager.setPanelCollapsed('data-panel', false, {
+        persist: false,
+        syncShare: false,
+      }),
+    );
+    await page.waitForSelector(`${cctvRow} .data-toggle-btn`, {
+      visible: true,
+    });
+    await page.click(`${cctvRow} .data-toggle-btn`);
+  };
+  const frameShows = (cameraId) =>
+    page.waitForFunction(
+      (id) => {
+        const frame = document.getElementById('cctv-frame');
+        return (
+          frame.dataset.cameraId === id && frame.classList.contains('active')
+        );
+      },
+      {},
+      cameraId,
+    );
+  const openCameraCard = async (cameraId) => {
+    await page.evaluate(async (id) => {
+      const [{ applicationPinia }, { useEntityCardStore }] = await Promise.all([
+        import('/src/ui/vueRuntime.js'),
+        import('/src/ui/stores/entityCard.js'),
+      ]);
+      useEntityCardStore(applicationPinia()).open({ layerId: 'cctv', id });
+      window.__godsEyeView.styleManager.setPanelCollapsed(
+        'global-context-panel',
+        false,
+        { persist: false, syncShare: false },
+      );
+    }, cameraId);
+    await page.waitForFunction(
+      (id) =>
+        window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
+          .activeCameraId === id &&
+        Boolean(document.querySelector('#entity-card[data-layer="cctv"]')),
+      {},
+      cameraId,
+    );
+  };
+  const showCameraSettings = async () => {
+    await page.waitForSelector('#context-tab-camera', { visible: true });
+    await page.click('#context-tab-camera');
+    await page.waitForSelector('#cctv-tools-slot #cctv-tools', {
+      visible: true,
+    });
+  };
+  await toggleCctv();
   await page.waitForFunction(
     () =>
       window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
-        .cameras.length === 6 &&
-      !document.getElementById('cctv-camera-select').disabled,
+        .cameras.length === 2,
     { timeout: 30000 },
   );
   check(
-    'CCTV enable uses the supplied snapshot and external-player catalog',
-    await page.$eval(
-      '#cctv-camera-select',
-      (select) => select.options.length === 6 && !select.disabled,
+    'CCTV enable uses the supplied two-camera catalog',
+    await page.evaluate(
+      () =>
+        window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
+          .cameras.length === 2,
     ),
   );
-  fs.mkdirSync('qa-shots/camera-controls', { recursive: true });
-  await page.select('#cctv-camera-select', 'qa-camera-a');
-  await page.waitForFunction(
-    () =>
-      document.getElementById('cctv-frame').dataset.cameraId ===
-        'qa-camera-a' &&
-      document
-        .getElementById('cctv-frame-wrap')
-        .classList.contains('has-frame'),
-  );
+  await openCameraCard('qa-camera-a');
+  await frameShows('qa-camera-a');
   const state = () =>
     page.evaluate(() =>
       window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState(),
     );
   check(
-    'selected camera, decoded preview and source label agree',
+    'selected camera, decoded preview and card agree',
     await page.evaluate(() => {
       const camera = window.__godsEyeView.dataManager.layers
         .get('cctv')
@@ -184,11 +198,12 @@ try {
         camera.id === 'qa-camera-a' &&
         document.getElementById('cctv-frame').src.includes('qa-camera-a') &&
         document
-          .getElementById('cctv-meta')
-          .textContent.includes('QA camera fixture')
+          .querySelector('#entity-card[data-layer="cctv"]')
+          .textContent.includes('QA Camera A')
       );
     }),
   );
+  await showCameraSettings();
   const coverage = (await state()).coverageMode;
   const modes = [];
   for (let i = 0; i < 3; i++) {
@@ -207,22 +222,33 @@ try {
     (await state()).showProjection === !projection,
   );
   await page.click('#cctv-projection-btn');
-  await page.click('#cctv-next-btn');
+  // Prev and Next are the Cameras row's chips.
+  await page.evaluate(
+    (row) =>
+      document.querySelector(`${row} [data-chip-id="next-camera"]`).click(),
+    cctvRow,
+  );
   await page.waitForFunction(
     () =>
       window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
         .activeCameraId === 'qa-camera-b',
   );
-  await page.click('#cctv-prev-btn');
+  await page.evaluate(
+    (row) =>
+      document.querySelector(`${row} [data-chip-id="previous-camera"]`).click(),
+    cctvRow,
+  );
   await page.waitForFunction(
     () =>
       window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
         .activeCameraId === 'qa-camera-a',
   );
   check(
-    'native Next and Previous return to the original camera',
+    'the Cameras row Next and Previous return to the original camera',
     (await state()).activeCameraId === 'qa-camera-a',
   );
+  await openCameraCard('qa-camera-a');
+  await showCameraSettings();
   for (const [selector, key] of [
     ['#cctv-auto-hop-btn', 'autoHop'],
     ['#cctv-adjust-btn', 'calibrationMode'],
@@ -237,14 +263,10 @@ try {
     );
   }
   // Auto Hop can legitimately advance immediately; restore the calibration target.
-  await page.select('#cctv-camera-select', 'qa-camera-a');
-  await page.waitForFunction(
-    () =>
-      window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState()
-        .activeCameraId === 'qa-camera-a',
-  );
+  await openCameraCard('qa-camera-a');
+  await showCameraSettings();
   const heading = (await state()).activeCamera.headingDeg;
-  const chip = '.cctv-cal-value[data-cal-field="heading"]';
+  const chip = '#cctv-tools .cctv-cal-value[data-cal-field="heading"]';
   await page.click(chip);
   await page.focus(`${chip} input`);
   await page.keyboard.down(selectAllModifier);
@@ -280,13 +302,20 @@ try {
   await page.keyboard.type('110');
   await page.keyboard.press('Escape');
   check(
-    'Escape cancels editing without collapsing CCTV',
+    'Escape cancels editing without leaving Camera settings',
     (await page.evaluate(
       () =>
         !document.querySelector('.cctv-cal-input') &&
-        !document.getElementById('cctv-panel').classList.contains('collapsed'),
+        !document
+          .getElementById('global-context-panel')
+          .classList.contains('collapsed') &&
+        Boolean(document.querySelector('#cctv-tools-slot #cctv-tools')),
     )) && Math.abs((await state()).activeCamera.headingDeg - heading) < 0.01,
   );
+  if (!(await page.$('#cctv-tools-slot #cctv-tools'))) {
+    await openCameraCard('qa-camera-a');
+    await showCameraSettings();
+  }
   await page.click(chip);
   await page.evaluate(() => {
     const input = document.querySelector('.cctv-cal-input');
@@ -302,17 +331,14 @@ try {
       Math.abs((await state()).activeCamera.headingDeg - 200) < 0.01 &&
       (await page.$('.cctv-cal-input')) === null,
   );
-  await page.waitForFunction(
-    () =>
-      document.getElementById('cctv-frame').dataset.cameraId ===
-        'qa-camera-b' &&
-      document
-        .getElementById('cctv-frame-wrap')
-        .classList.contains('has-frame'),
-  );
+  await frameShows('qa-camera-b');
   await page.setCacheEnabled(false);
   delayCameraA = true;
-  await page.select('#cctv-camera-select', 'qa-camera-a');
+  await page.evaluate(() =>
+    window.__godsEyeView.dataManager.layers
+      .get('cctv')
+      .module.selectCamera('qa-camera-a'),
+  );
   await page.waitForFunction(
     () =>
       document.getElementById('cctv-frame').dataset.cameraId ===
@@ -335,19 +361,16 @@ try {
   check(
     'a newly selected camera clears old pixels while its frame loads',
     await page.$eval(
-      '#cctv-frame-wrap',
-      (element) => !element.classList.contains('has-frame'),
+      '#cctv-frame',
+      (element) => !element.classList.contains('active'),
     ),
   );
-  await page.select('#cctv-camera-select', 'qa-camera-b');
-  await page.waitForFunction(
-    () =>
-      document.getElementById('cctv-frame').dataset.cameraId ===
-        'qa-camera-b' &&
-      document
-        .getElementById('cctv-frame-wrap')
-        .classList.contains('has-frame'),
+  await page.evaluate(() =>
+    window.__godsEyeView.dataManager.layers
+      .get('cctv')
+      .module.selectCamera('qa-camera-b'),
   );
+  await frameShows('qa-camera-b');
   delayCameraA = false;
   await Promise.all([...delayedFrames].map((respond) => respond()));
   delayedFrames.clear();
@@ -362,7 +385,7 @@ try {
     ),
   );
   delayCameraA = false;
-  await page.click('#cctv-enable-btn');
+  await toggleCctv();
   await page.waitForFunction(
     () => !window.__godsEyeView.dataManager.isEnabled('cctv'),
   );
@@ -370,21 +393,41 @@ try {
     '#cctv-frame',
     (image) => !image.getAttribute('src') && image.dataset.cameraId === '',
   );
-  await page.click('#cctv-enable-btn');
-  await page.waitForFunction(
-    () =>
-      window.__godsEyeView.dataManager.isEnabled('cctv') &&
-      document
-        .getElementById('cctv-frame-wrap')
-        .classList.contains('has-frame'),
+  check(
+    'disable takes the Camera settings tab away',
+    await page
+      .waitForFunction(() => !document.getElementById('context-tab-camera'), {
+        timeout: 5000,
+      })
+      .then(
+        () => true,
+        () => false,
+      ),
   );
+  await toggleCctv();
+  await page.waitForFunction(() =>
+    window.__godsEyeView.dataManager.isEnabled('cctv'),
+  );
+  await openCameraCard('qa-camera-a');
+  await frameShows('qa-camera-a');
+  await page.waitForFunction(() => {
+    const image = document.querySelector(
+      '#entity-card[data-layer="cctv"] .cctv-preview__frame img',
+    );
+    return (
+      image?.checkVisibility({
+        visibilityProperty: true,
+        opacityProperty: true,
+      }) &&
+      image.naturalWidth > 0 &&
+      new URL(image.currentSrc).pathname === '/api/cctv/frame/qa-camera-a'
+    );
+  });
   check(
     'disable clears the preview and re-enable reacquires the camera frame',
     disabledCleanly,
   );
-  await page.$eval('#cctv-frame', (image) =>
-    image.scrollIntoView({ block: 'nearest' }),
-  );
+  fs.mkdirSync('qa-shots/camera-controls', { recursive: true });
   await page.screenshot({ path: 'qa-shots/camera-controls/desktop.png' });
   await page.evaluate(() => {
     const camera = window.__godsEyeView.viewer.camera;
@@ -398,34 +441,17 @@ try {
   });
   await new Promise((resolve) => setTimeout(resolve, 700));
   await page.screenshot({ path: 'qa-shots/camera-controls/angle.png' });
-  await page.setViewport({ width: 390, height: 844, hasTouch: true });
+  await page.setViewport({ width: 390, height: 844 });
   await new Promise((resolve) => setTimeout(resolve, 700));
-  // Phones present CCTV in the Cameras tab's sheet.
-  await page.click('#mobile-tab-bar [data-mobile-sheet="cameras"]');
+  // Phones present a camera's card in the Context tab's sheet.
+  await page.click('#mobile-tab-bar [data-mobile-sheet="context"]');
   await new Promise((resolve) => setTimeout(resolve, 400));
   await page.screenshot({ path: 'qa-shots/camera-controls/narrow.png' });
   check(
-    'narrow camera panel remains within the viewport',
-    await page.$eval('#cctv-panel', (panel) => {
-      const rect = panel.getBoundingClientRect();
+    'narrow camera card remains within the viewport',
+    await page.$eval('#entity-card[data-layer="cctv"]', (card) => {
+      const rect = card.getBoundingClientRect();
       return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth + 1;
-    }),
-  );
-  await checkCameraEmbeds(page, check);
-  check(
-    'rebuilding Radio preserves the active camera controller and subscription',
-    await page.evaluate(() => {
-      const ui = window.__godsEyeView.styleManager;
-      const camera = ui._cctvControls;
-      const cameraId = camera.getState()?.activeCameraId;
-      ui._initRadioPanel();
-      ui._radioControls.connect();
-      return (
-        ui._cctvControls === camera &&
-        !camera.destroyed &&
-        Boolean(camera._cctvUnsubscribe) &&
-        camera.getState()?.activeCameraId === cameraId
-      );
     }),
   );
   await page.evaluate(() => window.__godsEyeView.styleManager.dispose());
@@ -434,15 +460,6 @@ try {
     await page.evaluate(
       () => window.__godsEyeView.styleManager._cctvControls.destroyed,
     ),
-  );
-  check(
-    'UI disposal removes the last external player and official-page link',
-    (await page.$('#cctv-panel iframe, .cctv-embed-source')) === null,
-  );
-  check(
-    'external players never request native CCTV media',
-    embeddedNativeRequests.length === 0,
-    embeddedNativeRequests,
   );
   check(
     'camera controls produce no uncaught browser errors',

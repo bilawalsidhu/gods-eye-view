@@ -1,4 +1,6 @@
 /** Acceptance reducers. Missing, non-finite or unexercised evidence never passes. */
+import { hypot2, hypot3 } from '../../geo/vector.js';
+
 export function percentile(values, fraction = 0.95) {
   if (!values.length || values.some((v) => !Number.isFinite(v)))
     return Infinity;
@@ -32,7 +34,7 @@ export function reduceMotion(rows, tolerance = 0.02) {
       worstRelativeError = Infinity;
       continue;
     }
-    const metres = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const metres = hypot3(b.x - a.x, b.y - a.y, b.z - a.z);
     const error = Math.abs(metres / seconds / a.expectedMps - 1);
     tested++;
     if (error > worstRelativeError || !Number.isFinite(error))
@@ -86,9 +88,9 @@ export function reduceAnchor(rows) {
     const r = rows[i];
     if (![r.mx, r.my, r.ax, r.ay].every(Number.isFinite)) continue;
     samples++;
-    maxErrorPx = Math.max(maxErrorPx, Math.hypot(r.mx - r.ax, r.my - r.ay));
+    maxErrorPx = Math.max(maxErrorPx, hypot2(r.mx - r.ax, r.my - r.ay));
     const a = rows[i - 1];
-    if (a && Math.hypot(r.mx - a.mx, r.my - a.my) > 0.0001) moving++;
+    if (a && hypot2(r.mx - a.mx, r.my - a.my) > 0.0001) moving++;
   }
   const polls = new Set(rows.map((r) => r.poll).filter(Number.isFinite)).size;
   const conditions = {
@@ -182,7 +184,7 @@ export function reduceScenario(trace, key) {
   for (let i = 1; i < rows.length; i += 1) {
     const a = rows[i - 1];
     const b = rows[i];
-    const d = Math.hypot(
+    const d = hypot2(
       (b[1] - a[1]) * 111320,
       (b[2] - a[2]) * 111320 * Math.cos((a[1] * Math.PI) / 180),
     );
@@ -344,14 +346,14 @@ export function reduceTrailPixels(on, off, evidence = {}) {
       finitePoint(point) &&
       point.inFront === true &&
       finitePoint(sprite) &&
-      Math.hypot(point.x - sprite.x, point.y - sprite.y) >
+      hypot2(point.x - sprite.x, point.y - sprite.y) >
         point.radius + sprite.radius &&
       samples
         .slice(0, i)
         .every(
           (prior) =>
             !finitePoint(prior) ||
-            Math.hypot(point.x - prior.x, point.y - prior.y) >
+            hypot2(point.x - prior.x, point.y - prior.y) >
               point.radius + prior.radius,
         )
     );
@@ -369,7 +371,7 @@ export function reduceTrailPixels(on, off, evidence = {}) {
       return false;
     let matches = 0;
     const contrast = (lit, baseline, k) => {
-      const delta = Math.hypot(
+      const delta = hypot3(
         lit[k] - baseline[k],
         lit[k + 1] - baseline[k + 1],
         lit[k + 2] - baseline[k + 2],
