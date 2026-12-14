@@ -198,7 +198,14 @@ const emptyInView = () => ({
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * publishedAt, severity, color, image, video, credit }`), and the selected
  * report's id or null, whose own card the layer still draws at its marker; it
- * is called with no cards when the layer is turned off.
+ * is called with no cards when the layer is turned off. Its second argument
+ * also says whether the layer shows its close-up view (`detail`: below
+ * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
+ *
+ * `hostFarView: true`, with `pictureCards`, leaves the zoomed-out view to the
+ * host: there the layer draws no beacons, report markers or country badges,
+ * only the selected report's marker (the host draws the reports it is handed,
+ * for example as counts).
  */
 export function createNewsLayer({
   source,
@@ -211,6 +218,7 @@ export function createNewsLayer({
   showReportList = () => {},
   registerCredit = registerDynamicCredit,
   pictureCards: drawPictureCards = null,
+  hostFarView = false,
 } = {}) {
   if (
     typeof source?.getHotspots !== 'function' ||
@@ -874,8 +882,11 @@ export function createNewsLayer({
     const labels = [];
     const detail = detailMode();
     shownDetail = detail;
+    // Zoomed out, a host that draws the far view gets the reports; the layer
+    // keeps only the selection's marker.
+    const hostFar = !detail && hostFarView && drawPictureCards !== null;
     if (detail) renderHotspotOutlines(list, labels);
-    else renderBeacons(list, labels);
+    else if (!hostFar) renderBeacons(list, labels);
     // A report picked in the feed or In view still gets its marker.
     const current = selected();
     const elsewhere = catchAllIds();
@@ -884,7 +895,9 @@ export function createNewsLayer({
       ? localReports(NEWS_MAP_LIMIT)
       : detail
         ? mapReports
-        : mapReports.filter((r) => elsewhere.has(r.hotspotId));
+        : hostFar
+          ? []
+          : mapReports.filter((r) => elsewhere.has(r.hotspotId));
     const drawn =
       current && !shown.some((r) => r.id === current.id)
         ? [...shown, current]
@@ -904,6 +917,7 @@ export function createNewsLayer({
       // beacon, but their pictures still stand (the host keeps them apart).
       drawPictureCards(enabled ? hostCards(detail ? drawn : cardable()) : [], {
         selectedId: enabled ? selectedId : null,
+        detail,
       });
     else pictureCards(drawn, current, labels);
     selectedCard(current, labels);

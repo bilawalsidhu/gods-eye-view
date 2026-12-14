@@ -65,6 +65,7 @@ function fixture(
     now = () => NOW,
     quality,
     pictureCards,
+    hostFarView,
     showReportList,
     underLabel = false,
     hitTestOverlay = () => null,
@@ -179,6 +180,7 @@ function fixture(
       return true;
     },
     ...(pictureCards ? { pictureCards } : {}),
+    ...(hostFarView ? { hostFarView } : {}),
   });
   // The context store announces selections on `window`, which Node lacks.
   const originalWindow = globalThis.window;
@@ -635,8 +637,9 @@ test('a host that draws the picture cards is handed one card per pictured event 
   layer.enable();
   await layer.update();
   layer.setParams({ filters: { minSeverity: 0 } });
-  const { cards, selectedId } = handed.at(-1);
+  const { cards, selectedId, detail } = handed.at(-1);
   assert.equal(selectedId, null);
+  assert.equal(detail, true);
   // A single source is enough; a report without a picture has none.
   assert.deepEqual(
     cards.map((card) => card.id),
@@ -685,6 +688,48 @@ test("a host's picture cards stay at every height, beacons or markers", async (t
   assert.deepEqual(
     handed.at(-1).map((card) => card.id),
     ['major'],
+  );
+});
+
+test('a host told the view draws the zoomed-out reports itself', async (t) => {
+  const handed = [];
+  const { layer, camera, items } = fixture(t, {
+    height: 20_000_000,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+  });
+  const drawnIds = () =>
+    [...items('points'), ...items('icons'), ...items('halos')].map((item) =>
+      String(item.id),
+    );
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  // Zoomed out: no beacon, marker or badge; the host hears it is far.
+  assert.equal(handed.at(-1).detail, false);
+  assert.deepEqual(drawnIds(), []);
+  // The selected report keeps its marker.
+  layer.setParams({ reportId: 'far' });
+  assert.ok(drawnIds().some((id) => id.startsWith('news:report:far~')));
+  layer.setParams({ reportId: null });
+  // Close up the layer draws its markers again, and says so.
+  camera.setHeight(500_000);
+  camera.moveEnd();
+  assert.equal(handed.at(-1).detail, true);
+  assert.ok(drawnIds().some((id) => id.startsWith('news:report:')));
+});
+
+test('without hostFarView the zoomed-out view keeps its beacons', async (t) => {
+  const { layer, items } = fixture(t, {
+    height: 20_000_000,
+    pictureCards: () => {},
+  });
+  layer.enable();
+  await layer.update();
+  assert.ok(
+    [...items('points'), ...items('icons')].some((item) =>
+      String(item.id).startsWith('news:hotspot:'),
+    ),
   );
 });
 
@@ -1748,7 +1793,10 @@ const keyedLike = (ids) => async (query) => ({
 
 test('a hotspot the news server does not list leaves the feed unfiltered', async (t) => {
   const { layer } = fixture(t, {
-    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
+    source: {
+      getHotspots: async () => WORLDWIDE_ONLY,
+      getFeed: keyedLike(['a', 'b']),
+    },
   });
   layer.enable();
   await layer.update();
@@ -1763,7 +1811,7 @@ test('a hotspot the news server does not list leaves the feed unfiltered', async
   assert.deepEqual(ids(), ['a', 'b']);
 });
 
-test('the selected report answers with its publication time and the card\'s other sides', async (t) => {
+test("the selected report answers with its publication time and the card's other sides", async (t) => {
   const side = (id, extra = {}) => ({
     url: `https://example.com/${id}`,
     title: `Side ${id}`,
