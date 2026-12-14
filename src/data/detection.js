@@ -4109,6 +4109,43 @@ function _projectGlyph(obj, vp, width, height) {
   return _glyphScreen;
 }
 
+/** `_projectGlyph` of a candidate read into `_candXYZ`: the same sums. */
+function _projectGlyphAt(obj, vp, width, height) {
+  if (obj.cardEntryId) {
+    const screen = getOverlayProjectedAnchor(
+      obj.cardSourceId,
+      obj.cardEntryId,
+      obj.position,
+    );
+    if (screen) return screen;
+  }
+  // For a GPU-only glyph the layer supplies its drawn world anchor. Project
+  // it once and feed the same CSS point to both the path and text placement.
+  const x = _candXYZ[0];
+  const y = _candXYZ[1];
+  const z = _candXYZ[2];
+  const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+  if (w <= 0) return null;
+  const invW = 1 / w;
+  _glyphScreen.x =
+    ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) * invW * 0.5 + 0.5) * width;
+  _glyphScreen.y =
+    (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * height;
+  // A host-projected anchor above is already on the lens; this one moves to
+  // where the sensor's lens draws it (rejecting out-of-texture source UVs).
+  if (_sensor.warp) {
+    if (
+      _glyphScreen.x < 0 ||
+      _glyphScreen.x > width ||
+      _glyphScreen.y < 0 ||
+      _glyphScreen.y > height
+    )
+      return null;
+    warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+  }
+  return _glyphScreen;
+}
+
 function _bracketShapeFor(obj) {
   if (obj.bracketShape === 'half') return BRACKET_SHAPE_HALF;
   if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
@@ -4244,8 +4281,71 @@ function _aboveDetectionHorizon(occluder, position, state, obj) {
   return occluder.isPointVisible(_horizonEntryPoint);
 }
 
+/**
+ * The candidate's position this pass, read once into numbers
+ * (`_readCandidate`) for the horizon test, the projection and the bracket
+ * groups' sample: each read of a point at code that reads points of every
+ * kind boxes its numbers, so it is read here once rather than there each time.
+ */
+const _candXYZ = new Float64Array(3);
+/** `_aboveDetectionHorizonAt`'s point a metre inside the candidate's. */
+const _entryXYZ = new Float64Array(3);
+
+/** The bracket groups' sample of the candidate in `_candXYZ` (`_sampleBox`). */
+function _sampleCandidate(frame, type) {
+  return _bracketGroups.sampleAtXYZ(frame, _candXYZ, _sampleBox, type);
+}
+
+function _readCandidate(position) {
+  _candXYZ[0] = position.x;
+  _candXYZ[1] = position.y;
+  _candXYZ[2] = position.z;
+}
+
+/**
+ * `_aboveDetectionHorizon` of the candidate in `_candXYZ`, through the
+ * occluder's numeric test where it has one: the same tests in the same order.
+ */
+function _aboveDetectionHorizonAt(occluder, position, state, obj) {
+  if (typeof occluder.isPointVisibleAt !== 'function')
+    return _aboveDetectionHorizon(occluder, position, state, obj);
+  if (!occluder.isPointVisibleAt(_candXYZ)) return false;
+  if (
+    obj?.type === 'SAT' ||
+    (!_orbitalActive &&
+      _currentViewRegime !== 'globe' &&
+      _currentViewRegime !== 'continental')
+  )
+    return true;
+  const previous = _paintFrameStamp - 1;
+  if (
+    state?.paintedStamp === previous ||
+    obj?._protectedPaintStamp === previous
+  )
+    return true;
+  const x = _candXYZ[0];
+  const y = _candXYZ[1];
+  const z = _candXYZ[2];
+  const scale = 1 - HORIZON_ENTRY_MARGIN_M / Math.sqrt(x * x + y * y + z * z);
+  _entryXYZ[0] = x * scale;
+  _entryXYZ[1] = y * scale;
+  _entryXYZ[2] = z * scale;
+  return occluder.isPointVisibleAt(_entryXYZ);
+}
+
+/** `_contactAboveHorizon` of a candidate read into `_candXYZ`. */
+function _contactAboveHorizonAt(occluder, obj, state) {
+  if (_aboveDetectionHorizonAt(occluder, obj.position, state, obj)) return true;
+  return _releaseBelowHorizon(obj, state);
+}
+
 function _contactAboveHorizon(occluder, obj, state) {
   if (_aboveDetectionHorizon(occluder, obj.position, state, obj)) return true;
+  return _releaseBelowHorizon(obj, state);
+}
+
+/** A candidate below the horizon: its box let go, as `_contactAboveHorizon` does. */
+function _releaseBelowHorizon(obj, state) {
   // This contact supplied a current position. Replaying its old visible
   // position as a missing contact would flash a bracket through the limb.
   if (state) {
@@ -5832,8 +5932,10 @@ function _drawOverlay(frame) {
         continue;
       }
 
-      if (!_contactAboveHorizon(occluder, obj, state)) continue;
-      const screen = _projectGlyph(obj, viewProjection, width, height);
+      // Its position read once into numbers for the tests below.
+      _readCandidate(obj.position);
+      if (!_contactAboveHorizonAt(occluder, obj, state)) continue;
+      const screen = _projectGlyphAt(obj, viewProjection, width, height);
       if (!screen) {
         if (state)
           markRelease(
@@ -5879,7 +5981,7 @@ function _drawOverlay(frame) {
           _sampleBox[1] = sy;
           _sampleBox[2] = halfW;
           _sampleBox[3] = halfH;
-          _bracketGroups.sampleAt(frame, obj.position, _sampleBox, obj.type);
+          _sampleCandidate(frame, obj.type);
         }
         if (state)
           markRelease(
@@ -7047,9 +7149,11 @@ function _solveOverlay(pass) {
     }
     const state = layerBoxStates?.get(sourceId);
     if (obj._boxState !== state) obj._boxState = state;
-    if (!_contactAboveHorizon(pass.occluder, obj, state)) continue;
+    // Its position read once into numbers for the tests below.
+    _readCandidate(obj.position);
+    if (!_contactAboveHorizonAt(pass.occluder, obj, state)) continue;
 
-    const screen = _projectGlyph(
+    const screen = _projectGlyphAt(
       obj,
       pass.viewProjection,
       pass.width,
@@ -7129,7 +7233,7 @@ function _solveOverlay(pass) {
         _sampleBox[1] = sy;
         _sampleBox[2] = halfW;
         _sampleBox[3] = halfH;
-        _bracketGroups.sampleAt(pass.frame, obj.position, _sampleBox, obj.type);
+        _sampleCandidate(pass.frame, obj.type);
       }
       if (state)
         markRelease(

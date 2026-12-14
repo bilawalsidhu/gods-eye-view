@@ -512,6 +512,29 @@ export function createCesiumQuery({
       occludedPoint.z = position.z;
       return !occluder.isPointVisible(occludedPoint);
     },
+    /**
+     * `isOccluded` of the point in `xyz[0..2]`: for a per-contact caller
+     * that has its point in numbers. A point read here, where points of every
+     * kind are read, would have each number boxed.
+     * @param {Float64Array} xyz
+     */
+    isOccludedAt(xyz) {
+      const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+      const eye = camera.positionWC;
+      if (
+        !occluder ||
+        occluderEllipsoid !== ellipsoid ||
+        !Cesium.Cartesian3.equals(occluderEye, eye)
+      ) {
+        occluder = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
+        occluderEllipsoid = ellipsoid;
+        Cesium.Cartesian3.clone(eye, occluderEye);
+      }
+      occludedPoint.x = xyz[0];
+      occludedPoint.y = xyz[1];
+      occludedPoint.z = xyz[2];
+      return !occluder.isPointVisible(occludedPoint);
+    },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.
       if (against === 'terrain') return heightNow(point, against);
