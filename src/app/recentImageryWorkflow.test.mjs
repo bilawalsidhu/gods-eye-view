@@ -201,11 +201,7 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', done.error?.message);
   assert.equal(done.liveOn, true);
-  assert.equal(
-    done.summary,
-    '',
-    'no summary: the run head says where',
-  );
+  assert.equal(done.summary, '', 'no summary: the run head says where');
   const [name, box] = layer.calls.find(([call]) => call === 'setBox');
   assert.equal(name, 'setBox');
   assert.ok(box.west < 4.0 && box.east > 4.3, 'padded on the sides');
@@ -287,6 +283,104 @@ test('share restore adopts one run and keeps the pins', async (t) => {
   assert.equal(layer.state.params.a, 'S2:2026-12-01');
 });
 
+/** A kept Recent imagery run, as `keptRecords` hands it back after a reload. */
+const keptRecord = (runId, box, createdAt = 1000) => ({
+  runId,
+  workflowId: RECENT_IMAGERY_WORKFLOW,
+  title: 'Recent imagery',
+  name: null,
+  placeName: 'Area 3',
+  origin: 'ui',
+  resolvedInput: {
+    params: { detail: 'auto', maxCloud: 'any' },
+    scope: { kind: 'scene', bounds: { ...box }, name: 'Area 3' },
+    at: createdAt,
+  },
+  status: 'succeeded',
+  createdAt,
+  startedAt: createdAt,
+  endedAt: createdAt + 1,
+  steps: [],
+  fallbacks: [],
+  evidence: [],
+  mapArtifacts: [],
+  live: true,
+  liveBadge: true,
+  viewState: null,
+  keptView: { scene: { ...box } },
+});
+
+test('a layer restored after a reload reuses the kept run with the same box', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([
+    keptRecord('old', { ...VIEW_BOX, west: VIEW_BOX.west + 1e-7 }, 1000),
+    keptRecord('new', VIEW_BOX, 2000),
+    keptRecord('elsewhere', { ...VIEW_BOX, west: 9, east: 10 }, 3000),
+  ]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.list().length, 3);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'new');
+  const done = await runs.done('new');
+  assert.equal(done.liveOn, true);
+  assert.equal(done.kept, false);
+  assert.equal(
+    runs.list().some((record) => record.placeName === 'Saved area'),
+    false,
+  );
+});
+
+test("a layer restored with no matching kept run adopts 'Saved area' as today", async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([keptRecord('elsewhere', { ...VIEW_BOX, west: 9, east: 10 })]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.list().length, 2);
+  const live = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  assert.equal(live.resolvedInput.scope.name, 'Saved area');
+});
+
+test('an on-screen toggle never takes a kept run', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'user' });
+  assert.equal(runs.list().length, 2);
+  assert.notEqual(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, 'kept');
+});
+
+test('kept runs that arrive after the layer is adopted replace the untouched adopted run', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.get(adopted.runId), null);
+  assert.equal(runs.list().length, 1);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'kept');
+  assert.equal((await runs.done('kept')).liveOn, true);
+});
+
+test('kept runs that arrive late leave an adopted run the person renamed', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.rename(adopted.runId, 'Mine');
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+});
+
+test('kept runs that arrive late leave an adopted run whose view changed', async (t) => {
+  const { layer, dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  layer.change({ kind: 'radar' });
+  layer.change({ kind: 'optical', mode: 1 });
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+});
+
 test('enable without a box uses the view', async (t) => {
   const { layer, dataManager, runs } = setup(t);
   await dataManager.setEnabled(LAYER, true, { origin: 'user' });
@@ -354,7 +448,14 @@ test('a run keeps every kind and reopening puts the other kinds back after the k
   const { layer, runs, saved } = setup(t);
   const run = start(runs);
   await runs.done(run.runId);
-  const optical = { a: 'S2:2026-12-04', b: null, mode: 1, split: 50, satellite: 'any', show: '' };
+  const optical = {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 1,
+    split: 50,
+    satellite: 'any',
+    show: '',
+  };
   layer.state.stashes = { optical };
   layer.change({ kind: 'radar', show: 'vh', a: 'R1:2026-12-10' });
   assert.equal(saved.at(-1).kind, 'radar');

@@ -363,6 +363,11 @@ export function createApplicationTools({
     runsStore: useRunsStore(applicationPinia()),
   });
   defer(() => keepHost.destroy());
+  // The host's keep API for the live gate and for hosts that find it late.
+  window.__gevKeep = keepHost.api;
+  defer(() => {
+    if (window.__gevKeep === keepHost.api) delete window.__gevKeep;
+  });
   if (library !== false) {
     // DATA ▸ Library: entries register their layers only when a viewer adds
     // them, after the core catalog is sealed. The browser dialog and the

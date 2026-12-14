@@ -36,6 +36,13 @@ const ADOPTED_NAMES = {
   'local-restore': msg('Saved area'),
 };
 
+/** Kept and layer boxes differ by float noise at most after a round trip. */
+const BOX_TOLERANCE = 1e-6;
+const SIDES = ['west', 'south', 'east', 'north'];
+const closeBox = (a, b) =>
+  Boolean(a && b) &&
+  SIDES.every((side) => Math.abs(a[side] - b[side]) <= BOX_TOLERANCE);
+
 const sameBox = (a, b) =>
   ['west', 'south', 'east', 'north'].every(
     (side) => Math.abs(a[side] - b[side]) < 1e-9,
@@ -300,7 +307,7 @@ export function installRecentImageryWorkflow({
     keptThumbnailRequest.value = (...args) => layer.requestThumbnail(...args);
 
   /** A run for imagery the layer shows without one, named `name`. */
-  const adopt = (name) => {
+  const adopt = (name, restored = false) => {
     // A refused view still names the place the run was for; with no ground
     // in view there is none, and the imagery goes off without a run.
     const box = layer.getSnapshot?.()?.box ?? layer.viewBox?.();
@@ -325,11 +332,85 @@ export function installRecentImageryWorkflow({
         origin: 'ui',
       });
       adopting.add(record.runId);
+      if (restored) pending = { runId: record.runId, box: { ...box } };
     } catch (error) {
       console.warn('[RecentImageryWorkflow] no run for the imagery:', error);
       void turnOff();
     }
   };
+
+  /** The newest kept run of this workflow on `box`, or null. */
+  const keptRunOn = (box) => {
+    let best = null;
+    for (const record of runs.list()) {
+      if (record.kept !== true || record.workflowId !== RECENT_IMAGERY_WORKFLOW)
+        continue;
+      const there =
+        record.resolvedInput?.scope?.bounds ?? record.keptView?.scene;
+      if (!closeBox(there, box)) continue;
+      if (!best || (record.createdAt ?? 0) > (best.createdAt ?? 0))
+        best = record;
+    }
+    return best;
+  };
+
+  /** Make a kept run the live one: it takes the layer as it is, no new box. */
+  const reuse = (kept) => {
+    adopting.add(kept.runId);
+    try {
+      if (runs.reopen(kept.runId)) return true;
+    } catch (error) {
+      console.warn(
+        '[RecentImageryWorkflow] reopening the kept run failed:',
+        error,
+      );
+    }
+    adopting.delete(kept.runId);
+    return false;
+  };
+
+  // The run adopted for a restored layer, until it is changed or replaced:
+  // kept runs may arrive after the layer is on (the host restores them async).
+  let pending = null;
+  let replacing = false;
+  const unchanged = (record) => {
+    if (!record || record.name !== null) return false;
+    if (runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId !== record.runId)
+      return false;
+    if (!closeBox(pending.box, layer.getSnapshot?.()?.box)) return false;
+    // The first save and the first start are the run's own; later ones are not.
+    if (record.startedAt != null) {
+      pending.startedAt ??= record.startedAt;
+      if (record.startedAt !== pending.startedAt) return false;
+    }
+    if (record.viewState != null) {
+      const view = JSON.stringify(record.viewState);
+      pending.view ??= view;
+      if (view !== pending.view) return false;
+    }
+    return true;
+  };
+  const offRuns = runs.subscribe?.(() => {
+    if (!pending || replacing) return;
+    const record = runs.get(pending.runId);
+    if (!unchanged(record)) {
+      pending = null;
+      return;
+    }
+    const kept = keptRunOn(pending.box);
+    if (!kept) return;
+    // The kept run replaces the adopted one: the same area, nothing lost.
+    replacing = true;
+    try {
+      const adoptedId = pending.runId;
+      pending = null;
+      runs.release(RECENT_IMAGERY_WORKFLOW);
+      runs.clear(adoptedId);
+      reuse(kept);
+    } finally {
+      replacing = false;
+    }
+  });
 
   // The guard: the layer's switch and the live run move together.
   const offManager = dataManager.subscribe?.((change) => {
@@ -342,7 +423,12 @@ export function installRecentImageryWorkflow({
     if (change.enabled !== true || runs.liveRun(RECENT_IMAGERY_WORKFLOW))
       return;
     if (!layer.getSnapshot?.()?.box) layer.useCurrentView?.();
-    adopt(t(ADOPTED_NAMES[change.origin] ?? 'This view'));
+    const restored = change.origin in ADOPTED_NAMES;
+    // A reload left the layer on with a kept run on its area: that run is
+    // the live one, not a second "Saved area".
+    const kept = restored ? keptRunOn(layer.getSnapshot?.()?.box) : null;
+    if (kept && reuse(kept)) return;
+    adopt(t(ADOPTED_NAMES[change.origin] ?? 'This view'), restored);
   });
 
   // While a run holds the map, it keeps the readout as the person leaves it.
@@ -371,6 +457,7 @@ export function installRecentImageryWorkflow({
   return () => {
     offLayer?.();
     offManager?.();
+    offRuns?.();
     unregister();
     keptThumbnailRequest.value = null;
     presentation?.setRowHidden?.(IMAGERY_LAYER, false);
