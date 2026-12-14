@@ -242,12 +242,21 @@ export function createModel({
   function firePosition(fire) {
     // Its floor point, kept with it: the keys of its cell are worked out once,
     // not on every frame.
+    // Kept with the anchors that made it: another model's fires read
+    // another floor.
     let point = fire._anchorPoint;
-    if (!point || point.lat !== fire.lat || point.lon !== fire.lon)
+    if (
+      !point ||
+      fire._anchorPointOf !== fireAnchorHeightAt ||
+      point.lat !== fire.lat ||
+      point.lon !== fire.lon
+    ) {
       point = fire._anchorPoint =
         fireAnchorPoint && fireAnchorHeightAt
           ? fireAnchorPoint(fire.lat, fire.lon)
           : null;
+      fire._anchorPointOf = fireAnchorHeightAt;
+    }
     let height;
     if (point) {
       fireAnchorHeightAt(point, anchorHeight);

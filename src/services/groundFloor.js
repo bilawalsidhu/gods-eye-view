@@ -575,6 +575,29 @@ export function createGroundFloor({
   }
 
   /** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
+  /**
+   * `nearestReading(readings, point.lat, point.lon)`, the point handed over
+   * whole: its two numbers are read here, not passed (each would be boxed).
+   * @param {Array<{lat: number, lon: number, h: number}>} readings
+   * @param {FloorPoint} point
+   */
+  function nearestPointReading(readings, point) {
+    if (readings.length === 1) return readings[0];
+    const lat = point.lat;
+    const lon = point.lon;
+    const k = Math.cos((lat * Math.PI) / 180) ** 2;
+    let best = readings[0],
+      bestD = Infinity;
+    for (const r of readings) {
+      const d = (r.lat - lat) ** 2 + k * (r.lon - lon) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return best;
+  }
+
   function _clearMeshFloorCellsForTest() {
     _meshCells.clear();
     _meshCleared = true;
@@ -677,7 +700,7 @@ export function createGroundFloor({
     if (_meshPreferred) {
       const readings = _meshCells.get(point.meshKey);
       if (readings) {
-        const mesh = nearestReading(readings, point.lat, point.lon).h;
+        const mesh = nearestPointReading(readings, point).h;
         if (mesh != null) {
           out[0] = mesh;
           return true;

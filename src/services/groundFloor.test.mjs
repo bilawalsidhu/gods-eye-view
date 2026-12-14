@@ -356,11 +356,34 @@ test('a kept floor point reads as cachedGroundFloor does: the same answers, the 
     { lat: 5, lon: -1e13 },
     { lat: Number.NaN, lon: 1 },
   ];
+  // Every cell read warm too, edges and far-out keys included, so each is
+  // compared by value, not as null to null.
+  const { coarseFloorCoord } = createGroundFloor({
+    terrain: { cachedRealEllipsoidalGround: () => null },
+  });
+  const cells = coords
+    .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon))
+    .map(({ lat, lon }, i) => ({ ...coarseFloorCoord(lat, lon), h: 50 + i / 4 }));
   const make = async () => {
-    const terrain = await warmTerrain(warm);
+    // The warm heights last, so they stand where a cell is listed twice.
+    const terrain = await warmTerrain([...cells, ...warm]);
     const floor = createGroundFloor({ terrain });
     for (let i = 0; i < warm.length; i += 7)
       floor.reportMeshFloorCell(warm[i].lat, warm[i].lon, warm[i].h + 2.25);
+    // Cells with several readings, each read at the one nearest the point.
+    for (let i = 3; i < warm.length; i += 7)
+      for (const [dLat, dLon, dh] of [
+        [-4e-4, -4e-4, 1.5],
+        [4e-4, 1e-4, 7.25],
+        [0, 4e-4, 3],
+      ])
+        assert.ok(
+          floor.reportValidatedMeshFloorCell(
+            warm[i].lat + dLat,
+            warm[i].lon + dLon,
+            warm[i].h + dh,
+          ),
+        );
     return { terrain, floor };
   };
   const a = await make();
@@ -382,34 +405,47 @@ test('a kept floor point reads as cachedGroundFloor does: the same answers, the 
         const got = b.floor.readFloorPoint(point, out) ? out[0] : null;
         assert.ok(Object.is(got, want), `${coords[i].lat},${coords[i].lon}`);
       }
+    assert.deepEqual(
+      b.terrain.takeCacheChanges(true),
+      a.terrain.takeCacheChanges(true),
+      `every cell read, kept recent in the same order (mesh preferred ${preferred})`,
+    );
   }
-  assert.deepEqual(
-    b.terrain.takeCacheChanges(true),
-    a.terrain.takeCacheChanges(true),
-    'every cell read, kept recent in the same order',
-  );
 });
 
-test('a kept floor point over a terrain that reads only by degrees reads as cachedGroundFloor does', async () => {
+test('a kept floor point over a terrain without the keyed read reads as cachedGroundFloor does', async () => {
   const warm = [{ lat: 10.123, lon: 20.456, h: 321.5 }];
   const real = await warmTerrain(warm);
-  // A terrain double with the degree read alone.
-  const terrain = {
-    cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
-    resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+  // Terrain doubles: the degree read alone, and the cell read without a key.
+  const doubles = {
+    degrees: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
+    cells: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      cachedRealEllipsoidalGroundAtCell: real.cachedRealEllipsoidalGroundAtCell,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
   };
-  const floor = createGroundFloor({ terrain });
-  const out = new Float64Array(1);
-  for (const [lat, lon] of [
-    [10.1231, 20.4559],
-    [11, 21],
-  ]) {
-    const want = floor.cachedGroundFloor(lat, lon);
-    const got = floor.readFloorPoint(floor.floorPoint(lat, lon), out)
-      ? out[0]
-      : null;
-    assert.ok(Object.is(got, want));
+  for (const [name, terrain] of Object.entries(doubles)) {
+    const floor = createGroundFloor({ terrain });
+    const out = new Float64Array(1);
+    for (const [lat, lon] of [
+      [10.1231, 20.4559],
+      [11, 21],
+    ]) {
+      const want = floor.cachedGroundFloor(lat, lon);
+      const got = floor.readFloorPoint(floor.floorPoint(lat, lon), out)
+        ? out[0]
+        : null;
+      assert.ok(Object.is(got, want), name);
+    }
+    assert.equal(
+      floor.readFloorPoint(floor.floorPoint(10.1231, 20.4559), out),
+      true,
+      name,
+    );
+    assert.equal(out[0], 321.5, name);
   }
-  assert.equal(floor.readFloorPoint(floor.floorPoint(10.1231, 20.4559), out), true);
-  assert.equal(out[0], 321.5);
 });
