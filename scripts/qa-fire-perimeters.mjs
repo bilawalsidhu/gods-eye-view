@@ -6,6 +6,7 @@
  * No provider data is bundled. Synthetic clicks do not prove live fire activity.
  *
  * PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/qa-fire-perimeters.mjs --url http://localhost:4174 --headful
+ * Pass --fixtures-only to leave live-source health unverified.
  * Headful uses the native GPU; headless uses SwiftShader. Evidence is saved
  * under qa-artifacts/fire-perimeters/. Requires a running dev/preview server.
  * Preview's expected 404 for development-only /api/setup/status is recorded;
@@ -85,27 +86,31 @@ const rows = [
 let browser;
 let page;
 try {
-  const response = await fetch(new URL('/api/fire-perimeters', url), {
-    signal: AbortSignal.timeout(180_000),
-  });
-  const live = await response.json();
-  result.live = {
-    status: response.status,
-    checkedAt: new Date().toISOString(),
-    fetchedAt: live.fetchedAt,
-    sources: live.sources,
-    wfigs: live.rows?.filter((row) => row.source !== 'INFONA').length,
-    infona: live.rows?.filter((row) => row.source === 'INFONA').length,
-  };
-  check(
-    'live WFIGS and INFONA return complete, healthy snapshots (empty is valid)',
-    response.ok &&
-      ['wfigs', 'infona'].every(
-        (id) =>
-          live.sources?.[id]?.status === 'ok' &&
-          live.sources[id].truncated === false,
-      ),
-  );
+  if (!args.includes('--fixtures-only')) {
+    const response = await fetch(new URL('/api/fire-perimeters', url), {
+      signal: AbortSignal.timeout(180_000),
+    });
+    const live = await response.json();
+    result.live = {
+      status: response.status,
+      checkedAt: new Date().toISOString(),
+      fetchedAt: live.fetchedAt,
+      sources: live.sources,
+      wfigs: live.rows?.filter((row) => row.source !== 'INFONA').length,
+      infona: live.rows?.filter((row) => row.source === 'INFONA').length,
+    };
+    check(
+      'live WFIGS and INFONA return complete, healthy snapshots (empty is valid)',
+      response.ok &&
+        ['wfigs', 'infona'].every(
+          (id) =>
+            live.sources?.[id]?.status === 'ok' &&
+            live.sources[id].truncated === false,
+        ),
+    );
+  } else {
+    result.live = { skipped: true };
+  }
   browser = await puppeteer.launch({
     headless: !headful,
     args: [
@@ -207,9 +212,9 @@ try {
       .legend;
   });
   check(
-    'INFONA and US containment have separate legend counts',
-    JSON.stringify(legend.map((band) => band.count)) === '[0,0,1,0,1]' &&
-      legend[4].color === '#b388ff',
+    'INFONA estimates and WFIGS burned areas have separate legend counts',
+    JSON.stringify(legend.map((band) => band.count)) === '[1,1]' &&
+      legend[1].color === '#b388ff',
   );
   for (const [row, lon, lat, expected] of [
     [
@@ -255,7 +260,10 @@ try {
           x: viewer.canvas.clientWidth / 2,
           y: viewer.canvas.clientHeight / 2,
         });
-        return (picked?.id?.id ?? picked?.id) === `fire-perimeter:${id}:0`;
+        return (
+          picked?.id?.set?.startsWith('fire-perimeters:') &&
+          picked.id.meta?.fireId === id
+        );
       },
       { timeout: 60_000, polling: 250 },
       row.stableId,
@@ -301,11 +309,17 @@ try {
   );
   check(
     'disabling hides perimeter geometry',
-    await page.evaluate(
-      () =>
-        !window.__godsEyeView.viewer.dataSources.getByName('fire-perimeters')[0]
-          .show,
-    ),
+    await page.evaluate(() => {
+      const { viewer, dataManager } = window.__godsEyeView;
+      const hits = viewer.scene.drillPick({
+        x: viewer.canvas.clientWidth / 2,
+        y: viewer.canvas.clientHeight / 2,
+      });
+      return (
+        !dataManager.layers.get('fire-perimeters').enabled &&
+        !hits.some((hit) => hit?.id?.set?.startsWith('fire-perimeters:'))
+      );
+    }),
   );
   assert.deepEqual(result.pageErrors, [], 'no uncaught page errors');
   // previewServing.test.mjs requires the credential-editing API to stay dev-only.

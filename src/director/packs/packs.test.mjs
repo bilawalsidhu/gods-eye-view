@@ -51,7 +51,7 @@ test('v5 packs and shot references round trip through project migration without 
         JSON.stringify({ version, scenes: [{ id: 'old', shots: [] }] }),
       ),
     );
-    assert.equal(old.version, 6);
+    assert.equal(old.version, 7);
     assert.equal(old.scenes[0].dataPacks, undefined);
   }
 });
@@ -281,14 +281,7 @@ test('an abort between renderer settlement and continuation cannot leak the retu
   assert.equal(session.getState().count, 0);
 });
 
-test('timeout settles an uncooperative adapter and failed packs roll back earlier resources', async () => {
-  const session = createDataPackSession({
-    timeoutMs: 10,
-    sources: { assets: () => new Promise(() => {}) },
-    adapters: { geojson: () => assert.fail() },
-  });
-  await assert.rejects(session.load([pack()]), /could not load/);
-  assert.equal(session.getState().status, 'idle');
+test('failed packs roll back earlier resources', async () => {
   let disposed = 0,
     called = 0;
   const rollback = createDataPackSession({

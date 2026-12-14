@@ -9,13 +9,14 @@ import { translateFeedError } from '../../ui/statusText.js';
 
 const now = Date.UTC(2026, 9, 14);
 const row = {
-  stableId: 'x',
+  id: 'x',
   name: 'Lake',
   acres: 1200,
   containedPct: 40,
   state: 'CA',
   discoveredTime: now - 2 * 3600e3,
   updatedTime: now - 3600e3,
+  lastGrowthTime: now - 3 * 3600e3,
   cause: 'Human',
   behavior: 'Moderate',
   complexity: 'Type 3 Incident',
@@ -34,6 +35,7 @@ test('en: the fire card keeps its English wording', () => {
     'part of North Complex',
     'Human cause · Moderate · Type 3 Incident',
     '1,500 personnel · Plumas County · $4.2M to date',
+    'last growth 3h ago',
     'discovered 2h ago · updated 1h ago',
     'InciWeb ↗ · click card to open',
   ]);
@@ -44,11 +46,7 @@ for (const locale of ['es', 'ru', 'zh-CN']) {
   test(`${locale}: selected fire card follows the UI language`, () => {
     setLocale(locale);
     try {
-      assert.notEqual(
-        t('Fully contained'),
-        'Fully contained',
-        'legend is translated',
-      );
+      assert.notEqual(t('Burned area'), 'Burned area', 'legend is translated');
       const card = buildIncidentCard(row, now, {
         link: 'https://inciweb.example',
       });
@@ -61,6 +59,7 @@ for (const locale of ['es', 'ru', 'zh-CN']) {
         'contained',
         'discovered',
         'updated',
+        'last growth',
         'part of',
         'cause',
         'personnel',
@@ -156,7 +155,7 @@ for (const locale of ['es', 'ru', 'zh-CN']) {
     try {
       const card = buildIncidentCard(
         {
-          stableId: 'infona',
+          id: 'infona',
           geometryKind: 'estimated-active-fire-area',
           hectares: 1234.5,
           reportTime: now,
@@ -182,7 +181,7 @@ for (const locale of ['es', 'ru', 'zh-CN']) {
       );
       const unknown = buildIncidentCard(
         {
-          stableId: 'infona-unknown',
+          id: 'infona-unknown',
           geometryKind: 'estimated-active-fire-area',
         },
         now,

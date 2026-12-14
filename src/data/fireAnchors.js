@@ -4,6 +4,8 @@ export { FIRE_ANCHOR_LIFT_M } from '../layers/firms/anchors.js';
 const anchors = createFireAnchors(groundFloor);
 export const {
   fireAnchorHeight,
+  fireAnchorPoint,
+  fireAnchorHeightAt,
   warmFireAnchorFloors,
   _resetFireAnchorsForTest,
 } = anchors;

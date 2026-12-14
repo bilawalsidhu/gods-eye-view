@@ -1,0 +1,1 @@
+- Recent imagery's Context row and a card's Recent imagery here open the workflow's Setup on that place instead of turning imagery on; a line under the Days heading says how many days Max cloud hides (`1 of 3 shown · Max cloud 20%`); Draw's rectangle shape is called Box (Denis Groshev, #2310).
