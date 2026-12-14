@@ -11,21 +11,6 @@ const RADIANS = Math.PI / 180;
  * (none for a geometry collection).
  */
 export function featureReference(feature) {
-  // Worked out once a feature: the layer asks again each time it is shown,
-  // and a cable's line is walked vertex by vertex to find it.
-  if (feature !== null && typeof feature === 'object') {
-    if (references.has(feature)) return references.get(feature);
-    const reference = referenceOf(feature);
-    references.set(feature, reference);
-    return reference;
-  }
-  return referenceOf(feature);
-}
-
-/** Each feature's reference (`featureReference`), kept while the feature is. */
-const references = new WeakMap();
-
-function referenceOf(feature) {
   const geometry = feature?.geometry;
   if (!geometry) return null;
 
@@ -45,7 +30,7 @@ function referenceOf(feature) {
   }
 
   if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') {
-    const onLine = lineMiddle(geometryParts(geometry).lines);
+    const onLine = lineMiddleOf(geometry);
     if (onLine) return onLine;
   }
 
@@ -64,6 +49,22 @@ function referenceOf(feature) {
     lat: latSum / coords.length,
   };
 }
+
+/**
+ * `lineMiddle` of a line geometry, worked out once a geometry: each load
+ * makes its features anew, but they share the source's geometry objects, and
+ * a cable's line is walked vertex by vertex to find it. Null when it has no
+ * length (kept too).
+ */
+function lineMiddleOf(geometry) {
+  if (middles.has(geometry)) return middles.get(geometry);
+  const middle = lineMiddle(geometryParts(geometry).lines);
+  middles.set(geometry, middle);
+  return middle;
+}
+
+/** Each line geometry's middle (`lineMiddleOf`), kept while the geometry is. */
+const middles = new WeakMap();
 
 /**
  * The point halfway along the longest of `lines` (`[lon, lat]` degrees, each

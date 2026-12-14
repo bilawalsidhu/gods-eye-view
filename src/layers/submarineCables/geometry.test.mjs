@@ -81,8 +81,9 @@ test("a cable's reference is halfway along its longest part, bit for bit as each
       Object.is(got.lon, want.lon) && Object.is(got.lat, want.lat),
       `case ${k}`,
     );
-    // Asked again, the same answer, worked out once.
-    assert.equal(featureReference(feature), got);
+    // Asked again, even of a new feature sharing its geometry (each load
+    // makes its features anew), the same answer, worked out once.
+    assert.equal(featureReference({ ...feature }), got);
     checked++;
   }
   assert.ok(checked > 300, `${checked} lines checked`);
