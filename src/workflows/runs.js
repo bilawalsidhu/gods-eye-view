@@ -221,12 +221,30 @@ export function createRuns({
     }
   };
 
+  /**
+   * What a live run shows, as its workflow reads it now (`live.keep`), else
+   * what it kept before. Plain data or null; a readout that cannot be copied
+   * is dropped, so keeping a run never throws.
+   */
+  const readout = (record) => {
+    try {
+      const view = registry.get(record.workflowId)?.live?.keep?.(record);
+      return view == null ? (record.keptView ?? null) : frozenCopy(view);
+    } catch {
+      return null;
+    }
+  };
+
   /** A live run off the map: its buffer's outline goes with its imagery. */
   const offMap = (runId) => {
     const record = records.get(runId);
     if (!record) return;
     const patch = {};
-    if (record.liveOn) patch.liveOn = false;
+    if (record.liveOn) {
+      patch.liveOn = false;
+      // The readout is taken as the map lets go, while the run still has it.
+      if (record.live) patch.keptView = readout(record);
+    }
     if (record.artifactsShown) {
       artifacts?.hide(runId);
       patch.artifactsShown = false;
@@ -605,6 +623,10 @@ export function createRuns({
           liveOn: false,
           // A live run's own view of its results, kept to reopen it so.
           viewState: null,
+          // Restored from an earlier visit: listed, not drawn until shown.
+          kept: false,
+          // A live run's readout once it let go of the map (`live.keep`).
+          keptView: null,
           // The buffered area it ran on, when it took a buffer; else null.
           runScope: null,
         }),
@@ -714,6 +736,80 @@ export function createRuns({
       cancel(runId);
       letGo(runId);
       return true;
+    },
+    /**
+     * The runs worth keeping across a reload, newest first, as plain data:
+     * ended runs, and live runs that hold the map (written as ended, with
+     * their readout). Runs still going are left out. Nothing is drawn.
+     */
+    keptRecords() {
+      const out = [];
+      for (const record of [...records.values()].reverse()) {
+        const holding =
+          record.live && holders.get(record.workflowId) === record.runId;
+        if (!ENDED.has(record.status) && !holding) continue;
+        try {
+          out.push(
+            frozenCopy({
+              ...record,
+              status: ENDED.has(record.status) ? record.status : 'succeeded',
+              kept: true,
+              requestId: null,
+              artifactsShown: false,
+              pathShown: false,
+              liveOn: false,
+              ...(record.live && {
+                keptView: holding ? readout(record) : (record.keptView ?? null),
+              }),
+            }),
+          );
+        } catch {
+          // A record that cannot be copied as plain data is not kept.
+        }
+        if (out.length >= RUN_LIMIT) break;
+      }
+      return out;
+    },
+    /**
+     * Add runs from `keptRecords`, hidden, with their own times. Unknown
+     * workflows, ids already listed and non-objects are skipped. An earlier
+     * run of the same place is not replaced. Returns the ids added.
+     */
+    restore(list) {
+      const added = [];
+      for (const given of Array.isArray(list) ? list : []) {
+        if (!given || typeof given !== 'object') continue;
+        const { runId, workflowId } = given;
+        if (typeof runId !== 'string' || !runId || records.has(runId)) continue;
+        const def = registry.get(workflowId);
+        if (!def) continue;
+        let record;
+        try {
+          record = frozenCopy({
+            ...given,
+            kept: true,
+            requestId: null,
+            artifactsShown: false,
+            pathShown: false,
+            liveOn: false,
+          });
+        } catch {
+          continue;
+        }
+        if (!ENDED.has(record.status) || !record.resolvedInput) continue;
+        records.set(runId, record);
+        added.push(runId);
+      }
+      if (!added.length) return added;
+      // Oldest first, as the list reads them, whatever order they came in.
+      const ordered = [...records.values()].sort(
+        (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+      );
+      records.clear();
+      for (const record of ordered) records.set(record.runId, record);
+      prune();
+      publish();
+      return added.filter((runId) => records.has(runId));
     },
     /** The run's final record once it ends; null for an unknown run. */
     done(runId) {
