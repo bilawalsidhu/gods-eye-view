@@ -303,7 +303,6 @@ const HUD_KEEP_OUT_SELECTOR = [
   '.cockpit-orbital-over',
   '.cockpit-orbital-optics',
   '.cockpit-orbital-zoom',
-  '.cockpit-vision-controls',
   '.cockpit-context-window',
   '.cockpit-signal-window',
   '.cockpit-utility-controls',

@@ -54,6 +54,7 @@
     "hPa",
     "iNaturalist",
     "iNaturalist ↗",
+    "key|Home",
     "satellite class|Starlink",
     "{direction} {angle}°",
     "{direction} · {elevation}",
@@ -294,6 +295,7 @@
     "iNaturalist",
     "iNaturalist ↗",
     "in {time}",
+    "key hint|NADIR",
     "kind|Story",
     "km",
     "km/h",
@@ -510,6 +512,7 @@
     "iNaturalist",
     "iNaturalist ↗",
     "installation class|BASE",
+    "key|Home",
     "km",
     "km/h",
     "km²",
@@ -804,6 +807,7 @@
     "installation",
     "installation class|BASE",
     "installation class|INSTALLATION",
+    "key|Home",
     "km",
     "km/h",
     "km²",
@@ -1075,6 +1079,7 @@
     "iNaturalist",
     "iNaturalist ↗",
     "installation class|BASE",
+    "key|Home",
     "km",
     "km/h",
     "km²",
@@ -1254,7 +1259,8 @@
     "{name} − {km} km",
     "satellite class|Starlink",
     "Starlink ···",
-    "Starlink ⚠"
+    "Starlink ⚠",
+    "key|Home"
   ],
   "pt": [
     "1 min/s",
@@ -1424,6 +1430,7 @@
     "iNaturalist",
     "iNaturalist ↗",
     "installation class|BASE",
+    "key|Home",
     "km",
     "km/h",
     "km²",
@@ -1529,6 +1536,7 @@
     "acartia.io ↗",
     "iNaturalist",
     "iNaturalist ↗",
+    "key|Home",
     "satellite class|Nav",
     "satellite class|Starlink",
     "{datasets} · {tiles} · {packs}",
@@ -1712,6 +1720,8 @@
     "hPa",
     "ha",
     "iNaturalist",
+    "key hint|NADIR",
+    "key|Home",
     "km",
     "km/h",
     "km²",
@@ -1809,6 +1819,7 @@
     "acartia.io ↗",
     "iNaturalist",
     "iNaturalist ↗",
+    "key|Home",
     "satellite class|Starlink",
     "{direction} {angle}°",
     "{direction} · {elevation}",
@@ -1917,7 +1928,8 @@
     "{name} − {km} km",
     "satellite class|Starlink",
     "Starlink ···",
-    "Starlink ⚠"
+    "Starlink ⚠",
+    "key|Home"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2016,7 +2028,8 @@
     "{name} − {km} km",
     "satellite class|Starlink",
     "Starlink ···",
-    "Starlink ⚠"
+    "Starlink ⚠",
+    "key|Home"
   ],
   "he": [
     "1090 MHz",
@@ -2110,6 +2123,7 @@
     "ft",
     "hPa",
     "iNaturalist",
+    "key|Home",
     "km",
     "km/h",
     "kt",

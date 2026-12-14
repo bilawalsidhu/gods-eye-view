@@ -85,12 +85,17 @@ test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
   assert.doesNotMatch(html, /cockpit-compass-label|>TRACK<\/span>/);
 });
 
-test('Cockpit vision cycle exposes every map preset exactly once', () => {
+test('each Cockpit vision mode lights one look tile, and the HUD has no switcher of its own', () => {
   assert.deepEqual(
-    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).label),
-    ['NORMAL', 'FLIR', 'NVG', 'CRT', 'NOIR', 'ANIME'],
+    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).style),
+    ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'],
   );
-  assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
+  assert.doesNotMatch(html, /cockpit-vision-/);
+  // The look tiles go first in Cockpit's Visual panel.
+  assert.match(
+    html,
+    /id="cockpit-display-panel"[^>]*>\s*<div[^>]*data-cockpit-display-slot="look"/,
+  );
 });
 
 test('Cockpit owns a focused shared Display portal and compact Radio controls', () => {

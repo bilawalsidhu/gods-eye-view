@@ -41,6 +41,7 @@ import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
   cockpitVisionTargetStyle,
+  cockpitVisionModeForStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
 import {
@@ -1538,6 +1539,20 @@ export class VisualSettings {
         scrollOwner.scrollTop += panelRect.top - ownerRect.top - 8;
       }),
     );
+  }
+
+  /**
+   * A look a person picks, from a tile of the look picker or its 1–6 key.
+   * In Cockpit it is the Cockpit's own look, which leaves the map's as it
+   * was for the way out; anywhere else it is the map's (`setStyle`).
+   * @param {string} styleName
+   */
+  pickLook(styleName) {
+    if (this.cockpitView?.active)
+      this.cockpitView.setVisionMode(cockpitVisionModeForStyle(styleName), {
+        revealParameters: true,
+      });
+    else this.setStyle(styleName);
   }
 
   setStyle(

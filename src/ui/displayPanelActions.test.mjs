@@ -327,6 +327,7 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
       _resetStyleParams: () => calls.push(['styleParams']),
+      pickLook: (style) => calls.push(['pick', style]),
       _applyGlobalPostDefaults: (options) =>
         calls.push(['postDefaults', options]),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
@@ -369,6 +370,47 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['claimDetection'],
     ['adoptDetection'],
     ['share'],
+  ]);
+  // A look tile and its key ask for a picked look, which in Cockpit is the
+  // Cockpit's own (VisualSettings.pickLook).
+  calls.length = 0;
+  const order = ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'];
+  for (const [index, style] of order.entries()) {
+    document.querySelector(`#pp-toggles [data-style="${style}"]`).click();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: String(index + 1), bubbles: true }),
+    );
+  }
+  assert.deepEqual(
+    calls,
+    order.flatMap((style) => [
+      ['pick', style],
+      ['pick', style],
+    ]),
+  );
+});
+
+test('a picked look is the Cockpit’s own in Cockpit and the map’s anywhere else', () => {
+  const calls = [];
+  const owner = {
+    cockpitView: {
+      active: false,
+      setVisionMode: (...args) => calls.push(['vision', ...args]),
+    },
+    setStyle: (...args) => calls.push(['style', ...args]),
+  };
+  const pick = (style) => VisualSettings.prototype.pickLook.call(owner, style);
+  const order = ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'];
+  order.forEach(pick);
+  owner.cockpitView.active = true;
+  order.forEach(pick);
+  assert.deepEqual(calls, [
+    ...order.map((style) => ['style', style]),
+    ...['optical', 'thermal', 'nvg', 'crt', 'noir', 'anime'].map((mode) => [
+      'vision',
+      mode,
+      { revealParameters: true },
+    ]),
   ]);
 });
 
