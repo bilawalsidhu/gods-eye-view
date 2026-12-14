@@ -710,7 +710,10 @@ export function createGroundFloor({
     if (groundByKey) return groundByKey(point.terrainKey, out);
     const ground = groundAtCell
       ? groundAtCell(point.latIndex, point.lonIndex)
-      : cachedRealEllipsoidalGround(point.latIndex / 1000, point.lonIndex / 1000);
+      : cachedRealEllipsoidalGround(
+          point.latIndex / 1000,
+          point.lonIndex / 1000,
+        );
     if (ground == null) return false;
     out[0] = ground;
     return true;

@@ -363,7 +363,10 @@ test('a kept floor point reads as cachedGroundFloor does: the same answers, the 
   });
   const cells = coords
     .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon))
-    .map(({ lat, lon }, i) => ({ ...coarseFloorCoord(lat, lon), h: 50 + i / 4 }));
+    .map(({ lat, lon }, i) => ({
+      ...coarseFloorCoord(lat, lon),
+      h: 50 + i / 4,
+    }));
   const make = async () => {
     // The warm heights last, so they stand where a cell is listed twice.
     const terrain = await warmTerrain([...cells, ...warm]);
