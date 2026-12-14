@@ -88,10 +88,10 @@ const hasFilters = computed(() => Boolean(segmented.value || slider.value || con
         {{ t('Next') }}<UiIcon name="chevron_right" :size="null" />
       </UiButton>
     </div>
-    <UiButton v-if="hasFilters" class="street-card-controls__fold context-fold-button" :aria-expanded="String(filtersOpen)" @click="filtersOpen = !filtersOpen">
+    <UiButton v-if="hasFilters" class="street-card-controls__fold context-fold-button" :aria-expanded="String(filtersOpen)" :aria-controls="filtersOpen ? 'street-level-filters' : undefined" @click="filtersOpen = !filtersOpen">
       <span>{{ filterSummary }}</span><UiIcon name="chevron_right" :size="null" />
     </UiButton>
-    <LayerFilters v-if="filtersOpen" layer-id="street-level" :revision="streetLevel.view" />
+    <LayerFilters v-if="filtersOpen" id="street-level-filters" layer-id="street-level" :revision="streetLevel.view" />
     <p v-if="controls?.alert" class="street-card-controls__alert" role="status">{{ controls.alert }}</p>
   </section>
 </template>

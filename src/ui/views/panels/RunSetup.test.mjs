@@ -102,13 +102,14 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const text = (el) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
 const submit = () => $('.run-setup__form').dispatchEvent(new Event('submit', { cancelable: true }));
 
-test('Setup closes with a word, and no line or × sits in its way', async (t) => {
+test('Setup has one kit close button and keeps Run in the footer', async (t) => {
   const { store } = mount(t);
   store.openSetup('dark_ships');
   await nextTick();
-  assert.equal(Boolean($('.run-setup .ui-close-button, .run-setup__close')), false);
+  assert.equal($$('.run-setup .ui-close-button').length, 1);
   const close = $('[data-setup-action="close"]');
-  assert.equal(text(close), 'Close');
+  assert.equal(close.getAttribute('aria-label'), 'Close setup');
+  assert.ok(close.hasAttribute('data-owns-escape'));
   assert.equal(text($('.run-setup__run-label')), 'Run');
   close.click();
   await nextTick();

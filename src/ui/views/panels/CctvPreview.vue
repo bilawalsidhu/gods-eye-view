@@ -194,7 +194,7 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
             <UiIcon name="videocam" :size="null" />
             <strong>{{ name || t('Camera view') }}</strong>
             <span v-if="stillBadge" class="cctv-popup__badge">{{ stillBadge }}</span>
-            <UiCloseButton class="cctv-popup__close" glyph="icon" :label="t('Close')" @click="big = false" />
+            <UiCloseButton class="cctv-popup__close" :label="t('Close')" @click="big = false" />
           </header>
           <img v-if="src" :src="src" :alt="name || t('Camera frame')" />
           <small v-if="credit" class="cctv-popup__credit">{{ credit }}</small>

@@ -199,8 +199,6 @@ const cardStyle = (child) =>
           </UiButton>
           <UiCloseButton
             v-if="hud.keptCount === 0"
-            bare
-            class="gev-anno-hud-btn is-danger"
             id="gev-anno-dismiss"
             :label="t('Dismiss')"
             :title="t('Clear outline (Shift+Esc)')"

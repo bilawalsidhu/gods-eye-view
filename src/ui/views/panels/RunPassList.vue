@@ -427,7 +427,7 @@ function pick(index) {
         ><span v-else><bdi dir="ltr">{{ scale[1] }}</bdi></span><span><bdi dir="ltr">{{ scale[2] }}</bdi></span>
       </p>
       <div v-if="bySatellite" class="nearby-lists run-passes__days">
-        <div v-for="part in sections" :key="part.key" class="run-passes__section" :data-run-section="part.key">
+        <div v-for="(part, sectionIndex) in sections" :key="part.key" class="run-passes__section" :data-run-section="part.key">
           <div class="run-passes__section-head">
             <p class="nearby-lists__head run-passes__section-label" data-run-section-label :title="part.label">{{ part.label }}</p>
             <div class="run-passes__group-by" @keydown="onMenuKey($event, part.key)">
@@ -439,11 +439,12 @@ function pick(index) {
                 data-run-group-by
                 aria-haspopup="menu"
                 :aria-expanded="String(menuFor === part.key)"
+                :aria-controls="menuFor === part.key ? `run-group-menu-${sectionIndex}` : undefined"
                 :title="t('Group the satellites by')"
                 @click="menuFor = menuFor === part.key ? null : part.key"
                 >{{ groupBy ? groupLabel : t('Group by') }}<UiIcon name="arrow_drop_down" :size="null"
               /></UiButton>
-              <div v-if="menuFor === part.key" class="run-passes__group-menu" role="menu" data-run-group-menu data-owns-escape :aria-label="t('Group the satellites by')">
+              <div v-if="menuFor === part.key" :id="`run-group-menu-${sectionIndex}`" class="run-passes__group-menu" role="menu" data-run-group-menu data-owns-escape :aria-label="t('Group the satellites by')">
                 <UiButton
                   v-for="option in groupOptions"
                   :key="option.value ?? 'none'"
@@ -456,15 +457,15 @@ function pick(index) {
               </div>
             </div>
           </div>
-          <template v-for="block in part.blocks" :key="block.id">
-            <UiButton v-if="block.head" class="run-passes__group" :data-run-group="block.name" :aria-expanded="String(block.open)" @click="toggleGroup(part.key, block.id)">
+          <template v-for="(block, blockIndex) in part.blocks" :key="block.id">
+            <UiButton v-if="block.head" class="run-passes__group" :data-run-group="block.name" :aria-expanded="String(block.open)" :aria-controls="block.open ? `run-rows-${sectionIndex}-${blockIndex}` : undefined" @click="toggleGroup(part.key, block.id)">
               <span class="run-passes__group-name" dir="auto">{{ block.label }}</span>
               <span class="run-passes__group-meta"
                 ><span>{{ block.meta.before }}<span class="run-passes__group-when">{{ block.meta.when }}</span>{{ block.meta.after }}</span
                 ><UiIcon :name="block.open ? 'arrow_drop_down' : 'arrow_right'" :size="null"
               /></span>
             </UiButton>
-            <div v-if="block.open" class="run-passes__group-rows" :data-run-group-rows="block.head ? block.name : undefined">
+            <div v-if="block.open" :id="`run-rows-${sectionIndex}-${blockIndex}`" class="run-passes__group-rows" :data-run-group-rows="block.head ? block.name : undefined">
               <div v-for="day in block.days" :key="day.key" class="nearby-lists__layer run-passes__day">
                 <p class="nearby-lists__head run-passes__day-label">{{ day.label }}</p>
                 <ul class="run-passes__rows">

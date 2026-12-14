@@ -200,7 +200,7 @@ const nextPass = computed(() =>
       </div>
       <p v-if="headLine" class="run-detail__place" data-run-place>{{ headLine }}</p>
       <div class="run-detail__actions">
-        <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
+        <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="cancel" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
         <UiButton class="run-detail__action" data-run-action="edit" @click="store.editRun(run.runId, placeText)"><UiIcon name="tune" :size="18" /><span class="run-detail__caption">{{ t('Edit') }}</span></UiButton>
         <label v-if="mapToggle" class="run-detail__visibility">
@@ -234,6 +234,7 @@ const nextPass = computed(() =>
       <li
         v-for="({ item, index }, position) in shownEntries(group, cluster)"
         :key="index"
+        :id="position ? `run-evidence-${index}` : undefined"
         class="run-detail__item"
         :data-run-group="cluster.name || undefined"
       >
@@ -248,6 +249,7 @@ const nextPass = computed(() =>
             data-run-action="group"
             :data-run-group="cluster.name"
             :aria-expanded="String(isOpen(group, cluster))"
+            :aria-controls="isOpen(group, cluster) ? cluster.entries.slice(1).map(entry => `run-evidence-${entry.index}`).join(' ') : undefined"
             :title="isOpen(group, cluster) ? t('Show only the first {name} satellite', { name: cluster.name }) : t('Show every {name} satellite', { name: cluster.name })"
             @click="toggleCluster(group, cluster)"
             ><UiIcon :name="isOpen(group, cluster) ? 'arrow_drop_down' : 'arrow_right'" :size="14" /><span class="run-detail__cluster-name">{{ cluster.name }}</span

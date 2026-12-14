@@ -536,7 +536,6 @@
   :is(
     .cockpit-vision-controls,
     .cockpit-vision-controls button,
-    .cockpit-card-actions button:not(.ui-toggle),
     .cockpit-utility-glyph
   ) {
   border-radius: 2px;

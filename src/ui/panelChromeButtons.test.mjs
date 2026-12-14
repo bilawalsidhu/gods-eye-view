@@ -68,23 +68,26 @@ test('a collapse button follows its markup until presented, then the panel', asy
       h(PanelCollapseButton, {
         target: 'cctv-panel',
         name: 'CCTV',
-        sideways: true,
         startCollapsed: true,
       }),
     ],
   });
   const [data, cctv] = document.querySelectorAll('.panel-collapse-btn');
+  // One pair of glyphs on every panel: a minus while it shows, a plus where a
+  // layout still shows it collapsed.
   assert.equal(data.textContent, 'add');
+  assert.ok(data.classList.contains('ui-collapse-button'));
+  assert.equal(data.getAttribute('aria-controls'), 'data-panel');
   assert.equal(data.getAttribute('aria-expanded'), 'false');
   assert.equal(data.getAttribute('aria-label'), 'Expand DATA LAYERS');
   assert.equal(data.dataset.collapseTarget, 'data-panel');
-  assert.equal(cctv.textContent, 'arrow_left');
+  assert.equal(cctv.textContent, 'add');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'cctv-panel', { collapsed: false });
   await nextTick();
-  assert.equal(cctv.textContent, 'arrow_right');
+  assert.equal(cctv.textContent, 'remove');
   assert.equal(cctv.getAttribute('aria-expanded'), 'true');
   assert.equal(cctv.title, 'Collapse CCTV');
 

@@ -24,6 +24,7 @@ import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiToggle from '../../kit/UiToggle.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -333,11 +334,11 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
 
 <template>
   <section v-if="def" class="view-context__block run-setup" :data-workflow="def.workflowId" :data-editing="editing ? '' : undefined" :aria-labelledby="`run-setup-head-${def.workflowId}`">
-    <UiButton v-if="editing" class="run-detail__back run-setup__back" data-setup-action="back" @click="store.backToResults()"><span aria-hidden="true">‹</span> {{ t('Back to the results') }}</UiButton>
+    <UiButton v-if="editing" class="run-detail__back run-setup__back" data-setup-action="back" @click="store.backToResults()"><UiIcon name="chevron_left" :size="16" /> {{ t('Back to the results') }}</UiButton>
     <h4 :id="`run-setup-head-${def.workflowId}`" class="view-context__block-head run-setup__head">
       <UiIcon class="entity-mark entity-mark--glyph" :name="def.icon ?? 'play_circle'" :size="null" />
       <span class="view-context__block-name">{{ heading }}</span>
-      <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
+      <UiCloseButton v-if="!editing" class="run-setup__close" data-setup-action="close" data-owns-escape :label="t('Close setup')" :title="t('Close setup')" @click="store.closeSetup()" />
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">

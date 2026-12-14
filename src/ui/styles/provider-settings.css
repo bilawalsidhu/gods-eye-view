@@ -129,30 +129,6 @@
   color: rgba(54, 220, 255, 0.86);
 }
 
-/* A UiCloseButton (close-button.css). */
-.key-setup-close {
-  display: grid;
-  place-items: center;
-  padding: 0.15rem;
-  color: rgba(171, 210, 220, 0.6);
-  border: 1px solid transparent;
-  border-radius: 0.3rem;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.key-setup-close:hover,
-.key-setup-close:focus-visible {
-  color: rgba(225, 244, 248, 0.95);
-  border-color: rgba(54, 220, 255, 0.5);
-  outline: none;
-}
-
-.key-setup-close .material-symbols-outlined {
-  font-size: 1rem;
-}
-
 #key-setup h2 {
   margin-top: 0.6rem;
   font-family: var(--font-mono);
