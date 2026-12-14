@@ -26,7 +26,7 @@ import {
   tenMetreAllowed,
 } from './model.js';
 import { channelTransform } from './channels.js';
-import { displayForDay } from './displays.js';
+import { displayForDay, layerFor } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -267,7 +267,7 @@ export function createRecentImageryRenderer({
           url: tileTemplate(
             candidate.product,
             candidate.day,
-            recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+            layerFor(recipe, candidate.product),
           ),
           subdomains: ['a', 'b', 'c'],
           ...(recipe?.type === 'channels' && {

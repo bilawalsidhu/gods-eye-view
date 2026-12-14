@@ -40,7 +40,8 @@ import {
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
  * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
  * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
- * gibsLayer }`, `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
+ * gibsLayer }` (`gibsLayer` one layer, or `{ [product]: layer }` naming one
+ * for each of its products), `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
  * or `{ ratio: [a, b] }`, and, for Sentinel-2 10 m days, `{ type: 'bands',
  * bands, op: 'rgb'|'nd', ramp? }` (`ramp`: `[value, '#rrggbb']` stops over
  * -1…1, needed for `nd`).
@@ -157,10 +158,19 @@ function checkRecipe(display, products) {
   switch (recipe?.type) {
     case 'tile':
       return;
-    case 'layer':
-      if (typeof recipe.gibsLayer !== 'string' || !recipe.gibsLayer)
-        fail(`${where} needs gibsLayer`);
+    case 'layer': {
+      const layer = recipe.gibsLayer;
+      const named = (value) => typeof value === 'string' && value !== '';
+      const perProduct =
+        layer !== null &&
+        typeof layer === 'object' &&
+        !Array.isArray(layer) &&
+        products.every((key) => named(layer[key])) &&
+        Object.keys(layer).every((key) => products.includes(key));
+      if (!named(layer) && !perProduct)
+        fail(`${where} needs gibsLayer, or one for each of its products`);
       return;
+    }
     case 'channels': {
       const expr = recipe.expr;
       const grey = CHANNELS.includes(expr?.grey);

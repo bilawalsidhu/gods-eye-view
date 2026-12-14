@@ -33,6 +33,7 @@ import {
   defaultDisplay,
   displayFor,
   displaysFor,
+  layerFor,
 } from '../layers/recentImagery/displays.js';
 import {
   ARCHIVE_SATELLITES,
@@ -1154,7 +1155,7 @@ export function createRecentImageryPanel({
         const recipe = drawnRecipe(candidate.product);
         blob = await worldviewSnapshot(
           candidate,
-          recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+          layerFor(recipe, candidate.product),
         );
         if (recipe?.type === 'channels')
           blob = await recolour(blob, recipe.expr);

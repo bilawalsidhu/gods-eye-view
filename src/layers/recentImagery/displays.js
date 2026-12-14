@@ -76,3 +76,18 @@ export function displayForDay(display, productKey) {
     null
   );
 }
+
+/**
+ * The GIBS layer a `layer` recipe draws for a day of `productKey`: its one
+ * layer, or the product's own when it names one per product; undefined for
+ * other recipes (the day's own layer).
+ * @param {{ type?: string, gibsLayer?: string | Record<string, string> } | null | undefined} recipe
+ * @param {string} productKey
+ * @returns {string | undefined}
+ */
+export function layerFor(recipe, productKey) {
+  if (recipe?.type !== 'layer') return undefined;
+  return typeof recipe.gibsLayer === 'string'
+    ? recipe.gibsLayer
+    : recipe.gibsLayer?.[productKey];
+}
