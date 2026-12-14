@@ -3521,7 +3521,6 @@
   "radio|TALK": "PRAT",
   "radio|TRANSIT": "TRAFIK",
   "radio|WEATHER": "VÄDER",
-  "Radius": "Radie",
   "Radius around a point (km)": "Radie runt en punkt (km)",
   "Rail": "Järnväg",
   "Rain": "Regn",
@@ -5256,5 +5255,6 @@
   "Draft": "Utkast",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Hemliga",
-  "SEEK": "SÖK"
+  "SEEK": "SÖK",
+  "how far around a place Context looks|Range": "Radie"
 }

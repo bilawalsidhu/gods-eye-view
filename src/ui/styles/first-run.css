@@ -706,31 +706,11 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.56rem 1.05rem;
-  color: #02101a;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.11rem;
-  text-transform: uppercase;
-  background: var(--fr-accent);
-  border: 1px solid var(--fr-accent);
-  border-radius: var(--btn-radius);
-  box-shadow: 0 0 1.4rem rgba(0, 212, 255, 0.28);
-  cursor: pointer;
   white-space: nowrap;
-  transition:
-    background var(--transition-fast),
-    box-shadow var(--transition-fast),
-    filter var(--transition-fast);
 }
 
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
-}
-
-.first-run-enter:hover {
-  filter: brightness(1.08);
-  box-shadow: 0 0 1.8rem var(--accent-glow);
 }
 
 /* Override foundation.css's global white `:focus-visible` ring with cyan. */

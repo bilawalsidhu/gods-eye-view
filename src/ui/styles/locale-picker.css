@@ -163,8 +163,8 @@
 }
 
 .locale-picker-option.is-active {
-  background: rgba(54, 220, 255, 0.09);
-  border-color: rgba(54, 220, 255, 0.28);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* Keyboard focus lives on the list (aria-activedescendant): show it. */
@@ -172,7 +172,7 @@
 .locale-picker-search-field:focus-within
   ~ .locale-picker-list
   .locale-picker-option.is-active {
-  border-color: rgba(54, 220, 255, 0.75);
+  border-color: var(--selected-border);
 }
 
 .locale-picker-text {

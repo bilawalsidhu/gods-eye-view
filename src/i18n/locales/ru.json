@@ -3731,7 +3731,6 @@
   "radio|TALK": "ТОК-РАДИО",
   "radio|TRANSIT": "ТРАНСПОРТ",
   "radio|WEATHER": "ПОГОДА",
-  "Radius": "Радиус",
   "Radius around a point (km)": "Радиус вокруг точки (км)",
   "Rail": "Железная дорога",
   "Rain": "Дождь",
@@ -5522,5 +5521,6 @@
   "Draft": "Черновик",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Секретные",
-  "SEEK": "ПОИСК"
+  "SEEK": "ПОИСК",
+  "how far around a place Context looks|Range": "Радиус"
 }

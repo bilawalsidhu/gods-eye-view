@@ -291,7 +291,7 @@ function openRun(run) {
     <p class="area-page__subtitle" data-area-subtitle><span v-if="color && !drawn" class="area-page__color" data-area-color :style="{ background: color }" aria-hidden="true"></span>{{ subtitle }}</p>
     <div class="area-page__lead">
       <div class="area-page__run-row" data-area-run-row>
-      <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
+      <UiButton v-if="fitting.length" variant="primary" class="entity-card__action area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
         <UiIcon name="play_arrow" :size="null" />{{ t('Run a workflow here') }}<UiIcon class="area-page__caret" name="arrow_drop_down" :size="null" />
       </UiButton>
         <UiButton variant="action" class="area-page__icon-button" data-area-action="zoom" :label="t('Fly to')" @click="zoom"><UiIcon name="my_location" :size="null" /></UiButton>

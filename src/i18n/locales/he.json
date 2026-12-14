@@ -3626,7 +3626,6 @@
   "radio|TALK": "שיחות",
   "radio|TRANSIT": "תחבורה",
   "radio|WEATHER": "מזג אוויר",
-  "Radius": "רדיוס",
   "Radius around a point (km)": "רדיוס סביב נקודה (ק\"מ)",
   "Rail": "רכבות",
   "Rain": "גשם",
@@ -5389,5 +5388,6 @@
   "Draft": "טיוטה",
   "satellite class|Nav": "ניווט",
   "satellite class|Classified": "מסווגים",
-  "SEEK": "חיפוש"
+  "SEEK": "חיפוש",
+  "how far around a place Context looks|Range": "טווח"
 }

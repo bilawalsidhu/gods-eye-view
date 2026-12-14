@@ -3626,7 +3626,6 @@
   "radio|TALK": "CONVERSA",
   "radio|TRANSIT": "TRANSPORTE",
   "radio|WEATHER": "CLIMA",
-  "Radius": "Raio",
   "Radius around a point (km)": "Raio em torno de um ponto (km)",
   "Rail": "Trens",
   "Rain": "Chuva",
@@ -5389,5 +5388,6 @@
   "Draft": "Rascunho",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Confidenciais",
-  "SEEK": "BUSCAR"
+  "SEEK": "BUSCAR",
+  "how far around a place Context looks|Range": "Raio"
 }

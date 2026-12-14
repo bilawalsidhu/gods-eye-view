@@ -3626,7 +3626,6 @@
   "radio|TALK": "TALK",
   "radio|TRANSIT": "TRASPORTI",
   "radio|WEATHER": "METEO",
-  "Radius": "Raggio",
   "Radius around a point (km)": "Raggio attorno a un punto (km)",
   "Rail": "Ferrovie",
   "Rain": "Pioggia",
@@ -5389,5 +5388,6 @@
   "Draft": "Bozza",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Classificati",
-  "SEEK": "CERCA"
+  "SEEK": "CERCA",
+  "how far around a place Context looks|Range": "Raggio"
 }

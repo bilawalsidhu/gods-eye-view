@@ -3626,7 +3626,6 @@
   "radio|TALK": "DÉBATS",
   "radio|TRANSIT": "TRANSPORTS",
   "radio|WEATHER": "MÉTÉO",
-  "Radius": "Rayon",
   "Radius around a point (km)": "Rayon autour d'un point (km)",
   "Rail": "Trains",
   "Rain": "Pluie",
@@ -5389,5 +5388,6 @@
   "Draft": "Brouillon",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Classifiés",
-  "SEEK": "RECH."
+  "SEEK": "RECH.",
+  "how far around a place Context looks|Range": "Portée"
 }

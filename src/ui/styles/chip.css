@@ -66,9 +66,8 @@
   cursor: default;
 }
 
-/* A selected read-only chip takes the accent of the read-only badge
-   (status-badge.css); news marks official and confirmed reports this way. */
-.ui-chip--selected,
+/* News marks official and confirmed reports with the accent of the
+   read-only badge (status-badge.css). */
 .news-chip--official,
 .news-chip--confirmed {
   border-color: rgba(0, 212, 255, 0.32);
@@ -76,15 +75,16 @@
   color: #9defff;
 }
 
-/* The one selected look of a pressable chip: a cyan outline with a tint. A
-   pressed toggle, the selected tab of a tab list, and a chip that stands for
-   a choice already made (a filter to clear, which passes .ui-chip--selected)
-   wear it. A filled accent is a dialog's main action, never a chip. */
+/* A chip that is selected wears the one selected look (selected.css): a
+   cyan outline with a tint. A pressed chip, the selected tab of a tab list,
+   a chip that stands for a choice already made (a filter to clear) and a
+   read-only chip marked `selected` wear it. A filled accent is a view's main
+   action, never a chip. */
+.ui-chip--selected,
 .ui-button--chip.ui-button--pressed,
 .ui-button--chip[aria-selected='true'],
-.ui-button--chip.ui-chip--selected,
 .data-toggle-chip.active {
-  border-color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  color: var(--gev-tool-on);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }

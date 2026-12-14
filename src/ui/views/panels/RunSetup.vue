@@ -391,7 +391,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </template>
       </div>
       <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
-        <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
+        <UiButton type="submit" :variant="confirming ? 'action' : 'primary'" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
         <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
@@ -402,7 +402,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
           <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
           <div class="run-setup__confirm-actions">
             <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
-            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+            <UiButton variant="primary" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
           </div>
         </div>
       </div>

@@ -9,17 +9,17 @@ import { vClassToggle } from '../rail/classToggle.js';
 // - `ghost` (the default) carries no style; the caller's classes style it.
 // - `action` wears Core's action surface (action-button.css), with
 //   `tone="danger"` for a red hover.
-// - `primary` is that surface with the accent emphasis of a group's one main
-//   action (action-button.css).
+// - `primary` is a view's one main action: that surface filled with the
+//   accent (action-button.css; a view has at most one, looks.test.mjs).
 // - `icon` is the 24px square glyph button of a panel's collapse toggle
 //   (controls.css, button-size.css).
 // - `chip` is the chip that presses (chip.css): a 24px pill of sentence-case
 //   text, 20px with `size="compact"`, which wears a cyan outline and tint while it
 //   is pressed or, as a tab, selected. The caller's classes place it; they do
 //   not restyle it.
-// A pressed action, primary or icon button looks as a hovered regular one
-// does (a compact action's quieter hover is for an unpressed button); a
-// disabled one dims and ignores hover and press.
+// A pressed action button wears the selected look (selected.css), a pressed
+// icon button looks as a hovered one does (a compact action's quieter hover is
+// for an unpressed button); a disabled one dims and ignores hover and press.
 // `size` names the button's height, corners and label type
 // (button-size.css): `compact` 20px, `small` 24px, `regular` 32px and `large`
 // 40px, on any variant. A chip has its own two sizes (24px, `compact` 20px).

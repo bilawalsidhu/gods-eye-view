@@ -2170,7 +2170,7 @@ test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
   );
 });
 
-test('Compare is a segmented tray: a track, the chosen option raised and underlined', () => {
+test('Compare is a segmented tray: a track, the chosen option in the shared selected style', () => {
   const css = readFileSync(
     new URL('./styles/recent-imagery.css', import.meta.url),
     'utf8',
@@ -2190,8 +2190,9 @@ test('Compare is a segmented tray: a track, the chosen option raised and underli
   const chosen = rule(
     ".recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true']",
   );
-  assert.match(chosen, /color: #9defff;/);
-  assert.match(chosen, /inset 0 -2px 0 var\(--accent\)/);
+  assert.match(chosen, /color: var\(--selected-text\);/);
+  assert.match(chosen, /background: var\(--selected-fill\);/);
+  assert.match(chosen, /inset 0 0 0 1px var\(--selected-border\)/);
 });
 
 test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {

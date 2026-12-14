@@ -24,9 +24,9 @@
 }
 
 .ui-panel-edge[aria-pressed='true'] {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* Collapsed panels hide the switch; it only means something once open. */

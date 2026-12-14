@@ -117,7 +117,8 @@ onMounted(() => {
       </UiButton>
       <UiButton
         v-if="!localOnly"
-        class="tbtn hide-m"
+        variant="primary"
+        class="tbtn hide-m gs-share"
         :aria-label="t('Share')"
         @click="share"
       >
@@ -126,7 +127,7 @@ onMounted(() => {
       </UiButton>
       <UiButton
         v-if="screen === 'explore'"
-        class="tbtn accent hide-m"
+        class="tbtn hide-m gs-back"
         @click="emit('home')"
       >
         <svg
@@ -143,7 +144,7 @@ onMounted(() => {
       </UiButton>
       <UiButton
         v-else
-        class="tbtn accent hide-m gs-back-stories"
+        class="tbtn hide-m gs-back gs-back-stories"
         @click="emit('crumb')"
       >
         <svg
