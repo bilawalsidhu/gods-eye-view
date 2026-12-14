@@ -24,6 +24,15 @@
   height: min(27vh, 260px);
 }
 
+/* Leave room for Local Info and its collapse button on tablet. */
+body.cockpit-bridge .cockpit-signal-window:not([data-collapsed='true']) {
+  min-width: 212px;
+}
+
+body.cockpit-bridge .cockpit-brief-actions {
+  flex-wrap: wrap;
+}
+
 /* In Orbital View the cards grow to fit their telemetry, switcher and weather
    tiles cleanly instead of clipping the bottom row at 27vh. */
 body.cockpit-orbit .cockpit-context-window:not([data-collapsed='true']),

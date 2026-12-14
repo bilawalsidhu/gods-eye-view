@@ -291,6 +291,11 @@ body.cockpit-bridge #view-switcher button {
     --cockpit-radar-size: 152px;
     --cockpit-radar-label-height: 90px;
   }
+  /* Clear the course label when the briefing extends farther inward. */
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-signal-window:not([data-collapsed='true']) {
+    bottom: calc(var(--cockpit-bottom-rail-safe) + 16px);
+  }
 }
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 601px) {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
@@ -417,6 +422,11 @@ body.cockpit-bridge #view-switcher button {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-look {
     transition: none;
   }
+}
+
+/* Keep the AIS line above the Bridge clock even on short screens. */
+body.cockpit-mode.cockpit-bridge #intel-hud .hud-bottom-right {
+  bottom: max(94px, calc(clamp(84px, 11vh, 118px) - 20px));
 }
 
 /* In Bridge the dock is gone. Keep attribution below the coordinates

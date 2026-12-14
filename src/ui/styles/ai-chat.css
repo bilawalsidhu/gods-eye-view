@@ -1621,7 +1621,7 @@
   overflow-wrap: break-word;
 }
 .gev-chat-result-notes summary {
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 600 0.46rem var(--font-mono);
   letter-spacing: 0.1rem;
   cursor: pointer;

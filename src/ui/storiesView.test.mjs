@@ -351,3 +351,46 @@ test('the first-visit announcement stays still with reduced motion', () => {
     /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#gev-stories \.h-pop[^{]*\{\s*animation: none;/,
   );
 });
+
+test('a first visit waits for a gap clear of rail controls and Share beside Context', async (t) => {
+  const width = globalThis.innerWidth;
+  globalThis.innerWidth = 721;
+  const host = document.body.appendChild(document.createElement('div'));
+  const chrome = document.body.appendChild(document.createElement('div'));
+  chrome.innerHTML = `
+    <div id="right-context-rail"><aside data-panel-id="context"></aside></div>
+    <div class="gev-panel-rail"><button class="ui-rail__item"><span class="ui-rail__label"></span></button></div>
+    <div id="top-center-actions"></div>`;
+  chrome.querySelector('aside').getBoundingClientRect = () =>
+    rect(339, 207, 330, 602);
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => false });
+  const app = createApp(StoriesView).use(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    chrome.remove();
+    globalThis.innerWidth = width;
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+  app.mount(host);
+  await nextTick();
+  const pop = host.querySelector('#hPop');
+  pop.getBoundingClientRect = () => rect(31, 32, 300, 212);
+  for (const [selector, box] of [
+    ['.ui-rail__item', rect(57, 212, 32, 32)],
+    ['.ui-rail__label', rect(100, 212, 150, 32)],
+    ['#top-center-actions', rect(255, 72, 212, 36)],
+  ]) {
+    const control = chrome.querySelector(selector);
+    control.getBoundingClientRect = () => box;
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    assert.ok(pop.classList.contains('gs-pop-blocked'), selector);
+    control.getBoundingClientRect = () => rect(0, 0, 0, 0);
+  }
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
+  window.dispatchEvent(new Event('resize'));
+  await nextTick();
+  assert.ok(!pop.classList.contains('gs-pop-blocked'));
+});

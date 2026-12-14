@@ -53,7 +53,14 @@ const COLUMN = 'corner-actions';
 const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
 const pop = ref({ top: 14, right: 14 });
-const DRAWERS = '#left-panel-stack > [data-panel-id], #right-context-rail > [data-panel-id]';
+// On narrow desktops the rails and Share can occupy the last gap beside a drawer.
+const POP_OBSTACLES = [
+  '#left-panel-stack > [data-panel-id]',
+  '#right-context-rail > [data-panel-id]',
+  '.gev-panel-rail .ui-rail__item',
+  '.gev-panel-rail .ui-rail__label',
+  '#top-center-actions',
+].join(', ');
 function placeEntry() {
   const rtl = document.documentElement.dir === 'rtl';
   const buttonWidth = rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110;
@@ -74,8 +81,9 @@ function placeEntry() {
     return;
   }
   const clock = document.querySelector(HUD_READOUT)?.getBoundingClientRect();
-  const obstacles = [...document.querySelectorAll(DRAWERS)]
-    .filter(el => !el.classList.contains('collapsed'))
+  const obstacles = [...document.querySelectorAll(POP_OBSTACLES)]
+    .filter(el => !el.classList.contains('collapsed') &&
+      el.checkVisibility?.({ visibilityProperty: true }) !== false)
     .map(el => el.getBoundingClientRect());
   if (clock) obstacles.push(clock);
   pop.value = popPlacement(
@@ -105,7 +113,7 @@ function watchCorner() {
   if (globalThis.ResizeObserver) cornerObserver ??= new ResizeObserver(placeEntry);
   for (const el of [
     ...cornerControls(document),
-    ...document.querySelectorAll(DRAWERS),
+    ...document.querySelectorAll(POP_OBSTACLES),
     document.getElementById(COLUMN),
     document.querySelector(HUD_READOUT),
   ]) {
@@ -183,7 +191,7 @@ const popShown = computed(() => popOpen.value && !dialogOpen.value);
 let popSeen = false;
 function notePopSeen() {
   const el = rootEl.value?.querySelector('#hPop');
-  if (!el) return;
+  if (!el || pop.value.blocked) return;
   const style = getComputedStyle(el);
   if (style.display !== 'none' && style.visibility !== 'hidden') popSeen = true;
 }

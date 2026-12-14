@@ -330,4 +330,7 @@ html.dialog-open #gev-stories :is(.gs-entry, .gs-pop) {
   #gev-stories .h-toast {
     animation: none;
   }
+  #gev-stories .tbtn {
+    transition: none;
+  }
 }

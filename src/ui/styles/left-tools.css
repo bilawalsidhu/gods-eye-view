@@ -41,7 +41,10 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  width: 100%;
+  box-sizing: border-box;
+  width: calc(100% + 8px);
+  padding-inline: 4px;
+  margin-inline: -4px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
