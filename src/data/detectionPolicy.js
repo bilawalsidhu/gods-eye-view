@@ -84,11 +84,53 @@ export function detectionBracketAlpha(
   outsideOpacity = AIRCRAFT_BRACKET_FLOOR_ANCHOR,
   strictKeyholeFade = false,
 ) {
-  const alpha = Math.max(0, Math.min(1, Number(keyholeAlpha) || 0));
-  if (strictKeyholeFade) return alpha;
-  if (String(type || '').toUpperCase() !== 'AIR' || alpha <= 0) return alpha;
-  return Math.max(aircraftBracketAlphaFloor(outsideOpacity), alpha);
+  // Number(...) as each is read below, so a value that is not a number reads
+  // the same through the slots.
+  _bracketSlots[2] = Number(keyholeAlpha);
+  _bracketSlots[4] = Number(outsideOpacity);
+  detectionBracketAlphaAt(type, _bracketSlots, strictKeyholeFade);
+  return _bracketSlots[3];
 }
+
+const _bracketSlots = new Float64Array(5);
+
+/**
+ * `detectionBracketAlpha` through a caller's kept slots: the keyhole alpha in
+ * `slots[2]`, the outside opacity in `slots[4]`, the paint alpha written to
+ * `slots[3]`. A per-contact caller hands numbers over this way: passed or
+ * returned they are boxed.
+ * @param {string} type
+ * @param {Float64Array} slots
+ * @param {boolean} [strictKeyholeFade]
+ */
+export function detectionBracketAlphaAt(
+  type,
+  slots,
+  strictKeyholeFade = false,
+) {
+  const alpha = Math.max(0, Math.min(1, slots[2] || 0));
+  if (strictKeyholeFade) {
+    slots[3] = alpha;
+    return;
+  }
+  if (String(type || '').toUpperCase() !== 'AIR' || alpha <= 0) {
+    slots[3] = alpha;
+    return;
+  }
+  // The floor for the outside opacity, worked out again only when it changes
+  // (it is the same for every contact of a pass): a number passed to or
+  // returned from the call each contact would be boxed.
+  const outside = slots[4];
+  if (!Object.is(outside, _floorFor[0])) {
+    _floorFor[0] = outside;
+    _floorFor[1] = aircraftBracketAlphaFloor(outside);
+  }
+  slots[3] = Math.max(_floorFor[1], alpha);
+}
+
+// The outside opacity the floor was last worked out for, and the floor.
+const _floorFor = Float64Array.of(Number.NaN, 0);
+_floorFor[1] = aircraftBracketAlphaFloor(_floorFor[0]);
 
 /** Stable left/front/right bucket for bracket coverage diagnostics and QA. */
 export function detectionHorizontalSector(screenX, viewportWidth) {

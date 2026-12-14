@@ -123,20 +123,47 @@ export function getKeyholeGeometry(width, height) {
  * keyhole radius.
  */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
+  // Number.isFinite turns away anything not a number, as below.
+  if (typeof labelX !== 'number' || typeof labelY !== 'number') return 0;
+  _keyholeSlots[0] = labelX;
+  _keyholeSlots[1] = labelY;
+  keyholeLabelAlphaAt(geometry, _keyholeSlots);
+  return _keyholeSlots[2];
+}
+
+const _keyholeSlots = new Float64Array(3);
+
+/**
+ * `keyholeLabelAlphaFromGeometry` through a caller's kept slots: the label at
+ * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`. A per-contact
+ * caller hands numbers over this way: passed or returned they are boxed.
+ * @param {object} geometry
+ * @param {Float64Array} slots
+ */
+export function keyholeLabelAlphaAt(geometry, slots) {
+  const labelX = slots[0];
+  const labelY = slots[1];
   if (
     !geometry ||
     !(geometry.radius > 0) ||
     !Number.isFinite(labelX) ||
     !Number.isFinite(labelY)
-  )
-    return 0;
+  ) {
+    slots[2] = 0;
+    return;
+  }
   const feather = geometry.featherPx;
   const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
-  if (distance <= geometry.radius) return 1;
-  if (!(feather > 0) || distance >= geometry.radius + feather)
-    return keyholeOutsideOpacity;
+  if (distance <= geometry.radius) {
+    slots[2] = 1;
+    return;
+  }
+  if (!(feather > 0) || distance >= geometry.radius + feather) {
+    slots[2] = keyholeOutsideOpacity;
+    return;
+  }
   const progress = clamp((distance - geometry.radius) / feather, 0, 1);
-  return 1 - (1 - keyholeOutsideOpacity) * progress;
+  slots[2] = 1 - (1 - keyholeOutsideOpacity) * progress;
 }
 
 /** Normalize an angle to [0, 2π). */

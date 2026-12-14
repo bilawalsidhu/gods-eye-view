@@ -74,7 +74,7 @@ test('numeric ALPR cluster count badges maintain >= 0.78 readability alpha even 
   groups.finish(
     frame,
     new Map(),
-    (color, alpha) => appended.push({ color, alpha }),
+    (item) => appended.push({ color: item.color, alpha: item.alpha }),
     new Map([['alpr-cameras', 12]]),
   );
   assert.equal(groups.badges.length, 1);
