@@ -176,6 +176,48 @@ template writes a key as plain text ("ESC EXIT") or as a `<kbd>` of its own,
 and no stylesheet restyles a key box; `src/ui/kit/keys.test.mjs` fails on
 either, and when a message names the panel Display. A key named inside a
 sentence that is a tip or a status (a `title`, "Esc cancels") stays text.
+
+**Tap areas** (`src/ui/styles/tap-area.css`): on a touch screen
+(`@media (pointer: coarse)`) every control answers a finger over at least
+32px each way (`--tap-area`), and a panel header's glyph buttons over 44px
+of height (`--tap-area-roomy`). The drawn control keeps its size; with a
+mouse nothing changes.
+- A button (every `UiButton`, so a toggle, a pressable chip, the close and
+  collapse buttons; a rail item; the panel edge switch; a chip that is a
+  link) gets the area as an invisible `::after`, centred on it and never
+  smaller than it. A button's `::after` is therefore the kit's: a feature
+  that draws with it (the logo's radio waves, the attribution trigger's own
+  area) or keeps a button's position static (the dock's voice and chat
+  buttons) is left out of the kit rule by name.
+- A segment (its frame clips), a dropdown, a search box and a slider cannot
+  take the area that way: on a touch screen they are 32px tall themselves,
+  and the slider's handle is 18px.
+- Where controls sit closer together than their areas, the place gives them
+  room for a coarse pointer only (a row gap, a taller row): the map source
+  chips, a scene's shot rows, the nearby rows, the chat suggestions,
+  and a scene's tag chips. A link in running text (the data attribution
+  list, the keys dialog's Get key) takes the area as padding on the link
+  itself, which adds no height to its line, so the text keeps its size and
+  line height.
+`src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
+a stylesheet sizes a control under it for a coarse pointer (Draw's colour
+swatches, 24px, are the named exception), or when a feature claims a
+button's `::after` without being named in the kit rule.
+
+**A dialog is open** is one signal (`src/ui/openDialogs.js`): `dialogOpen`,
+and the root class `dialog-open`, are on while the page has a native
+`<dialog>` that is open (a `UiDialog`) or an element with the dialog role
+that is not `hidden` (key setup, the data attribution sheet, the welcome
+card, a camera's enlarged view, a guide's callout). It reads the page, so a
+dialog needs no code to take part. The Stories first-visit card
+(`StoriesView.vue`) gives way to it. Until a person has seen the card it
+waits: it never opens over a dialog (the welcome too) and appears once none
+is open. Once seen, a dialog that opens closes it for the rest of the
+visit; it does not come back when the dialog closes, and it is not marked
+read, so the next visit shows it again. On a
+desktop page the card sits beside the Stories button, left of the HUD clock
+(`popPlacement`); on a phone it docks above the search bar as a short strip,
+and gives way to an open sheet and to the keyboard too.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at
@@ -426,7 +468,7 @@ in a span) except an imported file's Remove, one of the row's icon
 `UiButton`s (show or hide, fly to, remove) that draw the icon the file
 import names for each. The Story context sheet's Close is a text button, a
 plain `UiButton`. On a touch screen it keeps its size and takes a larger
-target around it. Its `glyph` and `bare` props are retired and ignored; the
+tap area around it (below). Its `glyph` and `bare` props are retired and ignored; the
 dialogs PR #2076 owns still pass them.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder`, `size` and `tag` (`div`, given

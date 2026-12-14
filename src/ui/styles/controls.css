@@ -625,6 +625,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   transform: translateX(-50%);
 }
 .color-bubble__colors::after {
+  pointer-events: none;
   position: absolute;
   bottom: -6px;
   left: var(--tail, 50%);
@@ -912,20 +913,4 @@ html:not([lang='en']) .param-slider-row {
 .param-slider {
   flex: 1;
   min-width: 0;
-}
-
-/* Touch: Draw's swatches keep their small dots but answer a 24px target. */
-@media (pointer: coarse) {
-  :is(.drawn-shape-controls, .draw-settings) .draw-color {
-    position: relative;
-  }
-
-  :is(.drawn-shape-controls, .draw-settings) .draw-color::before {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: 24px;
-    height: 24px;
-    transform: translate(-50%, -50%);
-    content: '';
-  }
 }
