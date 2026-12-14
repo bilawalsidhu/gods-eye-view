@@ -93,6 +93,40 @@ test('a densified path is the one each leg rhumb line places, bit for bit', () =
     }
     return out;
   };
+  // Due north and south, a hair off them, and legs just off due east at
+  // either side of each threshold (1e-8 and 1e-8 * pi / 2 radians).
+  const edges = [];
+  for (const lat of [0, 0.5, -0.9, 1.2]) {
+    edges.push([
+      { lon: 0.3, lat },
+      { lon: 0.3, lat: lat + 0.4 },
+    ]);
+    edges.push([
+      { lon: 0.3, lat },
+      { lon: 0.3 + 1e-12, lat: lat - 0.4 },
+    ]);
+    edges.push([
+      { lon: -3.1, lat },
+      { lon: 3.1, lat: lat + 1e-11 },
+    ]);
+    for (const off of [0, 9e-9, 1.1e-8, 1.3e-8, 1.6e-8, 1e-7])
+      edges.push([
+        { lon: 0.1, lat },
+        { lon: 0.6, lat: lat + off * 0.5 },
+      ]);
+  }
+  for (const path of edges)
+    for (const granularity of [9999, 50_000]) {
+      const got = densifyRhumb(path, granularity);
+      const want = byLines(path, granularity);
+      assert.equal(got.length, want.length);
+      for (let i = 0; i < got.length; i++)
+        assert.ok(
+          Object.is(got[i].lon, want[i].lon) &&
+            Object.is(got[i].lat, want[i].lat),
+          `edge ${JSON.stringify(path)} point ${i}`,
+        );
+    }
   let seed = 7;
   const random = () =>
     (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
