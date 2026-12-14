@@ -5,7 +5,7 @@
   "title": "Norway topographic map (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's national topographic map of Norway, from overview scale down to buildings and paths.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

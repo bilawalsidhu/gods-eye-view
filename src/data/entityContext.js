@@ -91,7 +91,7 @@ const KINDS = Object.freeze({
   },
   'fire-perimeters': {
     kind: msg('fire perimeter'),
-    icon: 'local_fire_department',
+    icon: 'mode_heat',
     headline: ['acres', 'containedPct'],
   },
   earthquakes: {
@@ -106,24 +106,24 @@ const KINDS = Object.freeze({
   },
   'air-quality': {
     kind: msg('air quality station'),
-    icon: 'air',
+    icon: 'aq',
     headline: ['value', 'band'],
   },
   'military-installations': {
     kind: msg('installation'),
-    icon: 'factory',
+    icon: 'fort',
     headline: ['installationType'],
   },
-  'local-dams': { kind: msg('dam'), icon: 'factory', headline: ['capacity'] },
+  'local-dams': { kind: msg('dam'), icon: 'water', headline: ['capacity'] },
   'local-datacenters': {
     kind: msg('data centre'),
-    icon: 'factory',
+    icon: 'dns',
     headline: ['capacity'],
   },
   'osm-places': { kind: msg('place'), icon: 'location_on' },
   transit: {
     kind: msg('vehicle'),
-    icon: 'train',
+    icon: 'directions_bus',
     moving: true,
     headline: ['speedMps', 'courseDeg'],
   },
@@ -134,7 +134,7 @@ const KINDS = Object.freeze({
   },
   'alpr-cameras': {
     kind: msg('plate reader'),
-    icon: 'videocam',
+    icon: 'speed_camera',
     // Who runs it or, unmapped, who made it, as the map label names it.
     headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
   },
@@ -147,7 +147,7 @@ const KINDS = Object.freeze({
   },
   'drone-airspace': {
     kind: msg('airspace'),
-    icon: 'pentagon',
+    icon: 'block',
     // Floor, ceiling and when it is active; its type and agency read under
     // the title.
     headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
@@ -166,7 +166,7 @@ const KINDS = Object.freeze({
   },
   'telegeography-submarine-cables': {
     kind: msg('submarine cable'),
-    icon: 'timeline',
+    icon: 'cable',
   },
   'bhote-koshi-2026': { kind: msg('evidence'), icon: 'photo_camera' },
   'bhote-koshi-locator': { kind: msg('place'), icon: 'location_on' },
@@ -174,7 +174,7 @@ const KINDS = Object.freeze({
   news: { kind: msg('news report'), icon: 'newspaper' },
   shipwrecks: {
     kind: msg('shipwreck'),
-    icon: 'directions_boat',
+    icon: 'scuba_diving',
     // Deaths lead, as on its map card.
     headline: ['casualties', 'depthM'],
   },

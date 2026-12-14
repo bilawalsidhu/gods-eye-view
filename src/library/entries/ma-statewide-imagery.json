@@ -5,7 +5,7 @@
   "title": "Massachusetts Statewide Imagery",
   "provider": "MassGIS (EOTSS)",
   "description": "Aerial orthophotos: Statewide coverage of Massachusetts.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

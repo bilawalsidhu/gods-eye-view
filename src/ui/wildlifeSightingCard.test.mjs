@@ -288,7 +288,7 @@ test('dot, icon and ambient photo clicks open one contained medium-photo card at
       );
       assert.equal(
         link.querySelector('.wildlife-sighting-card-source').textContent,
-        'iNaturalist ↗',
+        'iNaturalist arrow_outward',
       );
       assert.ok(
         link.contains(image),
@@ -414,7 +414,7 @@ test('an Acartia card labels only the Acartia site as Acartia', async (context) 
       ]);
       assert.equal(
         card.querySelector('.wildlife-sighting-card-source').textContent,
-        'Acartia ↗',
+        'Acartia arrow_outward',
       );
     });
 });
@@ -710,7 +710,7 @@ test('WHALES cards retain compact whale guidance outside the observation action'
   const guidance = f
     .cardElement()
     .querySelector('a[href="https://www.bewhalewise.org"]');
-  assert.equal(guidance.textContent, 'Be Whale Wise ↗');
+  assert.equal(guidance.textContent, 'Be Whale Wise arrow_outward');
   assert.equal(
     guidance.parentElement.closest('a'),
     null,

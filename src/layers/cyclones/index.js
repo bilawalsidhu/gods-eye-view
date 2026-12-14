@@ -251,7 +251,7 @@ export function createCyclonesLayer({
   const layer = {
     id: 'weather-cyclones',
     name: 'Cyclone advisories',
-    icon: '◉',
+    icon: 'cyclone',
     source: SOURCE,
     updateInterval: 300_000,
     init(nextViewer, { panel = null } = {}) {

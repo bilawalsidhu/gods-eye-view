@@ -167,7 +167,7 @@ export function createReplay({ state: layerState, parts }) {
       available,
       active,
       paused: active && paused,
-      toggleText: paused ? '▶' : 'Ⅱ',
+      toggleIcon: paused ? 'play_arrow' : 'pause',
       toggleLabel: paused ? t('Resume replay') : t('Pause replay'),
       transportLabel: layerState._replayTransportLabel,
       speed: String(speed),

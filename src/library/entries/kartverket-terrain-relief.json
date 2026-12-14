@@ -5,7 +5,7 @@
   "title": "Norway terrain relief (Kartverket DTM)",
   "provider": "Kartverket",
   "description": "Shaded colour relief of Kartverket's national terrain model, built from laser scanning.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

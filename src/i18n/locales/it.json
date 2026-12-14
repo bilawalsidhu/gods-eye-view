@@ -751,7 +751,6 @@
   "▶ PLAY": "▶ AVVIA",
   "▶ PLAY SCENE": "▶ AVVIA SCENA",
   "▶ PLAY SHOT": "▶ AVVIA SCATTO",
-  "◀ SEEK": "◀ CERCA",
   "◉ CINEMATIC": "◉ CINEMATICA",
   "⚠️ Not installed": "⚠️ Non installata",
   "⚠️ Not renting": "⚠️ Noleggio non attivo",
@@ -4013,7 +4012,6 @@
   "See them in Data Layers": "Vedili in Livelli dati",
   "Seed": "Iniziale",
   "SEED": "CATALOGO",
-  "SEEK ▶": "CERCA ▶",
   "Seek broadcast FM stations": "Cerca stazioni FM broadcast",
   "Seek Nepal scene clock": "Scorri l'orologio della scena in Nepal",
   "Seek stopped": "Ricerca interrotta",
@@ -5395,5 +5393,6 @@
   "kind|Story": "Storia",
   "Draft": "Bozza",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Classificati"
+  "satellite class|Classified": "Classificati",
+  "SEEK": "CERCA"
 }

@@ -5,7 +5,7 @@
   "title": "Eesti ortofoto (Maa-amet)",
   "provider": "Estonian Land Board (Maa-amet)",
   "description": "Aerial orthophotos: 100% of Estonia (2-year cycle; cities yearly).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["EE"],

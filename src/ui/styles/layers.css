@@ -1041,11 +1041,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.run-setup__picks::after {
+.run-setup__picks-caret {
   flex: none;
-  font-size: 10px;
+  font-size: 16px;
   color: var(--text-secondary);
-  content: '▾';
 }
 .run-setup__picks-list {
   position: absolute;

@@ -5,7 +5,7 @@
   "title": "US weather alerts with drawn areas (NWS)",
   "provider": "NWS",
   "description": "Active National Weather Service alerts that carry their own polygon, such as storm-based warnings. Zone-wide alerts have no drawn area and are left out.",
-  "icon": "⚠",
+  "icon": "warning",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

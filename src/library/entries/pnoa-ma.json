@@ -5,11 +5,18 @@
   "title": "PNOA Máxima Actualidad",
   "provider": "IGN España / CNIG",
   "description": "Aerial orthophotos: Mainland Spain and Balearic Islands (Canary Islands served by a separate PNOA service). 2025 city cores in Andalusia, Murcia and Extremadura, such as Seville and Cádiz, are true orthophotos.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
-    "countries": ["ES"],
-    "bbox": [-9.3, 36, 3.35, 43.8]
+    "countries": [
+      "ES"
+    ],
+    "bbox": [
+      -9.3,
+      36,
+      3.35,
+      43.8
+    ]
   },
   "source": {
     "format": "bbox",

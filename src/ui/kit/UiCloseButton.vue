@@ -2,9 +2,11 @@
 import UiButton from './UiButton.vue';
 import UiIcon from './UiIcon.vue';
 
-// Core's close, dismiss and clear button: a UiButton with a fixed glyph and
-// a required accessible name. `glyph` is `times` (the × character) or `icon`
-// (the Material `close` symbol, sized by the caller's stylesheet). Attributes
+// Core's close, dismiss and clear button: a UiButton with a fixed glyph, the
+// Material `close` symbol, and a required accessible name. `glyph` says who
+// sizes it: `times` (the default) follows the button's own font size, as the
+// × character it replaced did; `icon` leaves it to the caller's stylesheet.
+// Attributes
 // and classes pass through to the button, so each site keeps its id, its
 // feature class and its look; a `title` passed in is its tip, and without
 // one it has none. The kit class `ui-close-button` (close-button.css) is
@@ -32,9 +34,9 @@ const emit = defineEmits(['click']);
     :label="props.label"
     :native-title="false"
     @click="emit('click', $event)"
-    ><UiIcon v-if="props.glyph === 'icon'" name="close" :size="null" /><template
-      v-else
-      >×</template
-    ></UiButton
-  >
+    ><UiIcon
+      name="close"
+      :size="null"
+      :class="{ 'ui-close-button__glyph': props.glyph === 'times' }"
+  /></UiButton>
 </template>

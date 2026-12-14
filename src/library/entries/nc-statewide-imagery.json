@@ -5,7 +5,7 @@
   "title": "North Carolina Statewide Imagery (2023)",
   "provider": "NC OneMap",
   "description": "Aerial orthophotos: Statewide coverage of North Carolina.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

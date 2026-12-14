@@ -480,7 +480,7 @@ export function createAlprCamerasLayer({
   const alprCamerasLayer = {
     id: LAYER_ID,
     name: 'ALPR Cameras',
-    icon: '📷',
+    icon: 'speed_camera',
     /** The row's swatch: the colour the cameras are drawn in. */
     getMapSwatch: () => [
       {

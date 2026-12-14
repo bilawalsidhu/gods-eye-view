@@ -66,7 +66,7 @@ are hidden from Browse unless a viewer already added them.
   "title": "US power plants, 100 MW and up (EIA)",
   "provider": "EIA",
   "description": "Operating US power plants with at least 100 MW of capacity.",
-  "icon": "ϟ",
+  "icon": "bolt",
   "maintainer": "github:your-handle",
   "coverage": { "countries": ["US"], "bbox": [-180, 13, -64, 72] },
   "source": {
@@ -96,6 +96,7 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | Field | Required | Notes |
 | --- | --- | --- |
 | `id`, `kind`, `family`, `title` (≤ 60), `provider` (≤ 32), `description` (≤ 240), `maintainer`, `status` | yes | `family` is one of movement, cameras, infrastructure, events, weather, environment, imagery. `provider` is the short name the panel row shows. |
+| `icon` | no | The name of a Material Symbols glyph the app loads (`videocam`, `bolt`, `water`; the list is `icon_names` in `index.html`), never an emoji or a text symbol. Default `map` for tiles, `category` otherwise. A new glyph must be added to `icon_names`. |
 | `coverage` | yes | `global: true`, ISO 3166-1 alpha-2 `countries`, and/or a `bbox` `[west, south, east, north]`. |
 | `source.url` | yes | https, a real hostname, no credentials or fragment. |
 | `source.format` | yes | Datasets: `geojson`, `geojsonl`, `csv`, `json`, `arcgis`, `geoparquet`. Tiles: `xyz` (`{z}`, `{x}` and `{y}` or `{reverseY}`) or `bbox` (one `{bbox-epsg-3857}`, filled with the tile's Web Mercator bounds in metres, as MapLibre does). Packs: `host`. |

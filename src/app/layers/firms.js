@@ -17,7 +17,7 @@ export const firmsServices = {
 export function createApplicationFirms({ surface, ...options }) {
   return createLayer({
     ...options,
-    icon: options.icon ?? '▲',
+    icon: options.icon ?? 'local_fire_department',
     source: options.source ?? 'NASA FIRMS',
     feed: options.feed,
     services: { ...firmsServices, anchors: surface.anchors },

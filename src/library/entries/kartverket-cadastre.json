@@ -5,7 +5,7 @@
   "title": "Norway cadastral map (Kartverket)",
   "provider": "Kartverket",
   "description": "Property boundaries, parcel numbers and building outlines from the Norwegian cadastre (Matrikkelen), shown at street scale.",
-  "icon": "⌗",
+  "icon": "grid_on",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

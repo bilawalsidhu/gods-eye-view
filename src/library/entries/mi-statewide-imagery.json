@@ -5,7 +5,7 @@
   "title": "Michigan Statewide Imagery (2024)",
   "provider": "MiSAIL / DTMB",
   "description": "Aerial orthophotos: Statewide coverage of Michigan (preview bounds cover the Lower Peninsula; service covers both peninsulas).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

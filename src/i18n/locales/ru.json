@@ -835,7 +835,6 @@
   "▶ PLAY": "▶ ПУСК",
   "▶ PLAY SCENE": "▶ ПУСК СЦЕНЫ",
   "▶ PLAY SHOT": "▶ ПУСК КАДРА",
-  "◀ SEEK": "◀ ПОИСК",
   "◉ CINEMATIC": "◉ КИНОРЕЖИМ",
   "⚠️ Not installed": "⚠️ Не установлена",
   "⚠️ Not renting": "⚠️ Не выдаёт",
@@ -4119,7 +4118,6 @@
   "See them in Data Layers": "Показать в слоях данных",
   "Seed": "Начальная",
   "SEED": "КАТАЛОГ",
-  "SEEK ▶": "ПОИСК ▶",
   "Seek broadcast FM stations": "Поиск FM-радиостанций",
   "Seek Nepal scene clock": "Перемотка времени сцены в Непале",
   "Seek stopped": "Поиск остановлен",
@@ -5528,5 +5526,6 @@
   "kind|Story": "История",
   "Draft": "Черновик",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Секретные"
+  "satellite class|Classified": "Секретные",
+  "SEEK": "ПОИСК"
 }

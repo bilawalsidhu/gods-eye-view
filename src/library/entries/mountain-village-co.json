@@ -5,7 +5,7 @@
   "title": "Mountain Village, Colorado Orthoimagery",
   "provider": "Town of Mountain Village",
   "description": "Aerial orthophotos: Mountain Village, Colorado jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

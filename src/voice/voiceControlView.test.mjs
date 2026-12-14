@@ -50,11 +50,16 @@ test('the card renders its plan, chips, lines, referents and notes', async (t) =
   assert.equal($('#gev-voice-card').dataset.busy, 'true');
   assert.equal($('#gev-voice-card-phase').textContent, 'WORKING');
   const steps = $$('#gev-voice-card-plan .gev-voice-card-step');
+  // Each step's mark is an icon (its glyph name), then its words.
   assert.deepEqual(
-    steps.map((step) => [step.dataset.status, step.textContent]),
+    steps.map((step) => [
+      step.dataset.status,
+      step.querySelector('.gev-voice-card-step-mark').textContent,
+      step.textContent,
+    ]),
     [
-      ['done', 'Fly to Austin, done'],
-      ['running', 'Show trafficLoading'],
+      ['done', 'check', 'checkFly to Austin, done'],
+      ['running', 'pending', 'pendingShow trafficLoading'],
     ],
   );
   assert.equal($('#gev-voice-card-plan').hidden, false);

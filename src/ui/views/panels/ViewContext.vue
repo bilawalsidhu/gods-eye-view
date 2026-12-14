@@ -180,7 +180,8 @@ const layerRows = computed(() =>
       ...presentation,
       ...(noFrame ? { tone: 'stale' } : {}),
       name: shownLayerName(row.name, row.id),
-      icon: tileIcon(row.id),
+      // The layer's own icon, as its Data Layers row shows it.
+      icon: row.icon || tileIcon(row.id),
       toneText: noFrame ? t('No imagery') : words,
       countNoun: typeof stats.countNoun === 'string' ? stats.countNoun : '',
       problem: ['nominal', 'loading'].includes(tone)
@@ -968,7 +969,7 @@ const suggestions = computed(() => {
   return ids.map((id) => {
     const row = rows.find((layer) => layer.id === id);
     const panelName = PANEL_LABEL_KEYS[id];
-    return { id, name: panelName ? t(panelName) : shownLayerName(row?.name, id), icon: tileIcon(id) };
+    return { id, name: panelName ? t(panelName) : shownLayerName(row?.name, id), icon: row?.icon || tileIcon(id) };
   });
 });
 function openSuggested() {
@@ -1199,7 +1200,7 @@ function openSuggested() {
     <UiButton v-if="hasDataLayers && !dataLayersOpen && (contextNeedle || (!anyOn && !suggestions.length))" class="view-context__pointer" @click="openDataLayers">
       <UiIcon name="layers" :size="null" />
       <span class="view-context__pointer-text">{{ anyOn ? t('Open Data Layers') : globeView ? t('Turn on layers to see the world now') : t('Turn on layers to see what is around') }}</span>
-      <span v-if="!anyOn" class="view-context__pointer-go">{{ t('Open') }} ›</span>
+      <span v-if="!anyOn" class="view-context__pointer-go">{{ t('Open') }} <UiIcon name="chevron_right" :size="14" /></span>
     </UiButton>
   </section>
 </template>

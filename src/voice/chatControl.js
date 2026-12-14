@@ -165,12 +165,20 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     void ui.focus(['chatButton']);
   }
   const publishMessages = () => ui.setChatMessages([...messages]);
+  /** Add a message to the log; `extra` carries results or attachment names. */
   function message(role, text, extra = null) {
+    const fields = Array.isArray(extra)
+      ? extra.length
+        ? { attachments: extra }
+        : null
+      : extra && typeof extra === 'object'
+        ? extra
+        : null;
     const entry = {
       id: ++nextId,
       role,
       text,
-      ...(extra && typeof extra === 'object' ? extra : {}),
+      ...(fields || {}),
     };
     // Keep this transient conversation bounded; no browser persistence.
     messages = [...messages, entry].slice(-60);
@@ -455,14 +463,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       if (accepted === false || session.state === 'error')
         throw new Error(t('Message was not sent. Try again.'));
       unsentQuestion = null;
-      message(
-        'user',
-        [
-          text,
-          ...(selectedMapItem?.name ? [`📎 ${selectedMapItem.name}`] : []),
-          ...attached.map((item) => `📎 ${item.name}`),
-        ].join('\n'),
-      );
+      message('user', text, [
+        ...(selectedMapItem?.name ? [selectedMapItem.name] : []),
+        ...attached.map((item) => item.name),
+      ]);
       if (fromDraft) {
         attachments.clear();
         if (draft === sent && draftReference === heldReference) setDraft('');

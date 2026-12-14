@@ -75,7 +75,7 @@ export function createControls({
 
     name: 'Mapped Installations',
 
-    icon: '⌖',
+    icon: 'fort',
 
     /** The row's swatch: presentation accent when set, else mapped classes. */
     getMapSwatch: () =>

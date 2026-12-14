@@ -5,7 +5,7 @@
   "title": "Norway nautical charts (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's official raster nautical charts of the Norwegian coast and waters. Not for navigation.",
-  "icon": "⚓",
+  "icon": "anchor",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

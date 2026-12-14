@@ -5,7 +5,7 @@
   "title": "Geologic map (Macrostrat)",
   "provider": "Macrostrat",
   "description": "Bedrock geology worldwide, harmonised from hundreds of published geologic maps and coloured by rock age on the international (ICS) time-scale colours.",
-  "icon": "◒",
+  "icon": "layers",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

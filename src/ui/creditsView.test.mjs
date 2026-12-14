@@ -200,7 +200,7 @@ test('the line and its list are the last of the body, and its close button is th
   const close = document.querySelector('.gev-credits-close');
   assert.ok(close.classList.contains('ui-button'), 'a UiCloseButton');
   assert.equal(close.type, 'button');
-  assert.equal(close.textContent, '×');
+  assert.equal(close.textContent, 'close');
   assert.equal(close.hasAttribute('title'), false, 'no tip');
   assert.equal(
     close.classList.contains('ui-close-button'),

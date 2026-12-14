@@ -5,7 +5,7 @@
   "title": "NASA EONET open natural events",
   "provider": "NASA EONET",
   "description": "Wildfires, severe storms, volcanoes, sea and lake ice and other natural events NASA's Earth Observatory is tracking now.",
-  "icon": "✦",
+  "icon": "flare",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

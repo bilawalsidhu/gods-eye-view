@@ -5,7 +5,7 @@
   "title": "US topographic map (USGS)",
   "provider": "USGS",
   "description": "The National Map's topographic basemap of the United States: contours, roads, places and land cover.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

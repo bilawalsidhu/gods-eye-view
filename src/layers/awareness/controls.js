@@ -20,7 +20,7 @@ export function createControls({ state: layerState, services, parts }) {
 
     name: 'Global Context',
 
-    icon: '◎',
+    icon: 'radar',
 
     source: 'Open-source proximity context',
 

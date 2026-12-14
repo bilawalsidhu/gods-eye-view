@@ -5,7 +5,7 @@
   "title": "US building footprints (FEMA USA Structures)",
   "provider": "FEMA / ORNL",
   "description": "Footprints of every US structure over 450 sq ft, about 135 million, with occupancy class. Loads the buildings in view once you zoom in below 4 km.",
-  "icon": "▦",
+  "icon": "location_city",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US", "PR", "GU", "VI", "AS", "MP"]

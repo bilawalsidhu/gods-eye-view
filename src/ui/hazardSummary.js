@@ -62,7 +62,7 @@ function quakeSummary(card, facts) {
   const severity =
     shown.severity && t(shown.severity, { context: 'earthquake' });
   const band = shown.depthBand && t(shown.depthBand, { context: 'earthquake' });
-  const link = shown.link && { href: shown.link, text: 'USGS ↗' };
+  const link = shown.link && { href: shown.link, text: 'USGS' };
   const mag =
     magnitude === null
       ? '—'

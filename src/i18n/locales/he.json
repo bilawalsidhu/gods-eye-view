@@ -751,7 +751,6 @@
   "▶ PLAY": "▶ נגן",
   "▶ PLAY SCENE": "▶ נגן סצנה",
   "▶ PLAY SHOT": "▶ נגן שוט",
-  "◀ SEEK": "◀ חיפוש",
   "◉ CINEMATIC": "◉ קולנועי",
   "⚠️ Not installed": "⚠️ לא מותקנת",
   "⚠️ Not renting": "⚠️ לא משכירה",
@@ -4013,7 +4012,6 @@
   "See them in Data Layers": "הצגה בשכבות נתונים",
   "Seed": "התחלתית",
   "SEED": "קטלוג",
-  "SEEK ▶": "חיפוש ▶",
   "Seek broadcast FM stations": "חיפוש תחנות FM שידוריות",
   "Seek Nepal scene clock": "גרירה בשעון סצנת נפאל",
   "Seek stopped": "החיפוש נעצר",
@@ -5395,5 +5393,6 @@
   "kind|Story": "סיפור",
   "Draft": "טיוטה",
   "satellite class|Nav": "ניווט",
-  "satellite class|Classified": "מסווגים"
+  "satellite class|Classified": "מסווגים",
+  "SEEK": "חיפוש"
 }

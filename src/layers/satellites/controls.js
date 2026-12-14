@@ -359,7 +359,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     name: 'Satellites',
 
-    icon: '🛰️',
+    icon: 'satellite_alt',
 
     source: 'CelesTrak',
 

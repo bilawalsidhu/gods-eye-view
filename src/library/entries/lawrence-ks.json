@@ -5,7 +5,7 @@
   "title": "Lawrence, Kansas Aerial Photos",
   "provider": "City of Lawrence GIS",
   "description": "Aerial orthophotos: Lawrence, Kansas jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

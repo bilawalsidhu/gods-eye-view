@@ -5,7 +5,7 @@
   "title": "Maine Statewide Imagery",
   "provider": "Maine GeoLibrary / MEGIS",
   "description": "Aerial orthophotos: Statewide coverage of Maine.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

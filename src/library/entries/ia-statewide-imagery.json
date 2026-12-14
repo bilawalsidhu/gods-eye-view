@@ -5,7 +5,7 @@
   "title": "Iowa Statewide Imagery (2023)",
   "provider": "Iowa State Univ. GIS / Iowa DNR",
   "description": "Aerial orthophotos: Statewide coverage of Iowa.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

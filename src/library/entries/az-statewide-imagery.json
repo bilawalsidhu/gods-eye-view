@@ -5,7 +5,7 @@
   "title": "Arizona Statewide Imagery (2017)",
   "provider": "AZGeo",
   "description": "Aerial orthophotos: Statewide coverage of Arizona.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

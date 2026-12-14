@@ -751,7 +751,6 @@
   "▶ PLAY": "▶ LIRE",
   "▶ PLAY SCENE": "▶ LIRE LA SCÈNE",
   "▶ PLAY SHOT": "▶ LIRE LE PLAN",
-  "◀ SEEK": "◀ RECH.",
   "◉ CINEMATIC": "◉ CINÉMATIQUE",
   "⚠️ Not installed": "⚠️ Non installée",
   "⚠️ Not renting": "⚠️ Location impossible",
@@ -4013,7 +4012,6 @@
   "See them in Data Layers": "Les voir dans Couches",
   "Seed": "Initiale",
   "SEED": "CATALOGUE",
-  "SEEK ▶": "RECH. ▶",
   "Seek broadcast FM stations": "Rechercher des stations FM",
   "Seek Nepal scene clock": "Parcourir l'horloge de la scène du Népal",
   "Seek stopped": "Recherche arrêtée",
@@ -5395,5 +5393,6 @@
   "kind|Story": "Récit",
   "Draft": "Brouillon",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Classifiés"
+  "satellite class|Classified": "Classifiés",
+  "SEEK": "RECH."
 }
