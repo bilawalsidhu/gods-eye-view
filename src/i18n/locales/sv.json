@@ -23,6 +23,10 @@
   "Setup · {name}": "Inställning · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlink ensamt har tusentals satelliter · körningen kan ta en minut eller mer.",
   "This run checks thousands of satellites": "Den här körningen kontrollerar tusentals satelliter",
+  "This run checks {n} satellites": {
+    "one": "Den här körningen kontrollerar {n} satellit",
+    "other": "Den här körningen kontrollerar {n} satelliter"
+  },
   "… PLAYING SCENE": "… SPELAR SCEN",
   "… PLAYING SHOT": "… SPELAR TAGNING",
   "(+{minutes} min late)": "(+{minutes} min försening)",
@@ -464,8 +468,8 @@
     "one": "{n} satellit",
     "other": "{n} satelliter"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} satelliter utan sensordata är utelämnade; Visa ▸ Varje passage över listar dem.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} satelliter når platsen bara vid gränsen, bortom de vinklar deras operatörer brukar använda; Visa ▸ Varje passage över listar dem.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} satelliter utan sensordata är utelämnade; Visa alla listar dem.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} satelliter når platsen bara vid gränsen, bortom de vinklar deras operatörer brukar använda; Visa alla listar dem.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} sekvens i vyn · klicka på en linje för närmaste foto",
     "other": "{n} sekvenser i vyn · klicka på en linje för närmaste foto"
@@ -1088,7 +1092,7 @@
   "Cameras list|{n} loaded": "{n} inlästa",
   "Cameras off": "Kameror av",
   "Cameras off · last frame": "Kameror av · senaste bild",
-  "Can image it": "Kan avbilda den",
+  "Show all": "Visa alla",
   "Canadarm2 (degrees)": "Canadarm2 (grader)",
   "Cancel": "Avbryt",
   "Cancel replay": "Avbryt uppspelningen",
@@ -1765,7 +1769,6 @@
   "Every GeoJSON feature must have type Feature.": "Varje GeoJSON-objekt måste ha typen Feature.",
   "Every layer gets an equal share of boxes and labels": "Varje lager får lika stor andel ramar och etiketter",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "Alla realtidslager på en gång, utzoomning från Tokyo till hela planeten.",
-  "Every pass overhead": "Varje passage över",
   "Every provider is switched off: light a chip to draw its coverage.": "Alla leverantörer är avstängda: slå på en för att visa dess täckning.",
   "evidence": "belägg",
   "EVIDENCE": "BELÄGG",

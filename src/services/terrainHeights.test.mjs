@@ -288,6 +288,99 @@ test('eviction drops the least recently stored or read entry, over random stores
   }
 });
 
+test('a copy kept in step through takeCacheChanges and importCacheChanges ends with the same entries in the same recency order, over random stores and evictions', async () => {
+  const bound = 8;
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: bound,
+  });
+  const copy = createTerrainHeights({
+    source: {
+      async getHeights() {
+        throw new Error('a copy asks no service');
+      },
+    },
+    maxCacheEntries: Number.MAX_SAFE_INTEGER,
+  });
+  // The reference: the original's keys from least to most recently stored.
+  const order = [];
+  let state = 20261213;
+  const next = (n) => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((state / 4294967296) * n);
+  };
+  for (let step = 0; step < 400; step += 1) {
+    // Only cold points, so the resolve stores (and evicts) and never reads.
+    const batch = [];
+    for (let k = next(4); k >= 0; k -= 1) {
+      const i = next(40);
+      if (!order.includes(i) && !batch.includes(i)) batch.push(i);
+    }
+    await terrain.resolveEllipsoidalGround(batch.map(pointAt));
+    for (const i of batch) {
+      order.push(i);
+      while (order.length > bound) order.shift();
+    }
+    if (next(5) === 0) copy.importCacheChanges(terrain.takeCacheChanges());
+  }
+  copy.importCacheChanges(terrain.takeCacheChanges());
+
+  // A cache's first take gives every entry, least recent first.
+  const { cleared, set, drop } = copy.takeCacheChanges();
+  assert.equal(cleared, true);
+  assert.deepEqual(drop, []);
+  const keyOf = (i) => Math.round(lonAt(i) * 1e5);
+  assert.deepEqual(
+    set.map(([key]) => key),
+    order.map(keyOf),
+  );
+  for (const [key, entry] of set) {
+    const i = order[order.map(keyOf).indexOf(key)];
+    assert.deepEqual(entry, {
+      ellipsoid: heightAt(lonAt(i)),
+      source: 'reearth',
+    });
+  }
+});
+
+test('takeCacheChanges gives every entry first, then what was stored and dropped since, as copies', async () => {
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: 3,
+  });
+  await terrain.resolveEllipsoidalGround([pointAt(1), pointAt(2)]);
+  // A read makes 1 the most recent: the first take is in recency order.
+  terrain.cachedEllipsoidalGround(0, lonAt(1));
+  const first = terrain.takeCacheChanges();
+  assert.equal(first.cleared, true);
+  assert.deepEqual(
+    first.set.map(([key]) => key),
+    [200, 100],
+  );
+  assert.deepEqual(first.drop, []);
+  first.set[1][1].ellipsoid = -1;
+  assert.equal(
+    terrain.cachedEllipsoidalGround(0, lonAt(1)),
+    heightAt(lonAt(1)),
+  );
+
+  assert.deepEqual(terrain.takeCacheChanges(), {
+    cleared: false,
+    set: [],
+    drop: [],
+  });
+
+  // 3 and 4 stored; 4 evicts the coldest, 2 (1 was read since).
+  await terrain.resolveEllipsoidalGround([pointAt(3), pointAt(4)]);
+  const later = terrain.takeCacheChanges();
+  assert.equal(later.cleared, false);
+  assert.deepEqual(
+    later.set.map(([key]) => key),
+    [300, 400],
+  );
+  assert.deepEqual(later.drop, [200]);
+});
+
 test('a read by 3-decimal cell indices finds the entry the read by degrees finds', async () => {
   const points = [];
   for (const lat of [-89.999, -45.5, -0.001, 0, 0.0005, 12.345, 89.999])

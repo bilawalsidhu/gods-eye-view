@@ -111,7 +111,7 @@ function defineControl(id, control) {
     when !== undefined &&
     (!PARAM.test(String(when?.param)) ||
       when.param === param ||
-      typeof when.value !== 'string')
+      !['string', 'boolean'].includes(typeof when.value))
   )
     fail(id, `control ${param} when needs another control's param and a value`);
   if (OPTION_KINDS.includes(kind)) {
@@ -179,7 +179,8 @@ function defineControl(id, control) {
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value;
+ *   shows the control only while that other control holds that value (a
+ *   string, or true or false for a toggle);
  *   `unbuffered: true` only while the run has no buffer; `head: true` shows
  *   its value in a run's head line (runHead.js).
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
@@ -195,7 +196,9 @@ function defineControl(id, control) {
  *   default the same keys of `result.data`.
  * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
  *   (translated when asked) that Setup shows before it runs, with Cancel and Run
- *   anyway; null otherwise.
+ *   anyway; null otherwise. An optional `exact(signal)` on it resolves to a
+ *   more exact `{title?, detail?}` (a count read from a catalog) that Setup
+ *   swaps in while the card is open, or null to keep it.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({

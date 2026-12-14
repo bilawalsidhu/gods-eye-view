@@ -23,6 +23,12 @@
   "Setup · {name}": "Налаштування · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Лише Starlink має тисячі супутників · запуск може тривати хвилину або довше.",
   "This run checks thousands of satellites": "Цей запуск перевіряє тисячі супутників",
+  "This run checks {n} satellites": {
+    "one": "Цей запуск перевіряє {n} супутник",
+    "few": "Цей запуск перевіряє {n} супутники",
+    "many": "Цей запуск перевіряє {n} супутників",
+    "other": "Цей запуск перевіряє {n} супутника"
+  },
   "… PLAYING SCENE": "… ЙДЕ СЦЕНА",
   "… PLAYING SHOT": "… ЙДЕ КАДР",
   "(+{minutes} min late)": "(+{minutes} хв запізнення)",
@@ -616,8 +622,8 @@
     "many": "{n} супутників",
     "other": "{n} супутника"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} супутників без даних про датчик виключено; Показати ▸ Кожен проліт над місцем покаже їх.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} супутників дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; Показати ▸ Кожен проліт над місцем покаже їх.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} супутників без даних про датчик виключено; Показати всі покаже їх.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} супутників дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; Показати всі покаже їх.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} послідовність у кадрі · клацніть лінію, щоб відкрити найближче фото",
     "few": "{n} послідовності в кадрі · клацніть лінію, щоб відкрити найближче фото",
@@ -1258,7 +1264,7 @@
   "Cameras list|{n} loaded": "завантажено: {n}",
   "Cameras off": "Камери вимкнено",
   "Cameras off · last frame": "Камери вимкнено · останній кадр",
-  "Can image it": "Можуть зняти",
+  "Show all": "Показати всі",
   "Canadarm2 (degrees)": "Canadarm2 (градуси)",
   "Cancel": "Скасувати",
   "Cancel replay": "Скасувати повтор",
@@ -1945,7 +1951,6 @@
   "Every GeoJSON feature must have type Feature.": "Кожен обʼєкт GeoJSON повинен мати тип Feature.",
   "Every layer gets an equal share of boxes and labels": "Кожен шар отримує рівну частку рамок і підписів",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "Усі живі шари одразу, з віддаленням від Токіо до всієї планети.",
-  "Every pass overhead": "Кожен проліт над місцем",
   "Every provider is switched off: light a chip to draw its coverage.": "Усі джерела вимкнено: увімкніть одне, щоб показати його покриття.",
   "evidence": "свідчення",
   "EVIDENCE": "СВІДЧЕННЯ",

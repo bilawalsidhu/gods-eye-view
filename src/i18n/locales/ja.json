@@ -23,6 +23,9 @@
   "Setup · {name}": "設定 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlinkだけで数千基の衛星があります · この実行には1分以上かかることがあります。",
   "This run checks thousands of satellites": "この実行は数千基の衛星を調べます",
+  "This run checks {n} satellites": {
+    "other": "この実行は{n}基の衛星を調べます"
+  },
   "… PLAYING SCENE": "… シーン再生中",
   "… PLAYING SHOT": "… ショット再生中",
   "(+{minutes} min late)": "（{minutes}分遅れ）",
@@ -388,8 +391,8 @@
   "{n} satellites": {
     "other": "衛星{n}基"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "センサーデータのない{n}機の衛星は除外しています。表示 ▸ 上空を通るすべての通過で一覧できます。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。表示 ▸ 上空を通るすべての通過で一覧できます。",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "センサーデータのない{n}機の衛星は除外しています。すべて表示で一覧できます。",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。すべて表示で一覧できます。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "表示範囲内のシーケンス {n}件 · 線をクリックで最寄りの写真を表示"
   },
@@ -1003,7 +1006,7 @@
   "Cameras list|{n} loaded": "読み込み済み {n} 台",
   "Cameras off": "カメラ オフ",
   "Cameras off · last frame": "カメラ オフ · 最後のフレーム",
-  "Can image it": "撮影可能",
+  "Show all": "すべて表示",
   "Canadarm2 (degrees)": "Canadarm2（度）",
   "Cancel": "キャンセル",
   "Cancel replay": "リプレイを中止",
@@ -1675,7 +1678,6 @@
   "Every GeoJSON feature must have type Feature.": "GeoJSONのすべてのフィーチャーはtypeがFeatureである必要があります。",
   "Every layer gets an equal share of boxes and labels": "すべてのレイヤーに枠とラベルを均等に配分",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "すべてのライブレイヤーを同時に表示し、東京から地球全体へ引いていく。",
-  "Every pass overhead": "上空を通るすべての通過",
   "Every provider is switched off: light a chip to draw its coverage.": "すべてのプロバイダーがオフです。カバー範囲を描画するには、いずれかのチップをオンにしてください。",
   "evidence": "証拠",
   "EVIDENCE": "証拠",

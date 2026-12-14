@@ -23,6 +23,11 @@
   "Setup · {name}": "Configuración · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Solo Starlink tiene miles de satélites · esta ejecución puede tardar un minuto o más.",
   "This run checks thousands of satellites": "Esta ejecución revisa miles de satélites",
+  "This run checks {n} satellites": {
+    "one": "Esta ejecución revisa {n} satélite",
+    "many": "Esta ejecución revisa {n} de satélites",
+    "other": "Esta ejecución revisa {n} satélites"
+  },
   "… PLAYING SCENE": "… REPRODUCIENDO ESCENA",
   "… PLAYING SHOT": "… REPRODUCIENDO PLANO",
   "(+{minutes} min late)": "(+{minutes} min de retraso)",
@@ -540,8 +545,8 @@
     "many": "{n} de satélites",
     "other": "{n} satélites"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} satélites sin datos de sensor quedan fuera; Mostrar ▸ Cada paso por encima los lista.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} satélites solo alcanzan el lugar al límite, más allá de los ángulos que sus operadores suelen usar; Mostrar ▸ Cada paso por encima los lista.",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} satélites sin datos de sensor quedan fuera; Mostrar todos los lista.",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} satélites solo alcanzan el lugar al límite, más allá de los ángulos que sus operadores suelen usar; Mostrar todos los lista.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} secuencia a la vista · haz clic en una línea para su foto más cercana",
     "many": "{n} secuencias a la vista · haz clic en una línea para su foto más cercana",
@@ -1173,7 +1178,7 @@
   "Cameras list|{n} loaded": "{n} cargadas",
   "Cameras off": "Cámaras apagadas",
   "Cameras off · last frame": "Cámaras apagadas · último fotograma",
-  "Can image it": "Pueden captarlo",
+  "Show all": "Mostrar todos",
   "Canadarm2 (degrees)": "Canadarm2 (grados)",
   "Cancel": "Cancelar",
   "Cancel replay": "Cancelar repetición",
@@ -1855,7 +1860,6 @@
   "Every GeoJSON feature must have type Feature.": "Cada elemento GeoJSON debe tener el tipo Feature.",
   "Every layer gets an equal share of boxes and labels": "Cada capa recibe una parte igual de recuadros y etiquetas",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "Todas las capas en vivo a la vez, alejándose de Tokio hasta todo el planeta.",
-  "Every pass overhead": "Cada paso por encima",
   "Every provider is switched off: light a chip to draw its coverage.": "Todos los proveedores están apagados: enciende uno para dibujar su cobertura.",
   "evidence": "prueba",
   "EVIDENCE": "EVIDENCIA",

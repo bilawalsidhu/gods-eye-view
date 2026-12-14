@@ -7,7 +7,7 @@ import {
 } from './airports.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import {
-  worldCellKey,
+  worldCellKeyOf,
   worldLevelForResolution,
   worldCellWidthMeters,
 } from './worldHierarchy.js';
@@ -86,6 +86,27 @@ export function resolveCellAirportCode(index, at, cellMeters) {
   return '';
 }
 
+/**
+ * One glyph a frame collects, kept across frames: a class of its own, so its
+ * numbers are written in place (a `{}` literal filled field by field shares
+ * shapes whose fields hold numbers boxed).
+ */
+class BracketGlyph {
+  constructor() {
+    this.cell = null;
+    this.layerId = '';
+    this.sourceId = '';
+    this.color = '';
+    this.alpha = 0;
+    this.x = 0;
+    this.y = 0;
+    this.hw = 0;
+    this.hh = 0;
+    this.shape = 0;
+    this.orbital = false;
+  }
+}
+
 /** Dense globe-fixed cells for Country, Regional, and Metro group brackets. */
 export class DetectionBracketGroups {
   cells = new Map();
@@ -100,6 +121,7 @@ export class DetectionBracketGroups {
   _groupedCells = [];
   _groupedCount = 0;
   _checkBadgeRect = { x: 0, y: 0, w: 0, h: 0 };
+  _sampleBox = new Float64Array(4);
   stamp = 0;
   previousVP = new Float64Array(16);
   level = -1;
@@ -181,7 +203,26 @@ export class DetectionBracketGroups {
   }
 
   sample(frame, pos, sx, sy, hw, hh, type) {
-    const key = worldCellKey(pos.x, pos.y, pos.z, this.level);
+    const box = this._sampleBox;
+    box[0] = sx;
+    box[1] = sy;
+    box[2] = hw;
+    box[3] = hh;
+    return this.sampleAt(frame, pos, box, type);
+  }
+
+  /**
+   * `sample` with the glyph's screen x, y, half width and half height in
+   * `box[0..3]`: a per-contact caller hands numbers over this way, as passed
+   * numbers are boxed.
+   * @param {Float64Array} box
+   */
+  sampleAt(frame, pos, box, type) {
+    const sx = box[0];
+    const sy = box[1];
+    const hw = box[2];
+    const hh = box[3];
+    const key = worldCellKeyOf(pos, this.level);
     let c = this.cells.get(key);
     if (!c) {
       // One monomorphic cell shape prevents V8 hidden-class polymorphism (and
@@ -249,7 +290,7 @@ export class DetectionBracketGroups {
       cell.alpha = alpha;
     }
     const i = this.glyphCount++;
-    const g = this.glyphs[i] ?? (this.glyphs[i] = {});
+    const g = this.glyphs[i] ?? (this.glyphs[i] = new BracketGlyph());
     g.cell = cell;
     g.layerId = layerId;
     g.sourceId = sourceId;
@@ -520,16 +561,7 @@ export class DetectionBracketGroups {
       const glyph = this.glyphs[i];
       const cell = glyph.cell;
       if (!cell.activeBadge) {
-        append(
-          glyph.color,
-          glyph.alpha,
-          glyph.x,
-          glyph.y,
-          glyph.hw,
-          glyph.hh,
-          glyph.shape,
-          glyph.orbital,
-        );
+        append(glyph, glyph.shape, glyph.orbital);
       } else {
         if (glyph.layerId !== lastLayerId) {
           if (lastMergedDelta > 0) {
@@ -544,16 +576,7 @@ export class DetectionBracketGroups {
           lastLiveSet = live.get(lastLayerId) || null;
         }
         if (lastLiveSet !== null && lastLiveSet.has(glyph.sourceId)) {
-          append(
-            glyph.color,
-            glyph.alpha,
-            glyph.x,
-            glyph.y,
-            glyph.hw,
-            glyph.hh,
-            glyph.shape,
-            glyph.orbital,
-          );
+          append(glyph, glyph.shape, glyph.orbital);
         } else {
           merged++;
           lastMergedDelta++;
@@ -570,7 +593,7 @@ export class DetectionBracketGroups {
       const c = this.badges[i];
       const minAlpha = c.code ? 0.82 : 0.78;
       if (c.alpha < minAlpha) c.alpha = minAlpha;
-      append(c.color, c.alpha, c.x, c.y, c.hw, c.hh, 0, false);
+      append(c, 0, false);
       boxesByLayer.set(c.layerId, (boxesByLayer.get(c.layerId) || 0) + 1);
     }
     for (let i = this.glyphCount; i < this._prevGlyphCount; i++) {
