@@ -320,6 +320,66 @@ test('playing the world clock re-words a row whose age counts to it, only when i
   }
 });
 
+test('a row shown again after the scene moved while it was filtered out reads its new age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  // Each layer's stats are told at the scene time, as a layer's getStats is.
+  const layers = ['flights', 'wind'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+    get stats() {
+      return {
+        stale: true,
+        count: 4,
+        lastUpdate: T - 3 * 60_000,
+        atMs: worldTime,
+      };
+    },
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('flights').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    // Filter to Wind, move the scene two minutes with playback paused (no
+    // clock notification), then clear the filter.
+    panel.finder.pick(['wind']);
+    panel._onFinderInputs();
+    worldTime += 2 * 60_000;
+    panel.finder.clearAll();
+    panel._onFinderInputs();
+    await Promise.resolve();
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
 test('only shown rows keep their age current: not one the finder leaves out, nor one that is off', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   document.body.replaceChildren();

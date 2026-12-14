@@ -32,6 +32,7 @@ import LayerPanelsView from './views/LayerPanelsView.vue';
 import PhoneTabBar from './views/panels/PhoneTabBar.vue';
 import EntityPreview from './views/panels/EntityPreview.vue';
 import { LayerPanel } from './layerPanel.js';
+import { worldClock as pageWorldClock } from '../time/worldClock.js';
 import { createLayerFinder } from './layerFinderFilter.js';
 import { layerGuide, layerSettingsGuide } from './omnibarGuide.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
@@ -2202,6 +2203,44 @@ test('data that only stopped updating reads in the usual colour; a failed refres
   notifyLayers();
   await nextTick();
   assert.ok(!line().classList.contains('view-context__problem--quiet'));
+});
+
+test('playback re-words an age counted to the scene time at once, following the clock once', async (t) => {
+  const T = Date.UTC(2026, 5, 1, 12);
+  pageWorldClock.follow('weather-radar');
+  pageWorldClock.seek(T);
+  t.after(() => {
+    pageWorldClock.follow('weather-radar', false);
+    pageWorldClock.goLive();
+  });
+  let subscribed = 0;
+  const subscribe = pageWorldClock.subscribe;
+  t.mock.method(pageWorldClock, 'subscribe', (listener) => {
+    subscribed++;
+    return subscribe(listener);
+  });
+  // Its stats as last published: at T, never re-published here.
+  const layer = {
+    id: 'weather-radar',
+    name: 'Weather Radar',
+    enabled: true,
+    source: 'RainViewer',
+    stats: { stale: true, lastUpdate: T - 3 * 60_000, atMs: T },
+  };
+  const { $, cards } = fixture(t, [layer]);
+  cards.setView(localView());
+  await nextTick();
+  const line = () => $('.view-context__problem').textContent;
+  assert.match(line(), /Updated 3 min ago/);
+  pageWorldClock.seek(T + 2 * 60_000);
+  await nextTick();
+  assert.match(line(), /Updated 5 min ago/);
+  for (let step = 1; step <= 5; step++) {
+    pageWorldClock.seek(T + 2 * 60_000 + step * 1_000);
+    await nextTick();
+  }
+  assert.match(line(), /Updated 5 min ago/);
+  assert.equal(subscribed, 1);
 });
 
 test('cached GNSS shows its source and age without printing regional coverage metadata', async (t) => {

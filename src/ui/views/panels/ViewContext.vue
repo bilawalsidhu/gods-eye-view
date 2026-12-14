@@ -177,8 +177,17 @@ const worldAges = createWorldAgeWatch(worldClock, () => {
   worldAgeTick.value++;
 });
 onBeforeUnmount(() => worldAges.stop());
-const layerRows = computed(() =>
-  inspectorLayerRows((void ageTick.value, void worldAgeTick.value, store.inspectorRows)).map((row) => {
+const layerRows = computed(() => {
+  void ageTick.value;
+  void worldAgeTick.value;
+  const following = new Set(worldClock.getState().following);
+  return inspectorLayerRows(store.inspectorRows).map((sourceRow) => {
+    // A layer following the world clock is aged to the clock's time now,
+    // not the time its last stats were published at.
+    const row =
+      Number.isFinite(sourceRow.stats?.atMs) && following.has(sourceRow.id)
+        ? { ...sourceRow, stats: { ...sourceRow.stats, atMs: worldClock.timeFor(sourceRow.id)() } }
+        : sourceRow;
     const presentation = presentLayerRow(row);
     const { tone } = presentation;
     const noFrame = tone === 'nominal' && presentation.updatedAt === null && frameMissing(row.id, store.layerModule(row.id));
@@ -216,8 +225,8 @@ const layerRows = computed(() =>
       // A layer that counts the whole world itself gives its own count (ownWorldwideCount).
       stats: row.enabled ? row.stats : null,
     };
-  }),
-);
+  });
+});
 const missionsFeed = computed(() => layerRows.value.find(({ id }) => id === MISSIONS_LAYER));
 // The layers that get a tile or block of their own.
 const liveLayers = computed(() => layerRows.value.filter((layer) => {
