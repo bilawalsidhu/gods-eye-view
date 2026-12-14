@@ -6,3 +6,6 @@
 - Recent Imagery: a registered product's credit can carry its day's year, so
   an app's Copernicus Sentinel credit reads "Contains modified Copernicus
   Sentinel data 2026" as Sentinel-2's does (Denis Groshev, @ZloyS).
+- Recent Imagery: a day pinned in a shared link is no longer dropped when the
+  box holds more scenes than the catalog read returns; it is looked up on its
+  own day and kept unless that lookup finds nothing (Denis Groshev, @ZloyS).

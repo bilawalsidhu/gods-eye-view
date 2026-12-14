@@ -1403,8 +1403,9 @@ export function createRecentImageryLayer({
     utcDay(new Date(now().getTime() - (CATALOG_DAYS - 1) * DAY_MS));
 
   /**
-   * A pinned day from before the catalog window (a shared link's) is
-   * searched on its own day: found, it joins the list as an older day;
+   * A pinned day from before the catalog window (a shared link's), or one a
+   * capped catalog read left out, is searched on its own day: found, it
+   * joins the list as an older day;
    * answered without it, the pin goes; a failed search keeps the pin.
    */
   async function searchPinnedDay(key) {
@@ -1530,6 +1531,11 @@ export function createRecentImageryLayer({
       const { product, day } = parseCandidateKey(key);
       // An early answer cannot rule out a day from before the window.
       if (day < windowStart() && (product !== 'S2' || tenMetreAllowed(_box))) {
+        if (final) void searchPinnedDay(key);
+        continue;
+      }
+      // A capped read holds only the newest days: look the pin up on its own.
+      if (product !== 'S2' && result?.truncatedProducts?.includes(product)) {
         if (final) void searchPinnedDay(key);
         continue;
       }
