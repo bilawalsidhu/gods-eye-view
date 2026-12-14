@@ -251,3 +251,25 @@ test('a credit with a placeholder other than {year} is refused', () => {
     /credit/,
   );
 });
+
+test('a layer display may name a layer per product, and must name one for each', () => {
+  const layerDisplay = (gibsLayer) =>
+    testDisplay({ recipe: { type: 'layer', gibsLayer } });
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay({ X1: 'X1_OTHER' })],
+  });
+  assert.deepEqual(imageryExtensions().displays[0].recipe.gibsLayer, {
+    X1: 'X1_OTHER',
+  });
+  resetRecentImageryExtensionsForTests();
+  for (const gibsLayer of [{}, { X1: '' }, { X2: 'X2_OTHER' }])
+    assert.throws(
+      () =>
+        registerRecentImageryExtensions({
+          products: { X1: testProduct() },
+          displays: [layerDisplay(gibsLayer)],
+        }),
+      /gibsLayer/,
+    );
+});

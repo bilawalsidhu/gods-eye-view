@@ -33,11 +33,15 @@ import {
  *   day's year, as Sentinel-2 credits carry it: "Contains modified
  *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
+ * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
+ *   days are listed one a UTC date, as Core's daily overview is, under the
+ *   satellite ids in `satellites` (optional).
  *
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
  * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
  * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
- * gibsLayer }`, `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
+ * gibsLayer }` (`gibsLayer` one layer, or `{ [product]: layer }` naming one
+ * for each of its products), `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
  * or `{ ratio: [a, b] }`, and, for Sentinel-2 10 m days, `{ type: 'bands',
  * bands, op: 'rgb'|'nd', ramp? }` (`ramp`: `[value, '#rrggbb']` stops over
  * -1…1, needed for `nd`).
@@ -92,6 +96,14 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
     fail(`product ${key} satelliteOf must be a function`);
+  if (
+    spec.satellites !== undefined &&
+    !(
+      Array.isArray(spec.satellites) &&
+      spec.satellites.every((id) => typeof id === 'string' && id)
+    )
+  )
+    fail(`product ${key} satellites must be a list of satellite ids`);
   const letter = spec.linkLetter;
   if (typeof letter !== 'string' || !/^[A-Z]$/.test(letter))
     fail(`product ${key} needs a capital linkLetter`);
@@ -104,6 +116,9 @@ function checkProduct(key, spec, letters) {
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
+    ...(spec.satellites
+      ? { satellites: Object.freeze([...spec.satellites]) }
+      : {}),
     cog: false,
   };
 }
@@ -143,10 +158,19 @@ function checkRecipe(display, products) {
   switch (recipe?.type) {
     case 'tile':
       return;
-    case 'layer':
-      if (typeof recipe.gibsLayer !== 'string' || !recipe.gibsLayer)
-        fail(`${where} needs gibsLayer`);
+    case 'layer': {
+      const layer = recipe.gibsLayer;
+      const named = (value) => typeof value === 'string' && value !== '';
+      const perProduct =
+        layer !== null &&
+        typeof layer === 'object' &&
+        !Array.isArray(layer) &&
+        products.every((key) => named(layer[key])) &&
+        Object.keys(layer).every((key) => products.includes(key));
+      if (!named(layer) && !perProduct)
+        fail(`${where} needs gibsLayer, or one for each of its products`);
       return;
+    }
     case 'channels': {
       const expr = recipe.expr;
       const grey = CHANNELS.includes(expr?.grey);
@@ -265,6 +289,10 @@ export function registerRecentImageryExtensions({
       checkSatellite(id, satellite, codes),
     ]),
   );
+  for (const [key, spec] of Object.entries(checkedProducts))
+    for (const id of spec.satellites ?? [])
+      if (!isBuiltInArchiveSatellite(id) && !checkedSatellites[id])
+        fail(`product ${key} names an unknown satellite ${id}`);
   const kinds = [
     ...new Set(
       Object.values(checkedProducts)

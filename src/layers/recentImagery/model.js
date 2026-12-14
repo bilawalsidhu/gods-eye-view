@@ -807,26 +807,30 @@ export function groupGranulesByDay(granules) {
 }
 
 /**
- * One VIIRS overview candidate per UTC day for the last `days` days, today
- * first. Availability stays unknown until the thumbnail probe answers;
- * coverage is full because the overview is a global mosaic.
+ * One candidate per UTC day for the last `days` days, today first, for a
+ * daily global mosaic (a product marked `overview` with no catalog: Core's
+ * VIIRS overview, or one an app registered). Availability stays unknown until
+ * the thumbnail probe answers; coverage is full because the mosaic is global.
+ * @param {string} product
  * @param {string | Date} todayIso
  * @param {number} [days]
  * @returns {Array<object>}
  */
-export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
+export function overviewCandidates(product, todayIso, days = CATALOG_DAYS) {
   const today = utcDay(todayIso);
   if (!today) return [];
+  const satellites =
+    PRODUCTS[product]?.satellites ?? (product === 'VIIRS' ? ['N21'] : []);
   const start = Date.parse(`${today}T00:00:00Z`);
   const out = [];
   for (let i = 0; i < Math.max(0, Math.trunc(days)); i += 1) {
     const day = new Date(start - i * DAY_MS).toISOString().slice(0, 10);
     out.push({
-      key: candidateKey('VIIRS', day),
-      product: 'VIIRS',
+      key: candidateKey(product, day),
+      product,
       day,
       granules: [],
-      satellites: ['N21'],
+      satellites: [...satellites],
       cloud: null,
       timeRange: null,
       availability: 'unknown',
@@ -834,6 +838,11 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
     });
   }
   return out;
+}
+
+/** Core's VIIRS overview days (overviewCandidates for 'VIIRS'). */
+export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
+  return overviewCandidates('VIIRS', todayIso, days);
 }
 
 /** Lon/lat bounds of a ring. */
@@ -1269,7 +1278,7 @@ export function olderDaysToMeasure(
  * the box edge, which changes none of the frame when draped. Within a tier
  * the newest day whose granules ALL have known cloud ≤ `maxCloud` wins
  * (`clear`), else the newest (`cloudy`); only slivers left → `partial`; else
- * the newest non-empty VIIRS day (`overview`). `certain` is false when the
+ * the newest non-empty daily-mosaic day (`overview`). `certain` is false when the
  * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
  * day, and 'near' selects that day if it is at most one day older than the
  * tier's newest acquisition. `finer` is true only when that 10 m day
@@ -1293,7 +1302,7 @@ export function rankLatest(
     [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
-    [(c) => c.product === 'VIIRS' && present(c), 'overview'],
+    [(c) => Boolean(PRODUCTS[c.product]?.overview) && present(c), 'overview'],
     // Days without a cloud figure are only ever the latest, never clear.
     [
       (c) => !hasCloudFigure(c.product) && present(c) && c.granules?.length > 0,

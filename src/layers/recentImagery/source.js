@@ -192,7 +192,7 @@ export function createRecentImagerySource({
     /** The COG worker client the renderer drapes Sentinel-2 through. */
     cog,
     /**
-     * HLS and VIIRS candidates plus, when `s2` is on, Sentinel-2 10 m ones
+     * HLS, VIIRS and daily-mosaic candidates plus, when `s2` is on, Sentinel-2 10 m ones
      * for boxes within the 10 m limit. A failed or timed-out Sentinel-2
      * search is an error entry. s2Cutoff is the day on or before which a cap,
      * failure or timeout may have left days out, or null. onEarly receives the
@@ -220,7 +220,12 @@ export function createRecentImagerySource({
       const cmrProducts = listed
         ? listed.filter((key) => PRODUCTS[key]?.cmrCollection)
         : ['S30', 'L30'];
-      const overview = listed ? listed.includes('VIIRS') : true;
+      // Daily mosaics have no catalog: their days are listed, not searched.
+      const overview = listed
+        ? listed.filter(
+            (key) => PRODUCTS[key]?.overview && !PRODUCTS[key]?.cmrCollection,
+          )
+        : true;
       const searchS2 =
         wantS2 &&
         (!listed || listed.includes('S2')) &&
@@ -228,7 +233,8 @@ export function createRecentImagerySource({
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
       const searchNasa =
-        Boolean(wantNasa) && (cmrProducts.length > 0 || overview);
+        Boolean(wantNasa) &&
+        (cmrProducts.length > 0 || overview === true || overview.length > 0);
       if (searchS2 && wantPreconnect)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);

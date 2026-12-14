@@ -917,6 +917,19 @@ test('specFor with a layer recipe swaps the GIBS layer', () => {
   assert.equal(layer.spec.tileTransform, undefined);
 });
 
+test('a layer recipe with a layer per product draws the day its own', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({
+    type: 'layer',
+    gibsLayer: { S30: 'S30_OTHER', L30: 'L30_OTHER' },
+  });
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /\/S30_OTHER\/default\/2026-09-18\//);
+  assert.match(b.spec.url, /\/L30_OTHER\/default\/2026-09-16\//);
+});
+
 test('specFor with a channels recipe adds a tile transform', () => {
   const { renderer, globe } = fixture();
   renderer.showSlot('a', S30, BOX, {
