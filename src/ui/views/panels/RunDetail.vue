@@ -199,6 +199,7 @@ const nextPass = computed(() =>
         <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
       </div>
       <p v-if="headLine" class="run-detail__place" data-run-place>{{ headLine }}</p>
+      <p v-if="run.kept" class="run-detail__kept" data-run-kept>{{ keptLineOf(run) }}</p>
       <div class="run-detail__actions">
         <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
@@ -215,7 +216,6 @@ const nextPass = computed(() =>
         <UiButton class="run-detail__action" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>
       </div>
     </div>
-    <p v-if="run.kept" class="run-detail__kept" data-run-kept>{{ keptLineOf(run) }}</p>
     <UiButton v-if="modified" class="run-detail__modified" data-run-action="again-area" :disabled="busy || active" @click="store.runAgain(run.runId)"><UiIcon name="warning" :size="14" />{{ t('Area modified, Run again') }}</UiButton>
     <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="run.status">
       {{ spokenStatus }}

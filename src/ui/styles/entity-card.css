@@ -2444,6 +2444,7 @@ body.mobile-shell .areas-tick {
 }
 /* A run kept from an earlier visit says what Run again would find. */
 .run-detail__kept {
+  flex: 1 0 100%;
   margin: 0;
   color: #ffb547;
   font-family: var(--font-mono);

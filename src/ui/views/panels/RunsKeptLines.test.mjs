@@ -98,6 +98,18 @@ for (const [workflowId, line] of KEPT_LINES) {
   });
 }
 
+test('the kept line sits under the place line and above the action buttons', async (t) => {
+  const h = await mount(t);
+  h.store.select(h.keep('recent_imagery'));
+  await nextTick();
+  const kept = $('[data-run-kept]');
+  const actions = $('.run-detail__actions');
+  assert.ok(kept && actions);
+  assert.ok(kept.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING, 'kept line comes first');
+  const place = $('[data-run-place]');
+  if (place) assert.ok(place.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING, 'after the place line');
+});
+
 test('a run that is not kept has no kept line', async (t) => {
   const h = await mount(t);
   const run = h.store.start({ workflowId: 'directions', params: {}, scope: AREA }).run;
