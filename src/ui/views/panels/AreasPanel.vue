@@ -450,7 +450,7 @@ function pick() {
                 </div>
               </li>
             </ul>
-            <p v-else-if="group.type !== 'file' || group.count > 0" class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s ⋮') : t('No matches') }}</p>
+            <p v-else-if="group.type !== 'file' || group.count > 0" class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s menu') : t('No matches') }}</p>
             <nav v-if="paged(group)" class="context-list-card__pager context-list-card__pager--paged" :aria-label="t('Pages')">
               <UiButton class="context-list-card__page-button" data-list-previous :label="t('Previous')" :aria-disabled="String(pageOf(group) === 0)" @click="turn(group, -1)"><UiIcon name="chevron_left" :size="null" /></UiButton>
               <span class="context-list-card__range" data-list-range>{{ rangeText(group) }}</span>

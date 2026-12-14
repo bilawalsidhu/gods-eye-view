@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getLocale, setLocale } from '../../i18n/index.js';
 import { createCctvLayer } from './index.js';
 import {
   CCTV_STILL_CRISP_ICON,
@@ -365,6 +366,16 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
   // alongside Prev/Next camera step chips.
   const controls = h.layer.getRowControls();
   const feedChips = controls.chips.filter((c) => c.id.startsWith('feed-'));
+  const labels = () => h.layer.getRowControls().chips
+    .filter(({ id }) => id.startsWith('feed-')).map(({ id, label }) => [id, label]);
+  assert.deepEqual(labels(), [['feed-video', 'Video'], ['feed-still', 'Still'], ['feed-unknown', 'Unknown']]);
+  const locale = getLocale();
+  try {
+    await setLocale('de');
+    assert.deepEqual(labels(), [['feed-video', 'Video'], ['feed-still', 'Standbild'], ['feed-unknown', 'Unbekannt']]);
+  } finally {
+    await setLocale(locale);
+  }
   assert.equal(feedChips.length, 3);
   assert.equal(feedChips[0].id, 'feed-video');
   assert.equal(feedChips[0].swatch, CCTV_VIDEO_HEX);

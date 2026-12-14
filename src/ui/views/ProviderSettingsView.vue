@@ -73,7 +73,7 @@ const removeTitle = (title) =>
              key this app saved, Remove. Beside the title on a wide dialog,
              under the fields on a phone. -->
         <div class="key-setup-actions">
-          <a class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+          <a class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE') : t('GET KEY') }} <UiIcon name="arrow_outward" :size="14" /></a>
           <UiButton v-if="!key.external && key.managed === 'file'" variant="action" tone="danger" size="small" class="key-setup-remove" :data-key-setup-remove="JSON.stringify(key.envVars)" :title="removeTitle(key.title)" @click="controls?.remove(key.envVars)">{{ t('REMOVE') }}</UiButton>
         </div>
         <div v-if="key.id === 'openai'" class="key-setup-cloud-auth">

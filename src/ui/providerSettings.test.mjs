@@ -126,7 +126,10 @@ test('the chip counts what is missing and the rows render from the status', asyn
     google.querySelector('.key-setup-exposed').textContent,
     'browser-side',
   );
-  assert.equal(google.querySelector('.key-setup-get').textContent, 'GET KEY ↗');
+  assert.equal(
+    google.querySelector('.key-setup-get').textContent,
+    'GET KEY arrow_outward',
+  );
   assert.equal(
     google.querySelector('.key-setup-get').getAttribute('rel'),
     'noopener noreferrer',
@@ -141,7 +144,10 @@ test('the chip counts what is missing and the rows render from the status', asyn
 
   const openai = $('[data-key-id="openai"]');
   assert.equal(openai.dataset.managed, 'file');
-  assert.equal(openai.querySelector('.key-setup-get').textContent, 'MANAGE ↗');
+  assert.equal(
+    openai.querySelector('.key-setup-get').textContent,
+    'MANAGE arrow_outward',
+  );
   assert.equal(
     openai.querySelector('input').placeholder,
     'OPENAI_API_KEY saved — paste to replace',
@@ -169,9 +175,14 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
   const has = (element, ...names) =>
     names.every((name) => element.classList.contains(name));
   // The shared header's close, and the footer's one main action.
-  assert.ok(has($('[data-key-setup-close]'), 'ui-close-button', 'ui-button--icon'));
+  assert.ok(
+    has($('[data-key-setup-close]'), 'ui-close-button', 'ui-button--icon'),
+  );
   const apply = $('[data-key-setup-apply]');
-  assert.ok(has(apply, 'ui-button--primary', 'ui-button--regular'), classes(apply));
+  assert.ok(
+    has(apply, 'ui-button--primary', 'ui-button--regular'),
+    classes(apply),
+  );
   assert.equal(apply.closest('.ui-dialog-footer') !== null, true);
   assert.equal(
     document.querySelectorAll('#key-setup .ui-button--primary').length,
@@ -217,7 +228,7 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
   );
   assert.equal(
     $('[data-key-id="firms"] .key-setup-actions .key-setup-get').textContent,
-    'MANAGE ↗',
+    'MANAGE arrow_outward',
   );
 });
 
@@ -248,7 +259,9 @@ test('on a phone the dialog fits the screen and a row stacks, its actions on a l
   // A touch screen: every control's tap area is the kit's (a button's and a
   // link chip's `::after`, a field at the regular height). The only rule here
   // for a coarse pointer hides the Esc hint.
-  const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)];
+  const coarse = [
+    ...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g),
+  ];
   assert.deepEqual(
     coarse.map((match) => match[1].replace(/\s+/g, ' ').trim()),
     ['.key-setup-hint { display: none; }'],

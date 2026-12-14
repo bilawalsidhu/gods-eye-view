@@ -67,7 +67,7 @@ watch(
       <div class="sl-viewer-bar">
         <div class="sl-viewer-tools">
           <UiCloseButton v-if="embedOverlay" id="sl-viewer-close" :label="t('Close')" @click="store.act('closeViewer')" />
-          <UiButton id="sl-viewer-expand" class="scene-btn" :hidden="!expandAvailable || (viewer.openingPaidPhoto && !expanded)" :pressed="Boolean(expanded)" :aria-label="expanded === null ? undefined : expanded ? t('Shrink') : t('Expand')" :title="t('Enlarge the street-level view (Esc shrinks it)')"><span class="sl-btn-icon" aria-hidden="true">{{ expanded ? '⤡' : '⤢' }}</span><span class="sl-btn-text">{{ expanded ? t('SHRINK') : t('EXPAND') }}</span></UiButton>
+          <UiButton id="sl-viewer-expand" class="scene-btn" :hidden="!expandAvailable || (viewer.openingPaidPhoto && !expanded)" :pressed="Boolean(expanded)" :aria-label="expanded === null ? undefined : expanded ? t('Shrink') : t('Expand')" :title="t('Enlarge the street-level view (Esc shrinks it)')"><UiIcon class="sl-btn-icon" :name="expanded ? 'close_fullscreen' : 'open_in_full'" :size="16" /><span class="sl-btn-text">{{ expanded ? t('SHRINK') : t('EXPAND') }}</span></UiButton>
           <UiSegmented class="sl-seg" item-class="sl-seg-btn" active-class="is-active" keyboard="radio" :hidden="!viewer.renderModes" :label="t('Image fit')" :options="renderModeOptions" :model-value="viewer.renderMode" @update:model-value="store.act('setRenderMode', $event)" />
         </div>
       </div>
@@ -81,7 +81,7 @@ watch(
         <span class="sl-image-right">
           <span id="sl-image-when" class="sl-image-when">{{ image.captionRight }}</span>
           <span class="sl-image-date" :hidden="!image.captionDate">{{ image.captionDate }}</span>
-          <a id="sl-image-link" class="sl-image-link" :href="image.href" target="_blank" rel="noopener noreferrer" :title="t('Open this image on the provider\'s site')" :hidden="!image.link">{{ image.linkLabel }}</a>
+          <a id="sl-image-link" class="sl-image-link" :href="image.href" target="_blank" rel="noopener noreferrer" :title="t('Open this image on the provider\'s site')" :hidden="!image.link">{{ image.linkLabel }} <UiIcon name="arrow_outward" :size="14" /></a>
         </span>
       </div>
     </div>
