@@ -4964,13 +4964,11 @@ function _materializeCandidate(
 }
 
 /**
- * Paint detection against the shared host frame. Density and allocation select
- * text at every altitude, and ambient brackets above Regional.
- */
-/**
- * What one `_drawOverlay` pass shares with its solve (`_solveOverlay`): its
- * mutable counts and budgets, kept here for the whole pass, and the values the
- * solve reads, copied in before it runs. One kept object of its own shape;
+ * What one `_drawOverlay` pass shares with its solve (`_solveOverlay`): the
+ * pass's own variables the solve reads or writes (counts, budgets, whether and
+ * how long it solved, the cooldown and glyph-layer bookkeeping), kept here for
+ * the whole pass, and the values the solve only reads, copied in before it
+ * runs. One kept object of its own shape;
  * one pass at a time, as painting the detection lane is never re-entered.
  */
 class OverlayPass {
@@ -5087,6 +5085,10 @@ class OverlayPass {
 
 const _overlayPass = new OverlayPass();
 
+/**
+ * Paint detection against the shared host frame. Density and allocation select
+ * text at every altitude, and ambient brackets above Regional.
+ */
 function _drawOverlay(frame) {
   const pass = _overlayPass;
   _detectionPass += 1;
@@ -5636,9 +5638,13 @@ function _drawOverlay(frame) {
     pass.candidateMap = candidateMap;
     pass.isSettle = isSettle;
     pass.flightBracketMult = flightBracketMult;
-    _solveOverlay(pass);
-    // What was copied in is let go, so nothing of this pass is kept to the next.
-    pass.release();
+    try {
+      _solveOverlay(pass);
+    } finally {
+      // What was copied in is let go, so nothing of this pass is kept to the
+      // next.
+      pass.release();
+    }
   } else {
     // Above Regional, only refresh the bounded cohort between text solves.
     let cachedLayerId = '';
