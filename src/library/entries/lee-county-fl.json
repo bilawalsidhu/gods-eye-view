@@ -5,7 +5,7 @@
   "title": "Lee County, Florida Aerial Imagery",
   "provider": "Lee County GIS",
   "description": "Aerial orthophotos: Lee County, Florida jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount } from 'vue';
 import RailCardBlocks from './RailCardBlocks.vue';
 import UiBadge from '../kit/UiBadge.vue';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 
 // One keyed card: a disclosure header and its blocks. The owner decides
 // which card is open.
@@ -47,10 +48,12 @@ const nextBodyId = () => ++bodies;
       ><template v-if="redrawWithView" #default
         ><span class="rail-card-labels"
           ><span class="rail-card-heading"
-            ><span class="data-icon" aria-hidden="true" :hidden="!card.icon">{{
-              card.icon || ''
-            }}</span
-            ><span
+            ><UiIcon
+              class="data-icon"
+              :name="card.icon || ''"
+              :size="null"
+              :hidden="!card.icon"
+            /><span
               class="rail-card-title rail-card-nowrap"
               :title="card.title"
               >{{ card.title }}</span
@@ -60,10 +63,11 @@ const nextBodyId = () => ++bodies;
             :hidden="!card.badge"
             >{{ card.badge || '' }}</UiBadge
           ></span
-        ><span class="rail-card-disclosure" aria-hidden="true">{{
-          open ? '▾' : '▸'
-        }}</span
-        ><span
+        ><UiIcon
+          class="rail-card-disclosure"
+          :name="open ? 'keyboard_arrow_down' : 'keyboard_arrow_right'"
+          :size="null"
+        /><span
           :class="`rail-card-compact${card.compactStatus ? ' status' : ''}`"
           :hidden="open"
           >{{ card.compact || '' }}</span

@@ -859,7 +859,7 @@ export function createEarthquakesLayer({
   const layer = {
     id: 'earthquakes',
     name: 'Earthquakes (24h)',
-    icon: '🌋',
+    icon: 'earthquake',
     /** The row's swatch: the depth bands' colours, shallow to deep. */
     getMapSwatch: earthquakeDepthSwatch,
     source: 'USGS',

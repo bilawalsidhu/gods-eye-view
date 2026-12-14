@@ -1855,7 +1855,7 @@ export function createRecentImageryLayer({
   const layer = {
     id: 'recent-imagery',
     name: 'Recent Imagery',
-    icon: '🛰',
+    icon: 'satellite',
     get source() {
       const names = [];
       if (_sources.s2) names.push('Earth Search · Sentinel-2 L2A');

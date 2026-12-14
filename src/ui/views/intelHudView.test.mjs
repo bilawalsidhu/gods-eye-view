@@ -90,7 +90,10 @@ test('the corners are in the document from mount, before IntelHUD presents them'
   assert.equal(root.hasAttribute('data-variant'), false);
   assert.equal(root.getAttribute('style'), null);
   assert.equal(document.getElementById('hud-summary').textContent, '');
-  assert.equal(root.querySelector('.hud-rec').textContent, '●');
+  assert.equal(
+    root.querySelector('.hud-rec').textContent,
+    'fiber_manual_record',
+  );
 });
 
 test('the first view renders strictly 2 top-left lines with universal amber clearance and zero fake props', async (t) => {
@@ -143,7 +146,7 @@ test('the first view renders strictly 2 top-left lines with universal amber clea
   );
   assert.equal(
     root.querySelector('.hud-rec').textContent,
-    '● LIVE  2026-01-01 00:00:00Z',
+    'fiber_manual_record LIVE  2026-01-01 00:00:00Z',
   );
   // No fake ORB: 47xxx or BAND: PAN / BITS: 11 / LVL: 1A props.
   assert.equal(root.querySelector('.hud-orbital'), null);

@@ -5,7 +5,7 @@
   "title": "Pennsylvania Statewide Imagery",
   "provider": "PASDA / PAMAP (Penn State)",
   "description": "Aerial orthophotos: Statewide coverage of Pennsylvania.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

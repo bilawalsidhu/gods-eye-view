@@ -5,7 +5,7 @@
   "title": "Surface water occurrence (JRC)",
   "provider": "EC JRC",
   "description": "How often each place was covered by water between 1984 and 2021, from 38 years of Landsat imagery.",
-  "icon": "≋",
+  "icon": "water",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

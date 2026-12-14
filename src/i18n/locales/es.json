@@ -751,7 +751,6 @@
   "▶ PLAY": "▶ REPRODUCIR",
   "▶ PLAY SCENE": "▶ REPRODUCIR ESCENA",
   "▶ PLAY SHOT": "▶ REPRODUCIR PLANO",
-  "◀ SEEK": "◀ BUSCAR",
   "◉ CINEMATIC": "◉ CINEMÁTICA",
   "⚠️ Not installed": "⚠️ No instalada",
   "⚠️ Not renting": "⚠️ No alquila",
@@ -4013,7 +4012,6 @@
   "See them in Data Layers": "Verlas en Capas de datos",
   "Seed": "Inicial",
   "SEED": "CATÁLOGO",
-  "SEEK ▶": "BUSCAR ▶",
   "Seek broadcast FM stations": "Buscar emisoras de FM",
   "Seek Nepal scene clock": "Desplazarse por el reloj de la escena de Nepal",
   "Seek stopped": "Búsqueda detenida",
@@ -5395,5 +5393,6 @@
   "kind|Story": "Historia",
   "Draft": "Borrador",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Clasificados"
+  "satellite class|Classified": "Clasificados",
+  "SEEK": "BUSCAR"
 }

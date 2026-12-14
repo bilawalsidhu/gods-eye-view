@@ -5,7 +5,7 @@
   "title": "Norway topographic map, greyscale (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's topographic map of Norway in greyscale, a quiet base for other layers.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

@@ -5,7 +5,7 @@
   "title": "Maryland Statewide Imagery",
   "provider": "Maryland iMAP / MD DoIT",
   "description": "Aerial orthophotos: Statewide coverage of Maryland.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

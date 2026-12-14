@@ -90,7 +90,7 @@ function inlineRuns(value) {
         <UiButton v-for="prompt in quickPrompts()" :key="prompt" :hidden="!props.view.chat.quickChecked" @click="emit('chat-prompt', prompt)">{{ prompt }}</UiButton>
       </div>
       <div v-for="message in messages" :key="message.id" class="gev-chat-message" :data-role="message.role">
-        <small>{{ message.role === 'user' ? t('YOU') : ASSISTANT_NAME }}</small><span v-if="message.text || !message.results?.length"><template v-if="message.role === 'assistant'"><template v-for="(run, index) in inlineRuns(message.text)" :key="index"><strong v-if="run.bold">{{ run.text }}</strong><template v-else>{{ run.text }}</template></template></template><template v-else>{{ message.text }}</template></span>
+        <small>{{ message.role === 'user' ? t('YOU') : ASSISTANT_NAME }}</small><span v-if="message.text || message.attachments?.length || !message.results?.length"><template v-if="message.role === 'assistant'"><template v-for="(run, index) in inlineRuns(message.text)" :key="index"><strong v-if="run.bold">{{ run.text }}</strong><template v-else>{{ run.text }}</template></template></template><template v-else>{{ message.text }}</template><span v-for="(name, index) in message.attachments ?? []" :key="index" class="gev-chat-message-attachment"><UiIcon name="attach_file" :size="12" />{{ name }}</span></span>
         <div v-if="message.results?.length" class="gev-chat-results"><ChatResultCard v-for="(result, index) in message.results" :key="result.callId ?? index" :result="result" /></div>
       </div>
     </div>
@@ -99,7 +99,7 @@ function inlineRuns(value) {
     <p v-if="props.view.chat.authNote" id="gev-chat-auth-note">{{ props.view.chat.authNote }}</p>
     <div id="gev-chat-attachments" :aria-label="t('Attachments')" :hidden="!props.view.chat.attachments.length && !props.view.chat.draftReferenceName">
       <span v-if="props.view.chat.draftReferenceName" class="chat-map-reference">{{ props.view.chat.draftReferenceName }}</span>
-      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)">{{ item.name }} ×</UiButton>
+      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)">{{ item.name }} <UiIcon name="close" :size="12" /></UiButton>
     </div>
     <div id="gev-chat-attach-menu" :hidden="!props.view.chat.attachMenuOpen" @keydown="emit('chat-attach-keydown', $event)">
       <label for="gev-chat-layer">{{ t('Attach a map layer') }}</label>

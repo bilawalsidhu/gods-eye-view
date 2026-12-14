@@ -5,7 +5,7 @@
   "title": "Ortofotos de Portugal Continental (DGT)",
   "provider": "Direção-Geral do Território",
   "description": "Aerial orthophotos: Portugal Continental.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["PT"],

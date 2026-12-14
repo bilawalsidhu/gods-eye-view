@@ -392,7 +392,7 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   store.openSetup('dark_ships');
   await nextTick();
   const field = () => $('[data-param="category"] .run-setup__picks');
-  assert.equal(text(field()), 'Imaging');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Imaging');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
   assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
   field().click();
@@ -406,16 +406,16 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   assert.deepEqual(boxes().map((box) => box.checked), [false, true, false]);
   boxes()[2].click();
   await nextTick();
-  assert.equal(text(field()), 'Selected: 2', 'the list stays open for more ticks');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Selected: 2', 'the list stays open for more ticks');
   assert.ok($('[data-param="category"] .run-setup__picks-list'));
   boxes()[0].click();
   await nextTick();
-  assert.equal(text(field()), 'Any', 'all ticked');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'all ticked');
   for (const index of [0, 1, 2]) {
     boxes()[index].click();
     await nextTick();
   }
-  assert.equal(text(field()), 'Any', 'none ticked runs like all');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'none ticked runs like all');
   boxes()[1].click();
   await nextTick();
   boxes()[0].click();

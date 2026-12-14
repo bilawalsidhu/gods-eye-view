@@ -74,23 +74,23 @@ test('a collapse button follows its markup until presented, then the panel', asy
     ],
   });
   const [data, cctv] = document.querySelectorAll('.panel-collapse-btn');
-  assert.equal(data.textContent, '+');
+  assert.equal(data.textContent, 'add');
   assert.equal(data.getAttribute('aria-expanded'), 'false');
   assert.equal(data.getAttribute('aria-label'), 'Expand DATA LAYERS');
   assert.equal(data.dataset.collapseTarget, 'data-panel');
-  assert.equal(cctv.textContent, '◀');
+  assert.equal(cctv.textContent, 'arrow_left');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'cctv-panel', { collapsed: false });
   await nextTick();
-  assert.equal(cctv.textContent, '▶');
+  assert.equal(cctv.textContent, 'arrow_right');
   assert.equal(cctv.getAttribute('aria-expanded'), 'true');
   assert.equal(cctv.title, 'Collapse CCTV');
 
   store.publish(token, 'data-panel', { collapsed: false });
   await nextTick();
-  assert.equal(data.textContent, '−');
+  assert.equal(data.textContent, 'remove');
   assert.equal(data.getAttribute('aria-label'), 'Collapse DATA LAYERS');
   data.click();
   assert.deepEqual(toggled, ['data-panel']);
@@ -192,14 +192,14 @@ test('RailPanel follows the store, forwards clicks, and never restores a class i
   assert.equal(panel.hidden, true);
   assert.ok(document.getElementById('radio-body'));
   const toggle = panel.querySelector('.panel-collapse-btn');
-  assert.equal(toggle.textContent, '+');
+  assert.equal(toggle.textContent, 'add');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'radio-panel', { collapsed: false });
   assert.equal(panel.classList.contains('collapsed'), false, 'written at once');
   await nextTick();
-  assert.equal(toggle.textContent, '−');
+  assert.equal(toggle.textContent, 'remove');
   // The re-render above left the class as written.
   assert.equal(panel.classList.contains('collapsed'), false);
   toggle.click();
@@ -247,7 +247,7 @@ test("Radio's collapse button keeps its own wording", async (t) => {
   assert.equal(button.getAttribute('aria-label'), 'Expand Radio section');
   store.publish(store.connect({}), 'radio-panel', { collapsed: false });
   await nextTick();
-  assert.equal(button.textContent, '−');
+  assert.equal(button.textContent, 'remove');
   assert.equal(button.title, 'Collapse Radio');
   assert.equal(button.getAttribute('aria-label'), 'Collapse Radio section');
 });

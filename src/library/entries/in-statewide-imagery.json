@@ -5,7 +5,7 @@
   "title": "Indiana Statewide Imagery (2016)",
   "provider": "IndianaMap",
   "description": "Aerial orthophotos: Statewide coverage of Indiana.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

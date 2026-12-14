@@ -5,7 +5,7 @@
   "title": "Ohio Statewide Imagery",
   "provider": "Ohio OGRIP (OSIP)",
   "description": "Aerial orthophotos: Statewide coverage of Ohio.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

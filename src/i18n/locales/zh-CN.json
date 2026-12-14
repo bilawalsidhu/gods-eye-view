@@ -583,7 +583,6 @@
   "▶ PLAY": "▶ 播放",
   "▶ PLAY SCENE": "▶ 播放场景",
   "▶ PLAY SHOT": "▶ 播放镜头",
-  "◀ SEEK": "◀ 搜台",
   "◉ CINEMATIC": "◉ 运镜",
   "⚠️ Not installed": "⚠️ 未安装",
   "⚠️ Not renting": "⚠️ 暂停租车",
@@ -3801,7 +3800,6 @@
   "See them in Data Layers": "在数据图层中查看",
   "Seed": "初始",
   "SEED": "预置",
-  "SEEK ▶": "搜台 ▶",
   "Seek broadcast FM stations": "搜索广播 FM 电台",
   "Seek Nepal scene clock": "定位尼泊尔场景时钟",
   "Seek stopped": "搜台已停止",
@@ -5129,5 +5127,6 @@
   "kind|Story": "故事",
   "Draft": "草稿",
   "satellite class|Nav": "导航",
-  "satellite class|Classified": "机密"
+  "satellite class|Classified": "机密",
+  "SEEK": "搜台"
 }

@@ -54,7 +54,7 @@ test('the divider renders on the body with its labels and slider', async (t) => 
   assert.equal(handle.tagName, 'BUTTON');
   assert.equal(handle.type, 'button');
   assert.ok(handle.classList.contains('split-handle'));
-  assert.equal(handle.textContent, '↔');
+  assert.equal(handle.textContent, 'arrow_range');
   assert.equal(handle.getAttribute('role'), 'slider');
   assert.equal(handle.getAttribute('aria-label'), 'Divider');
   assert.equal(handle.getAttribute('aria-valuemin'), '0');

@@ -27,7 +27,7 @@ defineEmits(['open']);
     </ul>
     <UiButton class="view-context__suggest-open" @click="$emit('open')">
       <span>{{ t('See them in Data Layers') }}</span>
-      <span class="view-context__suggest-go">{{ t('Open') }} ›</span>
+      <span class="view-context__suggest-go">{{ t('Open') }} <UiIcon name="chevron_right" :size="14" /></span>
     </UiButton>
   </section>
 </template>

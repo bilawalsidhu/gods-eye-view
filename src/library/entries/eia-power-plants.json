@@ -5,7 +5,7 @@
   "title": "US power plants, 100 MW and up (EIA)",
   "provider": "EIA",
   "description": "Operating US power plants with at least 100 MW of capacity, with their primary energy source, from the EIA's US Energy Atlas.",
-  "icon": "ϟ",
+  "icon": "bolt",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

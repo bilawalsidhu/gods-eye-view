@@ -5,7 +5,7 @@
   "title": "Switzerland aerial photos (SWISSIMAGE 10 cm)",
   "provider": "swisstopo",
   "description": "swisstopo's orthophoto mosaic of Switzerland and Liechtenstein: 10 cm in the lowlands and main Alpine valleys, 25 cm over the Alps, renewed every three years.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["CH", "LI"],

@@ -583,7 +583,6 @@
   "▶ PLAY": "▶ 再生",
   "▶ PLAY SCENE": "▶ シーン再生",
   "▶ PLAY SHOT": "▶ ショット再生",
-  "◀ SEEK": "◀ シーク",
   "◉ CINEMATIC": "◉ シネマティック",
   "⚠️ Not installed": "⚠️ 未設置",
   "⚠️ Not renting": "⚠️ 貸出停止中",
@@ -3801,7 +3800,6 @@
   "See them in Data Layers": "データレイヤーで表示",
   "Seed": "初期データ",
   "SEED": "初期データ",
-  "SEEK ▶": "シーク ▶",
   "Seek broadcast FM stations": "FM放送局をシーク",
   "Seek Nepal scene clock": "ネパールのシーンクロックをシーク",
   "Seek stopped": "シークを停止しました",
@@ -5129,5 +5127,6 @@
   "kind|Story": "ストーリー",
   "Draft": "下書き",
   "satellite class|Nav": "測位",
-  "satellite class|Classified": "機密"
+  "satellite class|Classified": "機密",
+  "SEEK": "シーク"
 }

@@ -835,7 +835,6 @@
   "▶ PLAY": "▶ ПУСК",
   "▶ PLAY SCENE": "▶ ПУСК СЦЕНИ",
   "▶ PLAY SHOT": "▶ ПУСК КАДРУ",
-  "◀ SEEK": "◀ ПОШУК",
   "◉ CINEMATIC": "◉ КІНОРЕЖИМ",
   "⚠️ Not installed": "⚠️ Не встановлено",
   "⚠️ Not renting": "⚠️ Не видає",
@@ -4119,7 +4118,6 @@
   "See them in Data Layers": "Показати в шарах даних",
   "Seed": "Початкова",
   "SEED": "КАТАЛОГ",
-  "SEEK ▶": "ПОШУК ▶",
   "Seek broadcast FM stations": "Пошук FM-радіостанцій",
   "Seek Nepal scene clock": "Перемотування часу сцени в Непалі",
   "Seek stopped": "Пошук зупинено",
@@ -5528,5 +5526,6 @@
   "kind|Story": "Історія",
   "Draft": "Чернетка",
   "satellite class|Nav": "Нав",
-  "satellite class|Classified": "Секретні"
+  "satellite class|Classified": "Секретні",
+  "SEEK": "ПОШУК"
 }

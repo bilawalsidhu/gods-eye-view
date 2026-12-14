@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 
 // One event in the News panel: the publisher's
 // picture when the event has one, the headline, a mono meta line (severity
@@ -89,7 +90,7 @@ const redrawWithView = true;
             class="news-card__play"
             role="img"
             :aria-label="t('Video')"
-            >▶</span
+            ><UiIcon name="play_arrow" :size="18" /></span
           ><span v-if="item.picture.credit" class="news-card__credit">{{
             item.picture.credit
           }}</span></span

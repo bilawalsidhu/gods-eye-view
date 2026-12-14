@@ -667,7 +667,6 @@
   "▶ PLAY": "▶ SPELA",
   "▶ PLAY SCENE": "▶ SPELA SCEN",
   "▶ PLAY SHOT": "▶ SPELA TAGNING",
-  "◀ SEEK": "◀ SÖK",
   "◉ CINEMATIC": "◉ FILMLÄGE",
   "⚠️ Not installed": "⚠️ Inte installerad",
   "⚠️ Not renting": "⚠️ Ingen uthyrning",
@@ -3907,7 +3906,6 @@
   "See them in Data Layers": "Visa dem i Datalager",
   "Seed": "Startdata",
   "SEED": "KATALOG",
-  "SEEK ▶": "SÖK ▶",
   "Seek broadcast FM stations": "Sök FM-radiostationer",
   "Seek Nepal scene clock": "Spola i scenklockan för Nepal",
   "Seek stopped": "Sökningen stoppad",
@@ -5262,5 +5260,6 @@
   "kind|Story": "Berättelse",
   "Draft": "Utkast",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Hemliga"
+  "satellite class|Classified": "Hemliga",
+  "SEEK": "SÖK"
 }

@@ -5,7 +5,7 @@
   "title": "Maritime chokepoints (IMF PortWatch)",
   "provider": "IMF PortWatch",
   "description": "The 28 maritime chokepoints IMF PortWatch tracks, such as Suez and Hormuz, with their annual vessel transits and top cargo.",
-  "icon": "⧗",
+  "icon": "hourglass_empty",
   "maintainer": "github:asturksever",
   "coverage": { "global": true },
   "source": {

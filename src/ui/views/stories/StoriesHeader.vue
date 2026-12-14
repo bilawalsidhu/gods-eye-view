@@ -4,6 +4,7 @@ import { t } from '../../../i18n/index.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import MarqueeText from '../panels/MarqueeText.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 /**
  * The Stories top bar (prototype `.h-top.s-head`): back, GEV logo and
@@ -120,7 +121,7 @@ onMounted(() => {
         :aria-label="t('Share')"
         @click="share"
       >
-        <span class="share-icon" aria-hidden="true">&#x1F517;</span>
+        <UiIcon class="share-icon" name="link" :size="null" />
         <span>{{ t('Share') }}</span>
       </UiButton>
       <UiButton

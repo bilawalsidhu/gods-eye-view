@@ -220,6 +220,12 @@ const isObject = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isText = (value, max) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+/**
+ * An entry's icon: the name of a Material Symbols glyph (`videocam`), drawn
+ * by the kit's UiIcon. The font is a subset, so the name must also be in
+ * index.html's `icon_names` (src/ui/kit/icons.test.mjs checks every entry).
+ */
+const LIBRARY_ICON = /^[a-z][a-z0-9_]{1,39}$/;
 
 /**
  * Parse an upstream URL a manifest may name: https, no credentials, no
@@ -693,8 +699,10 @@ export function validateLibraryManifest(raw) {
     errors.push('provider is required: a short source name (≤ 32 chars)');
   if (!isText(raw.description, 240))
     errors.push('description is required (≤ 240 chars)');
-  if (raw.icon !== undefined && !isText(raw.icon, 4))
-    errors.push('icon must be a short glyph');
+  if (raw.icon !== undefined && !LIBRARY_ICON.test(raw.icon))
+    errors.push(
+      'icon must be a Material Symbols name the app loads (index.html icon_names)',
+    );
   if (!isText(raw.maintainer, 80)) errors.push('maintainer is required');
   if (!LIBRARY_STATUSES.includes(raw.status))
     errors.push(`status must be one of ${LIBRARY_STATUSES.join(', ')}`);
@@ -768,7 +776,7 @@ function freezeEntry(raw) {
   entry.display ??= {};
   entry.licence.operatorOptIn ??= false;
   entry.regionsServed ??= null;
-  entry.icon ??= entry.kind === 'tiles' ? '▦' : '◆';
+  entry.icon ??= entry.kind === 'tiles' ? 'map' : 'category';
   return deepFreeze(entry);
 }
 

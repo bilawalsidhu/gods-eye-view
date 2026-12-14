@@ -5,6 +5,7 @@ import { formatAge } from '../../../data/ageFormat.js';
 import { photoCreator, reportingProviderCredit } from '../../../layers/wildlifeSightings/photoText.js';
 import { ACARTIA_SITE, inatLicenceLabel, inatPhotoUrl, isOpenPhoto } from '../../../layers/wildlifeSightings/records.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 const props = defineProps({
   sighting: { type: Object, required: true },
@@ -85,11 +86,11 @@ watch([() => props.sighting.stableId, () => photo.value?.src], () => { loaded.va
         <p v-if="photo" class="wildlife-sighting-card-credit">© {{ photo.creator }} · {{ photo.licence }}</p>
         <p v-if="providerCredit" class="wildlife-sighting-card-credit">{{ providerCredit }}</p>
         <p v-if="acartia" class="wildlife-sighting-card-credit">{{ t('Acartia') }} · {{ t('CC BY 4.0') }} · {{ t('Salish Sea') }}</p>
-        <p v-if="link" class="wildlife-sighting-card-source">{{ acartia ? t('Acartia') : t('iNaturalist') }} ↗</p>
+        <p v-if="link" class="wildlife-sighting-card-source">{{ acartia ? t('Acartia') : t('iNaturalist') }} <UiIcon name="arrow_outward" :size="12" /></p>
       </div>
     </component>
     <p v-if="acartia || sighting.cetacean || taxa === 'whales'" class="wildlife-sighting-card-guidance">
-      <a href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} ↗</a>
+      <a href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} <UiIcon name="arrow_outward" :size="12" /></a>
     </p>
   </section>
 </template>

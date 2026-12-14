@@ -1003,7 +1003,6 @@
   "▶ PLAY": "▶ تشغيل",
   "▶ PLAY SCENE": "▶ تشغيل المشهد",
   "▶ PLAY SHOT": "▶ تشغيل اللقطة",
-  "◀ SEEK": "◀ بحث",
   "◉ CINEMATIC": "◉ سينمائي",
   "⚠️ Not installed": "⚠️ غير مثبتة",
   "⚠️ Not renting": "⚠️ لا تؤجّر",
@@ -4331,7 +4330,6 @@
   "See them in Data Layers": "اعرضها في طبقات البيانات",
   "Seed": "أوّلية",
   "SEED": "الفهرس",
-  "SEEK ▶": "بحث ▶",
   "Seek broadcast FM stations": "البحث عن محطات بث FM",
   "Seek Nepal scene clock": "التنقل في توقيت مشهد نيبال",
   "Seek stopped": "توقف البحث",
@@ -5794,5 +5792,6 @@
   "kind|Story": "قصة",
   "Draft": "مسودة",
   "satellite class|Nav": "ملاحة",
-  "satellite class|Classified": "سرية"
+  "satellite class|Classified": "سرية",
+  "SEEK": "بحث"
 }

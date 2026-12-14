@@ -5,7 +5,7 @@
   "title": "Alaska Statewide Imagery (2023)",
   "provider": "Alaska Geospatial Council",
   "description": "Aerial orthophotos: Statewide coverage of Alaska.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

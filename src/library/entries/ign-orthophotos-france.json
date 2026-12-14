@@ -5,7 +5,7 @@
   "title": "France aerial photos (IGN)",
   "provider": "IGN",
   "description": "IGN's national orthophotography of metropolitan France and Corsica.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["FR"],

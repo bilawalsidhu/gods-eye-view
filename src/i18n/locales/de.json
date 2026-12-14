@@ -667,7 +667,6 @@
   "▶ PLAY": "▶ ABSPIELEN",
   "▶ PLAY SCENE": "▶ SZENE ABSPIELEN",
   "▶ PLAY SHOT": "▶ AUFNAHME ABSPIELEN",
-  "◀ SEEK": "◀ SUCHEN",
   "◉ CINEMATIC": "◉ KINOMODUS",
   "⚠️ Not installed": "⚠️ Nicht installiert",
   "⚠️ Not renting": "⚠️ Keine Ausleihe",
@@ -3907,7 +3906,6 @@
   "See them in Data Layers": "In Datenebenen ansehen",
   "Seed": "Startdaten",
   "SEED": "KATALOG",
-  "SEEK ▶": "SUCHEN ▶",
   "Seek broadcast FM stations": "UKW-Rundfunksender suchen",
   "Seek Nepal scene clock": "Szenenuhr Nepal spulen",
   "Seek stopped": "Suchlauf gestoppt",
@@ -5262,5 +5260,6 @@
   "kind|Story": "Story",
   "Draft": "Entwurf",
   "satellite class|Nav": "Nav",
-  "satellite class|Classified": "Geheim"
+  "satellite class|Classified": "Geheim",
+  "SEEK": "SUCHEN"
 }
