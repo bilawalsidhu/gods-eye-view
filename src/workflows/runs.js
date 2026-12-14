@@ -849,9 +849,9 @@ export function createRuns({
         try {
           kept = record?.keptView
             ? listOf(
-                registry.get(record.workflowId)?.live?.artifacts?.(
-                  record.keptView,
-                ),
+                registry
+                  .get(record.workflowId)
+                  ?.live?.artifacts?.(record.keptView),
               )
             : [];
         } catch {
