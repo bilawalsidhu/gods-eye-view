@@ -161,7 +161,7 @@ test('the line and its list follow the locale', () => {
   renderer.credits.addStatic({ text: 'NOAA' });
   const off = mountCreditsView(viewer);
   const expand = document.querySelector('.gev-credits-expand');
-  const close = document.querySelector('.gev-credits-close');
+  const close = document.querySelector('#gev-credits-panel .ui-dialog-close');
   try {
     setLocale('fr');
     assert.equal(expand.textContent, 'Attribution des données');
@@ -186,7 +186,7 @@ test('the line and its list follow the locale', () => {
   off();
 });
 
-test('the line and its list are the last of the body, and its close button is the kit’s', () => {
+test('the line and its list are the last of the body, and its header is the shared dialog header', () => {
   const { viewer, renderer } = scene();
   document.body.append(document.createElement('main'));
   renderer.credits.addStatic({ text: 'NOAA' });
@@ -197,17 +197,21 @@ test('the line and its list are the last of the body, and its close button is th
     ['gev-credits', 'gev-credits-panel'],
     'the page’s rules select them as children of the body',
   );
-  const close = document.querySelector('.gev-credits-close');
-  assert.ok(close.classList.contains('ui-button'), 'a UiCloseButton');
+  const panel = document.getElementById('gev-credits-panel');
+  assert.ok(panel.classList.contains('ui-dialog-frame'), 'the shared border');
+  const header = panel.querySelector('.ui-dialog-header');
+  assert.equal(header.querySelector('h2').id, 'gev-credits-panel-title');
+  const close = header.querySelector('.ui-dialog-close');
+  assert.ok(close.classList.contains('ui-close-button'), 'a UiCloseButton');
   assert.equal(close.type, 'button');
   assert.equal(close.textContent, 'close');
   assert.equal(close.hasAttribute('title'), false, 'no tip');
   assert.ok(
-    close.classList.contains('ui-close-button') &&
-      close.classList.contains('ui-button--icon'),
+    close.classList.contains('ui-button--icon'),
     'the kit’s one close: the small glyph button',
   );
   assert.equal(close.hasAttribute('bare'), false, 'no stray attribute');
+  assert.equal(close.className.includes('gev-credits'), false, 'no own look');
   off();
   assert.deepEqual(
     [...document.body.children].map((element) => element.tagName),

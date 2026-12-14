@@ -2,7 +2,8 @@
 // `<dialog>`. Panels drawn as `role="dialog"` (key setup, the welcome
 // launcher, the CCTV popup, Story Explore's filter, the credits, the Omnibar
 // guide's callout) and the render failure's `alertdialog` are other
-// controls.
+// controls. Core's four dialogs (Data Library, key setup, data attribution and
+// the welcome) wear the kit's one frame, whichever element they are.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -64,4 +65,51 @@ test('no SFC hand-writes a dialog; each is a UiDialog', () => {
       found.push(`${relative}: ${markup}`);
   }
   assert.deepEqual(found, []);
+});
+
+// The dialogs that share the kit's frame (dialog.css), and whether each has
+// a footer.
+const FRAMED = [
+  ['src/ui/views/panels/DataLibraryDialog.vue', { footer: false }],
+  ['src/ui/views/ProviderSettingsView.vue', { footer: true }],
+  ['src/ui/credits/CreditsView.vue', { footer: false }],
+  ['src/ui/views/WelcomeView.vue', { footer: true }],
+];
+
+test('Core’s four dialogs share one frame, header, close button and footer', () => {
+  for (const [file, { footer }] of FRAMED) {
+    const markup = template(readFileSync(path.join(REPO_ROOT, file), 'utf8'));
+    const count = (pattern) => (markup.match(pattern) ?? []).length;
+    assert.equal(count(/class="ui-dialog-frame\b/g), 1, `${file}: the border`);
+    assert.equal(count(/<UiDialogHeader\b/g), 1, `${file}: the header`);
+    // The header draws the title and the one close button; none is its own.
+    assert.equal(count(/<UiCloseButton\b/g), 0, `${file}: no own close`);
+    assert.equal(count(/<h2\b/g), 0, `${file}: no own title`);
+    assert.equal(
+      count(/class="ui-dialog-footer\b/g),
+      footer ? 1 : 0,
+      `${file}: the footer`,
+    );
+    // The main action is the kit's primary button (looks.test.mjs): one in
+    // a dialog with a footer, and in that footer; none anywhere else, and no
+    // class that would draw one.
+    const primary =
+      /<UiButton\b(?:[^>"']|"[^"]*"|'[^']*')*\svariant="primary"/g;
+    assert.equal(count(primary), footer ? 1 : 0, `${file}: one main action`);
+    assert.equal(count(/ui-dialog-action/g), 0, `${file}: no action class`);
+    if (footer)
+      assert.ok(
+        markup.search(primary) > markup.indexOf('class="ui-dialog-footer'),
+        `${file}: the main action is in the footer`,
+      );
+  }
+});
+
+test('the dialog header draws the kit’s one close button, as it is', () => {
+  const header = template(
+    readFileSync(path.join(REPO_ROOT, 'src/ui/kit/UiDialogHeader.vue'), 'utf8'),
+  );
+  const [close] = header.match(/<UiCloseButton\b(?:[^>"']|"[^"]*"|'[^']*')*>/);
+  assert.match(close, /class="ui-dialog-close"/);
+  assert.doesNotMatch(close, /\s:?(?:size|variant|glyph|bare)\b/);
 });

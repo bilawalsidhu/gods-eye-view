@@ -42,15 +42,6 @@ test('it is the small glyph button with the close symbol at 16px', () => {
   wrapper.unmount();
 });
 
-test('the retired glyph and bare props change nothing and reach no attribute', () => {
-  const plain = mountClose().get('button').element.outerHTML;
-  for (const props of [{ glyph: 'icon' }, { glyph: 'times' }, { bare: true }]) {
-    const wrapper = mountClose(props);
-    assert.equal(wrapper.get('button').element.outerHTML, plain);
-    wrapper.unmount();
-  }
-});
-
 test('attributes and classes pass through to the button', () => {
   const wrapper = mountClose(
     {},

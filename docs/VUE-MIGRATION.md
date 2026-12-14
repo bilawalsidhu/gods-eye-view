@@ -105,7 +105,8 @@ Three meanings have three looks, each defined once in the kit
   `variant="primary"`, at most one in a view (Capture shot in Authoring; the
   card's Cockpit, Bridge view or Orbital view, else Follow or Fly to; Stories
   on the map's top bar and Browse stories in its first-visit popup; Share on
-  the Stories page and Play story on the picked story; Send in chat). Every
+  the Stories page and Play story on the picked story; Send in chat; Save
+  keys in the keys dialog and Enter Keyhole in the welcome). Every
   other action is an ordinary one, and no feature class fills a control with
   the accent on its own.
 - **Selected**, the option chosen among several and a state a button holds,
@@ -221,9 +222,9 @@ mouse nothing changes.
   room for a coarse pointer only (a row gap, a taller row): the map source
   chips, a scene's shot rows, the nearby rows, the chat suggestions,
   and a scene's tag chips. A link in running text (the data attribution
-  list, the keys dialog's Get key) takes the area as padding on the link
-  itself, which adds no height to its line, so the text keeps its size and
-  line height.
+  list) takes the area as padding on the link itself, which adds no height
+  to its line, so the text keeps its size and line height. The keys dialog's
+  Get key is a chip that is a link, so its area is the kit's.
 `src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
 a stylesheet sizes a control under it for a coarse pointer (Draw's colour
 swatches, 24px, are the named exception), or when a feature claims a
@@ -287,14 +288,9 @@ day chips, SWAP and ZOOM IN, map sources, cities and places, and the view
 context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.
-The welcome card's buttons (SKIP, the three start tiles, BROWSE STORIES,
-BACK and the main NEXT / ENTER KEYHOLE action) are ghost `UiButton`s:
-the start tiles are pressed toggles, and all but SKIP keep `aria-disabled`
-rather than `disabled`, so they stay focusable while the card is busy. Its
-tile, tip, Stories and arrow glyphs are `UiIcon`s with `:size="null"`, so
-first-run.css still sizes them.
-Default mode's preview globe and callouts stay inline SVG drawings, and
-its outbound links stay links.
+The single-screen welcome uses a primary Enter Keyhole button that stays
+focusable while busy, a UiCheckbox for the saved preference and a UiChip
+for the Cinematic badge. The preview globe and callouts stay inline SVG.
 Every button in the Stories views (the Stories entry and its popup and
 toast, Explore, the Story screen, its header, rail, timeline and context
 panel) is a ghost `UiButton`. Explore's topic chips and map pins, the
@@ -493,8 +489,8 @@ in a span) except an imported file's Remove, one of the row's icon
 `UiButton`s (show or hide, fly to, remove) that draw the icon the file
 import names for each. The Story context sheet's Close is a text button, a
 plain `UiButton`. On a touch screen it keeps its size and takes a larger
-tap area around it (below). Its `glyph` and `bare` props are retired and ignored; the
-dialogs PR #2076 owns still pass them.
+tap area around it (below). It takes no size and no look from its caller:
+a dialog's close, which `UiDialogHeader` draws, is the same 24px button.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder`, `size` and `tag` (`div`, given
 `role="search"` by the site, or `label`); attributes and classes go to the
@@ -578,6 +574,16 @@ Explore's filter, the credits, the Omnibar guide's callout) and the render
 failure's `alertdialog` are
 other controls. The two dialogs share no declarations, so it has no kit
 rules.
+
+**Core's four dialogs share one frame** (`src/ui/styles/dialog.css`,
+`src/ui/kit/dialogs.test.mjs`). Data Library, key setup, attribution and the
+welcome use `.ui-dialog-frame` and `UiDialogHeader`. The header provides
+the labelled title, an optional extra slot and a UiCloseButton with a 44px
+touch target. Each owner handles the close event and restores focus.
+The welcome and key setup use a wrapping `.ui-dialog-footer` with one
+primary action. On phones each provider's fields stack above its actions
+and the rows scroll between the header and Save keys.
+
 `UiSlider` keeps the native range input rather than drawing a
 `role="slider"` track, so Core's keyboard, form behaviour and styling stay;
 it takes `v-model`, `min`, `max`, `step` and `disabled`, emits a

@@ -19,10 +19,9 @@
   overflow: hidden;
   color: var(--text-primary);
   /* The same frosted glass as the side panels, so the card reads as part of
-     the shell rather than a separate dialog. */
+     the shell rather than a separate dialog. The border, header and footer
+     are the shared dialog frame's (dialog.css). */
   background: var(--glass-bg);
-  border: 1px solid var(--fr-line);
-  border-radius: var(--panel-radius);
   box-shadow:
     0 12px 36px rgb(var(--color-black-rgb) / 0.56),
     0 1px 0 rgb(var(--color-white-rgb) / 0.06) inset;
@@ -92,37 +91,18 @@
   pointer-events: none;
 }
 
-.first-run-header,
+/* The footer's own words; the row itself is the shared footer (dialog.css). */
 .first-run-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  letter-spacing: 0.08rem;
+  letter-spacing: 0.055rem;
   text-transform: uppercase;
-}
-
-.first-run-kicker {
-  color: var(--fr-accent);
-  font-weight: 600;
-}
-
-#first-run-launcher h2 {
-  margin-top: 0.45rem;
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: clamp(1.2rem, 2.1vw, 1.5rem);
-  font-weight: 500;
-  letter-spacing: -0.035rem;
-  line-height: 1.2;
 }
 
 #first-run-description {
   max-width: 42rem;
-  margin-top: 0.25rem;
+  margin-top: 0.65rem;
   color: rgb(var(--color-text-primary-rgb) / 0.82);
   font-size: 0.8rem;
   line-height: 1.45;
@@ -221,20 +201,6 @@
   font-weight: 600;
   letter-spacing: 0.1rem;
   text-transform: uppercase;
-}
-
-.first-run-tag {
-  padding: 0.1rem 0.42rem;
-  color: var(--fr-accent);
-  font-family: var(--font-mono);
-  font-size: 0.52rem;
-  font-weight: 600;
-  letter-spacing: 0.09rem;
-  text-transform: uppercase;
-  background: var(--accent-dim);
-  border: 1px solid rgb(var(--color-accent-rgb) / 0.36);
-  border-radius: 999px;
-  white-space: nowrap;
 }
 
 .first-run-hero-meta {
@@ -605,59 +571,7 @@
   }
 }
 
-/* ── Header Dismiss & Footer ── */
-.first-run-dismiss {
-  position: relative;
-  padding: 0;
-  padding-inline-start: 0.75rem;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-
-/* A 44px touch target drawn outside the layout, so the header row keeps the
-   height of its one line of text; a 44px button box would nearly treble it. */
-.first-run-dismiss::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 0;
-  left: 0;
-  height: 44px;
-  transform: translateY(-50%);
-}
-
-.first-run-dismiss:hover,
-.first-run-dismiss:focus-visible {
-  color: var(--fr-accent);
-}
-
-.first-run-dismiss-touch {
-  display: none;
-}
-
-/* No hover and a coarse pointer: a phone or tablet, where ESC means nothing. */
-@media (hover: none) and (pointer: coarse) {
-  .first-run-dismiss-key {
-    display: none;
-  }
-  .first-run-dismiss-touch {
-    display: inline;
-  }
-}
-
-.first-run-footer {
-  margin-top: 0.85rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--fr-line);
-  font-size: 0.72rem;
-  letter-spacing: 0.055rem;
-}
-
+/* ── Footer controls ── */
 /* Leaves `display` and `align-items` to `.ui-checkbox` (kitStyles.test.mjs). */
 .first-run-suppress {
   gap: 0.5rem;
@@ -670,11 +584,6 @@
 
 .first-run-suppress:hover {
   color: var(--text-primary);
-}
-
-#first-run-launcher .first-run-suppress input:focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 2px;
 }
 
 /* The status line sits in the footer row so it never changes the card's height. */
@@ -700,34 +609,9 @@
   color: var(--fr-accent);
 }
 
-/* ── Primary CTA ── */
-.first-run-enter {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.56rem 1.05rem;
-  white-space: nowrap;
-}
-
+/* ── Primary action icon ── */
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
-}
-
-/* Override foundation.css's global white `:focus-visible` ring with cyan. */
-#first-run-launcher .first-run-enter:focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 3px;
-  box-shadow:
-    0 0 0 1px var(--color-accent-ink),
-    0 0 1.4rem var(--accent-glow);
-}
-
-/* aria-disabled, not :disabled — the JS keeps the button focusable while a
-   choice runs so the keyboard is never dumped out of the launcher mid-flight. */
-.first-run-enter[aria-disabled='true'] {
-  cursor: wait;
-  opacity: 0.48;
-  pointer-events: none;
 }
 
 /* Every surface that claims the screen hides the launcher. This list is the CSS
@@ -806,13 +690,7 @@ body.scene-playback-mode .first-run-backdrop {
     transform: translate(-50%, 0) scale(1);
   }
 
-  #first-run-launcher h2 {
-    margin-top: 0.4rem;
-    font-size: 1.18rem;
-  }
-
   #first-run-description {
-    margin-top: 0.2rem;
     font-size: 0.74rem;
   }
 
@@ -905,13 +783,8 @@ body.scene-playback-mode .first-run-backdrop {
     margin-bottom: 0.7rem;
   }
 
-  #first-run-launcher h2 {
-    margin-top: 0.3rem;
-    font-size: 1.1rem;
-  }
-
   #first-run-description {
-    margin-top: 0.18rem;
+    margin-top: 0.4rem;
     font-size: 0.72rem;
     line-height: 1.4;
   }
@@ -938,7 +811,6 @@ body.scene-playback-mode .first-run-backdrop {
 @media (prefers-reduced-motion: reduce) {
   #first-run-launcher,
   .first-run-backdrop,
-  .first-run-suppress input,
   .first-run-enter {
     transition: none;
   }

@@ -144,7 +144,8 @@ const KEPT = {
   'src/ui/views/panels/BhoteKoshiPanel.vue': '⌖',
   // A key cap, as the keyboard prints it.
   'src/ui/views/panels/Omnibar.vue': '⌘',
-  // The keys dialog, which another change restyles (#2076).
+  // A key's tier in the keys dialog: the README's colour legend (metered or
+  // paid, free), a mark beside the name and not an icon.
   'src/keySetup.js': '🔴🟡',
 };
 

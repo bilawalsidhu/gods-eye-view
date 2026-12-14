@@ -95,7 +95,7 @@ test('the card is hidden until initialized, then reveals the 1-screen Keyhole we
   app.mount(document.body.appendChild(document.createElement('div')));
   const hidden = document.getElementById('first-run-launcher');
   assert.equal(hidden.hidden, true);
-  assert.equal(hidden.className, '');
+  assert.equal(hidden.className, 'ui-dialog-frame');
   app.unmount();
 
   const { root, list } = await launch(t);
@@ -121,7 +121,7 @@ test('the card is hidden until initialized, then reveals the 1-screen Keyhole we
     'KEYHOLE',
   );
   assert.equal(
-    keyholeHero.querySelector('.first-run-tag').textContent,
+    keyholeHero.querySelector('.first-run-mode-title .ui-chip').textContent,
     'CINEMATIC',
   );
   assert.equal(root.querySelector('[data-first-run-mode="analyst"]'), null);

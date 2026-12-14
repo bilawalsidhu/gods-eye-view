@@ -1,0 +1,70 @@
+/* Core's dialogs share one frame: Data Library, key setup, data attribution
+ * and the first-run welcome. Each wears the border as .ui-dialog-frame and
+ * draws its header with the kit's UiDialogHeader (title, close button and the
+ * divider under them); a dialog with a footer wears .ui-dialog-footer, and its
+ * main action there is the kit's primary button. Geometry, surface and
+ * content stay in each dialog's own stylesheet; no feature rule restyles
+ * these classes. */
+
+/* The border. :where keeps it under every feature rule, so the full-screen
+ * attribution sheet on a phone drops it and a panel surface, which draws the
+ * same border on its ::before, keeps its own transparent. */
+:where(.ui-dialog-frame) {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--panel-radius);
+}
+
+.ui-dialog-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.ui-dialog-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font: 600 13px/1.4 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* The close button is the kit's one close (UiCloseButton, close-button.css):
+ * its size, box and tap area are the kit's, and the header only places it. */
+.ui-dialog-close {
+  flex: none;
+}
+
+/* The footer: what the dialog offers beside its main action comes first, the
+ * main action last, so it sits at the end of the row. A row too narrow for
+ * them wraps, the main action still at the end. */
+.ui-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+}
+
+/* The main action keeps the end of the row, on a line of its own too. */
+.ui-dialog-footer > .ui-button--primary {
+  margin-inline-start: auto;
+}
+
+/* The main action is the kit's (UiButton variant="primary",
+ * action-button.css). While it is busy it is aria-disabled, not :disabled, so
+ * it keeps keyboard focus: it dims and takes no click. */
+.ui-dialog-footer .ui-button--primary[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: wait;
+  pointer-events: none;
+}
