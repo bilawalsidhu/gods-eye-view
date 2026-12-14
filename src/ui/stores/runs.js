@@ -485,8 +485,10 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const record = runId ? host?.runs.get(runId) : null;
     // A refused run would be refused again, and take the map from the run
     // that holds it.
+    // A kept run shows the result it was left with; it never searches by itself.
     if (
       record?.live &&
+      !record.kept &&
       !record.liveOn &&
       !going(record) &&
       record.error?.code !== 'refused'
@@ -555,7 +557,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function toggleOnMap(runId) {
     const record = host?.runs.get(runId);
     if (!record) return;
-    if (record.live) {
+    // A kept live run is not on the map by search; Show reads its kept result.
+    if (record.live && !record.kept) {
       if (record.liveOn) host.runs.stopLive?.(runId);
       else if (!going(record)) reopenLive(runId);
       return;

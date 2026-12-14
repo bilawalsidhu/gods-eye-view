@@ -204,10 +204,14 @@ export function createRuns({
     entry?.settle(records.get(runId));
   };
 
+  /** Restored runs whose overlays the registry does not hold yet. */
+  const unstored = new Set();
+
   const forget = (runId) => {
     const record = records.get(runId);
     if (!record) return;
     artifacts?.clear(runId);
+    unstored.delete(runId);
     records.delete(runId);
     if (record.requestId) byRequest.delete(record.requestId);
   };
@@ -656,6 +660,8 @@ export function createRuns({
       const controller = track(runId, record.workflowId);
       hold(record.workflowId, runId);
       update(runId, {
+        // Searched anew, it is a live run again, not the kept result.
+        kept: false,
         status: 'running',
         startedAt: now(),
         endedAt: null,
@@ -798,6 +804,7 @@ export function createRuns({
         }
         if (!ENDED.has(record.status) || !record.resolvedInput) continue;
         records.set(runId, record);
+        unstored.add(runId);
         added.push(runId);
       }
       if (!added.length) return added;
@@ -833,6 +840,10 @@ export function createRuns({
     list,
     /** Draw a run's stored overlays again; returns how many are drawn. */
     showArtifacts(runId) {
+      // A restored run's overlays were never stored with the registry: its
+      // first Show hands them over.
+      if (unstored.delete(runId))
+        artifacts?.set(runId, records.get(runId)?.mapArtifacts ?? []);
       const count = artifacts?.show(runId) ?? 0;
       if (records.has(runId))
         update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });
