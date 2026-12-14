@@ -208,7 +208,6 @@ function handleExpandClick(event) {
         ><UiCloseButton
           :ref="keep('close')"
           class="gev-credits-close"
-          bare
           :label="t('Close data attribution')"
           @click="props.onClose()" /></div
       ><div class="gev-credits-body"

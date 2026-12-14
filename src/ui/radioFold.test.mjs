@@ -198,8 +198,9 @@ test('the fold holds the tuner, transport and volume, and no Local SDR card', (t
   const { $ } = fixture(t);
   const fold = $('radio-panel');
   assert.equal(
+    // The words, then the disclosure's chevron.
     fold.querySelector('.radio-fold__summary').textContent,
-    'Tuner and volume',
+    'Tuner and volumekeyboard_arrow_down',
   );
   for (const id of ['radio-play-btn', 'radio-volume', 'radio-playback-state'])
     assert.ok(fold.contains($(id)), `${id} in the fold`);

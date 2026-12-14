@@ -198,28 +198,10 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Compact action pair in the radar header and the orbital summary. */
+/* Compact action pair in the radar header and the orbital summary: the
+   kit's icon buttons, closer together. */
 :is(.cockpit-radar-header, .cockpit-orbital-summary) .cockpit-card-actions {
   gap: 4px;
-}
-:is(.cockpit-radar-header, .cockpit-orbital-summary)
-  .cockpit-card-actions
-  > button {
-  inline-size: 24px;
-}
-
-.cockpit-card-actions button:not(.ui-toggle) {
-  border-color: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(224, 236, 242, 0.82);
-}
-
-.cockpit-card-actions button:not(.ui-toggle):hover,
-.cockpit-card-actions button:not(.ui-toggle):focus-visible {
-  border-color: rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.1);
-  color: #fff;
 }
 
 /* Rows and tiles inside: the card style used in Context and Visual. */
@@ -583,26 +565,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 
 :root body.cockpit-mode:not(.mobile-shell) .cockpit-utility-collapse {
   display: grid;
-  flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(206, 232, 239, 0.75);
-  font: 13px/1 var(--font-mono);
-  cursor: pointer;
-}
-
-:root body.cockpit-mode:not(.mobile-shell) .cockpit-utility-collapse:hover,
-:root
-  body.cockpit-mode:not(.mobile-shell)
-  .cockpit-utility-collapse:focus-visible {
-  border-color: rgba(0, 212, 255, 0.45);
-  color: #fff;
-  outline: none;
 }
 
 /* ── Right rail as on the left: an icon column that stays, labels beside it

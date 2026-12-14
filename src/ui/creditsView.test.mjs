@@ -202,11 +202,12 @@ test('the line and its list are the last of the body, and its close button is th
   assert.equal(close.type, 'button');
   assert.equal(close.textContent, 'close');
   assert.equal(close.hasAttribute('title'), false, 'no tip');
-  assert.equal(
-    close.classList.contains('ui-close-button'),
-    false,
-    'bare: it keeps the browser’s padding',
+  assert.ok(
+    close.classList.contains('ui-close-button') &&
+      close.classList.contains('ui-button--icon'),
+    'the kit’s one close: the small glyph button',
   );
+  assert.equal(close.hasAttribute('bare'), false, 'no stray attribute');
   off();
   assert.deepEqual(
     [...document.body.children].map((element) => element.tagName),

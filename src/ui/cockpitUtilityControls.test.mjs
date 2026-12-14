@@ -425,7 +425,11 @@ test('collapsing an open panel hands focus to the rail when its toggle is hidden
   $('cockpit-radio-toggle-btn').getClientRects = () => [];
   controls._setCockpitDisclosure('radio', true);
   await nextTick();
-  document.querySelector('.cockpit-utility-collapse').click();
+  const collapse = document.querySelector('.cockpit-utility-collapse');
+  assert.ok(collapse.classList.contains('ui-collapse-button'));
+  assert.equal(collapse.getAttribute('aria-controls'), 'cockpit-radio-panel');
+  assert.equal(collapse.getAttribute('aria-expanded'), 'true');
+  collapse.click();
   await nextTick();
   assert.equal($('cockpit-radio-panel').hidden, true);
   assert.equal(document.activeElement, railItem);

@@ -843,22 +843,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   overflow-wrap: anywhere;
   line-height: 1.25;
 }
-.run-setup__close-word {
+.run-setup__close {
   margin-inline-start: auto;
-  padding: 2px 4px;
-  border: 0;
-  background: none;
-  color: rgba(199, 214, 222, 0.75);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 400;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.run-setup__close-word:hover,
-.run-setup__close-word:focus-visible {
-  color: var(--accent);
 }
 /* New area: the shapes that fit, then Setup waits while Draw takes one. */
 .run-setup__new-area {

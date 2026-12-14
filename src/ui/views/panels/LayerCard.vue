@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, useId, watch } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { listCardMemory } from '../../kit/ContextListCard.vue';
 import { LIST_PAGE_SIZE } from '../../contextNearby.js';
@@ -17,6 +17,7 @@ import NearbyLists from './NearbyLists.vue';
 // into the nearest ones past it, so paging never ends on an empty range. A
 // collapsed card shows its head and bar; its head opens the rows. The card
 // keeps its page and whether it is open for the session, by `memoryId`.
+const rowsId = useId();
 const props = defineProps({
   memoryId: { type: String, required: true },
   layerId: { type: String, required: true },
@@ -158,7 +159,7 @@ onBeforeUnmount(() => {
       <EntityMark :layer="layerId" :icon="icon" />
       <span class="view-context__block-name">{{ name }}</span>
       <strong :class="{ 'view-context__tile-status': stateWord }">{{ headline }}</strong>
-      <UiButton v-if="(entries.length || afterCount) && !expanded" class="layer-card__toggle" :aria-expanded="String(open)" :label="open ? t('Hide {layer} rows', { layer: name }) : t('Show {layer} rows', { layer: name })" @click="toggle">
+      <UiButton v-if="(entries.length || afterCount) && !expanded" class="layer-card__toggle" :aria-expanded="String(open)" :aria-controls="open && shown.length ? rowsId : undefined" :label="open ? t('Hide {layer} rows', { layer: name }) : t('Show {layer} rows', { layer: name })" @click="toggle">
         <UiIcon name="chevron_right" :size="null" />
       </UiButton>
     </div>
@@ -167,7 +168,7 @@ onBeforeUnmount(() => {
       <ContextBreakdownBar v-if="bar" :parts="bar.parts" />
     </slot>
     <slot />
-    <div v-if="open && shown.length" class="layer-card__rows view-context__block-rows">
+    <div v-if="open && shown.length" :id="rowsId" class="layer-card__rows view-context__block-rows">
       <p v-if="rowsLabel && above.length" class="view-context__tile-age layer-card__rows-label">{{ rowsLabel }}</p>
       <NearbyLists v-if="above.length" :lists="[group(above, first, nearestBadge)]" :title="rowsLabel || name" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
       <p v-if="overhead.length" class="layer-card__divider" role="separator">{{ overheadLabel }}</p>

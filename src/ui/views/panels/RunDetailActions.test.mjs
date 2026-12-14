@@ -89,7 +89,7 @@ test("an active run shows Cancel in Run again's place", async (t) => {
   assert.equal(h.runs.get(h.run.runId).status === 'running' || h.runs.get(h.run.runId).status === 'queued', true);
   assert.deepEqual(order(), ['rename', 'cancel', 'edit', 'overlays', 'clear']);
   assert.equal(text($('[data-run-action="cancel"] .run-detail__caption')), tr('Cancel'));
-  assert.equal($('[data-run-action="cancel"] .material-symbols-outlined').textContent, 'close');
+  assert.equal($('[data-run-action="cancel"] .material-symbols-outlined').textContent, 'cancel');
   assert.equal(Boolean($('[data-run-action="again"]')), false);
 });
 
