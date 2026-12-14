@@ -5271,5 +5271,16 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · nytt försök om {seconds} s",
   "feed {name} updated {age}": "flödet {name} uppdaterat {age}",
-  "No report for {time}": "Ingen rapport på {time}"
+  "No report for {time}": "Ingen rapport på {time}",
+  "newest hour": "senaste timmen",
+  "Newest hour with a picture for this box": "Senaste timmen med bild för den här rutan",
+  "No hours to show for this box": "Inga timmar att visa för den här rutan",
+  "Searching the last {n} hours": "Söker i de senaste {n} timmarna",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Senaste {n} timmarna",
+  "Last {n} hours · today": "Senaste {n} timmarna · i dag",
+  "Last {n} hours · {days}": "Senaste {n} timmarna · {days}",
+  "Every {n} min · {from} → {to}": "Var {n}:e min · {from} → {to}",
+  "Time of the picture": "Bildens tid",
+  "{name} hour": "{name}-timme"
 }

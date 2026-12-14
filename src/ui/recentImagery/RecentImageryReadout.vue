@@ -11,6 +11,7 @@ import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
 import ShowPicker from './ShowPicker.vue';
+import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import UiSlider from '../kit/UiSlider.js';
 
@@ -28,6 +29,9 @@ const props = defineProps({
   onSetKind: { type: Function, default: () => {} },
   // A SHOW preset, by id.
   onSetShow: { type: Function, default: () => {} },
+  // The time strip of an hour of frames: a step (hour key, minute), play.
+  onSetFrame: { type: Function, default: () => {} },
+  onSetPlaying: { type: Function, default: () => {} },
 });
 // Days as pictures or as a list, as a file browser's views; remembered.
 const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
@@ -84,8 +88,9 @@ const cloudHidden = computed(() => {
 });
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready' && !cloudHidden.value
-    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
-    : t('Days'),
+    ? (props.view.strip.heading ??
+      t('Days · {n}', { n: formatNumber(props.view.strip.days) }))
+    : (props.view.strip.headingIdle ?? t('Days')),
 );
 // The page of days, after the count: '1–6' when every picture is its own
 // day, '1–6 of 15' when two satellites share a day and the totals differ.
@@ -248,7 +253,11 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
-    ><section
+    ><RecentImageryTimeStrip
+      v-if="view.time"
+      :time="view.time"
+      :on-set-frame="onSetFrame"
+      :on-set-playing="onSetPlaying" /><section
       v-if="view.show"
       id="ri-show"
       class="ri-block ri-show"

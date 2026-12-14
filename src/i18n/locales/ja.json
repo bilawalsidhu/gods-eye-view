@@ -5138,5 +5138,16 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · {seconds}秒後に再試行",
   "feed {name} updated {age}": "フィード{name}は{age}に更新",
-  "No report for {time}": "{time}報告なし"
+  "No report for {time}": "{time}報告なし",
+  "newest hour": "最新の時刻",
+  "Newest hour with a picture for this box": "この範囲で画像がある最新の時刻",
+  "No hours to show for this box": "この範囲に表示できる時刻はありません",
+  "Searching the last {n} hours": "過去{n}時間を検索中",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "過去{n}時間",
+  "Last {n} hours · today": "過去{n}時間 · 今日",
+  "Last {n} hours · {days}": "過去{n}時間 · {days}",
+  "Every {n} min · {from} → {to}": "{n}分ごと · {from} → {to}",
+  "Time of the picture": "画像の時刻",
+  "{name} hour": "{name}の時刻"
 }

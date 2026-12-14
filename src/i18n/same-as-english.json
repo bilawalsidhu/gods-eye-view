@@ -64,6 +64,7 @@
     "{n}°",
     "{source} HTTP {status}",
     "{speed} {direction}",
+    "{time} UTC",
     "{utc} UTC",
     "▲ {frp} MW"
   ],
@@ -343,7 +344,8 @@
     "Polygon",
     "Name",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "es": [
     "1 min/s",
@@ -566,7 +568,8 @@
     "{n} ha",
     "{n} km²",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "fr": [
     "1 min/s",
@@ -870,7 +873,8 @@
     "Point",
     "{name} + {km} km",
     "{name} − {km} km",
-    "point"
+    "point",
+    "{time} UTC"
   ],
   "it": [
     "1 min/s",
@@ -1141,7 +1145,8 @@
     "Zoom",
     "{count} files ({features})",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ja": [
     "1090 MHz",
@@ -1245,7 +1250,8 @@
     "{n} ha",
     "{n} km²",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "pt": [
     "1 min/s",
@@ -1471,7 +1477,8 @@
     "{n} km²",
     "Zoom",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ru": [
     "1900–1945",
@@ -1527,6 +1534,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC"
   ],
   "sv": [
@@ -1752,7 +1760,8 @@
     "Polygon",
     "{name} + {km} km",
     "{name} − {km} km",
-    "polygon"
+    "polygon",
+    "{time} UTC"
   ],
   "uk": [
     "1900–1945",
@@ -1802,6 +1811,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC"
   ],
   "zh-CN": [
@@ -1900,7 +1910,8 @@
     "▲ {frp} MW",
     "{n} km²",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1998,7 +2009,8 @@
     "▲ {frp} MW",
     "{n} km²",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "he": [
     "1090 MHz",
@@ -2115,6 +2127,7 @@
     "{range} NM",
     "{source} HTTP {status}",
     "{speed} kn",
+    "{time} UTC",
     "{type}  SPD: {speed}  HDG: {heading}",
     "{utc} UTC",
     "{value} KM",
