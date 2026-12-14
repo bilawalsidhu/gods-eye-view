@@ -736,17 +736,114 @@ export function hhmm(iso) {
   return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
 }
 
-/** Candidate key: `PRODUCT:YYYY-MM-DD`. */
-function candidateKey(product, day) {
-  return `${product}:${day}`;
+/** Candidate key: `PRODUCT:YYYY-MM-DD`, or `PRODUCT:YYYY-MM-DDTHH` for an hour of frames. */
+function candidateKey(product, day, hour) {
+  return hour === undefined
+    ? `${product}:${day}`
+    : `${product}:${day}T${pad2(hour)}`;
 }
 
-/** Split a candidate key; null when the product is unknown or the day invalid. */
+/**
+ * Split a candidate key; null when the product is unknown or the day (or
+ * hour) invalid. An hour key also gives `hour`.
+ */
 export function parseCandidateKey(key) {
-  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})(?:T(\d{2}))?$/.exec(
+    String(key),
+  );
   if (!match || !Object.hasOwn(PRODUCTS, match[1]) || !isValidDay(match[2]))
     return null;
-  return { product: match[1], day: match[2] };
+  if (match[3] === undefined) return { product: match[1], day: match[2] };
+  const hour = Number(match[3]);
+  return hour <= 23 ? { product: match[1], day: match[2], hour } : null;
+}
+
+/**
+ * The time a request asks for: the day of a day candidate, or the instant
+ * `minute` minutes into the hour of a frames candidate.
+ * @param {{ day: string, hour?: number }} candidate
+ * @param {number} [minute]
+ * @returns {string}
+ */
+export function timeOf(candidate, minute = 0) {
+  if (!Number.isInteger(candidate?.hour)) return candidate?.day;
+  const clamped = Math.min(59, Math.max(0, Math.trunc(Number(minute) || 0)));
+  return `${candidate.day}T${pad2(candidate.hour)}:${pad2(clamped)}:00Z`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The last hours of a frames product, one an hour, newest first; the newest
+ * is the UTC hour of `nowIso` less the product's latency.
+ * @param {string} product
+ * @param {string | Date} nowIso
+ * @returns {Array<object>}
+ */
+export function frameCandidates(product, nowIso) {
+  const spec = PRODUCTS[product];
+  const now = nowIso instanceof Date ? nowIso.getTime() : Date.parse(nowIso);
+  if (!spec?.frames || !Number.isFinite(now)) return [];
+  const { stepMinutes, hours, latencyMinutes } = spec.frames;
+  const newest =
+    Math.floor((now - latencyMinutes * 60_000) / HOUR_MS) * HOUR_MS;
+  const out = [];
+  for (let i = 0; i < hours; i += 1) {
+    const start = new Date(newest - i * HOUR_MS);
+    const day = start.toISOString().slice(0, 10);
+    const hour = start.getUTCHours();
+    out.push({
+      key: candidateKey(product, day, hour),
+      product,
+      day,
+      hour,
+      stepMinutes,
+      granules: [],
+      satellites: [...(spec.satellites ?? [])],
+      cloud: null,
+      timeRange: null,
+      availability: 'unknown',
+      coverage: 'full',
+    });
+  }
+  return out;
+}
+
+/** Degrees of arc from the point under a geostationary satellite to a point. */
+function arcFromSubpoint(subLon, lon, lat) {
+  const rad = Math.PI / 180;
+  const cos = Math.cos(lat * rad) * Math.cos((lon - subLon) * rad);
+  return Math.acos(Math.max(-1, Math.min(1, cos))) / rad;
+}
+
+/**
+ * Product keys a search over `box` lists: every key that is not a frames
+ * product with a footprint, and of those, only the one whose satellite is
+ * nearest the box's centre, if its disc holds it.
+ * @param {string[]} keys
+ * @param {object} box
+ * @returns {string[]}
+ */
+export function framesInView(keys, box) {
+  const normalized = normalizeBox(box);
+  const placed = (key) => PRODUCTS[key]?.frames && PRODUCTS[key]?.footprint;
+  if (!normalized) return keys.filter((key) => !placed(key));
+  const east =
+    normalized.east < normalized.west ? normalized.east + 360 : normalized.east;
+  let lon = (normalized.west + east) / 2;
+  if (lon > 180) lon -= 360;
+  const lat = (normalized.south + normalized.north) / 2;
+  let nearest = null;
+  let nearestArc = Infinity;
+  for (const key of keys.filter(placed)) {
+    const { lon: subLon, maxDeg } = PRODUCTS[key].footprint;
+    const arc = arcFromSubpoint(subLon, lon, lat);
+    if (arc <= maxDeg && arc < nearestArc) {
+      nearest = key;
+      nearestArc = arc;
+    }
+  }
+  return keys.filter((key) => !placed(key) || key === nearest);
 }
 
 const cloudOf = (granule) => (finite(granule?.cloud) ? granule.cloud : null);
@@ -817,6 +914,7 @@ export function groupGranulesByDay(granules) {
  * @returns {Array<object>}
  */
 export function overviewCandidates(product, todayIso, days = CATALOG_DAYS) {
+  if (PRODUCTS[product]?.frames) return frameCandidates(product, todayIso);
   const today = utcDay(todayIso);
   if (!today) return [];
   const satellites =
@@ -861,7 +959,8 @@ export function ringBounds(ring) {
 }
 
 /**
- * Merge candidate lists newest day first, then S2, S30, L30, VIIRS; the first
+ * Merge candidate lists newest day first (newest hour first within a day),
+ * then S2, S30, L30, VIIRS; the first
  * occurrence of a key wins.
  * @param {Array<Array<object>>} lists
  * @returns {Array<object>}
@@ -879,7 +978,8 @@ export function mergeCandidates(lists) {
       ? a.day < b.day
         ? 1
         : -1
-      : productOrder(a.product) - productOrder(b.product),
+      : (b.hour ?? -1) - (a.hour ?? -1) ||
+        productOrder(a.product) - productOrder(b.product),
   );
 }
 
