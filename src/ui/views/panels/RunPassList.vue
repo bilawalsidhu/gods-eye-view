@@ -432,7 +432,10 @@ function pick(index) {
             <p class="nearby-lists__head run-passes__section-label" data-run-section-label :title="part.label">{{ part.label }}</p>
             <div class="run-passes__group-by" @keydown="onMenuKey($event, part.key)">
               <UiButton
+                variant="chip"
+                size="compact"
                 class="run-passes__group-pill"
+                :class="{ 'ui-chip--selected': Boolean(groupBy) }"
                 data-run-group-by
                 aria-haspopup="menu"
                 :aria-expanded="String(menuFor === part.key)"

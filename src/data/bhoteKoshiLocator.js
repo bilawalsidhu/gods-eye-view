@@ -1254,7 +1254,7 @@ export function createBhoteKoshiLocatorLayer({
           {
             id: 'bhote-koshi-regional',
             // i18n-ignore: river name (Bhote Koshi)
-            label: 'BHOTE',
+            label: 'Bhote',
             active: _presentation === BHOTE_KOSHI_REGIONAL_PRESENTATION,
             title: t(
               'Introduce Nepal, draw its border, then reveal the Bhote Koshi incident',
@@ -1263,7 +1263,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-city-context',
-            label: t('CITIES'),
+            label: t('Cities'),
             active: _presentation === BHOTE_KOSHI_CITY_CONTEXT_PRESENTATION,
             title: t(
               'Keep the regional incident context and introduce nearby city labels',
@@ -1272,7 +1272,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-incident-places',
-            label: t('PLACES'),
+            label: t('Places'),
             active: _presentation === BHOTE_KOSHI_INCIDENT_PLACES_PRESENTATION,
             title: t(
               'Introduce the reconstruction scene key places from trigger to downstream',
@@ -1281,7 +1281,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-flood-path',
-            label: t('PATH'),
+            label: t('Path'),
             active: _presentation === BHOTE_KOSHI_FLOOD_PATH_PRESENTATION,
             title: t(
               'Animate the sourced cyan river-centerline route to Trishuli Bazaar',
@@ -1290,7 +1290,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-path-overview',
-            label: t('OVERVIEW'),
+            label: t('Overview'),
             active: _presentation === BHOTE_KOSHI_PATH_OVERVIEW_PRESENTATION,
             title: t(
               'Keep the completed flood path and location labels visible',
@@ -1299,7 +1299,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-trigger-record',
-            label: t('RECORD'),
+            label: t('Record'),
             active: _presentation === BHOTE_KOSHI_TRIGGER_RECORD_PRESENTATION,
             title: t(
               'Reveal the trigger record while making a slow camera approach',

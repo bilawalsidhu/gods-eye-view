@@ -203,9 +203,9 @@ test('tn() picks the four Ukrainian plural forms', () => {
 });
 
 test('t() context separates identical English with different meanings', () => {
-  assert.equal(t('CLEAR', { context: 'action' }), 'CLEAR');
+  assert.equal(t('Clear', { context: 'action' }), 'Clear');
   setLocale('ru');
-  assert.notEqual(t('CLEAR', { context: 'action' }), t('CLEAR'));
+  assert.notEqual(t('Clear', { context: 'action' }), t('Clear'));
 });
 
 test('msg() returns its text unchanged', () => {

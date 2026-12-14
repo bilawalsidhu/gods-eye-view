@@ -73,7 +73,7 @@ test('before A is set: the start waits for a globe click, the hint says how', ()
   assert.deepEqual(start.action.params, { arm: null });
   assert.equal(destination.letter, 'B');
   assert.equal(destination.name, 'Destination');
-  assert.equal(destination.action.label, 'SET B');
+  assert.equal(destination.action.label, 'Set B');
   assert.equal(destination.action.pressed, false);
   assert.deepEqual(destination.action.params, { arm: 'b' });
   assert.equal(view.hint, 'Click the globe to place the start · OSM routing');
@@ -120,10 +120,10 @@ test('with a route: both ends can move, the summary, numbered turns, Fly and Cle
   assert.deepEqual(view.steps.items[1].params, { step: 1 });
   assert.equal(view.swap.disabled, false);
   assert.equal(view.fly.disabled, false);
-  assert.equal(view.fly.label, 'FLY');
+  assert.equal(view.fly.label, 'Fly');
   assert.deepEqual(view.fly.params, { fly: true });
   assert.equal(view.clear.disabled, false);
-  assert.equal(view.clear.label, 'CLEAR');
+  assert.equal(view.clear.label, 'Clear');
   assert.deepEqual(view.clear.params, { clear: true });
 });
 
@@ -153,7 +153,7 @@ test('routing and a failed route say so in place of the hint', () => {
 test('nothing armed and no route: the hint says what to do next', () => {
   assert.equal(
     directionsCardView({ ...base, a: A }).hint,
-    'SET B, then click the globe',
+    'Set B, then click the globe',
   );
-  assert.equal(directionsCardView(base).hint, 'SET A, then click the globe');
+  assert.equal(directionsCardView(base).hint, 'Set A, then click the globe');
 });

@@ -363,7 +363,7 @@ const modeOptions = computed(() =>
         :aria-hidden="String(!view.swap.live)"
         :pressed="Boolean(view.swap.pressed)"
         pressed-class="active"
-        >{{ t('SWAP') }}</UiButton
+        >{{ t('Swap') }}</UiButton
       ><div class="ri-exports"
         ><RailCardBlocks
           :blocks="view.exports"

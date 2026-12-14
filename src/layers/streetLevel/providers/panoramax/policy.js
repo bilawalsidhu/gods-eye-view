@@ -7,7 +7,7 @@ export { NEAREST_RADIUS_M } from '../../policy.js';
 /** Identity and tuning for the Panoramax street-level provider (keyless). */
 export const PANORAMAX_PROVIDER_ID = 'panoramax';
 export const PANORAMAX_NAME = 'Panoramax';
-export const PANORAMAX_LABEL = 'PANORAMAX';
+export const PANORAMAX_LABEL = 'Panoramax';
 
 /**
  * The Panoramax meta-catalogue: one keyless, CORS-enabled STAC API over

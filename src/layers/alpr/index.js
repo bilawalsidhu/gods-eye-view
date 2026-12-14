@@ -629,7 +629,7 @@ export function createAlprCamerasLayer({
         chips: [
           {
             id: 'find-camera',
-            label: t('SHOW NEAREST'),
+            label: t('Show nearest'),
             title: isFollowing(state.viewer)
               ? t(
                   'Stop following the current object before navigating to a camera',

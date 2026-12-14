@@ -965,9 +965,6 @@
 }
 
 .view-context__weather .view-context__weather-source {
-  padding-inline: 0.22rem;
-  font-size: 0.57rem;
-  letter-spacing: normal;
   white-space: nowrap;
 }
 
@@ -985,9 +982,7 @@
   align-self: start;
   justify-self: start;
   color: var(--text-primary);
-  font-size: 0.65rem;
   text-decoration: none;
-  text-transform: none;
 }
 
 .view-context__weather-source:hover,
@@ -2685,25 +2680,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-detail__cluster-toggle {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.05rem 0.4rem 0.05rem 0.15rem;
-  color: rgba(199, 214, 222, 0.78);
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.run-detail__cluster-toggle:hover,
-.run-detail__cluster-toggle:focus-visible,
-.run-detail__cluster-toggle[aria-expanded='true'] {
-  color: #fff;
-  border-color: rgba(54, 220, 255, 0.45);
+  padding-inline-start: 4px;
 }
 
 .run-detail__cluster-name {
@@ -3041,24 +3019,10 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   flex: none;
 }
 
-/* Group by: a small pill in the accent, in the section line's own type. */
+/* Group by: wears the compact pressable chip (chip.css). */
 .run-passes .run-passes__group-pill {
-  display: inline-flex;
-  align-items: center;
   gap: 2px;
-  min-height: 0;
-  padding: 2px 6px 2px 9px;
-  color: var(--gev-tool-on, #4cc9f0);
-  /* The section line's own type (.nearby-lists__head). */
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  font-weight: 500;
-  letter-spacing: 0.1rem;
-  text-transform: uppercase;
-  background: none;
-  border: 1px solid
-    color-mix(in srgb, var(--gev-tool-on, #4cc9f0) 55%, transparent);
-  border-radius: 999px;
+  padding-inline-end: 4px;
 }
 
 .run-passes .run-passes__group-pill .ui-icon {
@@ -5332,30 +5296,11 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
+/* Each tab is a pressable chip (chip.css): the selected tab wears the chips'
+   one selected look. */
 .context-pin-tabs button {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 0.3rem;
-  height: 1.65rem;
-  padding: 0 0.55rem;
   white-space: nowrap;
-  color: var(--gev-tool-text);
-  font-family: var(--font-mono);
-  font-size: var(--gev-tool-font-size);
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  background: var(--gev-tool-fill);
-  border: 1px solid var(--gev-tool-border);
-  border-radius: var(--gev-tool-radius);
-  cursor: pointer;
-}
-
-.context-pin-tabs button:hover,
-.context-pin-tabs button[aria-selected='true'] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
 }
 
 /* Context's main tab row is one line: Inspect at its start, the other tabs
@@ -5770,17 +5715,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   list-style: none;
 }
 
+/* A layer's name on a read-only chip (UiChip, chip.css), in brighter text. */
 .view-context__suggest-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.5rem;
   color: #e8fbff;
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  text-transform: uppercase;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
 }
 
 .view-context__suggest-item .material-symbols-outlined {
@@ -7136,7 +7073,7 @@ button.airport-link:focus-visible {
   #ri-controls
   :is(.ri-swap, .ri-exports .data-toggle-chip) {
   justify-content: center;
-  height: 1.9rem;
+  height: 24px;
 }
 
 .view-context__imagery #ri-controls .ri-exports .data-toggle-chip {
@@ -7434,13 +7371,8 @@ button.airport-link:focus-visible {
 
 .quake-summary__class {
   justify-self: start;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid rgba(255, 170, 80, 0.6);
-  border-radius: 5px;
+  border-color: rgba(255, 170, 80, 0.6);
   color: rgb(255, 190, 120);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-size: 0.68rem;
 }
 
 .quake-summary__ago {

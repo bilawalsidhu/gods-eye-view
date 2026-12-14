@@ -12,7 +12,7 @@ export function filtersOf(provider) {
  * @typedef {object} StreetLevelProvider
  * @property {string} id            Stable id, e.g. 'mapillary'; also the share-link option key.
  * @property {string} name          Human name for captions, e.g. 'Mapillary'.
- * @property {string} label         Chip text and link label, e.g. 'MAPILLARY'.
+ * @property {string} label         Chip text and link label, e.g. 'Mapillary'.
  * @property {string|null} requiresKeyId  Key-setup id the provider needs, or null when keyless.
  * @property {string} pickPrefix    Every primitive id the provider creates starts with it.
  * @property {{coverage: string}} colors   The source's one colour, from policy.js PROVIDER_COLORS.

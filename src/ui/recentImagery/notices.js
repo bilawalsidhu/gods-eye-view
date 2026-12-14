@@ -8,7 +8,7 @@ import { formatQuantity } from '../unitLabels.js';
 export const ESRI_NOTE = msg(
   'Imagery on Esri · Google 3D returns when cleared',
 );
-const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const ESRI_KEPT = msg('Imagery stays on Esri · Clear to use Google 3D');
 
 // A run's readout has Remove where the layer's own readout has CLEAR.
 const RUN_WORDING = new Map([

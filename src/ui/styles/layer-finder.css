@@ -120,26 +120,14 @@
   box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
 }
 
+/* A chosen filter is a compact pressable chip in its selected look
+   (chip.css); pressing it clears the filter. */
 .layer-finder__chip {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 0.25rem;
-  height: 26px;
-  padding: 0 0.5rem;
-  color: #7af0ff;
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  letter-spacing: 0.1rem;
-  text-transform: uppercase;
-  background: rgba(54, 220, 255, 0.12);
-  border: 1px solid rgba(54, 220, 255, 0.45);
-  border-radius: 999px;
-  cursor: pointer;
 }
 
 .layer-finder__chip .material-symbols-outlined {
-  font-size: 12px;
+  font-size: 11px;
 }
 
 /* Rows and group headings the search or filter leaves out. */
@@ -186,18 +174,4 @@
 /* Several chips can show at once. */
 .layer-finder__bar {
   flex-wrap: wrap;
-}
-
-/* Chips sized like the rows' ON/OFF switches: small and square. */
-.layer-finder__chip {
-  height: 20px;
-  gap: 0.2rem;
-  padding: 0 6px 0 8px;
-  font-size: 9px;
-  letter-spacing: 0.08rem;
-  border-radius: 4px;
-}
-
-.layer-finder__chip .material-symbols-outlined {
-  font-size: 11px;
 }

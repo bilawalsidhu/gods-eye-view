@@ -96,7 +96,7 @@ test('the Context split by category names the chips with their counts', async ()
   assert.equal(category.parts.length, chips.length);
   for (const part of category.parts)
     assert.equal(
-      chips.find((chip) => chip.label === part.label.toUpperCase())?.count,
+      chips.find((chip) => chip.label === part.label)?.count,
       part.count,
       part.label,
     );

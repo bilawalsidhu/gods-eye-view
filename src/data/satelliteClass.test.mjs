@@ -156,7 +156,7 @@ test('the STARLINK row chip is stateless and declares the params to apply', () =
     _setDenseCatalogStateForTest({});
     const chip = satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog');
     assert.equal(chip.id, 'catalog');
-    assert.equal(chip.label, 'STARLINK');
+    assert.equal(chip.label, 'Starlink');
     assert.equal(chip.active, false);
     assert.equal(chip.busy, false);
     assert.equal(chip.state, 'idle');
@@ -303,14 +303,14 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.deepEqual(
       satellitesLayer.getRowControls().chips.map((entry) => entry.label),
       [
-        'STATIONS',
-        'IMAGING',
-        'NAV',
-        'TELECOM',
-        'STARLINK',
-        'PROBES',
-        'DEBRIS',
-        'CLASSIFIED',
+        'Stations',
+        'Imaging',
+        'Nav',
+        'Telecom',
+        'Starlink',
+        'Probes',
+        'Debris',
+        'Classified',
       ],
     );
     assert.equal(chip('imaging').active, true);
@@ -349,7 +349,7 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.equal(chip('debris').active, false);
     assert.equal(chip('debris').swatch, undefined, 'an off pill drops its colour');
     assert.equal(chip('debris').count, undefined, 'and its count');
-    assert.equal(chip('debris').label, 'DEBRIS', 'and keeps its name');
+    assert.equal(chip('debris').label, 'Debris', 'and keeps its name');
     assert.deepEqual(satellitesLayer.getParams().classes, {
       stations: true,
       imaging: true,

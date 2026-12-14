@@ -46,7 +46,7 @@ test('the definition satisfies the Street Level provider contract', () => {
   const def = createMapillaryProvider({ source: fakeMapillarySource() });
   assert.doesNotThrow(() => validateProviders([def]));
   assert.equal(def.id, 'mapillary');
-  assert.equal(def.label, 'MAPILLARY');
+  assert.equal(def.label, 'Mapillary');
   assert.equal(def.requiresKeyId, 'mapillary');
   assert.equal(def.pickPrefix, 'mly:');
   assert.match(def.credit.html, /CC BY-SA 4\.0/);
