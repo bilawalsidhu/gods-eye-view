@@ -30,7 +30,6 @@ import {
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
 } from '../../data/spotlight.js';
-import { updatedAgoText } from '../../ui/dataAge.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
@@ -456,11 +455,9 @@ export function createQueries({
       } else if (layerState._error) {
         // A refresh that failed says so, cached fires shown or not.
         loadingLabel = layerState._error;
-      } else if (layerState._stale && layerState._enabled !== false) {
-        // Cached fires say how old they are in the words every surface uses.
-        loadingLabel = layerState._lastUpdate
-          ? updatedAgoText(now - layerState._lastUpdate)
-          : t('Cached');
+      } else if (layerState._stale) {
+        // Cached fires: the row says how old they are (or Cached), once.
+        loadingLabel = '';
       } else if (Number.isFinite(layerState._at)) {
         loadingLabel = firmsWindowLabel(layerState._at);
       } else if (layerState._lastUpdate) {

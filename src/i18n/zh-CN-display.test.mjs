@@ -8,6 +8,8 @@ import { READOUT_WORDS } from '../layers/recentImagery/display.js';
 import { createModel } from '../layers/firms/model.js';
 import { createQueries } from '../layers/firms/queries.js';
 import { renderRadioState } from '../ui/radioPresentation.js';
+import { updatedAgoText } from '../ui/dataAge.js';
+import { staleAgeMs } from '../ui/layerRowState.js';
 
 test('Chinese HUD and cockpit units keep their case without spacing coordinates', () => {
   try {
@@ -47,13 +49,15 @@ test('FIRMS cached data says its age in the words every surface uses, in Chinese
       [72, '3 天前', '3 d ago'],
     ]) {
       layerState._lastUpdate = now - hours * 3600000;
+      // The row says the age by the shared rule; the label leaves it to it.
+      const shown = () => updatedAgoText(staleAgeMs(methods.getStats(), now));
       setLocale('zh-CN');
-      const expected = t('Updated {age}', { age: zh });
-      assert.equal(methods.getStats().loadingLabel, expected);
+      assert.equal(shown(), t('Updated {age}', { age: zh }));
+      assert.equal(methods.getStats().loadingLabel, '');
       // Cached data is not an error: the row shows its age.
       assert.equal(methods.getStats().error, null);
       setLocale('en');
-      assert.equal(methods.getStats().loadingLabel, `Updated ${en}`);
+      assert.equal(shown(), `Updated ${en}`);
     }
   } finally {
     Date.now = realNow;

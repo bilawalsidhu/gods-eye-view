@@ -258,6 +258,103 @@ test('the age clock re-words only rows that show an age', async () => {
   }
 });
 
+test('playing the world clock re-words a row whose age counts to it, only when its count changes', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  const tick = (ms) => {
+    worldTime += ms;
+    layers[0].stats = { ...layers[0].stats, atMs: worldTime };
+    for (const listener of [...listeners]) listener();
+  };
+  const layers = [
+    {
+      id: 'traffic',
+      name: 'traffic',
+      icon: '*',
+      source: 'Source',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: { stale: true, count: 4, lastUpdate: T - 3 * 60_000, atMs: T },
+    },
+  ];
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('traffic').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    assert.equal(listeners.size, 1);
+    // Within the same minute: nothing is re-worded.
+    tick(30_000);
+    assert.equal(panel._hasPending(), false);
+    // Two minutes of playback: the row reads its new age.
+    tick(90_000);
+    tick(30_000);
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+    // Live again: the clock is no longer followed.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint();
+    assert.equal(listeners.size, 0);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('only shown rows keep their age current: not one the finder leaves out, nor one that is off', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const stale = { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 };
+  const layers = ['traffic', 'wind', 'off'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: id !== 'off',
+    showInTogglePanel: true,
+    stats: stale,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: (id) => id !== 'off',
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows].sort(), ['traffic', 'wind']);
+    // The finder picks Traffic alone: Wind is left out.
+    panel.finder.pick(['traffic']);
+    panel._onFinderInputs();
+    assert.deepEqual([...panel._agedRows], ['traffic']);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
 test('Street Level row keeps keyboard focus and announces errors separately from coverage', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const host = document.body.appendChild(document.createElement('div'));

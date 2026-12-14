@@ -17,7 +17,9 @@ export function createIngestion({
   followsClock = () => false,
   timedAnswer = () => true,
   label = 'Flights',
-  snapshotError = () => null,
+  // Its earlier name, still taken.
+  staleError,
+  snapshotError = staleError ?? (() => null),
 }) {
   const methods = {
     async update(viewer, { signal = null } = {}) {

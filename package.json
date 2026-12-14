@@ -279,6 +279,7 @@
     "./ui/panel-chrome": "./src/ui/panelChrome.js",
     "./layers/flights/records": "./src/layers/flights/records.js",
     "./layers/flights/ingestion": "./src/layers/flights/ingestion.js",
+    "./layers/flights/tracked-cues": "./src/layers/flights/trackedCues.js",
     "./layers/military/records": "./src/layers/military/records.js",
     "./layers/military/ingestion": "./src/layers/military/ingestion.js",
     "./layers/vessels/records": "./src/layers/vessels/records.js",

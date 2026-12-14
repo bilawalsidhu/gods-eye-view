@@ -8,7 +8,9 @@ import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
 import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
 import { ageChipText, updatedAgoText } from './dataAge.js';
-import { collectShownAges, onAgeTick } from './ageTick.js';
+import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
+import { createWorldAgeWatch } from './worldAgeWatch.js';
+import { worldClock as pageWorldClock } from '../time/worldClock.js';
 export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keyGuidanceText, keysRequirementText } from './keyGuidance.js';
@@ -427,6 +429,7 @@ export class LayerPanel {
     getRowControls,
     hasRowControls,
     weatherClock,
+    worldClock = pageWorldClock,
     finder,
     isAutoLayer = () => false,
     pinLayer = () => {},
@@ -466,13 +469,24 @@ export class LayerPanel {
     this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
-    /** @type {Set<string>} rows whose words include a wall-clock age ("3M AGO") */
+    /**
+     * Rows whose words include an age ("3M AGO"), as last presented: the
+     * finder's key, whether the age counts to the scene time, when a
+     * wall-clock age would read differently, and the stats it was told from.
+     * @type {Map<string, {key: string, world: boolean, dueAt: number, stats: object}>}
+     */
+    this._rowAges = new Map();
+    /** @type {Set<string>} finder keys the finder leaves out */
+    this._finderFiltered = new Set();
+    /** @type {Set<string>} shown rows with a wall-clock age */
     this._agedRows = new Set();
-    /** @type {Set<string>} rows whose age counts to the scene time */
-    this._worldAgedRows = new Set();
     // A shown age that would now read differently re-words only its rows.
     this._offAgeTick = onAgeTick(() => {
       for (const id of this._agedRows) this.invalidate(id);
+    });
+    // An age counted to the scene time re-words as that time moves.
+    this._worldAges = createWorldAgeWatch(worldClock, (ids) => {
+      for (const id of ids) this.invalidate(id);
     });
     this._finderRows = [];
     this._pending = new Set();
@@ -679,8 +693,6 @@ export class LayerPanel {
     if (this._destroyed) return;
     for (const id of this._timeFollowers)
       if (this.isEnabled(id)) this.invalidate(id);
-    // An age counted to the scene time re-words as that time moves.
-    for (const id of this._worldAgedRows) this.invalidate(id);
   }
   _isDisplayed(element) {
     return this._displayWatches.get(element)?.shown() ?? true;
@@ -699,6 +711,7 @@ export class LayerPanel {
     this._destroyed = true;
     this._offAgeTick?.();
     this._offAgeTick = null;
+    this._worldAges.stop();
     this._releaseBindings();
     this._cancelFrame?.();
     this._cancelFrame = null;
@@ -735,6 +748,7 @@ export class LayerPanel {
       .sort((a, b) => panelPosition(a) - panelPosition(b));
     this._rows = [];
     this._rowViews = new Map();
+    this._rowAges.clear();
     this._timeFollowers = [];
     let previousGroup = '';
     for (const layer of layers) {
@@ -812,19 +826,21 @@ export class LayerPanel {
           layer &&
           (!present || present.has(row.id) || !this._rowViews.has(row.id))
         ) {
-          // A row following the world clock re-words when that time moves.
-          const { result, showsAge } = collectShownAges(
+          const world = Number.isFinite(layer.stats?.atMs);
+          const { result, showsAge, dueAt } = collectShownAges(
             () => this._presentRow(row, layer),
-            { worldClock: Number.isFinite(layer.stats?.atMs) },
+            { worldClock: world },
           );
           this._rowViews.set(row.id, result);
-          const aged = Number.isFinite(layer.stats?.atMs)
-            ? this._worldAgedRows
-            : this._agedRows;
-          this._agedRows.delete(row.id);
-          this._worldAgedRows.delete(row.id);
           // A layer that is off shows no live age to keep current.
-          if (showsAge && layer.enabled) aged.add(row.id);
+          if (showsAge && layer.enabled)
+            this._rowAges.set(row.id, {
+              key: result?.key ?? row.id,
+              world,
+              dueAt,
+              stats: layer.stats,
+            });
+          else this._rowAges.delete(row.id);
         }
         item = this._rowViews.get(row.id);
       }
@@ -840,6 +856,32 @@ export class LayerPanel {
       if (this._listNeedsRender(container, items, whileShown))
         this._renderRows(container, items);
     }
+    this._syncShownAges();
+  }
+
+  /**
+   * Keep current only the ages of rows shown: on, and not left out by the
+   * finder. A wall-clock age arms the shared age clock; one counted to the
+   * scene time is watched against it.
+   */
+  _syncShownAges() {
+    this._agedRows.clear();
+    for (const [id, age] of this._rowAges) {
+      if (this._finderFiltered.has(age.key)) {
+        this._worldAges.forget(id);
+        continue;
+      }
+      if (age.world) {
+        this._worldAges.watch(id, age.stats);
+        continue;
+      }
+      this._worldAges.forget(id);
+      this._agedRows.add(id);
+      scheduleAgeTick(age.dueAt);
+    }
+    for (const row of this._rows)
+      if (!row.heading && !this._rowAges.has(row.id))
+        this._worldAges.forget(row.id);
   }
 
   /**
@@ -885,6 +927,8 @@ export class LayerPanel {
     );
     this.finder.publish(groups, shown);
     this._renderRows(this._toggleContainer, this._finderRows, filtered);
+    this._finderFiltered = filtered;
+    this._syncShownAges();
   }
 
   _renderRows(container, items, filtered) {

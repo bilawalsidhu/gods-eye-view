@@ -565,7 +565,8 @@
       "src/ui/dataAge.js",
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
-      "src/ui/ageTick.js"
+      "src/ui/ageTick.js",
+      "src/ui/worldAgeWatch.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1366,7 +1367,9 @@
       "src/data/railTimeZones.js",
       "src/geo/lowPrecisionSun.js",
       "src/geo/vector.js",
-      "src/ui/ageTick.js"
+      "src/ui/ageTick.js",
+      "src/time/worldClock.js",
+      "src/ui/worldAgeWatch.js"
     ],
     "external": ["vue"]
   },
@@ -2207,7 +2210,8 @@
       "src/data/railTimeZones.js",
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
-      "src/ui/ageTick.js"
+      "src/ui/ageTick.js",
+      "src/ui/worldAgeWatch.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -6845,7 +6849,8 @@
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/ui/worldAgeWatch.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8354,6 +8359,33 @@
       "src/data/approxDistance.js",
       "src/layers/flights/ingestion.js",
       "src/layers/flights/recordPolicy.js"
+    ],
+    "external": []
+  },
+  "civil-flight-tracked-cues": {
+    "exports": ["./layers/flights/tracked-cues"],
+    "modules": [
+      "src/i18n/index.js",
+      "src/i18n/locale.js",
+      "src/i18n/locales/ar.json",
+      "src/i18n/locales/de.json",
+      "src/i18n/locales/es.json",
+      "src/i18n/locales/fr.json",
+      "src/i18n/locales/he.json",
+      "src/i18n/locales/it.json",
+      "src/i18n/locales/ja.json",
+      "src/i18n/locales/pt.json",
+      "src/i18n/locales/ru.json",
+      "src/i18n/locales/sv.json",
+      "src/i18n/locales/uk.json",
+      "src/i18n/locales/zh-CN.json",
+      "src/i18n/locales/zh-Hant.json",
+      "src/i18n/shippedLocales.js",
+      "src/layers/flights/trackedCues.js",
+      "src/time/ageUnit.js",
+      "src/ui/ageTick.js",
+      "src/ui/dataAge.js",
+      "src/ui/unitLabels.js"
     ],
     "external": []
   },

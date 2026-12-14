@@ -280,3 +280,28 @@ test('a worldwide count leaves out simulated records', () => {
     2,
   );
 });
+
+test('a source reason reaches the row as its error, by either option name', async () => {
+  for (const name of ['snapshotError', 'staleError']) {
+    const feed = {
+      _source: {
+        async getSnapshot() {
+          return { records: [], observedAtMs: 1000, reason: 'Refreshing' };
+        },
+      },
+      _activeUpdateControllers: new Set(),
+      _trackingRefreshEpoch: 0,
+      _retryAt: 0,
+    };
+    const { methods } = createIngestion({
+      feed,
+      getQuery: () => ({}),
+      applySnapshot: () => ({ count: 0, ids: new Set() }),
+      setSourceLabel: () => {},
+      applyPendingTrackingRestore: () => {},
+      [name]: (snapshot) => snapshot.reason,
+    });
+    await methods.update(null);
+    assert.equal(feed._lastError, 'Refreshing', name);
+  }
+});

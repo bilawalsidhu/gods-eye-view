@@ -1,6 +1,8 @@
 <script setup>
 import { useAgeTick } from '../../useAgeTick.js';
-import { collectShownAges } from '../../ageTick.js';
+import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
+import { createWorldAgeWatch } from '../../worldAgeWatch.js';
+import { worldClock } from '../../../time/worldClock.js';
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
@@ -167,10 +169,16 @@ const tileIcon = (id) => TILE_ICONS[id] || entityKind(id).icon;
 // Every layer that is on, with its feed state, Space Missions' row included.
 // An observed product (radar, satellite) with no frame at the chosen time is
 // not Live (frameMissing).
-// A shown age ("Updated 3 min ago") advances on the shared age clock.
+// A shown age ("Updated 3 min ago") advances on the shared age clock; one
+// counted to the scene time re-words as that time moves.
 const ageTick = useAgeTick();
+const worldAgeTick = shallowRef(0);
+const worldAges = createWorldAgeWatch(worldClock, () => {
+  worldAgeTick.value++;
+});
+onBeforeUnmount(() => worldAges.stop());
 const layerRows = computed(() =>
-  inspectorLayerRows((void ageTick.value, store.inspectorRows)).map((row) => {
+  inspectorLayerRows((void ageTick.value, void worldAgeTick.value, store.inspectorRows)).map((row) => {
     const presentation = presentLayerRow(row);
     const { tone } = presentation;
     const noFrame = tone === 'nominal' && presentation.updatedAt === null && frameMissing(row.id, store.layerModule(row.id));
@@ -181,9 +189,13 @@ const layerRows = computed(() =>
     const error = translateFeedError(stats.error || stats.lastError || stats.managerRefreshError);
     // A wall-clock age re-words on the shared age clock; one counted to the
     // scene time re-words as that time moves.
-    const words = collectShownAges(() => inspectorFeedLabel(tone, presentation), {
-      worldClock: presentation.atMs !== null,
-    }).result;
+    const world = presentation.atMs !== null;
+    const { result: words, showsAge, dueAt } = collectShownAges(() => inspectorFeedLabel(tone, presentation), {
+      worldClock: world,
+    });
+    if (showsAge && world) worldAges.watch(row.id, stats);
+    else worldAges.forget(row.id);
+    if (showsAge && !world) scheduleAgeTick(dueAt);
     // Data that only stopped updating is no problem: its line says its age
     // (once: no layer's own label repeats it) in the usual colour.
     const ageOnly = tone === 'stale' && !error;

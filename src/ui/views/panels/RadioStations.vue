@@ -8,7 +8,7 @@ import { nearestCities } from '../../../data/wikidataCities.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
 import { useAgeTick } from '../../useAgeTick.js';
-import { collectShownAges } from '../../ageTick.js';
+import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
@@ -269,7 +269,10 @@ const tone = computed(() => {
 const ageTick = useAgeTick();
 const toneText = computed(() => {
   void ageTick.value;
-  return tone.value === 'nominal' ? '' : collectShownAges(() => inspectorFeedLabel(tone.value, { updatedAt: Date.parse(props.ui?.updatedAt) }, Date.now())).result;
+  if (tone.value === 'nominal') return '';
+  const { result, dueAt } = collectShownAges(() => inspectorFeedLabel(tone.value, { updatedAt: Date.parse(props.ui?.updatedAt) }, Date.now()));
+  scheduleAgeTick(dueAt);
+  return result;
 });
 const listQuery = computed(() => [props.ui?.source, stationFilter.value, selectedCity.value, search.value].join('\u0000'));
 const nothingFound = () => tn(0, '{n} results', '{n} results', { n: formatNumber(0) });
