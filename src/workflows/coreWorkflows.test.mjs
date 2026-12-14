@@ -100,6 +100,19 @@ test('the point and box of each scope kind', () => {
     north: 1,
   });
   assert.equal(scopePoint(across).lon, 180);
+  // A run placed by its fields (Directions) is boxed round its places.
+  assert.deepEqual(
+    scopeBox({
+      kind: 'global',
+      name: 'A → B',
+      positions: [
+        { lat: 39.5, lon: -119.8 },
+        { lat: 38.9, lon: -120 },
+      ],
+    }),
+    { west: -120, south: 38.9, east: -119.8, north: 39.5 },
+  );
+  assert.equal(scopeBox({ kind: 'global', name: 'Earth' }), null);
   const scene = {
     kind: 'scene',
     bounds: { west: -98, south: 30, east: -97, north: 31 },

@@ -6,6 +6,7 @@ import {
   createWorkflowRegistry,
   defaultParams,
   defineWorkflow,
+  placeIsSet,
   scopeFits,
   workflowApplies,
 } from './registry.js';
@@ -463,5 +464,101 @@ test('a workflow may warn before a slow run; the warning is a function of the pa
   assert.throws(
     () => defineWorkflow(cctv({ warning: 'soon' })),
     /warning must be a function/,
+  );
+});
+
+const route = (extra = {}) => ({
+  workflowId: 'route_here',
+  live: { start() {}, stop() {}, panel: {} },
+  title: 'Route',
+  group: 'monitor',
+  appliesTo: { scopes: ['global'] },
+  controls: [
+    { param: 'from', kind: 'place', label: 'From', pickOnOpen: true },
+    { param: 'to', kind: 'place', label: 'To' },
+  ],
+  ...extra,
+});
+
+test('a place field starts empty and its Setup is placed by its fields', () => {
+  const def = defineWorkflow(route({ runWhenSet: true }));
+  assert.deepEqual(defaultParams(def), { from: null, to: null });
+  assert.equal(def.placedByFields, true);
+  assert.equal(def.runWhenSet, true);
+  assert.equal(def.controls[0].pickOnOpen, true);
+  assert.equal(defineWorkflow(cctv()).placedByFields, false);
+  assert.equal(defineWorkflow(cctv()).runWhenSet, false);
+});
+
+test('only a place field picks on open, and only fields place a run that runs when set', () => {
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ controls: [{ param: 'n', kind: 'number', pickOnOpen: true }] }),
+      ),
+    /pickOnOpen/,
+  );
+  assert.throws(() => defineWorkflow(cctv({ runWhenSet: true })), /runWhenSet/);
+  assert.throws(
+    () => defineWorkflow(route({ runWhenSet: 'yes' })),
+    /runWhenSet/,
+  );
+});
+
+test('a place value keeps its name and a point on the globe, or is nothing', () => {
+  const control = defineWorkflow(route()).controls[0];
+  assert.deepEqual(
+    cleanControlValue(control, {
+      label: '  Reno, NV ',
+      lat: 39.5,
+      lon: -119.8,
+      extra: 1,
+    }),
+    { label: 'Reno, NV', lat: 39.5, lon: -119.8 },
+  );
+  assert.deepEqual(cleanControlValue(control, { label: 'Reno' }), {
+    label: 'Reno',
+  });
+  assert.deepEqual(
+    cleanControlValue(control, { label: 'x', lat: 91, lon: 0 }),
+    { label: 'x' },
+  );
+  assert.equal(cleanControlValue(control, { label: '  ' }), null);
+  assert.equal(cleanControlValue(control, 'Reno'), null);
+  assert.equal(cleanControlValue(control, null), null);
+  assert.equal(
+    cleanControlValue(control, { label: 'y'.repeat(300) }).label.length,
+    200,
+  );
+  assert.deepEqual(cleanControlValue(control, { label: '', lat: 1, lon: 2 }), {
+    label: '1.0000° N, 2.0000° E',
+    lat: 1,
+    lon: 2,
+  });
+});
+
+test('placeIsSet says whether a place has its point', () => {
+  assert.equal(placeIsSet({ label: 'a', lat: 1, lon: 2 }), true);
+  assert.equal(placeIsSet({ label: 'a' }), false);
+  assert.equal(placeIsSet(null), false);
+});
+
+test('a control label may name the context it is translated in', () => {
+  const def = defineWorkflow(
+    route({
+      controls: [
+        { param: 'from', kind: 'place', label: 'From', labelContext: 'route' },
+      ],
+    }),
+  );
+  assert.equal(def.controls[0].labelContext, 'route');
+  assert.throws(
+    () =>
+      defineWorkflow(
+        route({
+          controls: [{ param: 'from', kind: 'place', labelContext: '' }],
+        }),
+      ),
+    /labelContext/,
   );
 });

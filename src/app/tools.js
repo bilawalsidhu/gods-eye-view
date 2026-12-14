@@ -21,7 +21,7 @@ import {
 } from '../ui/contextLists.js';
 import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
 import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
-import { installDirectionsTool } from './directionsTool.js';
+import { installDirectionsWorkflow } from './directionsWorkflow.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
@@ -41,6 +41,7 @@ import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
+import { initGroundPickTool } from '../ui/groundPickTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
@@ -307,15 +308,32 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
-  // TOOLS ▸ Directions: a switch like Draw; its settings are a card at the
-  // top of Context ▸ Inspect, presented from the layer's snapshot.
-  const directionsTool = installDirectionsTool({
+  // A Setup field's point picked on the globe (Directions' From and To).
+  const groundPick = initGroundPickTool({ viewer });
+  const disconnectGroundPick = connectDisplay({
+    pickGroundPoint: () => groundPick.pick(),
+    cancelGroundPick: () => groundPick.cancel(),
+  });
+  defer(() => {
+    disconnectGroundPick();
+    groundPick.destroy();
+  });
+  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
+  const directionsWorkflow = installDirectionsWorkflow({
+    workflows,
     dataManager,
     presentation: data.presentation,
     publish: (view) => displayStore.publishDirections(view),
     connect: connectDisplay,
+    flyTo: ({ lat, lon, rangeM }) =>
+      void voiceCommands.runner(
+        'fly_to_location',
+        { latitude: lat, longitude: lon, viewMode: 'overview', rangeM },
+        { signal },
+      ),
   });
-  defer(() => directionsTool?.destroy());
+  defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
   });
