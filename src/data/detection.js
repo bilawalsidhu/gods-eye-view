@@ -4304,7 +4304,8 @@ function _sampleCandidate(frame, type) {
  */
 function _readCandidate(obj) {
   const xyz = obj.positionXYZ;
-  if (xyz !== undefined && xyz !== null) {
+  // An array shorter than a point is not one: `position` it is.
+  if (xyz !== undefined && xyz !== null && xyz.length >= 3) {
     _candXYZ[0] = xyz[0];
     _candXYZ[1] = xyz[1];
     _candXYZ[2] = xyz[2];
