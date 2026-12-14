@@ -133,3 +133,37 @@ test('a product needs exactly one of gibsLayer and an https WMS', () => {
     /wms/,
   );
 });
+
+test('a dateline half whose WMS picture stalls after its headers does not hold the day at checking', async () => {
+  registerWms();
+  let calls = 0;
+  const source = createRecentImagerySource({
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1)
+        // Headers arrive, the body never ends.
+        return new Response(
+          new ReadableStream({ pull: () => new Promise(() => {}) }),
+          {
+            headers: { 'content-type': 'image/png' },
+          },
+        );
+      return new Response(new Blob(['png'], { type: 'image/png' }), {
+        headers: { 'content-type': 'image/png' },
+      });
+    },
+    hasPixels: async () => true,
+    halfDeadlineMs: 50,
+  });
+  const settled = source.getThumbnail(
+    { product: 'W1', day: '2026-12-13', granules: [] },
+    { west: 178, south: -18, east: -178, north: -16 },
+  );
+  const late = new Promise((resolve) =>
+    setTimeout(() => resolve('pending'), 1000).unref(),
+  );
+  const response = await Promise.race([settled, late]);
+  assert.notEqual(response, 'pending');
+  assert.equal(calls, 2);
+  assert.equal(response.headers.get('Data-Present'), 'true');
+});

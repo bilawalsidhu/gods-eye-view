@@ -72,12 +72,20 @@ export const dataPresent = (response) =>
 /**
  * One half's snapshot fetch, raced against its own deadline so a half that
  * never answers, even over a transport that ignores AbortSignal, still
- * settles. Its deadline cancels only this half. The caller can cancel it
- * at any time, including while its body is being read.
+ * settles. Its deadline cancels only this half and also covers `read`,
+ * the work on the answer the half needs before it counts as answered. The
+ * caller can cancel it at any time, including while its body is being read.
  */
 function probeHalf(
   url,
-  { fetchImpl, signal, deadlineMs, setTimeoutImpl, clearTimeoutImpl },
+  {
+    fetchImpl,
+    signal,
+    deadlineMs,
+    setTimeoutImpl,
+    clearTimeoutImpl,
+    read = (response) => response,
+  },
 ) {
   const controller = new AbortController();
   return new Promise((resolve, reject) => {
@@ -113,7 +121,7 @@ function probeHalf(
       reject(error);
       return;
     }
-    promise.then(
+    promise.then(read).then(
       (value) => {
         finishTimeout();
         resolve(value);
@@ -205,8 +213,7 @@ export function createRecentImagerySource({
    * A WMS server sends no Data-Present answer: a picture with an opaque
    * pixel has data, a clear one has none, and a failed answer says neither.
    */
-  async function withPresence(candidate, pending) {
-    const response = await pending;
+  async function withPresence(candidate, response) {
     if (!PRODUCTS[candidate?.product]?.wms || !response?.ok) return response;
     const blob = await response.blob();
     let present = null;
@@ -376,24 +383,22 @@ export function createRecentImagerySource({
       const deadlineMs = halves.length > 1 ? halfDeadlineMs : 0;
       const results = await Promise.allSettled(
         halves.map((half) =>
-          withPresence(
-            candidate,
-            probeHalf(
-              thumbnailUrl({
-                product: candidate.product,
-                day: candidate.day,
-                box: half,
-                width: size,
-                height: size,
-              }),
-              {
-                fetchImpl,
-                signal,
-                deadlineMs,
-                setTimeoutImpl,
-                clearTimeoutImpl,
-              },
-            ),
+          probeHalf(
+            thumbnailUrl({
+              product: candidate.product,
+              day: candidate.day,
+              box: half,
+              width: size,
+              height: size,
+            }),
+            {
+              fetchImpl,
+              signal,
+              deadlineMs,
+              setTimeoutImpl,
+              clearTimeoutImpl,
+              read: (response) => withPresence(candidate, response),
+            },
           ),
         ),
       );
