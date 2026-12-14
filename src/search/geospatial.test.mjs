@@ -7,6 +7,7 @@ import {
 } from './index.js';
 import { installRouteMiddleware } from '../../server/providers/places/routes.js';
 import { createRegionalPlaceProvider } from '../../server/providers/regional/place.js';
+import { valhallaAnswer } from '../testSupport/polyline6.mjs';
 
 const point = { latitude: 30, longitude: -97, radiusM: 250 };
 const coordinates = [
@@ -181,7 +182,7 @@ test('Photon configuration changes its endpoint without changing its normalized 
   assert.equal((await service.geocode('Town')).place.lat, 30);
 });
 
-test('routing middleware uses configured OSRM servers while retaining request bounds and profile', async () => {
+test('routing middleware uses a configured Valhalla server while retaining request bounds and profile', async () => {
   let handler,
     calls = 0;
   installRouteMiddleware(
@@ -191,18 +192,14 @@ test('routing middleware uses configured OSRM servers while retaining request bo
       },
     },
     {
-      endpoints: { foot: 'https://routes.example/walking' },
+      endpoint: 'https://routes.example/valhalla',
       fetchImpl: async (url, options) => {
         calls++;
-        assert.match(
-          url,
-          /^https:\/\/routes\.example\/walking\/route\/v1\/foot\//,
-        );
+        assert.match(url, /^https:\/\/routes\.example\/valhalla\/route\?json=/);
+        const asked = JSON.parse(new URL(url).searchParams.get('json'));
+        assert.equal(asked.costing, 'pedestrian');
         assert.equal(options.redirect, 'error');
-        return json({
-          code: 'Ok',
-          routes: [{ geometry: { coordinates }, distance: 120, duration: 90 }],
-        });
+        return json(valhallaAnswer(coordinates, { length: 0.12, time: 90 }));
       },
     },
   );
