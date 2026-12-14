@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'vite';
+import { createServer, parseAst } from 'vite';
 import { createBrowserViteConfig } from '../../build/vite.js';
 import { KEY_SETUP_KEYS, keySetupStatus } from '../keySetupCore.mjs';
 
@@ -149,15 +149,35 @@ test(
 
 // The production build targets es2020 (Vite default), which rejects top-level
 // await. The dev server tolerates it, so a TLA in the entry module only fails
-// at `vite build`. Guard it with the same target.
-test('entry module has no top-level await (production build target)', async () => {
-  const { transform } = await import('esbuild');
-  await transform(
-    readFileSync(new URL('../main.js', import.meta.url), 'utf8'),
-    {
-      loader: 'js',
-      target: ['es2020', 'chrome87', 'safari14'],
-      format: 'esm',
-    },
+// at `vite build`. Vite 8 no longer ships esbuild, so parse the module with the
+// bundler's own parser (`parseAst`) and look for an `await` that is not inside
+// a function.
+function topLevelAwait(code) {
+  const nested = new Set([
+    'FunctionDeclaration',
+    'FunctionExpression',
+    'ArrowFunctionExpression',
+  ]);
+  const walk = (node) => {
+    if (!node || typeof node.type !== 'string' || nested.has(node.type))
+      return false;
+    if (node.type === 'AwaitExpression') return true;
+    if (node.type === 'ForOfStatement' && node.await) return true;
+    return Object.values(node).some((child) =>
+      Array.isArray(child) ? child.some(walk) : walk(child),
+    );
+  };
+  return walk(parseAst(code, { lang: 'js' }));
+}
+
+test('entry module has no top-level await (production build target)', () => {
+  assert.equal(topLevelAwait('import "x";\nawait Promise.resolve();'), true);
+  assert.equal(
+    topLevelAwait('import "x";\nconst f = async () => { await 1; };'),
+    false,
+  );
+  assert.equal(
+    topLevelAwait(readFileSync(new URL('../main.js', import.meta.url), 'utf8')),
+    false,
   );
 });
