@@ -523,7 +523,7 @@ configuration boundary. Standalone selects their default adapters; layers retain
 route normalization, imagery selection and rendering. Recent Imagery adapters
 consume the product schema and provide their own tile attribution.
 The source factories are exported at `layers/directions/source` and
-`layers/recent-imagery/source`. Vite hosts bundle its worker with `worker.format: 'es'` or `worker.rollupOptions.output.inlineDynamicImports: true`, as in `build/vite.js`. Configuration is applied at construction time;
+`layers/recent-imagery/source`. Vite hosts bundle its worker with `worker.format: 'es'` or `worker.rolldownOptions.output.codeSplitting: false`, as in `build/vite.js`. Configuration is applied at construction time;
 there is no live source replacement.
 
 Application catalog composition also accepts an optional `placement`, a
