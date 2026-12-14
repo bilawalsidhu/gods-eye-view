@@ -38,6 +38,31 @@ function requestBoxes(box) {
   );
 }
 
+/**
+ * Whether a picture has an opaque pixel; true where the browser cannot tell.
+ * @param {Blob} blob
+ * @returns {Promise<boolean>}
+ */
+export async function imageHasPixels(blob) {
+  if (
+    typeof globalThis.createImageBitmap !== 'function' ||
+    typeof globalThis.OffscreenCanvas !== 'function'
+  )
+    return true;
+  const bitmap = await globalThis.createImageBitmap(blob);
+  try {
+    const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    if (!context) return true;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  } finally {
+    bitmap.close?.();
+  }
+}
+
 /** A response's Data-Present answer in lower case, or '' when it failed or has none. */
 export const dataPresent = (response) =>
   response?.ok
@@ -146,6 +171,7 @@ export function createRecentImagerySource({
   stacFetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   preconnect = () => {},
   recolour = channelImage,
+  hasPixels = imageHasPixels,
 } = {}) {
   const cog = suppliedCog === undefined ? createCogClient() : suppliedCog;
   /**
@@ -174,6 +200,24 @@ export function createRecentImagerySource({
       }),
       { presentBoxes: response.presentBoxes, emptyBoxes: response.emptyBoxes },
     );
+  }
+  /**
+   * A WMS server sends no Data-Present answer: a picture with an opaque
+   * pixel has data, a clear one has none, and a failed answer says neither.
+   */
+  async function withPresence(candidate, pending) {
+    const response = await pending;
+    if (!PRODUCTS[candidate?.product]?.wms || !response?.ok) return response;
+    const blob = await response.blob();
+    let present = null;
+    try {
+      present = Boolean(await hasPixels(blob));
+    } catch (error) {
+      console.warn('[RecentImagery] thumbnail pixel check failed:', error);
+    }
+    const headers = new Headers(response.headers);
+    if (present !== null) headers.set('Data-Present', String(present));
+    return new Response(blob, { status: response.status, headers });
   }
   let users = 0;
   return {
@@ -332,21 +376,24 @@ export function createRecentImagerySource({
       const deadlineMs = halves.length > 1 ? halfDeadlineMs : 0;
       const results = await Promise.allSettled(
         halves.map((half) =>
-          probeHalf(
-            thumbnailUrl({
-              product: candidate.product,
-              day: candidate.day,
-              box: half,
-              width: size,
-              height: size,
-            }),
-            {
-              fetchImpl,
-              signal,
-              deadlineMs,
-              setTimeoutImpl,
-              clearTimeoutImpl,
-            },
+          withPresence(
+            candidate,
+            probeHalf(
+              thumbnailUrl({
+                product: candidate.product,
+                day: candidate.day,
+                box: half,
+                width: size,
+                height: size,
+              }),
+              {
+                fetchImpl,
+                signal,
+                deadlineMs,
+                setTimeoutImpl,
+                clearTimeoutImpl,
+              },
+            ),
           ),
         ),
       );

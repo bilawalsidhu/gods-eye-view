@@ -33,6 +33,10 @@ import {
  *   day's year, as Sentinel-2 credits carry it: "Contains modified
  *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
+ * - `wms: { url, layer }` in place of `gibsLayer`: the days come from a
+ *   keyless WMS server (https) as GetMap requests with `TIME` the day, for
+ *   tiles, thumbnails and EXPORT; a thumbnail with no opaque pixel is a day
+ *   with no data over the box. A `layer` recipe names another layer there.
  * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
  *   days are listed one a UTC date, as Core's daily overview is, under the
  *   satellite ids in `satellites` (optional).
@@ -64,6 +68,17 @@ const fail = (message) => {
   throw new TypeError(`Recent imagery extensions: ${message}`);
 };
 
+/** A keyless WMS server's https address and the layer a day draws. */
+function isWms(wms) {
+  if (!wms || typeof wms !== 'object') return false;
+  if (typeof wms.layer !== 'string' || !wms.layer) return false;
+  try {
+    return new URL(wms.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function checkProduct(key, spec, letters) {
   if (!PRODUCT_KEY.test(key)) fail(`bad product key ${key}`);
   if (isBuiltInProduct(key)) fail(`product ${key} is one of Core's own`);
@@ -90,8 +105,13 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} needs maxLevel 0-22`);
   if (spec.format !== 'png' && spec.format !== 'jpg')
     fail(`product ${key} format must be png or jpg`);
-  if (typeof spec.gibsLayer !== 'string' || !spec.gibsLayer)
-    fail(`product ${key} needs gibsLayer`);
+  const hasGibs = typeof spec.gibsLayer === 'string' && spec.gibsLayer !== '';
+  if (spec.wms !== undefined && spec.gibsLayer !== undefined)
+    fail(`product ${key} needs gibsLayer or wms, not both`);
+  if (spec.wms === undefined && !hasGibs)
+    fail(`product ${key} needs gibsLayer or wms`);
+  if (spec.wms !== undefined && !isWms(spec.wms))
+    fail(`product ${key} wms needs an https url and a layer`);
   if (spec.cmrCollection !== null && typeof spec.cmrCollection !== 'string')
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
@@ -116,6 +136,9 @@ function checkProduct(key, spec, letters) {
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
+    ...(spec.wms
+      ? { wms: Object.freeze({ url: spec.wms.url, layer: spec.wms.layer }) }
+      : {}),
     ...(spec.satellites
       ? { satellites: Object.freeze([...spec.satellites]) }
       : {}),

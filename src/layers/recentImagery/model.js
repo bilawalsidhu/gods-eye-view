@@ -1386,8 +1386,29 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
 export function gibsTemplate(product, day, layer) {
   const spec = PRODUCTS[product];
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
+  if (spec.wms)
+    // Cesium fills each tile's corners in web mercator metres.
+    return wmsGetMap(spec, layer, {
+      crs: 'EPSG:3857',
+      bbox: '{westProjected},{southProjected},{eastProjected},{northProjected}',
+      width: 256,
+      height: 256,
+      day,
+    });
   // A `layer` display recipe draws another GIBS layer at the product's grid.
   return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+}
+
+/** A WMS 1.3.0 GetMap address for a day of a WMS product. */
+function wmsGetMap(spec, layer, { crs, bbox, width, height, day, format }) {
+  const type = format ?? (spec.format === 'jpg' ? 'image/jpeg' : 'image/png');
+  const joiner = spec.wms.url.includes('?') ? '&' : '?';
+  return (
+    `${spec.wms.url}${joiner}SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
+    `&LAYERS=${encodeURIComponent(layer || spec.wms.layer)}&STYLES=` +
+    `&CRS=${crs}&BBOX=${bbox}&WIDTH=${width}&HEIGHT=${height}` +
+    `&FORMAT=${encodeURIComponent(type)}&TRANSPARENT=true&TIME=${day}`
+  );
 }
 
 /**
@@ -1422,6 +1443,16 @@ export function wvsSnapshotUrl({
   ]
     .map((value) => String(Number(value.toFixed(6))))
     .join(',');
+  // WMS 1.3.0 in EPSG:4326 also takes latitude first.
+  if (spec.wms)
+    return wmsGetMap(spec, layer, {
+      crs: 'EPSG:4326',
+      bbox,
+      width: Math.round(width),
+      height: Math.round(height),
+      day,
+      format,
+    });
   return (
     `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${layer || spec.gibsLayer}` +
     `&CRS=EPSG:4326&TIME=${day}&BBOX=${bbox}` +
