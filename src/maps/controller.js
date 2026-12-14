@@ -1,6 +1,7 @@
 import { indexMapSources } from './registry.js';
-import * as Cesium from 'cesium';
 import { createMapCredits } from './credits.js';
+import { mapEngineFor } from './engine.js';
+import { markBaseTileset } from '../render/baseTilesets.js';
 import { acquireImageryComparison } from './imageryComparison.js';
 
 /**
@@ -14,6 +15,11 @@ const FALLBACK_RETRY_MS = 30_000;
 const FALLBACK_RETRY_MAX_MS = 600_000;
 /** A retry attempt still unsettled after a minute counts as failed. */
 const FALLBACK_ATTEMPT_MS = 60_000;
+/**
+ * The longest a hidden globe waits for its terrain before it is shown, ms.
+ * Terrain later than this is installed under the shown globe.
+ */
+export const HIDDEN_GLOBE_TERRAIN_WAIT_MS = 4000;
 
 const resolved = (provider, effectiveStackId) => ({
   provider,
@@ -21,7 +27,13 @@ const resolved = (provider, effectiveStackId) => ({
   fallbackMessage: null,
 });
 
-/** Coordinate source lifetimes and scene changes; the registry owns provider choices. */
+/**
+ * Coordinate source lifetimes and scene changes; the registry owns provider
+ * choices. The scene changes go through the map engine of the scene's
+ * renderer (`engine.js`): its own, or its globe port. A viewer with no
+ * renderer bound gets one once its owner has loaded the package's
+ * `./render/cesium/unbound` export.
+ */
 export class MapSourceController {
   constructor(
     viewer,
@@ -30,11 +42,13 @@ export class MapSourceController {
       initialStack,
       onChange = null,
       onError = null,
-      requestRender = () => viewer?.scene?.requestRender?.(),
-      createImageryLayer = (provider) => new Cesium.ImageryLayer(provider),
+      engine = mapEngineFor(viewer),
+      requestRender = () => engine.requestRender(viewer),
+      createImageryLayer = (provider) => engine.createImageryLayer(provider),
     },
   ) {
     this.viewer = viewer;
+    this._engine = engine;
     this._registry = registry;
     this._sources = indexMapSources(registry.sources);
     this._activeId = this.isStackAvailable(initialStack)
@@ -68,10 +82,15 @@ export class MapSourceController {
     this._retryDelay = FALLBACK_RETRY_MS;
     /** Expire callbacks of retry attempts in flight; destroy() runs them. */
     this._retryDeadlines = new Set();
+    /** Ends the wait of a hidden globe for its terrain; null with none. */
+    this._endTerrainWait = null;
     /** A fallback terrain a retry replaced while it stayed installed. */
     this._replacedTerrain = null;
     this._subscribers = new Set();
     this._destroyed = false;
+    // The renderer's imagery drapes on these while they are shown.
+    for (const source of this._sources.values())
+      if (source.tileset) markBaseTileset(source.tileset);
   }
 
   getStack(id) {
@@ -100,14 +119,31 @@ export class MapSourceController {
       `${stack?.label || 'This map stack'} is unavailable`
     );
   }
+  /** The registry's `cardImagery` for hazard close-ups: undefined for Esri, null for none. */
+  getCardImagery() {
+    return this._registry.cardImagery;
+  }
   /** Return the shown supplied or controller-owned tileset, if any. */
   getImageryHostTileset() {
     if (this._destroyed) return null;
+    const shown = this._engine.tilesetShown;
     for (const source of this._sources.values())
-      if (source.tileset?.show === true) return source.tileset;
+      if (shown(source.tileset)) return source.tileset;
     for (const tileset of this._ownedTilesets)
-      if (tileset.show === true) return tileset;
+      if (shown(tileset)) return tileset;
     return null;
+  }
+  /**
+   * What draped imagery lands on now: `'globe'` while the globe is shown
+   * (a globe stack), `'tileset'` for a shown 3D stack, `'none'` when
+   * neither is drawn; null once destroyed, when it knows nothing.
+   * @returns {'globe' | 'tileset' | 'none' | null}
+   */
+  getDrapeSurface() {
+    if (this._destroyed) return null;
+    if (this._engine.globeShown(this.viewer)) return 'globe';
+    const tileset = this.getImageryHostTileset();
+    return tileset && !this._engine.isDestroyed(tileset) ? 'tileset' : 'none';
   }
   getActiveId() {
     return this._activeId;
@@ -198,6 +234,8 @@ export class MapSourceController {
       return this.getState();
     }
     const gen = ++this._switchGen;
+    // The switch this one replaces no longer waits to show its globe.
+    this._endTerrainWait?.();
     this._switchOrigin = automatic ? 'automatic' : 'manual';
     this._isSwitching = true;
     this._lastError = null;
@@ -219,22 +257,37 @@ export class MapSourceController {
       this._lastError = message;
       this._onError?.(message, stack);
       const recovery = this.getStack(this._registry.recoveryId);
-      if (
+      const recovers =
         recovery &&
         recovery.id !== stack.id &&
-        this.isStackAvailable(recovery.id)
-      ) {
+        this.isStackAvailable(recovery.id);
+      let recovered = false;
+      if (recovers) {
         // Whatever settles now is the controller's choice, not the caller's.
         this._switchOrigin = 'automatic';
         try {
           const activation = await this._activate(recovery, gen);
           if (gen !== this._switchGen) return this.getState();
           this._activeId = activation?.effectiveStackId || recovery.id;
+          recovered = true;
         } catch (recoveryError) {
           if (gen !== this._switchGen) return this.getState();
           this._lastError = recoveryError?.message || String(recoveryError);
           this._onError?.(this._lastError, recovery);
         }
+      }
+      // A stack that stays after a failed choice (and a failed recovery)
+      // still falls back on its tile failures, heard for this switch. A
+      // failed fallback is not tried again on the next failures.
+      if (
+        !recovered &&
+        !automatic &&
+        this._imageryLayer &&
+        this._activeResolution
+      ) {
+        this._removeImageryErrorListener?.();
+        this._removeImageryErrorListener = null;
+        this._watchProvider(this._activeResolution, gen);
       }
       if (!silent) this._emitChange('error');
     } finally {
@@ -266,27 +319,56 @@ export class MapSourceController {
     }
     if (gen !== this._switchGen) return;
     if (!source.tileset && !this._ownedTilesets.has(tileset)) {
-      tileset.show = false;
-      this.viewer.scene.primitives.add(tileset);
+      this._engine.showTileset(tileset, false);
+      markBaseTileset(tileset);
+      this._engine.addTileset(this.viewer, tileset);
       this._ownedTilesets.add(tileset);
+    }
+    // A base that loads as it is shown (a globe port's photoreal) is shown
+    // first and waited for, the stack before it still in place: one that
+    // fails throws here, and that stack stays.
+    if (this._engine.tilesetReady) {
+      this._showTileset(tileset);
+      const ready = this._engine.tilesetReady(tileset);
+      if (ready) await ready;
+      if (gen !== this._switchGen) return;
     }
     this._removeImageryLayer();
     this._credits.show(source.credit || null);
     this._showTileset(tileset);
-    this.viewer.scene.globe.show = false;
+    this._engine.setGlobeShown(this.viewer, false);
     // Terrain is intentionally untouched while the globe is hidden.
   }
 
   _showTileset(active) {
+    const show = this._engine.showTileset;
     for (const source of this._sources.values())
-      if (source.tileset) source.tileset.show = source.tileset === active;
+      if (source.tileset) show(source.tileset, source.tileset === active);
     for (const tileset of this._ownedTilesets)
-      tileset.show = tileset === active;
+      show(tileset, tileset === active);
   }
 
   async _activateGlobeStack(stack, gen) {
     const resolution = await this._getImageryProvider(stack);
     if (gen !== this._switchGen) return;
+    const source = this._sources.get(resolution.effectiveStackId);
+    // A hidden globe (a 3D stack is shown) gets its terrain before it is
+    // shown: terrain installed after has the renderer drop the surface it
+    // had just loaded and load it again, the globe blank meanwhile. Terrain
+    // that takes longer than HIDDEN_GLOBE_TERRAIN_WAIT_MS is not waited
+    // for: the globe is shown on the terrain in place, and the late terrain
+    // installed under it whenever it arrives; the switch does not wait on it.
+    let terrain = null;
+    let terrainLate = false;
+    if (!this._engine.globeShown(this.viewer)) {
+      terrain = this._installTerrain(source, gen);
+      // Awaited below; a switch that ends here leaves no rejection unheard.
+      terrain.catch(() => {});
+      terrainLate = !(await this._waitForTerrain(terrain));
+      // A newer switch, or destroy(), may have come while this waited, or
+      // in the turn between the terrain landing and this resuming.
+      if (gen !== this._switchGen) return;
+    }
     // Scene shots reapply their map stack at every handoff. Keep the live
     // layer (and its loaded tiles) when the resolved provider is unchanged;
     // rebuilding it exposes the bare globe while imagery loads again.
@@ -295,11 +377,13 @@ export class MapSourceController {
       this._activeImageryProvider !== resolution.provider
     ) {
       this._removeImageryLayer();
-      this._imageryLayer = this._createImageryLayer(resolution.provider);
-      this._activeImageryProvider = resolution.provider;
-      this.viewer.imageryLayers.add(this._imageryLayer, 0);
+      // A stack with no imagery (the plain globe) adds no layer.
+      if (resolution.provider) {
+        this._imageryLayer = this._createImageryLayer(resolution.provider);
+        this._activeImageryProvider = resolution.provider;
+        this._engine.addImageryLayer(this.viewer, this._imageryLayer, 0);
+      }
     }
-    const source = this._sources.get(resolution.effectiveStackId);
     this._credits.show(source?.credit || null);
     // A repeated request still owns a new switch generation. Rebind its
     // failure listener so fallback remains live without accumulating listeners.
@@ -307,30 +391,81 @@ export class MapSourceController {
     this._removeImageryErrorListener = null;
     this._watchProvider(resolution, gen);
     this._showTileset(null);
-    this.viewer.scene.globe.show = true;
+    this._engine.setGlobeShown(this.viewer, true);
     this._activeId = resolution.effectiveStackId;
     this._activeResolution = resolution;
-    if (source?.terrain && source.terrain.id !== this._terrainMode) {
-      const terrain = source.terrain;
-      const pending = this._cached(this._terrainProviders, terrain.id, () =>
-        terrain.create({ signal: this._abort.signal }),
+    if (terrainLate) {
+      // Not waited for: terrain that never answers must not keep the switch
+      // (and whoever awaits it, a map lease among them) unsettled. It
+      // installs itself only while this switch is the current one
+      // (`_installTerrain`), which destroy() ends too.
+      terrain.then(
+        (installed) => {
+          if (!installed || gen !== this._switchGen) return;
+          this._requestRender('map-stack');
+          if (this._terrainFallback) this._scheduleRetry();
+        },
+        (error) => {
+          if (gen === this._switchGen)
+            console.warn('[MapSourceController] late terrain failed:', error);
+        },
       );
-      let result = await pending;
-      if (gen !== this._switchGen) return;
-      // A background retry may have replaced a fallback while this waited.
-      const latest = this._terrainProviders.get(terrain.id);
-      if (latest !== pending) result = await latest;
-      if (gen !== this._switchGen) return;
-      this._applyTerrain(result);
-      this._terrainMode = terrain.id;
+    } else {
+      terrain ??= this._installTerrain(source, gen);
+      if (!(await terrain) || gen !== this._switchGen) return;
     }
     if (resolution.fallbackFor || this._terrainFallback) this._scheduleRetry();
     return resolution;
   }
 
+  /**
+   * Install the source's terrain unless it is the one in place.
+   * @returns {Promise<boolean>} False when a newer switch took over meanwhile.
+   */
+  async _installTerrain(source, gen) {
+    const terrain = source?.terrain;
+    if (!terrain || terrain.id === this._terrainMode) return true;
+    const pending = this._cached(this._terrainProviders, terrain.id, () =>
+      terrain.create({ signal: this._abort.signal }),
+    );
+    let result = await pending;
+    if (gen !== this._switchGen) return false;
+    // A background retry may have replaced a fallback while this waited.
+    const latest = this._terrainProviders.get(terrain.id);
+    if (latest !== pending) result = await latest;
+    if (gen !== this._switchGen) return false;
+    this._applyTerrain(result);
+    this._terrainMode = terrain.id;
+    return true;
+  }
+
+  /**
+   * Settles once `terrain` has (installed, superseded or failed),
+   * HIDDEN_GLOBE_TERRAIN_WAIT_MS have passed, or a newer switch or
+   * destroy() ended the wait; never rejects.
+   * @param {Promise<boolean>} terrain An `_installTerrain` call.
+   * @returns {Promise<boolean>} True when `terrain` settled, false when the
+   *   wait ended before it did.
+   */
+  _waitForTerrain(terrain) {
+    return new Promise((resolve) => {
+      const done = (settled) => {
+        clearTimeout(timer);
+        if (this._endTerrainWait === end) this._endTerrainWait = null;
+        resolve(settled);
+      };
+      const end = () => done(false);
+      const timer = setTimeout(end, HIDDEN_GLOBE_TERRAIN_WAIT_MS);
+      this._endTerrainWait = end;
+      terrain.then(
+        () => done(true),
+        () => done(true),
+      );
+    });
+  }
+
   _applyTerrain(result) {
-    if (result.terrain) this.viewer.scene.setTerrain(result.terrain);
-    else this.viewer.terrainProvider = result.provider;
+    this._engine.applyTerrain(this.viewer, result);
     this._terrainFallback = result.fallback ? result : null;
     if (this._replacedTerrain && this._replacedTerrain !== result) {
       this._dispose(this._replacedTerrain.provider);
@@ -359,7 +494,9 @@ export class MapSourceController {
 
   async _retryFallbacks() {
     const resolution = this._activeResolution;
-    const flat = this.viewer.scene.globe.show ? this._terrainFallback : null;
+    const flat = this._engine.globeShown(this.viewer)
+      ? this._terrainFallback
+      : null;
     const id = resolution?.fallbackFor;
     let terrain = flat && this._sources.get(this._activeId)?.terrain;
     if (terrain?.id !== this._terrainMode) terrain = null;
@@ -440,7 +577,10 @@ export class MapSourceController {
         return Boolean(real && !real.fallback);
       }
       this._terrainProviders.set(terrain.id, Promise.resolve(real));
-      if (this._terrainFallback === flat && this.viewer.scene.globe.show) {
+      if (
+        this._terrainFallback === flat &&
+        this._engine.globeShown(this.viewer)
+      ) {
         this._applyTerrain(real);
         this._dispose(flat.provider);
         this._requestRender('map-stack');
@@ -520,50 +660,52 @@ export class MapSourceController {
     const fallback = this._sources.get(
       resolution.effectiveStackId,
     )?.tileFailureFallback;
-    const errorEvent = resolution.provider?.errorEvent;
-    if (!fallback || !errorEvent?.addEventListener) return;
+    if (!fallback) return;
     let failures = 0;
     let pending = false;
-    this._removeImageryErrorListener = errorEvent.addEventListener((error) => {
-      if (
-        gen !== this._switchGen ||
-        this._activeImageryProvider !== resolution.provider
-      )
-        return;
-      const retryCount = Number(error?.timesRetried);
-      failures =
-        Number.isInteger(retryCount) && retryCount >= 0
-          ? Math.max(failures + 1, retryCount + 1)
-          : failures + 1;
-      if (failures < fallback.threshold || pending) return;
-      pending = true;
-      this._onError?.(
-        fallback.message,
-        this.getStack(resolution.effectiveStackId),
-      );
-      const expectedGen = this._switchGen + 1;
-      void this.setStack(fallback.id, { silent: true, [AUTOMATIC]: true })
-        .then((state) => {
-          if (
-            !this._destroyed &&
-            this._switchGen === expectedGen &&
-            state?.activeId === fallback.id
-          ) {
-            this._lastError = fallback.message;
-            this._emitChange('error');
-          }
-        })
-        .finally(() => {
-          pending = false;
-        });
-    });
+    this._removeImageryErrorListener = this._engine.onTileError(
+      resolution.provider,
+      (error) => {
+        if (
+          gen !== this._switchGen ||
+          this._activeImageryProvider !== resolution.provider
+        )
+          return;
+        const retryCount = Number(error?.timesRetried);
+        failures =
+          Number.isInteger(retryCount) && retryCount >= 0
+            ? Math.max(failures + 1, retryCount + 1)
+            : failures + 1;
+        if (failures < fallback.threshold || pending) return;
+        pending = true;
+        this._onError?.(
+          fallback.message,
+          this.getStack(resolution.effectiveStackId),
+        );
+        const expectedGen = this._switchGen + 1;
+        void this.setStack(fallback.id, { silent: true, [AUTOMATIC]: true })
+          .then((state) => {
+            if (
+              !this._destroyed &&
+              this._switchGen === expectedGen &&
+              state?.activeId === fallback.id
+            ) {
+              this._lastError = fallback.message;
+              this._emitChange('error');
+            }
+          })
+          .finally(() => {
+            pending = false;
+          });
+      },
+    );
   }
 
   _removeImageryLayer() {
     this._removeImageryErrorListener?.();
     this._removeImageryErrorListener = null;
     if (this._imageryLayer)
-      this.viewer.imageryLayers.remove(this._imageryLayer, true);
+      this._engine.removeImageryLayer(this.viewer, this._imageryLayer);
     this._imageryLayer = null;
     this._activeImageryProvider = null;
     this._activeResolution = null;
@@ -571,14 +713,14 @@ export class MapSourceController {
   _dispose(value) {
     if (!value || this._disposed.has(value)) return;
     this._disposed.add(value);
-    if (typeof value.destroy === 'function' && !value.isDestroyed?.())
-      value.destroy();
+    this._engine.release(value);
   }
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
     this._subscribers.clear();
     this._switchGen++;
+    this._endTerrainWait?.();
     this._abort.abort();
     clearTimeout(this._retryTimer);
     for (const expire of this._retryDeadlines) expire();
@@ -600,7 +742,7 @@ export class MapSourceController {
         () => {},
       );
     for (const tileset of this._ownedTilesets) {
-      this.viewer.scene.primitives.remove(tileset);
+      this._engine.removeTileset(this.viewer, tileset);
       this._dispose(tileset);
     }
     for (const promise of this._tilesets.values())

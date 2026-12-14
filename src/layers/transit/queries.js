@@ -1,16 +1,37 @@
 import {
-  ACTIVATION_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
-  aggregateTransitFeedHealth,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
 } from './policy.js';
+import { canvasOf, findCamera } from '../../render/rendererOf.js';
+import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import {
   TRANSIT_ENABLED_FEEDS,
   getRegisteredTransitFeed,
+  transitRouteLabel,
 } from '../../data/transitFeeds.js';
 import { transitModeTier } from '../../data/transitPresetStyle.js';
+import { displayMotion } from '../../data/transitMovement.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
+
+/** The display's motion word as a record field for the Context card. */
+const MOTION_FIELD = Object.freeze({
+  'EN ROUTE': 'moving',
+  STOPPED: 'stopped',
+  WAITING: 'waiting',
+  'NO FIX': 'no-fix',
+});
+
+/** Regions, not feeds: one region can carry several feeds (Rio has two). */
+const TRANSIT_REGION_COUNT = new Set(
+  TRANSIT_ENABLED_FEEDS.map((feed) => feed.region),
+).size;
 
 /**
  * The registry entry behind a vehicle. Live feeds answer first so a feed the
@@ -39,12 +60,8 @@ export function createQueries({ state, parts }) {
   /**
    * A stable 32-bit hash of a vehicle key, mixed with the caller's seed.
    *
-   * Selection has to survive ordinary churn. Striding by position in the map
-   * meant that one bus leaving at the front renumbered every bus behind it, so
-   * a single removal swapped the whole labelled set for its neighbours —
-   * visible as every callout jumping one vehicle sideways. A hash of the key
-   * belongs to the vehicle, not to its place in a list, so a removal anywhere
-   * leaves every other vehicle's standing untouched.
+   * Ranking by a hash of the key preserves every other vehicle's standing
+   * when one is removed.
    *
    * @param {string} key
    * @param {number} seed
@@ -72,19 +89,16 @@ export function createQueries({ state, parts }) {
    * pass writes in place, so they are live without a copy; only the motion
    * word is re-read per paint, and only for the entries actually handed over.
    *
-   * Two older rules stand. Visibility is applied FIRST: sampling the whole
-   * fleet and then discarding the hidden ones meant a single visible bus in a
-   * fleet of five thousand could fall outside the sample and go unlabelled
-   * while the overlay had thousands of slots free. And selection among the
-   * visible is by hash, not by position, so the labelled set is stable as
-   * vehicles come and go. The selected vehicle is handed over with
-   * `skipLabel` — it has its own fuller card.
+   * Apply visibility before sampling so a visible vehicle is never lost to a
+   * sample of the whole fleet. Select among visible vehicles by hash so the
+   * labelled set stays stable as vehicles come and go. The selected vehicle
+   * is handed over with `skipLabel` — it has its own fuller card.
    *
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}
    */
   function collectDetectableVehicles(options = defaults) {
-    if (!state._enabled || !state._markers?.show) return empty;
+    if (!state._enabled || !state._markersShown) return empty;
     if (state._vehicles.size === 0) return empty;
     const maxCount = Number.isFinite(options.maxCount)
       ? Math.max(1, Math.floor(options.maxCount))
@@ -121,10 +135,18 @@ export function createQueries({ state, parts }) {
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const pipOnly =
+      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
     const visible = [];
     for (const entry of state._visible) {
       const marker = entry.marker;
-      if (!marker?.position || marker.show === false) continue;
+      // A vehicle drawn as its 3D model is present though its marker is hidden.
+      if (!marker?.position) continue;
+      if (marker.show === false && entry.modelOwnsVisual !== true) continue;
       visible.push(entry);
     }
     let chosen = visible;
@@ -156,10 +178,32 @@ export function createQueries({ state, parts }) {
         );
         entry.labelMode = entry.mode;
       }
+      const isSelected = entry.key === state._selectedKey;
+      // The box hugs the sprite as drawn: its icon size, grown to the
+      // vehicle's true size up close (#1993, #2026).
+      let drawnW = entry.marker.width;
+      let drawnH = entry.marker.height;
+      const trueSizeM = entry.marker.trueSizeM;
+      if (
+        trueSizeM > 0 &&
+        camPose &&
+        viewportHeight > 0 &&
+        entry.marker.position
+      ) {
+        const mpp = cssMetersPerPixel(
+          camPose,
+          entry.marker.position,
+          viewportHeight,
+        );
+        if (mpp > 0) {
+          drawnW = iconDrawnPx(drawnW, trueSizeM, mpp);
+          drawnH = iconDrawnPx(drawnH, trueSizeM, mpp);
+        }
+      }
       const contact = {
         position: entry.marker.position,
-        bracketHalfWidth: Math.ceil(entry.marker.width / 2) + 2,
-        bracketHalfHeight: Math.ceil(entry.marker.height / 2) + 2,
+        bracketHalfWidth: Math.max(6, Math.ceil(drawnW / 2) + 2),
+        bracketHalfHeight: Math.max(6, Math.ceil(drawnH / 2) + 2),
         sourceId: entry.key,
         id: entry.labelId,
         type: 'VEH',
@@ -174,7 +218,13 @@ export function createQueries({ state, parts }) {
         // canvas sits above the post-FX chain, where the sprites' own colour
         // is lost under NVG and FLIR. Keyless too — the feeds are keyless.
         tier: transitModeTier(entry.mode),
-        skipLabel: entry.key === state._selectedKey,
+        headingDeg: Number.isFinite(entry.courseDeg)
+          ? entry.courseDeg
+          : Number.isFinite(entry.record?.bearing)
+            ? entry.record.bearing
+            : Number.NaN,
+        pipLod: pipOnly && !isSelected,
+        skipLabel: isSelected,
         _entry: entry,
       };
       entry.detectContact = contact;
@@ -204,28 +254,46 @@ export function createQueries({ state, parts }) {
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, label, routeId, mode, lat, lon, speedMps, courseDeg, status, occupancy}.
+     * @returns {Array<Object>} {id, label, routeId, mode, lat, lon, speedMps, courseDeg, status, occupancy},
+     *   plus `key` (the layer's own vehicle key, which a map click carries),
+     *   `route`, `operator`, `place`, `observedMs` and `motion` (what the
+     *   display shows: moving, stopped, waiting or no-fix) for the Context card.
+     *   A vehicle of a hidden category is left out (controls.js).
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!state._enabled) return [];
+      const now = Date.now();
       const num = (v) => (Number.isFinite(v) ? v : null);
       const result = [];
       for (const entry of state._vehicles.values()) {
         if (result.length >= maxCount) break;
+        if (parts.rendering?.categoryShown(entry) === false) continue;
         const record = entry.record || {};
         if (!Number.isFinite(record.lat) || !Number.isFinite(record.lon))
           continue;
+        const feed = feedForEntry(state, entry);
+        const reportedMs = vehicleReportTimeMs(record, entry.fetchedAt);
         result.push({
           id: record.label || record.id || entry.key,
           label: record.label || null,
           routeId: record.routeId || null,
           mode: entry.mode || null,
+          routeType: entry.routeType ?? null,
           lat: record.lat,
           lon: record.lon,
           speedMps: num(record.speedMps),
           courseDeg: num(entry.courseDeg ?? record.bearing),
           status: record.status || null,
           occupancy: record.occupancy || null,
+          key: entry.key,
+          route:
+            record.routeId && feed
+              ? transitRouteLabel(feed, record.routeId)
+              : record.routeId || null,
+          operator: feed?.name || null,
+          place: feed?.region || null,
+          observedMs: Number.isFinite(reportedMs) ? reportedMs : null,
+          motion: MOTION_FIELD[displayMotion(entry, now).word] || null,
         });
       }
       return result;
@@ -238,21 +306,26 @@ export function createQueries({ state, parts }) {
       );
       const now = Date.now();
       const health = aggregateTransitFeedHealth(statuses, now);
-      const count = state._vehicles.size;
       if (state._enabled && active.length === 0) {
+        // English: the analyst's empty note and the row's prompt, both shown
+        // through translateStatusMessage (ui/statusText.js).
+        const note = state._altitudeGateOpen
+          ? `No feed here yet · ${TRANSIT_REGION_COUNT} regions available`
+          : `Fly below ${Math.round(ACTIVATION_ENTER_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered region`;
         return {
           count: 0,
           lastUpdate: state._lastUpdate,
           error: null,
           source: 'GTFS-RT',
           status: 'zoom-in',
-          // English data (the analyst's empty note to the model); the voice
-          // card shows it through NOTE_PATTERNS (voice/resultDisplay.js).
-          coverage: state._altitudeGateOpen
-            ? `No feed here yet · ${TRANSIT_ENABLED_FEEDS.length} regions available`
-            : `Fly below ${Math.round(ACTIVATION_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered region`,
+          statusMessage: note,
+          coverage: note,
         };
       }
+      // The count and each feed's number are the vehicles the map shows
+      // (controls.js), held ones included.
+      const shown = parts.controls.shownCounts();
+      const count = shown.total;
       // Age is shown by the same rule the row state uses, so the text and the
       // chip can never disagree about which feed has gone quiet.
       const coverage = active
@@ -266,7 +339,8 @@ export function createQueries({ state, parts }) {
             quiet && Number.isFinite(status.upstreamAt)
               ? ` (${Math.round((now - status.upstreamAt) / 1000)}s old)`
               : '';
-          return `${feed.name} ${status.count}${aged}`;
+          const number = shown.byFeed.get(feed.id) || 0;
+          return `${feed.name} ${number}${aged}`;
         })
         .join(' · ');
       return {
