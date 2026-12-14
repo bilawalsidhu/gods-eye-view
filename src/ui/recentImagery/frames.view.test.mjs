@@ -136,6 +136,8 @@ test('an hour card names its hour in UTC and the heading says the last hours', a
     '14:00 UTC',
   );
   assert.equal(card.querySelector('.ri-card-cloudpct').textContent.trim(), '');
+  // The time alone: the satellite is named once, above the cards.
+  assert.equal(card.querySelector('.ri-card-sensor').textContent.trim(), '');
   assert.match($('.ri-days-head').textContent, /Last 6 hours · today/);
 });
 

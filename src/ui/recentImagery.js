@@ -605,7 +605,8 @@ export function createRecentImageryPanel({
           : startHereTitle(snapshot.recommended)
         : '',
       date: hourly ? hourText : day,
-      sensor: sensorLine(candidate, { short: true }),
+      // An hour card shows its time alone; the list view still names it.
+      sensor: hourly ? '' : sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
       cloud: passes === undefined ? cloudText(candidate) : '',
       cloudPct: passes === undefined ? cloudPercent(candidate) : null,
