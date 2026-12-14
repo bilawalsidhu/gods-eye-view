@@ -3,7 +3,7 @@
 // the hours listed, oldest left; a long tick at each UTC midnight, a short
 // one at each hour; the open step marked. A step opens its hour at that
 // minute; PLAY walks the steps once a second.
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { t } from '../../i18n/index.js';
 
 const props = defineProps({
@@ -12,12 +12,21 @@ const props = defineProps({
   onSetFrame: { type: Function, default: () => {} },
   onSetPlaying: { type: Function, default: () => {} },
 });
-const current = computed(() =>
-  props.time.steps.findIndex((step) => step.current),
-);
+const strip = ref(null);
+// The open step, else the newest: the slider always has a value.
+const current = computed(() => {
+  const at = props.time.steps.findIndex((step) => step.current);
+  return at < 0 ? props.time.steps.length - 1 : at;
+});
 function open(index) {
   const step = props.time.steps[index];
   if (step) props.onSetFrame(step.key, step.minute);
+}
+// A click focuses the step's button; the slider keeps focus, so the keys go
+// on from the step clicked.
+function pick(index) {
+  open(index);
+  strip.value?.focus();
 }
 function onKey(event) {
   const moves = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
@@ -45,14 +54,15 @@ function onKey(event) {
         >{{ time.playing ? `❚❚ ${t('Pause')}` : `▶ ${t('Play')}` }}</button
       ></div
     ><div
+      ref="strip"
       class="ri-time-strip"
       role="slider"
       tabindex="0"
       :aria-label="t('Time of the picture')"
       aria-valuemin="0"
       :aria-valuemax="time.steps.length - 1"
-      :aria-valuenow="current < 0 ? undefined : current"
-      :aria-valuetext="current < 0 ? undefined : time.steps[current].label"
+      :aria-valuenow="current"
+      :aria-valuetext="time.steps[current].label"
       @keydown="onKey"
       ><button
         v-for="(step, index) in time.steps"
@@ -64,7 +74,7 @@ function onKey(event) {
         :data-tick="step.tick || undefined"
         :aria-label="step.label"
         :title="step.label"
-        @click="open(index)"
+        @click="pick(index)"
       ></button></div
   ></section>
 </template>

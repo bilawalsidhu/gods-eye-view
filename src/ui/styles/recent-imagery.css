@@ -817,6 +817,8 @@ body.gev-imagery-box .cesium-widget canvas {
 .recent-imagery-readout .ri-time-strip {
   position: relative;
   display: flex;
+  /* Oldest left in every locale, so the arrow keys follow the screen. */
+  direction: ltr;
   height: 24px;
   border: 1px solid var(--glass-border);
   border-radius: 3px;

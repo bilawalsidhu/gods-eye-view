@@ -188,12 +188,13 @@ test('the strip has a step every 10 minutes, a short tick each hour and none for
   layer.setKind('weather');
   await answer(hours());
   const all = steps($);
-  assert.equal(all.length, 36);
+  // At 15:00 with 30 minutes' latency, 14:30 is the last step published.
+  assert.equal(all.length, 34);
   assert.equal(all.filter((s) => s.dataset.tick === 'hour').length, 6);
   assert.equal(all.filter((s) => s.dataset.tick === 'day').length, 0);
   assert.equal(all[0].getAttribute('aria-label'), '09:00 UTC');
-  assert.equal(all.at(-1).getAttribute('aria-label'), '14:50 UTC');
-  assert.match($('.ri-time-head').textContent, /Every 10 min · 09:00 → 14:50/);
+  assert.equal(all.at(-1).getAttribute('aria-label'), '14:30 UTC');
+  assert.match($('.ri-time-head').textContent, /Every 10 min · 09:00 → 14:30/);
 });
 
 test('across midnight the strip marks the day with a long tick', async (t) => {
@@ -263,4 +264,73 @@ test('a day kind has no strip', async (t) => {
   registerWeather();
   const { $ } = await mount(t);
   assert.equal($('.ri-time-strip'), null);
+});
+
+test('the hours heading names the UTC days in the short format across midnight', async (t) => {
+  registerWeather();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('weather');
+  await answer(frameCandidates('GX', '2026-09-22T02:00:00Z'));
+  assert.match(
+    $('.ri-days-head').textContent,
+    /Last 6 hours · Sep 21 – Sep 22/,
+  );
+});
+
+test('the hours heading counts the hours searched, not the cards shown', async (t) => {
+  registerWeather();
+  const { $, layer, answer, thumbnails } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  thumbnails.probe('GX:2026-09-21T12', 'empty');
+  await settle();
+  assert.match($('.ri-days-head').textContent, /Last 6 hours · today/);
+});
+
+test('daily cards of a kind that also has frames are counted as days', async (t) => {
+  registerWeather();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('weather');
+  await answer([
+    { ...candidate('S30', '2026-09-18'), product: 'GX', key: 'GX:2026-09-18' },
+  ]);
+  assert.doesNotMatch($('.ri-days-head').textContent, /hours/);
+});
+
+test('the time slider always has a value: the open step, else the newest', async (t) => {
+  registerWeather();
+  const { $, layer, answer, thumbnails } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  const strip = () => $('.ri-time-strip');
+  assert.equal(
+    strip().getAttribute('aria-valuetext'),
+    '14:30 UTC',
+    'pending: the newest',
+  );
+  assert.equal(strip().getAttribute('aria-valuenow'), '33');
+  for (const c of hours()) thumbnails.probe(c.key, 'present');
+  await settle();
+  assert.equal(
+    strip().getAttribute('aria-valuetext'),
+    '14:00 UTC',
+    'START HERE’s',
+  );
+  layer.clearPreview();
+  await settle();
+  assert.notEqual(strip().getAttribute('aria-valuetext'), null);
+});
+
+test('a click on a step leaves focus on the slider, so the keys go on from it', async (t) => {
+  registerWeather();
+  const { $, layer, answer, thumbnails } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  for (const c of hours()) thumbnails.probe(c.key, 'present');
+  await settle();
+  // A press focuses the step button in a browser; the test DOM does not.
+  steps($)[5].focus();
+  steps($)[5].click();
+  await settle();
+  assert.equal(document.activeElement, $('.ri-time-strip'));
 });

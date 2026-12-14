@@ -787,7 +787,8 @@ const HOUR_MS = 3_600_000;
 
 /**
  * The last hours of a frames product, one an hour, newest first; the newest
- * is the UTC hour of `nowIso` less the product's latency.
+ * is the UTC hour of `nowIso` less the product's latency, and its
+ * `lastMinute` the last step published by then (59 less a step for the rest).
  * @param {string} product
  * @param {string | Date} nowIso
  * @returns {Array<object>}
@@ -797,8 +798,11 @@ export function frameCandidates(product, nowIso) {
   const now = nowIso instanceof Date ? nowIso.getTime() : Date.parse(nowIso);
   if (!spec?.frames || !Number.isFinite(now)) return [];
   const { stepMinutes, hours, latencyMinutes } = spec.frames;
-  const newest =
-    Math.floor((now - latencyMinutes * 60_000) / HOUR_MS) * HOUR_MS;
+  const published = now - latencyMinutes * 60_000;
+  const newest = Math.floor(published / HOUR_MS) * HOUR_MS;
+  const fullHour = 60 - stepMinutes;
+  const newestLast =
+    Math.floor((published - newest) / 60_000 / stepMinutes) * stepMinutes;
   const out = [];
   for (let i = 0; i < hours; i += 1) {
     const start = new Date(newest - i * HOUR_MS);
@@ -810,6 +814,7 @@ export function frameCandidates(product, nowIso) {
       day,
       hour,
       stepMinutes,
+      lastMinute: i === 0 ? newestLast : fullHour,
       granules: [],
       satellites: [...(spec.satellites ?? [])],
       cloud: null,

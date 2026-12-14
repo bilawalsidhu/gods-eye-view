@@ -646,9 +646,9 @@ export function createRecentImageryPanel({
       cards: candidates.map((candidate, index) =>
         cardView(candidate, index, preferred),
       ),
-      // Calendar days: two products on one day are one day. A frames kind
-      // counts its hours.
-      days: hoursOfKind(snapshot)
+      // Calendar days: two products on one day are one day. Hours count as
+      // hours.
+      days: candidates.some((candidate) => Number.isInteger(candidate.hour))
         ? candidates.length
         : new Set(candidates.map((candidate) => candidate.day)).size,
       ...hoursHeading(candidates),
@@ -801,21 +801,24 @@ export function createRecentImageryPanel({
   function exportTarget(slotId) {
     if (slotId === 'b' && snapshot.mode !== 'ab') return null;
     const image = slotImage(slotId);
-    const candidate =
-      image?.candidate && !image.sourceOff ? image.candidate : null;
-    return Number.isInteger(candidate?.hour)
-      ? { ...candidate, minute: snapshot.frameMinute ?? 0 }
-      : candidate;
+    return image?.candidate && !image.sourceOff ? image.candidate : null;
   }
 
   // ---- time strip (an hour of frames) -------------------------------------
-  /** The heading of a frames kind's hours: 'Last 6 hours · today'. */
+  /**
+   * The heading of a frames kind's hours: 'Last 6 hours · today', the hours
+   * its listed products search; none over day cards alone.
+   */
   function hoursHeading(candidates) {
-    const hours = hoursOfKind(snapshot);
-    if (!hours) return {};
-    const idle = t('Last {n} hours', { n: formatNumber(hours) });
-    const days = [...new Set(candidates.map((candidate) => candidate.day))];
-    const n = formatNumber(candidates.length);
+    const searched = hoursOfKind(snapshot);
+    if (!searched) return {};
+    const idle = t('Last {n} hours', { n: formatNumber(searched) });
+    const hourly = candidates.filter((c) => Number.isInteger(c.hour));
+    if (!hourly.length) return { headingIdle: idle };
+    const n = formatNumber(
+      Math.max(...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0)),
+    );
+    const days = [...new Set(hourly.map((candidate) => candidate.day))].sort();
     return {
       headingIdle: idle,
       heading:
@@ -823,42 +826,44 @@ export function createRecentImageryPanel({
           ? t('Last {n} hours · today', { n })
           : t('Last {n} hours · {days}', {
               n,
-              days: days.sort().map(displayDay).join(' – '),
+              days: days.map((day) => displayDay(day)).join(' – '),
             }),
     };
   }
 
-  /** Every step of the hours listed, oldest left, for the time strip; null for day kinds. */
+  /** The layer's published steps, oldest left, for the time strip; null for day kinds. */
   function timeStripView() {
-    const hours = (snapshot.candidates ?? [])
-      .filter((candidate) => Number.isInteger(candidate.hour))
-      .sort((a, b) => (a.key < b.key ? -1 : 1));
-    if (!hours.length || !hoursOfKind(snapshot)) return null;
+    if (!hoursOfKind(snapshot)) return null;
+    const byKey = new Map(
+      (snapshot.candidates ?? []).map((candidate) => [
+        candidate.key,
+        candidate,
+      ]),
+    );
     const clock = (hour, minute) =>
       `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-    const steps = hours.flatMap((candidate) => {
-      const step = candidate.stepMinutes || 60;
-      return Array.from({ length: Math.ceil(60 / step) }, (_, i) => {
-        const minute = i * step;
-        return {
-          key: candidate.key,
+    const frame = snapshot.frame;
+    const steps = (snapshot.frameSteps ?? []).flatMap(({ key, minute }) => {
+      const candidate = byKey.get(key);
+      if (!candidate) return [];
+      return [
+        {
+          key,
           minute,
           label: t('{time} UTC', { time: clock(candidate.hour, minute) }),
           tick: minute ? null : candidate.hour === 0 ? 'day' : 'hour',
-          current:
-            candidate.key === snapshot.shown?.a &&
-            minute === (snapshot.frameMinute ?? 0),
-        };
-      });
+          current: frame?.key === key && frame.minute === minute,
+        },
+      ];
     });
-    const first = hours[0];
-    const last = hours.at(-1);
-    const step = first.stepMinutes || 60;
+    if (!steps.length) return null;
+    const first = byKey.get(steps[0].key);
+    const last = steps.at(-1);
     return {
       label: t('Every {n} min · {from} → {to}', {
-        n: formatNumber(step),
+        n: formatNumber(first.stepMinutes),
         from: clock(first.hour, 0),
-        to: clock(last.hour, 60 - step),
+        to: clock(byKey.get(last.key).hour, last.minute),
       }),
       playing: Boolean(snapshot.playing),
       steps,
