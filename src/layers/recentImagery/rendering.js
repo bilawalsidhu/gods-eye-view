@@ -24,6 +24,7 @@ import {
   nonCrossingBoxes,
   sceneKey,
   tenMetreAllowed,
+  timeOf,
 } from './model.js';
 import { channelTransform } from './channels.js';
 import { displayForDay, layerFor } from './displays.js';
@@ -266,7 +267,7 @@ export function createRecentImageryRenderer({
           ...base,
           url: tileTemplate(
             candidate.product,
-            candidate.day,
+            timeOf(candidate, candidate.minute),
             layerFor(recipe, candidate.product),
           ),
           subdomains: ['a', 'b', 'c'],
@@ -404,6 +405,7 @@ export function createRecentImageryRenderer({
         current &&
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
+        current.candidate.minute === candidate.minute &&
         sceneKey(current.candidate) === sceneKey(candidate) &&
         current.drawn === drawnWith(candidate, display) &&
         parts.length

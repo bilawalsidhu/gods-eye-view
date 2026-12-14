@@ -771,6 +771,18 @@ export function timeOf(candidate, minute = 0) {
   return `${candidate.day}T${pad2(candidate.hour)}:${pad2(clamped)}:00Z`;
 }
 
+/**
+ * The file name EXPORT saves a candidate under; an hour of frames carries
+ * its open step: `recent-imagery-GX-2026-12-14T1720.png`.
+ */
+export function exportName(candidate) {
+  const time = timeOf(candidate, candidate?.minute);
+  const stamp = Number.isInteger(candidate?.hour)
+    ? time.slice(0, 13) + time.slice(14, 16)
+    : time;
+  return `recent-imagery-${candidate?.product}-${stamp}.png`;
+}
+
 const HOUR_MS = 3_600_000;
 
 /**

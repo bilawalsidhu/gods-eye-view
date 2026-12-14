@@ -5,13 +5,17 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PRODUCTS,
+  exportName,
   frameCandidates,
   framesInView,
+  gibsTemplate,
   mergeCandidates,
   overviewCandidates,
   parseCandidateKey,
   timeOf,
+  wvsSnapshotUrl,
 } from './model.js';
+import { createRecentImagerySource } from './source.js';
 import {
   registerRecentImageryExtensions,
   resetRecentImageryExtensionsForTests,
@@ -172,5 +176,79 @@ test('merging puts the newer hour of a date first', () => {
   assert.deepEqual(
     merged.map((c) => c.hour),
     [17, 16, 15],
+  );
+});
+
+test('a search lists only the nearer disc, asking no catalog', async () => {
+  registerTwo();
+  let requests = 0;
+  const source = createRecentImagerySource({
+    fetchImpl: async () => {
+      requests++;
+      return Response.json({ items: [], hits: 0 });
+    },
+  });
+  const result = await source.search({
+    box: { west: 55.5, south: 25.5, east: 56.5, north: 26.5 },
+    now: new Date('2026-12-14T18:25:00Z'),
+    products: ['GX', 'GY'],
+  });
+  assert.equal(requests, 0);
+  assert.deepEqual(
+    [...new Set(result.candidates.map((c) => c.product))],
+    ['GY'],
+  );
+  assert.equal(result.candidates.length, 6);
+});
+
+test("an hour's thumbnail asks for the hour's first frame", async () => {
+  register({ GX: frames() });
+  const urls = [];
+  const source = createRecentImagerySource({
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return new Response(new Blob([new Uint8Array(8)]), {
+        headers: { 'Content-Type': 'image/png', 'Data-Present': 'true' },
+      });
+    },
+  });
+  const [hour] = frameCandidates('GX', '2026-12-14T18:25:00Z');
+  await source.getThumbnail(
+    { ...hour, minute: 40 },
+    {
+      west: 9.5,
+      south: 39.5,
+      east: 10.5,
+      north: 40.5,
+    },
+  );
+  assert.match(urls[0], /TIME=2026-12-14T17:00:00Z/);
+});
+
+test('a frames tile and export ask for the open step', () => {
+  register({ GX: frames() });
+  const [hour] = frameCandidates('GX', '2026-12-14T18:25:00Z');
+  assert.match(
+    gibsTemplate('GX', timeOf(hour, 20)),
+    /\/TEST_GEO_LAYER\/default\/2026-12-14T17:20:00Z\//,
+  );
+  assert.match(
+    wvsSnapshotUrl({
+      product: 'GX',
+      day: timeOf(hour, 20),
+      box: { west: 9.5, south: 39.5, east: 10.5, north: 40.5 },
+      width: 64,
+      height: 64,
+    }),
+    /TIME=2026-12-14T17:20:00Z/,
+  );
+  assert.equal(exportName(hour), 'recent-imagery-GX-2026-12-14T1700.png');
+  assert.equal(
+    exportName({ ...hour, minute: 20 }),
+    'recent-imagery-GX-2026-12-14T1720.png',
+  );
+  assert.equal(
+    exportName({ key: 'S30:2026-09-18', product: 'S30', day: '2026-09-18' }),
+    'recent-imagery-S30-2026-09-18.png',
   );
 });

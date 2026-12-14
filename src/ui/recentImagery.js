@@ -24,6 +24,8 @@ import {
   productKeys,
   siteCloudPct,
   wvsSnapshotUrl,
+  exportName,
+  timeOf,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
 import { channelImage } from '../layers/recentImagery/channels.js';
@@ -1118,7 +1120,7 @@ export function createRecentImageryPanel({
     const response = await fetchImpl(
       wvsSnapshotUrl({
         product: candidate.product,
-        day: candidate.day,
+        day: timeOf(candidate, candidate.minute),
         box: snapshot.box,
         width,
         height,
@@ -1142,7 +1144,7 @@ export function createRecentImageryPanel({
       // A Sentinel-2 day is drawn by the layer's COG worker; the others come
       // from Worldview.
       let blob;
-      const fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      const fileName = exportName(candidate);
       if (PRODUCTS[candidate.product]?.cog) {
         const bytes = await layer.exportImage(candidate, {
           signal: abort.signal,
