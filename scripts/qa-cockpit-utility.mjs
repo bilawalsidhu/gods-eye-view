@@ -1614,10 +1614,7 @@ try {
     }
     manager._updateHudButtonState();
     await new Promise((resolve) => setTimeout(resolve, 360));
-    document.body.classList.add('cockpit-mode');
-    manager.cockpitView.active = true;
-    hud.hidden = false;
-    signal.hidden = false;
+    if (!manager.cockpitView.active) throw new Error('Tracked Cockpit session ended');
     // Cockpit owns --cockpit-utility-top and republishes it every layout tick,
     // so the corridor is driven through its real input: how far up the briefing
     // card reaches. A short card leaves the strip a roomy corridor.
@@ -1792,10 +1789,7 @@ try {
         railHit: Boolean(hit && radioRail.contains(hit)),
       };
     };
-    document.body.classList.add('cockpit-mode');
-    manager.cockpitView.active = true;
-    hud.hidden = false;
-    signal.hidden = false;
+    if (!manager.cockpitView.active) throw new Error('Tracked Cockpit session ended');
     manager._setCockpitDisclosure('radio', false);
     manager._setCockpitDisclosure('display', true);
     await new Promise(requestAnimationFrame);
@@ -2128,10 +2122,7 @@ try {
     const radio = document.getElementById('cockpit-radio-toggle-btn');
     const displayControl = display.closest('.cockpit-utility-control');
     const radioControl = radio.closest('.cockpit-utility-control');
-    document.body.classList.add('cockpit-mode');
-    manager.cockpitView.active = true;
-    hud.hidden = false;
-    signal.hidden = false;
+    if (!manager.cockpitView.active) throw new Error('Tracked Cockpit session ended');
     manager._setCockpitDisclosure('display', false);
     manager._setCockpitDisclosure('radio', false);
     await new Promise(requestAnimationFrame);
@@ -2186,18 +2177,19 @@ try {
     JSON.stringify(narrowViewActions),
   );
 
-  // A fresh profile has not seen the Stories announcement: Cockpit keeps
-  // it unread and off the phone row until it closes.
+  // Opening attribution dismisses an already-seen announcement for the
+  // visit. An unseen announcement waits behind Cockpit instead.
   const storiesPopupDisplay = () => {
     const popup = document.getElementById('hPop');
     return popup ? getComputedStyle(popup).display : null;
   };
   const storiesPopupInCockpit = await page.evaluate(storiesPopupDisplay);
   check('the unread Stories announcement waits while Cockpit is open',
-    storiesPopupInCockpit === 'none', String(storiesPopupInCockpit));
+    storiesPopupInCockpit === null || storiesPopupInCockpit === 'none', String(storiesPopupInCockpit));
 
   for (const height of [844, 664]) {
     await page.setViewport({ width: 390, height, deviceScaleFactor: 1 });
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     const geometry = await page.evaluate(async () => {
       window.__godsEyeView.styleManager._setCockpitDisclosure('display', true);
       await new Promise(requestAnimationFrame);
@@ -2427,8 +2419,11 @@ try {
     JSON.stringify(resetState),
   );
   const storiesPopupAfterReset = await page.evaluate(storiesPopupDisplay);
-  check('the Stories announcement returns once Cockpit closes',
-    storiesPopupAfterReset !== null && storiesPopupAfterReset !== 'none', String(storiesPopupAfterReset));
+  check('Reset restores Stories and preserves attribution dismissal for this visit',
+    await page.evaluate(() => document.getElementById('hStories')?.checkVisibility() &&
+      localStorage.getItem('gevStoriesPopSeen') !== '1') &&
+      (storiesPopupInCockpit === null ? storiesPopupAfterReset === null : storiesPopupAfterReset !== null && storiesPopupAfterReset !== 'none'),
+    String(storiesPopupAfterReset));
   check('runtime console remains clean', consoleErrors.length === 0 && localHttpErrors.length === 0,
     [...localHttpErrors, ...consoleErrors].slice(0, 6).join(' | '));
 } finally {

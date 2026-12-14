@@ -184,13 +184,20 @@ function installPageHelpers() {
       return Boolean(line && !line.hidden);
     },
     imageryCount() {
-      return (
-        document
-          .querySelector(
-            '.view-context__imagery .ri-strip .context-list-card__head strong',
-          )
-          ?.textContent?.trim() || null
+      const row = document.querySelector(
+        '.view-context__imagery .ri-days-head > .ri-label',
       );
+      const filtered = document.querySelector(
+        '.view-context__imagery .ri-days-hidden .ri-label__part',
+      );
+      return {
+        label: row?.checkVisibility()
+          ? row.firstChild.textContent.trim()
+          : null,
+        filtered: filtered?.checkVisibility()
+          ? filtered.textContent.trim()
+          : null,
+      };
     },
     /** What scrolls the readout: its list body or the nearest scrolling ancestor. */
     scroller() {
@@ -385,7 +392,9 @@ const ownedIs = (count) =>
 // ── layout-shift measurement ────────────────────────────────────────────────
 const CONTROLS = {
   notice: '#ri-notice',
-  'strip-heading': `${PANEL} .ri-strip .context-list-card__head`,
+  'strip-heading': `${PANEL} .ri-days-head`,
+  show: '#ri-show',
+  fold: '#ri-details-fold',
   hint: '#ri-hint',
   'mode-image': `${PANEL} .ri-mode-btn[data-mode="image"]`,
   'mode-basemap': `${PANEL} .ri-mode-btn[data-mode="basemap"]`,
@@ -441,7 +450,7 @@ const measure = () =>
     const origin = (el) => {
       if (!el?.checkVisibility()) return panelRect?.top;
       const at = el.closest(
-        '#ri-selection, #ri-hint, #ri-controls, #ri-details',
+        '#ri-show, #ri-selection, #ri-hint, #ri-controls, #ri-details-fold, #ri-details',
       )
         ? listBottom
         : el.closest('#ri-actions, #ri-notice')
@@ -482,7 +491,7 @@ const measure = () =>
       const top = origin(el);
       // A hidden control has no place to keep: its box is 0×0 at an offset
       // that follows the panel's scroll in Context.
-      if (el && !el.checkVisibility()) {
+      if ((!el && name === 'show') || (el && !el.checkVisibility())) {
         out.rects[name] = [0, 0, 0, 0];
         continue;
       }
@@ -510,7 +519,7 @@ const modeBaselines = new Map();
 async function checkLayout(label) {
   await wait(150);
   const now = await measure();
-  const key = now.noticeShown ? 'notice shown' : 'notice hidden';
+  const key = `notice ${now.noticeShown} · show ${now.rects.show[3]}`;
   const modeKey = `${key} · swap ${now.swapShown ? 'shown' : 'hidden'} · B ${now.exportBShown ? 'shown' : 'hidden'}`;
   const { swap, 'export-a': exportA, 'row-a': rowA } = now.rects;
   check(
@@ -666,9 +675,13 @@ try {
       timeout: STEP_TIMEOUT,
     });
     await page.evaluate(() => {
-      const more = document.querySelector('.view-context__imagery-more');
+      const more = document.querySelector('.run-imagery #ri-details-fold');
       if (more?.getAttribute('aria-expanded') !== 'true') more?.click();
     });
+    await page.waitForSelector(
+      '.run-imagery #ri-details-fold[aria-expanded="true"]',
+      { visible: true, timeout: STEP_TIMEOUT },
+    );
   };
   const beforeColour = await probe();
   const viewKm = await viewWidthKm();
@@ -706,9 +719,10 @@ try {
     'listCard',
   );
   check(
-    'the body is the stack: actions, notice, days list, hint, selection, controls, details',
-    blocks ===
-      'ri-actions,ri-notice,recent-imagery,ri-hint,ri-selection,ri-controls,ri-details',
+    'the run puts optional Show after days and the Details fold before hint and details',
+    /^ri-actions,ri-notice,recent-imagery,(?:ri-show,)?ri-selection,ri-controls,ri-details-fold,ri-hint,ri-details$/.test(
+      blocks,
+    ),
     blocks,
   );
   // Sources answer one after another (NASA, then Earth Search): read the
@@ -795,10 +809,17 @@ try {
     );
   }
   const countText = await page.evaluate(() => window.__riQa.imageryCount());
+  const hiddenDays = await page.evaluate(
+    () => window.__riQa.snap().cloudHiddenDays || 0,
+  );
   check(
-    'the Imagery list shows the day count',
-    countText === String(current.candidates.length),
-    countText,
+    'the visible heading counts calendar days separately from pictures and filtered days',
+    hiddenDays
+      ? countText.label === 'Days' &&
+          countText.filtered ===
+            `${calendarDays} of ${calendarDays + hiddenDays} shown`
+      : countText.label === `Days · ${calendarDays}` && !countText.filtered,
+    JSON.stringify(countText),
   );
   // START HERE waits for the cloud over the box and may move once measured:
   // read it after it has held the same day for 3 s.
@@ -1072,11 +1093,22 @@ try {
       JSON.stringify(current.gibsSplits) === '[-1]',
     hostsDetail(current),
   );
+  // A run frames the box in the space left by the two rails. The divider
+  // follows that centre (rounded to a percent), including asymmetric rails.
+  const framedSplit = await page.evaluate(async () => {
+    const { mapViewInsets } = await import('/src/ui/mapViewInsets.js');
+    const rect = window.__godsEyeView.viewer.canvas.getBoundingClientRect();
+    const { left, right } = mapViewInsets(rect);
+    const free = rect.width - left - right;
+    return free < rect.width / 4
+      ? 0.5
+      : Math.round((100 * (left + free / 2)) / rect.width) / 100;
+  });
   check(
-    'the divider starts centred',
-    Math.abs(current.splitPosition - 0.5) < 0.01 &&
-      Math.abs(current.splitLeft - current.canvasWidth / 2) <= 2,
-    `splitPosition=${current.splitPosition} left=${current.splitLeft} canvas=${current.canvasWidth}`,
+    'the divider starts centred over the framed box',
+    Math.abs(current.splitPosition - framedSplit) < 0.001 &&
+      Math.abs(current.splitLeft - current.canvasWidth * framedSplit) <= 2,
+    `splitPosition=${current.splitPosition} expected=${framedSplit} left=${current.splitLeft} canvas=${current.canvasWidth}`,
   );
   check(
     'row B reads the basemap, lit',
@@ -1171,7 +1203,7 @@ try {
   );
   check(
     'the divider recentres for the new comparison',
-    Math.abs(current.splitPosition - 0.5) < 0.01,
+    Math.abs(current.splitPosition - framedSplit) < 0.001,
     String(current.splitPosition),
   );
   check(
@@ -1225,6 +1257,27 @@ try {
     restored && JSON.stringify(current.splitLabels) === '["A","B"]',
     JSON.stringify(current.splitLabels),
   );
+  check(
+    'both pinned slots have named unpin buttons with independent targets',
+    await page.evaluate(() =>
+      ['a', 'b'].every((slot) => {
+        const row = document.getElementById(`ri-slot-${slot}`);
+        const button = row.querySelector(`#ri-unpin-${slot}`);
+        button.scrollIntoView({ block: 'center' });
+        const rect = button.getBoundingClientRect();
+        return (
+          row.dataset.state === 'pinned' &&
+          !button.disabled &&
+          button.getAttribute('aria-label') === `Unpin ${slot.toUpperCase()}` &&
+          [rect.top + 1, rect.bottom - 1].every((y) =>
+            button.contains(
+              document.elementFromPoint(rect.left + rect.width / 2, y),
+            ),
+          )
+        );
+      }),
+    ),
+  );
   check('B unpins from its button', await click('#ri-unpin-b'));
   const singleA = await until(
     () =>
@@ -1252,6 +1305,18 @@ try {
     'A alone stays on Esri',
     current.activeStack === 'esri-imagery',
     current.activeStack,
+  );
+  check(
+    'B reserves its disabled unpin after clearing',
+    await page.evaluate(() => {
+      const button = document.getElementById('ri-unpin-b');
+      return (
+        button.disabled &&
+        button.getAttribute('aria-hidden') === 'true' &&
+        button.classList.contains('is-reserved') &&
+        document.getElementById('ri-slot-b').dataset.state === 'empty'
+      );
+    }),
   );
   await checkLayout('B unpinned');
   check('A unpins from its button', await click('#ri-unpin-a'));
@@ -1443,14 +1508,9 @@ try {
     fitted,
     `boxError=${current.boxError} notice=${current.noticeText}`,
   );
-  await checkLayout('fitted');
-
-  // ── map-switch rebind ───────────────────────────────────────────────────
+  // Keep the new run live. Replacing its box with a pin detaches its
+  // readout and leaves no run for the subsequent scroll and Remove checks.
   await tilesSettled();
-  await page.evaluate(
-    (view) => window.__riQa.layer().boxFromPinAt(view.lon, view.lat),
-    AUSTIN,
-  );
   const redraped = await until(() => {
     const snap = window.__riQa.snap();
     return (
@@ -1459,7 +1519,8 @@ try {
       window.__riQa.owned() === 1
     );
   });
-  check('a 10 km box previews the START HERE day again', redraped);
+  check('the fitted run previews the START HERE day again', redraped);
+  await checkLayout('fitted');
   const stacks = await page.evaluate(() =>
     window.__godsEyeView.mapStackController
       .getStacks()
@@ -1583,6 +1644,7 @@ try {
   }
 
   // ── scroll preservation (700 px viewport, body scrollable) ───────────────
+  await openMore();
   await page.evaluate(() => {
     const header = document.querySelector('#ri-details .rail-card-header');
     if (header?.getAttribute('aria-expanded') !== 'true') header?.click();
