@@ -5404,5 +5404,11 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · nuovo tentativo tra {seconds}s",
   "feed {name} updated {age}": "feed {name} aggiornato {age}",
-  "No report for {time}": "Nessun rapporto da {time}"
+  "No report for {time}": "Nessun rapporto da {time}",
+  "Hours": "Ore",
+  "Hours · {n}": "Ore · {n}",
+  "newest hour": "ora più recente",
+  "Newest hour with a picture for this box": "Ora più recente con un’immagine per questo riquadro",
+  "No hours to show for this box": "Nessuna ora da mostrare per questo riquadro",
+  "Searching the last {n} hours": "Ricerca nelle ultime {n} ore"
 }

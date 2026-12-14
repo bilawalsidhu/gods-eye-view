@@ -72,6 +72,8 @@ const START_HERE_TITLES = {
   partial: msg('Newest day with imagery for this box · partial coverage'),
   overview: msg('Newest daily overview for this box'),
 };
+/** An hour of a frames kind (weather satellites). */
+const START_HERE_HOUR = msg('Newest hour with a picture for this box');
 /** A 10 m clear day measured at the site: its cloud is the box's own. */
 const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
 
@@ -81,6 +83,8 @@ const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
  * @returns {string}
  */
 export function startHereTitle(recommended) {
+  if (parseCandidateKey(recommended.key)?.hour !== undefined)
+    return t(START_HERE_HOUR);
   return t(
     recommended.reason === 'clear' && recommended.site
       ? START_HERE_CLEAR_HERE
@@ -94,6 +98,7 @@ const START_HERE_REASONS = {
   partial: msg('newest day (partial coverage)'),
   overview: msg('newest overview'),
 };
+const START_HERE_HOUR_REASON = msg('newest hour');
 const START_HERE_PREFERRED_TITLE = msg(
   '10 m day preferred over a newer 30 m day for this box',
 );
@@ -255,6 +260,16 @@ export function passTimes(candidate) {
   return [...times].join(' · ');
 }
 
+/** The hours a frames kind lists (its products' longest window), or 0. */
+function hoursOfKind(snapshot) {
+  return Math.max(
+    0,
+    ...productKeys(snapshot.kind ?? 'optical').map(
+      (key) => PRODUCTS[key]?.frames?.hours ?? 0,
+    ),
+  );
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -266,11 +281,17 @@ function dayCount(snapshot) {
 function hintText(snapshot) {
   if (snapshot.zoomToFit) return t('Zoom in or draw a smaller box');
   if (!snapshot.box) return t('Pick an area: Edit ▸ Runs on');
-  if (snapshot.searching) return t('Searching the last 30 days');
+  const hours = hoursOfKind(snapshot);
+  if (snapshot.searching)
+    return hours
+      ? t('Searching the last {n} hours', { n: formatNumber(hours) })
+      : t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error
       ? t('Unavailable')
-      : t('No days to show for this box');
+      : hours
+        ? t('No hours to show for this box')
+        : t('No days to show for this box');
   const { mode, pins, shown } = snapshot;
   if (shown.swipe !== 'none') return t('Drag the divider · SWAP trades sides');
   if (mode === 'ab') {
@@ -509,7 +530,15 @@ export function createRecentImageryPanel({
 
   // ---- days -------------------------------------------------------------
   function cardView(candidate, index, preferred) {
-    const day = displayDay(candidate.day);
+    // An hour of frames is named by its hour; its date goes where a pass
+    // time would.
+    const hourly = Number.isInteger(candidate.hour);
+    const hourText = hourly
+      ? `${String(candidate.hour).padStart(2, '0')}:00Z`
+      : '';
+    const day = hourly
+      ? `${displayDay(candidate.day)} ${hourText}`
+      : displayDay(candidate.day);
     const ab = snapshot.mode === 'ab';
     const focused = index === snapshot.focusIndex;
     const status = candidate.thumbnail?.status || 'unknown';
@@ -521,8 +550,9 @@ export function createRecentImageryPanel({
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
     // No cloud figure: the card names when the passes were instead.
-    const passes =
-      PRODUCTS[candidate.product]?.cloud === false
+    const passes = hourly
+      ? displayDay(candidate.day)
+      : PRODUCTS[candidate.product]?.cloud === false
         ? empty
           ? null
           : passTimes(candidate) || '?'
@@ -571,7 +601,7 @@ export function createRecentImageryPanel({
           ? t(START_HERE_PREFERRED_TITLE)
           : startHereTitle(snapshot.recommended)
         : '',
-      date: day,
+      date: hourly ? hourText : day,
       sensor: sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
       cloud: passes === undefined ? cloudText(candidate) : '',
@@ -612,8 +642,12 @@ export function createRecentImageryPanel({
       cards: candidates.map((candidate, index) =>
         cardView(candidate, index, preferred),
       ),
-      // Calendar days: two products on one day are one day.
-      days: new Set(candidates.map((candidate) => candidate.day)).size,
+      // Calendar days: two products on one day are one day. A frames kind
+      // counts its hours.
+      days: hoursOfKind(snapshot)
+        ? candidates.length
+        : new Set(candidates.map((candidate) => candidate.day)).size,
+      hours: hoursOfKind(snapshot) > 0,
       // Days Max cloud hides whole; the heading counts them beside the shown.
       cloudHiddenDays: snapshot.cloudHiddenDays ?? 0,
       maxCloud: snapshot.maxCloud ?? null,
@@ -842,7 +876,9 @@ export function createRecentImageryPanel({
     const note = clearDayNote(snapshot);
     const reason = tenMetrePreferred(snapshot)
       ? START_HERE_PREFERRED_REASON
-      : START_HERE_REASONS[snapshot.recommended?.reason];
+      : parseCandidateKey(snapshot.recommended?.key)?.hour !== undefined
+        ? START_HERE_HOUR_REASON
+        : START_HERE_REASONS[snapshot.recommended?.reason];
     if (note || reason)
       lines.push({
         id: 'start',

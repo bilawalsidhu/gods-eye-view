@@ -5803,5 +5803,11 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · إعادة المحاولة خلال {seconds} ث",
   "feed {name} updated {age}": "المصدر {name} حُدّث {age}",
-  "No report for {time}": "لا تقرير منذ {time}"
+  "No report for {time}": "لا تقرير منذ {time}",
+  "Hours": "الساعات",
+  "Hours · {n}": "الساعات · {n}",
+  "newest hour": "أحدث ساعة",
+  "Newest hour with a picture for this box": "أحدث ساعة فيها صورة لهذه المنطقة",
+  "No hours to show for this box": "لا ساعات لعرضها لهذه المنطقة",
+  "Searching the last {n} hours": "جارٍ البحث في آخر {n} ساعات"
 }

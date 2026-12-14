@@ -5404,5 +5404,11 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · מנסה שוב בעוד {seconds} שנ׳",
   "feed {name} updated {age}": "הפיד {name} עודכן {age}",
-  "No report for {time}": "אין דיווח כבר {time}"
+  "No report for {time}": "אין דיווח כבר {time}",
+  "Hours": "שעות",
+  "Hours · {n}": "שעות · {n}",
+  "newest hour": "השעה האחרונה",
+  "Newest hour with a picture for this box": "השעה האחרונה עם תמונה לתיבה זו",
+  "No hours to show for this box": "אין שעות להצגה לתיבה זו",
+  "Searching the last {n} hours": "מחפש ב-{n} השעות האחרונות"
 }

@@ -84,8 +84,12 @@ const cloudHidden = computed(() => {
 });
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready' && !cloudHidden.value
-    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
-    : t('Days'),
+    ? props.view.strip.hours
+      ? t('Hours · {n}', { n: formatNumber(props.view.strip.days) })
+      : t('Days · {n}', { n: formatNumber(props.view.strip.days) })
+    : props.view.strip.hours
+      ? t('Hours')
+      : t('Days'),
 );
 // The page of days, after the count: '1–6' when every picture is its own
 // day, '1–6 of 15' when two satellites share a day and the totals differ.

@@ -5537,5 +5537,11 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · повтор через {seconds} с",
   "feed {name} updated {age}": "потік {name} оновлено {age}",
-  "No report for {time}": "Немає повідомлень {time}"
+  "No report for {time}": "Немає повідомлень {time}",
+  "Hours": "Години",
+  "Hours · {n}": "Години · {n}",
+  "newest hour": "остання година",
+  "Newest hour with a picture for this box": "Остання година зі знімком для цієї області",
+  "No hours to show for this box": "Немає годин для цієї області",
+  "Searching the last {n} hours": "Пошук за останні {n} год"
 }

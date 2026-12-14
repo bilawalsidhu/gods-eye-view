@@ -5537,5 +5537,11 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · повтор через {seconds} с",
   "feed {name} updated {age}": "поток {name} обновлён {age}",
-  "No report for {time}": "Нет сообщений {time}"
+  "No report for {time}": "Нет сообщений {time}",
+  "Hours": "Часы",
+  "Hours · {n}": "Часы · {n}",
+  "newest hour": "последний час",
+  "Newest hour with a picture for this box": "Последний час со снимком для этой области",
+  "No hours to show for this box": "Нет часов для этой области",
+  "Searching the last {n} hours": "Поиск за последние {n} ч"
 }
