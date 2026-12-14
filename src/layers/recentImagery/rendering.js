@@ -26,7 +26,7 @@ import {
   tenMetreAllowed,
 } from './model.js';
 import { channelTransform } from './channels.js';
-import { canShow } from './displays.js';
+import { displayForDay } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -233,11 +233,12 @@ export function createRecentImageryRenderer({
 
   /**
    * A layer for one part of `box`; a COG day uses the whole box's cutoff.
-   * `display` is the SHOW preset; a day it cannot make draws its own tile.
+   * `display` is the SHOW preset; a day it cannot make draws the first one it
+   * can (displayForDay), else its own tile.
    */
   function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
-    const recipe = canShow(display, candidate.product) ? display.recipe : null;
+    const recipe = displayForDay(display, candidate.product)?.recipe ?? null;
     const rectangle = {
       west: part.west,
       south: part.south,
@@ -277,7 +278,7 @@ export function createRecentImageryRenderer({
 
   /** The preset a slot draws with: its id, or '' for the day's own tile. */
   const drawnWith = (candidate, display) =>
-    canShow(display, candidate.product) ? display.id : '';
+    displayForDay(display, candidate.product)?.id ?? '';
 
   function removeOwned(slotId) {
     const record = owned[slotId];
@@ -474,7 +475,7 @@ export function createRecentImageryRenderer({
       if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
         return Promise.resolve(null);
       const bands = bandsRequest(
-        canShow(display, candidate.product) ? display.recipe : null,
+        displayForDay(display, candidate.product)?.recipe ?? null,
       );
       return cog.exportImage(
         {
