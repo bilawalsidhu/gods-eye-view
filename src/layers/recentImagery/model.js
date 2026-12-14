@@ -1383,8 +1383,9 @@ export function gibsTemplate(product, day, layer) {
 
 /**
  * Worldview Snapshots URL for a thumbnail or export. EPSG:4326 BBOX order is
- * lat,lon: `south,west,north,east`.
- * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string }} request
+ * lat,lon: `south,west,north,east`. `layer` asks for another GIBS layer of
+ * the day (a `layer` display recipe's), else the product's own.
+ * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string, layer?: string }} request
  * @returns {string}
  */
 export function wvsSnapshotUrl({
@@ -1394,6 +1395,7 @@ export function wvsSnapshotUrl({
   width,
   height,
   format = 'image/png',
+  layer,
 }) {
   const spec = PRODUCTS[product];
   const normalized = normalizeBox(box);
@@ -1412,7 +1414,7 @@ export function wvsSnapshotUrl({
     .map((value) => String(Number(value.toFixed(6))))
     .join(',');
   return (
-    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${spec.gibsLayer}` +
+    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${layer || spec.gibsLayer}` +
     `&CRS=EPSG:4326&TIME=${day}&BBOX=${bbox}` +
     `&WIDTH=${Math.round(width)}&HEIGHT=${Math.round(height)}&FORMAT=${format}`
   );
