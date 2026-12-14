@@ -545,6 +545,11 @@ html:not([lang='en']) .data-toggle-btn {
   letter-spacing: 0.8px;
 }
 
+/* An age ("23H AGO") is one token: it never breaks onto a second line. */
+.data-toggle-btn.feed-stale {
+  white-space: nowrap;
+}
+
 /* Status chips up to eight characters share one width; a longer word grows
    its own chip rather than widening every chip and squeezing every name. */
 html:not([lang='en'])
@@ -571,7 +576,8 @@ html:not([lang='en'])
   box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
 }
 
-.data-toggle-btn.active.feed-stale,
+/* Data that stopped updating shows its age ("3M AGO") in the chip's usual
+   colour: an age is not a fault. */
 .data-toggle-btn.active.feed-partial,
 .data-toggle-btn.active.feed-fallback {
   color: #ffd27a;

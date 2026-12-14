@@ -715,6 +715,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
     micro: entry.micro != null ? String(entry.micro) : '',
     meta: entry.meta != null ? String(entry.meta) : '',
     status: entry.status != null ? String(entry.status) : '',
+    statusSizer: entry.statusSizer != null ? String(entry.statusSizer) : '',
     emphasis:
       entry.emphasis === true
         ? true

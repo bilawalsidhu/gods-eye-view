@@ -182,10 +182,28 @@ test('an enabled stale layer carries age, source, and a mechanical note', () => 
   assert.equal(snap.ageLabel, '4m ago');
   const envelope = feedProvenanceEnvelope([snap], { now: NOW });
   assert.equal(envelope.overall, 'stale');
-  assert.match(envelope.note, /Live Flights is STALE/);
-  assert.match(envelope.note, /OpenSky Network/);
-  assert.match(envelope.note, /4m ago/);
+  assert.match(
+    envelope.note,
+    /Live Flights is cached, last updated 4m ago \(OpenSky Network\)/,
+  );
+  assert.doesNotMatch(envelope.note, /STALE/);
   assert.match(envelope.note, /do not describe this as live/i);
+});
+
+test('a cached layer of unknown age says so, never just now', () => {
+  const snap = layerSnapshot(
+    {
+      id: 'satellites',
+      name: 'Satellites',
+      enabled: true,
+      stats: { stale: true, count: 900, lastUpdate: NOW, dataAt: null },
+    },
+    { now: NOW },
+  );
+  assert.equal(snap.ageSec, null);
+  const { note } = feedProvenanceEnvelope([snap], { now: NOW });
+  assert.match(note, /Satellites is cached \(age unknown\)/);
+  assert.doesNotMatch(note, /just now|STALE/);
 });
 
 test('degraded and unavailable envelopes outrank leftover nominal neighbours', () => {

@@ -1,6 +1,7 @@
 import { localReceiverFeedName } from '../layers/localAdsb/feedNames.js';
 import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { formatQuantity } from './unitLabels.js';
+import { dataAgeText } from './dataAge.js';
 
 /**
  * Pure presentation of the Local SDR card in the Radio panel. Receives the
@@ -40,14 +41,17 @@ function audioStateLabel(audioState) {
 
 // Decoder feed statuses from the server route, as shown on the card. They
 // carry their own context: the word agrees with "feed" (es "fuente no válida"),
-// unlike the shared "invalid" / "stale" elsewhere.
-function feedStatusLabel(status) {
-  const key = String(status || 'unreachable');
+// unlike the shared "invalid" elsewhere. A feed that stopped updating says
+// how old its last document is ("updated 4 min ago").
+function feedStatusLabel(feed) {
+  const key = String(feed?.status || 'unreachable');
   switch (key) {
     case 'live':
       return t('live', { context: 'feed status' });
     case 'stale':
-      return t('stale', { context: 'feed status' });
+      return Number.isFinite(feed?.ageMs)
+        ? t('updated {age}', { age: dataAgeText(Math.max(0, feed.ageMs)) })
+        : t('not updating', { context: 'feed status' });
     case 'unreachable':
       return t('unreachable', { context: 'feed status' });
     case 'invalid':
@@ -228,7 +232,7 @@ export function localSdrFeedLine(feedState) {
   const names = feeds.map((feed) => {
     const name = localReceiverFeedName(feed, feeds);
     return feedState.polling || feed?.status === 'invalid'
-      ? `${name} ${feedStatusLabel(feed?.status)}`
+      ? `${name} ${feedStatusLabel(feed)}`
       : name;
   });
   const suffix = feedState.polling ? '' : t(' · read while Local ADS-B is on');

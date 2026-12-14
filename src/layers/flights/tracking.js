@@ -16,6 +16,21 @@ import {
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
+import {
+  cachedCue,
+  lostSignalCue,
+  reportAgeCue,
+  unconfirmedCue,
+} from './trackedCues.js';
+
+/** A tracked plane reporting as it should: no cue. */
+const NO_CUE = Object.freeze({
+  text: '',
+  dimmed: false,
+  chip: '',
+  line: '',
+  widest: '',
+});
 import { nextCockpitNearContacts } from '../../data/cockpitAirLod.js';
 import {
   courseScreenRotation,
@@ -945,13 +960,18 @@ export function createTracking({
    * - SIGNAL LOST · <time since its last report>, dimmed: its coast has ended
    *   (or it holds at its last report after a missed update) and no newer
    *   report has come.
-   * - STALE, dimmed: it has missed an update and still coasts, or the whole
-   *   feed is backing off.
+   * - Its last report's age ("3M AGO"), dimmed: it has missed an update and
+   *   still coasts, or the whole feed is backing off.
    * - POSITION UNCONFIRMED, dimmed: its position is in doubt (a jump held
    *   back, whose repeated fix time is no missed update, or a quadrant flag;
-   *   a flagged fix the feed keeps re-sending reads STALE).
+   *   a flagged fix the feed keeps re-sending reads its age).
+   * `chip` is what the card's status chip shows (`widest`, the widest an age
+   * chip can grow in its unit, sizes the card so it keeps one width), and
+   * `line` the card's own line under the header, never cut by it: how long
+   * a lost signal has had no report, or POSITION UNCONFIRMED, which has no
+   * chip.
    * @param {string} icao24
-   * @returns {{text: string, dimmed: boolean}}
+   * @returns {{text: string, dimmed: boolean, chip: string, line: string, widest: string}}
    */
 
   function _trackedStaleCue(icao24) {
@@ -991,16 +1011,19 @@ export function createTracking({
         0,
         Math.floor((flightState.now() - lost.reportEpochMs) / 1000),
       );
-      const time =
-        sec < 60
-          ? `${formatNumber(sec, { useGrouping: false })} ${unitLabel('s')}`
-          : `${formatNumber(Math.floor(sec / 60), { useGrouping: false })} ${unitLabel('min')}`;
-      return { text: t('SIGNAL LOST · {time}', { time }), dimmed: true };
+      return lostSignalCue(sec);
     }
-    // A missed update or a stalled feed: no newer position is coming in.
-    if (missed || backoff) return { text: t('STALE'), dimmed: true };
-    if (unconfirmed) return { text: t('POSITION UNCONFIRMED'), dimmed: true };
-    return { text: '', dimmed: false };
+    // A missed update or a stalled feed: no newer position is coming in, so
+    // the card says how old the last report (else the last contact) is;
+    // CACHED when neither is known.
+    if (missed || backoff) {
+      const reportMs = parts.motion._lastReportEpochMs(icao24);
+      return Number.isFinite(reportMs)
+        ? reportAgeCue(Math.max(0, flightState.now() - reportMs))
+        : cachedCue();
+    }
+    if (unconfirmed) return unconfirmedCue();
+    return NO_CUE;
   }
 
   /** The tracked billboard's colour: the contact's own fleet colour (tracking
@@ -1021,8 +1044,9 @@ export function createTracking({
   }
 
   /**
-   * Re-word the tracked label when its stale cue changes (STALE, SIGNAL LOST,
-   * each new second or minute of it). Run from the layer's per-frame pass.
+   * Re-word the tracked label when its stale cue changes (its age, SIGNAL
+   * LOST, each new second or minute of either). Run from the layer's
+   * per-frame pass.
    */
 
   function _staleCueTick() {
@@ -1037,12 +1061,12 @@ export function createTracking({
   /** Multi-line tracked presentation text: "CS · FL · kts" + "Airline · Type" +
    *  "ORIG → DEST". The route line is gated by
    *  routePlausible so a wrong-leg adsbdb route is hidden, not displayed.
-   *  The first line carries the stale cue (`_trackedStaleCue`): STALE while
-   *  the plane coasts on dead reckoning after a missed update, SIGNAL LOST
-   *  once the coast has ended, so last-known velocity/altitude are never
-   *  presented as live. */
+   *  The first line carries the stale cue (`_trackedStaleCue`), or `cue`
+   *  in its place: its last report's age while the plane coasts on dead
+   *  reckoning after a missed update, SIGNAL LOST once the coast has ended,
+   *  so last-known velocity/altitude are never presented as live. */
 
-  function _trackedLabelText(icao24) {
+  function _trackedLabelText(icao24, cue = _trackedStaleCue(icao24).text) {
     const info = flightState.records.data.get(icao24);
     if (!info) return icao24;
     // A whitespace-only callsign ("   ") is truthy, so `(info.callsign || icao24)`
@@ -1066,8 +1090,7 @@ export function createTracking({
     const spd = info.velocity
       ? quantity(Math.round(info.velocity * 1.944), 'kts')
       : '';
-    const stale = _trackedStaleCue(icao24).text;
-    const lines = [[cs, fl, spd, stale].filter(Boolean).join(' · ')];
+    const lines = [[cs, fl, spd, cue].filter(Boolean).join(' · ')];
     // Converted contacts report their class as TR-3B and nothing else — the
     // operator/type identity is exactly what the Easter egg is replacing.
     const ident = isTr3b(icao24)
@@ -1091,17 +1114,25 @@ export function createTracking({
       squawk === '7600' ||
       squawk === '7700';
     const stale = _trackedStaleCue(icao24);
+    // The header holds what may be cut (callsign, altitude, speed); the cue
+    // never is: its chip (an emergency's takes the chip) and its own line
+    // under the header, where an emergency also keeps the whole cue.
+    const chip = emergency ? '' : stale.chip;
+    const line = emergency ? stale.text : stale.line;
+    const lines = _trackedLabelText(icao24, '').split('\n');
+    if (line) lines.splice(1, 0, line);
     const model = trackedLabelModelFromText(
-      _trackedLabelText(icao24),
+      lines.join('\n'),
       emergency ? '#FF4444' : '#39d0ff',
     );
     if (emergency) {
       // i18n-ignore: canonical native-card status token
       model.status = 'EMERGENCY';
       model.emphasis = true;
-    } else if (stale.dimmed) {
-      // i18n-ignore: canonical native-card status token
-      model.status = 'STALE';
+    } else if (chip) {
+      model.status = chip;
+      // The card keeps one width while an age chip's count runs.
+      if (stale.widest) model.statusSizer = stale.widest;
     }
     return model;
   }

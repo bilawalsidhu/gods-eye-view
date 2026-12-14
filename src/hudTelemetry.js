@@ -14,7 +14,8 @@
  *   2. Kinetic Turret (moving/panning):  `▸ <CH> · SLEW <N>°/S · AZM <000°> · RNG <DIST>`
  *   3. Multi-INT Fusion Bus (settled):   `▸ FUSION: ADS-B · AIS · SGP4 · Δ 01S`
  *      or 0 layers:                      `▸ BUS: 3D-TILES EO · PASSIVE COLLECT`
- *      or degraded/syncing:              `▸ FUSION: ADS-B · AIS +2 · AIS STALE`
+ *      or degraded/syncing:              `▸ FUSION: ADS-B · AIS +2 · AIS DEGRADED`
+ *      or not updating (its data's age): `▸ FUSION: ADS-B · AIS +2 · AIS 3M AGO`
  */
 import { toDegrees } from './geo/index.js';
 import {
@@ -24,6 +25,7 @@ import {
   provenanceTag,
 } from './data/layerSnapshot.js';
 import { hypot3 } from './geo/vector.js';
+import { ageUnit } from './time/ageUnit.js';
 
 /** Hard character budget per Top-Left Keyhole HUD line. */
 export const HUD_MAX_LINE_CHARS = 44;
@@ -89,13 +91,25 @@ const STYLE_CHANNEL_CODES = Object.freeze({
 });
 
 const FEED_STATUS_TOKENS = Object.freeze({
-  stale: { full: 'STALE', short: 'STALE' },
   degraded: { full: 'DEGRADED', short: 'DEGR' },
   partial: { full: 'PARTIAL', short: 'PART' },
   fallback: { full: 'FALLBACK', short: 'FALLBK' },
   unavailable: { full: 'OFFLINE', short: 'OFF' },
   loading: { full: 'SYNC', short: 'SYNC' },
 });
+
+/**
+ * A feed that stopped updating, as its data's age: `3M AGO`, short `3M`
+ * (`45S`, `5H`, `2D`); `CACHED` when the age is not known.
+ * @param {number|null|undefined} ageSec
+ * @returns {{full: string, short: string}}
+ */
+export function staleAgeToken(ageSec) {
+  const age = ageUnit(Number.isFinite(ageSec) ? ageSec * 1000 : Number.NaN);
+  if (!age) return { full: 'CACHED', short: 'CACHED' };
+  const short = `${age.count}${age.unit.toUpperCase()}`;
+  return { full: `${short} AGO`, short };
+}
 
 const CLEARANCE_PREFIX = 'CLEARANCE: ';
 const MAX_FUSION_TAGS = 3;
@@ -516,7 +530,9 @@ export function formatHudFusionBusLine(
 
     const worst = flagged[0];
     const worstCode = worst ? layerProtocolCode(worst) : '';
-    const stateSpec = FEED_STATUS_TOKENS[warning.state] || {
+    const stateSpec = (warning.state === 'stale'
+      ? staleAgeToken(worst?.ageSec)
+      : FEED_STATUS_TOKENS[warning.state]) || {
       full: String(warning.state).toUpperCase(),
       short: String(warning.state).toUpperCase().slice(0, 6),
     };
