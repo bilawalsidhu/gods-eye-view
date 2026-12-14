@@ -317,6 +317,7 @@ export function formatResultCardView(resultState) {
     visible: Boolean(display?.title),
     title: spokenLabel(display?.title || '', titleMax()),
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
+    chipTones: (display?.chips || []).map((chip) => chip.tone),
     lines: (display?.lines || [])
       .map((line) =>
         spokenLabel(line, resultState?.wholeLines ? Infinity : MAX_LINE),

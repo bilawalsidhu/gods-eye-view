@@ -233,7 +233,7 @@
   text-transform: uppercase;
 }
 
-.gev-voice-card-chip:is(
+:is(.gev-voice-card-chip, .gev-chat-result-chips > .ui-chip):is(
   [data-tone='stale'],
   [data-tone='degraded'],
   [data-tone='fallback'],
@@ -243,7 +243,10 @@
   border-color: rgb(var(--color-feed-stale-rgb) / 0.45);
 }
 
-.gev-voice-card-chip[data-tone='unavailable'] {
+:is(
+  .gev-voice-card-chip,
+  .gev-chat-result-chips > .ui-chip
+)[data-tone='unavailable'] {
   color: var(--color-feed-unavailable);
   border-color: rgb(var(--color-feed-unavailable-rgb) / 0.45);
 }

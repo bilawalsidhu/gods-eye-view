@@ -5,6 +5,7 @@
    dock's type is in rem, but a collapsed launcher is a fixed 176px, so the
    rail caps it at its 16px-root size: a larger browser font must not cut
    Recent Imagery short. */
+.gev-chat-header > .panel-title,
 :is(#left-panel-stack, #right-context-rail) .panel-header > .panel-title {
   font-family: var(--font-mono);
   font-size: min(var(--dock-label-font-size), 9.28px);

@@ -119,7 +119,7 @@
 }
 .gev-chat-header {
   margin: 0;
-  padding: 0.5rem 0.75rem;
+  padding-inline: 0.75rem;
 }
 .gev-chat-tagline {
   margin: 0;
@@ -427,14 +427,7 @@
 }
 #gev-chat-panel[data-minimized='true'] #gev-chat-restore {
   display: grid;
-  place-items: center;
-  flex: 0 0 2rem;
-  height: 2rem;
-  border: 0;
-  border-radius: 0.5rem;
-  color: var(--accent);
-  background: rgb(var(--color-accent-bright-rgb) / 0.078431372549);
-  cursor: pointer;
+  flex: none;
 }
 #gev-chat-panel[data-minimized='true'] #gev-chat-input {
   height: 2rem;
