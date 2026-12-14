@@ -16,6 +16,36 @@ import DirectionsRunPanel from '../ui/views/panels/DirectionsRunPanel.vue';
 import { placeIsSet } from '../workflows/registry.js';
 import { runFrame } from './workflows.js';
 
+/**
+ * What a run keeps of its route to show it after a reload: the line, the
+ * turns and the totals, as plain data. Null while the layer has no route.
+ * @param {?object} state The layer's snapshot.
+ */
+export function keepRouteView(state) {
+  const route = state?.route;
+  if (!route) return null;
+  return {
+    route: route.geometry.map(([lon, lat]) => [lon, lat]),
+    turns: route.steps.map((step) => ({ ...step })),
+    stepsTruncated: route.stepsTruncated === true,
+    distanceM: route.distanceM,
+    durationS: route.durationS,
+    travel: route.mode ?? state.mode ?? null,
+  };
+}
+
+/** The map overlay of a kept route: its line. */
+export function routeArtifacts(view) {
+  if (!Array.isArray(view?.route) || view.route.length < 2) return [];
+  return [
+    {
+      kind: 'track',
+      positions: view.route.map(([lon, lat]) => ({ lat, lon })),
+      label: '',
+    },
+  ];
+}
+
 export const DIRECTIONS_WORKFLOW = 'directions';
 /** Setup's Avoid ticks, each the road kind the route avoids where it can. */
 const AVOID_PARAMS = Object.freeze({
@@ -197,7 +227,13 @@ export function installDirectionsWorkflow({
         ...(index === 0 ? { heading: msg('Avoid (Drive)') } : {}),
       })),
     ],
-    live: { start, stop: () => turnOff(), panel: DirectionsRunPanel },
+    live: {
+      start,
+      stop: () => turnOff(),
+      keep: () => keepRouteView(layer.getSnapshot()),
+      artifacts: routeArtifacts,
+      panel: DirectionsRunPanel,
+    },
   };
   const unregister = registry.register(def);
   presentation?.setRowHidden?.(DIRECTIONS_LAYER, true);

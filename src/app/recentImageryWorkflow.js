@@ -40,6 +40,57 @@ const sameBox = (a, b) =>
     (side) => Math.abs(a[side] - b[side]) < 1e-9,
   );
 
+/**
+ * What a run keeps of the readout to show it again after a reload: the days
+ * the layer listed and the one on the map, as plain data. Picture thumbnails
+ * are blob addresses that die with the page, so a day keeps one only when it
+ * is a lasting address; the panel's thumbnails then come from that address.
+ * @param {?object} snapshot The layer's snapshot.
+ * @returns {?object} Null when the layer holds no box.
+ */
+export function keepImageryView(snapshot) {
+  const box = snapshot?.box;
+  if (!box) return null;
+  const lasting = (url) =>
+    typeof url === 'string' && !url.startsWith('blob:') ? url : null;
+  return {
+    scene: {
+      west: box.west,
+      south: box.south,
+      east: box.east,
+      north: box.north,
+    },
+    days: (snapshot.candidates ?? []).map((candidate) => ({
+      id: candidate.key,
+      date: candidate.day,
+      cloud: Number.isFinite(candidate.cloud?.max) ? candidate.cloud.max : null,
+      thumb: lasting(candidate.thumbnail?.objectUrl),
+    })),
+    shownDayId: snapshot.shown?.a ?? null,
+    kind: snapshot.kind ?? 'optical',
+    preset: snapshot.show ?? '',
+  };
+}
+
+/** The map overlay of a kept readout: the area outline, as a run's buffer. */
+export function imageryArtifacts(view) {
+  const box = view?.scene;
+  if (!box) return [];
+  const { west, south, east, north } = box;
+  return [
+    {
+      kind: 'outline',
+      positions: [
+        { lat: south, lon: west },
+        { lat: south, lon: east },
+        { lat: north, lon: east },
+        { lat: north, lon: west },
+      ],
+      label: '',
+    },
+  ];
+}
+
 /** What a run keeps of the readout, to reopen it as it was left. */
 const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
@@ -224,6 +275,9 @@ export function installRecentImageryWorkflow({
     live: {
       start,
       stop: () => turnOff(),
+      // The days and outline as the run lets go of the map, to show later.
+      keep: () => keepImageryView(layer.getSnapshot?.()),
+      artifacts: imageryArtifacts,
       panel: RecentImageryRunPanel,
     },
   };

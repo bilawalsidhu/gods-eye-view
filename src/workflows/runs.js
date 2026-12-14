@@ -842,8 +842,23 @@ export function createRuns({
     showArtifacts(runId) {
       // A restored run's overlays were never stored with the registry: its
       // first Show hands them over.
-      if (unstored.delete(runId))
-        artifacts?.set(runId, records.get(runId)?.mapArtifacts ?? []);
+      if (unstored.delete(runId)) {
+        const record = records.get(runId);
+        // A kept live run also draws what its workflow draws from its readout.
+        let kept = [];
+        try {
+          kept = record?.keptView
+            ? listOf(
+                registry.get(record.workflowId)?.live?.artifacts?.(
+                  record.keptView,
+                ),
+              )
+            : [];
+        } catch {
+          kept = [];
+        }
+        artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
+      }
       const count = artifacts?.show(runId) ?? 0;
       if (records.has(runId))
         update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });

@@ -101,6 +101,10 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       boxError: state.boxError,
       alpha: state.alpha,
       showClouds: state.showClouds,
+      candidates: state.candidates ?? [],
+      shown: state.shown ?? { a: null, b: null },
+      kind: state.params.kind,
+      show: state.params.show,
     }),
     flyToBox: async () => (calls.push(['flyToBox']), 1000),
     subscribe: (listener) => {
@@ -723,4 +727,41 @@ test('a run saved before kinds existed reopens optical with no other kinds kept'
   assert.equal(layer.state.params.kind, 'optical');
   assert.equal(layer.state.params.show, '');
   assert.deepEqual(layer.state.stashes, {});
+});
+
+test('keep returns plain data: the days, the shown day, the kind and the outline', () => {
+  const layer = fakeLayer({ box: VIEW_BOX });
+  layer.state.candidates = [
+    {
+      key: 's2:2026-12-10',
+      day: '2026-12-10',
+      cloud: { min: 4, max: 12 },
+      thumbnail: { status: 'present', objectUrl: 'blob:http://x/1' },
+    },
+    { key: 's2:2026-12-08', day: '2026-12-08', cloud: null, thumbnail: null },
+  ];
+  layer.state.shown = { a: 's2:2026-12-10', b: null };
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+  });
+  const off = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(layer),
+    layer,
+  });
+  const live = registry.get(RECENT_IMAGERY_WORKFLOW).live;
+  const view = structuredClone(live.keep({}));
+  assert.deepEqual(view.days, [
+    { id: 's2:2026-12-10', date: '2026-12-10', cloud: 12, thumb: null },
+    { id: 's2:2026-12-08', date: '2026-12-08', cloud: null, thumb: null },
+  ]);
+  assert.equal(view.shownDayId, 's2:2026-12-10');
+  assert.equal(view.kind, 'optical');
+  assert.equal(view.preset, '');
+  const [outline] = live.artifacts(view);
+  assert.equal(outline.kind, 'outline');
+  assert.equal(outline.positions.length, 4);
+  off();
 });
