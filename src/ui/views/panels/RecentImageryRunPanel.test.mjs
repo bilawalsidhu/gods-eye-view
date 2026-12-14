@@ -285,3 +285,80 @@ test('one panel moved from kept run A to kept run B drops A’s pictures and ask
   await flush();
   assert.deepEqual(asked.sort(), ['bd0', 'bd1']);
 });
+
+const twoSatellites = () => {
+  const days = keptDays(4);
+  days[0].candidate.satellites = ['S2A'];
+  days[1].candidate.satellites = ['S2B'];
+  days[2].candidate.satellites = ['S2A'];
+  days[3].candidate.satellites = ['S2B'];
+  return days;
+};
+const chipNames = () =>
+  [...document.querySelectorAll('.ri-satellites .city-filter__chip')].map(
+    (chip) => chip.textContent.trim(),
+  );
+
+test('a kept run offers All and one chip per satellite, and a chip hides the other satellite’s days locally', async (t) => {
+  let fetched = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => {
+    fetched += 1;
+    return Promise.reject(new Error('no network'));
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  mountPanel(t, keptRun('r8', twoSatellites()));
+  await flush();
+  assert.deepEqual(chipNames(), ['All', 'Sentinel-2A', 'Sentinel-2B']);
+  assert.equal(document.querySelectorAll('.ri-card').length, 4);
+  document.querySelectorAll('.ri-satellites [data-city-option]')[1].click();
+  await flush();
+  assert.deepEqual(
+    [...document.querySelectorAll('.ri-card')].map((c) => c.dataset.key),
+    ['d1', 'd3'],
+  );
+  assert.match(document.body.textContent, /Days · 2/);
+  document.querySelector('.ri-satellites .city-filter__chip').click();
+  await flush();
+  assert.equal(document.querySelectorAll('.ri-card').length, 4);
+  assert.equal(fetched, 0);
+});
+
+test('a kept run from one satellite shows no satellite chips', async (t) => {
+  mountPanel(t, keptRun('r9', keptDays(2)));
+  await flush();
+  assert.equal(document.querySelector('.ri-satellites'), null);
+});
+
+test('the day switch offers Pictures and List, and List lays the kept days out as a list', async (t) => {
+  globalThis.localStorage?.removeItem('gev.recentImagery.dayView');
+  t.after(() => globalThis.localStorage?.removeItem('gev.recentImagery.dayView'));
+  let fetched = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => {
+    fetched += 1;
+    return Promise.reject(new Error('no network'));
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  mountPanel(t, keptRun('r10', twoSatellites()));
+  await flush();
+  const readout = document.querySelector('.recent-imagery-readout');
+  assert.equal(readout.dataset.dayView, 'pictures');
+  const options = [...document.querySelectorAll('.ri-day-view [data-view]')];
+  assert.deepEqual(
+    options.map((o) => o.dataset.view),
+    ['pictures', 'list'],
+  );
+  options[1].click();
+  await flush();
+  assert.equal(readout.dataset.dayView, 'list');
+  assert.equal(document.querySelectorAll('.ri-card').length, 4);
+  // A list row has room for the full satellite name.
+  assert.match(document.querySelector('.ri-card-sensor').textContent, /Sentinel-2A/);
+  assert.equal(globalThis.localStorage?.getItem('gev.recentImagery.dayView'), 'list');
+  assert.equal(fetched, 0);
+});

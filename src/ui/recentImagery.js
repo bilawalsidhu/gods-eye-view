@@ -123,7 +123,8 @@ const KEY_STEPS = {
   End: (index, total) => total - 1,
 };
 
-const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+/** A satellite's full name, as the chips and the day cards say it. */
+export const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
 const satelliteShort = (id) =>
   ARCHIVE_SATELLITES[id]?.short ?? satelliteName(id);
 // A product's short name on a day card, where it has one.

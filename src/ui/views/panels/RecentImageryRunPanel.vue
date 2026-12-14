@@ -24,13 +24,21 @@ import ContextListCard, {
 } from '../../kit/ContextListCard.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSegmented from '../../kit/UiSegmented.vue';
 import RecentImageryCard from '../../recentImagery/RecentImageryCard.vue';
+import {
+  dayViewOptions,
+  storeDayView,
+  storedDayView,
+} from '../../recentImagery/dayView.js';
 import {
   PLACEHOLDERS,
   dayCardCloud,
   dayCardLabel,
+  satelliteName,
   sensorLine,
 } from '../../recentImagery.js';
+import CityFilterChips from './CityFilterChips.vue';
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -59,6 +67,32 @@ const PAGE_SIZE = 6;
 const page = computed(() =>
   listCardMemory(`recent-imagery-kept-${props.run.runId}`, PAGE_SIZE),
 );
+// The satellite chip chosen ('' is All) filters the kept days here only: the
+// layer is not involved. Chips show when the days came from two or more.
+const satellite = ref('');
+const satelliteIds = computed(() => [
+  ...new Set((kept.value?.days ?? []).flatMap((day) => day.candidate?.satellites ?? [])),
+]);
+const satelliteNames = computed(() => satelliteIds.value.map(satelliteName));
+const shownDays = computed(() => {
+  const days = kept.value?.days ?? [];
+  if (!satellite.value) return days;
+  return days.filter((day) =>
+    (day.candidate?.satellites ?? []).some(
+      (id) => satelliteName(id) === satellite.value,
+    ),
+  );
+});
+function chooseSatellite(name) {
+  satellite.value = name;
+  page.value.page = 0;
+}
+const dayView = ref(storedDayView());
+const dayViewChoices = computed(dayViewOptions);
+function setDayView(value) {
+  dayView.value = value;
+  storeDayView(value);
+}
 const pictures = reactive({});
 let loader = null;
 function dropPictures() {
@@ -77,20 +111,23 @@ function loadPage() {
     });
     loader = mine;
   }
-  const last = Math.max(0, Math.ceil(view.days.length / PAGE_SIZE) - 1);
+  const last = Math.max(0, Math.ceil(shownDays.value.length / PAGE_SIZE) - 1);
   const first = Math.min(page.value.page, last) * PAGE_SIZE;
-  for (const day of view.days.slice(first, first + PAGE_SIZE))
+  for (const day of shownDays.value.slice(first, first + PAGE_SIZE))
     if (day.candidate) loader.request(day.candidate, view.scene, 0);
 }
 // Another run, another area or another request starts the pictures over;
 // no kept readout at all drops them.
 watch(
   () => [props.run.runId, kept.value?.scene, keptThumbnailRequest.value],
-  dropPictures,
+  () => {
+    satellite.value = '';
+    dropPictures();
+  },
   { flush: 'sync' },
 );
 watch(
-  [kept, () => page.value.page, keptThumbnailRequest],
+  [kept, shownDays, () => page.value.page, keptThumbnailRequest],
   () => {
     if (!kept.value) dropPictures();
     else loadPage();
@@ -99,10 +136,10 @@ watch(
 );
 onBeforeUnmount(dropPictures);
 
-// The days as the readout's cards, with no chips: nothing here changes the
-// layer. Words come from the helpers the live card uses.
+// The days as the readout's cards, with no SHOW chips: nothing here changes
+// the layer. Words come from the helpers the live card uses.
 const cards = computed(() =>
-  (kept.value?.days ?? []).map((day) => {
+  shownDays.value.map((day) => {
     const picture = pictures[day.id];
     const candidate = { ...(day.candidate ?? {}), thumbnail: picture };
     const shown = picture?.status === 'present' && Boolean(picture.objectUrl);
@@ -178,7 +215,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
     :aria-label="t('Recent imagery')"
   >
-    <div class="recent-imagery-readout" data-day-view="pictures">
+    <div class="recent-imagery-readout" :data-day-view="dayView">
       <ContextListCard
         :id="`recent-imagery-kept-${run.runId}`"
         class="ri-block ri-strip"
@@ -193,11 +230,28 @@ onBeforeUnmount(() => {
         pager-in-filter
         ><template #filter="{ pager, turn }"
           ><p v-if="lookText" class="ri-label ri-kept-look">{{ lookText }}</p
-          ><div class="ri-days-head"
+          ><p v-if="satelliteNames.length > 1" class="ri-label">{{
+            t('Satellites')
+          }}</p
+          ><CityFilterChips
+            v-if="satelliteNames.length > 1"
+            class="ri-satellites ri-satellites--wrap"
+            wrap
+            :cities="satelliteNames"
+            :model-value="satellite"
+            :label="t('Satellite')"
+            @update:model-value="chooseSatellite"
+          /><div class="ri-days-head"
             ><p class="ri-label">{{
               t('Days · {n}', { n: formatNumber(cards.length) })
             }}</p
-            ><nav
+            ><UiSegmented
+              class="ri-day-view"
+              keyboard="arrows"
+              :label="t('Show days as')"
+              :options="dayViewChoices"
+              :model-value="dayView"
+              @update:model-value="setDayView" /><nav
               v-if="pager.paged"
               class="context-list-card__pager ri-days-pager"
               :aria-label="t('Pages')"
@@ -216,7 +270,7 @@ onBeforeUnmount(() => {
                 @click="turn(1)"
                 ><UiIcon name="chevron_right" :size="null" /></UiButton></nav></div></template
         ><template #row="{ item }"
-          ><RecentImageryCard :card="item" /></template
+          ><RecentImageryCard :card="item" :list="dayView === 'list'" /></template
         ></ContextListCard>
     </div>
   </section>

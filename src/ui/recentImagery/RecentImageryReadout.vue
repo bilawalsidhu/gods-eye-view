@@ -13,6 +13,7 @@ import RecentImageryCard from './RecentImageryCard.vue';
 import ShowPicker from './ShowPicker.vue';
 import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
+import { dayViewOptions, storeDayView, storedDayView } from './dayView.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -33,17 +34,6 @@ const props = defineProps({
   onSetFrame: { type: Function, default: () => {} },
   onSetPlaying: { type: Function, default: () => {} },
 });
-// Days as pictures or as a list, as a file browser's views; remembered.
-const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
-function storedDayView() {
-  try {
-    return globalThis.localStorage?.getItem(DAY_VIEW_KEY) === 'list'
-      ? 'list'
-      : 'pictures';
-  } catch {
-    return 'pictures';
-  }
-}
 const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
@@ -51,26 +41,9 @@ const detailsOpen = ref(false);
 const seeingOpen = ref(false);
 function setDayView(value) {
   dayView.value = value;
-  try {
-    globalThis.localStorage?.setItem(DAY_VIEW_KEY, value);
-  } catch {
-    // Storage off: the choice lasts as long as the page.
-  }
+  storeDayView(value);
 }
-const dayViewOptions = computed(() => [
-  {
-    value: 'pictures',
-    label: t('Pictures'),
-    icon: 'grid_view',
-    attrs: { 'data-view': 'pictures' },
-  },
-  {
-    value: 'list',
-    label: t('List'),
-    icon: 'view_list',
-    attrs: { 'data-view': 'list' },
-  },
-]);
+const dayViewChoices = computed(dayViewOptions);
 // While Max cloud hides whole days, the heading says how many of how many.
 const cloudHidden = computed(() => {
   const strip = props.view.strip;
@@ -204,7 +177,7 @@ const modeOptions = computed(() =>
             class="ri-day-view"
             keyboard="arrows"
             :label="t('Show days as')"
-            :options="dayViewOptions"
+            :options="dayViewChoices"
             :model-value="dayView"
             @update:model-value="setDayView" /><nav
             v-if="pager.paged"
