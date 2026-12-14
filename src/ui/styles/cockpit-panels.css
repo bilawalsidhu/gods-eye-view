@@ -124,6 +124,12 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  :is(.cockpit-context-flight, .cockpit-orbital-contact) {
+    min-height: var(--tap-area);
+  }
+}
+
 :is(.cockpit-context-flight, .cockpit-orbital-contact) span:last-child {
   flex: none;
   color: rgb(var(--color-text-primary-rgb) / 0.78);
@@ -358,7 +364,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
    same height (COCKPIT_UTILITY_MIN_TOP_PX / _RATIO in cockpitPresentation.js). */
 :root body.cockpit-mode:not(.mobile-shell) #left-panel-stack {
   --left-stack-x: calc(40px + var(--panel-rail-clearance));
-  top: max(238px, 24vh) !important;
+  top: var(--bridge-rail-top, max(238px, 24vh)) !important;
 }
 
 /* Bottom HUD readouts: scale from their foot, and drop the three-line right

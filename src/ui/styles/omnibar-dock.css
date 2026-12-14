@@ -198,6 +198,12 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     background: var(--glass-well-hover);
     box-shadow: none;
   }
+  @media (forced-colors: active) {
+    #gev-omnibar .omnibar-field:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
   #gev-omnibar .omnibar-search-icon {
     color: rgb(var(--color-text-primary-rgb) / 0.78);
   }
@@ -333,6 +339,23 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
       top: calc(clamp(86px, 9.55vh, 108px) + 42px);
     }
   }
+  @media (max-width: 820px) {
+    /* At 721px the clock begins at x423, under Reset and a loading
+       message. Keep the LIVE line clear of both rows. */
+    #intel-hud.active[data-hud-style]:is(
+        [data-variant='tactical'],
+        [data-variant='minimal']
+      )
+      .hud-top-right {
+      top: 154px;
+    }
+    #top-center-actions {
+      top: 72px;
+    }
+    #global-loading-status {
+      top: 114px;
+    }
+  }
   #left-panel-stack.layout-focus {
     bottom: var(--left-stack-safe-bottom, 4vh);
   }
@@ -439,5 +462,14 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   }
   50% {
     border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
+  }
+}
+
+/* Settings inherits Chat's measured frame, including its height limit. */
+@media (min-width: 721px) {
+  #command-dock
+    #gev-voice-control
+    #gev-voice-panel[data-context='chat']:not([data-minimized]) {
+    max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
   }
 }

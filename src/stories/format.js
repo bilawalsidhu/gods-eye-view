@@ -96,18 +96,38 @@ export function entryPlacement(
  * @param {DOMRect|null|undefined} readout The HUD readout's box, if it shows.
  * @param {number} width The window's width.
  * @param {boolean} [rtl] Whether the corner is on the left.
- * @returns {{top: number, right: number}} Pixels from the top and inline end.
+ * @param {object} [layout] Measured card size and other occupied boxes.
+ * @returns {{top: number, right: number, blocked?: boolean}} Logical placement.
  */
-export function popPlacement(entry, buttonWidth, readout, width, rtl = false) {
+export function popPlacement(
+  entry,
+  buttonWidth,
+  readout,
+  width,
+  rtl = false,
+  layout = {},
+) {
   const button = width - entry.right - buttonWidth;
   const left =
     readout && readout.width > 0 && readout.height > 0
       ? Math.min(button, rtl ? width - readout.right : readout.left)
       : button;
-  return {
-    top: entry.top,
-    right: clampInset(Math.round(width - left + 12), width, 300),
-  };
+  const { size = 300, height = 0, obstacles = [] } = layout;
+  const top = entry.top;
+  let right = clampInset(Math.round(width - left + 12), width, size);
+  // Walk inward past any drawer that reaches this row. The clock stays
+  // physically right in RTL, so it can also bound the far side of the gap.
+  const boxes = obstacles
+    .filter(
+      (r) => r.width && r.height && r.top < top + height && r.bottom > top,
+    )
+    .map((r) => (rtl ? [r.left, r.right] : [width - r.right, width - r.left]))
+    .sort(([a], [b]) => a - b);
+  for (const [near, far] of boxes) {
+    if (right < far + 8 && right + size > near - 8) right = Math.ceil(far + 8);
+  }
+  if (right + size > width - 12) return { top, right: 12, blocked: true };
+  return { top, right };
 }
 
 function clampInset(offset, width, size) {

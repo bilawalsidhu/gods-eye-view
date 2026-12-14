@@ -138,7 +138,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ...options,
       signal: lifetime.signal,
     });
-  const isMobile = () => view.matchMedia?.('(max-width: 719.98px)').matches;
+  const isMobile = () => view.matchMedia?.('(max-width: 720px)').matches;
   const shown = (element) =>
     !element.hidden && element.checkVisibility?.() !== false;
   // Shown on the page, as an obstacle a docked panel keeps clear of.
@@ -312,7 +312,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
           base,
           readoutsTop(toX(start), toX(start) + rect.width),
         );
-        let top = floor - rect.height - GAP;
+        const top = floor - rect.height - GAP;
         const end = startSideEnd(rtl, w, top, floor);
         if (end + EDGE > start) {
           start = end + 12;
@@ -320,14 +320,28 @@ function layOut({ ui, name, placement = null, handle = null }) {
             base,
             readoutsTop(toX(start), toX(start) + rect.width),
           );
-          top = floor - rect.height - GAP;
         }
         x = clamp(toX(start), EDGE, w - rect.width - EDGE);
-        y = Math.max(EDGE + above, Math.min(top, h - rect.height - EDGE));
+        // Globe actions drop down at laptop widths. Keep the header below
+        // their actual row and the clock on either side of the screen.
+        let ceiling = EDGE;
+        for (const element of doc.querySelectorAll(
+          '#top-center-actions, #intel-hud .hud-top-right, #intel-hud .hud-top-left, #title-bar',
+        )) {
+          const obstacle = onScreen(element);
+          if (
+            obstacle &&
+            overlaps(x, x + rect.width, obstacle.left, obstacle.right)
+          )
+            ceiling = Math.max(ceiling, obstacle.bottom + EDGE);
+        }
+        // Pin the bottom even on the first frame when the height reflects
+        // the previous layout. The max height below protects the top edge.
+        y = Math.min(floor - GAP, h - EDGE) - rect.height;
         // The height it may take without covering what it sits above.
         panel.style.setProperty(
           '--gev-assistant-room',
-          `${Math.max(120, Math.round(floor - GAP - EDGE))}px`,
+          `${Math.max(120, Math.round(floor - GAP - ceiling - above))}px`,
         );
       }
     }
@@ -365,6 +379,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     frame = requestAnimationFrame(place);
   };
   listen(view, 'resize', schedule);
+  listen(view, 'gev:timeline-layout', schedule);
   // The dock slides into place; observers report size changes, not moves.
   const commandDock = doc.getElementById?.('command-dock');
   listen(commandDock, 'transitionend', schedule);

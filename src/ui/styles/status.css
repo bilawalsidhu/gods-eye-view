@@ -585,9 +585,9 @@ html:not([lang='en']) #global-loading-detail {
   transform: translateX(-50%) translateY(0);
 }
 
-/* Search results open upward over the toast's spot: the toast steps aside
-   while they are shown. `.omnibar-has-results` is a page-root class
-   (src/ui/rail/rootClass.js). */
+/* Hide the toast while a dialog or search results cover its position.
+   Both classes belong to the page root (src/ui/rail/rootClass.js). */
+html.dialog-open #toast.visible,
 body:is(.omnibar-has-results *, #gev-omnibar.has-results) #toast.visible {
   opacity: 0;
   visibility: hidden;

@@ -218,11 +218,14 @@ test('the announcement waits behind a dialog, and once seen a dialog closes it f
   assert.ok(next.host.querySelector('#hPop'), 'the next visit shows it');
   next.unmount();
   dialogs.remove();
-  // On a phone the Stories button gives way to a dialog too, by the same
+  // At every width the Stories button gives way to a dialog by the same
   // signal's root class.
   assert.match(
-    readFileSync(new URL('./styles/stories-entry.css', import.meta.url), 'utf8'),
-    /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*display: none;/,
+    readFileSync(
+      new URL('./styles/stories-entry.css', import.meta.url),
+      'utf8',
+    ),
+    /html\.dialog-open #gev-stories :is\(\.gs-entry, \.gs-pop\) \{\s*display: none;/,
   );
 });
 
@@ -320,4 +323,31 @@ test('closing Stories hands the credit line back to GEV', async (t) => {
   await nextTick();
   assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
   assert.equal(root.getPropertyValue('--gs-credit-left'), '');
+});
+
+test('the first-visit card clears the inward edge of Context in both directions', async () => {
+  const { popPlacement } = await import('../stories/format.js');
+  const entry = { top: 32, right: 154 };
+  for (const rtl of [false, true]) {
+    const context = rect(rtl ? 52 : 642, 137, 330, 420);
+    const layout = { size: 300, height: 212, obstacles: [context] };
+    const placement = popPlacement(entry, 109, null, 1024, rtl, layout);
+    assert.deepEqual(placement, { top: 32, right: 390 });
+    layout.obstacles.push(rect(rtl ? 629 : 100, 191, 295, 349));
+    assert.equal(
+      popPlacement(entry, 109, null, 1024, rtl, layout).blocked,
+      true,
+    );
+  }
+});
+
+test('the first-visit announcement stays still with reduced motion', () => {
+  const css = readFileSync(
+    new URL('./styles/stories-entry.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#gev-stories \.h-pop[^{]*\{\s*animation: none;/,
+  );
 });

@@ -53,6 +53,7 @@ const COLUMN = 'corner-actions';
 const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
 const pop = ref({ top: 14, right: 14 });
+const DRAWERS = '#left-panel-stack > [data-panel-id], #right-context-rail > [data-panel-id]';
 function placeEntry() {
   const rtl = document.documentElement.dir === 'rtl';
   const buttonWidth = rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110;
@@ -62,11 +63,26 @@ function placeEntry() {
     document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
     rtl, buttonWidth,
   );
+  const card = rootEl.value?.querySelector('#hPop');
+  if (!card) return;
+  const box = card.getBoundingClientRect();
+  if (document.body.classList.contains('mobile-shell')) {
+    const button = rootEl.value.querySelector('#hStories')?.getBoundingClientRect();
+    const blocked = button && box.height && (box.top < 56 ||
+      (box.top < button.bottom + 8 && box.left < button.right && box.right > button.left));
+    pop.value = {top: 0, right: 12, blocked: Boolean(blocked)};
+    return;
+  }
+  const clock = document.querySelector(HUD_READOUT)?.getBoundingClientRect();
+  const obstacles = [...document.querySelectorAll(DRAWERS)]
+    .filter(el => !el.classList.contains('collapsed'))
+    .map(el => el.getBoundingClientRect());
+  if (clock) obstacles.push(clock);
   pop.value = popPlacement(
     entry.value,
     buttonWidth,
-    document.querySelector(HUD_READOUT)?.getBoundingClientRect(),
-    innerWidth, rtl,
+    rtl ? null : clock,
+    innerWidth, rtl, {size: box.width || 300, height: box.height, obstacles},
   );
 }
 let entryTries = 0;
@@ -80,15 +96,16 @@ function watchCorner() {
   placeEntry();
   if (!bodyObserver && globalThis.MutationObserver) {
     bodyObserver = new MutationObserver(placeEntry);
-    bodyObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['dir', 'lang'] });
+    bodyObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['dir', 'lang', 'class'] });
     bodyObserver.observe(document.body, {
       attributes: true,
-      attributeFilter: ['class'],
+      attributeFilter: ['class', 'data-mobile-sheet'],
     });
   }
   if (globalThis.ResizeObserver) cornerObserver ??= new ResizeObserver(placeEntry);
   for (const el of [
     ...cornerControls(document),
+    ...document.querySelectorAll(DRAWERS),
     document.getElementById(COLUMN),
     document.querySelector(HUD_READOUT),
   ]) {
@@ -170,8 +187,15 @@ function notePopSeen() {
   const style = getComputedStyle(el);
   if (style.display !== 'none' && style.visibility !== 'hidden') popSeen = true;
 }
-watch(popShown, async (shown) => {
+watch(popShown, async (shown, _, onCleanup) => {
   if (!shown) return;
+  await nextTick();
+  const card = rootEl.value?.querySelector('#hPop');
+  if (card && cornerObserver) {
+    cornerObserver.observe(card);
+    onCleanup(() => cornerObserver?.unobserve(card));
+  }
+  placeEntry();
   await nextTick();
   notePopSeen();
 });
@@ -202,7 +226,7 @@ function markPopSeen() {
     /* storage off: the popup comes back next visit */
   }
 }
-// Tab can reach Context's header under the first-visit card (it overlays the rail): the card gives way.
+// Give way when keyboard focus reaches a control under the card.
 // While onboarding hides the card it keeps its unseen state (first-run.css).
 function onFocusIn(event) {
   if (!popOpen.value) return;
@@ -354,6 +378,7 @@ onMounted(() => {
   );
   watchCorner();
   addEventListener('resize', placeEntry);
+  addEventListener('gev:timeline-layout', placeEntry);
   addEventListener('resize', placeCredit);
   addEventListener('keydown', onKey, true);
   addEventListener('focusin', onFocusIn, true);
@@ -379,6 +404,7 @@ onBeforeUnmount(() => {
   creditSlot = null;
   placeCredit();
   removeEventListener('resize', placeEntry);
+  removeEventListener('gev:timeline-layout', placeEntry);
   removeEventListener('resize', placeCredit);
   removeEventListener('keydown', onKey, true);
   removeEventListener('focusin', onFocusIn, true);
@@ -428,6 +454,7 @@ watch([mode, storyId], () => nextTick(watchCredit));
         v-if="popShown"
         id="hPop"
         class="h-pop gs-pop"
+        :class="{ 'gs-pop-blocked': pop.blocked }"
         role="region"
         aria-labelledby="hPopT"
         :style="{ top: `${pop.top}px`, insetInlineEnd: `${pop.right}px` }"

@@ -17,7 +17,10 @@
   --radar-footer-height: 20px;
   --radar-header-height: 28px;
   --radar-beyond-height: 0px;
-  --radar-scope-min: 96px;
+  --radar-scope-min: min(
+    96px,
+    max(0px, calc(100cqh - var(--radar-readout-height) - 60px))
+  );
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -45,7 +48,10 @@
 }
 .cockpit-radar--with-beyond {
   /* Leave room for the list heading and its first row. */
-  --radar-scope-min: 64px;
+  --radar-scope-min: min(
+    64px,
+    max(0px, calc(100cqh - var(--radar-readout-height) - 104px))
+  );
   --radar-beyond-height: calc(22px + 18px * var(--radar-beyond-rows));
 }
 .cockpit-radar-beyond {
@@ -248,10 +254,10 @@
   transform: translate(calc(-100% - 5px), -50%);
 }
 .cockpit-radar-readout {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   flex: none;
   align-items: center;
-  flex-wrap: wrap;
   align-content: center;
   gap: 4px;
   box-sizing: border-box;
@@ -282,6 +288,7 @@
   outline: none;
 }
 .cockpit-radar-settings {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
@@ -296,7 +303,6 @@
   pointer-events: auto;
 }
 .cockpit-radar-count {
-  flex: 1 1 0;
   text-align: end;
 }
 .cockpit-radar-rings,
@@ -338,5 +344,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cockpit-radar-sweep {
     display: none;
+  }
+}
+
+/* Reserve tap space inside the clipping readout on touch tablets. */
+@media (pointer: coarse) {
+  .cockpit-radar {
+    --radar-readout-height: 84px;
+  }
+  .cockpit-radar-range,
+  .cockpit-radar-setting .ui-toggle {
+    min-height: var(--tap-area);
   }
 }

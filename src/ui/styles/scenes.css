@@ -117,7 +117,7 @@
   scrollbar-gutter: stable;
 }
 
-#left-panel-stack > [data-panel-id]:not(.collapsed) .panel-header {
+#left-panel-stack > [data-panel-id]:not(.collapsed, #pp-toggles) .panel-header {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -125,6 +125,7 @@
 }
 
 #left-panel-stack > #pp-toggles:not(.collapsed) > .pp-header-row {
+  flex: none;
   z-index: 96;
   background: var(--color-surface);
   box-shadow: 0 -8px 0 var(--color-surface);

@@ -1,5 +1,6 @@
-// On a touch screen (`pointer: coarse`) every control answers a finger over
-// at least 32px each way. The kit gives the area (tap-area.css): an
+// The kit targets at least 32px each way on touch screens. These checks
+// cover declarations. A browser must also check clipping and ownership
+// along shared edges. The kit gives the area (tap-area.css) with an
 // invisible `::after` around a button, and the area's height for a segment,
 // a dropdown, a search box and a slider. No stylesheet sizes a control under
 // the area for a coarse pointer, and a button's `::after` is the kit's: a
@@ -294,7 +295,7 @@ test('the scans find an undersized control and a button that claims its ::after'
   );
 });
 
-test('on a touch screen a kit control answers over at least 32px', () => {
+test('on a touch screen the kit reserves at least 32px', () => {
   const css = read(KIT_CSS);
   // The area's two sizes are set once, here, and never under their floor:
   // no rule here or in another stylesheet sets them again.
@@ -372,6 +373,28 @@ test('on a touch screen a kit control answers over at least 32px', () => {
     'var(--tap-area-roomy)',
   );
   assert.equal(rule('.ui-select')['min-height'], 'var(--tap-area)');
+  for (const cell of [
+    '.layer-finder__menu button',
+    '.view-context__tile-pages > button',
+    '.recent-imagery-readout .ri-card-chips > [data-slot]',
+    '.news-legend summary',
+    '.data-library-meta a',
+  ])
+    assert.equal(rule(cell)['min-height'], 'var(--tap-area)', cell);
+  assert.equal(
+    rule('.view-context__tile-pages > button')['min-width'],
+    'var(--tap-area)',
+  );
+  const imagery = rule(
+    '#ri-controls :is(.ri-swap, .ri-exports [data-action-id])',
+  );
+  assert.equal(imagery['min-width'], 'var(--tap-area)');
+  assert.equal(imagery['min-height'], 'var(--tap-area)');
+  assert.equal(rule(".data-toggle-chip-run[role='group']")['row-gap'], '12px');
+  assert.equal(
+    rule('.recent-imagery-readout .ri-slot [data-unpin]')['--tap-area-tall'],
+    'var(--tap-area)',
+  );
   assert.equal(
     rule('.ui-search-field')['min-height'],
     'calc(var(--tap-area) + 2px)',

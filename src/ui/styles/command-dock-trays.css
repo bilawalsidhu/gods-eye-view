@@ -300,8 +300,9 @@ body:not(.ui-clean-view):not(.recording-mode):is(
       #intel-hud[data-variant='minimal'].active
     )
     #cesium-credits,
-  body:not(.ui-clean-view):not(.recording-mode) #gev-credits,
-  body:not(.ui-clean-view):not(.recording-mode):is(
+  body:not(.ui-clean-view):not(.recording-mode):not(.cockpit-bridge)
+    #gev-credits,
+  body:not(.ui-clean-view):not(.recording-mode):not(.cockpit-bridge):is(
       .hud-minimal-active *,
       #intel-hud[data-variant='minimal'].active
     )
@@ -388,8 +389,9 @@ html[dir='rtl']
     max-width: calc(100vw - 1.5rem);
   }
 
-  body:not(.ui-clean-view):not(.recording-mode) #gev-credits,
-  body:not(.ui-clean-view):not(.recording-mode):is(
+  body:not(.ui-clean-view):not(.recording-mode):not(.cockpit-bridge)
+    #gev-credits,
+  body:not(.ui-clean-view):not(.recording-mode):not(.cockpit-bridge):is(
       .hud-minimal-active *,
       #intel-hud[data-variant='minimal'].active
     )

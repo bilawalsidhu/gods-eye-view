@@ -62,7 +62,10 @@ function fakeUi(elements) {
 // A page with the dock, the left panel stack (rail and a drawer), the HUD's
 // bottom-left readout and one assistant panel whose box follows the
 // offsets the layout writes.
-function page(t, { mobile = false, rtl = false, storage = memoryStorage() } = {}) {
+function page(
+  t,
+  { mobile = false, rtl = false, storage = memoryStorage() } = {},
+) {
   const view = document.defaultView;
   const saved = {
     innerWidth: Object.getOwnPropertyDescriptor(view, 'innerWidth'),
@@ -120,7 +123,10 @@ function page(t, { mobile = false, rtl = false, storage = memoryStorage() } = {}
     [$('#layers-panel'), box(rtl ? W - 460 : 100, 200, 360, 600)],
     [$('.hud-bottom-left'), box(rtl ? W - 296 : 36, 640, 260, 80)],
     [$('#command-dock'), box(300, 790, 800, 80)],
-    [$('#gev-voice-control'), box(ROOT.left, ROOT.top, ROOT.width, ROOT.height)],
+    [
+      $('#gev-voice-control'),
+      box(ROOT.left, ROOT.top, ROOT.width, ROOT.height),
+    ],
   ]);
   for (const [element, rect] of rects) {
     element.getBoundingClientRect = () => rect;
@@ -246,7 +252,9 @@ test('the panel stays 8px inside the viewport while dragged and after a resize',
   await bind(t, fixture);
   const header = fixture.$('.gev-chat-header');
   header.dispatchEvent(pointer('pointerdown', { clientX: 150, clientY: 340 }));
-  window.dispatchEvent(pointer('pointermove', { clientX: -900, clientY: -900 }));
+  window.dispatchEvent(
+    pointer('pointermove', { clientX: -900, clientY: -900 }),
+  );
   assert.deepEqual(
     { left: placed(fixture.panel).left, top: placed(fixture.panel).top },
     { left: 8, top: 8 },
@@ -254,7 +262,10 @@ test('the panel stays 8px inside the viewport while dragged and after a resize',
   window.dispatchEvent(pointer('pointerup', { clientX: -900, clientY: -900 }));
   // Float near the end edge, then narrow the window: it is put back inside.
   fixture.placement.set({ x: W - PANEL.width - 8, y: 100 });
-  Object.defineProperty(window, 'innerWidth', { value: 1000, configurable: true });
+  Object.defineProperty(window, 'innerWidth', {
+    value: 1000,
+    configurable: true,
+  });
   window.dispatchEvent(new Event('resize'));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -355,11 +366,14 @@ test('phones keep the sheet above the dock: no drag, no undock, a saved spot ign
   window.dispatchEvent(pointer('pointermove', { clientX: 400, clientY: 200 }));
   assert.equal(fixture.ui.state.placement.dragging, false);
   fixture.ui.emit('panel-dock');
-  assert.equal(storage.getItem(PANEL_OFFSET_KEY), JSON.stringify({ x: 700, y: 300 }));
+  assert.equal(
+    storage.getItem(PANEL_OFFSET_KEY),
+    JSON.stringify({ x: 700, y: 300 }),
+  );
   assert.deepEqual(placed(fixture.panel), before);
 });
 
-test('719px stays mobile sheet while 720px enables desktop bottom-start docking', async (t) => {
+test('720px stays mobile with the tab bar and 721px enables desktop docking', async (t) => {
   const f719 = page(t);
   f719.media.width = 719;
   await bind(t, f719);
@@ -368,8 +382,12 @@ test('719px stays mobile sheet while 720px enables desktop bottom-start docking'
   const f720 = page(t);
   f720.media.width = 720;
   await bind(t, f720);
-  assert.equal(f720.panel.style.width, '');
-  assert.equal(placed(f720.panel).left, 100);
+  assert.equal(f720.panel.style.width, `${W - 16}px`);
+  const f721 = page(t);
+  f721.media.width = 721;
+  await bind(t, f721);
+  assert.equal(f721.panel.style.width, '');
+  assert.equal(placed(f721.panel).left, 100);
 });
 
 test('a stored offset that is not two numbers reads as docked', () => {
@@ -402,7 +420,10 @@ test('a minimized chat panel drags from its mini-reply header and respects mini-
   });
   const start = placed(fixture.panel);
   replyHeader.dispatchEvent(
-    pointer('pointerdown', { clientX: start.left + 20, clientY: start.top - 90 }),
+    pointer('pointerdown', {
+      clientX: start.left + 20,
+      clientY: start.top - 90,
+    }),
   );
   // Dragging far up clamps so the mini-reply above the bar stays inside EDGE (8px).
   window.dispatchEvent(
@@ -414,4 +435,21 @@ test('a minimized chat panel drags from its mini-reply header and respects mini-
   const moved = placed(fixture.panel);
   assert.equal(moved.left, start.left + 200);
   assert.equal(moved.top, 8 + 110);
+});
+
+test('the lowered actions and clock bound docked assistant height in both directions', async (t) => {
+  for (const rtl of [false, true]) {
+    const f = page(t, { rtl });
+    const actions = document.body.appendChild(document.createElement('div'));
+    actions.id = 'top-center-actions';
+    actions.getBoundingClientRect = () => box(0, 86, W, 36);
+    const clock = f.$('#intel-hud').appendChild(document.createElement('div'));
+    clock.className = 'hud-top-right';
+    clock.getBoundingClientRect = () => box(rtl ? W - 450 : 250, 110, 200, 18);
+    await bind(t, f);
+    assert.equal(
+      f.panel.style.getPropertyValue('--gev-assistant-room'),
+      `${640 - 16 - 128 - 8}px`,
+    );
+  }
 });

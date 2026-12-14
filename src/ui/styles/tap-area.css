@@ -1,8 +1,7 @@
-/* Tap areas. On a touch screen (`pointer: coarse`) every control answers a
-   finger over at least 32px each way, and a panel header's glyph buttons
-   over 44px, where the bar has the room. The drawn control keeps its size
-   (a 20px toggle, a 24px chip, a 24px glyph button): what grows is an
-   invisible area around it. With a mouse nothing changes.
+/* Tap areas. On touch screens (`pointer: coarse`) aim for 32px each
+   way and 44px on a panel header's glyph buttons where the bar has room.
+   Where space permits, an invisible area around the control lets it
+   keep its drawn size. With a mouse nothing changes.
 
    - A button (UiButton and every control built on it: a toggle, a chip that
      presses, the close and collapse buttons; a rail item; the panel edge
@@ -100,9 +99,61 @@
     min-height: var(--tap-area);
   }
 
+  /* Reserve the full vertical target even when compact chips wrap. */
+  .data-toggle-controls:has(> .data-toggle-chip-run, > [data-chip-id]),
+  .data-toggle-chip-run[role='group'] {
+    row-gap: 12px;
+  }
+
+  /* These targets are clipped by their cards or share a seam. Give the
+     interactive cells real space without changing the kit's chip sizes. */
+  .recent-imagery-readout .ri-controls,
+  .news-readout__chips [data-chip-id],
+  .news-readout__sections [data-chip-id],
+  .news-readout__footer button,
+  .news-readout__filters-summary,
+  .news-legend summary,
+  .data-library-filters .data-library-check,
+  .layer-finder__menu button {
+    min-height: var(--tap-area);
+  }
+
+  .recent-imagery-readout .ri-slot [data-unpin] {
+    --tap-area-tall: var(--tap-area);
+    justify-self: center;
+  }
+
+  html[lang='en'] .recent-imagery-readout .ri-slot {
+    grid-template-columns: 44px minmax(0, 1fr) var(--tap-area);
+  }
+  html:not([lang='en']) .recent-imagery-readout .ri-selection {
+    grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) var(
+        --tap-area
+      );
+  }
+
+  .view-context__imagery
+    #ri-controls.ri-controls
+    .ri-swap:not(.is-reserved, [aria-hidden='true']) {
+    border-start-end-radius: 999px;
+    border-end-end-radius: 999px;
+  }
+  .view-context__imagery
+    #ri-controls.ri-controls
+    .ri-swap:not(.is-reserved, [aria-hidden='true'])
+    + .ri-exports
+    .data-toggle-chip {
+    margin-inline-start: 0;
+    border-start-start-radius: 999px;
+    border-end-start-radius: 999px;
+  }
+
   /* Joined controls clip pseudo-elements. Make each cell a full target. */
+  .recent-imagery-readout .ri-card-chips > [data-slot],
+  #ri-controls :is(.ri-swap, .ri-exports [data-action-id]),
   .ui-segmented .ui-segmented__item,
   .context-pin-tabs button,
+  .view-context__tile-pages > button,
   #draw-mode-row .draw-shape-seg .gev-segment,
   .run-passes .run-passes__group-pill,
   .recent-imagery-readout .ri-days-pager .context-list-card__page-button,
@@ -116,6 +167,7 @@
   }
 
   /* Source links can wrap onto separate lines, each with its own area. */
+  .data-library-meta a,
   #entity-card a:not(.ui-chip),
   .view-context__weather-layer-credit,
   .spot-conditions__field-detail a,

@@ -188,3 +188,32 @@ test('an action toast renders a button, resists stale timers from other owners, 
   await nextTick();
   assert.equal(toast().classList.contains('visible'), false);
 });
+
+test('a dialog holds even a new Undo until the last pointer or focus leaves', async (t) => {
+  const { store, toast } = fixture(t);
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+  t.after(() => dialog.remove());
+  const settle = async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  };
+  const owner = createToast({ durationMs: 5000, store });
+  dialog.setAttribute('open', '');
+  await settle();
+  owner.show('Back to Live', { action: { label: 'Undo', run() {} } });
+  await nextTick();
+  t.mock.timers.tick(6000);
+  assert.equal(store.toast.visible, true);
+  toast().dispatchEvent(new Event('pointerenter'));
+  toast().dispatchEvent(new Event('focusin'));
+  dialog.removeAttribute('open');
+  await settle();
+  toast().dispatchEvent(new Event('pointerleave'));
+  t.mock.timers.tick(6000);
+  assert.equal(store.toast.visible, true);
+  toast().dispatchEvent(new Event('focusout'));
+  t.mock.timers.tick(4999);
+  assert.equal(store.toast.visible, true);
+  t.mock.timers.tick(1);
+  assert.equal(store.toast.visible, false);
+});
