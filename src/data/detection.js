@@ -4293,19 +4293,8 @@ const _entryXYZ = new Float64Array(3);
 
 /** The bracket groups' sample of the candidate in `_candXYZ` (`_sampleBox`). */
 function _sampleCandidate(frame, type) {
-  if (typeof _bracketGroups.sampleAtXYZ === 'function')
-    return _bracketGroups.sampleAtXYZ(frame, _candXYZ, _sampleBox, type);
-  _sampleCandidatePoint.x = _candXYZ[0];
-  _sampleCandidatePoint.y = _candXYZ[1];
-  _sampleCandidatePoint.z = _candXYZ[2];
-  return _bracketGroups.sampleAt(
-    frame,
-    _sampleCandidatePoint,
-    _sampleBox,
-    type,
-  );
+  return _bracketGroups.sampleAtXYZ(frame, _candXYZ, _sampleBox, type);
 }
-const _sampleCandidatePoint = new Vec3();
 
 function _readCandidate(position) {
   _candXYZ[0] = position.x;

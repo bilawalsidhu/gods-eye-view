@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import { worldCellKeyOf } from './worldHierarchy.js';
 
 test('an orbital badge survives threshold chatter and splits after a sustained loss', () => {
   const groups = new DetectionBracketGroups();
@@ -148,7 +149,12 @@ test('sampleAtXYZ of a point in numbers makes the cells sampleAt makes of the po
   };
   const byObject = new DetectionBracketGroups();
   const byNumbers = new DetectionBracketGroups();
-  for (const g of [byObject, byNumbers]) g.level = 9;
+  for (const g of [byObject, byNumbers]) {
+    g.begin(frame, 400);
+    g.level = 9;
+  }
+  // Each cell's key and sums, as the point itself gives them.
+  const expected = new Map();
   const box = new Float64Array(4);
   const xyz = new Float64Array(3);
   let seed = 7;
@@ -171,6 +177,20 @@ test('sampleAtXYZ of a point in numbers makes the cells sampleAt makes of the po
     xyz[2] = p.z;
     const b = byNumbers.sampleAtXYZ(frame, xyz, box, type);
     assert.equal(b.key, a.key);
+    const key = worldCellKeyOf(p, 9);
+    assert.equal(a.key, key);
+    const e = expected.get(key) ?? { x: 0, y: 0, z: 0 };
+    e.x += p.x;
+    e.y += p.y;
+    e.z += p.z;
+    expected.set(key, e);
+  }
+  for (const [key, e] of expected) {
+    const c = byNumbers.cells.get(key);
+    assert.equal(c.sumX, e.x);
+    assert.equal(c.sumY, e.y);
+    assert.equal(c.sumZ, e.z);
+    assert.ok(Number.isFinite(c.area), 'its area worked out');
   }
   const cells = (g) =>
     [...g.cells.values()].map((c) => ({

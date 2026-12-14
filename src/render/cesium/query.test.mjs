@@ -100,8 +100,10 @@ test('a viewer of its own, with no renderer bound, is queried through a built po
       query.isOccludedAt(Float64Array.of(p.x, p.y, p.z)),
       query.isOccluded(p),
     );
-  // The horizon follows the eye.
+  // The horizon follows the eye, asked first by numbers.
   Cesium.Cartesian3.fromElements(-2e7, 0, 0, scene.camera.positionWC);
+  assert.equal(query.isOccludedAt(Float64Array.of(6378137, 0, 0)), true);
+  assert.equal(query.isOccludedAt(Float64Array.of(-6378137, 0, 0)), false);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), true);
   assert.equal(query.isOccluded({ x: -6378137, y: 0, z: 0 }), false);
   Cesium.Cartesian3.fromElements(2e7, 0, 0, scene.camera.positionWC);
