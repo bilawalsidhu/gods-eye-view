@@ -490,6 +490,21 @@ export function createFirePerimetersLayer({
       }
   }
 
+  /**
+   * Let go of every set, the fires they show and their polygons, and forget
+   * how they were drawn: the next read then draws from scratch. `_drawnKey`
+   * must go with the sets, or a snapshot drawn whole with the same revision
+   * would count as drawn already and nothing would be written. `_drawing`
+   * stays, ready for that read.
+   */
+  function freeDrawing() {
+    _fireById = new Map();
+    _areaByFire = new Map();
+    _drawing?.dispose();
+    _byPieceId = null;
+    _drawnKey = null;
+  }
+
   const layer = {
     id: 'fire-perimeters',
     name: 'Fire Perimeters',
@@ -543,15 +558,16 @@ export function createFirePerimetersLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      _drawing?.eachSet((set) => {
-        set.show = false;
-      });
       removeClickHandler();
       _offLocale?.();
       _offLocale = null;
       _offCamera?.();
       _offCamera = null;
       clearSelection();
+      // A turned-off layer holds nothing: hidden sets kept every polygon
+      // (about 3,400 on a US-wide snapshot) after OFF. The next enable's
+      // update draws from a fresh read.
+      freeDrawing();
     },
 
     /**
@@ -695,12 +711,8 @@ export function createFirePerimetersLayer({
       _offCamera?.();
       _offCamera = null;
       clearSelection();
-      _fireById = new Map();
-      _drawing?.dispose();
+      freeDrawing();
       _drawing = null;
-      _areaByFire = new Map();
-      _byPieceId = null;
-      _drawnKey = null;
       _at = null;
       _note = null;
       _inciwebIndex = [];

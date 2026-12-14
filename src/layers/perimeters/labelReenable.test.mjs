@@ -8,7 +8,7 @@ import {
 } from '../../testSupport/perimeterLayerHarness.mjs';
 import { PERIMETER_LABEL_SOURCE_ID } from './index.js';
 
-test('labels come back with the layer while the source is down', async () => {
+test('labels wait for a read after the layer is turned back on, even while the source is down', async () => {
   let up = true;
   const read = () => {
     if (!up) throw new Error('source down');
@@ -33,12 +33,18 @@ test('labels come back with the layer while the source is down', async () => {
     h.layer.disable();
     assert.equal(labelCount(), 0);
 
+    // A turned-off layer holds no fires: with the source down, turning it
+    // back on shows an empty map until a read succeeds.
     up = false;
     h.layer.enable();
     assert.equal(visible.get(PERIMETER_LABEL_SOURCE_ID), true);
-    assert.equal(labelCount(), 1, 'labels are back before any read');
+    assert.equal(labelCount(), 0, 'no fires to label before a read');
     assert.equal(await h.layer.update(), false);
-    assert.equal(labelCount(), 1, 'a failed read keeps them');
+    assert.equal(labelCount(), 0, 'a failed read leaves the map empty');
+
+    up = true;
+    assert.equal(await h.layer.update(), true);
+    assert.equal(labelCount(), 1, 'the next read that succeeds brings them');
   } finally {
     h.layer.destroy();
   }

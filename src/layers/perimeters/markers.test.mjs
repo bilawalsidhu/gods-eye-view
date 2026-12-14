@@ -186,13 +186,12 @@ test('each fire has a compact FIRMS-style ember marker at its card anchor, sized
     ],
   );
   h.layer.disable();
-  const id = h.renderer.testing.sets().find((set) => set.endsWith(':markers'));
-  assert.equal(h.renderer.testing.setRecord(id).show, false);
-  h.layer.destroy();
   assert.deepEqual(
     h.renderer.testing.sets().filter((set) => set.startsWith('fire')),
     [],
+    'disable disposes the markers with the other sets',
   );
+  h.layer.destroy();
 });
 
 test('a large fire without geometry keeps the floor handoff until its outline arrives', async () => {

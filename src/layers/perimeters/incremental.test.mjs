@@ -357,7 +357,7 @@ test('pieces with ids after pieces without start over in new sets, and back', as
   await h.layer.update();
   assert.deepEqual([...h.items('fills').keys()], ['fire-perimeter:a:0']);
   h.layer.disable();
-  for (const id of perimeters()) assert.equal(h.sets.get(id).show, false);
+  assert.deepEqual(perimeters(), [], 'disable lets go of the perimeter sets');
   h.layer.destroy();
   assert.deepEqual(
     h.renderer.testing.sets().filter((id) => id.startsWith('fire')),
