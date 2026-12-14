@@ -110,6 +110,18 @@ test('the kept line sits under the place line and above the action buttons', asy
   if (place) assert.ok(place.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING, 'after the place line');
 });
 
+test('a kept live run reads Hide while its kept result is shown, Show once hidden', async (t) => {
+  const h = await mount(t);
+  const id = h.keep('recent_imagery');
+  h.store.select(id);
+  await nextTick();
+  assert.equal(h.runs.get(id).artifactsShown, true);
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
+  h.store.toggleOnMap(id);
+  await nextTick();
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+});
+
 test('a run that is not kept has no kept line', async (t) => {
   const h = await mount(t);
   const run = h.store.start({ workflowId: 'directions', params: {}, scope: AREA }).run;

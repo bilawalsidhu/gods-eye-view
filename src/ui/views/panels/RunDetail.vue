@@ -87,8 +87,9 @@ const headLine = computed(() =>
   runHeadLine({ scope: props.run.resolvedInput.scope, def: def.value, params: props.run.resolvedInput.params, city: city.value }),
 );
 const modified = computed(() => store.areaModified(props.run));
-// On the map: a live run while it holds it, a tool run while its overlays show.
-const onMap = computed(() => (props.run.live ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
+// On the map: a live run while it holds it, a tool run (or a kept live run,
+// which is drawn from its kept result) while its overlays show.
+const onMap = computed(() => (props.run.live && !props.run.kept ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
 const mapToggle = computed(() => (props.run.live ? live.value?.mapToggle !== false : hasOverlays.value));
 
 // Rename in place: Enter keeps the name, Esc or leaving the field does not.
