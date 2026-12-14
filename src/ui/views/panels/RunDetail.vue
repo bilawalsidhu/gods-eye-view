@@ -183,7 +183,7 @@ const nextPass = computed(() =>
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
     <div class="run-detail__label-line">
       <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><UiIcon name="chevron_left" :size="null" />{{ t('All runs') }}</UiButton>
-      <span class="run-detail__when" data-run-when>
+      <span class="run-detail__ran" data-run-when>
         <span v-if="fresh" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
         <span v-if="fresh" aria-hidden="true">·</span>
         <span dir="ltr">{{ ranText }}</span>

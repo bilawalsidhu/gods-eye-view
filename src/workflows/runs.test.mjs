@@ -604,6 +604,11 @@ test('a live run calls start with its place and succeeds live', async () => {
   const { runs, starts, begin, loads } = liveSetup();
   const queued = begin();
   assert.equal(queued.live, true);
+  assert.equal(
+    queued.liveBadge,
+    true,
+    'reads LIVE unless its workflow says not',
+  );
   await tick();
   assert.equal(starts.length, 1);
   assert.equal(starts[0].place.kind, 'shape');

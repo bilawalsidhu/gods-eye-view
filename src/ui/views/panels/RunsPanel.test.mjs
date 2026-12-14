@@ -232,12 +232,12 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again, Edit, Hide on map and Remove as icons beside its name; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, Hide on map and Remove as icons under its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
   assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
-  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
+  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into the Steps row');
   const again = $('.run-detail__actions [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
@@ -599,4 +599,67 @@ test('a run whose drawn area changed says "Area modified, Run again", on its row
   h.store.publishScopes([]);
   await nextTick();
   assert.equal(h.store.areaModified(again), false);
+});
+
+// A drawn area m1 and its options; `move(dx)` moves it as a reshape would.
+function movableArea() {
+  const ring = (dx) => [[4.0 + dx, 51.9], [4.3 + dx, 51.9], [4.3 + dx, 52.0], [4.0 + dx, 51.9]];
+  const shape = (dx) => ({
+    ...AREA,
+    positions: ring(dx).slice(0, 3).map(([lon, lat]) => ({ lat, lon })),
+    markId: 'm1',
+    areaId: 'drawn:m1',
+    outline: { type: 'Polygon', coordinates: [ring(dx)] },
+  });
+  const area = { current: shape(0), shape };
+  area.options = () => [{ key: 'drawn', label: 'Drawn: Area 3', markId: 'm1', scope: area.current }];
+  return area;
+}
+
+test('a row’s "Area modified, Run again" is its own button: pressing it runs again on the area as it is now, and does not open the old run', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const params = { category: 'imaging', hoursAhead: 24 };
+  const run = h.store.start({ workflowId: 'satellite_passes', params, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.select(null);
+  await nextTick();
+  const row = () => $(`[data-list-key="${run.runId}"]`);
+  assert.equal(row().querySelector('[data-run-action="again-area"]'), null, 'the area is as it ran');
+
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  await nextTick();
+  const again = row().querySelector('[data-run-action="again-area"]');
+  assert.ok(again, 'a button on the row');
+  assert.equal(again.closest('[data-run-open]'), null, 'not inside the button that opens the run');
+  assert.equal(again.tagName, 'BUTTON');
+  assert.equal(text(again), 'Area modified, Run again');
+  again.click();
+  await nextTick();
+  assert.equal(h.runs.get(run.runId), null, 'the old run is replaced');
+  const fresh = h.runs.list().find((r) => r.workflowId === 'satellite_passes');
+  assert.equal(h.store.selectedRunId, fresh.runId, 'the new run opens, as Run again on the card does');
+  assert.deepEqual(fresh.resolvedInput.scope.outline, area.current.outline, 'on the area as it is now');
+  assert.deepEqual(fresh.resolvedInput.params, params, 'with the same settings');
+});
+
+test('Show on a hidden live run whose area changed takes the map again as the same run, on the area it ran on', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const run = h.store.start({ workflowId: 'recent_imagery', params: {}, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.toggleOnMap(run.runId);
+  assert.equal(h.runs.get(run.runId).liveOn, false, 'hidden');
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  assert.equal(h.store.areaModified(h.runs.get(run.runId)), true);
+  h.store.toggleOnMap(run.runId);
+  await h.runs.done(run.runId).catch(() => {});
+  await nextTick();
+  assert.ok(h.runs.get(run.runId), 'the same run is kept');
+  assert.equal(h.runs.get(run.runId).liveOn, true, 'and holds the map again');
+  assert.deepEqual(h.runs.get(run.runId).resolvedInput.scope.outline, area.shape(0).outline, 'on the area it ran on');
 });
