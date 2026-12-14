@@ -194,10 +194,8 @@ export function motionPositionAt(segment, pos, clock, result) {
   }
 }
 
-const STILL = 0;
 const LERP = 1;
 const ARC = 2;
-const STILL_AS_GIVEN = 3;
 // Anything else (a point that is not numbers, an unknown kind): read
 // through `motionPositionAt` itself, as it always was.
 const AS_EVALUATED = 4;
@@ -205,7 +203,6 @@ const isNumberPoint = (p) =>
   typeof p?.x === 'number' &&
   typeof p.y === 'number' &&
   typeof p.z === 'number';
-const pathScratch = { x: 0, y: 0, z: 0 };
 
 /**
  * One icon's motion, kept in a shape of its own for reading every frame:
@@ -213,6 +210,9 @@ const pathScratch = { x: 0, y: 0, z: 0 };
  * does not change with time (a lerp's span and leg, an arc's turn rate and
  * east-north-up axes) worked out then. `at` gives bit for bit what
  * `motionPositionAt` gives for the segment and position it was filled from.
+ * Only lerps and arcs are kept (their points are never written in place);
+ * a hold, no segment, or anything not plain numbers is read live through
+ * `motionPositionAt`.
  *
  * Segments are built in several places, each a literal of its own shape, and
  * their points come as `{x, y, z}` literals, `Vec3`s or Cartesians: read
@@ -225,7 +225,7 @@ export class MotionPath {
     this.segment = null;
     this.pos = null;
     this.filled = false;
-    this.kind = STILL;
+    this.kind = AS_EVALUATED;
     // A lerp: its start time, span, start point and leg.
     this.t0 = 0;
     this.span = 1;
@@ -255,10 +255,6 @@ export class MotionPath {
     this.ux = 0;
     this.uy = 0;
     this.uz = 0;
-    // Standing still: where.
-    this.stillX = 0;
-    this.stillY = 0;
-    this.stillZ = 0;
   }
 
   /**
@@ -362,25 +358,9 @@ export class MotionPath {
       }
       case 'hold':
       case undefined:
-        if ('lon' in pos && 'lat' in pos) {
-          fromDegreesInto(pos.lon, pos.lat, pos.height ?? 0, pathScratch);
-          this.kind = STILL;
-          this.stillX = pathScratch.x;
-          this.stillY = pathScratch.y;
-          this.stillZ = pathScratch.z;
-        } else if (
-          typeof pos.x === 'number' &&
-          typeof pos.y === 'number' &&
-          typeof pos.z === 'number'
-        ) {
-          this.kind = STILL;
-          this.stillX = pos.x;
-          this.stillY = pos.y;
-          this.stillZ = pos.z;
-        } else {
-          // Not numbers: given back as they are, as the evaluator does.
-          this.kind = STILL_AS_GIVEN;
-        }
+        // Read live through motionPositionAt: an item's own position may be
+        // written in place (a vessel's drawn position is), so it is not kept.
+        this.kind = AS_EVALUATED;
         return;
       default:
         this.kind = AS_EVALUATED;
@@ -421,16 +401,6 @@ export class MotionPath {
         out.z = this.fixZ + this.ez * e + this.nz * n + this.uz * u;
         return out;
       }
-      case STILL:
-        out.x = this.stillX;
-        out.y = this.stillY;
-        out.z = this.stillZ;
-        return out;
-      case STILL_AS_GIVEN:
-        out.x = this.pos.x;
-        out.y = this.pos.y;
-        out.z = this.pos.z;
-        return out;
       default:
         return motionPositionAt(this.segment, this.pos, clock, result);
     }
