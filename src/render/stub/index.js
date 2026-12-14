@@ -605,6 +605,40 @@ export function createStubRenderer(options = {}) {
         record.items = next;
         requestRender('draw');
       };
+    // `iconMoves`: each icon's row takes the move's motion fields, copied;
+    // any other set answers that it cannot.
+    if (capabilities.has('iconMoves'))
+      handle.moveIcons = (count, at, options) => {
+        if (kind !== 'icons') return false;
+        for (let k = 0; k < count; k++) {
+          const move = at(k);
+          const was = record.items.get(move.id);
+          if (!was) continue;
+          const row = { ...was };
+          delete row.pos;
+          delete row.course;
+          delete row.motion;
+          delete row.courseGlide;
+          if (move.pos) row.pos = { ...move.pos };
+          if (move.course !== undefined) row.course = move.course;
+          if (move.motion) {
+            const motion = {};
+            for (const key in move.motion) {
+              const value = move.motion[key];
+              if (value === undefined) continue;
+              motion[key] =
+                value !== null && typeof value === 'object'
+                  ? { ...value }
+                  : value;
+            }
+            row.motion = motion;
+          }
+          if (move.courseGlide) row.courseGlide = { ...move.courseGlide };
+          record.items.set(move.id, row);
+        }
+        if (options?.requestRender !== false) requestRender('draw');
+        return true;
+      };
     // A clustered set clusters again in the next frame drawn after a change.
     record.version = 0;
     for (const name of [
@@ -614,12 +648,13 @@ export function createStubRenderer(options = {}) {
       'clear',
       'setOptions',
       'setColumns',
+      'moveIcons',
     ]) {
       const call = handle[name];
       if (!call) continue;
       handle[name] = (...args) => {
         // Disposed, or its renderer destroyed, it does nothing.
-        if (gone()) return;
+        if (gone()) return name === 'moveIcons' ? false : undefined;
         record.version += 1;
         return call(...args);
       };

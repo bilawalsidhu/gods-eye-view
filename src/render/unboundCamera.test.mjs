@@ -127,6 +127,12 @@ const DRAW_FROM_CALLER = new Set([
   // Its layer draws and reads the view through the ports alone, and its mesh
   // floor sampler asks the camera, globe and query ports.
   './layers/transit/standalone',
+  // A layer's contact trails draw through `findDraw`, and none until the
+  // caller's viewer has its draw port.
+  './data/contact-trail-renderer',
+  // Its coverage outlines draw through `drawOf`; it reads the eye through
+  // `cameraOf`.
+  './data/coverage-markers',
   // Its badges, density glow and privacy cells draw through `drawOf`; it
   // takes clicks, projects and reads the eye and the globe through the ports.
   './layers/wildlife-sightings',
@@ -155,6 +161,28 @@ const DRAW_FROM_CALLER = new Set([
   './ui/shell',
   './ui/composition',
   './application/controls',
+  // Parts of the Flights and Vessels layers a host builds itself
+  // (`layerFactories`): drawn in that host's scene, whose renderer it binds.
+  './app/layers/fleet-models',
+  './app/layers/overlay-host',
+  './data/aircraft-model-layer',
+  './data/click-select',
+  './data/fleet-model-instances',
+  './data/focus-deemphasis',
+  './data/pick-registry',
+  './data/followed',
+  './data/rendered-frames',
+  './data/tracked-aircraft-icon',
+  './data/tracked-readout',
+  './data/trail-renderer',
+  './overlays/world-overlay',
+  './render/renderer-of',
+  './render/view-centre',
+  './world-focus',
+  // The icon layer the Military layer is built from, which a host builds
+  // itself too: it draws, projects and picks through the ports of the scene
+  // whose renderer that host binds.
+  './data/aircraft-icon-layer',
 ]);
 
 /**
@@ -211,6 +239,9 @@ const CAMERA_FROM_CALLER = new Set([
   './ui/share-restoration',
   // It reads the eye from the camera port's pose, and none without one.
   './agent/world-packet',
+  // It shows its data's credits through `findCredits`, and none without the
+  // caller's port.
+  './data/data-credits',
 ]);
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));

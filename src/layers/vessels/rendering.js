@@ -1371,7 +1371,10 @@ export function createRendering({
    * scale or size (each would be boxed).
    */
   function sizeDetectionBracket(out, record, position, pose, sizer) {
-    sizer.measure(position, VESSEL_SCALE_BY_DISTANCE);
+    sizer.posX = position.x;
+    sizer.posY = position.y;
+    sizer.posZ = position.z;
+    sizer.measure(VESSEL_SCALE_BY_DISTANCE);
     const symbolPx = SHIP_ICON_PX * shipScale(record) * sizer.nearFarScale;
     const mpp = sizer.metersPerPixel;
     const trueSizeM = mpp > 0 ? vesselTrueSizeM(record) : 0;

@@ -790,7 +790,10 @@ export function createQueries({
       const item = icons.item?.(icao24);
       // Sized through the pass's kept sizer: no number is passed to or
       // returned from a call per aircraft (each would be boxed).
-      sizer.measure(pos, item?.scaleByDistance);
+      sizer.posX = pos.x;
+      sizer.posY = pos.y;
+      sizer.posZ = pos.z;
+      sizer.measure(item?.scaleByDistance);
       const mpp = sizer.metersPerPixel;
       if (
         modelOwnsVisual &&
@@ -889,7 +892,10 @@ export function createQueries({
       object.countryCode = info?.countryCode || '';
       object.originCountry = info?.originCountry || '';
       object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
-      toLonLatInto(pos, flightLonLat);
+      flightLonLat.x = pos.x;
+      flightLonLat.y = pos.y;
+      flightLonLat.z = pos.z;
+      toLonLatInto(flightLonLat, flightLonLat);
       object.lon = flightLonLat.lon;
       object.lat = flightLonLat.lat;
       const altitude = info?.onGround ? 0 : info?.altitude;

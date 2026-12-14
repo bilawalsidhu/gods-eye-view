@@ -211,6 +211,8 @@ export type Capability =
   | 'fields'
   /** Rate-limited course easing (`IconItem.courseGlide`). */
   | 'courseGlide'
+  /** Icons already drawn moved by their motion fields alone (`DrawSet.moveIcons`). */
+  | 'iconMoves'
   /** Icons drawn from a sheet of views, by where the eye is (`ViewSheet`). */
   | 'viewSheets'
   /** Smooth true-size scaling, wall-clock dissolve, tint match and plane alignment on icons. */
