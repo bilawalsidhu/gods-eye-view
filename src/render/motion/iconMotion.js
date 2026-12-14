@@ -198,7 +198,13 @@ const STILL = 0;
 const LERP = 1;
 const ARC = 2;
 const STILL_AS_GIVEN = 3;
-const UNKNOWN = 4;
+// Anything else (a point that is not numbers, an unknown kind): read
+// through `motionPositionAt` itself, as it always was.
+const AS_EVALUATED = 4;
+const isNumberPoint = (p) =>
+  typeof p?.x === 'number' &&
+  typeof p.y === 'number' &&
+  typeof p.z === 'number';
 const pathScratch = { x: 0, y: 0, z: 0 };
 
 /**
@@ -220,7 +226,6 @@ export class MotionPath {
     this.pos = null;
     this.filled = false;
     this.kind = STILL;
-    this.unknownKind = '';
     // A lerp: its start time, span, start point and leg.
     this.t0 = 0;
     this.span = 1;
@@ -264,11 +269,23 @@ export class MotionPath {
    * @param {import('../contract/common').Position} pos
    */
   fill(segment, pos) {
+    // Filled only once the copy is whole: a fill that throws leaves it to
+    // be filled again on the next read.
+    this.filled = false;
+    this.copy(segment, pos);
     this.segment = segment;
     this.pos = pos;
     this.filled = true;
+  }
+
+  /** `fill`'s copy (see there). */
+  copy(segment, pos) {
     switch (segment?.kind) {
       case 'lerp': {
+        if (!isNumberPoint(segment.from) || !isNumberPoint(segment.to)) {
+          this.kind = AS_EVALUATED;
+          return;
+        }
         this.kind = LERP;
         const t0 = +segment.t0;
         this.t0 = t0;
@@ -283,6 +300,10 @@ export class MotionPath {
         return;
       }
       case 'arc': {
+        if (!isNumberPoint(segment.fix)) {
+          this.kind = AS_EVALUATED;
+          return;
+        }
         this.kind = ARC;
         this.t0 = +segment.t0;
         this.minDtS = +segment.minDtS;
@@ -362,8 +383,7 @@ export class MotionPath {
         }
         return;
       default:
-        this.kind = UNKNOWN;
-        this.unknownKind = String(segment.kind);
+        this.kind = AS_EVALUATED;
     }
   }
 
@@ -412,7 +432,7 @@ export class MotionPath {
         out.z = this.pos.z;
         return out;
       default:
-        throw new Error(`unknown motion segment ${this.unknownKind}`);
+        return motionPositionAt(this.segment, this.pos, clock, result);
     }
   }
 }

@@ -493,4 +493,42 @@ test('a kept path reads every point bit for bit as motionPositionAt', () => {
   );
   path.fill({ kind: 'spiral' }, FIX);
   assert.throws(() => path.at(clock, got), /unknown motion segment spiral/);
+  // A Symbol kind throws as the evaluator throws.
+  const symbol = { kind: Symbol('spiral') };
+  path.fill(symbol, FIX);
+  assert.throws(() => path.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(symbol, FIX, clock, want), TypeError);
+  // Points that are not numbers read as the evaluator reads them.
+  clock.t = T0 + 5_000;
+  for (const segment of [
+    {
+      kind: 'lerp',
+      from: { x: '1', y: 2, z: 3 },
+      to: { x: 3, y: 2, z: 3 },
+      t0: T0,
+      t1: T0 + 10_000,
+    },
+    {
+      kind: 'arc',
+      fix: { x: '6378137', y: 0, z: 0 },
+      t0: T0,
+      speedMps: 10,
+      minDtS: 0,
+      maxDtS: 9,
+    },
+  ]) {
+    path.fill(segment, FIX);
+    assert.deepEqual(
+      { ...path.at(clock, { x: 0, y: 0, z: 0 }) },
+      { ...motionPositionAt(segment, FIX, clock, { x: 0, y: 0, z: 0 }) },
+      segment.kind,
+    );
+  }
+  // A lerp missing its end throws on every read, as the evaluator does.
+  const broken = { kind: 'lerp', from: FIX, t0: T0, t1: T0 + 10 };
+  const fresh = new MotionPath();
+  fresh.fill(broken, FIX);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(broken, FIX, clock, want), TypeError);
 });
