@@ -271,13 +271,6 @@ export function createRenderPace({
 const VIEW_COS = 0.5;
 
 /**
- * Reads how fast the fastest mark crosses the screen, from each mark's move
- * as an angle at the eye. Use: `begin` with the camera, `add` each mark's
- * two positions (ECEF), then `pxPerSec` with the time between them.
- * The flat screen stretches an angle away from its centre by 1 / cos², so
- * that is applied too.
- */
-/**
  * A move's two points as six numbers (ECEF metres), written by a reader into
  * a screen speed's kept `move` before `seesMove`/`addMove`. `add(from, to)`
  * reads the reader's own objects, and with readers of many shapes (Vec3s,
@@ -295,6 +288,13 @@ export class ScreenMove {
   }
 }
 
+/**
+ * Reads how fast the fastest mark crosses the screen, from each mark's move
+ * as an angle at the eye. Use: `begin` with the camera, `add` each mark's
+ * two positions (ECEF), then `pxPerSec` with the time between them.
+ * The flat screen stretches an angle away from its centre by 1 / cos², so
+ * that is applied too.
+ */
 export function createScreenSpeed() {
   // The reading's numbers, in one kept typed array: a number in a closure
   // variable is held boxed, so every new fastest move (and the camera's

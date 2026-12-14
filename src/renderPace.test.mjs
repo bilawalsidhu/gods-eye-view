@@ -345,12 +345,14 @@ test('screen speed: the kept move reads as sees and add read the same points', (
   const byPoints = createScreenSpeed();
   const byMove = createScreenSpeed();
   for (const eyeMove of [null, { x: 3, y: -2, z: 0.5 }]) {
-    byPoints.begin(pose, 900, eyeMove);
-    byMove.begin(pose, 900, eyeMove);
     const move = byMove.move;
     for (let x = -900_000; x <= 900_000; x += 150_000)
       for (let y = -900_000; y <= 900_000; y += 150_000)
         for (const z of [-5_000, 0, 400_000, 1_200_000]) {
+          // A fresh reading each move, so each is compared alone (not a
+          // running fastest).
+          byPoints.begin(pose, 900, eyeMove);
+          byMove.begin(pose, 900, eyeMove);
           const to = { x, y, z };
           const from = { x: x - 250.5, y: y + 75.25, z: z - 10 };
           move.toX = to.x;
