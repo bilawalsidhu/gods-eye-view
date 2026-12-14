@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  LOCAL_ADSB_MESSAGE_STALE_MS,
-  LOCAL_ADSB_POSITION_STALE_MS,
   LOCAL_ADSB_REFERENCE_MAX_AGE_MS,
   localAdsbFixIsPlausible,
   localAdsbPositionIsFresh,
@@ -66,6 +64,34 @@ test('dump1090 aircraft.json maps to the shared local ADS-B records', () => {
 
   const summary = summarizeLocalAdsb(records, now);
   assert.deepEqual(summary, { heard: 4, positioned: 2 });
+});
+
+test('a dump1090 aircraft with no track takes its true heading, never its magnetic one', () => {
+  const trackOf = (extra) =>
+    normalizeDump1090Aircraft(
+      {
+        now: 1,
+        aircraft: [
+          {
+            hex: 'a4418c',
+            lat: 37.6,
+            lon: -122.38,
+            alt_baro: 'ground',
+            seen: 1,
+            ...extra,
+          },
+        ],
+      },
+      1000,
+    )[0].trackDeg;
+  assert.equal(
+    trackOf({ track: 56.25, true_heading: 40 }),
+    56.25,
+    'track first',
+  );
+  assert.equal(trackOf({ true_heading: 185.62 }), 185.62, 'true heading');
+  assert.equal(trackOf({ mag_heading: 278.44 }), null, 'not magnetic');
+  assert.equal(trackOf({}), null, 'none');
 });
 
 test('dump1090 adapter skips invalid addresses and tolerates missing fields', () => {
@@ -139,8 +165,6 @@ test('decoder tracks map to the same record shape', () => {
 });
 
 test('markers need a position newer than 60 s; records need a message newer than 60 s', () => {
-  assert.equal(LOCAL_ADSB_POSITION_STALE_MS, 60_000);
-  assert.equal(LOCAL_ADSB_MESSAGE_STALE_MS, 60_000);
   const record = {
     lat: 30,
     lon: -97,

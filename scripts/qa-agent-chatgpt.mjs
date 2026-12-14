@@ -30,10 +30,10 @@ import { nextTick } from 'vue';
 import { setLocale, applyDocumentTranslations } from '/src/i18n/index.js';
 import { resolveLocale, applyDocumentLanguage } from '/src/i18n/locale.js';
 const locale = resolveLocale();
-setLocale(locale);
+await setLocale(locale);
 applyDocumentLanguage(document, locale);
 applyDocumentTranslations(document);
-window.setConsoleLocale = (locale) => { setLocale(locale); applyDocumentLanguage(document, locale); };
+window.setConsoleLocale = async (locale) => { await setLocale(locale); applyDocumentLanguage(document, locale); };
 window.fixtureTranscript = async () => {
  const store = useAgentConsoleStore(applicationPinia());
  store.publish({ ...store.view, entries: Array.from({ length: 40 }, () => ({ kind: 'agent', text: 'اختبار التمرير ABC-123' })) });
@@ -155,10 +155,10 @@ try {
           traditional
             ? {
                 login: '使用 ChatGPT 繼續',
-                cost: 'ChatGPT 方案用量限制',
-                send: '傳送',
+                cost: 'ChatGPT 套餐限額',
+                send: '發送',
                 close: '關閉 GEV Command',
-                placeholder: '縮小至完整地球視圖',
+                placeholder: '縮小到整個地球視圖',
               }
             : {
                 login: '使用 ChatGPT 继续',
@@ -187,7 +187,7 @@ try {
         window.liveText = window.liveTranscript.textContent;
         window.liveInput.value = 'unsent draft';
         window.liveInput.focus();
-        window.setConsoleLocale('es');
+        return window.setConsoleLocale('es');
       });
       await page.waitForFunction(
         () => document.getElementById('agent-send').textContent === 'ENVIAR',
@@ -214,8 +214,8 @@ try {
         true,
       );
       await page.evaluate((locale) => {
-        window.setConsoleLocale(locale);
         window.liveInput.value = '';
+        return window.setConsoleLocale(locale);
       }, locale);
       await page.waitForFunction(
         (locale) =>
@@ -491,7 +491,7 @@ try {
           })),
           locale === 'zh-CN'
             ? { lang: 'zh-CN', status: '请在浏览器中完成登录。' }
-            : { lang: 'zh-Hant', status: '請在瀏覽器中完成登入。' },
+            : { lang: 'zh-Hant', status: '請在瀏覽器中完成登錄。' },
         );
       }
       await page.close();

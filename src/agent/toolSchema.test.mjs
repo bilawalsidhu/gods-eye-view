@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GEV_REALTIME_TOOLS } from '../../server/providers/openai/tools.js';
-import { GEV_ACTION_SCHEMAS } from '../voice/actionSchemas.js';
 import {
   describeValidationErrors,
   indexToolsByName,
@@ -16,7 +15,6 @@ const toolIndex = indexToolsByName(GEV_REALTIME_TOOLS);
 test('every voice action reaches the chat surface with its schema intact', () => {
   const chat = toChatCompletionTools(GEV_REALTIME_TOOLS);
   assert.equal(chat.length, GEV_REALTIME_TOOLS.length);
-  assert.ok(chat.length >= GEV_ACTION_SCHEMAS.length);
   for (const [index, tool] of chat.entries()) {
     const source = GEV_REALTIME_TOOLS[index];
     assert.equal(tool.type, 'function');

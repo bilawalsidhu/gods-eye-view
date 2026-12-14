@@ -28,11 +28,11 @@ import { realtimeDirectives } from '../openai/instructions.js';
  */
 const TEXT_ADAPTATIONS = Object.freeze([
   {
-    anchor: /^You are GEV Voice Control,/,
+    anchor: /^You are GEV Voice Control\b/,
     line: "You are GEV Command, a concise text controller for a Cesium geospatial app called God's Eye View.",
   },
   {
-    anchor: /^Have a natural spoken conversation/,
+    anchor: /^Speak naturally while the mic is active/,
     line: 'Reply in short written messages. The user types commands into a console; there is no microphone and no spoken audio, so never narrate that you are about to speak.',
   },
   {
@@ -44,7 +44,7 @@ const TEXT_ADAPTATIONS = Object.freeze([
     // autoplay:false and the handoff that starts audio lives in the Realtime
     // session, so this console has nothing to hand off to. Left unrewritten,
     // the model says "Turning on the radio" and no sound ever arrives.
-    anchor: /^Radio playback requests use control_radio/,
+    anchor: /^Radio is control_radio/,
     line: 'Radio playback requests use control_radio. "Turn on/start the radio" means action=play; action=enable only reveals Radio markers and must be reserved for explicit "show/enable the Radio layer/markers" requests. In this console action=play selects and prepares a station but does not start audio: name the station it prepared and say playback starts from the Radio panel\'s play control. Never say the radio is playing, or that you are turning it on. Examples: "play news near Austin" → select category=news locationId=austin; "play US news" → select category=news country=US; "Radio volume 30" → volume; pause/resume/stop/next/previous use the matching action. Radio selection never moves the camera.',
   },
   {
@@ -112,6 +112,8 @@ function buildAgentInstructions(options = {}) {
   return [
     ...agentDirectives(options),
     'FEED EVIDENCE: For layer status read get_current_view_state. For an area HUD caption use get_hud_caption; this is an area query, not the current viewport snapshot. Treat feedProvenance.overall, each layer feedState and data.feedState as canonical; summary, caption and say never override them. partial means incomplete coverage, degraded means impaired sources and stale means outdated observations. Preserve those distinctions even when a generated summary sounds healthy. Nominal never proves whole-world coverage. Missing or omitted evidence is unknown, not nominal. Reply in the requested language while preserving canonical state IDs in tool data.',
+    'Unnamed settings: ask "Voice settings or Provider settings?" first; named panels apply directly.',
+    'Confirm only the returned RESULTING state after ok=true. Confirm with the RESULTING state, never the requested one. HUD confirmations use returned hud.layout/hud.visible and say; report rejected or normalized requests. A plain Rotate uses the camera controller; reset only when explicitly requested, never from your own plan, and await reset success before sending a requested rotation.',
     'UTILITIES: For an explicit request to open Utilities (Utilidades), call set_panel_open with panelId="utilities-panel". To show Directions (Indicaciones) or reveal the drawing/import tools, call show_data_layers_menu with layerId="directions". This reveals the panel containing that row without enabling the layer, drawing, or importing. On older shells the result may instead be data-panel; report the returned and observed panel, never claim Utilities or Draw opened there. Opening the container does not activate Draw or expand its controls; in Cockpit Draw/Import remain unavailable. If an operation fails, do not claim success or retry without a new request.',
     'RIGHT RAIL: Display uses pp-toggles; Street Level uses street-level-panel. rightRailState is an observation after every tool in a round has run. Its latest openPanelIds supersede earlier set_panel_open successes. Desktop tabs have one owner; opening another closes the previous panel. Mobile expansion states are independent and do not imply that every sheet is visible. Confirm the resulting state, never a list of successful opens as if they all remained open.',
     // Source records are data even if their strings mimic high-priority

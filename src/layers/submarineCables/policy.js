@@ -1,8 +1,15 @@
-import * as Cesium from 'cesium';
+/** The layer's id: what it claims the one map selection as (data/clickSelect.js). */
+export const CABLE_LAYER_ID = 'telegeography-submarine-cables';
 
 export const BASE_CABLE_COLOR = '#39d5ff';
 
 export const BASE_LANDING_COLOR = '#8fffd2';
+
+/**
+ * CSS px square a click searches for a cable when none is under the pointer
+ * itself: the lines are thin, so a click beside one still finds it.
+ */
+export const CABLE_CLICK_WINDOW_PX = 9;
 
 export const STEM_TARGET_PX = 66;
 
@@ -43,61 +50,71 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
 
-/**
- * Phase-5 depth decision, REVISED 2026-08-18: Option 2. Cable reference text
- * now renders in the shared world-overlay host (horizon-cull + keyhole fade,
- * no per-label tile depth test), superseding the 2026-08-02 Option-1 native
- * `LabelGraphics` exception. The native path evaluated 2 `CallbackProperty`
- * channels per reference entity per frame (5,258 across the 2,629-reference
- * dataset) and re-batched a 160-label `LabelCollection` on every sweep — the
- * layer alone cost ~9.5 ms/frame during camera motion. The depth cue this
- * trades away (photoreal tiles occluding label TEXT at low, city-level
- * cameras) matches the sibling dams/datacenters sources, which shipped
- * host-composited under the same ruling; the anchor points/stems remain
- * Cesium-native and depth-tested. See
- * the world-overlay consolidation design notes ("Depth-testing
- * decision") for both dated decisions.
- */
+/** Luminous coastal blue-cyan tint for zoom-revealed landing-station nodes. */
+export const CABLE_NODE_COLOR = '#72e8ff';
 
-export const CABLE_LABEL_DEPTH_DECISION = Object.freeze({
-  option: 2,
-  decidedAt: '2026-08-18',
-  supersedes: '2026-08-02',
-  depthTested: false,
+/** Landing-point glowing node sprite size (CSS px square, centered). */
+export const CABLE_NODE_SIZE_PX = 16;
+
+/** Legacy alias for callers referencing the default landing pin size. */
+export const CABLE_PIN_SIZE_PX = CABLE_NODE_SIZE_PX;
+
+/**
+ * GPU fade curve for coastal landing nodes: hidden past 2,000 km orbit and
+ * smoothly fading in as the camera approaches the coast.
+ */
+export const CABLE_NODE_FADE_BY_DISTANCE = Object.freeze({
+  near: 350_000,
+  nearValue: 0.96,
+  far: 2_000_000,
+  farValue: 0,
 });
 
 /**
- * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
- * Bing stacks + OSM). Deliberately an explicit allowlist, not "anything that
- * is not photoreal": an id this module has never heard of is UNKNOWN, and
- * unknown must reach the documented BOTH fallback rather than being asserted
- * onto the terrain surface. A stack added to `MAP_STACKS` without being added
- * here therefore degrades to the safe pre-optimization behavior (visible on
- * every surface) instead of vanishing — and the per-stack unit test walks the
- * real `MAP_STACKS` so the omission is caught loudly.
+ * GPU scale curve for coastal landing nodes: delicate on regional approach,
+ * crisp luminous dot at coastal close-up.
  */
+export const CABLE_NODE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 50_000,
+  nearValue: 1.1,
+  far: 2_000_000,
+  farValue: 0.45,
+});
 
-export const CABLE_GLOBE_STACK_IDS = Object.freeze(
-  new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
-);
+/** Distance range (m) within which coastal landing nodes are drawn. */
+export const CABLE_NODE_DISPLAY_RANGE = Object.freeze([0, 2_000_000]);
 
-/** EntityCluster's private marker collections and their required types. */
+/** Camera altitude (m) below which visible coastal landing pins resolve real terrain heights. */
+export const CABLE_GROUND_MAX_ALTITUDE_M = 50_000;
 
-export const MARKER_COLLECTION_EXPECTATIONS = Object.freeze([
-  Object.freeze({
-    key: '_billboardCollection',
-    type: Cesium.BillboardCollection,
-  }),
-  Object.freeze({
-    key: '_pointCollection',
-    type: Cesium.PointPrimitiveCollection,
-  }),
-]);
+/** Maximum number of visible close-up landing stations resolved per async terrain pass. */
+export const CABLE_GROUND_MAX_BATCH = 32;
+
+/** Cooldown (ms) before retrying a landing station whose terrain read returned only geoid fallback. */
+export const CABLE_GROUND_FALLBACK_COOLDOWN_MS = 60_000;
 
 /**
- * Monotonic clock for the sweep gate's motion probe. A hoisted declaration:
- * the module's `export default createTeleGeographySubmarineCableLayer()`
- * runs before this point in source order.
+ * Pin sizes a GeoJSON feature may ask for (`marker-size`), the simplestyle
+ * names the map pins have always honoured.
+ */
+
+export const CABLE_PIN_SIZES = Object.freeze({
+  small: 24,
+  medium: 48,
+  large: 64,
+});
+
+/**
+ * Lines are placed along rhumb lines, as GeoJSON lines always were, at
+ * points no farther apart than this (metres); the renderer joins them. At
+ * 50 km a leg stays within metres of its rhumb line, with a fifth of the
+ * points 10 km steps made, so the map's cables build that much sooner.
+ */
+
+export const CABLE_LINE_GRANULARITY_M = 50000;
+
+/**
+ * Monotonic clock for the sweep gate's motion probe.
  * @returns {number}
  */
 

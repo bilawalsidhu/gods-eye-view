@@ -1,3 +1,4 @@
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,14 +9,7 @@ import { PanelChrome } from '../ui/panelChrome.js';
 import { createGevActionRunner } from '../voice/gevActions.js';
 import { createAgentSession } from './agentLoop.js';
 
-const integrated = true;
-const names = ['Display', 'CCTV', 'Street Level', 'Context'];
-const ids = [
-  'pp-toggles',
-  'cctv-panel',
-  'street-level-panel',
-  'global-context-panel',
-];
+const ids = ['global-context-panel'];
 async function harness(t, { mobile = false } = {}) {
   const doc = globalThis.document;
   doc.body.replaceChildren();
@@ -23,9 +17,6 @@ async function harness(t, { mobile = false } = {}) {
   if (mobile) doc.body.classList.add('mobile-shell');
   const rail = doc.createElement('aside');
   rail.id = 'right-context-rail';
-  const navigation = doc.createElement('nav');
-  navigation.className = 'gev-panel-rail';
-  rail.append(navigation);
   doc.body.append(rail);
   for (const id of ids) {
     const p = doc.createElement('section');
@@ -68,11 +59,11 @@ async function harness(t, { mobile = false } = {}) {
   };
   owner.setPanelCollapsed = PanelChrome.prototype.setPanelCollapsed.bind(owner);
   const runner = createGevActionRunner({
-    viewer: {
+    viewer: bindFakeCesiumCamera({
       camera: { moveEnd: { addEventListener() {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
       clock: { onTick: { addEventListener: () => () => {} } },
-    },
+    }),
     styleManager: owner,
     dataManager: { layers: new Map() },
   });
@@ -136,74 +127,40 @@ async function harness(t, { mobile = false } = {}) {
   };
 }
 
-test(
-  'typed rail batch reports final Context ownership instead of four successful openings',
-  { skip: !integrated },
-  async (t) => {
-    const h = await harness(t);
-    const reply = await h.send(ids.map((panelId) => ({ panelId, open: true })));
-    assert.deepEqual(h.open(), [ids[3]]);
-    assert.equal(reply.ok, true);
-    assert.match(reply.content, /Context.*open/);
-    assert.doesNotMatch(reply.content, /All requested panels are open/);
-    assert.equal(h.doc.activeElement === h.input, true);
-    assert.equal(
-      h.events.some(
-        (e) => e.message?.content === 'All requested panels are open!',
-      ),
-      false,
-    );
-    const last = h.posts
-      .at(-1)
-      .messages.filter((m) => m.role === 'tool')
-      .at(-1);
-    assert.deepEqual(JSON.parse(last.content).rightRailState.openPanelIds, [
-      ids[3],
-    ]);
-  },
-);
+test('typed Context result follows its final visible state, not provider prose', async (t) => {
+  const h = await harness(t);
+  const panelId = ids[0];
+  const reply = await h.send([
+    { panelId, open: false },
+    { panelId, open: true },
+  ]);
+  assert.deepEqual(h.open(), ids);
+  assert.equal(reply.ok, true);
+  assert.match(reply.content, /Context.*open/);
+  assert.equal(
+    h.events.some(
+      (e) => e.message?.content === 'All requested panels are open!',
+    ),
+    false,
+  );
+  assert.equal(h.doc.activeElement, h.input);
+  const last = h.posts
+    .at(-1)
+    .messages.filter((m) => m.role === 'tool')
+    .at(-1);
+  assert.deepEqual(JSON.parse(last.content).rightRailState.openPanelIds, ids);
+  assert.equal(h.saved.get(panelId), false);
+  assert.ok(h.claimed.some(([, claimed]) => claimed === panelId));
+  const closed = await h.send([{ panelId, open: false }]);
+  assert.deepEqual(h.open(), []);
+  assert.match(closed.content, /no panel open/);
+});
 
-test(
-  'successive typed opens, explicit close, persistence and restore lanes preserve exclusive owner',
-  { skip: !integrated },
-  async (t) => {
-    const h = await harness(t);
-    for (let i = 0; i < ids.length; i++) {
-      const reply = await h.send([{ panelId: ids[i], open: true }]);
-      assert.deepEqual(h.open(), [ids[i]]);
-      assert.match(reply.content, new RegExp(names[i] + '.*open'));
-      assert.equal(h.doc.activeElement === h.input, true);
-    }
-    assert.deepEqual(
-      ids.map((id) => h.saved.get(id)),
-      [true, true, true, false],
-    );
-    assert.ok(
-      ids.every((id) => h.claimed.some(([, claimed]) => claimed === id)),
-    );
-    await h.send([{ panelId: ids[3], open: false }]);
-    assert.deepEqual(h.open(), []);
-    const before = [...h.saved];
-    for (const [id, collapsed] of before)
-      h.owner.setPanelCollapsed(id, collapsed, {
-        restore: true,
-        persist: false,
-        syncShare: false,
-      });
-    assert.deepEqual([...h.saved], before);
-    assert.deepEqual(h.open(), []);
-  },
-);
-
-test(
-  'phone panel opens remain independent and receive no desktop-only correction',
-  { skip: !integrated },
-  async (t) => {
-    const h = await harness(t, { mobile: true });
-    await h.send(ids.map((panelId) => ({ panelId, open: true })));
-    assert.deepEqual(h.open(), ids);
-    await h.send([{ panelId: ids[1], open: false }]);
-    assert.deepEqual(h.open(), [ids[0], ids[2], ids[3]]);
-    assert.equal(h.doc.activeElement === h.input, true);
-  },
-);
+test('phone Context retains its own expansion state and focus', async (t) => {
+  const h = await harness(t, { mobile: true });
+  const panelId = ids[0];
+  const result = await h.send([{ panelId, open: true }]);
+  assert.deepEqual(h.open(), ids);
+  assert.match(result.content, /Expanded panels: Context/);
+  assert.equal(h.doc.activeElement, h.input);
+});

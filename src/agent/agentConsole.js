@@ -39,7 +39,7 @@ const ENTRY_KIND = Object.freeze({
 
 /** Status strings shown under the input. */
 const AGENT_STATUS = Object.freeze({
-  READY: msg('READY'),
+  READY: msg('Ready'),
   THINKING: msg('THINKING'),
   RUNNING: msg('RUNNING'),
   UNAVAILABLE: msg('UNAVAILABLE'),

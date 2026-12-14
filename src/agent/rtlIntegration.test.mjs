@@ -19,12 +19,12 @@ test('COMMAND Arabic supplement has translated messages with exact placeholders'
   }
 });
 
-test('Arabic extension activates only with the independently owned Arabic locale', () => {
+test('Arabic extension activates only with the independently owned Arabic locale', async () => {
   if (!normalizeLocale('ar')) {
     assert.equal(getCatalog('ar'), null);
     return;
   }
-  setLocale('ar');
+  await setLocale('ar');
   try {
     for (const [key, value] of Object.entries(commandAr))
       assert.equal(getCatalog('ar')[key], value);

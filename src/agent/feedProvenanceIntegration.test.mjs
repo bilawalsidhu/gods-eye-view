@@ -1,3 +1,4 @@
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boundedResultJson } from './conversation.js';
@@ -84,7 +85,7 @@ function viewRunner(state) {
   return {
     rows,
     runner: createGevActionRunner({
-      viewer,
+      viewer: bindFakeCesiumCamera(viewer),
       dataManager: { getAll: () => rows, layers: new Map() },
       styleManager: { activeStyle: 'normal' },
     }),
@@ -143,7 +144,7 @@ for (const locale of ['en', 'es'])
     test(`${locale} typed view and voice/HUD evidence agree for ${state}`, async (tcase) => {
       if (!LAYER_FEED_STATES.includes('partial'))
         return tcase.skip('Enable after independently integrating #1488');
-      setLocale(locale);
+      await setLocale(locale);
       tcase.after(() => setLocale('en'));
       const { runner, rows } = viewRunner(state);
       const voice = await runner('get_current_view_state', {});
@@ -163,7 +164,7 @@ for (const locale of ['en', 'es'])
     test(`${locale} typed caption preserves ${state} despite conflicting prose`, async (tcase) => {
       if (!LAYER_FEED_STATES.includes('partial'))
         return tcase.skip('Enable after independently integrating #1488');
-      setLocale(locale);
+      await setLocale(locale);
       tcase.after(() => setLocale('en'));
       const weather = defineTool({
         name: 'get_weather',
@@ -246,123 +247,6 @@ test('voice and COMMAND manuals prioritize structured feed evidence over prose',
   assert.match(buildAgentInstructions(), /unknown, not nominal/);
 });
 
-import { registerHooks } from 'node:module';
-registerHooks({
-  resolve(specifier, context, next) {
-    return specifier === 'mgrs'
-      ? { url: 'gev-provenance:mgrs', shortCircuit: true }
-      : next(specifier, context);
-  },
-  load(url, context, next) {
-    return url === 'gev-provenance:mgrs'
-      ? {
-          format: 'module',
-          shortCircuit: true,
-          source: 'export function forward(){return "10SEG55776339";}',
-        }
-      : next(url, context);
-  },
-});
-for (const locale of ['en', 'es'])
-  for (const state of ['nominal', 'partial', 'degraded', 'stale']) {
-    test(`${locale} actual HUD accepts matching ${state} and rejects a mismatched warning state`, async (tcase) => {
-      if (!LAYER_FEED_STATES.includes('partial'))
-        return tcase.skip('Enable after independently integrating #1488');
-      const { IntelHUD } = await import('../hud.js');
-      const previous = {
-        document: globalThis.document,
-        window: globalThis.window,
-      };
-      // Current HUD publishes through its view owner rather than writing DOM.
-      const { elements, publish } = hudReadouts();
-      const element = elements.get('hud-summary');
-      globalThis.document = {
-        hidden: false,
-        visibilityState: 'visible',
-        getElementById: (id) => (id === 'hud-summary' ? element : null),
-        querySelectorAll: () => [],
-        addEventListener() {},
-        removeEventListener() {},
-      };
-      globalThis.window ??= {
-        setTimeout,
-        clearTimeout,
-        setInterval,
-        clearInterval,
-      };
-      tcase.mock.timers.enable({ apis: ['setInterval'] });
-      setLocale(locale);
-      let modelState = state;
-      const words =
-        locale === 'es'
-          ? 'Vista del área seleccionada'
-          : 'Selected area overview';
-      const viewer = {
-        scene: {
-          canvas: { width: 0, height: 0 },
-          pickPositionSupported: false,
-        },
-        camera: {
-          pitch: -Math.PI / 2,
-          heading: 0,
-          positionCartographic: {
-            latitude: 0.53,
-            longitude: -1.7,
-            height: 600,
-          },
-          computeViewRectangle: () => undefined,
-          moveStart: { addEventListener() {}, removeEventListener() {} },
-          moveEnd: { addEventListener() {}, removeEventListener() {} },
-        },
-      };
-      const hud = new IntelHUD(viewer, {
-        publish,
-        summaryService: {
-          configured: async () => true,
-          summarize: async (context) => {
-            assert.equal(context.locale, locale);
-            assert.equal(context.feedProvenance.overall, state);
-            return {
-              ok: true,
-              status: 200,
-              data: { summary: words, feedState: modelState },
-            };
-          },
-        },
-      });
-      tcase.after(() => {
-        hud.destroy();
-        setLocale('en');
-        for (const [key, value] of Object.entries(previous)) {
-          if (value === undefined) delete globalThis[key];
-          else globalThis[key] = value;
-        }
-      });
-      const fixture = viewRunner(state);
-      hud._dataManager = { getAll: () => fixture.rows };
-      tcase.after(() => fixture.runner.dispose());
-      // The real summary gate requires a named place; the minimal viewer
-      // cannot resolve basemap labels itself. Keep the production layer context.
-      const buildContext = hud._summaryContext.bind(hud);
-      hud._summaryContext = async () =>
-        Object.assign(await buildContext(), { placeLabels: ['Austin'] });
-      hud._latestMetrics = { altM: 600 };
-      await hud._updateSummary(false, true);
-      assert.ok(element.textContent.includes(words), element.textContent);
-      if (state !== 'nominal') {
-        assert.ok(
-          element.textContent.startsWith(`${t(state.toUpperCase())} | `),
-        );
-        modelState = 'nominal';
-        await hud._updateSummary(false, true);
-        assert.ok(!element.textContent.includes(words), element.textContent);
-        assert.ok(
-          element.textContent.startsWith(`${t(state.toUpperCase())} | `),
-        );
-      }
-    });
-  }
-
 test('bounded evidence keeps null unknown, byte-exact IDs and explicit omissions', () => {
   const id = 'référence  两  🛰️';
   const result = JSON.parse(
@@ -411,7 +295,7 @@ test('caption context reads the current UI language and partial section on every
     },
   };
   for (const locale of ['en', 'es']) {
-    setLocale(locale);
+    await setLocale(locale);
     await getHudCaption.run(
       { area: { lat: 30.26, lon: -97.74, radius_km: 10 } },
       context,
@@ -439,7 +323,7 @@ test('even an enormous essential say line cannot erase canonical aggregate evide
 test('the actual standalone catalog can execute a typed caption with the UI locale', async (tcase) => {
   const previous = { document: globalThis.document, fetch: globalThis.fetch };
   globalThis.document = { baseURI: 'http://localhost:4173/' };
-  setLocale('es');
+  await setLocale('es');
   tcase.after(() => {
     setLocale('en');
     for (const [key, value] of Object.entries(previous)) {

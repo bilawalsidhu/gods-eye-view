@@ -57,6 +57,7 @@ test('older shells and non-DOM users do not acquire the new exclusive policy', (
   assert.equal(readRightRailState(null), null);
   const f = fixture();
   f.rail.getAttribute = () => null;
+  f.nodes.get('global-context-panel').parentElement = {};
   assert.equal(readRightRailState(f.doc), null);
   assert.equal(rightRailReply(null), null);
 });

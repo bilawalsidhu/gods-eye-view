@@ -1,3 +1,8 @@
+import {
+  fakeSceneFrame,
+  fakeSceneQuery,
+} from '../testSupport/fakeCesiumScene.mjs';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -36,9 +41,11 @@ function cameraHarness(
     mode: Cesium.SceneMode.SCENE3D,
     pixelRatio: 1,
     tweens: [],
+    preUpdate: new Cesium.Event(),
     requestRender() {},
   };
   const camera = new Cesium.Camera(scene);
+  camera.frustum.aspectRatio = width / 800;
   scene.camera = camera;
   const setHeight = (value) =>
     camera.setView({
@@ -54,7 +61,10 @@ function cameraHarness(
   };
   const calls = [];
   const runner = createGevActionRunner({
-    viewer,
+    viewer: bindFakeCesiumCamera(viewer, {
+      query: fakeSceneQuery(viewer),
+      frame: fakeSceneFrame(viewer),
+    }),
     dataManager: { layers: new Map() },
     styleManager: {
       runImmediateNavigation: (_noun, navigate) => navigate(),
@@ -82,7 +92,7 @@ function cameraHarness(
     setHeight,
     tick: () => {
       now += 100;
-      viewer.clock.onTick.raiseEvent(viewer.clock);
+      viewer.scene.preUpdate.raiseEvent(viewer.scene);
     },
   };
 }
@@ -184,11 +194,19 @@ test('typed rotation changes real camera direction/speed, then explicit stop fre
 });
 
 for (const [width, reason, guidance] of [
-  [1280, 'globe-view-required', /Reset to Globe View/],
-  [4000, 'globe-reset-unavailable', /Zoom out further/],
+  [1280, 'globe-reset-failed', /zoom out needed for rotation did not finish/],
+  [4000, 'globe-reset-failed', /zoom out needed for rotation did not finish/],
 ])
   test(`typed refusal at width ${width} blocks sibling reset and all later inference`, async (t) => {
-    const h = cameraHarness(t, { height: 1000, width });
+    const h = cameraHarness(t, {
+      height: 1000,
+      width,
+      reset: (options) => {
+        if (options?.view) return { ok: false, cancelled: true };
+        h.setHeight(GLOBE_VIEW.heightM);
+        return { ok: true, action: 'zoom_to_globe' };
+      },
+    });
     const before = position(h.camera);
     const batches = [[spin(), call('zoom_to_globe'), spin()]];
     const fetchImpl = relay(batches);

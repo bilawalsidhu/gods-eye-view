@@ -18,8 +18,14 @@ export function readRightRailState(documentRef = globalThis.document) {
   // Older shells do not have the exclusive tab policy. Do not infer it.
   if (!rail) return null;
   const vueRail = rail.querySelector?.('.gev-panel-rail');
-  if (!vueRail && !rail.getAttribute('data-rail-tabs')) return null;
-  const chrome = vueRail ? usePanelChromeStore(applicationPinia()) : null;
+  const context = documentRef.getElementById('global-context-panel');
+  if (
+    !vueRail &&
+    !rail.getAttribute('data-rail-tabs') &&
+    context?.parentElement !== rail
+  )
+    return null;
+  const chrome = usePanelChromeStore(applicationPinia());
   const collapsed = (panel) =>
     chrome?.panels[panel.id]?.collapsed ??
     panel.classList.contains('collapsed');

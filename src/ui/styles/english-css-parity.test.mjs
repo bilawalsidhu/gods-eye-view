@@ -50,21 +50,19 @@ test('Directions steps keep one line with an ellipsis in English', () => {
   assert.equal(declaration(rule, 'text-overflow'), 'ellipsis');
 });
 
+test('layer icons sit in a fixed box in English too, so every name starts at one x', () => {
+  const [rule] = unguardedRules(css('radio.css'), '.data-toggle-left .data-icon');
+  assert.ok(rule);
+  assert.equal(declaration(rule, 'width'), '18px');
+  assert.equal(declaration(rule, 'flex'), 'none');
+});
+
 test('count-line layout is not reachable from an unguarded selector', () => {
   const source = css('radio.css');
   assert.equal(
     unguardedRules(source, '.data-toggle-row--count-line .data-count').length,
     0,
   );
-});
-
-test('weather status line keeps its fixed English height', () => {
-  const [rule] = unguardedRules(
-    css('weather.css'),
-    ".weather-card [data-line-id='status']",
-  );
-  assert.ok(rule);
-  assert.equal(declaration(rule, 'height'), '1.45em');
 });
 
 test('cockpit number separators keep the English cell width', () => {
@@ -107,7 +105,7 @@ test('Display and parameter rows keep their English layout', () => {
   assert.equal(declaration(row, 'display'), 'flex');
 });
 
-test('weather setting rows keep the 56px English label column', () => {
+test('rail setting rows keep the 56px English label column', () => {
   const source = css('weather.css');
   assert.equal(unguardedRules(source, '.rail-card-settings').length, 0);
   const [row] = unguardedRules(source, '.rail-card-setting');

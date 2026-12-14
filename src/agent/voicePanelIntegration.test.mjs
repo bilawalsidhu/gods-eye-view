@@ -1,3 +1,4 @@
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,11 +27,11 @@ function harness(t, { expose = true, delayed = false } = {}) {
     createControl: (options) =>
       createTestVoiceUi({ ...options, pinia: view.pinia }),
     panelStorage: storage,
-    viewer: {
+    viewer: bindFakeCesiumCamera({
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
       camera: { moveEnd: { addEventListener() {} } },
-    },
+    }),
     styleManager: {
       getCockpitState: () => ({ active }),
       controlCockpit() {

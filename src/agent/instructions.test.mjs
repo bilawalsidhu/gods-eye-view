@@ -18,7 +18,7 @@ test('voice keeps the manual it already had, as the same joined string', () => {
     `expected the full manual, saw ${directives.length}`,
   );
   assert.equal(realtimeInstructions(), directives.join('\n'));
-  assert.match(directives[0], /^You are GEV Voice Control,/);
+  assert.match(directives[0], /^You are GEV Voice Control\b/);
 });
 
 test('every text adaptation matches exactly one voice directive', () => {

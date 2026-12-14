@@ -140,7 +140,7 @@ test('provider disclosure follows the actual selection before any inference and 
     assert.match(get('agent-privacy').textContent, /map and place context/);
     assert.match(get('agent-privacy').textContent, /separate summary provider/);
   }
-  setLocale('es');
+  await setLocale('es');
   await nextTick();
   assert.match(get('agent-privacy').textContent, /contexto del mapa/);
   assert.equal(f.calls.filter((c) => c.url === '/api/agent/command').length, 0);
@@ -186,10 +186,10 @@ test('live locale changes preserve nodes, typed input and transcript without own
   const token = panels.connect({});
   panels.publish(token, 'pp-toggles', { collapsed: true });
   const before = panels.panels;
-  setLocale('es');
+  await setLocale('es');
   await nextTick();
   assert.equal(get('agent-send').textContent, 'ENVIAR');
-  setLocale('ar');
+  await setLocale('ar');
   await nextTick();
   assertSameNode(input, get('agent-input'));
   assertSameNode(transcript, get('agent-transcript'));

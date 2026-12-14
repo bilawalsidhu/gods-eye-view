@@ -1,3 +1,4 @@
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { readApplicationHtml } from '../testSupport/applicationHtml.mjs';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { readFileSync } from 'node:fs';
@@ -56,11 +57,11 @@ function harness({
     getControlState: () => ({ hud: { layout, visible } }),
   };
   const runner = createGevActionRunner({
-    viewer: {
+    viewer: bindFakeCesiumCamera({
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
       camera: { moveEnd: { addEventListener() {} } },
-    },
+    }),
     styleManager: owner,
     dataManager: { layers: new Map(), getAll: () => [] },
   });
@@ -109,8 +110,8 @@ function harness({
 
 test('typed HUD confirmation and voice say use applied state, suppressing invented Operator prose', async () => {
   const h = harness();
-  const voice = await h.runner('set_hud', { layout: 'cyber' });
-  assert.match(voice.say, /HUD cyber layout/);
+  const voice = await h.runner('set_hud', { layout: 'tactical' });
+  assert.match(voice.say, /HUD tactical layout/);
   const result = await h.send({ layout: 'minimal', visible: 'off' });
   assert.equal(result.ok, true);
   assert.match(result.content, /HUD minimal layout; hidden/);
@@ -133,8 +134,8 @@ for (const [label, options, args, expected] of [
   [
     'partial failure',
     { failVisibility: true },
-    { layout: 'cyber', visible: 'off' },
-    /failed.*HUD cyber layout/,
+    { layout: 'tactical', visible: 'off' },
+    /failed.*HUD tactical layout/,
   ],
 ])
   test(`typed and voice HUD ${label} cannot confirm requested success`, async () => {
@@ -167,10 +168,10 @@ test('HUD schemas share the live policy and both manuals require resulting state
   }
 });
 
-test('retirement integration offers only three layouts and refuses Operator through both runners', async (t) => {
+test('retirement integration offers the current layouts and refuses Operator through both runners', async (t) => {
   if (HUD_LAYOUTS.includes('operator'))
     return t.skip('Enable after independently integrating #1467');
-  assert.deepEqual([...HUD_LAYOUTS], ['tactical', 'minimal', 'cyber']);
+  assert.deepEqual([...HUD_LAYOUTS], ['tactical', 'minimal']);
   const h = harness();
   const voice = await h.runner('set_hud', { layout: 'operator' });
   assert.equal(voice.ok, false);
@@ -207,9 +208,8 @@ test('retired share links keep their wire meaning and recover Tactical at the HU
         'utf8',
       ),
     );
-    assert.ok(!Object.hasOwn(catalog, 'Operator'));
-    for (const layout of ['Tactical', 'Minimal', 'Cyber'])
-      assert.ok(catalog[layout]);
+    // Operator still labels data-source operators, not a HUD layout.
+    for (const layout of ['Tactical', 'Minimal']) assert.ok(catalog[layout]);
   }
   const schema = GEV_REALTIME_TOOLS.find(
     (tool) => tool.name === 'set_hud',

@@ -102,7 +102,9 @@ function cameraRefusalReply(name, args, result) {
   if (name !== 'move_camera' || args?.motion !== 'rotate_globe') return null;
   if (result?.ok === true && !result.cancelled) return null;
   if (result?.reason === 'globe-reset-unavailable')
-    return 'The requested globe rotation did not start. Zoom out further; the Globe View preset does not fit this viewport. No further actions were run for this request.';
+    return 'The whole globe does not fit this window, so the requested rotation did not start. No further actions were run for this request.';
+  if (result?.reason === 'globe-reset-failed')
+    return 'The zoom out needed for rotation did not finish. No further actions were run for this request.';
   if (result?.reason === 'globe-view-required')
     return 'Globe rotation isn’t available from this view. You can type “Reset to Globe View and rotate the globe.” No further actions were run for this request.';
   return 'The requested globe rotation did not start. Check the camera tool result. No further actions were run for this request.';
