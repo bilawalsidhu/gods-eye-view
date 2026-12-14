@@ -1,4 +1,6 @@
 import { watch } from 'vue';
+import { isDrawnMark } from '../annotations/drawMarks.js';
+import { remapSnapshotIds } from './keepRemap.js';
 
 /**
  * An application's way to keep the person's work across a page reload
@@ -129,8 +131,11 @@ export function installKeepHost({
   const listeners = new Set();
   let pending = false;
   let destroyed = false;
+  // While a restore runs its own changes are not the person's: the host is
+  // told once, after, so it never saves a half-restored page.
+  let restoring = false;
   const changed = () => {
-    if (pending || destroyed) return;
+    if (pending || destroyed || restoring) return;
     pending = true;
     queueMicrotask(() => {
       pending = false;
@@ -146,8 +151,12 @@ export function installKeepHost({
   };
 
   const files = () => display.geoImport?.files ?? [];
-  // The marks Context ▸ Areas lists as drawn: every mark of the person's.
-  const marks = () => annotations?.list?.() ?? [];
+  // The marks Context ▸ Areas lists (the ones the person drew), less any
+  // that are fading out. Marks a search placed are not the person's work.
+  const marks = () =>
+    (annotations?.list?.() ?? []).filter(
+      (mark) => isDrawnMark(mark) && !mark.expiring && mark.ttlMs == null,
+    );
   const ended = () =>
     (runs?.list?.() ?? []).filter((run) => ENDED.has(run.status));
 
@@ -217,14 +226,34 @@ export function installKeepHost({
     };
   }
 
+  /**
+   * Put a snapshot back. Meant to be called once per page, on a page without
+   * the snapshot's work: a second call adds copies. Where a kept shape's or
+   * file's id is already taken, the kept one comes back under a new id and
+   * the snapshot's runs and groups follow it (`remapSnapshotIds`); what is
+   * already on the page is never touched. `onChange` fires once, after.
+   */
   async function restore(saved, { fileBytes = () => null } = {}) {
     const result = { shapes: 0, files: 0, runs: 0, skipped: [] };
     if (!readable(saved)) return result;
+    restoring = true;
+    try {
+      return await restoreAll(saved, fileBytes, result);
+    } finally {
+      restoring = false;
+      for (const [key, sign] of Object.entries(signatures)) last[key] = sign();
+      changed();
+    }
+  }
+
+  async function restoreAll(saved, fileBytes, result) {
     const ids = idsOf(saved);
     annotations?.reserveIds?.(ids);
     geoImport?.reserveIds?.(ids);
+    const shapeMap = new Map();
+    const fileMap = new Map();
 
-    // Shapes first, in one call, so the engine keeps their ids.
+    // Shapes first, in one call, so the engine keeps their ids where free.
     const specs = saved.shapes.filter(
       (shape) =>
         isObject(shape) && typeof shape.id === 'string' && isObject(shape.spec),
@@ -233,19 +262,31 @@ export function installKeepHost({
       if (!specs.includes(shape))
         result.skipped.push(`shape:${shape?.id ?? '?'}`);
     if (specs.length && annotations) {
-      await annotations.annotate(
-        specs.map((shape) => ({ ...shape.spec, manual: true, id: shape.id })),
-        { restore: true, persist: true, flyTo: false },
-      );
-      const present = new Set(annotations.list().map((mark) => mark.id));
-      for (const shape of specs) {
-        if (!present.has(shape.id)) {
+      const before = new Set(annotations.list().map((mark) => mark.id));
+      let outcome = null;
+      try {
+        outcome = await annotations.annotate(
+          specs.map((shape) => ({ ...shape.spec, manual: true, id: shape.id })),
+          { restore: true, persist: true, flyTo: false },
+        );
+      } catch {
+        outcome = null;
+      }
+      specs.forEach((shape, at) => {
+        const made = outcome?.results?.[at];
+        if (!made?.ok || typeof made.id !== 'string') {
           result.skipped.push(`shape:${shape.id}`);
-          continue;
+          return;
+        }
+        if (made.id !== shape.id) shapeMap.set(shape.id, made.id);
+        // A mark that was already there absorbed this one: leave it be.
+        if (before.has(made.id)) {
+          result.skipped.push(`shape:${shape.id}`);
+          return;
         }
         result.shapes += 1;
-        if (shape.hidden === true) annotations.setHidden(shape.id, true);
-      }
+        if (shape.hidden === true) annotations.setHidden(made.id, true);
+      });
     }
 
     // Files: one at a time, each with its own bytes.
@@ -274,21 +315,25 @@ export function installKeepHost({
             },
           ],
         });
-        if (outcome?.ok) result.files += 1;
-        else result.skipped.push(`file:${file.id}`);
+        if (outcome?.ok) {
+          result.files += 1;
+          if (outcome.id !== file.id) fileMap.set(file.id, outcome.id);
+        } else result.skipped.push(`file:${file.id}`);
       } catch {
         result.skipped.push(`file:${file.id}`);
       }
     }
 
-    if (isObject(saved.groups))
-      areas.setGroups(saved.groups.folders, saved.groups.members);
+    // Groups and runs follow any id that had to change.
+    const rest = remapSnapshotIds(saved, { shapes: shapeMap, files: fileMap });
+    if (isObject(rest.groups))
+      areas.setGroups(rest.groups.folders, rest.groups.members);
 
     // Runs last: they point at the areas above, and show nothing.
     if (runs) {
-      const added = runs.restore(saved.runs);
+      const added = runs.restore(rest.runs);
       result.runs = added.length;
-      saved.runs.forEach((run, at) => {
+      rest.runs.forEach((run, at) => {
         if (!added.includes(run?.runId))
           result.skipped.push(`run:${run?.runId ?? at}`);
       });

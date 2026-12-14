@@ -397,20 +397,121 @@ test('an area crossing 180 degrees round-trips', async (t) => {
   );
 });
 
-test('a person mark that is not hand drawn round-trips or is named unkept', async (t) => {
-  const a = page(t);
-  await a.annotations.annotate(
+test('a search mark the person did not draw is not kept and not heard of', async (t) => {
+  const p = page(t);
+  let calls = 0;
+  p.keep.onChange(() => (calls += 1));
+  await p.annotations.annotate(
     [{ type: 'pin', latitude: 10, longitude: 20, label: 'Spot' }],
     { persist: true },
   );
+  await tick();
+  assert.equal(p.annotations.list().length, 1);
+  assert.equal(calls, 0);
+  const snap = p.keep.snapshot();
+  assert.deepEqual(snap.shapes, []);
+  assert.deepEqual(snap.unkept, []);
+});
+
+test('restore beside live marks and files keeps the live ones and remaps references', async (t) => {
+  const a = page(t);
+  await a.annotations.annotate([area(-97.75, 'Kept')], { persist: true });
   const [mark] = a.annotations.list();
-  assert.equal(mark.manual, false);
-  const snap = a.keep.snapshot();
-  const kept = snap.shapes.some((s) => s.id === mark.id);
-  assert.ok(kept || snap.unkept.includes(mark.id), 'never dropped silently');
-  if (kept) {
-    const b = page(t);
-    await b.keep.restore(snap, {});
-    assert.equal(b.annotations.list()[0].id, mark.id);
-  }
+  const given = { name: 'k.geojson', size: 1 };
+  const [out] = await a.geoImport.importFiles([given]);
+  const folder = a.areas.createFolder('G');
+  a.areas.moveToFolder(`drawn:${mark.id}`, folder);
+  a.areas.moveToFolder(`import:${out.id}:1`, folder);
+  a.runs.restore([
+    stored('r-1', 100, {
+      ...AOI,
+      markId: mark.id,
+      areaId: `drawn:${mark.id}`,
+      resolvedAreaId: `import:${out.id}:0`,
+    }),
+  ]);
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  snap.shapes[0].hidden = true;
+
+  // A page where the same ids are already taken by other work.
+  const b = page(t);
+  await b.annotations.annotate([{ ...area(10, 'Live'), id: mark.id }], {
+    restore: true,
+    persist: true,
+  });
+  const [live] = b.annotations.list();
+  const [liveFile] = await b.geoImport.importFiles([
+    { name: 'live.geojson', size: 1 },
+  ]);
+  assert.equal(live.id, mark.id);
+  assert.equal(liveFile.id, out.id);
+  const result = await b.keep.restore(snap, { fileBytes: () => given });
+  assert.equal(result.shapes, 1);
+  assert.equal(result.files, 1);
+  const marks = b.annotations.list();
+  assert.equal(marks.length, 2);
+  const liveNow = marks.find((m) => m.id === live.id);
+  assert.equal(liveNow.name, 'Live');
+  assert.equal(liveNow.hidden, false, 'the live mark is untouched');
+  const kept = marks.find((m) => m.id !== live.id);
+  assert.equal(kept.name, 'Kept');
+  assert.equal(kept.hidden, true);
+  const files = b.geoImport.list();
+  assert.equal(files.length, 2);
+  const keptFile = files.find((f) => f.id !== liveFile.id);
+  assert.equal(keptFile.name, 'k.geojson');
+  const scope = b.runs.get('r-1').resolvedInput.scope;
+  assert.equal(scope.markId, kept.id);
+  assert.equal(scope.areaId, `drawn:${kept.id}`);
+  assert.equal(scope.resolvedAreaId, `import:${keptFile.id}:0`);
+  assert.equal(b.areas.members[`drawn:${kept.id}`], b.areas.folders[0].id);
+  assert.equal(
+    b.areas.members[`import:${keptFile.id}:1`],
+    b.areas.folders[0].id,
+  );
+  assert.equal(b.areas.members[`drawn:${live.id}`], undefined);
+});
+
+test('onChange is silent while restoring and fires once after', async (t) => {
+  const a = page(t);
+  await a.annotations.annotate([area(-97.75, 'A')], { persist: true });
+  const given = { name: 'k.geojson', size: 1 };
+  await a.geoImport.importFiles([given]);
+  a.areas.createFolder('G');
+  a.runs.restore([stored('r-1', 100, AOI)]);
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  const b = page(t);
+  let calls = 0;
+  b.keep.onChange(() => (calls += 1));
+  let seen = null;
+  const done = b.keep.restore(snap, {
+    // Asked for between the shapes and the files: restore is half done.
+    fileBytes: () => {
+      seen = calls;
+      return given;
+    },
+  });
+  await tick();
+  await done;
+  assert.equal(seen, 0, 'nothing while restore is half done');
+  await tick();
+  assert.equal(calls, 1);
+});
+
+test('a shape annotate throws on is skipped and the rest restores', async (t) => {
+  const a = page(t);
+  const given = { name: 'k.geojson', size: 1 };
+  await a.geoImport.importFiles([given]);
+  await a.annotations.annotate([area(-97.75, 'A')], { persist: true });
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  snap.runs = [stored('r-1', 100, AOI)];
+  const b = page(t);
+  b.annotations.annotate = async () => {
+    throw new Error('renderer failed');
+  };
+  const result = await b.keep.restore(snap, { fileBytes: () => given });
+  assert.equal(result.shapes, 0);
+  assert.equal(result.files, 1);
+  assert.equal(result.runs, 1);
+  assert.deepEqual(result.skipped, [`shape:${snap.shapes[0].id}`]);
 });
