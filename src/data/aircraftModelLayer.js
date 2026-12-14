@@ -228,6 +228,7 @@ export function createAircraftModels({
       return 0;
     const t = parts.icons._displayMs();
     paceNow.t = t;
+    const move = screenSpeed.move;
     // The kept id list (`idList`), not a copy of every id a reading.
     const ids = icons.idList ? icons.idList() : icons.ids();
     for (let i = 0; i < ids.length; i++) {
@@ -240,22 +241,30 @@ export function createAircraftModels({
       // those in view. Written into two kept points, nothing allocated.
       paceEnd.t = t + spanMs;
       const to = icons.positionAt(id, paceEnd, paceTo);
-      if (!screenSpeed.sees(to)) continue;
+      if (!to) continue;
+      // The move's two points go into the speed's kept move
+      // (`ScreenMove`), read there from one shape.
+      move.toX = to.x;
+      move.toY = to.y;
+      move.toZ = to.z;
+      if (!screenSpeed.seesMove()) continue;
       const from = icons.positionAt(id, paceNow, paceFrom);
       if (!from) continue;
       if (spanMs === PACE_SPAN_MS) {
-        screenSpeed.add(from, to);
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        screenSpeed.addMove();
         continue;
       }
       // A path that ends sooner is read over what is left of it, stretched
-      // to PACE_SPAN_MS: its start is moved back along the move into the
-      // kept `paceFrom`, so no scale number is passed to `add` (it would be
-      // boxed).
+      // to PACE_SPAN_MS: its start is moved back along the move, so no
+      // scale number is passed (it would be boxed).
       const scale = PACE_SPAN_MS / spanMs;
-      paceFrom.x = to.x - (to.x - from.x) * scale;
-      paceFrom.y = to.y - (to.y - from.y) * scale;
-      paceFrom.z = to.z - (to.z - from.z) * scale;
-      screenSpeed.add(paceFrom, to);
+      move.fromX = to.x - (to.x - from.x) * scale;
+      move.fromY = to.y - (to.y - from.y) * scale;
+      move.fromZ = to.z - (to.z - from.z) * scale;
+      screenSpeed.addMove();
     }
     return screenSpeed.pxPerSec(PACE_SPAN_MS / 1000);
   }
