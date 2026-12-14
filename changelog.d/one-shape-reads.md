@@ -1,6 +1,0 @@
-- The per-frame reads of icon positions see one shape each:
-  - The icon book keeps each icon's motion in a `MotionPath`, filled when its segment or position changes. It reads every frame from the path, so it no longer reads segments built as literals of many shapes. The point is bit for bit what `motionPositionAt` gives.
-  - `IconSizer.measure` reads its position from fields that each layer's builder copies in.
-  - `toLonLatInto` reads from a `LonLat`'s own `x`, `y`, `z`.
-  - Military detection positions are `Vec3`s.
-- In Chrome, a line that reads numbers from objects of mixed shapes boxes each number it reads. Measured in Chrome with the real modules and the app's shapes, a pace reading of 20,000 icons allocates 8.8 KB, down from 1,071 KB, and a detection pass of 6,000 icons 2.2 KB, down from 573 KB (Sameh Khamis).
