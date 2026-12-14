@@ -307,9 +307,8 @@ export function createControls({ state, services, parts }) {
           : refreshing
             ? t('refreshing...')
             : state.stale
-              ? state.lastUpdate
-                ? t('Updated {age}', { age: liveAge })
-                : t('Cached')
+              ? // The row's age says how old cached sightings are.
+                ''
               : state.lastUpdate
                 ? t('LIVE · updated {age}', { age: liveAge })
                 : '',

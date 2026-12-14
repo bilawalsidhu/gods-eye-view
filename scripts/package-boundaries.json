@@ -2592,6 +2592,7 @@
       "src/layers/flights/testing.js",
       "src/layers/flights/thinTuning.js",
       "src/layers/flights/thinning.js",
+      "src/layers/flights/trackedCues.js",
       "src/layers/flights/tracking.js",
       "src/navigationPolicy.js",
       "src/queries/heights.js",
@@ -2773,6 +2774,7 @@
       "src/layers/flights/placed.js",
       "src/layers/flights/policy.js",
       "src/layers/flights/recordPolicy.js",
+      "src/layers/flights/trackedCues.js",
       "src/layers/military/clockFollow.js",
       "src/layers/military/icons.js",
       "src/layers/military/index.js",
@@ -6842,7 +6844,8 @@
       "src/data/valhallaRoute.js",
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
-      "src/ui/ageTick.js"
+      "src/ui/ageTick.js",
+      "src/layers/flights/trackedCues.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7842,7 +7845,8 @@
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
-      "src/ui/ageTick.js"
+      "src/ui/ageTick.js",
+      "src/layers/flights/trackedCues.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8387,6 +8391,45 @@
     "modules": [
       "src/layers/vessels/recordPolicy.js",
       "src/layers/vessels/records.js",
+      "src/time/timelineFixes.js"
+    ],
+    "external": []
+  },
+  "vessel-cockpit-subject": {
+    "exports": ["./layers/vessels/cockpit-subject"],
+    "modules": [
+      "src/cockpitSubjects.js",
+      "src/data/headingDegrees.js",
+      "src/data/motionModel.js",
+      "src/data/sentenceCase.js",
+      "src/data/units.js",
+      "src/data/vesselFacts.js",
+      "src/data/vesselLabels.js",
+      "src/data/vesselTypes.js",
+      "src/geo/ellipsoid.js",
+      "src/geo/frames.js",
+      "src/geo/julian.js",
+      "src/geo/vector.js",
+      "src/i18n/index.js",
+      "src/i18n/locale.js",
+      "src/i18n/locales/ar.json",
+      "src/i18n/locales/de.json",
+      "src/i18n/locales/es.json",
+      "src/i18n/locales/fr.json",
+      "src/i18n/locales/he.json",
+      "src/i18n/locales/it.json",
+      "src/i18n/locales/ja.json",
+      "src/i18n/locales/pt.json",
+      "src/i18n/locales/ru.json",
+      "src/i18n/locales/sv.json",
+      "src/i18n/locales/uk.json",
+      "src/i18n/locales/zh-CN.json",
+      "src/i18n/locales/zh-Hant.json",
+      "src/i18n/shippedLocales.js",
+      "src/layers/vessels/cockpitSubject.js",
+      "src/layers/vessels/recordPolicy.js",
+      "src/layers/vessels/records.js",
+      "src/overlays/worldOverlayTokens.js",
       "src/time/timelineFixes.js"
     ],
     "external": []
@@ -10526,6 +10569,7 @@
       "./time/age-unit",
       "./time/snapshot-timeline",
       "./time/timeline-fixes",
+      "./ui/age-tick",
       "./ui/data-age",
       "./ui/unit-labels",
       "./world-focus"

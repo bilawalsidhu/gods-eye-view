@@ -1712,6 +1712,8 @@ export function createQueries({
         count: Math.max(0, flightState.feed._count - _simulatedDrawn()),
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
+        // A snapshot of unknown time: its age is unknown.
+        ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
         status: flightState.feed._lastStatus,
         retryInSec,

@@ -8,7 +8,7 @@ import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
 import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
 import { ageChipText, updatedAgoText } from './dataAge.js';
-import { onAgeTick, shownAgeCount } from './ageTick.js';
+import { collectShownAges, onAgeTick } from './ageTick.js';
 export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keyGuidanceText, keysRequirementText } from './keyGuidance.js';
@@ -466,8 +466,10 @@ export class LayerPanel {
     this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
-    /** @type {Set<string>} rows whose words include an age ("3M AGO") */
+    /** @type {Set<string>} rows whose words include a wall-clock age ("3M AGO") */
     this._agedRows = new Set();
+    /** @type {Set<string>} rows whose age counts to the scene time */
+    this._worldAgedRows = new Set();
     // A shown age that would now read differently re-words only its rows.
     this._offAgeTick = onAgeTick(() => {
       for (const id of this._agedRows) this.invalidate(id);
@@ -677,6 +679,8 @@ export class LayerPanel {
     if (this._destroyed) return;
     for (const id of this._timeFollowers)
       if (this.isEnabled(id)) this.invalidate(id);
+    // An age counted to the scene time re-words as that time moves.
+    for (const id of this._worldAgedRows) this.invalidate(id);
   }
   _isDisplayed(element) {
     return this._displayWatches.get(element)?.shown() ?? true;
@@ -808,10 +812,19 @@ export class LayerPanel {
           layer &&
           (!present || present.has(row.id) || !this._rowViews.has(row.id))
         ) {
-          const ages = shownAgeCount();
-          this._rowViews.set(row.id, this._presentRow(row, layer));
-          if (shownAgeCount() !== ages) this._agedRows.add(row.id);
-          else this._agedRows.delete(row.id);
+          // A row following the world clock re-words when that time moves.
+          const { result, showsAge } = collectShownAges(
+            () => this._presentRow(row, layer),
+            { worldClock: Number.isFinite(layer.stats?.atMs) },
+          );
+          this._rowViews.set(row.id, result);
+          const aged = Number.isFinite(layer.stats?.atMs)
+            ? this._worldAgedRows
+            : this._agedRows;
+          this._agedRows.delete(row.id);
+          this._worldAgedRows.delete(row.id);
+          // A layer that is off shows no live age to keep current.
+          if (showsAge && layer.enabled) aged.add(row.id);
         }
         item = this._rowViews.get(row.id);
       }

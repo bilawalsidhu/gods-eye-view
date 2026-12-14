@@ -4045,8 +4045,6 @@
   "SOURCE LINK": "ソースリンク",
   "Source observations delayed": "ソースの観測が遅れています",
   "Source off": "ソースがオフ",
-  "Source snapshot {minutes} min old": "ソースのスナップショットは{minutes}分前のものです",
-  "Source snapshot time unavailable": "ソースのスナップショット時刻を取得できません",
   "SOURCE STATUS UNAVAILABLE": "ソース状態を取得できません",
   "Source unavailable": "ソースを利用できません",
   "SOURCE-BACKED EVENTS · NO SYNTHETIC NEWS": "出典付きイベントのみ · 合成ニュースなし",

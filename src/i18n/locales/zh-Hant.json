@@ -4045,8 +4045,6 @@
   "SOURCE LINK": "來源鏈接",
   "Source observations delayed": "數據源觀測延遲",
   "Source off": "數據源已關閉",
-  "Source snapshot {minutes} min old": "數據源快照：{minutes} 分鐘前",
-  "Source snapshot time unavailable": "來源快照時間不可用",
   "SOURCE STATUS UNAVAILABLE": "數據源狀態不可用",
   "Source unavailable": "數據源不可用",
   "SOURCE-BACKED EVENTS · NO SYNTHETIC NEWS": "來源可查的事件 · 無合成新聞",

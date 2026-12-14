@@ -16,7 +16,12 @@ import {
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
-import { ageChipText, ageChipWidestText } from '../../ui/dataAge.js';
+import {
+  cachedCue,
+  lostSignalCue,
+  reportAgeCue,
+  unconfirmedCue,
+} from './trackedCues.js';
 
 /** A tracked plane reporting as it should: no cue. */
 const NO_CUE = Object.freeze({
@@ -1006,47 +1011,18 @@ export function createTracking({
         0,
         Math.floor((flightState.now() - lost.reportEpochMs) / 1000),
       );
-      const time =
-        sec < 60
-          ? `${formatNumber(sec, { useGrouping: false })} ${unitLabel('s')}`
-          : `${formatNumber(Math.floor(sec / 60), { useGrouping: false })} ${unitLabel('min')}`;
-      return {
-        text: t('SIGNAL LOST · {time}', { time }),
-        dimmed: true,
-        chip: t('SIGNAL LOST'),
-        line: t('No report for {time}', { time }),
-        widest: '',
-      };
+      return lostSignalCue(sec);
     }
     // A missed update or a stalled feed: no newer position is coming in, so
     // the card says how old the last report (else the last contact) is;
     // CACHED when neither is known.
     if (missed || backoff) {
       const reportMs = parts.motion._lastReportEpochMs(icao24);
-      if (!Number.isFinite(reportMs)) {
-        const cached = t('CACHED');
-        return {
-          text: cached,
-          dimmed: true,
-          chip: cached,
-          line: '',
-          widest: '',
-        };
-      }
-      const ageMs = Math.max(0, flightState.now() - reportMs);
-      const age = ageChipText(ageMs);
-      return {
-        text: age,
-        dimmed: true,
-        chip: age,
-        line: '',
-        widest: ageChipWidestText(ageMs),
-      };
+      return Number.isFinite(reportMs)
+        ? reportAgeCue(Math.max(0, flightState.now() - reportMs))
+        : cachedCue();
     }
-    if (unconfirmed) {
-      const text = t('POSITION UNCONFIRMED');
-      return { text, dimmed: true, chip: '', line: text, widest: '' };
-    }
+    if (unconfirmed) return unconfirmedCue();
     return NO_CUE;
   }
 

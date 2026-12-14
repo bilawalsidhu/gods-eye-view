@@ -610,7 +610,6 @@ export function createControls({ state: layerState, parts, source }) {
         coveragePct: flowCoveragePct,
         statusUnavailable: layerState._flowStatusUnavailable,
         roadSource: layerState._roadSource,
-        oldestTileAt: layerState._flowOldestTileAt ?? null,
       });
       return {
         count: layerState._count,

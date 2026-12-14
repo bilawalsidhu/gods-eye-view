@@ -224,16 +224,27 @@ export function feedProvenanceNote(layers = [], overall = null) {
     (s) => s.feedState && s.feedState !== 'nominal' && s.feedState !== 'off',
   );
   const bits = flagged.map((s) => {
-    const extras = [
-      s.source,
-      s.ageLabel || snapshotAgeLabel(s.lastUpdate),
-      s.error,
-    ]
-      .filter(Boolean)
-      .join(', ');
-    return `${s.name || s.id} is ${String(s.feedState).toUpperCase()}${extras ? ` (${extras})` : ''}`;
+    // A snapshot made here carries its age by the shared rule (`ageSec`,
+    // null when unknown); an older shape only its last update.
+    const age = Object.hasOwn(s, 'ageSec')
+      ? s.ageLabel
+      : snapshotAgeLabel(s.lastUpdate);
+    const name = s.name || s.id;
+    if (s.feedState === 'stale') {
+      const extras = [s.source, s.error].filter(Boolean).join(', ');
+      const shown = age
+        ? `is cached, last updated ${age}`
+        : 'is cached (age unknown)';
+      return `${name} ${shown}${extras ? ` (${extras})` : ''}`;
+    }
+    const extras = [s.source, age, s.error].filter(Boolean).join(', ');
+    return `${name} is ${String(s.feedState).toUpperCase()}${extras ? ` (${extras})` : ''}`;
   });
-  const body = bits.join('; ') || `${String(overall).toUpperCase()} feed`;
+  const body =
+    bits.join('; ') ||
+    (overall === 'stale'
+      ? 'Cached feed'
+      : `${String(overall).toUpperCase()} feed`);
   if (overall === 'partial')
     return `${body}. Narrate that coverage is incomplete with any count; do not claim full coverage.`;
   return `${body}. Narrate that provenance with any count; do not describe this as live.`;

@@ -1193,6 +1193,11 @@
   color: #ffcf8a;
 }
 
+/* Data that only stopped updating: what it holds, in the usual colour. */
+.view-context__problem--quiet {
+  color: rgba(199, 214, 222, 0.85);
+}
+
 /* Globe view: each layer once, with what its count is made of. */
 .view-context__blocks {
   display: grid;

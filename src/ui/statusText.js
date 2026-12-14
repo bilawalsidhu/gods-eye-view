@@ -87,10 +87,6 @@ const FEED_ERROR_PATTERNS = [
     ([, feed]) => t('{feed} feed unavailable', { feed: translateKnown(feed) }),
   ],
   [
-    /^Source snapshot (\d+) min old$/,
-    ([, minutes]) => t('Source snapshot {minutes} min old', { minutes }),
-  ],
-  [
     /^(.+) rate limited \(anonymous\)$/,
     ([, source]) =>
       t('{source} rate limited (anonymous)', { source: sourceLabel(source) }),

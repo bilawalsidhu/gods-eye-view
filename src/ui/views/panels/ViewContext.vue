@@ -1,5 +1,6 @@
 <script setup>
 import { useAgeTick } from '../../useAgeTick.js';
+import { collectShownAges } from '../../ageTick.js';
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
@@ -178,7 +179,14 @@ const layerRows = computed(() =>
     const coverage = typeof stats.coverage === 'string' ? stats.coverage.trim() : '';
     const status = translateStatusMessage(stats.statusMessage || stats.loadingLabel || coverage);
     const error = translateFeedError(stats.error || stats.lastError || stats.managerRefreshError);
-    const words = inspectorFeedLabel(tone, presentation);
+    // A wall-clock age re-words on the shared age clock; one counted to the
+    // scene time re-words as that time moves.
+    const words = collectShownAges(() => inspectorFeedLabel(tone, presentation), {
+      worldClock: presentation.atMs !== null,
+    }).result;
+    // Data that only stopped updating is no problem: its line says its age
+    // (once: no layer's own label repeats it) in the usual colour.
+    const ageOnly = tone === 'stale' && !error;
     return {
       ...presentation,
       // No frame at the chosen time asks for attention; data that only
@@ -191,6 +199,7 @@ const layerRows = computed(() =>
       problem: ['nominal', 'loading'].includes(tone)
         ? ''
         : [...new Set([source, words, status, error].filter(Boolean))].join(' · '),
+      problemQuiet: ageOnly,
       statusText: typeof stats.status === 'string' && stats.status !== 'ok' ? status : '',
       // A layer that counts the whole world itself gives its own count (ownWorldwideCount).
       stats: row.enabled ? row.stats : null,
@@ -1196,7 +1205,7 @@ function openSuggested() {
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
         </div>
       </template>
-      <p v-for="layer in problems" :key="layer.id" class="view-context__problem">{{ layer.name }} · {{ layer.problem }}</p>
+      <p v-for="layer in problems" :key="layer.id" class="view-context__problem" :class="{ 'view-context__problem--quiet': layer.problemQuiet }">{{ layer.name }} · {{ layer.problem }}</p>
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
     </template>
