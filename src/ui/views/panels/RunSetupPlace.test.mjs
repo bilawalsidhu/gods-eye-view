@@ -261,3 +261,20 @@ test('an Edit of a run with both places set starts no pick', async (t) => {
   assert.equal(f.picks.length, 0);
   assert.equal(field('from').value, 'A');
 });
+
+test('opened again after a route, Setup starts empty and waits for From, so one new pick does not run with the old To', async (t) => {
+  const f = mount(t);
+  f.store.openSetup('route_here');
+  await settle();
+  await f.click(1, 2);
+  await f.click(3, 4);
+  assert.equal(f.started.length, 1);
+  f.store.openSetup('route_here');
+  await settle();
+  assert.equal(field('from').value, '');
+  assert.equal(field('to').value, '');
+  assert.equal(f.picks.length, 1, 'From waits for its pick');
+  await f.click(5, 6);
+  assert.equal(f.started.length, 1, 'To waits for its own');
+  assert.equal(f.picks.length, 1);
+});

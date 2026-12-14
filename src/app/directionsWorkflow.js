@@ -72,7 +72,7 @@ export function installDirectionsWorkflow({
       check();
     });
 
-  async function start({ params, signal }) {
+  async function route({ params, signal }) {
     const { from, to } = params;
     // Setup sets both; a run asked for elsewhere may not have.
     if (!placeIsSet(from))
@@ -96,7 +96,6 @@ export function installDirectionsWorkflow({
     const state = await routed(signal);
     if (signal.aborted) return {};
     if (state.status !== 'ready' || !state.route) {
-      await turnOff();
       const error = directionsStats(state).error ?? msg('No route found');
       return { refused: translateFeedError(error) || t(error) };
     }
@@ -112,6 +111,20 @@ export function installDirectionsWorkflow({
     });
     if (frame) flyTo?.(frame);
     return { summary: directionsStats(state).coverage };
+  }
+
+  // The run takes the map before `start` runs (runs.js), from a run that
+  // may have a route drawn: a refusal or an error leaves the layer off,
+  // never a route that no run holds.
+  async function start(context) {
+    try {
+      const outcome = await route(context);
+      if (outcome.refused) await turnOff();
+      return outcome;
+    } catch (error) {
+      if (!context.signal.aborted) await turnOff();
+      throw error;
+    }
   }
 
   const def = {

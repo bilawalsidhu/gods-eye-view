@@ -30,7 +30,7 @@ const ROUTE = {
 
 // The Directions layer as the workflow drives it: setParams, placeEndpoint,
 // a snapshot and its listeners. `answer` says how a route request ends.
-function fakeLayer({ answer = 'ready' } = {}) {
+function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
   const calls = [];
   const listeners = new Set();
   const state = {
@@ -59,7 +59,7 @@ function fakeLayer({ answer = 'ready' } = {}) {
       pending = null;
       if (how === 'ready') {
         state.status = 'ready';
-        state.route = { ...ROUTE, mode: state.mode };
+        state.route = { ...ROUTE, geometry, mode: state.mode };
       } else {
         state.status = 'error';
         state.error = how;
@@ -129,7 +129,7 @@ function fakeManager(layer) {
   };
 }
 
-function setup(t, layerOptions) {
+function setup(t, layerOptions, { flyTo = null } = {}) {
   const layer = fakeLayer(layerOptions);
   const dataManager = fakeManager(layer);
   const registry = createWorkflowRegistry();
@@ -143,17 +143,17 @@ function setup(t, layerOptions) {
     dataManager,
     presentation: { setRowHidden: (id, value) => hidden.push([id, value]) },
     publish: (view) => views.push(view),
-    flyTo: (frame) => framed.push(frame),
+    flyTo: flyTo ?? ((frame) => framed.push(frame)),
     connect: (actions) => {
       connected.push(actions);
       return () => connected.splice(connected.indexOf(actions), 1);
     },
   });
   t.after(() => install?.destroy());
-  const start = (mode = 'car') =>
+  const start = (mode = 'car', places = { from: FROM, to: TO }) =>
     runs.start({
       workflowId: DIRECTIONS_WORKFLOW,
-      params: { from: FROM, to: TO, mode },
+      params: { ...places, mode },
       scope: { kind: 'global', name: 'Reno → South Lake Tahoe' },
     });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -287,4 +287,44 @@ test('a newer run takes the map: the earlier one lets go', async (t) => {
   assert.equal(f.runs.get(second.runId).liveOn, true);
   assert.equal(f.layer.state.mode, 'bike');
   assert.equal(f.layer.state.enabled, true);
+});
+
+test('a run refused for a missing place takes the route it took over off the map', async (t) => {
+  const f = setup(t);
+  const first = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(first.runId);
+  // Voice asks for directions with no places: the run takes the map, then refuses.
+  const second = f.start('car', { from: null, to: null });
+  await f.runs.done(second.runId);
+  assert.equal(f.runs.get(second.runId).status, 'failed');
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.layer.state.route, null);
+});
+
+test('a long route is framed whole, and a run that fails after it began turns the layer off', async (t) => {
+  // A cross-continent drive: OSRM's full geometry runs past 100,000 points.
+  const geometry = Array.from({ length: 200_000 }, (_, i) => [
+    -120 + i / 10_000,
+    39 + i / 100_000,
+  ]);
+  const f = setup(t, { geometry });
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  assert.equal(f.runs.get(run.runId).status, 'succeeded');
+  assert.equal(f.framed.length, 1);
+  const g = setup(t, {}, {
+    flyTo: () => {
+      throw new Error('camera gone');
+    },
+  });
+  const broken = g.start();
+  await g.tick();
+  g.layer.finish('ready');
+  await g.runs.done(broken.runId);
+  assert.equal(g.runs.get(broken.runId).status, 'failed');
+  assert.equal(g.layer.state.enabled, false);
 });
