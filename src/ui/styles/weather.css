@@ -16,11 +16,11 @@
 }
 .rail-card:not(.is-open):hover,
 .rail-card:not(.is-open):focus-within {
-  border-color: #79c2ff;
+  border-color: var(--color-info);
 }
 .rail-card.is-open {
-  border-color: rgba(0, 212, 255, 0.55);
-  background: rgba(42, 113, 171, 0.09);
+  border-color: rgb(var(--color-accent-rgb) / 0.55);
+  background: rgb(var(--color-blue-deep-rgb) / 0.09);
 }
 .rail-card-labels {
   display: flex;
@@ -58,7 +58,7 @@
   letter-spacing: 0.3px;
 }
 .rail-card.is-open .rail-card-title {
-  color: #e8feff;
+  color: var(--color-text-tint);
 }
 .rail-card-nowrap {
   white-space: nowrap;
@@ -227,9 +227,9 @@ html:not([lang='en']) .rail-card-setting {
   display: grid;
   gap: 4px;
   margin-top: 8px;
-  border: 1px solid rgba(65, 220, 231, 0.18);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.18);
   border-radius: 7px;
-  background: rgba(2, 15, 20, 0.48);
+  background: rgb(var(--color-surface-blue-rgb) / 0.48);
   padding: 10px;
 }
 .rail-card-result-header {
@@ -251,7 +251,7 @@ html:not([lang='en']) .rail-card-setting {
   margin-top: 0;
 }
 .rail-card-result [data-line-id='wind'] {
-  color: #e8feff;
+  color: var(--color-text-tint);
   font: 13px/1.25 var(--font-mono);
 }
 .rail-card-result [data-line-id='explanation'] {
@@ -292,7 +292,7 @@ html:not([lang='en']) .rail-card-setting {
   justify-content: space-between;
   gap: 0.5rem;
   margin: 0 0 0.4rem;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -308,7 +308,7 @@ html:not([lang='en']) .rail-card-setting {
 
 .rail-card-tiles-sub {
   overflow: hidden;
-  color: rgba(199, 214, 222, 0.78);
+  color: rgb(var(--color-text-cool-rgb) / 0.78);
   letter-spacing: 0.04rem;
   text-overflow: ellipsis;
   text-transform: none;
@@ -326,8 +326,8 @@ html:not([lang='en']) .rail-card-setting {
   font: inherit;
   text-align: start;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.04);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
   border-radius: 8px;
 }
 
@@ -338,8 +338,8 @@ html:not([lang='en']) .rail-card-setting {
 
 .rail-card-tile:hover,
 .rail-card-tile:focus-visible {
-  background: rgba(54, 220, 255, 0.08);
-  border-color: rgba(54, 220, 255, 0.3);
+  background: rgb(var(--color-accent-bright-rgb) / 0.08);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.3);
 }
 
 .rail-card-tile.is-active {
@@ -351,14 +351,14 @@ html:not([lang='en']) .rail-card-setting {
   grid-row: 1 / 3;
   width: 6px;
   height: 1.7rem;
-  background: rgba(199, 214, 222, 0.3);
+  background: rgb(var(--color-text-cool-rgb) / 0.3);
   border-radius: 3px;
 }
 
 .rail-card-tile strong {
   min-width: 0;
   overflow-wrap: break-word;
-  color: rgba(240, 247, 250, 0.98);
+  color: rgb(var(--color-text-tint-rgb) / 0.98);
   font-family: var(--font-mono);
   font-size: 1rem;
   font-weight: 600;
@@ -367,7 +367,7 @@ html:not([lang='en']) .rail-card-setting {
 
 .rail-card-tile > span:last-child {
   overflow: hidden;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.58rem;
   letter-spacing: 0.04rem;
   text-overflow: ellipsis;
@@ -377,7 +377,7 @@ html:not([lang='en']) .rail-card-setting {
 
 /* The band in words beside a tile's value. */
 .rail-card-tile strong small {
-  color: rgba(199, 214, 222, 0.78);
+  color: rgb(var(--color-text-cool-rgb) / 0.78);
   font-size: 0.6rem;
   font-weight: 500;
   letter-spacing: 0.02rem;
@@ -395,11 +395,11 @@ html:not([lang='en']) .rail-card-setting {
    full. */
 .rail-card-result.is-lead {
   margin-top: 6px;
-  border-color: rgba(54, 220, 255, 0.45);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.45);
 }
 
 .rail-card-result.is-lead .panel-title {
-  color: #e8feff;
+  color: var(--color-text-tint);
   font: 600 12px/1.3 var(--font-mono);
   letter-spacing: 0.2px;
   text-transform: none;

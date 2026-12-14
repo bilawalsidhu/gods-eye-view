@@ -24,8 +24,8 @@
   border: 1px solid var(--fr-line);
   border-radius: var(--panel-radius);
   box-shadow:
-    0 12px 36px rgba(0, 0, 0, 0.56),
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    0 12px 36px rgb(var(--color-black-rgb) / 0.56),
+    0 1px 0 rgb(var(--color-white-rgb) / 0.06) inset;
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   opacity: 0;
@@ -66,7 +66,7 @@
   position: fixed;
   z-index: 174;
   inset: 0;
-  background: rgba(3, 8, 14, 0.48);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.48);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   opacity: 0;
@@ -85,7 +85,7 @@
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(0, 212, 255, 0.82),
+    rgb(var(--color-accent-rgb) / 0.82),
     transparent
   );
   box-shadow: 0 0 1rem var(--accent-glow);
@@ -98,7 +98,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   letter-spacing: 0.08rem;
@@ -123,7 +123,7 @@
 #first-run-description {
   max-width: 42rem;
   margin-top: 0.25rem;
-  color: rgba(232, 234, 237, 0.82);
+  color: rgb(var(--color-text-primary-rgb) / 0.82);
   font-size: 0.8rem;
   line-height: 1.45;
 }
@@ -147,12 +147,12 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(5, 13, 20, 0.84);
-  border: 1px solid rgba(0, 212, 255, 0.34);
+  background: rgb(var(--color-surface-rgb) / 0.84);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.34);
   border-radius: var(--btn-radius);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 1.4rem rgba(0, 212, 255, 0.08);
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05),
+    0 0 1.4rem rgb(var(--color-accent-rgb) / 0.08);
 }
 
 /* Drawn preview, so the card needs no image assets. */
@@ -168,15 +168,15 @@
   background:
     radial-gradient(
       circle at 50% 45%,
-      rgba(0, 212, 255, 0.14),
+      rgb(var(--color-accent-rgb) / 0.14),
       transparent 58%
     ),
     repeating-linear-gradient(
       0deg,
-      rgba(0, 212, 255, 0.045) 0 1px,
+      rgb(var(--color-accent-rgb) / 0.045) 0 1px,
       transparent 1px 7px
     ),
-    #050d14;
+    var(--color-surface);
 }
 
 .first-run-preview--god i {
@@ -185,15 +185,15 @@
   width: 5.2rem;
   height: 5.2rem;
   margin-bottom: 1.1rem;
-  border: 1px solid rgba(0, 212, 255, 0.72);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.72);
   border-radius: 50%;
-  box-shadow: 0 0 1.2rem rgba(0, 212, 255, 0.16);
+  box-shadow: 0 0 1.2rem rgb(var(--color-accent-rgb) / 0.16);
 }
 
 .first-run-globe {
   width: 82%;
   height: 82%;
-  color: rgba(0, 212, 255, 0.62);
+  color: rgb(var(--color-accent-rgb) / 0.62);
 }
 
 .first-run-hero-caption {
@@ -203,7 +203,7 @@
   justify-content: space-between;
   gap: 0.4rem 0.9rem;
   padding: 0.5rem 0.85rem;
-  background: rgba(12, 12, 20, 0.72);
+  background: var(--color-surface-glass);
   border-top: 1px solid var(--fr-line);
 }
 
@@ -232,14 +232,14 @@
   letter-spacing: 0.09rem;
   text-transform: uppercase;
   background: var(--accent-dim);
-  border: 1px solid rgba(0, 212, 255, 0.36);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.36);
   border-radius: 999px;
   white-space: nowrap;
 }
 
 .first-run-hero-meta {
   margin: 0;
-  color: rgba(232, 234, 237, 0.76);
+  color: rgb(var(--color-text-primary-rgb) / 0.76);
   font-family: var(--font-mono);
   font-size: 0.64rem;
   letter-spacing: 0.03rem;
@@ -314,7 +314,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  color: rgba(0, 212, 255, 0.72);
+  color: rgb(var(--color-accent-rgb) / 0.72);
   pointer-events: none;
 }
 
@@ -499,7 +499,7 @@
   align-items: start;
   gap: 0.62rem;
   padding: 0.7rem 0.72rem;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgb(var(--color-white-rgb) / 0.025);
   border: 1px solid var(--fr-line);
   border-radius: var(--btn-radius);
 }
@@ -520,7 +520,7 @@
 }
 
 .first-run-tip small {
-  color: rgba(232, 234, 237, 0.76);
+  color: rgb(var(--color-text-primary-rgb) / 0.76);
   font-size: 0.68rem;
   line-height: 1.42;
 }
@@ -533,8 +533,8 @@
   height: 2.375rem;
   overflow: hidden;
   color: var(--fr-accent);
-  background: rgba(5, 13, 20, 0.85);
-  border: 1px solid rgba(0, 212, 255, 0.22);
+  background: rgb(var(--color-surface-rgb) / 0.85);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.22);
   border-radius: 7px;
 }
 
@@ -559,9 +559,9 @@
   top: calc(50% - 0.56rem);
   width: 0.4rem;
   height: 0.4rem;
-  background: #ffb547;
+  background: var(--color-warning);
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 181, 71, 0.85);
+  box-shadow: 0 0 6px rgb(var(--color-warning-rgb) / 0.85);
   animation: first-run-dot 2.4s ease-in-out infinite;
 }
 
@@ -661,7 +661,7 @@
 /* Leaves `display` and `align-items` to `.ui-checkbox` (kitStyles.test.mjs). */
 .first-run-suppress {
   gap: 0.5rem;
-  color: rgba(232, 234, 237, 0.78);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   text-transform: none;
   font-size: 0.68rem;
   letter-spacing: 0.02rem;
@@ -685,7 +685,7 @@
   margin: 0;
   display: -webkit-box;
   overflow: hidden;
-  color: rgba(232, 234, 237, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   line-height: 1.35;
@@ -718,7 +718,7 @@
   outline: 2px solid var(--accent) !important;
   outline-offset: 3px;
   box-shadow:
-    0 0 0 1px #02101a,
+    0 0 0 1px var(--color-accent-ink),
     0 0 1.4rem var(--accent-glow);
 }
 
@@ -755,12 +755,12 @@ body.scene-playback-mode .first-run-backdrop {
 .first-run-choices[data-scrollable='true'] {
   -webkit-mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
 }
@@ -775,8 +775,16 @@ body.scene-playback-mode .first-run-backdrop {
 
 @keyframes first-run-scroll-fade {
   to {
-    -webkit-mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
   }
 }
 

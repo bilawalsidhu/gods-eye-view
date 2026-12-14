@@ -13,15 +13,15 @@
   padding: 0.6rem 0.7rem;
   background: linear-gradient(
     135deg,
-    rgba(54, 220, 255, 0.09),
-    rgba(255, 255, 255, 0.025)
+    rgb(var(--color-accent-bright-rgb) / 0.09),
+    rgb(var(--color-white-rgb) / 0.025)
   );
-  border: 1px solid rgba(54, 220, 255, 0.16);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.16);
   border-radius: 10px;
 }
 
 .spot-conditions__weather-icon {
-  color: #36dcff;
+  color: var(--color-accent-bright);
   font-size: 2rem;
 }
 
@@ -31,7 +31,7 @@
 }
 
 .spot-conditions__weather-now strong {
-  color: rgba(240, 247, 250, 0.98);
+  color: rgb(var(--color-text-tint-rgb) / 0.98);
   font-family: var(--font-mono);
   font-size: 1.35rem;
   font-weight: 600;
@@ -39,7 +39,7 @@
 }
 
 .spot-conditions__weather-now span {
-  color: rgba(199, 214, 222, 0.72);
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
   font-size: 0.68rem;
 }
 
@@ -58,7 +58,7 @@
 }
 
 .spot-conditions__weather-facts dt {
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-size: 0.52rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
@@ -67,7 +67,7 @@
 .spot-conditions__weather-facts dd {
   overflow: hidden;
   margin: 0;
-  color: rgba(236, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 0.66rem;
   text-overflow: ellipsis;
@@ -79,7 +79,7 @@
   align-items: center;
   gap: 0.4rem;
   margin: 0 0 0.25rem;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.58rem;
   font-weight: 500;
   letter-spacing: 0.06rem;
@@ -92,12 +92,12 @@
 
 .spot-conditions__count {
   margin-inline-start: auto;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
 }
 
 .spot-conditions__count--hot {
-  color: #ffb547;
+  color: var(--color-warning);
 }
 
 .spot-conditions__block ul {
@@ -118,9 +118,9 @@
   color: inherit;
   text-align: start;
   text-decoration: none;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-left: 2px solid var(--hazard-tone, rgba(54, 220, 255, 0.5));
+  background: rgb(var(--color-white-rgb) / 0.035);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.06);
+  border-left: 2px solid var(--hazard-tone, rgb(var(--color-accent-bright-rgb) / 0.5));
   border-radius: 7px;
   cursor: pointer;
 }
@@ -129,28 +129,28 @@
 .spot-conditions__block a:hover,
 .spot-conditions__block button:focus-visible,
 .spot-conditions__block a:focus-visible {
-  background: rgba(54, 220, 255, 0.08);
-  border-color: rgba(54, 220, 255, 0.25);
-  border-left-color: var(--hazard-tone, #36dcff);
+  background: rgb(var(--color-accent-bright-rgb) / 0.08);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.25);
+  border-left-color: var(--hazard-tone, var(--color-accent-bright));
 }
 
 .spot-conditions__block button > .material-symbols-outlined {
-  color: var(--hazard-tone, #36dcff);
+  color: var(--hazard-tone, var(--color-accent-bright));
   font-size: 1.05rem;
 }
 
 .spot-conditions__hazard--quake {
-  --hazard-tone: #ffd166;
+  --hazard-tone: var(--color-feed-stale);
 }
 .spot-conditions__hazard--storm {
-  --hazard-tone: #c792ff;
+  --hazard-tone: var(--color-violet);
 }
 .spot-conditions__hazard--wildfire,
 .spot-conditions__hazard--hotspots {
-  --hazard-tone: #ff7a45;
+  --hazard-tone: var(--color-coral);
 }
 .spot-conditions__hazard--alert {
-  --hazard-tone: #ff5c6c;
+  --hazard-tone: var(--color-danger);
 }
 
 .spot-conditions__row-main {
@@ -162,7 +162,7 @@
 
 .spot-conditions__row-title {
   overflow: hidden;
-  color: rgba(236, 244, 248, 0.94);
+  color: rgb(var(--color-text-tint-rgb) / 0.94);
   font-size: 0.7rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -170,7 +170,7 @@
 
 .spot-conditions__row-detail {
   overflow: hidden;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-size: 0.6rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -181,7 +181,7 @@
   align-items: center;
   gap: 5px;
   margin-top: 2px;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-family: var(--font-mono);
   font-size: 0.55rem;
   letter-spacing: 0.04em;
@@ -191,7 +191,7 @@
 .spot-conditions__row-dot {
   width: 6px;
   height: 6px;
-  border: 1px solid rgba(199, 214, 222, 0.55);
+  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.55);
   border-radius: 50%;
 }
 
@@ -200,20 +200,20 @@
 }
 
 .spot-conditions__row-layer.is-on .spot-conditions__row-dot {
-  background: #00d4ff;
-  border-color: #00d4ff;
-  box-shadow: 0 0 5px rgba(0, 212, 255, 0.7);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 5px rgb(var(--color-accent-rgb) / 0.7);
 }
 
 .spot-conditions__source {
   margin: 0;
-  color: rgba(199, 214, 222, 0.4);
+  color: rgb(var(--color-text-cool-rgb) / 0.4);
   font-size: 0.55rem;
 }
 
 .spot-conditions__loading {
   margin: 0;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-size: 0.66rem;
 }
 
@@ -223,7 +223,7 @@
 
 .spot-conditions__row-meta {
   flex: none;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-family: var(--font-mono);
   font-size: 0.6rem;
 }
@@ -237,15 +237,15 @@
   align-items: flex-start;
   gap: 0.5rem;
   padding: 0.45rem 0.55rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.04);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
   border-radius: 8px;
 }
 
 .spot-conditions__field > .material-symbols-outlined {
   flex: none;
   margin-top: 0.05rem;
-  color: #36dcff;
+  color: var(--color-accent-bright);
   font-size: 1rem;
 }
 
@@ -266,7 +266,7 @@
 
 .spot-conditions__field-name {
   overflow: hidden;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-size: 0.6rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -274,7 +274,7 @@
 
 .spot-conditions__field-age {
   flex: none;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-family: var(--font-mono);
   font-size: 0.52rem;
 }
@@ -285,7 +285,7 @@
   justify-self: start;
   gap: 0.35rem;
   max-width: 100%;
-  color: rgba(240, 247, 250, 0.98);
+  color: rgb(var(--color-text-tint-rgb) / 0.98);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 600;
@@ -302,7 +302,7 @@
   gap: 0.35rem;
   max-width: 100%;
   min-width: 0;
-  color: rgba(240, 247, 250, 0.98);
+  color: rgb(var(--color-text-tint-rgb) / 0.98);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 600;
@@ -335,7 +335,7 @@
 
 .spot-conditions__field-detail {
   overflow: hidden;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-size: 0.58rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -343,14 +343,14 @@
 
 /* No value here, or still loading: the words, quiet. */
 .spot-conditions__field--empty .spot-conditions__field-value {
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: inherit;
   font-weight: 500;
 }
 
 /* A read that failed: the feed state, as the Inspector shows it. */
 .spot-conditions__field--failed .spot-conditions__field-value {
-  color: #ffb547;
+  color: var(--color-warning);
   font-weight: 500;
 }
 
@@ -361,7 +361,7 @@
   position: relative;
   border-radius: 0;
   border-left-width: 1px;
-  border-left-color: rgba(255, 255, 255, 0.06);
+  border-left-color: rgb(var(--color-white-rgb) / 0.06);
 }
 
 .spot-conditions__block button::before,
@@ -372,7 +372,7 @@
   width: 9px;
   border-radius: 0;
   pointer-events: none;
-  --tone: var(--hazard-tone, rgba(54, 220, 255, 0.6));
+  --tone: var(--hazard-tone, rgb(var(--color-accent-bright-rgb) / 0.6));
   background:
     linear-gradient(var(--tone), var(--tone)) left bottom / 9px 1.5px no-repeat,
     linear-gradient(var(--tone), var(--tone)) left bottom / 1.5px 100% no-repeat;
@@ -382,13 +382,13 @@
 .spot-conditions__block a:hover,
 .spot-conditions__block button:focus-visible,
 .spot-conditions__block a:focus-visible {
-  border-left-color: rgba(54, 220, 255, 0.25);
+  border-left-color: rgb(var(--color-accent-bright-rgb) / 0.25);
 }
 
 /* A grey rule under each list: hazards, alerts, news. */
 .spot-conditions__block {
   padding-bottom: 0.65rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.08);
 }
 
 /* Local time beside the weather on a selected item's card. */

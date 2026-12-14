@@ -93,15 +93,15 @@
 .news-card {
   border: 1px solid var(--glass-border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgb(var(--color-white-rgb) / 0.02);
 }
 .news-card:hover,
 .news-card.is-open {
   border-color: var(--glass-border-hover);
-  background: rgba(0, 212, 255, 0.06);
+  background: rgb(var(--color-accent-rgb) / 0.06);
 }
 .news-card.is-open {
-  border-color: rgba(0, 212, 255, 0.45);
+  border-color: rgb(var(--color-accent-rgb) / 0.45);
 }
 .news-card.is-unmapped .news-card__title {
   color: var(--text-secondary);
@@ -148,7 +148,7 @@
   place-items: center;
   color: var(--text-primary);
   font-size: 14px;
-  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 0 6px rgb(var(--color-black-rgb) / 0.8);
   pointer-events: none;
 }
 .news-card__clip {
@@ -157,7 +157,7 @@
   max-height: 220px;
   margin-bottom: 6px;
   border-radius: 4px;
-  background: #000;
+  background: var(--color-black);
 }
 .news-card__credit {
   position: absolute;
@@ -166,7 +166,7 @@
   max-width: 100%;
   overflow: hidden;
   padding: 0 4px;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgb(var(--color-black-rgb) / 0.6);
   color: var(--text-primary);
   font-size: 8px;
   text-overflow: ellipsis;

@@ -108,7 +108,7 @@ watch([() => props.sighting.stableId, () => photo.value?.src], () => { loaded.va
   background: var(--menu-bg);
   color: var(--text-primary);
   font: 11px/1.4 var(--font-mono);
-  box-shadow: 0 3px 16px rgb(0 0 0 / 30%);
+  box-shadow: 0 3px 16px rgb(var(--color-black-rgb) / 0.3);
 }
 .wildlife-sighting-card-content { display: block; color: inherit; text-decoration: none; }
 .wildlife-sighting-card-content:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 3px; }

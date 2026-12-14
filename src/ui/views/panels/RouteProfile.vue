@@ -80,8 +80,8 @@ const note = computed(() => [level.value, props.eta ? t('{time} left', { time: t
         <line class="route-profile__ground" x1="0" :y1="BASE" :x2="WIDTH" :y2="BASE" />
         <defs>
           <linearGradient :id="fadeId" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#36dcff" stop-opacity="0.32" />
-            <stop offset="1" stop-color="#36dcff" stop-opacity="0" />
+            <stop offset="0" stop-color="var(--color-accent-bright)" stop-opacity="0.32" />
+            <stop offset="1" stop-color="var(--color-accent-bright)" stop-opacity="0" />
           </linearGradient>
         </defs>
         <path class="route-profile__flown-fill" :d="flownArea" :fill="`url(#${fadeId})`" />

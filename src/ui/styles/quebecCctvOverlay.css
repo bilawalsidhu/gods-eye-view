@@ -7,32 +7,32 @@
   display: none;
 }
 .qci-panel button {
-  border: 1px solid #43818d;
+  border: 1px solid var(--color-accent-muted);
   border-radius: 4px;
   padding: 4px 8px;
-  background: #102830;
+  background: var(--color-surface-overlay);
   color: inherit;
   cursor: pointer;
 }
 .qci-panel button:focus-visible {
-  outline: 2px solid #82e9f7;
+  outline: 2px solid var(--color-accent-pale);
   outline-offset: 2px;
 }
 .qci-coordinates,
 .qci-credit,
 .qci-note {
   margin: 0 10px 8px;
-  color: #a9c5ca;
+  color: var(--color-text-cool);
   font: 10px/1.45 'Cascadia Code', Consolas, monospace;
 }
 .qci-credit {
-  color: #7fc7d2;
+  color: var(--color-accent-mid);
 }
 .qci-live {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--color-black);
 }
 .qci-actions {
   display: flex;
@@ -45,7 +45,7 @@
 .qci-panel a {
   display: inline-block;
   margin: 0 10px 10px;
-  color: #82e9f7;
+  color: var(--color-accent-pale);
 }
 .qci-marker {
   position: fixed;
@@ -55,16 +55,16 @@
   transform-origin: 50% 100%;
   pointer-events: none;
   padding: 3px;
-  border: 1px solid #65d7e7;
-  background: #071117;
-  color: #d8f9ff;
+  border: 1px solid var(--color-accent-bright);
+  background: var(--color-surface-blue);
+  color: var(--color-text-tint);
   font: 10px/1.3 sans-serif;
 }
 .qci-marker-still {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--color-black);
 }
 .qci-marker-label {
   display: block;

@@ -858,7 +858,7 @@ test('the welcome backdrop softens the globe and rails without blocking pointer 
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(backdrop, /background: rgb\(var\(--color-surface-recessed-rgb\) \/ 0\.48\);/);
   assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
 });

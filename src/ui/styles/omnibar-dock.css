@@ -191,7 +191,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
   #gev-omnibar-input::placeholder {
     /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
        idle and focused states while staying visually softer than typed text. */
-    color: #dde2ea;
+    color: var(--color-text-primary);
   }
   #gev-omnibar .omnibar-field:focus-within {
     border-color: var(--glass-border-focus);
@@ -199,7 +199,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     box-shadow: none;
   }
   #gev-omnibar .omnibar-search-icon {
-    color: rgba(232, 234, 237, 0.78);
+    color: rgb(var(--color-text-primary-rgb) / 0.78);
   }
   #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
     display: none;
@@ -256,8 +256,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 16%,
-      #000 84%,
+      var(--color-black) 16%,
+      var(--color-black) 84%,
       transparent
     );
   }
@@ -267,17 +267,17 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     stroke-linejoin: round;
   }
   .gev-voice-wave__main {
-    stroke: #5fe6ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 2;
-    filter: drop-shadow(0 0 4px rgba(54, 220, 255, 0.55));
+    filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.55));
   }
   .gev-voice-wave__echo {
-    stroke: #36dcff;
+    stroke: var(--color-accent-bright);
     stroke-width: 1.2;
     opacity: 0.35;
   }
   .gev-voice-wave__soft {
-    stroke: #9ff1ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 1;
     opacity: 0.6;
   }
@@ -435,9 +435,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
 @keyframes omnibar-listening {
   0%,
   100% {
-    border-color: rgba(54, 220, 255, 0.35);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.35);
   }
   50% {
-    border-color: rgba(54, 220, 255, 0.75);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
   }
 }

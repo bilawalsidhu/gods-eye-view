@@ -62,10 +62,15 @@ defineProps({
       <path
         pathLength="1"
         fill="none"
-        stroke="rgba(147,213,228,.72)"
+        stroke="rgb(var(--color-accent-pale-rgb) / 0.72)"
         stroke-width="1.5"
       />
-      <circle r="4" fill="#6be8ff" stroke="#ffffff" stroke-width="1.5" />
+      <circle
+        r="4"
+        fill="var(--color-accent-pale)"
+        stroke="var(--color-white)"
+        stroke-width="1.5"
+      />
     </svg>
     <div class="bhote-embedded-callout-body" data-overlay-input>
       <div

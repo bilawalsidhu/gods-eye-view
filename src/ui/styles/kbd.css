@@ -10,9 +10,9 @@
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   color: var(--text-secondary);
   font: 500 10px/1 var(--font-mono);
   letter-spacing: 0.02em;

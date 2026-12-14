@@ -34,6 +34,31 @@ Phones keep the existing bottom tab bar and sheets; the rail is desktop only.
 Voice and keyboard openings go through the same panel store, so they follow the
 one-panel rule too. Share links continue to record which panels are open.
 
+## UI color palette
+
+`src/ui/styles/tokens.css` is the application's sRGB palette. It loads first
+from `style.css` so standalone styles and Vue components share the same roles.
+Choose a role such as `var(--color-surface-raised)` or use the kit's existing
+aliases, including `--glass-bg`, `--text-primary`, `--accent`, the selected
+tokens and the primary button tokens. Layer icons and their status chips use
+the same stale, degraded and unavailable colors.
+
+Choose the nearest base role in the same hue family for a shade.
+For an alpha variant, use `rgb(var(--color-accent-rgb) / 0.2)`.
+When the caller supplies the color, `color-mix(in srgb, var(--tone) 20%, transparent)`
+applies opacity to that single color. The guard rejects channel arithmetic,
+mixes of two colors, and palettes with more than 40 base colors.
+
+The color guard checks declarations in the UI stylesheets and Vue style blocks.
+It names the categorical data swatches, provider hues and embedded SVG paints
+that have their own colors. An SVG loaded as an image has its own document and
+cannot inherit these custom properties.
+
+A second theme can override the palette's base channels and semantic roles in
+one root theme block. Put the theme selector on the root so derived roles and
+existing aliases resolve together. Check the contrast of the resulting states
+and the native control color scheme when adding a theme.
+
 ## Component kit
 
 `src/ui/kit/` holds the generic components: `UiRail`, `UiTooltip`, `UiIcon`,

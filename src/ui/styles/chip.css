@@ -57,7 +57,7 @@
    and error states. */
 .ui-button--chip:where(:hover:not(:disabled)),
 .data-toggle-chip:where(:hover:not(:disabled)) {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgb(var(--color-white-rgb) / 0.3);
   color: var(--text-primary);
 }
 
@@ -70,9 +70,9 @@
    read-only badge (status-badge.css). */
 .news-chip--official,
 .news-chip--confirmed {
-  border-color: rgba(0, 212, 255, 0.32);
-  background: rgba(0, 212, 255, 0.09);
-  color: #9defff;
+  border-color: rgb(var(--color-accent-rgb) / 0.32);
+  background: rgb(var(--color-accent-rgb) / 0.09);
+  color: var(--color-accent-tint);
 }
 
 /* A chip that is selected wears the one selected look (selected.css): a

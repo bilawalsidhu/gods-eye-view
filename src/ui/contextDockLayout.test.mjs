@@ -1,6 +1,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../testSupport/cssPalette.mjs';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
 
 function fixture(t) {
@@ -10,6 +11,7 @@ function fixture(t) {
   const css = styleFixture(
     t,
     [
+      'tokens',
       'foundation',
       'stories-entry',
       'layers',
@@ -98,7 +100,7 @@ test('expanding Context cancels its gutter shift and keeps the panel finish', (t
 test('Context keeps its header in view while its cards scroll, with the search field under it', (t) => {
   const css = styleFixture(
     t,
-    ['controls', 'context-dock'],
+    ['tokens', 'controls', 'context-dock'],
     `<section id="global-context-panel" class="ui-panel panel-collapsible">
       <div class="global-context-panel-inner ui-scroll">
         <div class="ui-panel__head panel-header"></div>
@@ -115,7 +117,10 @@ test('Context keeps its header in view while its cards scroll, with the search f
   assert.equal(head.backgroundColor, css('.context-mini-foot').backgroundColor);
   // ...and over the panel's top padding, where cards would show above it.
   assert.match(head.boxShadow, /\b0(px)? -24px 0(px)? 24px\b/);
-  assert.match(head.boxShadow, /rgba\(12, 12, 20, 0\.96\)/);
+  assert.match(
+    resolvePaletteColors(head.boxShadow),
+    /rgba\(12, 12, 20, 0\.96\)/,
+  );
   assert.ok(Number(head.zIndex) > Number(search.zIndex));
   // The search field stops right under the header instead of behind it.
   assert.equal(search.position, 'sticky');
@@ -130,7 +135,7 @@ test('Context keeps its header in view while its cards scroll, with the search f
 test('without its search field, Context scrolls a focused card just below the header', (t) => {
   const css = styleFixture(
     t,
-    ['controls', 'context-dock'],
+    ['tokens', 'controls', 'context-dock'],
     `<section id="global-context-panel" class="ui-panel panel-collapsible">
       <div class="global-context-panel-inner ui-scroll">
         <div class="ui-panel__head panel-header"></div>
