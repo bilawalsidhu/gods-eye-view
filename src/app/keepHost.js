@@ -1,5 +1,4 @@
 import { watch } from 'vue';
-import { drawMarkGeometry } from '../annotations/drawMarks.js';
 
 /**
  * An application's way to keep the person's work across a page reload
@@ -18,42 +17,59 @@ const ENDED = new Set(['succeeded', 'failed', 'cancelled']);
 const isObject = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-/** Draw's spec for a drawn mark, as `finishSpec` would make it, or null. */
+const pairOf = (point) =>
+  Array.isArray(point)
+    ? [Number(point[0]), Number(point[1])]
+    : [Number(point?.lon), Number(point?.lat)];
+const pairsOf = (points) => (Array.isArray(points) ? points : []).map(pairOf);
+const finite = (pairs) =>
+  pairs.every(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat));
+
+/**
+ * A request `annotate` rebuilds the mark from, or null when the mark has none
+ * (an arrow, a shape without enough points). The outline is read as the mark
+ * holds it, not through `drawMarkGeometry`: that one wraps longitudes and
+ * gives nothing for a shape across the antimeridian or a pin.
+ */
 function specOf(mark) {
-  const color = mark.color;
-  const label = mark.name ?? null;
+  const common = {
+    manual: true,
+    label: mark.name ?? (mark.manual ? null : (mark.label ?? null)),
+    color: mark.color,
+  };
   if (mark.type === 'pin') {
-    const { lon, lat } = mark.anchor ?? {};
+    const [lon, lat] = pairOf(mark.anchor);
     return Number.isFinite(lon) && Number.isFinite(lat)
-      ? {
-          type: 'pin',
-          manual: true,
-          latitude: lat,
-          longitude: lon,
-          label,
-          color,
-        }
+      ? { type: 'pin', latitude: lat, longitude: lon, ...common }
       : null;
   }
-  const geometry = drawMarkGeometry(mark);
-  if (geometry?.type === 'LineString')
+  if (mark.type === 'route') {
+    const path = pairsOf(mark.path);
+    if (path.length < 2 || !finite(path)) return null;
     return {
       type: 'route',
-      manual: true,
-      path: geometry.coordinates,
-      label,
-      color,
+      path,
+      ...common,
+      ...(mark.unmeasured ? { measure: false } : {}),
+      ...(mark.dashed ? { dashed: true } : {}),
     };
-  // A shape of several parts is not one Draw could have made.
-  if (geometry?.type === 'Polygon')
+  }
+  if (mark.type === 'area') {
+    const ring = pairsOf(mark.ring);
+    if (ring.length < 3 || !finite(ring)) return null;
+    const parts =
+      mark.origin === 'area' && Array.isArray(mark.polygons)
+        ? mark.polygons.map((rings) => rings.map(pairsOf))
+        : null;
     return {
       type: 'area',
-      manual: true,
-      ring: geometry.coordinates[0],
-      label,
-      color,
+      ring,
+      ...(parts ? { origin: 'area', polygons: parts } : {}),
+      ...common,
       ...(mark.drawnAs ? { drawnAs: mark.drawnAs } : {}),
+      ...(typeof mark.areaId === 'string' ? { areaId: mark.areaId } : {}),
     };
+  }
   return null;
 }
 
@@ -130,8 +146,8 @@ export function installKeepHost({
   };
 
   const files = () => display.geoImport?.files ?? [];
-  const marks = () =>
-    (annotations?.list?.() ?? []).filter((mark) => mark.manual);
+  // The marks Context ▸ Areas lists as drawn: every mark of the person's.
+  const marks = () => annotations?.list?.() ?? [];
   const ended = () =>
     (runs?.list?.() ?? []).filter((run) => ENDED.has(run.status));
 
@@ -176,15 +192,17 @@ export function installKeepHost({
 
   function snapshot() {
     const shapes = [];
+    const unkept = [];
     for (const mark of marks()) {
       const spec = specOf(mark);
-      if (spec)
-        shapes.push({ id: mark.id, spec, hidden: Boolean(mark.hidden) });
+      if (!spec) unkept.push(mark.id);
+      else shapes.push({ id: mark.id, spec, hidden: Boolean(mark.hidden) });
     }
     return {
       version: VERSION,
       savedAt: Date.now(),
       shapes,
+      unkept,
       files: files().map(({ id, name, color, visible }) => ({
         id,
         name,

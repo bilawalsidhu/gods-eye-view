@@ -354,3 +354,63 @@ test('setNote puts a host note on the runs store, and null clears it', (t) => {
   p.keep.setNote(null);
   assert.equal(p.runsStore.hostNote, null);
 });
+
+const roundTrip = async (t, specs, options = {}) => {
+  const a = page(t);
+  await a.annotations.annotate(specs, { persist: true, ...options });
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  const b = page(t);
+  await b.keep.restore(snap, { fileBytes: () => null });
+  return { a, b, snap };
+};
+
+test('a two-part area-handle mark round-trips with its polygons', async (t) => {
+  const polygons = [[ring(-97.75)], [ring(-97.5)]];
+  const { a, b, snap } = await roundTrip(t, [
+    { ...area(-97.75, 'Islands'), origin: 'area', polygons },
+  ]);
+  assert.equal(snap.shapes.length, 1);
+  assert.equal(snap.shapes[0].spec.origin, 'area');
+  assert.equal(snap.shapes[0].spec.polygons.length, 2);
+  const [mark] = b.annotations.list();
+  assert.equal(mark.id, a.annotations.list()[0].id);
+  assert.equal(mark.origin, 'area');
+  assert.equal(mark.polygons.length, 2);
+  assert.deepEqual(snap.unkept, []);
+});
+
+test('an area crossing 180 degrees round-trips', async (t) => {
+  const crossing = [
+    [179.9, 10],
+    [-179.9, 10],
+    [-179.9, 11],
+    [179.9, 10],
+  ];
+  const { a, b } = await roundTrip(t, [
+    { type: 'area', manual: true, ring: crossing, label: 'Edge' },
+  ]);
+  const [mark] = b.annotations.list();
+  assert.equal(mark.id, a.annotations.list()[0].id);
+  assert.deepEqual(
+    mark.ring.map((p) => (Array.isArray(p) ? p : [p.lon, p.lat])),
+    crossing,
+  );
+});
+
+test('a person mark that is not hand drawn round-trips or is named unkept', async (t) => {
+  const a = page(t);
+  await a.annotations.annotate(
+    [{ type: 'pin', latitude: 10, longitude: 20, label: 'Spot' }],
+    { persist: true },
+  );
+  const [mark] = a.annotations.list();
+  assert.equal(mark.manual, false);
+  const snap = a.keep.snapshot();
+  const kept = snap.shapes.some((s) => s.id === mark.id);
+  assert.ok(kept || snap.unkept.includes(mark.id), 'never dropped silently');
+  if (kept) {
+    const b = page(t);
+    await b.keep.restore(snap, {});
+    assert.equal(b.annotations.list()[0].id, mark.id);
+  }
+});
