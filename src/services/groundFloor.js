@@ -1,6 +1,34 @@
 import { fixedIndex } from './fixedIndex.js';
 
 /**
+ * A point read for its ground floor many times (a fire, read every frame):
+ * its coordinate and the keys `cachedGroundFloor` would work out for it each
+ * read, worked out once. Made by `floorPoint`, read by `readFloorPoint`.
+ */
+class FloorPoint {
+  /**
+   * @param {number} lat @param {number} lon
+   * @param {number} latIndex @param {number} lonIndex Coarse cell indices.
+   * @param {number|string} meshKey Its cell's key in the mesh cells.
+   * @param {number|string|null} terrainKey Its cell's key in the terrain
+   *   cache, or null when the terrain reads only by degrees.
+   */
+  constructor(lat, lon, latIndex, lonIndex, meshKey, terrainKey) {
+    this.lat = lat;
+    this.lon = lon;
+    this.latIndex = latIndex;
+    this.lonIndex = lonIndex;
+    // Null first: a field that only ever held numbers keeps them unboxed,
+    // and each `Map.get` with one would box it again. Written over a null,
+    // the field keeps the key's one boxed number, handed over as it is.
+    this.meshKey = null;
+    this.terrainKey = null;
+    this.meshKey = meshKey;
+    this.terrainKey = terrainKey;
+  }
+}
+
+/**
  * Construct an instance-owned groundFloor service with explicit dependencies.
  * `floorResolveDeadlineMs` (default 1200) is FLOOR_RESOLVE_DEADLINE_MS; tests
  * pass a short one.
@@ -13,6 +41,9 @@ export function createGroundFloor({
   const { cachedRealEllipsoidalGround, resolveEllipsoidalGround } = terrain;
   // A terrain without the read by cell indices (a test double) is read by degrees.
   const groundAtCell = terrain.cachedRealEllipsoidalGroundAtCell ?? null;
+  // Its read by a kept key (`floorPoint`), where the terrain has one.
+  const cellKeyAt = (groundAtCell && terrain.cellKeyAt) || null;
+  const groundByKey = (cellKeyAt && terrain.realEllipsoidalGroundByKey) || null;
   signal?.throwIfAborted();
   // The coarse floor keeps entity render heights above the local ellipsoidal surface.
   // Moving aircraft and long trails share a 3-decimal (~111 m) grid over terrainHeights.
@@ -544,6 +575,29 @@ export function createGroundFloor({
   }
 
   /** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
+  /**
+   * `nearestReading(readings, point.lat, point.lon)`, the point handed over
+   * whole: its two numbers are read here, not passed (each would be boxed).
+   * @param {Array<{lat: number, lon: number, h: number}>} readings
+   * @param {FloorPoint} point
+   */
+  function nearestPointReading(readings, point) {
+    if (readings.length === 1) return readings[0];
+    const lat = point.lat;
+    const lon = point.lon;
+    const k = Math.cos((lat * Math.PI) / 180) ** 2;
+    let best = readings[0],
+      bestD = Infinity;
+    for (const r of readings) {
+      const d = (r.lat - lat) ** 2 + k * (r.lon - lon) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return best;
+  }
+
   function _clearMeshFloorCellsForTest() {
     _meshCells.clear();
     _meshCleared = true;
@@ -611,6 +665,58 @@ export function createGroundFloor({
     return groundAtCell
       ? groundAtCell(latIndex, lonIndex)
       : cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
+  }
+
+  /**
+   * A point to read with `readFloorPoint` again and again: the keys
+   * `cachedGroundFloor(lat, lon)` works out on every read, worked out once.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {FloorPoint|null} Null for a coordinate that is not finite.
+   */
+  function floorPoint(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    return new FloorPoint(
+      lat,
+      lon,
+      latIndex,
+      lonIndex,
+      meshCellKey(latIndex, lonIndex),
+      groundByKey ? cellKeyAt(latIndex, lonIndex) : null,
+    );
+  }
+
+  /**
+   * `cachedGroundFloor(point.lat, point.lon)` for a point from `floorPoint`:
+   * the same cells read (and kept recent) in the same order, with no key
+   * worked out and no number returned. The floor is written to `out[0]`.
+   * @param {FloorPoint} point
+   * @param {Float64Array} out
+   * @returns {boolean} Whether a floor was written (false: not warm).
+   */
+  function readFloorPoint(point, out) {
+    if (_meshPreferred) {
+      const readings = _meshCells.get(point.meshKey);
+      if (readings) {
+        const mesh = nearestPointReading(readings, point).h;
+        if (mesh != null) {
+          out[0] = mesh;
+          return true;
+        }
+      }
+    }
+    if (groundByKey) return groundByKey(point.terrainKey, out);
+    const ground = groundAtCell
+      ? groundAtCell(point.latIndex, point.lonIndex)
+      : cachedRealEllipsoidalGround(
+          point.latIndex / 1000,
+          point.lonIndex / 1000,
+        );
+    if (ground == null) return false;
+    out[0] = ground;
+    return true;
   }
 
   /**
@@ -796,6 +902,8 @@ export function createGroundFloor({
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    floorPoint,
+    readFloorPoint,
     takeFloorChanges,
     importFloorChanges,
     floorReader,

@@ -307,6 +307,40 @@ export function createTerrainHeights({
   }
 
   /**
+   * The `cache` key `cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex)`
+   * reads, for a caller that reads one cell many times: worked out once, it
+   * is handed back to {@link realEllipsoidalGroundByKey} on every read.
+   * @param {number} latIndex
+   * @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function cellKeyAt(latIndex, lonIndex) {
+    const latKey = latIndex * 100;
+    const lonKey = lonIndex * 100;
+    if (
+      !(Math.abs(latKey) < CELL_INDEX_LIMIT) ||
+      !(Math.abs(lonKey) < CELL_INDEX_LIMIT)
+    )
+      return readKey(latIndex / 1000, lonIndex / 1000);
+    return latKey * 1e8 + lonKey;
+  }
+
+  /**
+   * `cachedRealEllipsoidalGroundAtCell` by a key from {@link cellKeyAt}: the
+   * same entry, read (and kept recent) the same way. The height is written to
+   * `out[0]`, not returned, so a reader per frame boxes no number for it.
+   * @param {number|string} key
+   * @param {Float64Array} out
+   * @returns {boolean} Whether a real height was written.
+   */
+  function realEllipsoidalGroundByKey(key, out) {
+    const entry = cacheTouch(key);
+    if (!entry || entry.source !== 'reearth') return false;
+    out[0] = entry.ellipsoid;
+    return true;
+  }
+
+  /**
    * The terrain service's own height above sea level (orthometric, against
    * its own geoid) for a warm real entry, or null: a fallback entry, a cold
    * point, or a service that sent no elevation. Comparing this with a
@@ -535,6 +569,8 @@ export function createTerrainHeights({
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
     cachedRealEllipsoidalGroundAtCell,
+    cellKeyAt,
+    realEllipsoidalGroundByKey,
     cachedRealOrthometricGround,
     resolveEllipsoidalGround,
     takeCacheChanges,
