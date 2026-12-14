@@ -444,12 +444,8 @@ export function createRecentImageryPanel({
         onSetShow: (id) => layer.setShow(id),
         onSetFrame: (key, minute) => layer.setFrame(key, minute),
         onSetPlaying: (on) => layer.setPlaying(on),
-        onSetSatellite: (name) =>
-          layer.setParams({
-            satellite:
-              ARCHIVE_SATELLITE_IDS.find((id) => satelliteName(id) === name) ??
-              'any',
-          }),
+        onSetSatellites: (ids) =>
+          layer.setParams({ satellite: ids.length ? ids : 'any' }),
       }),
       container,
     );
@@ -702,7 +698,7 @@ export function createRecentImageryPanel({
           snapshot.cloudHiddenDays
           ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
           : snapshot.satelliteHiddenCount
-            ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+            ? `${pickedSatellites()} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : optical &&
@@ -714,20 +710,41 @@ export function createRecentImageryPanel({
     };
   }
 
+  /** The ticked satellites by name ("Landsat 9", "Landsat 9 + Sentinel-2C"). */
+  function pickedSatellites() {
+    return (snapshot.satellitePicks ?? []).map(satelliteName).join(' + ');
+  }
+
   /**
-   * The satellite chips above the days, as the camera list's city chips:
-   * All and the satellites the days came from, by name; none while the days
-   * come from one satellite and none is chosen.
+   * The satellite dropdown above the days: the satellites the days came from
+   * and any ticked one, grouped by mission ("Sentinel-2 · 10 m", the finest
+   * resolution of its days); none while no day names a satellite.
    */
   function satelliteView() {
-    const chosen = snapshot.satellite ?? null;
-    const ids = snapshot.satellites ?? [];
-    if (!chosen && ids.length < 2) return null;
+    const picked = snapshot.satellitePicks ?? [];
+    const ids = ARCHIVE_SATELLITE_IDS.filter(
+      (id) => snapshot.satellites?.includes(id) || picked.includes(id),
+    );
+    if (!ids.length) return null;
+    const groups = [];
+    for (const id of ids) {
+      const mission = ARCHIVE_SATELLITES[id]?.mission ?? '';
+      let group = groups.find((g) => g.mission === mission);
+      if (!group) groups.push((group = { mission, metres: [], values: [] }));
+      group.values.push(id);
+      const metres = snapshot.satelliteMetres?.[id];
+      if (Number.isFinite(metres)) group.metres.push(metres);
+    }
     return {
-      names: (chosen && !ids.includes(chosen) ? [...ids, chosen] : ids).map(
-        satelliteName,
-      ),
-      chosen: chosen ? satelliteName(chosen) : '',
+      options: ids.map((id) => ({ value: id, label: satelliteName(id) })),
+      groups: groups.map(({ mission, metres, values }) => ({
+        label:
+          mission && metres.length
+            ? `${mission} · ${displayMetres(Math.min(...metres))}`
+            : mission,
+        values,
+      })),
+      picked,
     };
   }
 

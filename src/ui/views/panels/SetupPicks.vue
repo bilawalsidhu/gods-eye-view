@@ -1,9 +1,11 @@
 <script setup>
-// Setup's dropdown of ticks (a `picks` control): the field reads the one
-// ticked option's name, "Selected: N" for several, and "Any" for all or none
-// (none runs like all). It opens a list of ticks floating over the fields
-// beneath; it stays open while ticking, and a press elsewhere or Escape
-// closes it.
+// A dropdown of ticks (Setup's `picks` control, Recent Imagery's
+// satellites): the field reads the one ticked option's name, "Selected: N"
+// for several, and "Any" for all or none (none runs like all); with a single
+// option it reads that option's name. It opens a list of ticks floating over
+// the fields beneath; it stays open while ticking, and a press elsewhere or
+// Escape closes it. `groups` heads runs of options with a tick of their own
+// that ticks or unticks the whole group; `footer` adds Clear and Done.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -17,6 +19,10 @@ const props = defineProps({
   id: { type: String, required: true },
   /** The field's accessible name, already translated. */
   label: { type: String, required: true },
+  /** [{ label, values }] in option order; a group with no label has no head. */
+  groups: { type: Array, default: null },
+  /** Clear and Done at the list's foot. */
+  footer: { type: Boolean, default: false },
 });
 const emit = defineEmits(['update:modelValue']);
 const open = ref(false);
@@ -25,16 +31,29 @@ const field = ref(null);
 
 const shown = computed(() => {
   const picked = props.options.filter((option) => props.modelValue.includes(option.value));
+  if (props.options.length === 1) return props.options[0].label;
   if (!picked.length || picked.length === props.options.length) return t('Any');
   if (picked.length === 1) return picked[0].label;
   return t('Selected: {count}', { count: picked.length });
 });
-function tick(value, on) {
+const sections = computed(() => {
+  const byValue = new Map(props.options.map((option) => [option.value, option]));
+  const groups = props.groups ?? [{ label: '', values: props.options.map((option) => option.value) }];
+  return groups.map((group) => ({
+    label: group.label,
+    values: group.values,
+    options: group.values.map((value) => byValue.get(value)).filter(Boolean),
+  }));
+});
+function set(values, on) {
   const picked = new Set(props.modelValue);
-  if (on) picked.add(value);
-  else picked.delete(value);
+  for (const value of values) {
+    if (on) picked.add(value);
+    else picked.delete(value);
+  }
   emit('update:modelValue', props.options.map((option) => option.value).filter((v) => picked.has(v)));
 }
+const allTicked = (values) => values.every((value) => props.modelValue.includes(value));
 async function close() {
   open.value = false;
   await nextTick();
@@ -46,10 +65,12 @@ function onKey(event) {
   event.stopPropagation();
   void close();
 }
-// Tabbing on past the list closes it, leaving focus where it went.
+// Tabbing on past the list closes it, leaving focus where it went. A press
+// on a tick's label hands focus to a focusable ancestor (a run's panel): that
+// keeps it open.
 function onFocusOut(event) {
   const to = event.relatedTarget;
-  if (open.value && to && !root.value?.contains?.(to)) open.value = false;
+  if (open.value && to && !root.value?.contains?.(to) && !to.contains?.(root.value)) open.value = false;
 }
 function closeOutside(event) {
   if (root.value?.contains?.(event.target)) return;
@@ -66,9 +87,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
   <div ref="root" class="run-setup__picks-wrap" @keydown="onKey" @focusout="onFocusOut">
     <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></UiButton>
     <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label" data-owns-escape>
-      <UiCheckbox v-for="option in props.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="tick(option.value, $event)">
-        <span>{{ option.label }}</span>
-      </UiCheckbox>
+      <template v-for="(section, index) in sections" :key="section.label || index">
+        <UiCheckbox v-if="section.label" class="run-setup__picks-group" trailing :model-value="allTicked(section.values)" @update:model-value="set(section.values, $event)">
+          <span>{{ section.label }}</span>
+        </UiCheckbox>
+        <UiCheckbox v-for="option in section.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="set([option.value], $event)">
+          <span>{{ option.label }}</span>
+        </UiCheckbox>
+      </template>
+      <div v-if="props.footer" class="run-setup__picks-foot">
+        <UiButton class="run-setup__picks-clear" :label="t('Clear')" @click="set(props.options.map((option) => option.value), false)">{{ t('Clear') }}</UiButton>
+        <UiButton class="run-setup__picks-done" :label="t('Done')" @click="close">{{ t('Done') }}</UiButton>
+      </div>
     </div>
   </div>
 </template>

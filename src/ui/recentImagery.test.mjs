@@ -2349,7 +2349,7 @@ test('in a run the readout names its sections and drops its own heading', async 
   );
 });
 
-test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
+test('the satellites are one dropdown above the days, reading Any', async (t) => {
   const f = fixture(t);
   f.layer.enable();
   f.layer.setBox(BOX);
@@ -2362,16 +2362,20 @@ test('the satellite chips wrap onto more lines, with no expand toggle', async (t
     node.classList.contains('ri-satellites'),
   );
   assert.equal(Boolean(filter), true);
-  assert.equal(filter.classList.contains('is-expanded'), true);
+  const field = filter.find((node) =>
+    node.classList.contains('run-setup__picks'),
+  );
+  assert.equal(field.textContent.trim(), 'Any');
+  assert.equal(field.getAttribute('aria-expanded'), 'false');
   assert.equal(
-    Boolean(
-      filter.find((node) => node.classList.contains('city-filter__toggle')),
-    ),
-    false,
+    f.root.findAll((node) => node.classList.contains('city-filter__chip'))
+      .length,
+    0,
+    'no chips',
   );
 });
 
-test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {
+test('each day names its satellites, and ticks in the satellite dropdown, grouped by mission, filter the days', async (t) => {
   const f = fixture(t);
   f.layer.enable();
   f.layer.setBox(BOX);
@@ -2407,25 +2411,126 @@ test('each day names its satellites, and chips above the days filter by satellit
     /Sentinel-2B \+ Sentinel-2C · 30 m/,
     'screen readers hear the full names',
   );
-  const chips = () =>
-    f.root.findAll((node) => node.classList.contains('city-filter__chip'));
+  const has = (name) => (node) => node.classList.contains(name);
+  const field = () => f.root.find(has('run-setup__picks'));
+  const list = () => f.root.find(has('run-setup__picks-list'));
+  field().click();
+  await settle();
+  assert.equal(field().getAttribute('aria-expanded'), 'true');
   assert.deepEqual(
-    chips().map((chip) => chip.textContent.trim()),
-    ['All', 'Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+    list()
+      .findAll(has('run-setup__picks-group'))
+      .map((node) => node.textContent.trim()),
+    ['Sentinel-2 · 30 m', 'Landsat · 30 m'],
+    'missions head their satellites, with the finest resolution of their days',
   );
-  chips()
-    .find((chip) => chip.textContent.trim() === 'Landsat 9')
-    .click();
+  const pick = (name) =>
+    list()
+      .findAll(has('run-setup__pick'))
+      .find((node) => node.textContent.trim() === name)
+      .querySelector('input');
+  assert.deepEqual(
+    list()
+      .findAll(has('run-setup__pick'))
+      .map((node) => node.textContent.trim()),
+    ['Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+  );
+  pick('Landsat 9').click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'L9');
+  assert.equal(field().textContent.trim(), 'Landsat 9');
   assert.deepEqual(
     f.cards().map((card) => card.dataset.key),
     ['L30:2026-09-19'],
   );
-  chips()[0].click();
+  assert.ok(list(), 'the list stays open for more ticks');
+  pick('Sentinel-2C').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'S2C,L9');
+  assert.equal(field().textContent.trim(), 'Selected: 2');
+  assert.deepEqual(
+    f.cards().map((card) => card.dataset.key),
+    ['L30:2026-09-19', 'S30:2026-09-18'],
+  );
+  f.root.findAll(has('run-setup__picks-clear'))[0].click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(field().textContent.trim(), 'Any');
   assert.equal(f.cards().length, 3);
+  f.root.find(has('run-setup__picks-done')).click();
+  await settle();
+  assert.equal(list(), null, 'Done closes the list');
+});
+
+test('days from one satellite still show the dropdown, reading that satellite’s name', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('S30', '2026-09-19'), satellites: ['S2B'] },
+  ]);
+  await settle();
+  const field = f.root.find((node) =>
+    node.classList.contains('run-setup__picks'),
+  );
+  assert.equal(field?.textContent.trim(), 'Sentinel-2B');
+});
+
+test('a press in the satellite list that moves focus to the panel around it keeps the list open', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const has = (name) => (node) => node.classList.contains(name);
+  const field = f.root.find(has('run-setup__picks'));
+  field.click();
+  await settle();
+  // A press on a tick's label focuses the nearest focusable ancestor.
+  field.dispatchEvent(
+    new FocusEvent('focusout', { bubbles: true, relatedTarget: f.root }),
+  );
+  await settle();
+  assert.ok(f.root.find(has('run-setup__picks-list')));
+});
+
+test('a mission’s tick ticks all its satellites, and unticks them', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S2', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('S2', '2026-09-19'), satellites: ['S2C'] },
+    { ...candidate('L30', '2026-09-18'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const has = (name) => (node) => node.classList.contains(name);
+  f.root.find(has('run-setup__picks')).click();
+  await settle();
+  const mission = (name) =>
+    f.root
+      .findAll(has('run-setup__picks-group'))
+      .find((node) => node.textContent.trim().startsWith(name))
+      .querySelector('input');
+  assert.equal(
+    f.root
+      .findAll(has('run-setup__picks-group'))
+      .map((node) => node.textContent.trim())[0],
+    'Sentinel-2 · 10 m',
+  );
+  mission('Sentinel-2').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'S2B,S2C');
+  assert.equal(mission('Sentinel-2').checked, true);
+  assert.equal(mission('Landsat').checked, false);
+  assert.equal(f.cards().length, 2);
+  mission('Sentinel-2').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
 });
 
 test('a measured 10 m card reads cloud here; unmeasured, the tile figure as the tile’s', () => {
