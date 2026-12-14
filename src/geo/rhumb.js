@@ -259,14 +259,25 @@ export function rhumbPointAtInto(lon1, lat1, lon2, lat2, metres, out) {
 export function densifyRhumb(points, granularity = 9999) {
   if (points.length < 2) return points.slice();
   const out = [points[0]];
+  // Each leg measured and split on numbers (`rhumbDistance`,
+  // `rhumbPointAtInto`): a long path made a line and its closure per leg.
   for (let i = 1; i < points.length; i++) {
-    const line = rhumbLine(points[i - 1], points[i]);
-    if (line.distance >= granularity) {
-      const parts = Math.ceil(line.distance / granularity);
-      const step = line.distance / parts;
-      for (let k = 1; k < parts; k++) out.push(line.at(step * k));
+    const start = points[i - 1];
+    const end = points[i];
+    const distance = rhumbDistance(start.lon, start.lat, end.lon, end.lat);
+    if (distance >= granularity) {
+      const parts = Math.ceil(distance / granularity);
+      const step = distance / parts;
+      for (let k = 1; k < parts; k++) {
+        out.push(
+          rhumbPointAtInto(start.lon, start.lat, end.lon, end.lat, step * k, {
+            lon: 0,
+            lat: 0,
+          }),
+        );
+      }
     }
-    out.push(points[i]);
+    out.push(end);
   }
   return out;
 }

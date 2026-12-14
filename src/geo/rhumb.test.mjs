@@ -77,3 +77,47 @@ test('a densified path keeps its points and spaces the rest under the granularit
     assert.ok(rhumbLine(dense[i - 1], dense[i]).distance < 9999);
   assert.deepEqual(densifyRhumb([path[0]]), [path[0]]);
 });
+
+test('a densified path is the one each leg rhumb line places, bit for bit', () => {
+  /** The path as each leg's rhumbLine split it before. */
+  const byLines = (points, granularity) => {
+    const out = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const line = rhumbLine(points[i - 1], points[i]);
+      if (line.distance >= granularity) {
+        const parts = Math.ceil(line.distance / granularity);
+        const step = line.distance / parts;
+        for (let k = 1; k < parts; k++) out.push(line.at(step * k));
+      }
+      out.push(points[i]);
+    }
+    return out;
+  };
+  let seed = 7;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const R = Math.PI / 180;
+  for (let k = 0; k < 200; k++) {
+    const path = [];
+    let lon = -180 + 360 * random();
+    let lat = -80 + 160 * random();
+    for (let i = 0; i < 2 + (k % 25); i++) {
+      if (random() > 0.2)
+        lat = Math.max(-85, Math.min(85, lat + (random() - 0.5) * 10));
+      lon += (random() - 0.4) * 12;
+      if (lon > 180) lon -= 360;
+      path.push({ lon: lon * R, lat: lat * R });
+    }
+    for (const granularity of [9999, 50_000, 1e9]) {
+      const got = densifyRhumb(path, granularity);
+      const want = byLines(path, granularity);
+      assert.equal(got.length, want.length);
+      for (let i = 0; i < got.length; i++)
+        assert.ok(
+          Object.is(got[i].lon, want[i].lon) &&
+            Object.is(got[i].lat, want[i].lat),
+          `path ${k} point ${i}`,
+        );
+    }
+  }
+});
