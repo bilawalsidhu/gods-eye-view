@@ -576,7 +576,7 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
-    if (want) holdContinuousRender(RENDER_HOLD_ID);
+    if (want) holdContinuousRender(RENDER_HOLD_ID, { maxFps: 30 });
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
 

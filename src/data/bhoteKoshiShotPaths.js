@@ -1,4 +1,5 @@
 import { BHOTE_KOSHI_FLOOD_PATH } from './bhoteKoshiFloodPath.js';
+import { hypot2 } from '../geo/vector.js';
 
 export const SOURCE_PATH_BEAT_IDS = Object.freeze([
   'debris-dammed-lake',
@@ -21,7 +22,7 @@ function nearestVertex(point, route) {
   let distance = 1000; // Witness viewpoints can sit beside the river, not on it.
   route.forEach(([lon, lat], index) => {
     const metres =
-      Math.hypot((lon - point.lon) * longitudeScale, lat - point.lat) * 111195;
+      hypot2((lon - point.lon) * longitudeScale, lat - point.lat) * 111195;
     if (metres < distance) {
       distance = metres;
       nearest = index;

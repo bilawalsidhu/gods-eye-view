@@ -4107,8 +4107,12 @@ test('an icon stands off its position by its pixel offset, and back when it has 
   set.dispose();
 });
 
-test('an icon turned about an axis stands along it, restyled in place when the axis changes', () => {
-  const { scene, draw } = drawOver();
+test('on WebGL 1 a billboard turned about an axis stands along it, restyled in place', () => {
+  // With GPU icon extras an axis-turned icon draws on the GPU icon set
+  // (gpuIcons.test.mjs); on WebGL 1 it stays a billboard turned by Cesium.
+  const webgl1 = fakeScene();
+  webgl1.context = { ...webgl1.context, webgl2: false };
+  const { scene, draw } = drawOver(webgl1);
   const set = draw.icons({ id: 'axis-pins' });
   const icon = (alignedAxis) => ({
     id: 'a',
@@ -6219,6 +6223,8 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const state = {
       _viewer: {},
       _liveMode: true,
+      _showDots: true,
+      _dots: [{}],
       _presetDots: 'off',
       _heatJam: [],
       _heatLineCount: 0,
@@ -6242,7 +6248,11 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const grounds = [...Array(host.length).keys()]
       .map((i) => host.get(i))
       .filter((p) => p instanceof Cesium.GroundPolylinePrimitive);
-    assert.equal(grounds.length, 2, 'the jam lines glowing, the slow ones');
+    assert.equal(
+      grounds.length,
+      2,
+      'the jam lines glowing, the slow ones glowing',
+    );
     assert.ok(
       grounds.every(
         (p) =>
@@ -6250,22 +6260,22 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
       ),
       'draped on the tiles alone',
     );
+    const jamBaseAlpha = policy.GLOW_LINE_SPEC.normal.jam.color[3];
     const glow = grounds.find(
-      (p) => p.appearance?.material?.type === 'PolylineGlow',
+      (p) =>
+        p.appearance?.material?.type === 'PolylineGlow' &&
+        Math.abs(p.appearance.material.uniforms.color.alpha - jamBaseAlpha) <
+          1e-6,
     );
     assert.ok(glow, 'the jam line glows');
-    assert.equal(
-      glow.appearance.material.uniforms.color.alpha,
-      policy.HEAT_JAM_BASE_ALPHA,
-    );
     rendering.pulseHeatLines(260 * (Math.PI / 2));
     assert.equal(scene.added[0], host, 'pulsed where it is');
     assert.ok(!glow.isDestroyed());
+    const pulsedAlpha =
+      jamBaseAlpha * (policy.JAM_GLOW_PULSE_BASE + policy.JAM_GLOW_PULSE_AMP);
     assert.ok(
-      Math.abs(
-        glow.appearance.material.uniforms.color.alpha -
-          (policy.HEAT_JAM_BASE_ALPHA + policy.HEAT_JAM_PULSE_ALPHA),
-      ) < 1e-6,
+      Math.abs(glow.appearance.material.uniforms.color.alpha - pulsedAlpha) <
+        1e-6,
     );
     rendering.removeHeatLines();
     assert.equal(state._heatSet.size(), 0);
@@ -10386,4 +10396,143 @@ test('lines.upsert honours requestRender: false on both patched and rebuilt writ
   assert.equal(renderRequests, 2, 'default upsert still requests a frame');
 
   set.dispose();
+});
+
+test('beforeRender skips billboard dissolve scans for static icon sets and retires finished dissolves', (t) => {
+  const prevImage = globalThis.Image;
+  const hadImage = 'Image' in globalThis;
+  const prevCanvas = globalThis.OffscreenCanvas;
+  const hadCanvas = 'OffscreenCanvas' in globalThis;
+  globalThis.Image = class {
+    set src(url) {
+      this.url = url;
+    }
+  };
+  globalThis.OffscreenCanvas ??= class {};
+  t.after(() => {
+    if (hadImage) globalThis.Image = prevImage;
+    else delete globalThis.Image;
+    if (hadCanvas) globalThis.OffscreenCanvas = prevCanvas;
+    else delete globalThis.OffscreenCanvas;
+  });
+  const scene = fakeScene();
+  const { draw, frame } = drawOver(scene);
+  const staticSet = draw.icons({ id: 'static-globe-dots', pickable: true });
+  const items = [];
+  for (let i = 0; i < 64; i++) {
+    items.push({
+      id: `dot-${i}`,
+      pos: { lon: -120 + i * 0.5, lat: 35, height: 0 },
+      image: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+      },
+      size: [16, 16],
+      color: '#ffc83d',
+      show: true,
+    });
+  }
+  staticSet.set(items);
+  staticSet.show = false;
+  // Spy on billboard color writes: static sets with zero dissolves must do zero work in beforeRender.
+  const collection = scene.added.find(
+    (p) => p instanceof Cesium.BillboardCollection && p.length === 64,
+  );
+  assert.ok(collection, 'billboard collection created');
+  let colorWrites = 0;
+  for (let i = 0; i < collection.length; i++) {
+    const bb = collection.get(i);
+    let val = bb.color;
+    Object.defineProperty(bb, 'color', {
+      get: () => val,
+      set: (next) => {
+        colorWrites += 1;
+        val = next;
+      },
+      configurable: true,
+    });
+  }
+  frame();
+  frame();
+  assert.equal(
+    colorWrites,
+    0,
+    'static icon sets with no dissolves perform zero dissolve color writes in beforeRender',
+  );
+
+  // Adding a dissolve to an already-populated BillboardCollection while its
+  // image warms for GPU promotion animates only that billboard and retires once done.
+  const baseItem = {
+    id: 'c-0',
+    pos: { lon: -120, lat: 35, height: 0 },
+    image: {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    },
+    size: [16, 16],
+    color: '#ffc83d',
+    show: true,
+  };
+  const dissolveSet = draw.icons({
+    id: 'warm-dissolve',
+    pickable: true,
+  });
+  dissolveSet.set([baseItem]);
+  const dissolveCol = scene.added.find(
+    (p) =>
+      p instanceof Cesium.BillboardCollection &&
+      p !== collection &&
+      p.length === 1,
+  );
+  assert.ok(dissolveCol, 'billboard collection created before dissolve');
+  let dissolveWrites = 0;
+  const bb0 = dissolveCol.get(0);
+  let val0 = bb0.color;
+  Object.defineProperty(bb0, 'color', {
+    get: () => val0,
+    set: (next) => {
+      dissolveWrites += 1;
+      val0 = next;
+    },
+    configurable: true,
+  });
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 10,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'active dissolve updates the dissolving billboard',
+  );
+
+  // Once finished (started long ago), one final paint settles alpha and retires it.
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 5_000,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(dissolveWrites, 1, 'final frame paints settled alpha');
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'finished dissolve is retired and skipped on subsequent frames',
+  );
+
+  dissolveSet.dispose();
+  staticSet.dispose();
 });

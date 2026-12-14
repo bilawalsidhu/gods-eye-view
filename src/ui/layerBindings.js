@@ -156,10 +156,13 @@ export class LayerBindings {
       fires.attachShellServices({ imageryHost: this.services.imageryHost });
       this._shellModules.push(fires);
     }
-    // News, bike share and mapped ALPR fly to a chosen item through the same release.
+    // News, bike share, rail, transit and mapped ALPR fly to a chosen item
+    // through the same release.
     for (const [id, noun] of [
       ['news', 'news'],
       ['bikeshare', 'bike share'],
+      ['rail', 'rail'],
+      ['transit', 'transit'],
       ['alpr-cameras', 'camera'],
     ]) {
       const layer = this._dataManager?.layers?.get(id)?.module;

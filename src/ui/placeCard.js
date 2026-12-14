@@ -127,8 +127,29 @@ function sizeFact(field, label, parts) {
 const lengthParts = (m) =>
   distanceParts(m, { metreStep: 10, exactBelowM: 100 });
 
-/** A drawn shape's figures: its size, points, centre and the box it fills. */
+/** A drawn shape's icon and the figures its card leads with, by kind. */
+const DRAWN_ICONS = Object.freeze({
+  area: 'pentagon',
+  line: 'timeline',
+  point: 'location_on',
+});
+const DRAWN_HEADLINES = Object.freeze({
+  area: Object.freeze(['area', 'perimeter', 'points']),
+  line: Object.freeze(['length', 'points']),
+  point: Object.freeze(['centre']),
+});
+
+/**
+ * A drawn shape's figures: its size, points, centre and the box it fills. A
+ * pin has only its centre.
+ */
 function drawnFacts(drawn) {
+  const centre = {
+    field: 'centre',
+    label: msg('Centre'),
+    value: spotCoordinates(drawn.centre?.lat, drawn.centre?.lon),
+  };
+  if (drawn.kind === 'point') return [centre];
   const facts = [
     drawn.kind === 'line'
       ? sizeFact('length', msg('Length'), lengthParts(drawn.lengthM))
@@ -137,11 +158,7 @@ function drawnFacts(drawn) {
       ? null
       : sizeFact('perimeter', msg('Perimeter'), lengthParts(drawn.perimeterM)),
     { field: 'points', label: msg('Points'), value: String(drawn.points) },
-    {
-      field: 'centre',
-      label: msg('Centre'),
-      value: spotCoordinates(drawn.centre?.lat, drawn.centre?.lon),
-    },
+    centre,
   ];
   const width = lengthParts(drawn.widthM);
   const height = lengthParts(drawn.heightM);
@@ -232,16 +249,12 @@ export function describePlace(identity) {
     icon: airport
       ? 'local_airport'
       : drawn
-        ? drawn.kind === 'line'
-          ? 'timeline'
-          : 'pentagon'
+        ? DRAWN_ICONS[drawn.kind] || DRAWN_ICONS.area
         : 'location_on',
     moving: false,
-    // A drawn shape leads with its size.
+    // A drawn shape leads with its size, a pin with where it is.
     headline: drawn
-      ? drawn.kind === 'line'
-        ? ['length', 'points']
-        : ['area', 'perimeter', 'points']
+      ? [...(DRAWN_HEADLINES[drawn.kind] || DRAWN_HEADLINES.area)]
       : [],
     title,
     // A spot without a name goes by what it is.

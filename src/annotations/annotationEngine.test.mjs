@@ -527,7 +527,6 @@ test('targetKey: empty / absent targets stay null (coord and pixel specs never p
 
 test(
   'outline upgrade updates the rendered element in place without remove/add',
-  { timeout: 5000 },
   async (t) => {
     const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
     const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
@@ -1820,6 +1819,33 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
+test('a hand-drawn area keeps how it was drawn; other marks have none', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const ring = [
+    [-97.75, 30.26],
+    [-97.73, 30.26],
+    [-97.73, 30.27],
+    [-97.75, 30.26],
+  ];
+  await engine.annotate(
+    [
+      { type: 'area', manual: true, ring, drawnAs: 'rect' },
+      { type: 'area', manual: true, ring, drawnAs: 'free', label: 'B' },
+      { type: 'area', manual: true, ring, drawnAs: 'bogus', label: 'C' },
+      { type: 'route', manual: true, path: ring.slice(0, 2), drawnAs: 'rect' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    engine.list().map((mark) => mark.drawnAs),
+    ['rect', 'free', null, null],
+  );
+});
+
 test('a short drawn line is labelled in whole metres, never 0 m', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();
@@ -1886,7 +1912,74 @@ test('hand-drawn areas: the size stays on the label, named or not', async (t) =>
   assert.equal(area.label, 'Depot — 26.8 ha', 'a named area keeps its size');
   assert.equal(engine.restyle(area.id, { name: '' }), true);
   assert.equal(area.label, '26.8 ha', 'clearing the name leaves the size');
+
+  // Drawn shapes take no picks; a click finds them by where it lands.
+  assert.equal(engine.drawnMarkAt({ lon: -97.7475, lat: 30.2625 }, 0), area.id);
+  assert.equal(engine.drawnMarkAt({ lon: -97.7, lat: 30.2625 }, 50), null);
   engine.clear();
+  assert.equal(engine.drawnMarkAt({ lon: -97.7475, lat: 30.2625 }, 0), null);
+});
+
+test('an area that asks not to be measured carries no size', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const square = [
+    [-97.75, 30.26],
+    [-97.745, 30.26],
+    [-97.745, 30.265],
+    [-97.75, 30.265],
+    [-97.75, 30.26],
+  ];
+  await engine.annotate(
+    [{ type: 'area', manual: true, ring: square, label: '', measure: false }],
+    { persist: true },
+  );
+  const [area] = engine.list();
+  assert.equal(area.label, null, 'no label at all');
+  assert.equal(area.areaM2, undefined);
+});
+
+test('a line can ask to be dashed and to carry no length', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const added = [];
+  renderer.add = (anno) => added.push(anno);
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const path = [
+    [-97.75, 30.26],
+    [-97.7, 30.3],
+  ];
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path,
+        label: '',
+        dashed: true,
+        measure: false,
+      },
+      { type: 'route', manual: true, path, label: '' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    added.map((anno) => anno.dashed === true),
+    [true, false],
+  );
+  const [dashed, plain] = added;
+  assert.equal(dashed.label || null, null, 'no length on it');
+  assert.match(plain.label, /km|m$/, 'a plain line keeps its length');
+  // Draw lists the line, and a rename keeps it bare.
+  engine.restyle(dashed.id, { name: 'Renamed' });
+  assert.equal(added.at(-1).label, 'Renamed', 'no length comes back on rename');
+  engine.restyle(plain.id, { name: 'Plain' });
+  assert.match(added.at(-1).label, /^Plain — /, 'a plain line keeps its length on rename');
 });
 
 // A voice area handle (a state, a country) is listed under Draw too, but its
@@ -2538,4 +2631,75 @@ test('an arrow takes its ends from points when target and toTarget are absent', 
   assert.equal(missing.drawn, 0);
   assert.deepEqual(missing.results[0].failedTargets, ['Nowhere']);
   engine.clear();
+});
+
+// The search-bar pill clears the outlines it counts and leaves the shapes
+// drawn by hand (index.js passes `keep`); its Undo brings back only those.
+test('clear can keep marks: the kept ones stay selected, and undo restores only what went', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async () => ({ ...FIXED_POINT }),
+  });
+  await engine.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        polygons: [
+          [
+            [
+              [10, 50],
+              [11, 50],
+              [11, 51],
+              [10, 51],
+              [10, 50],
+            ],
+          ],
+        ],
+        label: 'Drawn',
+      },
+    ],
+    { persist: true },
+  );
+  // A kept search pin.
+  await engine.annotate(
+    [{ type: 'point', target: 'Texas Capitol', label: 'Capitol' }],
+    { persist: true },
+  );
+  const [drawn, region] = engine.list();
+  assert.equal(drawn.manual, true);
+  assert.notEqual(region.manual, true);
+  engine.select(drawn.id);
+
+  engine.clear({ keep: (anno) => anno.manual === true });
+  assert.deepEqual(
+    engine.list().map(({ id }) => id),
+    [drawn.id],
+  );
+  assert.equal(
+    engine.getSelectedId(),
+    drawn.id,
+    'the kept shape stays selected',
+  );
+  assert.equal(engine.undoCount(), 1);
+
+  assert.equal(engine.undoClear(), true);
+  assert.deepEqual(
+    engine
+      .list()
+      .map(({ id }) => id)
+      .sort(),
+    [drawn.id, region.id].sort(),
+  );
+
+  engine.clear();
+  assert.equal(engine.count(), 0, 'with no keep, the whole board goes');
+  assert.equal(engine.getSelectedId(), null);
+  assert.equal(engine.undoCount(), 2);
 });

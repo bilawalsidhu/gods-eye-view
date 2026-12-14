@@ -14,18 +14,17 @@ import {
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
-import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   feedJudgement,
   judgeFix,
   quadrantSuspects,
 } from '../../data/positionPlausibility.js';
 import {
-  GROUND_FLOOR_CLAMP_RADIUS_KM,
   GROUND_FLOOR_WARM_MAX_ALT_M,
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
   TRACKED_RETENTION_MS,
+  floorNearEye,
   isSimulated,
 } from './recordPolicy.js';
 
@@ -110,6 +109,7 @@ export class FlightRecords {
     {
       viewerLatDeg,
       viewerLonDeg,
+      viewerHeightKm = 0,
       trackedId,
       floorWarmPoints,
       followsClock = false,
@@ -320,10 +320,12 @@ export class FlightRecords {
       // Grounded contacts near the viewer feed the floor warm/sampler
       // (the only ones whose exact height is visible; far contacts are
       // subpixel and always-on-top anyway).
+      // A parked contact's cell is read once and stays warm, so it is warmed
+      // from any height, ready when the camera comes down to it; the
+      // selected one wherever it is.
       if (
-        viewerLatDeg != null &&
-        approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-          GROUND_FLOOR_CLAMP_RADIUS_KM
+        icao24 === trackedId ||
+        floorNearEye(viewerLatDeg, viewerLonDeg, 0, lat, lon)
       ) {
         floorWarmPoints.push({ lat, lon });
       }
@@ -397,8 +399,8 @@ export class FlightRecords {
     // elevated field, and rollout traffic still reported airborne renders from it.
     // Clamping every global contact would need unbounded terrain resolution; instead the
     // clamp covers the TRACKED contact (always) plus every low contact
-    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the viewer — the only ones
-    // whose burial is visible. Cells warm in one batch after the loop.
+    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the camera, its height counted
+    // (floorNearEye) — the only ones whose burial is visible. Cells warm in one batch after the loop.
     // Airborne only (grounded planes keep the surface-cache path above).
     // The ground under the contact in its render height's reference, where
     // the warm cache knows it: the surface it stands on, or the floor under a
@@ -408,9 +410,7 @@ export class FlightRecords {
       !onGround &&
       renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
       (icao24 === trackedId ||
-        (viewerLatDeg != null &&
-          approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-            GROUND_FLOOR_CLAMP_RADIUS_KM))
+        floorNearEye(viewerLatDeg, viewerLonDeg, viewerHeightKm, lat, lon))
     ) {
       groundM = cachedGroundFloor(lat, lon);
       // A record with its own fixes around the time is placed on them, and

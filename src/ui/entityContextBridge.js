@@ -18,6 +18,7 @@ import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
   ESCAPE_OWNING_DIALOGS,
   CONTEXT_SHOW_VIEW_EVENT,
+  DRAW_MARK_DETAILS_EVENT,
 } from './contextEvents.js';
 import {
   STREET_LEVEL_LAYER,
@@ -44,14 +45,17 @@ import {
 } from '../data/trackingClickGesture.js';
 import { applicationHooksOf } from '../render/applicationHooks.js';
 import {
+  canvasOf,
   findCamera,
   findFrame,
   findGlobe,
   rendererOf,
 } from '../render/rendererOf.js';
+import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
@@ -63,6 +67,7 @@ import {
 import { useOmnibarStore } from './stores/omnibar.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
+import { useAreasStore } from './stores/areas.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import {
   isContextRailCovered,
@@ -85,7 +90,11 @@ const CARD_HELD_SELECTIONS = new Set([
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'local-datacenters',
+  'local-dams',
   'weather-cyclones',
+  // Selects through the context store; closing its card lets the site go.
+  'military-installations',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -114,10 +123,14 @@ const FRAME_RANGE = Object.freeze({
   'bike station': 1_200,
   // A plate reader is a pole at a junction: close enough to see its view.
   'plate reader': 700,
+  // A mapped installation's perimeter sits comfortably inside 18 km (focusById).
+  installation: 18_000,
 });
 const DEFAULT_RANGE = 8_000;
 /** Closest framing (m) of a point item with no height known under it. */
 const UNKNOWN_GROUND_RANGE = 7_000;
+/** How near a drawn pin, line or area edge a click still picks it, CSS px. */
+const DRAWN_SHAPE_REACH_PX = 8;
 /**
  * Items the camera can follow: their layers follow through the camera port
  * with a key naming the item (src/data/followed.js).
@@ -190,6 +203,7 @@ export function installEntityContext({
   const chrome = usePanelChromeStore(pinia);
   const scenes = useSceneStore(pinia);
   const spaceMissions = useSpaceMissionsStore(pinia);
+  const areas = useAreasStore(pinia);
   const missionShown = () =>
     Boolean(spaceMissions.enabled && spaceMissions.mission);
   /** Whether Context is open. (readView also reads while the Omnibar is focused.) */
@@ -1476,6 +1490,11 @@ export function installEntityContext({
     };
   }
   const readView = ({ settled = !moving && quiet === null } = {}) => {
+    // The opening flies the camera in from far out. Reading the view picks the
+    // screen's centre and corners from the GPU and redraws Context, which cost
+    // its frames time for a view nobody can read yet; it is read once the
+    // opening ends (stopOpeningWatch below).
+    if (openingPlaying()) return;
     const port = camera();
     const inspect = inspectOpen();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
@@ -1615,6 +1634,9 @@ export function installEntityContext({
     if (event.target?.id === 'gev-omnibar-input') readView();
   };
   doc?.addEventListener('focusin', onSearchFocus);
+  const stopOpeningWatch = subscribeOpeningState((active) => {
+    if (!active) readView();
+  });
   // Returning to Inspect refreshes its footprint even if the camera is now still.
   const stopViewWatch = watch(inspectOpen, (shown) => {
     if (shown) readView();
@@ -1859,6 +1881,25 @@ export function installEntityContext({
     clear: () => store.clear(),
   });
 
+  // Drawn shapes take no picks: a click on one lands on the ground under it,
+  // and the annotation engine names the shape there. The reach around a pin,
+  // a line or an edge is a few pixels, in metres at the click.
+  const drawnShapeUnder = (event, annotations) => {
+    if (!annotations?.drawnMarkAt || !annotations.count?.()) return null;
+    const ground = event.ground();
+    const at = ground && toLonLatH(ground);
+    if (!at) return null;
+    const metresPerPx = cssMetersPerPixel(
+      findCamera(viewer)?.pose?.() ?? null,
+      ground,
+      Number(canvasOf(viewer)?.clientHeight) || 0,
+    );
+    return annotations.drawnMarkAt(
+      at,
+      Number.isFinite(metresPerPx) ? DRAWN_SHAPE_REACH_PX * metresPerPx : 0,
+    );
+  };
+
   // A click on anything a layer can identify opens its card. The input
   // dispatcher hands every subscriber the same click, picked once before
   // any layer acts on it, and only while no tool holds the pointer.
@@ -1881,6 +1922,16 @@ export function installEntityContext({
         if (missionShown()) spaceMissions.layer?.deselectMission?.();
         revealCurrentCard();
       }
+      return;
+    }
+    // A feature of a file the person imported is an area of their own: it
+    // opens its page in Context ▸ Areas (geoFileImport.js names it).
+    const imported = globalThis.window?.__gevGeoImport?.featureAtHit?.(
+      event.hit,
+    );
+    if (imported) {
+      globalThis.window?.__gevAnnotations?.deselect?.();
+      areas.openArea(`import:${imported.importId}:${imported.index}`);
       return;
     }
     const identity = resolvePickedContext(event.hit, {
@@ -1909,8 +1960,20 @@ export function installEntityContext({
       isTrackingClickGesture(event.gesture) &&
       !slidingSelectionAt(event.position)
     ) {
+      // A shape the person drew lies on the ground: a click on it selects
+      // it and opens its card, as a click on its label does.
+      const annotations = globalThis.window?.__gevAnnotations;
+      const drawnId = drawnShapeUnder(event, annotations);
+      if (drawnId && annotations.select?.(drawnId)) {
+        doc?.dispatchEvent?.(
+          new CustomEvent(DRAW_MARK_DETAILS_EVENT, {
+            detail: { id: drawnId },
+          }),
+        );
+        return;
+      }
       store.clear();
-      globalThis.window?.__gevAnnotations?.deselect?.();
+      annotations?.deselect?.();
     }
   });
 
@@ -2233,6 +2296,7 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    stopOpeningWatch();
     offCardSelection();
     offRevealedFire();
     doc?.removeEventListener('focusin', onSearchFocus);

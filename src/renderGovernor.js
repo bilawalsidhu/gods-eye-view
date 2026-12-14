@@ -380,6 +380,17 @@ export function releaseContinuousRender(ownerId) {
 }
 
 /**
+ * Whether an owner other than `ownerId` holds continuous rendering now.
+ * Allocates nothing, for a per-frame check.
+ * @param {string} ownerId
+ * @returns {boolean}
+ */
+export function isHeldByOther(ownerId) {
+  for (const owner of _holds.keys()) if (owner !== ownerId) return true;
+  return false;
+}
+
+/**
  * One-shot render request for a discrete scene mutation (layer tick, slider
  * write, annotation change). Always forwards to the frame port — while held
  * that is harmless (and forwarding closes the request-then-last-release

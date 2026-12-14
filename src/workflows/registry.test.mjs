@@ -325,6 +325,21 @@ test('chips, segmented and slider controls pick among their options; a chips def
   );
 });
 
+test('a picks control is a dropdown of ticks: a list like chips, cleaned to its options; one saved as a word is that one', () => {
+  const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const control = (extra) =>
+    defineWorkflow(cctv({ controls: [{ param: 'x', options, ...extra }] }))
+      .controls[0];
+  assert.deepEqual(control({ kind: 'picks', default: ['b'] }).default, ['b']);
+  assert.throws(() => control({ kind: 'picks', default: 'b' }), /list/);
+  assert.throws(() => control({ kind: 'picks', default: ['z'] }), /list/);
+  const picks = control({ kind: 'picks', default: ['a'] });
+  assert.deepEqual(cleanControlValue(picks, ['c', 'z', 'a']), ['a', 'c']);
+  assert.deepEqual(cleanControlValue(picks, 'b'), ['b']);
+  assert.deepEqual(cleanControlValue(picks, 'any'), []);
+  assert.deepEqual(cleanControlValue(picks, null), []);
+});
+
 test('a run takes each control’s value cleaned: numbers in range, choices among the options', () => {
   const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
   const number = { kind: 'number', min: 1, max: 9, default: 5 };
@@ -344,4 +359,109 @@ test('a run takes each control’s value cleaned: numbers in range, choices amon
     'a select keeps what it holds',
   );
   assert.equal(cleanControlValue({ kind: 'text' }, ' x '), ' x ');
+});
+
+const liveHooks = (extra = {}) => ({
+  start: async () => ({}),
+  stop: () => {},
+  panel: { name: 'Panel' },
+  ...extra,
+});
+const imagery = (extra = {}) => {
+  const fields = cctv({ workflowId: 'recent_imagery', ...extra });
+  if (!('tool' in extra)) delete fields.tool;
+  if (!('live' in extra)) fields.live = liveHooks();
+  return fields;
+};
+
+test('a live definition needs start, stop and panel', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ live: { start() {}, stop() {} } })),
+    /live needs start, stop and panel/,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ start: 'go' }) })),
+    /live needs start, stop and panel/,
+  );
+  const def = defineWorkflow(imagery());
+  assert.equal(def.tool, undefined);
+  assert.equal(typeof def.live.start, 'function');
+  assert.equal(Object.isFrozen(def.live), true);
+});
+
+test('live.mapToggle must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.mapToggle, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ mapToggle: false }) })).live
+      .mapToggle,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ mapToggle: 'no' }) })),
+    /mapToggle must be true or false/,
+  );
+});
+
+test('a workflow has a tool or live, not both', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ tool: 'find_imagery' })),
+    /either a tool or live/,
+  );
+  const neither = cctv();
+  delete neither.tool;
+  assert.throws(() => defineWorkflow(neither), /needs a tool name or live/);
+});
+
+test('live refuses toArgs and collect', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ toArgs: () => ({}) })),
+    /live workflows take no toArgs or collect/,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ collect: () => ({}) })),
+    /live workflows take no toArgs or collect/,
+  );
+});
+
+test('frame and section are checked', () => {
+  assert.throws(() => defineWorkflow(imagery({ frame: 'map' })), /frame/);
+  assert.throws(
+    () => defineWorkflow(imagery({ section: 'vectors' })),
+    /section/,
+  );
+  const def = defineWorkflow(imagery({ frame: 'place', section: 'imagery' }));
+  assert.equal(def.frame, 'place');
+  assert.equal(def.section, 'imagery');
+  const plain = defineWorkflow(cctv());
+  assert.equal('frame' in plain, false);
+  assert.equal('section' in plain, false);
+});
+
+test('buffers is on for area workflows and off when a definition says buffer: false', () => {
+  assert.equal(defineWorkflow(cctv()).buffers, true);
+  assert.equal(
+    defineWorkflow(cctv({ appliesTo: { scopes: ['entity'] } })).buffers,
+    false,
+    'no area, no buffer',
+  );
+  assert.equal(defineWorkflow(cctv({ buffer: false })).buffers, false);
+  assert.throws(() => defineWorkflow(cctv({ buffer: 'yes' })), TypeError);
+  const pass = CORE_WORKFLOWS.find((d) => d.workflowId === 'satellite_pass');
+  assert.equal(pass.buffers, false, 'it uses only the centre');
+  const imaging = CORE_WORKFLOWS.find(
+    (d) => d.workflowId === 'satellite_passes',
+  );
+  assert.equal(imaging.buffers, true);
+});
+
+test('a workflow may warn before a slow run; the warning is a function of the params', () => {
+  const warning = (params) =>
+    params.big ? { title: 'Big', detail: 'Slow' } : null;
+  const def = defineWorkflow(cctv({ warning }));
+  assert.equal(def.warning, warning);
+  assert.equal(defineWorkflow(cctv()).warning, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ warning: 'soon' })),
+    /warning must be a function/,
+  );
 });

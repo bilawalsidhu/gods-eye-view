@@ -4,9 +4,45 @@ import {
   normalizeRoadModes,
 } from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
+import {
+  TRAFFIC_DOT_STYLES,
+  createDefaultTrafficVehicleSprites,
+} from './sprites.js';
+
+function readUrlTrafficStyle() {
+  if (typeof location === 'undefined') return {};
+  const params = new URLSearchParams(location.search);
+  const style = params.get('trafficStyle');
+  const lines = params.get('trafficLines');
+  const out = {};
+  if (style === 'flow') {
+    out.dotStyle = 'dots';
+    out.showLines = true;
+    out.linesSet = true;
+  } else if (style === 'streaks') {
+    out.dotStyle = 'dots';
+  } else if (TRAFFIC_DOT_STYLES.includes(style)) {
+    out.dotStyle = style;
+  }
+  if (
+    lines === '1' ||
+    lines === 'true' ||
+    lines === 'glow' ||
+    lines === 'pulse' ||
+    lines === 'solid'
+  ) {
+    out.showLines = true;
+    out.linesSet = true;
+  } else if (lines === '0' || lines === 'false' || lines === 'off') {
+    out.showLines = false;
+    out.linesSet = true;
+  }
+  return out;
+}
 
 export function createState({ source }) {
   const layerState = {};
+  const urlStyle = readUrlTrafficStyle();
   /** The host's offered road sources (createTrafficSource `roadModes`). */
   layerState._roadModes = normalizeRoadModes(source?.roadModes);
   layerState._roadMode =
@@ -18,6 +54,43 @@ export function createState({ source }) {
         );
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
+
+  /** Vehicle sprite provider (defaults to Core's 302-angle sedan; host-overridable). */
+  layerState._vehicleSprites =
+    typeof source?.vehicleSprites?.resolve === 'function'
+      ? source.vehicleSprites
+      : createDefaultTrafficVehicleSprites();
+
+  /** Visual style for individual moving traffic marks ('vehicles' | 'dots'). */
+  layerState._dotStyle = urlStyle.dotStyle ?? 'vehicles';
+
+  /** Quantized altitude lane-width exaggeration factor (re-plans dots when changed). */
+  layerState._laneScale = 1;
+
+  /** Stabilized corridor-anchored JAM callouts rebuilt on flow/road updates only. */
+  layerState._jamCallouts = [];
+  layerState._jamTracker = null;
+
+  /** Whether the active draw set is GPU-instanced (`draw.icons` + `motionSegments`). */
+  layerState._gpuDots = false;
+
+  /** Whether the renderer supports smooth GPU course glide. */
+  layerState._courseGlide = false;
+
+  /** Whether the renderer supports true-size ground-plane icons. */
+  layerState._iconTrueSize = false;
+
+  /** Whether the renderer registered the 302-angle shaded 3D car view sheet. */
+  layerState._viewSheets = false;
+
+  /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
+  layerState._cockpitVision = false;
+
+  /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
+  layerState._qualityTier = null;
+
+  /** `gev:quality-change` listener bound once per page. */
+  layerState._qualityListenerBound = false;
 
   // ─── Module State ──────────────────────────────────────────
   /** @type {object|null} The scene's viewer. */
@@ -171,12 +244,13 @@ export function createState({ source }) {
   layerState._jamViz = 'density';
 
   /**
-   * Row toggles (`lines` / `dots` params): flow-colored road lines draped on
-   * the surface, and the moving dots. Live mode only for lines — the keyless
-   * simulation has no flow to color them with.
+   * Row toggles (`lines` / `dots` params): glowing flow-colored road lines draped on
+   * the surface, and the moving traffic markers (vehicles or dots). Live mode only
+   * for lines — keyless simulation has no flow to color them with. Lines default OFF
+   * so street-level 3D vehicle streams stay clean and optical.
    */
-  layerState._showLines = false;
-  layerState._showDots = true;
+  layerState._showLines = urlStyle.showLines ?? false;
+  layerState._showDots = urlStyle.showDots ?? true;
 
   /**
    * Road lines (congestion heat-lines, or the flow lines): a lines draw set

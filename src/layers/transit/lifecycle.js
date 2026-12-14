@@ -84,6 +84,18 @@ export function createLifecycle({ state, services, parts }) {
     source: 'GTFS-RT',
 
     /**
+     * The shell's services: `runNavigation(navigate)` runs a covered feed's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
+     */
+    attachShellServices(shellServices) {
+      state._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
+    /**
      * Create the point collection. Called once at bootstrap.
      * @param {object} viewer
      */
@@ -114,7 +126,12 @@ export function createLifecycle({ state, services, parts }) {
       );
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
-      registerPickOwner('transit', (pickedId) => state._vehicles.has(pickedId));
+      registerPickOwner(
+        'transit',
+        (pickedId) =>
+          state._vehicles.has(pickedId) ||
+          state._coverage?.feedOf(pickedId) != null,
+      );
       // Skip when already listening; watchCamera attaches only when the viewer
       // has a camera, so a later enable retries.
       if (!state._cameraChangedOff)
@@ -166,6 +183,7 @@ export function createLifecycle({ state, services, parts }) {
       parts.rendering.stopModels();
       parts.height.clear();
       parts.rendering.clearMarkers();
+      state._coverage?.show(false);
       state._altitudeGateOpen = false;
       state._moving.clear();
       state._heightDirty.clear();
@@ -175,6 +193,28 @@ export function createLifecycle({ state, services, parts }) {
         releaseContinuousRender('transit');
         state._renderHeld = false;
       }
+    },
+
+    /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveVehicleCap();
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveVehicleCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._limitWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm transit caches are released while disabled (`disable()` drops all vehicles and markers). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      return true;
     },
 
     /**

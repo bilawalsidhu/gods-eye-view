@@ -27,6 +27,10 @@ import {
   contactThinningHash,
 } from '../../data/contactThinning.js';
 import { hasLayerSpotlight, isSpotlightMatch } from '../../data/spotlight.js';
+import {
+  flightSubordinationStrength,
+  hasActiveStaticLayer,
+} from '../../data/staticLayerPresence.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { distance, poseMoved, vec } from '../../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
@@ -199,6 +203,15 @@ export function createThinning({
 
     const t = parts.icons._displayMs();
     const heightM = pose.height;
+    const sub = flightState._cockpitContactMode
+      ? 0
+      : flightSubordinationStrength(heightM, hasActiveStaticLayer());
+    if (tuning.setSubordination?.(sub)) {
+      tunedVersion = tuning.version;
+      parts.icons._syncRecede?.();
+      parts.icons._syncFarScale?.();
+      parts.icons._syncFleetAlpha?.();
+    }
     const smallTypesOut = _high(heightM);
     if (!(heightM >= THIN_ALL_BELOW_M) || flightState._cockpitContactMode) {
       _unthinAll(t, heightM);
@@ -375,10 +388,15 @@ export function createThinning({
   function tick(nowMs = Date.now(), poseOverride = null) {
     const pose = poseOverride ?? cameraPose();
     if (!pose?.position) return;
+    const sub = flightState._cockpitContactMode
+      ? 0
+      : flightSubordinationStrength(pose.height, hasActiveStaticLayer());
+    tuning.setSubordination?.(sub);
     const tuningChanged = tunedVersion !== tuning.version;
     if (tuningChanged) {
       parts.icons._syncRecede?.();
       parts.icons._syncFarScale?.();
+      parts.icons._syncFleetAlpha?.();
     }
     const wait = poseMoved(lastPose, pose, THIN_MOVED_FRACTION, THIN_TURNED_COS)
       ? THIN_MOVING_MS
@@ -404,6 +422,7 @@ export function createThinning({
     lastPose = null;
     lastTracked = null;
     lastCockpit = false;
+    tuning.setSubordination?.(0);
     thinner.clear();
     liveStats.drawn = 0;
     liveStats.total = 0;

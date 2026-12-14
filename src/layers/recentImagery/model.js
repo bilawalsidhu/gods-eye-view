@@ -13,16 +13,17 @@ export const LOOKBACK_DAYS = 90;
 /** At most this many clear days from before CATALOG_DAYS join the list. */
 export const LOOKBACK_KEEP = 3;
 
-const MAX_BOX_SIDE_KM = 1000;
+export const MAX_BOX_SIDE_KM = 1000;
 /** ZOOM IN lands where the top-down view is this wide, well inside the cap. */
 const FIT_VIEW_KM = 400;
 const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 /** GIBS EPSG:3857 tiles do not exist beyond the Web-Mercator limit. */
-const MERCATOR_LAT_LIMIT = 85.0511;
+export const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
-const PIN_BOX_SIDE_KM = 10;
+/** A pin's box side, in kilometres. */
+export const PIN_BOX_SIDE_KM = 15;
 /** A site's box reaches past its outline by this share of its span a side. */
-const SITE_PADDING = 0.075;
+export const SITE_PADDING = 0.075;
 /**
  * A site's box grows to at least this side. The layer has no minimum of its
  * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
@@ -30,10 +31,9 @@ const SITE_PADDING = 0.075;
  */
 const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
-const KM_PER_DEG_LAT = 111.32;
+export const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
-const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
 
 /** Longest box side the 10 m Sentinel-2 product serves. */
 export const TEN_M_MAX_SIDE_KM = 200;
@@ -48,11 +48,27 @@ export function clampUnit(value, fallback = 1) {
 }
 
 /**
+ * The Sentinel-2 band assets a `bands` display preset may name (Earth Search
+ * asset names), with each one's pixel size in metres.
+ */
+export const S2_BAND_ASSETS = Object.freeze({
+  red: 10,
+  green: 10,
+  blue: 10,
+  nir: 10,
+  nir08: 20,
+  swir16: 20,
+  swir22: 20,
+});
+
+/**
  * Keyless, browser-direct imagery products. HLS products are searched via
  * CMR; the VIIRS overview is a daily global mosaic with no granule catalog.
- * `source` is the on/off group the row chips toggle.
+ * `source` is the on/off group the row chips toggle. Core's four are optical
+ * with a cloud figure; an app may add more (extensions.js, addProducts),
+ * each frozen, after Core's in this record.
  */
-export const PRODUCTS = Object.freeze({
+export const PRODUCTS = {
   S2: Object.freeze({
     label: 'S2 L2A', // i18n-ignore: product code
     name: msg('Sentinel-2'),
@@ -93,6 +109,8 @@ export const PRODUCTS = Object.freeze({
           'assets.red.href',
           'assets.green.href',
           'assets.blue.href',
+          // The scene classification, for cloud over the box (sclCloud.js).
+          'assets.scl.href',
         ]),
         exclude: Object.freeze([
           'links',
@@ -108,7 +126,6 @@ export const PRODUCTS = Object.freeze({
             'rededge1',
             'rededge2',
             'rededge3',
-            'scl',
             'snow',
             'swir16',
             'swir22',
@@ -149,6 +166,8 @@ export const PRODUCTS = Object.freeze({
     format: 'png',
     cmrCollection: 'C2021957295-LPCLOUD',
     overview: false,
+    // The same Sentinel-2 overpass: its 10 m day's cloud over the box holds.
+    sameOverpass: 'S2',
   }),
   L30: Object.freeze({
     label: 'HLS L30', // i18n-ignore: product code
@@ -174,7 +193,52 @@ export const PRODUCTS = Object.freeze({
     cmrCollection: null,
     overview: true,
   }),
-});
+};
+const BUILT_IN_PRODUCTS = Object.freeze(Object.keys(PRODUCTS));
+
+/**
+ * Product keys in list order: Core's, then the registered ones; only those
+ * of `kind` when given.
+ * @param {string} [kind]
+ * @returns {string[]}
+ */
+export function productKeys(kind) {
+  const keys = Object.keys(PRODUCTS);
+  return kind ? keys.filter((key) => kindOf(key) === kind) : keys;
+}
+
+/** A product's kind: `'optical'` for Core's own. */
+export function kindOf(key) {
+  return PRODUCTS[key]?.kind ?? 'optical';
+}
+
+/** Whether a product's days carry a cloud figure (Core's all do). */
+export function hasCloudFigure(key) {
+  return PRODUCTS[key]?.cloud !== false;
+}
+
+/** Whether the key is one of Core's own products. */
+export function isBuiltInProduct(key) {
+  return BUILT_IN_PRODUCTS.includes(key);
+}
+
+/**
+ * Adds products an app registered (extensions.js validates them first).
+ * @param {Record<string, object>} specs Complete product entries.
+ */
+export function addProducts(specs) {
+  for (const [key, spec] of Object.entries(specs)) {
+    if (Object.hasOwn(PRODUCTS, key))
+      throw new TypeError(`Product ${key} already exists`);
+    PRODUCTS[key] = Object.freeze({ ...spec });
+  }
+}
+
+/** Back to Core's own products; for tests. */
+export function resetProductsForTests() {
+  for (const key of Object.keys(PRODUCTS))
+    if (!BUILT_IN_PRODUCTS.includes(key)) delete PRODUCTS[key];
+}
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const toRadians = (degrees) => (degrees * Math.PI) / 180;
@@ -325,7 +389,8 @@ const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
 /**
  * One short line; the panel's hint says what to do about it. `noun` is 'Box'
- * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ * or 'View' (USE VIEW) or 'Area' (a workflow's drawn shape, placeArea.js), as
+ * src/ui/recentImagery/notices.js reads it back.
  */
 export function sizeRefusal(noun, sideKm) {
   return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
@@ -355,19 +420,25 @@ const BOX_VIEW_MIN_KM = 1;
 /**
  * The camera height, in metres, at which a top-down view shows all of `box`
  * with a little room round it: the box's ground width and height against
- * the view's half-angles (as `fitViewHeightM`), at least 1 km.
+ * the view's half-angles (as `fitViewHeightM`), at least 1 km. `share` is
+ * the part of the view's width and height the box must fit in (1 = all).
  * @param {object} box Degrees box (west > east across the dateline).
- * @param {{ width?: number, height?: number, fovy?: number }} view Canvas size in px, vertical FOV in radians.
+ * @param {{ width?: number, height?: number, fovy?: number, share?: number[] }} view Canvas size in px, vertical FOV in radians.
  * @returns {number | null} Null without a valid box.
  */
-export function boxViewHeightM(box, { width, height, fovy } = {}) {
+export function boxViewHeightM(box, { width, height, fovy, share } = {}) {
   const normalized = normalizeBox(box);
   if (!normalized) return null;
   const aspect = Number(width) / Number(height);
   const valid =
     Number.isFinite(aspect) && aspect > 0 && fovy > 0 && fovy < Math.PI;
-  const halfTall = valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
-  const halfWide = valid ? halfTall * aspect : halfTall;
+  const [shareW, shareH] = Array.isArray(share) ? share : [];
+  const halfTall =
+    (valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6)) *
+    (shareH > 0 ? Math.min(1, shareH) : 1);
+  const halfWide =
+    (valid ? Math.tan(fovy / 2) * aspect : Math.tan(Math.PI / 6)) *
+    (shareW > 0 ? Math.min(1, shareW) : 1);
   const lat = ((normalized.south + normalized.north) / 2) * (Math.PI / 180);
   const wideKm =
     lonSpanDeg(normalized.west, normalized.east) *
@@ -378,6 +449,60 @@ export function boxViewHeightM(box, { width, height, fovy } = {}) {
     Math.max(wideKm / (2 * halfWide), tallKm / (2 * halfTall)) *
     BOX_VIEW_MARGIN;
   return Math.max(BOX_VIEW_MIN_KM, km) * 1000;
+}
+
+/** Panels covering more than this share of the view on one axis are ignored. */
+const MIN_FREE_SHARE = 0.25;
+
+/**
+ * Where a top-down camera goes to show all of `box` inside the part of the
+ * view the panels leave clear: its height above the ground and the point
+ * under it, shifted so the box sits in the middle of that part. `insets` are
+ * the CSS pixels covered on each side. An axis the panels leave less than a
+ * quarter of is framed as if they were not there (a phone sheet over the map).
+ * @param {object} box Degrees box (west > east across the dateline).
+ * @param {{ width?: number, height?: number, fovy?: number,
+ *   insets?: { left?: number, right?: number, top?: number, bottom?: number } }} view
+ * @returns {{ viewM: number, lon: number, lat: number, x: number } | null}
+ *   `x` is where the box's centre lands across the view (0..1, to 0.01).
+ *   Null without a valid box.
+ */
+export function boxViewFrame(box, { width, height, fovy, insets } = {}) {
+  const centre = boxCentre(box);
+  const w = Number(width);
+  const h = Number(height);
+  const sized = w > 0 && h > 0;
+  const side = (value) => (sized && Number(value) > 0 ? Number(value) : 0);
+  let left = side(insets?.left);
+  let right = side(insets?.right);
+  let top = side(insets?.top);
+  let bottom = side(insets?.bottom);
+  if (sized && (w - left - right) / w < MIN_FREE_SHARE) left = right = 0;
+  if (sized && (h - top - bottom) / h < MIN_FREE_SHARE) top = bottom = 0;
+  const share = sized ? [(w - left - right) / w, (h - top - bottom) / h] : null;
+  const viewM = boxViewHeightM(box, { width, height, fovy, share });
+  if (viewM === null || !centre) return null;
+  if (!left && !right && !top && !bottom)
+    return { viewM, lon: centre.lon, lat: centre.lat, x: 0.5 };
+  const halfTall =
+    fovy > 0 && fovy < Math.PI ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
+  // Ground metres per CSS pixel at the view's centre, looking straight down.
+  const mPerPx = (viewM * halfTall) / (h / 2);
+  // The clear part's centre sits (dx, dy) px right of and below the view's;
+  // the camera looks that far the other way from the box's centre.
+  const eastM = ((right - left) / 2) * mPerPx;
+  const northM = ((top - bottom) / 2) * mPerPx;
+  const cosLat = Math.max(0.01, Math.cos(centre.lat * (Math.PI / 180)));
+  let lon = centre.lon + eastM / 1000 / (KM_PER_DEG_LAT * cosLat);
+  if (lon > 180) lon -= 360;
+  else if (lon < -180) lon += 360;
+  const lat = centre.lat + northM / 1000 / KM_PER_DEG_LAT;
+  return {
+    viewM,
+    lon,
+    lat: Math.max(-89.9, Math.min(89.9, lat)),
+    x: Math.round(((left + (w - left - right) / 2) / w) * 100) / 100,
+  };
 }
 
 /**
@@ -549,10 +674,17 @@ export function tenMetreAllowed(box) {
  * @returns {string}
  */
 export function creditFor(candidate) {
-  if (candidate?.product === 'S2') {
-    const year = String(candidate.day ?? '').slice(0, 4);
+  const product = candidate?.product;
+  const year = String(candidate?.day ?? '').slice(0, 4);
+  // A registered product names its own credit; `{year}` in it is the day's.
+  const credit =
+    product && !isBuiltInProduct(product) ? PRODUCTS[product]?.credit : null;
+  if (credit)
+    return typeof credit === 'string'
+      ? credit.replaceAll('{year}', year)
+      : credit;
+  if (product === 'S2')
     return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
-  }
   return 'NASA GIBS';
 }
 
@@ -611,8 +743,9 @@ function candidateKey(product, day) {
 
 /** Split a candidate key; null when the product is unknown or the day invalid. */
 export function parseCandidateKey(key) {
-  const match = /^(S2|S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
-  if (!match || !isValidDay(match[2])) return null;
+  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  if (!match || !Object.hasOwn(PRODUCTS, match[1]) || !isValidDay(match[2]))
+    return null;
   return { product: match[1], day: match[2] };
 }
 
@@ -737,8 +870,13 @@ export function mergeCandidates(lists) {
       ? a.day < b.day
         ? 1
         : -1
-      : PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product),
+      : productOrder(a.product) - productOrder(b.product),
   );
+}
+
+function productOrder(key) {
+  const index = productKeys().indexOf(key);
+  return index < 0 ? Infinity : index;
 }
 
 export function pointInPolygon(lon, lat, ring) {
@@ -945,9 +1083,38 @@ export function maxCloudPercent(value) {
   return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
 }
 
+/** Look-back 10 m days this cloudy on every scene are not measured at the site. */
+export const SITE_SKIP_TILE_CLOUD = 99;
+
 /**
- * Whether a day stays listed under a cloud limit: its cloudiest scene, in
- * the whole percent its card shows, is at or under it. The daily overview
+ * The key of the 10 m day whose measurement stands for this day: its own,
+ * or the same overpass's for an HLS S30 day; null for other products.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function siteKeyOf(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  if (product?.cog) return candidate.key;
+  return product?.sameOverpass
+    ? candidateKey(product.sameOverpass, candidate.day)
+    : null;
+}
+
+/**
+ * A day's cloud over the box, measured from its 10 m scenes'
+ * classification (`siteCloud`), or null when it has none.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function siteCloudPct(candidate) {
+  const value = candidate?.siteCloud?.cloudPct;
+  return siteKeyOf(candidate) && finite(value) ? value : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloud over the box
+ * when measured, else its cloudiest scene, in the whole percent its card
+ * shows, is at or under it. The daily overview
  * has no cloud figure and always stays; an optical day with no figure does
  * not, as it cannot be said to be under.
  * @param {object} candidate
@@ -957,23 +1124,33 @@ export function maxCloudPercent(value) {
 export function withinMaxCloud(candidate, limit) {
   if (limit === null || limit === undefined) return true;
   if (PRODUCTS[candidate?.product]?.overview) return true;
+  // A day with no cloud figure (radar, say) is never hidden by it.
+  if (!hasCloudFigure(candidate?.product)) return true;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return Math.round(here) <= limit;
   const max = candidate?.cloud?.max;
   return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
-/** A present optical day (not the overview) with at least one scene. */
+/** A present day with a cloud figure (not the overview) and a scene. */
 function isOpticalDay(candidate) {
   const product = PRODUCTS[candidate?.product];
   return Boolean(
     product &&
     !product.overview &&
+    product.cloud !== false &&
     candidate.availability !== 'empty' &&
     candidate.granules?.length > 0,
   );
 }
 
-/** Every scene of the day has a known cloud figure at or under `maxCloud`. */
+/**
+ * The day's cloud over the box is at or under `maxCloud` when measured;
+ * else every scene has a known cloud figure at or under it.
+ */
 function isClearSky(candidate, maxCloud) {
+  const here = siteCloudPct(candidate);
+  if (here !== null) return here <= maxCloud;
   return candidate.granules.every((granule) => {
     const cloud = cloudOf(granule);
     return cloud !== null && cloud <= maxCloud;
@@ -1013,20 +1190,76 @@ export function lookbackWindow(now) {
 }
 
 /**
+ * A 10 m day not yet measured at the site. One whose measurement failed
+ * (`siteFailed`) is read by its tile figure, as window days are.
+ */
+const unmeasuredTenMetre = (candidate, siteFailed = () => false) =>
+  Boolean(PRODUCTS[candidate?.product]?.cog) &&
+  siteCloudPct(candidate) === null &&
+  !siteFailed(candidate);
+
+/**
  * The newest `keep` clear optical days of a look-back answer, newest first,
- * each copied with `older: true`.
+ * each copied with `older: true`. With `siteRequired`, a 10 m day counts
+ * only once measured clear at the site, or by its tile figure once its
+ * measurement failed (`siteFailed`).
  * @param {object[]} candidates
- * @param {{ maxCloud?: number, keep?: number }} [options]
+ * @param {{ maxCloud?: number, keep?: number, siteRequired?: boolean,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
  * @returns {object[]}
  */
 export function olderClearDays(
   candidates,
-  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP } = {},
+  {
+    maxCloud = MAX_CLOUD_FOR_CLEAR,
+    keep = LOOKBACK_KEEP,
+    siteRequired = false,
+    siteFailed,
+  } = {},
 ) {
   return mergeCandidates([candidates])
-    .filter((candidate) => isClearDay(candidate, maxCloud))
+    .filter(
+      (candidate) =>
+        !(siteRequired && unmeasuredTenMetre(candidate, siteFailed)) &&
+        isClearDay(candidate, maxCloud),
+    )
     .slice(0, keep)
     .map((candidate) => ({ ...candidate, older: true }));
+}
+
+/**
+ * The look-back's 10 m days to measure at the site, newest first: those
+ * not yet measured whose scenes are under SITE_SKIP_TILE_CLOUD, down to
+ * where `keep` days are clear by the rule of olderClearDays with
+ * `siteRequired`.
+ * @param {object[]} candidates
+ * @param {{ maxCloud?: number, keep?: number,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
+ * @returns {string[]} keys
+ */
+export function olderDaysToMeasure(
+  candidates,
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP, siteFailed } = {},
+) {
+  const keys = [];
+  let clear = 0;
+  for (const candidate of mergeCandidates([candidates])) {
+    if (clear >= keep) break;
+    if (!unmeasuredTenMetre(candidate, siteFailed)) {
+      if (isClearDay(candidate, maxCloud)) clear += 1;
+      continue;
+    }
+    if (
+      isOpticalDay(candidate) &&
+      candidate.coverage !== 'partial' &&
+      candidate.granules.some((granule) => {
+        const cloud = cloudOf(granule);
+        return cloud === null || cloud < SITE_SKIP_TILE_CLOUD;
+      })
+    )
+      keys.push(candidate.key);
+  }
+  return keys;
 }
 
 /**
@@ -1043,7 +1276,7 @@ export function olderClearDays(
  * replaced a newer coarser one.
  * @param {Array<object>} candidates
  * @param {{ maxCloud?: number, truncated?: boolean, tenMetre?: 'near' | 'prefer' }} [options]
- * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean, finer?: true }}
+ * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | 'latest' | null, certain: boolean, finer?: true }}
  */
 export function rankLatest(
   candidates,
@@ -1061,6 +1294,11 @@ export function rankLatest(
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
     [(c) => c.product === 'VIIRS' && present(c), 'overview'],
+    // Days without a cloud figure are only ever the latest, never clear.
+    [
+      (c) => !hasCloudFigure(c.product) && present(c) && c.granules?.length > 0,
+      'latest',
+    ],
   ];
   for (const [matches, reason] of tiers) {
     const first = sorted.find(matches);
@@ -1118,7 +1356,14 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(words.cloud(candidate.cloud));
+  // A product without a cloud figure (radar) gets no cloud word.
+  if (product.cloud !== false)
+    parts.push(
+      words.cloud(candidate.cloud, {
+        here: siteCloudPct(candidate),
+        tile: Boolean(product.cog),
+      }),
+    );
   return parts.join(' · ');
 }
 
@@ -1129,16 +1374,18 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
  * @param {string} day `YYYY-MM-DD`
  * @returns {string}
  */
-export function gibsTemplate(product, day) {
+export function gibsTemplate(product, day, layer) {
   const spec = PRODUCTS[product];
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
-  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+  // A `layer` display recipe draws another GIBS layer at the product's grid.
+  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
 }
 
 /**
  * Worldview Snapshots URL for a thumbnail or export. EPSG:4326 BBOX order is
- * lat,lon: `south,west,north,east`.
- * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string }} request
+ * lat,lon: `south,west,north,east`. `layer` asks for another GIBS layer of
+ * the day (a `layer` display recipe's), else the product's own.
+ * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string, layer?: string }} request
  * @returns {string}
  */
 export function wvsSnapshotUrl({
@@ -1148,6 +1395,7 @@ export function wvsSnapshotUrl({
   width,
   height,
   format = 'image/png',
+  layer,
 }) {
   const spec = PRODUCTS[product];
   const normalized = normalizeBox(box);
@@ -1166,7 +1414,7 @@ export function wvsSnapshotUrl({
     .map((value) => String(Number(value.toFixed(6))))
     .join(',');
   return (
-    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${spec.gibsLayer}` +
+    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${layer || spec.gibsLayer}` +
     `&CRS=EPSG:4326&TIME=${day}&BBOX=${bbox}` +
     `&WIDTH=${Math.round(width)}&HEIGHT=${Math.round(height)}&FORMAT=${format}`
   );

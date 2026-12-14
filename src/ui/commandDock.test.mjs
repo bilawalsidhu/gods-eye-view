@@ -591,11 +591,14 @@ test('omnibar executes explicit commands and click selections, while guides and 
     setLayer: () => accepted,
   });
   await type('> show flights');
+  // A layer switch settles a tick after Enter.
   await key('Enter');
+  await nextTick();
   assert.ok($('#gev-omnibar [role="alert"]').textContent.trim());
   assert.equal(input.getAttribute('aria-expanded'), 'true');
   accepted = true;
   await key('Enter');
+  await nextTick();
   assert.equal($('#gev-omnibar [role="alert"]').textContent.trim(), '');
   assert.equal(input.getAttribute('aria-expanded'), 'false');
 });

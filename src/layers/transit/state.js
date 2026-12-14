@@ -52,6 +52,10 @@ export function createState({ services }) {
   state._cameraFirstTickOff = null;
   state._cameraDebounceTimer = null;
   state._altitudeGateOpen = false;
+  /** The covered feeds' markers (coverageMarkers.js), or null. */
+  state._coverage = null;
+  /** The shell's camera action for a marker's flight, or null. */
+  state._runNavigation = null;
 
   /** @type {(() => void)|null} */
   state._preRenderRemove = null;

@@ -451,6 +451,113 @@ test('runtime tuning hook supports get, set, reset, stats, clamping, and globalT
   assert.equal(typeof globalThis.__gevFlightThinTuning?.stats, 'function');
 });
 
+test('flight subordination reproduces exact defaults at s = 0, interpolates cleanly across 250-800 km, and never dims pinned contacts', async () => {
+  const {
+    flightSubordinationStrength,
+    setStaticLayerEnabled,
+    resetStaticLayerPresence,
+  } = await import('../../data/staticLayerPresence.js');
+  const { createAircraftIcons } =
+    await import('../../data/aircraftIconLayer.js');
+  const { bindRenderer } = await import('../../render/rendererOf.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+
+  resetStaticLayerPresence();
+  assert.equal(flightSubordinationStrength(3_600_000, false), 0);
+  assert.equal(flightSubordinationStrength(250_000, true), 0);
+  assert.equal(flightSubordinationStrength(800_000, true), 1);
+  assert.equal(flightSubordinationStrength(3_600_000, true), 1);
+  const mid = flightSubordinationStrength(450_000, true);
+  assert.ok(mid > 0 && mid < 1, `smooth midpoint ${mid}`);
+  assert.equal(Math.round(mid * 8) / 8, mid, 'quantised to 8 steps');
+
+  const tuning = createFlightThinTuning();
+  tuning.setSubordination(0);
+  assert.deepEqual(tuning.get(), FLIGHT_THIN_TUNING_DEFAULTS);
+  assert.equal(tuning.fleetAlpha, 1);
+
+  tuning.setSubordination(1);
+  assert.equal(tuning.sizeStrength, 0.8);
+  assert.equal(tuning.overlap, 2.4);
+  assert.equal(tuning.farScale, 0.5);
+  assert.equal(tuning.fleetAlpha, 0.5);
+  assert.ok(Math.abs(tuning.heightShrink.shrinkPower - 0.64) < 1e-9);
+  assert.ok(Math.abs(tuning.heightShrink.shrinkFloor - 0.25 ** 0.8) < 1e-9);
+
+  // Verify aircraftIconLayer dims ordinary fleet icons to 0.50 at s = 1 while
+  // keeping tracked, emergency, military, and 3D-model contacts at full alpha.
+  const fake = fakeDrawPort();
+  const viewer = {};
+  bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fake,
+  });
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: 'trk1',
+    _models: new Set(['mdl1']),
+    _focusEvidenceIds: new Set(),
+    _positionHistory: new Map(),
+    records: {
+      data: new Map([
+        ['civ1', { klass: 'airliner' }],
+        ['stale1', { klass: 'airliner' }],
+        ['trk1', { klass: 'airliner' }],
+        ['emg1', { klass: 'airliner', squawk: '7700' }],
+        ['mil1', { klass: 'airliner' }],
+        ['mdl1', { klass: 'airliner' }],
+      ]),
+      missingPolls: new Map([['stale1', 1]]),
+    },
+  };
+  let alphaNow = 0.5;
+  const icons = createAircraftIcons({
+    state,
+    layerId: 'flights',
+    displayDelay: { currentMs: 0 },
+    staleAlpha: 0.45,
+    courseMaxDps: 90,
+    cockpitContactSizePx: 6,
+    fleetAlpha: () => alphaNow,
+    services: {
+      focus: { focusPassIsNeeded: () => false, getFocusTarget: () => null },
+      militaryRegistry: { isMilitaryIcao: (id) => id === 'mil1' },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+    parts: {
+      rendering: {
+        _iconKind: () => 'airliner',
+        _fleetBillboardScale: () => 1,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+      },
+      motion: { _displayTimeAt: (t) => t },
+    },
+  });
+  icons._createIcons(viewer);
+  for (const id of ['civ1', 'stale1', 'trk1', 'emg1', 'mil1', 'mdl1']) {
+    icons._addIcon(id);
+  }
+  state._icons.flush();
+  const set = [...fake.sets.values()].find((s) => s.kind === 'icons');
+  const alphaOf = (id) => set.items.get(id).alpha;
+  assert.equal(alphaOf('civ1'), 0.5);
+  assert.equal(alphaOf('stale1'), Math.max(0.2, 0.45 * 0.5));
+  assert.equal(alphaOf('trk1'), 1);
+  assert.equal(alphaOf('emg1'), 1);
+  assert.equal(alphaOf('mil1'), 1);
+  assert.equal(alphaOf('mdl1'), 1);
+
+  alphaNow = 1;
+  assert.equal(icons._syncFleetAlpha(), true);
+  state._icons.flush();
+  assert.equal(alphaOf('civ1'), 1);
+  assert.equal(alphaOf('stale1'), 0.45);
+
+  setStaticLayerEnabled('cctv', true);
+  assert.equal(flightSubordinationStrength(3_600_000), 1);
+  resetStaticLayerPresence();
+});
+
 test('departing expired hidden flight refreshes live dead-reckoned position and uses batch projectMany', () => {
   const icons = createContactIcons();
   const data = new Map();

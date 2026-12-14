@@ -334,6 +334,67 @@ export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
 }
 
+/**
+ * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
+ * own collision and clamping find it (`Scene#getHeight`, marked private).
+ * `anchoredZoom.js` keeps an anchored zoom's eye above it.
+ * @param {object} scene Cesium Scene.
+ * @param {object} cartographic Cesium Cartographic.
+ * @param {number} [heightReference] Cesium HeightReference.
+ * @returns {number|undefined} Metres above the ellipsoid.
+ */
+export function surfaceHeight(scene, cartographic, heightReference) {
+  return typeof scene?.getHeight === 'function'
+    ? scene.getHeight(cartographic, heightReference)
+    : undefined;
+}
+
+/** The camera controller's coasts, one movement state per kind. */
+const CONTROLLER_COASTS = [
+  '_lastInertiaZoomMovement',
+  '_lastInertiaSpinMovement',
+  '_lastInertiaTranslateMovement',
+  '_lastInertiaTiltMovement',
+];
+
+/**
+ * Stop every coast the camera controller is running (its inertia states'
+ * `inertiaEnabled`, as Cesium itself turns one off when another kind of
+ * movement starts). The next movement of the user's turns its own back on.
+ * `anchoredZoom.js` stops them as an anchored zoom takes the camera.
+ * @param {object} controller ScreenSpaceCameraController.
+ */
+export function stopCameraCoasts(controller) {
+  for (const name of CONTROLLER_COASTS) {
+    const state = controller?.[name];
+    if (state) state.inertiaEnabled = false;
+  }
+}
+
+/**
+ * Forget the wheel movements the controller's event aggregator holds, for
+ * every modifier: one not yet taken (`CameraEventAggregator`'s `_update`,
+ * false while a movement waits for the next frame) and the last one, which
+ * zoom inertia replays (`_lastMovement`). So wheel events its zoom did not
+ * take are never zoomed or coasted on once it takes the wheel again. The
+ * next wheel event is taken and remembered as usual. `anchoredZoom.js` calls
+ * it as it gives Cesium the wheel back.
+ * @param {object} controller ScreenSpaceCameraController.
+ * @param {number} wheelType Cesium `CameraEventType.WHEEL`.
+ */
+export function forgetWheelMovements(controller, wheelType) {
+  const aggregator = controller?._aggregator;
+  if (!aggregator) return;
+  const key = String(wheelType);
+  const isWheel = (name) => name === key || name.startsWith(`${key}+`);
+  for (const [name, movement] of Object.entries(aggregator._lastMovement ?? {}))
+    if (isWheel(name) && movement) movement.valid = false;
+  const update = aggregator._update;
+  if (update)
+    for (const name of Object.keys(update))
+      if (isWheel(name)) update[name] = true;
+}
+
 /** Cesium's `Cesium3DTileContentState`, which it does not export. */
 export const TILE_CONTENT_STATE = Object.freeze({
   UNLOADED: 0,

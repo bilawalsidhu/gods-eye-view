@@ -11,6 +11,8 @@
  * draws that canvas again, turned and shifted.
  */
 
+import { hypot2 } from '../geo/vector.js';
+
 /** Chart colours; the canvas as a whole is drawn at the stylesheet's opacity. */
 export const CHART_COLOURS = Object.freeze({
   land: '#1d2622',
@@ -147,7 +149,7 @@ export function paintChartLayers(
       const rings = tiles?.water(z, x, y);
       if (!rings) continue;
       const m = tileMatrix(project.tile(z, x, y), size, offset);
-      const tilePx = Math.hypot(m.a, m.b);
+      const tilePx = hypot2(m.a, m.b);
       if (tilePx > 0) loaded.push({ rings, m, pad: 1 / tilePx });
     }
     if (loaded.length) {

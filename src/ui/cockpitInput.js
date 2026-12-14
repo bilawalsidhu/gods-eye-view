@@ -11,6 +11,7 @@ import { inputFor } from '../input/dispatcher.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
 import { canvasOf, findInput, findQuery } from '../render/rendererOf.js';
 import { trackedPositionNow } from './cockpitCamera.js';
+import { hypot2 } from '../geo/vector.js';
 
 /**
  * How long the first press of a double-click keeps its picture of the track,
@@ -192,7 +193,7 @@ export function routeSceneDoubleClick() {
     endsDouble =
       !!last?.onSubject &&
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&
-      Math.hypot(position?.x - last.x, position?.y - last.y) <=
+      hypot2(position?.x - last.x, position?.y - last.y) <=
         DOUBLE_CLICK_SLOP_PX;
     previousPress = last;
     last = {

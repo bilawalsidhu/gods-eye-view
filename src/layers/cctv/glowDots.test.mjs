@@ -4,6 +4,7 @@ import { createCctvLayer } from './index.js';
 import {
   CCTV_STILL_CRISP_ICON,
   CCTV_STILL_GLOW_ICON,
+  CCTV_STILL_HEX,
   CCTV_UNKNOWN_HEX,
   CCTV_UNKNOWN_RING_ICON,
   CCTV_VIDEO_CRISP_ICON,
@@ -13,6 +14,7 @@ import {
   IDLE_CAMERA_ICON,
   resolveGlowAltitudeBand,
 } from './policy.js';
+import { ATLAS_ACTIVE_HEX, createCctvAtlasStyles } from './atlasStyles.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
@@ -50,7 +52,13 @@ function nadirPose(lon, lat, height) {
 
 function createGlowTestHarness(
   cameras,
-  { eyeHeightM = 4_000_000, lon = -122.4, lat = 37.78 } = {},
+  {
+    eyeHeightM = 4_000_000,
+    lon = -122.4,
+    lat = 37.78,
+    presentation: extraPresentation = {},
+    capabilities = ['iconTrueSize'],
+  } = {},
 ) {
   const fake = fakeDrawPort();
   const upsertBatchSizes = [];
@@ -67,17 +75,31 @@ function createGlowTestHarness(
   let currentLon = lon;
   let currentLat = lat;
   let currentHeight = eyeHeightM;
-  const pose = () => nadirPose(currentLon, currentLat, currentHeight);
+  let currentPitch;
+  const pose = () => {
+    const nadir = nadirPose(currentLon, currentLat, currentHeight);
+    return currentPitch === undefined
+      ? nadir
+      : { ...nadir, pitch: currentPitch };
+  };
   const screenByPos = new Map();
+  /** The layer's camera listeners, by event. */
+  const cameraListeners = new Map();
   const viewer = {
     isDestroyed: () => false,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
   };
   bindRenderer(viewer, {
+    capabilities: new Set(capabilities),
     draw: fake,
     camera: {
       pose,
-      on: () => () => {},
+      on: (event, listener) => {
+        const list = cameraListeners.get(event) ?? [];
+        cameraListeners.set(event, list);
+        list.push(listener);
+        return () => list.splice(list.indexOf(listener), 1);
+      },
       flyToBounds: () => {},
     },
     query: {
@@ -203,6 +225,7 @@ function createGlowTestHarness(
       detectMaxAltitudeM: 8_000,
       detectMaxCount: 8,
       compactDetectIds: true,
+      ...extraPresentation,
     },
   });
   return {
@@ -212,10 +235,22 @@ function createGlowTestHarness(
     setHeight: (h) => {
       currentHeight = h;
     },
-    setPose: ({ lon: nextLon, lat: nextLat, height: nextHeight } = {}) => {
+    setPose: ({
+      lon: nextLon,
+      lat: nextLat,
+      height: nextHeight,
+      pitch: nextPitch,
+    } = {}) => {
+      if (nextPitch !== undefined) currentPitch = nextPitch;
       if (Number.isFinite(nextLon)) currentLon = nextLon;
       if (Number.isFinite(nextLat)) currentLat = nextLat;
       if (Number.isFinite(nextHeight)) currentHeight = nextHeight;
+    },
+    /** Raise a camera event to the layer's listeners; how many heard it. */
+    raiseCamera: (event) => {
+      const list = [...(cameraListeners.get(event) ?? [])];
+      for (const listener of list) listener();
+      return list.length;
     },
     upsertBatchSizes,
     publishedEntries: () => publishedEntries,
@@ -229,16 +264,18 @@ function createGlowTestHarness(
 }
 
 test('resolveGlowAltitudeBand switches cleanly across all 4 bands with +/-10% hysteresis', () => {
-  assert.equal(resolveGlowAltitudeBand(4_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(7_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(8_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(3_600_000), 1);
   assert.equal(resolveGlowAltitudeBand(1_000_000), 1);
   assert.equal(resolveGlowAltitudeBand(80_000), 2);
   assert.equal(resolveGlowAltitudeBand(5_000), 3);
 
-  // Hysteresis holds current band inside +/-10% deadband.
-  assert.equal(resolveGlowAltitudeBand(2_850_000, 0), 0);
-  assert.equal(resolveGlowAltitudeBand(2_600_000, 0), 1);
-  assert.equal(resolveGlowAltitudeBand(3_150_000, 1), 1);
-  assert.equal(resolveGlowAltitudeBand(3_400_000, 1), 0);
+  // Hysteresis holds current band inside +/-10% deadband around 7,000 km.
+  assert.equal(resolveGlowAltitudeBand(6_400_000, 0), 0);
+  assert.equal(resolveGlowAltitudeBand(6_200_000, 0), 1);
+  assert.equal(resolveGlowAltitudeBand(7_600_000, 1), 1);
+  assert.equal(resolveGlowAltitudeBand(7_800_000, 1), 0);
   assert.equal(resolveGlowAltitudeBand(26_000, 3), 3);
   assert.equal(resolveGlowAltitudeBand(28_000, 3), 2);
   assert.equal(resolveGlowAltitudeBand(23_500, 2), 2);
@@ -319,7 +356,7 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
       groundHeights: { mount: 0 },
     },
   ];
-  const h = createGlowTestHarness(cameras, { eyeHeightM: 4_000_000 });
+  const h = createGlowTestHarness(cameras, { eyeHeightM: 8_000_000 });
   h.layer.setParams({ showProjection: false });
   await h.layer.init(h.viewer, { panel: h.panel });
   await h.layer.enable(h.viewer);
@@ -339,23 +376,25 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
   assert.equal(feedChips[2].swatchHollow, true);
   assert.equal(feedChips[2].count, 1);
 
-  // Band 0 (> 3,000 km): all 4 cameras collapse into 1 crisp emerald macro dot (majority = video).
+  // Band 0 (>= 7,000 km): all 4 cameras collapse into 1 orbital rimmed dot (majority = video), never axis-rotated.
   const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
   const shownMacro = [...iconSet.items.values()].filter(
     (item) => item.show !== false,
   );
   assert.equal(shownMacro.length, 1);
   assert.equal(shownMacro[0].image, CCTV_VIDEO_CRISP_ICON);
+  assert.equal(shownMacro[0].rotationMode, undefined);
 
-  // Band 1 (1,000 km): 1 glow dot scaled by log(count), majority = video glow sprite.
-  h.setHeight(1_000_000);
+  // Band 1 (3,600 km continental): 1 glow dot scaled 0.90-1.20 by log(count), never axis-rotated.
+  h.setHeight(3_600_000);
   h.layer.refreshHorizonCulling();
   const shownRegional = [...iconSet.items.values()].filter(
     (item) => item.show !== false,
   );
   assert.equal(shownRegional.length, 1);
   assert.equal(shownRegional[0].image, CCTV_VIDEO_GLOW_ICON);
-  assert.ok(shownRegional[0].scale >= 0.85 && shownRegional[0].scale <= 1.35);
+  assert.ok(shownRegional[0].scale >= 0.9 && shownRegional[0].scale <= 1.2);
+  assert.equal(shownRegional[0].rotationMode, undefined);
 
   // Toggle VIDEO filter OFF -> video cameras hidden, cell flips to STILL glow dot,
   // and getParams() round-trips feedFilters cleanly.
@@ -588,4 +627,390 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
     h.upsertBatchSizes.every((n) => n < 20),
     `expected diff-only upsert (< 20 items), saw batches: ${h.upsertBatchSizes}`,
   );
+});
+
+test('atlas glow mode stands metro cameras on stems and lays street badges flat', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        strokeRect: () => {},
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+  const cameras = [
+    ['cam-v1', 'video', 0],
+    ['cam-s1', 'still', 0.002],
+    ['cam-u1', 'unknown', 0.004],
+  ].map(([id, feedKind, offset]) => ({
+    id,
+    name: id,
+    lat: 37.78 + offset,
+    lon: -122.4 + offset,
+    feedType: 'image',
+    feedKind,
+    groundHeights: { mount: 0 },
+  }));
+  const h = createGlowTestHarness(cameras, {
+    eyeHeightM: 8_500_000,
+    presentation: { atlas: { stems: true, streetBadges: true } },
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shown = () =>
+    [...iconSet.items.values()].filter((item) => item.show !== false);
+  // The stems ease over time: a settled view is the passes of a second of
+  // frames on a fake clock.
+  const clock = installStemClock(t);
+  const settle = () => {
+    for (let i = 0; i < 60; i++) {
+      clock.advance(1000 / 60);
+      h.layer.refreshHorizonCulling();
+    }
+  };
+
+  // Globe band (>= 7,000 km): the plain rimmed orbital orb, centred, with no stem.
+  h.setPose({ height: 8_000_000 });
+  h.layer.refreshHorizonCulling();
+  const globe = shown();
+  assert.equal(globe.length, 1);
+  assert.equal(globe[0].image, CCTV_VIDEO_CRISP_ICON);
+  assert.equal(globe[0].anchor, 'center');
+  assert.deepEqual([...globe[0].size], [24, 24]);
+  assert.equal(globe[0].rotationMode, undefined);
+
+  // Oblique metro band: stemmed glow heads, turned along the local
+  // vertical, taller than wide, with a fading gradient stem.
+  // Above the 25 km metro tier (40 km): still plain dots, no stems yet.
+  h.setPose({ height: 40_000, pitch: (-35 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  for (const item of shown())
+    if (item.id !== 'cam-v1') assert.equal(item.rotationMode, undefined);
+  h.setPose({ height: 9_000 });
+  settle();
+  const metro = shown();
+  assert.equal(metro.length, 3);
+  for (const item of metro.filter((item) => item.id !== 'cam-v1')) {
+    // Centred on the ground point: the sprite is symmetric about it, so the
+    // axis rotation turns the stem about its foot.
+    assert.equal(item.anchor, 'center');
+    assert.equal(item.rotationMode, 'axis');
+    assert.ok(item.size[1] > item.size[0] * 3);
+    assert.ok(item.image.svg.includes('<linearGradient'));
+    // Only a rimless head turns: nothing with a glyph in it.
+    assert.ok(!item.image.svg.includes('<rect'));
+    const { x, y, z } = item.alignedAxis;
+    assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9);
+  }
+  // The first camera is active: the active badge with focus brackets, flat
+  // on its ground point and upright; the others stand glow heads in their
+  // feed colour on the full stem.
+  const active = metro.find((item) => item.id === 'cam-v1');
+  assert.ok(active.image.svg.includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
+  assert.equal(active.rotationMode, undefined);
+  assert.equal(active.anchor, 'center');
+  assert.equal(active.size[0], active.size[1]);
+  const still = metro.find((item) => item.id === 'cam-s1');
+  assert.ok(
+    still.image.svg.includes(CCTV_VIDEO_HEX) &&
+      still.image.svg.includes('fill-opacity="0.62"') &&
+      !still.image.svg.includes('fill="#ffffff"'),
+    'still CCTV orb shares the layer accent at 0.62 core opacity with no white pip',
+  );
+  assert.ok(still.size[1] > still.size[0] * 4);
+  const unknown = metro.find((item) => item.id === 'cam-u1');
+  assert.ok(
+    unknown.image.svg.includes(CCTV_VIDEO_HEX) &&
+      unknown.image.svg.includes(`fill="${CCTV_VIDEO_HEX}" fill-opacity="0.56"`) &&
+      unknown.image.svg.includes('fill="#ffffff" fill-opacity="0.34"') &&
+      !unknown.image.svg.includes('fill-opacity="0.94"') &&
+      !unknown.image.svg.includes('fill="none"'),
+    'unverified CCTV orb renders as a translucent filled tinted core with soft inner highlight and no verified pip',
+  );
+
+  // A steady repeat writes nothing: every field set is reused.
+  const writes = iconSet.writes;
+  h.layer.refreshHorizonCulling();
+  assert.equal(iconSet.writes, writes);
+
+  // By 74° pitch (before entering the nadir singularity), metro heads drop
+  // their stems and switch back to screen-upright (no world-up axis rotation).
+  h.setPose({ pitch: (-74 * Math.PI) / 180 });
+  settle();
+  for (const item of shown()) {
+    assert.equal(item.rotationMode, undefined);
+    assert.equal(item.alignedAxis, undefined);
+  }
+
+  // Straight down, the metro heads remain stemless and screen-upright.
+  h.setPose({ pitch: -Math.PI / 2 });
+  settle();
+  for (const item of shown()) {
+    assert.equal(item.rotationMode, undefined);
+    assert.equal(item.alignedAxis, undefined);
+  }
+
+  // Street level: dark circular badges with the feed's rim colour and a
+  // camera glyph, flat on their ground points and never turned. The view
+  // gets there mid-move: the camera's `changed` event re-tiers it, with no
+  // settle.
+  h.setPose({ height: 1_500, pitch: (-30 * Math.PI) / 180 });
+  assert.equal(h.raiseCamera('changed'), 1);
+  for (let i = 0; i < 60; i++) {
+    clock.advance(1000 / 60);
+    h.raiseCamera('changed');
+  }
+  const streetWrites = iconSet.writes;
+  // More movement inside the tier is read and left alone.
+  h.setPose({ height: 1_450 });
+  h.raiseCamera('changed');
+  assert.equal(iconSet.writes, streetWrites);
+  const street = shown();
+  assert.equal(street.length, 3);
+  const rimOf = (id) => street.find((item) => item.id === id).image.svg;
+  assert.ok(rimOf('cam-v1').includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
+  assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_VIDEO_HEX}"`));
+  assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_VIDEO_HEX}"`));
+  for (const item of street) {
+    assert.equal(item.rotationMode, undefined, 'a glyph is never turned');
+    assert.equal(item.alignedAxis, undefined);
+    assert.equal(item.anchor, 'center');
+    assert.equal(item.size[0], item.size[1], 'no stem: on the ground point');
+    assert.ok(!item.image.svg.includes('<linearGradient'), 'no stem');
+    assert.ok(item.image.svg.includes('<rect'), 'camera glyph');
+  }
+
+  // CAM tags take the flat badge's footprint, so the bracket hugs the badge
+  // and the label starts outside it (the active badge is the wider one).
+  const tags = h.layer.getDetectableObjects({ maxCount: 8 });
+  const tagOf = (id) => tags.find((tag) => tag.sourceId === id);
+  assert.equal(tagOf('cam-s1').bracketHalfWidth, 12);
+  assert.equal(tagOf('cam-s1').bracketHalfHeight, 12);
+  assert.equal(tagOf('cam-v1').bracketHalfWidth, 14);
+
+  // Inside the badge hysteresis band the badges hold.
+  h.setPose({ height: 2_700 });
+  h.layer.refreshHorizonCulling();
+  assert.ok(shown()[0].image.svg.includes('<rect'));
+  // Well above it, street cameras return to stemmed glow heads.
+  h.setPose({ height: 8_000 });
+  settle();
+  // A glow head keeps the default fixture bracket; the active badge its own.
+  const metroTags = h.layer.getDetectableObjects({ maxCount: 8 });
+  assert.equal(
+    metroTags.find((tag) => tag.sourceId === 'cam-s1').bracketHalfWidth,
+    0,
+  );
+  assert.equal(
+    metroTags.find((tag) => tag.sourceId === 'cam-v1').bracketHalfWidth,
+    14,
+  );
+  for (const item of shown().filter((item) => item.id !== 'cam-v1')) {
+    assert.ok(!item.image.svg.includes('<rect'));
+    assert.equal(item.rotationMode, 'axis');
+  }
+});
+
+/** Freeze `performance.now`, the clock the Atlas stems ease by. */
+function installStemClock(t, startMs = 3_000_000) {
+  const original = performance.now;
+  let nowMs = startMs;
+  performance.now = () => nowMs;
+  t.after(() => {
+    performance.now = original;
+  });
+  return {
+    advance(ms) {
+      nowMs += ms;
+    },
+  };
+}
+
+test('atlas CCTV stems grow, and sink before the street badge, one baked step at a time', (t) => {
+  const clock = installStemClock(t);
+  const requests = [];
+  const styles = createCctvAtlasStyles(
+    { markerMode: 'glow', atlas: { stems: true, streetBadges: true } },
+    () => 'still',
+  );
+  const record = { camera: { id: 'cam', lon: -97.74, lat: 30.27 } };
+  const pitch = (-35 * Math.PI) / 180;
+  /** One frame at `height`: the pass the layer runs when the tier changed. */
+  const frame = (height) => {
+    clock.advance(1000 / 60);
+    const pose = { height, pitch };
+    const changed = styles.tierChanged(pose);
+    if (changed) styles.beginPass(pose);
+    if (styles.animating) requests.push(height);
+    const fields = styles.streetFields(record, 'still', false);
+    return {
+      changed,
+      stemPx: (fields.size[1] - fields.size[0]) / 2,
+      badge: fields.image.svg.includes('<rect'),
+      turned: fields.rotationMode === 'axis',
+    };
+  };
+  // Switched on in the metro tier: the stem grows from the ground.
+  styles.resetStems();
+  const grown = [];
+  for (let i = 0; i < 40; i++) grown.push(frame(8_000));
+  const full = grown.at(-1).stemPx;
+  assert.ok(full > 40, `a full stem: ${full} px`);
+  assert.ok(grown[0].stemPx < full * 0.3);
+  for (let i = 1; i < grown.length; i++) {
+    const step = grown[i].stemPx - grown[i - 1].stemPx;
+    assert.ok(step >= 0 && step <= full * 0.25, `frame ${i}: +${step} px`);
+    assert.equal(grown[i].turned, grown[i].stemPx > 0);
+  }
+  // Settled: no pass, no frame asked for.
+  requests.length = 0;
+  for (let i = 0; i < 30; i++) assert.equal(frame(8_000).changed, false);
+  assert.deepEqual(requests, []);
+  // A slow zoom to the street and back: no cliff, and the badge only ever
+  // replaces a head already on the ground.
+  const heights = [];
+  for (let height = 8_000; height >= 1_200; height -= 25) heights.push(height);
+  for (let height = 1_200; height <= 8_000; height += 25) heights.push(height);
+  let previous = grown.at(-1);
+  let sawBadge = false;
+  for (const height of heights) {
+    const now = frame(height);
+    assert.ok(
+      Math.abs(now.stemPx - previous.stemPx) <= full * 0.1,
+      `no jump at ${height} m: ${previous.stemPx} -> ${now.stemPx} px`,
+    );
+    if (now.badge !== previous.badge)
+      assert.equal(previous.stemPx, 0, `badge on a flat stem (${height} m)`);
+    if (now.badge) {
+      assert.equal(now.stemPx, 0);
+      assert.equal(now.turned, false, 'a glyph is never turned');
+      sawBadge = true;
+    }
+    previous = now;
+  }
+  assert.equal(sawBadge, true);
+  // A wheel jump into the street tier sinks the stem before the badge.
+  for (let i = 0; i < 40; i++) frame(8_000);
+  const jump = [];
+  for (let i = 0; i < 40; i++) jump.push(frame(1_500));
+  assert.equal(jump[0].badge, false, 'the badge waits for the stem');
+  assert.ok(jump[0].stemPx > 0);
+  const badgeAt = jump.findIndex((f) => f.badge);
+  assert.ok(badgeAt > 3, `the badge follows the stem down (frame ${badgeAt})`);
+  for (let i = 1; i <= badgeAt; i++)
+    assert.ok(jump[i].stemPx <= jump[i - 1].stemPx, 'only ever sinking');
+});
+
+test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillRect: () => {},
+        strokeRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+  const h = createGlowTestHarness(
+    [
+      {
+        id: 'cam-v9',
+        name: 'cam-v9',
+        lat: 37.79,
+        lon: -122.41,
+        feedType: 'image',
+        feedKind: 'video',
+        groundHeights: { mount: 0 },
+      },
+      {
+        id: 'cam-s1',
+        name: 'cam-s1',
+        lat: 37.78,
+        lon: -122.4,
+        feedType: 'image',
+        feedKind: 'still',
+        groundHeights: { mount: 0 },
+      },
+    ],
+    {
+      eyeHeightM: 1_500,
+      presentation: { atlas: { stems: true, streetBadges: true } },
+      capabilities: [],
+    },
+  );
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  h.setPose({ pitch: (-30 * Math.PI) / 180 });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+  h.layer.refreshHorizonCulling();
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  // Nothing WebGL 1 GPU icons refuse, at street level or for an unselected
+  // metro winner at 40 km, whose glow style carries a distance fade.
+  const refusedOnWebgl1 = (item) =>
+    item.rotationMode === 'axis' ||
+    Boolean(item.fadeByDistance) ||
+    Boolean(item.displayRange) ||
+    (item.anchor !== undefined && item.anchor !== 'center');
+  for (const item of iconSet.items.values())
+    assert.ok(!refusedOnWebgl1(item), JSON.stringify(item.id));
+  h.setPose({ height: 40_000, pitch: (-45 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  const winners = [...iconSet.items.values()].filter((i) => i.show !== false);
+  assert.ok(winners.length >= 1);
+  for (const item of winners)
+    assert.ok(!refusedOnWebgl1(item), JSON.stringify(item.id));
 });

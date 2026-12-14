@@ -5,6 +5,8 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
 
   /** @type {Set<string>} Lowercase ICAO24 hexes known to be military. */
   const _milIcaos = new Set();
+  // Changes whenever an identity is added (militaryIcaoVersion).
+  let _version = 0;
   /** @type {boolean} True while the dedicated military layer is enabled. */
   let _militaryLayerActive = false;
   /** @type {Set<(active: boolean) => void>} Fired on active-state TRANSITIONS. */
@@ -26,6 +28,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     lifetime = controller;
     currentSource = nextSource;
     _milIcaos.clear();
+    _version += 1;
     _lastRefreshMs = 0;
     _polling = false;
     const release = () => {
@@ -36,6 +39,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       lifetime = null;
       releaseSource = null;
       _milIcaos.clear();
+      _version += 1;
       _lastRefreshMs = 0;
       _polling = false;
     };
@@ -99,9 +103,22 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       const hex = String(icao || '')
         .trim()
         .toLowerCase();
-      if (hex) _milIcaos.add(hex);
+      if (hex && !_milIcaos.has(hex)) {
+        _milIcaos.add(hex);
+        _version += 1;
+      }
     }
     _lastRefreshMs = now();
+  }
+
+  /** A number that changes whenever an identity is added. */
+  function militaryIcaoVersion() {
+    return _version;
+  }
+
+  /** Every known military identity, lower case. */
+  function militaryIcaoList() {
+    return [..._milIcaos];
   }
 
   /**
@@ -145,6 +162,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
   function dispose() {
     releaseSource?.();
     _milIcaos.clear();
+    _version += 1;
     _lastRefreshMs = 0;
     _activeChangeListeners.clear();
     _militaryLayerActive = false;
@@ -158,6 +176,8 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     onMilitaryLayerActiveChange,
     registerMilitaryIcaos,
     isMilitaryIcao,
+    militaryIcaoVersion,
+    militaryIcaoList,
     refreshMilitaryRegistryIfStale,
   };
 }

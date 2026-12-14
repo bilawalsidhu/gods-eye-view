@@ -122,6 +122,18 @@ export function depthColor(depthKm) {
 /** The depth band's colour as CSS, for the magnitude label's accent. */
 export const depthAccent = (depthKm) => depthBand(depthKm).css;
 
+/**
+ * The depth bands shallow to deep, each the colour its epicentre marker, stem
+ * and callout are drawn in and its word as an English key the panel
+ * translates: the layer row's swatch.
+ */
+export const earthquakeDepthSwatch = () =>
+  [0, 70, 300].map((depthKm) => ({
+    color: depthBand(depthKm).hudCss,
+    labelKey: earthquakeDepthBandName(depthKm),
+    labelContext: 'earthquake',
+  }));
+
 /** Luminance-lifted HUD accent CSS for translucent dark-glass callouts and epicenter markers. */
 export const depthHudAccent = (depthKm) => depthBand(depthKm).hudCss;
 

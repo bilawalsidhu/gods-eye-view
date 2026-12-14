@@ -67,6 +67,30 @@ export const CCTV_AMBIENT_CARD_FADE_END_M = 2_000;
 export const CCTV_HOVER_CARD_FADE_START_M = 25_000;
 export const CCTV_HOVER_CARD_FADE_END_M = 35_000;
 
+/**
+ * Highest viewer altitude (metres) where background CCTV frame prefetch and
+ * bulk view-geometry loading run. Matches the hover-card visibility ceiling
+ * (`CCTV_HOVER_CARD_FADE_END_M`, 35 km): above this height no CCTV thumbnail
+ * card can appear, so regional, continental, and orbital views skip bulk
+ * prefetching and avoid showing `LOADING FRAMES X/Y`.
+ */
+export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = CCTV_HOVER_CARD_FADE_END_M;
+
+/**
+ * Whether background/bulk CCTV frame prefetch and view-geometry loading are
+ * allowed at `eyeHeightM`. Non-finite heights (missing camera pose) count as
+ * allowed so contexts without an altitude degrade safely.
+ * @param {number|null|undefined} eyeHeightM
+ * @param {number} [maxAltitudeM=CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M]
+ * @returns {boolean}
+ */
+export function allowsCctvFramePrefetch(
+  eyeHeightM,
+  maxAltitudeM = CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+) {
+  return !Number.isFinite(eyeHeightM) || eyeHeightM <= maxAltitudeM;
+}
+
 // Frame-fetch pacing.
 /** Steady-state global gate: one card-frame fetch per second. */
 export const CCTV_CARD_FETCH_STEADY_SPACING_MS = 1_000;
@@ -303,10 +327,13 @@ export function createCctvThumbnailOverlayEntry({
     id,
     position,
     variant: 'thumbnail',
-    // Ambient CCTV thumbnails paint on the lazy z4 surface canvas strictly
-    // below detection brackets (z5) and Flights/Vessels/Satellites callouts
-    // (z6). Hover-summoned and active camera cards remain in the interactive
-    // z6 thumbnail lane.
+    // Ambient CCTV thumbnails sit in the `surface-marker` lane so they dim to
+    // 0.35x over live contacts and never claim occupied collision rects
+    // against callouts; `worldOverlay` paints `thumbnail` entries in this lane
+    // on the z6 shared canvas strictly after `detection-surface-brackets`
+    // (street traffic) and strictly before `detection-callouts` (Flights /
+    // Vessels / Satellites). Hover-summoned and active camera cards remain in
+    // the interactive `thumbnail` lane above both.
     paintLane: ambient ? 'surface-marker' : 'thumbnail',
     title,
     details: [],
