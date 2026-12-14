@@ -38,6 +38,31 @@ function requestBoxes(box) {
   );
 }
 
+/**
+ * Whether a picture has an opaque pixel; true where the browser cannot tell.
+ * @param {Blob} blob
+ * @returns {Promise<boolean>}
+ */
+export async function imageHasPixels(blob) {
+  if (
+    typeof globalThis.createImageBitmap !== 'function' ||
+    typeof globalThis.OffscreenCanvas !== 'function'
+  )
+    return true;
+  const bitmap = await globalThis.createImageBitmap(blob);
+  try {
+    const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    if (!context) return true;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  } finally {
+    bitmap.close?.();
+  }
+}
+
 /** A response's Data-Present answer in lower case, or '' when it failed or has none. */
 export const dataPresent = (response) =>
   response?.ok
@@ -47,12 +72,20 @@ export const dataPresent = (response) =>
 /**
  * One half's snapshot fetch, raced against its own deadline so a half that
  * never answers, even over a transport that ignores AbortSignal, still
- * settles. Its deadline cancels only this half. The caller can cancel it
- * at any time, including while its body is being read.
+ * settles. Its deadline cancels only this half and also covers `read`,
+ * the work on the answer the half needs before it counts as answered. The
+ * caller can cancel it at any time, including while its body is being read.
  */
 function probeHalf(
   url,
-  { fetchImpl, signal, deadlineMs, setTimeoutImpl, clearTimeoutImpl },
+  {
+    fetchImpl,
+    signal,
+    deadlineMs,
+    setTimeoutImpl,
+    clearTimeoutImpl,
+    read = (response) => response,
+  },
 ) {
   const controller = new AbortController();
   return new Promise((resolve, reject) => {
@@ -88,7 +121,7 @@ function probeHalf(
       reject(error);
       return;
     }
-    promise.then(
+    promise.then(read).then(
       (value) => {
         finishTimeout();
         resolve(value);
@@ -146,6 +179,7 @@ export function createRecentImagerySource({
   stacFetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   preconnect = () => {},
   recolour = channelImage,
+  hasPixels = imageHasPixels,
 } = {}) {
   const cog = suppliedCog === undefined ? createCogClient() : suppliedCog;
   /**
@@ -174,6 +208,23 @@ export function createRecentImagerySource({
       }),
       { presentBoxes: response.presentBoxes, emptyBoxes: response.emptyBoxes },
     );
+  }
+  /**
+   * A WMS server sends no Data-Present answer: a picture with an opaque
+   * pixel has data, a clear one has none, and a failed answer says neither.
+   */
+  async function withPresence(candidate, response) {
+    if (!PRODUCTS[candidate?.product]?.wms || !response?.ok) return response;
+    const blob = await response.blob();
+    let present = null;
+    try {
+      present = Boolean(await hasPixels(blob));
+    } catch (error) {
+      console.warn('[RecentImagery] thumbnail pixel check failed:', error);
+    }
+    const headers = new Headers(response.headers);
+    if (present !== null) headers.set('Data-Present', String(present));
+    return new Response(blob, { status: response.status, headers });
   }
   let users = 0;
   return {
@@ -346,6 +397,7 @@ export function createRecentImagerySource({
               deadlineMs,
               setTimeoutImpl,
               clearTimeoutImpl,
+              read: (response) => withPresence(candidate, response),
             },
           ),
         ),
