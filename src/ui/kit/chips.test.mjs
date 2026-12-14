@@ -333,8 +333,7 @@ const GROUPS = [
     'src/ui/views/panels/VoiceResultRows.vue',
     'data-result-count',
     1,
-    // Allow only the pre-migration count or the shared read-only chip.
-    /^<UiChip\b|^<div v-if="countText" class="gev-result-rows-count" data-result-count>$/,
+    READ_ONLY,
   ],
   [
     'voice feed status',

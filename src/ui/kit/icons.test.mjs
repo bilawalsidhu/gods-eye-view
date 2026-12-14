@@ -144,9 +144,6 @@ const KEPT = {
   'src/ui/views/panels/BhoteKoshiPanel.vue': '⌖',
   // A key cap, as the keyboard prints it.
   'src/ui/views/panels/Omnibar.vue': '⌘',
-  // A key's tier in the keys dialog: the README's colour legend (metered or
-  // paid, free), a mark beside the name and not an icon.
-  'src/keySetup.js': '🔴🟡',
 };
 
 test('the scan finds an emoji or a symbol used as an icon', () => {

@@ -353,7 +353,7 @@
     --radar-readout-height: 84px;
   }
   .cockpit-radar-range,
-  .cockpit-radar-setting .ui-toggle {
+  .cockpit-radar-setting {
     min-height: var(--tap-area);
   }
 }

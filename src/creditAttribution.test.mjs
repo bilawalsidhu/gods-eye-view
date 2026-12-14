@@ -383,6 +383,7 @@ function resolve(candidates, prop, width, label) {
   let winner = null;
   for (const rule of RULES) {
     if (!rule.parts.some((part) => candidates.includes(part))) continue;
+    if (!rule.decls.some((decl) => decl.prop === prop)) continue;
     if (!appliesAt(rule, width, label)) continue;
     for (const part of rule.parts) {
       if (!candidates.includes(part)) continue;
