@@ -8,6 +8,7 @@ import {
   iconPosition,
   motionCourse,
   MotionClock,
+  MotionPath,
   motionEndsAt,
   motionPosition,
   motionPositionAt,
@@ -429,4 +430,105 @@ test('a clock holds its time as a number, and a time that is not one reads as Na
     const nan = motionPosition(segment, FIX, Number.NaN);
     for (const k of ['x', 'y', 'z']) assert.ok(Object.is(none[k], nan[k]), k);
   }
+});
+
+test('a kept path reads every point bit for bit as motionPositionAt', () => {
+  const DEG = Math.PI / 180;
+  const edge = 1e-4 / DEG;
+  const to = fromDegrees(-96.9, 33.1, 9_000);
+  const segments = [];
+  for (const t1 of [T0 - 500, T0, T0 + 1, T0 + 9_000, undefined])
+    segments.push({ kind: 'lerp', from: FIX, to, t0: T0, t1 });
+  for (const turnRateDps of [
+    undefined,
+    0,
+    1e-6,
+    edge * 0.999,
+    edge * 1.001,
+    -3,
+    25,
+  ])
+    for (const fix of [
+      FIX,
+      { x: 0, y: 0, z: 6356752 },
+      { x: 1e-14, y: -1e-14, z: -6356752 },
+      { x: 1.0000001e-14, y: 0, z: 6356752 },
+    ])
+      for (const fields of [
+        { speedMps: 230, trackDeg: 47, climbMps: -4, minDtS: -10, maxDtS: 20 },
+        { minDtS: 5, maxDtS: 2 },
+        {},
+      ])
+        segments.push({ kind: 'arc', fix, t0: T0, turnRateDps, ...fields });
+  segments.push({ kind: 'hold', courseDeg: 3 }, undefined);
+  const positions = [
+    FIX,
+    { lon: -97, lat: 33, height: 120 },
+    { lon: 10, lat: -5 },
+  ];
+  const path = new MotionPath();
+  const clock = new MotionClock();
+  const got = { x: 0, y: 0, z: 0 };
+  const want = { x: 0, y: 0, z: 0 };
+  for (const segment of segments)
+    for (const pos of positions) {
+      path.fill(segment, pos);
+      for (const dt of [-12_000, -0, 0, 1, 750, 7_500.5, 25_000, NaN]) {
+        clock.t = T0 + dt;
+        path.at(clock, got);
+        motionPositionAt(segment, pos, clock, want);
+        for (const k of ['x', 'y', 'z'])
+          assert.ok(
+            Object.is(got[k], want[k]),
+            `${segment?.kind} ${dt} ${k}: ${got[k]} vs ${want[k]}`,
+          );
+      }
+    }
+  // A position that is not numbers comes back as given; an unknown kind
+  // throws as the evaluator does.
+  path.fill(undefined, { x: '1', y: null, z: undefined });
+  assert.deepEqual(
+    { ...path.at(clock, got) },
+    { x: '1', y: null, z: undefined },
+  );
+  path.fill({ kind: 'spiral' }, FIX);
+  assert.throws(() => path.at(clock, got), /unknown motion segment spiral/);
+  // A Symbol kind throws as the evaluator throws.
+  const symbol = { kind: Symbol('spiral') };
+  path.fill(symbol, FIX);
+  assert.throws(() => path.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(symbol, FIX, clock, want), TypeError);
+  // Points that are not numbers read as the evaluator reads them.
+  clock.t = T0 + 5_000;
+  for (const segment of [
+    {
+      kind: 'lerp',
+      from: { x: '1', y: 2, z: 3 },
+      to: { x: 3, y: 2, z: 3 },
+      t0: T0,
+      t1: T0 + 10_000,
+    },
+    {
+      kind: 'arc',
+      fix: { x: '6378137', y: 0, z: 0 },
+      t0: T0,
+      speedMps: 10,
+      minDtS: 0,
+      maxDtS: 9,
+    },
+  ]) {
+    path.fill(segment, FIX);
+    assert.deepEqual(
+      { ...path.at(clock, { x: 0, y: 0, z: 0 }) },
+      { ...motionPositionAt(segment, FIX, clock, { x: 0, y: 0, z: 0 }) },
+      segment.kind,
+    );
+  }
+  // A lerp missing its end throws on every read, as the evaluator does.
+  const broken = { kind: 'lerp', from: FIX, t0: T0, t1: T0 + 10 };
+  const fresh = new MotionPath();
+  fresh.fill(broken, FIX);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(broken, FIX, clock, want), TypeError);
 });

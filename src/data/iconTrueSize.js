@@ -360,6 +360,12 @@ export class IconSizer {
     this.shrink = 1;
     this.startLimbRatio = 0;
     this.scaleFloor = 1;
+    // In: where the icon is (ECEF m), for `measure`, copied in by the
+    // caller from its own position (read here, positions of many classes
+    // would make the read box every number).
+    this.posX = 0;
+    this.posY = 0;
+    this.posZ = 0;
     // In: the icon's symbolic size (CSS px) and true diameter (m), for `drawn`.
     this.symPx = 0;
     this.trueSizeM = 0;
@@ -419,23 +425,25 @@ export class IconSizer {
   }
 
   /**
-   * An icon at `position`: its `rangeM`, `metersPerPixel` and `nearFarScale`
-   * (by `curve`, as `iconNearFarScale`).
-   * @param {{x:number,y:number,z:number}} position
+   * The icon at (`posX`, `posY`, `posZ`): its `rangeM`, `metersPerPixel`
+   * and `nearFarScale` (by `curve`, as `iconNearFarScale`).
    * @param {{near:number,nearValue:number,far:number,farValue:number}|null|undefined} curve
    */
-  measure(position, curve) {
+  measure(curve) {
+    const px = this.posX;
+    const py = this.posY;
+    const pz = this.posZ;
     if (this.hasEye) {
-      const x = this.eyeX - position.x;
-      const y = this.eyeY - position.y;
-      const z = this.eyeZ - position.z;
+      const x = this.eyeX - px;
+      const y = this.eyeY - py;
+      const z = this.eyeZ - pz;
       this.rangeM = Math.sqrt(x * x + y * y + z * z);
     } else this.rangeM = Number.NaN;
     this.metersPerPixel = Number.NaN;
     if (this.posed) {
-      const dx = position.x - this.poseX;
-      const dy = position.y - this.poseY;
-      const dz = position.z - this.poseZ;
+      const dx = px - this.poseX;
+      const dy = py - this.poseY;
+      const dz = pz - this.poseZ;
       const depth = dx * this.dirX + dy * this.dirY + dz * this.dirZ;
       if (depth > 0)
         this.metersPerPixel =

@@ -795,7 +795,10 @@ export function createRendering({
       return parts.controls._spotlightRecord(noradId, pos);
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return Number.isFinite(_spotlightGeo.lat) &&
       Number.isFinite(_spotlightGeo.lon)
       ? {
