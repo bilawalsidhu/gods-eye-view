@@ -5263,5 +5263,9 @@
   "Travel": "Färdsätt",
   "No place found for “{text}”.": "Ingen plats hittades för ”{text}”.",
   "Pick {name} on the globe": "Välj {name} på jordgloben",
-  "Click the globe to place {name}.": "Klicka på jordgloben för att placera {name}."
+  "Click the globe to place {name}.": "Klicka på jordgloben för att placera {name}.",
+  "Avoid (Drive)": "Undvik (bil)",
+  "Motorways (interstates)": "Motorvägar",
+  "Toll roads": "Betalvägar",
+  "Ferries": "Färjor"
 }

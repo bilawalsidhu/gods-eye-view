@@ -5396,5 +5396,9 @@
   "Travel": "תחבורה",
   "No place found for “{text}”.": "לא נמצא מקום בשם „{text}”.",
   "Pick {name} on the globe": "בחירת {name} על הגלובוס",
-  "Click the globe to place {name}.": "יש ללחוץ על הגלובוס כדי לקבוע {name}."
+  "Click the globe to place {name}.": "יש ללחוץ על הגלובוס כדי לקבוע {name}.",
+  "Avoid (Drive)": "הימנעות (נסיעה)",
+  "Motorways (interstates)": "כבישים מהירים",
+  "Toll roads": "כבישי אגרה",
+  "Ferries": "מעבורות"
 }

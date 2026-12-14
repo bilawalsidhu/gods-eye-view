@@ -702,6 +702,7 @@
       "src/data/distanceFormat.js",
       "src/data/placeProviderPayloads.js",
       "src/data/routeSteps.js",
+      "src/data/valhallaRoute.js",
       "src/geoDistance.js",
       "src/i18n/marker.js",
       "src/localRequestGate.mjs",
@@ -716,7 +717,8 @@
       "src/data/approxDistance.js",
       "src/data/distanceFormat.js",
       "src/data/placeProviderPayloads.js",
-      "src/data/routeSteps.js"
+      "src/data/routeSteps.js",
+      "src/data/valhallaRoute.js"
     ],
     "external": []
   },
@@ -934,6 +936,7 @@
       "src/data/osmPresets.js",
       "src/data/placeProviderPayloads.js",
       "src/data/routeSteps.js",
+      "src/data/valhallaRoute.js",
       "src/geoDistance.js",
       "src/i18n/marker.js",
       "src/localRequestGate.mjs",
@@ -6754,7 +6757,8 @@
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/data/valhallaRoute.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7747,7 +7751,8 @@
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/data/valhallaRoute.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8363,6 +8368,7 @@
       "src/data/pickRegistry.js",
       "src/data/routeSteps.js",
       "src/data/scenePick.js",
+      "src/data/valhallaRoute.js",
       "src/geo/ellipsoid.js",
       "src/geo/vector.js",
       "src/i18n/index.js",

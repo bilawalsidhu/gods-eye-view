@@ -5130,5 +5130,9 @@
   "Travel": "出行方式",
   "No place found for “{text}”.": "未找到“{text}”對應的地點。",
   "Pick {name} on the globe": "在地球上選擇{name}",
-  "Click the globe to place {name}.": "點擊地球以放置{name}。"
+  "Click the globe to place {name}.": "點擊地球以放置{name}。",
+  "Avoid (Drive)": "避開（駕車）",
+  "Motorways (interstates)": "高速公路",
+  "Toll roads": "收費道路",
+  "Ferries": "輪渡"
 }

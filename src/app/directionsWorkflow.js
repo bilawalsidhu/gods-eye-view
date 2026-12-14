@@ -17,6 +17,12 @@ import { placeIsSet } from '../workflows/registry.js';
 import { runFrame } from './workflows.js';
 
 export const DIRECTIONS_WORKFLOW = 'directions';
+/** Setup's Avoid ticks, each the road kind the route avoids where it can. */
+const AVOID_PARAMS = Object.freeze({
+  avoid_motorways: 'motorways',
+  avoid_tolls: 'tolls',
+  avoid_ferries: 'ferries',
+});
 const DIRECTIONS_LAYER = 'directions';
 
 /**
@@ -90,7 +96,15 @@ export function installDirectionsWorkflow({
     await dataManager.setEnabled(DIRECTIONS_LAYER, true, { origin: 'user' });
     if (signal.aborted) return {};
     // A route already shown goes; A then B makes one route request.
-    layer.setParams({ clear: true, mode: params.mode ?? 'car' });
+    const mode = params.mode ?? 'car';
+    // Avoid's ticks are hidden unless Travel is Drive, and count only then.
+    const avoid =
+      mode === 'car'
+        ? Object.entries(AVOID_PARAMS)
+            .filter(([param]) => params[param] === true)
+            .map(([, kind]) => kind)
+        : [];
+    layer.setParams({ clear: true, mode, avoid });
     layer.placeEndpoint('a', { lat: from.lat, lon: from.lon });
     layer.placeEndpoint('b', { lat: to.lat, lon: to.lon });
     const state = await routed(signal);
@@ -168,6 +182,20 @@ export function installDirectionsWorkflow({
         ],
         default: 'car',
       },
+      // A drive only, as the agreed Setup shows them: three ticks under one
+      // heading, none ticked to begin with.
+      ...[
+        ['avoid_motorways', msg('Motorways (interstates)')],
+        ['avoid_tolls', msg('Toll roads')],
+        ['avoid_ferries', msg('Ferries')],
+      ].map(([param, label], index) => ({
+        param,
+        kind: 'toggle',
+        label,
+        default: false,
+        when: { param: 'mode', value: 'car' },
+        ...(index === 0 ? { heading: msg('Avoid (Drive)') } : {}),
+      })),
     ],
     live: { start, stop: () => turnOff(), panel: DirectionsRunPanel },
   };

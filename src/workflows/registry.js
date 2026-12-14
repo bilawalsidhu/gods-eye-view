@@ -96,6 +96,11 @@ function defineControl(id, control) {
   )
     fail(id, `control ${param} labelContext must be text`);
   if (
+    control.heading !== undefined &&
+    (typeof control.heading !== 'string' || !control.heading)
+  )
+    fail(id, `control ${param} heading must be text`);
+  if (
     control.pickOnOpen !== undefined &&
     (kind !== 'place' || typeof control.pickOnOpen !== 'boolean')
   )
@@ -199,7 +204,8 @@ function defineControl(id, control) {
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
  *   shows the control only while that other control holds that value (a
- *   string, or true or false for a toggle);
+ *   string, or true or false for a toggle); `heading` is a line Setup shows
+ *   above the control, for it and the controls after it (Directions' Avoid);
  *   `unbuffered: true` only while the run has no buffer; `head: true` shows
  *   its value in a run's head line (runHead.js).
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES

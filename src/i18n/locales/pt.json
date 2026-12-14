@@ -5396,5 +5396,9 @@
   "Travel": "Transporte",
   "No place found for “{text}”.": "Nenhum lugar encontrado para “{text}”.",
   "Pick {name} on the globe": "Escolher {name} no globo",
-  "Click the globe to place {name}.": "Clique no globo para marcar {name}."
+  "Click the globe to place {name}.": "Clique no globo para marcar {name}.",
+  "Avoid (Drive)": "Evitar (de carro)",
+  "Motorways (interstates)": "Rodovias",
+  "Toll roads": "Pedágios",
+  "Ferries": "Balsas"
 }

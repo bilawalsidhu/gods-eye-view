@@ -5396,5 +5396,9 @@
   "Travel": "Mezzo",
   "No place found for “{text}”.": "Nessun luogo trovato per «{text}».",
   "Pick {name} on the globe": "Scegli {name} sul globo",
-  "Click the globe to place {name}.": "Fai clic sul globo per posizionare {name}."
+  "Click the globe to place {name}.": "Fai clic sul globo per posizionare {name}.",
+  "Avoid (Drive)": "Evita (in auto)",
+  "Motorways (interstates)": "Autostrade",
+  "Toll roads": "Strade a pedaggio",
+  "Ferries": "Traghetti"
 }

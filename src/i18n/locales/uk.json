@@ -5529,5 +5529,9 @@
   "Travel": "Спосіб",
   "No place found for “{text}”.": "Місце «{text}» не знайдено.",
   "Pick {name} on the globe": "Вибрати «{name}» на глобусі",
-  "Click the globe to place {name}.": "Клацніть на глобусі, щоб указати «{name}»."
+  "Click the globe to place {name}.": "Клацніть на глобусі, щоб указати «{name}».",
+  "Avoid (Drive)": "Уникати (автомобілем)",
+  "Motorways (interstates)": "Автомагістралі",
+  "Toll roads": "Платні дороги",
+  "Ferries": "Пороми"
 }

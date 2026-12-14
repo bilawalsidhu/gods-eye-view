@@ -5263,5 +5263,9 @@
   "Travel": "Verkehrsmittel",
   "No place found for “{text}”.": "Kein Ort für „{text}“ gefunden.",
   "Pick {name} on the globe": "{name} auf dem Globus wählen",
-  "Click the globe to place {name}.": "Auf den Globus klicken, um {name} zu setzen."
+  "Click the globe to place {name}.": "Auf den Globus klicken, um {name} zu setzen.",
+  "Avoid (Drive)": "Vermeiden (Auto)",
+  "Motorways (interstates)": "Autobahnen",
+  "Toll roads": "Mautstraßen",
+  "Ferries": "Fähren"
 }
