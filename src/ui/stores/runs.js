@@ -491,6 +491,10 @@ export const useRunsStore = defineStore('gev-runs', () => {
     // A refused run would be refused again, and take the map from the run
     // that holds it.
     // A kept run shows the result it was left with; it never searches by itself.
+    // Opening a hidden one puts it back on the map, as Show does.
+    if (record?.kept && !record.artifactsShown && !going(record)) {
+      host.runs.showArtifacts(runId);
+    }
     if (
       record?.live &&
       !record.kept &&

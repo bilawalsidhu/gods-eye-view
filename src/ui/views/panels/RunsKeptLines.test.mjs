@@ -28,6 +28,8 @@ const WORKFLOWS = ['recent_imagery', 'satellite_passes', 'satellite_pass', 'live
 const Stub = { name: 'Stub', props: { run: Object, place: Object }, render: () => h('div') };
 
 async function mount(t) {
+  const starts = [];
+  const sets = [];
   const registry = createWorkflowRegistry();
   for (const workflowId of WORKFLOWS) {
     registry.register({
@@ -36,12 +38,12 @@ async function mount(t) {
       group: 'monitor',
       frame: 'place',
       appliesTo: { scopes: ['aoi', 'scene'] },
-      live: { start: async () => ({}), stop() {}, panel: Stub },
+      live: { start: async () => (starts.push(workflowId), {}), stop() {}, panel: Stub },
     });
   }
   // Overlays as a set the test reads: shown until hidden.
   const shown = new Set();
-  const artifacts = { set() {}, show: (id) => (shown.add(id), 1), hide: (id) => shown.delete(id), shown: (id) => shown.has(id), clear: (id) => shown.delete(id) };
+  const artifacts = { set: (id, list) => sets.push([id, list]), show: (id) => (shown.add(id), 1), hide: (id) => shown.delete(id), shown: (id) => shown.has(id), clear: (id) => shown.delete(id) };
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }), artifacts });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
@@ -61,7 +63,7 @@ async function mount(t) {
     runs.restore([{ ...base, runId, workflowId, createdAt: Date.now() - 3_600_000 }]);
     return runId;
   };
-  return { store, runs, keep };
+  return { store, runs, keep, starts, sets };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -105,11 +107,10 @@ test('a run that is not kept has no kept line', async (t) => {
   assert.equal($('[data-runs-kept]'), null);
 });
 
-test('a kept live run has no LIVE badge, even once shown on the map', async (t) => {
+test('a kept live run has no LIVE badge, once opened and shown on the map', async (t) => {
   const h = await mount(t);
   const id = h.keep('recent_imagery');
   h.store.select(id);
-  h.store.toggleOnMap(id);
   await nextTick();
   assert.equal(h.runs.get(id).artifactsShown, true, 'it shows on the map');
   assert.equal($('.run-detail [data-run-live]'), null);
@@ -128,4 +129,39 @@ test('the host note shows its text and runs its action', async (t) => {
   h.store.hostNote = { text: 'Only text' };
   await nextTick();
   assert.equal($('[data-runs-note-action]'), null);
+});
+
+test('opening a hidden kept tool run draws its artifacts, as Show does', async (t) => {
+  const h = await mount(t);
+  const id = h.keep('satellite_passes');
+  h.store.select(id);
+  await nextTick();
+  assert.equal(h.runs.get(id).artifactsShown, true);
+  assert.equal(h.sets.some(([runId]) => runId === id), true, 'its artifacts were handed over');
+});
+
+test('opening a kept live run draws its kept view and never starts or searches', async (t) => {
+  const h = await mount(t);
+  const id = h.keep('directions');
+  const before = h.starts.length;
+  h.store.select(id);
+  await nextTick();
+  assert.equal(h.runs.get(id).artifactsShown, true);
+  assert.equal(h.runs.get(id).liveOn, false);
+  assert.equal(h.starts.length, before, 'live.start was not called');
+});
+
+test('the last-visit line goes after the last hidden kept run is opened', async (t) => {
+  const h = await mount(t);
+  const a = h.keep('recent_imagery', 'kept-a');
+  const b = h.keep('directions', 'kept-b');
+  await nextTick();
+  h.store.select(a);
+  h.store.select(null);
+  await nextTick();
+  assert.ok($('[data-runs-kept]'), 'one is still hidden');
+  h.store.select(b);
+  h.store.select(null);
+  await nextTick();
+  assert.equal($('[data-runs-kept]'), null);
 });
