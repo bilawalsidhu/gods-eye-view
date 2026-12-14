@@ -21,7 +21,7 @@ const set = (params) => display.act('setDirectionsParams', params);
 // The layer's route is this run's only while the run holds the map.
 const holds = computed(() => props.run.liveOn && Boolean(view.value?.summary));
 
-// A kept run (restored after a reload, or let go of the map) lists the turns
+// A kept run (restored after a reload, or one that has let go of the map) lists the turns
 // it kept, read-only: no FLY, and nothing asks the router or the layer.
 const kept = computed(() =>
   !props.run.liveOn && props.run.kept && props.run.keptView?.turns

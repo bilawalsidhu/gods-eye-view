@@ -4,12 +4,19 @@
 // lead, then the compare modes and opacity; the hint and details fold under
 // Details at the foot (the readout's own button, RecentImageryReadout.vue).
 // While the run holds the map or is starting, the readout is the layer's. A
-// kept run (restored after a reload, or let go of the map) shows the days it
-// kept instead, read-only: it makes no search, and the only network calls are
-// the day pictures, asked for the page on screen the way the layer asks.
+// kept run (restored after a reload, or one that has let go of the map) shows
+// the days it kept instead, read-only: it makes no search, and the only
+// network calls are the day pictures, asked for the page on screen the way
+// the layer asks.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { formatNumber, t } from '../../../i18n/index.js';
+import { formatNumber, msg, t } from '../../../i18n/index.js';
+import { imageryExtensions } from '../../../data/imageryExtensions.js';
 import { displayDay } from '../../../layers/recentImagery/display.js';
+import {
+  defaultDisplay,
+  displayFor,
+  displaysFor,
+} from '../../../layers/recentImagery/displays.js';
 import { createThumbnailLoader } from '../../../layers/recentImagery/thumbnails.js';
 import { keptThumbnailRequest, runImageryHost } from '../../imageryHost.js';
 import ContextListCard, {
@@ -18,7 +25,12 @@ import ContextListCard, {
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RecentImageryCard from '../../recentImagery/RecentImageryCard.vue';
-import { sensorLine } from '../../recentImagery.js';
+import {
+  PLACEHOLDERS,
+  dayCardCloud,
+  dayCardLabel,
+  sensorLine,
+} from '../../recentImagery.js';
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -40,45 +52,64 @@ const kept = computed(() =>
 );
 
 // Day pictures: the layer's loader over the layer's own request. Its object
-// URLs are revoked when the panel goes.
+// URLs are revoked when the panel goes, and a panel reused for another run
+// starts over: one run never shows another's pictures.
+const OPTICAL = msg('Optical');
 const PAGE_SIZE = 6;
-const page = listCardMemory('recent-imagery-kept', PAGE_SIZE);
+const page = computed(() =>
+  listCardMemory(`recent-imagery-kept-${props.run.runId}`, PAGE_SIZE),
+);
 const pictures = reactive({});
 let loader = null;
+function dropPictures() {
+  loader?.destroy();
+  loader = null;
+  for (const key of Object.keys(pictures)) delete pictures[key];
+}
 function loadPage() {
   const view = kept.value;
   const request = keptThumbnailRequest.value;
   if (!view?.scene || typeof request !== 'function') return;
   if (!loader) {
-    loader = createThumbnailLoader({ requestThumbnail: request });
-    loader.subscribe((key) => {
-      pictures[key] = loader.get(key);
+    const mine = createThumbnailLoader({ requestThumbnail: request });
+    mine.subscribe((key) => {
+      if (loader === mine) pictures[key] = mine.get(key);
     });
+    loader = mine;
   }
   const last = Math.max(0, Math.ceil(view.days.length / PAGE_SIZE) - 1);
-  const first = Math.min(page.page, last) * PAGE_SIZE;
+  const first = Math.min(page.value.page, last) * PAGE_SIZE;
   for (const day of view.days.slice(first, first + PAGE_SIZE))
     if (day.candidate) loader.request(day.candidate, view.scene, 0);
 }
-watch([kept, () => page.page, keptThumbnailRequest], loadPage, {
-  immediate: true,
-});
-onBeforeUnmount(() => {
-  loader?.destroy();
-  loader = null;
-});
+// Another run, another area or another request starts the pictures over;
+// no kept readout at all drops them.
+watch(
+  () => [props.run.runId, kept.value?.scene, keptThumbnailRequest.value],
+  dropPictures,
+  { flush: 'sync' },
+);
+watch(
+  [kept, () => page.value.page, keptThumbnailRequest],
+  () => {
+    if (!kept.value) dropPictures();
+    else loadPage();
+  },
+  { immediate: true },
+);
+onBeforeUnmount(dropPictures);
 
-const PLACEHOLDERS = { empty: 'No imagery', error: 'Unavailable' };
-// The days as the readout's cards, with no chips: nothing here changes the layer.
+// The days as the readout's cards, with no chips: nothing here changes the
+// layer. Words come from the helpers the live card uses.
 const cards = computed(() =>
   (kept.value?.days ?? []).map((day) => {
-    const pct = Number.isFinite(day.cloud)
-      ? Math.min(100, Math.max(0, Math.round(day.cloud)))
-      : null;
     const picture = pictures[day.id];
+    const candidate = { ...(day.candidate ?? {}), thumbnail: picture };
     const shown = picture?.status === 'present' && Boolean(picture.objectUrl);
     const status = picture?.status ?? 'unknown';
     const onMap = day.id === kept.value.shownDayId;
+    const figures = dayCardCloud(candidate);
+    const date = displayDay(day.date);
     return {
       key: day.id,
       focused: false,
@@ -92,24 +123,32 @@ const cards = computed(() =>
         : t('Checking'),
       flag: '',
       start: '',
-      date: displayDay(day.date),
-      sensor: day.candidate ? sensorLine(day.candidate, { short: true }) : '',
-      sensorFull: day.candidate ? sensorLine(day.candidate) : '',
-      cloud:
-        pct === null
-          ? t('cloud unknown')
-          : t('{percent}% cloud', { percent: formatNumber(pct) }),
-      cloudPct: pct,
-      cloudFigure: pct === null ? '?' : `${pct}%`,
+      date,
+      sensor: sensorLine(candidate, { short: true }),
+      sensorFull: sensorLine(candidate),
+      cloud: figures.cloud,
+      cloudPct: figures.cloudPct,
+      cloudFigure: figures.cloudFigure,
       chips: [],
-      ariaLabel: displayDay(day.date),
+      ariaLabel: dayCardLabel(candidate, date, figures),
     };
   }),
 );
-// The kind and look the run was left on, as plain text.
-const lookText = computed(() =>
-  [kept.value?.kind, kept.value?.preset].filter(Boolean).join(' · '),
-);
+// The kind and look the run was left on, as the live readout names them:
+// the kind only where kinds are registered, the look where the kind has any.
+const lookText = computed(() => {
+  const view = kept.value;
+  if (!view) return '';
+  const kind = view.kind ?? 'optical';
+  const labels = imageryExtensions().kindLabels;
+  const kindName = imageryExtensions().kinds.length
+    ? t(kind === 'optical' ? OPTICAL : (labels[kind] ?? kind))
+    : '';
+  const look = displaysFor(kind).length
+    ? (displayFor(view.preset) ?? defaultDisplay(kind))
+    : null;
+  return [kindName, look ? t(look.label) : ''].filter(Boolean).join(' · ');
+});
 
 watch(host, (element, previous) => {
   if (element) runImageryHost.value = element;
@@ -141,7 +180,7 @@ onBeforeUnmount(() => {
   >
     <div class="recent-imagery-readout" data-day-view="pictures">
       <ContextListCard
-        id="recent-imagery-kept"
+        :id="`recent-imagery-kept-${run.runId}`"
         class="ri-block ri-strip"
         :title="t('Recent imagery')"
         icon="satellite_alt"

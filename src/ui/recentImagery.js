@@ -109,7 +109,7 @@ function tenMetrePreferred(snapshot) {
   return Boolean(snapshot.recommended?.finer);
 }
 
-const PLACEHOLDERS = {
+export const PLACEHOLDERS = {
   empty: msg('No imagery'),
   error: msg('Unavailable'),
   present: msg('Loading'),
@@ -268,6 +268,41 @@ function hoursOfKind(snapshot) {
       (key) => PRODUCTS[key]?.frames?.hours ?? 0,
     ),
   );
+}
+
+/**
+ * A day card's cloud words, bar and figure, the same for a listed day and a
+ * kept one: the cloud text, its percent and the short figure; a product with
+ * no cloud figure (radar) names its pass times as the figure instead.
+ * @param {object} candidate With `thumbnail` as the card shows it.
+ * @returns {{cloud: string, cloudPct: ?number, cloudFigure: ?string,
+ *   passes: ?string}} `passes` is what stands in for the cloud, else undefined.
+ */
+export function dayCardCloud(candidate) {
+  const empty = candidate.thumbnail?.status === 'empty';
+  // No cloud figure: the card names when the passes were instead.
+  const passes =
+    PRODUCTS[candidate.product]?.cloud === false
+      ? empty
+        ? null
+        : passTimes(candidate) || '?'
+      : undefined;
+  return {
+    passes,
+    cloud: passes === undefined ? cloudText(candidate) : '',
+    cloudPct: passes === undefined ? cloudPercent(candidate) : null,
+    cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
+  };
+}
+
+/** A day card's spoken label: the day, its sensor, its cloud words, its state. */
+export function dayCardLabel(candidate, day, cloud, extra = []) {
+  return [
+    day,
+    sensorLine(candidate),
+    cloud.passes === undefined ? cloudText(candidate) : cloud.passes,
+    ...extra.filter(Boolean),
+  ].join(' · ');
 }
 
 /** The tab's count: the days found in the box, none before a search ends. */
@@ -552,14 +587,10 @@ export function createRecentImageryPanel({
     const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
-    // No cloud figure: the card names when the passes were instead.
-    const passes = hourly
-      ? ''
-      : PRODUCTS[candidate.product]?.cloud === false
-        ? empty
-          ? null
-          : passTimes(candidate) || '?'
-        : undefined;
+    // An hour card has no cloud or pass figure.
+    const figures = hourly
+      ? { passes: '', cloud: '', cloudPct: null, cloudFigure: '' }
+      : dayCardCloud(candidate);
     const chips = ['a', 'b'].map((slotId) => {
       const live = slotId === 'a' || ab;
       return {
@@ -608,16 +639,14 @@ export function createRecentImageryPanel({
       // An hour card shows its time alone; the list view still names it.
       sensor: hourly ? '' : sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
-      cloud: passes === undefined ? cloudText(candidate) : '',
-      cloudPct: passes === undefined ? cloudPercent(candidate) : null,
-      cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
+      cloud: figures.cloud,
+      cloudPct: figures.cloudPct,
+      cloudFigure: figures.cloudFigure,
       chips,
-      ariaLabel: [
-        day,
-        sensorLine(candidate),
-        passes === undefined ? cloudText(candidate) : passes,
-        ...[recommended ? t('start here') : '', state].filter(Boolean),
-      ].join(' · '),
+      ariaLabel: dayCardLabel(candidate, day, figures, [
+        recommended ? t('start here') : '',
+        state,
+      ]),
     };
   }
 

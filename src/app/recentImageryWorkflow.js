@@ -69,6 +69,13 @@ export function keepImageryView(snapshot) {
         product: candidate.product,
         day: candidate.day,
         granules: candidate.granules ?? [],
+        // What the card's cloud words and bar read, as the live card does.
+        cloud: candidate.cloud
+          ? { min: candidate.cloud.min, max: candidate.cloud.max }
+          : null,
+        ...(Number.isFinite(candidate.siteCloud?.cloudPct) && {
+          siteCloud: { cloudPct: candidate.siteCloud.cloudPct },
+        }),
         ...(candidate.satellites && { satellites: [...candidate.satellites] }),
       },
     })),

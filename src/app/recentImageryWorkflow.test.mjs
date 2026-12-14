@@ -766,6 +766,7 @@ test('keep returns plain data: the days, the shown day, the kind and the outline
       product: 'S2',
       day: '2026-12-10',
       granules: [{ id: 'g1' }],
+      cloud: { min: 4, max: 12 },
       satellites: ['S2B'],
     },
   });
