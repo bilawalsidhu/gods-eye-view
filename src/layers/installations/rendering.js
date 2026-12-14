@@ -1,14 +1,57 @@
-import { installationClassLabel, installationTitle } from './classLabel.js';
-import * as Cesium from 'cesium';
-import { t } from '../../i18n/index.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
+import { onLocaleChange, t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
+import { colorFor as classColor, installationSourceLabel } from './model.js';
+import { entityRecord } from '../../data/entityRecords.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { hexColor } from '../../render/color.js';
+import { drawOf, findGlobe } from '../../render/rendererOf.js';
 
+let instances = 0;
+
+const DOT_OUTLINE = Object.freeze([0, 0, 0, 0.8]);
+const SELECTED_DOT = Object.freeze([1, 1, 1, 1]);
+const SELECTED_OUTLINE_LIGHTEN = 0.45;
+const lightened = (rgba, amount) => [
+  rgba[0] + (1 - rgba[0]) * amount,
+  rgba[1] + (1 - rgba[1]) * amount,
+  rgba[2] + (1 - rgba[2]) * amount,
+  1,
+];
+
+/** A record's footprint polygons, each its rings of `[lon, lat]`. */
+const footprintsOf = (record) =>
+  record.footprints || (record.footprint ? [[record.footprint]] : []);
+
+/** A record's outline polylines of `[lon, lat]`. */
+const outlinesOf = (record) =>
+  record.outlineLines || (record.footprint ? [record.footprint] : []);
+
+/** Whether a record carries ground geometry: a footprint or an outline. */
+export const installationHasGeometry = (record) =>
+  Boolean(record) &&
+  (footprintsOf(record).length > 0 || outlinesOf(record).length > 0);
+
+/**
+ * The installations layer's drawing: a draw-port point set of site dots, a
+ * point set of the selected site's dot (so selecting one restyles no other
+ * dot), a line set of their ground outlines and a shape set of the selected
+ * site's footprint fill, on the viewer's renderer (`drawOf`).
+ */
 export function createRendering({
   state: layerState,
   services,
   parts,
   source,
+  presentation = null,
 }) {
+  const useBadgeMarkers = presentation?.markerStyle === 'badge';
+  const badgeAccent = presentation?.badgeAccent ?? null;
+  const layerDrawOrder = spriteDrawOrder(LAYER_ID);
   const { floorAltitudeM, cachedGroundFloor } = services.ground;
   const {
     removeEntityContextsForLayer,
@@ -18,6 +61,83 @@ export function createRendering({
   } = services.context;
   const { governorRequestRender } = services.render;
   const { warmFireAnchorFloors } = services.anchors;
+
+  /** A record's class colour with alpha `alpha`, as the draw port takes it. */
+  function colorFor(record, alpha = null) {
+    const [r, g, b, a] = classColor(record);
+    return [r, g, b, alpha ?? a];
+  }
+
+  let offLocale = null;
+
+  /** The tracked card's title, class and colour for a site, in the UI language. */
+  function labelModelFor(record) {
+    return {
+      title: installationDisplayName(record) || t('MAPPED INSTALLATION'),
+      details: [
+        installationClassLabel(record.class),
+        ...(record.memberNames || []).slice(0, 3),
+      ],
+      accent: badgeAccent || COLOR_BY_CLASS[record.class] || '#9ca6b0',
+    };
+  }
+
+  /** Name the drawn sites again in a new UI language, from the loaded records. */
+  function relabel() {
+    for (const [id, rendered] of layerState.renderedKeys) {
+      const record = layerState.recordById.get(id);
+      if (record)
+        entityRecord(rendered.carrier).labelModel = labelModelFor(record);
+    }
+    // Enabling syncs the markers anyway.
+    if (layerState.enabled) parts.namedMarkers?.sync(layerState.records);
+  }
+
+  /** Make the layer's draw sets, hidden until the layer is enabled. */
+  function attach(viewer) {
+    offLocale ??= onLocaleChange(relabel);
+    const draw = drawOf(viewer);
+    selectedDotKey = null;
+    const prefix = `${LAYER_ID}:${++instances}`;
+    layerState.sets = {
+      dots: draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(useBadgeMarkers && layerDrawOrder < 0
+          ? { drawOrder: layerDrawOrder }
+          : {}),
+      }),
+      selected: draw.points({ id: `${prefix}:selected`, show: false }),
+      outlines: draw.lines({ id: `${prefix}:outlines`, show: false }),
+      selectedOutlines: draw.lines({
+        id: `${prefix}:selected-outlines`,
+        show: false,
+      }),
+      fills: draw.shapes({ id: `${prefix}:fills`, show: false }),
+    };
+  }
+
+  function detach() {
+    offLocale?.();
+    offLocale = null;
+    if (layerState.sets)
+      for (const set of Object.values(layerState.sets)) set.dispose();
+    layerState.sets = null;
+  }
+
+  /** Show or hide everything the layer draws. */
+  function setShown(shown) {
+    if (!layerState.sets) return;
+    for (const set of Object.values(layerState.sets)) set.show = shown;
+  }
+
+  /** Whether `setId` is one of this layer's sets. */
+  function ownsSet(setId) {
+    return Boolean(
+      layerState.sets &&
+      Object.values(layerState.sets).some((set) => set.id === setId),
+    );
+  }
 
   /**
    * Shared rendered-surface height for an installation anchor or footprint.
@@ -36,112 +156,291 @@ export function createRendering({
 
   let selectedFillKey = null;
   const selectedFillIds = [];
+  const selectedOutlineIds = [];
 
-  function clearSelectionFill() {
-    for (const id of selectedFillIds)
-      layerState.dataSource?.entities.removeById(id);
+  /** Stop drawing the fill; the selection's kept geometry stays. */
+  function removeSelectionFill() {
+    if (selectedFillIds.length) layerState.sets?.fills.remove(selectedFillIds);
     selectedFillIds.length = 0;
+    if (selectedOutlineIds.length)
+      layerState.sets?.selectedOutlines?.remove(selectedOutlineIds);
+    selectedOutlineIds.length = 0;
     selectedFillKey = null;
+  }
+
+  /**
+   * Keep the selected site's record while it has ground geometry
+   * (`layerState.selectedGeometry`), so a refresh that brings the site as a
+   * bare point, or not at all, still has its footprint and outline
+   * (`retainSelected` in selection.js). Dropped, with any footprint lookup
+   * under way, as soon as another site or none is selected.
+   */
+  function syncSelectedGeometry() {
+    const id = layerState.enabled ? layerState.selectedId : null;
+    if (layerState.footprintLookup && layerState.footprintLookup.id !== id) {
+      layerState.footprintLookup.abort.abort();
+      layerState.footprintLookup = null;
+    }
+    const record = id ? layerState.recordById.get(id) : null;
+    const kept =
+      layerState.selectedGeometry?.id === id
+        ? layerState.selectedGeometry
+        : null;
+    // A view's tiles never replace the footprint the site's own read gave.
+    if (
+      installationHasGeometry(record) &&
+      !(kept?.siteFootprint && !record.siteFootprint)
+    )
+      layerState.selectedGeometry = record;
+    else layerState.selectedGeometry = kept;
+  }
+
+  /**
+   * Take a kept record back out of the loaded records once its site is no
+   * longer the selected one, putting back the bare points it stood in for
+   * (`retainSelected`): deselected, the site is as the view loaded it.
+   * @returns {boolean} Whether the loaded records changed.
+   */
+  function releaseRetained() {
+    const retained = layerState.retained;
+    if (
+      !retained ||
+      (layerState.enabled && retained.record.id === layerState.selectedId)
+    )
+      return false;
+    layerState.retained = null;
+    if (!layerState.records.includes(retained.record)) return false;
+    layerState.records = [
+      ...layerState.records.filter((record) => record !== retained.record),
+      ...retained.replaced,
+    ];
+    layerState.recordById = new Map(
+      layerState.records.map((record) => [record.id, record]),
+    );
+    return true;
+  }
+
+  /** Stop drawing the fill and forget what the selection kept. */
+  function clearSelectionFill() {
+    removeSelectionFill();
+    const id = layerState.retained?.record.id;
+    if (releaseRetained() && layerState.sets) {
+      // No repaint follows a layer turned off: stop drawing the kept outline.
+      const dots = [];
+      const outlines = [];
+      removeRecordItems(id, dots, outlines);
+      if (dots.length) layerState.sets.dots.remove(dots);
+      if (outlines.length) layerState.sets.outlines.remove(outlines);
+    }
+    syncSelectedGeometry();
   }
 
   /** Ground geometry classifies the active surface; no height/extrusion plane. */
   function syncSelectionFill() {
     const record =
-      layerState.enabled && layerState.recordById.get(layerState.selectedId);
-    if (!record) {
-      clearSelectionFill();
+      layerState.enabled &&
+      layerState.sets &&
+      layerState.recordById.get(layerState.selectedId);
+    // The whole footprint is being read: the fill waits for it rather than
+    // draw the part a close view's tiles hold and then change.
+    const lookup = layerState.footprintLookup;
+    const waiting =
+      record &&
+      !record.wholeFootprint &&
+      lookup?.id === record.id &&
+      lookup.first &&
+      lookup.state === 'pending';
+    if (!record || waiting) {
+      removeSelectionFill();
       return;
     }
-    const classificationType =
-      layerState.viewer.scene.globe?.show === false
-        ? Cesium.ClassificationType.CESIUM_3D_TILE
-        : Cesium.ClassificationType.BOTH;
-    const key = `${record.id}|${renderKey(record)}|${classificationType}`;
+    // Tiles alone while the globe surface is hidden, as under photoreal.
+    const clampTo =
+      findGlobe(layerState.viewer)?.isGlobeVisible?.() === false
+        ? 'tiles'
+        : 'both';
+    const key = `${record.id}|${renderKey(record)}|${clampTo}`;
     if (key === selectedFillKey) return;
-    clearSelectionFill();
+    removeSelectionFill();
     selectedFillKey = key;
-    const footprints =
-      record.footprints || (record.footprint ? [[record.footprint]] : []);
-    const material = new Cesium.ColorMaterialProperty(
-      parts.model.colorFor(record).withAlpha(0.22),
-    );
-    for (let i = 0; i < footprints.length; i++) {
-      const rings = footprints[i];
-      const positions = (ring) =>
-        ring.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat));
-      const fill = layerState.dataSource.entities.add({
-        id: `${record.id}:selected-fill:${i}`,
-        polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(
-            positions(rings[0]),
-            rings
-              .slice(1)
-              .map((ring) => new Cesium.PolygonHierarchy(positions(ring))),
-          ),
-          material,
-          classificationType,
-        },
-      });
-      fill.installationId = record.id;
-      selectedFillIds.push(fill.id);
-    }
+    const fill = badgeAccent
+      ? hexColor(badgeAccent, 0.3)
+      : colorFor(record, 0.22);
+    const meta = { installationId: record.id };
+    const items = footprintsOf(record).map((rings, i) => ({
+      id: `${record.id}:selected-fill:${i}`,
+      geometry: {
+        kind: 'polygon',
+        rings: rings.map((ring) => ring.map(([lon, lat]) => ({ lon, lat }))),
+      },
+      fill,
+      height: 'clampGround',
+      clampTo,
+      meta,
+    }));
+    if (items.length) layerState.sets.fills.upsert(items);
+    for (const item of items) selectedFillIds.push(item.id);
+    // Crisp highlighted perimeter ring matching Data Centers' selection outline.
+    const outlineColor = badgeAccent
+      ? lightened(hexColor(badgeAccent, 1), SELECTED_OUTLINE_LIGHTEN)
+      : colorFor(record, 1);
+    const rawOutlines = outlinesOf(record);
+    const selectedLines = rawOutlines.length
+      ? rawOutlines
+      : footprintsOf(record)
+          .map((rings) => rings[0])
+          .filter((ring) => ring?.length >= 2);
+    const outlineItems = selectedLines.map((line, i) => ({
+      id: `${record.id}:selected-outline:${i}`,
+      positions: line.map(([lon, lat]) => fromDegrees(lon, lat)),
+      widthPx: 3,
+      mode: 'draped',
+      clampTo,
+      style: { kind: 'solid', color: outlineColor },
+      meta,
+    }));
+    if (outlineItems.length)
+      layerState.sets.selectedOutlines?.upsert(outlineItems);
+    for (const item of outlineItems) selectedOutlineIds.push(item.id);
     governorRequestRender('installation-selection-fill');
   }
 
   function clearRendered() {
     clearSelectionFill();
-    if (layerState.dataSource?.entities)
-      layerState.dataSource.entities.removeAll();
+    if (layerState.sets) {
+      layerState.sets.dots.clear();
+      layerState.sets.selected.clear();
+      layerState.sets.outlines.clear();
+      layerState.sets.selectedOutlines?.clear();
+    }
+    selectedDotKey = null;
     layerState.renderedKeys.clear();
     removeEntityContextsForLayer(LAYER_ID);
   }
 
   /**
    * Geometry identity of one rendered record. Records whose key is unchanged
-   * keep their Cesium entities across refreshes: ground-clamped outlines and
-   * classification fills rebuild asynchronously, so recreating them on every
-   * reload made unchanged sites blink.
+   * keep their drawn items across refreshes, only restyled or moved in
+   * place, so an unchanged site never blinks.
    * @param {object} record Installation record.
    * @returns {string} Stable key for the record's drawn geometry.
    */
   function renderKey(record) {
-    const footprints =
-      record.footprints || (record.footprint ? [[record.footprint]] : []);
-    const outlines =
-      record.outlineLines || (record.footprint ? [record.footprint] : []);
+    const footprints = footprintsOf(record);
+    const outlines = outlinesOf(record);
+    // Point count and an ordered FNV-1a hash of the coordinates (to 1e-7°):
+    // geometry read again for the same site (a footprint a closer view
+    // clipped, then read whole) is another key, as are two shapes with the
+    // same points in another order.
     let points = 0;
-    for (const rings of footprints)
-      for (const ring of rings) points += ring.length;
-    for (const line of outlines) points += line.length;
+    let hash = 0x811c9dc5;
+    const mix = (value) => {
+      const n = Math.round(value * 1e7);
+      for (let shift = 0; shift < 32; shift += 8) {
+        hash ^= (n >>> shift) & 0xff;
+        hash = Math.imul(hash, 0x01000193);
+      }
+    };
+    const add = (line) => {
+      points += line.length;
+      for (const [lon, lat] of line) {
+        mix(lon);
+        mix(lat);
+      }
+      // Where one line ends and the next begins is part of the shape.
+      mix(line.length);
+    };
+    for (const rings of footprints) for (const ring of rings) add(ring);
+    for (const line of outlines) add(line);
     return [
       record.latitude.toFixed(6),
       record.longitude.toFixed(6),
       record.class,
       record.kind,
       record.name,
+      // Its dot appears once its marker point is known.
+      record.markerPending ? 'pending' : '',
       footprints.length,
       outlines.length,
       points,
+      (hash >>> 0).toString(16),
     ].join('|');
   }
 
-  function removeRecordEntities(id) {
-    const entities = layerState.dataSource.entities;
-    for (const entityId of layerState.renderedKeys.get(id)?.entityIds || [])
-      entities.removeById(entityId);
+  /**
+   * A site's dot. The selected site's is hidden here and drawn larger, in
+   * white, by the selected set (`selectedDotItem`): a clamped dot is
+   * restyled only by drawing it again, so its own set never changes look.
+   */
+  function dotItem(record, rendered) {
+    return {
+      id: record.id,
+      pos: {
+        lon: record.longitude,
+        lat: record.latitude,
+        height: rendered.heightM,
+      },
+      height: 'clampGround',
+      // No dot at a point the names pack may yet replace (`markerPending`).
+      show: !record.namedArea && !record.markerPending && !rendered.selected,
+      pixelSize: useBadgeMarkers ? 5.5 : 9,
+      color: badgeAccent ? hexColor(badgeAccent, 1) : colorFor(record),
+      ...(useBadgeMarkers
+        ? { outlineWidth: 0 }
+        : { outlineColor: DOT_OUTLINE, outlineWidth: 1 }),
+      disableDepthTest: Number.POSITIVE_INFINITY,
+      meta: rendered.carrier,
+    };
+  }
+
+  /** The selected site's dot, as its own set draws it. */
+  function selectedDotItem(record, rendered) {
+    return {
+      ...dotItem(record, rendered),
+      show: true,
+      pixelSize: 13,
+      color: SELECTED_DOT,
+    };
+  }
+
+  /** What the selected set draws now (site, place, height), or null. */
+  let selectedDotKey = null;
+
+  /** Draw the selected site's dot, when it has one shown. */
+  function syncSelectedDot() {
+    const sets = layerState.sets;
+    if (!sets) return;
+    const rendered = layerState.selectedId
+      ? layerState.renderedKeys.get(layerState.selectedId)
+      : null;
+    const record = rendered
+      ? layerState.recordById.get(layerState.selectedId)
+      : null;
+    const key =
+      record && rendered.selected && !record.namedArea && !record.markerPending
+        ? [record.id, record.longitude, record.latitude, rendered.heightM].join(
+            '|',
+          )
+        : null;
+    if (key === selectedDotKey) return;
+    selectedDotKey = key;
+    if (key) sets.selected.set([selectedDotItem(record, rendered)]);
+    else sets.selected.clear();
+  }
+
+  /** Stop drawing a record's dot and outlines. */
+  function removeRecordItems(id, dotIds, outlineIds) {
+    const rendered = layerState.renderedKeys.get(id);
+    if (!rendered) return;
+    dotIds.push(id);
+    outlineIds.push(...rendered.outlineIds);
     layerState.renderedKeys.delete(id);
   }
 
   /**
-   * The records that get entities this paint: the nearest `MAX_RENDERED`, plus
-   * the selected one when it falls outside that window.
-   *
-   * Context navigation walks the FULL nearby cohort, which is not bounded by the
-   * render cap, so selecting item 701+ used to produce no entity at all — the
-   * camera flew, `getById` returned null, and the selection was silently dropped
-   * on the floor, leaving the Context subject stale so NEXT offered the same
-   * installation forever. One extra entity keeps every cohort item selectable
-   * and the cohort count honest.
+   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus the
+   * selected one beyond the cap: Context navigation walks the whole cohort, and
+   * every item must stay selectable.
    * @returns {Array<object>} Records to render this paint.
    */
 
@@ -180,119 +479,101 @@ export function createRendering({
         migratedSelection = true;
       }
     }
+    releaseRetained();
     // Post-moveEnd debounced fetches commit after the camera settles; the
-    // rebuilt entities need one frame in idle mode. (perf wave 2 fix)
+    // rebuilt markers need one frame in idle mode.
     governorRequestRender('installations-render');
-    if (
-      layerState.records.some((r) =>
-        r.sources?.some((s) => s.name === 'OpenStreetMap'),
-      )
-    )
-      services.credits?.showOsmCredit?.(layerState.viewer, LAYER_ID, {
-        openMapTiles: layerState.records.some((r) =>
-          r.sources?.some(
-            (s) => s.name === 'OpenStreetMap' && s.id?.startsWith('tile:'),
-          ),
-        ),
-      });
-    else services.credits?.hideOsmCredit?.(layerState.viewer, LAYER_ID);
     const records = renderableRecords();
     const keys = new Map(
       records.map((record) => [record.id, renderKey(record)]),
     );
-    const entities = layerState.dataSource.entities;
-    entities.suspendEvents();
+    const removedDots = [];
+    const removedOutlines = [];
     for (const [id, rendered] of [...layerState.renderedKeys])
-      if (keys.get(id) !== rendered.key) removeRecordEntities(id);
+      if (keys.get(id) !== rendered.key)
+        removeRecordItems(id, removedDots, removedOutlines);
+    const dots = [];
+    const outlines = [];
     for (const record of records) {
-      const color = parts.model.colorFor(record);
       const surfaceHeightM = installationSurfaceHeightM(record);
-      const displayPosition = Cesium.Cartesian3.fromDegrees(
+      const selectedRecord = record.id === layerState.selectedId;
+      const retained = layerState.renderedKeys.get(record.id);
+      if (retained) {
+        // Same geometry: update the marker in place (selection, floor height).
+        let changed = false;
+        if (retained.heightM !== surfaceHeightM) {
+          retained.heightM = surfaceHeightM;
+          const displayPosition = fromDegrees(
+            record.longitude,
+            record.latitude,
+            surfaceHeightM,
+          );
+          entityRecord(retained.carrier).displayPosition = () =>
+            displayPosition;
+          changed = true;
+        }
+        if (retained.selected !== selectedRecord) {
+          retained.selected = selectedRecord;
+          changed = true;
+        }
+        if (changed) dots.push(dotItem(record, retained));
+        continue;
+      }
+      const displayPosition = fromDegrees(
         record.longitude,
         record.latitude,
         surfaceHeightM,
       );
-      const selectedRecord = record.id === layerState.selectedId;
-      const retained = layerState.renderedKeys.has(record.id)
-        ? entities.getById(record.id)
-        : null;
-      if (retained) {
-        // Same geometry: update the marker in place (selection, floor height).
-        if (retained.gevInstallationHeightM !== surfaceHeightM) {
-          retained.gevInstallationHeightM = surfaceHeightM;
-          retained.position = displayPosition;
-          retained.gevDisplayPosition = () => displayPosition;
-        }
-        if (retained.gevInstallationSelected !== selectedRecord) {
-          retained.gevInstallationSelected = selectedRecord;
-          retained.point.pixelSize = selectedRecord ? 13 : 9;
-          retained.point.color = selectedRecord ? Cesium.Color.WHITE : color;
-        }
-        continue;
-      }
-      const entityIds = [record.id];
-      layerState.renderedKeys.set(record.id, {
+      // What the dot's pick carries and the shared selection, the tracked
+      // card and a follow read this site through.
+      const carrier = { id: record.id, installationId: record.id };
+      const rendered = {
         key: keys.get(record.id),
-        entityIds,
-      });
-      const entity = layerState.dataSource.entities.add({
-        id: record.id,
-        position: displayPosition,
-        point: {
-          show: !record.namedArea,
-          pixelSize: record.id === layerState.selectedId ? 13 : 9,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          color:
-            record.id === layerState.selectedId ? Cesium.Color.WHITE : color,
-          outlineColor: Cesium.Color.BLACK.withAlpha(0.8),
-          outlineWidth: 1,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-      });
-      const outlines =
-        record.outlineLines || (record.footprint ? [record.footprint] : []);
-      for (let i = 0; i < outlines.length; i++) {
-        const outline = layerState.dataSource.entities.add({
-          id: `${record.id}:outline:${i}`,
-          polyline: {
-            positions: outlines[i].map(([lon, lat]) =>
-              Cesium.Cartesian3.fromDegrees(lon, lat),
-            ),
-            width: 2,
-            material: color.withAlpha(0.85),
-            clampToGround: true,
-            classificationType: Cesium.ClassificationType.BOTH,
-          },
-        });
-        outline.installationId = record.id;
-        entityIds.push(outline.id);
-      }
-      entity.gevInstallationHeightM = surfaceHeightM;
-      entity.gevInstallationSelected = selectedRecord;
-      entity.gevTrackedId = `installations:${record.id}`;
-      entity.gevDisplayPosition = () => displayPosition;
-      entity.gevLabelModel = {
-        title: installationTitle(record.name) || t('MAPPED INSTALLATION'),
-        details: [
-          installationClassLabel(record.class),
-          ...(record.memberNames || []).slice(0, 3),
-        ],
-        accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
+        outlineIds: [],
+        carrier,
+        heightM: surfaceHeightM,
+        selected: selectedRecord,
       };
-      registerEntityContext(entity, {
+      layerState.renderedKeys.set(record.id, rendered);
+      dots.push(dotItem(record, rendered));
+      const outlineColor = badgeAccent
+        ? hexColor(badgeAccent, 0.85)
+        : colorFor(record, 0.85);
+      const outlineMeta = { installationId: record.id };
+      const lines = outlinesOf(record);
+      for (let i = 0; i < lines.length; i++) {
+        const id = `${record.id}:outline:${i}`;
+        outlines.push({
+          id,
+          positions: lines[i].map(([lon, lat]) => fromDegrees(lon, lat)),
+          widthPx: 2,
+          mode: 'draped',
+          clampTo: 'both',
+          style: { kind: 'solid', color: outlineColor },
+          meta: outlineMeta,
+        });
+        rendered.outlineIds.push(id);
+      }
+      entityRecord(carrier).trackedId = `installations:${record.id}`;
+      entityRecord(carrier).displayPosition = () => displayPosition;
+      entityRecord(carrier).labelModel = labelModelFor(record);
+      registerEntityContext(carrier, {
         id: record.id,
         layerId: LAYER_ID,
         layerName:
           record.kind === 'place_candidate'
             ? 'Military Site Search Candidates'
             : 'Mapped Military Installations',
-        source: parts.model.installationSourceLabel(record),
+        source: installationSourceLabel(record),
         label: record.name,
         latitude: record.latitude,
         longitude: record.longitude,
         properties: {
           class: record.class,
           memberNames: record.memberNames || [],
+          // For the Contacts heading, in the UI language.
+          localNames: record.localNames || null,
+          originalName: record.originalName || null,
           primaryType: record.primaryType || null,
           placeTypes: Array.isArray(record.placeTypes) ? record.placeTypes : [],
           validation: record.validation,
@@ -300,16 +581,22 @@ export function createRendering({
         },
       });
     }
-    entities.resumeEvents();
-    const selectedEntity = layerState.selectedId
-      ? layerState.dataSource.entities.getById(layerState.selectedId)
+    const sets = layerState.sets;
+    if (removedDots.length) sets.dots.remove(removedDots);
+    if (removedOutlines.length) sets.outlines.remove(removedOutlines);
+    if (dots.length) sets.dots.upsert(dots);
+    if (outlines.length) sets.outlines.upsert(outlines);
+    syncSelectedDot();
+    const selected = layerState.selectedId
+      ? layerState.renderedKeys.get(layerState.selectedId)
       : null;
-    if (selectedEntity && (claimSelection || migratedSelection))
-      selectEntityContext(selectedEntity);
-    else if (!selectedEntity) layerState.selectedId = null;
+    if (selected && (claimSelection || migratedSelection))
+      selectEntityContext(selected.carrier);
+    else if (!selected) layerState.selectedId = null;
     // Re-register rebuilt geometry and migrate aliases before pruning old context.
     removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(keys.keys()) });
     parts.namedMarkers?.sync(layerState.records);
+    syncSelectedGeometry();
     syncSelectionFill();
   }
 
@@ -319,8 +606,7 @@ export function createRendering({
    * `resolveGroundFloorCellsBounded` gives up after FLOOR_RESOLVE_DEADLINE_MS so
    * a cold DEM can never hold the dots hostage — but the resolve keeps running
    * and lands seconds later, and without this the records it covers stay pinned
-   * at ellipsoid height 0, sitting visibly under the 3D tiles (owner playtest
-   * 2026-08-18: "orange dots at the bottom").
+   * at ellipsoid height 0, under the 3D tiles.
    *
    * This is the render -> warm -> re-render chain FIRMS already uses, with one
    * difference the installations path forces: the trigger is whether a cell that
@@ -343,7 +629,7 @@ export function createRendering({
       .map((record) => ({ lat: record.latitude, lon: record.longitude }));
     if (!cold.length) return;
     warmFireAnchorFloors(cold).then(() => {
-      if (!layerState.enabled || !layerState.dataSource) return;
+      if (!layerState.enabled || !layerState.sets) return;
       if (
         !cold.some((point) => cachedGroundFloor(point.lat, point.lon) != null)
       )
@@ -352,6 +638,10 @@ export function createRendering({
     });
   }
   return {
+    attach,
+    detach,
+    setShown,
+    ownsSet,
     installationSurfaceHeightM,
     clearSelectionFill,
     syncSelectionFill,

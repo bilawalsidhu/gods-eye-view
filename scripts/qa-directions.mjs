@@ -101,22 +101,24 @@ const screenAt = (lat, lon) =>
     lon,
   );
 
+// The row paints on the frame after the layer changes: read it after one.
 const layerState = () =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
     const gev = window.__godsEyeView;
     const manager = gev.dataManager;
     const module = manager.layers.get('directions').module;
-    const row = document.querySelector(
-      '#data-toggles [data-layer-id="directions"]',
-    );
+    const card = document.querySelector('[data-directions-card]');
     const controls = module.getRowControls();
     const viewer = gev.viewer;
     const entities = [...viewer.entities.values];
     const routeEntities = entities.filter(
       (entity) => String(entity.id) === 'directions:route',
     );
-    const listNodes = row
-      ? [...row.querySelectorAll('.data-row-list-item')]
+    const listNodes = card
+      ? [...card.querySelectorAll('.directions-card__step')]
       : [];
     return {
       stats: module.getStats(),
@@ -132,9 +134,11 @@ const layerState = () =>
       domAllButtons: listNodes.every((node) => node.tagName === 'BUTTON'),
       domInOl:
         listNodes.length > 0 &&
-        listNodes[0].closest('ol')?.classList.contains('data-row-list'),
-      domCurrent: listNodes.findIndex((node) =>
-        node.classList.contains('current'),
+        listNodes[0]
+          .closest('ol')
+          ?.classList.contains('directions-card__steps'),
+      domCurrent: listNodes.findIndex(
+        (node) => node.getAttribute('aria-current') === 'step',
       ),
       routeEntities: routeEntities.length,
       routePositions:
@@ -149,16 +153,29 @@ const layerState = () =>
     };
   });
 
+// TOOLS ▸ Directions is a switch; its controls are the card at the top of
+// Context ▸ Inspect. The old row chip ids name the card's buttons.
+const CARD_BUTTONS = {
+  'set-a': '[data-directions-end="a"] button',
+  'set-b': '[data-directions-end="b"] button',
+  swap: '[data-directions-swap]',
+  fly: '[data-directions-fly]',
+  clear: '[data-directions-clear]',
+};
 const clickChip = async (chipId) => {
-  const clicked = await page.evaluate((id) => {
-    const row = document.querySelector(
-      '#data-toggles [data-layer-id="directions"]',
-    );
-    const button = row?.querySelector(`button[data-chip-id="${id}"]`);
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  }, chipId);
+  const clicked = await page.evaluate(
+    ([id, selectors]) => {
+      const card = document.querySelector('[data-directions-card]');
+      const selector = id.startsWith('mode-')
+        ? `[data-directions-mode="${id.slice(5)}"]`
+        : selectors[id];
+      const button = selector ? card?.querySelector(selector) : null;
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    },
+    [chipId, CARD_BUTTONS],
+  );
   await sleep(150);
   return clicked;
 };
@@ -232,36 +249,44 @@ try {
   });
   await sleep(3000);
 
-  // ── 1. Open the DATA LAYERS panel, then toggle the row on. ──────────────
+  // ── 1. Open the UTILITIES panel, then toggle the row on. ────────────────
   const opened = await page.evaluate(() => {
-    const panel = document.getElementById('data-panel');
+    const panel = document.getElementById('utilities-panel');
     if (!panel) return false;
     if (panel.classList.contains('collapsed')) {
       panel
-        .querySelector('.panel-collapse-btn[data-collapse-target="data-panel"]')
+        .querySelector(
+          '.panel-collapse-btn[data-collapse-target="utilities-panel"]',
+        )
         ?.click();
     }
     return !document
-      .getElementById('data-panel')
+      .getElementById('utilities-panel')
       .classList.contains('collapsed');
   });
   await sleep(700);
-  check('the DATA LAYERS panel opens from its own header control', opened);
+  check('the UTILITIES panel opens from its own header control', opened);
   const toggled = await page.evaluate(() => {
-    const row = document.querySelector(
-      '#data-toggles [data-layer-id="directions"]',
-    );
-    const button = row?.querySelector('.data-toggle-btn');
+    const button = document.getElementById('directions-toggle');
     if (!button) return false;
     button.scrollIntoView({ block: 'center' });
     button.click();
     return true;
   });
   await sleep(1200);
+  check('TOOLS ▸ Directions switches on', toggled);
   check(
-    'the Directions row is in the Data Layers panel and toggles on',
-    toggled,
+    'its card opens in Inspect, waiting for a globe click for the start',
+    (
+      await page.evaluate(
+        () =>
+          document.querySelector('[data-directions-end="a"] button')
+            ?.textContent,
+      )
+    )?.trim() === 'CLICK THE GLOBE',
   );
+  // Cancel that, so the steps below arm it themselves.
+  await clickChip('set-a');
   let state = await layerState();
   check(
     'the row guides the operator before anything is placed',
@@ -281,12 +306,12 @@ try {
     const html = document.body.innerHTML;
     const open = /Data provided by/i.test(text);
     const entry = [...document.querySelectorAll('li')].find((node) =>
-      /OSRM on the FOSSGIS servers/i.test(node.textContent),
+      /Valhalla on the FOSSGIS server/i.test(node.textContent),
     );
     entry?.scrollIntoView({ block: 'center' });
     return {
       open,
-      routing: /OSRM on the FOSSGIS servers/i.test(text),
+      routing: /Valhalla on the FOSSGIS server/i.test(text),
       osm: /OpenStreetMap contributors/i.test(text),
       fixTheMap: /openstreetmap\.org\/fixthemap/.test(html),
     };
@@ -396,10 +421,9 @@ try {
     driveSummary,
   );
   const focused = await page.evaluate(() => {
-    const row = document.querySelector(
-      '#data-toggles [data-layer-id="directions"]',
+    const items = document.querySelectorAll(
+      '[data-directions-card] .directions-card__step',
     );
-    const items = row.querySelectorAll('.data-row-list-item');
     items[2]?.focus();
     const active = document.activeElement === items[2];
     items[2]?.click();
@@ -643,44 +667,34 @@ try {
     `owner=${afterClear.pointerOwner}`,
   );
 
-  // ── 8. A tool holding the pointer blocks placement, and says so. ─────────
+  // ── 8. Arming takes the pointer from a tool holding it, which is told. ──
   await page.evaluate(() => {
+    window.__gevQaDrawLost = 0;
     // A claim answers with a lease; the release takes that lease back.
-    window.__gevQaDrawLease = window.__gevQa.claimPointer('draw');
+    window.__gevQaDrawLease = window.__gevQa.claimPointer('draw', {
+      onLost: () => (window.__gevQaDrawLost += 1),
+    });
   });
   await clickChip('set-a');
-  const blocked = await layerState();
+  const taken = await layerState();
+  const lost = await page.evaluate(() => window.__gevQaDrawLost);
   check(
-    "another tool's pointer claim is never stolen",
-    blocked.pointerOwner === 'draw',
-    `owner=${blocked.pointerOwner}`,
+    'the newest claim takes over: Directions holds the pointer',
+    taken.pointerOwner === 'directions',
+    `owner=${taken.pointerOwner}`,
   );
+  check('the tool it replaced is told once', lost === 1, `told=${lost}`);
   check(
-    'nothing is armed, and the row says why the click would do nothing',
-    blocked.chips.find((chip) => chip.id === 'set-a')?.active === false &&
-      /Another map tool/.test(blocked.stats.error || ''),
-    blocked.stats.error,
+    'SET A is armed, and the row has nothing to complain of',
+    taken.chips.find((chip) => chip.id === 'set-a')?.active === true &&
+      !taken.stats.error,
+    taken.stats.error,
   );
-  // The row is not where the operator is looking after pressing a chip, so the
-  // refusal also has to reach the app's toast (owner field test).
-  const toast = await page.evaluate(() => {
-    const node = document.getElementById('toast');
-    return {
-      text: node?.textContent || '',
-      visible: !!node?.classList.contains('visible'),
-    };
-  });
-  check(
-    'the refusal reaches the app toast, naming the tool and how to leave it',
-    /Draw is active/.test(toast.text) && /then set A/.test(toast.text),
-    JSON.stringify(toast.text),
-  );
-  check('and that toast is actually on screen', toast.visible);
-  await shot(`05-${LABEL}-pointer-blocked-toast.jpg`);
-  const released = await page.evaluate(() =>
+  const staleReleased = await page.evaluate(() =>
     window.__gevQa.releasePointer(window.__gevQaDrawLease),
   );
-  check('and it gets the pointer back when it lets go', released);
+  check("the replaced tool's late release frees nothing", !staleReleased);
+  await clickChip('set-a');
 
   // ── 9. Denver: maneuver dots sit on the ground, not at sea level. ────────
   if (!SKIP.has('denver')) {
@@ -775,15 +789,10 @@ try {
         shownDots = primitive.show ? primitive.length : 0;
       }
     }
-    const row = document.querySelector(
-      '#data-toggles [data-layer-id="directions"]',
-    );
     return {
       entities: left.length,
       shownDots,
-      controlsHidden:
-        row?.querySelector('.data-toggle-controls')?.hidden === true,
-      listHidden: row?.querySelector('.data-row-list')?.hidden === true,
+      cardGone: !document.querySelector('[data-directions-card]'),
       pointerOwner: window.__gevQa.pointerOwner(),
       motion: window.__gevQa.getActiveCameraMotion(),
       totalEntities: viewer.entities.values.length,
@@ -796,9 +805,8 @@ try {
   );
   check('disabling hides the maneuver dots', off.shownDots === 0);
   check(
-    'disabling hides the chips and the turn list',
-    off.controlsHidden && off.listHidden,
-    `controls=${off.controlsHidden} list=${off.listHidden}`,
+    'disabling takes the card, with its turn list, out of Inspect',
+    off.cardGone,
   );
   check(
     'disabling leaves the pointer free',

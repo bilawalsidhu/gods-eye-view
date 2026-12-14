@@ -1,0 +1,1260 @@
+import { greatCircleKm } from '../geoDistance.js';
+import {
+  NORWAY_TRAIN_LINES,
+  railDrawsNorwayJourney,
+} from './norwayTrainLines.js';
+
+/**
+ * @module railFeeds
+ * @description Registry of the live train feeds the Rail layer shows (GPS
+ * positions, or Irish Rail's station reports, with trip updates where the
+ * operator publishes them), with the licence or other basis each is used on,
+ * and the rules that sort each feed's vehicles into service categories.
+ *
+ * Every entry is a URL the SERVER fetches: the browser only ever asks
+ * `/api/rail/trains/<id>` for a registered id (SECURITY.md: proxies never fetch
+ * client-supplied URLs). Adding a feed means adding a row here, a
+ * DATA_SOURCES.md row with its licence, and a credit in dataCredits.js.
+ *
+ * `defaultEnabled` is true when the operator's published terms were read and
+ * cover this use, or, where the operator publishes no licence or terms at
+ * all, on the basis the entry records: a project owner decision to use the
+ * data without a published licence, which is never presented as a licence
+ * (DATA_SOURCES.md, "Rail"). A feed also needs real coordinates: no train is
+ * placed or moved from a timetable. `terms` records the passage the decision
+ * rests on; an empty `quote` means there is no published text to quote, and
+ * its `note` says why. A registered feed that is switched off is never polled
+ * and never offered to the browser.
+ *
+ * Every feed is keyless: its realtime feed and its static timetable are
+ * published for anyone to fetch. Values are shown as the source gives them:
+ * positions where the operator reports them, and, once a host has built a
+ * feed's optional pack (scripts/build-rail-paths.mjs), route lines from the
+ * operator's own shapes.
+ *
+ * Many operators publish trains in the same feed as their buses. A feed's
+ * `classify` decides, per vehicle, whether it is a train at all and which
+ * category it belongs to; anything it returns null for is dropped before the
+ * snapshot leaves the server, so the browser never sees a bus.
+ *
+ * Pure data + pure helpers: imported by the browser layer, the Vite proxy, and
+ * node:test. No Cesium, no Node built-ins.
+ */
+
+/**
+ * Service categories, narrowest first. `local` is suburban and commuter rail
+ * and short branch lines; `regional` stays inside one state or province;
+ * `national` crosses one; `international` crosses a national border.
+ * City-core rail (metro, light rail, tram) is not shown here: the Transit
+ * layer draws it, from its own feeds (src/data/transitFeeds.js).
+ */
+export const RAIL_CATEGORIES = Object.freeze([
+  'local',
+  'regional',
+  'national',
+  'international',
+]);
+
+/**
+ * What runs on the track: `rail`, main-line trains, the only mode this layer
+ * shows (metro and tram are Transit's).
+ */
+export const RAIL_MODES = Object.freeze(['rail']);
+
+/**
+ * Where a feed's positions come from, which the layer states to the user:
+ * `gps` (the train reports where it is), `event` (the train was last seen
+ * at a station or timing point by the signalling system, not tracked between
+ * them) or `schedule` (a server placed the train from its timetable; the
+ * built-in proxy serves none).
+ */
+export const RAIL_POSITION_SOURCES = Object.freeze([
+  'gps',
+  'event',
+  'schedule',
+]);
+
+/** One classified train: the category the layer filters on and the icon mode. */
+function train(category, mode) {
+  return Object.freeze({ category, mode });
+}
+const LOCAL_RAIL = train('local', 'rail');
+const REGIONAL_RAIL = train('regional', 'rail');
+const NATIONAL_RAIL = train('national', 'rail');
+const INTERNATIONAL_RAIL = train('international', 'rail');
+
+/** Every vehicle in a rail-only feed is the same kind of train. */
+function always(kind) {
+  return () => kind;
+}
+
+/**
+ * Irish Rail province of each terminus an InterCity train can start or end
+ * at. Northern Ireland stations are `NI`: a train with one end there and the
+ * other in the Republic (the Enterprise) is international.
+ */
+const IRISH_RAIL_PROVINCE = new Map(
+  [
+    [
+      'Leinster',
+      [
+        'Dublin Heuston',
+        'Dublin Connolly',
+        'Dublin Pearse',
+        'Grand Canal Dock',
+        'Drogheda',
+        'Dundalk',
+        'Maynooth',
+        'Kildare',
+        'Newbridge',
+        'Hazelhatch',
+        'Portlaoise',
+        'Portarlington',
+        'Ballybrophy',
+        'Athy',
+        'Carlow',
+        'Kilkenny',
+        'Wexford',
+        'Rosslare Europort',
+        'Rosslare Strand',
+        'Gorey',
+        'Arklow',
+        'Wicklow',
+        'Greystones',
+        'Bray',
+        'Athlone',
+        'Mullingar',
+        'Longford',
+        'Tullamore',
+      ],
+    ],
+    [
+      'Munster',
+      [
+        'Cork',
+        'Cobh',
+        'Midleton',
+        'Mallow',
+        'Tralee',
+        'Killarney',
+        'Limerick',
+        'Limerick Junction',
+        'Ennis',
+        'Waterford',
+        'Thurles',
+        'Nenagh',
+        'Roscrea',
+        'Clonmel',
+        'Charleville',
+      ],
+    ],
+    [
+      'Connacht',
+      [
+        'Galway',
+        'Athenry',
+        'Westport',
+        'Ballina',
+        'Manulla Junction',
+        'Sligo',
+        'Carrick on Shannon',
+        'Roscommon',
+        'Claremorris',
+      ],
+    ],
+    [
+      'NI',
+      [
+        'Belfast',
+        'Belfast Grand Central',
+        'Belfast Lanyon Place',
+        'Lisburn',
+        'Portadown',
+        'Newry',
+      ],
+    ],
+  ].flatMap(([province, stations]) =>
+    stations.map((station) => [station.toLowerCase(), province]),
+  ),
+);
+
+/**
+ * Irish Rail trains, from the train code and the route the adapter builds
+ * from the public message (`<origin> - <destination>`). Code prefixes, as
+ * published by the Irish Rail realtime API: `E` DART and `D`/`P` Commuter
+ * (both local), `A`/`B` InterCity. An InterCity train is national when its
+ * two ends are in different provinces, regional when both are in the same
+ * province (Mallow–Tralee, Limerick–Limerick Junction), and international
+ * when one end is in Northern Ireland (the Enterprise, Dublin–Belfast). An
+ * InterCity train whose ends are not both known stays national, the
+ * operator's own grouping. Any other prefix is an Irish Rail passenger train
+ * of an unknown kind and is shown as local.
+ */
+function irishRailTrain(routeId, context) {
+  // A train matched to its pack run: the pack route id carries the code
+  // letter and the scope (irishRailTripRename).
+  const scoped = scopedRoute(routeId);
+  if (scoped) return irishRailPackTrain(scoped);
+  const code = String(context?.tripId ?? '');
+  if (!/^[A-Z]\d{1,4}$/.test(code)) return null;
+  const prefix = code[0];
+  if (prefix !== 'A' && prefix !== 'B') return LOCAL_RAIL;
+  const [from, to] = String(routeId ?? '')
+    .split(' - ')
+    .map((name) => IRISH_RAIL_PROVINCE.get(name.trim().toLowerCase()));
+  if ((from === 'NI') !== (to === 'NI')) return INTERNATIONAL_RAIL;
+  if (from && to && from === to) return REGIONAL_RAIL;
+  return NATIONAL_RAIL;
+}
+
+/** Route ids mapped to a kind; any other route (a bus) is dropped. */
+function byRoute(table) {
+  const routes = new Map(Object.entries(table));
+  return (routeId) => routes.get(String(routeId ?? '')) ?? null;
+}
+
+/**
+ * MBTA route ids are mode-typed: commuter rail is `CR-*`. The rapid transit
+ * (Red/Orange/Blue), the Green Line and the Mattapan trolley are city-core
+ * rail, which the Transit layer draws from the same feed; they are dropped
+ * here with the buses, ferries and shuttles.
+ */
+function mbtaTrain(routeId) {
+  return /^CR-/.test(String(routeId ?? '')) ? LOCAL_RAIL : null;
+}
+
+/**
+ * RTD Denver: commuter rail is the A Line plus the 113 and 117 corridors
+ * (`113B`, `113G`, `117N`). The light rail (the 101, 103 and 107 corridors with
+ * a line letter, `101E`) is the Transit layer's, from the same feed; it is
+ * dropped here with the buses.
+ */
+function rtdTrain(routeId) {
+  const id = String(routeId ?? '');
+  return id === 'A' || /^11[37][A-Z]$/.test(id) ? LOCAL_RAIL : null;
+}
+
+/**
+ * TransLink SEQ route ids end in the GTFS route_type family: `-5` is
+ * Queensland Rail Citytrain (`BRCA-5`). The rail-only URL is used, so the
+ * suffix is a guard rather than the only filter.
+ */
+function translinkRailTrain(routeId) {
+  return /-5$/.test(String(routeId ?? '')) ? LOCAL_RAIL : null;
+}
+
+/**
+ * Finland (Digitraffic GTFS-RT, the same ids as its passenger GTFS): route
+ * ids are `<origin>_<destination>_<train or line>_<type>_<n>`, station codes
+ * as the operator writes them (2026-11-06). Types: `HL` commuter (local);
+ * `H`/`HDM` the operator's regional trains (regional); `IC`, `S`
+ * (Pendolino), `P` and `PYO` (night train) long-distance (national). Any
+ * train with an end at `HPA` (Haaparanta, in Sweden) is international.
+ * Unknown types are dropped.
+ */
+const FINLAND_ABROAD = new Set(['HPA']);
+function finlandTrain(routeId) {
+  const match = /^([^_]+)_([^_]+)_[^_]+_([A-Z]+)_\d+$/.exec(
+    String(routeId ?? ''),
+  );
+  if (!match) return null;
+  const [, from, to, type] = match;
+  let kind = null;
+  if (type === 'HL') kind = LOCAL_RAIL;
+  else if (type === 'H' || type === 'HDM') kind = REGIONAL_RAIL;
+  else if (['IC', 'S', 'P', 'PYO'].includes(type)) kind = NATIONAL_RAIL;
+  if (!kind) return null;
+  return FINLAND_ABROAD.has(from) || FINLAND_ABROAD.has(to)
+    ? INTERNATIONAL_RAIL
+    : kind;
+}
+
+/**
+ * Pack route ids that carry what the classifier reads. The path build
+ * (scripts/build-rail-paths.mjs, `staticRouteRename` / `staticTripRename`)
+ * writes `<product>~<scope>~<operator route id>`, scope being where the
+ * run's two ends lie: `S` in one state, `X` in two states of one country,
+ * `B` across a national border. The proxy reads the same ids back from the
+ * schedule pack for realtime trips that carry no route (`routesFrom`).
+ */
+function scopedRoute(routeId) {
+  const match = /^([^~]+)~([SXB])~/.exec(String(routeId ?? ''));
+  return match ? { product: match[1], scope: match[2] } : null;
+}
+
+/**
+ * Renfe Alta Velocidad / Larga y Media Distancia. Product is the static
+ * GTFS `route_short_name`; the scope is computed from the two stations the
+ * route id names (`<origin 5 digits><destination 5 digits>...`), Spain's
+ * states being its 17 autonomous communities (and Ceuta and Melilla):
+ *  - international: `AVE INT`, `TRENCELTA` (Vigo–Porto), or any end abroad.
+ *  - national: `AVE`, `AVLO`, `ALVIA`, `EUROMED` (it crosses communities),
+ *    `Intercity`.
+ *  - Media Distancia and the other regional products (`MD`, `REGIONAL`,
+ *    `REG.EXP.`, `PROXIMDAD`, `AVANT`, `AVANT EXP`): regional when both ends
+ *    are in one community, national when they are not.
+ */
+const RENFE_NATIONAL = new Set([
+  'AVE',
+  'AVLO',
+  'ALVIA',
+  'EUROMED',
+  'Intercity',
+]);
+const RENFE_COMMUNITY_RULE = new Set([
+  'MD',
+  'REGIONAL',
+  'REG.EXP.',
+  'PROXIMDAD',
+  'AVANT',
+  'AVANT EXP',
+]);
+const RENFE_INTERNATIONAL = new Set(['AVE INT', 'TRENCELTA']);
+function renfeLongDistanceTrain(routeId) {
+  const route = scopedRoute(routeId);
+  if (!route) return null;
+  if (RENFE_INTERNATIONAL.has(route.product) || route.scope === 'B')
+    return INTERNATIONAL_RAIL;
+  if (RENFE_NATIONAL.has(route.product)) return NATIONAL_RAIL;
+  if (RENFE_COMMUNITY_RULE.has(route.product))
+    return route.scope === 'S' ? REGIONAL_RAIL : NATIONAL_RAIL;
+  return null;
+}
+
+/**
+ * Renfe route-id rewrite for the packs: product from `route_short_name`,
+ * scope from the community (`stateAt`) of the two stations the id names.
+ * A station the GTFS does not place leaves the route unscoped (`X`).
+ */
+function renfeRouteRename(route, { stop, stateAt }) {
+  const product = String(route.route_short_name ?? '').trim();
+  const id = String(route.route_id ?? '');
+  if (!product || !/^\d{10}/.test(id)) return null;
+  const ends = [id.slice(0, 5), id.slice(5, 10)].map((code) => {
+    const at = stop(code);
+    return at ? stateAt(at.lat, at.lon) : null;
+  });
+  let scope = 'X';
+  if (ends.every(Boolean)) {
+    if (ends.some((end) => end.country !== 'ES')) scope = 'B';
+    else if (ends[0].state === ends[1].state) scope = 'S';
+  }
+  return `${product}~${scope}~${id}`;
+}
+
+// Norway's train lines by kind: src/data/norwayTrainLines.js.
+const NORWAY_TOURIST_REGIONAL = Object.freeze({
+  ...REGIONAL_RAIL,
+  tourist: true,
+});
+const NORWAY_LINES = new Map(
+  [
+    [LOCAL_RAIL, NORWAY_TRAIN_LINES.local],
+    [INTERNATIONAL_RAIL, NORWAY_TRAIN_LINES.international],
+    [NATIONAL_RAIL, NORWAY_TRAIN_LINES.national],
+    [REGIONAL_RAIL, NORWAY_TRAIN_LINES.regional],
+    [NORWAY_TOURIST_REGIONAL, NORWAY_TRAIN_LINES.touristRegional],
+  ].flatMap(([kind, ids]) => ids.map((id) => [id, kind])),
+);
+
+function norwayTrain(routeId, context) {
+  if (!railDrawsNorwayJourney(routeId, context?.tripId)) return null;
+  return NORWAY_LINES.get(String(routeId ?? '')) ?? null;
+}
+
+const CC_BY_4_URL = 'https://creativecommons.org/licenses/by/4.0/';
+
+/**
+ * Entur (Norway). `ET-Client-Name` is mandatory (`<company>-<application>`);
+ * unidentified clients may be blocked. The feeds refresh every 15 s.
+ */
+const ENTUR_HEADERS = Object.freeze({ 'ET-Client-Name': 'godseyeview-rail' });
+const ENTUR_LIMITS = Object.freeze({
+  quote: 'This dataset is updated every 15 seconds.',
+  note: 'No realtime rate limit is published; each codespace is polled at most every 15 s, filtered with ?datasource= so only that operator is fetched.',
+});
+const NLOD_URL = 'https://data.norge.no/nlod/en/2.0';
+const ENTUR_ATTRIBUTION =
+  'Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS';
+const ENTUR_TERMS = Object.freeze({
+  quote:
+    "Entur's open data is published under the Norwegian Licence for Open Government Data (NLOD). NLOD permits free reuse for any purpose, including commercial use, subject to attribution requirements",
+});
+
+const TFI_GTFS_URL =
+  'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip';
+
+// ------------------------------------------- United States
+// Helpers for the United States entries (Tri-Rail). They sit before the
+// registry, which uses them.
+
+/**
+ * Tri-Rail (SFRTA). The static GTFS (gtfs.tri-rail.com, read 2026-11-10)
+ * has two train routes, `1` Mainline (Mangonia Park–Miami Airport) and `2`
+ * Downtown Miami Link (to MiamiCentral): commuter rail through Palm Beach,
+ * Broward and Miami-Dade counties, the Miami metropolitan area, so local.
+ * The realtime vehicles carry no route, only the trip id, which is the train
+ * number (`P617`; Downtown Miami Link trips are `P601X`) and the static
+ * trip's id. Route `4` is the Fort Lauderdale airport shuttle bus
+ * (route_type 3), which never reaches the packs.
+ */
+function triRailTrain(routeId, context) {
+  const route = String(routeId ?? '');
+  if (route === '1' || route === '2') return LOCAL_RAIL;
+  if (route) return null;
+  return /^P\d{3}X?$/.test(String(context?.tripId ?? '')) ? LOCAL_RAIL : null;
+}
+
+/**
+ * Registry of feeds. Order is presentation order in the stats/credit text.
+ * `loadRadiusKm` is the distance from `center` inside which the feed is polled.
+ *
+ * `format` picks the decoder: `gtfs-rt` (VehiclePositions protobuf),
+ * `irish-rail-xml` (src/data/irishRail.js) or `siri-vm` (SIRI Vehicle
+ * Monitoring, src/data/railSiriVm.js); `url` is the positions feed.
+ * `positions` says where positions come from (RAIL_POSITION_SOURCES, default
+ * `gps`). `headers` are sent with every realtime request, `maxBodyBytes`
+ * sets the feed's own response cap in place of the proxy's 8 MiB (never above
+ * 64 MiB: railMaxBodyBytes; the feeds that set one publish small documents
+ * and set a lower cap), and `headerClock: 'untrusted'` marks a feed whose
+ * header time is wrong and whose vehicles carry none: every train is then
+ * stamped with the fetch time. `speedUnit: 'km/h'` marks a feed that
+ * publishes km/h where the spec requires m/s; the proxy converts it, as for
+ * Transit (src/data/transitFeeds.js).
+ * `tripUpdatesUrl` is the operator's GTFS-RT TripUpdates feed, served as
+ * `/api/rail/updates/<id>`.
+ *
+ * `pollIntervalMs` and `tripUpdatesIntervalMs` are how long a snapshot is
+ * served from cache before the operator is asked again: never faster than
+ * the operator asks. `limits` records the published figures the settings
+ * rest on.
+ *
+ * The `static*` fields are read only by the opt-in pack build
+ * (scripts/build-rail-paths.mjs), never by the proxy, and never sent to the
+ * browser. `staticGtfsUrl` is the operator's static GTFS; when the GTFS is a
+ * zip inside that zip, `staticGtfsEntry` names it, and `staticHeaders` are
+ * the headers its download needs. `staticRouteTypes` narrows the static
+ * routes kept when the realtime classifier accepts every route of a
+ * mode-specific feed. `staticSimplifyM` coarsens shape simplification for a
+ * feed whose shapes would not fit the pack cap at the default 1 m.
+ * `staticRouteRename(route, helpers)` and `staticTripRename(trip, routeId,
+ * {ends})` rewrite pack route ids into ids the classifier reads (with
+ * `staticTripEnds`, each trip's first and last stop are passed as `ends`).
+ *
+ * `routesFrom: 'schedule'` marks a feed whose realtime vehicles carry a trip
+ * id but no route: the route is read from the feed's pack, and a GTFS-RT feed
+ * of this kind is offered only once that pack is built
+ * (railFeedNeedsSchedulePack). `positionsByTrainNumber` (Irish Rail) matches
+ * each reported train to its pack run by train code instead of trip id.
+ * @type {ReadonlyArray<Readonly<{
+ *   id: string, name: string, operator: string, region: string,
+ *   center: {lat: number, lon: number}, loadRadiusKm: number,
+ *   format: 'gtfs-rt'|'irish-rail-xml'|'siri-vm',
+ *   url: string,
+ *   positions?: 'gps'|'event',
+ *   headers?: Record<string, string>, headerClock?: 'untrusted',
+ *   speedUnit?: 'km/h',
+ *   pollIntervalMs?: number, tripUpdatesUrl?: string,
+ *   tripUpdatesIntervalMs?: number, maxBodyBytes?: number,
+ *   limits?: {quote: string, note?: string},
+ *   routesFrom?: 'schedule', positionsByTrainNumber?: boolean,
+ *   staticGtfsUrl?: string, staticGtfsEntry?: string,
+ *   staticHeaders?: Record<string, string>,
+ *   staticRouteTypes?: ReadonlyArray<number>,
+ *   staticTripEnds?: boolean, staticSimplifyM?: number,
+ *   staticRouteRename?: (route: object, helpers: object) => string|null,
+ *   staticTripRename?: (trip: object, routeId: string,
+ *     context?: {ends: object|null}) => string|null,
+ *   license: string, licenseUrl: string, attribution: string,
+ *   defaultEnabled: boolean, terms: {quote: string, note?: string},
+ *   classify: (routeId: string|null, context?: {tripId?: string|null})
+ *     => ({category: string, mode: string, tourist?: boolean}|null),
+ * }>>}
+ */
+export const RAIL_FEED_REGISTRY = Object.freeze([
+  Object.freeze({
+    id: 'mta-metro-north',
+    name: 'Metro-North',
+    operator: 'Metro-North Railroad (MTA)',
+    region: 'New York, NY',
+    center: Object.freeze({ lat: 41.2, lon: -73.6 }),
+    loadRadiusKm: 180,
+    format: 'gtfs-rt',
+    url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr',
+    // One combined feed: the same file carries trip updates.
+    tripUpdatesUrl:
+      'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr',
+    staticGtfsUrl: 'https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip',
+    license: 'MTA Data Feed Terms and Conditions',
+    licenseUrl: 'https://www.mta.info/developers/terms-and-conditions',
+    attribution: 'MTA',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'Developers must download and store the MTA data feed on a non-MTA server and redistribute the data to users from that server.',
+      note: 'This proxy is that server: browsers never contact MTA. The feed stamps every vehicle with the header time, so a fix is aged from the snapshot, not from the train.',
+    }),
+    classify: always(LOCAL_RAIL),
+  }),
+  Object.freeze({
+    id: 'mta-lirr',
+    name: 'LIRR',
+    operator: 'Long Island Rail Road (MTA)',
+    region: 'New York, NY',
+    center: Object.freeze({ lat: 40.75, lon: -73.3 }),
+    loadRadiusKm: 160,
+    format: 'gtfs-rt',
+    url: 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr',
+    tripUpdatesUrl:
+      'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr',
+    staticGtfsUrl: 'https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip',
+    license: 'MTA Data Feed Terms and Conditions',
+    licenseUrl: 'https://www.mta.info/developers/terms-and-conditions',
+    attribution: 'MTA',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'Developers must download and store the MTA data feed on a non-MTA server and redistribute the data to users from that server.',
+      note: 'The feed was seen frozen for two days on 2026-11-06; the layer ages trains by their own report time, so a frozen feed empties instead of showing old trains as live.',
+    }),
+    classify: always(LOCAL_RAIL),
+  }),
+  Object.freeze({
+    id: 'mbta-rail',
+    name: 'MBTA',
+    operator: 'Massachusetts Bay Transportation Authority',
+    region: 'Boston, MA',
+    center: Object.freeze({ lat: 42.3601, lon: -71.0589 }),
+    loadRadiusKm: 110,
+    format: 'gtfs-rt',
+    url: 'https://cdn.mbta.com/realtime/VehiclePositions.pb',
+    // All modes, about 1 MB: the rail filter keeps a fraction of it.
+    tripUpdatesUrl: 'https://cdn.mbta.com/realtime/TripUpdates.pb',
+    staticGtfsUrl: 'https://cdn.mbta.com/MBTA_GTFS.zip',
+    license: 'MassDOT Developers License Agreement',
+    licenseUrl:
+      'https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf',
+    attribution: 'MBTA / MassDOT',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'MassDOT ... hereby grants You (Licensee) non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data. ... Clearly acknowledge MassDOT as the provider of the Data.',
+      note: 'The same feed the Transit layer polls; this layer keeps only Commuter Rail.',
+    }),
+    classify: mbtaTrain,
+  }),
+  Object.freeze({
+    id: 'septa-regional-rail',
+    name: 'SEPTA Regional Rail',
+    operator: 'Southeastern Pennsylvania Transportation Authority',
+    region: 'Philadelphia, PA',
+    center: Object.freeze({ lat: 40.05, lon: -75.25 }),
+    loadRadiusKm: 110,
+    format: 'gtfs-rt',
+    url: 'https://www3.septa.org/gtfsrt/septarail-pa-us/Vehicle/rtVehiclePosition.pb',
+    tripUpdatesUrl:
+      'https://www3.septa.org/gtfsrt/septarail-pa-us/Trip/rtTripUpdates.pb',
+    staticGtfsUrl:
+      'https://github.com/septadev/GTFS/releases/latest/download/gtfs_public.zip',
+    staticGtfsEntry: 'google_rail.zip',
+    license: 'SEPTA Trip Planning Data Agreement',
+    licenseUrl: 'https://www3.septa.org/developer/',
+    attribution: 'SEPTA',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'non-exclusive, limited and revocable right to use, reproduce and redistribute the Trip Planning Data',
+      note: 'The agreement names the static data; SEPTA publishes the realtime feeds on the same developer page with no separate terms. Credit is text only: SEPTA trademarks may not be used.',
+    }),
+    classify: always(LOCAL_RAIL),
+  }),
+  Object.freeze({
+    id: 'marc',
+    name: 'MARC',
+    operator: 'Maryland Transit Administration',
+    region: 'Baltimore–Washington',
+    center: Object.freeze({ lat: 39.1, lon: -77.0 }),
+    loadRadiusKm: 140,
+    format: 'gtfs-rt',
+    url: 'https://mdotmta-gtfs-rt.s3.amazonaws.com/MARC+RT/marc-vp.pb',
+    tripUpdatesUrl:
+      'https://mdotmta-gtfs-rt.s3.amazonaws.com/MARC+RT/marc-tu.pb',
+    staticGtfsUrl: 'https://feeds.mta.maryland.gov/gtfs/marc',
+    license: 'MDOT MTA developer feeds (no endorsement implied)',
+    licenseUrl: 'https://www.mta.maryland.gov/developer-resources',
+    attribution: 'Maryland Transit Administration',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'MTA does not guarantee the accuracy of the data nor does it warrant or endorse any application that uses this data.',
+      note: 'Published for open fetch with this disclaimer and no licence; the site terms cover only the website and apps. Shown with attribution and the no-endorsement wording, and switched off if MDOT MTA publishes restrictive terms.',
+    }),
+    classify: always(LOCAL_RAIL),
+  }),
+  // ------------------------------------------- United States
+  // Added 2026-11-10; licences read at the source that day unless the note
+  // says otherwise. Helpers are above the registry.
+  Object.freeze({
+    id: 'tri-rail',
+    name: 'Tri-Rail',
+    operator: 'South Florida Regional Transportation Authority',
+    region: 'South Florida',
+    center: Object.freeze({ lat: 26.27, lon: -80.15 }),
+    loadRadiusKm: 90,
+    format: 'gtfs-rt',
+    url: 'https://gtfsr.tri-rail.com/download.aspx?file=position_updates.pb',
+    tripUpdatesUrl:
+      'https://gtfsr.tri-rail.com/download.aspx?file=trip_updates.pb',
+    // Vehicles report every 20 to 40 s (seen 2026-11-10); the positions are
+    // asked every 30 s, the trip updates every minute.
+    pollIntervalMs: 30_000,
+    tripUpdatesIntervalMs: 60_000,
+    staticGtfsUrl: 'https://gtfs.tri-rail.com/gtfs.zip',
+    license: 'No licence stated (open feed pages)',
+    licenseUrl: 'https://gtfsr.tri-rail.com/',
+    attribution: 'South Florida Regional Transportation Authority (Tri-Rail)',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: 'Download Realtime Feeds Below:',
+      note: 'Used without a published licence (project owner decision, 2026-11-10). gtfsr.tri-rail.com (the page quoted above, read 2026-11-10) links the GTFS-RT trip updates, alerts and position updates with no terms, and the static GTFS (gtfs.tri-rail.com/gtfs.zip, publisher ETA Transit Systems) states none either; no SFRTA data terms were found. The realtime vehicles carry the train number as their trip id and no route.',
+    }),
+    classify: triRailTrain,
+  }),
+  Object.freeze({
+    id: 'rtd-denver-rail',
+    name: 'RTD',
+    operator: 'Regional Transportation District',
+    region: 'Denver, CO',
+    center: Object.freeze({ lat: 39.74, lon: -104.99 }),
+    loadRadiusKm: 70,
+    format: 'gtfs-rt',
+    // The www URL redirects twice and lands on this host; the proxy refuses a
+    // redirect that leaves the registered origin, so the final URL is the one
+    // registered.
+    url: 'https://open-data.rtd-denver.com/files/gtfs-rt/rtd/VehiclePosition.pb',
+    tripUpdatesUrl:
+      'https://open-data.rtd-denver.com/files/gtfs-rt/rtd/TripUpdate.pb',
+    staticGtfsUrl: 'https://www.rtd-denver.com/files/gtfs/google_transit.zip',
+    license: 'RTD GTFS-Realtime License Agreement',
+    licenseUrl:
+      'https://www.rtd-denver.com/business-center/open-spatial-data/gtfs-realtime-license-agreement',
+    attribution: 'RTD',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'non-exclusive, limited and revocable rights to use, reproduce, and redistribute the Data',
+      note: "RTD marks may not be used with the data, so the credit is text only. The same feed the Transit layer polls; this layer keeps only commuter rail, and the light rail is Transit's.",
+    }),
+    classify: rtdTrain,
+  }),
+  Object.freeze({
+    id: 'capmetro-rail',
+    name: 'CapMetro MetroRail',
+    operator: 'Capital Metropolitan Transportation Authority',
+    region: 'Austin, TX',
+    center: Object.freeze({ lat: 30.4, lon: -97.75 }),
+    loadRadiusKm: 70,
+    format: 'gtfs-rt',
+    url: 'https://data.texas.gov/download/eiei-9rpf/application%2Foctet-stream',
+    staticGtfsUrl:
+      'https://data.texas.gov/download/r4v4-vz24/application%2Fzip',
+    license: 'CapMetro Open Data Terms',
+    licenseUrl: 'https://www.capmetro.org/metrolabs/',
+    attribution: 'CapMetro',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'non-exclusive, limited and revocable rights to use, reproduce, and redistribute CMTA Data',
+      note: 'The bus feed the Transit layer polls; MetroRail is route 550.',
+    }),
+    classify: byRoute({ 550: LOCAL_RAIL }),
+  }),
+  Object.freeze({
+    id: 'translink-seq-rail',
+    name: 'Queensland Rail Citytrain',
+    operator: 'Translink (Queensland Government)',
+    region: 'South East Queensland, Australia',
+    center: Object.freeze({ lat: -27.47, lon: 153.02 }),
+    loadRadiusKm: 160,
+    format: 'gtfs-rt',
+    url: 'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/VehiclePositions/Rail',
+    tripUpdatesUrl:
+      'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/TripUpdates/Rail',
+    staticGtfsUrl: 'https://gtfsrt.api.translink.com.au/GTFS/SEQ_GTFS.zip',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://translink.com.au/about-translink/open-data',
+    attribution: 'Translink / Queensland Government',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        'Our data is licensed under a Creative Commons Attribution 4.0 International License.',
+      note: 'The terms add: "You must not represent that the State in any way endorses your Application."',
+    }),
+    classify: translinkRailTrain,
+  }),
+  Object.freeze({
+    id: 'adelaide-metro',
+    name: 'Adelaide Metro',
+    operator: 'Adelaide Metro (Rail Commissioner)',
+    region: 'Adelaide, Australia',
+    center: Object.freeze({ lat: -34.93, lon: 138.6 }),
+    loadRadiusKm: 70,
+    format: 'gtfs-rt',
+    url: 'https://gtfs.adelaidemetro.com.au/v1/realtime/vehicle_positions',
+    tripUpdatesUrl:
+      'https://gtfs.adelaidemetro.com.au/v1/realtime/trip_updates',
+    // "stop predictions are refreshed every 60 seconds" (Swagger).
+    tripUpdatesIntervalMs: 60_000,
+    // The gateway negotiates on Accept: anything but its own protobuf type
+    // (including the proxy's default `application/x-protobuf`) is answered
+    // with base64 text labelled application/json, which no decoder reads.
+    headers: Object.freeze({ Accept: 'application/x-google-protobuf' }),
+    staticGtfsUrl:
+      'https://gtfs.adelaidemetro.com.au/v1/static/latest/google_transit.zip',
+    license: 'CC BY 4.0',
+    licenseUrl:
+      'https://data.sa.gov.au/data/dataset/https-gtfs-adelaidemetro-com-au',
+    attribution: 'Adelaide Metro / Government of South Australia',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: 'Creative Commons Attribution 4.0',
+      note: "Licence as catalogued on data.sa.gov.au; the operator developer page sits behind a bot check. The feed is labelled beta. The same feed the Transit layer polls; this layer keeps only the trains, and the trams are Transit's.",
+    }),
+    classify: byRoute({
+      BEL: LOCAL_RAIL,
+      FLNDRS: LOCAL_RAIL,
+      GAW: LOCAL_RAIL,
+      GAWC: LOCAL_RAIL,
+      GRNG: LOCAL_RAIL,
+      NOAR: LOCAL_RAIL,
+      OSBORN: LOCAL_RAIL,
+      OUTHA: LOCAL_RAIL,
+      PTDOCK: LOCAL_RAIL,
+      SALIS: LOCAL_RAIL,
+      SEAFRD: LOCAL_RAIL,
+      // The trams (GLNELG, BTANIC, FESTVL) are the Transit layer's.
+    }),
+  }),
+  Object.freeze({
+    id: 'irish-rail',
+    name: 'Irish Rail',
+    operator: 'Iarnród Éireann / Irish Rail',
+    region: 'Ireland',
+    center: Object.freeze({ lat: 53.3, lon: -7.7 }),
+    loadRadiusKm: 260,
+    format: 'irish-rail-xml',
+    positions: 'event',
+    // The API documentation shows http; the same path answers over https,
+    // which is the only scheme this proxy fetches.
+    url: 'https://api.irishrail.ie/realtime/realtime.asmx/getCurrentTrainsXML',
+    headers: Object.freeze({ Accept: 'text/xml, application/xml;q=0.9' }),
+    pollIntervalMs: 30_000,
+    maxBodyBytes: 1024 * 1024,
+    limits: Object.freeze({
+      quote:
+        'Irish Rail provides this information as is and do not offer any support',
+      note: 'No rate limit is published. Polled every 30 s; one file is about 35 KB.',
+    }),
+    // The TFI static GTFS. Its trip_short_name is the train code the XML
+    // names: each reported train takes the run that code is on now, so it
+    // is drawn on its line with its stops.
+    positionsByTrainNumber: true,
+    routesFrom: 'schedule',
+    staticGtfsUrl: TFI_GTFS_URL,
+    staticRouteTypes: Object.freeze([2]),
+    staticTripEnds: true,
+    staticTripRename: irishRailTripRename,
+    license: 'No licence published (positions); CC BY 4.0 (NTA timetable)',
+    // The NTA's policy page: it names the CC BY 4.0 licence of the NTA's
+    // GTFS data (the timetable) and is the NTA link its section 7 asks
+    // public use to carry. The positions' API page publishes no licence.
+    licenseUrl: 'https://developer.nationaltransport.ie/usagepolicy',
+    attribution:
+      'Iarnród Éireann / Irish Rail; timetable: National Transport Authority, provided as is',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: '',
+      note: 'The train positions publish no licence or terms: the Irish Rail realtime API page (api.irishrail.ie/realtime/, read 2026-11-10) documents the calls and says only that "Irish Rail provides this information as is" (quoted under `limits`), so there is nothing to quote. They are used without a published licence, credited "Iarnród Éireann / Irish Rail". The NTA\'s CC BY 4.0 covers only the NTA\'s GTFS data (the timetable), not these positions. Positions are the station or timing point the signalling system last reported, not GPS.',
+    }),
+    classify: irishRailTrain,
+  }),
+  Object.freeze({
+    id: 'fintraffic-vr',
+    name: 'VR (Finland)',
+    operator: 'VR, via Fintraffic Digitraffic',
+    region: 'Finland',
+    center: Object.freeze({ lat: 63.5, lon: 25.5 }),
+    loadRadiusKm: 600,
+    format: 'gtfs-rt',
+    // Digitraffic's GTFS-RT locations: passenger trains only, with the
+    // passenger GTFS's route and trip ids (the route id names the train
+    // type). The REST pair (train-locations + live-trains) would need the
+    // 6.5 MB live-trains list on every poll to learn each train's type.
+    url: 'https://rata.digitraffic.fi/api/v1/trains/gtfs-rt-locations',
+    tripUpdatesUrl: 'https://rata.digitraffic.fi/api/v1/trains/gtfs-rt-updates',
+    headers: Object.freeze({ 'Digitraffic-User': 'GodsEyeView/RailLayer' }),
+    staticHeaders: Object.freeze({
+      'Digitraffic-User': 'GodsEyeView/RailLayer',
+    }),
+    limits: Object.freeze({
+      quote: 'Real time feed is updated every 10 seconds',
+      note: 'Requests without a Digitraffic-User header are limited to 60 a minute per IP; compression is mandatory (the proxy asks for gzip). Positions every 15 s, trip updates every 30 s.',
+    }),
+    staticGtfsUrl:
+      'https://rata.digitraffic.fi/api/v1/trains/gtfs-passenger-stops.zip',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://www.digitraffic.fi/en/terms-of-service/',
+    attribution: 'Source: Fintraffic / digitraffic.fi, license CC 4.0 BY',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote:
+        "Fintraffic's open data is licensed under the Creative Commons 4.0 By license. It gives the right to distribute, remix, tweak, and build upon our data, even commercially, as long as you credit the source for the original creation.",
+      note: 'The Digitraffic-User header names the application, never a person.',
+    }),
+    classify: finlandTrain,
+  }),
+  Object.freeze({
+    id: 'renfe-larga-distancia',
+    name: 'Renfe long and medium distance',
+    operator: 'Renfe (AVE, Avlo, Alvia, Euromed, Intercity, Media Distancia)',
+    region: 'Spain',
+    center: Object.freeze({ lat: 40.2, lon: -3.7 }),
+    loadRadiusKm: 700,
+    format: 'gtfs-rt',
+    url: 'https://gtfsrt.renfe.com/vehicle_positions_LD.pb',
+    tripUpdatesUrl: 'https://gtfsrt.renfe.com/trip_updates_LD.pb',
+    // The header clock runs an hour behind (local time written as UTC) and
+    // vehicles carry no time: every train is stamped with the fetch time.
+    headerClock: 'untrusted',
+    // Vehicles carry a trip id but no route: the route (with its product)
+    // is read from the schedule pack.
+    routesFrom: 'schedule',
+    staticGtfsUrl:
+      'https://ssl.renfe.com/gtransit/Fichero_AV_LD/google_transit.zip',
+    staticRouteRename: renfeRouteRename,
+    license: 'CC BY 4.0',
+    licenseUrl: CC_BY_4_URL,
+    attribution: 'Renfe',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: 'CC-BY-4.0',
+      note: 'Licence field of the data.renfe.com datasets (posicion-vehiculos-av-ld-md and the static GTFS). "Esta información se actualiza cada 15 segundos". Iryo and OUIGO España are not in Renfe’s feeds.',
+    }),
+    classify: renfeLongDistanceTrain,
+  }),
+  Object.freeze({
+    id: 'renfe-cercanias',
+    name: 'Renfe Cercanías',
+    operator: 'Renfe Cercanías and Rodalies',
+    region: 'Spain',
+    center: Object.freeze({ lat: 40.2, lon: -3.7 }),
+    loadRadiusKm: 700,
+    format: 'gtfs-rt',
+    url: 'https://gtfsrt.renfe.com/vehicle_positions.pb',
+    tripUpdatesUrl: 'https://gtfsrt.renfe.com/trip_updates.pb',
+    staticGtfsUrl:
+      'https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip',
+    license: 'CC BY 4.0',
+    licenseUrl: CC_BY_4_URL,
+    attribution: 'Renfe',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: 'CC-BY-4.0',
+      note: 'Licence field of the data.renfe.com Cercanías datasets. Every vehicle in this feed is a Cercanías or Rodalies train.',
+    }),
+    classify: always(LOCAL_RAIL),
+  }),
+  ...[
+    ['VYG', 'entur-vy', 'Vy', 'Vy (Norway)', 61.0, 9.5, 450],
+    ['GOA', 'entur-go-ahead', 'Go-Ahead', 'Go-Ahead Norge', 58.8, 7.5, 280],
+    ['FLT', 'entur-flytoget', 'Flytoget', 'Flytoget', 59.9, 10.9, 80],
+  ].map(([codespace, id, name, operator, lat, lon, radius]) =>
+    Object.freeze({
+      id,
+      name,
+      operator: `${operator}, via Entur`,
+      region: 'Norway',
+      center: Object.freeze({ lat, lon }),
+      loadRadiusKm: radius,
+      format: 'gtfs-rt',
+      url: `https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions?datasource=${codespace}`,
+      // Vy's shapes are dense enough (1.2 million points at 1 m) to break
+      // the pack cap (16 MiB when measured, 24 MiB now); 5 m keeps them on
+      // the track at map scale.
+      ...(codespace === 'VYG' ? { staticSimplifyM: 5 } : {}),
+      ...(codespace === 'VYG'
+        ? {}
+        : {
+            tripUpdatesUrl: `https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=${codespace}`,
+          }),
+      headers: ENTUR_HEADERS,
+      staticHeaders: ENTUR_HEADERS,
+      limits: ENTUR_LIMITS,
+      staticGtfsUrl: `https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_${codespace.toLowerCase()}-aggregated-gtfs.zip`,
+      license: 'NLOD 2.0',
+      licenseUrl: NLOD_URL,
+      attribution: ENTUR_ATTRIBUTION,
+      defaultEnabled: true,
+      terms: ENTUR_TERMS,
+      classify: norwayTrain,
+    }),
+  ),
+  Object.freeze({
+    id: 'entur-sj-nord',
+    name: 'SJ Nord',
+    operator: 'SJ Nord, via Entur',
+    region: 'Norway',
+    center: Object.freeze({ lat: 65.0, lon: 12.5 }),
+    loadRadiusKm: 600,
+    // SJ Nord is missing from Entur's GTFS-RT positions; its trains report
+    // in SIRI VM (SIRI Lite, about 7 KB for the codespace), read by
+    // src/data/railSiriVm.js. The static GTFS still gives the stops.
+    format: 'siri-vm',
+    url: 'https://api.entur.io/realtime/v1/rest/vm?datasetId=SJN',
+    headers: Object.freeze({ ...ENTUR_HEADERS, Accept: 'application/xml' }),
+    maxBodyBytes: 2 * 1024 * 1024,
+    limits: ENTUR_LIMITS,
+    staticHeaders: ENTUR_HEADERS,
+    staticSimplifyM: 5,
+    staticGtfsUrl:
+      'https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_sjn-aggregated-gtfs.zip',
+    license: 'NLOD 2.0',
+    licenseUrl: NLOD_URL,
+    attribution: ENTUR_ATTRIBUTION,
+    defaultEnabled: true,
+    terms: Object.freeze({
+      ...ENTUR_TERMS,
+      note: 'SJ Nord trains are missing from Entur’s GTFS-RT vehicle positions (0 vehicles on 2026-11-06); they are read from SIRI VM instead (13 trains on 2026-11-09). Its journey refs are DatedServiceJourneys, not the GTFS trip ids, so a train is matched to its run by line and position.',
+    }),
+    classify: norwayTrain,
+  }),
+  // National sources. Licences were read at the source on 2026-11-09; their
+  // classifier helpers follow the registry.
+  Object.freeze({
+    id: 'ktmb',
+    name: 'KTMB',
+    operator:
+      'Keretapi Tanah Melayu (ETS, Intercity, KTM Komuter, Shuttle Tebrau)',
+    region: 'Peninsular Malaysia',
+    center: Object.freeze({ lat: 4.0, lon: 101.8 }),
+    loadRadiusKm: 450,
+    format: 'gtfs-rt',
+    // The documented URL (no trailing slash) answers 301 to this one.
+    url: 'https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb/',
+    pollIntervalMs: 30_000,
+    limits: Object.freeze({
+      quote: 'GTFS Realtime 4 requests per minute',
+      note: 'developer.data.gov.my/rate-limit (a 429 past it). "All Vehicle Position feeds are updated every 30 seconds": polled every 30 s, 2 a minute. Trip updates are "in our pipeline for 2026".',
+    }),
+    // Vehicles carry a trip id but no route: the scoped route is read from
+    // the schedule pack.
+    routesFrom: 'schedule',
+    staticGtfsUrl: 'https://api.data.gov.my/gtfs-static/ktmb',
+    staticTripEnds: true,
+    staticTripRename: ktmbTripRename,
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://developer.data.gov.my/realtime-api/gtfs-realtime',
+    attribution: 'KTMB, via data.gov.my (Government of Malaysia)',
+    defaultEnabled: true,
+    terms: Object.freeze({
+      quote: 'All GTFS Realtime feeds are licensed under CC BY 4.0',
+      note: 'developer.data.gov.my, read 2026-11-09; its GTFS Static page says the same of "All GTFS Static feeds". The static GTFS has no shapes.',
+    }),
+    classify: ktmbTrain,
+  }),
+]);
+
+/**
+ * Where a run goes, from its two ends as the path build reads them
+ * (`staticTripEnds`, scripts/build-rail-paths.mjs `readTripEnds`): `B` when
+ * its ends are in two countries or (unless `endsOnly`) it stops in two, `S`
+ * when both ends are in one state, `X` otherwise, also when an end could not
+ * be placed. `fix(end)` corrects an end the simplified state polygons
+ * misplace, which happens to stations on a border.
+ */
+function tripScope(ends, { fix = null, endsOnly = false } = {}) {
+  const place = (end) => (end && fix ? fix(end) : end);
+  const from = place(ends?.from);
+  const to = place(ends?.to);
+  if (!from?.country || !to?.country) return 'X';
+  if (from.country !== to.country) return 'B';
+  if (!endsOnly && (ends.countries?.length ?? 0) > 1) return 'B';
+  return from.state && from.state === to.state ? 'S' : 'X';
+}
+
+/**
+ * `<product>~<scope>~<route id>` (see `scopedRoute`) from a pack route id
+ * that is `<product>~<route id>`, or a bare route id that is its own
+ * product.
+ */
+function withScope(routeId, scope) {
+  const id = String(routeId ?? '');
+  const at = id.indexOf('~');
+  return at > 0
+    ? `${id.slice(0, at)}~${scope}~${id.slice(at + 1)}`
+    : `${id}~${scope}~${id}`;
+}
+
+/** Regional inside one state, national across states, international abroad. */
+function kindForScope(scope) {
+  if (scope === 'B') return INTERNATIONAL_RAIL;
+  return scope === 'S' ? REGIONAL_RAIL : NATIONAL_RAIL;
+}
+
+/**
+ * KTMB (data.gov.my GTFS of 2026-11-09). Route ids name the service:
+ *  - local: KTM Komuter, the Klang Valley lines (`KA15_KD19` Tanjung
+ *    Malim–Pelabuhan Klang, `KC05_KB18` Batu Caves–Pulau Sebang), Komuter
+ *    Utara (`100_47300` Butterworth–Padang Besar, `100_9000` Butterworth–
+ *    Ipoh) and the Shuttle Selatan (`SS`, coded as a tram in the GTFS).
+ *  - international: Shuttle Tebrau (`ST`, JB Sentral–Woodlands, Singapore).
+ *  - ETS, Ekspres Rakyat Timuran (`ERT`) and the Intercity shuttle (`SH`)
+ *    by where each run ends, the states being Malaysia's 13 states and its
+ *    federal territories: regional inside one (Tumpat–Gua Musang), national
+ *    across them, international to Hat Yai (Thailand) or Woodlands.
+ * Padang Besar station lies inside the simplified Thai polygon; it is in
+ * Perlis, so the scope reads the run's ends only, with that one corrected.
+ */
+const KTMB_KOMUTER = /^(KA15_KD19|KC05_KB18|SS|\d+_\d+)$/;
+const KTMB_INTERCITY = new Set(['ETS', 'ERT', 'SH']);
+function ktmbPlace(end) {
+  return /^padang besar$/i.test(String(end.name ?? '').trim())
+    ? { ...end, country: 'MY', state: 'MY-09' }
+    : end;
+}
+function ktmbTripRename(trip, routeId, { ends = null } = {}) {
+  return withScope(
+    routeId,
+    tripScope(ends, { fix: ktmbPlace, endsOnly: true }),
+  );
+}
+function ktmbTrain(routeId) {
+  const route = scopedRoute(routeId);
+  if (!route) return null;
+  if (route.product === 'ST') return INTERNATIONAL_RAIL;
+  if (KTMB_KOMUTER.test(route.product)) return LOCAL_RAIL;
+  return KTMB_INTERCITY.has(route.product) ? kindForScope(route.scope) : null;
+}
+
+/**
+ * Irish Rail in the TFI static GTFS (`GTFS_Realtime.zip`, the one the NTA
+ * GTFS-R feed matches): `trip_short_name` is the train code the realtime
+ * XML names (`E206` DART, `P600` and `D` Commuter, `A101` InterCity). The
+ * pack route id is `<code letter>~<scope>~<route id>`, the scope by the
+ * provinces of the run's two ends (IRISH_RAIL_PROVINCE, parenthesised
+ * station names such as `Cork (Kent)` read as `Cork`): `B` when one end is
+ * in Northern Ireland or abroad, `S` in one province, `X` otherwise or
+ * when an end is not a listed terminus. A trip with no train code is left
+ * out.
+ */
+function irishRailProvince(end) {
+  const name = String(end?.name ?? '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim()
+    .toLowerCase();
+  return IRISH_RAIL_PROVINCE.get(name) ?? null;
+}
+function irishRailTripRename(trip, routeId, { ends = null } = {}) {
+  const letter = /^([A-Z])\d{1,4}$/.exec(
+    String(trip.trip_short_name ?? '').trim(),
+  )?.[1];
+  if (!letter) return null;
+  const from = irishRailProvince(ends?.from);
+  const to = irishRailProvince(ends?.to);
+  let scope = 'X';
+  if (
+    (from && to && (from === 'NI') !== (to === 'NI')) ||
+    (ends?.from?.country &&
+      ends?.to?.country &&
+      ends.from.country !== ends.to.country)
+  )
+    scope = 'B';
+  else if (from && to && from === to) scope = 'S';
+  return `${letter}~${scope}~${routeId}`;
+}
+/** The same rule as the realtime codes, read from a pack route id. */
+function irishRailPackTrain(route) {
+  if (route.product !== 'A' && route.product !== 'B') return LOCAL_RAIL;
+  if (route.scope === 'B') return INTERNATIONAL_RAIL;
+  return route.scope === 'S' ? REGIONAL_RAIL : NATIONAL_RAIL;
+}
+
+/**
+ * The feeds this build polls: every registered feed that is switched on. A
+ * registered feed that is switched off is inert everywhere: it resolves to no
+ * route and is never offered to the browser.
+ */
+export const RAIL_ENABLED_FEEDS = Object.freeze(
+  RAIL_FEED_REGISTRY.filter((feed) => feed.defaultEnabled === true),
+);
+
+const ANY_FEED_BY_ID = new Map(
+  RAIL_FEED_REGISTRY.map((feed) => [feed.id, feed]),
+);
+
+/** Feed ids are path segments: lowercase letters, digits, hyphens only. */
+export const RAIL_FEED_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
+
+/**
+ * Whether a feed serves trip updates: it registers a `tripUpdatesUrl`.
+ * @param {object} feed Registry entry.
+ * @returns {boolean}
+ */
+export function railFeedHasTripUpdates(feed) {
+  return typeof feed?.tripUpdatesUrl === 'string';
+}
+
+/**
+ * Whether a registered feed may be polled: switched on.
+ * @param {object} feed
+ * @returns {boolean}
+ */
+export function isRailFeedPollable(feed) {
+  return feed?.defaultEnabled === true;
+}
+
+/**
+ * Every pollable feed.
+ * @returns {object[]}
+ */
+export function railEnabledFeeds() {
+  return [...RAIL_ENABLED_FEEDS];
+}
+
+/**
+ * Look up a POLLABLE feed by id. Unknown ids, malformed ids and feeds that
+ * are registered but switched off return null: this is the only door from a
+ * request path to an upstream URL.
+ * @param {string} id
+ * @returns {object|null}
+ */
+export function getRailFeed(id) {
+  if (typeof id !== 'string' || !RAIL_FEED_ID_PATTERN.test(id)) return null;
+  const feed = ANY_FEED_BY_ID.get(id);
+  return feed && isRailFeedPollable(feed) ? feed : null;
+}
+
+/**
+ * Look up any registered feed, enabled or not. For credits and documentation
+ * only, never for resolving a request into an upstream fetch.
+ * @param {string} id
+ * @returns {object|null}
+ */
+export function getRegisteredRailFeed(id) {
+  if (typeof id !== 'string' || !RAIL_FEED_ID_PATTERN.test(id)) return null;
+  return ANY_FEED_BY_ID.get(id) || null;
+}
+
+/**
+ * Where a feed's positions come from (RAIL_POSITION_SOURCES).
+ * @param {object} feed
+ * @returns {'gps'|'event'|'schedule'}
+ */
+export function railFeedPositions(feed) {
+  return RAIL_POSITION_SOURCES.includes(feed?.positions)
+    ? feed.positions
+    : 'gps';
+}
+
+/**
+ * Whether a feed shows trains only once its pack has been built
+ * (scripts/build-rail-paths.mjs): a GTFS-Realtime feed whose vehicles carry
+ * no route (`routesFrom: 'schedule'`), so nothing classifies them without
+ * the pack. Irish Rail's XML names each train by its code, which classifies
+ * it without one.
+ * @param {object} feed
+ * @returns {boolean}
+ */
+export function railFeedNeedsSchedulePack(feed) {
+  return feed?.routesFrom === 'schedule' && feed?.format === 'gtfs-rt';
+}
+
+/**
+ * Enabled feeds whose coverage circle contains the point, nearest first.
+ * @param {number} lat
+ * @param {number} lon
+ * @param {number} [slackKm=0] Extra radius so a feed at the edge of coverage
+ *   does not flap on small camera moves.
+ * @param {ReadonlyArray<{center: {lat: number, lon: number},
+ *   loadRadiusKm: number}>} [feeds=RAIL_ENABLED_FEEDS] The feeds to choose
+ *   from; the browser passes the server's catalog, which leaves out a feed
+ *   whose vehicles name no route until its pack is built.
+ * @returns {object[]}
+ */
+export function railFeedsInRange(
+  lat,
+  lon,
+  slackKm = 0,
+  feeds = RAIL_ENABLED_FEEDS,
+) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+  return (Array.isArray(feeds) ? feeds : [])
+    .filter(
+      (feed) =>
+        Number.isFinite(feed?.center?.lat) &&
+        Number.isFinite(feed?.center?.lon) &&
+        Number.isFinite(feed?.loadRadiusKm),
+    )
+    .map((feed) => ({
+      feed,
+      km: greatCircleKm({ lat, lon }, feed.center),
+    }))
+    .filter(({ feed, km }) => km <= feed.loadRadiusKm + Math.max(0, slackKm))
+    .sort((a, b) => a.km - b.km)
+    .map(({ feed }) => feed);
+}
+
+/**
+ * The category and mode of one vehicle, or null when it is not a train the
+ * layer shows. A classifier that returns anything outside the known category
+ * and mode lists counts as null, so a registry typo drops vehicles instead of
+ * inventing a category.
+ * @param {object} feed Registry entry.
+ * @param {string|null} routeId GTFS route_id from the vehicle's trip.
+ * @param {{tripId?: string|null}} [context] More of the record, for feeds
+ *   whose route id alone does not say what the train is (Irish Rail).
+ * @returns {{category: string, mode: string}|null}
+ */
+export function classifyTrain(feed, routeId, context = null) {
+  const kind =
+    typeof feed?.classify === 'function'
+      ? feed.classify(routeId, context || {})
+      : null;
+  if (!kind) return null;
+  if (!RAIL_CATEGORIES.includes(kind.category)) return null;
+  if (!RAIL_MODES.includes(kind.mode)) return null;
+  return kind;
+}
+
+/**
+ * Public catalog shape served by `/api/rail/feeds`: everything the browser
+ * needs to gate polling, label positions and credit the source, and nothing
+ * it could misuse. With `schedulePackBuilt`, a feed that needs its pack
+ * (`railFeedNeedsSchedulePack`) appears only once the host has that pack:
+ * packs are opt-in build output, so a feed nobody has built is absent rather
+ * than shown as unavailable.
+ * @param {{schedulePackBuilt?: ((feedId: string) => boolean)|null}}
+ *   [options]
+ * @returns {object[]}
+ */
+export function publicRailCatalog({ schedulePackBuilt = null } = {}) {
+  const listed = (feed) =>
+    typeof schedulePackBuilt !== 'function' ||
+    !railFeedNeedsSchedulePack(feed) ||
+    schedulePackBuilt(feed.id) === true;
+  return railEnabledFeeds()
+    .filter(listed)
+    .map((feed) => ({
+      id: feed.id,
+      name: feed.name,
+      operator: feed.operator,
+      region: feed.region,
+      center: { ...feed.center },
+      loadRadiusKm: feed.loadRadiusKm,
+      positions: railFeedPositions(feed),
+      tripUpdates: railFeedHasTripUpdates(feed),
+      license: feed.license,
+      licenseUrl: feed.licenseUrl,
+      attribution: feed.attribution,
+    }));
+}
