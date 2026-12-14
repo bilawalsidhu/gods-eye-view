@@ -33,6 +33,9 @@ import {
  *   day's year, as Sentinel-2 credits carry it: "Contains modified
  *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
+ * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
+ *   days are listed one a UTC date, as Core's daily overview is, under the
+ *   satellite ids in `satellites` (optional).
  *
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
  * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
@@ -92,6 +95,14 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
     fail(`product ${key} satelliteOf must be a function`);
+  if (
+    spec.satellites !== undefined &&
+    !(
+      Array.isArray(spec.satellites) &&
+      spec.satellites.every((id) => typeof id === 'string' && id)
+    )
+  )
+    fail(`product ${key} satellites must be a list of satellite ids`);
   const letter = spec.linkLetter;
   if (typeof letter !== 'string' || !/^[A-Z]$/.test(letter))
     fail(`product ${key} needs a capital linkLetter`);
@@ -104,6 +115,9 @@ function checkProduct(key, spec, letters) {
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
+    ...(spec.satellites
+      ? { satellites: Object.freeze([...spec.satellites]) }
+      : {}),
     cog: false,
   };
 }

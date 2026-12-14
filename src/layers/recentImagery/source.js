@@ -220,7 +220,12 @@ export function createRecentImagerySource({
       const cmrProducts = listed
         ? listed.filter((key) => PRODUCTS[key]?.cmrCollection)
         : ['S30', 'L30'];
-      const overview = listed ? listed.includes('VIIRS') : true;
+      // Daily mosaics have no catalog: their days are listed, not searched.
+      const overview = listed
+        ? listed.filter(
+            (key) => PRODUCTS[key]?.overview && !PRODUCTS[key]?.cmrCollection,
+          )
+        : true;
       const searchS2 =
         wantS2 &&
         (!listed || listed.includes('S2')) &&
@@ -228,7 +233,8 @@ export function createRecentImagerySource({
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
       const searchNasa =
-        Boolean(wantNasa) && (cmrProducts.length > 0 || overview);
+        Boolean(wantNasa) &&
+        (cmrProducts.length > 0 || overview === true || overview.length > 0);
       if (searchS2 && wantPreconnect)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);
