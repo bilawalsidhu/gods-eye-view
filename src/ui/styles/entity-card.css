@@ -1643,36 +1643,6 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-/* Context's own search fields (Areas, Runs, Setup's places): a dark frame
-   as Runs on's, the text as Context's search field, its glyph 17px. */
-:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) {
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 6px;
-  color: rgba(199, 214, 222, 0.65);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-}
-:is(
-  .areas-panel__search,
-  .workflow-runs__search,
-  .run-setup__place-filter
-):focus-within {
-  border-color: rgba(54, 220, 255, 0.7);
-}
-:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
-  .material-symbols-outlined {
-  font-size: 17px;
-}
-:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
-  .ui-search-field__input {
-  flex: 1;
-  color: var(--text-primary, #e8eaed);
-  font: inherit;
-  font-size: 0.74rem;
-  outline: 0;
-}
 /* Areas' own buttons are the kit's ghost (no style of its own): plain
    glyphs and rows that light on hover, as a Nearby list's rows do. */
 .areas-group__fold,
@@ -1771,22 +1741,9 @@
   width: 1.4rem;
   min-height: 1.4rem;
 }
-.areas-tick .ui-checkbox__input {
-  accent-color: #36dcff;
-}
 .areas-panel__sort {
   flex: none;
   max-width: 9rem;
-  min-height: 24px;
-  padding: 2px 4px;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 9.5px;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
 }
 .areas-group {
   display: flex;
@@ -2509,9 +2466,6 @@ body.mobile-shell .areas-tick {
   justify-content: center;
   width: 1.4rem;
   min-height: 1.4rem;
-}
-.workflow-runs__tick .ui-checkbox__input {
-  accent-color: #36dcff;
 }
 body.mobile-shell .workflow-runs__tick {
   width: 44px;

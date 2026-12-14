@@ -998,18 +998,25 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 9px;
 }
 .workflow-scope__select,
-.run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {
+.run-setup__field select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.run-setup__field
+  :is(input[type='number'], input[type='date'], input[type='text']) {
   flex: 1 1 auto;
   min-width: 0;
   font: inherit;
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  padding: 4px 6px;
+  border-radius: var(--button-radius);
+  padding: 4px 8px;
+  min-height: var(--button-height-regular);
+  box-sizing: border-box;
 }
-/* A dropdown of ticks (SetupPicks.vue): a field like a select; its list
-   floats over the fields beneath, flush with the field's end. */
+/* A dropdown of ticks (SetupPicks.vue): a field like UiSelect (form-field.css);
+   its list floats over the fields beneath, flush with the field's end. */
 .run-setup__picks-wrap {
   position: relative;
   display: flex;
@@ -1021,13 +1028,16 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex: 1 1 auto;
   align-items: center;
   gap: 6px;
+  box-sizing: border-box;
   min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-  font: inherit;
+  height: var(--button-height-regular);
+  min-height: var(--button-height-regular);
+  padding: 0 8px;
+  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  border-radius: var(--button-radius);
+  background: var(--gev-field-background, rgba(255, 255, 255, 0.06));
+  color: var(--gev-field-color, var(--text-primary));
+  font: 400 12px/1.2 var(--font-sans);
   text-align: start;
   cursor: pointer;
 }
@@ -1070,9 +1080,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .run-setup__pick:hover {
   background: rgba(255, 255, 255, 0.05);
-}
-.run-setup__picks-list .ui-checkbox__input {
-  accent-color: var(--accent);
 }
 /* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
 .run-setup__veil {

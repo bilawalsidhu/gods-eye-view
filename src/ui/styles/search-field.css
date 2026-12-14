@@ -1,16 +1,130 @@
-/* Core's search fields share their frame's row and their bare input: the
- * kit's UiSearchField wears them as .ui-search-field and
- * .ui-search-field__input. Each rule selects one class and loads before the
- * feature stylesheets, so a feature rule still sets the frame's size,
- * surface and focus ring and the input's type, colour, flex and outline. The
- * browser's own cancel button is left to each skin. */
+/* The one search box: the kit's UiSearchField. A framed row at the regular
+ * button height (32px; `size="small"` is 24px) with the button scale's
+ * corners (button-size.css): the search glyph, a bare input in the app's
+ * sans face, a clear button while text is typed, and a key cap for the
+ * shortcut that focuses it. Focus shows on the frame, as a soft ring, in
+ * place of the hard keyboard outline round the bare input. A feature class
+ * places the field (width, margin, a sticky position); nothing else sets its
+ * height, corners or font (fields.test.mjs). The omnibar, the app's main
+ * input, keeps its own larger frame and wears the input, glyph and key cap
+ * (Omnibar.vue). */
 .ui-search-field {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  gap: 6px;
+  /* Both, so a column that runs out of room never squeezes the field. */
+  height: var(--button-height-regular);
+  min-height: var(--button-height-regular);
+  padding: 0 8px;
+  /* The field surface the dropdown has (form-field.css), so the two sit
+     side by side as one family; focus brings the accent. */
+  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  border-radius: var(--button-radius);
+  background: var(--gev-field-background, rgba(255, 255, 255, 0.06));
+  color: rgba(199, 214, 222, 0.65);
+}
+
+.ui-search-field--small {
+  height: var(--button-height-small);
+  min-height: var(--button-height-small);
+  padding: 0 6px;
+  border-radius: var(--button-radius-small);
+}
+
+.ui-search-field:focus-within {
+  border-color: rgba(54, 220, 255, 0.7);
+  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
+}
+
+.ui-search-field > .material-symbols-outlined {
+  flex: none;
+  font-size: 16px;
 }
 
 .ui-search-field__input {
+  flex: 1 1 auto;
   min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
   background: none;
   border: 0;
+  color: var(--text-primary);
+  font: 400 13px/1.2 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ui-search-field--small .ui-search-field__input {
+  font-size: 12px;
+}
+
+/* Under 16px a phone browser zooms the page into the focused field. */
+body.mobile-shell .ui-search-field__input {
+  font-size: 16px;
+}
+
+.ui-search-field__input::placeholder {
+  color: rgba(199, 214, 222, 0.5);
+}
+
+/* The kit's own clear button stands in for the browser's. */
+.ui-search-field__input::-webkit-search-cancel-button,
+.ui-search-field__input::-webkit-search-decoration {
+  display: none;
+  -webkit-appearance: none;
+}
+
+.ui-search-field__input:focus,
+.ui-search-field__input:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+
+/* A UiCloseButton (close-button.css). */
+.ui-search-field__clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: rgba(199, 214, 222, 0.7);
+}
+
+.ui-search-field__clear:hover,
+.ui-search-field__clear:focus-visible {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ui-search-field__clear .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* A key cap: the shortcut that focuses a search box, wherever one has it. */
+.ui-kbd {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The hint is for reaching the field; inside it, it gives way. */
+:is(.ui-search-field, .omnibar-field):focus-within > .ui-kbd {
+  display: none;
 }

@@ -207,7 +207,7 @@ const clear = () => props.onParams({ clear: true });
       <div class="news-readout__filter-fields">
         <UiSelect
           v-if="windowOptions.length > 1"
-          class="gev-field news-filter news-readout__window-choice"
+          class="news-filter news-readout__window-choice"
           :aria-label="t('Time window')"
           :model-value="String(view.windowHours)"
           :options="windowOptions"
@@ -215,14 +215,14 @@ const clear = () => props.onParams({ clear: true });
         />
         <UiSelect
           v-if="!local"
-          class="gev-field news-filter"
+          class="news-filter"
           :aria-label="t('Severity')"
           :model-value="String(filters.minSeverity ?? 2)"
           :options="severityOptions"
           @update:model-value="setFilter('minSeverity', Number($event))"
         />
         <UiSelect
-          class="gev-field news-filter"
+          class="news-filter"
           :aria-label="t('Category')"
           :model-value="filters.category ?? 'all'"
           :options="categoryOptions"

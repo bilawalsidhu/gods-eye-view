@@ -5,6 +5,7 @@ import { t, tn } from '../../../i18n/index.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import { chapterAt } from '../../../stories/format.js';
 import {
   anchorStamp,
@@ -114,6 +115,14 @@ function onSearchKey(e) {
     choose(list[active.value]);
   } else if (e.key === 'Escape') query.value = '';
 }
+// The search box is a combobox over the results list below it.
+const searchAttrs = computed(() => ({
+  role: 'combobox',
+  'aria-expanded': results.value ? 'true' : 'false',
+  'aria-controls': 'cxResults',
+  onInput: onQuery,
+  onKeydown: onSearchKey,
+}));
 
 // ── Phone sheet: follows the finger, snaps to peek / half / full ──
 const SNAPS = ['peek', 'half', 'full'];
@@ -246,31 +255,16 @@ defineExpose({ dragging });
       </span>
     </UiButton>
     <div class="cx-search-wrap">
-      <div class="cx-search">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-        <input
-          id="cxQ"
-          v-model="query"
-          type="search"
-          :placeholder="t('Search this story')"
-          autocomplete="off"
-          spellcheck="false"
-          :aria-label="t('Search this story')"
-          role="combobox"
-          :aria-expanded="!!results"
-          aria-controls="cxResults"
-          @input="onQuery"
-          @keydown="onSearchKey"
-        />
+      <UiSearchField
+        v-model="query"
+        class="cx-search"
+        input-id="cxQ"
+        autocomplete="off"
+        spellcheck="false"
+        :label="t('Search this story')"
+        :placeholder="t('Search this story')"
+        :input-attrs="searchAttrs"
+      >
         <UiButton
           class="cx-ic"
           disabled
@@ -288,7 +282,7 @@ defineExpose({ dragging });
             <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
           </svg>
         </UiButton>
-      </div>
+      </UiSearchField>
       <ul
         v-if="results"
         id="cxResults"

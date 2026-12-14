@@ -31,10 +31,11 @@ function mountSelect(props = {}, attrs = {}) {
 test('a bare select with the caller’s attributes and the model chosen', () => {
   const wrapper = mountSelect(
     {},
-    { id: 'pick', class: 'gev-field', 'aria-label': 'Pick' },
+    { id: 'pick', class: 'news-filter', 'aria-label': 'Pick' },
   );
   const select = wrapper.get('select');
-  assert.equal(select.attributes('class'), 'gev-field');
+  // The kit's one dropdown look, then the caller's class, which places it.
+  assert.deepEqual(select.classes(), ['news-filter', 'ui-select']);
   assert.equal(select.attributes('id'), 'pick');
   assert.equal(select.attributes('aria-label'), 'Pick');
   assert.equal(select.attributes('value'), undefined);
@@ -49,6 +50,15 @@ test('a bare select with the caller’s attributes and the model chosen', () => 
   assert.equal(select.element.value, 'b');
   assert.equal(select.element.disabled, false);
   wrapper.unmount();
+});
+
+test('size="small" names the 24px dropdown; the regular one is the default', () => {
+  const small = mountSelect({ size: 'small' });
+  assert.deepEqual(small.get('select').classes(), [
+    'ui-select',
+    'ui-select--small',
+  ]);
+  small.unmount();
 });
 
 test('a change emits the value, and a caller’s own change still runs', async () => {

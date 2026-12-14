@@ -395,7 +395,7 @@ function pick() {
         </div>
         <div v-else class="areas-panel__summary">
           <span data-areas-summary>{{ summary }}</span>
-          <UiSelect :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
+          <UiSelect size="small" :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
           <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="remove" :label="t('Remove')" @click="startSelecting"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
         <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">

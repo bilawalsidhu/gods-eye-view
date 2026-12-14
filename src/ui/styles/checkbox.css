@@ -1,9 +1,53 @@
 /* Core's checkboxes are a label wrapping the box and its words, laid out in
  * a centred flex row: the kit's UiCheckbox wears it as .ui-checkbox. The rule
  * selects one class and loads before the feature stylesheets, so a feature
- * rule still sets the row's gap, direction, size and colour. The box,
- * .ui-checkbox__input, keeps each skin's size, margin and accent colour. */
+ * rule still sets the row's gap, direction and colour. */
 .ui-checkbox {
   display: flex;
   align-items: center;
+}
+
+/* The one box, drawn by the kit and never the browser's own: 14px, a hairline
+ * square that fills with the accent and a dark tick when checked. Its corners
+ * are small because the box is: the button scale's 6px would make it a disc.
+ * A feature rule places it (a margin, an order); nothing else sets its size,
+ * corners or colour (fields.test.mjs). */
+.ui-checkbox__input {
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  font: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04) center / 10px 10px no-repeat;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ui-checkbox__input:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.ui-checkbox__input:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2.1 2.1L8 3.2' fill='none' stroke='%23031018' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.ui-checkbox__input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* High contrast repaints fills, which would hide the tick: there the box is
+ * the system's own. */
+@media (forced-colors: active) {
+  input.ui-checkbox__input {
+    background: none;
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
 }

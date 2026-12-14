@@ -68,30 +68,24 @@ test('position counters read as a number pair in right-to-left', () => {
 
 test('select chevrons and legend ranges follow the field and the ramp in right-to-left', () => {
   const field = sheet('form-field.css');
+  assert.match(ruleBody(field, '.ui-select'), /padding-inline-end: 24px;/);
   assert.match(
-    ruleBody(field, 'select.gev-field'),
-    /padding-inline-end: 22px;/,
+    ruleBody(field, '.ui-select--small'),
+    /padding-inline: 6px 20px;/,
   );
-  assert.match(
-    ruleBody(field, 'select.gev-field--compact'),
-    /padding-inline-end: 18px;/,
-  );
-  // Selects that set their own padding keep the chevron's room at the end.
-  for (const [name, selector, inline] of [
-    ['radio.css', '.sdr-gain-row select', '7px 22px'],
-    ['voice-card.css', '#gev-voice-timeout-select', '0.45rem 22px'],
-  ]) {
-    const body = ruleBody(sheet(name), selector);
-    assert.match(body, new RegExp(`padding-inline: ${inline};`));
-    assert.doesNotMatch(body, /(?:^|\s)padding(?:-right)?:/);
-  }
+  // No dropdown sets its own padding, so the chevron's room is the kit's.
+  for (const [name, selector] of [
+    ['radio.css', '.sdr-gain-row select'],
+    ['voice-card.css', '#gev-voice-timeout-select'],
+  ])
+    assert.doesNotMatch(ruleBody(sheet(name), selector), /padding/);
   const rtl = sheet('rtl.css');
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select"),
     /background-position: left 8px center;/,
   );
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field--compact"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select--small"),
     /background-position: left 6px center;/,
   );
   assert.match(
