@@ -77,6 +77,7 @@ test('capabilities follow what the scene supports', () => {
     'columns',
     'motionSegments',
     'courseGlide',
+    'iconMoves',
     'viewSheets',
     'iconTrueSize',
     'cluster',
