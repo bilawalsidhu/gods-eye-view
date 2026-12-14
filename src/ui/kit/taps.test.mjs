@@ -335,7 +335,7 @@ test('on a touch screen a kit control answers over at least 32px', () => {
   assert.deepEqual(declared(area), {
     position: 'absolute',
     inset: '50% auto auto 50%',
-    width: 'max(100%, var(--tap-area))',
+    width: 'max(100%, var(--tap-area-wide, var(--tap-area)))',
     height: 'max(100%, var(--tap-area-tall, var(--tap-area)))',
     transform: 'translate(-50%, -50%)',
     content: "''",
@@ -366,6 +366,10 @@ test('on a touch screen a kit control answers over at least 32px', () => {
   assert.equal(
     rule('.ui-segmented .ui-segmented__item')['min-height'],
     'var(--tap-area)',
+  );
+  assert.equal(
+    rule('.ui-dialog-close')['--tap-area-wide'],
+    'var(--tap-area-roomy)',
   );
   assert.equal(rule('.ui-select')['min-height'], 'var(--tap-area)');
   assert.equal(

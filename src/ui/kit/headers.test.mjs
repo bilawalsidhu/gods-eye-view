@@ -73,16 +73,11 @@ const OWN_HEADINGS = {
     'the cockpit bridge radar card (see cockpit-card-header)',
   'cockpit-signal-header':
     'the cockpit briefing card (see cockpit-card-header)',
-  'data-library-header':
-    'the Data Library dialog: PR #2076 owns it (UiDialogHeader)',
-  'first-run-header': 'the welcome: PR #2076 owns it',
-  'gev-credits-header': 'Data attribution: PR #2076 owns it',
   'gev-voice-card-header':
     'the reply card’s kicker line, inside the voice panel',
   'gev-voice-error-header': 'an error notice’s heading line',
   'gev-voice-panel-header':
     'the voice panel’s tab bar (back, tabs); its minimise and close are the kit’s',
-  'key-setup-header': 'the keys dialog: PR #2076 owns it',
   'mission-replay-speed-header': 'a slider’s label and value',
   'radio-tuner-header': 'the tuner dial’s band and value readout',
   'rail-card-header': 'a card’s title row, inside a panel',
@@ -105,8 +100,9 @@ function headerSites(source) {
       continue;
     }
     const classes = (attribute(attrs, 'class') ?? '').split(/\s+/);
-    // The kit header may carry a feature class that places it.
-    if (name !== 'UiPanelHeader') {
+    // The kit's headers (a panel's, a dialog's) may carry a feature class
+    // that places them.
+    if (name !== 'UiPanelHeader' && name !== 'UiDialogHeader') {
       for (const one of classes)
         if (HEADING_CLASS.test(one) || /^(ui-)?panel-header$/.test(one))
           own.push(one);
@@ -123,6 +119,10 @@ function headerSites(source) {
       around: stack.flatMap((o) => o.names),
     };
     if (name === 'UiCloseButton') closes.push(site);
+    // A dialog's header draws its close (`.ui-dialog-close`): the dialog and
+    // the header are what sit around it.
+    if (name === 'UiDialogHeader')
+      closes.push({ names: [], around: [...site.around, ...site.names] });
     if (name === 'UiCollapseButton' || name === 'PanelCollapseButton')
       collapses.push(site);
     if (!selfClosed && !/^(?:img|input|br|hr)$/i.test(name))
@@ -264,7 +264,11 @@ function oneOffs(css, { closes, collapses, around }) {
       const compound = parts.at(-1);
       if (compound.includes('::')) continue;
       const subject = without(without(compound, ':not'), ':has');
-      const close = has(subject, ['.ui-close-button', ...closes]);
+      const close = has(subject, [
+        '.ui-close-button',
+        '.ui-dialog-close',
+        ...closes,
+      ]);
       const named = close || has(subject, [...KIT_NAMES, ...collapses]);
       const reached =
         /^button(?![\w-])/.test(subject) &&
@@ -449,16 +453,23 @@ test('the kit header has one order, one collapse glyph and one close', () => {
     template(closeSource),
     /props\.(glyph|bare)|:size="(?!16)/,
   );
-  // No view asks for another size or kind of close.
+  // No view asks for another size or kind of close, and the close takes none:
+  // the retired `glyph` and `bare` are gone from it and from every view.
+  assert.doesNotMatch(closeSource, /^\s*(?:glyph|bare)\s*:/m);
   const asked = [];
   for (const file of views())
     for (const [tag] of template(read(file)).matchAll(
       /<UiCloseButton\b(?:[^>"']|"[^"]*"|'[^']*')*>/g,
     )) {
-      if (new RegExp(`\\s:?(?:size|variant|glyph|bare)\\b`).test(tag))
+      if (/\s:?(?:size|variant|glyph|bare)\b/.test(tag))
         asked.push(`${file}: ${tag.replace(/\s+/g, ' ').slice(0, 100)}`);
     }
   assert.deepEqual(asked, [], 'UiCloseButton has one size and one look');
+  // A dialog's close is that same button: the header passes it no size.
+  const dialogClose = template(read('src/ui/kit/UiDialogHeader.vue')).match(
+    /<UiCloseButton\b(?:[^>"']|"[^"]*"|'[^']*')*>/,
+  )[0];
+  assert.doesNotMatch(dialogClose, /\s:?(?:size|variant|glyph|bare)\b/);
 
   // The placement switch shows its mode: its glyph turns a quarter while
   // pressed, with no animation for a person who asked for less motion. The

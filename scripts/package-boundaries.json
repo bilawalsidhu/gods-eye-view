@@ -569,7 +569,8 @@
       "src/annotations/drawMode.js",
       "src/ui/kit/UiToggle.vue",
       "src/ui/views/panels/PanelToggleRow.vue",
-      "src/ui/openDialogs.js"
+      "src/ui/openDialogs.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -6769,7 +6770,8 @@
       "src/layers/recentImagery/displays.js",
       "src/layers/recentImagery/channels.js",
       "src/ui/kit/UiToggle.vue",
-      "src/ui/openDialogs.js"
+      "src/ui/openDialogs.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": [
       "@jtarrio/signals",

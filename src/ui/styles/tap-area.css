@@ -53,7 +53,7 @@
     )::after {
     position: absolute;
     inset: 50% auto auto 50%;
-    width: max(100%, var(--tap-area));
+    width: max(100%, var(--tap-area-wide, var(--tap-area)));
     height: max(100%, var(--tap-area-tall, var(--tap-area)));
     transform: translate(-50%, -50%);
     content: '';
@@ -64,6 +64,10 @@
      neighbour's taps. */
   :where(.ui-close-button, .ui-collapse-button, .ui-panel-edge) {
     --tap-area-tall: var(--tap-area-roomy);
+  }
+
+  .ui-dialog-close {
+    --tap-area-wide: var(--tap-area-roomy);
   }
 
   /* A segment sits in a frame that clips, a dropdown and a slider take no

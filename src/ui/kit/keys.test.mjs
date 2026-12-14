@@ -176,11 +176,7 @@ const DISPLAY_NAME =
 
 // Key hints in text that stay, each with its reason; the test drops an entry
 // that goes.
-const PLAIN = {
-  // PR #2076 owns these two views; it moves their hints to the key box.
-  'src/ui/views/ProviderSettingsView.vue': ['ESC to close'],
-  'src/ui/views/WelcomeView.vue': ['SKIP · ESC'],
-};
+const PLAIN = {};
 
 test('the scans find a key in text, a kbd of its own and a restyled key box', () => {
   const found = keyText(
