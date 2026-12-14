@@ -59,6 +59,15 @@ const clock = useNow(15_000, () => runs.value.some((run) => run.liveOn));
 function modifiedAttr(run) {
   return store.areaModified(run) ? 'true' : undefined;
 }
+// "Area modified, Run again" is a button of its own over the row's line, so
+// pressing it runs again rather than opening the run; not while removing.
+function againOnRow(run) {
+  return !removing.value && store.areaModified(run);
+}
+// A run of the same workflow still going holds Run again, as on the card.
+function busyWith(run) {
+  return runs.value.some((other) => other.workflowId === run.workflowId && (other.status === 'queued' || other.status === 'running'));
+}
 function lineOf(run) {
   if (store.areaModified(run)) return t('Area modified, Run again');
   if (run.status === 'failed') return runText(runStatusText(run));
@@ -197,7 +206,7 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
       </div>
     </template>
     <template #row="{ item, select }">
-      <div class="workflow-runs__row">
+      <div class="workflow-runs__row" :class="{ 'workflow-runs__row--modified': againOnRow(item) }">
         <UiCheckbox v-if="removing" class="workflow-runs__tick" :model-value="ticked.has(item.runId)" :input-attrs="{ 'data-run-tick': item.runId, 'aria-label': t('Select {name}', { name: runName(item) }) }" @update:model-value="(on) => setTick(item.runId, on)" />
         <UiButton class="workflow-runs__open" data-run-open data-list-primary @click="removing ? setTick(item.runId, !ticked.has(item.runId)) : select()">
           <UiIcon v-if="!removing" class="workflow-runs__status" :name="statusIcon(item.status)" :size="16" />
@@ -209,6 +218,7 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
             <span class="nearby-lists__meta workflow-runs__line" data-run-line :data-modified="modifiedAttr(item)" :data-status="item.status">{{ lineOf(item) }}</span>
           </span>
         </UiButton>
+        <UiButton v-if="againOnRow(item)" class="workflow-runs__again" data-run-action="again-area" :disabled="busyWith(item)" @click="store.runAgain(item.runId)">{{ t('Area modified, Run again') }}</UiButton>
         <UiButton v-if="areaOf(item)" class="run-place-link" :style="{ '--area-color': swatch(areaOf(item).color) }" :title="t('Open {name}', { name: areaOf(item).name })" @click="areas.openArea(areaOf(item).id)">{{ areaOf(item).name }}</UiButton>
       </div>
     </template>

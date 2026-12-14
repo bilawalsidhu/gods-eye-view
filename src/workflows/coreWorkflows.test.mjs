@@ -1048,7 +1048,7 @@ test('satellites without sensor data, listed by how high they rise instead: the 
     /None of these satellites has sensor data/.test(item.text ?? item),
   );
   assert.ok(note, 'the note is there');
-  // It changes the answer, so the run shows it on top, not in About this run.
+  // It changes the answer, so the run shows it on top, not in its Steps row.
   assert.equal(note.tone, 'warning');
 });
 

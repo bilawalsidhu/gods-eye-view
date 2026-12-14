@@ -187,7 +187,10 @@ function defineControl(id, control) {
  *   place cannot be used; `stop(run)` takes it off the map; `panel` is the
  *   component its run shows in place of the evidence list; `mapToggle`
  *   (optional boolean, default true) is false where Hide and Show on map
- *   would mean nothing, and the run card then leaves that action out.
+ *   would mean nothing, and the run card then leaves that action out;
+ *   `badge` (optional boolean, default true) is false where the run's
+ *   result is a moment, not a feed (a count), and its card and row then
+ *   never read LIVE.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
@@ -263,6 +266,8 @@ export function defineWorkflow({
       fail(id, 'live needs start, stop and panel');
     if (live.mapToggle !== undefined && typeof live.mapToggle !== 'boolean')
       fail(id, 'live.mapToggle must be true or false');
+    if (live.badge !== undefined && typeof live.badge !== 'boolean')
+      fail(id, 'live.badge must be true or false');
     if (toArgs !== undefined || collect !== undefined)
       fail(id, 'live workflows take no toArgs or collect');
   } else if (typeof tool !== 'string' || !tool)
@@ -335,6 +340,7 @@ export function defineWorkflow({
             stop: live.stop,
             panel: live.panel,
             mapToggle: live.mapToggle ?? true,
+            badge: live.badge ?? true,
           }),
         }
       : { tool }),
