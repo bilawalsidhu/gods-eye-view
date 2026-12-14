@@ -123,15 +123,21 @@ export function getKeyholeGeometry(width, height) {
  * keyhole radius.
  */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
-  // Number.isFinite turns away anything not a number, as below.
-  if (typeof labelX !== 'number' || typeof labelY !== 'number') return 0;
-  _keyholeSlots[0] = labelX;
-  _keyholeSlots[1] = labelY;
-  keyholeLabelAlphaAt(geometry, _keyholeSlots);
-  return _keyholeSlots[2];
+  if (
+    !geometry ||
+    !(geometry.radius > 0) ||
+    !Number.isFinite(labelX) ||
+    !Number.isFinite(labelY)
+  )
+    return 0;
+  const feather = geometry.featherPx;
+  const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
+  if (distance <= geometry.radius) return 1;
+  if (!(feather > 0) || distance >= geometry.radius + feather)
+    return keyholeOutsideOpacity;
+  const progress = clamp((distance - geometry.radius) / feather, 0, 1);
+  return 1 - (1 - keyholeOutsideOpacity) * progress;
 }
-
-const _keyholeSlots = new Float64Array(3);
 
 /**
  * `keyholeLabelAlphaFromGeometry` through a caller's kept slots: the label at

@@ -84,15 +84,11 @@ export function detectionBracketAlpha(
   outsideOpacity = AIRCRAFT_BRACKET_FLOOR_ANCHOR,
   strictKeyholeFade = false,
 ) {
-  // Number(...) as each is read below, so a value that is not a number reads
-  // the same through the slots.
-  _bracketSlots[2] = Number(keyholeAlpha);
-  _bracketSlots[4] = Number(outsideOpacity);
-  detectionBracketAlphaAt(type, _bracketSlots, strictKeyholeFade);
-  return _bracketSlots[3];
+  const alpha = Math.max(0, Math.min(1, Number(keyholeAlpha) || 0));
+  if (strictKeyholeFade) return alpha;
+  if (String(type || '').toUpperCase() !== 'AIR' || alpha <= 0) return alpha;
+  return Math.max(aircraftBracketAlphaFloor(outsideOpacity), alpha);
 }
-
-const _bracketSlots = new Float64Array(5);
 
 /**
  * `detectionBracketAlpha` through a caller's kept slots: the keyhole alpha in
@@ -108,7 +104,10 @@ export function detectionBracketAlphaAt(
   slots,
   strictKeyholeFade = false,
 ) {
+  // Both inputs read before `type` is turned into a string, which could run
+  // code of its own.
   const alpha = Math.max(0, Math.min(1, slots[2] || 0));
+  const outside = slots[4];
   if (strictKeyholeFade) {
     slots[3] = alpha;
     return;
@@ -120,7 +119,6 @@ export function detectionBracketAlphaAt(
   // The floor for the outside opacity, worked out again only when it changes
   // (it is the same for every contact of a pass): a number passed to or
   // returned from the call each contact would be boxed.
-  const outside = slots[4];
   if (!Object.is(outside, _floorFor[0])) {
     _floorFor[0] = outside;
     _floorFor[1] = aircraftBracketAlphaFloor(outside);

@@ -4904,7 +4904,6 @@ function _rectIntersectsAnnotationCallouts(rect, list) {
   return false;
 }
 
-/** Materialize one bounded rich-callout candidate into pooled storage. */
 // `_materializeCandidate`'s numbers, written by its caller just before the
 // call: a number passed to a call the optimizer does not inline is boxed into
 // a new heap number, and this runs for every candidate of every solve.
@@ -4921,6 +4920,7 @@ const MAT_SPREAD_RANK = 8;
 const MAT_HEADING = 9;
 const MAT_NOW = 10;
 
+/** Materialize one bounded rich-callout candidate into pooled storage. */
 function _materializeCandidate(
   obj,
   color,

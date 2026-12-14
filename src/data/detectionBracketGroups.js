@@ -86,7 +86,6 @@ export function resolveCellAirportCode(index, at, cellMeters) {
   return '';
 }
 
-/** Dense globe-fixed cells for Country, Regional, and Metro group brackets. */
 /**
  * One glyph a frame collects, kept across frames: a class of its own, so its
  * numbers are written in place (a `{}` literal filled field by field shares
@@ -108,6 +107,7 @@ class BracketGlyph {
   }
 }
 
+/** Dense globe-fixed cells for Country, Regional, and Metro group brackets. */
 export class DetectionBracketGroups {
   cells = new Map();
   badges = [];
