@@ -1,11 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_CCTV_SOURCE_FILE, CCTV_SOURCE_CACHE_MS } from './constants.js';
+import {
+  DEFAULT_CCTV_SOURCE_FILE,
+  CCTV_SOURCE_CACHE_MS,
+  WORLD_CCTV_SOURCE_COUNT,
+} from './constants.js';
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadOttawaSourcesFromOpenData } from './ottawa.js';
+import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadTaiwanSources } from './taiwan.js';
+import { loadWorldCameraSources } from './worldCameras.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -75,6 +82,11 @@ const LIVE_PACKS = [
     name: 'drivebc',
     enabled: () => envEnabled('CCTV_DRIVEBC_ENABLED'),
     load: loadDriveBcSourcesFromOpenData,
+  },
+  {
+    name: 'ottawa',
+    enabled: () => envEnabled('CCTV_OTTAWA_ENABLED'),
+    load: loadOttawaSourcesFromOpenData,
   },
   {
     name: 'txdot',
@@ -179,6 +191,18 @@ const LIVE_PACKS = [
     load: loadHoustonSourcesFromOpenData,
   },
   {
+    name: 'quebec',
+    enabled: () => envEnabled('CCTV_QUEBEC_ENABLED'),
+    load: loadQuebecSources,
+    reservedCount: QUEBEC_CAMERA_SOURCE_COUNT,
+  },
+  {
+    name: 'world-cameras',
+    enabled: () => envEnabled('CCTV_WORLD_CAMERAS_ENABLED'),
+    load: loadWorldCameraSources,
+    reservedCount: WORLD_CCTV_SOURCE_COUNT,
+  },
+  {
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
@@ -231,9 +255,16 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
   let _cctvSourceCache = [];
   /** @type {number} Epoch-ms when the source cache was last refreshed. */
   let _cctvSourceCacheAt = 0;
+  /** @type {number} Epoch-ms when the cached list was last built afresh. A
+   * failed or empty refresh moves `_cctvSourceCacheAt` (the retry clock) but
+   * not this. */
+  let _cctvSourceBuiltAt = 0;
   /** @type {Promise<Array<object>>|null} In-flight refresh, shared by concurrent
    * callers so a post-TTL burst launches ONE refetch, not one per request. */
   let _cctvSourceInflight = null;
+  /** @type {Promise<unknown>} Settles once the latest background refresh, and
+   * its failure report, are done. */
+  let _cctvSourceBackground = Promise.resolve();
   /** @type {WeakMap<Array<object>, Array<{pack: string, available: number, served: number}>>}
    * Packs that serve fewer cameras than they offer, keyed by the source list
    * they describe, so a request served the old list during a background
@@ -270,7 +301,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
       // the old catalog for another TTL, as an empty refresh does, so a refresh
       // that keeps failing is retried once per TTL, not back to back.
       if (_cctvSourceCache.length) {
-        _cctvSourceInflight.catch((error) => {
+        _cctvSourceBackground = _cctvSourceInflight.catch((error) => {
           _cctvSourceCacheAt = Date.now();
           console.warn(
             '[CCTV] background catalog refresh failed; serving',
@@ -322,7 +353,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
       : [];
     // Live packs first so file/env overrides win on duplicate IDs; each pack
     // keeps its own priority order and the catalog cap is shared fairly.
-    const normalizePack = (name, items) => ({
+    const normalizePack = (name, items, reservedCount = 0) => ({
       name,
       sources: items
         .filter((item) => item && typeof item === 'object')
@@ -332,6 +363,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
         ? items.available
         : items.length,
       region: items.region ?? null,
+      reservedCount,
     });
     const packs = [
       ...LIVE_PACKS.map((pack, index) =>
@@ -340,6 +372,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
           liveResults[index]?.status === 'fulfilled'
             ? liveResults[index].value
             : [],
+          pack.reservedCount,
         ),
       ),
       normalizePack('file', fromFile),
@@ -376,6 +409,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
     if (capped.length > 0 || _cctvSourceCache.length === 0) {
       _cctvSourceCache = capped;
       _cctvTrimmedPacks.set(capped, trimmedPacks);
+      _cctvSourceBuiltAt = Date.now();
     } else {
       // Every source came back empty (all live packs timed out / upstream outage)
       // but a good catalog is already cached — serve it stale rather than blanking
@@ -394,5 +428,13 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
    * step while a background refresh swaps the catalog. */
   getCctvSources.trimmedPacks = (sources = _cctvSourceCache) =>
     _cctvTrimmedPacks.get(sources) ?? [];
+  /** The catalog's size and when it was last built, or null before the first build (never builds it). */
+  getCctvSources.cachedCount = () =>
+    _cctvSourceCache.length
+      ? { count: _cctvSourceCache.length, at: _cctvSourceBuiltAt }
+      : null;
+  /** Settles once the latest background refresh has finished (and any
+   * failure of it has been reported). */
+  getCctvSources.whenRefreshed = () => _cctvSourceBackground;
   return getCctvSources;
 }

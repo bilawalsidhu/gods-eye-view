@@ -1,9 +1,13 @@
 /**
  * Loads the Google Maps JavaScript API once per page, on first use. Google's
  * `gm_authFailure` (key refused) reaches every `onAuthFailure` listener.
+ * Where the host asks first (src/privacy/externalMedia.js), nothing is
+ * requested from Google until the viewer allows it.
  */
 
 import { msg } from '../../../../i18n/index.js';
+import { externalMediaAllowed } from '../../../../privacy/externalMedia.js';
+import { CONSENT_REQUIRED_MESSAGE } from './policy.js';
 
 const SCRIPT_ORIGIN = 'https://maps.googleapis.com';
 const READY_CALLBACK = '__gevGoogleMapsReady';
@@ -47,6 +51,8 @@ export function createMapsLoader({
     const key = getApiKey?.();
     if (!key)
       return Promise.reject(new Error(msg('GOOGLE_MAPS_API_KEY is not set')));
+    if (!externalMediaAllowed('google'))
+      return Promise.reject(new Error(CONSENT_REQUIRED_MESSAGE));
     installAuthHandler();
     if (global[PAGE_LOAD]) return global[PAGE_LOAD];
     if (global.google?.maps?.importLibrary)
