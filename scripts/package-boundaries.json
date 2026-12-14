@@ -6454,6 +6454,7 @@
       "src/ui/flyToDataSource.js",
       "src/ui/frameRateMonitor.js",
       "src/ui/geoFileImport.js",
+      "src/ui/groundPickTool.js",
       "src/ui/hazardSources.js",
       "src/ui/hazardSummary.js",
       "src/ui/i18n.js",

@@ -41,6 +41,7 @@ import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
+import { initGroundPickTool } from '../ui/groundPickTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
@@ -307,6 +308,16 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
+  // A Setup field's point picked on the globe (Directions' From and To).
+  const groundPick = initGroundPickTool({ viewer });
+  const disconnectGroundPick = connectDisplay({
+    pickGroundPoint: () => groundPick.pick(),
+    cancelGroundPick: () => groundPick.cancel(),
+  });
+  defer(() => {
+    disconnectGroundPick();
+    groundPick.destroy();
+  });
   // TOOLS ▸ Directions: a switch like Draw; its settings are a card at the
   // top of Context ▸ Inspect, presented from the layer's snapshot.
   const directionsTool = installDirectionsTool({
