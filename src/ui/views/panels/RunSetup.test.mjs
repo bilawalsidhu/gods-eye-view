@@ -988,3 +988,33 @@ test('New area calls the marker shape a Point, in its name and while it draws', 
   await nextTick();
   assert.match(text($('[data-setup-drawing]')), /^Drawing a point: click where it goes\./);
 });
+
+test('a heading names a group of ticks, and goes with them when they hide', async (t) => {
+  const { store } = mount(t, {
+    controls: [
+      { param: 'drive', kind: 'toggle', label: 'Drive', default: true },
+      {
+        param: 'avoid_tolls',
+        kind: 'toggle',
+        label: 'Toll roads',
+        default: false,
+        heading: 'Avoid (Drive)',
+        when: { param: 'drive', value: true },
+      },
+      { param: 'avoid_ferries', kind: 'toggle', label: 'Ferries', default: false, when: { param: 'drive', value: true } },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const heading = $('.run-setup__heading');
+  assert.equal(text(heading), 'Avoid (Drive)');
+  // Above the first of its ticks, the ticks after it under it.
+  assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
+  assert.equal($$('.run-setup__heading').length, 1);
+  const drive = $('[data-param="drive"] input');
+  drive.checked = false;
+  drive.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal($('.run-setup__heading'), null);
+  assert.equal($('[data-param="avoid_tolls"]'), null);
+});

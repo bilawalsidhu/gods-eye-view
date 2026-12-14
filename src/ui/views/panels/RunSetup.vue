@@ -461,6 +461,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </div>
         <p v-if="!scopeOptions.length && !placed" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
+          <p v-if="control.heading" class="run-setup__heading" :data-heading-for="control.param">{{ translateKnown(control.heading) }}</p>
           <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
           </UiCheckbox>

@@ -91,6 +91,16 @@ test('a control may show only while another control holds a value, and must name
   assert.throws(() => withWhen('show'), /when needs another control/);
 });
 
+test('a control’s heading is text', () => {
+  const withHeading = (heading) =>
+    defineWorkflow(
+      cctv({ controls: [{ param: 'tolls', kind: 'toggle', heading }] }),
+    );
+  assert.equal(withHeading('Avoid (Drive)').controls[0].heading, 'Avoid (Drive)');
+  for (const bad of ['', 7, {}])
+    assert.throws(() => withHeading(bad), /heading must be text/);
+});
+
 test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {
   const still = defineWorkflow(
     cctv({

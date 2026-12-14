@@ -17,6 +17,7 @@
  */
 
 import { roadLabel } from '../../data/routeSteps.js';
+import { ROUTE_AVOID } from '../../data/valhallaRoute.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
@@ -399,10 +400,16 @@ export function directionsInstruction(step) {
 /**
  * Validate a params patch. Returns null when it contains an unknown mode.
  * @param {object} params
- * @returns {{mode?: string, arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
+ * `avoid` keeps the known road kinds of ROUTE_AVOID, in its order.
+ * @param {object} params
+ * @returns {{mode?: string, avoid?: string[], arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
  */
 export function normalizeDirectionsParams(params = {}) {
   const out = {};
+  if (params.avoid !== undefined) {
+    const asked = Array.isArray(params.avoid) ? params.avoid : [];
+    out.avoid = Object.keys(ROUTE_AVOID).filter((key) => asked.includes(key));
+  }
   if (params.mode !== undefined) {
     const mode = String(params.mode).toLowerCase();
     if (!DIRECTIONS_MODES[mode]) return null;
@@ -839,6 +846,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   let _viewer = null;
   let _enabled = false;
   let _mode = DEFAULT_DIRECTIONS_MODE;
+  /** Road kinds a drive leaves out (ROUTE_AVOID keys); CLEAR forgets them. */
+  let _avoid = [];
   /** @type {null|'a'|'b'} which endpoint the next globe click places */
   let _armed = null;
   /** Surface heights of clicked endpoints, by point. */
@@ -1185,12 +1194,13 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     const seq = _routeSeq;
     const mode = _mode;
+    const avoid = _avoid;
     _status = 'routing';
     _error = null;
     notifyRow();
     try {
       const payload = await source.getRoute(
-        { mode, a: _a, b: _b },
+        { mode, avoid, a: _a, b: _b },
         {
           signal: controller.signal,
         },
@@ -1348,6 +1358,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     cancelOwnedFlight('directions-clear');
     disarm();
+    _avoid = [];
     _a = null;
     _b = null;
     _route = null;
@@ -1686,10 +1697,12 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       const patch = normalizeDirectionsParams(params);
       if (!patch) return false;
       if (patch.clear) clearAll();
-      if (patch.mode !== undefined && patch.mode !== _mode) {
-        _mode = patch.mode;
-        if (_a && _b && _enabled) void requestRoute();
-      }
+      const reroute =
+        (patch.mode !== undefined && patch.mode !== _mode) ||
+        (patch.avoid !== undefined && patch.avoid.join() !== _avoid.join());
+      if (patch.mode !== undefined) _mode = patch.mode;
+      if (patch.avoid !== undefined) _avoid = patch.avoid;
+      if (reroute && _a && _b && _enabled) void requestRoute();
       if (patch.arm !== undefined) setArmed(patch.arm);
       if (patch.swap && _a && _b) {
         [_a, _b] = [_b, _a];
@@ -1708,7 +1721,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     },
 
     getParams() {
-      return { mode: _mode };
+      return _avoid.length ? { mode: _mode, avoid: [..._avoid] } : { mode: _mode };
     },
 
     getRowControls() {

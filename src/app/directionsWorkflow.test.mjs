@@ -79,6 +79,7 @@ function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
         pending = null;
       }
       if (params.mode) state.mode = params.mode;
+      if (params.avoid) state.avoid = params.avoid;
       notify();
       return true;
     },
@@ -150,10 +151,10 @@ function setup(t, layerOptions, { flyTo = null } = {}) {
     },
   });
   t.after(() => install?.destroy());
-  const start = (mode = 'car', places = { from: FROM, to: TO }) =>
+  const start = (mode = 'car', places = { from: FROM, to: TO }, more = {}) =>
     runs.start({
       workflowId: DIRECTIONS_WORKFLOW,
-      params: { ...places, mode },
+      params: { ...places, mode, ...more },
       scope: { kind: 'global', name: 'Reno → South Lake Tahoe' },
     });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -185,6 +186,21 @@ test('Directions is a workflow placed by From and To, with Travel, and its layer
       ['from', 'place'],
       ['to', 'place'],
       ['mode', 'select'],
+      ['avoid_motorways', 'toggle'],
+      ['avoid_tolls', 'toggle'],
+      ['avoid_ferries', 'toggle'],
+    ],
+  );
+  // Avoid is for a drive: its three ticks show only while Travel is Drive,
+  // under one heading, unticked to begin with.
+  const avoid = def.controls.slice(3);
+  assert.equal(avoid[0].heading, 'Avoid (Drive)');
+  assert.deepEqual(
+    avoid.map((control) => [control.label, control.default, control.when]),
+    [
+      ['Motorways (interstates)', false, { param: 'mode', value: 'car' }],
+      ['Toll roads', false, { param: 'mode', value: 'car' }],
+      ['Ferries', false, { param: 'mode', value: 'car' }],
     ],
   );
   assert.equal(def.controls[0].pickOnOpen, true);
@@ -327,4 +343,18 @@ test('a long route is framed whole, and a run that fails after it began turns th
   await g.runs.done(broken.runId);
   assert.equal(g.runs.get(broken.runId).status, 'failed');
   assert.equal(g.layer.state.enabled, false);
+});
+
+test('a drive avoids what Setup ticks; a walk avoids nothing', async (t) => {
+  const f = setup(t);
+  const drive = f.start('car', undefined, { avoid_tolls: true, avoid_ferries: true });
+  await f.tick();
+  assert.deepEqual(f.layer.state.avoid, ['tolls', 'ferries']);
+  f.layer.finish('ready');
+  await f.runs.done(drive.runId);
+  const walk = f.start('foot', undefined, { avoid_tolls: true });
+  await f.tick();
+  assert.deepEqual(f.layer.state.avoid, [], 'Avoid hidden for a walk is not sent');
+  f.layer.finish('ready');
+  await f.runs.done(walk.runId);
 });

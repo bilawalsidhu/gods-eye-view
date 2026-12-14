@@ -886,6 +886,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
+/* A heading over a group of fields (Directions' Avoid), a step above their
+   labels, as the agreed Setup draws it. */
+.run-setup__heading {
+  margin: 4px 0 -2px;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
 .run-setup__new-area-shapes {
   position: relative;
   display: flex;
