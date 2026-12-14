@@ -1531,6 +1531,15 @@ export class VisualSettings {
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;
         if (!scrollOwner) return;
+        // Keyboard activation leaves focus on the look. Keep that focus
+        // visible after layout instead of scrolling past it to Parameters.
+        const tile = scrollOwner.querySelector?.(
+          '.visual-presets__style:focus-visible',
+        );
+        if (tile) {
+          tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return;
+        }
         const header = scrollOwner.querySelector?.('.pp-header-row');
         const top =
           header?.getBoundingClientRect().bottom ??
