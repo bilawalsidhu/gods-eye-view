@@ -271,6 +271,24 @@ export function createRenderPace({
 const VIEW_COS = 0.5;
 
 /**
+ * A move's two points as six numbers (ECEF metres), written by a reader into
+ * a screen speed's kept `move` before `seesMove`/`addMove`. `add(from, to)`
+ * reads the reader's own objects, and with readers of many shapes (Vec3s,
+ * satellite marks, literals) each number it reads is boxed; read from here,
+ * every line sees this one class.
+ */
+export class ScreenMove {
+  constructor() {
+    this.fromX = 0;
+    this.fromY = 0;
+    this.fromZ = 0;
+    this.toX = 0;
+    this.toY = 0;
+    this.toZ = 0;
+  }
+}
+
+/**
  * Reads how fast the fastest mark crosses the screen, from each mark's move
  * as an angle at the eye. Use: `begin` with the camera, `add` each mark's
  * two positions (ECEF), then `pxPerSec` with the time between them.
@@ -278,22 +296,44 @@ const VIEW_COS = 0.5;
  * that is applied too.
  */
 export function createScreenSpeed() {
-  let eye = null;
-  let dir = null;
-  let ex = 0;
-  let ey = 0;
-  let ez = 0;
-  let focal = 0;
-  let fastest2 = 0;
+  // The reading's numbers, in one kept typed array: a number in a closure
+  // variable is held boxed, so every new fastest move (and the camera's
+  // numbers, read per mark from the caller's own pose objects) would cost a
+  // new heap number. Written once a reading (begin), and the running fastest.
+  const k = new Float64Array(11);
+  const EX = 0;
+  const EY = 1;
+  const EZ = 2;
+  const FOCAL = 3;
+  const FASTEST2 = 4;
+  const EYE_X = 5;
+  const EYE_Y = 6;
+  const EYE_Z = 7;
+  const DIR_X = 8;
+  const DIR_Y = 9;
+  const DIR_Z = 10;
+  let seeing = false;
+  const move = new ScreenMove();
+
+  /** `inView` for the kept move's end (`move.toX`...). */
+  function moveInView() {
+    if (!seeing) return false;
+    const dx = move.toX - k[EYE_X];
+    const dy = move.toY - k[EYE_Y];
+    const dz = move.toZ - k[EYE_Z];
+    const range2 = dx * dx + dy * dy + dz * dz;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+    return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+  }
 
   /** Whether `to` is in front of the eye, within the view cone. */
   function inView(to) {
-    if (!eye || !to) return false;
-    const dx = to.x - eye.x;
-    const dy = to.y - eye.y;
-    const dz = to.z - eye.z;
+    if (!seeing || !to) return false;
+    const dx = to.x - k[EYE_X];
+    const dy = to.y - k[EYE_Y];
+    const dz = to.z - k[EYE_Z];
     const range2 = dx * dx + dy * dy + dz * dz;
-    const along = dx * dir.x + dy * dir.y + dz * dir.z;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
     return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
   }
   return {
@@ -306,17 +346,22 @@ export function createScreenSpeed() {
      * @returns {boolean} Whether there is a camera to read with.
      */
     begin(pose, heightPx, eyeMove = null) {
-      fastest2 = 0;
-      eye = pose?.position ?? null;
-      dir = pose?.direction ?? null;
-      if (!eye || !dir || !(pose.fovy > 0)) {
-        eye = null;
-        return false;
-      }
-      ex = eyeMove?.x ?? 0;
-      ey = eyeMove?.y ?? 0;
-      ez = eyeMove?.z ?? 0;
-      focal = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
+      k[FASTEST2] = 0;
+      const eye = pose?.position ?? null;
+      const dir = pose?.direction ?? null;
+      seeing = false;
+      if (!eye || !dir || !(pose.fovy > 0)) return false;
+      seeing = true;
+      k[EYE_X] = eye.x;
+      k[EYE_Y] = eye.y;
+      k[EYE_Z] = eye.z;
+      k[DIR_X] = dir.x;
+      k[DIR_Y] = dir.y;
+      k[DIR_Z] = dir.z;
+      k[EX] = eyeMove?.x ?? 0;
+      k[EY] = eyeMove?.y ?? 0;
+      k[EZ] = eyeMove?.z ?? 0;
+      k[FOCAL] = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
       return true;
     },
     /**
@@ -333,24 +378,51 @@ export function createScreenSpeed() {
      */
     add(from, to, scale = 1) {
       if (!from || !inView(to)) return;
-      const dx = to.x - eye.x;
-      const dy = to.y - eye.y;
-      const dz = to.z - eye.z;
+      const dx = to.x - k[EYE_X];
+      const dy = to.y - k[EYE_Y];
+      const dz = to.z - k[EYE_Z];
       const range2 = dx * dx + dy * dy + dz * dz;
-      const along = dx * dir.x + dy * dir.y + dz * dir.z;
-      const mx = (to.x - from.x) * scale - ex;
-      const my = (to.y - from.y) * scale - ey;
-      const mz = (to.z - from.z) * scale - ez;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (to.x - from.x) * scale - k[EX];
+      const my = (to.y - from.y) * scale - k[EY];
+      const mz = (to.z - from.z) * scale - k[EZ];
       // The angle the move subtends, stretched by 1 / cos² off the centre.
       const turn2 =
         ((mx * mx + my * my + mz * mz) * range2) /
         (along * along * along * along);
-      if (turn2 > fastest2) fastest2 = turn2;
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
+    },
+    /** The kept move a reader writes its two points into (`ScreenMove`). */
+    move,
+    /** `sees(to)` for the kept move's end. */
+    seesMove: () => moveInView(),
+    /**
+     * `add(from, to)` (a scale of 1) for the kept move: its numbers read from
+     * this one shape, whatever the readers' own points are.
+     */
+    addMove() {
+      if (!moveInView()) return;
+      const tx = move.toX;
+      const ty = move.toY;
+      const tz = move.toZ;
+      const dx = tx - k[EYE_X];
+      const dy = ty - k[EYE_Y];
+      const dz = tz - k[EYE_Z];
+      const range2 = dx * dx + dy * dy + dz * dz;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (tx - move.fromX) * 1 - k[EX];
+      const my = (ty - move.fromY) * 1 - k[EY];
+      const mz = (tz - move.fromZ) * 1 - k[EZ];
+      // The angle the move subtends, stretched by 1 / cos² off the centre.
+      const turn2 =
+        ((mx * mx + my * my + mz * mz) * range2) /
+        (along * along * along * along);
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
     },
     /** The fastest mark's on-screen speed, for moves `seconds` apart. */
     pxPerSec(seconds) {
-      if (!eye || !(seconds > 0)) return 0;
-      return (Math.sqrt(fastest2) * focal) / seconds;
+      if (!seeing || !(seconds > 0)) return 0;
+      return (Math.sqrt(k[FASTEST2]) * k[FOCAL]) / seconds;
     },
   };
 }

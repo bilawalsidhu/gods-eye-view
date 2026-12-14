@@ -1,0 +1,300 @@
+import {
+  PRODUCTS,
+  S2_BAND_ASSETS,
+  addProducts,
+  isBuiltInProduct,
+  resetProductsForTests,
+} from './model.js';
+import {
+  addArchiveSatellites,
+  isBuiltInArchiveSatellite,
+  resetArchiveSatellitesForTests,
+} from '../../data/archiveSatellites.js';
+import {
+  hasImageryExtensions,
+  resetImageryExtensionsForTests,
+  setImageryExtensions,
+} from '../../data/imageryExtensions.js';
+
+/**
+ * How an app adds to Recent Imagery: more imagery products (each of a kind,
+ * such as another sensor type), the satellites behind them, and display
+ * presets for the run's SHOW row. Call once at start-up, before any link or
+ * saved state is read. With nothing registered, Recent Imagery is optical
+ * only, with no kind switch and no SHOW row.
+ *
+ * A product takes the fields of Core's own (model.js PRODUCTS) plus:
+ * - `kind`: `'optical'` (default) or another kind; more than one kind shows
+ *   a switch in the run.
+ * - `cloud`: false when its days carry no cloud figure (cards show the pass
+ *   time; Max cloud does not hide them; no cloud button).
+ * - `linkLetter`: one capital letter for its days in links.
+ * - `credit`: the map credit line for its days. `{year}` in it becomes the
+ *   day's year, as Sentinel-2 credits carry it: "Contains modified
+ *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
+ * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
+ *
+ * A display preset is `{ id, label, kinds, products, notes, unavailable?,
+ * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
+ * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
+ * gibsLayer }`, `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
+ * or `{ ratio: [a, b] }`, and, for Sentinel-2 10 m days, `{ type: 'bands',
+ * bands, op: 'rgb'|'nd', ramp? }` (`ramp`: `[value, '#rrggbb']` stops over
+ * -1…1, needed for `nd`).
+ */
+
+const PRODUCT_KEY = /^[A-Z0-9]{2,6}$/;
+const KIND = /^[a-z][a-z0-9-]{0,15}$/;
+const SOURCE = /^[a-z][a-z0-9-]{0,15}$/;
+const DISPLAY_ID = /^[a-z0-9-]{1,12}$/;
+const SATELLITE_CODE = /^[a-z0-9]{2,4}$/;
+const BUILT_IN_LETTERS = ['S', 'L', 'V', 'E'];
+const BUILT_IN_SOURCES = ['s2', 'hls', 'viirs'];
+const RESERVED_SATELLITE_CODES = ['a', '2a', '2b', '2c', 'l8', 'l9', 'n21'];
+const CHANNELS = ['r', 'g', 'b'];
+
+const isText = (value) =>
+  (typeof value === 'string' && value.trim() !== '') ||
+  (value !== null && typeof value === 'object');
+const fail = (message) => {
+  throw new TypeError(`Recent imagery extensions: ${message}`);
+};
+
+function checkProduct(key, spec, letters) {
+  if (!PRODUCT_KEY.test(key)) fail(`bad product key ${key}`);
+  if (isBuiltInProduct(key)) fail(`product ${key} is one of Core's own`);
+  if (!spec || typeof spec !== 'object')
+    fail(`product ${key} is not an object`);
+  for (const field of ['label', 'name', 'sensor', 'credit'])
+    if (!isText(spec[field])) fail(`product ${key} needs ${field}`);
+  if (
+    typeof spec.credit === 'string' &&
+    /\{(?!year\})[^}]*\}/.test(spec.credit)
+  )
+    fail(`product ${key} credit has a placeholder other than {year}`);
+  if (!SOURCE.test(spec.source ?? '') || BUILT_IN_SOURCES.includes(spec.source))
+    fail(`product ${key} has a bad source ${spec.source}`);
+  const kind = spec.kind ?? 'optical';
+  if (!KIND.test(kind)) fail(`product ${key} has a bad kind ${kind}`);
+  if (!(Number.isFinite(spec.resolutionM) && spec.resolutionM > 0))
+    fail(`product ${key} needs resolutionM`);
+  if (!(
+    Number.isInteger(spec.maxLevel) &&
+    spec.maxLevel >= 0 &&
+    spec.maxLevel <= 22
+  ))
+    fail(`product ${key} needs maxLevel 0-22`);
+  if (spec.format !== 'png' && spec.format !== 'jpg')
+    fail(`product ${key} format must be png or jpg`);
+  if (typeof spec.gibsLayer !== 'string' || !spec.gibsLayer)
+    fail(`product ${key} needs gibsLayer`);
+  if (spec.cmrCollection !== null && typeof spec.cmrCollection !== 'string')
+    fail(`product ${key} cmrCollection must be a string or null`);
+  if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
+    fail(`product ${key} satelliteOf must be a function`);
+  const letter = spec.linkLetter;
+  if (typeof letter !== 'string' || !/^[A-Z]$/.test(letter))
+    fail(`product ${key} needs a capital linkLetter`);
+  if (BUILT_IN_LETTERS.includes(letter) || letters.has(letter))
+    fail(`product ${key} link letter ${letter} is taken`);
+  letters.add(letter);
+  return {
+    ...spec,
+    kind,
+    cloud: spec.cloud ?? true,
+    overview: Boolean(spec.overview),
+    cmrCollection: spec.cmrCollection ?? null,
+    cog: false,
+  };
+}
+
+function checkSatellite(id, satellite, codes) {
+  if (!PRODUCT_KEY.test(id)) fail(`bad satellite id ${id}`);
+  if (isBuiltInArchiveSatellite(id))
+    fail(`satellite ${id} is one of Core's own`);
+  if (typeof satellite?.name !== 'string' || !satellite.name)
+    fail(`satellite ${id} needs a name`);
+  if (!(Number.isInteger(satellite.norad) && satellite.norad > 0))
+    fail(`satellite ${id} needs a NORAD number`);
+  if (typeof satellite.family !== 'string' || !satellite.family)
+    fail(`satellite ${id} needs a family`);
+  if (satellite.short != null && typeof satellite.short !== 'string')
+    fail(`satellite ${id} short name must be text`);
+  const code = satellite.code;
+  if (
+    !SATELLITE_CODE.test(code ?? '') ||
+    RESERVED_SATELLITE_CODES.includes(code) ||
+    codes.has(code)
+  )
+    fail(`satellite ${id} link code ${code} is taken or malformed`);
+  codes.add(code);
+  return {
+    name: satellite.name,
+    ...(satellite.short ? { short: satellite.short } : {}),
+    norad: satellite.norad,
+    family: satellite.family,
+    code,
+  };
+}
+
+function checkRecipe(display, products) {
+  const recipe = display.recipe;
+  const where = `display ${display.id}`;
+  switch (recipe?.type) {
+    case 'tile':
+      return;
+    case 'layer':
+      if (typeof recipe.gibsLayer !== 'string' || !recipe.gibsLayer)
+        fail(`${where} needs gibsLayer`);
+      return;
+    case 'channels': {
+      const expr = recipe.expr;
+      const grey = CHANNELS.includes(expr?.grey);
+      const ratio =
+        Array.isArray(expr?.ratio) &&
+        expr.ratio.length === 2 &&
+        expr.ratio.every((c) => CHANNELS.includes(c));
+      if (grey === ratio) fail(`${where} channels need grey or ratio`);
+      return;
+    }
+    case 'bands': {
+      if (!products.every((key) => PRODUCTS[key]?.cog))
+        fail(`${where} bands work on Sentinel-2 10 m days only`);
+      const { bands, op, ramp } = recipe;
+      const wanted = op === 'rgb' ? 3 : op === 'nd' ? 2 : 0;
+      if (!wanted) fail(`${where} op must be rgb or nd`);
+      if (
+        !Array.isArray(bands) ||
+        bands.length !== wanted ||
+        !bands.every((b) => Object.hasOwn(S2_BAND_ASSETS, b))
+      )
+        fail(
+          `${where} needs ${wanted} of ${Object.keys(S2_BAND_ASSETS).join(', ')}`,
+        );
+      if (op === 'nd') {
+        const ok =
+          Array.isArray(ramp) &&
+          ramp.length >= 2 &&
+          ramp.every(
+            (stop) =>
+              Array.isArray(stop) &&
+              Number.isFinite(stop[0]) &&
+              /^#[0-9a-f]{6}$/i.test(stop[1] ?? ''),
+          );
+        if (!ok) fail(`${where} needs a ramp of [value, '#rrggbb'] stops`);
+      }
+      return;
+    }
+    default:
+      fail(`${where} has an unknown recipe`);
+  }
+}
+
+function checkDisplays(displays, kinds) {
+  if (!Array.isArray(displays)) fail('displays must be an array');
+  const ids = new Set();
+  const defaults = new Set();
+  return displays.map((display) => {
+    const id = display?.id;
+    if (typeof id !== 'string' || !DISPLAY_ID.test(id)) fail(`Bad id ${id}`);
+    if (ids.has(id)) fail(`display ${id} is listed twice`);
+    ids.add(id);
+    if (!isText(display.label)) fail(`display ${id} needs a label`);
+    if (!isText(display.notes)) fail(`display ${id} needs notes`);
+    // The SHOW list's two-word hint, short reason, group heading and swatch.
+    for (const field of ['hint', 'unavailableHint', 'group'])
+      if (display[field] != null && !isText(display[field]))
+        fail(`display ${id} ${field} must be text`);
+    if (display.swatch != null && !/^#[0-9a-f]{6}$/i.test(display.swatch))
+      fail(`display ${id} swatch must be '#rrggbb'`);
+    if (!Array.isArray(display.kinds) || !display.kinds.length)
+      fail(`display ${id} needs kinds`);
+    for (const kind of display.kinds)
+      if (!kinds.has(kind)) fail(`display ${id} names an unknown kind ${kind}`);
+    if (!Array.isArray(display.products) || !display.products.length)
+      fail(`display ${id} needs products`);
+    for (const key of display.products)
+      if (!Object.hasOwn(PRODUCTS, key))
+        fail(`display ${id} names an unknown product ${key}`);
+    if (display.default)
+      for (const kind of display.kinds) {
+        if (defaults.has(kind)) fail(`two default displays for kind ${kind}`);
+        defaults.add(kind);
+      }
+    checkRecipe(display, display.products);
+    return Object.freeze({
+      ...display,
+      kinds: Object.freeze([...display.kinds]),
+      products: Object.freeze([...display.products]),
+      default: Boolean(display.default),
+      recipe: Object.freeze({ ...display.recipe }),
+    });
+  });
+}
+
+/**
+ * Registers an app's products, satellites and display presets. Throws a
+ * TypeError naming the first bad entry (nothing is registered then), or an
+ * Error when called a second time.
+ * @param {{
+ *   products?: Record<string, object>,
+ *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, code: string}>,
+ *   displays?: Array<object>,
+ *   kindLabels?: Record<string, string>,
+ * }} [extensions]
+ */
+export function registerRecentImageryExtensions({
+  products = {},
+  satellites = {},
+  displays = [],
+  kindLabels = {},
+} = {}) {
+  if (hasImageryExtensions())
+    throw new Error('Recent imagery extensions are already registered');
+  const letters = new Set();
+  const checkedProducts = Object.fromEntries(
+    Object.entries(products).map(([key, spec]) => [
+      key,
+      checkProduct(key, spec, letters),
+    ]),
+  );
+  const codes = new Set();
+  const checkedSatellites = Object.fromEntries(
+    Object.entries(satellites).map(([id, satellite]) => [
+      id,
+      checkSatellite(id, satellite, codes),
+    ]),
+  );
+  const kinds = [
+    ...new Set(
+      Object.values(checkedProducts)
+        .map((spec) => spec.kind)
+        .filter((kind) => kind !== 'optical'),
+    ),
+  ];
+  // Displays may name the new products, so they are checked once those
+  // are in the table; a bad display takes them out again.
+  addProducts(checkedProducts);
+  let checkedDisplays;
+  try {
+    checkedDisplays = checkDisplays(displays, new Set(['optical', ...kinds]));
+  } catch (error) {
+    resetProductsForTests();
+    throw error;
+  }
+  addArchiveSatellites(checkedSatellites);
+  setImageryExtensions({
+    products: checkedProducts,
+    satellites: checkedSatellites,
+    displays: checkedDisplays,
+    kinds,
+    kindLabels,
+  });
+}
+
+/** Removes everything registered; for tests. */
+export function resetRecentImageryExtensionsForTests() {
+  resetProductsForTests();
+  resetArchiveSatellitesForTests();
+  resetImageryExtensionsForTests();
+}

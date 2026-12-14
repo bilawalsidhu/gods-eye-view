@@ -19,7 +19,6 @@
 import {
   add,
   dot,
-  hypot2,
   magnitude,
   normalize,
   scale,
@@ -264,13 +263,44 @@ const BOWRING_EP2 = (BOWRING_A * BOWRING_A) / (BOWRING_B * BOWRING_B) - 1;
 const RAD_TO_DEG = 180 / Math.PI;
 
 /**
+ * An ECEF point in (`x`, `y`, `z`) and its geodetic degrees out (`lon`,
+ * `lat`), for `toLonLatInto(lonLat, lonLat)`: the one shape it reads and
+ * writes. A read or write of objects of many shapes boxes every number, so
+ * a caller keeps one of these, copies its point in and the degrees out.
+ */
+export class LonLat {
+  constructor() {
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
+    this.lon = Number.NaN;
+    this.lat = Number.NaN;
+  }
+}
+
+/**
  * Zero-allocation ECEF to WGS84 geodetic degrees written into `out.lon` and
  * `out.lat` (Bowring closed-form; sub-millimetre accuracy from sea level to GEO).
  * @param {{x: number, y: number, z: number}} p
- * @param {{lon?: number, lat?: number}} out
+ * @param {LonLat} out A kept `LonLat` (see there); `p` may be the same one.
  */
 export function toLonLatInto(p, out) {
-  const r = hypot2(p.x, p.y);
+  // hypot2(p.x, p.y), worked out here: a number a call returns is boxed
+  // when the call is not inlined, as this is read for every mark a pass.
+  const ax = Math.abs(p.x);
+  const ay = Math.abs(p.y);
+  let r;
+  if (ax === Infinity || ay === Infinity) r = Infinity;
+  else if (ax !== ax || ay !== ay) r = ax + ay;
+  else {
+    const max = ax > ay ? ax : ay;
+    if (max === 0) r = max;
+    else {
+      const a = ax / max;
+      const b = ay / max;
+      r = Math.sqrt(a * a + b * b) * max;
+    }
+  }
   if (r === 0 && p.z === 0) {
     out.lon = Number.NaN;
     out.lat = Number.NaN;

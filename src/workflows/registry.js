@@ -5,6 +5,7 @@
  * arguments. Core registers the workflows that run without a
  * server; a host registers its own through the same registry.
  */
+import { formatCoordinateLabel } from '../search/coordinateParser.js';
 
 const WORKFLOW_ID = /^[a-z][a-z0-9_]{0,63}$/;
 const PARAM = /^[a-z][A-Za-z0-9_]{0,63}$/;
@@ -26,6 +27,9 @@ export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
  * The Setup form's control kinds. `chips` picks any number of its options
  * (its value is a list), as does `picks`, a dropdown of ticks; `segmented`
  * and `slider` pick one of them, the slider stepping through them in order.
+ * `place` is a place typed or picked on the globe, `{label, lat?, lon?}` or
+ * null (Directions' From and To). A control's `labelContext` is the i18n
+ * context its label is translated in (a route's "From", not a date range's).
  */
 export const CONTROL_KINDS = Object.freeze([
   'number',
@@ -37,7 +41,10 @@ export const CONTROL_KINDS = Object.freeze([
   'picks',
   'segmented',
   'slider',
+  'place',
 ]);
+/** A place field's name is cut to this many characters. */
+const PLACE_LABEL_MAX = 200;
 /**
  * How opening a run from the list frames the camera: its place, the district
  * around its point, the orbit above it, its item, or not at all.
@@ -83,6 +90,21 @@ function defineControl(id, control) {
     fail(id, `control ${param} has an unknown kind ${kind}`);
   if (label !== undefined && typeof label !== 'string')
     fail(id, `control ${param} label must be text`);
+  if (
+    control.labelContext !== undefined &&
+    (typeof control.labelContext !== 'string' || !control.labelContext)
+  )
+    fail(id, `control ${param} labelContext must be text`);
+  if (
+    control.heading !== undefined &&
+    (typeof control.heading !== 'string' || !control.heading)
+  )
+    fail(id, `control ${param} heading must be text`);
+  if (
+    control.pickOnOpen !== undefined &&
+    (kind !== 'place' || typeof control.pickOnOpen !== 'boolean')
+  )
+    fail(id, `control ${param} pickOnOpen is for a place, true or false`);
   if (kind === 'number') {
     for (const [key, value] of Object.entries({ min, max, step }))
       if (value !== undefined && !Number.isFinite(value))
@@ -111,7 +133,7 @@ function defineControl(id, control) {
     when !== undefined &&
     (!PARAM.test(String(when?.param)) ||
       when.param === param ||
-      typeof when.value !== 'string')
+      !['string', 'boolean'].includes(typeof when.value))
   )
     fail(id, `control ${param} when needs another control's param and a value`);
   if (OPTION_KINDS.includes(kind)) {
@@ -141,7 +163,9 @@ function defineControl(id, control) {
   const shownFirst =
     (kind === 'segmented' || kind === 'slider') && initial === undefined
       ? { default: options[0].value }
-      : {};
+      : kind === 'place'
+        ? { default: null }
+        : {};
   return Object.freeze({
     ...control,
     ...shownFirst,
@@ -182,13 +206,18 @@ function defineControl(id, control) {
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value;
+ *   shows the control only while that other control holds that value (a
+ *   string, or true or false for a toggle); `heading` is a line Setup shows
+ *   above the control, for it and the controls after it (Directions' Avoid);
  *   `unbuffered: true` only while the run has no buffer; `head: true` shows
  *   its value in a run's head line (runHead.js).
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of
  *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
+ * - `runWhenSet`: for a workflow placed by its own `place` fields (its only
+ *   scope is `global`; `placedByFields` on the definition), Setup runs it as
+ *   soon as the last place is set, unless another field was changed first.
  * - `buffer`: false when a buffer round the area would change nothing (the
  *   workflow uses only its centre); true by default. `buffers` on the
  *   definition says whether Setup offers one: only where an area may run.
@@ -198,7 +227,9 @@ function defineControl(id, control) {
  *   default the same keys of `result.data`.
  * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
  *   (translated when asked) that Setup shows before it runs, with Cancel and Run
- *   anyway; null otherwise.
+ *   anyway; null otherwise. An optional `exact(signal)` on it resolves to a
+ *   more exact `{title?, detail?}` (a count read from a catalog) that Setup
+ *   swaps in while the card is open, or null to keep it.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({
@@ -219,6 +250,7 @@ export function defineWorkflow({
   frame,
   section,
   buffer = true,
+  runWhenSet = false,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
@@ -286,6 +318,13 @@ export function defineWorkflow({
     params.add(defined.param);
     return defined;
   });
+  // Setup takes the place from the fields: no Runs on, no area, no buffer.
+  const placedByFields =
+    scopes.length === 1 &&
+    scopes[0] === 'global' &&
+    frozenControls.some((control) => control.kind === 'place');
+  if (typeof runWhenSet !== 'boolean' || (runWhenSet && !placedByFields))
+    fail(id, 'runWhenSet is for a workflow placed by its place fields');
   for (const { param, when } of frozenControls)
     if (when && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
@@ -327,6 +366,8 @@ export function defineWorkflow({
     controls: Object.freeze(frozenControls),
     // Setup offers a buffer round an area (src/workflows/bufferRules.js).
     buffers: buffer && scopes.includes('aoi'),
+    placedByFields,
+    runWhenSet,
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
@@ -410,6 +451,7 @@ export function cleanControlValue(control, value) {
     if (control.max !== undefined) number = Math.min(control.max, number);
     return number;
   }
+  if (control.kind === 'place') return cleanPlace(value);
   // A select keeps what it holds, as it always has.
   if (!OPTION_KINDS.includes(control.kind) || control.kind === 'select')
     return value;
@@ -424,6 +466,33 @@ export function cleanControlValue(control, value) {
     return values.filter((v) => picked.has(v));
   }
   return values.includes(value) ? value : control.default;
+}
+
+/** Whether a place field's value has its point on the globe. */
+export function placeIsSet(value) {
+  return (
+    Number.isFinite(value?.lat) &&
+    Number.isFinite(value?.lon) &&
+    Math.abs(value.lat) <= 90 &&
+    Math.abs(value.lon) <= 180
+  );
+}
+
+/**
+ * A place field's value as a run takes it: its name, trimmed and cut, and
+ * its point when it is one on the globe; a point with no name is named by
+ * its coordinates. Null for no place.
+ */
+function cleanPlace(value) {
+  if (!value || typeof value !== 'object') return null;
+  const point = placeIsSet(value) ? { lat: value.lat, lon: value.lon } : null;
+  let label =
+    typeof value.label === 'string'
+      ? value.label.trim().slice(0, PLACE_LABEL_MAX)
+      : '';
+  if (!label && point) label = formatCoordinateLabel(point.lat, point.lon);
+  if (!label) return null;
+  return { label, ...point };
 }
 
 /**

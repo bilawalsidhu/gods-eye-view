@@ -25,6 +25,8 @@ import {
   sceneKey,
   tenMetreAllowed,
 } from './model.js';
+import { channelTransform } from './channels.js';
+import { canShow } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -160,6 +162,17 @@ export function minDrapeLevel(box, maxLevel) {
   return Math.min(maxLevel, Math.max(0, level));
 }
 
+/** A `bands` recipe as the worker's request `display`, else null. */
+function bandsRequest(recipe) {
+  return recipe?.type === 'bands'
+    ? {
+        bands: recipe.bands,
+        op: recipe.op,
+        ...(recipe.ramp && { ramp: recipe.ramp }),
+      }
+    : null;
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
@@ -185,12 +198,21 @@ export function createRecentImageryRenderer({
   /**
    * A cancelled, undrawn or failed tile is missing, never an error. The
    * globe port's tile is `{ x, y, level }`; the worker's is `{ x, y, z }`.
+   * A `bands` recipe travels as the request's `display`.
    */
-  function fetchCogTile(candidate, { tile, signal }) {
+  function fetchCogTile(candidate, { tile, signal }, recipe = null) {
     if (!cog) return Promise.resolve({ missing: true });
     const { x, y, level: z } = tile;
+    const display = bandsRequest(recipe);
     return cog
-      .tile({ tile: { x, y, z }, scenes: candidate.granules }, signal)
+      .tile(
+        {
+          tile: { x, y, z },
+          scenes: candidate.granules,
+          ...(display && { display }),
+        },
+        signal,
+      )
       .then(({ bytes, drawn }) =>
         drawn && bytes
           ? { bytes, contentType: 'image/png' }
@@ -209,9 +231,13 @@ export function createRecentImageryRenderer({
       });
   }
 
-  /** A layer for one part of `box`; a COG day uses the whole box's cutoff. */
-  function specFor(candidate, part, box = part) {
+  /**
+   * A layer for one part of `box`; a COG day uses the whole box's cutoff.
+   * `display` is the SHOW preset; a day it cannot make draws its own tile.
+   */
+  function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
+    const recipe = canShow(display, candidate.product) ? display.recipe : null;
     const rectangle = {
       west: part.west,
       south: part.south,
@@ -233,14 +259,25 @@ export function createRecentImageryRenderer({
           minLevel: minDrapeLevel(box, product.maxLevel),
           hiddenBelowMinLevel: true,
           url: 'cog://{z}/{x}/{y}',
-          fetchTile: (request) => fetchCogTile(candidate, request),
+          fetchTile: (request) => fetchCogTile(candidate, request, recipe),
         }
       : {
           ...base,
-          url: tileTemplate(candidate.product, candidate.day),
+          url: tileTemplate(
+            candidate.product,
+            candidate.day,
+            recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+          ),
           subdomains: ['a', 'b', 'c'],
+          ...(recipe?.type === 'channels' && {
+            tileTransform: channelTransform(recipe.expr),
+          }),
         };
   }
+
+  /** The preset a slot draws with: its id, or '' for the day's own tile. */
+  const drawnWith = (candidate, display) =>
+    canShow(display, candidate.product) ? display.id : '';
 
   function removeOwned(slotId) {
     const record = owned[slotId];
@@ -304,12 +341,17 @@ export function createRecentImageryRenderer({
     record.hatches = addHatches(record);
   }
 
-  function mount(slotId, { candidate, parts, box, alpha, split, clouds }) {
+  function mount(
+    slotId,
+    { candidate, parts, box, alpha, split, clouds, display },
+  ) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
-        host.globe.imagery.add(specFor(candidate, part, box)),
+        host.globe.imagery.add(specFor(candidate, part, box, display)),
       ),
+      display,
+      drawn: drawnWith(candidate, display),
       hatches: [],
       globe: host.globe,
       candidate,
@@ -346,6 +388,7 @@ export function createRecentImageryRenderer({
         availableBoxes = null,
         emptyBoxes = null,
         clouds = null,
+        display = null,
       } = {},
     ) {
       if (destroyed || !candidate?.key || !box) return false;
@@ -361,6 +404,7 @@ export function createRecentImageryRenderer({
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
         sceneKey(current.candidate) === sceneKey(candidate) &&
+        current.drawn === drawnWith(candidate, display) &&
         parts.length
       ) {
         const partsChanged = partsKey(current.parts) !== partsKey(parts);
@@ -381,7 +425,11 @@ export function createRecentImageryRenderer({
             const layer = previous.get(key);
             previous.delete(key);
             return (
-              layer ?? host.globe.imagery.add(specFor(candidate, part, box), at)
+              layer ??
+              host.globe.imagery.add(
+                specFor(candidate, part, box, current.display),
+                at,
+              )
             );
           });
           for (const layer of previous.values()) layer.remove();
@@ -404,7 +452,7 @@ export function createRecentImageryRenderer({
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, box, clouds, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, clouds, display, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }
@@ -415,21 +463,26 @@ export function createRecentImageryRenderer({
     /**
      * A COG day's box as a PNG from the worker, at native resolution up to
      * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
-     * below the image. Null for a day the worker does not draw.
+     * below the image. Null for a day the worker does not draw. `display`
+     * is the SHOW preset: a `bands` one the day can make draws the export.
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ scale?: string, signal?: AbortSignal }} [options]
+     * @param {{ scale?: string, signal?: AbortSignal, display?: object }} [options]
      * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
      */
-    exportImage(candidate, box, { scale = '', signal } = {}) {
+    exportImage(candidate, box, { scale = '', signal, display = null } = {}) {
       if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
         return Promise.resolve(null);
+      const bands = bandsRequest(
+        canShow(display, candidate.product) ? display.recipe : null,
+      );
       return cog.exportImage(
         {
           box,
           scenes: candidate.granules,
           credit: creditFor(candidate),
           scale,
+          ...(bands && { display: bands }),
         },
         signal,
       );

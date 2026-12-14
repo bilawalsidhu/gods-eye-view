@@ -622,7 +622,8 @@ async function paintScenes({
     signal?.throwIfAborted();
     if (
       !result?.bands ||
-      result.bands.length < 3 ||
+      // Three TCI bytes, or the bands a painter reads (two for an index).
+      result.bands.length < (result.paint ? 1 : 3) ||
       result.width !== x1 - x0 ||
       result.height !== y1 - y0
     )

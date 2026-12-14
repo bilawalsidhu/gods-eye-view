@@ -24,7 +24,6 @@ import { useRunsStore } from '../stores/runs.js';
 import { useAreasStore } from '../stores/areas.js';
 import { useDrawnShapeCards } from '../drawnShapeCards.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
-import DirectionsCard from './panels/DirectionsCard.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
 import MissionDetail from './panels/MissionDetail.vue';
@@ -1248,8 +1247,6 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
           <div id="context-tab-panel" :hidden="tab === 'lists'" :role="tabIds.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="tabIds.length > 1 ? `context-tab-${tab === 'lists' ? 'inspect' : tab}` : undefined">
             <template v-if="tab === 'lists'"></template>
             <div v-else-if="showInspect" id="context-tab-view">
-              <!-- TOOLS ▸ Directions' settings, above the card or Globe view while it is on. -->
-              <DirectionsCard />
               <!-- Keep the viewer attached until placement can move it to the accepted card. -->
               <div
                 v-show="streetLevel.view?.viewer?.openingPaidPhoto"

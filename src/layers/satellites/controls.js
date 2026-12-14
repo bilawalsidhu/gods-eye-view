@@ -1,7 +1,12 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
 import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
-import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  LonLat,
+  toLonLatH,
+  toLonLatInto,
+} from '../../geo/ellipsoid.js';
 import {
   formatNumber,
   getLocale,
@@ -23,15 +28,22 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
+import { declareDetectionFields } from '../../data/detectionFields.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
 const ISS_CLASS_TEXT = Object.freeze({ isIss: true });
 const OTHER_CLASS_TEXT = Object.freeze({ isIss: false });
 
+// A mark's degrees, worked out into this one kept LonLat and copied to it
+// (see LonLat).
+const markLonLat = new LonLat();
+
 /**
- * A satellite's detection mark, kept across calls. Its own shape, with its
- * numbers set in the constructor, so writing them each call stores them in
- * place rather than allocating them.
+ * A satellite's detection mark, kept across calls. Made with every field a
+ * call writes on it, then detection's own (`declareDetectionFields`), so
+ * every mark is one shape and its numbers are stored in place rather than
+ * allocated. The station's card fields start undefined, as on any other
+ * satellite.
  */
 class DetectionMark {
   constructor(sourceId, id) {
@@ -40,6 +52,22 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.klass = '';
+    this.salience = 0;
+    this.cardSourceId = undefined;
+    this.cardEntryId = undefined;
+    this.position = null;
+    this.noradId = sourceId;
+    this.name = '';
+    this.group = '';
+    this.groups = null;
+    this.satelliteClass = '';
+    this.constellation = '';
+    this.category = '';
+    this.orbitClass = '';
+    this.countryCode = '';
+    this.skipLabel = false;
+    declareDetectionFields(this);
   }
 }
 
@@ -86,7 +114,7 @@ export function createControls({ state: layerState, services, parts, source }) {
     return _classes()[satelliteClass] === true;
   }
 
-  const _spotlightGeo = { lat: 0, lon: 0 };
+  const _spotlightGeo = new LonLat();
 
   /**
    * Return the catalog record for spotlight evaluation, attaching propagated
@@ -102,7 +130,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return {
       ...sat,
       lat: _spotlightGeo.lat,
@@ -439,7 +470,12 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.category = cat?.category || cat?.satelliteClass || '';
         object.orbitClass = cat?.orbitClass || '';
         object.countryCode = cat?.countryCode || cat?.country || '';
-        toLonLatInto(position, object);
+        markLonLat.x = position.x;
+        markLonLat.y = position.y;
+        markLonLat.z = position.z;
+        toLonLatInto(markLonLat, markLonLat);
+        object.lon = markLonLat.lon;
+        object.lat = markLonLat.lat;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;

@@ -16,7 +16,8 @@ const defaultWorker = () =>
  * @returns {{ tile: Function, thumbnail: Function, cloud: Function,
  *   exportImage: Function, close: Function, destroy: Function }} each request
  *   `(req, signal?)` resolves `{ bytes: ArrayBuffer | null, drawn: boolean }`,
- *   and `cloud` also `result`
+ *   and `cloud` also `result`; a `tile` request may carry a `bands` preset as
+ *   `display: { bands, op, ramp? }` (see cogWorker.js)
  */
 export function createCogClient({ createWorker = defaultWorker } = {}) {
   let worker = null;

@@ -2423,7 +2423,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row: Directions lives in Tools.
+      // Open the panel that holds the row, Data Layers or Tools.
       const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
       setPanelOpen(styleManager, panelId, true);
       styleManager?.revealPanel?.(panelId);
@@ -4291,7 +4291,7 @@ function selectedCockpitTarget(dataManager) {
 
 // Abuse guards: a single tool call may not request more than this many marks,
 // each route no more waypoints than this, and free-text fields are clamped so a
-// runaway model call can't drive unbounded geocode/Overpass/OSRM/DOM work. These
+// runaway model call can't drive unbounded geocode/Overpass/routing/DOM work. These
 // mirror the tool-schema caps (defense-in-depth: a direct or schema-ignoring call
 // is still bounded here).
 const MAX_ANNOTATIONS_PER_CALL = 24;
@@ -4629,7 +4629,8 @@ export async function controlCctv(
       .trim()
       .toLowerCase();
     if (!query) throw new Error('control_cctv select needs cameraQuery');
-    const cams = cctv.getUIState?.()?.cameras || [];
+    const cams =
+      cctv.getAnalystRecords?.() ?? cctv.getUIState?.()?.cameras ?? [];
     const match =
       cams.find((cam) => String(cam.id || '').toLowerCase() === query) ||
       cams.find((cam) => String(cam.name || '').toLowerCase() === query) ||

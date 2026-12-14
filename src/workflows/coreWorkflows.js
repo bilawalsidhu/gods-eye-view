@@ -8,7 +8,7 @@ import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
+import { imageSatelliteByNorad } from '../data/archiveSatellites.js';
 import { placeOf, placePoints } from './place.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
@@ -27,6 +27,13 @@ export function scopePoint(scope) {
 /** The box a run searches: a drawn line or shape's, or the view's; null for a point. */
 export function scopeBox(scope) {
   if (scope.kind === 'aoi' && scope.geometry !== 'point')
+    return boxOf(scope.positions);
+  // A run placed by its own fields (Directions' From and To): round them.
+  if (
+    scope.kind === 'global' &&
+    Array.isArray(scope.positions) &&
+    scope.positions.length > 1
+  )
     return boxOf(scope.positions);
   if (scope.kind === 'scene') return { ...scope.bounds };
   return null;
@@ -73,23 +80,30 @@ export function pathFrame(scope, track) {
   return { lat: at.lat, lon: at.lon, rangeM };
 }
 
+// Loops, not Math.min(...list): a route's geometry can pass the engine's
+// argument limit (about 100,000 points).
 function boxOf(positions) {
-  const lats = positions.map((p) => p.lat);
-  const lons = positions.map((p) => p.lon);
-  let west = Math.min(...lons);
-  let east = Math.max(...lons);
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
   // A shape across the antimeridian: its box runs east from the western
   // half's westmost point to the eastern half's eastmost.
-  if (east - west > 180) {
-    west = Math.min(...lons.filter((lon) => lon >= 0));
-    east = Math.max(...lons.filter((lon) => lon < 0));
+  let westOfEast = Infinity;
+  let eastOfWest = -Infinity;
+  for (const { lat, lon } of positions) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+    if (lon >= 0 && lon < westOfEast) westOfEast = lon;
+    if (lon < 0 && lon > eastOfWest) eastOfWest = lon;
   }
-  return {
-    west,
-    south: Math.min(...lats),
-    east,
-    north: Math.max(...lats),
-  };
+  if (east - west > 180) {
+    west = westOfEast;
+    east = eastOfWest;
+  }
+  return { west, south, east, north };
 }
 
 function centreOf({ west, south, east, north }) {
@@ -267,6 +281,35 @@ const categoryArgs = (picked) =>
       ? { categories: picked }
       : {};
 
+/**
+ * How many satellites a pass search over the `picked` categories checks, read
+ * from the catalogs as the run reads them (`services.satellites`, else the
+ * app's satellite source); null when `signal` aborts or any category cannot be
+ * read. The run skips such a category, and a count without it would sit under
+ * words about it.
+ */
+async function countPassCandidates(picked, signal, services) {
+  if (signal?.aborted) return null;
+  try {
+    const [{ candidatesFor }, { createSatelliteSource }] = await Promise.all([
+      import('../tools/queries/space.js'),
+      import('../layers/satellites/source.js'),
+    ]);
+    if (signal?.aborted) return null;
+    const source = services?.satellites
+      ? services
+      : { satellites: createSatelliteSource() };
+    const parts = await Promise.all(
+      picked.map((category) => candidatesFor({ category }, source, signal)),
+    );
+    if (signal?.aborted) return null;
+    return new Set(parts.flatMap((part) => part.entries.map((e) => e.norad)))
+      .size;
+  } catch {
+    return null;
+  }
+}
+
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
   frame: 'orbit',
@@ -346,21 +389,32 @@ export const satellitePassWorkflow = defineWorkflow({
   warning(params) {
     const { satellite, picked } = passSearch(params);
     if (satellite) return null;
-    if (picked.length === SATELLITE_CATEGORIES.length)
-      return {
-        title: t('This run checks thousands of satellites'),
-        detail: t(
-          'Any category checks every tracked satellite · this run can take a minute or more.',
-        ),
-      };
-    if (picked.includes('starlink'))
-      return {
-        title: t('This run checks thousands of satellites'),
-        detail: t(
-          'Starlink alone holds thousands of satellites · this run can take a minute or more.',
-        ),
-      };
-    return null;
+    const every = picked.length === SATELLITE_CATEGORIES.length;
+    if (!every && !picked.includes('starlink')) return null;
+    return {
+      title: t('This run checks thousands of satellites'),
+      detail: every
+        ? t(
+            'Any category checks every tracked satellite · this run can take a minute or more.',
+          )
+        : t(
+            'Starlink alone holds thousands of satellites · this run can take a minute or more.',
+          ),
+      // The card shows at once; the count follows from the catalog the run reads.
+      async exact(signal, services) {
+        const n = await countPassCandidates(picked, signal, services);
+        return n
+          ? {
+              title: tn(
+                n,
+                'This run checks {n} satellite',
+                'This run checks {n} satellites',
+                { n: formatNumber(n) },
+              ),
+            }
+          : null;
+      },
+    };
   },
   collect(result, { params, scope }) {
     const data = result?.data ?? {};
@@ -587,7 +641,7 @@ function passEvidence(row, section, observer) {
     section === 'recent' &&
     row.coverage === 'swath' &&
     row.sun_elevation_deg >= IMAGE_SUN_DEG
-      ? archiveSatelliteByNorad(row.norad)
+      ? imageSatelliteByNorad(row.norad)
       : null;
   const track = (row.track ?? []).map(([lon, lat]) => ({ lat, lon }));
   // What its sensor can do there; a satellite without sensor data only
@@ -666,6 +720,10 @@ function passEvidence(row, section, observer) {
   };
 }
 
+/** Imaging passes' Show all; a run saved before the tick had Show ▸ Every pass overhead. */
+const showsAll = (params) =>
+  typeof params.showAll === 'boolean' ? params.showAll : params.show === 'all';
+
 export const satellitePassesWorkflow = defineWorkflow({
   workflowId: 'satellite_passes',
   frame: 'orbit',
@@ -687,15 +745,13 @@ export const satellitePassesWorkflow = defineWorkflow({
       options: PASS_LIST_CATEGORIES,
       default: ['imaging'],
     },
+    // Off: the satellites that can image the place. On: every pass
+    // overhead, satellites without sensor data too.
     {
-      param: 'show',
-      kind: 'select',
-      label: msg('Show'),
-      options: [
-        { value: 'imaging', label: msg('Can image it') },
-        { value: 'all', label: msg('Every pass overhead') },
-      ],
-      default: 'imaging',
+      param: 'showAll',
+      kind: 'toggle',
+      label: msg('Show all'),
+      default: false,
     },
     {
       param: 'satellite',
@@ -729,7 +785,7 @@ export const satellitePassesWorkflow = defineWorkflow({
       max: 80,
       step: 5,
       default: 10,
-      when: { param: 'show', value: 'all' },
+      when: { param: 'showAll', value: true },
     },
   ],
   toArgs(params, scope) {
@@ -752,7 +808,7 @@ export const satellitePassesWorkflow = defineWorkflow({
       min_elevation_deg: finite(params.minElevationDeg, 10),
       radius_km: scopeRadiusKm(scope),
       ...(area.length >= 2 && { area }),
-      show: params.show === 'all' ? 'all' : 'imaging',
+      show: showsAll(params) ? 'all' : 'imaging',
       limit: EVERY_SATELLITE,
     };
   },
@@ -780,14 +836,14 @@ export const satellitePassesWorkflow = defineWorkflow({
     else if (data.show !== 'all' && data.without_sensor_data > 0)
       fallbacks.push({
         text: msg(
-          '{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.',
+          '{n} satellites have no sensor data and are left out; Show all lists them.',
         ),
         values: { n: data.without_sensor_data },
       });
     if (data.show !== 'all' && data.edge_only > 0)
       fallbacks.push({
         text: msg(
-          '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.',
+          '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
         ),
         values: { n: data.edge_only },
       });

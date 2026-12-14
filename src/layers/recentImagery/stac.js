@@ -8,8 +8,10 @@ import {
   ringBounds,
   utcDay,
   PRODUCTS,
+  S2_BAND_ASSETS,
   nonCrossingBoxes,
 } from './model.js';
+import { imageryExtensions } from '../../data/imageryExtensions.js';
 
 const PAGE_SIZE = 100;
 // A busy 200 km box lists about 290 Sentinel-2 scenes in 30 days.
@@ -121,6 +123,11 @@ export function parseStacItem(item, product) {
     const bands = ['red', 'green', 'blue'].map((name) => [name, hrefOf(name)]);
     if (bands.every(([, href]) => href))
       Object.assign(assets, Object.fromEntries(bands));
+    // The other bands a display preset reads (asked for by stacFields).
+    for (const name of ['nir', 'nir08', 'swir16', 'swir22']) {
+      const href = hrefOf(name);
+      if (href) assets[name] = href;
+    }
   }
   return {
     id: String(item.id),
@@ -169,6 +176,39 @@ function searchUrl(endpoint, query, cursor = {}) {
 }
 
 /**
+ * A product's STAC `fields`: its own include and exclude lists, plus the
+ * href of each band a registered `bands` display preset reads for it (taken
+ * off the exclude list), so a page carries the extra bands only when an app
+ * draws them. Null for a product without a fields list.
+ * @param {string} product
+ * @returns {{ include: string[], exclude: string[] } | null}
+ */
+export function stacFields(product) {
+  const fields = PRODUCTS[product]?.stac?.fields;
+  if (!fields) return null;
+  const wanted = new Set(
+    imageryExtensions()
+      .displays.filter(
+        (display) =>
+          display.recipe.type === 'bands' && display.products.includes(product),
+      )
+      .flatMap((display) => display.recipe.bands)
+      .filter((name) => Object.hasOwn(S2_BAND_ASSETS, name)),
+  );
+  const include = [...fields.include];
+  for (const name of wanted) {
+    const field = `assets.${name}.href`;
+    if (!include.includes(field)) include.push(field);
+  }
+  return {
+    include,
+    exclude: fields.exclude.filter(
+      (field) => !wanted.has(field.replace(/^assets\./, '')),
+    ),
+  };
+}
+
+/**
  * Items of one product over a box and time window from a STAC API, newest
  * first, by `GET /search`. A dateline box is searched as its two halves.
  * A next page is read only from a GET link to the same endpoint, by its
@@ -198,6 +238,7 @@ export async function searchStac({
   let spent = false;
   const halves = nonCrossingBoxes(box);
   const endpoint = new URL(spec.endpoint);
+  const fields = stacFields(product);
   const itemLimit = Math.ceil(maxItems / halves.length);
   const pageLimit = Math.ceil(MAX_PAGES / halves.length);
   for (const half of halves) {
@@ -211,10 +252,10 @@ export async function searchStac({
       datetime: `${startIso}/${endIso}`,
       limit: PAGE_SIZE,
       sortby: '-properties.datetime',
-      ...(spec.fields && {
+      ...(fields && {
         fields: [
-          ...spec.fields.include,
-          ...spec.fields.exclude.map((field) => '-' + field),
+          ...fields.include,
+          ...fields.exclude.map((field) => '-' + field),
         ].join(','),
       }),
     };

@@ -90,6 +90,46 @@ export function detectionBracketAlpha(
   return Math.max(aircraftBracketAlphaFloor(outsideOpacity), alpha);
 }
 
+/**
+ * `detectionBracketAlpha` through a caller's kept slots: the keyhole alpha in
+ * `slots[2]`, the outside opacity in `slots[4]`, the paint alpha written to
+ * `slots[3]`. A per-contact caller hands numbers over this way: passed or
+ * returned they are boxed.
+ * @param {string} type
+ * @param {Float64Array} slots
+ * @param {boolean} [strictKeyholeFade]
+ */
+export function detectionBracketAlphaAt(
+  type,
+  slots,
+  strictKeyholeFade = false,
+) {
+  // Both inputs read before `type` is turned into a string, which could run
+  // code of its own.
+  const alpha = Math.max(0, Math.min(1, slots[2] || 0));
+  const outside = slots[4];
+  if (strictKeyholeFade) {
+    slots[3] = alpha;
+    return;
+  }
+  if (String(type || '').toUpperCase() !== 'AIR' || alpha <= 0) {
+    slots[3] = alpha;
+    return;
+  }
+  // The floor for the outside opacity, worked out again only when it changes
+  // (it is the same for every contact of a pass): a number passed to or
+  // returned from the call each contact would be boxed.
+  if (!Object.is(outside, _floorFor[0])) {
+    _floorFor[0] = outside;
+    _floorFor[1] = aircraftBracketAlphaFloor(outside);
+  }
+  slots[3] = Math.max(_floorFor[1], alpha);
+}
+
+// The outside opacity the floor was last worked out for, and the floor.
+const _floorFor = Float64Array.of(Number.NaN, 0);
+_floorFor[1] = aircraftBracketAlphaFloor(_floorFor[0]);
+
 /** Stable left/front/right bucket for bracket coverage diagnostics and QA. */
 export function detectionHorizontalSector(screenX, viewportWidth) {
   const width = Number(viewportWidth);

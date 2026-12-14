@@ -105,7 +105,8 @@ function productFor(family, box) {
 /**
  * The layer params that show a pass's picture over `box`: its day pinned in
  * IMAGE mode, the list filtered to its satellite, and Detail widened where
- * the product needs it. Null for an unknown satellite or a malformed day.
+ * the product needs it. Null for an unknown satellite, one without a
+ * product, or a malformed day.
  * @param {{satellite: string, day: string}} pick An ARCHIVE_SATELLITES id
  *   and a UTC day.
  * @param {object|null} box Degrees box the layer searches.
@@ -116,6 +117,7 @@ export function passPickParams(pick, box, detail) {
   const family = ARCHIVE_SATELLITES[pick?.satellite]?.family;
   if (!family || !/^\d{4}-\d{2}-\d{2}$/.test(String(pick.day))) return null;
   const product = productFor(family, box);
+  if (!product) return null;
   return {
     a: `${product}:${pick.day}`,
     mode: 0,

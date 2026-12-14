@@ -523,7 +523,7 @@ configuration boundary. Standalone selects their default adapters; layers retain
 route normalization, imagery selection and rendering. Recent Imagery adapters
 consume the product schema and provide their own tile attribution.
 The source factories are exported at `layers/directions/source` and
-`layers/recent-imagery/source`. Vite hosts bundle its worker with `worker.format: 'es'` or `worker.rollupOptions.output.inlineDynamicImports: true`, as in `build/vite.js`. Configuration is applied at construction time;
+`layers/recent-imagery/source`. Vite hosts bundle its worker with `worker.format: 'es'` or `worker.rolldownOptions.output.codeSplitting: false`, as in `build/vite.js`. Configuration is applied at construction time;
 there is no live source replacement.
 
 Application catalog composition also accepts an optional `placement`, a
@@ -952,26 +952,23 @@ TOOLS (named Utilities until December 2026) is its own left-side panel,
 between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
 `src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
-groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
-Directions, `DirectionsControls.vue`, a switch pressed like Draw whose
-settings are a card at the top of Context ▸ Inspect, `DirectionsCard.vue`),
+groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`),
 Imagery (the Recent Imagery row, rendered into
 `#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
-(`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
-`installDirectionsTool` (`src/app/directionsTool.js`) hides the Directions
-layer row and presents the card from the layer's `getSnapshot()` on every
-change `subscribe` reports; where it is not installed the layer row stands in
-`#utilities-toggles` as before. Without those two lists (a host that omits
+(`WorkflowsSection.vue`), where Directions is a workflow (see Directions
+below). Draw and Import keep the ids they had in DISPLAY.
+`installDirectionsWorkflow` (`src/app/directionsWorkflow.js`) hides the
+Directions layer row; where workflows are not installed the layer row stands
+in `#utilities-toggles` as before. Without those two lists (a host that omits
 the panel) Directions and Recent Imagery stay in Data Layers under Tools and
 Imagery headings. Radio stays in
 Data Layers under "Audio". Like the other side panels it follows the
 one-open-panel rule, remembers its state, and is not part of share links. It
-hides in clean view and recording. In Cockpit, Draw, Import, the Directions
-switch and Workflows hide (and Context with the Directions card is hidden
-there too); voice routing still works, and opening Tools
+hides in clean view and recording. In Cockpit, Draw, Import and Workflows
+hide (and Context with them); voice routing still works, and opening Tools
 folds the Cockpit context rail away as Data Layers does (and Contact
-expanding closes it). Voice `show_data_layers_menu` for Directions opens
-Tools, the panel that holds its row, and `set_panel_open` reaches it as
+expanding closes it). Voice `show_data_layers_menu` opens the panel that
+holds the row asked for, and `set_panel_open` reaches it as
 `utilities-panel` or by "tools", "analysis", "workflows", "utilities",
 "draw", "drawing" or "import"; the omnibar opens it by the same names. On a
 phone it sits collapsed in the Layers sheet under Data Layers.
@@ -1122,10 +1119,11 @@ ground nearest the track inside its field; the card's distance is how far
 the track passes the place. A radar on a standing plan (`tasked: false`:
 Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
 usually looks to; a radar row gives the incidence there and which side of
-its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
+its track the place is on. With the Show all tick off, the default, it keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
-"Every pass overhead" adds edge and dark passes and satellites without
-sensor data, and only then shows the lowest peak elevation for them. The run
+Show all adds edge and dark passes and satellites without
+sensor data, and only then shows the lowest peak elevation for them (a run
+saved with the older Show ▸ Every pass overhead keeps it). The run
 asks for every satellite (`limit` up to 1,000; a chat answer keeps 60) and
 shows it in `src/ui/views/panels/RunPassList.vue`, a row per satellite: a
 card for the soonest pass that can image the place (when it images it, how
@@ -1156,7 +1154,11 @@ pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
 with Path and Open, a bar for the window and the passes by day; Open follows
 the satellite and turns Context to its Inspect card, which leads back to the
-run). A typed
+run; with Starlink or every category ticked and no name typed, Run first
+shows a card, "This run checks thousands of satellites", with Cancel and Run
+anyway, and while it is open reads the catalog the run will read to put the
+exact count in its title, "This run checks 9,214 satellites"; a catalog it
+cannot read leaves the card as it was). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
@@ -6114,13 +6116,13 @@ creates its tileset with the cache `photorealCacheBudget`
 cache Cesium's Google helper sets: `cacheBytes` 1536 MiB and
 `maximumCacheOverflowBytes` 1024 MiB. Touch-only devices (a coarse pointer and
 no fine one, as phones and most tablets report) and browsers reporting
-`navigator.deviceMemory` of 4 GB or less get 384 MiB and 128 MiB. iOS Safari
-closes a tab at around 0.5 to 1.5 GB of memory. On an iPhone-sized screen
-(390 x 844 at device pixel ratio 3) the desktop cache grows about 150 MB per
-city view at 500 m, up to its 1,536 MB, while a 256 MiB cache stays near
-255 MB and still draws a street-level city view at full detail; phones get
-384 MiB, half as much again, for headroom when moving between nearby views. A tablet with a trackpad or mouse attached, which reports
-a fine pointer, keeps the desktop cache unless it reports 4 GB or less.
+`navigator.deviceMemory` of 4 GB or less get 160 MiB and 32 MiB (a 192 MiB
+ceiling). iOS Safari closes a tab at around 0.5 to 1.5 GB of memory. On an
+iPhone-sized screen (390 x 844 at device pixel ratio 3) the desktop cache
+grows about 150 MB per city view at 500 m, up to its 1,536 MB, while a
+street-level city view still draws at full detail within the smaller cache.
+A tablet with a trackpad or mouse attached, which reports a fine pointer,
+keeps the desktop cache unless it reports 4 GB or less.
 
 The cache bounds tile content only. Google's tileset is thousands of nested
 tileset files, and Cesium keeps every tile header it has discovered for as
@@ -6139,6 +6141,14 @@ slice at a time. A tile last reached before Cesium's frame number wrapped
 (from 15,000,000 to 1) counts as old. A tree with nothing left to prune
 later and unchanged counts costs no pass. Cesium asks for a pruned tileset
 again if the view returns, so what is drawn does not change.
+
+Touch-only devices and those reporting 4 GB of memory or less
+(`isConstrainedMemoryClass`, `src/render/cesium/memoryClass.js`) also build
+Cesium primitive geometry in at most 2 workers instead of one fewer than the
+CPU cores, with or without Google 3D (`capGeometryWorkers` in
+`src/render/cesium/internals.js`, applied once per page by
+`createApplicationViewer` before its first viewer). The cap must come before
+the first geometry task: Cesium never stops a geometry worker it has started.
 
 ## Atlas marker presentation
 
@@ -6190,11 +6200,12 @@ single hue.
 Selecting a stemmed marker plays a shared three-phase collapse-then-zoom
 transition (`createAtlasSelectionCollapse`, `src/data/atlasMarkers.js`) across
 CCTV, ALPR, installations, datacenters and dams:
+
 - **Collapse** (`ATLAS_SELECT_COLLAPSE_MS = 240 ms`, `easeInOutCubic`): the orb
   descends its stem to the ground anchor with zero frames showing a flat badge
   while the stem is still visible.
 - **Handoff** (`ATLAS_SELECT_HANDOFF_MS = 160 ms`): camera flight (`easing:
-  'cubicInOut'`) begins once the orb reaches the ground point; under
+'cubicInOut'`) begins once the orb reaches the ground point; under
   `prefers-reduced-motion: reduce`, collapse completes in 0 ms and flight starts
   immediately.
 - **Bloom / Release**: the flat focus-bracket badge blooms over 220 ms at the
@@ -7634,7 +7645,7 @@ its criteria cannot be silently ignored.
 | Transit 🚌                           | Operator GTFS-Realtime VehiclePositions (60 keyless feeds, 56 regions, `src/data/transitFeeds.js`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/transit/` via `src/app/layers/transit.js`                                                                        | `/api/transit`                                                                                                               | 15s (poll + delayed playback)                                                                                                                                                         |
 | Rail 🚆                              | Live operator train positions (GPS, or station reports for Irish Rail) and trip updates, railway only (city-core rail is Transit's), with opt-in route packs built from static GTFS (19 keyless feeds, all on, 17 out of the box; `src/data/railFeeds.js`)                                                                                                                                                                                                                                                                                                                                                 | `src/layers/rail/` via `src/app/layers/rail.js`                                                                              | `/api/rail`                                                                                                                  | 15s (poll + delayed playback)                                                                                                                                                         |
 | Bikeshare 🚲                         | GBFS (Lyft + BCycle + Social Bicycles + PBSC incl. Bike Share Toronto, Bike Itaú (Brazil), Bicing (Barcelona) and seven other Spanish cities + Urban Sharing, Entur, JCDecaux (Lillestrøm, Valencia, Seville) + nextbike (AMBici))                                                                                                                                                                                                                                                                                                                                                                         | `src/data/bikeshare.js`                                                                                                      | `/api/gbfs`                                                                                                                  | 60s                                                                                                                                                                                   |
-| Directions 🧭                        | OSRM on FOSSGIS servers (OpenStreetMap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/layers/directions/` via `src/app/layers/directions.js`                                                                  | `/api/route` (`steps=1`)                                                                                                     | on placement / mode change                                                                                                                                                            |
+| Directions 🧭                        | Valhalla on the FOSSGIS server (OpenStreetMap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `src/layers/directions/` via `src/app/layers/directions.js`                                                                  | `/api/route` (`steps=1`)                                                                                                     | on placement / mode change                                                                                                                                                            |
 | Datacenters ▣                        | OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/data/infrastructure.js`                                                                                                 | —                                                                                                                            | static                                                                                                                                                                                |
 | Dams ▰                               | OpenInfraMap/OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/data/infrastructure.js`                                                                                                 | —                                                                                                                            | static                                                                                                                                                                                |
 | Submarine Cables ◠                   | TeleGeography public map (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/submarineCables/` via `src/app/layers/submarineCables.js`                                                        | —                                                                                                                            | static                                                                                                                                                                                |
@@ -8185,15 +8196,27 @@ Panoramax; stepping, EXPAND, FIT/FILL, the filters and Street View stay with
 the unit tests. CI runs the fixture gate against a production build served by `vite preview` with a dummy token.
 
 Directions is a keyless front end to the routing the voice agent already
-uses. TOOLS ▸ Directions is a switch; turning it on opens Context ▸ Inspect,
-where the DIRECTIONS card sits above the selected item's card or Globe view
-(`directionsCardView` in `src/ui/directionsCard.js`). The card has the
-travel mode (Drive / Walk / Bike icons) and swap; A and B, each with its
-coordinates once placed and a SET / MOVE button that reads CLICK THE GLOBE
-while armed; the hint (`Click the globe to place the start · OSM routing`)
-or the route's summary; the numbered turns; FLY and CLEAR. Turning
-Directions on arms A when no start is placed. Where no Directions tool is
-installed, the same controls are the layer row's chips: DRIVE / WALK / BIKE
+uses. TOOLS ▸ Workflows ▸ Directions is a live workflow, as Recent Imagery is
+(`src/app/directionsWorkflow.js`). Its Setup in Context ▸ Runs has From and
+To and Travel (Drive, Walk, Bike), and no Runs on: the workflow's scope is
+`global`, placed by its own `place` fields (`placedByFields` in
+`src/workflows/registry.js`). Each place field (`SetupPlace.vue`) takes a
+typed place, with up to four Photon suggestions as you type, or a point
+picked on the globe with its `my_location` button (`src/ui/groundPickTool.js`,
+display action `pickGroundPoint`; it takes the pointer as Draw does, and
+Escape, Cancel, typing or closing Setup ends it). Setup opens waiting for
+From's pick, then To's; with `runWhenSet` it runs as soon as both are set,
+unless Travel was changed first, and Run looks up a typed place that has no
+point yet (`No place found for “…”.` when the search finds none). The run's
+place is `From → To`. The run turns the layer on, sets the travel mode,
+places A and B, waits for the route, flies to it and keeps its summary
+(`94 km · 1 h 20 min · Drive`) as the run's line; a router miss is the run's
+refusal and the layer goes off. While the run holds the map its panel
+(`DirectionsRunPanel.vue`, `directionsRunView` in
+`src/ui/directionsRunView.js`) lists the numbered turns and FLY; Hide, Show,
+Run again and Remove are the run card's, and the layer switched off elsewhere
+lets the run go. Where workflows are not installed, the layer row's chips
+are the controls: DRIVE / WALK / BIKE
 pick the profile; SET A and SET B arm the next globe click (Escape or a
 second press cancels), placing clamped A/B markers; with both placed the layer requests
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
@@ -8257,8 +8280,8 @@ CLEAR, disable and destroy stop the flight _this layer started_ and only that
 one: `flyRoute` returns a motion id and `interruptCameraMotionIfActive` refuses
 to stop a motion someone else began.
 
-`/api/route` (`server/providers/places/routes.js`) asks OSRM for maneuvers only
-when the request does (`steps=1`), so a caller that does not read them — the
+`/api/route` (`server/providers/places/routes.js`) asks FOSSGIS's Valhalla for
+maneuvers only when the request does (`steps=1`), so a caller that does not read them — the
 voice route annotation, `fly_route` — gets a small response without steps;
 a cached response that carries steps still serves those callers their own
 shape. Identical requests that are in flight at the same time share one
@@ -8271,12 +8294,18 @@ rate limit from the routing service is reported as one instead of as "no route
 found". Upstream failure statuses except 400 and 429, network failures, and
 unreadable, oversized or non-JSON bodies return `502 routing service unavailable`.
 Voice hears `Routing service unavailable (HTTP 502)`; Directions shows
-`Routing unavailable (HTTP 502)`. OSRM 400 responses or successful responses
-without a usable route return "no route found". The 12 s upstream budget includes
+`Routing unavailable (HTTP 502)`. Valhalla 400 responses or successful responses
+without a usable route return "no route found". `avoid=motorways,tolls,ferries`
+shapes a drive (Valhalla's `use_highways`, `use_tolls`, `use_ferry` set to 0),
+is ignored for a walk or ride, and is part of the cache key; an unknown kind is
+refused as "invalid avoid". Directions' Setup sets it with the Avoid (Drive)
+ticks, which show while Travel is Drive. The 12 s upstream budget includes
 queue time: expiry before dispatch returns 429 "routing busy" when the queue slot
 opens; expiry during the upstream request returns 502.
-`src/data/routeSteps.js` turns OSRM maneuver type / modifier / exit /
-road name into one plain-English sentence per decision, folding
+`src/data/valhallaRoute.js` reads Valhalla's trip into the same payload and its
+maneuvers into OSRM's vocabulary (type / modifier / exit, road name and number),
+and `src/data/routeSteps.js` turns that into one plain-English sentence per
+decision, folding
 `exit roundabout` steps into the roundabout they leave, and caps one route at
 200 maneuvers — a route with more is reported as cut off, in the row summary
 and as the last line of the list, because the arrival step is among the ones
@@ -10511,7 +10540,7 @@ text/nearby search and routing use configurable providers/endpoints, and
 annotation, HUD and voice consumers share the configured service. Place search
 accepts an explicit Nominatim provider with independently configured search and
 reverse endpoints. Provider adapters share viewport framing and reverse labels;
-roads and boundary geometry remain separate services. Node Google, OSRM and
+roads and boundary geometry remain separate services. Node Google, Valhalla and
 Nominatim adapters accept trusted construction-time configuration; request
 parameters cannot choose arbitrary upstream URLs. Portable capped-response and
 Overpass lexical helpers are exported independently of the Node server. See
@@ -10760,6 +10789,7 @@ at the view center as unknown.
   waits for the next such day. The
   hint and acquisition details fold under **Details** at its foot. Share decoding ignores the retired panel token `i`.
 - **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
+- **Extending Recent Imagery.** An app can add imagery kinds and display presets once at start-up, before any link or saved state is read: `registerRecentImageryExtensions({ products, satellites, displays, kindLabels })` from `./layers/recent-imagery/extensions` (`src/layers/recentImagery/extensions.js`; a second call throws). Each product names its `kind`; a kind other than `optical` adds a switch above Satellites in a run, and the run, saved state and link keep the kind on screen (`o`) and the preset (`h`). A product with `cloud: false` lists days without a cloud figure: its cards show the pass time instead. A product's `credit` may hold `{year}`, which becomes the day's year on the map, as Sentinel-2 credits carry it ("Contains modified Copernicus Sentinel data {year} · …"). Display presets fill the run's SHOW dropdown (grouped by `group`, each with an optional `hint` and `swatch` colour; a preset the day on screen cannot make is greyed, showing its few-word `unavailableHint` in the row and its full `unavailable` sentence on hover and to screen readers) and its "What am I seeing" notes. A recipe is `{ type: 'tile' }`, `{ type: 'layer', gibsLayer }` (another GIBS layer of the same day), `{ type: 'channels', expr: { grey } | { ratio } }` (a grey picture from the tile's colour channels), or, for Sentinel-2 10 m days, `{ type: 'bands', op: 'rgb' | 'nd', bands, ramp? }`: the COG worker reads the named band files (`red`, `green`, `blue`, `nir`, `nir08`, `swir16`, `swir22`; a 20 m band is upsampled to the 10 m grid) for the day on screen only, and the STAC search asks for those bands' files only while such a preset is registered. Day thumbnails, cloud figures and the bright-day test stay true colour. EXPORT downloads what the map shows for a `layer` preset (that layer's snapshot), a `channels` preset (the snapshot redrawn by its recipe) and a `bands` preset (the COG worker draws the box from the preset's bands). Core registers nothing itself, so its own panel shows no switch and no SHOW row. A made-up example: `registerRecentImageryExtensions({ products: { T1: { kind: 'thermal', label: 'T1 TEST', name: 'Thermal One', source: 'thermal', sensor: 'Example thermal imager', resolutionM: 100, gibsLayer: 'EXAMPLE_THERMAL_LAYER', maxLevel: 9, format: 'png', cmrCollection: 'C0-EXAMPLE', cloud: false, linkLetter: 'T', credit: 'Example credit' } }, displays: [{ id: 'heat', label: 'Heat', kinds: ['thermal'], products: ['T1'], notes: 'Brighter is warmer.', recipe: { type: 'tile' } }], kindLabels: { thermal: 'Thermal' } })`.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.
 
 ### 3D Aircraft + Tracking
@@ -10984,7 +11014,7 @@ apply to `public/` assets or built-preview serving.
 - The Places and geocode routes cache only an answer (`private, max-age=300`). For geocode, that means an HTTP success with `OK` or `ZERO_RESULTS`, because Google sends `REQUEST_DENIED` and `OVER_QUERY_LIMIT` as HTTP 200. Every other reply, including an unreadable Places 200 (answered as a 502), is `no-store`.
 - `/api/overpass` is bounded by body/response caps, per-client/global rate limits, concurrency limits, operator-configured upstreams, in-flight dedupe, cache bounds, and static validation that every selector is spatially bounded.
 - `/api/military-installations` uses an independent limiter with the same 90-per-client/300-global one-minute bounds, so viewport installation refreshes never consume `/api/overpass` annotation capacity.
-- `/api/route` proxies bounded OSRM route requests for annotation routes, with profile allowlisting, distance caps, response caps, caching, and sanitized "no route found" errors; routing outages return 502.
+- `/api/route` proxies bounded Valhalla route requests for annotation routes, with profile allowlisting, distance caps, response caps, caching, and sanitized "no route found" errors; routing outages return 502.
 - `/api/flights`, `/api/military`, and `/api/route` answer `405 Method Not Allowed` with `Allow: GET` to anything but `GET`, before rate limiting and any upstream call.
 - `/api/flights` negotiates gzip. The cached global snapshot and the regional adsb.lol fallback are each gzipped once per refresh (about 860 KB becomes about 250 KB). Clients that offer gzip get that frame; other clients, and bodies under 1 KiB or that gzip cannot shrink, get identity bytes. Both answers carry `Vary: Accept-Encoding`. Uncached bodies, such as auth failures, are never sent under a cached frame's encoding.
 - Track endpoints: `/api/vessels/track?mmsi=` (server-accumulated ring buffers; sub-route handled before the rows snapshot), `/api/flights/track?icao24=` (OAuth, 60s cache, sanitized errors, independent OpenSky credit bucket), `/api/military/track?hex=` (400 for an invalid hex, otherwise `503 history_unavailable` with `Retry-After: 1800` and `Cache-Control: no-store`, no upstream request; military tracking uses its locally accumulated trail).

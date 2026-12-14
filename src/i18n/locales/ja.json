@@ -23,6 +23,9 @@
   "Setup · {name}": "設定 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlinkだけで数千基の衛星があります · この実行には1分以上かかることがあります。",
   "This run checks thousands of satellites": "この実行は数千基の衛星を調べます",
+  "This run checks {n} satellites": {
+    "other": "この実行は{n}基の衛星を調べます"
+  },
   "… PLAYING SCENE": "… シーン再生中",
   "… PLAYING SHOT": "… ショット再生中",
   "(+{minutes} min late)": "（{minutes}分遅れ）",
@@ -388,8 +391,8 @@
   "{n} satellites": {
     "other": "衛星{n}基"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "センサーデータのない{n}機の衛星は除外しています。表示 ▸ 上空を通るすべての通過で一覧できます。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。表示 ▸ 上空を通るすべての通過で一覧できます。",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "センサーデータのない{n}機の衛星は除外しています。すべて表示で一覧できます。",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n}機の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。すべて表示で一覧できます。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "表示範囲内のシーケンス {n}件 · 線をクリックで最寄りの写真を表示"
   },
@@ -1003,7 +1006,7 @@
   "Cameras list|{n} loaded": "読み込み済み {n} 台",
   "Cameras off": "カメラ オフ",
   "Cameras off · last frame": "カメラ オフ · 最後のフレーム",
-  "Can image it": "撮影可能",
+  "Show all": "すべて表示",
   "Canadarm2 (degrees)": "Canadarm2（度）",
   "Cancel": "キャンセル",
   "Cancel replay": "リプレイを中止",
@@ -1024,7 +1027,8 @@
   "CARGO": "貨物船",
   "Cargo or finds: {value}": "積荷・遺物：{value}",
   "Casualties": "死傷者",
-  "Catalog truncated · a newer clear day may exist": "カタログ省略あり · より新しい雲の少ない日がある可能性",
+  "Catalog truncated · days before {date} may be missing": "カタログ省略あり · {date}より前の日が欠けている可能性",
+  "Catalog truncated · older days may be missing": "カタログ省略あり · より古い日が欠けている可能性",
   "Category": "カテゴリ",
   "Cause": "原因",
   "CAUSE": "原因",
@@ -1674,7 +1678,6 @@
   "Every GeoJSON feature must have type Feature.": "GeoJSONのすべてのフィーチャーはtypeがFeatureである必要があります。",
   "Every layer gets an equal share of boxes and labels": "すべてのレイヤーに枠とラベルを均等に配分",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "すべてのライブレイヤーを同時に表示し、東京から地球全体へ引いていく。",
-  "Every pass overhead": "上空を通るすべての通過",
   "Every provider is switched off: light a chip to draw its coverage.": "すべてのプロバイダーがオフです。カバー範囲を描画するには、いずれかのチップをオンにしてください。",
   "evidence": "証拠",
   "EVIDENCE": "証拠",
@@ -5116,11 +5119,20 @@
   "{count} · last {when}": "{count} · 前回 {when}",
   "{count} · next {when}": "{count} · 次 {when}",
   "Back to the run": "実行に戻る",
-  "Start": "出発地",
-  "Click the globe to place the start · OSM routing": "地球儀をクリックして出発地を置きます · OSM ルート検索",
-  "Click the globe to place the destination · OSM routing": "地球儀をクリックして目的地を置きます · OSM ルート検索",
-  "CLICK THE GLOBE": "地球儀をクリック",
-  "MOVE": "移動",
-  "Travel mode": "移動手段",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）"
+  "Imagery kind": "画像の種類",
+  "{name} day": "{name}の日",
+  "What am I seeing": "何が見えているか",
+  "true colour": "トゥルーカラー",
+  "Set {name} first.": "先に{name}を設定してください。",
+  "route|From": "出発地",
+  "route|To": "目的地",
+  "A street route from one place to another, with its turns, distance and time.": "ある場所から別の場所までの道路ルート。曲がる地点、距離、所要時間付き。",
+  "Travel": "移動手段",
+  "No place found for “{text}”.": "「{text}」に該当する場所が見つかりません。",
+  "Pick {name} on the globe": "地球儀で{name}を選択",
+  "Click the globe to place {name}.": "地球儀をクリックして{name}を配置します。",
+  "Avoid (Drive)": "回避（車）",
+  "Motorways (interstates)": "高速道路",
+  "Toll roads": "有料道路",
+  "Ferries": "フェリー"
 }

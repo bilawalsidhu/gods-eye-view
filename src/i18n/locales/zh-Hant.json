@@ -23,6 +23,9 @@
   "Setup · {name}": "設置 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "僅 Starlink 就有數千顆衛星 · 此次運行可能需要一分鐘或更久。",
   "This run checks thousands of satellites": "此次運行會檢查數千顆衛星",
+  "This run checks {n} satellites": {
+    "other": "此次運行會檢查 {n} 顆衛星"
+  },
   "… PLAYING SCENE": "… 場景播放中",
   "… PLAYING SHOT": "… 鏡頭播放中",
   "(+{minutes} min late)": "（晚點 {minutes} 分鐘）",
@@ -388,8 +391,8 @@
   "{n} satellites": {
     "other": "{n} 顆衛星"
   },
-  "{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.": "{n} 顆沒有傳感器數據的衛星未列出；顯示 ▸ 每次上空過境可列出它們。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show ▸ Every pass overhead lists them.": "{n} 顆衛星只能在指向範圍邊緣、超出其運營方常用角度時覆蓋該地；顯示 ▸ 每次上空過境可列出它們。",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} 顆沒有傳感器數據的衛星未列出；顯示全部可列出它們。",
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} 顆衛星只能在指向範圍邊緣、超出其運營方常用角度時覆蓋該地；顯示全部可列出它們。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "視野內共 {n} 條序列 · 點擊線段查看距其最近的照片"
   },
@@ -1003,7 +1006,7 @@
   "Cameras list|{n} loaded": "已加載 {n} 個",
   "Cameras off": "攝像頭已關閉",
   "Cameras off · last frame": "攝像頭已關閉 · 最後一幀",
-  "Can image it": "可拍攝",
+  "Show all": "顯示全部",
   "Canadarm2 (degrees)": "Canadarm2（度）",
   "Cancel": "取消",
   "Cancel replay": "取消回放",
@@ -1024,7 +1027,8 @@
   "CARGO": "貨船",
   "Cargo or finds: {value}": "貨物或出水文物：{value}",
   "Casualties": "傷亡",
-  "Catalog truncated · a newer clear day may exist": "目錄已截斷 · 可能還有更近的少雲日期",
+  "Catalog truncated · days before {date} may be missing": "目錄已截斷 · {date}之前的日期可能缺失",
+  "Catalog truncated · older days may be missing": "目錄已截斷 · 更早的日期可能缺失",
   "Category": "類別",
   "Cause": "起因",
   "CAUSE": "成因",
@@ -1674,7 +1678,6 @@
   "Every GeoJSON feature must have type Feature.": "每個 GeoJSON 要素的類型都必須是 Feature。",
   "Every layer gets an equal share of boxes and labels": "每個圖層獲得均等的邊框和標籤份額",
   "Every live layer at once, pulling back from Tokyo to the whole planet.": "同時顯示所有實時圖層，從東京拉遠到整個地球。",
-  "Every pass overhead": "每次上空過境",
   "Every provider is switched off: light a chip to draw its coverage.": "所有服務商均已關閉：點亮一個標籤即可繪製其覆蓋範圍。",
   "evidence": "證據",
   "EVIDENCE": "證據",
@@ -5116,11 +5119,20 @@
   "{count} · last {when}": "{count} · 上次 {when}",
   "{count} · next {when}": "{count} · 下次 {when}",
   "Back to the run": "返回運行",
-  "Start": "起點",
-  "Click the globe to place the start · OSM routing": "點擊地球放置起點 · OSM 路線規劃",
-  "Click the globe to place the destination · OSM routing": "點擊地球放置終點 · OSM 路線規劃",
-  "CLICK THE GLOBE": "點擊地球",
-  "MOVE": "移動",
-  "Travel mode": "出行方式",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）"
+  "Imagery kind": "影像類型",
+  "{name} day": "{name} 日",
+  "What am I seeing": "我看到的是什麼",
+  "true colour": "真彩色",
+  "Set {name} first.": "請先設置{name}。",
+  "route|From": "起點",
+  "route|To": "終點",
+  "A street route from one place to another, with its turns, distance and time.": "從一個地點到另一個地點的街道路線，附帶轉彎、距離和用時。",
+  "Travel": "出行方式",
+  "No place found for “{text}”.": "未找到“{text}”對應的地點。",
+  "Pick {name} on the globe": "在地球上選擇{name}",
+  "Click the globe to place {name}.": "點擊地球以放置{name}。",
+  "Avoid (Drive)": "避開（駕車）",
+  "Motorways (interstates)": "高速公路",
+  "Toll roads": "收費道路",
+  "Ferries": "輪渡"
 }
