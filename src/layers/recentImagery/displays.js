@@ -4,6 +4,7 @@
  * until an app adds some.
  */
 import { imageryExtensions } from '../../data/imageryExtensions.js';
+import { kindOf } from './model.js';
 
 /**
  * @param {string} kind
@@ -47,6 +48,31 @@ export function defaultDisplay(kind) {
     displays.find((display) => display.default) ??
     displays.find((display) => display.recipe.type === 'tile') ??
     displays[0] ??
+    null
+  );
+}
+
+/**
+ * The preset a day of `productKey` draws with: `display` (the pick) when the
+ * day can make it, else a preset of the day's kind it can make, picked as
+ * defaultDisplay picks: the marked default, else the first plain tile, else
+ * the first. The pick itself stays as it is, so the next day that
+ * can make it shows it again. Null when no preset fits the day (it draws its
+ * own tile).
+ * @param {object | null} display
+ * @param {string | null} productKey
+ * @returns {object | null}
+ */
+export function displayForDay(display, productKey) {
+  if (!productKey) return null;
+  if (canShow(display, productKey)) return display;
+  const fits = displaysFor(kindOf(productKey)).filter((candidate) =>
+    canShow(candidate, productKey),
+  );
+  return (
+    fits.find((candidate) => candidate.default) ??
+    fits.find((candidate) => candidate.recipe.type === 'tile') ??
+    fits[0] ??
     null
   );
 }
