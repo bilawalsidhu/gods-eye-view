@@ -68,6 +68,28 @@ test('a disabled toggle is a disabled button and asks for nothing', async () => 
   wrapper.unmount();
 });
 
+test('an aria-disabled toggle keeps focus and asks for nothing', async () => {
+  const wrapper = mount(UiToggle, {
+    props: { pressed: true },
+    attrs: { 'aria-disabled': 'true' },
+    attachTo: document.body,
+  });
+  const button = wrapper.get('button');
+  // Not the native attribute: the toggle stays in the tab order.
+  assert.equal(button.attributes('disabled'), undefined);
+  button.element.focus();
+  assert.equal(document.activeElement, button.element);
+  await button.trigger('click');
+  assert.equal(wrapper.emitted('click'), undefined);
+  assert.equal(wrapper.emitted('change'), undefined);
+  // Pressable again once its owner clears the state.
+  await wrapper.setProps({ 'aria-disabled': 'false' });
+  await button.trigger('click');
+  assert.equal(wrapper.emitted('click').length, 1);
+  assert.deepEqual(wrapper.emitted('change'), [[false]]);
+  wrapper.unmount();
+});
+
 test('attributes, classes and a pressed class pass through to the button', () => {
   const wrapper = mount(UiToggle, {
     props: { pressed: true, pressedClass: 'active' },

@@ -192,6 +192,8 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   function onKeydown(event) {
     if (event.key !== 'Escape' || !open) return;
     event.preventDefault();
+    // Global Escape listeners would also drop the flight behind the drawer.
+    event.stopPropagation();
     setOpen(false, { focus: true });
   }
 

@@ -457,17 +457,9 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
       ],
       'ri-notice': [
         f.byId('ri-notice'),
-        'ri-line',
-        readout('.ri-line'),
-        /height: 14px/,
-      ],
-      'ri-zoom-in': [
-        f.byId('ri-zoom-in')?.parentNode === f.byId('ri-notice')
-          ? f.byId('ri-zoom-in')
-          : null,
-        'ri-zoom-in',
-        readout('.ri-zoom-in'),
-        /height: 14px/,
+        'ri-notice',
+        readout('.ri-notice'),
+        /height: 20px/,
       ],
       'ri-hint': [
         f.byId('ri-hint'),
@@ -479,19 +471,19 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         mode.parentNode.children[0] === mode ? mode.parentNode : null,
         'ri-selection',
         readout('.ri-selection'),
-        /grid-template-rows: 36px 20px 20px/,
+        /grid-template-rows: 36px repeat\(2, minmax\(var\(--slot-height\), auto\)\)/,
       ],
       'ri-slot-a': [
         f.byId('ri-slot-a'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /min-height: var\(--slot-height\)/,
       ],
       'ri-slot-b': [
         f.byId('ri-slot-b'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /min-height: var\(--slot-height\)/,
       ],
       'ri-controls': [
         f.byId('ri-controls'),
@@ -1201,6 +1193,8 @@ test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice l
   const zoom = f.byId('ri-zoom-in');
   assert.equal(zoom.tagName, 'BUTTON');
   assert.equal(zoom.textContent, 'Zoom in');
+  assert.ok(zoom.classList.contains('ui-button--chip'));
+  assert.ok(zoom.classList.contains('ui-button--compact'));
   assert.equal([...notice.children].at(-1), zoom, 'the right end of the line');
   const reserved = () => [
     zoom.classList.contains('is-reserved'),

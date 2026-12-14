@@ -86,6 +86,7 @@ const { draft, valueText, update, commit, focus, blur } = useSliderDraft(
         v-for="tick in slider.ticks || []"
         :key="tick.at"
         class="data-toggle-slider-tick"
+        :class="{ 'is-end': tick.at === 1 }"
         :style="{ '--at': `${(tick.at * 100).toFixed(2)}%` }"
         >{{ tick.label }}</span
       ></div

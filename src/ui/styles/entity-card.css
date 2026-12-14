@@ -410,7 +410,7 @@
 }
 
 .entity-card__tile span {
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.54rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
@@ -465,7 +465,7 @@
 
 #entity-card .entity-card__kind {
   display: block;
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.56rem;
   letter-spacing: 0.08rem;
   text-transform: uppercase;
@@ -714,7 +714,19 @@
   width: 6px;
   height: 6px;
   margin-inline-start: auto;
-  color: inherit;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  content: '';
+}
+
+.entity-card__more[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.view-context__region {
+  margin: 0 0 0.15rem;
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-size: 0.7rem;
 }
 
@@ -796,7 +808,7 @@
 .view-context__label,
 .nearby-lists__title {
   margin: 0;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -1002,7 +1014,7 @@
   grid-column: 1 / -1;
 }
 .view-context__tile-age {
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.52rem;
   overflow-wrap: anywhere;
@@ -1212,7 +1224,12 @@
 
 /* Pager and folded card carets follow the reading direction. */
 :root[dir='rtl']
-  :is(.layer-card__toggle, .context-list-card__page-button)
+  :is(
+    .layer-card__toggle[aria-expanded='false'],
+    .context-list-card__page-button,
+    .view-context__pointer-go,
+    [data-entity-action='back-to-run']
+  )
   .material-symbols-outlined {
   transform: scaleX(-1);
 }
@@ -1517,7 +1534,7 @@
 
 .nearby-lists__meta {
   flex: none;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.6rem;
 }
@@ -1715,6 +1732,12 @@
   flex: none;
   transition: transform 0.15s ease;
 }
+:root[dir='rtl']
+  .areas-group__fold[aria-expanded='false']
+  > .ui-icon:first-child {
+  transform: scaleX(-1);
+}
+
 .areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
   transform: rotate(90deg);
 }
@@ -1946,10 +1969,8 @@ body.mobile-shell .areas-tick {
   vertical-align: 1px;
   border-radius: 50%;
 }
-/* Run a workflow here leads, full width, with Inspect's lead look; its menu
-   opens under it; Zoom, Hide and Copy share the row under that, as
-   Inspect's Fly to row does. Every button on the page is 30px tall, as the
-   name row's icons. */
+/* The translated workflow label has a full line. Zoom, Hide and Copy
+   share the next line, with the menu below both. */
 .area-page__lead {
   display: flex;
   flex-direction: column;
@@ -1958,14 +1979,20 @@ body.mobile-shell .areas-tick {
 }
 .area-page__run-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
 .area-page .entity-card__action.area-page__run-menu {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 30px;
+  flex: 1 1 100%;
+  height: auto;
+  min-height: var(--button-height-regular);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.area-page__run-menu > .ui-icon {
+  flex: none;
 }
 .area-page .entity-card__action-row .entity-card__action,
 .area-page .drawn-shape-controls .drawn-shape-controls__action {
@@ -2146,11 +2173,16 @@ body.mobile-shell .areas-tick {
   font-size: 0.7rem;
 }
 
-/* Clear all, Setup's and Areas' buttons as a
-   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
-   row's own Fly to, Path, Image and Open keep the kit's compact size. */
+/* Only unsized card actions take the local tool dimensions. */
 :is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
-  .ui-button--action:not(.ui-button--compact) {
+  .ui-button--action:where(
+    :not(
+      .ui-button--compact,
+      .ui-button--small,
+      .ui-button--regular,
+      .ui-button--large
+    )
+  ) {
   min-height: 1.9rem;
   padding: 0 0.6rem;
   color: var(--gev-tool-text);
@@ -2161,6 +2193,17 @@ body.mobile-shell .areas-tick {
   background: var(--gev-tool-fill);
   border-color: var(--gev-tool-border);
   border-radius: var(--gev-tool-radius);
+}
+:is(.workflow-runs__confirm, .areas-panel__confirm)
+  .ui-button--action.ui-button--danger:enabled {
+  color: var(--color-red-soft);
+  border-color: var(--color-feed-unavailable);
+  background: rgb(var(--color-danger-rgb) / 0.12);
+}
+:is(.workflow-runs__confirm, .areas-panel__confirm)
+  .ui-button--action.ui-button--danger:enabled:hover {
+  border-color: var(--color-red-soft);
+  background: rgb(var(--color-danger-rgb) / 0.22);
 }
 .run-detail .run-detail__rename-button {
   display: grid;
@@ -2290,7 +2333,7 @@ body.mobile-shell .areas-tick {
 .run-detail__place {
   flex: 1 0 100%;
   margin: 0;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.02em;
@@ -2673,6 +2716,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes__facts dt {
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.68rem;
 }
 
@@ -2838,6 +2882,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes .run-passes__time {
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   display: block;
   overflow: hidden;
   font-weight: 400;
@@ -2851,7 +2896,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   grid-column: 2 / -1;
   overflow: hidden;
   margin-top: -0.1rem;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   white-space: nowrap;
   text-align: start;
   text-overflow: ellipsis;
@@ -3951,7 +3996,11 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
       rgb(var(--color-accent-bright-rgb) / 0.14),
       transparent 70%
     ),
-    linear-gradient(180deg, rgb(var(--color-white-rgb) / 0.025), rgb(var(--color-white-rgb) / 0));
+    linear-gradient(
+      180deg,
+      rgb(var(--color-white-rgb) / 0.025),
+      rgb(var(--color-white-rgb) / 0)
+    );
   border-radius: 8px;
 }
 
@@ -4093,7 +4142,11 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   height: 1px;
   margin-top: 4px;
   background:
-    linear-gradient(90deg, rgb(var(--color-accent-bright-rgb) / 0.7), rgb(var(--color-accent-bright-rgb) / 0.7))
+    linear-gradient(
+        90deg,
+        rgb(var(--color-accent-bright-rgb) / 0.7),
+        rgb(var(--color-accent-bright-rgb) / 0.7)
+      )
       left / 0 100% no-repeat,
     rgb(var(--color-white-rgb) / 0.08);
   opacity: 0;
@@ -5194,8 +5247,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   overflow-x: auto;
   scrollbar-width: none;
   /* Room for a focused tab's outline. */
-  padding: 2px;
-  margin: -2px;
+  padding: 4px;
+  scroll-padding-inline: 4px;
+  margin: -4px;
 }
 
 .context-pin-tabs__strip::-webkit-scrollbar {
@@ -5220,11 +5274,19 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .context-pin-tabs__strip.is-clipped {
-  mask-image: linear-gradient(to right, var(--color-black) calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(
+    to right,
+    var(--color-black) calc(100% - 1.5rem),
+    transparent
+  );
 }
 
 :root[dir='rtl'] .context-pin-tabs__strip.is-clipped {
-  mask-image: linear-gradient(to left, var(--color-black) calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(
+    to left,
+    var(--color-black) calc(100% - 1.5rem),
+    transparent
+  );
 }
 
 .view-context__tiles--facts {
@@ -5685,7 +5747,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .radio-stations__state.is-error {
-  color: var(--color-danger);
+  color: var(--color-red-soft);
 }
 
 /* The local receiver in Context (LocalReceiverPlayer.vue): its status line
@@ -6822,7 +6884,7 @@ button.airport-link:focus-visible {
 
 /* Compare's modes under its label, with no box of their own. */
 .view-context__imagery #ri-selection {
-  grid-template-rows: auto 36px 20px 20px;
+  grid-template-rows: auto 36px repeat(2, minmax(var(--slot-height), auto));
   padding: 0;
   border: 0;
 }

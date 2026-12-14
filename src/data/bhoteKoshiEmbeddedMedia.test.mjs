@@ -266,12 +266,12 @@ test('a card draws its provider, source, status and original link, and words the
   assert.equal(link.href, 'https://www.youtube.com/watch?v=DbqRexFxv3k');
   assert.equal(link.target, '_blank');
   assert.equal(link.rel, 'noopener noreferrer');
-  assert.equal(link.textContent, 'OPEN ORIGINAL ↗');
+  assert.equal(link.textContent, 'OPEN ORIGINAL arrow_outward');
   frame.dispatchEvent(new Event('load'));
   assert.equal(status.textContent, 'YOUTUBE · PROVIDER CONTROLS');
   try {
     await setLocale('es');
-    assert.notEqual(link.textContent, 'OPEN ORIGINAL ↗', 'the link is worded again');
+    assert.notEqual(link.textContent, 'OPEN ORIGINAL arrow_outward', 'the link is worded again');
     assert.notEqual(status.textContent, 'YOUTUBE · PROVIDER CONTROLS', 'the status is worded again');
     assert.ok(root.querySelector('section') === card, 'in place');
   } finally {

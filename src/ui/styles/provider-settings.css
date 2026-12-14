@@ -101,6 +101,19 @@
   pointer-events: auto;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  #key-setup-chip,
+  #key-setup {
+    transition: none;
+  }
+  #key-setup-chip:is(:hover, :focus-visible) {
+    transform: none;
+  }
+  #key-setup {
+    transform: translate(-50%, -50%);
+  }
+}
+
 .key-setup-scanline {
   position: absolute;
   inset: 0 0 auto;
@@ -216,8 +229,18 @@
   box-shadow: 0 0 0.5rem rgb(var(--color-success-rgb) / 0.66);
 }
 
-.key-setup-tier {
-  font-size: 0.55rem;
+.key-setup-tier[data-tier] {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.key-setup-tier[data-tier='free'] {
+  color: var(--color-warning);
+}
+.key-setup-tier:is([data-tier='paid'], [data-tier='metered']) {
+  color: var(--color-danger);
 }
 
 /* Two read-only chips (chip.css), each keyed with a colour: a key that runs
@@ -277,7 +300,7 @@
    the mono face a key reads best in. */
 #key-setup {
   --gev-field-background: rgb(var(--color-surface-blue-rgb) / 0.72);
-  --gev-field-border-color: rgb(var(--color-accent-mid-rgb) / 0.22);
+  --gev-field-border-color: rgb(var(--color-white-rgb) / 0.5);
   --gev-field-color: rgb(var(--color-text-tint-rgb) / 0.92);
 }
 
@@ -291,7 +314,8 @@
 }
 
 .key-setup-fields .gev-field::placeholder {
-  color: rgb(var(--color-text-cool-rgb) / 0.42);
+  color: rgb(var(--color-text-cool-rgb) / 0.82);
+  opacity: 1;
 }
 
 /* Cloud voice sign-in: what is in use, and the kit action that switches it.

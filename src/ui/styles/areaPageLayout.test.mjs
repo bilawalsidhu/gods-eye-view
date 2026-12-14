@@ -10,7 +10,12 @@ const sheet = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
 
 function mountStyles() {
   document.head.replaceChildren();
-  for (const name of ['./entity-card.css', './layers.css', './controls.css']) {
+  for (const name of [
+    './button-size.css',
+    './entity-card.css',
+    './layers.css',
+    './controls.css',
+  ]) {
     const style = document.createElement('style');
     style.textContent = sheet(name);
     document.head.append(style);
@@ -39,7 +44,7 @@ test("an application's actions under a drawn shape's controls keep a full button
   assert.equal(getComputedStyle(action).height, '33.6px'); // as Hide and Remove
 });
 
-test("an area page's buttons are one height, 30px, as its name row's icons", () => {
+test("the workflow label may wrap above an area page's 30px controls", () => {
   mountStyles();
   const page = document.createElement('div');
   page.className = 'area-page';
@@ -51,8 +56,7 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
     'entity-card__action ui-button--primary area-page__run-menu',
   );
   const item = button('entity-card__action area-page__menu-item');
-  // Run a workflow here shares its row with Zoom and Copy, icons sized as
-  // the name row's.
+  // Zoom and Copy share the line below the full-width workflow action.
   const row = document.createElement('div');
   row.className = 'area-page__run-row';
   const zoom = button('area-page__icon-button');
@@ -77,7 +81,13 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   for (const el of [item, appAction]) {
     assert.equal(getComputedStyle(el).flexGrow, '0', el.className);
   }
-  for (const el of [runMenu, item, appAction]) {
+  const workflow = getComputedStyle(runMenu);
+  assert.equal(getComputedStyle(row).flexWrap, 'wrap');
+  assert.equal(workflow.flexBasis, '100%');
+  assert.equal(workflow.whiteSpace, 'normal');
+  assert.equal(workflow.height, 'auto');
+  assert.equal(workflow.minHeight, '32px');
+  for (const el of [item, appAction]) {
     assert.equal(getComputedStyle(el).height, '30px', el.className);
   }
   for (const el of [zoom, copy])

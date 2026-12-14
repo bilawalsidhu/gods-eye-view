@@ -135,13 +135,6 @@ body.mobile-shell .context-dock-btn {
   font-size: 0.66rem;
 }
 
-@media (forced-colors: active) {
-  .context-search:focus-within {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
-}
-
 /* During a search, keep the radius and matching rows in view. A layer card
    with matches keeps its name and count; one without steps aside. The Data
    Layers pointer stays. */

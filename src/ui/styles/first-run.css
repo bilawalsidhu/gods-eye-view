@@ -582,6 +582,12 @@
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .first-run-footer .first-run-suppress {
+    min-height: var(--tap-area);
+  }
+}
+
 .first-run-suppress:hover {
   color: var(--text-primary);
 }

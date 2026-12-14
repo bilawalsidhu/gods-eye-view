@@ -56,6 +56,111 @@ const RIGHT_STACK_OBSTACLE_SELECTOR = [
   '#cockpit-signal-stream',
   '#command-dock',
 ].join(', ');
+
+// The accordion marker already means "presented closed, remembered open".
+// Track only folds we own. A manual close clears the marker, and opening
+// another drawer on the same side supersedes the old one.
+export class PanelColumns {
+  folded = new Map();
+  previous = new Set();
+  preferred = null;
+  assistantPriority = null;
+
+  // The phone shell restores accordion folds. Re-entering desktop with
+  // both drawers open is a resize, not a request for the second drawer.
+  suspend() {
+    this.folded.clear();
+    this.previous = null;
+  }
+
+  fit({ left, right, width, rtl, assistant, focus, present }) {
+    const stacks = [left, right];
+    for (const [panel] of this.folded) {
+      if (
+        !panel.classList.contains('accordion-collapsed') ||
+        !stacks.includes(panel.parentElement)
+      )
+        this.folded.delete(panel);
+    }
+    const panels = stacks.map((stack) =>
+      stack.querySelector(
+        ':scope > [data-panel-id]:not(.collapsed):not([hidden])',
+      ),
+    );
+    for (const panel of panels) {
+      if (!panel || !this.previous || this.previous.has(panel)) continue;
+      this.assistantPriority = null;
+      this.preferred = panel;
+    }
+    this.previous = new Set(panels.filter(Boolean));
+    const entries = stacks.map((stack, index) => {
+      const current = panels[index];
+      const saved = [...this.folded.keys()].find(
+        (p) => p.parentElement === stack,
+      );
+      if (current && saved) this.folded.delete(saved);
+      const panel = current || saved;
+      if (!panel || panel.hidden) return null;
+      const rect = panel.getBoundingClientRect();
+      // Measure from the logical edge, including the rail gap and any
+      // edge-switch shift. Collapsed drawers have no bounding box.
+      const extent =
+        this.folded.get(panel) ??
+        ((index === 0) !== rtl ? rect.right : width - rect.left);
+      if (!this.folded.has(panel) && !rect.width) return null;
+      return { panel, extent };
+    });
+    const [start, end] = entries;
+    // Opening the assistant should leave Inspect, Directions and Runs
+    // usable. A subsequent drawer request can still take priority.
+    if (!assistant) this.assistantPriority = null;
+    else if (!this.assistant && end) this.assistantPriority = end.panel;
+    this.assistant = assistant;
+    const keep = new Set(entries.filter(Boolean));
+    const protectedPanel = focus?.closest?.(
+      '[role="alertdialog"], [role="dialog"]',
+    );
+    const priority =
+      entries.find((e) => e?.panel.contains(protectedPanel)) ||
+      entries.find(
+        (e) => e?.panel === (this.assistantPriority ?? this.preferred),
+      ) ||
+      end ||
+      start;
+    const gap = 12;
+    const rail = left.getBoundingClientRect();
+    const inset = assistant
+      ? Math.max(8, rtl ? width - rail.right : rail.left)
+      : 0;
+    const fits = () => {
+      const startEdge = keep.has(start) ? start.extent + gap : inset;
+      const endEdge = keep.has(end) ? end.extent : assistant ? 8 : 0;
+      return (
+        startEdge +
+          assistant +
+          (assistant && keep.has(end) ? gap : 0) +
+          endEdge <=
+        width
+      );
+    };
+    if (!fits()) keep.delete(priority === start ? end : start);
+    if (!fits() && !priority?.panel.contains(protectedPanel))
+      keep.delete(priority);
+    for (const entry of entries) {
+      if (!entry) continue;
+      const { panel, extent } = entry;
+      if (keep.has(entry) && this.folded.delete(panel)) {
+        present(panel, { collapsed: false, auto: null });
+        this.previous.add(panel);
+      } else if (!keep.has(entry) && !this.folded.has(panel)) {
+        this.folded.set(panel, extent);
+        present(panel, { collapsed: true, auto: 'accordion' });
+        this.previous.delete(panel);
+      }
+    }
+  }
+}
+
 export class PanelLayoutController {
   constructor({
     readHud,
@@ -68,6 +173,20 @@ export class PanelLayoutController {
     this._presentPanel = presentPanel;
     this.readDisplayScrollTop = readDisplayScrollTop;
     this.destroyed = false;
+    this._columns = new PanelColumns();
+    this._timelineChanged = () => {
+      const bar = document.getElementById('world-timeline');
+      for (const observer of [
+        this._leftStackResizeObserver,
+        this._rightStackResizeObserver,
+      ]) {
+        if (bar === this._timeline) continue;
+        if (this._timeline) observer?.unobserve(this._timeline);
+        if (bar) observer?.observe(bar);
+      }
+      this._timeline = bar;
+      this._scheduleAdaptivePanelLayout({ settle: true });
+    };
     this._adaptivePanelSettleTimer = null;
     this._leftStackCockpitModeHandler = null;
     this._leftStackCollapsedHeights = new Map();
@@ -206,6 +325,7 @@ export class PanelLayoutController {
         }
       }
       this._syncRightPanelAdaptiveLayout();
+      this._fitColumns();
     });
   }
 
@@ -225,10 +345,64 @@ export class PanelLayoutController {
     });
   }
 
+  _fitColumns() {
+    const left = this._leftPanelStack;
+    const right = this._rightPanelStack;
+    if (
+      !left ||
+      !right ||
+      window.innerWidth <= 720 ||
+      document.body.classList.contains('mobile-shell')
+    ) {
+      this._columns.suspend();
+      return;
+    }
+    if (
+      document.body.matches(
+        '.cockpit-mode, .ui-clean-view, .recording-mode, .scene-playback-mode',
+      )
+    )
+      return;
+    const assistant = document.querySelector(
+      'html.assistant-panel-open #command-dock :is(#gev-chat-panel, #gev-voice-panel):not([hidden], [data-minimized], [data-floating])',
+    );
+    this._columns.fit({
+      left,
+      right,
+      width: window.innerWidth,
+      rtl: document.documentElement.dir === 'rtl',
+      assistant: assistant?.getBoundingClientRect().width || 0,
+      focus: document.activeElement,
+      present: this._presentPanel,
+    });
+  }
+
   _initLeftPanelAdaptiveLayout() {
     if (this.destroyed) return;
     const stack = this._leftPanelStack;
     if (!stack) return;
+    window.addEventListener('gev:timeline-layout', this._timelineChanged);
+    this._timeline = document.getElementById('world-timeline');
+    if (typeof MutationObserver !== 'undefined') {
+      this._columnChanges = new MutationObserver(() =>
+        this._scheduleLeftPanelLayout(),
+      );
+      this._columnChanges.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'dir'],
+      });
+      this._columnChanges.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+      const dock = document.getElementById('command-dock');
+      if (dock)
+        this._columnChanges.observe(dock, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-floating', 'data-minimized'],
+        });
+    }
 
     if (typeof ResizeObserver !== 'undefined') {
       this._leftStackResizeObserver = new ResizeObserver(() => {
@@ -344,6 +518,7 @@ export class PanelLayoutController {
         }
       }
       this._syncLeftPanelAdaptiveLayout();
+      this._fitColumns();
     });
   }
 
@@ -374,6 +549,9 @@ export class PanelLayoutController {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    window.removeEventListener('gev:timeline-layout', this._timelineChanged);
+    this._columnChanges?.disconnect();
+    this._columns.folded.clear();
     for (const field of [
       '_leftStackLayoutFrame',
       '_rightStackLayoutFrame',

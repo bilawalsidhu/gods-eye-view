@@ -38,17 +38,23 @@ export class CockpitDisplayPortal {
     this.standardScrollTop = standardPanel?.scrollTop || 0;
     this.cockpitScrollTop = cockpitPanel?.scrollTop || 0;
     const options = { passive: true, signal: this.listeners.signal };
+    // A surface's position is the person's. While the groups move back into
+    // it, its content shifts and the browser re-anchors its scroll (the look
+    // tiles return above the place the Visual panel was scrolled to); that
+    // scroll is not kept, and the position from before the move is put back.
     standardPanel?.addEventListener(
       'scroll',
       () => {
-        if (!this.active) this.standardScrollTop = standardPanel.scrollTop;
+        if (!this.active && this.restoreOwner !== 'standard')
+          this.standardScrollTop = standardPanel.scrollTop;
       },
       { ...options, capture: true },
     );
     cockpitPanel?.addEventListener(
       'scroll',
       () => {
-        if (this.active) this.cockpitScrollTop = cockpitPanel.scrollTop;
+        if (this.active && this.restoreOwner !== 'cockpit')
+          this.cockpitScrollTop = cockpitPanel.scrollTop;
       },
       options,
     );

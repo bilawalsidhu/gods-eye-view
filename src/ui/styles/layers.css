@@ -54,6 +54,14 @@
   pointer-events: none;
 }
 
+/* Dense labels and feed states need a darker backing over bright clouds. */
+.data-panel-inner,
+.utilities-panel-inner,
+.global-context-panel-inner,
+#pp-toggles:not(.collapsed) {
+  --glass-bg: var(--glass-bg-strong);
+}
+
 .data-panel-inner,
 .utilities-panel-inner {
   position: relative;
@@ -378,6 +386,7 @@ body.recording-mode .gev-panel-rail {
 /* While the replay runs, pause and cancel take Replay's place in the row. */
 #space-mission-panel .mission-replay-transport {
   display: flex;
+  align-items: center;
   flex: 1;
   gap: 0.35rem;
   min-width: 0;
@@ -974,12 +983,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   :is(input[type='number'], input[type='date'], input[type='text']) {
   flex: 1 1 auto;
   min-width: 0;
-  font: inherit;
-  color: var(--text-primary);
-  background: rgb(var(--color-white-rgb) / 0.04);
-  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: var(--button-radius);
-  padding: 4px 8px;
   min-height: var(--button-height-regular);
   box-sizing: border-box;
 }
@@ -1101,8 +1105,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* An Edit's foot: Update this run, then Cancel beside it. */
 .run-setup__foot--edit {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
+}
+#global-context-panel
+  .run-setup__foot--edit
+  :is(.run-setup__run, .run-setup__cancel) {
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* The one primary action here: full width, icon and word on one line. */
 #global-context-panel .run-setup__run {
@@ -1242,28 +1253,10 @@ body.mobile-shell #smart-layers-row {
 }
 
 .data-auto-chip {
-  position: relative;
   flex: none;
-  padding: 2px 5px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 1.2px;
-  line-height: 1.2;
   color: var(--smart-auto-color);
   background: var(--smart-auto-bg);
   border: 1px dashed var(--smart-auto-border);
-  border-radius: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.data-auto-chip::before {
-  position: absolute;
-  inset: -7px -3px;
-  content: '';
 }
 
 .data-auto-chip:hover,
@@ -1279,6 +1272,8 @@ body.mobile-shell #smart-layers-row {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #left-panel-stack,
+  #right-context-rail,
   .data-auto-chip {
     transition: none;
   }

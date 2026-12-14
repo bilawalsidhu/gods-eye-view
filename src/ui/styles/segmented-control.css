@@ -36,8 +36,8 @@
 .gev-segment + .gev-segment {
   border-left: 1px solid var(--glass-border);
 }
-.ui-segmented__item:hover:not(:disabled),
-.gev-segment:hover:not(:disabled) {
+.ui-segmented__item:hover:not(:disabled):not([aria-checked='true']),
+.gev-segment:hover:not(:disabled):not([aria-checked='true']) {
   background: rgb(var(--color-white-rgb) / 0.08);
   color: var(--text-primary);
 }
@@ -55,10 +55,25 @@
   position: relative;
   outline: 2px solid var(--text-primary);
   outline-offset: -3px;
+}
+.ui-segmented__item:focus-visible:not([aria-checked='true']),
+.gev-segment:focus-visible:not([aria-checked='true']) {
   box-shadow: inset 0 0 0 4px var(--color-surface-blue);
 }
 .ui-segmented__item:disabled,
 .gev-segment:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+/* The five Quality labels have very different lengths in translation. */
+#quality-group .ui-segmented__item {
+  flex: 1 1 auto;
+  padding-inline: 2px;
+}
+
+@media (forced-colors: active) {
+  :is(.ui-segmented__item, .gev-segment)[aria-checked='true'] {
+    border-block-end: 3px double Highlight;
+  }
 }

@@ -197,13 +197,22 @@ body.cockpit-mode #gev-stories .gs-pop {
 #gev-stories .gs-pop {
   position: fixed;
   z-index: 1201;
-  left: auto;
+  inset-inline-start: auto;
   max-width: calc(100vw - 24px);
+}
+#gev-stories .gs-pop-blocked {
+  visibility: hidden;
+  pointer-events: none;
 }
 #gev-stories .gs-pop::before {
   top: 12px;
   right: -7px;
   transform: rotate(135deg);
+}
+:root[dir='rtl'] #gev-stories .gs-pop::before {
+  right: auto;
+  left: -7px;
+  transform: rotate(-45deg);
 }
 #gev-stories .gs-pop .row {
   flex-wrap: wrap;
@@ -230,8 +239,10 @@ body.cockpit-mode #gev-stories .gs-pop {
 body.mobile-shell #gev-stories .gs-pop {
   top: auto !important;
   right: 12px !important;
-  bottom: calc(var(--mobile-tab-space) + 100px);
-  left: 12px;
+  bottom: calc(
+    var(--omnibar-dock-raised, var(--mobile-tab-space)) + 56px + 12px
+  );
+  left: 12px !important;
   width: auto;
   padding: 12px 14px;
 }
@@ -256,10 +267,27 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
   .gs-pop {
   display: none;
 }
-/* A dialog fills a phone's screen: the Stories button, which floats above
-   the page, gives way to it too. `.dialog-open` is a page-root class
-   (src/ui/openDialogs.js). */
-.dialog-open body.mobile-shell #gev-stories .gs-entry {
+/* A short screen (a phone on its side) has no room for the strip under the
+   corner column: Power Up, the language and, below them, the Stories button.
+   There the strip stops short of the column (its 12px inset, a 36px button
+   and an 8px gap) and never lies over those buttons. */
+@media (max-height: 460px) {
+  body.mobile-shell #gev-stories .gs-pop {
+    right: 56px !important;
+  }
+  :root[dir='rtl'] body.mobile-shell #gev-stories .gs-pop {
+    right: 12px !important;
+    left: 56px !important;
+  }
+}
+/* Leave dialog and assistant controls unobstructed. */
+html.assistant-panel-open #gev-stories .gs-pop,
+:is(.assistant-panel-open, .omnibar-has-results)
+  body.mobile-shell
+  #gev-stories
+  :is(.gs-entry, .gs-pop),
+.locale-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
+html.dialog-open #gev-stories :is(.gs-entry, .gs-pop) {
   display: none;
 }
 /* Shared with the screens' panels (stories.css). */
@@ -295,4 +323,14 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
 }
 #gev-stories .gs-entry.gs-entry-compact span {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #gev-stories .h-pop,
+  #gev-stories .h-toast {
+    animation: none;
+  }
+  #gev-stories .tbtn {
+    transition: none;
+  }
 }

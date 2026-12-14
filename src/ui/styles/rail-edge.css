@@ -92,8 +92,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-rail::before {
-    transition: opacity 200ms ease;
+  .ui-rail,
+  .ui-rail::before,
+  .ui-rail__item,
+  .ui-rail__label {
+    transition: none !important;
   }
 
   .rail-switch-down,

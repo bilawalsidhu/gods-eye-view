@@ -42,9 +42,16 @@ test("the renderer's credits show on the line, and the rest in the list it opens
   assert.deepEqual(items, ['Wildlife: iNaturalist', 'OSM'], 'once each');
   assert.equal(panel.querySelector('li:last-child a'), null, 'unsafe link');
 
+  let escaped = false;
+  const onEscape = () => {
+    escaped = true;
+  };
+  document.addEventListener('keydown', onEscape);
   panel.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
   );
+  document.removeEventListener('keydown', onEscape);
+  assert.equal(escaped, false, 'Escape stays in attribution');
   assert.equal(panel.hidden, true);
   assert.equal(document.activeElement, expand, 'focus goes back');
 

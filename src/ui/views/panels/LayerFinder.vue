@@ -142,7 +142,7 @@ if (props.part === 'buttons') {
     </span>
   </template>
   <div v-else-if="searching || narrowed" class="layer-finder__bar">
-    <UiSearchField v-if="searching" :model-value="selection.query" @update:model-value="store.select({ query: $event })" tag="label" class="layer-finder__field" input-id="layer-finder-input" :label="t('Search layers')" :placeholder="t('Search layers…')" @escape="closeSearch" />
+    <UiSearchField v-if="searching" :model-value="selection.query" @update:model-value="store.select({ query: $event })" tag="label" class="layer-finder__field" input-id="layer-finder-input" :label="t('Search layers')" :placeholder="t('Search layers…')" :clear-label="t('Clear search')" @escape="closeSearch" />
     <UiButton v-if="selection.show !== 'all'" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" @click="store.select({ show: 'all' })">
       {{ selection.show === 'on' ? t('On') : t('Off') }}<UiIcon name="close" :size="null" />
     </UiButton>

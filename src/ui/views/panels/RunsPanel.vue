@@ -14,6 +14,7 @@
 // the search finds runs by name and, above them, the areas it matches.
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useContextConfirmation } from '../../openDialogs.js';
 import { t, tn, formatNumber, translateKnown } from '../../../i18n/index.js';
 import { formatRunTime, nextPassOf, runName, runRanAt, runStatusText, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -78,6 +79,9 @@ const removing = ref(false);
 const ticked = ref(new Set());
 // The ids the confirmation asks about, fixed when it opens; null when closed.
 const askingIds = ref(null);
+const { confirmTrigger, cancelButton, cancelConfirm } = useContextConfirmation(() => {
+  askingIds.value = null;
+});
 const asking = computed(() => askingIds.value !== null);
 const shownRuns = computed(() => (needle.value ? runs.value.filter(matchesRun) : runs.value));
 const tickedIds = computed(() => shownRuns.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
@@ -185,14 +189,14 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
           <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
           <template v-if="!asking">
             <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
-            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
+            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" ref="confirmTrigger" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
-        <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Remove')">
+        <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-owns-escape @keydown.esc.stop.prevent="cancelConfirm" data-runs-confirm :aria-label="t('Remove')">
           <span class="workflow-runs__ask" data-runs-ask>{{ askText }} <template v-for="name in leavingMap" :key="name">{{ t('{name} leaves the map.', { name }) }} </template>{{ t('Drawn areas stay.') }}</span>
           <UiButton variant="action" tone="danger" data-runs-action="confirm-remove" @click="confirmRemove">{{ t('Remove') }}</UiButton>
-          <UiButton variant="action" data-runs-action="keep" @click="askingIds = null">{{ t('Cancel') }}</UiButton>
+          <UiButton variant="action" ref="cancelButton" data-runs-action="keep" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
         </div>
       </div>
     </template>

@@ -159,7 +159,7 @@ test('Cockpit Escape collapses Contact or Live Signals before exiting Cockpit', 
   const onKeyDown = cockpitKeyDown.toString();
   assert.match(
     onKeyDown,
-    /event\.target\?\.closest\?\.\('\.cesium-credit-lightbox'\)[\s\S]*?return;/,
+    /event\.target\?\.closest\?\.\('\.cesium-credit-lightbox, \.gev-credits-panel'\)[\s\S]*?return;/,
     'the focused attribution lightbox keeps ownership of Escape before Cockpit',
   );
   assert.match(

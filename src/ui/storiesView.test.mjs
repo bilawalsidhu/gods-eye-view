@@ -218,11 +218,14 @@ test('the announcement waits behind a dialog, and once seen a dialog closes it f
   assert.ok(next.host.querySelector('#hPop'), 'the next visit shows it');
   next.unmount();
   dialogs.remove();
-  // On a phone the Stories button gives way to a dialog too, by the same
+  // At every width the Stories button gives way to a dialog by the same
   // signal's root class.
   assert.match(
-    readFileSync(new URL('./styles/stories-entry.css', import.meta.url), 'utf8'),
-    /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*display: none;/,
+    readFileSync(
+      new URL('./styles/stories-entry.css', import.meta.url),
+      'utf8',
+    ),
+    /html\.dialog-open #gev-stories :is\(\.gs-entry, \.gs-pop\) \{\s*display: none;/,
   );
 });
 
@@ -320,4 +323,74 @@ test('closing Stories hands the credit line back to GEV', async (t) => {
   await nextTick();
   assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
   assert.equal(root.getPropertyValue('--gs-credit-left'), '');
+});
+
+test('the first-visit card clears the inward edge of Context in both directions', async () => {
+  const { popPlacement } = await import('../stories/format.js');
+  const entry = { top: 32, right: 154 };
+  for (const rtl of [false, true]) {
+    const context = rect(rtl ? 52 : 642, 137, 330, 420);
+    const layout = { size: 300, height: 212, obstacles: [context] };
+    const placement = popPlacement(entry, 109, null, 1024, rtl, layout);
+    assert.deepEqual(placement, { top: 32, right: 390 });
+    layout.obstacles.push(rect(rtl ? 629 : 100, 191, 295, 349));
+    assert.equal(
+      popPlacement(entry, 109, null, 1024, rtl, layout).blocked,
+      true,
+    );
+  }
+});
+
+test('the first-visit announcement stays still with reduced motion', () => {
+  const css = readFileSync(
+    new URL('./styles/stories-entry.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#gev-stories \.h-pop[^{]*\{\s*animation: none;/,
+  );
+});
+
+test('a first visit waits for a gap clear of rail controls and Share beside Context', async (t) => {
+  const width = globalThis.innerWidth;
+  globalThis.innerWidth = 721;
+  const host = document.body.appendChild(document.createElement('div'));
+  const chrome = document.body.appendChild(document.createElement('div'));
+  chrome.innerHTML = `
+    <div id="right-context-rail"><aside data-panel-id="context"></aside></div>
+    <div class="gev-panel-rail"><button class="ui-rail__item"><span class="ui-rail__label"></span></button></div>
+    <div id="top-center-actions"></div>`;
+  chrome.querySelector('aside').getBoundingClientRect = () =>
+    rect(339, 207, 330, 602);
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => false });
+  const app = createApp(StoriesView).use(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    chrome.remove();
+    globalThis.innerWidth = width;
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+  app.mount(host);
+  await nextTick();
+  const pop = host.querySelector('#hPop');
+  pop.getBoundingClientRect = () => rect(31, 32, 300, 212);
+  for (const [selector, box] of [
+    ['.ui-rail__item', rect(57, 212, 32, 32)],
+    ['.ui-rail__label', rect(100, 212, 150, 32)],
+    ['#top-center-actions', rect(255, 72, 212, 36)],
+  ]) {
+    const control = chrome.querySelector(selector);
+    control.getBoundingClientRect = () => box;
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    assert.ok(pop.classList.contains('gs-pop-blocked'), selector);
+    control.getBoundingClientRect = () => rect(0, 0, 0, 0);
+  }
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
+  window.dispatchEvent(new Event('resize'));
+  await nextTick();
+  assert.ok(!pop.classList.contains('gs-pop-blocked'));
 });

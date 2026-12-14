@@ -203,11 +203,12 @@ and no stylesheet restyles a key box; `src/ui/kit/keys.test.mjs` fails on
 either, and when a message names the panel Display. A key named inside a
 sentence that is a tip or a status (a `title`, "Esc cancels") stays text.
 
-**Tap areas** (`src/ui/styles/tap-area.css`): on a touch screen
-(`@media (pointer: coarse)`) every control answers a finger over at least
-32px each way (`--tap-area`), and a panel header's glyph buttons over 44px
-of height (`--tap-area-roomy`). The drawn control keeps its size; with a
-mouse nothing changes.
+**Tap areas** (`src/ui/styles/tap-area.css`). For coarse pointers the kit
+targets at least 32px each way (`--tap-area`) and 44px of height for panel
+header glyphs (`--tap-area-roomy`). A dialog close draws at 24px with a 44px
+square target. Verify the centre and edges in a browser because clipping and
+nearby controls can reduce the usable area.
+
 - A button (every `UiButton`, so a toggle, a pressable chip, the close and
   collapse buttons; a rail item; the panel edge switch; a chip that is a
   link) gets the area as an invisible `::after`, centred on it and never
@@ -221,29 +222,28 @@ mouse nothing changes.
 - Where controls sit closer together than their areas, the place gives them
   room for a coarse pointer only (a row gap, a taller row): the map source
   chips, a scene's shot rows, the nearby rows, the chat suggestions,
-  and a scene's tag chips. A link in running text (the data attribution
-  list) takes the area as padding on the link itself, which adds no height
-  to its line, so the text keeps its size and line height. The keys dialog's
-  Get key is a chip that is a link, so its area is the kit's.
-`src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
-a stylesheet sizes a control under it for a coarse pointer (Draw's colour
-swatches, 24px, are the named exception), or when a feature claims a
-button's `::after` without being named in the kit rule.
+  and a scene's tag chips. Attribution and Library licence links reserve
+  their own line space so consecutive targets stay separate. Get key
+  uses the chip target. Draw colour swatches paint at 24px and take taps
+  over 32px.
+  `src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
+  a stylesheet sizes a control under it for a coarse pointer or when a feature claims a
+  button's `::after` without being named in the kit rule.
 
 **A dialog is open** is one signal (`src/ui/openDialogs.js`): `dialogOpen`,
 and the root class `dialog-open`, are on while the page has a native
-`<dialog>` that is open (a `UiDialog`) or an element with the dialog role
-that is not `hidden` (key setup, the data attribution sheet, the welcome
-card, a camera's enlarged view, a guide's callout). It reads the page, so a
+`<dialog>` that is open (a `UiDialog`) or a rendered `dialog` or
+`alertdialog` (Keys, attribution, Welcome or a confirmation). A confirmation
+inside a closed phone sheet should release the guard. It reads the page, so a
 dialog needs no code to take part. The Stories first-visit card
 (`StoriesView.vue`) gives way to it. Until a person has seen the card it
 waits: it never opens over a dialog (the welcome too) and appears once none
 is open. Once seen, a dialog that opens closes it for the rest of the
 visit; it does not come back when the dialog closes, and it is not marked
 read, so the next visit shows it again. On a
-desktop page the card sits beside the Stories button, left of the HUD clock
-(`popPlacement`); on a phone it docks above the search bar as a short strip,
-and gives way to an open sheet and to the keyboard too.
+desktop page the card moves inward from Stories to clear the clock and open
+drawers. On a phone it sits above the raised search bar and gives way to
+sheets, search results, the assistant and the keyboard.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at

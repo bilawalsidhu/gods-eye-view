@@ -6066,6 +6066,16 @@ test('the tab row is one line: Inspect holds its start, the other tabs scroll be
     [...strip.querySelectorAll('[role="tab"]')].map((tab) => tab.id),
     ['context-tab-camera', 'context-tab-pinned'],
   );
+  Object.defineProperties(strip, {
+    clientWidth: { value: 271, configurable: true },
+    scrollWidth: { value: 313, configurable: true },
+  });
+  for (const left of [0, 40, 42, -40, -41, -42]) {
+    strip.scrollLeft = left;
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    assert.equal(strip.classList.contains('is-clipped'), Math.abs(left) < 41);
+  }
   // Arrows go from Inspect into the strip and on.
   const inspect = $('#context-tab-inspect');
   inspect.focus();

@@ -7746,6 +7746,7 @@
       "src/ui/imagerySplit.js",
       "src/ui/keyGuidance.js",
       "src/ui/kit/UiButton.vue",
+      "src/ui/kit/UiIcon.vue",
       "src/ui/layerNames.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/privacy/ExternalMediaNotice.vue",

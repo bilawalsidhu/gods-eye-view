@@ -1,4 +1,6 @@
 <script setup>
+import { watch, onMounted, onBeforeUnmount } from 'vue';
+import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import { useDisplayStore } from '../stores/display.js';
@@ -63,14 +65,27 @@ const vToastText = {
     if (value?.shown !== oldValue?.shown) el.textContent = value?.text ?? '';
   },
 };
-// Keep an action toast on screen while hovered or focused, releasing only once
-// neither pointer nor focus remains inside.
+// One timer, three independent reasons to pause it. Watch each publication
+// after show() installs its timer, including replacements under a dialog.
+let stopDialogs;
+onMounted(() => { stopDialogs = followOpenDialogs(document); });
+onBeforeUnmount(() => stopDialogs?.());
 let toastPointerInside = false;
 let toastFocusInside = false;
+let heldByView = false;
+function syncToastHold() {
+  const current = toast.value;
+  if (!current?.visible) return;
+  const hold = current.action && (dialogOpen.value || toastPointerInside || toastFocusInside);
+  if (hold) current.hold?.();
+  else if (heldByView) current.release?.();
+  heldByView = Boolean(hold);
+}
+watch([dialogOpen, toast], syncToastHold, { flush: 'post' });
 function onToastEnter(kind) {
   if (kind === 'pointer') toastPointerInside = true;
   else toastFocusInside = true;
-  if (toast.value?.visible && toast.value?.action) toast.value.hold?.();
+  syncToastHold();
 }
 function onToastLeave(kind, event) {
   if (kind === 'pointer') toastPointerInside = false;
@@ -80,7 +95,7 @@ function onToastLeave(kind, event) {
   )
     return;
   else toastFocusInside = false;
-  if (!toastPointerInside && !toastFocusInside) toast.value?.release?.();
+  syncToastHold();
 }
 </script>
 

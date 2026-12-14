@@ -2,7 +2,7 @@
 // how big, and the settings its workflow marks `head`) and whether it
 // still reads LIVE.
 
-import { formatNumber, isolate } from '../i18n/index.js';
+import { formatNumber, isolate, translateKnown } from '../i18n/index.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatQuantity } from '../ui/unitLabels.js';
@@ -144,7 +144,7 @@ export function headSettingsText(def, params = {}) {
       const option = (control.options ?? []).find(
         (entry) => entry.value === value,
       );
-      return `${runText(control.label)} ${option ? runText(option.label) : String(value)}`;
+      return `${runText(translateKnown(control.label))} ${option ? runText(translateKnown(option.label)) : String(value)}`;
     })
     .join(' · ');
 }

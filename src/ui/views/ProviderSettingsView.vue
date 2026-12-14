@@ -61,7 +61,7 @@ const removeTitle = (title) =>
         <div class="key-setup-row-head">
           <span class="key-setup-led" aria-hidden="true"></span>
           <strong>{{ key.title }}</strong>
-          <span class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
+          <span v-if="key.tier" class="key-setup-tier" :data-tier="key.tier" role="img" :aria-label="key.tierTitle" :title="key.tierTitle"></span>
           <UiChip v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</UiChip>
           <UiChip v-if="key.external" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</UiChip>
         </div>
@@ -73,7 +73,7 @@ const removeTitle = (title) =>
              key this app saved, Remove. Beside the title on a wide dialog,
              under the fields on a phone. -->
         <div class="key-setup-actions">
-          <a class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+          <a class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE') : t('GET KEY') }} <UiIcon name="arrow_outward" :size="14" /></a>
           <UiButton v-if="!key.external && key.managed === 'file'" variant="action" tone="danger" size="small" class="key-setup-remove" :data-key-setup-remove="JSON.stringify(key.envVars)" :title="removeTitle(key.title)" @click="controls?.remove(key.envVars)">{{ t('REMOVE') }}</UiButton>
         </div>
         <div v-if="key.id === 'openai'" class="key-setup-cloud-auth">

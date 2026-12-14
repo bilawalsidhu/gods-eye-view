@@ -119,7 +119,7 @@
 }
 .gev-chat-header {
   margin: 0;
-  padding: 0.5rem 0.75rem;
+  padding-inline: 0.75rem;
 }
 .gev-chat-tagline {
   margin: 0;
@@ -143,7 +143,7 @@
 #gev-chat-empty {
   text-align: center;
   padding: 1.5rem 0.2rem;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
 }
 #gev-chat-empty > span {
   font-size: 32px;
@@ -162,14 +162,14 @@
 #gev-chat-auth-note {
   margin: 0;
   padding: 0 1rem 0.3rem;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 0.7rem;
 }
 #gev-chat-empty button {
   border: 1px solid var(--glass-border);
   border-radius: 1rem;
   background: rgb(var(--color-white-rgb) / 0.019607843137);
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   padding: 0.35rem 0.65rem;
   margin: 0.2rem;
   cursor: pointer;
@@ -208,7 +208,7 @@
 #gev-chat-status {
   margin: 0;
   padding: 0.3rem 1rem;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 0.7rem;
 }
 #gev-chat-form {
@@ -236,6 +236,16 @@
   color: var(--text-primary);
   font: inherit;
   line-height: 1.2rem;
+}
+#gev-chat-input::placeholder {
+  color: rgb(var(--color-text-cool-rgb) / 0.82);
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  #gev-chat-form:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 #gev-chat-form:focus-within {
   border-color: rgb(var(--color-accent-bright-rgb) / 0.45);
@@ -427,14 +437,7 @@
 }
 #gev-chat-panel[data-minimized='true'] #gev-chat-restore {
   display: grid;
-  place-items: center;
-  flex: 0 0 2rem;
-  height: 2rem;
-  border: 0;
-  border-radius: 0.5rem;
-  color: var(--accent);
-  background: rgb(var(--color-accent-bright-rgb) / 0.078431372549);
-  cursor: pointer;
+  flex: none;
 }
 #gev-chat-panel[data-minimized='true'] #gev-chat-input {
   height: 2rem;
@@ -1618,7 +1621,7 @@
   overflow-wrap: break-word;
 }
 .gev-chat-result-notes summary {
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 600 0.46rem var(--font-mono);
   letter-spacing: 0.1rem;
   cursor: pointer;

@@ -1,12 +1,14 @@
 /* Visual in the left column: it takes clicks (the column itself lets them
-   through to the globe) and stays inside the column, scrolling as a whole. */
+   through to the globe) and stays inside the column, scrolling below the header. */
 #left-panel-stack > #pp-toggles {
   position: relative;
   inset: auto;
   flex: 0 1 var(--left-panel-allocated-height, auto);
   min-height: 0;
   max-height: var(--left-panel-allocated-height, 100%);
-  overflow-y: auto;
+  /* The portal restores each scroll position when Visual changes owners. */
+  overflow-anchor: none;
+  overflow: hidden;
   pointer-events: auto;
 }
 
@@ -33,4 +35,22 @@
 
 :is(#left-panel-stack, #right-context-rail) > [data-panel-id]:not(.collapsed) {
   min-width: var(--side-panel-min-expanded-width);
+}
+
+#left-panel-stack > #pp-toggles:not(.collapsed) > .pp-panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(100% + 8px);
+  padding-inline: 4px;
+  margin-inline: -4px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body:not(.mobile-shell) #left-panel-stack > #pp-toggles:not(.collapsed) {
+  display: flex;
+  flex-direction: column;
 }

@@ -23,6 +23,7 @@ const emit = defineEmits(['update:modelValue']);
 const open = ref(false);
 const root = ref(null);
 const field = ref(null);
+const list = ref(null);
 
 const shown = computed(() => {
   const picked = props.options.filter((option) => props.modelValue.includes(option.value));
@@ -57,8 +58,10 @@ function closeOutside(event) {
   open.value = false;
 }
 watch(open, (shownNow) => {
-  if (shownNow) document.addEventListener('pointerdown', closeOutside, true);
-  else document.removeEventListener('pointerdown', closeOutside, true);
+  if (shownNow) {
+    document.addEventListener('pointerdown', closeOutside, true);
+    void nextTick(() => list.value?.scrollIntoView?.({ block: 'nearest' }));
+  } else document.removeEventListener('pointerdown', closeOutside, true);
 });
 onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, true));
 </script>
@@ -66,7 +69,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 <template>
   <div ref="root" class="run-setup__picks-wrap" @keydown="onKey" @focusout="onFocusOut">
     <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span><UiIcon class="run-setup__picks-caret" name="arrow_drop_down" :size="null" /></UiButton>
-    <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label" data-owns-escape>
+    <div v-if="open" ref="list" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label" data-owns-escape>
       <UiCheckbox v-for="option in props.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="tick(option.value, $event)">
         <span>{{ option.label }}</span>
       </UiCheckbox>

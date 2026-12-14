@@ -14,12 +14,13 @@ const REPO_ROOT = path.resolve(SRC_ROOT, '..');
 const read = (relative) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
 
 const SIZES_CSS = 'src/ui/styles/button-size.css';
-// Stylesheets that are the kit's own: the sizes, the chips (chips.test.mjs)
-// and the action surface the sizes sit on.
+// Stylesheets that are the kit's own: the sizes, the chips (chips.test.mjs),
+// the touch targets (taps.test.mjs) and the action surface the sizes sit on.
 const KIT_CSS = [
   SIZES_CSS,
   'src/ui/styles/chip.css',
   'src/ui/styles/action-button.css',
+  'src/ui/styles/tap-area.css',
 ];
 
 const HEIGHTS = {
@@ -56,8 +57,6 @@ const PANEL_ROOTS = [
 const NOT_SIZED = {
   'layer-section-index__tick':
     'a section marker: a 2px line, not a button face',
-  'data-auto-chip':
-    'the dashed AUTO marker on a Smart Layer row, which keeps its own look',
 };
 // Some of these classes are worn in other parts of the app too (the Context
 // panel's header, the cockpit's display panel, the Street Level viewer). A
@@ -311,6 +310,15 @@ test('every button in the four side panels names a size', () => {
   for (const { file, tag, classes } of panelButtons()) {
     assert.doesNotMatch(tag, /^<button\b/, `${file}: a hand-written button`);
     const size = tag.match(/\bsize="([a-z]+)"/)?.[1];
+    // AUTO uses the compact chip pair on the layer row pin toggle.
+    if (
+      file === 'src/ui/layerPanel/LayerRows.vue' &&
+      classes.includes('data-auto-chip')
+    ) {
+      assert.match(tag, /@click="onPin\(item\.id\)"/);
+      assert.match(tag, /\bvariant="chip"/);
+      assert.equal(size, 'compact');
+    }
     // A chip, an icon button and the close button (an icon button) each
     // have one size.
     if (/\bvariant="(chip|icon)"/.test(tag) || /^<UiCloseButton\b/.test(tag))

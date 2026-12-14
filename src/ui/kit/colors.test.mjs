@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'vue/compiler-sfc';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 
 const names = new Set(
   `
@@ -174,7 +175,7 @@ function inspectPalette(css) {
     violations.push(
       `${bases.size} base colors exceeds the ceiling of ${maxBaseColors}`,
     );
-  return { bases, violations };
+  return { bases, roles, violations };
 }
 
 const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
@@ -281,6 +282,74 @@ test('the palette stays within 40 base colors', () => {
   assert.deepEqual(inspectPalette(`:root { ${excess.join(' ')} }`).violations, [
     '41 base colors exceeds the ceiling of 40',
   ]);
+});
+
+function channels(value) {
+  const resolved = resolvePaletteColors(value);
+  if (/^#[\da-f]{6}$/i.test(resolved))
+    return resolved
+      .slice(1)
+      .match(/../g)
+      .map((hex) => parseInt(hex, 16));
+  const match = resolved.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+  assert.ok(match, value);
+  assert.ok(Number(match[4]) <= 1, value);
+  return match.slice(1).map(Number);
+}
+
+test('all palette roles resolve and status colors stay distinct', () => {
+  assert.equal(palette.bases.size, 39);
+  for (const { prop } of palette.roles) channels('var(' + prop + ')');
+  const statuses = [
+    'on',
+    'feed-stale',
+    'feed-degraded',
+    'feed-unavailable',
+    'warning',
+    'danger',
+  ];
+  const colors = statuses.map((name) =>
+    resolvePaletteColors('var(--color-' + name + ')'),
+  );
+  assert.equal(new Set(colors).size, statuses.length);
+});
+
+function over(value, background) {
+  const [r, g, b, alpha = 1] = channels(value);
+  return [r, g, b].map((c, i) => c * alpha + background[i] * (1 - alpha));
+}
+
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+test('OFF and unavailable stay legible on glass over white terrain', () => {
+  const glass = over(
+    'var(--color-surface-glass)',
+    channels('var(--color-white)'),
+  );
+  const fill = over('var(--color-off-fill)', glass);
+  // The background paints under the border, which has to clear both edges.
+  const edge = over('var(--color-off-border)', fill);
+  const contrast = (light, dark) =>
+    (luminance(light) + 0.05) / (luminance(dark) + 0.05);
+  assert.ok(contrast(edge, glass) >= 3);
+  assert.ok(contrast(edge, fill) >= 3);
+  assert.ok(contrast(over('var(--color-off-text)', fill), fill) >= 4.5);
+
+  const radio = postcss.parse(read('src/ui/styles/radio.css'));
+  const unavailable = radio.nodes.find(
+    (rule) =>
+      rule.selector === ".data-toggle-status[data-status='unavailable']",
+  );
+  const property = (name) =>
+    unavailable.nodes.find((node) => node.prop === name).value;
+  const backing = over(property('background'), glass);
+  assert.ok(contrast(over(property('color'), backing), backing) >= 4.5);
 });
 
 test('UI styles use the shared color palette', () => {

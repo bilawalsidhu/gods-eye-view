@@ -69,7 +69,7 @@
 .news-readout__chosen {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 10px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -222,7 +222,7 @@
 }
 /* The service a report came through: credited, and kept quiet. */
 .news-card__via {
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 9px var(--font-mono);
 }
 .news-card__severity {

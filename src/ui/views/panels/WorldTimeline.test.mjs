@@ -97,12 +97,38 @@ test('the timeline hides while no layer with time to show is on', async (t) => {
   worldClock.seek(at);
   await nextTick();
   assert.equal(bar() === null, true, 'away from live, but nothing to play');
+  const changes = [];
+  let measure;
+  const observer = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { measure = callback; }
+    observe() {}
+    disconnect() { measure = null; }
+  };
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    document.body.classList.remove('mobile-shell');
+    globalThis.ResizeObserver = observer;
+  });
+  const layout = () => changes.push(Boolean(bar()));
+  window.addEventListener('gev:timeline-layout', layout);
+  t.after(() => window.removeEventListener('gev:timeline-layout', layout));
   const remove = supportingLayer(t, at);
   await nextTick();
   assert.ok(bar());
+  assert.equal(changes.at(-1), true);
+  for (const height of [78, 112]) {
+    bar().getBoundingClientRect = () => ({ height });
+    measure();
+    assert.equal(document.body.style.getPropertyValue('--world-timeline-lift'),
+      `calc(${height}px + var(--timeline-tab-gap, 6px) + 4px)`);
+  }
   remove();
   await nextTick();
   assert.equal(bar() === null, true, 'the layer went off');
+  assert.equal(changes.at(-1), false);
+  assert.equal(measure, null);
+  assert.equal(document.body.style.getPropertyValue('--world-timeline-lift'), '');
 });
 
 test('the hidden timeline does not redraw as the world time moves', async (t) => {

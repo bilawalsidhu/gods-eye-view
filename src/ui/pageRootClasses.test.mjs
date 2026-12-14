@@ -180,6 +180,28 @@ test('the dock holds dock-has-voice and assistant-voice-mode with its voice cont
   assert.ok(!on('dock-has-voice') && !on('assistant-voice-mode'));
 });
 
+test('the phone corner clears expanded assistant panels and returns on minimize', async (t) => {
+  const { pinia, unmount } = mount(t, CommandDockView);
+  const ui = createTestVoiceUi({ pinia, panel: true });
+  await settle();
+  assert.ok(!on('assistant-panel-open'));
+  for (const [key, state] of [
+    ['chat', { open: true }],
+    ['voicePanel', { hidden: false }],
+  ]) {
+    for (const minimized of [false, true]) {
+      ui.replace(key, { ...ui.state[key], ...state, minimized });
+      await settle();
+      assert.equal(on('assistant-panel-open'), !minimized);
+    }
+  }
+  ui.replace('chat', { ...ui.state.chat, minimized: false });
+  await settle();
+  assert.ok(on('assistant-panel-open'));
+  unmount();
+  assert.ok(!on('assistant-panel-open'));
+});
+
 test('the HUD holds only the root class for its active layout', async (t) => {
   const { pinia, unmount } = mount(t, IntelHudView);
   const store = useHudStore(pinia);

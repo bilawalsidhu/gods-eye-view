@@ -107,7 +107,7 @@ watch(
           <UiIcon name="replay" :size="null" />{{ t('Replay') }}
         </UiButton>
         <div v-if="replaying" class="mission-replay-transport" :class="{ 'is-paused': m.replay.paused }" data-mission-replay-transport role="group" :aria-label="m.replay.transportLabel || t('Ascent replay')">
-          <UiButton class="entity-card__action" data-mission-replay-toggle :label="m.replay.toggleLabel" @click="layer?.toggleReplayPause()"><UiIcon :name="m.replay.toggleIcon" :size="14" /></UiButton>
+          <UiButton size="regular" class="entity-card__action" data-mission-replay-toggle :label="m.replay.toggleLabel" @click="layer?.toggleReplayPause()"><UiIcon :name="m.replay.toggleIcon" :size="14" /></UiButton>
           <UiCloseButton data-mission-replay-cancel :title="t('Cancel replay')" :label="t('Cancel replay')" @click="layer?.cancelReplay()" />
         </div>
         <UiButton class="entity-card__action" data-mission-focus @click="layer?.focusSelectedLaunchSite()">

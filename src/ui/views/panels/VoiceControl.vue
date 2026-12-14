@@ -1,4 +1,5 @@
 <script setup>
+import { onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { vClassToggle } from '../../rail/classToggle.js';
@@ -19,6 +20,13 @@ import UiToggle from '../../kit/UiToggle.vue';
 // (src/voice/control.js) holds it. The session owners write the presenter;
 // this renders it and reports what the person does.
 defineProps({ view: { type: Object, required: true } });
+// The command dock shows one Settings button and replaces it with Back.
+// Only the standalone panel presents a pair of tabs with roving focus.
+const control = ref(null);
+const inDock = ref(false);
+onMounted(() => {
+  inDock.value = Boolean(control.value.closest('#command-dock'));
+});
 const { controls } = storeToRefs(useVoiceStore());
 const emit = (name, ...args) => controls.value?.emit(name, ...args);
 
@@ -50,7 +58,7 @@ const frameStyle = (panel) => ({
 </script>
 
 <template>
-  <div id="gev-voice-control" v-bind="rootData(view.root)" v-class-toggle="{ 'error-dismissed': view.root.errorDismissed }" @pointerleave="emit('pointerleave', $event)" @pointerenter="emit('pointerenter', $event)">
+  <div ref="control" id="gev-voice-control" v-bind="rootData(view.root)" v-class-toggle="{ 'error-dismissed': view.root.errorDismissed }" @pointerleave="emit('pointerleave', $event)" @pointerenter="emit('pointerenter', $event)">
       <span class="gev-active-border" aria-hidden="true"></span>
       <label v-if="!view.panel" id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
         <span>{{ t('Voice provider') }}</span>
@@ -87,9 +95,9 @@ const frameStyle = (panel) => ({
           <UiButton id="gev-chat-back" :hidden="!view.chat.backVisible" @click="emit('chat-back')"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg><span>{{ t('Back to chat') }}</span></UiButton>
           <UiButton id="gev-voice-back" @click="emit('voice-back')"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg><span>{{ t('Back to voice') }}</span></UiButton>
           <span class="gev-voice-panel-title">{{ t('VOICE') }}</span>
-          <div class="gev-voice-panel-tabs" role="tablist" :aria-label="t('Voice Settings')">
-            <UiButton id="gev-voice-preview-tab" class="gev-voice-panel-tab" role="tab" :aria-label="t('Preview')" :title="t('Preview')" :aria-selected="String(view.voicePanel.selected === 'preview')" :tabindex="view.voicePanel.selected === 'preview' ? 0 : -1" aria-controls="gev-voice-preview-panel" @click="emit('tab', 0)" @keydown="emit('tab-keydown', 0, $event)"><UiIcon name="visibility" class="gev-voice-panel-tab-icon" :size="null" /></UiButton>
-            <UiButton id="gev-voice-settings-tab" class="gev-voice-panel-tab" role="tab" :aria-label="t('Settings')" :title="t('Settings')" :aria-selected="String(view.voicePanel.selected === 'settings')" :tabindex="view.voicePanel.selected === 'settings' ? 0 : -1" aria-controls="gev-voice-settings-panel" @click="emit('tab', 1)" @keydown="emit('tab-keydown', 1, $event)"><UiIcon name="settings" class="gev-voice-panel-tab-icon" :size="null" /></UiButton>
+          <div class="gev-voice-panel-tabs" :hidden="inDock && view.voicePanel.settingsExpanded" :role="inDock ? undefined : 'tablist'" :aria-label="inDock ? undefined : t('Voice Settings')">
+            <UiButton v-if="!inDock" id="gev-voice-preview-tab" class="gev-voice-panel-tab" role="tab" :aria-label="t('Preview')" :title="t('Preview')" :aria-selected="String(view.voicePanel.selected === 'preview')" :tabindex="view.voicePanel.selected === 'preview' ? 0 : -1" aria-controls="gev-voice-preview-panel" @click="emit('tab', 0)" @keydown="emit('tab-keydown', 0, $event)"><UiIcon name="visibility" class="gev-voice-panel-tab-icon" :size="null" /></UiButton>
+            <UiButton id="gev-voice-settings-tab" class="gev-voice-panel-tab" :role="inDock ? undefined : 'tab'" :aria-label="t('Settings')" :title="t('Settings')" :aria-selected="inDock ? undefined : String(view.voicePanel.selected === 'settings')" :tabindex="inDock || view.voicePanel.selected === 'settings' ? 0 : -1" aria-controls="gev-voice-settings-panel" @click="emit('tab', 1)" @keydown="!inDock && emit('tab-keydown', 1, $event)"><UiIcon name="settings" class="gev-voice-panel-tab-icon" :size="null" /></UiButton>
           </div>
           <PanelLayoutButtons :minimized="view.voicePanel.minimized" :floating="view.placement?.floating" @minimize="emit('voice-minimize')" @dock="emit('panel-dock')" />
           <UiCloseButton id="gev-voice-settings-close" :label="t('Close voice panel')" @click="emit('settings-close')" />
@@ -99,12 +107,12 @@ const frameStyle = (panel) => ({
           <p :hidden="!view.mini.assistant"><span class="gev-voice-mini-who" translate="no">{{ ASSISTANT_NAME }}</span><span id="gev-voice-mini-assistant">{{ view.mini.assistant }}</span></p>
         </div>
         <div class="gev-voice-panel-body ui-scroll">
-          <section id="gev-voice-preview-panel" role="tabpanel" aria-labelledby="gev-voice-preview-tab" :hidden="view.voicePanel.previewHidden">
+          <section id="gev-voice-preview-panel" :role="inDock ? 'region' : 'tabpanel'" :aria-label="inDock ? t('Preview') : undefined" :aria-labelledby="inDock ? undefined : 'gev-voice-preview-tab'" :hidden="view.voicePanel.previewHidden">
             <p id="gev-voice-preview-empty" :hidden="view.previewEmpty.hidden">{{ view.previewEmpty.text }}</p>
             <div class="gev-voice-hints" role="group" :aria-label="t('Try saying')"><small>{{ t('Try saying') }}</small><q>{{ t('What am I looking at?') }}</q><q>{{ t('Fly to Tokyo') }}</q><q>{{ t('Show live flights') }}</q></div>
       <VoiceCard :card="view.card" @dismiss="emit('card-dismiss')" />
           </section>
-          <section id="gev-voice-settings-panel" role="tabpanel" aria-labelledby="gev-voice-settings-tab" :hidden="view.voicePanel.settingsHidden">
+          <section id="gev-voice-settings-panel" :role="inDock ? 'region' : 'tabpanel'" aria-labelledby="gev-voice-settings-tab" :hidden="view.voicePanel.settingsHidden">
             <label id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
               <span>{{ t('AI Provider') }}</span>
               <UiSelect id="gev-voice-provider" :aria-label="t('AI Provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>

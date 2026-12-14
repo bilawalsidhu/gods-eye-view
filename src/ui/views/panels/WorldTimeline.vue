@@ -20,6 +20,35 @@ import UiSelect from '../../kit/UiSelect.js';
 // as flights on, the bar stays hidden.
 const store = useWorldTimeStore();
 const { time, speed } = storeToRefs(store);
+// The bar may mount after the rails. On phones reserve its measured
+// height, the gap above the tabs and 4px before the attribution band.
+const timeline = shallowRef(null);
+watch(timeline, (bar, _, onCleanup) => {
+  const { body } = document;
+  const refresh = () => window.dispatchEvent(new Event('gev:timeline-layout'));
+  if (!bar) return;
+  const measure = () => {
+    const height = Math.ceil(bar.getBoundingClientRect().height);
+    if (height && body.classList.contains('mobile-shell')) {
+      body.style.setProperty(
+        '--world-timeline-lift',
+        `calc(${height}px + var(--timeline-tab-gap, 6px) + 4px)`,
+      );
+    } else {
+      body.style.removeProperty('--world-timeline-lift');
+    }
+    refresh();
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+  observer?.observe(bar);
+  measure();
+  onCleanup(() => {
+    observer?.disconnect();
+    body.style.removeProperty('--world-timeline-lift');
+    refresh();
+  });
+}, { flush: 'post' });
+
 const speeds = computed(() => [
   { value: 'real', label: t('Real-time') },
   { value: 'minute', label: t('1 min/s') },
@@ -404,7 +433,7 @@ const onKey = (event) => {
 </script>
 
 <template>
-  <div v-if="visible" id="world-timeline" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
+  <div v-if="visible" ref="timeline" id="world-timeline" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
     ><UiButton class="world-timeline-play" :label="time.playing ? t('Pause') : t('Play')" @click="store.togglePlay()"
       ><UiIcon :name="time.playing ? 'pause' : 'play_arrow'" :size="20" /></UiButton
     ><UiSelect class="world-timeline-speed" size="small" :aria-label="t('Play speed')" :title="t('Play speed')" :options="speeds" :model-value="speed" @update:model-value="store.setSpeed($event)"

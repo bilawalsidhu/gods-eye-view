@@ -221,23 +221,24 @@ export function stripKeylessBasemapFromHash(hash) {
   }
 }
 
-const TIER_DOTS = Object.freeze({ metered: '🔴', paid: '🔴', free: '🟡' });
-
 /** One key row as the view renders it, from the status payload's own text. */
 function presentRow(key) {
+  const tier = ['metered', 'paid', 'free'].includes(key.tier) ? key.tier : null;
   return {
     id: key.id,
     title: key.title,
     set: Boolean(key.set),
     managed: key.managed || null,
     external: key.managed === 'external',
-    tierDot: TIER_DOTS[key.tier] || '',
+    tier,
     tierTitle:
-      key.tier === 'metered'
+      tier === 'metered'
         ? t('Metered — a billing-enabled account')
-        : key.tier === 'paid'
+        : tier === 'paid'
           ? t('Optional paid token — public access works without one')
-          : t('Free key — register, paste, done'),
+          : tier === 'free'
+            ? t('Free key — register, paste, done')
+            : null,
     clientExposed: Boolean(key.clientExposed),
     getUrl: key.getUrl,
     unlocks: t(key.unlocks),

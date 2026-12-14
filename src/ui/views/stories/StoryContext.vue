@@ -259,6 +259,7 @@ defineExpose({ dragging });
         v-model="query"
         class="cx-search"
         input-id="cxQ"
+        :clear-label="t('Clear search')"
         autocomplete="off"
         spellcheck="false"
         :label="t('Search this story')"

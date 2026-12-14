@@ -1,5 +1,4 @@
-- On phones, every control is easier to tap: buttons, chips, toggles and
-  links get a tap area of at least 32 px without looking bigger. The GEV
-  Stories pop-up no longer covers open dialogs, the globe or the desktop
-  clock, and the Layers list no longer runs under Utilities and Authoring
+- On phones, wrapped layer chips, imagery controls and attribution links
+  have more room for taps. Stories clears open dialogs and the raised
+  search bar. The Layers list scrolls above Utilities and Authoring
   (Mazeyar Moeini Feizabadi, #2106).

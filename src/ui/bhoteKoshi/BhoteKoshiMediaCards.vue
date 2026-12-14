@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../../i18n/index.js';
+import UiIcon from '../kit/UiIcon.vue';
 import ExternalMediaNotice from '../privacy/ExternalMediaNotice.vue';
 
 // The Bhote Koshi event's embedded media cards and the hidden YouTube
@@ -104,9 +105,9 @@ defineProps({
       <footer>
         <strong>{{ card.title }}</strong>
         <small role="status">{{ card.status }}</small>
-        <a :href="card.url" target="_blank" rel="noopener noreferrer">{{
-          t('OPEN ORIGINAL ↗')
-        }}</a>
+        <a :href="card.url" target="_blank" rel="noopener noreferrer"
+          >{{ t('OPEN ORIGINAL') }} <UiIcon name="arrow_outward" :size="14"
+        /></a>
       </footer>
     </div>
   </section>

@@ -704,6 +704,10 @@ test('the phone shell keeps the required attribution visible', () => {
     css,
     /&\[data-mobile-sheet\] :is\(#command-dock, #gev-omnibar\) \{ display: none; \}/,
   );
+  const layers = rule(
+    "body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > :is(#data-panel, #utilities-panel, #scene-panel):not(.collapsed)",
+  );
+  assert.match(layers, /flex: 0 0 auto; height: auto; max-height: none;/);
   const railSheet = rule(
     "body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack",
   );
@@ -716,7 +720,8 @@ test("a place card's line, figures and lists take the full width of the phone ca
     new URL('./styles/mobile-shell.css', import.meta.url),
     'utf8',
   ).replace(/\s+/g, ' ');
-  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const selector =
+    'body.mobile-shell #entity-card > .place-details--ordered > * {';
   const start = css.indexOf(selector);
   assert.notEqual(start, -1, 'missing rule for the place card wrappers');
   const block = css.slice(start, css.indexOf('}', start));
@@ -1012,4 +1017,20 @@ test('a rightward swipe on the Context sheet steps back to the previous card', (
     assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
     shell.destroy();
   }
+});
+
+test('forced colors keep a tab selection and search focus visible', () => {
+  const styles = (name) =>
+    readFileSync(
+      new URL('./styles/' + name + '.css', import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+  assert.match(
+    styles('mobile-shell'),
+    /@media \(forced-colors: active\) \{ body\.mobile-shell \.mobile-tab\[aria-expanded='true'\] \.mobile-tab-label \{[^}]*text-decoration: underline double/,
+  );
+  assert.match(
+    styles('omnibar-dock'),
+    /@media \(forced-colors: active\) \{ #gev-omnibar \.omnibar-field:focus-within \{[^}]*outline: 2px solid Highlight/,
+  );
 });

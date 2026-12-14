@@ -13,7 +13,7 @@
   border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 4px;
   background: rgb(var(--color-white-rgb) / 0.04);
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 500 10px/1 var(--font-mono);
   letter-spacing: 0.02em;
   text-transform: none;

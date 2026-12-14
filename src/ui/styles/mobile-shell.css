@@ -186,14 +186,18 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
-/* The Layers list scrolls inside its own panel, so Utilities and Authoring
-   stay below it in the sheet instead of being drawn over its rows: shrunk
-   to fit the sheet, the panel used to let its rows spill out under them. */
-body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #data-panel {
-  flex: 1 1 auto;
-  min-height: min(240px, 100%);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack {
+  overflow: hidden;
+}
+
+body.mobile-shell[data-mobile-sheet='more']
+  #left-panel-stack
+  > #pp-toggles:not(.collapsed) {
+  display: flex;
+  flex-basis: auto;
+  flex-direction: column;
+  max-height: 100%;
+  min-width: 0;
 }
 
 /* Let the sheet scroll the full Layers, Tools and Authoring stack. Desktop
@@ -204,6 +208,12 @@ body.mobile-shell[data-mobile-sheet='layers']
   flex: 0 0 auto;
   height: auto;
   max-height: none;
+}
+
+body.mobile-shell[data-mobile-sheet='layers'] .scene-panel-body {
+  flex: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
 }
 
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
@@ -349,7 +359,8 @@ body.mobile-shell #gev-credits .gev-credits-expand {
 body.mobile-shell #gev-credits .gev-credits-expand::after {
   content: '';
   position: absolute;
-  inset: -10px -10px -6.5px -4px;
+  inset: auto -10px -6px -4px;
+  height: var(--tap-area);
 }
 
 /* When the software keyboard raises the Omnibar, there is no footer band below
@@ -381,6 +392,13 @@ body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(
   z-index: 166;
 }
 
+/* Follow the attribution when a sheet, the keyboard or time moves it. */
+body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
+  #gev-credits {
+  background: rgb(var(--color-surface-rgb) / 0.85);
+  box-shadow: 0 0 0 4px rgb(var(--color-surface-rgb) / 0.85);
+}
+
 /* The view switcher clears the tab bar, footer attribution band, and dock. */
 body.mobile-shell:not(.cockpit-mode) #view-switcher {
   right: 12px;
@@ -399,6 +417,30 @@ body.mobile-shell #corner-actions {
    results take that, so the corner buttons the dock would cover step aside. */
 body.mobile-shell.mobile-keyboard-open #corner-actions {
   visibility: hidden;
+}
+
+body.mobile-shell.mobile-keyboard-open #corner-actions .locale-picker-popup {
+  visibility: visible;
+}
+
+/* The corner buttons would intercept the assistant's close button. */
+:is(.assistant-panel-open, .omnibar-has-results)
+  body.mobile-shell
+  #corner-actions {
+  display: none;
+}
+
+body.mobile-shell
+  #command-dock
+  #gev-voice-control
+  :is(#gev-chat-panel, #gev-voice-panel):not([data-minimized]) {
+  max-height: min(
+    34rem,
+    calc(
+      100dvh - var(--omnibar-dock-raised) - 72px - var(--mobile-top-inset) -
+        56px
+    )
+  );
 }
 
 /* Full-screen modes hide the phone chrome like the desktop chrome. Scene
@@ -572,4 +614,12 @@ body.mobile-shell #entity-card > .entity-hero .flight-cockpit__credit {
   bottom: 38px;
   inset-inline: 4px;
   text-align: start;
+}
+
+@media (forced-colors: active) {
+  body.mobile-shell .mobile-tab[aria-expanded='true'] .mobile-tab-label {
+    text-decoration: underline double;
+    text-underline-offset: 1px;
+    padding-bottom: 4px;
+  }
 }

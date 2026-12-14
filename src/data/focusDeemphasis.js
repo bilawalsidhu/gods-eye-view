@@ -276,15 +276,21 @@ export function publishFocusTargetAt({
     clearFocusTarget(ownerLayer, id);
     return null;
   }
+  // Projecting the camera position would normalize a zero-length vector.
+  const cameraDistance = hypot3(
+    displayPosition.x - eye.x,
+    displayPosition.y - eye.y,
+    displayPosition.z - eye.z,
+  );
+  if (!Number.isFinite(cameraDistance) || cameraDistance === 0) {
+    clearFocusTarget(ownerLayer, id);
+    return null;
+  }
   return publishFocusRect({
     ownerLayer,
     id,
     screen: query.project(displayPosition),
-    cameraDistance: hypot3(
-      displayPosition.x - eye.x,
-      displayPosition.y - eye.y,
-      displayPosition.z - eye.z,
-    ),
+    cameraDistance,
     frameNumber: -1,
     widthPx,
     heightPx,

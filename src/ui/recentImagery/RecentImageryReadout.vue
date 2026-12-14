@@ -140,10 +140,9 @@ const modeOptions = computed(() =>
         >{{ view.notice.text }}</span
       ><UiButton
         id="ri-zoom-in"
-        :class="[
-          'data-toggle-chip ri-zoom-in',
-          { 'is-reserved': !view.notice.fit },
-        ]"
+        variant="chip"
+        size="compact"
+        :class="['ri-zoom-in', { 'is-reserved': !view.notice.fit }]"
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"

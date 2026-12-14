@@ -297,10 +297,14 @@ body.cockpit-mode #world-timeline {
 
 /* A finger needs a bigger handle. */
 @media (pointer: coarse) {
+  #world-timeline .world-timeline-track {
+    height: var(--tap-area);
+  }
+
   #world-timeline .world-timeline-scrub::-webkit-slider-thumb {
     width: 22px;
     height: 22px;
-    margin-top: 1px;
+    margin-top: calc((var(--tap-area) - 22px) / 2);
   }
 
   #world-timeline .world-timeline-scrub::-moz-range-thumb {
@@ -329,11 +333,13 @@ body.cockpit-mode #world-timeline {
 /* On phones the bar sits just above the tab bar, under the voice dock, with
    the track and the speed on a row of their own beneath play and live. */
 body.mobile-shell:is(.has-world-timeline *, #world-timeline) {
-  --world-timeline-lift: 80px;
+  --timeline-tab-gap: 6px;
+  /* First paint, until WorldTimeline measures the wrapped rows. */
+  --world-timeline-lift: 88px;
 }
 
 body.mobile-shell #world-timeline {
-  bottom: calc(var(--mobile-tab-space) + 6px);
+  bottom: calc(var(--mobile-tab-space) + var(--timeline-tab-gap, 6px));
   flex-wrap: wrap;
   row-gap: 4px;
   height: auto;

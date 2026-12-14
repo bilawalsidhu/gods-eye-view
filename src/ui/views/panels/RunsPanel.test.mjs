@@ -7,7 +7,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -90,10 +90,12 @@ async function mount(t, { refused = false, scopes = () => [], now } = {}) {
   store.connect({ runs, registry, scopes, frameRun: (runId) => framed.push(runId) });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
+  const visible = ref(true);
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.provide('contextVisible', visible);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { store, runs, framed, pinia };
+  return { store, runs, framed, pinia, visible };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -170,7 +172,25 @@ test('Remove: each row gets a tick box, a row click ticks it, and Remove asks be
   assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
   assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
   assert.equal(Boolean($('[data-runs-action="select-all"]')), false, 'the question replaces the three buttons');
+  assert.ok(document.activeElement === $('[data-runs-action="keep"]'));
+  const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-runs-action="confirm-remove"]').dispatchEvent(esc);
+  assert.ok(esc.defaultPrevented);
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-runs-action="remove-ticked"]'));
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  h.visible.value = false;
+  await nextTick();
+  h.visible.value = true;
+  await nextTick();
+  assert.ok(!$('[data-runs-action="keep"]'), 'the question stays closed after leaving Context');
+  assert.equal($('[data-runs-action="remove-ticked"]').disabled, false);
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
   $('[data-runs-action="keep"]').click();
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-runs-action="remove-ticked"]'));
   await nextTick();
   assert.equal(Boolean($('[data-runs-ask]')), false);
   assert.equal(h.store.runs.length, 2);
