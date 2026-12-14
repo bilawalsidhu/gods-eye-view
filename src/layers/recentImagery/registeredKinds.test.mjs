@@ -252,3 +252,25 @@ test("Context's clear-day lookup ignores a registered kind's satellite filter", 
     resolutionM: 30,
   });
 });
+
+test('the value at a point leaves out the cloud word for a product without one', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  layer.setParams({ kind: 'test' });
+  const day = xday('2026-09-20');
+  day.granules[0].cloud = null;
+  day.granules[0].footprint = [
+    [-97.8, 30.2],
+    [-97.7, 30.2],
+    [-97.7, 30.3],
+    [-97.8, 30.3],
+  ];
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [day], errors: [] }));
+  await settle();
+  const reading = layer.getValueAt(30.25, -97.75);
+  assert.equal(reading?.value, 'Sep 20, 2026');
+  assert.equal(reading.detail.replace(/\s/gu, ' '), 'Test one · 30 m');
+  layer.destroy();
+});

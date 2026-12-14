@@ -3105,8 +3105,12 @@ export function createRecentImageryLayer({
           displayMetres(product.resolutionM),
           product.overview
             ? t('Area imagery · point coverage unknown')
-            : READOUT_WORDS.cloud(found.cloud),
-        ].join(' · '),
+            : product.cloud === false
+              ? ''
+              : READOUT_WORDS.cloud(found.cloud),
+        ]
+          .filter(Boolean)
+          .join(' · '),
         ...(Number.isFinite(at) ? { at } : {}),
       };
     },
