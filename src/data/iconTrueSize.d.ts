@@ -122,6 +122,10 @@ export declare function iconNearFarScale(
  */
 export declare class IconSizer {
   constructor();
+  /** In: where the icon is (ECEF m), for `measure`. */
+  posX: number;
+  posY: number;
+  posZ: number;
   /** In: the icon's symbolic size (CSS px), for `drawn`. */
   symPx: number;
   /** In: the icon's true diameter (m), for `drawn`. */
@@ -158,7 +162,6 @@ export declare class IconSizer {
     params: { startLimbRatio: number; scaleFloor: number },
   ): void;
   measure(
-    position: { x: number; y: number; z: number },
     curve:
       | { near: number; nearValue: number; far: number; farValue: number }
       | null
