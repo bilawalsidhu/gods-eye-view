@@ -9,3 +9,7 @@
 - Recent Imagery: a day pinned in a shared link is no longer dropped when the
   box holds more scenes than the catalog read returns; it is looked up on its
   own day and kept unless that lookup finds nothing (Denis Groshev, @ZloyS).
+- Recent Imagery: when the catalog holds more scenes than one read returns,
+  the notice now says older days may be missing and from which day, instead
+  of pointing to a newer clear day; it names no cloud for radar
+  (Denis Groshev, @ZloyS).

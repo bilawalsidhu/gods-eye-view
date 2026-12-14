@@ -144,6 +144,23 @@ const boxSignature = (box) =>
   box ? BOX_EDGES.map((edge) => Number(box[edge]).toFixed(6)).join(',') : '';
 const sourceOf = (product) => PRODUCTS[product]?.source || null;
 
+/**
+ * The day before which a capped catalog answer may miss days: the newest of
+ * its capped collections' oldest listed days, or null when it names none.
+ * @param {{ candidates?: Array<object>, truncatedProducts?: string[] } | null} result
+ * @returns {string | null}
+ */
+function cappedFrom(result) {
+  let from = null;
+  for (const product of result?.truncatedProducts ?? []) {
+    let oldest = null;
+    for (const c of result.candidates ?? [])
+      if (c.product === product && (!oldest || c.day < oldest)) oldest = c.day;
+    if (oldest && (!from || oldest > from)) from = oldest;
+  }
+  return from;
+}
+
 const modeFrom = (value) =>
   MODES.includes(value)
     ? value
@@ -251,6 +268,11 @@ export function createRecentImageryLayer({
   /** Each other kind's pins and settings, kept while it is off screen. */
   let _byKind = {};
   let _truncated = false;
+  /**
+   * The catalog is read newest first, so a capped read may leave out days
+   * before this one: the newest of the capped collections' oldest days.
+   */
+  let _truncatedFrom = null;
   /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
   let _s2Cutoff = null;
   /** The catalog window's final answer for this box has landed. */
@@ -1228,6 +1250,7 @@ export function createRecentImageryLayer({
     _nasaListed = false;
     _candidates = [];
     _truncated = false;
+    _truncatedFrom = null;
     _catalogErrors = [];
     _catalogError = null;
     _auto = null;
@@ -1517,6 +1540,7 @@ export function createRecentImageryLayer({
       pinnedOlder,
     ]);
     _truncated = Boolean(result?.truncated);
+    _truncatedFrom = cappedFrom(result);
     if (final) {
       _s2Cutoff = cutoff;
       _answered = true;
@@ -1806,7 +1830,13 @@ export function createRecentImageryLayer({
   function notes() {
     const out = [];
     if (_truncated)
-      out.push(t('Catalog truncated · a newer clear day may exist'));
+      out.push(
+        _truncatedFrom
+          ? t('Catalog truncated · days before {date} may be missing', {
+              date: displayDay(_truncatedFrom),
+            })
+          : t('Catalog truncated · older days may be missing'),
+      );
     for (const error of _catalogErrors) out.push(catalogNote(error));
     const today = utcDay(now());
     const viirsToday = candidateFor(`VIIRS:${today}`);

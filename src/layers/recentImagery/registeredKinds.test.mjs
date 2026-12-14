@@ -347,3 +347,13 @@ test('an in-window pin a whole read left out goes', async () => {
     'no lookup',
   );
 });
+
+test('a capped read of a product without a cloud figure names no cloud', async () => {
+  const { layer } = await cappedWithPin('2026-09-20');
+  const notes = layer.getSnapshot().notes;
+  assert.ok(
+    notes.includes('Catalog truncated · days before Sep 18 may be missing'),
+    notes.join(' | '),
+  );
+  assert.ok(!notes.some((note) => /clear|cloud|newer/i.test(note)));
+});
