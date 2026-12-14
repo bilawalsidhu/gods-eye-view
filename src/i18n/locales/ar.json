@@ -5815,5 +5815,6 @@
   "Last {n} hours · today": "آخر {n} ساعات · اليوم",
   "Last {n} hours · {days}": "آخر {n} ساعات · {days}",
   "Every {n} min · {from} → {to}": "كل {n} دقائق · {from} ← {to}",
-  "Time of the picture": "وقت الصورة"
+  "Time of the picture": "وقت الصورة",
+  "{name} hour": "ساعة {name}"
 }

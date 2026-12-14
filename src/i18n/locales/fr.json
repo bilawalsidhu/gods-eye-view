@@ -5416,5 +5416,6 @@
   "Last {n} hours · today": "{n} dernières heures · aujourd’hui",
   "Last {n} hours · {days}": "{n} dernières heures · {days}",
   "Every {n} min · {from} → {to}": "Toutes les {n} min · {from} → {to}",
-  "Time of the picture": "Heure de l’image"
+  "Time of the picture": "Heure de l’image",
+  "{name} hour": "Heure {name}"
 }

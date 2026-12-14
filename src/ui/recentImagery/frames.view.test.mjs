@@ -45,6 +45,17 @@ function registerWeather() {
         frames: { stepMinutes: 10, hours: 6, latencyMinutes: 30 },
       },
     },
+    displays: [
+      {
+        id: 'geo',
+        label: 'Colour',
+        kinds: ['weather'],
+        products: ['GX'],
+        default: true,
+        recipe: { type: 'tile' },
+        notes: 'The picture as published.',
+      },
+    ],
     kindLabels: { weather: 'Weather' },
   });
 }
@@ -211,6 +222,12 @@ test('a step opens its hour and draws its minute', async (t) => {
   assert.equal(renderer.drawn.a.minute, 20);
   assert.equal($('.ri-time-strip').getAttribute('aria-valuetext'), '12:20 UTC');
   assert.ok(target.classList.contains('is-current'));
+  // The image row and SHOW name the picture by its time, not only its day.
+  assert.match(
+    $('#ri-slot-a .ri-slot-value').textContent,
+    /^Sep 21 12:20 UTC · /,
+  );
+  assert.equal($('.ri-show-day').textContent.trim(), 'Weather test hour');
 });
 
 test('play steps once a second past the hour and stops when the kind changes', async (t) => {

@@ -5150,5 +5150,6 @@
   "Last {n} hours · today": "最近 {n} 小时 · 今天",
   "Last {n} hours · {days}": "最近 {n} 小时 · {days}",
   "Every {n} min · {from} → {to}": "每 {n} 分钟 · {from} → {to}",
-  "Time of the picture": "图像时间"
+  "Time of the picture": "图像时间",
+  "{name} hour": "{name} 小时"
 }

@@ -5283,5 +5283,6 @@
   "Last {n} hours · today": "Senaste {n} timmarna · i dag",
   "Last {n} hours · {days}": "Senaste {n} timmarna · {days}",
   "Every {n} min · {from} → {to}": "Var {n}:e min · {from} → {to}",
-  "Time of the picture": "Bildens tid"
+  "Time of the picture": "Bildens tid",
+  "{name} hour": "{name}-timme"
 }

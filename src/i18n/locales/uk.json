@@ -5549,5 +5549,6 @@
   "Last {n} hours · today": "Останні {n} год · сьогодні",
   "Last {n} hours · {days}": "Останні {n} год · {days}",
   "Every {n} min · {from} → {to}": "Кожні {n} хв · {from} → {to}",
-  "Time of the picture": "Час знімка"
+  "Time of the picture": "Час знімка",
+  "{name} hour": "Година {name}"
 }

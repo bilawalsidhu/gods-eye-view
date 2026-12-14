@@ -1006,7 +1006,9 @@ export function createRecentImageryPanel({
     }
     return {
       day: product
-        ? t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
+        ? PRODUCTS[product]?.frames
+          ? t('{name} hour', { name: t(PRODUCTS[product].name) })
+          : t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
         : '',
       picture,
       groups,

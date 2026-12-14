@@ -5416,5 +5416,6 @@
   "Last {n} hours · today": "{n} השעות האחרונות · היום",
   "Last {n} hours · {days}": "{n} השעות האחרונות · {days}",
   "Every {n} min · {from} → {to}": "כל {n} דק׳ · {from} ← {to}",
-  "Time of the picture": "שעת התמונה"
+  "Time of the picture": "שעת התמונה",
+  "{name} hour": "שעת {name}"
 }

@@ -1905,6 +1905,15 @@ export function createRecentImageryLayer({
     return out;
   }
 
+  /** An image's date, and for an hour of frames the time of the open step. */
+  function imageWhen(parsed) {
+    if (!Number.isInteger(parsed.hour)) return displayDay(parsed.day);
+    const clock = [parsed.hour, _frameMinute ?? 0]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+    return `${displayDay(parsed.day)} ${t('{time} UTC', { time: clock })}`;
+  }
+
   function imageSnapshot(key) {
     const parsed = parseCandidateKey(key);
     const sourceOff = Boolean(parsed) && !_sources[sourceOf(parsed.product)];
@@ -1912,7 +1921,7 @@ export function createRecentImageryLayer({
       key: key || null,
       candidate: candidateFor(key),
       label: parsed
-        ? `${displayDay(parsed.day)} · ${t(PRODUCTS[parsed.product].name)} · ${displayMetres(PRODUCTS[parsed.product].resolutionM)}`
+        ? `${imageWhen(parsed)} · ${t(PRODUCTS[parsed.product].name)} · ${displayMetres(PRODUCTS[parsed.product].resolutionM)}`
         : null,
       sourceOff,
       drapable: drapable(candidateFor(key)),
