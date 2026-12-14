@@ -1,7 +1,9 @@
-import * as Cesium from 'cesium';
 import { VESSEL_FOCUS_RADIUS_M } from './policy.js';
+import { cameraOf, findCamera } from '../../render/rendererOf.js';
+import { clone, distance } from '../../geo/index.js';
+import { contextTargetFlyToAllowed } from './model.js';
 
-export function createFocus({ state: layerState, services, parts, source }) {
+export function createFocus({ state: layerState, services, parts }) {
   const flightsLayer = services.flights;
   const militaryFlightsLayer = services.military;
   const { announceNavigationAuthority } = services.navigation;
@@ -14,18 +16,18 @@ export function createFocus({ state: layerState, services, parts, source }) {
     if (!layerId || !id) return false;
     if (layerId === 'flights') {
       return (
-        flightsLayer.refocusTrackedById?.(id, { origin }) ||
+        flightsLayer.refocusTrackedById(id, { origin }) ||
         flightsLayer.trackById(id, { origin })
       );
     }
     if (layerId === 'military') {
       return (
-        militaryFlightsLayer.refocusTrackedById?.(id, { origin }) ||
+        militaryFlightsLayer.refocusTrackedById(id, { origin }) ||
         militaryFlightsLayer.trackById(id, { origin })
       );
     }
     if (layerId === 'military-installations') {
-      if (!parts.model.contextTargetFlyToAllowed(layerId))
+      if (!contextTargetFlyToAllowed(layerId))
         return selectKnownContextTarget(layerId, id);
       // focusById flies the camera; it never assigns a tracked entity, so the
       // stamp has to be announced here.
@@ -39,15 +41,15 @@ export function createFocus({ state: layerState, services, parts, source }) {
       .getAllPositions(12000)
       .find((item) => String(item.id) === String(id));
     if (
-      !parts.model.contextTargetFlyToAllowed(layerId) ||
+      !contextTargetFlyToAllowed(layerId) ||
       !vessel?.position ||
       !layerState.viewer
     )
       return true;
     announceNavigationAuthority('context-vessel-focus');
-    layerState.viewer.camera.flyToBoundingSphere(
-      new Cesium.BoundingSphere(vessel.position, VESSEL_FOCUS_RADIUS_M),
-      { duration: 1.4 },
+    cameraOf(layerState.viewer).flyToBounds(
+      { center: vessel.position, radius: VESSEL_FOCUS_RADIUS_M },
+      { durationS: 1.4 },
     );
     return true;
   }
@@ -67,14 +69,14 @@ export function createFocus({ state: layerState, services, parts, source }) {
         item && `${item.layerId || layerId}:${item.id || item.mmsi}` === key,
     );
     if (!known?.position) return false;
-    if (parts.model.contextTargetFlyToAllowed(layerId))
+    if (contextTargetFlyToAllowed(layerId))
       parts.model.releaseAircraftTracking();
     parts.subject.selectSubject({
       ...known,
       layerId,
       id: String(known.id || known.mmsi),
       label: known.label || known.name || known.callsign || String(id),
-      position: Cesium.Cartesian3.clone(known.position),
+      position: clone(known.position),
     });
     return true;
   }
@@ -106,13 +108,13 @@ export function createFocus({ state: layerState, services, parts, source }) {
   /**
    * Pick the observed candidate closest to the current view. This is intentionally
    * a navigation preference, not a risk, capability, or affiliation calculation.
-   * @param {Array<{position: Cesium.Cartesian3}>} candidates Observed candidates.
+   * @param {Array<{position: {x: number, y: number, z: number}}>} candidates Observed candidates.
    * @returns {Object|null} The best currently observable candidate.
    */
 
   function closestToCurrentView(candidates) {
     if (!Array.isArray(candidates) || !candidates.length) return null;
-    const cameraPosition = layerState.viewer?.camera?.positionWC;
+    const cameraPosition = findCamera(layerState.viewer)?.pose()?.position;
     if (!cameraPosition)
       return candidates.find((candidate) => candidate?.position) || null;
 
@@ -120,13 +122,10 @@ export function createFocus({ state: layerState, services, parts, source }) {
     let closestDistance = Infinity;
     for (const candidate of candidates) {
       if (!candidate?.position) continue;
-      const distance = Cesium.Cartesian3.distance(
-        cameraPosition,
-        candidate.position,
-      );
-      if (Number.isFinite(distance) && distance < closestDistance) {
+      const metres = distance(cameraPosition, candidate.position);
+      if (Number.isFinite(metres) && metres < closestDistance) {
         closest = candidate;
-        closestDistance = distance;
+        closestDistance = metres;
       }
     }
     return closest;
@@ -175,24 +174,21 @@ export function createFocus({ state: layerState, services, parts, source }) {
     if (!vessel || !aisLiveVesselsLayer.selectById(vessel.id)) return false;
 
     layerState.autoFocusAttempted = true;
-    if (!parts.model.contextTargetFlyToAllowed('ais-live-vessels')) return true;
+    if (!contextTargetFlyToAllowed('ais-live-vessels')) return true;
 
     announceNavigationAuthority('context-vessel-autofocus', {
       cancelPendingSelection: false,
     });
-    layerState.viewer.camera.flyToBoundingSphere(
-      new Cesium.BoundingSphere(vessel.position, VESSEL_FOCUS_RADIUS_M),
-      { duration: 1.6 },
+    cameraOf(layerState.viewer).flyToBounds(
+      { center: vessel.position, radius: VESSEL_FOCUS_RADIUS_M },
+      { durationS: 1.6 },
     );
     return true;
   }
   return {
-    focusNearbyTarget,
-    selectKnownContextTarget,
     requestFocus,
     focusSubject,
     focusCurrentSubject,
-    closestToCurrentView,
     focusAttentionTarget,
   };
 }

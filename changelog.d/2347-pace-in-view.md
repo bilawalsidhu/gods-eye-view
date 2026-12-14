@@ -1,0 +1,1 @@
+- The aircraft pace works out where an icon is now only for icons whose move ends in view. `screenSpeed.sees(to)` gives the view check that `add` makes, so a reader can ask it first. Icons out of view were counted for nothing, yet each had both of its positions worked out four times a second. The pace it finds is unchanged (Sameh Khamis, #2347).

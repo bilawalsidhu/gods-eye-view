@@ -6,6 +6,7 @@ import { createControls as installationControls } from '../layers/installations/
 import { createQueries as transitQueries } from '../layers/transit/queries.js';
 import { createCyclonesLayer } from '../layers/cyclones/index.js';
 import { ANALYST_LAYERS } from '../data/analystEngine.js';
+import { fakeInput } from '../input/testDoubles.mjs';
 
 /** Every declared analyst field must be a key the accessor actually emits. */
 function assertDeclaredFields(layerId, record) {
@@ -59,7 +60,7 @@ test('bikeshare stations join coordinates from station information', () => {
     'a station without coordinates is not countable',
   );
   assert.deepEqual(rows[0], {
-    id: 'Congress',
+    id: 'austin:1',
     name: 'Congress',
     city: 'austin',
     lat: 30.27,
@@ -68,15 +69,19 @@ test('bikeshare stations join coordinates from station information', () => {
     docksAvailable: 6,
     capacity: 10,
     renting: true,
+    returning: true,
+    installed: true,
   });
   assertDeclaredFields('bikeshare', rows[0]);
   state._enabled = false;
   assert.deepEqual(methods.getAnalystRecords(), []);
 });
 
-test('launches carry time and hours until launch', () => {
-  const at = Date.now() + 5 * 3_600_000;
+test('launches carry time and hours until launch at the world time', () => {
+  const now = Date.UTC(2026, 10, 1);
+  const at = now + 5 * 3_600_000;
   const state = {
+    now: () => now,
     _enabled: true,
     _launches: [
       {
@@ -116,12 +121,14 @@ test('mapped installations flatten latitude/longitude', () => {
   const { methods } = installationControls({ state, parts: {} });
   const [row] = methods.getAnalystRecords();
   assert.deepEqual(row, {
-    id: 'Fort Example',
+    id: 'node/1',
     name: 'Fort Example',
     class: 'military_land',
+    installationType: 'Military land',
     kind: 'installation',
     lat: 31,
     lon: -97,
+    originalName: null,
   });
   assertDeclaredFields('military-installations', row);
 });
@@ -181,16 +188,7 @@ test('cyclones flatten the storm position and stay empty while off', async () =>
         fetchedAt: Date.now(),
       }),
     },
-    cesium: {
-      ScreenSpaceEventType: { LEFT_CLICK: 'left' },
-      ScreenSpaceEventHandler: class {
-        setInputAction() {}
-        destroy() {}
-        isDestroyed() {
-          return false;
-        }
-      },
-    },
+    cesium: {},
     createRendering: () => ({
       setSnapshot: async () => true,
       setSelection() {},
@@ -200,18 +198,19 @@ test('cyclones flatten the storm position and stay empty while off', async () =>
       ownsPickId: () => false,
       getDiagnostics: () => ({}),
     }),
-    hitTestOverlay: () => null,
   });
-  layer.init({
+  const viewer = {
     scene: { canvas: new EventTarget(), pick: () => null },
     camera: {},
-  });
+  };
+  const input = fakeInput(viewer);
+  layer.init(viewer);
   assert.deepEqual(layer.getAnalystRecords(), []);
   layer.enable();
   await layer.update();
   const [row] = layer.getAnalystRecords();
   assert.deepEqual(row, {
-    id: 'Fay',
+    id: 'cyclone:al052026',
     name: 'Fay',
     classification: 'TS',
     basin: 'AL',
