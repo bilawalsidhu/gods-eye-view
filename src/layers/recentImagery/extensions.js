@@ -289,6 +289,10 @@ export function registerRecentImageryExtensions({
       checkSatellite(id, satellite, codes),
     ]),
   );
+  for (const [key, spec] of Object.entries(checkedProducts))
+    for (const id of spec.satellites ?? [])
+      if (!isBuiltInArchiveSatellite(id) && !checkedSatellites[id])
+        fail(`product ${key} names an unknown satellite ${id}`);
   const kinds = [
     ...new Set(
       Object.values(checkedProducts)

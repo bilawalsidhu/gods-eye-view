@@ -1278,7 +1278,7 @@ export function olderDaysToMeasure(
  * the box edge, which changes none of the frame when draped. Within a tier
  * the newest day whose granules ALL have known cloud ≤ `maxCloud` wins
  * (`clear`), else the newest (`cloudy`); only slivers left → `partial`; else
- * the newest non-empty VIIRS day (`overview`). `certain` is false when the
+ * the newest non-empty daily-mosaic day (`overview`). `certain` is false when the
  * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
  * day, and 'near' selects that day if it is at most one day older than the
  * tier's newest acquisition. `finer` is true only when that 10 m day

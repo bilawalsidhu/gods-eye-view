@@ -118,3 +118,13 @@ test("a daily mosaic's satellites must be a list of names", () => {
     /satellites must be a list/,
   );
 });
+
+test("a daily mosaic's satellites must be Core's own or registered with it", () => {
+  assert.throws(
+    () => registerNightly(nightly({ satellites: ['NX99'] })),
+    /unknown satellite NX99/,
+  );
+  resetRecentImageryExtensionsForTests();
+  // Core's own NOAA-21 needs no registration.
+  assert.doesNotThrow(() => registerNightly(nightly({ satellites: ['N21'] })));
+});

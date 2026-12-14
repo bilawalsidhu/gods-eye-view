@@ -192,7 +192,7 @@ export function createRecentImagerySource({
     /** The COG worker client the renderer drapes Sentinel-2 through. */
     cog,
     /**
-     * HLS and VIIRS candidates plus, when `s2` is on, Sentinel-2 10 m ones
+     * HLS, VIIRS and daily-mosaic candidates plus, when `s2` is on, Sentinel-2 10 m ones
      * for boxes within the 10 m limit. A failed or timed-out Sentinel-2
      * search is an error entry. s2Cutoff is the day on or before which a cap,
      * failure or timeout may have left days out, or null. onEarly receives the
