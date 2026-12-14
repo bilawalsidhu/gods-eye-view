@@ -221,3 +221,25 @@ export function runStatusText(run) {
       return '';
   }
 }
+
+// What Run again finds, by workflow, as the kept line says it. Each reads as
+// one message so a language can order the sentence its own way.
+const KEPT_LINES = {
+  recent_imagery: msg('Kept from your last visit · Run again for new days'),
+  satellite_passes: msg('Kept from your last visit · Run again for new passes'),
+  satellite_pass: msg('Kept from your last visit · Run again for new passes'),
+  live_cameras: msg('Kept from your last visit · Run again for new cameras'),
+  directions: msg('Kept from your last visit · Run again for a new route'),
+};
+const KEPT_LINE_OTHER = msg(
+  'Kept from your last visit · Run again for a new result',
+);
+
+/** The line a run kept from an earlier visit shows, in the page language. */
+export function keptLineOf(run) {
+  return t(
+    Object.hasOwn(KEPT_LINES, run?.workflowId)
+      ? KEPT_LINES[run.workflowId]
+      : KEPT_LINE_OTHER,
+  );
+}

@@ -22,7 +22,7 @@
 // calls the workflow again.
 import { computed, nextTick, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { formatRunTime, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+import { formatRunTime, keptLineOf, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
 import { RUN_TOWN_REACH, liveFresh, runHeadLine, scopeCentre } from '../../../workflows/runHead.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
@@ -61,7 +61,8 @@ const notes = computed(() => props.run.fallbacks.filter((note) => note?.tone !==
 // The head: when it ran, LIVE while it is fresh, and the line under the name.
 const ranText = computed(() => formatRunTime(new Date(runRanAt(props.run)).toISOString()));
 const clock = useNow(15_000, () => Boolean(props.run.liveOn));
-const fresh = computed(() => liveFresh(props.run, clock.value));
+// A run kept from an earlier visit is not live, whatever its workflow is.
+const fresh = computed(() => !props.run.kept && liveFresh(props.run, clock.value));
 // The town of the run's place from the bundled city index (RUN_TOWN_REACH);
 // no town in reach: the line shows the coordinates.
 const city = ref(null);
@@ -214,6 +215,7 @@ const nextPass = computed(() =>
         <UiButton class="run-detail__action" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>
       </div>
     </div>
+    <p v-if="run.kept" class="run-detail__kept" data-run-kept>{{ keptLineOf(run) }}</p>
     <UiButton v-if="modified" class="run-detail__modified" data-run-action="again-area" :disabled="busy || active" @click="store.runAgain(run.runId)"><UiIcon name="warning" :size="14" />{{ t('Area modified, Run again') }}</UiButton>
     <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="run.status">
       {{ spokenStatus }}

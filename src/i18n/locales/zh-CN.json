@@ -5149,5 +5149,11 @@
   "Last {n} hours · {days}": "最近 {n} 小时 · {days}",
   "Every {n} min · {from} → {to}": "每 {n} 分钟 · {from} → {to}",
   "Time of the picture": "图像时间",
-  "{name} hour": "{name} 小时"
+  "{name} hour": "{name} 小时",
+  "From your last visit · hidden until you open one": "来自你上次访问 · 打开后才会显示",
+  "Kept from your last visit · Run again for new days": "保留自你上次访问 · 再次运行以获取新的日期",
+  "Kept from your last visit · Run again for new passes": "保留自你上次访问 · 再次运行以获取新的过境",
+  "Kept from your last visit · Run again for new cameras": "保留自你上次访问 · 再次运行以获取新的摄像头",
+  "Kept from your last visit · Run again for a new route": "保留自你上次访问 · 再次运行以获取新的路线",
+  "Kept from your last visit · Run again for a new result": "保留自你上次访问 · 再次运行以获取新的结果"
 }

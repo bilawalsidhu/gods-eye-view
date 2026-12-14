@@ -5814,5 +5814,11 @@
   "Last {n} hours · {days}": "آخر {n} ساعات · {days}",
   "Every {n} min · {from} → {to}": "كل {n} دقائق · {from} ← {to}",
   "Time of the picture": "وقت الصورة",
-  "{name} hour": "ساعة {name}"
+  "{name} hour": "ساعة {name}",
+  "From your last visit · hidden until you open one": "من زيارتك الأخيرة · مخفية حتى تفتح إحداها",
+  "Kept from your last visit · Run again for new days": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على أيام جديدة",
+  "Kept from your last visit · Run again for new passes": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على مرورات جديدة",
+  "Kept from your last visit · Run again for new cameras": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على كاميرات جديدة",
+  "Kept from your last visit · Run again for a new route": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على مسار جديد",
+  "Kept from your last visit · Run again for a new result": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على نتيجة جديدة"
 }

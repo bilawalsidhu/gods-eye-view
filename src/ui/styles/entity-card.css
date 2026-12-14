@@ -2442,6 +2442,14 @@ body.mobile-shell .areas-tick {
   opacity: 0.4;
   cursor: default;
 }
+/* A run kept from an earlier visit says what Run again would find. */
+.run-detail__kept {
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
 /* Its drawn area changed since it ran: a faint amber band across the card
    that runs it again on the area as it is now. */
 .run-detail__modified {
@@ -2649,6 +2657,33 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 9px;
   letter-spacing: 1.2px;
   text-transform: uppercase;
+}
+.workflow-runs__note {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+/* The host's action reads as a link inside its sentence. */
+.workflow-runs__note-action {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #36dcff;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline;
+  text-transform: inherit;
+  cursor: pointer;
+}
+/* Kept from the last visit and still hidden: dimmed until opened or shown. */
+.workflow-runs__row--kept {
+  opacity: 0.6;
 }
 .workflow-runs__summary > [data-runs-summary] {
   flex: 1 1 auto;

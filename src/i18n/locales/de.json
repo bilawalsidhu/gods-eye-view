@@ -5282,5 +5282,11 @@
   "Last {n} hours · {days}": "Letzte {n} Stunden · {days}",
   "Every {n} min · {from} → {to}": "Alle {n} Min. · {from} → {to}",
   "Time of the picture": "Zeitpunkt des Bildes",
-  "{name} hour": "{name}-Stunde"
+  "{name} hour": "{name}-Stunde",
+  "From your last visit · hidden until you open one": "Von deinem letzten Besuch · ausgeblendet, bis du einen öffnest",
+  "Kept from your last visit · Run again for new days": "Von deinem letzten Besuch behalten · Erneut ausführen für neue Tage",
+  "Kept from your last visit · Run again for new passes": "Von deinem letzten Besuch behalten · Erneut ausführen für neue Überflüge",
+  "Kept from your last visit · Run again for new cameras": "Von deinem letzten Besuch behalten · Erneut ausführen für neue Kameras",
+  "Kept from your last visit · Run again for a new route": "Von deinem letzten Besuch behalten · Erneut ausführen für eine neue Route",
+  "Kept from your last visit · Run again for a new result": "Von deinem letzten Besuch behalten · Erneut ausführen für ein neues Ergebnis"
 }
