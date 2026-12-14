@@ -64,3 +64,26 @@ test('an age shown again after the time moved is re-worded at once, and only onc
   assert.equal(clock.subscribed, 1);
   watch.stop();
 });
+
+test('a row let go while it was being re-worded leaves no clock listener', () => {
+  const clock = fakeClock(T);
+  const watch = createWorldAgeWatch(clock, () => {
+    // The surface turned the layer off before re-wording: it forgets it.
+    watch.forget('flights');
+  });
+  watch.watch('flights', statsAt(T));
+  assert.equal(clock.listeners.size, 1);
+  clock.move(2 * MINUTE);
+  assert.equal(clock.listeners.size, 0);
+});
+
+test('a re-word owed when the watch stops is never made', async () => {
+  const clock = fakeClock(T);
+  const changed = [];
+  const watch = createWorldAgeWatch(clock, (ids) => changed.push(...ids));
+  // Worded for a time two minutes before the clock's: owed a re-word.
+  watch.watch('flights', statsAt(T - 2 * MINUTE));
+  watch.stop();
+  await Promise.resolve();
+  assert.deepEqual(changed, []);
+});

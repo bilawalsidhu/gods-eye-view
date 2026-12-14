@@ -52,11 +52,13 @@ export function createWorldAgeWatch(clock, onChange) {
 
   function rewordSoon(id) {
     if (owed === null) {
-      owed = new Set();
+      const batch = new Set();
+      owed = batch;
       queueMicrotask(() => {
-        const ids = [...owed];
+        // Stopped since, or every id in it forgotten: nothing to re-word.
+        if (owed !== batch) return;
         owed = null;
-        onChange(ids);
+        if (batch.size > 0) onChange([...batch]);
       });
     }
     owed.add(id);
@@ -102,7 +104,10 @@ export function createWorldAgeWatch(clock, onChange) {
     /** @param {string} id */
     forget(id) {
       rewordedFor.delete(id);
-      if (watched.delete(id)) unfollow();
+      owed?.delete(id);
+      watched.delete(id);
+      // Also when check() let it go already: nothing watched, no clock.
+      unfollow();
     },
     /** @param {string} id */
     has(id) {
@@ -112,6 +117,7 @@ export function createWorldAgeWatch(clock, onChange) {
     stop() {
       watched.clear();
       rewordedFor.clear();
+      owed = null;
       unfollow();
     },
   };
