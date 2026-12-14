@@ -43,10 +43,18 @@ export const READOUT_WORDS = Object.freeze({
     t(sensor).replace(/(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu, '-\u2060'),
   metres: displayMetres,
   overview: () => t('overview'),
-  cloud: (cloud) => {
+  // `here` is a 10 m day's cloud over the box; `tile` names a 10 m day's
+  // unmeasured figure as its tile's.
+  cloud: (cloud, { here = null, tile = false } = {}) => {
+    if (here !== null)
+      return t('{percent}% cloud here', { percent: Math.round(here) });
     if (!cloud) return t('cloud unknown');
     const min = Math.round(cloud.min);
     const max = Math.round(cloud.max);
+    if (tile)
+      return min === max
+        ? t('{percent}% tile cloud', { percent: min })
+        : t('{min}–{max}% tile cloud', { min, max });
     return min === max
       ? t('{percent}% scene cloud', { percent: min })
       : t('{min}–{max}% scene cloud', { min, max });

@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto';
 export const HLS_LIMITS = Object.freeze({
   sessions: 2,
   leasesPerSession: 8,
-  // Ibarra publishes a ~700 KiB DVR list.
-  playlistBytes: 1024 * 1024,
+  playlistBytes: 256 * 1024,
   segmentBytes: 12 * 1024 * 1024,
   initBytes: 256 * 1024,
   sessionBytes: 24 * 1024 * 1024,
@@ -15,6 +14,9 @@ export const HLS_LIMITS = Object.freeze({
   timeoutMs: 10000,
   readyMs: 12000,
 });
+
+/** Every lease or session slot is taken, or the viewer's lease ended mid-request: the source itself has not failed. */
+export class HlsCapacityError extends Error {}
 
 /** Refuse redirects; count actual streamed bytes, including chunked responses. */
 export async function fetchHlsBytes(
@@ -89,6 +91,8 @@ function sameOriginHlsUrl(value, base) {
 
 /** Clear MPEG-TS or whole-file fMP4; encrypted and byte-range inputs fail closed. */
 export function parseHlsMedia(text, base, limit = HLS_LIMITS.segments) {
+  if (!Number.isSafeInteger(limit) || limit < 1)
+    throw new Error('Invalid HLS segment limit');
   if (
     !text.startsWith('#EXTM3U') ||
     /#EXT-X-(?:KEY|SESSION-KEY|BYTERANGE|I-FRAMES-ONLY)/.test(text)
@@ -145,6 +149,7 @@ export function parseHlsMedia(text, base, limit = HLS_LIMITS.segments) {
 export function createHlsPuller({
   fetchImpl = fetch,
   limits = HLS_LIMITS,
+  resolveUrl,
 } = {}) {
   const active = new Map();
   let closed = false;
@@ -175,7 +180,7 @@ export function createHlsPuller({
     let lease = entry.leases.get(leaseId);
     if (!lease) {
       if (!create || entry.leases.size >= limits.leasesPerSession)
-        throw new Error('HLS lease capacity reached');
+        throw new HlsCapacityError('HLS lease capacity reached');
       lease = {};
       entry.leases.set(leaseId, lease);
     }
@@ -218,7 +223,18 @@ export function createHlsPuller({
   };
   const poll = async (entry) => {
     try {
-      let base = entry.chunklistUrl || entry.url;
+      // Resolve server-side player credentials without exposing them downstream.
+      // The provider cannot redirect this session outside its registered origin.
+      const resolvedUrl = resolveUrl
+        ? await resolveUrl(entry.url, entry.controller.signal, entry.cameraId)
+        : entry.url;
+      sameOriginHlsUrl(resolvedUrl, entry.url);
+      if (entry.stopping) return;
+      if (entry.resolvedUrl !== resolvedUrl) {
+        entry.chunklistUrl = null;
+        entry.resolvedUrl = resolvedUrl;
+      }
+      let base = entry.chunklistUrl || resolvedUrl;
       let text = (await read(entry, base, limits.playlistBytes)).toString(
         'utf8',
       );
@@ -229,7 +245,7 @@ export function createHlsPuller({
           .find((line) => line && !line.startsWith('#'));
         if (!variant || !text.includes('#EXT-X-STREAM-INF:'))
           throw new Error('Missing HLS variant');
-        base = sameOriginHlsUrl(variant, entry.url);
+        base = sameOriginHlsUrl(variant, resolvedUrl);
         text = (await read(entry, base, limits.playlistBytes)).toString('utf8');
       }
       entry.chunklistUrl = base;
@@ -354,7 +370,7 @@ export function createHlsPuller({
       }
     }
   };
-  const ensure = async (cameraId, url, leaseId = 'legacy') => {
+  const ensure = async (cameraId, url, leaseId) => {
     if (closed) throw new Error('HLS service closed');
     sameOriginHlsUrl(url, url);
     let entry = active.get(cameraId);
@@ -368,7 +384,7 @@ export function createHlsPuller({
     }
     // Reserve synchronously, before any await: concurrent creation is singleflight.
     if (active.size >= limits.sessions)
-      throw new Error('HLS session capacity reached');
+      throw new HlsCapacityError('HLS session capacity reached');
     entry = {
       cameraId,
       url,
@@ -401,7 +417,7 @@ export function createHlsPuller({
     }
     return false;
   };
-  const buildPlaylist = async (entry, cameraId, leaseId = 'legacy') => {
+  const buildPlaylist = async (entry, cameraId, leaseId) => {
     if (entry.stopping || entry.segments.size < 2) return null;
     touch(entry, leaseId, false);
     const segments = [...entry.segments.values()].sort((a, b) => a.seq - b.seq);
@@ -450,7 +466,7 @@ export function createHlsPuller({
       ? entry
       : null;
   };
-  const getAsset = (cameraId, token, name, leaseId = 'legacy') => {
+  const getAsset = (cameraId, token, name, leaseId) => {
     const entry = getEntry(cameraId, token, leaseId);
     const match = /^(seg|init)_(0|[1-9]\d*)\.(ts|mp4)$/.exec(name);
     if (!entry || !match || !Number.isSafeInteger(Number(match[2])))

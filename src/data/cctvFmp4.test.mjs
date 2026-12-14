@@ -99,7 +99,10 @@ test('fMP4 cache bounds and leases cover init and media', async (t) => {
   ])
     assert.equal(manager.getAsset('cam', entry.token, name, 'a'), null);
   assert.equal(manager.getAsset('cam', 'wrong', 'init_0.mp4', 'a'), null);
-  assert.equal(manager.getAsset('missing', undefined, 'init_0.mp4'), null);
+  assert.equal(
+    manager.getAsset('missing', undefined, 'init_0.mp4', 'viewer'),
+    null,
+  );
   manager.release('cam', 'a');
   assert.equal(manager.getAsset('cam', entry.token, 'init_0.mp4', 'a'), null);
   assert.ok(manager.getAsset('cam', entry.token, 'init_0.mp4', 'b'));
@@ -124,13 +127,16 @@ test('eviction frees init files after their last segment leaves', async (t) => {
       ),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await entry.polling;
   assert.deepEqual(manager.stats(), { sessions: 1, bytes: 10 });
   assert.equal(entry.inits.size, 1);
-  assert.equal(manager.getAsset('cam', entry.token, 'init_0.mp4'), null);
-  assert.ok(manager.getAsset('cam', entry.token, 'init_1.mp4'));
-  const playlist = await manager.buildPlaylist(entry, 'cam');
+  assert.equal(
+    manager.getAsset('cam', entry.token, 'init_0.mp4', 'viewer'),
+    null,
+  );
+  assert.ok(manager.getAsset('cam', entry.token, 'init_1.mp4', 'viewer'));
+  const playlist = await manager.buildPlaylist(entry, 'cam', 'viewer');
   assert.match(playlist, /#EXT-X-DISCONTINUITY/);
   assert.match(playlist, /init_1.mp4/);
   assert.doesNotMatch(playlist, /init_0.mp4/);
@@ -158,20 +164,24 @@ test('encoder restart refetches init and retains old maps', async (t) => {
       ),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await entry.polling;
   init = 'new';
   current = media.replace('SEQUENCE:12', 'SEQUENCE:0');
   await until(() => entry.segments.size === 4);
   assert.equal(
-    manager.getAsset('cam', entry.token, 'init_0.mp4').body.toString(),
+    manager
+      .getAsset('cam', entry.token, 'init_0.mp4', 'viewer')
+      .body.toString(),
     'old',
   );
   assert.equal(
-    manager.getAsset('cam', entry.token, 'init_1.mp4').body.toString(),
+    manager
+      .getAsset('cam', entry.token, 'init_1.mp4', 'viewer')
+      .body.toString(),
     'new',
   );
-  const playlist = await manager.buildPlaylist(entry, 'cam');
+  const playlist = await manager.buildPlaylist(entry, 'cam', 'viewer');
   assert.match(playlist, /init_0.mp4/);
   assert.match(playlist, /#EXT-X-DISCONTINUITY\n#EXT-X-MAP:.*init_1.mp4/);
 });
@@ -194,12 +204,12 @@ test('upstream discontinuity refreshes a reused init URI', async (t) => {
       ),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await entry.polling;
   assert.equal(initReads, 2);
   assert.equal(entry.inits.size, 2);
   assert.match(
-    await manager.buildPlaylist(entry, 'cam'),
+    await manager.buildPlaylist(entry, 'cam', 'viewer'),
     /#EXT-X-DISCONTINUITY\n#EXT-X-MAP:.*init_1.mp4/,
   );
 });
@@ -222,7 +232,7 @@ test('oversized or redirected init files never enter the cache', async (t) => {
       },
     });
     t.after(() => manager.shutdown());
-    const entry = await manager.ensure('cam', base);
+    const entry = await manager.ensure('cam', base, 'viewer');
     await entry.polling;
     assert.equal(manager.stats().bytes, 0);
     assert.equal(entry.inits.size, 0);
@@ -247,7 +257,7 @@ test('init plus media must fit the combined cache budget', async (t) => {
       ),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await entry.polling;
   assert.equal(manager.stats().bytes, 0);
   assert.equal(entry.inits.size, 0);
@@ -269,7 +279,7 @@ test('shutdown aborts pending init downloads', async (t) => {
     },
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await until(() => Boolean(initSignal));
   await manager.shutdown();
   assert.equal(initSignal.aborted, true);
@@ -288,14 +298,17 @@ test('MPEG-TS keeps its existing routes and media type', async (t) => {
       ),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('cam', base);
+  const entry = await manager.ensure('cam', base, 'viewer');
   await entry.polling;
-  const playlist = await manager.buildPlaylist(entry, 'cam');
+  const playlist = await manager.buildPlaylist(entry, 'cam', 'viewer');
   assert.match(playlist, /#EXT-X-VERSION:3/);
   assert.doesNotMatch(playlist, /#EXT-X-MAP/);
   assert.equal(
-    manager.getAsset('cam', entry.token, 'seg_0.ts').contentType,
+    manager.getAsset('cam', entry.token, 'seg_0.ts', 'viewer').contentType,
     'video/mp2t',
   );
-  assert.equal(manager.getAsset('cam', entry.token, 'seg_0.mp4'), null);
+  assert.equal(
+    manager.getAsset('cam', entry.token, 'seg_0.mp4', 'viewer'),
+    null,
+  );
 });

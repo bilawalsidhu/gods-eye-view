@@ -183,7 +183,7 @@ test('changing only the init URI restarts reused sequences and keeps old init ow
     },
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('map', base);
+  const entry = await manager.ensure('map', base, 'viewer');
   await entry.polling;
   init = 'new.mp4';
   t.mock.timers.tick(HLS_LIMITS.pollMs);
@@ -194,11 +194,15 @@ test('changing only the init URI restarts reused sequences and keeps old init ow
     [false, false, true, false],
   );
   assert.equal(
-    manager.getAsset('map', entry.token, 'init_0.mp4').body.toString(),
+    manager
+      .getAsset('map', entry.token, 'init_0.mp4', 'viewer')
+      .body.toString(),
     'old.mp4',
   );
   assert.equal(
-    manager.getAsset('map', entry.token, 'init_1.mp4').body.toString(),
+    manager
+      .getAsset('map', entry.token, 'init_1.mp4', 'viewer')
+      .body.toString(),
     'new.mp4',
   );
   t.mock.timers.tick(HLS_LIMITS.pollMs);
@@ -230,7 +234,7 @@ test('fMP4 newest-pair 404s, init 404s and access failures remain strict', async
       },
     });
     t.after(() => manager.shutdown());
-    const entry = await manager.ensure('strict', base);
+    const entry = await manager.ensure('strict', base, 'viewer');
     await entry.polling;
     for (let i = 0; i < 2; i++) {
       t.mock.timers.tick(HLS_LIMITS.pollMs);
@@ -283,7 +287,7 @@ test('old media redirect, origin mismatch, TLS and size errors cannot become rec
       },
     });
     t.after(() => manager.shutdown());
-    const entry = await manager.ensure('security', base);
+    const entry = await manager.ensure('security', base, 'viewer');
     await entry.polling;
     assert.equal(
       entry.upstream.size,
@@ -320,7 +324,7 @@ test('real fMP4 init and segment limits never expand the 24 MiB session budget',
         ),
     });
     t.after(() => manager.shutdown());
-    const entry = await manager.ensure('caps', base);
+    const entry = await manager.ensure('caps', base, 'viewer');
     await entry.polling;
     assert.equal(entry.segments.size, expectedSegments);
     assertCache(manager, entry);
@@ -328,7 +332,7 @@ test('real fMP4 init and segment limits never expand the 24 MiB session budget',
       assert.equal(entry.bytes, HLS_LIMITS.sessionBytes);
       assert.equal(await manager.waitReady(entry), true);
     } else {
-      assert.equal(await manager.buildPlaylist(entry, 'caps'), null);
+      assert.equal(await manager.buildPlaylist(entry, 'caps', 'viewer'), null);
       assert.equal(entry.inits.size, expectedSegments);
     }
     await manager.shutdown();
@@ -342,7 +346,7 @@ test('container switching still exhausts retries instead of mixing TS with retai
     fetchImpl: async (url) => new Response(url === base ? current : 'bytes'),
   });
   t.after(() => manager.shutdown());
-  const entry = await manager.ensure('mixed', base);
+  const entry = await manager.ensure('mixed', base, 'viewer');
   await entry.polling;
   current = '#EXTM3U\n#EXTINF:2,\na.ts\n#EXTINF:2,\nb.ts\n';
   for (let i = 0; i < 3; i++) {
