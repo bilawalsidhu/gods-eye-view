@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 9px/1.45 var(--font-mono);
   letter-spacing: 0.5px;
 }
@@ -230,7 +230,7 @@
   font-size: 8px;
   line-height: 11px;
   letter-spacing: 0;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
 }
 /* A day's cloud figure and bar: the run's layout shows them, in place of
    the cloud line. */
@@ -427,18 +427,14 @@ html:not([lang='en'])
   text-align: start;
 }
 .recent-imagery-readout .ri-show-field {
-  border: 1px solid var(--weather-card-border);
-  border-radius: var(--btn-radius);
+  border: 1px solid var(--glass-border-hover);
+  border-radius: var(--button-radius);
   background: rgb(var(--color-white-rgb) / 0.04);
   cursor: pointer;
 }
-.recent-imagery-readout .ri-show-field:hover,
+.recent-imagery-readout .ri-show-field:hover:not(:disabled),
 .recent-imagery-readout .ri-show-field[aria-expanded='true'] {
-  border-color: var(--glass-border);
-}
-.recent-imagery-readout .ri-show-field:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  border-color: var(--accent);
 }
 /* The day's picture, tinted with the preset's colour. */
 .recent-imagery-readout .ri-show-swatch {
@@ -589,7 +585,7 @@ html:not([lang='en'])
   white-space: nowrap;
   text-overflow: ellipsis;
   letter-spacing: 0;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
 }
 .recent-imagery-readout .ri-slot.lit .ri-slot-value {
   color: var(--text-primary);

@@ -88,3 +88,15 @@
   background: var(--selected-fill);
   color: var(--selected-text);
 }
+
+@media (forced-colors: active) {
+  :is(.ui-chip--selected, .data-toggle-chip.active),
+  .ui-button--chip:is(
+    .ui-button--pressed,
+    [aria-selected='true'],
+    [aria-pressed='true'],
+    [aria-expanded='true']
+  ) {
+    border-block-end: 3px double Highlight;
+  }
+}

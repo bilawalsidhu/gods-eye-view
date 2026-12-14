@@ -218,21 +218,6 @@
   gap: 0.25rem;
 }
 
-/* A UiChip in the card's own type and size: the card's line height and
-   weight, not the shared chip's (chip.css). */
-.gev-voice-card-chip {
-  min-height: 0;
-  padding: 0.08rem 0.3rem;
-  color: var(--text-secondary);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
-  border-radius: 0.18rem;
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 0.44rem;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-}
-
 :is(.gev-voice-card-chip, .gev-chat-result-chips > .ui-chip):is(
   [data-tone='stale'],
   [data-tone='degraded'],
@@ -277,16 +262,6 @@
    as complete. */
 .gev-result-rows-count {
   align-self: flex-end;
-  padding: 0.04rem 0.32rem;
-  color: var(--text-dim);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
-  border-radius: 0.18rem;
-  font-family: var(--font-mono);
-  font-size: 0.46rem;
-  font-weight: 600;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .gev-result-rows-list {
@@ -603,9 +578,7 @@ body.recording-mode .gev-pointer-reticle {
   line-height: 1;
   cursor: pointer;
 }
-#gev-voice-control
-  .gev-voice-panel-header
-  button:not(.ui-button--icon):hover {
+#gev-voice-control .gev-voice-panel-header button:not(.ui-button--icon):hover {
   color: var(--text-primary);
   border-color: var(--voice-panel-accent, var(--accent));
 }

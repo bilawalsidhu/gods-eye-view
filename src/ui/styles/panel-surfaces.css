@@ -136,8 +136,8 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
-  /* Keep an inset focus ring inside the intentional scrolling boundary. */
-  padding: 3px;
+  /* Reserve the 2px outline and its 2px offset inside the scroller. */
+  padding: 4px;
 }
 
 .panel-surface-control {

@@ -82,7 +82,10 @@
   bottom: calc(
     var(
         --omnibar-dock-raised,
-        calc(1rem + var(--credit-line-height, 28px) + 10px + var(--world-timeline-lift, 0px))
+        calc(
+          1rem + var(--credit-line-height, 28px) + 10px +
+            var(--world-timeline-lift, 0px)
+        )
       ) +
       66px
   );
@@ -94,8 +97,12 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 3px;
-  background: var(--gev-anno-plate, rgb(var(--color-surface-recessed-rgb) / 0.84));
-  border: 1px solid var(--gev-anno-border, rgb(var(--color-text-cool-rgb) / 0.18));
+  background: var(
+    --gev-anno-plate,
+    rgb(var(--color-surface-recessed-rgb) / 0.84)
+  );
+  border: 1px solid
+    var(--gev-anno-border, rgb(var(--color-text-cool-rgb) / 0.18));
   color: var(--gev-anno-text, rgb(var(--color-text-primary-rgb) / 0.96));
   font:
     600 11px/1 'JetBrains Mono',
@@ -167,10 +174,6 @@ body.scene-playback-mode .gev-anno-hud-bar {
   background: transparent;
   color: var(--gev-anno-text, rgb(var(--color-text-primary-rgb) / 0.96));
   opacity: 0.84;
-  font: inherit;
-  letter-spacing: inherit;
-  padding: 2px 5px;
-  border-radius: 2px;
   cursor: pointer;
   transition:
     opacity 120ms ease,
@@ -181,7 +184,6 @@ body.scene-playback-mode .gev-anno-hud-bar {
 .gev-anno-hud-btn:focus-visible {
   opacity: 1;
   background: rgb(var(--color-white-rgb) / 0.12);
-  outline: none;
 }
 .gev-anno-hud-btn.is-primary {
   opacity: 1;

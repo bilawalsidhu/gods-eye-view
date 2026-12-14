@@ -106,7 +106,7 @@
   --color-on-hover: rgb(var(--color-accent-bright-rgb) / 0.24);
   --color-off-text: rgb(var(--color-text-primary-rgb) / 0.88);
   --color-off-fill: rgb(var(--color-white-rgb) / 0.06);
-  --color-off-border: rgb(var(--color-white-rgb) / 0.32);
+  --color-off-border: rgb(var(--color-white-rgb) / 0.5);
   --color-surface-glass: rgb(var(--color-surface-rgb) / 0.72);
   --color-border-rest: rgb(var(--color-white-rgb) / 0.08);
   --color-border-hover: rgb(var(--color-white-rgb) / 0.15);

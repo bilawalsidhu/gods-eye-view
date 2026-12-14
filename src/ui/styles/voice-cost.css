@@ -22,7 +22,7 @@
   background: rgb(var(--color-accent-rgb) / 0.06);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.34);
   border-radius: 0.18rem;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-family: var(--font-mono);
   font-size: 0.4rem;
   letter-spacing: 0.045rem;

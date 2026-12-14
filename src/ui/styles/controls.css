@@ -22,12 +22,13 @@
     .panel-header > .panel-title,
     :is(.panel-header, .pp-header-row) > .panel-collapse-btn
   ) {
-  color: var(--rail-label-hover, var(--dock-label-color));
+  color: var(--rail-label-hover, var(--rail-ink, var(--color-text-muted)));
 }
 
 /* A title never pushes its toggle out of the card: one that does not fit
    ends in an ellipsis. */
 :root :is(#left-panel-stack, #right-context-rail) .panel-header > .panel-title {
+  --rail-ink: rgb(var(--color-text-primary-rgb) / 0.78);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -97,7 +98,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 .panel-collapse-btn {
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   background: rgb(var(--color-white-rgb) / 0.03);
-  color: var(--text-dim);
+  color: var(--color-text-muted);
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
   cursor: pointer;
@@ -490,7 +491,7 @@ html[data-locale-pending] [data-i18n] {
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 1px;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -721,7 +722,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.6px;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   line-height: 1.4;
 }
 body.gev-drawing #cesiumContainer canvas {

@@ -1,6 +1,7 @@
 // The kit's classes wear Core's standard looks: each shares one selector list
 // with the Core skin it comes from, so the rules are never copied, and the
 // default ghost button carries none.
+import postcss from 'postcss';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,28 +17,21 @@ const tapAreas = readFileSync(
 const bundled = readStylesheet(new URL('../../../style.css', import.meta.url));
 const css = bundled.replace(tapAreas, '');
 
-/** Each rule's selectors, outside @media and other at-rule preludes. */
+// Keep media conditions and avoid splitting commas inside :is() or :where().
 function rules(source) {
   const out = [];
-  const re = /([^{}]+)\{([^{}]*)\}/g;
-  const bare = source.replace(/\/\*[\s\S]*?\*\//g, '');
-  let match;
-  while ((match = re.exec(bare))) {
-    const prelude = match[1].split('}').pop().trim();
-    if (prelude.startsWith('@')) continue;
+  postcss.parse(source).walkRules((rule) => {
     out.push({
-      selectors: prelude
-        .split(',')
-        .map((s) =>
-          s
-            .replace(/\s+/g, ' ')
-            .replace(/\( /g, '(')
-            .replace(/ \)/g, ')')
-            .trim(),
-        ),
-      body: match[2],
+      selectors: rule.selectors.map((s) =>
+        s.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim(),
+      ),
+      body: rule.nodes
+        .filter((node) => node.type === 'decl')
+        .map((node) => node.toString() + ';')
+        .join('\n'),
+      media: rule.parent.name === 'media' ? rule.parent.params : null,
     });
-  }
+  });
   return out;
 }
 const all = rules(css);
@@ -96,6 +90,9 @@ test('UiButton variants wear Core’s action and icon skins', () => {
     rule.selectors.includes('.ui-button--icon'),
   );
   assert.equal(icon.length, 3);
+  assert.ok(
+    icon.some((rule) => /color:\s*var\(--color-text-muted\);/.test(rule.body)),
+  );
   for (const rule of icon)
     assert.ok(rule.selectors.includes('.panel-collapse-btn'), rule.selectors);
   shares('.ui-button--icon:hover:not(:disabled)', '.panel-collapse-btn:hover');
@@ -289,20 +286,34 @@ test('UiSearchField owns the search box: frame, input and key cap', () => {
 });
 
 test('UiSelect owns the dropdown: the button scale, the sans face, its own arrow', () => {
-  const select = ruleWith('.ui-select');
-  assert.deepEqual(select.selectors, ['.ui-select']);
+  const surface = all.find(
+    (rule) =>
+      rule.selectors.includes('.gev-field') &&
+      rule.selectors.includes('.ui-select'),
+  );
+  assert.ok(surface, 'Setup fields and selects share a surface');
+  for (const declaration of [
+    /font:\s*400 12px\/1\.2 var\(--font-sans\);/,
+    /background-color:\s*var\(\s*--gev-field-background,\s*rgb\(var\(--color-white-rgb\) \/ 0\.06\)/,
+    /border:\s*1px solid\s+var\(\s*--gev-field-border-color,\s*rgb\(var\(--color-white-rgb\) \/ 0\.14\)/,
+    /color:\s*var\(--gev-field-color,/,
+    /color-scheme:\s*dark;/,
+  ])
+    assert.match(surface.body, declaration);
+  shares('.gev-field:focus-visible', '.ui-select:focus-visible');
+  shares('.gev-field:disabled', '.ui-select:disabled');
+  const select = all.filter(
+    (rule) => rule.selectors.includes('.ui-select') && rule !== surface,
+  );
+  assert.equal(select.length, 1);
+  assert.deepEqual(select[0].selectors, ['.ui-select']);
   for (const declaration of [
     /height:\s*var\(--button-height-regular\);/,
     /border-radius:\s*var\(--button-radius\);/,
-    /font:\s*400 12px\/1\.2 var\(--font-sans\);/,
     /(^|[\s;])appearance:\s*none;/,
     /background-image:\s*url\(/,
-    // A theme's palette still paints it.
-    /background-color:\s*var\(\s*--gev-field-background,/,
-    /border:\s*1px solid\s+var\(\s*--gev-field-border-color,/,
-    /color:\s*var\(--gev-field-color,/,
   ])
-    assert.match(select.body, declaration);
+    assert.match(select[0].body, declaration);
   const small = ruleWith('.ui-select--small');
   assert.match(small.body, /height:\s*var\(--button-height-small\);/);
   assert.match(small.body, /border-radius:\s*var\(--button-radius-small\);/);
@@ -360,7 +371,7 @@ test('UiToggle owns the on/off look; the switch and its drawings are gone', () =
 test('the kit’s skins load before the feature stylesheets that restyle them', () => {
   const at = (selector) => css.indexOf(selector);
   for (const [kit, feature] of [
-    ['.ui-chip,', '.gev-voice-card-chip {'],
+    ['.ui-chip,', '.gev-voice-card-chips {'],
     ['.ui-empty,', '.scene-shot-empty {'],
     ['.ui-close-button {', '.data-toggle-chip {'],
     ['.ui-close-button {', '.panel-surface-control {'],
@@ -389,19 +400,26 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
   }
 });
 
-test('feature rules over a kit skin keep the type they inherit', () => {
-  // The chip and empty skins set a font and colour; these feature surfaces
-  // inherit theirs from the card around them.
-  for (const [selector, property] of [
-    ['.gev-voice-card-chip', /font:\s*inherit/],
-    ['.scene-shot-empty', /font:\s*inherit/],
-  ])
-    assert.ok(
-      all.some(
-        (rule) => rule.selectors.includes(selector) && property.test(rule.body),
-      ),
-      `${selector} keeps ${property}`,
-    );
+test('voice chips and result counts keep the shared compact pill geometry', () => {
+  const chip = shares('.ui-chip', '.news-chip');
+  assert.match(chip.body, /min-height:\s*20px;/);
+  assert.match(chip.body, /border-radius:\s*999px;/);
+  assert.match(chip.body, /font:\s*500 9px\/1\.2 var\(--font-mono\);/);
+  assert.equal(
+    ruleWith('.gev-result-rows-count').body.trim(),
+    'align-self: flex-end;',
+  );
+  for (const rule of all) {
+    if (rule.selectors.some((s) => /\.gev-voice-card-chip\b/.test(s)))
+      assert.doesNotMatch(
+        rule.body,
+        /(?:^|;)\s*(?:font[\w-]*|border-radius|padding|min-height|height|text-transform)\s*:/,
+      );
+  }
+});
+
+test('the empty scene inherits its card type', () => {
+  assert.match(ruleWith('.scene-shot-empty').body, /font:\s*inherit/);
 });
 
 test('the heading caret outranks the kit icon rule that loads after it', () => {
@@ -414,5 +432,83 @@ test('the heading caret outranks the kit icon rule that loads after it', () => {
   assert.ok(
     !all.some((rule) => rule.selectors.includes('.cockpit-heading-caret')),
     'no one-class caret rule',
+  );
+});
+
+test('forced colors keep native sliders, visible focus and persistent selection marks', () => {
+  const forced = all.filter((rule) => rule.media === '(forced-colors: active)');
+  for (const rule of all) {
+    if (
+      rule.selectors.some((s) =>
+        /^(?:\.gev-quantitative-slider|\.data-toggle-slider-input)::/.test(s),
+      )
+    ) {
+      assert.equal(
+        rule.media,
+        '(forced-colors: none)',
+        rule.selectors.join(', '),
+      );
+    }
+  }
+  const has = (selector, declaration) =>
+    assert.ok(
+      forced.some(
+        (rule) =>
+          rule.selectors.includes(selector) && declaration.test(rule.body),
+      ),
+      selector,
+    );
+  has('.gev-quantitative-slider', /\bappearance:\s*auto;/);
+  for (const selector of [
+    '.gev-quantitative-slider:focus-visible',
+    '.ui-search-field:focus-within',
+    '.omnibar-field:focus-within',
+    '#gev-chat-form:focus-within',
+  ])
+    has(selector, /outline:\s*2px solid Highlight/);
+  const marked = forced
+    .filter((rule) =>
+      /border-block-end:\s*3px double Highlight;/.test(rule.body),
+    )
+    .flatMap((rule) => rule.selectors)
+    .filter((s) => !s.includes(':focus'));
+  for (const state of [
+    '.visual-presets__style.active',
+    "[aria-checked='true']",
+    '.ui-chip--selected',
+    '.ui-button--pressed',
+    "[aria-pressed='true']",
+  ])
+    assert.ok(
+      marked.some((selector) => selector.includes(state)),
+      state,
+    );
+});
+
+test('reduced motion stops Keys and both rails without shifting the dialog', () => {
+  const reduced = all.filter(
+    (rule) => rule.media === '(prefers-reduced-motion: reduce)',
+  );
+  for (const selector of [
+    '#key-setup',
+    '#key-setup-chip',
+    '#left-panel-stack',
+    '#right-context-rail',
+  ]) {
+    assert.ok(
+      reduced.some(
+        (rule) =>
+          rule.selectors.includes(selector) &&
+          /transition:\s*none;/.test(rule.body),
+      ),
+      selector,
+    );
+  }
+  assert.ok(
+    reduced.some(
+      (rule) =>
+        rule.selectors.includes('#key-setup') &&
+        /transform:\s*translate\(-50%, -50%\);/.test(rule.body),
+    ),
   );
 });

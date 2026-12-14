@@ -8,7 +8,8 @@
 .gev-action-button,
 .scene-btn {
   background: rgb(var(--color-white-rgb) / 0.05);
-  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
+  border: 1px solid
+    var(--gev-action-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: 7px;
   color: var(--text-secondary);
   font-family: var(--font-mono);

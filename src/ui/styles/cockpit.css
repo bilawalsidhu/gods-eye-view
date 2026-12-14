@@ -1197,7 +1197,7 @@ body.cockpit-mode #view-switcher button {
     inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 8px/1.1 var(--font-mono);
   letter-spacing: 1.4px;
   text-align: left;
@@ -1652,7 +1652,7 @@ html:not([lang='en']) .cockpit-brief-actions > * {
   white-space: normal;
 }
 .cockpit-local-grid small {
-  color: rgb(var(--color-white-rgb) / 0.35);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 6px;
   letter-spacing: 0.07em;
 }
@@ -1672,7 +1672,7 @@ html:not([lang='en']) .cockpit-brief-actions > * {
   gap: 8px;
   padding: 5px 8px 0;
   border-top: 1px solid rgb(var(--color-text-tint-rgb) / 0.08);
-  color: rgb(var(--color-white-rgb) / 0.34);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 6px;
   letter-spacing: 0.1em;
 }
@@ -1702,7 +1702,7 @@ html:not([lang='en']) .cockpit-brief-tabs button {
   border: 0;
   border-bottom: 1px solid rgb(var(--color-text-tint-rgb) / 0.16);
   background: transparent;
-  color: rgb(var(--color-white-rgb) / 0.34);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: inherit;
   letter-spacing: 0.08em;
   cursor: pointer;

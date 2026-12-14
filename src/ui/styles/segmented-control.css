@@ -65,3 +65,15 @@
   opacity: 0.42;
   cursor: not-allowed;
 }
+
+/* The five Quality labels have very different lengths in translation. */
+#quality-group .ui-segmented__item {
+  flex: 1 1 auto;
+  padding-inline: 2px;
+}
+
+@media (forced-colors: active) {
+  :is(.ui-segmented__item, .gev-segment)[aria-checked='true'] {
+    border-block-end: 3px double Highlight;
+  }
+}

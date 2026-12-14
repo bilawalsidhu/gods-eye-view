@@ -55,7 +55,7 @@
   align-content: center;
   gap: 3px;
   padding-inline: 4px;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid var(--glass-border);
   cursor: pointer;
@@ -70,6 +70,13 @@
   color: var(--selected-text);
   background: var(--selected-fill);
   border-color: var(--selected-border);
+}
+
+/* Selection remains visible when keyboard focus moves to another tile. */
+@media (forced-colors: active) {
+  .visual-presets__style.active {
+    border-block-end: 3px double Highlight;
+  }
 }
 
 .visual-presets__icon {
@@ -87,7 +94,6 @@
   position: absolute;
   top: 3px;
   inset-inline-end: 3px;
-  opacity: 0.7;
 }
 
 @media (pointer: coarse) {
@@ -139,7 +145,7 @@
 :is(#pp-toggles, #cockpit-display-panel) .visual-presets__heading {
   margin: 0.7rem 2px 0.35rem;
   text-align: start;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;

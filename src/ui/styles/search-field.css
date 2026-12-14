@@ -23,7 +23,7 @@
     var(--gev-field-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: var(--button-radius);
   background: var(--gev-field-background, rgb(var(--color-white-rgb) / 0.06));
-  color: rgb(var(--color-text-cool-rgb) / 0.65);
+  color: rgb(var(--color-text-cool-rgb) / 0.82);
 }
 
 .ui-search-field--small {
@@ -87,7 +87,8 @@ body.mobile-shell .ui-search-field__input {
 }
 
 @media (forced-colors: active) {
-  .ui-search-field:focus-within {
+  .ui-search-field:focus-within,
+  .omnibar-field:focus-within {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
