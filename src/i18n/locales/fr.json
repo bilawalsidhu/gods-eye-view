@@ -5404,5 +5404,16 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · nouvel essai dans {seconds} s",
   "feed {name} updated {age}": "flux {name} mis à jour {age}",
-  "No report for {time}": "Aucun rapport depuis {time}"
+  "No report for {time}": "Aucun rapport depuis {time}",
+  "newest hour": "heure la plus récente",
+  "Newest hour with a picture for this box": "Heure la plus récente avec une image pour cette zone",
+  "No hours to show for this box": "Aucune heure à afficher pour cette zone",
+  "Searching the last {n} hours": "Recherche dans les {n} dernières heures",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "{n} dernières heures",
+  "Last {n} hours · today": "{n} dernières heures · aujourd’hui",
+  "Last {n} hours · {days}": "{n} dernières heures · {days}",
+  "Every {n} min · {from} → {to}": "Toutes les {n} min · {from} → {to}",
+  "Time of the picture": "Heure de l’image",
+  "{name} hour": "Heure {name}"
 }

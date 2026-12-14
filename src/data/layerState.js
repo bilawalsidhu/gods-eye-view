@@ -305,8 +305,9 @@ const IMAGERY_LETTERS = Object.freeze({
   VIIRS: 'V',
   S2: 'E',
 });
-const IMAGERY_KEY = /^([A-Z0-9]{2,6}):(\d{4})-(\d{2})-(\d{2})$/;
-const IMAGERY_PIN = /^([A-Z])(\d{4})(\d{2})(\d{2})$/;
+// A day, or an hour of frames (`T14`): `X1:2026-12-10T14` ↔ `X20261210T14`.
+const IMAGERY_KEY = /^([A-Z0-9]{2,6}):(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}))?$/;
+const IMAGERY_PIN = /^([A-Z])(\d{4})(\d{2})(\d{2})(?:T(\d{2}))?$/;
 
 function imageryLetter(product) {
   if (Object.hasOwn(IMAGERY_LETTERS, product)) return IMAGERY_LETTERS[product];
@@ -325,14 +326,14 @@ function imageryProduct(letter) {
   return pairs.find((pair) => pair[1] === letter)?.[0] ?? null;
 }
 
-function imageryKey(product, year, month, day) {
+function imageryKey(product, year, month, day, hour) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
   const iso = Number.isFinite(time)
     ? new Date(time).toISOString().slice(0, 10)
     : '';
-  return product && iso === `${year}-${month}-${day}`
-    ? `${product}:${iso}`
-    : null;
+  if (!product || iso !== `${year}-${month}-${day}`) return null;
+  if (hour === undefined) return `${product}:${iso}`;
+  return Number(hour) <= 23 ? `${product}:${iso}T${hour}` : null;
 }
 
 function imageryPinOption(key, token) {
@@ -345,17 +346,24 @@ function imageryPinOption(key, token) {
         typeof value === 'string' ? value.trim() : '',
       );
       return match && imageryLetter(match[1])
-        ? imageryKey(match[1], match[2], match[3], match[4])
+        ? imageryKey(match[1], match[2], match[3], match[4], match[5])
         : null;
     },
     encode: (value) => {
-      const [product, day] = value.split(':');
+      const [product, ...rest] = value.split(':');
+      const day = rest.join(':');
       return `${imageryLetter(product)}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
       const match = IMAGERY_PIN.exec(typeof value === 'string' ? value : '');
       return match
-        ? imageryKey(imageryProduct(match[1]), match[2], match[3], match[4])
+        ? imageryKey(
+            imageryProduct(match[1]),
+            match[2],
+            match[3],
+            match[4],
+            match[5],
+          )
         : null;
     },
   });

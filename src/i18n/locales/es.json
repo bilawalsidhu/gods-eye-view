@@ -5404,5 +5404,16 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · reintentando en {seconds}s",
   "feed {name} updated {age}": "fuente {name} actualizada {age}",
-  "No report for {time}": "Sin reportes desde hace {time}"
+  "No report for {time}": "Sin reportes desde hace {time}",
+  "newest hour": "hora más reciente",
+  "Newest hour with a picture for this box": "Hora más reciente con imagen para este recuadro",
+  "No hours to show for this box": "No hay horas que mostrar para este recuadro",
+  "Searching the last {n} hours": "Buscando en las últimas {n} horas",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Últimas {n} horas",
+  "Last {n} hours · today": "Últimas {n} horas · hoy",
+  "Last {n} hours · {days}": "Últimas {n} horas · {days}",
+  "Every {n} min · {from} → {to}": "Cada {n} min · {from} → {to}",
+  "Time of the picture": "Hora de la imagen",
+  "{name} hour": "Hora de {name}"
 }

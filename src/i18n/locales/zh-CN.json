@@ -5138,5 +5138,16 @@
   },
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · {seconds} 秒后重试",
   "feed {name} updated {age}": "数据源 {name} {age}更新",
-  "No report for {time}": "{time}无报告"
+  "No report for {time}": "{time}无报告",
+  "newest hour": "最新一小时",
+  "Newest hour with a picture for this box": "此范围内有图像的最新一小时",
+  "No hours to show for this box": "此范围内没有可显示的小时",
+  "Searching the last {n} hours": "正在搜索最近 {n} 小时",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "最近 {n} 小时",
+  "Last {n} hours · today": "最近 {n} 小时 · 今天",
+  "Last {n} hours · {days}": "最近 {n} 小时 · {days}",
+  "Every {n} min · {from} → {to}": "每 {n} 分钟 · {from} → {to}",
+  "Time of the picture": "图像时间",
+  "{name} hour": "{name} 小时"
 }
