@@ -136,6 +136,8 @@ const sensorLine = (candidate, { short = false } = {}) => {
   return `${names.length ? names.join(' + ') : product} · ${displayMetres(spec.resolutionM)}`;
 };
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
+/** Scenes starting closer together than this are one pass (see passTimes). */
+const PASS_GAP_MS = 5 * 60 * 1000;
 const longerSideKm = (size) =>
   Math.max(Number(size?.width) || 0, Number(size?.height) || 0);
 const kmText = (km) => {
@@ -226,18 +228,26 @@ export function cloudFigure(candidate) {
 
 /**
  * The times a day's passes began, `HH:MMZ` in order, for a product with no
- * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". Scenes of one
- * pass share its minute. Exported for tests.
+ * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". The scenes of
+ * one pass start seconds apart and may cross a minute: a scene starting less
+ * than PASS_GAP_MS after the one before is the same pass, which shows its
+ * first time. Exported for tests.
  * @param {{ granules?: Array<{ timeStart?: string }> }} candidate
  * @returns {string}
  */
 export function passTimes(candidate) {
-  const times = new Set(
-    (candidate?.granules ?? [])
-      .map((granule) => utcTime(granule?.timeStart))
-      .filter(Boolean),
-  );
-  return [...times].sort().join(' · ');
+  const starts = (candidate?.granules ?? [])
+    .map((granule) => Date.parse(granule?.timeStart))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const times = new Set();
+  let last = -Infinity;
+  for (const start of starts) {
+    if (start - last >= PASS_GAP_MS)
+      times.add(utcTime(new Date(start).toISOString()));
+    last = start;
+  }
+  return [...times].join(' · ');
 }
 
 /** The tab's count: the days found in the box, none before a search ends. */
