@@ -264,6 +264,8 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     due: (t) => book.dueIterable(t, thinned),
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
+    /** `position` at a kept clock's time (`iconBook.positionAt`). */
+    positionAt: (id, clock, result) => book.positionAt(id, clock, result),
     course: (id, t) => book.course(id, t),
     shown: (id) =>
       book.item(id)?.show !== false &&

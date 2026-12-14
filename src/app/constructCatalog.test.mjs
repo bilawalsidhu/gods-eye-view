@@ -2,6 +2,12 @@ import { createSurfaceServices } from './surfaceServices.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApplicationCatalog } from './constructCatalog.js';
+import { createApplicationFlights } from './layers/flights.js';
+import { createApplicationVessels } from './layers/aisLiveVessels.js';
+import { createApplicationTransit } from './layers/transit.js';
+import { createApplicationRail } from './layers/rail.js';
+import { createApplicationSatellites } from './layers/satellites.js';
+import { createApplicationMilitary } from './layers/militaryFlights.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -351,4 +357,112 @@ test('perimeterOptions reach Fire Perimeters: inciweb false never asks InciWeb',
     requested.filter((url) => url.includes('inciweb')),
     [],
   );
+});
+
+test('a host builds the Flights and Vessels layers itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  const seen = {};
+  const own = (id, build) => (args) => {
+    seen[id] = args;
+    return build(args);
+  };
+  const sources = fixtureSources([], []);
+  const placement = {
+    layer: (kind) => (kind === 'aircraft' ? { place: () => null } : null),
+  };
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    placement,
+    layerFactories: {
+      flights: own('flights', createApplicationFlights),
+      vessels: own('vessels', createApplicationVessels),
+    },
+  });
+  assert.equal(seen.flights.source, sources.flights);
+  assert.equal(seen.vessels.source, sources.vessels);
+  assert.ok(seen.flights.surface && seen.flights.militaryRegistry);
+  assert.equal(typeof seen.vessels.displayParams, 'function');
+  assert.equal(catalog.get('flights')?.id, 'flights');
+  // The provider each guarded placement was made from, for a host that guards it itself.
+  assert.equal(seen.flights.placementProvider, placement);
+  assert.equal(seen.vessels.placementProvider, placement);
+  assert.equal(typeof seen.flights.placement.place, 'function');
+});
+
+test('a host builds the Transit and Rail layers itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  const seen = {};
+  const own = (id, build) => (args) => {
+    seen[id] = args;
+    return build(args);
+  };
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      transit: own('transit', createApplicationTransit),
+      rail: own('rail', createApplicationRail),
+    },
+  });
+  assert.equal(seen.transit.source, sources.transit);
+  assert.equal(seen.rail.source, sources.rail);
+  assert.ok(seen.transit.surface && seen.rail.surface);
+  assert.equal(typeof seen.transit.displayParams, 'function');
+  assert.ok(Object.hasOwn(seen.rail, 'placementProvider'));
+  assert.equal(catalog.get('transit')?.id, 'transit');
+  assert.equal(catalog.get('rail')?.id, 'rail');
+});
+
+test('a host builds the Satellites layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      satellites: (args) => {
+        seen = args;
+        return createApplicationSatellites(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.satellites);
+  assert.ok(Object.hasOwn(seen, 'placementProvider'));
+  assert.equal(catalog.get('satellites')?.id, 'satellites');
+});
+
+test('a host builds the Military layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const placement = {
+    layer: (kind) => (kind === 'military' ? { place: () => null } : null),
+  };
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    placement,
+    layerFactories: {
+      military: (args) => {
+        seen = args;
+        return createApplicationMilitary(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.military);
+  assert.ok(seen.surface && seen.militaryRegistry);
+  assert.equal(seen.placementProvider, placement);
+  assert.equal(typeof seen.placement.place, 'function');
+  assert.equal(catalog.get('military')?.id, 'military');
 });

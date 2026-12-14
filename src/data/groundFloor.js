@@ -23,6 +23,8 @@ export const {
   cachedMeshFloor,
   _clearMeshFloorCellsForTest,
   cachedGroundFloor,
+  takeFloorChanges,
+  importFloorChanges,
   floorReader,
   FLOOR_RESOLVE_DEADLINE_MS,
   resolveGroundFloorCellsBounded,

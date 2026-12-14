@@ -87,7 +87,11 @@ const beforeLastDigitRows = reservationRows.filter(
 function writeCodecFixture(cwd, rows, entries) {
   mkdirSync(path.join(cwd, 'src/data'), { recursive: true });
   // The codec's own imports, beside it.
-  for (const name of ['idSwitches.js', 'satelliteClassMask.js'])
+  for (const name of [
+    'idSwitches.js',
+    'satelliteClassMask.js',
+    'imageryExtensions.js',
+  ])
     writeFileSync(
       path.join(cwd, 'src/data', name),
       readFileSync(new URL(`./${name}`, import.meta.url)),

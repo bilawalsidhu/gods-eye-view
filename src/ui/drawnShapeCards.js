@@ -4,10 +4,9 @@ import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 
 /**
  * Drawn shapes in Context. A click on a shape (Draw's details event), and a
- * shape just finished, open the shape's page in Context ▸ Areas. The shape's
- * card on Inspect (its size, points, centre and box, Nearby) opens from that
- * page (`openDrawnShapeCard`); a shape renamed or reshaped while its card
- * shows is read again, and a removed one closes it. Call from a component's
+ * shape just finished, open the shape's page in Context ▸ Areas. A shape
+ * renamed or reshaped while its card on Inspect shows is read again, and a
+ * removed one closes it. Call from a component's
  * setup; returns the stop.
  * @param {{display: object, cards: object, pinned: object, areas: object,
  *   doc?: Document}} deps The display, entity card, pinned and areas stores.
@@ -59,17 +58,4 @@ export function useDrawnShapeCards({
     stopFinished();
     stopSync();
   };
-}
-
-/**
- * A drawn shape's card on Inspect, as a pick opens an item's: what is inside
- * it now, its size, points, centre and box (Areas ▸ the shape's page).
- * @returns {boolean} Whether it opened.
- */
-export function openDrawnShapeCard(row, { cards, pinned }) {
-  const identity = drawnPlaceIdentity(row);
-  if (!identity || cards.select(identity, { explicit: true }) === false)
-    return false;
-  pinned.show('inspect');
-  return true;
 }

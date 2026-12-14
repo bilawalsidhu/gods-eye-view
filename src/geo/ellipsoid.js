@@ -263,13 +263,41 @@ const BOWRING_EP2 = (BOWRING_A * BOWRING_A) / (BOWRING_B * BOWRING_B) - 1;
 const RAD_TO_DEG = 180 / Math.PI;
 
 /**
+ * Geodetic degrees, as `toLonLatInto` writes them: the one shape it writes
+ * into. A property store into objects of more than four shapes boxes every
+ * number it writes into a new heap number, so a caller keeps one of these
+ * and copies the two numbers to where it needs them.
+ */
+export class LonLat {
+  constructor() {
+    this.lon = Number.NaN;
+    this.lat = Number.NaN;
+  }
+}
+
+/**
  * Zero-allocation ECEF to WGS84 geodetic degrees written into `out.lon` and
  * `out.lat` (Bowring closed-form; sub-millimetre accuracy from sea level to GEO).
  * @param {{x: number, y: number, z: number}} p
- * @param {{lon?: number, lat?: number}} out
+ * @param {LonLat} out A kept `LonLat` (see there).
  */
 export function toLonLatInto(p, out) {
-  const r = Math.hypot(p.x, p.y);
+  // hypot2(p.x, p.y), worked out here: a number a call returns is boxed
+  // when the call is not inlined, as this is read for every mark a pass.
+  const ax = Math.abs(p.x);
+  const ay = Math.abs(p.y);
+  let r;
+  if (ax === Infinity || ay === Infinity) r = Infinity;
+  else if (ax !== ax || ay !== ay) r = ax + ay;
+  else {
+    const max = ax > ay ? ax : ay;
+    if (max === 0) r = max;
+    else {
+      const a = ax / max;
+      const b = ay / max;
+      r = Math.sqrt(a * a + b * b) * max;
+    }
+  }
   if (r === 0 && p.z === 0) {
     out.lon = Number.NaN;
     out.lat = Number.NaN;

@@ -200,16 +200,20 @@ test('a Sentinel-2 day over a box past 200 km comes from HLS; nothing else is as
     assert.equal(await showPassImagery(wide, pick, f.dataManager), false);
 });
 
-test('with the workflow installed, Recent imagery here starts a run on the site', async (t) => {
+test('with the workflow installed, Recent imagery here opens Setup on the site and runs nothing until Run', async (t) => {
   const { createPinia } = await import('pinia');
   const { composeCatalog } = await import('../tools/catalog.js');
   const { createWorkflowRegistry } = await import('../workflows/registry.js');
   const { createRuns } = await import('../workflows/runs.js');
   const { useRunsStore } = await import('./stores/runs.js');
-  const { startImageryRun, IMAGERY_WORKFLOW } =
+  const { openImagerySetup, IMAGERY_WORKFLOW } =
     await import('./imageryHere.js');
   const store = useRunsStore(createPinia());
-  assert.equal(startImageryRun(store, 'selected'), null, 'no workflow: no run');
+  assert.equal(
+    openImagerySetup(store, 'selected'),
+    null,
+    'no workflow: no Setup',
+  );
   const registry = createWorkflowRegistry();
   const places = [];
   registry.register({
@@ -238,10 +242,14 @@ test('with the workflow installed, Recent imagery here starts a run on the site'
     scopes: () => [{ key: 'selected', label: 'Selected: Fire 1', scope: site }],
   });
   t.after(() => store.connect(null));
-  assert.equal(startImageryRun(store, 'selected'), true);
-  const [record] = runs.list();
-  await runs.done(record.runId);
-  assert.deepEqual(record.resolvedInput.scope, site);
-  assert.equal(places[0].kind, 'item');
-  assert.deepEqual(places[0].bbox, site.bounds);
+  assert.equal(
+    openImagerySetup(store, 'nowhere'),
+    null,
+    'no such place: no Setup',
+  );
+  assert.equal(openImagerySetup(store, 'selected'), true);
+  assert.equal(store.setupWorkflowId, IMAGERY_WORKFLOW);
+  assert.equal(store.setupScopeKey, 'selected');
+  assert.equal(runs.list().length, 0, 'nothing runs before Run');
+  assert.equal(places.length, 0);
 });
