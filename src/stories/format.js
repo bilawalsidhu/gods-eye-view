@@ -71,3 +71,24 @@ export function entryPlacement(corner, width, column = null) {
     };
   return { top: 14, right: 14 };
 }
+
+/**
+ * Where the first-visit card sits on a desktop page: beside the Stories
+ * button, to its left and top-aligned with it, and left of the HUD's
+ * top-right readout (the clock) too, which sits just under the corner. So
+ * the card covers neither the clock nor the panels below the button. (A
+ * phone docks the card above its search bar instead: stories-entry.css.)
+ * @param {{top: number, right: number}} entry The button's placement.
+ * @param {number} buttonWidth The button's width.
+ * @param {DOMRect|null|undefined} readout The HUD readout's box, if it shows.
+ * @param {number} width The window's width.
+ * @returns {{top: number, right: number}} Pixels from the top and right.
+ */
+export function popPlacement(entry, buttonWidth, readout, width) {
+  const button = width - entry.right - buttonWidth;
+  const left =
+    readout && readout.width > 0 && readout.height > 0
+      ? Math.min(button, readout.left)
+      : button;
+  return { top: entry.top, right: Math.round(width - left + 12) };
+}

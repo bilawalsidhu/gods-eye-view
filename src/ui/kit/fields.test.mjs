@@ -24,6 +24,9 @@ const KIT_COMPONENTS = [
 const KIT_CSS = [
   'src/ui/styles/search-field.css',
   'src/ui/styles/kbd.css',
+  // For a coarse pointer a dropdown and a search box are the tap area's
+  // height (taps.test.mjs).
+  'src/ui/styles/tap-area.css',
   'src/ui/styles/form-field.css',
   'src/ui/styles/checkbox.css',
 ];

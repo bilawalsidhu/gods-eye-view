@@ -102,6 +102,14 @@
   gap: 5px;
 }
 
+/* Touch: the rows of chips sit far enough apart for each chip's tap area
+   (tap-area.css). */
+@media (pointer: coarse) {
+  .visual-presets__chips {
+    row-gap: 8px;
+  }
+}
+
 /* The map sources are pressable chips (chip.css); a source's requirement
    follows its name, quieter. */
 .visual-presets__chip small {

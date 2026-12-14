@@ -1,0 +1,144 @@
+/* Tap areas. On a touch screen (`pointer: coarse`) every control answers a
+   finger over at least 32px each way, and a panel header's glyph buttons
+   over 44px, where the bar has the room. The drawn control keeps its size
+   (a 20px toggle, a 24px chip, a 24px glyph button): what grows is an
+   invisible area around it. With a mouse nothing changes.
+
+   - A button (UiButton and every control built on it: a toggle, a chip that
+     presses, the close and collapse buttons; a rail item; the panel edge
+     switch; a chip that is a link) gets the area as its `::after`, centred on it and
+     never smaller than the button. A button's `::after` is therefore the
+     kit's: a feature that draws with it is left out here by name, and the
+     guard keeps that list (src/ui/kit/taps.test.mjs).
+   - A segment (its frame clips), a dropdown, a search box and a slider
+     cannot take the area that way, so on a touch screen they are that tall
+     themselves, and the slider's handle is one a finger can find.
+   - No other stylesheet sizes a control below the area for a coarse pointer
+     (taps.test.mjs). */
+:root {
+  --tap-area: 32px;
+  --tap-area-roomy: 44px;
+}
+
+@media (pointer: coarse) {
+  /* :where leaves a feature's own position alone. The buttons left out draw
+     with their own `::after` (the logo's radio waves, the attribution
+     trigger's own area) or keep a static position in the dock (the voice
+     and chat buttons, 44px already). */
+  :where(
+    .ui-button,
+    .ui-panel-edge,
+    .ui-rail__item,
+    a.ui-chip,
+    a.data-toggle-chip
+  ):where(
+    :not(.title-logo, .gev-credits-expand, #gev-voice-button, #gev-chat-button)
+  ) {
+    position: relative;
+  }
+
+  :where(
+      .ui-button,
+      .ui-panel-edge,
+      .ui-rail__item,
+      a.ui-chip,
+      a.data-toggle-chip
+    ):where(
+      :not(
+        .title-logo,
+        .gev-credits-expand,
+        #gev-voice-button,
+        #gev-chat-button
+      )
+    )::after {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, var(--tap-area));
+    height: max(100%, var(--tap-area-tall, var(--tap-area)));
+    transform: translate(-50%, -50%);
+    content: '';
+  }
+
+  /* A panel header's glyph buttons sit 8px apart in a 32px bar: taller,
+     where the bar has the room, and no wider, so no button takes its
+     neighbour's taps. */
+  :where(.ui-close-button, .ui-collapse-button, .ui-panel-edge) {
+    --tap-area-tall: var(--tap-area-roomy);
+  }
+
+  /* A segment sits in a frame that clips, a dropdown and a slider take no
+     pseudo-element: these are the area's height themselves. */
+  .ui-segmented .ui-segmented__item,
+  .ui-select,
+  .run-setup .data-toggle-controls .data-toggle-segment,
+  .run-setup__field,
+  .run-setup__picks-list .run-setup__pick,
+  .run-setup__new-area-shapes .ui-button,
+  .areas-group__name,
+  .area-page__rename,
+  .area-page .area-page__menu-item,
+  .run-detail__rename input,
+  .drawn-shape-controls .draw-mark-name,
+  .context-pin-tabs button,
+  .view-context__imagery #ri-controls :is(.ri-exports, .ri-clouds),
+  .directions-card__step:not(.is-note),
+  .filtered-out__row,
+  .run-passes .run-passes__group-option,
+  .run-passes .run-passes__group,
+  .run-passes
+    .run-passes__days
+    .nearby-lists__layer
+    li
+    > button.run-passes__row,
+  .run-detail__steps-row > summary,
+  .gev-chat-result-notes > summary,
+  .street-card-controls__fold {
+    min-height: var(--tap-area);
+  }
+
+  /* Joined controls clip pseudo-elements. Make each cell a full target. */
+  .ui-segmented .ui-segmented__item,
+  .context-pin-tabs button,
+  #draw-mode-row .draw-shape-seg .gev-segment,
+  .run-passes .run-passes__group-pill,
+  .recent-imagery-readout .ri-days-pager .context-list-card__page-button,
+  .recent-imagery-readout .ri-day-view .gev-segment {
+    min-width: var(--tap-area);
+    min-height: var(--tap-area);
+  }
+
+  .recent-imagery-readout .ri-days-head {
+    flex-wrap: wrap;
+  }
+
+  /* Source links can wrap onto separate lines, each with its own area. */
+  #entity-card a:not(.ui-chip),
+  .view-context__weather-layer-credit,
+  .spot-conditions__field-detail a,
+  .quake-summary__ago a,
+  .quake-summary__rows a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-area);
+  }
+
+  /* The input fills its frame inside a hairline border. */
+  .ui-search-field {
+    min-height: calc(var(--tap-area) + 2px);
+  }
+
+  .gev-quantitative-slider {
+    height: var(--tap-area);
+  }
+
+  .gev-quantitative-slider::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+    margin-top: -7.5px;
+  }
+
+  .gev-quantitative-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+}

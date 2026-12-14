@@ -14,16 +14,5 @@
   background: rgba(5, 8, 11, 0.72);
 }
 
-/* On a touch screen the kit's glyph buttons keep their size and take a
-   larger target around it. :where leaves a feature's own position alone. */
-@media (pointer: coarse) {
-  :where(.ui-close-button, .ui-collapse-button, .ui-panel-edge) {
-    position: relative;
-  }
-
-  :is(.ui-close-button, .ui-collapse-button, .ui-panel-edge)::after {
-    position: absolute;
-    inset: -10px;
-    content: '';
-  }
-}
+/* On a touch screen it keeps its size and answers a larger area around it
+   (tap-area.css). */

@@ -3,9 +3,18 @@
 // default ghost button carries none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readStylesheet } from '../../testSupport/readStylesheet.mjs';
 
-const css = readStylesheet(new URL('../../../style.css', import.meta.url));
+// The touch tap areas (tap-area.css; taps.test.mjs) are no look: for a
+// coarse pointer they give a control an area to answer over, and draw
+// nothing.
+const tapAreas = readFileSync(
+  new URL('../styles/tap-area.css', import.meta.url),
+  'utf8',
+);
+const bundled = readStylesheet(new URL('../../../style.css', import.meta.url));
+const css = bundled.replace(tapAreas, '');
 
 /** Each rule's selectors, outside @media and other at-rule preludes. */
 function rules(source) {

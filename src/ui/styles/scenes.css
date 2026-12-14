@@ -384,6 +384,23 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
   gap: 6px;
 }
 
+/* Touch: a shot's name answers over the row's height, and its buttons sit
+   far enough apart for each one's tap area (tap-area.css). */
+@media (pointer: coarse) {
+  .scene-shot-label {
+    margin-block: -9px;
+    padding-block: 9px;
+  }
+
+  .scene-shot-actions {
+    gap: 10px;
+  }
+
+  #scene-panel .scene-tag-chips {
+    row-gap: 8px;
+  }
+}
+
 /* Up and down: the glyph as tall as DEL's word. */
 .scene-shot-move {
   padding-inline: 4px;
