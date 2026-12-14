@@ -239,7 +239,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
           .map((control) => [control.param, params[control.param]]),
       );
       settings[workflowId] = { ...defaultParams(def), ...shown };
-    } else settingsOf(def);
+    } else {
+      const kept = settingsOf(def);
+      // A workflow placed by its fields (Directions) opens with its places
+      // empty, waiting for the first pick: the last run's places would make
+      // one new pick run at once with the other old one. Its other settings
+      // stay; opened again while it shows, it keeps what is typed.
+      if (def.placedByFields && workflowId !== setupWorkflowId.value)
+        for (const control of def.controls ?? [])
+          if (control.kind === 'place') kept[control.param] = null;
+    }
     const given =
       place?.scope && typeof place.label === 'string' && place.label
         ? {
