@@ -295,6 +295,47 @@ test('fire perimeters are placed by their outline and sorted by size', async () 
   });
 });
 
+test('mixed fire perimeter results distinguish incident perimeters and estimates', async () => {
+  const polygons = [
+    [
+      [
+        [-57.5, -25],
+        [-57.4, -25],
+        [-57.4, -24.9],
+        [-57.5, -25],
+      ],
+    ],
+  ];
+  const perimeters = {
+    getSnapshot: async () =>
+      firePerimeterSnapshot([
+        {
+          stableId: 'wfigs',
+          name: 'Incident',
+          acres: 120,
+          polygons,
+        },
+        {
+          stableId: 'infona',
+          name: 'Estimate',
+          source: 'INFONA',
+          geometryKind: 'estimated-active-fire-area',
+          acres: 10,
+          polygons,
+        },
+      ]),
+  };
+  const result = await catalogWith({ perimeters }).call('get_fire_perimeters', {
+    area: { bbox: [-58, -26, -57, -24] },
+    limit: 1,
+  });
+  assert.equal(
+    result.summary,
+    '1 mapped wildfire perimeter and 1 estimated fire area in the requested box.',
+  );
+  assert.equal(result.data.rows.length, 1);
+});
+
 test('INFONA analyst results preserve estimate provenance and incomplete coverage', async () => {
   const rows = normalizeInfonaPerimeterSnapshot({
     features: [

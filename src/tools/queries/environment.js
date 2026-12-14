@@ -311,9 +311,20 @@ export const getFirePerimeters = defineTool({
         lon: round(fire.anchor.lon, 5),
       }))
       .sort((a, b) => (b.acres ?? 0) - (a.acres ?? 0));
+    const estimates = rows.filter(
+      (row) => row.geometry_kind === 'estimated-active-fire-area',
+    ).length;
+    const perimeters = rows.length - estimates;
+    const description =
+      estimates && perimeters
+        ? `${countNoun(perimeters, 'mapped wildfire perimeter')} and ${countNoun(estimates, 'estimated fire area')}`
+        : countNoun(
+            rows.length,
+            estimates ? 'mapped fire area' : 'mapped wildfire perimeter',
+          );
     return {
       summary:
-        `${countNoun(rows.length, rows.some((row) => row.geometry_kind === 'estimated-active-fire-area') ? 'mapped fire area' : 'mapped wildfire perimeter')} in ${area.label}` +
+        `${description} in ${area.label}` +
         (at ? ` as of ${at}` : '') +
         (stale ? ' (data may be stale).' : '.'),
       data: {
