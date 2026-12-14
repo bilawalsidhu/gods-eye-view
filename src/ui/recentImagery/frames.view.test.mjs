@@ -192,8 +192,8 @@ test('the strip has a step every 10 minutes, a short tick each hour and none for
   assert.equal(all.length, 34);
   assert.equal(all.filter((s) => s.dataset.tick === 'hour').length, 6);
   assert.equal(all.filter((s) => s.dataset.tick === 'day').length, 0);
-  assert.equal(all[0].getAttribute('aria-label'), '09:00 UTC');
-  assert.equal(all.at(-1).getAttribute('aria-label'), '14:30 UTC');
+  assert.equal(all[0].getAttribute('title'), '09:00 UTC');
+  assert.equal(all.at(-1).getAttribute('title'), '14:30 UTC');
   assert.match($('.ri-time-head').textContent, /Every 10 min · 09:00 → 14:30/);
 });
 
@@ -204,7 +204,7 @@ test('across midnight the strip marks the day with a long tick', async (t) => {
   await answer(frameCandidates('GX', '2026-09-22T02:00:00Z'));
   const days = steps($).filter((s) => s.dataset.tick === 'day');
   assert.equal(days.length, 1);
-  assert.equal(days[0].getAttribute('aria-label'), '00:00 UTC');
+  assert.equal(days[0].getAttribute('title'), '00:00 UTC');
   assert.equal(steps($).filter((s) => s.dataset.tick === 'hour').length, 5);
 });
 
@@ -215,9 +215,7 @@ test('a step opens its hour and draws its minute', async (t) => {
   await answer(hours());
   for (const hour of hours()) thumbnails.probe(hour.key, 'present');
   await settle();
-  const target = steps($).find(
-    (s) => s.getAttribute('aria-label') === '12:20 UTC',
-  );
+  const target = steps($).find((s) => s.getAttribute('title') === '12:20 UTC');
   target.click();
   await settle();
   assert.equal(layer.getSnapshot().shown.a, 'GX:2026-09-21T12');
@@ -241,12 +239,15 @@ test('play steps once a second past the hour and stops when the kind changes', a
   for (const hour of hours()) thumbnails.probe(hour.key, 'present');
   await settle();
   steps($)
-    .find((s) => s.getAttribute('aria-label') === '12:50 UTC')
+    .find((s) => s.getAttribute('title') === '12:50 UTC')
     .click();
   await settle();
   $('.ri-time-play').click();
   await settle();
   assert.equal(layer.getSnapshot().playing, true);
+  // The label says Pause; no aria-pressed, so it is not read as "Pause, pressed".
+  assert.match($('.ri-time-play').textContent, /Pause/);
+  assert.equal($('.ri-time-play').hasAttribute('aria-pressed'), false);
   fire(timers, 1000);
   await settle();
   assert.equal(renderer.drawn.a.key, 'GX:2026-09-21T13');

@@ -829,9 +829,6 @@ body.gev-imagery-box .cesium-widget canvas {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
   cursor: pointer;
 }
 .recent-imagery-readout .ri-time-step:hover {

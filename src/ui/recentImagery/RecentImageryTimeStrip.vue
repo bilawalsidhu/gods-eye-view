@@ -5,6 +5,7 @@
 // minute; PLAY walks the steps once a second.
 import { computed, ref } from 'vue';
 import { t } from '../../i18n/index.js';
+import UiButton from '../kit/UiButton.vue';
 
 const props = defineProps({
   // { label, playing, steps: [{ key, minute, label, tick, current }] }
@@ -22,8 +23,8 @@ function open(index) {
   const step = props.time.steps[index];
   if (step) props.onSetFrame(step.key, step.minute);
 }
-// A click focuses the step's button; the slider keeps focus, so the keys go
-// on from the step clicked.
+// The steps are the slider's marks, not buttons: a click opens one and puts
+// focus on the slider, so the keys go on from the step clicked.
 function pick(index) {
   open(index);
   strip.value?.focus();
@@ -46,12 +47,10 @@ function onKey(event) {
   <section class="ri-block ri-time" :aria-label="t('Time of the picture')"
     ><div class="ri-time-head"
       ><p class="ri-label">{{ time.label }}</p
-      ><button
-        type="button"
+      ><UiButton
         class="ri-label ri-time-play"
-        :aria-pressed="time.playing ? 'true' : 'false'"
         @click="onSetPlaying(!time.playing)"
-        >{{ time.playing ? `❚❚ ${t('Pause')}` : `▶ ${t('Play')}` }}</button
+        >{{ time.playing ? `❚❚ ${t('Pause')}` : `▶ ${t('Play')}` }}</UiButton
       ></div
     ><div
       ref="strip"
@@ -64,17 +63,14 @@ function onKey(event) {
       :aria-valuenow="current"
       :aria-valuetext="time.steps[current].label"
       @keydown="onKey"
-      ><button
+      ><span
         v-for="(step, index) in time.steps"
         :key="`${step.key}:${step.minute}`"
-        type="button"
-        tabindex="-1"
         class="ri-time-step"
         :class="{ 'is-current': step.current }"
         :data-tick="step.tick || undefined"
-        :aria-label="step.label"
         :title="step.label"
         @click="pick(index)"
-      ></button></div
+      ></span></div
   ></section>
 </template>
