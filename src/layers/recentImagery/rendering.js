@@ -27,7 +27,7 @@ import {
   timeOf,
 } from './model.js';
 import { channelTransform } from './channels.js';
-import { displayForDay, layerFor } from './displays.js';
+import { displayForDay, layerFor, levelFor } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -179,7 +179,7 @@ function bandsRequest(recipe) {
  * viewer's globe port.
  * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
  * client of the COG worker, and `creditFor` names each day's credit.
- * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
+ * @param {{ tileTemplate: (product: string, day: string, layer?: string, level?: number) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
   tileTemplate,
@@ -240,6 +240,8 @@ export function createRecentImageryRenderer({
   function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
     const recipe = displayForDay(display, candidate.product)?.recipe ?? null;
+    // A layer published to a coarser grid than the product's stops there.
+    const level = levelFor(recipe, candidate.product);
     const rectangle = {
       west: part.west,
       south: part.south,
@@ -250,7 +252,7 @@ export function createRecentImageryRenderer({
       kind: 'xyz',
       tiling: 'webMercator',
       minLevel: 0,
-      maxLevel: product.maxLevel,
+      maxLevel: level ?? product.maxLevel,
       rectangle,
       credit: { text: creditFor(candidate) },
       admit,
@@ -269,6 +271,7 @@ export function createRecentImageryRenderer({
             candidate.product,
             timeOf(candidate, candidate.minute),
             layerFor(recipe, candidate.product),
+            level,
           ),
           subdomains: ['a', 'b', 'c'],
           ...(recipe?.type === 'channels' && {

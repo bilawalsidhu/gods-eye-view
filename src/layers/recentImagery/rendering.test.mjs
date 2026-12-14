@@ -1089,3 +1089,22 @@ test('an hour of frames draws its open step and redraws when the step moves', ()
     resetRecentImageryExtensionsForTests();
   }
 });
+
+test('a layer recipe with its own level draws that grid and stops there', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({
+    type: 'layer',
+    gibsLayer: { S30: 'S30_COARSE', L30: 'L30_OTHER' },
+    maxLevel: { S30: 6 },
+  });
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(
+    a.spec.url,
+    /\/S30_COARSE\/default\/2026-09-18\/GoogleMapsCompatible_Level6\//,
+  );
+  assert.equal(a.spec.maxLevel, 6);
+  // The product without a level of its own keeps the product's grid.
+  assert.match(b.spec.url, /GoogleMapsCompatible_Level12\//);
+});

@@ -273,3 +273,30 @@ test('a layer display may name a layer per product, and must name one for each',
       /gibsLayer/,
     );
 });
+
+test('a layer display may name its own tile grid level, one or one per product', () => {
+  const layerDisplay = (maxLevel) =>
+    testDisplay({
+      recipe: { type: 'layer', gibsLayer: { X1: 'X1_OTHER' }, maxLevel },
+    });
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay({ X1: 6 })],
+  });
+  assert.deepEqual(imageryExtensions().displays[0].recipe.maxLevel, { X1: 6 });
+  resetRecentImageryExtensionsForTests();
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay(6)],
+  });
+  resetRecentImageryExtensionsForTests();
+  for (const maxLevel of [-1, 23, 6.5, '6', { X2: 6 }, { X1: 30 }])
+    assert.throws(
+      () =>
+        registerRecentImageryExtensions({
+          products: { X1: testProduct() },
+          displays: [layerDisplay(maxLevel)],
+        }),
+      /maxLevel/,
+    );
+});

@@ -443,6 +443,7 @@ export function createRecentImagerySource({
         }),
       );
     },
-    getTileTemplate: (product, day, layer) => gibsTemplate(product, day, layer),
+    getTileTemplate: (product, day, layer, level) =>
+      gibsTemplate(product, day, layer, level),
   };
 }

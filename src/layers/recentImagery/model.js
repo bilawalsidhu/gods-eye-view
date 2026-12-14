@@ -1493,9 +1493,11 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
  * precedes x in the GIBS path).
  * @param {string} product
  * @param {string} day `YYYY-MM-DD`
+ * @param {string} [layer] another GIBS layer of the day
+ * @param {number} [level] that layer's grid level, when not the product's
  * @returns {string}
  */
-export function gibsTemplate(product, day, layer) {
+export function gibsTemplate(product, day, layer, level) {
   const spec = PRODUCTS[product];
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
   if (spec.wms)
@@ -1508,7 +1510,7 @@ export function gibsTemplate(product, day, layer) {
       day,
     });
   // A `layer` display recipe draws another GIBS layer at the product's grid.
-  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${level ?? spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
 }
 
 /** A WMS 1.3.0 GetMap address for a day of a WMS product. */
