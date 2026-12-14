@@ -99,3 +99,59 @@ test("a cable's reference is halfway along its longest part, bit for bit as each
   };
   assert.deepEqual(featureReference(still), { lon: 10, lat: 20 });
 });
+
+test("a cable's reference in the edge cases: one point, nothing valid, equal parts, a zero leg, due east", () => {
+  const ref = (type, coordinates) =>
+    featureReference({ geometry: { type, coordinates } });
+  const same = (got, want, what) =>
+    assert.ok(
+      Object.is(got.lon, want.lon) && Object.is(got.lat, want.lat),
+      what,
+    );
+  // One point: no length, so the mean of its coordinates.
+  assert.deepEqual(ref('LineString', [[3, 4]]), { lon: 3, lat: 4 });
+  // Nothing valid to walk or average: none.
+  assert.equal(
+    ref('LineString', [
+      ['a', 'b'],
+      [Number.NaN, 1],
+    ]),
+    null,
+  );
+  // Two parts of equal length: the first is used.
+  const a = [
+    [0, 0],
+    [1, 0],
+  ];
+  const b = [
+    [10, 0],
+    [11, 0],
+  ];
+  same(ref('MultiLineString', [a, b]), referenceMiddle([a, b]), 'tie');
+  assert.ok(Math.abs(ref('MultiLineString', [a, b]).lon - 0.5) < 1e-9);
+  // A zero-length leg in the middle of a line.
+  const z = [
+    [0, 0],
+    [2, 1],
+    [2, 1],
+    [4, 1],
+  ];
+  same(ref('LineString', z), referenceMiddle([z]), 'zero leg');
+  // Due east, along a parallel, and a hair off it.
+  for (const lat of [0, 30, 60.5, -45]) {
+    const east = [
+      [-20, lat],
+      [20, lat],
+    ];
+    same(ref('LineString', east), referenceMiddle([east]), `east at ${lat}`);
+    const nearly = [
+      [-20, lat],
+      [20, lat + 1e-9],
+    ];
+    same(
+      ref('LineString', nearly),
+      referenceMiddle([nearly]),
+      `nearly east at ${lat}`,
+    );
+  }
+});
