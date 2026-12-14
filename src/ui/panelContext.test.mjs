@@ -2413,6 +2413,34 @@ test('field and overlay layers on the globe export their state and age', async (
   }
 });
 
+test('an overlay at a past time exports the age its frame had then', async () => {
+  const at = Date.now() - 365 * 86_400_000;
+  const rows = [
+    {
+      id: 'weather-radar',
+      name: 'Weather Radar',
+      enabled: true,
+      stats: { lastUpdate: at - 300_000, atMs: at },
+    },
+  ];
+  const c = viewCards({
+    scopeTier: { globe: true, band: 0 },
+    liveLayers: () => rows,
+    inspectorRows: rows,
+    layerModule: () => ({}),
+    valueAt: () => null,
+  });
+  const panel = await readPanelContext(c, opts({ query: '' }));
+  const state = panel.view.layerStates.find(
+    (s) => s.layerId === 'weather-radar',
+  );
+  assert.equal(
+    state?.updatedAgeMs,
+    300_000,
+    JSON.stringify(panel.view.layerStates),
+  );
+});
+
 test('a sky-only search names an unavailable layer', async () => {
   const row = {
     id: 'flights',

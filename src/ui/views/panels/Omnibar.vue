@@ -535,7 +535,7 @@ const strip = computed(() => {
       chips: [
         { key: 'draw:area', kind: 'draw', shape: 'area', icon: 'pentagon', name: t('Area'), pressed: on && shape === 'area' },
         { key: 'draw:line', kind: 'draw', shape: 'line', icon: 'timeline', name: t('Line'), pressed: on && shape === 'line' },
-        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Pin'), pressed: on && shape === 'pin' },
+        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Point'), pressed: on && shape === 'pin' },
         ...(on ? [{ key: 'draw:stop', kind: 'draw-stop', icon: 'close', name: t('Stop drawing') }] : []),
       ],
     };
@@ -1082,7 +1082,7 @@ async function runWorkflowRow(item, signal, current) {
     scope = chosen?.scope ?? null;
   }
   if (!scope) throw refuse(workflowRefusal('nowhere'));
-  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def), scope, origin: 'omnibar' });
+  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
 }

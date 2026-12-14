@@ -35,7 +35,7 @@ import {
   overheadRangeKm,
 } from '../contextRadius.js';
 import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
-import { showImageryHere, startImageryRun } from '../imageryHere.js';
+import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -45,6 +45,7 @@ import {
   formatFact,
   inViewTest,
   layerBreakdown,
+  layerCountsInside,
   nearbyForLayer,
   layerRecordsNear,
   nearestRecordPoint,
@@ -815,13 +816,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * A Recent Imagery run on This view (Context ▸ Runs shows it). Without the
+   * Recent Imagery's Setup on This view (Context ▸ Runs shows it). Without the
    * workflow, the view becomes the box from the manager's viewer, which works
    * before the layer's first init, and the layer turns on as its switch does.
    */
   async function openViewImagery() {
     if (!viewImagery.value) return;
-    if (startImageryRun(useRunsStore(), 'view') !== null) return;
+    if (openImagerySetup(useRunsStore(), 'view') !== null) return 'setup';
     const dm = dataManager();
     const layer = dm?.layers?.get('recent-imagery')?.module;
     if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
@@ -1963,6 +1964,62 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
+   * Whether a layer's feed has a count to give, from its stats: `state` is
+   * 'unavailable', 'loading', or null when it counts; `tone` its feed state.
+   */
+  function feedCountState(stats) {
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return { tone, state: 'unavailable' };
+    if (tone === 'loading' || !loaded) return { tone, state: 'loading' };
+    return { tone, state: null };
+  }
+
+  /**
+   * What each layer that is on has inside an outline now (layerCountsInside),
+   * read again as the layers change. For an area's page in Areas. `waiting`
+   * lists the layers with items that have no count yet, as countNear reads
+   * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
+   */
+  function countInside(geometry) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const dm = dataManager();
+    const counted = layerCountsInside(dm, geometry, { shownLayerName });
+    const listed = new Set(counted.rows.map((row) => row.layerId));
+    const waiting = [];
+    for (const row of liveLayers(dm)) {
+      const module = layerModule(row.id);
+      if (
+        listed.has(row.id) ||
+        typeof module?.getAnalystRecords !== 'function' ||
+        module.supportsAnalystRecords === false
+      )
+        continue;
+      const { state } = feedCountState(row.stats);
+      if (!state) continue;
+      const name = row.name || module.name || row.id;
+      waiting.push({
+        layerId: row.id,
+        name: shownLayerName ? shownLayerName(name, row.id) : name,
+        state,
+      });
+    }
+    return { ...counted, waiting };
+  }
+
+  /**
    * Count a layer's loaded items within Context's Nearby radius of the
    * selected card, as Context's Nearby reads them. Returns {state:
    * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
@@ -1984,20 +2041,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     )
       return unavailable;
     const stats = row.stats;
-    // A feed refreshing over loaded data still counts what it has.
-    const loaded =
-      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
-    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
-    if (
-      ['unavailable', 'degraded', 'stale'].includes(tone) ||
-      stats?.keyRequired ||
-      stats?.sourceUnavailable ||
-      (tone === 'fallback' &&
-        (stats?.stale || stats?.degraded || stats?.error)) ||
-      Number(stats?.status) >= 400
-    )
-      return unavailable;
-    if (tone === 'loading' || !loaded) return loading;
+    const { tone, state: feed } = feedCountState(stats);
+    if (feed === 'unavailable') return unavailable;
+    if (feed === 'loading') return loading;
     // A partial feed's count is no count of the radius.
     if (stats?.partial === true) return unavailable;
 
@@ -2968,10 +3014,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
   /**
    * Recent Imagery over the card's site (src/ui/imageryHere.js): a run on
-   * the selected site where the workflow is installed.
+   * the selected site's Setup where the workflow is installed.
    */
   const imageryHere = async () =>
-    startImageryRun(useRunsStore(), 'selected') ??
+    openImagerySetup(useRunsStore(), 'selected') ??
     showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
@@ -3080,6 +3126,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     setLayerParams,
     nearbySelected,
     countNear,
+    countInside,
     alertsAt,
     liveLayers,
     allLayers,

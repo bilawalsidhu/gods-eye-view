@@ -259,7 +259,7 @@ test('a drawn area’s card leads with its own figures: no weather or daylight s
   assert.deepEqual(tiles, ['Area', 'Perimeter', 'Points']);
 });
 
-test('a drawn shape’s card holds its own controls, and its Fly to frames the whole shape', async (t) => {
+test('a drawn shape’s card leaves its controls to its Areas page, and its Fly to frames the whole shape', async (t) => {
   useAirports(t, []);
   const { $, cards, pinia, flown } = fixture(t);
   const display = useDisplayStore(pinia);
@@ -300,7 +300,17 @@ test('a drawn shape’s card holds its own controls, and its Fly to frames the w
   display.publishDraw({ active: false, marks });
   cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
   await settle();
-  assert.equal($('.drawn-shape-controls [data-control="name"]').value, 'Yard');
+  assert.equal($('.entity-card__title').textContent, 'Yard');
+  assert.equal(
+    Boolean($('.drawn-shape-controls')),
+    false,
+    'name, colour, Hide and Remove live on its Areas page',
+  );
+  assert.equal(
+    Boolean($('.drawn-shape-workflows')),
+    false,
+    'so do its workflows',
+  );
   const fly = [
     ...document.querySelectorAll('#entity-card .entity-card__action'),
   ].find((button) => button.textContent.includes('Fly to'));
@@ -314,10 +324,7 @@ test('a drawn shape’s card holds its own controls, and its Fly to frames the w
     /Drawn point$/,
     'a pin is a drawn point',
   );
-  assert.equal(
-    $('.drawn-shape-controls [data-control="name"]').placeholder,
-    'Pin',
-  );
+  assert.equal(Boolean($('.drawn-shape-controls')), false);
 });
 
 test('a drawn shape is not pinned: it lives in Areas, and its card opens it there', async (t) => {
@@ -348,7 +355,12 @@ test('a drawn shape is not pinned: it lives in Areas, and its card opens it ther
     'no Pin',
   );
   const open = $('#entity-card [data-entity-action="areas"]');
-  assert.equal(Boolean(open), true, 'Areas instead');
+  assert.equal(Boolean(open), true, 'Edit instead');
+  assert.equal(
+    open.textContent.replace('pentagon', '').trim(),
+    'Edit',
+    'not a second “Areas” beside the tab',
+  );
   assert.equal(open.getAttribute('title'), 'Open Yard');
   open.click();
   await settle();

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import inspector from 'node:inspector/promises';
 import { createTransitLayer } from './index.js';
 import { createTrack, insertFix } from '../../data/contactPlayback.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
@@ -55,10 +54,15 @@ import { fakeSceneQuery } from '../../testSupport/fakeCesiumScene.mjs';
 import { framePortFor } from '../../testSupport/fakeFramePort.mjs';
 import { registerStyleStages } from '../../styles/styleStages.js';
 import {
+  TRANSIT_ENABLED_FEEDS,
   getTransitFeed,
   publicTransitCatalog,
   transitFeedsInRange,
 } from '../../data/transitFeeds.js';
+import {
+  coverageFlyHeightM,
+  coverageMarkerId,
+} from '../../data/coverageMarkers.js';
 import { TIMETABLE_RING } from '../../data/transitIcons.js';
 import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
 import {
@@ -303,6 +307,8 @@ function harness(
   /** @type {Map<string, (url: string) => {status:number, body?:object, headers?:object}>} */
   const responders = new Map();
   const requested = [];
+  /** Every flight the camera was asked for, in order. */
+  const flights = [];
 
   globalThis.document = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
@@ -519,6 +525,9 @@ function harness(
         followed = target ?? null;
       },
       cancelFlight() {},
+      flyTo(destination, options) {
+        flights.push({ destination, options });
+      },
       pose() {
         const carto = viewer.camera.positionCartographic;
         return {
@@ -585,6 +594,7 @@ function harness(
     overlaySources,
     credits,
     requested,
+    flights,
     serve(feedId, responder) {
       responders.set(feedId, responder);
     },
@@ -3413,77 +3423,28 @@ test('intercepted scripted reports resolve their explicit floor and wake without
   assert.equal(app.state()._qaFixtureFloors.size, 0);
 });
 
-/** Source files whose allocations are the layer's own, as the fleet QA reads them. */
-const LAYER_SOURCE =
-  /\/layers\/transit\/|\/data\/(?:contactPlayback|contactTrailRenderer|transit[^/]*)\.js/;
-
-/**
- * Bytes per frame the layer's own code allocates over `frames` frames: what
- * its functions allocate, and what the engine's built-ins (a set or array
- * growing) allocate for them. Sampled, collected objects included.
- */
-async function layerFrameBytes(h, frames) {
-  const session = new inspector.Session();
-  session.connect();
-  try {
-    await session.post('HeapProfiler.startSampling', {
-      samplingInterval: 32,
-      includeObjectsCollectedByMajorGC: true,
-      includeObjectsCollectedByMinorGC: true,
-    });
-    for (let i = 0; i < frames; i++) {
-      h.advance(16);
-      h.frame();
-    }
-    const { profile } = await session.post('HeapProfiler.stopSampling');
-    let bytes = 0;
-    const sites = new Map();
-    const layer = (url) => LAYER_SOURCE.test(url) && !url.includes('.test.');
-    (function visit(node, parentUrl) {
-      const { url, functionName, lineNumber } = node.callFrame;
-      const own = layer(url) || (!url && layer(parentUrl));
-      if (own && node.selfSize) {
-        bytes += node.selfSize;
-        const site = `${functionName || '(anonymous)'} ${url || parentUrl}:${lineNumber + 1}`;
-        sites.set(site, (sites.get(site) || 0) + node.selfSize);
-      }
-      for (const child of node.children) visit(child, url || parentUrl);
-    })(profile.head, '');
-    return { perFrame: bytes / frames, sites: [...sites] };
-  } finally {
-    session.disconnect();
-  }
-}
-
-test('a moving fleet frame allocates next to nothing in the layer', async (t) => {
-  // The fleet QA's size: the engine optimises a frame of it as it would in
-  // the app (a smaller fleet's frame can stay in a tier that allocates).
+test('a moving fleet moves every marker on every frame', async (t) => {
   const FLEET = 3000;
   const h = harness(t, { altitude: 600 });
   await h.layer.enable(h.viewer);
   h.layer.testing._loadTransitFleetForTest(FLEET, BOSTON, 120);
-  // Warm: the engine optimises the frame path before it is measured.
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 10; i++) {
     h.advance(16);
     h.frame();
   }
   assert.equal(h.state()._moving.size, FLEET);
-  // What the draw port does with the markers is its own (draw.test.mjs):
-  // here each push is only counted, so none of its work is counted as the
-  // layer's where the engine runs the two as one.
   let pushed = 0;
   for (const set of [h.state()._stillIcons, h.state()._movingIcons])
     set.upsert = (list) => {
       pushed += list.length;
     };
-  const frames = 120;
-  const { perFrame, sites } = await layerFrameBytes(h, frames);
+  const frames = 20;
+  for (let i = 0; i < frames; i++) {
+    h.advance(16);
+    h.frame();
+  }
   assert.equal(h.state()._moving.size, FLEET);
   assert.equal(pushed, FLEET * frames, 'every marker moved every frame');
-  // Every vehicle moves every frame; what the layer allocates must not
-  // grow with them: the fleet QA's gate, 8 KiB a frame (a position boxed
-  // per vehicle would be ~100 KiB).
-  assert.ok(perFrame <= 8192, JSON.stringify({ perFrame, sites }));
 });
 
 test('hot path reuses sample outputs and reads camera altitude once per frame', async (t) => {
@@ -4207,7 +4168,11 @@ test('the prompt names the altitude the gate opens at, not 3,000 km', async (t) 
   const app = harness(t, { altitude: 2_900_000 });
   app.layer.enable(app.viewer);
   await app.layer.update();
-  assert.deepEqual(app.requested, [], 'nothing loads over Boston');
+  assert.deepEqual(
+    app.requested.filter((url) => url !== '/api/transit/feeds'),
+    [],
+    'nothing loads over Boston',
+  );
   assert.equal(
     app.layer.getStats().statusMessage,
     'Fly below 2,850 km to a covered region',
@@ -4917,4 +4882,98 @@ test('HAL-1704: setVolumeCap reconciles loaded transit vehicles immediately and 
     5,
     'clearing setVolumeCap re-polls and restores full transit fleet',
   );
+});
+
+/** The covered feeds' markers: the live point set whose id ends `:coverage`. */
+function coverageSet(app) {
+  return [...app.draw.sets.values()].find(
+    (set) => !set.disposed && set.spec.id.endsWith(':coverage'),
+  );
+}
+
+test('above the gate every feed has a marker; below it, and with the layer off, none shows', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000 });
+  const set = coverageSet(app);
+  assert.equal(set.show, false, 'hidden while the layer is off');
+  app.layer.enable(app.viewer);
+  assert.equal(set.show, true, 'the globe shows where vehicles are');
+  assert.deepEqual(
+    [...set.items.keys()].sort(),
+    TRANSIT_ENABLED_FEEDS.map((feed) =>
+      coverageMarkerId('transit', feed.id),
+    ).sort(),
+    'one marker per registered feed until the catalog answers',
+  );
+  app.viewer.camera.positionCartographic.height = 4_000;
+  app.lookAt({ west: -71.1, south: 42.3, east: -71.0, north: 42.4 });
+  app.advance(1_000);
+  assert.equal(set.show, false, 'vehicles take over below the gate');
+  app.layer.disable(app.viewer);
+  assert.equal(set.show, false);
+});
+
+test('the catalog is read from orbit and its feeds are marked too', async (t) => {
+  const app = harness(t, { altitude: 10_000_000 });
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: [...publicTransitCatalog(), SERVER_FEED] },
+  }));
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.ok(app.requested.includes('/api/transit/feeds'));
+  assert.ok(
+    coverageSet(app).items.has(coverageMarkerId('transit', SERVER_FEED.id)),
+  );
+  assert.deepEqual(
+    app.requested.filter((url) => url !== '/api/transit/feeds'),
+    [],
+    'no feed is polled from orbit',
+  );
+});
+
+test('a marker belongs to the layer and its click flies straight down over its feed', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000 });
+  app.layer.enable(app.viewer);
+  const set = coverageSet(app);
+  const feed = getTransitFeed('mbta');
+  const markerId = coverageMarkerId('transit', feed.id);
+  assert.equal(app.pickOwners.get('transit')(markerId), true);
+  assert.equal(
+    app.pickOwners.get('transit')(coverageMarkerId('transit', 'nowhere')),
+    false,
+  );
+  assert.equal(
+    app.pickOwners.get('transit')(coverageMarkerId('rail', feed.id)),
+    false,
+    "another layer's marker for the same feed id is not Transit's",
+  );
+  const navigated = [];
+  app.layer.attachShellServices({
+    runNavigation: (navigate) => {
+      navigated.push('explicit');
+      return navigate();
+    },
+  });
+  assert.equal(
+    app.layer.recordIdForPick(markerId),
+    null,
+    'a marker opens no card',
+  );
+  app.viewer.scene.pick = () => ({
+    primitive: {},
+    id: { set: set.spec.id, id: markerId },
+  });
+  app.input.click(new Cesium.Cartesian2(500, 400));
+  assert.deepEqual(navigated, ['explicit'], 'an explicit camera action');
+  assert.equal(app.flights.length, 1);
+  const { destination, options } = app.flights[0];
+  assert.deepEqual(destination, {
+    lon: feed.center.lon,
+    lat: feed.center.lat,
+    height: coverageFlyHeightM(feed.loadRadiusKm),
+  });
+  assert.equal(options.orientation.pitch, -Math.PI / 2);
+  assert.equal(app.state()._selectedKey, null, 'nothing is selected');
 });

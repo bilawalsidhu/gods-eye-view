@@ -21,6 +21,7 @@ import {
 } from '../ui/contextLists.js';
 import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
 import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { installDirectionsWorkflow } from './directionsWorkflow.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
@@ -33,11 +34,14 @@ import {
 } from '../data/inputOwnership.js';
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
+import { useAreasStore } from '../ui/stores/areas.js';
+import { installAreaHost } from './areaHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
+import { initGroundPickTool } from '../ui/groundPickTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
@@ -78,6 +82,9 @@ import { overlayHost } from './layers/overlayHost.js';
  * `library.requireCatalog` offers only what the server's library catalog
  * names, and nothing while it does not answer. `library: false` leaves the
  * Data Library out: no catalog is asked, and no Browse button is drawn.
+ * `areaPageSection({ element, area, signal })` draws an application's own
+ * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
  */
 export function createApplicationTools({
   scene,
@@ -90,6 +97,7 @@ export function createApplicationTools({
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  areaPageSection = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -262,12 +270,13 @@ export function createApplicationTools({
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
         currentView: () => viewOf(viewBoundsOf(viewer)),
-        showImagery: async (place, pick, scope) => {
-          // A run on the pass's own place where Recent Imagery is a workflow.
+        showImagery: async (place, pick, scope, params = {}) => {
+          // A run on the pass's own place, with its buffer, where Recent
+          // Imagery is a workflow.
           const started = useRunsStore(applicationPinia()).startWith(
             IMAGERY_WORKFLOW,
             scope,
-            { pick },
+            { ...params, pick },
           );
           if (started?.run) return { run: started.run };
           const shown = await showPassImagery(place, pick, dataManager);
@@ -299,6 +308,36 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
+  // A Setup field's point picked on the globe (Directions' From and To).
+  const groundPick = initGroundPickTool({ viewer });
+  const disconnectGroundPick = connectDisplay({
+    pickGroundPoint: () => groundPick.pick(),
+    cancelGroundPick: () => groundPick.cancel(),
+  });
+  defer(() => {
+    disconnectGroundPick();
+    groundPick.destroy();
+  });
+  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
+  const directionsWorkflow = installDirectionsWorkflow({
+    workflows,
+    dataManager,
+    presentation: data.presentation,
+    publish: (view) => displayStore.publishDirections(view),
+    connect: connectDisplay,
+    flyTo: ({ lat, lon, rangeM }) =>
+      void voiceCommands.runner(
+        'fly_to_location',
+        { latitude: lat, longitude: lon, viewMode: 'overview', rangeM },
+        { signal },
+      ),
+  });
+  defer(() => directionsWorkflow?.destroy());
+  const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
+    pageSection: areaPageSection,
+  });
+  defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
@@ -562,6 +601,7 @@ export function createApplicationTools({
     voiceCommands,
     workflows,
     smartLayers: smartLayersController,
+    areas: areaHost.api,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

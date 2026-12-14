@@ -195,7 +195,7 @@ export async function checkPackageBoundaries(root, { local = false } = {}) {
       // As the app build: the COG worker cannot split code in the iife format.
       worker: {
         plugins: () => [ownership(true)],
-        rollupOptions: { output: { inlineDynamicImports: true } },
+        rolldownOptions: { output: { codeSplitting: false } },
       },
       build: {
         ssr: node,
@@ -203,7 +203,7 @@ export async function checkPackageBoundaries(root, { local = false } = {}) {
         write: false,
         minify: false,
         assetsInlineLimit: 0,
-        rollupOptions: {
+        rolldownOptions: {
           input,
           // A declared dependency also owns its package subpath exports
           // (for example `@jtarrio/webrtlsdr/rtlsdr.js`).

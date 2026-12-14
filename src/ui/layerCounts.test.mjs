@@ -11,6 +11,7 @@ import {
   LAYER_COUNTS_REFETCH_MS,
   LAYER_COUNTS_WARM_RETRY_MS,
   selectCountTiles,
+  worldwideCountOf,
 } from './layerCounts.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 
@@ -688,4 +689,84 @@ test('a layer the server answered with zero keeps its placeholder without pendin
     cctv: false,
     'ais-live-vessels': false,
   });
+});
+
+test('a layer on whose snapshot covers the world counts with each poll, not the half-hourly summary', () => {
+  const summary = { flights: { count: 10_813, at: 1000 } };
+  const tile = (row, tone) =>
+    selectCountTiles([row], {
+      worldwide: summary,
+      recent: () => null,
+      now: 600_000,
+      toneOf: () => tone,
+      kindOf: () => 'items',
+    }).find(({ id }) => id === 'flights');
+  // A poll whose snapshot covers the world (loadedCountArea null).
+  // Drawn: 10,950 (a category hidden); in the snapshot: 11,227.
+  const polled = {
+    count: 10_950,
+    worldwideCount: 11_227,
+    lastUpdate: 590_000,
+    loadedCountArea: null,
+  };
+  // On, from a worldwide feed: the poll's count and time, still worldwide.
+  const on = tile({ id: 'flights', enabled: true, stats: polled }, 'nominal');
+  assert.equal(on.count, 11_227);
+  assert.equal(on.at, 590_000);
+  assert.equal(on.worldwide, true);
+  // Off: the summary.
+  const off = tile({ id: 'flights', enabled: false, stats: polled }, 'nominal');
+  assert.equal(off.count, 10_813);
+  // On, before its first poll: the summary.
+  const first = tile(
+    { id: 'flights', enabled: true, stats: { count: 0, lastUpdate: null } },
+    'loading',
+  );
+  assert.equal(first.count, 10_813);
+
+  // The globe view's layer list reads the same count.
+  const counts = { state: { counts: summary } };
+  assert.deepEqual(worldwideCountOf(counts, 'flights', 'nominal', polled), {
+    count: 11_227,
+    at: 590_000,
+  });
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal'),
+    summary.flights,
+  );
+  // A regional fallback counts what it loaded, never as the world's.
+  assert.equal(worldwideCountOf(counts, 'flights', 'fallback', polled), null);
+  // A summary newer than the layer's last poll (its feed failing since).
+  assert.deepEqual(
+    worldwideCountOf(
+      { state: { counts: { flights: { count: 10_900, at: 595_000 } } } },
+      'flights',
+      'stale',
+      polled,
+    ),
+    { count: 10_900, at: 595_000 },
+  );
+  // Following the world clock to another time: the summary.
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal', { ...polled, atMs: 5 }),
+    summary.flights,
+  );
+  // A snapshot that does not say it covers the world: the summary.
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal', {
+      count: 11_227,
+      lastUpdate: 590_000,
+    }),
+    summary.flights,
+  );
+  // A layer that reports no world count (only what it draws) keeps its summary.
+  assert.equal(
+    worldwideCountOf(
+      { state: { counts: { 'ais-live-vessels': { count: 5, at: 1 } } } },
+      'ais-live-vessels',
+      'nominal',
+      { count: 9, lastUpdate: 2, loadedCountArea: null },
+    ).count,
+    5,
+  );
 });

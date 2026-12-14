@@ -8,7 +8,7 @@
  */
 import { WGS84 } from '../geo/ellipsoid.js';
 import { eastNorthUp, frameVector } from '../geo/frames.js';
-import { dot, toRadians, vec } from '../geo/vector.js';
+import { dot, hypot2, toRadians, vec } from '../geo/vector.js';
 
 /** Meters used to give the course vector a stable projection magnitude. */
 const FORWARD_PROBE_M = 2000;
@@ -144,7 +144,7 @@ export function perspectiveCourseRotation(
     return courseScreenRotation(basis, position, courseDeg, previous);
   const dx = ahead.x - atX;
   const dy = ahead.y - atY;
-  const separation = Math.hypot(dx, dy);
+  const separation = hypot2(dx, dy);
   // Window y grows downward; rotation 0 points the icon screen-up.
   const exact = Math.atan2(-dx, -dy);
   if (separation >= PERSPECTIVE_BLEND_MAX_PX) return exact;
@@ -171,7 +171,7 @@ function courseProbeInto(position, courseDeg, out) {
   const { x, y, z } = position;
   // `eastNorthUp`'s own test for a pole.
   if (Math.abs(x) <= 1e-14 && Math.abs(y) <= 1e-14) return false;
-  const eastLength = Math.hypot(x, y);
+  const eastLength = hypot2(x, y);
   const o = WGS84.oneOverRadiiSquared;
   let ux = x * o.x,
     uy = y * o.y,

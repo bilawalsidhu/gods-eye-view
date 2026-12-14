@@ -22,6 +22,7 @@ import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './google3d.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -36,6 +37,18 @@ import {
 
 export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
+
+/**
+ * The scale view sheets are decoded at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. A halved sheet keeps no mip levels,
+ * so its texture is about a fifth of the whole one (aircraft: about 8 MiB,
+ * not 39).
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {number}
+ */
+export function viewSheetScale(device) {
+  return isConstrainedMemoryClass(device) ? 0.5 : 1;
+}
 
 /**
  * What every Cesium globe does: photoreal tiles, terrain, imagery draped on
@@ -108,6 +121,8 @@ export function cesiumCapabilities(scene, only) {
     scene?.postUpdate
       ? ['northLock']
       : []),
+    // The anchored wheel zoom reads the scene's own controller.
+    ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
     'cluster',
@@ -459,6 +474,7 @@ export function createCesiumPorts(
     requestRender: (reason) => frame.requestRender(reason),
     date,
     now: clockNow,
+    viewSheetScale: viewSheetScale(browserMemoryClass()),
   });
   const { port: draw, sets, tilesets } = drawPart;
 

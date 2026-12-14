@@ -82,6 +82,7 @@ export function createLifecycle({
         flightState.feed._source.label || 'Aircraft';
       flightState.feed._lastCoverage = 'worldwide upstream snapshot';
       flightState.feed._loadedCountArea = undefined;
+      flightState.feed._worldwideCount = null;
       flightState._trackedIcao = null;
       parts.tracking._resetTrackedSelectionState();
       flightState._trackedEntity = null;

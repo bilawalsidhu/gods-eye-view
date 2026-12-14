@@ -189,6 +189,8 @@ export type Capability =
   | 'keepEarthFramed'
   /** Explore-mode north-up heading lock on user gestures (`controls.northLocked`). */
   | 'northLock'
+  /** Wheel zooms anchored on the selected subject (`controls.zoomAnchor`). */
+  | 'zoomAnchor'
   /** Height sampling against tiles and terrain. */
   | 'sampleHeight'
   /** Ray casts against tiles and terrain. */
@@ -209,6 +211,8 @@ export type Capability =
   | 'fields'
   /** Rate-limited course easing (`IconItem.courseGlide`). */
   | 'courseGlide'
+  /** Icons already drawn moved by their motion fields alone (`DrawSet.moveIcons`). */
+  | 'iconMoves'
   /** Icons drawn from a sheet of views, by where the eye is (`ViewSheet`). */
   | 'viewSheets'
   /** Smooth true-size scaling, wall-clock dissolve, tint match and plane alignment on icons. */

@@ -113,6 +113,18 @@ test('the reflectance bands are kept when their offset is already removed', () =
   assert.ok(assets.blue.endsWith('/B02.tif'));
 });
 
+test('an extra band a preset reads is kept on its own, with the offset removed', () => {
+  const raw = withBands();
+  raw.assets.swir16 = { href: `${COG}/${raw.id}/B11.tif` };
+  raw.assets.nir08 = { href: 'https://elsewhere.example/B8A.tif' };
+  const { assets } = parseStacItem(raw, 'S2');
+  assert.ok(assets.swir16.endsWith('/B11.tif'));
+  assert.equal(assets.nir08, undefined, 'another origin is dropped');
+  assert.ok(assets.red, 'true colour bands stay');
+  raw.properties['earthsearch:boa_offset_applied'] = false;
+  assert.equal(parseStacItem(raw, 'S2').assets.swir16, undefined);
+});
+
 test('the bands are dropped when the offset flag is not true', () => {
   for (const flag of [false, undefined, 'true']) {
     const raw = withBands();
