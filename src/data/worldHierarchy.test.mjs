@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ecefToCubeFaceUV,
   worldCellKey,
+  worldCellKeyAt,
+  worldCellKeyOf,
   worldParentCellKey,
   worldLevelForResolution,
   WorldCellTable,
@@ -88,4 +90,32 @@ test('WorldCellTable retains primary winner and runner-up across growth and rese
   assert.equal(table.usedCount, 1);
   assert.equal(table.bestAt(table.usedSlots[0]), 0);
   assert.equal(table.secondAt(table.usedSlots[0]), -1);
+});
+
+test('worldCellKeyAt of a point in numbers is worldCellKeyOf of the point, every level and face', () => {
+  let seed = 5;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const xyz = new Float64Array(3);
+  const points = [
+    { x: 6378137, y: 0, z: 0 },
+    { x: -6378137, y: 0, z: 0 },
+    { x: 0, y: 0, z: 6356752 },
+    { x: 0, y: 0, z: -6356752 },
+    { x: 0, y: -6378137, z: 0 },
+    { x: 1, y: 1, z: 1 },
+  ];
+  for (let i = 0; i < 300; i++)
+    points.push({
+      x: (random() - 0.5) * 2e7,
+      y: (random() - 0.5) * 2e7,
+      z: (random() - 0.5) * 2e7,
+    });
+  for (const p of points) {
+    xyz[0] = p.x;
+    xyz[1] = p.y;
+    xyz[2] = p.z;
+    for (const level of [-1, 0, 3, 9, 14, 20, 7.5])
+      assert.equal(worldCellKeyAt(xyz, level), worldCellKeyOf(p, level));
+  }
 });

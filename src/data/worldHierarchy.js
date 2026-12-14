@@ -136,6 +136,24 @@ export function worldCellKeyOf(pos, level) {
   return _uvScratch.face * FACE_STRIDE + iy * COORD_SHIFT + ix;
 }
 
+/**
+ * `worldCellKeyOf` of the point held in `xyz[0..2]`: for a per-contact
+ * caller that has read the point into numbers once.
+ * @param {Float64Array} xyz
+ * @param {number} level
+ * @returns {number}
+ */
+export function worldCellKeyAt(xyz, level) {
+  const lvl = level < 0 ? 0 : level > MAX_LEVEL ? MAX_LEVEL : level | 0;
+  ecefToCubeFaceUV(xyz[0], xyz[1], xyz[2], _uvScratch);
+  const dim = 1 << lvl;
+  let ix = Math.floor(_uvScratch.u * dim);
+  let iy = Math.floor(_uvScratch.v * dim);
+  if (ix >= dim) ix = dim - 1;
+  if (iy >= dim) iy = dim - 1;
+  return _uvScratch.face * FACE_STRIDE + iy * COORD_SHIFT + ix;
+}
+
 /** Approximate width of a cube-sphere cell at this level, in metres. */
 export function worldCellWidthMeters(level) {
   return EARTH_QUADRANT_ARC_M / (1 << level);
