@@ -45,7 +45,7 @@ test('the dock disclosure class the dock hides is not borrowed here', () => {
   assert.doesNotMatch(template, /panel-collapse-btn/);
   assert.match(
     template,
-    /id="agent-console-close"[^>]*aria-label="Close GEV Command"/,
+    /<button(?=[^>]*id="agent-console-close")(?=[^>]*aria-label="Close GEV Command")/,
   );
 });
 

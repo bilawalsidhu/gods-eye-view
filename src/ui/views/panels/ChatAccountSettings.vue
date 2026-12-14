@@ -1,6 +1,7 @@
 <script setup>
 import { t } from '../../../i18n/index.js';
 import UiSelect from '../../kit/UiSelect.js';
+import UiButton from '../../kit/UiButton.vue';
 defineProps({ settings: { type: Object, required: true } });
 const emit = defineEmits(['action']);
 </script>
@@ -20,8 +21,8 @@ const emit = defineEmits(['action']);
         <option v-for="account in settings.accounts" :key="account.id" :value="account.id" :disabled="!account.signedIn">{{ account.label }}</option>
       </UiSelect>
       <p role="status" aria-live="polite">{{ settings.pending ? t('Complete sign-in in your browser.') : settings.connected ? t('ChatGPT account connected') : t('Sign in to use your ChatGPT plan.') }}</p>
-      <button id="gev-chat-login" type="button" :disabled="settings.updating || settings.pending" @click="emit('action', 'chat-login')">{{ t('Add a ChatGPT account') }}</button>
-      <button id="gev-chat-logout" type="button" :disabled="settings.updating" @click="emit('action', 'chat-logout')">{{ t('Sign out / cancel sign-in') }}</button>
+      <UiButton id="gev-chat-login" type="button" :disabled="settings.updating || settings.pending" @click="emit('action', 'chat-login')">{{ t('Add a ChatGPT account') }}</UiButton>
+      <UiButton id="gev-chat-logout" type="button" :disabled="settings.updating" @click="emit('action', 'chat-logout')">{{ t('Sign out / cancel sign-in') }}</UiButton>
       <a v-if="settings.signInPath" :href="settings.signInPath" target="_blank" rel="noopener noreferrer">{{ t('Continue with ChatGPT') }}</a>
       <label for="gev-chat-model">{{ t('Choose an authorized model') }}</label>
       <UiSelect id="gev-chat-model" class="gev-field" :model-value="settings.model" :disabled="settings.updating || settings.loading || !settings.connected || settings.pending" @update:model-value="emit('action', 'chat-model', $event)">

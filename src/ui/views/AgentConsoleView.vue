@@ -4,6 +4,9 @@ import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import { useAgentConsoleStore } from '../stores/agentConsole.js';
 import UiSelect from '../kit/UiSelect.js';
+import UiButton from '../kit/UiButton.vue';
+import UiCloseButton from '../kit/UiCloseButton.vue';
+import UiDialog from '../kit/UiDialog.vue';
 import { consoleTextParts, modelOptionLabel, providerOptionLabel, providerPrivacyText } from '../../agent/consolePresentation.js';
 import { formatCommandCostUsd } from '../../agent/cost.js';
 
@@ -16,8 +19,8 @@ const accounts = computed(() => [
 ]);
 const status = computed(() => {
   const detail = view.value?.detail;
-  const text = typeof detail === 'object' ? t(detail.key, detail.args) : t(detail || '');
-  return t(view.value?.status || 'READY') + (text ? ` · ${text}` : '');
+  const text = !detail ? '' : typeof detail === 'object' ? t(detail.key, detail.args) : detail;
+  return t(view.value?.status || 'Ready') + (text ? ` · ${text}` : '');
 });
 const statusCode = computed(() => (view.value?.status || 'READY').toLowerCase());
 const privacy = computed(() => providerPrivacyText(view.value?.provider));
@@ -34,12 +37,12 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
 </script>
 
 <template>
-  <button id="agent-console-chip" type="button" :hidden="!view?.available" aria-haspopup="dialog" aria-controls="agent-console" :aria-expanded="String(view?.expanded ?? false)" :title="t('Type commands to the GEV agent')">
+  <UiButton id="agent-console-chip" type="button" :hidden="!view?.available" aria-haspopup="dialog" aria-controls="agent-console" :aria-expanded="String(view?.expanded ?? false)" :title="t('Type commands to the GEV agent')">
     <span class="agent-console-chip-caret" aria-hidden="true">&gt;_</span>
     <span translate="no">GEV COMMAND</span>
-  </button>
+  </UiButton>
   <!-- i18n-ignore: data-agent-status is an untranslated CSS machine code. -->
-  <dialog id="agent-console" data-panel-surface aria-labelledby="agent-console-title" :data-agent-status="statusCode">
+  <UiDialog id="agent-console" data-panel-surface :managed="false" aria-labelledby="agent-console-title" :data-agent-status="statusCode">
     <header data-panel-header>
       <h2 id="agent-console-title" class="panel-title panel-surface-title" translate="no">GEV COMMAND</h2>
       <div class="agent-console-selects">
@@ -53,13 +56,13 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
         </label>
         <span id="agent-cost" class="agent-console-cost" :title="plan ? t('ChatGPT plan limits') : t('Estimated cost per command')">{{ cost }}</span>
       </div>
-      <button id="agent-console-close" class="panel-surface-control agent-console-close" type="button" :aria-label="t('Close GEV Command')">×</button>
+      <UiCloseButton id="agent-console-close" class="panel-surface-control agent-console-close" bare :label="t('Close GEV Command')" />
       <p v-if="privacy" id="agent-privacy" class="agent-console-privacy">{{ privacy }} {{ t('HUD captions use the separate summary provider configured for this app.') }}</p>
     </header>
     <div id="agent-chatgpt" class="agent-chatgpt" :hidden="!chatgpt?.visible">
       <label><span>{{ t('ChatGPT account') }}</span> <UiSelect id="agent-chatgpt-account" class="panel-surface-control gev-field" :model-value="chatgpt?.selected" :options="accounts" :disabled="chatgpt?.disabled ?? true" /></label>
-      <button id="agent-chatgpt-login" type="button" class="panel-surface-control" :disabled="chatgpt?.disabled ?? true">{{ t('Continue with ChatGPT') }}</button>
-      <button id="agent-chatgpt-logout" type="button" class="panel-surface-control" :disabled="chatgpt?.logoutDisabled ?? true">{{ t('Sign out / cancel sign-in') }}</button>
+      <UiButton id="agent-chatgpt-login" type="button" class="panel-surface-control" :disabled="chatgpt?.disabled ?? true">{{ t('Continue with ChatGPT') }}</UiButton>
+      <UiButton id="agent-chatgpt-logout" type="button" class="panel-surface-control" :disabled="chatgpt?.logoutDisabled ?? true">{{ t('Sign out / cancel sign-in') }}</UiButton>
       <p id="agent-chatgpt-status" role="status">
         <a v-if="chatgpt?.signInPath" data-agent-sign-in :href="chatgpt.signInPath" target="_blank" rel="noopener noreferrer">{{ t('Continue with ChatGPT') }}</a>
         <template v-else>{{ chatgpt?.pending ? t('Complete sign-in in your browser.') : chatgpt?.error || (chatgpt?.connected ? t('ChatGPT account connected') : t('Sign in to use your ChatGPT plan.')) }}</template>
@@ -71,9 +74,9 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
     </ol>
     <form id="agent-form" class="agent-console-form">
       <input id="agent-input" dir="auto" class="panel-surface-control" type="text" autocomplete="off" spellcheck="false" :disabled="view?.busy ?? true" :placeholder="t('zoom out to full planet view')" :aria-label="t('Typed command')" />
-      <button id="agent-send" class="panel-surface-control" type="submit" :disabled="view?.busy ?? true">{{ t('SEND') }}</button>
-      <button id="agent-stop" class="panel-surface-control" type="button" :disabled="view?.stopDisabled ?? true">{{ t('STOP') }}</button>
+      <UiButton id="agent-send" class="panel-surface-control" type="submit" :disabled="view?.busy ?? true">{{ t('SEND') }}</UiButton>
+      <UiButton id="agent-stop" class="panel-surface-control" type="button" :disabled="view?.stopDisabled ?? true">{{ t('STOP') }}</UiButton>
     </form>
     <p id="agent-status" class="agent-console-status" role="status" aria-live="polite">{{ status }}</p>
-  </dialog>
+  </UiDialog>
 </template>
