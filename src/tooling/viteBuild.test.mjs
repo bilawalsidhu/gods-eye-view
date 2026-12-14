@@ -156,7 +156,7 @@ test('root config keeps the standalone provider order', () => {
   const config = standaloneConfig({ mode: 'test' }, { nominatimStorageDir });
   const standaloneProviders = config.plugins
     // Skips the recorder plugin that sits first in the standalone config.
-    .slice(5, -8)
+    .slice(6, -8)
     .map((plugin) => plugin.name);
   assert.equal(
     standaloneProviders.filter((name) => name === 'gemini-live-proxy').length,
