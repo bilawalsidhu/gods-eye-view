@@ -3,9 +3,14 @@ import https from 'node:https';
 import { promises as fsp } from 'node:fs';
 import { Readable } from 'node:stream';
 
-import { filterTrailing24h, parseFirmsCsv } from '../../src/data/firmsCsv.js';
+import {
+  filterTrailing24h,
+  parseFirmsCsv,
+  trailing24hWindow,
+} from '../../src/data/firmsCsv.js';
 import { createConaeGoesSource } from './conae-goes.js';
-import { readResponseTextCapped } from './common/http.js';
+import { acceptsGzip, encodedBody, gzipBody } from './common/compress.js';
+import { readResponseTextCapped, writeJsonAtomic } from './common/http.js';
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
@@ -133,8 +138,8 @@ export async function fetchFirms(
  * Upstream: https://firms.modaps.eosdis.nasa.gov/api/area/csv/{KEY}/{SOURCE}/world/2
  *
  * Merges two VIIRS NRT sources (NOAA-20, NOAA-21 — independent satellites, no
- * cross-source dedup) plus MODIS_NRT (combined Terra+Aqua,
- * ~1 km, numeric 0-100 confidence), fetched sequentially (quota courtesy)
+ * cross-source dedup) plus MODIS_NRT (combined Terra+Aqua, ~1 km, numeric
+ * 0-100 confidence), fetched sequentially (quota courtesy)
  * with `days=2` (`days=1` means "current UTC day", nearly empty just after
  * 00:00Z) and clamps to the trailing 24 h via src/data/firmsCsv.js. FIRMS
  * quota is 5,000 transactions / 10 min per MAP_KEY, so the cache is the point:
@@ -142,9 +147,7 @@ export async function fetchFirms(
  * fresh-enough disk cache (.gev-cache/firms.json) prevents ANY upstream
  * fetch across dev-server restarts. Pattern mirrors celestrakProxy.
  *
- * VIIRS_SNPP_NRT is not requested: NASA stopped delivering Suomi NPP data on
- * 2026-11-02, so that source only spent a transaction per refresh (#1552).
- * Historical satellite labels and cached observations remain supported.
+ * VIIRS_SNPP_NRT is left out: NASA stopped delivering Suomi NPP on 2026-11-02.
  *
  * Routes:
  *   GET /api/firms        → {fetchedAt, stale, ttlMs, sources, count, fires}
@@ -153,6 +156,11 @@ export async function fetchFirms(
  * CONAE_GOES_ENABLED=1 optionally adds CONAE GOES via an independent cache.
  * Without a FIRMS key and without that opt-in, /api/firms returns no_key.
  * NASA upstream is never touched without a key; status.hasKey refers to NASA.
+ *
+ * /api/firms answers the trailing 24 hours to now. A source may instead
+ * answer the 24 hours to a set time, naming its end as `at` (epoch ms); the
+ * layer's row then shows that time rather than LIVE. This proxy never sets
+ * `at`.
  *
  * @returns {import('vite').Plugin}
  */
@@ -168,8 +176,10 @@ export function firmsProxy() {
   const FIRMS_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
   const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
   const CACHE_PATH = path.join(CACHE_DIR, 'firms.json');
-
-  /** @type {?{at: number, sources: Array<object>, fires: Array<object>}} */
+  // Per-minute detection counts ({at, minutes}) beside the cache, so the
+  // layer count can be read without parsing the whole cache.
+  const COUNT_PATH = path.join(CACHE_DIR, 'firms-count.json');
+  /** @type {?{at: number, sources: Array<object>, fires: Array<object>, minutes: Array<object>}} */
   let mem = null;
   let diskChecked = false;
   /** @type {?Promise<?{at: number, sources: Array<object>, fires: Array<object>}>} single-flight refresh */
@@ -178,6 +188,8 @@ export function firmsProxy() {
   let statusCache = null;
   /** @type {?Promise<?{used: number, limit: number}>} */
   let statusInflight = null;
+  /** @type {?{entry: object, stale: boolean, from: number, until: number, body: Buffer, gzip: ?Promise<?Buffer>}} */
+  let served = null;
 
   const mapKey = () => String(process.env.FIRMS_MAP_KEY || '').trim();
   const conaeEnabled = () => process.env.CONAE_GOES_ENABLED === '1';
@@ -191,22 +203,68 @@ export function firmsProxy() {
       if (
         Number.isFinite(parsed?.at) &&
         Array.isArray(parsed?.sources) &&
-        Array.isArray(parsed?.fires)
+        Array.isArray(parsed?.fires) &&
+        (!mem || parsed.at > mem.at)
       ) {
-        mem = parsed;
+        mem = { ...parsed, minutes: minuteCounts(parsed.fires) };
       }
     } catch {
       /* no disk cache yet */
     }
   }
 
-  async function writeDisk(entry) {
+  // A stale feed can cross the 24-hour cutoff between successive reads.
+  // Aggregate by acquisition minute so the count and the layer use the same window.
+  function minuteCounts(fires) {
+    const minutes = new Map();
+    for (const { acqDate, acqTime } of fires) {
+      const key = `${acqDate}:${acqTime}`;
+      const bucket = minutes.get(key);
+      if (bucket) bucket.count++;
+      else minutes.set(key, { acqDate, acqTime, count: 1 });
+    }
+    return [...minutes.values()];
+  }
+
+  async function readCountDisk() {
+    try {
+      const summary = JSON.parse(await fsp.readFile(COUNT_PATH, 'utf8'));
+      if (
+        Number.isFinite(summary?.at) &&
+        Array.isArray(summary.minutes) &&
+        summary.minutes.every(
+          (minute) => Number.isSafeInteger(minute?.count) && minute.count > 0,
+        )
+      )
+        return summary;
+    } catch {
+      /* No complete count summary. */
+    }
+    return null;
+  }
+
+  async function replaceJson(file, value) {
+    try {
+      await writeJsonAtomic(file, value);
+      return true;
+    } catch (err) {
+      console.warn(
+        `[firms-proxy] ${path.basename(file)} write failed:`,
+        err?.message || err,
+      );
+      return false;
+    }
+  }
+
+  async function writeDisk(entry, minutes) {
     try {
       await fsp.mkdir(CACHE_DIR, { recursive: true });
-      await fsp.writeFile(CACHE_PATH, JSON.stringify(entry), 'utf8');
     } catch (err) {
       console.warn('[firms-proxy] cache write failed:', err?.message || err);
+      return;
     }
+    if (await replaceJson(CACHE_PATH, entry))
+      await replaceJson(COUNT_PATH, { at: entry.at, minutes });
   }
 
   /**
@@ -261,20 +319,34 @@ export function firmsProxy() {
   }
 
   /**
-   * Cache entry → response payload. Fires are RE-filtered to the trailing
-   * 24 h at serve time so a stale cache never serves >24h-old detections.
+   * The payload as bytes, kept because serialising tens of MB per request is
+   * slow. Fires are re-filtered to the trailing 24 h so a stale cache never
+   * serves older detections; the bytes are reused only while the same entry,
+   * stale flag and filter span would produce them again.
    */
-  function buildPayload(entry, stale) {
-    const fires = filterTrailing24h(entry.fires, Date.now());
-    return {
-      fetchedAt: entry.at,
-      sourceLabel: 'NASA FIRMS',
-      stale,
-      ttlMs: TTL_MS,
-      sources: entry.sources,
-      count: fires.length,
-      fires,
-    };
+  function payloadBody(entry, stale) {
+    const now = Date.now();
+    if (
+      served?.entry === entry &&
+      served.stale === stale &&
+      now >= served.from &&
+      now <= served.until
+    ) {
+      return served;
+    }
+    const { kept, from, until } = trailing24hWindow(entry.fires, now);
+    const body = Buffer.from(
+      JSON.stringify({
+        fetchedAt: entry.at,
+        stale,
+        ttlMs: TTL_MS,
+        sources: entry.sources,
+        count: kept.length,
+        fires: kept,
+      }),
+    );
+    served = { entry, stale, from, until, body, gzip: null };
+    return served;
   }
 
   /** mapkey_status transactions, cached 5 min, best-effort (null on failure). */
@@ -319,18 +391,35 @@ export function firmsProxy() {
     return statusInflight;
   }
 
-  /** Read FIRMS through its existing quota-protecting memory/disk cache. */
-  async function getFirmsSnapshot(key) {
+  // With a key, count the live cache's acquisition minutes or read the
+  // compact disk summary. This reader neither loads the raw cache nor fetches.
+  async function readLayerCount() {
+    if (!mapKey()) return null;
+    const saved = mem ? null : await readCountDisk();
+    // The feed may have warmed during the sidecar read.
+    const summary = mem ?? saved;
+    if (!summary) return null;
+    const current = filterTrailing24h(summary.minutes, Date.now());
+    const count = current.reduce((total, minute) => total + minute.count, 0);
+    return Number.isSafeInteger(count) && count > 0
+      ? { count, at: summary.at }
+      : null;
+  }
+
+  async function getNasaEntry(key) {
     const entry = mem;
-    if (entry && Date.now() - entry.at < TTL_MS) {
-      return buildPayload(entry, false);
-    }
+    if (entry && Date.now() - entry.at < TTL_MS) return { entry, stale: false };
+    // Stale or missing → refresh, single-flight (concurrent requests
+    // share one upstream pass). Capture the promise locally BEFORE
+    // awaiting: the .finally() nulls `inflight` the moment it settles.
     if (!inflight) {
       inflight = refreshUpstream(key)
         .then(async (fresh) => {
-          mem = fresh;
-          await writeDisk(fresh);
-          return fresh;
+          // Serve the kept entry, so later requests reuse its body.
+          const kept = { ...fresh, minutes: minuteCounts(fresh.fires) };
+          mem = kept;
+          await writeDisk(fresh, kept.minutes);
+          return kept;
         })
         .catch((err) => {
           console.warn(
@@ -344,20 +433,31 @@ export function firmsProxy() {
     }
     const pending = inflight;
     const fresh = await pending;
-    if (fresh) return buildPayload(fresh, false);
-    if (entry) return buildPayload(entry, true);
+    if (fresh) return { entry: fresh, stale: false };
+    if (entry) return { entry, stale: true };
     throw new Error('firms fetch failed and no cache available');
   }
 
   const installMiddleware = (server) => {
     server.middlewares.use('/api/firms', async (req, res) => {
-      const sendJson = (status, obj) => {
+      const send = (status, body, headers = {}) => {
         if (res.headersSent) return;
         res.writeHead(status, {
           'Content-Type': 'application/json',
           'Cache-Control': 'no-store',
+          ...headers,
         });
-        res.end(JSON.stringify(obj));
+        res.end(body);
+      };
+      const sendJson = (status, obj) => send(status, JSON.stringify(obj));
+      const sendPayload = async (entry, stale) => {
+        const kept = payloadBody(entry, stale);
+        // Lazy, so an identity response never waits for gzip.
+        const gzip = acceptsGzip(req)
+          ? await (kept.gzip ??= gzipBody(kept.body).catch(() => null))
+          : null;
+        const encoded = encodedBody(req, kept.body, gzip);
+        send(200, encoded.body, encoded.headers);
       };
       try {
         const subPath = String(req.url || '').split('?')[0];
@@ -395,11 +495,30 @@ export function firmsProxy() {
           return;
         }
 
+        if (!conaeEnabled()) {
+          const nasa = await getNasaEntry(key).catch(() => null);
+          if (nasa) await sendPayload(nasa.entry, nasa.stale);
+          else
+            sendJson(502, {
+              error: 'firms fetch failed and no cache available',
+            });
+          return;
+        }
         const providers = [];
         if (key)
           providers.push({
             name: 'NASA FIRMS',
-            load: () => getFirmsSnapshot(key),
+            load: async () => {
+              const { entry, stale } = await getNasaEntry(key);
+              return {
+                fetchedAt: entry.at,
+                sourceLabel: 'NASA FIRMS',
+                stale,
+                ttlMs: TTL_MS,
+                sources: entry.sources,
+                fires: filterTrailing24h(entry.fires, Date.now()),
+              };
+            },
           });
         if (conaeEnabled())
           providers.push({
@@ -445,6 +564,7 @@ export function firmsProxy() {
   };
   return {
     name: 'firms-proxy',
+    api: { readLayerCount },
     configureServer: installMiddleware,
     configurePreviewServer: installMiddleware,
   };

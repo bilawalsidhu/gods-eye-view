@@ -4,6 +4,7 @@ import { translateFeedError } from '../../ui/statusText.js';
 import assert from 'node:assert/strict';
 import { adaptFirmsRecords } from '../../data/firmsAdapt.js';
 import { fireDetectionKey } from '../../data/firmsLabels.js';
+import { createFirmsState } from './state.js';
 import { createModel } from './model.js';
 import { createIngestion } from './ingestion.js';
 import { createQueries } from './queries.js';
@@ -82,14 +83,9 @@ test('keyless CONAE ingestion exposes partial provider failures and correct sele
     { source: 'NASA FIRMS', ok: false, count: 0 },
     { source: 'CONAE GOES', ok: true, count: 1 },
   ];
-  const state = {
-    _dataSource: {},
-    _enabled: true,
-    _fires: [],
-    _cellCacheByGrid: new Map(),
-    _contextIds: new Set(),
-    _selectedFire: null,
-  };
+  const state = createFirmsState({ config: { source: 'NASA FIRMS' } });
+  state._initialized = true;
+  state._enabled = true;
   let context;
   const svc = {
     ...services,
@@ -248,8 +244,8 @@ test('mixed FIRMS/CONAE timestamps remain honest across consumers', () => {
 });
 
 for (const locale of ['es', 'ru', 'zh-CN']) {
-  test(`${locale}: CONAE labels and unknown measurements follow the selected language`, () => {
-    setLocale(locale);
+  test(`${locale}: CONAE labels and unknown measurements follow the selected language`, async () => {
+    await setLocale(locale);
     try {
       const card = model.buildSelectedFireCard({ ...fire, frp: null }, NOW);
       assert.ok(!card.title.includes('THERMAL DETECTION'));
@@ -300,7 +296,5 @@ test('unpublished FRP has a neutral color, distinct from measured zero in sprite
   const card = model.buildSelectedFireCard(unknown, NOW);
   assert.equal(card.accent, '148, 163, 184');
   assert.match(card.title, /FRP n\/a/);
-  assert.equal(model.cellAccent(null), card.accent);
-  assert.equal(model.heatColor(null, 0.5).alpha, 0.5);
-  assert.notDeepEqual(model.heatColor(null, 0.5), model.heatColor(0, 0.5));
+  assert.equal(model.cellCardAccent({ maxFrp: null }), card.accent);
 });

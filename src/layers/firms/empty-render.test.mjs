@@ -5,13 +5,17 @@ import { createRendering } from './rendering.js';
 test('an empty snapshot clears sprites, cells, cards, picks and context registrations', () => {
   const calls = [];
   const state = {
-    _dataSource: { entities: { removeAll: () => calls.push('cells') } },
+    _initialized: true,
+    _heatImagery: {
+      setShow: (show) => {
+        assert.equal(show, false);
+        calls.push('heat');
+      },
+    },
     _viewer: {},
     _fires: [],
-    _billboards: { removeAll: () => calls.push('sprites') },
     _pickIndexById: new Map([['old', {}]]),
     _fireByCardId: new Map([['old', {}]]),
-    _cullPositions: [{}],
     _labelCandidates: [{}],
     _cellCount: 1,
   };
@@ -29,11 +33,10 @@ test('an empty snapshot clears sprites, cells, cards, picks and context registra
       },
     },
   });
-  assert.equal(rendering.renderCurrentLod(true), true);
-  assert.deepEqual(calls, ['cells', 'sprites', 'cards', 'contexts']);
+  assert.equal(rendering.renderCurrentLod(true), false);
+  assert.deepEqual(calls, ['heat', 'cards', 'contexts']);
   assert.equal(state._cellCount, 0);
   assert.equal(state._pickIndexById.size, 0);
   assert.equal(state._fireByCardId.size, 0);
-  assert.deepEqual(state._cullPositions, []);
   assert.deepEqual(state._labelCandidates, []);
 });

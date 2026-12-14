@@ -1,0 +1,11 @@
+{
+  "source": "https://api.panoramax.xyz/api/search",
+  "cities": {
+    "Paris": ["u09t"],
+    "Lyon": ["u05k"],
+    "Bordeaux": ["ezzx"],
+    "Nantes": ["gbqu"],
+    "Marseille": ["spey"],
+    "Toulouse": ["spc0"]
+  }
+}

@@ -1,7 +1,6 @@
-// src/data/terrainHeights.test.mjs — batched, cached client terrain-height
-// resolver (docs/plans/2026-07-05-entity-height-datum-fix.md Task 3).
+// Batched, cached client terrain-height resolver.
 //
-// Locks the module's public interface (Task 5/6 call it verbatim):
+// Locks the module's public interface:
 //   resolveEllipsoidalGround(coords: [{lat, lon, sourceOrthometricM?}])
 //     : Promise<Array<{ellipsoid:number, source:'reearth'|'geoid-fallback'}>>
 //   cachedEllipsoidalGround(lat, lon): number|null
@@ -19,10 +18,12 @@ import assert from 'node:assert/strict';
 import {
   resolveEllipsoidalGround,
   cachedEllipsoidalGround,
+  cachedRealEllipsoidalGround,
+  cachedRealOrthometricGround,
 } from './terrainHeights.js';
 
 const AUSTIN = { lat: 30.2672, lon: -97.7431 };
-const AUSTIN_GEOID_N = -26.9; // docs/plans/2026-07-05-entity-height-datum-fix.md verified facts
+const AUSTIN_GEOID_N = -26.9;
 
 /** Installs a fake fetch for the duration of `fn`, restoring the original after. */
 async function withFakeFetch(fakeFetch, fn) {
@@ -317,6 +318,8 @@ test('resolveEllipsoidalGround: geoid fallback cools down retries, then self-hea
       async () => {
         const first = await resolveEllipsoidalGround([point]);
         assert.equal(first[0].source, 'geoid-fallback');
+        assert.equal(cachedRealEllipsoidalGround(point.lat, point.lon), null, 'a fallback is not a real floor');
+        assert.equal(cachedEllipsoidalGround(point.lat, point.lon), first[0].ellipsoid);
 
         const cooling = await resolveEllipsoidalGround([point]);
         assert.equal(cooling[0].source, 'geoid-fallback');
@@ -326,6 +329,7 @@ test('resolveEllipsoidalGround: geoid fallback cools down retries, then self-hea
         const healed = await resolveEllipsoidalGround([point]);
         assert.equal(fetchCount, 2, 'the point should retry after cooldown');
         assert.equal(healed[0].source, 'reearth');
+        assert.equal(cachedRealEllipsoidalGround(point.lat, point.lon), healed[0].ellipsoid, 'the real height replaced the fallback');
 
         await resolveEllipsoidalGround([point]);
         assert.equal(fetchCount, 2, 'a successful retry replaces fallback and clears retry work');
@@ -361,4 +365,94 @@ test('resolveEllipsoidalGround: null and string heights cannot become real zeroe
       }
     );
   }
+});
+
+test('resolveEllipsoidalGround: a 502 keeps the real heights it carries and falls back only for the rest', async () => {
+  const coords = [
+    { lat: 62.001, lon: -150.001, sourceOrthometricM: 10 },
+    { lat: 62.002, lon: -150.002, sourceOrthometricM: 10 },
+    { lat: 62.003, lon: -150.003, sourceOrthometricM: 10 },
+  ];
+  await withFakeFetch(
+    async () => ({
+      ok: false,
+      status: 502,
+      json: async () => ({
+        error: 'terrain heights fetch failed and no cache available for every point',
+        partial: [{ ellipsoid: 412.5 }, null, { ellipsoid: 'x' }],
+      }),
+    }),
+    async () => {
+      const out = await resolveEllipsoidalGround(coords);
+      assert.deepEqual(out[0], { ellipsoid: 412.5, source: 'reearth' });
+      assert.equal(out[1].source, 'geoid-fallback');
+      assert.equal(out[2].source, 'geoid-fallback', 'a non-numeric height is not real');
+    }
+  );
+  assert.equal(cachedRealEllipsoidalGround(62.001, -150.001), 412.5);
+  assert.equal(cachedRealEllipsoidalGround(62.002, -150.002), null);
+});
+
+test('resolveEllipsoidalGround: a partial list of the wrong length is ignored', async () => {
+  const coords = [
+    { lat: 63.001, lon: -151.001 },
+    { lat: 63.002, lon: -151.002 },
+  ];
+  await withFakeFetch(
+    async () => ({
+      ok: false,
+      status: 502,
+      json: async () => ({ error: 'x', partial: [{ ellipsoid: 7 }] }),
+    }),
+    async () => {
+      const out = await resolveEllipsoidalGround(coords);
+      assert.deepEqual(out.map((r) => r.source), ['geoid-fallback', 'geoid-fallback']);
+    }
+  );
+});
+
+test('a real answer keeps the service elevation; a fallback or a missing one gives none', async () => {
+  await withFakeFetch(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        results: [
+          { lon: -87, lat: 44.1, elevation: 176.8, geoid: -36.4, ellipsoid: 140.4 },
+          { lon: -87, lat: 44.2, ellipsoid: 141 },
+        ],
+      }),
+    }),
+    async () => {
+      const out = await resolveEllipsoidalGround([
+        { lat: 44.1, lon: -87 },
+        { lat: 44.2, lon: -87 },
+      ]);
+      // The resolver's answer keeps its shape.
+      assert.deepEqual(out[0], { ellipsoid: 140.4, source: 'reearth' });
+    }
+  );
+  assert.equal(cachedRealOrthometricGround(44.1, -87), 176.8);
+  assert.equal(cachedRealOrthometricGround(44.2, -87), null, 'none sent');
+  assert.equal(cachedRealEllipsoidalGround(44.2, -87), 141);
+  assert.equal(cachedRealOrthometricGround(44.3, -87), null, 'not fetched');
+  // A partial answer during an outage keeps its elevations too.
+  await withFakeFetch(
+    async () => ({
+      ok: false,
+      status: 502,
+      json: async () => ({
+        error: 'upstream paused',
+        partial: [{ ellipsoid: 38.1, elevation: 75.3 }, null],
+      }),
+    }),
+    async () => {
+      await resolveEllipsoidalGround([
+        { lat: 43.631, lon: -79.401 },
+        { lat: 43.632, lon: -79.402 },
+      ]);
+    }
+  );
+  assert.equal(cachedRealOrthometricGround(43.631, -79.401), 75.3);
+  assert.equal(cachedRealOrthometricGround(43.632, -79.402), null, 'geoid fallback');
 });

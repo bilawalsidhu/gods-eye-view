@@ -1,4 +1,4 @@
-import { t } from '../i18n/index.js';
+import { msg } from '../i18n/index.js';
 import {
   silenceRadioForVoice,
   startPreparedRadioAfterPlaybackReady,
@@ -65,7 +65,7 @@ export class RealtimeRadio {
             : control || {};
         if (
           event.origin === 'user' &&
-          (event.action === 'pause' || event.action === 'stop')
+          ['pause', 'stop', 'select'].includes(event.action)
         ) {
           this.cancelRadioHandoff();
         } else if (
@@ -73,9 +73,11 @@ export class RealtimeRadio {
           event.action === 'play' &&
           this.isActive()
         ) {
-          // Explicit user playback has already reached `playing` under the voice
-          // hard mute. Hand the speaker to Radio without tearing its stream down.
-          this.stop({ preserveRadioPlayback: true });
+          // Explicit user playback reached `playing` under the voice mute and
+          // supersedes any voice-started playback. Voice stays open; Radio is
+          // heard whenever voice is quiet.
+          this.cancelRadioHandoff();
+          this.releaseRadioForVoice();
         }
       }) || null;
     this.radioVisibilityRequestUnsubscribe =
@@ -90,18 +92,25 @@ export class RealtimeRadio {
       }) || null;
   }
 
-  /** Pause Radio for explicit voice ownership; never resumes it automatically. */
+  /** Mute Radio while voice speaks or listens to speech; playback continues. */
   pauseRadioForVoice() {
     return silenceRadioForVoice({
       duckRadio: () => this.setRadioVoiceDucking(true),
-      pauseRadio: () => this.radioLayer?.pause?.({ origin: 'voice-duck' }),
     });
+  }
+
+  /** Let Radio be heard again once voice is quiet and no handoff holds it. */
+  releaseRadioForVoice() {
+    if (!this.mayVoiceClaimSpeaker()) return;
+    if (this.mayReleaseRadio && !this.mayReleaseRadio()) return;
+    this.setRadioVoiceDucking(false);
   }
 
   setRadioVoiceDucking(ducked) {
     const next = Boolean(ducked);
-    if (next === this.radioVoiceDucked) return;
     this.radioVoiceDucked = next;
+    // Always forward: typed chat also mutes the layer directly, and the
+    // layer ignores a change to the state it already has.
     this.radioLayer?.setVoiceDucked?.(next);
   }
 
@@ -125,6 +134,7 @@ export class RealtimeRadio {
         if (this.dataManager?.isEnabled?.('radio') === false) {
           this.radioHandoffDeferredByReservation = false;
           this.cancelRadioHandoff({ abortRadioSiblings: true });
+          this.releaseRadioForVoice();
           return;
         }
         this.resumeDeferredRadioHandoffIfUnreserved();
@@ -192,6 +202,7 @@ export class RealtimeRadio {
       this.radioHandoffDeferredByReservation = false;
       this.abortRadioSiblingTools({ scope: reservation.abortScope });
       this.cancelRadioHandoff({ responseId });
+      this.releaseRadioForVoice();
       return;
     }
     this.resumeDeferredRadioHandoffIfUnreserved();
@@ -226,13 +237,16 @@ export class RealtimeRadio {
     this.radioHandoffInFlightResult = pendingResult;
     // Reassert the hard mute before asking the browser to start the stream.
     // Radio remains inaudible through buffering and confirmed `playing`.
+    this.radioVoiceDucked = true;
     this.radioLayer?.setVoiceDucked?.(true);
     const radioHandoff = await startPreparedRadioAfterPlaybackReady(
       pendingResult,
       {
         prepareRadio: () =>
-          this.radioLayer?.playForVoice?.({ attemptId: handoffAttemptId }),
-        stopVoice: () => this.stop({ preserveRadioPlayback: true }),
+          this.radioLayer?.playForVoice?.({
+            attemptId: handoffAttemptId,
+            resumeStationId: pendingResult.resumeStationId,
+          }),
         cancelRadio: () =>
           this.radioLayer?.stopPlayback?.({
             origin: 'voice-cleanup',
@@ -258,12 +272,15 @@ export class RealtimeRadio {
       }
     }
     this.debugLog('tool.radio_handoff', { result: radioHandoff.result });
+    // Playing under the voice mute: voice stays open, and Radio is heard
+    // as soon as voice is quiet.
+    if (radioHandoff.result?.ok && stillCurrent) this.releaseRadioForVoice();
     if (radioHandoff.result?.ok || radioHandoff.cancelled || !stillCurrent)
       return;
     if (this.dc?.readyState === 'open' && !this.userTurnPending) {
-      this.setStatus('listening', t('Radio did not start'));
+      this.setStatus('listening', msg('Radio did not start'));
       this.queueResponseCreate(
-        'Say exactly one short correction: “The Radio station could not start. Voice is still on.”',
+        'The Radio station that was being started could not start, so nothing is playing. Voice is still on.',
       );
     }
   }
@@ -275,7 +292,10 @@ export class RealtimeRadio {
       this.pendingRadioPlaybackResult = null;
       this.radioHandoffDeferredByReservation = false;
     }
-    if (this.radioHandoffInFlightResult !== result) return;
+    if (this.radioHandoffInFlightResult !== result) {
+      this.releaseRadioForVoice();
+      return;
+    }
     const attemptId = this.radioHandoffAttemptId;
     const shouldStopPlayback = this.radioHandoffInFlight;
     this.radioHandoffInFlightResult = null;
@@ -285,6 +305,7 @@ export class RealtimeRadio {
     // Stop can synchronously notify playback observers.
     if (shouldStopPlayback)
       this.radioLayer?.stopPlayback?.({ origin: 'voice-cleanup', attemptId });
+    this.releaseRadioForVoice();
   }
 
   /** Invalidate delayed Radio work inside the requested authority scope. */
@@ -332,9 +353,9 @@ export class RealtimeRadio {
   invalidateHandoff() {
     this.radioHandoffEpoch++;
   }
-  stopHandoff({ preserveRadioPlayback = false } = {}) {
+  stopHandoff() {
     const radioHandoffAttemptId = this.radioHandoffAttemptId;
-    if (this.radioHandoffInFlight && !preserveRadioPlayback) {
+    if (this.radioHandoffInFlight) {
       this.radioLayer?.stopPlayback?.({
         origin: 'voice-cleanup',
         attemptId: radioHandoffAttemptId,
@@ -351,6 +372,7 @@ export class RealtimeRadio {
 
   clearPendingPlayback() {
     this.pendingRadioPlaybackResult = null;
+    this.releaseRadioForVoice();
   }
 
   detachObservers() {

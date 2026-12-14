@@ -1,7 +1,10 @@
 import {
   createHybridFill,
   flowSegmentsToRoads,
+  normalizeRoadMode,
+  normalizeRoadModes,
   resolveRoadMode,
+  roadModesSimulate,
   ROAD_SOURCE_LABELS,
 } from './roadModes.js';
 import { phaseTiming } from '../../sources/phaseTiming.js';
@@ -30,23 +33,81 @@ export function trafficDetailBounds(box) {
   return detail;
 }
 
-/** Keep coarse roads only outside the detailed tile cores. */
-export function outsideDetailTiles(roads, tiles) {
-  return roads.flatMap((road) => {
-    let lines = [road.coordinates];
-    for (const tile of tiles) {
-      const box = tileToBBox(tile.z, tile.x, tile.y);
-      const regions = [
+/** Longitude/latitude extent of one line. */
+function lineExtent(coordinates) {
+  let west = Infinity,
+    east = -Infinity,
+    south = Infinity,
+    north = -Infinity;
+  for (const [lon, lat] of coordinates) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  return { coordinates, west, east, south, north };
+}
+
+/**
+ * The world envelope of the regions, ±85°; a pole-row tile reaches past it
+ * (85.05° at z14), and lines there are clipped, not kept by extent. Clipping
+ * a line kept by extent to it applies only the clip's 12 m minimum.
+ */
+const CLIP_BOUNDS = { west: -180, east: 180, south: -85, north: 85 };
+
+/**
+ * Keep coarse roads only outside the detailed tile cores. A line wholly
+ * inside one of a tile's four regions is answered from its extent; any other
+ * line is clipped. The output matches clipping every road against every
+ * tile, within floating-point precision (roadLoadCost.test.mjs).
+ */
+export function outsideDetailTiles(roads, tiles, clip = clipTileLine) {
+  const around = tiles.map((tile) => {
+    const box = tileToBBox(tile.z, tile.x, tile.y);
+    return {
+      box,
+      regions: [
         { west: -180, east: box.west, south: -85, north: 85 },
         { west: box.east, east: 180, south: -85, north: 85 },
         { west: box.west, east: box.east, south: -85, north: box.south },
         { west: box.west, east: box.east, south: box.north, north: 85 },
-      ];
-      lines = lines.flatMap((line) =>
-        regions.flatMap((region) => clipTileLine(line, region)),
-      );
+      ],
+    };
+  });
+  return roads.flatMap((road) => {
+    let lines = [lineExtent(road.coordinates)];
+    for (const { box, regions } of around) {
+      const next = [];
+      for (const line of lines) {
+        // Strictly inside one region and inside the world envelope: the other
+        // three regions return nothing.
+        const clear =
+          line.west > -180 &&
+          line.east < 180 &&
+          line.south > -85 &&
+          line.north < 85 &&
+          (line.east < box.west ||
+            line.west > box.east ||
+            (line.west > box.west &&
+              line.east < box.east &&
+              (line.north < box.south || line.south > box.north)));
+        if (clear) {
+          // A kept line skips the clip and its 12 m minimum. Later tiles see only
+          // lines that passed that minimum, so check it on the first tile only.
+          if (
+            box !== around[0].box ||
+            clip(line.coordinates, CLIP_BOUNDS).length
+          )
+            next.push(line);
+        } else {
+          for (const region of regions)
+            for (const coordinates of clip(line.coordinates, region))
+              next.push(lineExtent(coordinates));
+        }
+      }
+      lines = next;
     }
-    return lines.map((coordinates) => ({ ...road, coordinates }));
+    return lines.map(({ coordinates }) => ({ ...road, coordinates }));
   });
 }
 
@@ -80,15 +141,36 @@ export function roadRequestError(status, cause) {
   });
 }
 
-/** Supply tile-derived road geometry and flow availability without Overpass queries. */
+/**
+ * Supply tile-derived road geometry and flow availability without Overpass queries.
+ *
+ * `roadModes` is the host's offer of road sources (default: all three). The
+ * layer shows a chip per offered mode (none for a single mode) and never
+ * draws one outside it. Without `osm` nothing is simulated: keyless, or with
+ * the traffic service unreachable, requests fail with the reason instead of
+ * drawing white OpenStreetMap dots.
+ *
+ * `label` is the data source the layer's row names; without it the row names
+ * the sources the offered road modes draw (`trafficSourceLabel`).
+ */
 export function createTrafficSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   tileFetchImpl = (...args) => globalThis.fetch(...args),
-  mapTiles = createOpenFreeMapSource({ fetchImpl: tileFetchImpl }),
+  mapTiles = createOpenFreeMapSource({
+    fetchImpl: tileFetchImpl,
+    selectDecoded: ({ roads }) => ({ roads }),
+  }),
+  roadModes,
+  label,
 } = {}) {
+  const modes = normalizeRoadModes(roadModes);
+  if (label !== undefined && (typeof label !== 'string' || !label.trim()))
+    throw new TypeError('A traffic source label must be a non-empty string');
   const flow = createFlowTileSource({ fetchImpl });
   const api = {
     ...flow,
+    roadModes: modes,
+    ...(label === undefined ? {} : { label }),
     prefetch: () => mapTiles.getMetadata().catch(() => {}),
     resetFlowTileCache() {
       flow.resetFlowTileCache();
@@ -244,11 +326,13 @@ export function createTrafficSource({
    *
    * @param {{south:number, west:number, north:number, east:number}} box
    * @param {Object} [options]
-   * @param {'tomtom'|'osm'|'hybrid'|null} [options.roadMode] - Requested mode (null = default).
-   * @param {Promise<{segments:Array, hasKey:boolean, error?:string, partial?:boolean}>} [options.flowSnapshot]
+   * @param {'tomtom'|'osm'|'hybrid'|null} [options.roadMode] - Requested mode (null = default; outside `roadModes` = default).
+   * @param {Promise<{segments:Array, hasKey:boolean, error?:string, partial?:boolean, statusUnavailable?:boolean}>} [options.flowSnapshot]
    * @param {() => boolean} [options.liveModeHint] - Key state if the snapshot misses the pass deadline.
    * @param {number} [options.timeoutSec=20] - Pass deadline, also bounding the snapshot wait.
    * @param {(data:Object) => void} [options.onTile] - Incremental snapshots; `replace` resets.
+   *   Never mutate a published record: publish a change as a new object, since
+   *   the parser reuses parsed roads by record identity.
    */
   api.requestRoads = async (
     box,
@@ -266,7 +350,16 @@ export function createTrafficSource({
       box.east - box.west > 10
     )
       throw new TypeError('A bounded road viewport is required');
-    if (roadMode === 'osm' || !flowSnapshot)
+    roadMode = normalizeRoadMode(roadMode, modes);
+    if (!roadModesSimulate(modes) && !flowSnapshot)
+      throw new TypeError(
+        'Road selection requires a flow availability snapshot',
+      );
+    if (
+      roadMode === 'osm' ||
+      !flowSnapshot ||
+      (modes.length === 1 && modes[0] === 'osm')
+    )
       return api.requestOsmRoads(box, { ...options, onTile });
     const signal = options.signal;
     const osm = [];
@@ -329,7 +422,13 @@ export function createTrafficSource({
         osmError = error;
       }
     };
-    const osmJob = roadMode === 'tomtom' ? null : loadOsm();
+    // A host without OpenStreetMap waits for the key before fetching fill.
+    const osmJob =
+      roadMode === 'tomtom' ||
+      modes.every((entry) => entry === 'tomtom') ||
+      !roadModesSimulate(modes)
+        ? null
+        : loadOsm();
     osmJob?.catch(() => {});
     // The snapshot waits on the status probe and flow tiles; never let it
     // hold the road pass past its own deadline. A late snapshot counts as a
@@ -354,7 +453,21 @@ export function createTrafficSource({
       throw new TypeError(
         'Road selection requires a flow availability snapshot',
       );
-    mode = resolveRoadMode(roadMode, live.hasKey);
+    mode = resolveRoadMode(roadMode, live.hasKey, modes);
+    // A host without OpenStreetMap never simulates: name why no roads draw.
+    if (!live.hasKey && !roadModesSimulate(modes))
+      throw Object.assign(
+        new RoadRequestError(
+          live.error ||
+            (live.statusUnavailable
+              ? msg(
+                  'TomTom roads unavailable while the traffic service is unreachable',
+                )
+              : msg('TomTom roads need a TomTom key')),
+        ),
+        // A known missing key cannot recover this session; the rest can.
+        { retryable: Boolean(live.error || live.statusUnavailable) },
+      );
     if (mode === 'tomtom' && live.error) throw new RoadRequestError(live.error);
     if (mode !== 'osm') {
       tomtom = flowSegmentsToRoads(live.segments);
@@ -362,7 +475,7 @@ export function createTrafficSource({
       publish(composed(), true);
     }
     if (osmJob) await osmJob;
-    else if (mode === 'osm') await loadOsm();
+    else if (mode !== 'tomtom') await loadOsm();
     signal?.throwIfAborted();
     if (osmError && (mode === 'osm' || !tomtom.length)) throw osmError;
     const data = snapshot(composed(), true);

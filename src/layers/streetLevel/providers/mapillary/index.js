@@ -2,14 +2,18 @@ import {
   createLineCoverage,
   freshCoverage,
   sequenceIdFromPick,
+  nearestOnLinePart,
 } from '../../lineCoverage.js';
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
-import { coverageZoomForHeight } from '../../tileMath.js';
+import { passesImageryFilter } from '../../filter.js';
+import { NEAREST_RADIUS_M } from '../../policy.js';
+import { approxDistanceM } from '../../../../data/approxDistance.js';
 import { decodeCoverageTile } from './decode.js';
 import { createMapillaryViewer } from './viewer.js';
 import {
   COLORS,
   COVERAGE_TUNING,
+  COVERAGE_ZOOMS,
   KEY_REJECTED_MESSAGE,
   MAPILLARY_CREDIT_HTML,
   MAPILLARY_KEY_ID,
@@ -45,7 +49,8 @@ function createProviderState(context) {
     sequence: {
       selectedId: null,
       images: [],
-      collection: null,
+      ground: null,
+      set: null,
       loading: false,
       /** Why the selected sequence's images could not load, until it goes. */
       error: null,
@@ -74,13 +79,23 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
     name: MAPILLARY_NAME,
     label: MAPILLARY_LABEL,
     requiresKeyId: MAPILLARY_KEY_ID,
+    /** A browser token, or a Graph proxy that adds one server-side. */
+    keyReady: () =>
+      source.hasToken?.() !== false || Boolean(source.graphEndpoint),
     pickPrefix: PICK_PREFIX.root,
+    coverageLabel: Object.freeze({
+      noun: 'sequences',
+      action: 'click a line for its nearest photo',
+    }),
     colors: COLORS,
     credit: Object.freeze({ html: MAPILLARY_CREDIT_HTML }),
 
     create(context) {
       const state = createProviderState(context);
       const parts = {};
+      // The cone display is thinned. Keep its one bounded Graph read for line picks.
+      let selectedRecords = null;
+
       parts.coverage = createLineCoverage({
         state,
         fetchTile: async (tile, { signal }) =>
@@ -90,7 +105,7 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
             }),
             tile,
           ),
-        zoomFor: coverageZoomForHeight,
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'mapillary-coverage',
@@ -103,15 +118,13 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
       parts.sequences = createSequenceCones({
         state,
         async loadImages(sequenceId, { signal }) {
-          const records = await source.getSequenceImages(sequenceId, {
-            signal,
-          });
-          return thinImages(
-            records
-              .map(normalizeSequenceImage)
-              .filter(Boolean)
-              .sort((a, b) => a.capturedAt - b.capturedAt),
-          );
+          selectedRecords = source.getSequenceImages(sequenceId, { signal });
+          const records = await selectedRecords;
+          const images = records
+            .map(normalizeSequenceImage)
+            .filter(Boolean)
+            .sort((a, b) => a.capturedAt - b.capturedAt);
+          return thinImages(images);
         },
         colors: COLORS,
         pickPrefix: PICK_PREFIX.image,
@@ -151,14 +164,16 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
           parts.coverage.detach();
           parts.coverage.clear();
           parts.coverage.unblock();
+          selectedRecords = null;
           parts.sequences.clearSelection();
           parts.sequences.setVisible(false);
         },
 
-        destroy(viewer) {
+        destroy() {
           parts.coverage.detach();
           parts.coverage.clear();
-          parts.sequences.destroy(viewer);
+          selectedRecords = null;
+          parts.sequences.destroy();
         },
 
         /** The filter changed: redraw. Each draw reads it from the context. */
@@ -167,30 +182,104 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
           parts.sequences.rerender();
         },
 
-        coverageStats: () => parts.coverage.stats(),
+        /** World coverage cells, or `{configured: false}` without a server token. */
+        overview: ({ signal } = {}) => source.getOverview({ signal }),
 
-        /** A line selects its sequence; a cone opens its image. */
-        handlePick(pickId) {
-          const sequenceId = sequenceIdFromPick(pickId, PICK_PREFIX.sequence);
-          if (sequenceId) {
-            parts.sequences.select(sequenceId);
-            return true;
-          }
+        coverageStats: () => parts.coverage.stats(),
+        coverageNear: (point, radiusKm, rect, clip) =>
+          parts.coverage.linesNear(point, radiusKm, rect, clip),
+
+        /**
+         * A line draws its sequence's cones and opens that sequence's image
+         * nearest the click; a cone opens its image.
+         */
+        handlePick(pickId, { groundPoint, linePart } = {}) {
           if (pickId.startsWith(PICK_PREFIX.image)) {
             context.actions.openImage(pickId.slice(PICK_PREFIX.image.length));
             return true;
           }
-          return false;
+          const sequenceId = sequenceIdFromPick(pickId, PICK_PREFIX.sequence);
+          if (!sequenceId) return false;
+          parts.sequences.select(sequenceId);
+          const point = nearestOnLinePart(groundPoint?.(), linePart);
+          // No ground under the click (the sky beyond a line): nothing to open.
+          if (point) context.actions.openNearest(point, sequenceId);
+          else context.actions.cancelNearest();
+          return true;
         },
 
         selectSequence: (sequenceId) => parts.sequences.select(sequenceId),
-        clearSequence: () => parts.sequences.clearSelection(),
+        clearSequence() {
+          selectedRecords = null;
+          parts.sequences.clearSelection();
+        },
         sequenceStats: () => ({
           selectedId: state.sequence.selectedId,
           images: state.sequence.images.length,
           loading: state.sequence.loading,
           error: state.sequence.error,
         }),
+
+        /**
+         * The nearest image that passes the imagery filter, or null. After a
+         * click on a line, or for a Nearby line row, that line's sequence
+         * wins when it has an eligible image in range. The core aborts
+         * `signal` once a newer request overtakes it.
+         */
+        async nearestImage({ lat, lon }, { signal, sequenceId = null } = {}) {
+          const selected =
+            sequenceId === state.sequence.selectedId ? selectedRecords : null;
+          const images = await source.nearestImages({ lat, lon }, { signal });
+          const metres = (record) => {
+            const [lon2, lat2] = (record.computed_geometry || record.geometry)
+              ?.coordinates || [NaN, NaN];
+            const d = approxDistanceM({ lon, lat }, { lon: lon2, lat: lat2 });
+            return Number.isFinite(d) ? d : Infinity;
+          };
+          const eligible = (record, filter) =>
+            passesImageryFilter(
+              {
+                isPano: record.is_pano === true,
+                capturedAt: Number(record.captured_at) || 0,
+              },
+              filter,
+            );
+          const area = [...images].sort((a, b) => metres(a) - metres(b));
+          const own = (record) =>
+            String(record.sequence) === String(sequenceId);
+          let filter = context.getFilter();
+          let hit =
+            sequenceId &&
+            area.find((record) => own(record) && eligible(record, filter));
+          if (sequenceId && !hit) {
+            signal?.throwIfAborted();
+            let records = [];
+            try {
+              records = await (selected ||
+                source.getSequenceImages(sequenceId, { signal }));
+            } catch {
+              // A failed supplemental read still leaves the area answer available.
+            }
+            signal?.throwIfAborted();
+            filter = context.getFilter();
+            hit = area.find(
+              (record) => own(record) && eligible(record, filter),
+            );
+            if (!hit) {
+              let best = Infinity;
+              for (const record of records) {
+                if (!eligible(record, filter)) continue;
+                const distance = metres(record);
+                if (distance <= NEAREST_RADIUS_M && distance < best) {
+                  best = distance;
+                  hit = record;
+                }
+              }
+            }
+          }
+          hit ||= area.find((record) => eligible(record, filter));
+          return hit ? String(hit.id) : null;
+        },
 
         viewer:
           photoViewer ||

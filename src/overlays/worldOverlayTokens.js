@@ -6,10 +6,14 @@
  * presentation values.
  */
 
+/** The most entries of one source the overlay host keeps before projecting them. */
+export const MAX_SOURCE_COHORT_LIMIT = 900;
+
 /** Shared visual tokens used by every world-overlay source. */
-// Map-card fonts: JetBrains Mono has no Arabic glyphs and the generic
-// monospace fallback is a fixed-pitch Arabic face that stretches every word;
-// Arabic text falls through to Noto Sans Arabic (loaded with the page fonts).
+// Map-card fonts: JetBrains Mono has no Arabic or Hebrew glyphs and the
+// generic monospace fallback is a fixed-pitch Arabic face that stretches every
+// word; Arabic falls through to Noto Sans Arabic, Hebrew to Noto Sans Hebrew
+// (both loaded with the page fonts).
 export const WORLD_OVERLAY_STYLE = Object.freeze({
   background: 'rgba(4, 12, 16, 0.82)',
   selectedBackground: 'rgba(5, 18, 24, 0.94)',
@@ -19,19 +23,80 @@ export const WORLD_OVERLAY_STYLE = Object.freeze({
   detail: 'rgba(147, 161, 173, 0.92)',
   leader: 'rgba(147, 213, 228, 0.58)',
   accent: '#6be8ff',
-  fontLabel: '500 10px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontTrack: '600 10px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontTitle: '600 12px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontDetail: '500 10.5px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontSelected: '600 13px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontTrackedTitle: '600 13px "JetBrains Mono", "Noto Sans Arabic", monospace',
-  fontTrackedDetail: '500 11px "JetBrains Mono", "Noto Sans Arabic", monospace',
+  fontLabel:
+    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontTrack:
+    '600 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontTitle:
+    '600 12px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontDetail:
+    '500 10.5px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontSelected:
+    '600 13px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontTrackedTitle:
+    '600 13px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontTrackedDetail:
+    '500 11px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
   radius: 4,
   anchorDotRadius: 3.2,
   anchorDotStrokeWidth: 1,
   anchorDotStroke: 'rgba(4, 12, 16, 0.96)',
   leaderWidth: 1.35,
 });
+
+/** Host options for a source that shows one selected, still card. */
+export const SELECTED_CARD_SOURCE_OPTIONS = Object.freeze({
+  cohortLimit: 1,
+  collisionCapacity: 1,
+  moving: false,
+});
+
+/**
+ * A clicked item's card, drawn above its marker and over every other card.
+ * Stateless: it comes and goes with the click, without the label arbiter's
+ * 2.5 s minimum life (MIN_LIFETIME_MS); hidden behind the planet.
+ */
+export function selectedCard({
+  id,
+  title,
+  details,
+  accent,
+  position,
+  interactive = false,
+}) {
+  return {
+    id,
+    selected: true,
+    interactive,
+    title,
+    details,
+    accent,
+    priority: Number.MAX_SAFE_INTEGER,
+    gapPx: 15,
+    verticalOnly: true,
+    placement: 'above',
+    stateless: true,
+    horizonCull: true,
+    position,
+  };
+}
+
+/**
+ * Where a card hangs off its marker: the gap and the leader's start follow the
+ * marker size.
+ */
+export function cardClearance(
+  markerPx,
+  { minGapPx = 12, verticalOnly = true, leaderInsetPx = 6 } = {},
+) {
+  const gapPx = Math.max(minGapPx, markerPx + 8);
+  return {
+    gapPx,
+    leaderOffsetPx: Math.max(2, gapPx - leaderInsetPx),
+    verticalOnly,
+    viewportMargin: 4,
+  };
+}
 
 /** CCTV's field-tested thumbnail-card overrides on top of shared card chrome. */
 export const CCTV_THUMBNAIL_STYLE = Object.freeze({
@@ -45,13 +110,62 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
   leader: 'rgba(107, 232, 255, 0.6)',
   rule: 'rgba(107, 232, 255, 0.95)',
   ruleHeight: 2,
-  radius: 4,
+  radius: 2,
 });
 
-/** Detection fonts and compositor glow retained exactly from the source renderer. */
+/**
+ * Shared visual tokens for the unified native selected/tracked map card
+ * (`paintNativeCard`). Mirrors `paintDetectionCallout`'s Cockpit Glass surface
+ * (radius 2, `#e8f4ff` whisper hairline border, target-facing tier shelf +
+ * cardinal tick T-junction, zero `shadowBlur`) so ambient labels and selected
+ * cards belong to one coherent AR family.
+ */
+export const NATIVE_CARD_STYLE = Object.freeze({
+  radius: 2,
+  plateAlpha: 0.84,
+  borderColor: '#e8f4ff',
+  borderAlpha: 0.18,
+  borderWidth: 0.85,
+  shelfCasingColor: '#05080C',
+  shelfCasingAlpha: 0.24,
+  shelfCasingWidth: 2.0,
+  shelfAccentAlpha: 0.92,
+  shelfAccentWidth: 1.25,
+  dividerColor: 'rgba(232, 244, 255, 0.12)',
+  dividerHeight: 6,
+  detailColor: 'rgba(214, 228, 236, 0.88)',
+  mutedColor: 'rgba(147, 168, 182, 0.78)',
+  microColor: 'rgba(200, 224, 238, 0.86)',
+  emphasisInk: '#05080C',
+  emphasisStroke: 'rgba(3, 8, 12, 0.55)',
+  padX: 8,
+  padY: 6,
+  minWidth: 132,
+  maxWidth: 236,
+  titleHeight: 15,
+  lineHeight: 14,
+  microGap: 6,
+  chipPadX: 4,
+  chipGap: 6,
+  chipHeight: 13,
+  tickGapPx: 10,
+  morphDurationMs: 160,
+  detailFadeStartMs: 80,
+  detailFadeEndMs: 200,
+  fontTitle:
+    '600 12px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontMicro:
+    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontDetail:
+    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontChip:
+    '700 9px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+});
+
+/** Detection fonts and compositor glow retained for the sensor overlay. */
 export const DETECTION_STYLE = Object.freeze({
-  font: '10px JetBrains Mono, monospace',
-  microFont: '9px JetBrains Mono, monospace',
+  font: '600 10px JetBrains Mono, monospace',
+  microFont: '500 9px JetBrains Mono, monospace',
   glowPx: 3,
 });
 
@@ -64,30 +178,12 @@ export const DETECTION_STYLE = Object.freeze({
 export const CARD_PLATE_ALPHA = 0.82;
 
 /**
- * Ambient detection callouts carry a LIGHTER member of the card's backing
- * family: enough plate to hold small mono text against sunlit imagery, not so
- * much that a field of them reads as a wall of boxes. `calloutPlate` sits at
- * ~58% of `CARD_PLATE_ALPHA`; `calloutPlateSpace` is the owner-requested
- * "slightly higher opacity so the text pops" for space-tier (satellite)
- * contacts, which sit over the high-albedo lit Earth disc more often than
- * aircraft do.
- *
- * These are DARK plates painted with NORMAL blending, which makes them
- * self-adapting: over night terrain or space a dark plate on a dark scene is
- * nearly invisible, while over bright ground it does the full darkening job.
- * That is the same mechanism the tracked card uses, and the reason it survives
- * every style — see `PLATE_ALPHA_BAND` in the tests.
- */
-export const DETECTION_PLATE_BAND = Object.freeze({ min: 0.5, max: 0.62 });
-
-/**
  * What survives of a callout plate when SKY, not ground, is behind the label.
  *
  * The plate exists to hold small mono text against sunlit imagery. Against the
  * horizon it has no job to do — there is nothing bright and busy to separate
  * the text from — and at full strength it reads as a row of dark boxes pasted
- * on an empty sky, which is the one place the pre-plate bare-text look was
- * already better (owner field call, 2026-08-21).
+ * on an empty sky, where bare text reads better.
  *
  * So the plate is SCALED here rather than replaced: every theme keeps its own
  * hue and its own relative weight, and the sky case lands at a whisper that is
@@ -131,11 +227,28 @@ export const DETECTION_THEME_MAP = Object.freeze({
       veh_free: '#00ff66',
       veh_nodata: '#c9c9c9',
       transit_bus: '#5EF08A',
+      transit_trolleybus: '#B6F04A',
       transit_tram: '#FFC24A',
+      transit_cable_tram: '#FF8F4A',
       transit_subway: '#FF4538',
+      transit_monorail: '#FF6FB8',
       transit_rail: '#D9A6FF',
+      transit_funicular: '#E8C98A',
+      transit_aerial_lift: '#7FA8FF',
       transit_ferry: '#5FD6FF',
       transit_unknown: '#D8DDE5',
+      fire: '#ff5a36',
+      seismic: '#ff5fa2',
+      launch: '#fff1c2',
+      fixture: '#7fb6c4',
+      site: '#c9a36a',
+      emergency: '#ff3b30',
+      aq_good: '#2ecc71',
+      aq_moderate: '#f1c40f',
+      aq_usg: '#ff8c38',
+      aq_unhealthy: '#ff4538',
+      aq_very_unhealthy: '#c85aff',
+      aq_hazardous: '#d6336c',
     },
   },
   surveillance: {
@@ -161,11 +274,28 @@ export const DETECTION_THEME_MAP = Object.freeze({
       veh_free: '#45d8ff',
       veh_nodata: '#dcdcdc',
       transit_bus: '#5EF08A',
+      transit_trolleybus: '#B6F04A',
       transit_tram: '#FFC24A',
+      transit_cable_tram: '#FF8F4A',
       transit_subway: '#FF4538',
+      transit_monorail: '#FF6FB8',
       transit_rail: '#D9A6FF',
+      transit_funicular: '#E8C98A',
+      transit_aerial_lift: '#7FA8FF',
       transit_ferry: '#5FD6FF',
       transit_unknown: '#D8DDE5',
+      fire: '#ff5a36',
+      seismic: '#ff5fa2',
+      launch: '#fff1c2',
+      fixture: '#7fb6c4',
+      site: '#c9a36a',
+      emergency: '#ff3b30',
+      aq_good: '#2ecc71',
+      aq_moderate: '#f1c40f',
+      aq_usg: '#ff8c38',
+      aq_unhealthy: '#ff4538',
+      aq_very_unhealthy: '#c85aff',
+      aq_hazardous: '#d6336c',
     },
   },
   thermal: {
@@ -191,11 +321,28 @@ export const DETECTION_THEME_MAP = Object.freeze({
       veh_free: '#2ecc71',
       veh_nodata: '#d8d8d8',
       transit_bus: '#5EF08A',
+      transit_trolleybus: '#B6F04A',
       transit_tram: '#FFC24A',
+      transit_cable_tram: '#FF8F4A',
       transit_subway: '#FF4538',
+      transit_monorail: '#FF6FB8',
       transit_rail: '#D9A6FF',
+      transit_funicular: '#E8C98A',
+      transit_aerial_lift: '#7FA8FF',
       transit_ferry: '#5FD6FF',
       transit_unknown: '#D8DDE5',
+      fire: '#ff5a36',
+      seismic: '#ff5fa2',
+      launch: '#fff1c2',
+      fixture: '#7fb6c4',
+      site: '#c9a36a',
+      emergency: '#ff3b30',
+      aq_good: '#2ecc71',
+      aq_moderate: '#f1c40f',
+      aq_usg: '#ff8c38',
+      aq_unhealthy: '#ff4538',
+      aq_very_unhealthy: '#c85aff',
+      aq_hazardous: '#d6336c',
     },
   },
   _default: {
@@ -221,11 +368,173 @@ export const DETECTION_THEME_MAP = Object.freeze({
       veh_free: '#2ecc71',
       veh_nodata: '#c9c9c9',
       transit_bus: '#5EF08A',
+      transit_trolleybus: '#B6F04A',
       transit_tram: '#FFC24A',
+      transit_cable_tram: '#FF8F4A',
       transit_subway: '#FF4538',
+      transit_monorail: '#FF6FB8',
       transit_rail: '#D9A6FF',
+      transit_funicular: '#E8C98A',
+      transit_aerial_lift: '#7FA8FF',
       transit_ferry: '#5FD6FF',
       transit_unknown: '#D8DDE5',
+      fire: '#ff5a36',
+      seismic: '#ff5fa2',
+      launch: '#fff1c2',
+      fixture: '#7fb6c4',
+      site: '#c9a36a',
+      emergency: '#ff3b30',
+      aq_good: '#2ecc71',
+      aq_moderate: '#f1c40f',
+      aq_usg: '#ff8c38',
+      aq_unhealthy: '#ff4538',
+      aq_very_unhealthy: '#c85aff',
+      aq_hazardous: '#d6336c',
     },
   },
 });
+
+function plateWithAlpha(rgba, alpha) {
+  const match = /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/.exec(String(rgba));
+  return match
+    ? `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`
+    : `rgba(2, 18, 26, ${alpha})`;
+}
+
+/**
+ * Precomputed native-card backing plates derived directly from each detection
+ * theme's `calloutPlate` hue at `NATIVE_CARD_STYLE.plateAlpha` (0.84), plus a
+ * neutral dark glass tone for monochrome Noir. Resolved once at module load so
+ * theme switches and per-frame paints allocate nothing.
+ */
+export const NATIVE_CARD_THEME_PLATES = Object.freeze({
+  retro: plateWithAlpha(
+    DETECTION_THEME_MAP.retro.calloutPlate,
+    NATIVE_CARD_STYLE.plateAlpha,
+  ),
+  surveillance: plateWithAlpha(
+    DETECTION_THEME_MAP.surveillance.calloutPlate,
+    NATIVE_CARD_STYLE.plateAlpha,
+  ),
+  thermal: plateWithAlpha(
+    DETECTION_THEME_MAP.thermal.calloutPlate,
+    NATIVE_CARD_STYLE.plateAlpha,
+  ),
+  noir: `rgba(18, 18, 20, ${NATIVE_CARD_STYLE.plateAlpha})`,
+  _default: plateWithAlpha(
+    DETECTION_THEME_MAP._default.calloutPlate,
+    NATIVE_CARD_STYLE.plateAlpha,
+  ),
+});
+
+/**
+ * Resolve any visual preset / alias (`crt`, `nvg`, `flir`, `noir`, `normal`,
+ * `satellite`, etc.) to a canonical overlay theme key.
+ * @param {string|null|undefined} themeName
+ * @returns {'retro'|'surveillance'|'thermal'|'noir'|'_default'}
+ */
+export function resolveOverlayThemeKey(themeName) {
+  const raw = String(themeName || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'retro' || raw === 'crt') return 'retro';
+  if (raw === 'surveillance' || raw === 'nvg') return 'surveillance';
+  if (raw === 'thermal' || raw === 'flir') return 'thermal';
+  if (raw === 'noir') return 'noir';
+  return '_default';
+}
+
+/**
+ * Return the precomputed 0.84-alpha native-card plate color for a visual theme.
+ * @param {string|null|undefined} themeName
+ * @returns {string}
+ */
+export function nativeCardPlateForTheme(themeName) {
+  return NATIVE_CARD_THEME_PLATES[resolveOverlayThemeKey(themeName)];
+}
+
+/**
+ * Precomputed translucent Cockpit Glass callout plates derived directly from
+ * each detection theme's `calloutPlate` so ambient glass labels/cards share
+ * the exact backdrop grammar as Flights/Vessels/Satellites callouts.
+ */
+export const GLASS_CALLOUT_THEME_PLATES = Object.freeze({
+  retro: DETECTION_THEME_MAP.retro.calloutPlate,
+  surveillance: DETECTION_THEME_MAP.surveillance.calloutPlate,
+  thermal: DETECTION_THEME_MAP.thermal.calloutPlate,
+  noir: 'rgba(18, 18, 20, 0.46)',
+  _default: DETECTION_THEME_MAP._default.calloutPlate,
+});
+
+/**
+ * Return the precomputed translucent callout plate color for a visual theme.
+ * @param {string|null|undefined} themeName
+ * @returns {string}
+ */
+export function glassCalloutPlateForTheme(themeName) {
+  return GLASS_CALLOUT_THEME_PLATES[resolveOverlayThemeKey(themeName)];
+}
+
+/**
+ * Parse `#RRGGBB`, `"r, g, b"`, or `rgb(r, g, b)`/`rgba(r, g, b, a)` into RGB
+ * channels. Portable helper kept inside `worldOverlayTokens` to avoid crossing
+ * package boundaries into `detectionDraw.js`.
+ * @param {string} color
+ * @returns {{r:number,g:number,b:number}|null}
+ */
+function parseOverlayRgb(color) {
+  if (typeof color !== 'string') return null;
+  const text = color.trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(text);
+  if (hex) {
+    const value = Number.parseInt(hex[1], 16);
+    return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+  }
+  const triplet = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(text);
+  if (triplet) {
+    return {
+      r: Number(triplet[1]),
+      g: Number(triplet[2]),
+      b: Number(triplet[3]),
+    };
+  }
+  const rgb =
+    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,[^)]+)?\)$/.exec(
+      text,
+    );
+  if (rgb) {
+    return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) };
+  }
+  return null;
+}
+
+/**
+ * Normalize bare `"r, g, b"` source accents (used by vessel/FIRMS cards) into
+ * valid Canvas2D CSS `rgb(r, g, b)` strings; hex/rgb/rgba pass through.
+ * @param {string|null|undefined} color
+ * @returns {string}
+ */
+export function normalizeOverlayColor(color) {
+  const text = String(color || WORLD_OVERLAY_STYLE.accent).trim();
+  const triplet = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(text);
+  if (triplet) return `rgb(${triplet[1]}, ${triplet[2]}, ${triplet[3]})`;
+  return text || WORLD_OVERLAY_STYLE.accent;
+}
+
+/**
+ * Mix a hex, `"r, g, b"`, or `rgb()` accent colour toward white by `pct`
+ * (0..1) so tier-tinted card titles read crisply over dark glass while
+ * preserving hue identity.
+ * @param {string} color
+ * @param {number} [pct=0.28]
+ * @returns {string}
+ */
+export function mixColorTowardWhite(color, pct = 0.28) {
+  const parsed = parseOverlayRgb(color);
+  if (!parsed) return normalizeOverlayColor(color);
+  const ratio = Math.max(0, Math.min(1, Number(pct) || 0));
+  const r = Math.round(parsed.r * (1 - ratio) + 255 * ratio);
+  const g = Math.round(parsed.g * (1 - ratio) + 255 * ratio);
+  const b = Math.round(parsed.b * (1 - ratio) + 255 * ratio);
+  return `rgb(${r}, ${g}, ${b})`;
+}
