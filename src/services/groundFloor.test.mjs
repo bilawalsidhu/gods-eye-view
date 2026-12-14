@@ -336,3 +336,80 @@ test('a new copy’s first take is whole though the shared terrain cache was ask
   assert.equal(floor.cachedGroundFloor(30.5, -100.25), 42);
   assert.equal(copy.cachedGroundFloor(30.5, -100.25), 42);
 });
+
+test('a kept floor point reads as cachedGroundFloor does: the same answers, the cache left in the same order', async () => {
+  const next = random(11);
+  const warm = Array.from({ length: 120 }, () => ({
+    lat: Number((40 + next()).toFixed(3)),
+    lon: Number((-75 + next()).toFixed(3)),
+    h: Math.round(next() * 9000) / 10,
+  }));
+  const coords = [
+    ...warm.map(({ lat, lon }) => ({ lat: lat + 3e-4, lon: lon - 2e-4 })),
+    ...Array.from({ length: 60 }, () => ({
+      lat: 40 + next(),
+      lon: -75 + next(),
+    })),
+    ...edgeCoordinates().map((d) => ({ lat: d, lon: -d })),
+    // Out of the packed key range, and not finite.
+    { lat: 1e12, lon: 5 },
+    { lat: 5, lon: -1e13 },
+    { lat: Number.NaN, lon: 1 },
+  ];
+  const make = async () => {
+    const terrain = await warmTerrain(warm);
+    const floor = createGroundFloor({ terrain });
+    for (let i = 0; i < warm.length; i += 7)
+      floor.reportMeshFloorCell(warm[i].lat, warm[i].lon, warm[i].h + 2.25);
+    return { terrain, floor };
+  };
+  const a = await make();
+  const b = await make();
+  const points = coords.map(({ lat, lon }) => b.floor.floorPoint(lat, lon));
+  const out = new Float64Array(1);
+  for (const preferred of [true, false, true]) {
+    a.floor.setMeshFloorPreferred(preferred);
+    b.floor.setMeshFloorPreferred(preferred);
+    for (let round = 0; round < 3; round++)
+      for (let k = 0; k < coords.length; k++) {
+        const i = (k * 37 + round * 11) % coords.length;
+        const want = a.floor.cachedGroundFloor(coords[i].lat, coords[i].lon);
+        const point = points[i];
+        if (point === null) {
+          assert.equal(want, null, `${coords[i].lat},${coords[i].lon}`);
+          continue;
+        }
+        const got = b.floor.readFloorPoint(point, out) ? out[0] : null;
+        assert.ok(Object.is(got, want), `${coords[i].lat},${coords[i].lon}`);
+      }
+  }
+  assert.deepEqual(
+    b.terrain.takeCacheChanges(true),
+    a.terrain.takeCacheChanges(true),
+    'every cell read, kept recent in the same order',
+  );
+});
+
+test('a kept floor point over a terrain that reads only by degrees reads as cachedGroundFloor does', async () => {
+  const warm = [{ lat: 10.123, lon: 20.456, h: 321.5 }];
+  const real = await warmTerrain(warm);
+  // A terrain double with the degree read alone.
+  const terrain = {
+    cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+    resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+  };
+  const floor = createGroundFloor({ terrain });
+  const out = new Float64Array(1);
+  for (const [lat, lon] of [
+    [10.1231, 20.4559],
+    [11, 21],
+  ]) {
+    const want = floor.cachedGroundFloor(lat, lon);
+    const got = floor.readFloorPoint(floor.floorPoint(lat, lon), out)
+      ? out[0]
+      : null;
+    assert.ok(Object.is(got, want));
+  }
+  assert.equal(floor.readFloorPoint(floor.floorPoint(10.1231, 20.4559), out), true);
+  assert.equal(out[0], 321.5);
+});

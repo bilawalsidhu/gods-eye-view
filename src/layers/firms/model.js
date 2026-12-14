@@ -35,7 +35,10 @@ export function createModel({
   config,
   feed,
 }) {
-  const { fireAnchorHeight } = services.anchors;
+  const { fireAnchorHeight, fireAnchorPoint, fireAnchorHeightAt } =
+    services.anchors;
+  // A fire's anchor height, read into this rather than returned.
+  const anchorHeight = new Float64Array(1);
 
   /**
    * Map one internal fire record (firmsAdapt.js shape) to a plain JSON-safe
@@ -237,7 +240,19 @@ export function createModel({
    */
 
   function firePosition(fire) {
-    const height = fireAnchorHeight(fire.lat, fire.lon);
+    // Its floor point, kept with it: the keys of its cell are worked out once,
+    // not on every frame.
+    let point = fire._anchorPoint;
+    if (!point || point.lat !== fire.lat || point.lon !== fire.lon)
+      point = fire._anchorPoint =
+        fireAnchorPoint && fireAnchorHeightAt
+          ? fireAnchorPoint(fire.lat, fire.lon)
+          : null;
+    let height;
+    if (point) {
+      fireAnchorHeightAt(point, anchorHeight);
+      height = anchorHeight[0];
+    } else height = fireAnchorHeight(fire.lat, fire.lon);
     if (!fire.position || fire.positionHeight !== height) {
       fire.position = fromDegrees(fire.lon, fire.lat, height);
       fire.positionHeight = height;
