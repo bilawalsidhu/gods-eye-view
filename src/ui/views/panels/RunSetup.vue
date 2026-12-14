@@ -185,7 +185,7 @@ const shownControls = computed(() =>
   (def.value?.controls ?? []).filter((control) => (!control.when || values.value[control.when.param] === control.when.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
 );
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
-const labelOf = (control) => translateKnown(control.label ?? control.param);
+const labelOf = (control) => (control.labelContext ? t(control.label ?? control.param, { context: control.labelContext }) : translateKnown(control.label ?? control.param));
 // Chips, segmented and slider controls wear the Data Layers rows' look.
 const ROW_KINDS = ['chips', 'segmented', 'slider'];
 

@@ -1,0 +1,274 @@
+// src/app/directionsWorkflow.test.mjs — Directions as a live workflow: a run
+// sets the layer's travel mode and its A and B from Setup's From and To, waits
+// for the route and flies to it; a failed route is the run's refusal; Remove,
+// Hide or the layer switched off elsewhere take the route off the map.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { composeCatalog } from '../tools/catalog.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
+import {
+  DIRECTIONS_WORKFLOW,
+  installDirectionsWorkflow,
+} from './directionsWorkflow.js';
+
+const LAYER = 'directions';
+const FROM = { label: 'Reno', lat: 39.53, lon: -119.81 };
+const TO = { label: 'South Lake Tahoe', lat: 38.94, lon: -119.98 };
+const ROUTE = {
+  distanceM: 94000,
+  durationS: 4800,
+  geometry: [
+    [FROM.lon, FROM.lat],
+    [TO.lon, TO.lat],
+  ],
+  steps: [
+    { index: 0, instruction: 'Head south', distanceM: 94000, durationS: 4800 },
+  ],
+  mode: 'car',
+};
+
+// The Directions layer as the workflow drives it: setParams, placeEndpoint,
+// a snapshot and its listeners. `answer` says how a route request ends.
+function fakeLayer({ answer = 'ready' } = {}) {
+  const calls = [];
+  const listeners = new Set();
+  const state = {
+    enabled: false,
+    mode: 'car',
+    armed: null,
+    a: null,
+    b: null,
+    status: 'idle',
+    error: null,
+    route: null,
+    lastUpdate: null,
+    selectedStep: null,
+    flightStep: null,
+  };
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  let pending = null;
+  const layer = {
+    calls,
+    state,
+    // Ends the route request in flight, as the router answers.
+    finish(how = answer) {
+      if (!pending) return;
+      pending = null;
+      if (how === 'ready') {
+        state.status = 'ready';
+        state.route = { ...ROUTE, mode: state.mode };
+      } else {
+        state.status = 'error';
+        state.error = how;
+      }
+      notify();
+    },
+    setParams(params) {
+      calls.push(['setParams', params]);
+      if (params.clear) {
+        Object.assign(state, {
+          a: null,
+          b: null,
+          route: null,
+          status: 'idle',
+          error: null,
+        });
+        pending = null;
+      }
+      if (params.mode) state.mode = params.mode;
+      notify();
+      return true;
+    },
+    placeEndpoint(which, point) {
+      calls.push(['placeEndpoint', which, point]);
+      state[which] = point;
+      if (state.a && state.b && state.enabled) {
+        state.status = 'routing';
+        pending = true;
+      }
+      notify();
+      return true;
+    },
+    getSnapshot: () => ({ ...state }),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return layer;
+}
+
+function fakeManager(layer) {
+  const listeners = new Set();
+  const toggles = [];
+  return {
+    toggles,
+    layers: new Map([[LAYER, { module: layer }]]),
+    isEnabled: (id) => id === LAYER && layer.state.enabled,
+    async setEnabled(id, on, { origin = 'programmatic' } = {}) {
+      toggles.push([id, on, origin]);
+      layer.state.enabled = on;
+      if (!on)
+        Object.assign(layer.state, {
+          a: null,
+          b: null,
+          route: null,
+          status: 'idle',
+        });
+      for (const listener of [...listeners])
+        listener({ type: 'visibility', layerId: id, enabled: on, origin });
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+function setup(t, layerOptions) {
+  const layer = fakeLayer(layerOptions);
+  const dataManager = fakeManager(layer);
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const hidden = [];
+  const views = [];
+  const connected = [];
+  const install = installDirectionsWorkflow({
+    workflows: { registry, runs },
+    dataManager,
+    presentation: { setRowHidden: (id, value) => hidden.push([id, value]) },
+    publish: (view) => views.push(view),
+    connect: (actions) => {
+      connected.push(actions);
+      return () => connected.splice(connected.indexOf(actions), 1);
+    },
+  });
+  t.after(() => install?.destroy());
+  const start = (mode = 'car') =>
+    runs.start({
+      workflowId: DIRECTIONS_WORKFLOW,
+      params: { from: FROM, to: TO, mode },
+      scope: { kind: 'global', name: 'Reno → South Lake Tahoe' },
+    });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return {
+    layer,
+    dataManager,
+    registry,
+    runs,
+    hidden,
+    views,
+    connected,
+    install,
+    start,
+    tick,
+  };
+}
+
+test('Directions is a workflow placed by From and To, with Travel, and its layer row is hidden', (t) => {
+  const f = setup(t);
+  const def = f.registry.get(DIRECTIONS_WORKFLOW);
+  assert.equal(def.placedByFields, true);
+  assert.equal(def.runWhenSet, true);
+  assert.equal(def.icon, 'directions');
+  assert.deepEqual(
+    def.controls.map((control) => [control.param, control.kind]),
+    [
+      ['from', 'place'],
+      ['to', 'place'],
+      ['mode', 'select'],
+    ],
+  );
+  assert.equal(def.controls[0].pickOnOpen, true);
+  assert.deepEqual(
+    def.controls[2].options.map((option) => option.value),
+    ['car', 'foot', 'bike'],
+  );
+  assert.equal(def.controls[2].default, 'car');
+  assert.deepEqual(f.hidden, [[LAYER, true]]);
+  f.install.destroy();
+  assert.equal(f.registry.get(DIRECTIONS_WORKFLOW), undefined);
+  assert.deepEqual(f.hidden.at(-1), [LAYER, false]);
+});
+
+test('a run turns the layer on, sets Travel, places A and B, waits for the route and flies to it', async (t) => {
+  const f = setup(t);
+  const run = f.start('foot');
+  await f.tick();
+  assert.deepEqual(f.dataManager.toggles, [[LAYER, true, 'user']]);
+  assert.equal(f.layer.state.mode, 'foot');
+  assert.deepEqual(
+    f.layer.calls
+      .filter(([name]) => name === 'placeEndpoint')
+      .map(([, which, point]) => [which, point]),
+    [
+      ['a', { lat: FROM.lat, lon: FROM.lon }],
+      ['b', { lat: TO.lat, lon: TO.lon }],
+    ],
+  );
+  assert.equal(f.runs.get(run.runId).status, 'running');
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const record = f.runs.get(run.runId);
+  assert.equal(record.status, 'succeeded');
+  assert.equal(record.liveOn, true);
+  assert.match(record.summary, /^94\s?km · 1\s?h\s20\s?min · Walk$/);
+  assert.deepEqual(f.layer.calls.at(-1), ['setParams', { fly: true }]);
+  // The run panel's turn list and FLY come from the layer.
+  assert.equal(f.views.at(-1).summary, record.summary);
+  assert.equal(typeof f.connected.at(-1).setDirectionsParams, 'function');
+});
+
+test('a route the router refuses is the run’s refusal, and the layer goes off', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('No route found between A and B');
+  await f.runs.done(run.runId);
+  const record = f.runs.get(run.runId);
+  assert.equal(record.status, 'failed');
+  assert.equal(record.error.message, 'No route found between A and B');
+  assert.equal(f.layer.state.enabled, false);
+});
+
+test('Remove takes the route off the map and turns the layer off', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  f.runs.clear(run.runId);
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.layer.state.route, null);
+});
+
+test('the layer switched off elsewhere lets the run go', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  await f.dataManager.setEnabled(LAYER, false, { origin: 'voice' });
+  assert.equal(f.runs.get(run.runId).liveOn, false);
+});
+
+test('a newer run takes the map: the earlier one lets go', async (t) => {
+  const f = setup(t);
+  const first = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(first.runId);
+  const second = f.start('bike');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(second.runId);
+  assert.equal(f.runs.get(first.runId).liveOn, false);
+  assert.equal(f.runs.get(second.runId).liveOn, true);
+  assert.equal(f.layer.state.mode, 'bike');
+  assert.equal(f.layer.state.enabled, true);
+});

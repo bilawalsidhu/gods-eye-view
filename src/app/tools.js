@@ -21,7 +21,7 @@ import {
 } from '../ui/contextLists.js';
 import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
 import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
-import { installDirectionsTool } from './directionsTool.js';
+import { installDirectionsWorkflow } from './directionsWorkflow.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
@@ -318,15 +318,16 @@ export function createApplicationTools({
     disconnectGroundPick();
     groundPick.destroy();
   });
-  // TOOLS ▸ Directions: a switch like Draw; its settings are a card at the
-  // top of Context ▸ Inspect, presented from the layer's snapshot.
-  const directionsTool = installDirectionsTool({
+  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
+  const directionsWorkflow = installDirectionsWorkflow({
+    workflows,
     dataManager,
     presentation: data.presentation,
     publish: (view) => displayStore.publishDirections(view),
     connect: connectDisplay,
   });
-  defer(() => directionsTool?.destroy());
+  defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
   });

@@ -542,3 +542,23 @@ test('placeIsSet says whether a place has its point', () => {
   assert.equal(placeIsSet({ label: 'a' }), false);
   assert.equal(placeIsSet(null), false);
 });
+
+test('a control label may name the context it is translated in', () => {
+  const def = defineWorkflow(
+    route({
+      controls: [
+        { param: 'from', kind: 'place', label: 'From', labelContext: 'route' },
+      ],
+    }),
+  );
+  assert.equal(def.controls[0].labelContext, 'route');
+  assert.throws(
+    () =>
+      defineWorkflow(
+        route({
+          controls: [{ param: 'from', kind: 'place', labelContext: '' }],
+        }),
+      ),
+    /labelContext/,
+  );
+});

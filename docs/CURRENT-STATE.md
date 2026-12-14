@@ -952,26 +952,23 @@ TOOLS (named Utilities until December 2026) is its own left-side panel,
 between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
 `src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
-groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
-Directions, `DirectionsControls.vue`, a switch pressed like Draw whose
-settings are a card at the top of Context ▸ Inspect, `DirectionsCard.vue`),
+groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`),
 Imagery (the Recent Imagery row, rendered into
 `#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
-(`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
-`installDirectionsTool` (`src/app/directionsTool.js`) hides the Directions
-layer row and presents the card from the layer's `getSnapshot()` on every
-change `subscribe` reports; where it is not installed the layer row stands in
-`#utilities-toggles` as before. Without those two lists (a host that omits
+(`WorkflowsSection.vue`), where Directions is a workflow (see Directions
+below). Draw and Import keep the ids they had in DISPLAY.
+`installDirectionsWorkflow` (`src/app/directionsWorkflow.js`) hides the
+Directions layer row; where workflows are not installed the layer row stands
+in `#utilities-toggles` as before. Without those two lists (a host that omits
 the panel) Directions and Recent Imagery stay in Data Layers under Tools and
 Imagery headings. Radio stays in
 Data Layers under "Audio". Like the other side panels it follows the
 one-open-panel rule, remembers its state, and is not part of share links. It
-hides in clean view and recording. In Cockpit, Draw, Import, the Directions
-switch and Workflows hide (and Context with the Directions card is hidden
-there too); voice routing still works, and opening Tools
+hides in clean view and recording. In Cockpit, Draw, Import and Workflows
+hide (and Context with them); voice routing still works, and opening Tools
 folds the Cockpit context rail away as Data Layers does (and Contact
-expanding closes it). Voice `show_data_layers_menu` for Directions opens
-Tools, the panel that holds its row, and `set_panel_open` reaches it as
+expanding closes it). Voice `show_data_layers_menu` opens the panel that
+holds the row asked for, and `set_panel_open` reaches it as
 `utilities-panel` or by "tools", "analysis", "workflows", "utilities",
 "draw", "drawing" or "import"; the omnibar opens it by the same names. On a
 phone it sits collapsed in the Layers sheet under Data Layers.
@@ -8191,15 +8188,27 @@ Panoramax; stepping, EXPAND, FIT/FILL, the filters and Street View stay with
 the unit tests. CI runs the fixture gate against a production build served by `vite preview` with a dummy token.
 
 Directions is a keyless front end to the routing the voice agent already
-uses. TOOLS ▸ Directions is a switch; turning it on opens Context ▸ Inspect,
-where the DIRECTIONS card sits above the selected item's card or Globe view
-(`directionsCardView` in `src/ui/directionsCard.js`). The card has the
-travel mode (Drive / Walk / Bike icons) and swap; A and B, each with its
-coordinates once placed and a SET / MOVE button that reads CLICK THE GLOBE
-while armed; the hint (`Click the globe to place the start · OSM routing`)
-or the route's summary; the numbered turns; FLY and CLEAR. Turning
-Directions on arms A when no start is placed. Where no Directions tool is
-installed, the same controls are the layer row's chips: DRIVE / WALK / BIKE
+uses. TOOLS ▸ Workflows ▸ Directions is a live workflow, as Recent Imagery is
+(`src/app/directionsWorkflow.js`). Its Setup in Context ▸ Runs has From and
+To and Travel (Drive, Walk, Bike), and no Runs on: the workflow's scope is
+`global`, placed by its own `place` fields (`placedByFields` in
+`src/workflows/registry.js`). Each place field (`SetupPlace.vue`) takes a
+typed place, with up to four Photon suggestions as you type, or a point
+picked on the globe with its `my_location` button (`src/ui/groundPickTool.js`,
+display action `pickGroundPoint`; it takes the pointer as Draw does, and
+Escape, Cancel, typing or closing Setup ends it). Setup opens waiting for
+From's pick, then To's; with `runWhenSet` it runs as soon as both are set,
+unless Travel was changed first, and Run looks up a typed place that has no
+point yet (`No place found for “…”.` when the search finds none). The run's
+place is `From → To`. The run turns the layer on, sets the travel mode,
+places A and B, waits for the route, flies to it and keeps its summary
+(`94 km · 1 h 20 min · Drive`) as the run's line; a router miss is the run's
+refusal and the layer goes off. While the run holds the map its panel
+(`DirectionsRunPanel.vue`, `directionsRunView` in
+`src/ui/directionsRunView.js`) lists the numbered turns and FLY; Hide, Show,
+Run again and Remove are the run card's, and the layer switched off elsewhere
+lets the run go. Where workflows are not installed, the layer row's chips
+are the controls: DRIVE / WALK / BIKE
 pick the profile; SET A and SET B arm the next globe click (Escape or a
 second press cancels), placing clamped A/B markers; with both placed the layer requests
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`

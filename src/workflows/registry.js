@@ -28,7 +28,8 @@ export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
  * (its value is a list), as does `picks`, a dropdown of ticks; `segmented`
  * and `slider` pick one of them, the slider stepping through them in order.
  * `place` is a place typed or picked on the globe, `{label, lat?, lon?}` or
- * null (Directions' From and To).
+ * null (Directions' From and To). A control's `labelContext` is the i18n
+ * context its label is translated in (a route's "From", not a date range's).
  */
 export const CONTROL_KINDS = Object.freeze([
   'number',
@@ -89,6 +90,11 @@ function defineControl(id, control) {
     fail(id, `control ${param} has an unknown kind ${kind}`);
   if (label !== undefined && typeof label !== 'string')
     fail(id, `control ${param} label must be text`);
+  if (
+    control.labelContext !== undefined &&
+    (typeof control.labelContext !== 'string' || !control.labelContext)
+  )
+    fail(id, `control ${param} labelContext must be text`);
   if (
     control.pickOnOpen !== undefined &&
     (kind !== 'place' || typeof control.pickOnOpen !== 'boolean')
