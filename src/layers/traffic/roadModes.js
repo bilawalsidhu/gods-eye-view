@@ -65,6 +65,29 @@ export function normalizeRoadModes(value) {
 }
 
 /**
+ * The layer's data source as its row names it when the host gives no `label`
+ * (createTrafficSource): TomTom alone when the host
+ * offers only TomTom roads, since then no OpenStreetMap data is drawn; every
+ * other set of modes draws OpenStreetMap roads somewhere (`osm` matches TomTom
+ * flow onto them).
+ */
+export function trafficSourceLabel(modes) {
+  return modes?.length === 1 && modes[0] === 'tomtom'
+    ? 'TomTom'
+    : 'OpenStreetMap / TomTom';
+}
+
+/**
+ * The road source named before roads arrive, or for a response that names
+ * none: TomTom on a host that offers only TomTom roads, else OpenStreetMap.
+ */
+export function defaultRoadSource(modes) {
+  return modes?.length === 1 && modes[0] === 'tomtom'
+    ? ROAD_SOURCE_LABELS.tomtom
+    : ROAD_SOURCE_LABELS.osm;
+}
+
+/**
  * Whether a host's modes allow simulated roads. Without OpenStreetMap the
  * layer never simulates: keyless, it draws no roads and says why.
  * @param {ReadonlyArray<string>} [modes]
@@ -200,6 +223,8 @@ export function flowSegmentsToRoads(segments) {
         roadCategory: segment.roadCategory,
       },
       oneway: segment.coverage === 'full' ? 0 : 1,
+      paired: segment.coverage === 'full',
+      leftHandTraffic: Boolean(segment.leftHandTraffic),
       flow: { level: segment.trafficLevel, closure: segment.closure === true },
       directFlow: true,
     };
@@ -207,8 +232,10 @@ export function flowSegmentsToRoads(segments) {
       segment.coverage !== 'full' &&
       sides &&
       pairedSampleShare(segment, sides) >= 0.5
-    )
+    ) {
       road.densityWeight = 0.5;
+      road.paired = true;
+    }
     return road;
   });
 }
@@ -324,24 +351,10 @@ export function createHybridFill(segments) {
         ...fill,
         coordinates: piece,
         oneway: direction,
+        paired: !road.oneway,
         // A two-way road's single direction keeps its half share of dots.
         densityWeight: road.oneway ? 1 : 0.5,
       })),
     );
   };
-}
-
-/**
- * Select the roads a mode draws from already-fetched inputs.
- * @param {Array<object>} osmRoads - OpenFreeMap road records.
- * @param {Array<object>} segments - Decoded TomTom flow lines.
- * @param {'tomtom'|'osm'|'hybrid'} mode - Resolved mode.
- * @returns {Array<object>} Road records for `parseRoads`.
- */
-export function selectTrafficRoads(osmRoads, segments, mode) {
-  if (mode === 'osm') return osmRoads;
-  const tomtom = flowSegmentsToRoads(segments);
-  if (mode === 'tomtom') return tomtom;
-  const fill = createHybridFill(segments);
-  return [...tomtom, ...osmRoads.flatMap(fill)];
 }
