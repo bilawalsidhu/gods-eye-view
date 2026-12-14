@@ -1,7 +1,8 @@
 import { msg, t } from '../../i18n/index.js';
-import { STATUS_POLL_MS } from './policy.js';
+import { ACTIVATION_ENTER_ALTITUDE_M, STATUS_POLL_MS } from './policy.js';
+import { GBFS_CITY_REGISTRY } from './registry.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+export function createControls({ state: layerState, parts }) {
   const methods = {
     id: 'bikeshare',
 
@@ -16,10 +17,15 @@ export function createControls({ state: layerState, services, parts, source }) {
     /**
      * Return a sampled array of detectable station objects for HUD overlay rendering.
      * @param {Object} [options] - Sampling options (maxCount, seed).
-     * @returns {Array<{ position: Cesium.Cartesian3, id: string, type: string, skipLabel: boolean }>}
+     * @returns {Array<{ position: {x: number, y: number, z: number}, id: string, type: string, skipLabel: boolean }>}
      */
     getDetectableObjects(options = {}) {
       return parts.queries.collectDetectableStations(options);
+    },
+
+    /** Coverage markers fly into a city. Only station dots open a station card. */
+    recordIdForPick(pickId) {
+      return layerState._stationRenderMap.has(pickId) ? pickId : null;
     },
 
     /**
@@ -27,13 +33,13 @@ export function createControls({ state: layerState, services, parts, source }) {
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, name, city, lat, lon, bikesAvailable, docksAvailable, capacity, renting}.
+     * @returns {Array<Object>} {id, name, city, lat, lon, bikesAvailable, docksAvailable, capacity, renting, returning, installed}.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!layerState._enabled) return [];
       const num = (v) => (Number.isFinite(v) ? v : null);
       const result = [];
-      for (const record of layerState._stationRenderMap.values()) {
+      for (const [id, record] of layerState._stationRenderMap) {
         if (result.length >= maxCount) break;
         const info = layerState._stationInfoCache
           .get(record.cityId)
@@ -41,8 +47,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         if (!Number.isFinite(info?.lat) || !Number.isFinite(info?.lon))
           continue;
         result.push({
-          id: record.stationName || `Dock ${record.stationId}`,
-          name: record.stationName || null,
+          id,
+          name:
+            record.stationName || t('Station {id}', { id: record.stationId }),
           city: record.cityId || null,
           lat: info.lat,
           lon: info.lon,
@@ -50,6 +57,8 @@ export function createControls({ state: layerState, services, parts, source }) {
           docksAvailable: num(record.docksAvailable),
           capacity: num(record.capacity),
           renting: record.isRenting !== false,
+          returning: record.isReturning !== false,
+          installed: record.isInstalled !== false,
         });
       }
       return result;
@@ -57,15 +66,39 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     /**
      * Return current layer statistics for the UI status display.
-     * @returns {{ count: number, lastUpdate: number|null, loading: boolean, loadingLabel?: string, error?: string, degraded?: boolean, stale?: boolean }}
+     * @returns {{ count: number, lastUpdate: number|null, loading: boolean, loadingLabel?: string, error?: string, degraded?: boolean, stale?: boolean, status?: string, statusMessage?: string }}
      */
     getStats() {
+      // A city in range without points is loading even before its fetch
+      // starts: the row repaints on entry, ahead of beginLoading().
+      const loading =
+        layerState._loadingOps > 0 ||
+        [...layerState._activeCityIds].some(
+          (cityId) =>
+            !layerState._cityRuntime.has(cityId) &&
+            !layerState._failedCityIds.has(cityId),
+        );
       const stats = {
         count: layerState._count,
         lastUpdate: layerState._lastUpdate,
-        loading: layerState._loading,
+        loading,
       };
-      if (layerState._loading) {
+      // No system in range: the camera is too high or no system is near. A
+      // failed city also leaves range empty and reports its failure below.
+      if (
+        layerState._enabled &&
+        !loading &&
+        layerState._activeCityIds.size === 0 &&
+        layerState._failedCityIds.size === 0
+      ) {
+        // English: the analyst's empty note and the row's prompt, both shown
+        // through translateStatusMessage (ui/statusText.js).
+        const note = layerState._altitudeGateEnabled
+          ? `No bike share here yet · ${GBFS_CITY_REGISTRY.length} systems available`
+          : `Fly below ${Math.round(ACTIVATION_ENTER_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered city`;
+        return { ...stats, status: 'zoom-in', statusMessage: note };
+      }
+      if (loading) {
         stats.loadingLabel =
           layerState._activeCityIds.size > 0
             ? t('syncing {count} city feeds...', {

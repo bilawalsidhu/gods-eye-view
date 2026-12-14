@@ -9,17 +9,33 @@ import { msg, t } from '../../i18n/index.js';
  * @property {boolean|null} configured   null until the status call answers
  * @property {boolean} keyRequired   no usable key: missing or rejected
  * @property {boolean} [keyRejected] the provider refused the configured key
+ * @property {boolean} [consentRequired] its media waits for the viewer's
+ *   permission (src/privacy/externalMedia.js)
  * @property {string|null} requiresKeyId
+ * @property {boolean} [tooHigh] Above the line source’s zoom ceiling.
  * @property {boolean} loading
  * @property {number} count
  * @property {string} hint
  * @property {string|null} error
  * @property {string} color   The source's one colour.
  * @property {boolean} [groundClick]
- * @property {Array<'pano'|'since'>} [filters]
+ * @property {Array<'pano'|'since'>} filters
  * @property {{noun: string, action: string}|null} [coverageLabel]
  * @property {'capture'|'upload'} [sinceBasis]   What its SINCE compares.
  */
+
+/** Whether every active line source is above its own zoom ceiling. */
+export function coverageTooHigh(providers) {
+  const lines = providers.filter(
+    (provider) => provider.on && !provider.groundClick,
+  );
+  return (
+    lines.length > 0 &&
+    lines.every(
+      (provider) => provider.tooHigh && !provider.count && !provider.loading,
+    )
+  );
+}
 
 /**
  * Totals over switched-on providers. Key-gated only when every one lacks its
@@ -31,6 +47,13 @@ export function summarizeCoverage(providers) {
   return {
     count: active.reduce((sum, p) => sum + (p.count || 0), 0),
     loading: active.some((p) => p.loading),
+    loadedAt: active.reduce(
+      (latest, p) =>
+        Number.isFinite(p.loadedAt) && (latest === null || p.loadedAt > latest)
+          ? p.loadedAt
+          : latest,
+      null,
+    ),
     hint:
       providers.length === 0
         ? msg('No street-level imagery providers configured')
@@ -67,8 +90,7 @@ export function keyAlternatives(providers) {
 function filterControls(providers) {
   const active = providers.filter((p) => p.on);
   const honoured = (key) =>
-    active.length === 0 ||
-    active.some((p) => (p.filters ?? ['pano', 'since']).includes(key));
+    active.length === 0 || active.some((p) => p.filters.includes(key));
   return { pano: honoured('pano'), since: honoured('since') };
 }
 

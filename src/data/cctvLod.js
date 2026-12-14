@@ -15,6 +15,8 @@
  * docs/superpowers/specs/2026-07-29-cctv-ambient-cards-design.md).
  */
 
+import { hypot2 } from '../geo/vector.js';
+
 // Ambient-card budgets (owner round 2, item C: raised 16/24/32 → 20/28/40 —
 // "a lot of empty space"). Owner-tunable as a set, together with the card
 // scale waypoints (1,800/6,000/9,500 m, cctvCards.js) and
@@ -34,6 +36,8 @@ const PROVIDER_STATIC_REFRESH_MS = Object.freeze({
   'ontario 511': 3 * 60 * 1000,
   // TxDOT publishes roughly once a minute; 3 min matches the other highway packs.
   txdot: 3 * 60 * 1000,
+  // TranStar says snapshots update about every 3 minutes.
+  'houston transtar': 3 * 60 * 1000,
   // Digitraffic publishes a new weathercam frame on each station's
   // collectionInterval, 600 s for every station sampled; polling faster only
   // re-fetches the same JPEG.
@@ -120,8 +124,8 @@ export function screenCenterFraction(sx, sy, viewW, viewH) {
   if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 1;
   const centerX = viewW / 2;
   const centerY = viewH / 2;
-  const halfDiagonalPx = Math.hypot(centerX, centerY) || 1;
-  return Math.min(1, Math.hypot(sx - centerX, sy - centerY) / halfDiagonalPx);
+  const halfDiagonalPx = hypot2(centerX, centerY) || 1;
+  return Math.min(1, hypot2(sx - centerX, sy - centerY) / halfDiagonalPx);
 }
 
 /**

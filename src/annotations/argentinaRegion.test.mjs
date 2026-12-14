@@ -1,3 +1,4 @@
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ const CAPITALS = [
 ];
 
 function viewerAt(lat, lon) {
-  return {
+  return bindFakeCesiumCamera({
     camera: {
       positionCartographic: {
         latitude: (lat * Math.PI) / 180,
@@ -38,7 +39,7 @@ function viewerAt(lat, lon) {
         height: 20_000,
       },
     },
-  };
+  });
 }
 
 function resolver() {
@@ -72,6 +73,36 @@ const POSADAS = {
   name: 'Capital',
   types: ['administrative_area_level_2', 'political'],
 };
+
+test('IGN analyst: geocoder-confirmed county retains provenance and activates the IGN credit', async () => {
+  const { resolveRegionRingForQuery } = resolver();
+  const credits = [];
+  const viewer = bindFakeCesiumCamera({
+    ...viewerAt(-27.37, -55.9),
+    creditDisplay: {
+      addStaticCredit: (credit) => credits.push(credit.html),
+    },
+  });
+  const result = await resolveRegionRingForQuery(
+    'Capital',
+    undefined,
+    geocoder(POSADAS),
+    { viewer },
+  );
+  assert.equal(result?.source, 'ign-argentina');
+  assert.deepEqual(
+    result.ring,
+    (await findAdminArea('Departamento Capital, Misiones')).ring,
+  );
+  assert.ok(
+    [credits.join(' ')].some(
+      (html) =>
+        html.includes(
+          'Instituto Geográfico Nacional de la República Argentina',
+        ) && html.includes('https://www.ign.gob.ar/descargas/tyc1.html'),
+    ),
+  );
+});
 
 test('IGN analyst: all 529 qualified units retain their original rings and source', async () => {
   const { resolveRegionRingForQuery } = resolver();
@@ -147,36 +178,6 @@ test('IGN analyst: an unanchored duplicate needs geocoding instead of choosing t
   assert.deepEqual(search.calls, ['Departamento Capital']);
 });
 
-test('IGN analyst: geocoder-confirmed county retains provenance and activates the IGN credit', async () => {
-  const { resolveRegionRingForQuery } = resolver();
-  const credits = [];
-  const viewer = {
-    ...viewerAt(-27.37, -55.9),
-    creditDisplay: {
-      addStaticCredit: (credit) => credits.push(credit.html),
-    },
-  };
-  const result = await resolveRegionRingForQuery(
-    'Capital',
-    undefined,
-    geocoder(POSADAS),
-    { viewer },
-  );
-  assert.equal(result?.source, 'ign-argentina');
-  assert.deepEqual(
-    result.ring,
-    (await findAdminArea('Departamento Capital, Misiones')).ring,
-  );
-  assert.ok(
-    credits.some(
-      (html) =>
-        html.includes(
-          'Instituto Geográfico Nacional de la República Argentina',
-        ) && html.includes('https://www.ign.gob.ar/descargas/tyc1.html'),
-    ),
-  );
-});
-
 for (const cancel of ['abort', 'supersede']) {
   test(`IGN analyst: ${cancel} preserves the previous IGN cohort and source after a late geocode`, async () => {
     const started = Promise.withResolvers();
@@ -195,7 +196,7 @@ for (const cancel of ['abort', 'supersede']) {
         { id: 'POSADAS', lat: -27.37, lon: -55.9, onGround: false },
         { id: 'CORDOBA', lat: -31.42, lon: -64.19, onGround: true },
       ],
-      resolveRegionRing: (name, signal) =>
+      resolveRegionRing: (name, { signal }) =>
         resolveRegionRingForQuery(name, signal, search, { budgetMs: Infinity }),
     });
     const first = await engine.query({

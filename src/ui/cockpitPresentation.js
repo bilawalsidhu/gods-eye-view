@@ -7,6 +7,10 @@ import {
 } from '../data/headingDegrees.js';
 import { kilometreDigits } from '../data/distanceFormat.js';
 
+/** An aircraft's name on the HUD: callsign, else registration, else hex. */
+export const aircraftCallsign = (info) =>
+  info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+
 export const COCKPIT_HEADING_SLEW_DPS = 28;
 
 export const COCKPIT_FORWARD_OFFSET_M = 7;
@@ -17,8 +21,6 @@ export const COCKPIT_MIN_GROUND_CLEARANCE_M = 12;
 
 export const COCKPIT_VIEW_PITCH_DEG = -4;
 
-export const COCKPIT_CAMERA_UPDATE_MS = 50;
-
 export const COCKPIT_HUD_UPDATE_MS = 100;
 
 export const COCKPIT_CONTEXT_UPDATE_MS = 250;
@@ -27,9 +29,11 @@ export const COCKPIT_UTILITY_REC_GAP_PX = 12;
 
 export const COCKPIT_UTILITY_SIGNAL_GAP_PX = 8;
 
-export const COCKPIT_UTILITY_MIN_TOP_PX = 96;
+// Display and Radio start where the left rail does (the left rail's top in
+// cockpit-panels.css), so the two rails' tops line up.
+export const COCKPIT_UTILITY_MIN_TOP_PX = 238;
 
-export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.12;
+export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.24;
 
 export const COCKPIT_UTILITY_LAUNCHER_MIN_HEIGHT_PX = 50;
 
@@ -116,6 +120,11 @@ export function formatCockpitCoordinate(value, positive, negative) {
   }
 }
 
+/** A latitude and longitude as the card shows them: "30.272°N  97.743°W". */
+export function formatCockpitCoordinatePair(lat, lon) {
+  return `${formatCockpitCoordinate(lat, 'N', 'S')}  ${formatCockpitCoordinate(lon, 'E', 'W')}`;
+}
+
 /**
  * A contact distance such as `4.2 KM` / `44 KM` in the active language
  * (`4,2 КМ`): one decimal under 10 km, whole kilometres beyond.
@@ -143,4 +152,31 @@ export function formatCockpitWindDirection(value) {
   const normalized = normalizeHeading(value);
   const degrees = roundHeadingDegrees(value);
   return `${compassPointLabel(labels[Math.round(normalized / 45) % labels.length])} · ${degrees}°`;
+}
+
+/**
+ * A TLE epoch as compact UTC, `2026-11-04 08:12Z`, or '' when unknown.
+ * @param {number|null|undefined} epochMs
+ */
+export function formatTleEpochUtc(epochMs) {
+  // Beyond ±8.64e15 ms a Date is invalid and toISOString throws.
+  if (!Number.isFinite(epochMs) || Math.abs(epochMs) > 8.64e15) return '';
+  const iso = new Date(epochMs).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
+}
+
+/**
+ * How old a TLE is, in the identifier line's compact units: under an hour,
+ * whole hours under a day, then whole days. A TLE's propagation error grows
+ * with its age, so the age is shown beside the epoch.
+ * @param {number|null|undefined} ageMs Now minus the TLE epoch.
+ * @returns {{unit: 'under-hour'}|{unit: 'hours'|'days', value: number}|null}
+ *   Null without a usable age.
+ */
+export function tleAgeParts(ageMs) {
+  if (!Number.isFinite(ageMs)) return null;
+  const hours = Math.max(0, ageMs) / 3_600_000;
+  if (hours < 1) return { unit: 'under-hour' };
+  if (hours < 24) return { unit: 'hours', value: Math.floor(hours) };
+  return { unit: 'days', value: Math.floor(hours / 24) };
 }

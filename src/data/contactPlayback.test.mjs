@@ -300,3 +300,63 @@ test('backfill pins the live bracket and quarantines outliers on either side', (
   assert.ok(readFix(track, 2).flags & FIX_FLAGS.BREAK);
   assert.equal(sampleAt(track, 30000, {}).lat, fix(25000, 100).lat);
 });
+
+test('percentile picks what sorting a copy picks, -0 included', async () => {
+  const { percentile, createLagReservoir } =
+    await import('./contactPlayback.js');
+  const sorted = (reservoir, rank) => {
+    if (!reservoir?.count) return 0;
+    const copy = reservoir.values.slice(0, reservoir.count).sort();
+    return copy[Math.ceil(copy.length * rank) - 1];
+  };
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const ranks = [0, 0.01, 0.5, 0.9, 0.95, 0.999, 1];
+  for (let round = 0; round < 3000; round += 1) {
+    const capacity = 1 + Math.floor(random() * 300);
+    const reservoir = createLagReservoir(capacity);
+    reservoir.count = Math.floor(random() * (capacity + 1));
+    const kind = round % 4;
+    for (let i = 0; i < capacity; i += 1)
+      reservoir.values[i] =
+        kind === 0
+          ? random() * 120_000
+          : kind === 1
+            ? Math.floor(random() * 5) * 1000
+            : kind === 2
+              ? random() < 0.5
+                ? -0
+                : 0
+              : random() < 0.3
+                ? -0
+                : Math.floor(random() * 3);
+    for (const rank of ranks) {
+      const expected = sorted(reservoir, rank);
+      assert.ok(
+        Object.is(percentile(reservoir, rank), expected),
+        `round ${round} rank ${rank}`,
+      );
+    }
+  }
+  assert.equal(percentile(null, 0.5), 0);
+  // A larger earlier pick leaves its values in the shared copy: a later,
+  // smaller reservoir never reads them.
+  const wide = createLagReservoir(2);
+  wide.values.set([1, 9]);
+  wide.count = 2;
+  assert.equal(percentile(wide, 1), 9);
+  const narrow = createLagReservoir(1);
+  narrow.values[0] = 4;
+  narrow.count = 1;
+  assert.equal(percentile(narrow, 2), undefined);
+  assert.equal(percentile(narrow, 1), 4);
+  // An order that defeats median-of-three still gives the sorted pick.
+  const adversarial = createLagReservoir(256);
+  for (let i = 0; i < 255; i += 1) adversarial.values[i] = i + 1;
+  adversarial.values[255] = 0;
+  adversarial.count = 256;
+  assert.equal(percentile(adversarial, 0.95), sorted(adversarial, 0.95));
+});
