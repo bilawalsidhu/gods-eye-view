@@ -54,8 +54,9 @@ export function defaultDisplay(kind) {
 
 /**
  * The preset a day of `productKey` draws with: `display` (the pick) when the
- * day can make it, else the first preset of the day's kind it can make, a
- * marked default first. The pick itself stays as it is, so the next day that
+ * day can make it, else a preset of the day's kind it can make, picked as
+ * defaultDisplay picks: the marked default, else the first plain tile, else
+ * the first. The pick itself stays as it is, so the next day that
  * can make it shows it again. Null when no preset fits the day (it draws its
  * own tile).
  * @param {object | null} display
@@ -68,5 +69,10 @@ export function displayForDay(display, productKey) {
   const fits = displaysFor(kindOf(productKey)).filter((candidate) =>
     canShow(candidate, productKey),
   );
-  return fits.find((candidate) => candidate.default) ?? fits[0] ?? null;
+  return (
+    fits.find((candidate) => candidate.default) ??
+    fits.find((candidate) => candidate.recipe.type === 'tile') ??
+    fits[0] ??
+    null
+  );
 }

@@ -130,3 +130,12 @@ test('no pick: the first preset the day can make; none it can: null', () => {
   assert.equal(displayForDay(displayFor('vv'), 'S30'), null);
   assert.equal(displayForDay(displayFor('vv'), null), null);
 });
+
+test('with no default the day can make, a plain tile comes before the first preset', () => {
+  registerTwo([
+    { id: 'vv', label: 'VV', kinds: ['test'], products: ['X1'], notes: NOTES, default: true, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'ygrey', label: 'Y grey', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'ycol', label: 'Y colour', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'tile' } },
+  ]);
+  assert.equal(displayForDay(displayFor('vv'), 'Y1').id, 'ycol');
+});
