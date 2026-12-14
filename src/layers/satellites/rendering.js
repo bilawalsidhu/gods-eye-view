@@ -1448,7 +1448,17 @@ export function createRendering({
       // Where the dot was at the last reading, kept on its satellite. One
       // not read then (hidden, or just loaded) is not measured: it jumps.
       const from = (sat.paceFrom ??= new PaceMark());
-      if (measure && from.atMs === lastWallMs) screenSpeed.add(from, point.pos);
+      if (measure && from.atMs === lastWallMs) {
+        // Read from the speed's kept move (`ScreenMove`), one shape.
+        const move = screenSpeed.move;
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        move.toX = point.pos.x;
+        move.toY = point.pos.y;
+        move.toZ = point.pos.z;
+        screenSpeed.addMove();
+      }
       from.x = point.pos.x;
       from.y = point.pos.y;
       from.z = point.pos.z;
