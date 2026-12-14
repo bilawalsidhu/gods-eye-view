@@ -155,7 +155,7 @@ export function createAuroraLayer({
         : problem
           ? translateKnown(problem)
           : snapshot?.stale
-            ? t('Cached forecast · stale')
+            ? t('Cached forecast')
             : null;
       const chips = ['light', 'strong'].map((value) => ({
         id: `opacity-${value}`,
@@ -191,7 +191,6 @@ export function createAuroraLayer({
           `${t('OVATION AURORA · FORECAST · BOTH HEMISPHERES')}\n` +
           `${t('Valid: {time} · variable 30–90 min horizon', { time: utc(valid) })}\n` +
           t('Issued/input: {time}', { time: utc(issued) }) +
-          (snapshot?.stale ? ` · ${t('STALE')}` : '') +
           (status ? `\n${status}` : '') +
           `\n${t('Modeled viewing probability, not a guarantee of visibility')}\n` +
           t(
