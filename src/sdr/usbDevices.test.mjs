@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  HACKRF_ONE_USB_FILTERS,
   SDR_DEVICE_STORAGE_KEY,
   createRememberingWebUsb,
   createSdrDeviceMemory,
   sameSdrDevice,
   selectAuthorizedSdrDevice,
 } from './usbDevices.js';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
 
 const RTL_FILTERS = [
   { vendorId: 0x0bda, productId: 0x2832 },
@@ -35,14 +37,33 @@ const genericDongle = {
 };
 const unrelated = { vendorId: 0x1234, productId: 0x5678, productName: 'Other' };
 
-function memoryStorage() {
-  const values = new Map();
-  return {
-    values,
-    getItem: (key) => (values.has(key) ? values.get(key) : null),
-    setItem: (key, value) => values.set(key, String(value)),
-  };
-}
+test('HackRF One selection filters the picker and reuses the authorized receiver', async () => {
+  const hackrf = { vendorId: 0x1d50, productId: 0x6089 };
+  const authorized = [genericDongle, { vendorId: 0x1d50, productId: 0x604b }];
+  let pickerCalls = 0;
+  const usb = createRememberingWebUsb({
+    getDevices: async () => authorized,
+    async requestDevice({ filters }) {
+      assert.deepEqual(filters, [hackrf]);
+      pickerCalls++;
+      authorized.push(hackrf);
+      return hackrf;
+    },
+  });
+  assert.equal(
+    await usb.requestDevice({ filters: HACKRF_ONE_USB_FILTERS }),
+    hackrf,
+  );
+  assert.equal(
+    await usb.requestDevice({ filters: HACKRF_ONE_USB_FILTERS }),
+    hackrf,
+  );
+  assert.equal(pickerCalls, 1);
+  assert.equal(
+    selectAuthorizedSdrDevice([hackrf], { filters: RTL_FILTERS }),
+    null,
+  );
+});
 
 test('ADS-B mode prefers the 1090 MHz channel of a dual-channel board', () => {
   const devices = [unrelated, flyCatcherUat, flyCatcherAdsb];

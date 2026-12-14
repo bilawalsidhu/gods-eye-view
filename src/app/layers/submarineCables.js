@@ -1,13 +1,16 @@
-import * as Cesium from 'cesium';
 import { createSubmarineCableLayer } from '../../layers/submarineCables/index.js';
 import { overlayHost } from './overlayHost.js';
-/** Wire cable source geometry to the application overlay host. */
-export function createApplicationCables(options) {
+import * as picking from '../../data/pickRegistry.js';
+/** Wire cable source geometry to the application overlay host and terrain service. */
+export function createApplicationCables({
+  surface,
+  terrain = surface?.terrain ?? null,
+  ...options
+}) {
   return createSubmarineCableLayer({
     overlayHost,
-    screenSpaceEventHandlerFactory: (canvas) =>
-      new Cesium.ScreenSpaceEventHandler(canvas),
-    mapStackEventTarget: typeof window !== 'undefined' ? window : null,
+    picking,
+    terrain,
     ...options,
   });
 }
