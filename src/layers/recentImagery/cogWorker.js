@@ -1,7 +1,7 @@
 /**
  * COG worker requests:
  * { id, type: 'tile', tile, scenes, display? }, { id, type: 'thumbnail', box, scenes, size },
- * { id, type: 'export', box, scenes, credit, scale }, { id, type: 'cancel' }.
+ * { id, type: 'export', box, scenes, credit, scale, display? }, { id, type: 'cancel' }.
  * Replies: { id, ok: true, bytes, drawn } or { id, ok: false } with error or cancelled: true.
  */
 import GeoTIFF from 'geotiff';
@@ -886,15 +886,22 @@ export function createCogHandler({
    * bands onto one canvas, with the credit and scale in a footer below the
    * image and the credit in the PNG's `Copyright` text.
    */
-  async function drawExport({ box, scenes, credit = '', scale = '' }, signal) {
+  async function drawExport(
+    { box, scenes, credit = '', scale = '', display },
+    signal,
+  ) {
     if (box && Number(box.west) > Number(box.east))
       throw new Error('An export cannot cross the dateline');
     const geometry = exportGeometry(box);
     if (!geometry) throw new Error('An export needs a box with an area');
     const { width, height, metresPerPixel } = geometry;
-    const bright = await brightDay(listedScenes(scenes), signal);
-    const access = sceneAccess(scenes, signal, bright);
-    const plan = sceneAccess(scenes, signal, bright);
+    // A bands preset draws the box as its tiles do (see drawTile).
+    const preset = bandsDisplay(display);
+    const bright = preset
+      ? false
+      : await brightDay(listedScenes(scenes), signal);
+    const access = sceneAccess(scenes, signal, bright, preset);
+    const plan = sceneAccess(scenes, signal, bright, preset);
     // Only bands with a pixel drawn are put on the canvas, which is made for
     // the first of them.
     let canvas = null;

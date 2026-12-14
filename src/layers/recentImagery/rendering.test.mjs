@@ -971,3 +971,27 @@ test('a bands preset sends its bands with each COG tile request', async () => {
   await globe.layers[1].spec.fetchTile({ tile: tile(3), url: spec.url });
   assert.equal('display' in calls[1], false);
 });
+
+test('export of an S2 day sends the bands preset the map draws with', async () => {
+  const calls = [];
+  const cog = {
+    tile: async () => ({ bytes: null, drawn: false }),
+    exportImage: async (req) => {
+      calls.push(req);
+      return { bytes: new ArrayBuffer(8), drawn: true };
+    },
+  };
+  const { renderer } = fixture({ cog });
+  const ramp = [
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ];
+  const bands = { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp };
+  await renderer.exportImage(S2A, BOX, { display: preset(bands, ['S2']) });
+  assert.deepEqual(calls[0].display, { bands: ['nir', 'red'], op: 'nd', ramp });
+  // A preset the day cannot make, or none, exports its own picture.
+  await renderer.exportImage(S2A, BOX, { display: preset(bands, ['S30']) });
+  await renderer.exportImage(S2A, BOX);
+  assert.equal('display' in calls[1], false);
+  assert.equal('display' in calls[2], false);
+});

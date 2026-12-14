@@ -14,5 +14,6 @@
   of pointing to a newer clear day; it names no cloud for radar
   (Denis Groshev, @ZloyS).
 - Recent Imagery: EXPORT downloads the picture the map shows when a display
-  preset other than the day's own tile is chosen (another GIBS layer, or a
-  grey or ratio picture from the tile's channels) (Denis Groshev, @ZloyS).
+  preset other than the day's own tile is chosen (another GIBS layer, a
+  grey or ratio picture from the tile's channels, or a Sentinel-2 10 m day
+  drawn from its bands) (Denis Groshev, @ZloyS).

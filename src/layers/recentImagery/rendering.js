@@ -162,6 +162,17 @@ export function minDrapeLevel(box, maxLevel) {
   return Math.min(maxLevel, Math.max(0, level));
 }
 
+/** A `bands` recipe as the worker's request `display`, else null. */
+function bandsRequest(recipe) {
+  return recipe?.type === 'bands'
+    ? {
+        bands: recipe.bands,
+        op: recipe.op,
+        ...(recipe.ramp && { ramp: recipe.ramp }),
+      }
+    : null;
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
@@ -192,14 +203,7 @@ export function createRecentImageryRenderer({
   function fetchCogTile(candidate, { tile, signal }, recipe = null) {
     if (!cog) return Promise.resolve({ missing: true });
     const { x, y, level: z } = tile;
-    const display =
-      recipe?.type === 'bands'
-        ? {
-            bands: recipe.bands,
-            op: recipe.op,
-            ...(recipe.ramp && { ramp: recipe.ramp }),
-          }
-        : null;
+    const display = bandsRequest(recipe);
     return cog
       .tile(
         {
@@ -459,21 +463,26 @@ export function createRecentImageryRenderer({
     /**
      * A COG day's box as a PNG from the worker, at native resolution up to
      * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
-     * below the image. Null for a day the worker does not draw.
+     * below the image. Null for a day the worker does not draw. `display`
+     * is the SHOW preset: a `bands` one the day can make draws the export.
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ scale?: string, signal?: AbortSignal }} [options]
+     * @param {{ scale?: string, signal?: AbortSignal, display?: object }} [options]
      * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
      */
-    exportImage(candidate, box, { scale = '', signal } = {}) {
+    exportImage(candidate, box, { scale = '', signal, display = null } = {}) {
       if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
         return Promise.resolve(null);
+      const bands = bandsRequest(
+        canShow(display, candidate.product) ? display.recipe : null,
+      );
       return cog.exportImage(
         {
           box,
           scenes: candidate.granules,
           credit: creditFor(candidate),
           scale,
+          ...(bands && { display: bands }),
         },
         signal,
       );

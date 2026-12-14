@@ -1483,3 +1483,20 @@ test('cloud-mask blocks never enter the decoded-tile cache', async () => {
   await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
   assert.equal(image.getTileOrStrip, own);
 });
+
+test('an export with a bands display draws the box from its bands', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const { handler, posts, canvases } = exportHandler(tiffs);
+  await handler.handle({
+    id: 1,
+    type: 'export',
+    box: boxFromPin(LON, LAT, 2),
+    scenes: [granule],
+    credit: CREDIT,
+    display: NDBI,
+  });
+  assert.equal(posts[0].message.ok, true, posts[0].message.error);
+  // (1000 − 3000) / 4000 = −0.5: a quarter of the way from black to white,
+  // as the map's tiles draw it, not the TCI's [10, 20, 30].
+  assert.deepEqual(canvases[0].firstCentre, [64, 64, 64, 255]);
+});

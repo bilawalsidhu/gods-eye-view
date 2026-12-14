@@ -2448,6 +2448,7 @@ export function createRecentImageryLayer({
       const result = await renderer.exportImage(candidate, _box, {
         scale,
         signal,
+        display: displayFor(_show) ?? defaultDisplay(_kind),
       });
       return result?.drawn && result.bytes ? result.bytes : null;
     },
