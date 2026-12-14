@@ -277,17 +277,8 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
 /* A dialog fills a phone's screen: the Stories button, which floats above
    the page, gives way to it too. `.dialog-open` is a page-root class
    (src/ui/openDialogs.js). */
-body.mobile-shell:has(
-    :is(#gev-chat-panel, #gev-voice-panel):not(
-      [hidden],
-      [data-minimized='true']
-    )
-  )
-  #gev-stories
-  :is(.gs-entry, .gs-pop),
-body.mobile-shell:has(#locale-picker.is-open)
-  #gev-stories
-  :is(.gs-entry, .gs-pop),
+.assistant-panel-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
+.locale-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
 .dialog-open body.mobile-shell #gev-stories .gs-entry {
   display: none;
 }

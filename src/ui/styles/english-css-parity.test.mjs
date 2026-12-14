@@ -50,7 +50,10 @@ test('Directions steps keep one line with an ellipsis in English', () => {
 });
 
 test('layer icons sit in a fixed box in English too, so every name starts at one x', () => {
-  const [rule] = unguardedRules(css('radio.css'), '.data-toggle-left .data-icon');
+  const [rule] = unguardedRules(
+    css('radio.css'),
+    '.data-toggle-left .data-icon',
+  );
   assert.ok(rule);
   assert.equal(declaration(rule, 'width'), '18px');
   assert.equal(declaration(rule, 'flex'), 'none');
@@ -158,7 +161,18 @@ test('Recent Imagery readout keeps its English layout', () => {
     0,
   );
   // Slot rows: their own fixed 44px tag column, no subgrid.
-  const selection = one('.recent-imagery-readout .ri-selection');
+  const selections = unguardedRules(
+    source,
+    '.recent-imagery-readout .ri-selection',
+  );
+  assert.equal(selections.length, 2);
+  const [selection, touch] = selections;
+  assert.equal(declaration(selection, '--slot-height'), '24px');
+  assert.equal(declaration(touch, '--slot-height'), 'var(--tap-area-roomy)');
+  assert.match(
+    source,
+    /@media \(pointer: coarse\)\s*\{\s*\.recent-imagery-readout \.ri-selection\s*\{\s*--slot-height: var\(--tap-area-roomy\)/,
+  );
   assert.equal(declaration(selection, 'grid-template-columns'), undefined);
   assert.equal(declaration(selection, 'column-gap'), undefined);
   assert.equal(
@@ -168,10 +182,10 @@ test('Recent Imagery readout keeps its English layout', () => {
   const slot = one('.recent-imagery-readout .ri-slot');
   assert.equal(
     declaration(slot, 'grid-template-columns'),
-    '44px minmax(0, 1fr) 22px',
+    '44px minmax(0, 1fr) 24px',
   );
   assert.equal(declaration(slot, 'grid-column'), undefined);
-  assert.equal(declaration(slot, 'height'), '20px');
+  assert.equal(declaration(slot, 'min-height'), 'var(--slot-height)');
   assert.equal(
     declaration(one('.recent-imagery-readout .ri-slot-tag'), 'padding'),
     undefined,

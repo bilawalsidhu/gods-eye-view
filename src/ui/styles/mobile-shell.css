@@ -402,13 +402,7 @@ body.mobile-shell.mobile-keyboard-open #corner-actions .locale-picker-popup {
 }
 
 /* The corner buttons would intercept the assistant's close button. */
-body.mobile-shell:has(
-    :is(#gev-chat-panel, #gev-voice-panel):not(
-      [hidden],
-      [data-minimized='true']
-    )
-  )
-  #corner-actions {
+.assistant-panel-open body.mobile-shell #corner-actions {
   display: none;
 }
 
