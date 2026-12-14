@@ -17,7 +17,7 @@ import { placeIsSet } from '../workflows/registry.js';
 import { runFrame } from './workflows.js';
 
 export const DIRECTIONS_WORKFLOW = 'directions';
-/** Setup's Avoid ticks, each the road kind the route proxy leaves out. */
+/** Setup's Avoid ticks, each the road kind the route avoids where it can. */
 const AVOID_PARAMS = Object.freeze({
   avoid_motorways: 'motorways',
   avoid_tolls: 'tolls',

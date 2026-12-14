@@ -2,7 +2,7 @@ import { msg } from '../../i18n/marker.js';
 
 /**
  * Build the route-proxy query from geographic endpoints. `avoid` (road kinds
- * a drive leaves out) is sent for a drive only.
+ * a drive avoids where it can) is sent for a drive only.
  */
 export function directionsRequestUrl(mode, a, b, avoid = []) {
   const coords = `${a.lon.toFixed(6)},${a.lat.toFixed(6)};${b.lon.toFixed(6)},${b.lat.toFixed(6)}`;

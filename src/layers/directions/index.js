@@ -399,7 +399,6 @@ export function directionsInstruction(step) {
 
 /**
  * Validate a params patch. Returns null when it contains an unknown mode.
- * @param {object} params
  * `avoid` keeps the known road kinds of ROUTE_AVOID, in its order.
  * @param {object} params
  * @returns {{mode?: string, avoid?: string[], arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
@@ -846,7 +845,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   let _viewer = null;
   let _enabled = false;
   let _mode = DEFAULT_DIRECTIONS_MODE;
-  /** Road kinds a drive leaves out (ROUTE_AVOID keys); CLEAR forgets them. */
+  /** Road kinds a drive avoids where it can (ROUTE_AVOID keys); CLEAR forgets them. */
   let _avoid = [];
   /** @type {null|'a'|'b'} which endpoint the next globe click places */
   let _armed = null;

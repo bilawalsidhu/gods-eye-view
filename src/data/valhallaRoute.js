@@ -21,7 +21,11 @@ const COSTING = Object.freeze({
   bike: 'bicycle',
 });
 
-/** What Avoid can leave out of a drive, as Valhalla's auto costing options. */
+/**
+ * What Avoid steers a drive away from, as Valhalla's auto costing options. Set
+ * to 0 they avoid a road kind where there is a reasonable way round, not at
+ * any cost: a ferry with no road alternative is still taken.
+ */
 export const ROUTE_AVOID = Object.freeze({
   motorways: 'use_highways',
   tolls: 'use_tolls',
@@ -197,7 +201,9 @@ export function valhallaSteps(trip) {
       if (type === 'exit roundabout' && previous?.type === 'roundabout') {
         previous.distanceM += step.distanceM;
         previous.durationS += step.durationS;
-        if (!roadLabel(previous) && roadLabel(step)) {
+        // The entry carries the roundabout's own name; the step reads onto
+        // the road it is left by, when the exit names one.
+        if (roadLabel(step)) {
           previous.name = step.name;
           previous.ref = step.ref;
         }

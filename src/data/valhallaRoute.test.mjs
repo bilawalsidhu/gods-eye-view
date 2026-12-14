@@ -27,11 +27,41 @@ const TRIP = {
       shape: encodePolyline6(SHAPE),
       summary: { length: 12.3456, time: 845.6 },
       maneuvers: [
-        { type: 2, street_names: ['West Douglas Alley'], length: 0.063, time: 25.35, begin_shape_index: 0 },
-        { type: 15, street_names: ['North Virginia Street', 'US 395 BUS'], length: 0.839, time: 75.16, begin_shape_index: 1 },
-        { type: 26, roundabout_exit_count: 2, length: 0.018, time: 2.4, begin_shape_index: 2 },
-        { type: 27, street_names: ['South Virginia Street'], length: 9.05, time: 695.1, begin_shape_index: 3 },
-        { type: 18, street_names: ['I 80', 'Dwight D. Eisenhower Highway'], length: 1.737, time: 77.9, begin_shape_index: 4 },
+        {
+          type: 2,
+          street_names: ['West Douglas Alley'],
+          length: 0.063,
+          time: 25.35,
+          begin_shape_index: 0,
+        },
+        {
+          type: 15,
+          street_names: ['North Virginia Street', 'US 395 BUS'],
+          length: 0.839,
+          time: 75.16,
+          begin_shape_index: 1,
+        },
+        {
+          type: 26,
+          roundabout_exit_count: 2,
+          length: 0.018,
+          time: 2.4,
+          begin_shape_index: 2,
+        },
+        {
+          type: 27,
+          street_names: ['South Virginia Street'],
+          length: 9.05,
+          time: 695.1,
+          begin_shape_index: 3,
+        },
+        {
+          type: 18,
+          street_names: ['I 80', 'Dwight D. Eisenhower Highway'],
+          length: 1.737,
+          time: 77.9,
+          begin_shape_index: 4,
+        },
         { type: 6, length: 0, time: 0, begin_shape_index: 5 },
       ],
     },
@@ -52,19 +82,31 @@ test('a request names Valhalla’s costing for each travel mode, and avoids only
   assert.equal(car.directions_options.units, 'kilometers');
   assert.equal(car.directions_type, 'maneuvers');
   assert.equal(car.costing_options, undefined);
-  assert.equal(valhallaRequest({ profile: 'foot', points }).costing, 'pedestrian');
+  assert.equal(
+    valhallaRequest({ profile: 'foot', points }).costing,
+    'pedestrian',
+  );
   assert.equal(valhallaRequest({ profile: 'bike', points }).costing, 'bicycle');
-  assert.equal(valhallaRequest({ profile: 'car', points }).directions_type, 'none');
+  assert.equal(
+    valhallaRequest({ profile: 'car', points }).directions_type,
+    'none',
+  );
   assert.deepEqual(
-    valhallaRequest({ profile: 'car', points, avoid: ['motorways', 'tolls', 'ferries'] }).costing_options,
+    valhallaRequest({
+      profile: 'car',
+      points,
+      avoid: ['motorways', 'tolls', 'ferries'],
+    }).costing_options,
     { auto: { use_highways: 0, use_tolls: 0, use_ferry: 0 } },
   );
   assert.deepEqual(
-    valhallaRequest({ profile: 'car', points, avoid: ['tolls'] }).costing_options,
+    valhallaRequest({ profile: 'car', points, avoid: ['tolls'] })
+      .costing_options,
     { auto: { use_tolls: 0 } },
   );
   assert.equal(
-    valhallaRequest({ profile: 'foot', points, avoid: ['motorways'] }).costing_options,
+    valhallaRequest({ profile: 'foot', points, avoid: ['motorways'] })
+      .costing_options,
     undefined,
   );
 });
@@ -101,7 +143,13 @@ test('maneuvers become the steps Directions already reads, in OSRM’s words', (
   const { steps, truncated } = valhallaSteps(TRIP);
   assert.equal(truncated, false);
   assert.deepEqual(
-    steps.map(({ type, modifier, exit, name, ref }) => [type, modifier, exit, name, ref]),
+    steps.map(({ type, modifier, exit, name, ref }) => [
+      type,
+      modifier,
+      exit,
+      name,
+      ref,
+    ]),
     [
       ['depart', null, null, 'West Douglas Alley', null],
       ['turn', 'left', null, 'North Virginia Street', 'US 395 BUS'],
@@ -111,37 +159,110 @@ test('maneuvers become the steps Directions already reads, in OSRM’s words', (
       ['arrive', 'left', null, '', null],
     ],
   );
-  assert.deepEqual(steps.map((step) => step.index), [0, 1, 2, 3, 4]);
+  assert.deepEqual(
+    steps.map((step) => step.index),
+    [0, 1, 2, 3, 4],
+  );
   assert.equal(steps[1].distanceM, 839);
   assert.equal(steps[1].durationS, 75);
-  assert.equal(steps[2].distanceM, 9068, 'the roundabout and the road after it');
+  assert.equal(
+    steps[2].distanceM,
+    9068,
+    'the roundabout and the road after it',
+  );
   assert.deepEqual([steps[1].lon, steps[1].lat], SHAPE[1]);
-  assert.equal(steps[1].instruction, 'Turn left onto North Virginia Street (US 395 BUS)');
-  assert.equal(steps[2].instruction, 'At the roundabout, take the 2nd exit onto South Virginia Street');
+  assert.equal(
+    steps[1].instruction,
+    'Turn left onto North Virginia Street (US 395 BUS)',
+  );
+  assert.equal(
+    steps[2].instruction,
+    'At the roundabout, take the 2nd exit onto South Virginia Street',
+  );
   assert.equal(steps[4].instruction, 'Arrive at your destination, on the left');
+});
+
+test('a named roundabout is left onto the road after it, not onto its own name', () => {
+  const { steps } = valhallaSteps({
+    legs: [
+      {
+        shape: encodePolyline6(SHAPE),
+        maneuvers: [
+          {
+            type: 26,
+            street_names: ['Place Charles de Gaulle'],
+            roundabout_exit_count: 3,
+            length: 0.2,
+            time: 30,
+            begin_shape_index: 0,
+          },
+          {
+            type: 27,
+            street_names: ['Avenue des Champs-Élysées'],
+            length: 1,
+            time: 90,
+            begin_shape_index: 1,
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].name, 'Avenue des Champs-Élysées');
+  assert.equal(
+    steps[0].instruction,
+    'At the roundabout, take the 3rd exit onto Avenue des Champs-Élysées',
+  );
 });
 
 test('every maneuver kind has a step type, and a long route is cut off and says so', () => {
   const kinds = {
-    1: ['depart', null], 4: ['arrive', null], 5: ['arrive', 'right'], 7: ['new name', null],
-    8: ['continue', 'straight'], 9: ['turn', 'slight right'], 10: ['turn', 'right'],
-    11: ['turn', 'sharp right'], 12: ['turn', 'uturn'], 13: ['turn', 'uturn'],
-    14: ['turn', 'sharp left'], 16: ['turn', 'slight left'], 17: ['on ramp', 'straight'],
-    19: ['on ramp', 'left'], 20: ['off ramp', 'right'], 21: ['off ramp', 'left'],
-    22: ['fork', 'straight'], 23: ['fork', 'slight right'], 24: ['fork', 'slight left'],
-    25: ['merge', null], 28: ['continue', null], 37: ['merge', 'slight right'],
+    1: ['depart', null],
+    4: ['arrive', null],
+    5: ['arrive', 'right'],
+    7: ['new name', null],
+    8: ['continue', 'straight'],
+    9: ['turn', 'slight right'],
+    10: ['turn', 'right'],
+    11: ['turn', 'sharp right'],
+    12: ['turn', 'uturn'],
+    13: ['turn', 'uturn'],
+    14: ['turn', 'sharp left'],
+    16: ['turn', 'slight left'],
+    17: ['on ramp', 'straight'],
+    19: ['on ramp', 'left'],
+    20: ['off ramp', 'right'],
+    21: ['off ramp', 'left'],
+    22: ['fork', 'straight'],
+    23: ['fork', 'slight right'],
+    24: ['fork', 'slight left'],
+    25: ['merge', null],
+    28: ['continue', null],
+    37: ['merge', 'slight right'],
     38: ['merge', 'slight left'],
   };
   for (const [type, expected] of Object.entries(kinds)) {
     const [step] = valhallaSteps({
-      legs: [{ shape: encodePolyline6(SHAPE), maneuvers: [{ type: Number(type), length: 0.1, time: 1, begin_shape_index: 0 }] }],
+      legs: [
+        {
+          shape: encodePolyline6(SHAPE),
+          maneuvers: [
+            { type: Number(type), length: 0.1, time: 1, begin_shape_index: 0 },
+          ],
+        },
+      ],
     }).steps;
     assert.deepEqual([step.type, step.modifier], expected, `type ${type}`);
   }
   const many = Array.from({ length: ROUTE_STEPS_MAX + 5 }, () => ({
-    type: 10, length: 0.1, time: 5, begin_shape_index: 1,
+    type: 10,
+    length: 0.1,
+    time: 5,
+    begin_shape_index: 1,
   }));
-  const cut = valhallaSteps({ legs: [{ shape: encodePolyline6(SHAPE), maneuvers: many }] });
+  const cut = valhallaSteps({
+    legs: [{ shape: encodePolyline6(SHAPE), maneuvers: many }],
+  });
   assert.equal(cut.steps.length, ROUTE_STEPS_MAX);
   assert.equal(cut.truncated, true);
 });

@@ -3,10 +3,10 @@
  * @description Turn-by-turn steps in OSRM's vocabulary, in plain English.
  *
  * A step is a maneuver `type` + `modifier` (+ roundabout `exit`) and the road
- * name, as OSRM gives them and as valhallaRoute.js turns Valhalla's maneuvers
- * (the FOSSGIS server behind `/api/route`) into; neither phrases them here. This module does, with the same vocabulary
- * OSRM's own text-instructions package uses so a reader of either feels at
- * home. Pure: used by the Vite proxy and node:test.
+ * name. OSRM gives steps in this shape, and valhallaRoute.js reads Valhalla's
+ * maneuvers (the FOSSGIS server behind `/api/route`) into it; neither words
+ * them. This module does, with the vocabulary OSRM's own text-instructions
+ * package uses, so a reader of either feels at home. Pure: used by the Vite proxy and node:test.
  *
  * OSRM maneuver types handled: depart, arrive, turn, new name, continue,
  * end of road, fork, merge, on ramp, off ramp, roundabout, rotary,
