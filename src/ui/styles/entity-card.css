@@ -7798,7 +7798,9 @@ button.airport-link:focus-visible {
   color: rgba(199, 214, 222, 0.8);
   font-size: 0.72rem;
 }
+/* A block, so a turn that wraps keeps its number on its first line. */
 .directions-card__step {
+  display: block;
   padding: 0.05rem 0;
   color: inherit;
   font: inherit;

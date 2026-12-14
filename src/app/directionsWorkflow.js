@@ -4,7 +4,7 @@
  * or picked on the globe, and Travel; it opens waiting for From's pick and
  * runs once both are set (RunSetup.vue). The run drives the Directions layer:
  * it turns the layer on, sets the travel mode, places A and B, waits for the
- * route and flies to it. Its panel in Context ▸ Runs is the turn list and FLY
+ * route and frames it. Its panel in Context ▸ Runs is the turn list and FLY
  * (DirectionsRunPanel.vue), presented from the layer's snapshot. The layer's
  * own row stays out of TOOLS; switched off elsewhere, it lets the run go.
  */
@@ -14,6 +14,7 @@ import { directionsRunView } from '../ui/directionsRunView.js';
 import { translateFeedError } from '../ui/statusText.js';
 import DirectionsRunPanel from '../ui/views/panels/DirectionsRunPanel.vue';
 import { placeIsSet } from '../workflows/registry.js';
+import { runFrame } from './workflows.js';
 
 export const DIRECTIONS_WORKFLOW = 'directions';
 const DIRECTIONS_LAYER = 'directions';
@@ -26,7 +27,8 @@ const DIRECTIONS_LAYER = 'directions';
  *   presentation?: ?{setRowHidden?: Function},
  *   publish: (view: ?object) => void,
  *   connect: (actions: object) => () => void,
- * }} deps
+ *   flyTo?: ?(frame: {lat: number, lon: number, rangeM: number}) => void,
+ * }} deps `flyTo` frames a route that has come (runFrame's framing).
  * @returns {?{destroy: () => void}} null without a Directions layer.
  */
 export function installDirectionsWorkflow({
@@ -35,6 +37,7 @@ export function installDirectionsWorkflow({
   presentation = null,
   publish,
   connect,
+  flyTo = null,
 }) {
   const layer = dataManager.layers.get(DIRECTIONS_LAYER)?.module;
   if (!workflows || typeof layer?.subscribe !== 'function') return null;
@@ -97,7 +100,17 @@ export function installDirectionsWorkflow({
       const error = directionsStats(state).error ?? msg('No route found');
       return { refused: translateFeedError(error) || t(error) };
     }
-    layer.setParams({ fly: true });
+    // The whole route in view, as a run opened from the list frames its
+    // places; FLY, the drive along it, stays the person's to press.
+    const frame = runFrame('place', {
+      resolvedInput: {
+        scope: {
+          kind: 'global',
+          positions: state.route.geometry.map(([lon, lat]) => ({ lat, lon })),
+        },
+      },
+    });
+    if (frame) flyTo?.(frame);
     return { summary: directionsStats(state).coverage };
   }
 
@@ -109,7 +122,7 @@ export function installDirectionsWorkflow({
     ),
     icon: 'directions',
     group: 'monitor',
-    frame: 'none',
+    frame: 'place',
     runWhenSet: true,
     appliesTo: { scopes: ['global'] },
     controls: [

@@ -148,7 +148,14 @@ test('two clicks on the globe set From and To and run at once', async (t) => {
   assert.deepEqual(params.from, { label: '39.5296° N, 119.8138° W', lat: 39.5296, lon: -119.8138 });
   assert.equal(params.to.lat, 38.9399);
   assert.equal(params.mode, 'car');
-  assert.deepEqual(scope, { kind: 'global', name: '39.5296° N, 119.8138° W → 38.9399° N, 119.9772° W' });
+  assert.deepEqual(scope, {
+    kind: 'global',
+    name: '39.5296° N, 119.8138° W → 38.9399° N, 119.9772° W',
+    positions: [
+      { lat: 39.5296, lon: -119.8138 },
+      { lat: 38.9399, lon: -119.9772 },
+    ],
+  });
   assert.equal(f.store.setupWorkflowId, null, 'the run takes Setup’s place');
 });
 

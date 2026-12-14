@@ -326,6 +326,12 @@ export function createApplicationTools({
     presentation: data.presentation,
     publish: (view) => displayStore.publishDirections(view),
     connect: connectDisplay,
+    flyTo: ({ lat, lon, rangeM }) =>
+      void voiceCommands.runner(
+        'fly_to_location',
+        { latitude: lat, longitude: lon, viewMode: 'overview', rangeM },
+        { signal },
+      ),
   });
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {

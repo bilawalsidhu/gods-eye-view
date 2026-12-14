@@ -28,6 +28,13 @@ export function scopePoint(scope) {
 export function scopeBox(scope) {
   if (scope.kind === 'aoi' && scope.geometry !== 'point')
     return boxOf(scope.positions);
+  // A run placed by its own fields (Directions' From and To): round them.
+  if (
+    scope.kind === 'global' &&
+    Array.isArray(scope.positions) &&
+    scope.positions.length > 1
+  )
+    return boxOf(scope.positions);
   if (scope.kind === 'scene') return { ...scope.bounds };
   return null;
 }

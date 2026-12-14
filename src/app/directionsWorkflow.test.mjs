@@ -137,11 +137,13 @@ function setup(t, layerOptions) {
   const hidden = [];
   const views = [];
   const connected = [];
+  const framed = [];
   const install = installDirectionsWorkflow({
     workflows: { registry, runs },
     dataManager,
     presentation: { setRowHidden: (id, value) => hidden.push([id, value]) },
     publish: (view) => views.push(view),
+    flyTo: (frame) => framed.push(frame),
     connect: (actions) => {
       connected.push(actions);
       return () => connected.splice(connected.indexOf(actions), 1);
@@ -163,6 +165,7 @@ function setup(t, layerOptions) {
     hidden,
     views,
     connected,
+    framed,
     install,
     start,
     tick,
@@ -175,6 +178,7 @@ test('Directions is a workflow placed by From and To, with Travel, and its layer
   assert.equal(def.placedByFields, true);
   assert.equal(def.runWhenSet, true);
   assert.equal(def.icon, 'directions');
+  assert.equal(def.frame, 'place');
   assert.deepEqual(
     def.controls.map((control) => [control.param, control.kind]),
     [
@@ -217,7 +221,19 @@ test('a run turns the layer on, sets Travel, places A and B, waits for the route
   assert.equal(record.status, 'succeeded');
   assert.equal(record.liveOn, true);
   assert.match(record.summary, /^94\s?km · 1\s?h\s20\s?min · Walk$/);
-  assert.deepEqual(f.layer.calls.at(-1), ['setParams', { fly: true }]);
+  // The camera frames the whole route; FLY stays the person's.
+  assert.equal(
+    f.layer.calls.some(([, params]) => params?.fly),
+    false,
+  );
+  assert.equal(f.framed.length, 1);
+  const [frame] = f.framed;
+  assert.ok(Math.abs(frame.lat - (FROM.lat + TO.lat) / 2) < 1e-9);
+  assert.ok(Math.abs(frame.lon - (FROM.lon + TO.lon) / 2) < 1e-9);
+  assert.ok(
+    frame.rangeM > 50_000 && frame.rangeM < 200_000,
+    String(frame.rangeM),
+  );
   // The run panel's turn list and FLY come from the layer.
   assert.equal(f.views.at(-1).summary, record.summary);
   assert.equal(typeof f.connected.at(-1).setDirectionsParams, 'function');

@@ -365,7 +365,9 @@ async function runPlaced(workflow) {
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
   const name = places.map((control) => clean[control.param].label).join(' → ');
-  proceed(workflow, clean, { kind: 'global', name });
+  // Its places' points box the run, for the camera to frame it.
+  const positions = places.map((control) => ({ lat: clean[control.param].lat, lon: clean[control.param].lon }));
+  proceed(workflow, clean, { kind: 'global', name, positions });
 }
 function proceed(workflow, clean, scope) {
   const doc = globalThis.document;
