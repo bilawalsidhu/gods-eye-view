@@ -4,7 +4,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -37,12 +37,14 @@ function mount(t, { returns = {} } = {}) {
       },
     ),
   );
+  const visible = ref(true);
   const app = createApp({ render: () => h(AreasPanel) });
   app
+    .provide('contextVisible', visible)
     .use(pinia)
     .mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { display, calls, areas: useAreasStore(pinia) };
+  return { visible, display, calls, areas: useAreasStore(pinia) };
 }
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -230,7 +232,7 @@ test('an open area shows its page; when it goes, the list comes back', async (t)
 });
 
 test('the trash icon opens tickboxes: tick some, the trash asks once and removes them; Select all ticks every one, Deselect all none', async (t) => {
-  const { display, calls } = mount(t);
+  const { visible, display, calls } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1'), mark('p1'), mark('p2')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3), importFile('i2', 2)] });
   await settle();
@@ -263,7 +265,25 @@ test('the trash icon opens tickboxes: tick some, the trash asks once and removes
   $('[data-areas-remove]').click();
   await settle();
   assert.equal($('[data-areas-ask]').textContent.trim(), 'Remove 2 selected?');
+  assert.ok(document.activeElement === $('[data-areas-keep]'));
+  const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-areas-confirm-remove]').dispatchEvent(esc);
+  assert.ok(esc.defaultPrevented);
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-areas-remove]'));
+  $('[data-areas-remove]').click();
+  await nextTick();
+  visible.value = false;
+  await nextTick();
+  visible.value = true;
+  await nextTick();
+  assert.ok(!$('[data-areas-keep]'), 'the question stays closed after leaving Context');
+  assert.equal($('[data-areas-remove]').disabled, false);
+  $('[data-areas-remove]').click();
+  await nextTick();
   $('[data-areas-keep]').click();
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-areas-remove]'));
   await settle();
   assert.deepEqual(calls, [], 'Cancel keeps them');
   $('[data-areas-remove]').click();

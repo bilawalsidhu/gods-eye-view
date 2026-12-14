@@ -11,6 +11,7 @@
 // area's page (areas.openId). The model is areaList.js.
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useContextConfirmation } from '../../openDialogs.js';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, importedScopeOf } from '../../areaList.js';
@@ -226,6 +227,9 @@ const selecting = ref(false);
 const tickedShapes = ref(new Set());
 const tickedFiles = ref(new Set());
 const confirming = ref(false);
+const { confirmTrigger, cancelButton, cancelConfirm } = useContextConfirmation(() => {
+  confirming.value = false;
+});
 const selectedShapes = computed(() => {
   const live = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
   return [...tickedShapes.value].filter((id) => live.has(id));
@@ -390,7 +394,7 @@ function pick() {
           <span class="areas-panel__selected">{{ selectedText }}</span>
           <template v-if="!confirming">
             <UiButton variant="action" data-areas-select-all @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
-            <UiButton variant="action" tone="danger" class="areas-panel__icon-button" data-areas-remove :label="t('Remove')" :disabled="selectedCount === 0" @click="confirming = true"><UiIcon name="delete" :size="null" /></UiButton>
+            <UiButton variant="action" tone="danger" class="areas-panel__icon-button" ref="confirmTrigger" data-areas-remove :label="t('Remove')" :disabled="selectedCount === 0" @click="confirming = true"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-areas-done @click="stopSelecting">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
@@ -399,11 +403,11 @@ function pick() {
           <UiSelect size="small" :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
           <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="remove" :label="t('Remove')" @click="startSelecting"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
-        <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">
+        <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" data-owns-escape @keydown.esc.stop.prevent="cancelConfirm" :aria-label="t('Remove')">
           <span class="areas-group__ask" data-areas-ask>{{ tn(selectedCount, 'Remove {count} selected?', 'Remove {count} selected?', { count: formatNumber(selectedCount) }) }}</span>
           <span v-for="line in selectedFileLines" :key="line.id" class="areas-group__ask" data-areas-ask-file>{{ line.text }}</span>
           <UiButton variant="action" tone="danger" data-areas-confirm-remove @click="deleteSelected">{{ t('Remove') }}</UiButton>
-          <UiButton variant="action" data-areas-keep @click="confirming = false">{{ t('Cancel') }}</UiButton>
+          <UiButton variant="action" ref="cancelButton" data-areas-keep @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
         </div>
         <section v-for="group in model.groups" :key="group.id" class="areas-group" :data-area-group="group.id" :class="{ 'areas-group--hidden': !groupVisible(group) }">
           <div class="areas-group__head">

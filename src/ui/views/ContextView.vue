@@ -818,6 +818,7 @@ const contextSurfaceShown = computed(() =>
   !cockpit.value?.active,
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
+provide('contextVisible', computed(() => contextOpen.value && contextOnScreen.value));
 provide('contextViewShown', contextViewShown);
 provide('missionSetAside', missionSetAside);
 provide('returnToSetAsideMission', returnToMission);
