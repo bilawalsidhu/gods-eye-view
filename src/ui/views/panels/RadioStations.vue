@@ -7,6 +7,7 @@ import { normalizeRadioCountryInput } from '../../../data/radioCountry.js';
 import { nearestCities } from '../../../data/wikidataCities.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
+import { useAgeTick } from '../../useAgeTick.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
@@ -263,7 +264,12 @@ const tone = computed(() => {
   if (props.ui?.degraded) return 'degraded';
   return 'nominal';
 });
-const toneText = computed(() => tone.value === 'nominal' ? '' : inspectorFeedLabel(tone.value));
+// The directory's age advances on the shared age clock.
+const ageTick = useAgeTick();
+const toneText = computed(() => {
+  void ageTick.value;
+  return tone.value === 'nominal' ? '' : inspectorFeedLabel(tone.value, { updatedAt: Date.parse(props.ui?.updatedAt) }, Date.now());
+});
 const listQuery = computed(() => [props.ui?.source, stationFilter.value, selectedCity.value, search.value].join('\u0000'));
 const nothingFound = () => tn(0, '{n} results', '{n} results', { n: formatNumber(0) });
 

@@ -15,8 +15,10 @@ test('Chinese HUD and cockpit units keep their case without spacing coordinates'
     assert.equal(hudQuantity(0, 'km'), '0 km');
     assert.equal(hudQuantity(2069, 'km', 1), '2069.0 km');
     assert.equal(formatCockpitDistance(14000), '14\u00a0km');
-    assert.equal(LOCALIZED_LOCALITY.sector({ latDeg: 21.33, lonDeg: -77.5 }),
-      '扇区 21.33N 77.50W');
+    assert.equal(
+      LOCALIZED_LOCALITY.sector({ latDeg: 21.33, lonDeg: -77.5 }),
+      '扇区 21.33N 77.50W',
+    );
     setLocale('ja');
     assert.equal(hudQuantity(13, 'km'), '13 km');
     assert.equal(hudQuantity(1.5, 'km', 1), '1.5 km');
@@ -29,24 +31,32 @@ test('Chinese HUD and cockpit units keep their case without spacing coordinates'
   }
 });
 
-test('FIRMS stale cache age uses localized durations while English stays compact', () => {
-  const now = Date.now();
+test('FIRMS cached data says its age in the words every surface uses, in Chinese and English', () => {
+  const now = Date.UTC(2026, 5, 1, 12);
+  const realNow = Date.now;
+  Date.now = () => now;
   const layerState = { _stale: true };
   const components = {
     model: createModel({ services: { anchors: {} } }),
   };
   const { methods } = createQueries({ layerState, components, config: {} });
   try {
-    for (const [hours, zh, en] of [[0.5, '不到 1 小时', '<1h'], [2, '2 小时', '2h'], [72, '3 天', '3d']]) {
+    for (const [hours, zh, en] of [
+      [0.5, '30 分钟前', '30 min ago'],
+      [2, '2 小时前', '2 h ago'],
+      [72, '3 天前', '3 d ago'],
+    ]) {
       layerState._lastUpdate = now - hours * 3600000;
       setLocale('zh-CN');
-      const expected = t('STALE · cached {age}', { age: zh });
+      const expected = t('Updated {age}', { age: zh });
       assert.equal(methods.getStats().loadingLabel, expected);
-      assert.equal(methods.getStats().error, expected);
+      // Cached data is not an error: the row shows its age.
+      assert.equal(methods.getStats().error, null);
       setLocale('en');
-      assert.equal(methods.getStats().loadingLabel, `STALE · cached ${en}`);
+      assert.equal(methods.getStats().loadingLabel, `Updated ${en}`);
     }
   } finally {
+    Date.now = realNow;
     setLocale('en');
   }
 });
@@ -67,7 +77,12 @@ test('Recent Imagery spaces numeric Chinese ages and retains natural relative da
 
 test('CCTV translates the healthy status and preserves unknown provider codes', () => {
   try {
-    for (const [locale, expected] of [['zh-CN', '正常'], ['ru', 'НОРМА'], ['es', 'OK'], ['en', 'OK']]) {
+    for (const [locale, expected] of [
+      ['zh-CN', '正常'],
+      ['ru', 'НОРМА'],
+      ['es', 'OK'],
+      ['en', 'OK'],
+    ]) {
       setLocale(locale);
       assert.equal(cctvSourceStatusLabel('ok'), expected);
       assert.equal(cctvSourceStatusLabel('CUSTOM'), 'CUSTOM');
@@ -81,7 +96,10 @@ test('the Cockpit Radio enable control publishes a localized visible label and a
   const originalDocument = globalThis.document;
   globalThis.document = { getElementById: () => null };
   try {
-    for (const [locale, text, label] of [['zh-CN', '启用', '启用电台'], ['en', 'ENABLE', 'Enable Radio']]) {
+    for (const [locale, text, label] of [
+      ['zh-CN', '启用', '启用电台'],
+      ['en', 'ENABLE', 'Enable Radio'],
+    ]) {
       setLocale(locale);
       let shown = null;
       const host = {
@@ -90,8 +108,12 @@ test('the Cockpit Radio enable control publishes a localized visible label and a
         actions: { getLifecycle: () => null, scheduleLayout() {} },
       };
       renderRadioState.call(host, {
-        enabled: false, categories: [], filter: 'all', filteredCount: 0,
-        audioState: 'stopped', volume: 1,
+        enabled: false,
+        categories: [],
+        filter: 'all',
+        filteredCount: 0,
+        audioState: 'stopped',
+        volume: 1,
       });
       assert.equal(shown.cockpit.enable.text, text);
       assert.equal(shown.cockpit.enable.label, label);

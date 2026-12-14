@@ -1,4 +1,5 @@
 <script setup>
+import { useAgeTick } from '../../useAgeTick.js';
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
@@ -165,8 +166,10 @@ const tileIcon = (id) => TILE_ICONS[id] || entityKind(id).icon;
 // Every layer that is on, with its feed state, Space Missions' row included.
 // An observed product (radar, satellite) with no frame at the chosen time is
 // not Live (frameMissing).
+// A shown age ("Updated 3 min ago") advances on the shared age clock.
+const ageTick = useAgeTick();
 const layerRows = computed(() =>
-  inspectorLayerRows(store.inspectorRows).map((row) => {
+  inspectorLayerRows((void ageTick.value, store.inspectorRows)).map((row) => {
     const presentation = presentLayerRow(row);
     const { tone } = presentation;
     const noFrame = tone === 'nominal' && presentation.updatedAt === null && frameMissing(row.id, store.layerModule(row.id));
@@ -175,10 +178,12 @@ const layerRows = computed(() =>
     const coverage = typeof stats.coverage === 'string' ? stats.coverage.trim() : '';
     const status = translateStatusMessage(stats.statusMessage || stats.loadingLabel || coverage);
     const error = translateFeedError(stats.error || stats.lastError || stats.managerRefreshError);
-    const words = inspectorFeedLabel(tone);
+    const words = inspectorFeedLabel(tone, presentation);
     return {
       ...presentation,
-      ...(noFrame ? { tone: 'stale' } : {}),
+      // No frame at the chosen time asks for attention; data that only
+      // stopped updating says its age in the usual colour.
+      ...(noFrame ? { tone: 'attention' } : {}),
       name: shownLayerName(row.name, row.id),
       icon: tileIcon(row.id),
       toneText: noFrame ? t('No imagery') : words,
@@ -488,7 +493,7 @@ function countState(tile) {
   if (tile.readFailed) return { text: inspectorFeedLabel('unavailable'), sentence: false };
   if (tile.loading) return { text: inspectorFeedLabel('loading'), sentence: false };
   if (tile.count) return null;
-  if (['unavailable', 'degraded', 'stale'].includes(tile.tone)) return { text: tile.toneText, sentence: false };
+  if (['unavailable', 'degraded', 'stale', 'attention'].includes(tile.tone)) return { text: tile.toneText, sentence: false };
   return tile.statusText ? { text: tile.statusText, sentence: true } : null;
 }
 const countStatus = (tile) => countState(tile)?.text ?? '';

@@ -12,6 +12,7 @@
 
 import { keySetupRequirementEnvVars } from '../keySetupCore.mjs';
 import { layerFeedState } from './feedState.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 
 /** English key guidance for a layer waiting on any of its keys. */
 function keyBlockedText(ids) {
@@ -73,6 +74,18 @@ export function snapshotAgeSec(lastUpdate, now = Date.now()) {
   const stamp = Number(lastUpdate);
   if (!Number.isFinite(stamp) || stamp <= 0) return null;
   return Math.max(0, Math.floor((now - stamp) / 1000));
+}
+
+/** Whole seconds of `layerDataAgeMs`, or null. */
+function dataAgeSec(stats, now) {
+  const ms = layerDataAgeMs(stats, now);
+  return ms === null ? null : Math.floor(ms / 1000);
+}
+
+/** `snapshotAgeLabel` for the data's age by the shared rule. */
+function dataAgeLabel(stats, now) {
+  const sec = dataAgeSec(stats, now);
+  return sec === null ? null : snapshotAgeLabel(now - sec * 1000, now);
 }
 
 /**
@@ -160,8 +173,9 @@ export function layerSnapshot(layer = {}, { now = Date.now() } = {}) {
     source,
     count,
     lastUpdate,
-    ageSec: snapshotAgeSec(lastUpdate, now),
-    ageLabel: snapshotAgeLabel(lastUpdate, now),
+    // How old the data is, by the rule every surface ages it by.
+    ageSec: dataAgeSec(stats, now),
+    ageLabel: dataAgeLabel(stats, now),
     error:
       snapshotError(stats) ??
       (keyWaiting ? keyBlockedText(layer.requiresKeyId) : null),

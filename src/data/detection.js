@@ -3083,8 +3083,7 @@ function _stashCallout(entry, acquireFade, paintedRect, dpr, now) {
     isSpotlightActive() && hasLayerSpotlight(candidate.layerId) && !row.emphasis
       ? 0.38
       : 1;
-  row.alpha =
-    (candidate.micro === 'STALE' ? alpha * 0.6 : alpha) * spotCalloutDim;
+  row.alpha = (candidate.dimMicro ? alpha * 0.6 : alpha) * spotCalloutDim;
   row.stratum = _stratumFor(candidate.type, false, row.emphasis);
   row.key = candidate.key || '';
   row.layerId = candidate.layerId || '';
@@ -4633,6 +4632,7 @@ function _acquireCandidateRecord(key) {
       primary: '',
       micro: '',
       hasMicro: false,
+      dimMicro: false,
       cardSourceId: '',
       cardEntryId: '',
       _cardCharW: 0,
@@ -5044,6 +5044,9 @@ function _materializeCandidate(
   rec.layerId = layerId;
   rec.sourceId = sourceId;
   rec.type = obj.type || 'UNK';
+  // A contact whose metric says its data is old (transit's fix age) is drawn
+  // dimmed.
+  rec.dimMicro = obj.metricDim === true;
   rec.priority = priority;
   rec.screenX = sx;
   rec.screenY = sy;

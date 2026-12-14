@@ -19,7 +19,7 @@ function flightsRow(error) {
       status: 429,
       retryInSec: 45,
       source: 'OpenSky',
-      lastUpdate: Date.now(),
+      lastUpdate: Date.now() - 30_000,
     },
   });
 }
@@ -45,7 +45,7 @@ test('en: feed failure texts stay English', () => {
   for (const [, message] of cases)
     assert.equal(
       flightsRow(message),
-      `STALE · OpenSky · ${message} · retry 45s`,
+      `Updated 30 s ago · OpenSky · ${message} · retry 45s`,
     );
 });
 

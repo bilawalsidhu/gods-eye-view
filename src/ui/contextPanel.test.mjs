@@ -2183,7 +2183,7 @@ test('a weather feed problem keeps its registered or verbatim provider', async (
   assert.doesNotMatch(problem(), /RainViewer/);
 });
 
-test('stale GNSS shows its source and state without printing regional coverage metadata', async (t) => {
+test('cached GNSS shows its source and age without printing regional coverage metadata', async (t) => {
   const { $, cards } = fixture(t, [
     {
       id: 'gnss-integrity',
@@ -2207,7 +2207,7 @@ test('stale GNSS shows its source and state without printing regional coverage m
   await nextTick();
   const problem = $('.view-context__problem').textContent;
   assert.match(problem, /adsb\.lol/);
-  assert.match(problem, /Stale/);
+  assert.match(problem, /Cached/);
   assert.doesNotMatch(problem, /\[object Object\]/);
 });
 
@@ -9141,7 +9141,7 @@ test('the selected broadcaster does not use one of four nearby alert slots', asy
   );
 });
 
-test('a cached field retains its band and names the stale feed', async (t) => {
+test('a cached field retains its band and says it is cached', async (t) => {
   await selectedFlightWith(t, [
     fieldLayer(
       'air-quality',
@@ -9156,7 +9156,7 @@ test('a cached field retains its band and names the stale feed', async (t) => {
   ]);
   const row = conditionRow('air-quality');
   assert.equal(row.dataset.level, 'high');
-  assert.match(row.textContent, /Stale/);
+  assert.match(row.textContent, /Cached/);
   assert.match(row.textContent, /AQHI 7/);
 });
 
@@ -9174,7 +9174,7 @@ test('Conditions here says No reading here for an empty reading, and the feed st
   assert.equal(gnss.dataset.level, undefined);
   assert.equal(gnss.querySelector('.spot-conditions__field-swatch'), null);
   const wind = conditionRow('wind');
-  assert.match(wind.textContent, /Stale/);
+  assert.match(wind.textContent, /Updated \d+ s ago/);
   assert.doesNotMatch(wind.textContent, /No reading here|—/);
   assert.ok(wind.classList.contains('spot-conditions__field--failed'));
   // The feed state's dot, as the Inspector shows it, beside its words.
@@ -9550,7 +9550,7 @@ test('Within: a weather layer with items and a reading here keeps its reading in
     $('.view-context__weather-layers [data-layer="air-quality"]');
   assert.equal(
     row().querySelector('.view-context__dot').getAttribute('aria-label'),
-    'Stale',
+    'Updated 3 h ago',
   );
   assert.equal(
     row().querySelector('.view-context__weather-layer-value').textContent,
@@ -12694,7 +12694,7 @@ test('a radar with no frame at the chosen time does not read Live', async (t) =>
   assert.ok(
     row()
       .querySelector('.view-context__dot')
-      .classList.contains('view-context__dot--stale'),
+      .classList.contains('view-context__dot--attention'),
   );
   cards.setView({ center: HERE, heightM: 18_000_000 });
   await nextTick();
@@ -12831,7 +12831,7 @@ test('Space Missions alone is a layer that is on, and its roster carries the mis
   );
 });
 
-test('a stale mission index marks the roster stale, keeping its count', async (t) => {
+test('a stale mission index shows the age of the roster, keeping its count', async (t) => {
   const index = {
     id: 'rocket-launches',
     name: 'Space Missions (30d)',
@@ -12858,7 +12858,7 @@ test('a stale mission index marks the roster stale, keeping its count', async (t
   assert.equal(heading.querySelector('strong').textContent, '23');
   assert.equal(
     heading.querySelector('.view-context__dot').getAttribute('aria-label'),
-    'Stale',
+    'Updated 3 h ago',
   );
   assert.ok(
     document.querySelector('.view-context__problem'),

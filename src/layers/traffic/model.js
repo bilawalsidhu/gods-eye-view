@@ -2,6 +2,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance, hypot3 } from '../../geo/vector.js';
 import { floorReaderOf, roadSurfaceChunks } from './surface.js';
 import { t, translateKnown } from '../../i18n/index.js';
+import { updatedAgoText } from '../../ui/dataAge.js';
 import {
   flowDensityMult,
   flowBucket,
@@ -427,6 +428,9 @@ export function createModel({ state: layerState, services, parts }) {
    * @param {number} [input.coveragePct] - Share of shown dots on matched roads, 0–100.
    * @param {boolean} [input.statusUnavailable] - The status probe itself failed.
    * @param {string} [input.roadSource] - Name of the geometry being drawn.
+   * @param {number|null} [input.oldestTileAt] - When the oldest cached flow
+   *   tile drawn was fetched, ms.
+   * @param {number} [input.now] - Wall clock, ms.
    * @returns {{mode:'live'|'sim', error:string|null, loadingLabel:string}}
    */
 
@@ -438,6 +442,8 @@ export function createModel({ state: layerState, services, parts }) {
     coveragePct = 0,
     statusUnavailable = false,
     roadSource = 'OpenStreetMap',
+    oldestTileAt = null,
+    now = Date.now(),
   } = {}) {
     // `mode` is the CONFIGURED source (live key present vs keyless), not this
     // instant's health — health rides on `error`. The qa-traffic harness pins
@@ -454,14 +460,19 @@ export function createModel({ state: layerState, services, parts }) {
       });
       return { mode, error: degraded, loadingLabel: degraded };
     }
-    // Cached proxy tiles (TomTom budget spent or upstream failing) are not live.
+    // Cached proxy tiles (TomTom budget spent or upstream failing) are not
+    // live: the label says how old the oldest of them is.
     if (liveMode && stale && !fetching) {
+      const cached = t('Roads: {source} · Flow: cached TomTom tiles', {
+        source: roadSource,
+      });
       return {
         mode,
         error: null,
-        loadingLabel: t('STALE · Roads: {source} · Flow: cached TomTom tiles', {
-          source: roadSource,
-        }),
+        loadingLabel:
+          Number(oldestTileAt) > 0
+            ? `${cached} · ${updatedAgoText(now - oldestTileAt)}`
+            : cached,
       };
     }
     // TomTom and Hybrid name their geometry; OpenStreetMap keeps its match copy.

@@ -6,7 +6,9 @@ import {
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
-import { FEED_STATE_LABEL_KEYS } from './layerRowState.js';
+import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
+import { ageChipText, updatedAgoText } from './dataAge.js';
+import { onAgeTick, shownAgeCount } from './ageTick.js';
 export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keyGuidanceText, keysRequirementText } from './keyGuidance.js';
@@ -339,7 +341,7 @@ export function presentLayerCount(stats = {}) {
  * native `disabled` would evict keyboard focus in Chromium.
  * @param {object} layer Row from the layer manager's getAll().
  */
-export function presentLayerToggle(layer) {
+export function presentLayerToggle(layer, now = Date.now()) {
   const unavailable = layer.stats?.sourceUnavailable === true;
   const feedState = unavailable
     ? 'unavailable'
@@ -361,13 +363,21 @@ export function presentLayerToggle(layer) {
       (layer.enabled || unavailable) && !uncertain && feedState === state;
   const showsFeedState =
     !transitioning && !uncertain && (layer.enabled || unavailable);
+  // Data that stopped updating says how old it is ("3M AGO"), in the chip's
+  // usual colour; its accessible name says it in full.
+  const age =
+    showsFeedState && feedState === 'stale'
+      ? staleAgeMs(layer.stats, now)
+      : null;
   const stateText = transitioning
     ? lifecycleStateLabel(layer.lifecycleState)
     : uncertain
       ? t('UNCERTAIN')
-      : showsFeedState
-        ? t(FEED_STATE_LABEL_KEYS[feedState])
-        : t('OFF');
+      : age !== null
+        ? updatedAgoText(age)
+        : showsFeedState
+          ? t(FEED_STATE_LABEL_KEYS[feedState])
+          : t('OFF');
   // Name the missing key on the control itself: a row reading KEY REQUIRED
   // without saying WHICH key leaves a dead control and no next step. Empty
   // when the layer needs no key, or already has one.
@@ -394,7 +404,9 @@ export function presentLayerToggle(layer) {
     text:
       showsFeedState && feedState === 'unavailable'
         ? t('UNAVAILABLE', { context: 'status chip' })
-        : stateText,
+        : age !== null
+          ? ageChipText(age)
+          : stateText,
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
@@ -454,6 +466,12 @@ export class LayerPanel {
     this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
+    /** @type {Set<string>} rows whose words include an age ("3M AGO") */
+    this._agedRows = new Set();
+    // A shown age that would now read differently re-words only its rows.
+    this._offAgeTick = onAgeTick(() => {
+      for (const id of this._agedRows) this.invalidate(id);
+    });
     this._finderRows = [];
     this._pending = new Set();
     /** @type {Map<HTMLElement, ReturnType<typeof watchDisplayed>>} */
@@ -675,6 +693,8 @@ export class LayerPanel {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._offAgeTick?.();
+    this._offAgeTick = null;
     this._releaseBindings();
     this._cancelFrame?.();
     this._cancelFrame = null;
@@ -787,8 +807,12 @@ export class LayerPanel {
         if (
           layer &&
           (!present || present.has(row.id) || !this._rowViews.has(row.id))
-        )
+        ) {
+          const ages = shownAgeCount();
           this._rowViews.set(row.id, this._presentRow(row, layer));
+          if (shownAgeCount() !== ages) this._agedRows.add(row.id);
+          else this._agedRows.delete(row.id);
+        }
         item = this._rowViews.get(row.id);
       }
       if (item) lists.get(row.container ?? null).push(item);
@@ -1086,7 +1110,15 @@ export class LayerPanel {
   _buildMetaText(layer) {
     const stats = layer.stats || {};
     const feedState = layerFeedState(stats);
-    const stateLabel = t(FEED_STATE_LABEL_KEYS[feedState]);
+    // Data that stopped updating names its age where another state names
+    // itself, by the rule every surface ages it by (staleAgeMs): cached
+    // upstream data (Traffic's proxy tiles) dates by the oldest of it, not by
+    // the load that re-served it.
+    const dataAge = feedState === 'stale' ? staleAgeMs(stats) : null;
+    const stateLabel =
+      dataAge !== null
+        ? updatedAgoText(dataAge)
+        : t(FEED_STATE_LABEL_KEYS[feedState]);
     // A layer marks source text that is data rather than a catalog name.
     const source = layerSourceText(layer);
     const lifecycleState =
@@ -1171,25 +1203,14 @@ export class LayerPanel {
       });
     }
     if (feedState === 'stale') {
-      // A layer drawing cached upstream data (Traffic's proxy tiles) dates the
-      // row by the oldest of it, not by the load that re-served it.
-      const dataAgo =
-        Number(stats.oldestTileAt) > 0
-          ? this._timeAgo(stats.oldestTileAt, stats.atMs)
-          : ago;
       if (typeof stats.retryInSec === 'number' && stats.retryInSec > 0) {
-        return t('{state} · {source} · {ago} · retrying in {seconds}s', {
-          state: stateLabel,
+        return t('{source} · {updated} · retrying in {seconds}s', {
           source,
-          ago: dataAgo,
+          updated: stateLabel,
           seconds: stats.retryInSec,
         });
       }
-      return t('{state} · {source} · {ago}', {
-        state: stateLabel,
-        source,
-        ago: dataAgo,
-      });
+      return t('{source} · {updated}', { source, updated: stateLabel });
     }
     if (typeof stats.loadingLabel === 'string' && stats.loadingLabel.trim()) {
       return t('{source} · {loadingLabel}', {

@@ -94,13 +94,13 @@ test('a stale row dates cached data by its oldest tile, not the last load', asyn
       mode: 'live',
       stale: true,
       count: 4,
-      lastUpdate: Date.now(),
+      lastUpdate: Date.now() - 20_000,
       oldestTileAt: Date.now() - 3 * 3600_000,
     },
   };
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · 3h ago$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 3 h ago$/);
   delete layer.stats.oldestTileAt;
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · just now$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 2\d s ago$/);
 });
 
 test('readout rows contain only toggles and metadata; ordinary rows retain controls', async () => {
@@ -213,6 +213,45 @@ test('a hidden row leaves the panel and comes back', async () => {
     assert.equal(shown('other'), true);
     panel.setRowHidden('recent-imagery', false);
     assert.equal(shown('recent-imagery'), true);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('the age clock re-words only rows that show an age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const layers = [
+    {
+      id: 'traffic',
+      stats: { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 },
+    },
+    { id: 'other', stats: { count: 4, lastUpdate: Date.now() } },
+  ].map((layer) => ({
+    ...layer,
+    name: layer.id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows], ['traffic']);
+    // The row stops showing an age once its feed is live again.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint({ only: new Set(['traffic']) });
+    assert.deepEqual([...panel._agedRows], []);
   } finally {
     panel.destroy();
     document.body.replaceChildren();

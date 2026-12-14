@@ -47,7 +47,7 @@ const STATUS_ICONS = {
 const statusIcon = (status) => STATUS_ICONS[status];
 const active = computed(() => runs.value.some((run) => run.status === 'queued' || run.status === 'running'));
 const failedCount = computed(() => runs.value.filter((run) => run.status === 'failed').length);
-const tone = computed(() => (active.value ? 'loading' : failedCount.value ? 'stale' : 'nominal'));
+const tone = computed(() => (active.value ? 'loading' : failedCount.value ? 'attention' : 'nominal'));
 const toneText = computed(() => (active.value ? t('Running') : failedCount.value ? t('Some runs failed') : t('Done')));
 
 // A passes run's line counts down to its next pass, by the second.
