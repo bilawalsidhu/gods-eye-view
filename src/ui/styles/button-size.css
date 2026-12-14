@@ -1,0 +1,96 @@
+/* Button sizes: the few heights and corners a button takes, as tokens, and
+   the kit classes that wear them (UiButton `size`). A size sets a button's
+   height, corners and label type and nothing else: the variant or the
+   caller's class still draws its surface and colour, and places it (width,
+   grid cell, side padding, margin).
+
+   Heights, chosen to sit with the chips (20px and 24px, chip.css):
+   - compact, 20px: an action inside a dense row (a shot's move and delete);
+   - small, 24px: a glyph button (a panel header's toggles, a row's actions)
+     and a short action beside a control;
+   - regular, 32px: a panel's ordinary action (New scene, Export, Draw);
+   - large, 40px: a full-width row that switches a feature, and a preset tile.
+   It is a min-height, so a label that wraps (a long translation) grows the
+   button instead of being clipped; one or two lines fit the regular height.
+
+   Corners: 6px for the two heights up to 24px, 8px for the two above. A
+   button joined to others in one frame (a segment, a row of a card) has no
+   corners of its own; a chip is a pill (chip.css).
+
+   No other stylesheet gives a button in the four side panels a height, a
+   corner or a font of its own (src/ui/kit/buttons.test.mjs). */
+:root {
+  --button-height-compact: 20px;
+  --button-height-small: 24px;
+  --button-height-regular: 32px;
+  --button-height-large: 40px;
+  --button-radius-small: 6px;
+  --button-radius: 8px;
+  --button-font-small: 9px;
+  --button-font: 10px;
+}
+
+/* Every size: the label face, and a little room above and below so two
+   lines do not touch the border. A chip keeps its own type (chip.css); the
+   legacy compact action class sits here so its buttons are sized once. */
+.ui-button--compact:where(:not(.ui-button--chip)),
+.gev-action-button--compact,
+.ui-button--small,
+.ui-button--regular,
+.ui-button--large {
+  box-sizing: border-box;
+  padding-block: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--button-font);
+  line-height: 1.2;
+}
+
+.ui-button--compact:where(:not(.ui-button--chip)),
+.gev-action-button--compact {
+  min-height: var(--button-height-compact);
+  border-radius: var(--button-radius-small);
+  font-size: var(--button-font-small);
+}
+
+.ui-button--small {
+  min-height: var(--button-height-small);
+  border-radius: var(--button-radius-small);
+}
+
+.ui-button--regular {
+  min-height: var(--button-height-regular);
+  border-radius: var(--button-radius);
+}
+
+.ui-button--large {
+  min-height: var(--button-height-large);
+  border-radius: var(--button-radius);
+}
+
+/* The square glyph buttons are the small size on both sides: UiButton
+   variant="icon" (a panel's collapse toggle) and the panel edge switch. */
+.ui-button--icon,
+.panel-collapse-btn,
+.ui-panel-edge {
+  box-sizing: border-box;
+  width: var(--button-height-small);
+  height: var(--button-height-small);
+  border-radius: var(--button-radius-small);
+}
+
+/* The collapse toggle's glyph is a character (−, ▶), set in the label face. */
+.ui-button--icon,
+.panel-collapse-btn {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* A control in the four side panels takes the app's type from its panel,
+   never the browser's own (Arial): the Data Layers finder's field and menu,
+   the section markers, the glyph buttons. :where keeps this under every rule
+   that names a font. */
+:where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel)
+  :where(button, input, select, textarea) {
+  font-family: inherit;
+}

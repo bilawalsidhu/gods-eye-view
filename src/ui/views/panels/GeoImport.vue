@@ -29,7 +29,7 @@ function pick() {
 
 <template>
   <div class="pp-toggle-group" id="geo-import-group">
-    <UiButton class="pp-toggle-btn" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
+    <UiButton size="regular" class="pp-toggle-btn" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
       <UiIcon class="pp-icon" name="upload_file" :size="null" />
       <span class="pp-label">{{ t('Import') }}</span>
     </UiButton>

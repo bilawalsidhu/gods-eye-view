@@ -28,7 +28,7 @@ function toggle() {
 
 <template>
   <div v-if="directions !== undefined" class="pp-toggle-group" id="directions-group">
-    <UiButton class="pp-toggle-btn" :pressed="Boolean(directions)" pressed-class="active" id="directions-toggle" data-tool-layer="directions" data-layer-name="Directions" @click="toggle" :title="t('Street directions from A to B, with turn-by-turn steps (OSM routing)')">
+    <UiButton size="regular" class="pp-toggle-btn" :pressed="Boolean(directions)" pressed-class="active" id="directions-toggle" data-tool-layer="directions" data-layer-name="Directions" @click="toggle" :title="t('Street directions from A to B, with turn-by-turn steps (OSM routing)')">
       <UiIcon class="pp-icon" name="directions" :size="null" />
       <span class="pp-label">{{ t('Directions') }}</span>
     </UiButton>

@@ -53,9 +53,10 @@ never copied:
 | Kit class | Look | Rules |
 | --- | --- | --- |
 | `UiButton` `variant="ghost"` (default) | none: the caller's classes style it | — |
-| `UiButton` `variant="action"` | the action surface (`gev-action-button`); `tone="danger"` hovers red, `size="compact"` is the shot-row footprint (on this variant only) | `src/ui/styles/action-button.css` |
+| `UiButton` `variant="action"` | the action surface (`gev-action-button`); `tone="danger"` hovers red, and with `size="compact"` it has the shot row's tighter sides and quieter hover | `src/ui/styles/action-button.css` |
 | `UiButton` `variant="primary"` | the action surface with a group's main-action accent | `src/ui/styles/action-button.css` |
-| `UiButton` `variant="icon"` | the 22px square glyph button of a panel's collapse toggle | `src/ui/styles/controls.css` |
+| `UiButton` `variant="icon"` | the 24px square glyph button of a panel's collapse toggle (the small size on both sides) | `src/ui/styles/controls.css`, `src/ui/styles/button-size.css` |
+| `UiButton` `size` | a named size on any variant: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens | `src/ui/styles/button-size.css` |
 | `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
 | `UiCloseButton` | a close, dismiss or clear button: a bare glyph (× with `glyph="times"`, the Material `close` symbol with `glyph="icon"`) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
 | `UiSearchField` | a search field: the Material `search` glyph and a search input in a flex row, the input bare (no border or background, free to shrink); the site's feature classes set the frame's size, surface and focus ring and the input's type and outline, and the browser's own cancel button is left to each skin | `src/ui/styles/search-field.css` |
@@ -70,7 +71,15 @@ never copied:
 A pressed action, primary or icon button looks as a hovered regular one does
 (a compact action's quieter hover is for an unpressed button), and a disabled
 one dims and ignores hover and press. `tone` is `accent` or `danger`, and
-`size` styles the action and chip variants only. Each look's resting rule
+`size` names a height, corners and label type on any variant (a chip has
+its own two sizes). Every button in the four side panels (Data Layers,
+Visual, Utilities, Authoring) names one, and no stylesheet but
+`button-size.css` gives such a button a height, a corner or a font: a
+feature class places it (width, side padding, grid cell) and draws its
+surface. `src/ui/kit/buttons.test.mjs` pins it, with the controls left out
+by name (the layer ON/OFF toggle, the section markers, the colour
+swatches); a control in those panels also inherits the app font, never the
+browser's. Each look's resting rule
 selects one kit class; the button, chip and empty-state skins load before the
 feature stylesheets that restyle them, so a feature class still wins. A chip
 is the exception: a feature class places it or keys it with a colour, and no
