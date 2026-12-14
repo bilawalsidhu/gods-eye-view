@@ -26,6 +26,7 @@ import {
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
   defaultDisplay,
@@ -136,6 +137,8 @@ const sensorLine = (candidate, { short = false } = {}) => {
   return `${names.length ? names.join(' + ') : product} · ${displayMetres(spec.resolutionM)}`;
 };
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
+/** Scenes starting closer together than this are one pass (see passTimes). */
+const PASS_GAP_MS = 5 * 60 * 1000;
 const longerSideKm = (size) =>
   Math.max(Number(size?.width) || 0, Number(size?.height) || 0);
 const kmText = (km) => {
@@ -226,18 +229,26 @@ export function cloudFigure(candidate) {
 
 /**
  * The times a day's passes began, `HH:MMZ` in order, for a product with no
- * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". Scenes of one
- * pass share its minute. Exported for tests.
+ * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". The scenes of
+ * one pass start seconds apart and may cross a minute: a scene starting less
+ * than PASS_GAP_MS after the one before is the same pass, which shows its
+ * first time. Exported for tests.
  * @param {{ granules?: Array<{ timeStart?: string }> }} candidate
  * @returns {string}
  */
 export function passTimes(candidate) {
-  const times = new Set(
-    (candidate?.granules ?? [])
-      .map((granule) => utcTime(granule?.timeStart))
-      .filter(Boolean),
-  );
-  return [...times].sort().join(' · ');
+  const starts = (candidate?.granules ?? [])
+    .map((granule) => Date.parse(granule?.timeStart))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const times = new Set();
+  let last = -Infinity;
+  for (const start of starts) {
+    if (start - last >= PASS_GAP_MS)
+      times.add(utcTime(new Date(start).toISOString()));
+    last = start;
+  }
+  return [...times].join(' · ');
 }
 
 /** The tab's count: the days found in the box, none before a search ends. */
@@ -287,7 +298,7 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, recolour?: (blob: Blob, expr: object) => Promise<Blob>, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
  * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
@@ -299,6 +310,7 @@ export function createRecentImageryPanel({
   fetchImpl = globalThis.fetch?.bind(globalThis),
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
+  recolour = channelImage,
   requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
   placeControls = true,
   onPresence,
@@ -681,6 +693,13 @@ export function createRecentImageryPanel({
     if (snapshot.preview.slot === slotId && snapshot.preview.key)
       return { ...snapshot.preview, preview: true };
     return null;
+  }
+
+  /** The SHOW recipe a day of `product` draws with, or null for its own tile. */
+  function drawnRecipe(product) {
+    const chosen =
+      displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical');
+    return canShow(chosen, product) ? chosen.recipe : null;
   }
 
   /** Whether the SHOW preset is one the day `key` cannot make. */
@@ -1067,8 +1086,11 @@ export function createRecentImageryPanel({
   }
 
   // ---- export -----------------------------------------------------------
-  /** The box's Worldview snapshot of an HLS or VIIRS day, as a blob. */
-  async function worldviewSnapshot(candidate) {
+  /**
+   * The box's Worldview snapshot of a day Worldview serves, as a blob;
+   * `gibsLayer` names another layer of the day.
+   */
+  async function worldviewSnapshot(candidate, gibsLayer) {
     // The snapshot is plate carrée: keep the box's degree aspect, with the
     // longer side at the size limit.
     const size = longerSideKm(snapshot.boxSizeKm) > 25 ? 2048 : 1024;
@@ -1089,6 +1111,7 @@ export function createRecentImageryPanel({
         box: snapshot.box,
         width,
         height,
+        layer: gibsLayer,
       }),
     );
     if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
@@ -1115,7 +1138,17 @@ export function createRecentImageryPanel({
         });
         if (!bytes) throw new Error(t('No imagery in the box'));
         blob = new Blob([bytes], { type: 'image/png' });
-      } else blob = await worldviewSnapshot(candidate);
+      } else {
+        // The picture the map shows: the SHOW preset's layer, or the day's
+        // own redrawn by its channel recipe, as the thumbnails are.
+        const recipe = drawnRecipe(candidate.product);
+        blob = await worldviewSnapshot(
+          candidate,
+          recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+        );
+        if (recipe?.type === 'channels')
+          blob = await recolour(blob, recipe.expr);
+      }
       if (destroyed) return false;
       const href = createObjectUrl(blob);
       const anchor = document.createElement('a');

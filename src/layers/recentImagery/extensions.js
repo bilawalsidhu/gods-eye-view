@@ -29,7 +29,9 @@ import {
  * - `cloud`: false when its days carry no cloud figure (cards show the pass
  *   time; Max cloud does not hide them; no cloud button).
  * - `linkLetter`: one capital letter for its days in links.
- * - `credit`: the map credit line for its days.
+ * - `credit`: the map credit line for its days. `{year}` in it becomes the
+ *   day's year, as Sentinel-2 credits carry it: "Contains modified
+ *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
  *
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
@@ -65,6 +67,11 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} is not an object`);
   for (const field of ['label', 'name', 'sensor', 'credit'])
     if (!isText(spec[field])) fail(`product ${key} needs ${field}`);
+  if (
+    typeof spec.credit === 'string' &&
+    /\{(?!year\})[^}]*\}/.test(spec.credit)
+  )
+    fail(`product ${key} credit has a placeholder other than {year}`);
   if (!SOURCE.test(spec.source ?? '') || BUILT_IN_SOURCES.includes(spec.source))
     fail(`product ${key} has a bad source ${spec.source}`);
   const kind = spec.kind ?? 'optical';

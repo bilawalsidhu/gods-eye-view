@@ -252,3 +252,108 @@ test("Context's clear-day lookup ignores a registered kind's satellite filter", 
     resolutionM: 30,
   });
 });
+
+test('the value at a point leaves out the cloud word for a product without one', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  layer.setParams({ kind: 'test' });
+  const day = xday('2026-09-20');
+  day.granules[0].cloud = null;
+  day.granules[0].footprint = [
+    [-97.8, 30.2],
+    [-97.7, 30.2],
+    [-97.7, 30.3],
+    [-97.8, 30.3],
+  ];
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [day], errors: [] }));
+  await settle();
+  const reading = layer.getValueAt(30.25, -97.75);
+  assert.equal(reading?.value, 'Sep 20, 2026');
+  assert.equal(reading.detail.replace(/\s/gu, ' '), 'Test one · 30 m');
+  layer.destroy();
+});
+
+// A capped read lists only the newest days: an in-window pin it left out is
+// looked up on its own day before it may go.
+async function cappedWithPin(pinDay) {
+  registerTest();
+  const f = await enabled();
+  f.catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  f.layer.setParams({ kind: 'test', a: `X1:${pinDay}` });
+  f.catalog.searches.splice(0).forEach((s) =>
+    s.resolve({
+      candidates: [xday('2026-09-20'), xday('2026-09-18')],
+      truncated: true,
+      truncatedProducts: ['X1'],
+      errors: [],
+    }),
+  );
+  await settle();
+  return f;
+}
+
+test('an in-window pin a capped read left out is looked up, and kept when found', async () => {
+  const { layer, catalog } = await cappedWithPin('2026-09-08');
+  assert.equal(layer.getParams().a, 'X1:2026-09-08', 'the pin waits');
+  const pinSearch = catalog.searches.find((s) => s.request.days === 1);
+  assert.ok(pinSearch, 'a one-day search was made');
+  assert.deepEqual(pinSearch.request.products, ['X1']);
+  pinSearch.resolve({ candidates: [xday('2026-09-08')], errors: [] });
+  await settle();
+  assert.equal(layer.getParams().a, 'X1:2026-09-08');
+  assert.ok(
+    layer.getSnapshot().candidates.some((c) => c.key === 'X1:2026-09-08'),
+    'the day joins the list',
+  );
+});
+
+test('an in-window pin a capped read left out stays when its lookup fails', async () => {
+  const { layer, catalog } = await cappedWithPin('2026-09-08');
+  const pinSearch = catalog.searches.find((s) => s.request.days === 1);
+  pinSearch.resolve({
+    candidates: [],
+    errors: [{ product: 'X1', message: 'down' }],
+  });
+  await settle();
+  assert.equal(layer.getParams().a, 'X1:2026-09-08');
+});
+
+test('an in-window pin a whole read left out goes', async () => {
+  registerTest();
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test', a: 'X1:2026-09-08' });
+  catalog.searches.splice(0).forEach((s) =>
+    s.resolve({
+      candidates: [xday('2026-09-20')],
+      truncated: false,
+      truncatedProducts: [],
+      errors: [],
+    }),
+  );
+  await settle();
+  assert.equal(layer.getParams().a, null);
+  assert.equal(
+    catalog.searches.filter((s) => s.request.days === 1).length,
+    0,
+    'no lookup',
+  );
+});
+
+test('a capped read of a product without a cloud figure names no cloud', async () => {
+  const { layer } = await cappedWithPin('2026-09-20');
+  const notes = layer.getSnapshot().notes;
+  assert.ok(
+    notes.includes('Catalog truncated · days before Sep 18 may be missing'),
+    notes.join(' | '),
+  );
+  assert.ok(!notes.some((note) => /clear|cloud|newer/i.test(note)));
+});

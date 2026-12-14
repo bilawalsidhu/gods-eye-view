@@ -675,13 +675,16 @@ export function tenMetreAllowed(box) {
  */
 export function creditFor(candidate) {
   const product = candidate?.product;
-  // A registered product names its own credit.
-  if (product && !isBuiltInProduct(product) && PRODUCTS[product]?.credit)
-    return PRODUCTS[product].credit;
-  if (product === 'S2') {
-    const year = String(candidate.day ?? '').slice(0, 4);
+  const year = String(candidate?.day ?? '').slice(0, 4);
+  // A registered product names its own credit; `{year}` in it is the day's.
+  const credit =
+    product && !isBuiltInProduct(product) ? PRODUCTS[product]?.credit : null;
+  if (credit)
+    return typeof credit === 'string'
+      ? credit.replaceAll('{year}', year)
+      : credit;
+  if (product === 'S2')
     return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
-  }
   return 'NASA GIBS';
 }
 
@@ -1353,12 +1356,14 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(
-    words.cloud(candidate.cloud, {
-      here: siteCloudPct(candidate),
-      tile: Boolean(product.cog),
-    }),
-  );
+  // A product without a cloud figure (radar) gets no cloud word.
+  if (product.cloud !== false)
+    parts.push(
+      words.cloud(candidate.cloud, {
+        here: siteCloudPct(candidate),
+        tile: Boolean(product.cog),
+      }),
+    );
   return parts.join(' · ');
 }
 
@@ -1378,8 +1383,9 @@ export function gibsTemplate(product, day, layer) {
 
 /**
  * Worldview Snapshots URL for a thumbnail or export. EPSG:4326 BBOX order is
- * lat,lon: `south,west,north,east`.
- * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string }} request
+ * lat,lon: `south,west,north,east`. `layer` asks for another GIBS layer of
+ * the day (a `layer` display recipe's), else the product's own.
+ * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string, layer?: string }} request
  * @returns {string}
  */
 export function wvsSnapshotUrl({
@@ -1389,6 +1395,7 @@ export function wvsSnapshotUrl({
   width,
   height,
   format = 'image/png',
+  layer,
 }) {
   const spec = PRODUCTS[product];
   const normalized = normalizeBox(box);
@@ -1407,7 +1414,7 @@ export function wvsSnapshotUrl({
     .map((value) => String(Number(value.toFixed(6))))
     .join(',');
   return (
-    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${spec.gibsLayer}` +
+    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${layer || spec.gibsLayer}` +
     `&CRS=EPSG:4326&TIME=${day}&BBOX=${bbox}` +
     `&WIDTH=${Math.round(width)}&HEIGHT=${Math.round(height)}&FORMAT=${format}`
   );
