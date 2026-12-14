@@ -5,9 +5,9 @@
   place-items: center;
   width: var(--button-height-small);
   padding: 0;
-  color: rgba(206, 232, 239, 0.65);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgb(var(--color-text-primary-rgb) / 0.65);
+  background: rgb(var(--color-white-rgb) / 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   cursor: pointer;
 }
 
@@ -17,8 +17,8 @@
 
 .layer-finder__btn:hover,
 .layer-finder__btn:focus-visible {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--color-white);
+  border-color: rgb(var(--color-white-rgb) / 0.24);
 }
 
 .layer-finder__btn.active {
@@ -40,10 +40,10 @@
   display: grid;
   min-width: 140px;
   padding: 4px;
-  background: rgba(16, 20, 28, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-surface-raised-rgb) / 0.96);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 28px rgb(var(--color-black-rgb) / 0.5);
 }
 
 .layer-finder__menu button {
@@ -51,7 +51,7 @@
   align-items: center;
   gap: 0.45rem;
   padding-inline: 0.55rem;
-  color: rgba(225, 236, 242, 0.85);
+  color: rgb(var(--color-text-primary-rgb) / 0.85);
   text-align: start;
   background: none;
   border: 0;
@@ -60,11 +60,11 @@
 
 .layer-finder__menu button .material-symbols-outlined {
   font-size: 14px;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
 }
 
 .layer-finder__menu button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 
 .layer-finder__menu button.active,
@@ -105,7 +105,7 @@
   flex-basis: 100%;
   margin: 0;
   padding: 0.6rem 0.5rem;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-size: 0.72rem;
   text-align: center;
 }
@@ -119,7 +119,7 @@
 
 .layer-finder__menu-head {
   padding: 0.45rem 0.55rem 0.2rem;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-family: var(--font-mono);
   font-size: 0.52rem;
   letter-spacing: 0.14rem;
@@ -133,7 +133,7 @@
 
 .layer-finder__menu > span + span > .layer-finder__menu-head {
   margin-top: 0.2rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.08);
 }
 
 /* Several chips can show at once. */

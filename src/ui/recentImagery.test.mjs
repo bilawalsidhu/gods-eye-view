@@ -3,6 +3,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../testSupport/cssPalette.mjs';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { until } from '../testSupport/until.mjs';
 import { readFileSync } from 'node:fs';
@@ -2182,7 +2183,10 @@ test('Compare is a segmented tray: a track, the chosen option in the shared sele
   };
   const track = rule('.recent-imagery-readout .ri-mode');
   assert.match(track, /padding: 2px;/);
-  assert.match(track, /background: rgba\(255, 255, 255, 0\.06\);/);
+  assert.match(
+    resolvePaletteColors(track),
+    /background: rgba\(255, 255, 255, 0\.06\);/,
+  );
   const option = rule('.recent-imagery-readout .ri-mode .ri-mode-btn');
   assert.match(option, /min-height: 32px;/);
   assert.match(option, /font: 600 10px var\(--font-sans\);/);

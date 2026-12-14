@@ -89,7 +89,7 @@
 .data-layer-group-heading {
   margin: 8px 10px 2px;
   padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.1);
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
@@ -110,7 +110,7 @@
 }
 
 .data-toggle-row:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 
 /* Selected-only, provenance-first proximity results. This is intentionally a
@@ -341,9 +341,9 @@ body.recording-mode .gev-panel-rail {
   gap: 5px;
   margin: 1px 0 10px;
   padding: 8px 10px 6px;
-  border: 1px solid rgba(34, 230, 230, 0.2);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.2);
   border-radius: 5px;
-  background: rgba(3, 21, 31, 0.36);
+  background: rgb(var(--color-surface-blue-rgb) / 0.36);
 }
 #space-mission-panel .mission-replay-speed-control[hidden] {
   display: none;
@@ -352,7 +352,7 @@ body.recording-mode .gev-panel-rail {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: rgba(190, 230, 230, 0.68);
+  color: rgb(var(--color-text-cool-rgb) / 0.68);
   font:
     8px 'JetBrains Mono',
     monospace;
@@ -368,7 +368,7 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel .mission-replay-speed-scale {
   display: flex;
   justify-content: space-between;
-  color: rgba(190, 230, 230, 0.42);
+  color: rgb(var(--color-text-primary-rgb) / 0.42);
   font:
     7px 'JetBrains Mono',
     monospace;
@@ -403,7 +403,7 @@ body.recording-mode .gev-panel-rail {
 /* The name block as the item card sets it. */
 #space-mission-panel .entity-card__kind {
   display: block;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-size: 0.56rem;
   letter-spacing: 0.08rem;
 }
@@ -418,12 +418,12 @@ body.recording-mode .gev-panel-rail {
   justify-self: start;
   margin-top: 0.15rem;
   padding: 0.1rem 0.45rem;
-  color: rgba(54, 220, 255, 0.9);
+  color: rgb(var(--color-accent-bright-rgb) / 0.9);
   font: 500 0.56rem var(--font-mono);
   letter-spacing: 0.06rem;
   text-transform: uppercase;
-  background: rgba(54, 220, 255, 0.1);
-  border: 1px solid rgba(54, 220, 255, 0.3);
+  background: rgb(var(--color-accent-bright-rgb) / 0.1);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
   border-radius: 999px;
 }
 /* The top image while a replay runs: its phase and the vehicle's figures. */
@@ -431,17 +431,17 @@ body.recording-mode .gev-panel-rail {
   height: 168px;
   background: radial-gradient(
     ellipse 55% 60% at 50% 55%,
-    rgba(255, 159, 67, 0.12),
-    rgba(255, 255, 255, 0.02) 70%
+    rgb(var(--color-feed-degraded-rgb) / 0.12),
+    rgb(var(--color-white-rgb) / 0.02) 70%
   );
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 #space-mission-panel .mission-card__replay {
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 0.35rem;
-  color: #ffc078;
+  color: var(--color-warning);
   font-family: var(--font-mono);
   text-align: center;
 }
@@ -454,7 +454,7 @@ body.recording-mode .gev-panel-rail {
   text-transform: uppercase;
 }
 #space-mission-panel .mission-card__telemetry {
-  color: rgba(225, 236, 242, 0.75);
+  color: rgb(var(--color-text-primary-rgb) / 0.75);
   font-size: 0.66rem;
 }
 #space-mission-panel button {
@@ -490,8 +490,8 @@ body.recording-mode .gev-panel-rail {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #22e6e6;
-  box-shadow: 0 0 7px rgba(34, 230, 230, 0.78);
+  background: var(--color-accent-bright);
+  box-shadow: 0 0 7px rgb(var(--color-accent-bright-rgb) / 0.78);
 }
 
 .mission-replay-vehicle-overlay[data-mode='orbit']
@@ -510,18 +510,18 @@ body.recording-mode .gev-panel-rail {
   width: 48px;
   height: 72px;
   overflow: visible;
-  filter: drop-shadow(0 0 6px rgba(34, 230, 230, 0.66));
+  filter: drop-shadow(0 0 6px rgb(var(--color-accent-bright-rgb) / 0.66));
 }
 
 .mission-replay-rocket-body {
-  fill: #22e6e6;
-  stroke: #22e6e6;
+  fill: var(--color-accent-bright);
+  stroke: var(--color-accent-bright);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
 .mission-replay-rocket-port {
-  fill: #22e6e6;
+  fill: var(--color-accent-bright);
   stroke: none;
 }
 
@@ -533,7 +533,7 @@ body.recording-mode .gev-panel-rail {
   width: 72px;
   height: 72px;
   overflow: visible;
-  filter: drop-shadow(0 0 4px rgba(34, 230, 230, 0.9));
+  filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.9));
 }
 
 .mission-replay-vehicle-overlay.is-thrusting .mission-replay-thrust {
@@ -542,7 +542,7 @@ body.recording-mode .gev-panel-rail {
 
 .mission-replay-thrust ellipse {
   fill: none;
-  stroke: rgba(34, 230, 230, 0.98);
+  stroke: rgb(var(--color-accent-bright-rgb) / 0.98);
   stroke-width: 2;
   opacity: 0;
   vector-effect: non-scaling-stroke;
@@ -551,7 +551,7 @@ body.recording-mode .gev-panel-rail {
 }
 
 .mission-replay-thrust ellipse:nth-child(2n) {
-  stroke: rgba(216, 255, 255, 0.78);
+  stroke: rgb(var(--color-text-tint-rgb) / 0.78);
 }
 
 .mission-replay-vehicle-overlay.is-paused .mission-replay-thrust ellipse {
@@ -563,14 +563,14 @@ body.recording-mode .gev-panel-rail {
   top: 18px;
   left: 70px;
   min-width: 188px;
-  color: #fff;
+  color: var(--color-white);
   font:
     9px/1.38 'JetBrains Mono',
     monospace;
   letter-spacing: 0.075em;
   text-shadow:
-    0 1px 2px #001018,
-    0 0 6px #001018;
+    0 1px 2px var(--color-surface-blue),
+    0 0 6px var(--color-surface-blue);
   white-space: nowrap;
 }
 
@@ -580,13 +580,13 @@ body.recording-mode .gev-panel-rail {
 }
 
 .mission-replay-overlay-callout strong {
-  color: #22e6e6;
+  color: var(--color-accent-bright);
   font-size: 10px;
   font-weight: 500;
 }
 
 .mission-replay-overlay-callout span {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgb(var(--color-white-rgb) / 0.92);
   white-space: pre-line;
 }
 
@@ -653,18 +653,18 @@ body.recording-mode .gev-panel-rail {
 .panel-layer-toggle {
   min-width: 54px;
   padding: 4px 7px;
-  border: 1px solid rgba(98, 181, 255, 0.3);
+  border: 1px solid rgb(var(--color-info-rgb) / 0.3);
   border-radius: 5px;
-  color: #8fcfff;
-  background: rgba(42, 113, 171, 0.12);
+  color: var(--color-info);
+  background: rgb(var(--color-blue-deep-rgb) / 0.12);
   font: 7px/1.1 var(--font-mono);
   letter-spacing: 0.1em;
   cursor: pointer;
 }
 .panel-layer-toggle:hover,
 .panel-layer-toggle:focus-visible {
-  border-color: #79c2ff;
-  color: #fff;
+  border-color: var(--color-info);
+  color: var(--color-white);
   outline: none;
 }
 .panel-layer-toggle.active {
@@ -740,7 +740,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 
 #utilities-panel .utilities-tools .pp-row:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 
 #utilities-panel .utilities-tools .pp-icon {
@@ -888,9 +888,9 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__drawing {
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid rgba(0, 212, 255, 0.45);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
   border-radius: 7px;
-  background: rgba(0, 212, 255, 0.06);
+  background: rgb(var(--color-accent-rgb) / 0.06);
   color: var(--text-primary);
   font-size: 0.75rem;
   line-height: 1.4;
@@ -976,8 +976,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   min-width: 0;
   font: inherit;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-white-rgb) / 0.04);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: var(--button-radius);
   padding: 4px 8px;
   min-height: var(--button-height-regular);
@@ -1001,16 +1001,17 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   height: var(--button-height-regular);
   min-height: var(--button-height-regular);
   padding: 0 8px;
-  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  border: 1px solid
+    var(--gev-field-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: var(--button-radius);
-  background: var(--gev-field-background, rgba(255, 255, 255, 0.06));
+  background: var(--gev-field-background, rgb(var(--color-white-rgb) / 0.06));
   color: var(--gev-field-color, var(--text-primary));
   font: 400 12px/1.2 var(--font-sans);
   text-align: start;
   cursor: pointer;
 }
 .run-setup__picks[aria-expanded='true'] {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgb(var(--color-white-rgb) / 0.3);
 }
 .run-setup__picks-text {
   flex: 1 1 auto;
@@ -1034,10 +1035,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   gap: 2px;
   min-width: 130px;
   padding: 6px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 8px;
-  background: #151a1f;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
 .run-setup__picks-list .run-setup__pick {
   gap: 8px;
@@ -1047,7 +1048,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   cursor: pointer;
 }
 .run-setup__picks-list .run-setup__pick:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 /* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
 .run-setup__veil {
@@ -1059,16 +1060,16 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: center;
   padding: 16px;
   border-radius: inherit;
-  background: rgba(6, 9, 12, 0.6);
+  background: rgb(var(--color-background-rgb) / 0.6);
 }
 .run-setup__confirm {
   width: 100%;
   max-width: 270px;
   padding: 14px 14px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 10px;
-  background: #151a1f;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  background: var(--color-surface-raised);
+  box-shadow: 0 10px 30px rgb(var(--color-black-rgb) / 0.6);
 }
 .run-setup__confirm-title {
   margin: 0 0 6px;
@@ -1163,7 +1164,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin: 0;
 }
 .workflow-message {
-  color: var(--warn, #ffb45a);
+  color: var(--warn, var(--color-warning));
 }
 
 /* Draw's options sit flat under its name, like a layer row's controls, not
@@ -1190,7 +1191,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 
 .mission-card__none {
-  color: var(--text-muted, rgba(225, 236, 242, 0.55));
+  color: var(--text-muted, rgb(var(--color-text-primary-rgb) / 0.55));
 }
 
 /* Replay | Fly to | Pin fill the card's width, as a flight's bar does. */

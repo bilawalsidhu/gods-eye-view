@@ -28,5 +28,5 @@ application
     loaderStatus.textContent = t('Error: {message}', {
       message: describeError(error),
     });
-    loaderStatus.style.color = '#ff4444';
+    loaderStatus.classList.add('loader-status--error');
   });

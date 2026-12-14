@@ -11,7 +11,7 @@
 }
 
 :is(.pinned-grid__tile, .cctv-popup, .wildlife-sighting-card) .ui-close-button {
-  background: rgba(5, 8, 11, 0.72);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.72);
 }
 
 /* On a touch screen it keeps its size and answers a larger area around it

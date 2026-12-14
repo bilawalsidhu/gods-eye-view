@@ -53,7 +53,7 @@ body.ui-embed .sl-embed-consent {
   width: min(320px, calc(100% - 24px));
   min-height: 150px;
   z-index: 1000;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 6px;
   overflow: hidden;
 }

@@ -439,7 +439,7 @@ test('Radio volume and mission speed share the Sharpen slider visual language', 
   );
   assert.match(
     css,
-    /\.gev-quantitative-slider::-webkit-slider-runnable-track\s*\{[\s\S]*?height: 3px;[\s\S]*?background: rgba\(255, 255, 255, 0\.08\);/,
+    /\.gev-quantitative-slider::-webkit-slider-runnable-track\s*\{[\s\S]*?height: 3px;[\s\S]*?background: rgb\(var\(--color-white-rgb\) \/ 0\.08\);/,
   );
   assert.match(
     css,

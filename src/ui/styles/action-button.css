@@ -7,8 +7,8 @@
 .ui-button--primary,
 .gev-action-button,
 .scene-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgb(var(--color-white-rgb) / 0.05);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 7px;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -29,7 +29,7 @@
 .scene-btn:hover:not(:disabled) {
   color: var(--accent);
   border-color: var(--accent);
-  background: rgba(0, 212, 255, 0.14);
+  background: rgb(var(--color-accent-rgb) / 0.14);
 }
 
 /* A pressed kit action shows the state it holds: the selected look
@@ -55,9 +55,9 @@
 .ui-button--action.ui-button--danger.ui-button--pressed:not(:disabled),
 .gev-action-button--danger:hover:not(:disabled),
 .scene-btn-danger:hover:not(:disabled) {
-  color: #ff7272;
-  border-color: #ff7272;
-  background: rgba(255, 88, 88, 0.15);
+  color: var(--color-feed-unavailable);
+  border-color: var(--color-feed-unavailable);
+  background: rgb(var(--color-danger-rgb) / 0.15);
 }
 
 /* The main action of a view: filled with the accent, a dark label. A view (a
@@ -67,8 +67,8 @@
    are scoped by its id, are outweighed by name. */
 :root {
   --primary-fill: var(--accent);
-  --primary-fill-hover: #5ce4ff;
-  --primary-text: #001820;
+  --primary-fill-hover: var(--color-action-hover);
+  --primary-text: var(--color-accent-ink);
 }
 
 .ui-button.ui-button--primary:not(:disabled),
@@ -102,26 +102,26 @@
 .gev-action-button--compact:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 
 .ui-button--compact.ui-button--danger:where(.ui-button--action):hover:not(
     :disabled
   ),
 .gev-action-button--compact.gev-action-button--danger:hover:not(:disabled) {
-  color: #ff7e7e;
-  border-color: #ff7e7e;
+  color: var(--color-feed-unavailable);
+  border-color: var(--color-feed-unavailable);
 }
 
 /* Shared by Context cards, Camera tools, Pinned tabs and the Radio mini
  * player. Brighter idle text keeps small capitals readable on dark panels. */
 :root {
   --gev-tool-radius: 8px;
-  --gev-tool-border: rgba(255, 255, 255, 0.16);
-  --gev-tool-fill: rgba(255, 255, 255, 0.04);
-  --gev-tool-text: rgba(232, 234, 237, 0.74);
+  --gev-tool-border: rgb(var(--color-white-rgb) / 0.16);
+  --gev-tool-fill: rgb(var(--color-white-rgb) / 0.04);
+  --gev-tool-text: rgb(var(--color-text-primary-rgb) / 0.74);
   --gev-tool-on: var(--accent);
-  --gev-tool-on-fill: rgba(0, 212, 255, 0.12);
+  --gev-tool-on-fill: rgb(var(--color-accent-rgb) / 0.12);
   --gev-tool-font-size: 9.5px;
   --gev-tool-tracking: 1.2px;
 }
@@ -188,7 +188,7 @@
 }
 
 .gev-tool-toggle__state {
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
 }
 
 .gev-tool-toggle:has(.ui-toggle:disabled) {

@@ -227,8 +227,8 @@ test('UiSelect owns the dropdown: the button scale, the sans face, its own arrow
     /(^|[\s;])appearance:\s*none;/,
     /background-image:\s*url\(/,
     // A theme's palette still paints it.
-    /background-color:\s*var\(--gev-field-background,/,
-    /border:\s*1px solid var\(--gev-field-border-color,/,
+    /background-color:\s*var\(\s*--gev-field-background,/,
+    /border:\s*1px solid\s+var\(\s*--gev-field-border-color,/,
     /color:\s*var\(--gev-field-color,/,
   ])
     assert.match(select.body, declaration);

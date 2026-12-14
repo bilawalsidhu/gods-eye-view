@@ -4,10 +4,10 @@
   inset: 0;
   pointer-events: none;
   z-index: 90;
-  --gev-anno-plate: rgba(4, 12, 16, 0.84);
-  --gev-anno-plate-selected: rgba(5, 18, 24, 0.94);
-  --gev-anno-border: rgba(190, 232, 242, 0.18);
-  --gev-anno-text: rgba(232, 240, 244, 0.96);
+  --gev-anno-plate: rgb(var(--color-surface-recessed-rgb) / 0.84);
+  --gev-anno-plate-selected: rgb(var(--color-surface-blue-rgb) / 0.94);
+  --gev-anno-border: rgb(var(--color-text-cool-rgb) / 0.18);
+  --gev-anno-text: rgb(var(--color-text-primary-rgb) / 0.96);
 }
 .gev-screen-whiteboard-svg {
   position: absolute;
@@ -94,9 +94,9 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 3px;
-  background: var(--gev-anno-plate, rgba(4, 12, 16, 0.84));
-  border: 1px solid var(--gev-anno-border, rgba(190, 232, 242, 0.18));
-  color: var(--gev-anno-text, rgba(232, 240, 244, 0.96));
+  background: var(--gev-anno-plate, rgb(var(--color-surface-recessed-rgb) / 0.84));
+  border: 1px solid var(--gev-anno-border, rgb(var(--color-text-cool-rgb) / 0.18));
+  color: var(--gev-anno-text, rgb(var(--color-text-primary-rgb) / 0.96));
   font:
     600 11px/1 'JetBrains Mono',
     'Noto Sans Arabic',
@@ -134,12 +134,12 @@ body.scene-playback-mode .gev-anno-hud-bar {
 .gev-anno-hud-sep {
   width: 1px;
   height: 12px;
-  background: var(--gev-anno-border, rgba(190, 232, 242, 0.24));
+  background: var(--gev-anno-border, rgb(var(--color-text-cool-rgb) / 0.24));
 }
 .gev-anno-hud-div {
   width: 1px;
   height: 10px;
-  background: var(--gev-anno-border, rgba(190, 232, 242, 0.18));
+  background: var(--gev-anno-border, rgb(var(--color-text-cool-rgb) / 0.18));
   opacity: 0.7;
 }
 .gev-anno-hud-cue {
@@ -165,7 +165,7 @@ body.scene-playback-mode .gev-anno-hud-bar {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--gev-anno-text, rgba(232, 240, 244, 0.96));
+  color: var(--gev-anno-text, rgb(var(--color-text-primary-rgb) / 0.96));
   opacity: 0.84;
   font: inherit;
   letter-spacing: inherit;
@@ -180,18 +180,18 @@ body.scene-playback-mode .gev-anno-hud-bar {
 .gev-anno-hud-btn:hover,
 .gev-anno-hud-btn:focus-visible {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-white-rgb) / 0.12);
   outline: none;
 }
 .gev-anno-hud-btn.is-primary {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
 }
 .gev-anno-hud-btn.is-primary:hover,
 .gev-anno-hud-btn.is-primary:focus-visible {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--color-white-rgb) / 0.16);
 }
 .gev-anno-hud-btn.is-danger:hover,
 .gev-anno-hud-btn.is-danger:focus-visible {
-  color: #f87171;
+  color: var(--color-danger);
 }

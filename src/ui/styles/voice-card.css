@@ -17,13 +17,13 @@
   max-height: min(24rem, 55vh);
   overflow-y: auto;
   padding: 0.62rem 0.72rem 0.7rem;
-  color: rgba(223, 245, 250, 0.92);
-  background: rgba(7, 22, 31, 0.96);
-  border: 1px solid rgba(54, 220, 255, 0.34);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
+  background: rgb(var(--color-surface-blue-rgb) / 0.96);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
   border-radius: 0.38rem;
   box-shadow:
-    0 0.85rem 2rem rgba(0, 0, 0, 0.58),
-    0 0 1.2rem rgba(0, 212, 255, 0.08);
+    0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
+    0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
   backdrop-filter: blur(24px) saturate(1.3);
   -webkit-backdrop-filter: blur(24px) saturate(1.3);
   text-align: start;
@@ -81,7 +81,7 @@
 }
 
 .gev-voice-card-kicker {
-  color: rgba(54, 220, 255, 0.72);
+  color: rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 
 .gev-voice-card-phase {
@@ -89,7 +89,7 @@
 }
 
 .gev-voice-card[data-busy='true'] .gev-voice-card-phase {
-  color: #ffc46b;
+  color: var(--color-feed-stale);
 }
 
 /* The kit's close (UiCloseButton), at the end of the card's header. */
@@ -113,7 +113,7 @@
 }
 
 .gev-voice-card-caption[data-role='assistant'] .gev-voice-card-who {
-  color: rgba(54, 220, 255, 0.72);
+  color: rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 
 .gev-voice-card-caption[data-role='user'] .gev-voice-card-text {
@@ -132,13 +132,13 @@
 }
 
 .gev-voice-card-pointer .gev-voice-card-who {
-  color: rgba(54, 220, 255, 0.72);
+  color: rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 
 .gev-voice-card-pointer-label {
   padding: 0.06rem 0.32rem;
   color: var(--text-primary);
-  border: 1px solid rgba(54, 220, 255, 0.34);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
   border-radius: 0.18rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -178,7 +178,7 @@
 }
 
 .gev-voice-card-step[data-status='running'] .gev-voice-card-step-mark {
-  color: #ffc46b;
+  color: var(--color-feed-stale);
 }
 
 .gev-voice-card-step[data-status='done'] .gev-voice-card-step-mark {
@@ -187,7 +187,7 @@
 
 .gev-voice-card-step:is([data-status='failed'], [data-status='cancelled'])
   .gev-voice-card-step-mark {
-  color: #ff8f9d;
+  color: var(--color-feed-unavailable);
 }
 
 .gev-voice-card-step-detail {
@@ -224,7 +224,7 @@
   min-height: 0;
   padding: 0.08rem 0.3rem;
   color: var(--text-secondary);
-  border: 1px solid rgba(54, 220, 255, 0.3);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
   border-radius: 0.18rem;
   font: inherit;
   font-family: var(--font-mono);
@@ -239,20 +239,20 @@
   [data-tone='fallback'],
   [data-tone='partial']
 ) {
-  color: #ffc46b;
-  border-color: rgba(255, 196, 107, 0.45);
+  color: var(--color-feed-stale);
+  border-color: rgb(var(--color-feed-stale-rgb) / 0.45);
 }
 
 .gev-voice-card-chip[data-tone='unavailable'] {
-  color: #ff8f9d;
-  border-color: rgba(255, 143, 157, 0.45);
+  color: var(--color-feed-unavailable);
+  border-color: rgb(var(--color-feed-unavailable-rgb) / 0.45);
 }
 
 .gev-voice-card-lines li {
   font-family: var(--font-sans);
   font-size: 0.66rem;
   line-height: 1.4;
-  color: rgba(223, 245, 250, 0.82);
+  color: rgb(var(--color-text-tint-rgb) / 0.82);
   /* A whole error line or a long headline wraps inside the card. */
   overflow-wrap: break-word;
 }
@@ -276,7 +276,7 @@
   align-self: flex-end;
   padding: 0.04rem 0.32rem;
   color: var(--text-dim);
-  border: 1px solid rgba(54, 220, 255, 0.22);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
   border-radius: 0.18rem;
   font-family: var(--font-mono);
   font-size: 0.46rem;
@@ -305,8 +305,8 @@
   min-height: 1.7rem;
   margin: 0;
   padding: 0.22rem 0.42rem;
-  color: rgba(223, 245, 250, 0.86);
-  background: rgba(255, 255, 255, 0.025);
+  color: rgb(var(--color-text-tint-rgb) / 0.86);
+  background: rgb(var(--color-white-rgb) / 0.025);
   border: 1px solid transparent;
   border-radius: 0.28rem;
   font-family: var(--font-sans);
@@ -325,13 +325,13 @@
 
 .gev-result-row-button:hover {
   color: var(--text-primary);
-  background: rgba(54, 220, 255, 0.08);
-  border-color: rgba(54, 220, 255, 0.28);
+  background: rgb(var(--color-accent-bright-rgb) / 0.08);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.28);
 }
 
 .gev-result-row-button:active {
-  background: rgba(54, 220, 255, 0.18);
-  border-color: rgba(54, 220, 255, 0.6);
+  background: rgb(var(--color-accent-bright-rgb) / 0.18);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.6);
 }
 
 .gev-result-row-button:focus-visible {
@@ -349,7 +349,7 @@
 .gev-result-row-n {
   flex: 0 0 auto;
   min-width: 0.95rem;
-  color: rgba(54, 220, 255, 0.72);
+  color: rgb(var(--color-accent-bright-rgb) / 0.72);
   font-family: var(--font-mono);
   font-size: 0.52rem;
   font-weight: 600;
@@ -390,7 +390,7 @@ html[dir='rtl'] .gev-result-row-go {
 
 .gev-result-row-gone {
   flex: 0 0 auto;
-  color: #ffc46b;
+  color: var(--color-feed-stale);
   font-family: var(--font-mono);
   font-size: 0.46rem;
   font-weight: 600;
@@ -437,9 +437,9 @@ html[dir='rtl'] .gev-result-row-go {
   width: 1.9rem;
   height: 1.9rem;
   margin: -0.95rem 0 0 -0.95rem;
-  border: 1.5px solid rgba(120, 235, 255, 0.95);
+  border: 1.5px solid rgb(var(--color-accent-pale-rgb) / 0.95);
   border-radius: 50%;
-  box-shadow: 0 0 0.7rem rgba(0, 212, 255, 0.35);
+  box-shadow: 0 0 0.7rem rgb(var(--color-accent-rgb) / 0.35);
   pointer-events: none;
   animation: gev-pointer-reticle-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -450,7 +450,7 @@ html[dir='rtl'] .gev-result-row-go {
   position: absolute;
   left: 50%;
   top: 50%;
-  background: rgba(54, 220, 255, 0.85);
+  background: rgb(var(--color-accent-bright-rgb) / 0.85);
   transform: translate(-50%, -50%);
 }
 
@@ -464,17 +464,17 @@ html[dir='rtl'] .gev-result-row-go {
   width: 2.6rem;
   height: 2.6rem;
   background: none;
-  border: 1px dashed rgba(54, 220, 255, 0.35);
+  border: 1px dashed rgb(var(--color-accent-bright-rgb) / 0.35);
   border-radius: 50%;
 }
 
 .gev-pointer-reticle[data-target='ground'] {
-  border-color: rgba(255, 196, 107, 0.85);
-  box-shadow: 0 0 0.7rem rgba(255, 196, 107, 0.3);
+  border-color: rgb(var(--color-feed-stale-rgb) / 0.85);
+  box-shadow: 0 0 0.7rem rgb(var(--color-feed-stale-rgb) / 0.3);
 }
 
 .gev-pointer-reticle[data-target='ground']::before {
-  background: rgba(255, 196, 107, 0.9);
+  background: rgb(var(--color-feed-stale-rgb) / 0.9);
 }
 
 .gev-pointer-reticle[hidden],
@@ -522,13 +522,13 @@ body.recording-mode .gev-pointer-reticle {
   );
   box-sizing: border-box;
   padding: 0.6rem 0.7rem 0.65rem;
-  color: rgba(223, 245, 250, 0.92);
-  background: rgba(7, 22, 31, 0.96);
-  border: 1px solid rgba(54, 220, 255, 0.34);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
+  background: rgb(var(--color-surface-blue-rgb) / 0.96);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
   border-radius: 0.6rem;
   box-shadow:
-    0 0.85rem 2rem rgba(0, 0, 0, 0.58),
-    0 0 1.2rem rgba(0, 212, 255, 0.08);
+    0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
+    0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
   backdrop-filter: blur(24px) saturate(1.3);
   -webkit-backdrop-filter: blur(24px) saturate(1.3);
   color-scheme: dark;
@@ -583,7 +583,7 @@ body.recording-mode .gev-pointer-reticle {
   min-height: 2rem;
   box-sizing: border-box;
   color: var(--text-primary);
-  background-color: rgba(255, 255, 255, 0.04);
+  background-color: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid var(--glass-border);
   border-radius: 0.3rem;
   font: inherit;
@@ -678,7 +678,7 @@ body.recording-mode .gev-pointer-reticle {
   display: none;
 }
 .gev-voice-settings-note {
-  color: rgba(190, 221, 230, 0.72);
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
   font-size: 0.63rem;
   line-height: 1.45;
 }

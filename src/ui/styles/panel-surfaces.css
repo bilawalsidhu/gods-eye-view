@@ -37,7 +37,7 @@
   --panel-surface-frame: none;
   --panel-surface-shadow: var(--glass-elevation);
   --panel-surface-title: var(--text-secondary);
-  --panel-surface-error: #ff9b8e;
+  --panel-surface-error: var(--color-coral);
   --panel-surface-width: 300px;
   --panel-surface-collapsed-width: var(--left-collapsed-width);
 }
