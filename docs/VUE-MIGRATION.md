@@ -40,7 +40,7 @@ one-panel rule too. Share links continue to record which panels are open.
 `UiButton`, `UiCloseButton`, `UiPanel`, `UiPanelToggle` (a panel's collapse
 button, which `UiPanel` and `PanelCollapseButton` draw), `UiPanelEdge` (a
 panel header's edge switch), `UiSegmented`, `UiSlider`, `UiChip`,
-`UiSelect`, `UiSearchField`, `UiCheckbox`, `UiSwitch`, `UiDialog`,
+`UiSelect`, `UiSearchField`, `UiCheckbox`, `UiToggle`, `UiDialog`,
 `UiBadge` and `UiEmpty` so far, with more joining as the controls they serve are
 converted. One component
 serves every use of a control, with props for the differences (`UiPanel`'s
@@ -62,7 +62,7 @@ never copied:
 | `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
 | `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
 | `UiCheckbox` | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent and a dark tick when checked), and the site's feature class sets the row's gap, direction and colour and may place the box | `src/ui/styles/checkbox.css` |
-| `UiSwitch` | an on/off switch: a `role="switch"` button drawn as a 30 by 16 px pill track whose knob slides to the end and takes the accent while it is on (mirrored right to left); a disabled switch dims | `src/ui/styles/switch.css` |
+| `UiToggle` | the one on/off control: a compact button (20px, 6px corners, 9px mono) that reads ON or OFF and nothing else, with the state in `aria-pressed`. Off is a bright label and border, on the accent, disabled dimmed with a not-allowed cursor. What a layer's feed is doing (Stale, Unavailable, Enabling) is a chip beside it, never its text | `src/ui/styles/toggle.css` |
 | `UiDialog` | none: a native modal `<dialog>`; the site's feature class or inline style draws it | — |
 | `UiIcon` | the one icon system: a Material Symbols (outlined) glyph by name, `aria-hidden`, sized by `size` or, with `:size="null"`, by the stylesheet. Every icon in the app is one: a layer's `icon` and a Data Library entry's `icon` are glyph names, and no view draws an emoji or a text symbol as an icon. The name must be in `index.html`'s `icon_names` (`src/ui/kit/icons.test.mjs` pins all of it, with the few marks that stay and why) | `src/ui/styles/kit.css` |
 | `UiChip` | the read-only chip (a 20px pill of sentence-case text in the mono face, the shape and type the pressable chip shares); `selected` takes the accent | `src/ui/styles/chip.css` |
@@ -105,7 +105,7 @@ adapter is gone.
 No view hand-writes a control the kit has: every button in an SFC outside
 the kit is a `UiButton`, `UiCloseButton` or another kit control, every
 Material Symbols glyph a `UiIcon`, every checkbox a `UiCheckbox`, every
-on/off switch a `UiSwitch`, every select a `UiSelect`, and every range a `UiSlider` except the radio
+on/off a `UiToggle`, every select a `UiSelect`, and every range a `UiSlider` except the radio
 tuner's and the world timeline's, for the reasons given below. No module
 outside the kit, and no SFC's script, builds a button, select, field or
 Material glyph in script or writes one as markup in a string, apart from
@@ -374,22 +374,43 @@ owner puts a refused save back itself. `restore` puts the box back to
 `modelValue` once a change has rendered without the owner taking it, so the
 voice panel's quick commands and Voice Preview show the applied value after
 a refused change. Attributes and classes go to the label; `inputId` and
-`inputAttrs` (such as `aria-describedby` or a data hook) to the box. The
-Visual panel's Scope, sky and application toggles, the voice and chat
-preferences, the Data Library's filter and the welcome card's box are
-`UiCheckbox`es, and so are Story Explore's filter options, whose label
-keeps its `fopt` class. Its kit rules hold the centred row and the one
-drawn box.
-`UiSwitch` is a `role="switch"` button whose `aria-checked` shows
-`modelValue` (`v-model`) or `checked`, and `label` is its accessible name.
-A click emits `update:modelValue` and `change` with the state asked for,
-and the switch keeps showing the prop until its owner passes the new one, so
-a refused change never shows; `disabled` makes it a disabled button. The
-rail cards' toggle rows (the air-quality card's station switch) are
-`UiSwitch`es with `checked` and `change`, since the card applies the change
-through its params (`src/ui/kit/UiSwitch.test.mjs`; no view hand-writes
-`role="switch"`, which `src/ui/kit/viewControls.test.mjs` pins). Its kit
-rules hold the rail card's switch look, moved rather than copied.
+`inputAttrs` (such as `aria-describedby` or a data hook) to the box. A
+checkbox picks what a list shows or records a choice in a dialog: the Data
+Library's filter, Story Explore's filter options (whose label keeps its
+`fopt` class) and the welcome card's box are `UiCheckbox`es. A setting that
+is on or off is a `UiToggle`, never a checkbox. Its kit rules hold the
+centred row and the one drawn box.
+On/off has one control, `UiToggle`: a `UiButton` at the `compact` size that
+reads ON or OFF (translated) and carries the state in `aria-pressed`;
+`label` is its accessible name, which says what it switches. A click emits
+`click` and `change` with the state asked for, and the toggle keeps showing
+`pressed` until its owner passes the new one, so a refused change never
+shows. It draws three states (`src/ui/styles/toggle.css`): off, a bright
+label and border that read as a button to press; on, the accent; and
+disabled, dimmed with a not-allowed cursor, which a toggle that must keep
+keyboard focus says with `aria-disabled` (and `aria-busy` while it works). A
+disabled action button dims and takes the same cursor, so it never reads as
+a button that is off. Every on/off in the app is one:
+- a Data Layers row's toggle (`LayerRows.vue`). What its feed or lifecycle
+  is doing is a read-only `UiChip` before it (`data-toggle-status`: Loading,
+  Stale, Partial, Fallback, Degraded, Unavailable, Enabling, Disabling,
+  Uncertain), amber, orange or red as the old button was, so a row that is
+  on but unavailable shows both. The row icon keeps taking the toggle's
+  state and the feed's colour;
+- the Visual panel's rows (HUD, Sonar, the detection density, 3D, Scope,
+  Clean UI, Celestial, the sky rows, the groups the application adds, Bloom,
+  Sharpen) and Utilities' Draw. A row is `PanelToggleRow`: an icon and a
+  name in a `<label class="pp-row">` with the toggle at its end, so a click
+  anywhere on the row presses it. Cockpit's Display popover borrows the same
+  rows. No row is a coloured bar, and Dense has no green of its own;
+- whether an imported file shows (`GeoImport.vue`), a rail card's toggle
+  row (the air-quality card's stations), the camera tools' Projection,
+  Coverage and Hop between cameras, Cockpit's weather effects and Radio, the
+  voice settings' two preferences and the local receiver's AMP.
+`src/ui/kit/toggles.test.mjs` pins it: no view writes a switch, its own
+ON/OFF words or a checkbox for a setting, a toggle is never handed text, and
+no stylesheet gives one a height, corners, type or colours of its own
+(`src/ui/kit/UiToggle.test.mjs` covers the component).
 `UiDialog` is a native `<dialog>` its owner opens and closes with `open`:
 true opens it with `showModal()` (on mount, for one mounted open), false
 closes it, and unmounting closes it. Each change is applied once the content

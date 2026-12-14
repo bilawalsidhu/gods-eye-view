@@ -10,10 +10,10 @@ import VoiceVisualizer from './VoiceVisualizer.vue';
 import ChatPanel from './ChatPanel.vue';
 import PanelLayoutButtons from './PanelLayoutButtons.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The voice control in the command dock, as its presenter
 // (src/voice/control.js) holds it. The session owners write the presenter;
@@ -24,7 +24,6 @@ const emit = (name, ...args) => controls.value?.emit(name, ...args);
 
 // The Voice Preview box's note, as one object, so the panel's other renders
 // do not render the box again.
-const previewBoxAttrs = { 'aria-describedby': 'gev-voice-preview-note' };
 // "5 minutes" in the UI language, with the count's plural form ("15 دقيقة").
 const minutesLabel = (count) =>
   formatNumber(count, { style: 'unit', unit: 'minute', unitDisplay: 'long' });
@@ -112,11 +111,11 @@ const frameStyle = (panel) => ({
             </label>
             <p class="gev-voice-settings-note">{{ t('The selected AI provider is shared by voice and chat.') }}</p>
             <div id="gev-settings-chat">
-              <UiCheckbox class="gev-voice-preference gev-voice-preference-toggle" input-id="gev-chat-quick" restore :model-value="view.chat.quickChecked" @update:model-value="emit('chat-quick-change', $event)"><span>{{ t('Show quick commands') }}</span></UiCheckbox>
+              <label class="gev-voice-preference gev-voice-preference-toggle"><span>{{ t('Show quick commands') }}</span><UiToggle id="gev-chat-quick" :label="t('Show quick commands')" :pressed="Boolean(view.chat.quickChecked)" @change="emit('chat-quick-change', $event)" /></label>
               <p>{{ t('Chat replies are silent. No microphone access is needed.') }}</p>
             </div>
             <div id="gev-settings-voice">
-            <UiCheckbox class="gev-voice-preference gev-voice-preference-toggle" input-id="gev-voice-preview-enabled" :input-attrs="previewBoxAttrs" restore :model-value="view.preferences.previewChecked" @update:model-value="emit('preview-change', $event)"><span>{{ t('Show Voice Preview') }}</span></UiCheckbox>
+            <label class="gev-voice-preference gev-voice-preference-toggle"><span>{{ t('Show Voice Preview') }}</span><UiToggle id="gev-voice-preview-enabled" aria-describedby="gev-voice-preview-note" :label="t('Show Voice Preview')" :pressed="Boolean(view.preferences.previewChecked)" @change="emit('preview-change', $event)" /></label>
             <p id="gev-voice-preview-note" class="gev-voice-settings-note">{{ view.preferences.previewNote }}</p>
             <div class="gev-voice-timeout-group">
             <label class="gev-voice-preference gev-voice-setting-title" for="gev-voice-timeout-select">{{ t('Voice inactivity timeout') }}</label>

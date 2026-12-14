@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import CityFilterChips from '../views/panels/CityFilterChips.vue';
+import UiToggle from '../kit/UiToggle.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
@@ -341,17 +342,19 @@ const modeOptions = computed(() =>
         max="100"
         step="1"
         :aria-label="t('Imagery opacity')"
-        :disabled="!view.opacityEnabled" /><UiButton
+        :disabled="!view.opacityEnabled" /><label
         v-if="view.inRun && !view.clouds.hidden"
-        id="ri-clouds"
-        class="data-toggle-chip ri-clouds"
-        :pressed="view.clouds.shown"
-        pressed-class="active"
-        :label="view.clouds.label"
-        :aria-disabled="String(!view.clouds.available)"
-        ><UiIcon
-          :name="view.clouds.shown ? 'cloud' : 'cloud_off'"
-          :size="null" /></UiButton
+        class="ri-clouds"
+        :title="view.clouds.label"
+      >
+        <UiIcon name="cloud" :size="18" />
+        <UiToggle
+          id="ri-clouds"
+          :pressed="view.clouds.shown"
+          :label="t('Show clouds')"
+          :title="view.clouds.label"
+          :aria-disabled="String(!view.clouds.available)"
+        /> </label
       ><UiButton
         id="ri-swap"
         :class="[

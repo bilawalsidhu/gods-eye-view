@@ -29,6 +29,7 @@ import { nearestCity } from '../../../data/wikidataCities.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RunPassList from './RunPassList.vue';
@@ -202,15 +203,10 @@ const nextPass = computed(() =>
         <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
         <UiButton class="run-detail__action" data-run-action="edit" @click="store.editRun(run.runId, placeText)"><UiIcon name="tune" :size="18" /><span class="run-detail__caption">{{ t('Edit') }}</span></UiButton>
-        <UiButton
-          v-if="mapToggle"
-          class="run-detail__action"
-          data-run-action="overlays"
-          :disabled="run.live && active"
-          :label="onMap ? t('Hide on map') : t('Show on map')"
-          @click="store.toggleOnMap(run.runId)"
-          ><UiIcon :name="onMap ? 'visibility' : 'visibility_off'" :size="18" /><span class="run-detail__caption">{{ onMap ? t('Hide') : t('Show') }}</span></UiButton
-        >
+        <label v-if="mapToggle" class="run-detail__visibility">
+          <UiToggle data-run-action="overlays" :disabled="run.live && active" :pressed="onMap" :label="t('Show {name}', { name })" @click="store.toggleOnMap(run.runId)" />
+          <span class="run-detail__caption">{{ t('Show on map') }}</span>
+        </label>
         <UiButton class="run-detail__action" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>
       </div>
     </div>

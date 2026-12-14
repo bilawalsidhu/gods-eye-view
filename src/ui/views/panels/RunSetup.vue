@@ -25,7 +25,7 @@ import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -366,9 +366,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </div>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
-          <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
+          <label v-if="control.kind === 'toggle'" class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-          </UiCheckbox>
+            <UiToggle :label="translateKnown(control.label ?? control.param)" :pressed="Boolean(values[control.param])" @change="values[control.param] = $event" />
+          </label>
           <div v-else-if="ROW_KINDS.includes(control.kind)" class="data-toggle-controls run-setup__options" :data-param="control.param" :data-control-kind="control.kind">
             <RailChips v-if="control.kind === 'chips'" :chips="chipsOf(control)" :on-select="(chip) => toggleChip(control, chip.id)" />
             <RowSwitch v-else-if="control.kind === 'segmented'" :segmented="segmentedOf(control)" :on-select="(value) => (values[control.param] = value)" />

@@ -1231,7 +1231,7 @@ export function createRecentImageryPanel({
       layer.swapSides?.();
       return;
     }
-    const clouds = target?.closest?.('.ri-clouds');
+    const clouds = target?.closest?.('#ri-clouds');
     if (clouds) {
       if (clouds.getAttribute('aria-disabled') !== 'true')
         layer.setShowClouds?.(!snapshot.showClouds);

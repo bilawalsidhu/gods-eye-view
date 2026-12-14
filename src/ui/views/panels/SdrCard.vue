@@ -12,6 +12,7 @@ import { useRadioStore } from '../../stores/radio.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The local SDR card, shown on Radio's Data Layers row while the local
 // receiver is chosen (it lives in a hidden home in Context and the row
@@ -71,10 +72,7 @@ const tune = () => act('tuneSdr', frequency.value.value);
     </div>
     <div class="sdr-gain-row">
       <label for="sdr-hackrf-amp" translate="no">AMP</label>
-      <UiSelect size="small" id="sdr-hackrf-amp" hold :model-value="sdr.hackrfGain?.amp ? 'on' : 'off'" @update:model-value="act('setHackrfGain', 'amp', $event === 'on')" :disabled="sdr.gainDisabled">
-        <option value="off">{{ t('OFF') }}</option>
-        <option value="on">{{ t('ON') }}</option>
-      </UiSelect>
+      <UiToggle id="sdr-hackrf-amp" label="AMP" :pressed="Boolean(sdr.hackrfGain?.amp)" :disabled="sdr.gainDisabled" @change="act('setHackrfGain', 'amp', $event)" />
     </div>
   </template>
   <div id="sdr-adsb-stats" class="sdr-adsb-stats" role="status" aria-live="off" :hidden="sdr ? sdr.statsHidden : true">

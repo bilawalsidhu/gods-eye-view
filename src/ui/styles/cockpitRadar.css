@@ -260,30 +260,17 @@
   pointer-events: auto;
 }
 .cockpit-radar-range:hover,
-.cockpit-radar-range:focus-visible,
-.cockpit-radar-switch:hover,
-.cockpit-radar-switch:focus-visible {
+.cockpit-radar-range:focus-visible {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
 }
-.cockpit-radar-switch {
-  flex: none;
-  height: 20px;
-  padding: 0 4px;
-  border: 1px solid var(--radar-faint);
-  border-radius: 2px;
-  background: rgba(0, 7, 12, 0.6);
-  color: rgba(244, 251, 255, 0.5);
-  font: inherit;
+.cockpit-radar-setting {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   font-size: 9px;
-  letter-spacing: 0.06em;
-  cursor: pointer;
   pointer-events: auto;
-}
-.cockpit-radar-switch[aria-pressed='true'] {
-  border-color: var(--radar-line);
-  color: var(--cockpit-accent, #00dcff);
 }
 .cockpit-radar-count {
   margin-left: auto;

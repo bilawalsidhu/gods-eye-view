@@ -14,6 +14,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, importedScopeOf } from '../../areaList.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -414,7 +415,7 @@ function pick() {
               <span class="areas-group__title" :title="group.title">{{ group.title }}</span>
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
-            <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+            <UiToggle data-area-visibility :pressed="groupVisible(group)" :label="t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)" />
             <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
           <div v-if="menuFor === group.id && group.type === 'folder'" class="areas-group__menu">

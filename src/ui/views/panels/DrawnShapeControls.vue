@@ -12,6 +12,7 @@ import { t } from '../../../i18n/index.js';
 import { drawMarkNaming } from '../../drawMarkNaming.js';
 import { vFieldValue } from '../../rail/fieldValue.js';
 import ColorBubble from './ColorBubble.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
@@ -44,9 +45,9 @@ function recolor(color) {
       <input type="text" class="draw-mark-name drawn-shape-controls__name" data-control="name" data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-field-value="row.name" :placeholder="row.placeholder" :aria-label="row.labels.name" @keydown="naming.onKey(row, $event)" @focusout="naming.commit(row, $event.currentTarget)">
     </div>
     <div v-if="hideToggle || removeButton" class="entity-card__action-row">
-      <UiButton v-if="hideToggle" class="entity-card__action" data-control="toggle" :title="row.labels.toggle" @click="display.act('toggleDrawMark', row.id)">
-        <UiIcon :name="row.hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ row.hidden ? t('Show on map') : t('Hide on map') }}
-      </UiButton>
+      <label v-if="hideToggle">{{ t('Show on map') }}
+        <UiToggle data-control="toggle" :label="t('Show {name}', { name: row.name || row.placeholder })" :pressed="!row.hidden" @click="display.act('toggleDrawMark', row.id)" />
+      </label>
       <UiButton v-if="removeButton" class="entity-card__action" data-control="remove" :title="row.labels.remove" @click="display.act('removeDrawMark', row.id)">
         <UiIcon name="delete" :size="null" />{{ t('Remove') }}
       </UiButton>

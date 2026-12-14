@@ -78,12 +78,12 @@ const key = (el, keyName) => {
   return event;
 };
 
-test('a shape’s card offers its colour, its name, Hide on map and Remove, in clear words', async (t) => {
+test('a shape’s card offers its colour, its name, map visibility and Remove, in clear words', async (t) => {
   const { store, calls } = mount(t);
   await show(store, [AREA]);
   assert.equal(control('name').placeholder, 'Area');
   assert.equal(control('swatch').getAttribute('aria-label'), 'Change the colour of Area');
-  assert.equal(control('toggle').textContent.trim().endsWith('Hide on map'), true);
+  assert.equal(control('toggle').textContent.trim(), 'ON');
   assert.equal(control('remove').textContent.trim().endsWith('Remove'), true);
   control('toggle').click();
   control('remove').click();
@@ -92,7 +92,7 @@ test('a shape’s card offers its colour, its name, Hide on map and Remove, in c
     ['removeDrawMark', 'a1'],
   ]);
   await show(store, [{ ...AREA, hidden: true }]);
-  assert.equal(control('toggle').textContent.trim().endsWith('Show on map'), true);
+  assert.equal(control('toggle').textContent.trim(), 'OFF');
   assert.ok(
     document
       .querySelector('.drawn-shape-controls')

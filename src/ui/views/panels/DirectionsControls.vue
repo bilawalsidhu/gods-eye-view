@@ -1,8 +1,7 @@
 <script setup>
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
-import UiButton from '../../kit/UiButton.vue';
-import UiIcon from '../../kit/UiIcon.vue';
+import PanelToggleRow from './PanelToggleRow.vue';
 import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
 import { useDisplayStore } from '../../stores/display.js';
 
@@ -28,9 +27,6 @@ function toggle() {
 
 <template>
   <div v-if="directions !== undefined" class="pp-toggle-group" id="directions-group">
-    <UiButton size="regular" class="pp-toggle-btn" :pressed="Boolean(directions)" pressed-class="active" id="directions-toggle" data-tool-layer="directions" data-layer-name="Directions" @click="toggle" :title="t('Street directions from A to B, with turn-by-turn steps (OSM routing)')">
-      <UiIcon class="pp-icon" name="directions" :size="null" />
-      <span class="pp-label">{{ t('Directions') }}</span>
-    </UiButton>
+    <PanelToggleRow icon="directions" :label="t('Directions')" :pressed="Boolean(directions)" toggle-id="directions-toggle" :toggle-attrs="{ 'data-tool-layer': 'directions', 'data-layer-name': 'Directions' }" @click="toggle" :title="t('Street directions from A to B, with turn-by-turn steps (OSM routing)')" />
   </div>
 </template>
