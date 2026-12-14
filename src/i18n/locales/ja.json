@@ -5144,5 +5144,11 @@
   "newest hour": "最新の時刻",
   "Newest hour with a picture for this box": "この範囲で画像がある最新の時刻",
   "No hours to show for this box": "この範囲に表示できる時刻はありません",
-  "Searching the last {n} hours": "過去{n}時間を検索中"
+  "Searching the last {n} hours": "過去{n}時間を検索中",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "過去{n}時間",
+  "Last {n} hours · today": "過去{n}時間 · 今日",
+  "Last {n} hours · {days}": "過去{n}時間 · {days}",
+  "Every {n} min · {from} → {to}": "{n}分ごと · {from} → {to}",
+  "Time of the picture": "画像の時刻"
 }

@@ -5543,5 +5543,11 @@
   "newest hour": "последний час",
   "Newest hour with a picture for this box": "Последний час со снимком для этой области",
   "No hours to show for this box": "Нет часов для этой области",
-  "Searching the last {n} hours": "Поиск за последние {n} ч"
+  "Searching the last {n} hours": "Поиск за последние {n} ч",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Последние {n} ч",
+  "Last {n} hours · today": "Последние {n} ч · сегодня",
+  "Last {n} hours · {days}": "Последние {n} ч · {days}",
+  "Every {n} min · {from} → {to}": "Каждые {n} мин · {from} → {to}",
+  "Time of the picture": "Время снимка"
 }

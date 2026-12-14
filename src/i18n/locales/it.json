@@ -5410,5 +5410,11 @@
   "newest hour": "ora più recente",
   "Newest hour with a picture for this box": "Ora più recente con un’immagine per questo riquadro",
   "No hours to show for this box": "Nessuna ora da mostrare per questo riquadro",
-  "Searching the last {n} hours": "Ricerca nelle ultime {n} ore"
+  "Searching the last {n} hours": "Ricerca nelle ultime {n} ore",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Ultime {n} ore",
+  "Last {n} hours · today": "Ultime {n} ore · oggi",
+  "Last {n} hours · {days}": "Ultime {n} ore · {days}",
+  "Every {n} min · {from} → {to}": "Ogni {n} min · {from} → {to}",
+  "Time of the picture": "Ora dell’immagine"
 }

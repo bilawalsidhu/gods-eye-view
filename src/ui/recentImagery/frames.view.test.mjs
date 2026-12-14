@@ -59,11 +59,13 @@ async function mount(t) {
   list.append(body);
   document.body.append(list);
   const catalog = fakeCatalog();
+  const renderer = fakeRenderer();
+  const thumbnails = fakeThumbnails();
   const timers = manualTimers();
   const layer = createRecentImageryLayer({
     catalog,
-    renderer: fakeRenderer(),
-    thumbnails: fakeThumbnails(),
+    renderer,
+    thumbnails,
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => new Date('2026-09-21T15:00:00Z'),
     setTimeoutImpl: timers.setTimeoutImpl,
@@ -104,11 +106,14 @@ async function mount(t) {
     catalog,
     body,
     answer,
+    timers,
+    renderer,
+    thumbnails,
     $: (selector) => body.querySelector(selector),
   };
 }
 
-test('an hour card names its hour and its date, and the heading counts hours', async (t) => {
+test('an hour card names its hour in UTC and the heading says the last hours', async (t) => {
   registerWeather();
   const { $, layer, answer } = await mount(t);
   layer.setKind('weather');
@@ -117,13 +122,10 @@ test('an hour card names its hour and its date, and the heading counts hours', a
   assert.ok(card, 'the newest hour is listed');
   assert.equal(
     card.querySelector('.ri-card-date').textContent.trim(),
-    '14:00Z',
+    '14:00 UTC',
   );
-  assert.equal(
-    card.querySelector('.ri-card-cloudpct').textContent.trim(),
-    'Sep 21',
-  );
-  assert.match($('.ri-days-head').textContent, /Hours · 6/);
+  assert.equal(card.querySelector('.ri-card-cloudpct').textContent.trim(), '');
+  assert.match($('.ri-days-head').textContent, /Last 6 hours · today/);
 });
 
 test('a frames kind with nothing in the box says no hours', async (t) => {
@@ -155,4 +157,91 @@ test('an optical run still counts days', async (t) => {
     candidate('L30', '2026-09-18'),
   ]);
   assert.match($('.ri-days-head').textContent, /Days · 1/);
+});
+
+const steps = ($) => [...$('.ri-time-strip').querySelectorAll('.ri-time-step')];
+/** Fire only the armed timers of `ms` (play's step), leaving the rest. */
+function fire(timers, ms) {
+  for (const [id, entry] of [...timers.pending])
+    if (entry.ms === ms) {
+      timers.pending.delete(id);
+      entry.fn();
+    }
+}
+
+test('the strip has a step every 10 minutes, a short tick each hour and none for a day it does not reach', async (t) => {
+  registerWeather();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  const all = steps($);
+  assert.equal(all.length, 36);
+  assert.equal(all.filter((s) => s.dataset.tick === 'hour').length, 6);
+  assert.equal(all.filter((s) => s.dataset.tick === 'day').length, 0);
+  assert.equal(all[0].getAttribute('aria-label'), '09:00 UTC');
+  assert.equal(all.at(-1).getAttribute('aria-label'), '14:50 UTC');
+  assert.match($('.ri-time-head').textContent, /Every 10 min · 09:00 → 14:50/);
+});
+
+test('across midnight the strip marks the day with a long tick', async (t) => {
+  registerWeather();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('weather');
+  await answer(frameCandidates('GX', '2026-09-22T02:00:00Z'));
+  const days = steps($).filter((s) => s.dataset.tick === 'day');
+  assert.equal(days.length, 1);
+  assert.equal(days[0].getAttribute('aria-label'), '00:00 UTC');
+  assert.equal(steps($).filter((s) => s.dataset.tick === 'hour').length, 5);
+});
+
+test('a step opens its hour and draws its minute', async (t) => {
+  registerWeather();
+  const { $, layer, answer, renderer, thumbnails } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  for (const hour of hours()) thumbnails.probe(hour.key, 'present');
+  await settle();
+  const target = steps($).find(
+    (s) => s.getAttribute('aria-label') === '12:20 UTC',
+  );
+  target.click();
+  await settle();
+  assert.equal(layer.getSnapshot().shown.a, 'GX:2026-09-21T12');
+  assert.equal(renderer.drawn.a.key, 'GX:2026-09-21T12');
+  assert.equal(renderer.drawn.a.minute, 20);
+  assert.equal($('.ri-time-strip').getAttribute('aria-valuetext'), '12:20 UTC');
+  assert.ok(target.classList.contains('is-current'));
+});
+
+test('play steps once a second past the hour and stops when the kind changes', async (t) => {
+  registerWeather();
+  const { $, layer, answer, renderer, timers, thumbnails } = await mount(t);
+  layer.setKind('weather');
+  await answer(hours());
+  for (const hour of hours()) thumbnails.probe(hour.key, 'present');
+  await settle();
+  steps($)
+    .find((s) => s.getAttribute('aria-label') === '12:50 UTC')
+    .click();
+  await settle();
+  $('.ri-time-play').click();
+  await settle();
+  assert.equal(layer.getSnapshot().playing, true);
+  fire(timers, 1000);
+  await settle();
+  assert.equal(renderer.drawn.a.key, 'GX:2026-09-21T13');
+  assert.equal(renderer.drawn.a.minute, 0);
+  layer.setKind('optical');
+  await settle();
+  assert.equal(layer.getSnapshot().playing, false);
+  assert.equal(
+    [...timers.pending.values()].filter((e) => e.ms === 1000).length,
+    0,
+  );
+});
+
+test('a day kind has no strip', async (t) => {
+  registerWeather();
+  const { $ } = await mount(t);
+  assert.equal($('.ri-time-strip'), null);
 });

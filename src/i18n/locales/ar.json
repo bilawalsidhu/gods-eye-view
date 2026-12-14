@@ -5809,5 +5809,11 @@
   "newest hour": "أحدث ساعة",
   "Newest hour with a picture for this box": "أحدث ساعة فيها صورة لهذه المنطقة",
   "No hours to show for this box": "لا ساعات لعرضها لهذه المنطقة",
-  "Searching the last {n} hours": "جارٍ البحث في آخر {n} ساعات"
+  "Searching the last {n} hours": "جارٍ البحث في آخر {n} ساعات",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "آخر {n} ساعات",
+  "Last {n} hours · today": "آخر {n} ساعات · اليوم",
+  "Last {n} hours · {days}": "آخر {n} ساعات · {days}",
+  "Every {n} min · {from} → {to}": "كل {n} دقائق · {from} ← {to}",
+  "Time of the picture": "وقت الصورة"
 }

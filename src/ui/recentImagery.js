@@ -406,6 +406,8 @@ export function createRecentImageryPanel({
         onSetMode: (mode) => layer.setMode(mode),
         onSetKind: (kind) => layer.setKind(kind),
         onSetShow: (id) => layer.setShow(id),
+        onSetFrame: (key, minute) => layer.setFrame(key, minute),
+        onSetPlaying: (on) => layer.setPlaying(on),
         onSetSatellite: (name) =>
           layer.setParams({
             satellite:
@@ -530,11 +532,12 @@ export function createRecentImageryPanel({
 
   // ---- days -------------------------------------------------------------
   function cardView(candidate, index, preferred) {
-    // An hour of frames is named by its hour; its date goes where a pass
-    // time would.
+    // An hour of frames is named by its hour; the heading says which day.
     const hourly = Number.isInteger(candidate.hour);
     const hourText = hourly
-      ? `${String(candidate.hour).padStart(2, '0')}:00Z`
+      ? t('{time} UTC', {
+          time: `${String(candidate.hour).padStart(2, '0')}:00`,
+        })
       : '';
     const day = hourly
       ? `${displayDay(candidate.day)} ${hourText}`
@@ -551,7 +554,7 @@ export function createRecentImageryPanel({
     const empty = status === 'empty';
     // No cloud figure: the card names when the passes were instead.
     const passes = hourly
-      ? displayDay(candidate.day)
+      ? ''
       : PRODUCTS[candidate.product]?.cloud === false
         ? empty
           ? null
@@ -647,7 +650,7 @@ export function createRecentImageryPanel({
       days: hoursOfKind(snapshot)
         ? candidates.length
         : new Set(candidates.map((candidate) => candidate.day)).size,
-      hours: hoursOfKind(snapshot) > 0,
+      ...hoursHeading(candidates),
       // Days Max cloud hides whole; the heading counts them beside the shown.
       cloudHiddenDays: snapshot.cloudHiddenDays ?? 0,
       maxCloud: snapshot.maxCloud ?? null,
@@ -793,11 +796,72 @@ export function createRecentImageryPanel({
   }
 
   // ---- opacity and export -----------------------------------------------
-  /** The image a slot's EXPORT downloads: its pin, else its preview. */
+  /** The image a slot's EXPORT downloads: its pin, else its preview; an hour of frames at the open step. */
   function exportTarget(slotId) {
     if (slotId === 'b' && snapshot.mode !== 'ab') return null;
     const image = slotImage(slotId);
-    return image?.candidate && !image.sourceOff ? image.candidate : null;
+    const candidate =
+      image?.candidate && !image.sourceOff ? image.candidate : null;
+    return Number.isInteger(candidate?.hour)
+      ? { ...candidate, minute: snapshot.frameMinute ?? 0 }
+      : candidate;
+  }
+
+  // ---- time strip (an hour of frames) -------------------------------------
+  /** The heading of a frames kind's hours: 'Last 6 hours · today'. */
+  function hoursHeading(candidates) {
+    const hours = hoursOfKind(snapshot);
+    if (!hours) return {};
+    const idle = t('Last {n} hours', { n: formatNumber(hours) });
+    const days = [...new Set(candidates.map((candidate) => candidate.day))];
+    const n = formatNumber(candidates.length);
+    return {
+      headingIdle: idle,
+      heading:
+        days.length === 1 && days[0] === snapshot.today
+          ? t('Last {n} hours · today', { n })
+          : t('Last {n} hours · {days}', {
+              n,
+              days: days.sort().map(displayDay).join(' – '),
+            }),
+    };
+  }
+
+  /** Every step of the hours listed, oldest left, for the time strip; null for day kinds. */
+  function timeStripView() {
+    const hours = (snapshot.candidates ?? [])
+      .filter((candidate) => Number.isInteger(candidate.hour))
+      .sort((a, b) => (a.key < b.key ? -1 : 1));
+    if (!hours.length || !hoursOfKind(snapshot)) return null;
+    const clock = (hour, minute) =>
+      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const steps = hours.flatMap((candidate) => {
+      const step = candidate.stepMinutes || 60;
+      return Array.from({ length: Math.ceil(60 / step) }, (_, i) => {
+        const minute = i * step;
+        return {
+          key: candidate.key,
+          minute,
+          label: t('{time} UTC', { time: clock(candidate.hour, minute) }),
+          tick: minute ? null : candidate.hour === 0 ? 'day' : 'hour',
+          current:
+            candidate.key === snapshot.shown?.a &&
+            minute === (snapshot.frameMinute ?? 0),
+        };
+      });
+    });
+    const first = hours[0];
+    const last = hours.at(-1);
+    const step = first.stepMinutes || 60;
+    return {
+      label: t('Every {n} min · {from} → {to}', {
+        n: formatNumber(step),
+        from: clock(first.hour, 0),
+        to: clock(last.hour, 60 - step),
+      }),
+      playing: Boolean(snapshot.playing),
+      steps,
+    };
   }
 
   function exportsView() {
@@ -1029,6 +1093,7 @@ export function createRecentImageryPanel({
       show: showView(),
       satellite: satelliteView(),
       strip: stripView(),
+      time: timeStripView(),
       hint: hintText(snapshot),
       slots: slotsView(),
       alpha: String(Math.round(snapshot.alpha * 100)),

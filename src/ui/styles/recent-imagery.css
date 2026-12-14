@@ -782,3 +782,79 @@ body.gev-imagery-box .cesium-widget canvas {
     max-height: 48vh;
   }
 }
+
+/* The time strip of an hour of frames: every step of the hours listed,
+   oldest left. A short tick marks each hour, a longer, brighter one each
+   UTC midnight; the open step is an accent bar. */
+.recent-imagery-readout .ri-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recent-imagery-readout .ri-time-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-time-head > .ri-label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.recent-imagery-readout .ri-time-play {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--accent);
+}
+.recent-imagery-readout .ri-time-play:focus-visible,
+.recent-imagery-readout .ri-time-strip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.recent-imagery-readout .ri-time-strip {
+  position: relative;
+  display: flex;
+  height: 24px;
+  border: 1px solid var(--glass-border);
+  border-radius: 3px;
+  background: rgba(10, 16, 22, 0.6);
+  overflow: hidden;
+}
+.recent-imagery-readout .ri-time-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.recent-imagery-readout .ri-time-step:hover {
+  background: rgba(199, 214, 222, 0.08);
+}
+.recent-imagery-readout .ri-time-step[data-tick]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 7px;
+  background: rgba(199, 214, 222, 0.35);
+}
+.recent-imagery-readout .ri-time-step[data-tick='day']::before {
+  top: 0;
+  height: auto;
+  background: rgba(199, 214, 222, 0.8);
+}
+.recent-imagery-readout .ri-time-step.is-current::after {
+  content: '';
+  position: absolute;
+  inset: 1px auto 1px 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+}

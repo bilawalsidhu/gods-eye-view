@@ -5410,5 +5410,11 @@
   "newest hour": "השעה האחרונה",
   "Newest hour with a picture for this box": "השעה האחרונה עם תמונה לתיבה זו",
   "No hours to show for this box": "אין שעות להצגה לתיבה זו",
-  "Searching the last {n} hours": "מחפש ב-{n} השעות האחרונות"
+  "Searching the last {n} hours": "מחפש ב-{n} השעות האחרונות",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "{n} השעות האחרונות",
+  "Last {n} hours · today": "{n} השעות האחרונות · היום",
+  "Last {n} hours · {days}": "{n} השעות האחרונות · {days}",
+  "Every {n} min · {from} → {to}": "כל {n} דק׳ · {from} ← {to}",
+  "Time of the picture": "שעת התמונה"
 }

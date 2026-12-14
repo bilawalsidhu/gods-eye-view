@@ -105,6 +105,9 @@ const DEFAULT_SPLIT = 0.5;
 const BOX_EDGES = ['west', 'south', 'east', 'north'];
 const OTHER_SLOT = { a: 'b', b: 'a' };
 /** What each imagery kind keeps of its own while another kind is on screen. */
+/** Play's pace on the time strip of an hour of frames. */
+const PLAY_STEP_MS = 1000;
+
 const KIND_VIEW_KEYS = Object.freeze([
   'a',
   'b',
@@ -416,6 +419,10 @@ export function createRecentImageryLayer({
   let _framed = null;
   let _splitFromLink = false;
   let _splitTimer = null;
+  /** The open step of an hour of frames: minutes into the shown hour. */
+  let _frameMinute = 0;
+  /** Play's armed timer; null when the time strip is not playing. */
+  let _playTimer = null;
   let _swipeKind = 'none';
   /**
    * SWAP: the two sides of the divider traded (A right and B left, or the
@@ -820,6 +827,58 @@ export function createRecentImageryLayer({
     }
   }
 
+  /** The candidate a slot draws: an hour of frames carries the open step. */
+  function withFrame(candidate) {
+    return candidate && Number.isInteger(candidate.hour)
+      ? { ...candidate, minute: _frameMinute }
+      : candidate;
+  }
+
+  /** Every step of the hours listed, oldest first: `{ key, minute }`. */
+  function frameSteps() {
+    const hours = stripList()
+      .filter((candidate) => Number.isInteger(candidate.hour))
+      .sort((a, b) => (a.key < b.key ? -1 : 1));
+    return hours.flatMap((candidate) => {
+      const step = candidate.stepMinutes || 60;
+      return Array.from({ length: Math.ceil(60 / step) }, (_, i) => ({
+        key: candidate.key,
+        minute: i * step,
+      }));
+    });
+  }
+
+  function stopPlay() {
+    if (_playTimer !== null) clearTimeoutImpl(_playTimer);
+    _playTimer = null;
+  }
+
+  /** Opens an hour at a step: pins the hour as A and draws its minute. */
+  function openFrame(key, minute) {
+    const candidate = candidateFor(key);
+    if (!Number.isInteger(candidate?.hour)) return false;
+    const changed = minute !== _frameMinute;
+    _frameMinute = minute;
+    const shown = plan();
+    if (shown.a !== key) return layer.setAssignment('a', key) || changed;
+    if (changed && _enabled) syncRender();
+    if (changed) notify();
+    return changed;
+  }
+
+  function playStep() {
+    _playTimer = null;
+    const steps = frameSteps();
+    if (!steps.length) return;
+    const shown = plan();
+    const at = steps.findIndex(
+      (step) => step.key === shown.a && step.minute === _frameMinute,
+    );
+    const next = steps[(at + 1) % steps.length];
+    openFrame(next.key, next.minute);
+    _playTimer = setTimeoutImpl(playStep, PLAY_STEP_MS);
+  }
+
   function clearSplitTimer() {
     if (_splitTimer !== null) clearTimeoutImpl(_splitTimer);
     _splitTimer = null;
@@ -1020,7 +1079,7 @@ export function createRecentImageryLayer({
     trackSwipeStart(shown.swipe);
     const live = swipeLive(shown);
     for (const slotId of SLOT_IDS) {
-      const candidate = candidateFor(shown[slotId]);
+      const candidate = withFrame(candidateFor(shown[slotId]));
       if (candidate && _hostInfo.collection) {
         const { availableBoxes, emptyBoxes } = thumbnailFor(candidate) ?? {};
         measureShownClouds(candidate);
@@ -1744,6 +1803,7 @@ export function createRecentImageryLayer({
   function chooseBox(box) {
     const accepted = applyBox(box);
     if (accepted) {
+      stopPlay();
       _boxOrigin = 'user';
       publish(BOX_EDGES);
     }
@@ -1971,6 +2031,7 @@ export function createRecentImageryLayer({
     },
 
     disable() {
+      stopPlay();
       cancelSearch();
       clearPending();
       _followKey = null;
@@ -1998,6 +2059,7 @@ export function createRecentImageryLayer({
 
     destroy() {
       if (_destroyed) return;
+      stopPlay();
       if (_enabled) this.disable();
       clearPending();
       clearSplitTimer();
@@ -2469,6 +2531,40 @@ export function createRecentImageryLayer({
      * @param {string} kind `'optical'` or a registered kind.
      * @returns {boolean} Whether the kind changed.
      */
+    /**
+     * Open an hour of frames at one of its steps (the time strip): the hour
+     * becomes A and the map draws the picture `minute` minutes into it.
+     * @param {string} key An hour's key, `PRODUCT:YYYY-MM-DDTHH`.
+     * @param {number} minute Minutes into the hour (a step of its product).
+     * @returns {boolean} Whether anything changed.
+     */
+    setFrame(key, minute) {
+      const step = candidateFor(key)?.stepMinutes;
+      if (!step || !Number.isInteger(minute) || minute < 0 || minute > 59)
+        return false;
+      return openFrame(key, minute - (minute % step));
+    },
+
+    /**
+     * Play the time strip: one step a second through the hours listed,
+     * oldest to newest and round again; false stops it.
+     * @param {boolean} on
+     * @returns {boolean} Whether it is playing now.
+     */
+    setPlaying(on) {
+      if (!on || !frameSteps().length) {
+        const was = _playTimer !== null;
+        stopPlay();
+        if (was) notify();
+        return false;
+      }
+      if (_playTimer === null) {
+        _playTimer = setTimeoutImpl(playStep, PLAY_STEP_MS);
+        notify();
+      }
+      return true;
+    },
+
     setKind(kind) {
       if (kind === _kind || !kindIds().includes(kind)) return false;
       layer.setParams({ kind });
@@ -2611,6 +2707,7 @@ export function createRecentImageryLayer({
      * sources survive.
      */
     clear() {
+      stopPlay();
       cancelSearch();
       clearPending();
       clearSplitTimer();
@@ -2763,6 +2860,9 @@ export function createRecentImageryLayer({
           pending: pendingKey,
         },
         shown: { a: shown.a, b: shown.b, swipe: shown.swipe },
+        frameMinute: _frameMinute,
+        playing: _playTimer !== null,
+        today: utcDay(now()),
         alpha: _alpha,
         showClouds: _showClouds,
         // A shown day has a cloud map to hatch (Sentinel-2, or HLS S30
@@ -2902,6 +3002,8 @@ export function createRecentImageryLayer({
           delete _byKind[params.kind];
           _kind = params.kind;
           _show = '';
+          stopPlay();
+          _frameMinute = 0;
           params = { ...kept, ...params };
           cancelSearch();
           clearPending();

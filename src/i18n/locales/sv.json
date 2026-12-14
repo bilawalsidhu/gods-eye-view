@@ -5277,5 +5277,11 @@
   "newest hour": "senaste timmen",
   "Newest hour with a picture for this box": "Senaste timmen med bild för den här rutan",
   "No hours to show for this box": "Inga timmar att visa för den här rutan",
-  "Searching the last {n} hours": "Söker i de senaste {n} timmarna"
+  "Searching the last {n} hours": "Söker i de senaste {n} timmarna",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Senaste {n} timmarna",
+  "Last {n} hours · today": "Senaste {n} timmarna · i dag",
+  "Last {n} hours · {days}": "Senaste {n} timmarna · {days}",
+  "Every {n} min · {from} → {to}": "Var {n}:e min · {from} → {to}",
+  "Time of the picture": "Bildens tid"
 }

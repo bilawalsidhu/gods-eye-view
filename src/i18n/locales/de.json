@@ -5277,5 +5277,11 @@
   "newest hour": "neueste Stunde",
   "Newest hour with a picture for this box": "Neueste Stunde mit Bild für diesen Bereich",
   "No hours to show for this box": "Keine Stunden für diesen Bereich",
-  "Searching the last {n} hours": "Die letzten {n} Stunden werden durchsucht"
+  "Searching the last {n} hours": "Die letzten {n} Stunden werden durchsucht",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Letzte {n} Stunden",
+  "Last {n} hours · today": "Letzte {n} Stunden · heute",
+  "Last {n} hours · {days}": "Letzte {n} Stunden · {days}",
+  "Every {n} min · {from} → {to}": "Alle {n} Min. · {from} → {to}",
+  "Time of the picture": "Zeitpunkt des Bildes"
 }

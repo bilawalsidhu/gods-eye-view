@@ -5543,5 +5543,11 @@
   "newest hour": "остання година",
   "Newest hour with a picture for this box": "Остання година зі знімком для цієї області",
   "No hours to show for this box": "Немає годин для цієї області",
-  "Searching the last {n} hours": "Пошук за останні {n} год"
+  "Searching the last {n} hours": "Пошук за останні {n} год",
+  "{time} UTC": "{time} UTC",
+  "Last {n} hours": "Останні {n} год",
+  "Last {n} hours · today": "Останні {n} год · сьогодні",
+  "Last {n} hours · {days}": "Останні {n} год · {days}",
+  "Every {n} min · {from} → {to}": "Кожні {n} хв · {from} → {to}",
+  "Time of the picture": "Час знімка"
 }
