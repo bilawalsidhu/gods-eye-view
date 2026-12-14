@@ -19,6 +19,7 @@ export const PANEL_RAIL_ITEMS = Object.freeze({
   'pp-toggles': { icon: 'palette', label: msg('VISUAL'), context: 'panel' },
   // Weather, News and Recent Imagery have list tabs in Context.
   // Space Missions shows its list in Inspect.
+  'solunar-panel': { icon: 'dark_mode', label: msg('SOLUNAR') },
   'global-context-panel': { icon: 'radar', label: msg('CONTEXT') },
 });
 
