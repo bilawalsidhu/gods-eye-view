@@ -1118,7 +1118,7 @@ function layerStates(cards, fields, missionsOn, now) {
     )
     .map((row) => {
       const module = cards.layerModule(row.id);
-      const { tone, updatedAt } = presentLayerRow(row);
+      const { tone, updatedAt, atMs } = presentLayerRow(row);
       // Inspect says No imagery for an observed overlay with no frame now.
       const noFrame =
         tone === 'nominal' &&
@@ -1138,7 +1138,9 @@ function layerStates(cards, fields, missionsOn, now) {
         layerName: text(row.name),
         status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
         ...(text(detail) && { detail: text(detail) }),
-        updatedAgeMs: updatedAt === null ? null : Math.max(0, now - updatedAt),
+        // At a past time the age counts from that time, as Inspect's tile does.
+        updatedAgeMs:
+          updatedAt === null ? null : Math.max(0, (atMs ?? now) - updatedAt),
         ...(scale && {
           scale: { label: text(scale.label), range: text(scale.range) },
         }),
@@ -1225,7 +1227,12 @@ function viewLists(cards, missionsOn, query, counts, now) {
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
         return { ...list, status: 'unavailable' };
       if (globe && !query) {
-        const known = worldwideCountOf(counts, group.layerId, tone);
+        const known = worldwideCountOf(
+          counts,
+          group.layerId,
+          tone,
+          row?.enabled ? row.stats : null,
+        );
         if (Number.isFinite(known?.count)) {
           const ageMs = Number.isFinite(known.at)
             ? Math.max(0, now - known.at)

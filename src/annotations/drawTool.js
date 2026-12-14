@@ -72,6 +72,7 @@ import {
   drawOf,
   findFrame,
 } from '../render/rendererOf.js';
+import { hypot2 } from '../geo/vector.js';
 /** The longest note a row action leaves under its row, in characters. */
 const NOTE_MAX = 200;
 /** An action's answer as a row note: trimmed, and cut at a word with an ellipsis. */
@@ -353,7 +354,7 @@ export function initDrawTool({
 
   // ---- drag shapes: a rectangle or a freehand stroke ------------------
   const farOnScreen = (a, b, px) =>
-    Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) >= px;
+    Boolean(a && b) && hypot2(a.x - b.x, a.y - b.y) >= px;
   const holdCamera = () => {
     releaseCamera ??= inputFor(viewer).suspendCamera('draw');
   };
@@ -551,6 +552,8 @@ export function initDrawTool({
       return;
     }
     if (event.key === 'Escape') {
+      // A control that takes its own Esc (an open colour bubble) keeps it.
+      if (event.target?.closest?.('[data-owns-escape]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (session?.vertices.length) cancel();
@@ -727,7 +730,21 @@ export function initDrawTool({
       present();
       syncPreview();
     },
-    renameDrawMark: (id, name) => annotations.restyle?.(id, { name }),
+    // A cleared name is a numbered one again ("Line 2"), never a bare kind.
+    renameDrawMark: (id, name) => {
+      const marks = annotations.list?.() || [];
+      const mark = marks.find((each) => each.id === id);
+      const typed = String(name ?? '').trim();
+      annotations.restyle?.(id, {
+        name:
+          typed || !mark
+            ? typed
+            : nextDrawMarkName(
+                mark.type,
+                marks.filter((each) => each !== mark),
+              ),
+      });
+    },
     recolorDrawMark: (id, next) => annotations.restyle?.(id, { color: next }),
     toggleDrawMark: (id) => {
       const mark = annotations.list?.().find((entry) => entry.id === id);

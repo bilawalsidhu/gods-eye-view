@@ -3099,6 +3099,7 @@ test('at a past time a frame is aged and its source judged delayed from the time
     'Source observations delayed',
   );
   assert.match(h.layer.getRowControls().summary.detail, /25m ago/);
+  assert.equal(h.layer.getStats().atMs, undefined, 'live, ages count from now');
 
   // Years later, the world clock is moved back to the newest frame.
   Date.now.mock.mockImplementation(() => Date.parse('2032-01-01T00:00:00Z'));
@@ -3119,6 +3120,9 @@ test('at a past time a frame is aged and its source judged delayed from the time
   await flush();
   assert.match(h.layer.getRowControls().summary.detail, /10m ago · nearest/);
   assert.equal(h.layer.getRowControls().summary.status, null);
+  // The layer list and the Context panel count the frame's age from the
+  // same time, not from the wall clock years later.
+  assert.equal(h.layer.getStats().atMs, Date.parse('2026-09-15T20:20:00.000Z'));
 });
 
 test('a feed names the source behind each product, before any manifest does', (t) => {

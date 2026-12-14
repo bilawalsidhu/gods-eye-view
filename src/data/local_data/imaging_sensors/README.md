@@ -84,7 +84,10 @@ cited per entry. The usual limits were added on 2026-12-07 from the same
 kinds of source (the Vantor tasking default, DLR's full-performance ranges,
 JAXA's nominal beam, ICEYE's performant range, the Disasters Charter's
 KOMPSAT-5 page, Umbra's suggested grazing angles); RCM's is inferred and
-named in `unverified`.
+named in `unverified`. COSMO-SkyMed's and CSG's 20–50° were added on
+2026-12-08 from ASI's CSG System and Products Description, where Stripmap
+keeps its full 40 km swath only up to 50°; the first generation's document
+gives no such range, so its entry names the value in `unverified`.
 
 Resurs-P No. 4 (`resurs-p4`, its Geoton-L1 imager: a 38 km swath from the
 475 km reference altitude, pointed up to ±45° in roll and pitch for route

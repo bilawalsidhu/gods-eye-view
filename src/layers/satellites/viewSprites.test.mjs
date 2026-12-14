@@ -1675,10 +1675,10 @@ test('advancing worldMs between pace ticks skips the 11k sprite scan when _lastR
   // constant (a frame drawn by another layer between 3 Hz pace ticks) must not
   // scan the catalog at all.
   let scans = 0;
-  const originalIterator = h.catalog[Symbol.iterator].bind(h.catalog);
-  h.catalog[Symbol.iterator] = () => {
+  const originalKeys = h.catalog.keys.bind(h.catalog);
+  h.catalog.keys = () => {
     scans += 1;
-    return originalIterator();
+    return originalKeys();
   };
 
   h.setWorldMs(t0 + 16);

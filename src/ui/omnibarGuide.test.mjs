@@ -16,10 +16,20 @@ import {
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until as untilHolds } from '../testSupport/until.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = (selector) => document.querySelector(selector);
-const until = (t, check) => t.waitFor(check, { timeout: 5000 });
+// Wait, a turn at a time and with no deadline, until `check` stops throwing.
+const until = (t, check) =>
+  untilHolds(() => {
+    try {
+      check();
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 // The walk looks at its step four times a second and moves on 350 ms after
 // a press. To check that it stayed, wait out three looks (or its end) rather

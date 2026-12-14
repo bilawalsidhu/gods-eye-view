@@ -126,7 +126,19 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   assert.equal(areas.shown, true, 'turning Draw on shows Context ▸ Areas');
   assert.equal(areas.openId, null, 'on its list, where Draw’s settings are');
   assert.equal(areas.revealRevision, revealed + 1, 'brought forward');
+  assert.equal(
+    document.querySelector('[data-shape="rect"]').getAttribute('aria-label'),
+    'Box',
+    'the rectangle shape is called Box',
+  );
   document.querySelector('[data-shape="pin"]').click();
+  assert.equal(
+    document.querySelector('#draw-colors'),
+    null,
+    'one circle, no row of colours',
+  );
+  document.querySelector('#draw-mode-row .color-bubble__circle').click();
+  await nextTick();
   document.querySelector('#draw-colors [data-color="red"]').click();
   assert.deepEqual(calls, [
     ['toggleDraw'],
@@ -145,9 +157,12 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   const line = document.querySelector('[data-shape="line"]');
   assert.equal(line.getAttribute('aria-checked'), 'true');
   assert.ok(line.classList.contains('active'));
-  const green = document.querySelector('#draw-colors [data-color="green"]');
-  assert.equal(green.getAttribute('aria-checked'), 'true');
-  assert.ok(green.classList.contains('active'));
+  assert.equal(
+    document.querySelector('#draw-mode-row .color-bubble__circle').dataset
+      .color,
+    'green',
+    'the circle shows the next shape’s colour',
+  );
   assert.equal($('draw-hint').textContent, 'Click to add points.');
   assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
   $('draw-toggle').click();

@@ -5,7 +5,7 @@
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, t, tn } from '../i18n/index.js';
+import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
 import { formatRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
@@ -47,6 +47,70 @@ export function passFigure(item) {
   return item.pass.imaging
     ? t('{n} km', { n: formatNumber(Math.round(item.pass.imaging.km)) })
     : t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
+}
+
+/** What Imaging passes can group its satellites by (an item's `groups`). */
+export const GROUP_KEYS = ['constellation', 'operator', 'type'];
+
+/**
+ * A section's entries grouped by `key` of their `groups`: a group per value,
+ * each led by its first pass not over at `nowMs` (else its first, `over`),
+ * groups with a pass still to come first, each part in the order its leads
+ * have in the section; entries without a value form the last group,
+ * `name: null` (Others). Entries keep their order in a group.
+ * @returns {Array<{name: string|null, entries: Array, lead: object, over: boolean}>}
+ */
+export function groupPasses(entries, key, nowMs) {
+  const byName = new Map();
+  for (const entry of entries) {
+    const name = entry.item.groups?.[key] || null;
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(entry);
+  }
+  const groups = [...byName].map(([name, list]) => {
+    const next = list.find(({ item }) => Date.parse(item.window.to) >= nowMs);
+    return { name, entries: list, lead: next ?? list[0], over: !next };
+  });
+  const at = (group) => entries.indexOf(group.lead);
+  return groups.sort(
+    (a, b) =>
+      (a.name === null) - (b.name === null) || a.over - b.over || at(a) - at(b),
+  );
+}
+
+// Sensor types as the bundled pack spells them (an item's `groups.type`), in
+// words each language has; another shows as it is.
+const SENSOR_TYPES = {
+  multispectral: msg('Multispectral'),
+  SAR: msg('SAR'),
+  'multispectral / thermal': msg('Multispectral and thermal'),
+  optical: msg('Optical'),
+  hyperspectral: msg('Hyperspectral'),
+  'multispectral / hyperspectral': msg('Multispectral and hyperspectral'),
+  'thermal / low-light': msg('Thermal and low-light'),
+};
+
+/** A group's heading: its name, a sensor type in the reader's words. */
+export const groupLabel = (key, name) =>
+  key === 'type' && Object.hasOwn(SENSOR_TYPES, name)
+    ? t(SENSOR_TYPES[name])
+    : name;
+
+/**
+ * Where the moving "now" label's centre goes on the scale, in px from its
+ * inline start: on the now line at `pct`% of `width`, kept `gap` px clear of
+ * the two end labels by the widths measured (`start`, `end`, its own
+ * `label`); centred when there is no room. Null before anything is measured.
+ * @param {number} pct
+ * @param {?{width: number, start: number, end: number, label: number}} size
+ * @returns {?number}
+ */
+export function nowLabelLeft(pct, size, gap = 6) {
+  if (!(size?.width > 0 && size.label > 0)) return null;
+  const min = size.start + gap + size.label / 2;
+  const max = size.width - size.end - gap - size.label / 2;
+  if (min > max) return size.width / 2;
+  return Math.min(max, Math.max(min, (pct / 100) * size.width));
 }
 
 /** The time a satellite's row shows, sorts and is grouped by. */
@@ -204,17 +268,18 @@ function imagingFacts(item) {
     {
       key: 'track',
       label: t('Ground track'),
+      // A radar looks out to one side, even where that ring is its swath.
       value:
-        field.kind === 'swath'
-          ? t('{km} km away · swath reaches {reach} km', {
+        field.inner_km > 0
+          ? t('{km} km away · looks {inner}–{outer} km out', {
               km,
-              reach: whole(field.outer_km),
+              inner: whole(field.inner_km),
+              outer: whole(field.outer_km),
             })
-          : field.inner_km > 0
-            ? t('{km} km away · looks {inner}–{outer} km out', {
+          : field.kind === 'swath'
+            ? t('{km} km away · swath reaches {reach} km', {
                 km,
-                inner: whole(field.inner_km),
-                outer: whole(field.outer_km),
+                reach: whole(field.outer_km),
               })
             : t('{km} km away · {deg}° off nadir', {
                 km,

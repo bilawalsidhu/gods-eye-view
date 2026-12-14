@@ -358,6 +358,14 @@ export function cameraChecks() {
           c.northLocked = false;
           equal(c.northLocked, false, 'northLocked turns off');
         }
+        if (r.capabilities.has('zoomAnchor')) {
+          equal(c.zoomAnchor, null, 'zoomAnchor is unset at first');
+          const anchor = () => null;
+          c.zoomAnchor = anchor;
+          equal(c.zoomAnchor, anchor, 'zoomAnchor is settable');
+          c.zoomAnchor = null;
+          equal(c.zoomAnchor, null, 'zoomAnchor clears');
+        }
         r.destroy();
       },
     },
