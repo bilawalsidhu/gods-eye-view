@@ -675,13 +675,16 @@ export function tenMetreAllowed(box) {
  */
 export function creditFor(candidate) {
   const product = candidate?.product;
-  // A registered product names its own credit.
-  if (product && !isBuiltInProduct(product) && PRODUCTS[product]?.credit)
-    return PRODUCTS[product].credit;
-  if (product === 'S2') {
-    const year = String(candidate.day ?? '').slice(0, 4);
+  const year = String(candidate?.day ?? '').slice(0, 4);
+  // A registered product names its own credit; `{year}` in it is the day's.
+  const credit =
+    product && !isBuiltInProduct(product) ? PRODUCTS[product]?.credit : null;
+  if (credit)
+    return typeof credit === 'string'
+      ? credit.replaceAll('{year}', year)
+      : credit;
+  if (product === 'S2')
     return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
-  }
   return 'NASA GIBS';
 }
 

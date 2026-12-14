@@ -3,3 +3,6 @@
   value at a point (Denis Groshev, @ZloyS).
 - Recent Imagery: the scenes of one radar pass that start either side of a
   minute show one pass time on the day card, not two (Denis Groshev, @ZloyS).
+- Recent Imagery: a registered product's credit can carry its day's year, so
+  an app's Copernicus Sentinel credit reads "Contains modified Copernicus
+  Sentinel data 2026" as Sentinel-2's does (Denis Groshev, @ZloyS).

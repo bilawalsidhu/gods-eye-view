@@ -5,7 +5,7 @@ import {
   registerRecentImageryExtensions,
   resetRecentImageryExtensionsForTests,
 } from './extensions.js';
-import { PRODUCTS } from './model.js';
+import { PRODUCTS, creditFor } from './model.js';
 import {
   ARCHIVE_SATELLITES,
   ARCHIVE_SATELLITE_IDS,
@@ -215,4 +215,39 @@ test('a registered satellite keeps its short name for day cards', () => {
     },
   });
   assert.equal(ARCHIVE_SATELLITES.S1C.short, 'S-1C');
+});
+
+test("a registered credit's {year} is its day's year, as Sentinel-2 credits carry", () => {
+  registerRecentImageryExtensions({
+    products: {
+      X1: testProduct({
+        credit: 'Contains modified Copernicus Sentinel data {year} · Test',
+      }),
+      X2: testProduct({ linkLetter: 'Y', credit: 'Plain credit' }),
+    },
+  });
+  assert.equal(
+    creditFor({ product: 'X1', day: '2026-12-10' }),
+    'Contains modified Copernicus Sentinel data 2026 · Test',
+  );
+  assert.equal(
+    creditFor({ product: 'X1', day: '2027-01-02' }),
+    'Contains modified Copernicus Sentinel data 2027 · Test',
+  );
+  assert.equal(creditFor({ product: 'X2', day: '2026-12-10' }), 'Plain credit');
+  // The Sentinel-2 rule it follows.
+  assert.equal(
+    creditFor({ product: 'S2', day: '2026-12-10' }),
+    'Contains modified Copernicus Sentinel data 2026 · Earth Search',
+  );
+});
+
+test('a credit with a placeholder other than {year} is refused', () => {
+  assert.throws(
+    () =>
+      registerRecentImageryExtensions({
+        products: { X1: testProduct({ credit: 'Data {date} · Test' }) },
+      }),
+    /credit/,
+  );
 });
