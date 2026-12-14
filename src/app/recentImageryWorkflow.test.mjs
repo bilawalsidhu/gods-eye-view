@@ -329,6 +329,44 @@ test('a layer restored after a reload reuses the kept run with the same box', as
   );
 });
 
+test('a kept box off by link rounding (4e-6) is reused, early; 3e-5 off is not', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([
+    keptRecord('rounded', { ...VIEW_BOX, south: VIEW_BOX.south + 4e-6 }),
+    keptRecord('far', { ...VIEW_BOX, north: VIEW_BOX.north + 3e-5 }, 5000),
+  ]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'share-restore' });
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'rounded');
+});
+
+test('a kept box off by link rounding (4e-6) is reused, late; 3e-5 off is not', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'share-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.restore([
+    keptRecord('far', { ...VIEW_BOX, north: VIEW_BOX.north + 3e-5 }, 5000),
+  ]);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+  runs.restore([
+    keptRecord('rounded', { ...VIEW_BOX, south: VIEW_BOX.south + 4e-6 }),
+  ]);
+  assert.equal(runs.get(adopted.runId), null);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'rounded');
+});
+
+test('a late kept run whose reopen fails leaves the adopted run live', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  // A kept run the workflow cannot reopen: not live as far as runs know.
+  runs.restore([{ ...keptRecord('kept', VIEW_BOX), live: false }]);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, adopted.runId);
+  assert.ok(runs.get(adopted.runId));
+});
+
 test("a layer restored with no matching kept run adopts 'Saved area' as today", async (t) => {
   const { dataManager, runs } = setup(t, { box: VIEW_BOX });
   runs.restore([keptRecord('elsewhere', { ...VIEW_BOX, west: 9, east: 10 })]);

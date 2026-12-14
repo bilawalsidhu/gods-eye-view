@@ -36,8 +36,12 @@ const ADOPTED_NAMES = {
   'local-restore': msg('Saved area'),
 };
 
-/** Kept and layer boxes differ by float noise at most after a round trip. */
-const BOX_TOLERANCE = 1e-6;
+/**
+ * How far a kept box and the layer's box may differ, in degrees. The page
+ * link keeps the box to 5 decimals, so the layer comes back rounded by up to
+ * 5e-6 from the kept run's exact edges; 1e-5 (about 1 m) covers that.
+ */
+const BOX_TOLERANCE = 1e-5;
 const SIDES = ['west', 'south', 'east', 'north'];
 const closeBox = (a, b) =>
   Boolean(a && b) &&
@@ -402,11 +406,11 @@ export function installRecentImageryWorkflow({
     // The kept run replaces the adopted one: the same area, nothing lost.
     replacing = true;
     try {
+      // Reopen first: a failed reopen must not leave the layer with no run.
+      if (!reuse(kept)) return;
       const adoptedId = pending.runId;
       pending = null;
-      runs.release(RECENT_IMAGERY_WORKFLOW);
       runs.clear(adoptedId);
-      reuse(kept);
     } finally {
       replacing = false;
     }
