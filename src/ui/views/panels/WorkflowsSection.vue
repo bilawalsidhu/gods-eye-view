@@ -36,7 +36,7 @@ const running = (def) => runs.value.some((run) => run.workflowId === def.workflo
         v-for="def in listed"
         :key="def.workflowId"
         size="regular"
-        class="pp-toggle-btn workflow-row"
+        class="pp-row workflow-row"
         :data-workflow="def.workflowId"
         :pressed="setupWorkflowId === def.workflowId"
         pressed-class="active"

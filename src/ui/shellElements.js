@@ -7,7 +7,6 @@ export function readShellElements(document = globalThis.document) {
     _bloomBtn: document.getElementById('bloom-toggle'),
     _bloomSlider: document.getElementById('bloom-intensity-slider'),
     _hudBtn: document.getElementById('hud-toggle'),
-    _cleanViewBtn: document.getElementById('clean-view-toggle'),
     _cctvPanel: document.getElementById('cctv-tools'),
     _streetLevelViewer: document.getElementById('sl-viewer-root'),
     _radioPanel: document.getElementById('radio-panel'),

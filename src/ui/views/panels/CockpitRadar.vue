@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { createChartPainter } from '../../cockpitChartPainter.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
@@ -253,8 +254,8 @@ const rangeAction = computed(() =>
     </div>
     <div class="cockpit-radar-readout">
       <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeAction">{{ rangeLabel }}</UiButton>
-      <UiButton id="cockpit-radar-chart" class="cockpit-radar-switch" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')">{{ t('CHART') }}</UiButton>
-      <UiButton id="cockpit-radar-names" class="cockpit-radar-switch" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')">{{ t('NAMES') }}</UiButton>
+      <label class="cockpit-radar-setting">{{ t('CHART') }} <UiToggle id="cockpit-radar-chart" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')" /></label>
+      <label class="cockpit-radar-setting">{{ t('NAMES') }} <UiToggle id="cockpit-radar-names" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')" /></label>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
     </div>
     <div class="cockpit-radar-footer">

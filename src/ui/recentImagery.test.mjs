@@ -357,15 +357,15 @@ async function cloudsFixture(t, key) {
   f.layer.setParams({ a: key });
   await settle();
   const button = f.byId('ri-clouds');
-  const icon = () => button.textContent.trim();
-  return { ...f, button, icon };
+  const state = () => button.textContent.trim();
+  return { ...f, button, state };
 }
 
 test('in a run, Show clouds ends the opacity row and switches the hatching', async (t) => {
   const f = await cloudsFixture(t, S2_DAY.key);
-  assertSameNode(f.button.parentNode, f.byId('ri-controls'));
-  assertSameNode(f.byId('ri-opacity').nextElementSibling, f.button);
-  assert.equal(f.icon(), 'cloud_off');
+  assertSameNode(f.button.parentNode.parentNode, f.byId('ri-controls'));
+  assertSameNode(f.byId('ri-opacity').nextElementSibling, f.button.parentNode);
+  assert.equal(f.state(), 'OFF');
   assert.equal(f.button.getAttribute('aria-pressed'), 'false');
   assert.equal(f.button.getAttribute('aria-disabled'), 'false');
   assert.equal(f.button.getAttribute('aria-label'), 'Show clouds');
@@ -373,7 +373,7 @@ test('in a run, Show clouds ends the opacity row and switches the hatching', asy
   f.button.click();
   await settle();
   assert.equal(f.snap().showClouds, true);
-  assert.equal(f.icon(), 'cloud');
+  assert.equal(f.state(), 'ON');
   assert.equal(f.button.getAttribute('aria-pressed'), 'true');
   assert.equal(f.button.title, 'Hide clouds');
   f.button.click();
@@ -385,7 +385,7 @@ test('on a day with no cloud map Show clouds cannot be pressed and says why on h
   const f = await cloudsFixture(t, L30_DAY.key);
   assert.equal(f.button.getAttribute('aria-disabled'), 'true');
   assert.equal(f.button.title, NO_CLOUD_MAP);
-  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.state(), 'OFF');
   f.button.click();
   await settle();
   assert.equal(f.snap().showClouds, false);
@@ -402,11 +402,11 @@ test('clouds left on show as off on a day with no cloud map, and come back on a 
   await settle();
   f.layer.setParams({ a: L30_DAY.key });
   await settle();
-  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.state(), 'OFF');
   assert.equal(f.button.getAttribute('aria-pressed'), 'false');
   f.layer.setParams({ a: S2_DAY.key });
   await settle();
-  assert.equal(f.icon(), 'cloud');
+  assert.equal(f.state(), 'ON');
 });
 
 test('outside a run the readout has no Show clouds button', async (t) => {

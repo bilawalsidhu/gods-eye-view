@@ -215,17 +215,13 @@ test('evidence flies the camera and opens its item; the overlay toggle hides and
   assert.deepEqual(f.flown, [{ lat: 30.27, lon: -97.74 }]);
   assert.deepEqual(f.opened, [{ layerId: 'cctv', id: 'austin-1' }]);
   const toggle = f.$('[data-run-action="overlays"]');
-  assert.equal(
-    toggle.querySelector('.run-detail__caption').textContent.trim(),
-    'Hide',
-  );
+  assert.equal(toggle.textContent, 'ON');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
   toggle.click();
   await settle();
   assert.equal(f.drawn.length, 0);
-  assert.equal(
-    f.$('[data-run-action="overlays"] .run-detail__caption').textContent.trim(),
-    'Show',
-  );
+  assert.equal(toggle.textContent, 'OFF');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
   f.$('[data-run-action="overlays"]').click();
   await settle();
   assert.equal(f.drawn.length, 1);

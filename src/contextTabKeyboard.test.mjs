@@ -65,7 +65,7 @@ test('Context async action buttons remain focused while busy', () => {
     'utf8',
   );
   const cockpitEnable = cockpitRadio.match(
-    /<UiButton id="cockpit-radio-enable-btn"[^>]*>/,
+    /<UiToggle id="cockpit-radio-enable-btn"[^>]*>/,
   )?.[0];
   assert.ok(cockpitEnable, 'Cockpit Radio Enable button is missing');
   assert.doesNotMatch(cockpitEnable, /disabled(?!=")|:disabled/);

@@ -77,11 +77,11 @@ test('CCTV translates the healthy status and preserves unknown provider codes', 
   }
 });
 
-test('the Cockpit Radio enable control publishes a localized visible label and accessible name', () => {
+test('the Cockpit Radio toggle publishes a localized accessible name and no status while idle', () => {
   const originalDocument = globalThis.document;
   globalThis.document = { getElementById: () => null };
   try {
-    for (const [locale, text, label] of [['zh-CN', '启用', '启用电台'], ['en', 'ENABLE', 'Enable Radio']]) {
+    for (const [locale, label] of [['zh-CN', '启用电台'], ['en', 'Enable Radio']]) {
       setLocale(locale);
       let shown = null;
       const host = {
@@ -93,7 +93,10 @@ test('the Cockpit Radio enable control publishes a localized visible label and a
         enabled: false, categories: [], filter: 'all', filteredCount: 0,
         audioState: 'stopped', volume: 1,
       });
-      assert.equal(shown.cockpit.enable.text, text);
+      // The toggle itself reads ON or OFF (UiToggle); a status chip shows
+      // only while the layer is switching or uncertain.
+      assert.equal(shown.cockpit.enable.status, null);
+      assert.equal(shown.cockpit.enable.active, false);
       assert.equal(shown.cockpit.enable.label, label);
     }
   } finally {

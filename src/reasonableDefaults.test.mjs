@@ -63,8 +63,8 @@ test('first run opens with Scope ON and 100% feather at every default surface', 
   assert.match(indexHtml, /id="scope-feather-value"[^>]*>100%</,
     'index.html: and its readout agrees with the handle');
 
-  assert.match(indexHtml, /<input type="checkbox" id="scope-toggle"[^>]*\schecked\s*\/?>/,
-    'the native Scope checkbox starts checked');
+  assert.match(indexHtml, /<button[^>]*\saria-pressed="true"[^>]*\sid="scope-toggle"[^>]*>ON<\/button>/,
+    'the Scope toggle starts ON');
 
   // The link this session generates must describe what this session draws,
   // for the window before the first _syncShareState.

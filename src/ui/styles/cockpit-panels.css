@@ -208,15 +208,15 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   inline-size: 24px;
 }
 
-.cockpit-card-actions button {
+.cockpit-card-actions button:not(.ui-toggle) {
   border-color: rgba(255, 255, 255, 0.1);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.04);
   color: rgba(224, 236, 242, 0.82);
 }
 
-.cockpit-card-actions button:hover,
-.cockpit-card-actions button:focus-visible {
+.cockpit-card-actions button:not(.ui-toggle):hover,
+.cockpit-card-actions button:not(.ui-toggle):focus-visible {
   border-color: rgba(0, 212, 255, 0.45);
   background: rgba(0, 212, 255, 0.1);
   color: #fff;

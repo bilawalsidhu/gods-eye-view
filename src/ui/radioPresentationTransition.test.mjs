@@ -45,7 +45,11 @@ for (const lifecycleState of ['enabling', 'disabling']) {
       };
       renderRadioState.call(ctx, state);
       assert.equal(shown.cockpit.enable.busy, true);
-      assert.equal(shown.cockpit.enable.text, lifecycleState.toUpperCase());
+      // The word goes on the chip beside the toggle, in the chip's case.
+      assert.equal(
+        shown.cockpit.enable.status,
+        lifecycleState[0].toUpperCase() + lifecycleState.slice(1),
+      );
     } finally {
       globalThis.document = prior;
     }

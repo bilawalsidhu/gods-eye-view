@@ -903,7 +903,13 @@ async function main() {
       return {
         enabled: dm.isEnabled(id),
         failedStarts: window.__gnssQaFailedStarts,
-        label: row.querySelector('.data-toggle-btn').textContent,
+        // The state word: the status chip beside the toggle, else ON or OFF.
+        label: (
+          row.querySelector('.data-toggle-status') ||
+          row.querySelector('.data-toggle-btn')
+        ).textContent
+          .trim()
+          .toUpperCase(),
         info: row.querySelector('.data-toggle-controls-info').textContent,
       };
     }, LAYER_ID);

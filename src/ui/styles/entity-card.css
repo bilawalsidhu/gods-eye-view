@@ -1019,23 +1019,6 @@
   text-transform: uppercase;
 }
 
-.view-context__radius-toggle {
-  display: grid;
-  place-items: center;
-  width: 1.55rem;
-  height: 1.55rem;
-  padding: 0;
-  border: 0;
-  border-radius: 0.3rem;
-  background: transparent;
-  color: inherit;
-}
-
-.view-context__radius-toggle.is-on {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
-}
-
 .view-context__radius-value {
   white-space: nowrap;
   color: rgba(240, 247, 250, 0.95);
@@ -6985,27 +6968,16 @@ button.airport-link:focus-visible {
   grid-column: 2 / -1;
 }
 
-/* Show clouds ends the opacity row: a square icon toggle. Off, its crossed
-   cloud is see-through; with no cloud map for the day it fades further and
-   only its tooltip says why. */
-.view-context__imagery #ri-controls .ri-clouds {
+.view-context__imagery #ri-controls .ri-clouds,
+.run-detail__visibility {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.run-detail__visibility {
+  flex-direction: column;
   justify-content: center;
-  width: 1.9rem;
-  height: 1.9rem;
-  padding: 0;
-}
-
-.view-context__imagery #ri-controls .ri-clouds .ui-icon {
-  font-size: 18px;
-}
-
-.view-context__imagery #ri-controls .ri-clouds:not(.active) .ui-icon {
-  opacity: 0.55;
-}
-
-.view-context__imagery #ri-controls .ri-clouds[aria-disabled='true'] {
-  cursor: not-allowed;
-  opacity: 0.45;
 }
 
 .view-context__imagery

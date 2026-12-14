@@ -294,7 +294,6 @@
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
       "src/ui/kit/UiSlider.js",
-      "src/ui/kit/UiSwitch.vue",
       "src/ui/labelLayers.js",
       "src/ui/layerCounts.js",
       "src/ui/layerFinderFilter.js",
@@ -561,7 +560,9 @@
       "src/ui/views/panels/AreasPanel.vue",
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
-      "src/annotations/drawMode.js"
+      "src/annotations/drawMode.js",
+      "src/ui/kit/UiToggle.vue",
+      "src/ui/views/panels/PanelToggleRow.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1320,7 +1321,6 @@
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
       "src/ui/kit/UiSlider.js",
-      "src/ui/kit/UiSwitch.vue",
       "src/ui/layerFinderFilter.js",
       "src/ui/layerNames.js",
       "src/ui/layerPanel.js",
@@ -1349,7 +1349,9 @@
       "src/ui/rail/panelContent.js",
       "src/ui/rail/rangeValue.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/ui/kit/UiToggle.vue",
+      "src/ui/kit/UiChip.vue"
     ],
     "external": ["vue"]
   },
@@ -2026,7 +2028,6 @@
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
       "src/ui/kit/UiSlider.js",
-      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiTooltip.vue",
       "src/ui/kit/rail.js",
       "src/ui/layerBindings.js",
@@ -2170,7 +2171,9 @@
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
       "src/worldFocus.js",
-      "src/data/imageryExtensions.js"
+      "src/data/imageryExtensions.js",
+      "src/ui/kit/UiToggle.vue",
+      "src/ui/kit/UiChip.vue"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -6477,7 +6480,6 @@
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
       "src/ui/kit/UiSlider.js",
-      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiTooltip.vue",
       "src/ui/kit/rail.js",
       "src/ui/layerBindings.js",
@@ -6754,7 +6756,8 @@
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/ui/kit/UiToggle.vue"
     ],
     "external": [
       "@jtarrio/signals",

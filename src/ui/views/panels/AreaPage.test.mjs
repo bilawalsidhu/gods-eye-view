@@ -219,7 +219,7 @@ test('Zoom and Copy are icons on Run a workflow here’s row, under Hide and Rem
   assert.equal(zoom.getAttribute('aria-label'), 'Fly to');
   assert.equal(copy.getAttribute('aria-label'), 'Copy as GeoJSON');
   for (const button of [zoom, copy]) {
-    assert.ok(button.classList.contains('area-page__icon-button'), 'the name row’s icon look');
+    assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'), 'the name row’s icon look');
     assert.equal(button.textContent.trim(), button === zoom ? 'my_location' : 'content_copy', 'icon only');
   }
   assert.equal($('[data-area-actions]'), null, 'no row of its own');
@@ -238,7 +238,7 @@ test('with no workflow to run, Zoom and Copy keep their place at the row’s end
   );
 });
 
-test("a drawn shape's name has its colour before it and Open on Inspect, Rename, Hide and Remove as small icons after it", async (t) => {
+test("a drawn shape's name has its colour before it and Open on Inspect, Rename, visibility and Remove after it", async (t) => {
   const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   const head = $('[data-area-title-row]');
@@ -251,12 +251,12 @@ test("a drawn shape's name has its colour before it and Open on Inspect, Rename,
     [
       ['inspect', 'Open on Inspect', 'info'],
       ['rename', 'Rename', 'edit'],
-      ['hide', 'Hide', 'visibility_off'],
+      ['hide', 'Show Box', 'ON'],
       ['remove', 'Remove', 'delete'],
     ],
-    'icons only, named for screen readers',
+    'icons and a named visibility toggle',
   );
-  for (const button of buttons) assert.ok(button.classList.contains('area-page__icon-button'));
+  for (const button of buttons) assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'));
   $('[data-area-title-row] [data-area-action="hide"]').click();
   assert.deepEqual(calls.at(-1), ['toggleDrawMark', 'anno-2']);
   $('[data-area-title-row] [data-area-action="remove"]').click();
@@ -289,12 +289,12 @@ test('Rename: the name becomes a field; Enter keeps the new name, Esc leaves it 
   assert.equal($('[data-area-title]').textContent, 'Box');
 });
 
-test("a hidden drawn area's Hide reads Show, and it still copies", async (t) => {
+test("a hidden drawn area's visibility toggle reads OFF, and it still copies", async (t) => {
   mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, hidden: true }] });
   await settle();
   const hide = $('[data-area-action="hide"]');
-  assert.equal(hide.getAttribute('aria-label'), 'Show');
-  assert.equal(hide.textContent.trim(), 'visibility');
+  assert.equal(hide.getAttribute('aria-label'), 'Show Box');
+  assert.equal(hide.textContent.trim(), 'OFF');
   assert.equal($('[data-area-action="copy"]').disabled, false);
   assert.equal($('[data-area-copy-note]') === null, true);
 });

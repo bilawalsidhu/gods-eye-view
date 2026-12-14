@@ -82,7 +82,7 @@ test('the TOOLS row is a pressed switch; turning it on opens Inspect', async (t)
   const toggle = $('#directions-toggle');
   assert.ok(toggle, 'off: the switch is drawn');
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.equal(text('#directions-toggle'), 'directions Directions');
+  assert.equal(text('#directions-toggle'), 'OFF');
   assert.equal(
     toggle.dataset.toolLayer,
     'directions',

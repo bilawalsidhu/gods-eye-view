@@ -105,8 +105,9 @@ async function readLayerControl(page, layerId, expectedLabel) {
   await openDataLayers(page);
   await page.waitForFunction(
     (id, label) => {
-      const button = document.querySelector(`[data-layer-id="${id}"] .data-toggle-btn`);
-      return button?.textContent?.trim() === label;
+      // The state word is the status chip beside the toggle (Unavailable).
+      const status = document.querySelector(`[data-layer-id="${id}"] .data-toggle-status`);
+      return status?.textContent?.trim().toUpperCase() === label;
     },
     { timeout: 5000 },
     layerId,
@@ -117,7 +118,11 @@ async function readLayerControl(page, layerId, expectedLabel) {
     const button = row?.querySelector('.data-toggle-btn');
     const meta = row?.querySelector('.data-toggle-meta');
     return {
-      label: button?.textContent?.trim() || '',
+      label:
+        row
+          ?.querySelector('.data-toggle-status')
+          ?.textContent?.trim()
+          .toUpperCase() || '',
       feedState: button?.dataset?.feedState || '',
       ariaLabel: button?.getAttribute('aria-label') || '',
       meta: meta?.textContent?.trim() || '',
