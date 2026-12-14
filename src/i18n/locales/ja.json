@@ -5139,8 +5139,6 @@
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · {seconds}秒後に再試行",
   "feed {name} updated {age}": "フィード{name}は{age}に更新",
   "No report for {time}": "{time}報告なし",
-  "Hours": "時刻",
-  "Hours · {n}": "時刻 · {n}",
   "newest hour": "最新の時刻",
   "Newest hour with a picture for this box": "この範囲で画像がある最新の時刻",
   "No hours to show for this box": "この範囲に表示できる時刻はありません",

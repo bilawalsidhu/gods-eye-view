@@ -5139,8 +5139,6 @@
   "{source} · {updated} · retrying in {seconds}s": "{source} · {updated} · {seconds} 秒後重試",
   "feed {name} updated {age}": "數據源 {name} {age}更新",
   "No report for {time}": "{time}無報告",
-  "Hours": "小時",
-  "Hours · {n}": "小時 · {n}",
   "newest hour": "最新一小時",
   "Newest hour with a picture for this box": "此範圍內有圖像的最新一小時",
   "No hours to show for this box": "此範圍內沒有可顯示的小時",
