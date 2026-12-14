@@ -1500,3 +1500,20 @@ test('an export with a bands display draws the box from its bands', async () => 
   // as the map's tiles draw it, not the TCI's [10, 20, 30].
   assert.deepEqual(canvases[0].firstCentre, [64, 64, 64, 255]);
 });
+
+test('a bands export whose band cannot be read fails, not true colour', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  delete tiffs[granule.assets.nir];
+  const { handler, posts } = exportHandler(tiffs);
+  await handler.handle({
+    id: 1,
+    type: 'export',
+    box: boxFromPin(LON, LAT, 2),
+    scenes: [granule],
+    credit: CREDIT,
+    display: NDBI,
+  });
+  // The map's tile would fall back to the TCI; the export must not download
+  // a different picture from the preset's.
+  assert.equal(posts[0].message.ok, false);
+});
