@@ -101,7 +101,19 @@ test('an airport/air cluster badge steps off live aircraft fuselages when its ce
   groups.begin(frame, 10, { minCount: 2 });
   for (let i = 0; i < 2; i++) {
     const cell = groups.sample(frame, pos, 400, 300, 14, 14, 'AIR');
-    groups.add(cell, 'flights', `a${i}`, '#39d0ff', 1, 400, 300, 14, 14, 0, false);
+    groups.add(
+      cell,
+      'flights',
+      `a${i}`,
+      '#39d0ff',
+      1,
+      400,
+      300,
+      14,
+      14,
+      0,
+      false,
+    );
   }
   // Aircraft sit right at the centroid (400, 300).
   const overlapsAir = (cx, cy, hw, hh) =>
@@ -124,4 +136,53 @@ test('an airport/air cluster badge steps off live aircraft fuselages when its ce
     'air cluster badge steps cleanly off the live aircraft fuselages',
   );
   assert.ok(badge.y < 300, 'prefers stepping above the fuselages first');
+});
+
+test('sampleAtXYZ of a point in numbers makes the cells sampleAt makes of the point', () => {
+  const frame = {
+    width: 1600,
+    height: 900,
+    viewProjectionMatrix: Float64Array.from([
+      1e-6, 0, 0, 0, 0, 1e-6, 0, 0, 0, 0, -1e-6, -1e-7, 0, 0, 0, 1,
+    ]),
+  };
+  const byObject = new DetectionBracketGroups();
+  const byNumbers = new DetectionBracketGroups();
+  for (const g of [byObject, byNumbers]) g.level = 9;
+  const box = new Float64Array(4);
+  const xyz = new Float64Array(3);
+  let seed = 7;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  for (let i = 0; i < 200; i++) {
+    const p = {
+      x: 6378137 * (0.9 + random() * 0.1),
+      y: (random() - 0.5) * 2e5,
+      z: (random() - 0.5) * 2e5,
+    };
+    box[0] = random() * 1600;
+    box[1] = random() * 900;
+    box[2] = 4 + random() * 10;
+    box[3] = 4 + random() * 10;
+    const type = i % 3 ? 'AIR' : 'SEA';
+    const a = byObject.sampleAt(frame, p, box, type);
+    xyz[0] = p.x;
+    xyz[1] = p.y;
+    xyz[2] = p.z;
+    const b = byNumbers.sampleAtXYZ(frame, xyz, box, type);
+    assert.equal(b.key, a.key);
+  }
+  const cells = (g) =>
+    [...g.cells.values()].map((c) => ({
+      key: c.key,
+      count: c.count,
+      airCount: c.airCount,
+      footprint: c.footprint,
+      sumX: c.sumX,
+      sumY: c.sumY,
+      sumZ: c.sumZ,
+      area: c.area,
+    }));
+  assert.deepEqual(cells(byNumbers), cells(byObject));
+  assert.ok(byObject.cells.size > 1);
 });

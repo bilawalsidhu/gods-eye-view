@@ -89,6 +89,17 @@ test('a viewer of its own, with no renderer bound, is queried through a built po
   assert.equal(query.pickEllipsoid(0, 0), null);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), false);
   assert.equal(query.isOccluded({ x: -6378137, y: 0, z: 0 }), true);
+  // isOccludedAt, of a point given in numbers, answers as isOccluded.
+  for (const p of [
+    { x: 6378137, y: 0, z: 0 },
+    { x: -6378137, y: 0, z: 0 },
+    { x: 0, y: 6378137, z: 1000 },
+    { x: 1e7, y: -3e6, z: 2e6 },
+  ])
+    assert.equal(
+      query.isOccludedAt(Float64Array.of(p.x, p.y, p.z)),
+      query.isOccluded(p),
+    );
   // The horizon follows the eye.
   Cesium.Cartesian3.fromElements(-2e7, 0, 0, scene.camera.positionWC);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), true);
