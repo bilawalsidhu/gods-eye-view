@@ -16,6 +16,7 @@ import {
 } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
+  SATELLITE_CLASS_CHIP,
   SATELLITE_CLASS_DISPLAY,
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
@@ -292,10 +293,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     return {
       id: 'catalog',
       label: loading
-        ? t('STARLINK ···')
+        ? t('Starlink ···')
         : failed
-          ? t('STARLINK ⚠')
-          : t('STARLINK'),
+          ? t('Starlink ⚠')
+          : SATELLITE_CLASS_CHIP.starlink(),
       active,
       busy: loading,
       disabled: loading,
@@ -984,7 +985,7 @@ export function createControls({ state: layerState, services, parts, source }) {
             ? _starlinkChip()
             : {
                 id: `class-${id}`,
-                label: t(SATELLITE_CLASS_DISPLAY[id].label),
+                label: SATELLITE_CLASS_CHIP[id](),
                 active: classes[id] === true,
                 state: classes[id] === true ? 'active' : 'idle',
                 title: t(SATELLITE_CLASS_DISPLAY[id].blurb),

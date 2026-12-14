@@ -2,6 +2,11 @@
 #gev-stories * {
   box-sizing: border-box;
   margin: 0;
+}
+/* The resets below leave the kit's chips (chip.css) alone, so a chip looks in
+   Stories as it does in the rest of GEV. */
+#gev-stories,
+#gev-stories :where(:not(.ui-chip, .ui-button--chip)) {
   padding: 0;
 }
 #gev-stories [hidden] {
@@ -11,7 +16,7 @@
 #gev-stories {
   height: 100%;
 }
-#gev-stories button {
+#gev-stories button:where(:not(.ui-button--chip)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -667,21 +672,8 @@
   height: 100%;
   object-fit: cover;
 }
-#gev-stories .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 6px;
-  font: 600 11px var(--font-mono);
-  letter-spacing: 0.1em;
-  background: rgba(6, 12, 16, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #eaf6f9;
-  white-space: nowrap;
-}
-#gev-stories .thumb .chip {
+/* A story's STORY / DRAFT label is a read-only chip (UiChip, chip.css). */
+#gev-stories .thumb .story-kind {
   position: absolute;
   top: 6px;
   left: 6px;
@@ -2719,33 +2711,10 @@
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
 }
-#gev-stories .chip {
+/* The topics are pressable chips (chip.css), one line that scrolls. */
+#gev-stories .fh-chips > * {
   flex: none;
-  height: 28px;
-  padding: 0 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.03);
-  font: 500 11px var(--font-mono);
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
   white-space: nowrap;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
-}
-#gev-stories .chip:hover {
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-#gev-stories .chip[aria-pressed='true'] {
-  background: rgba(0, 212, 255, 0.14);
-  border-color: rgba(0, 212, 255, 0.6);
-  color: var(--accent);
 }
 #gev-stories .fh-sort {
   flex: none;
@@ -2764,7 +2733,7 @@
 }
 #gev-stories .fh-sort:focus-visible,
 #gev-stories .fh-filter:focus-visible,
-#gev-stories .chip:focus-visible {
+#gev-stories .fh-chips > :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -3893,7 +3862,7 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
 }
 
 /* A card's STORY / DRAFT label reads on bright imagery (snow, desert). */
-#gev-stories .card .thumb .chip {
+#gev-stories .card .thumb .story-kind {
   background: rgba(4, 12, 16, 0.72);
   border-color: rgba(190, 232, 242, 0.28);
   color: rgba(232, 240, 244, 0.96);

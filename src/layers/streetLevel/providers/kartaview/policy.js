@@ -7,7 +7,7 @@ export { NEAREST_RADIUS_M } from '../../policy.js';
 /** Identity and tuning for the KartaView street-level provider (keyless). */
 export const KARTAVIEW_PROVIDER_ID = 'kartaview';
 export const KARTAVIEW_NAME = 'KartaView';
-export const KARTAVIEW_LABEL = 'KARTAVIEW';
+export const KARTAVIEW_LABEL = 'KartaView';
 
 /**
  * The public API. Its documented twin, api.openstreetcam.org, still answers

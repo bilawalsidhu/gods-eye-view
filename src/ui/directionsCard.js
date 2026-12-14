@@ -26,7 +26,7 @@ const ENDS = Object.freeze([
     id: 'a',
     letter: 'A',
     name: msg('Start'),
-    set: msg('SET A'),
+    set: msg('Set A'),
     armedTitle: msg(
       'Click a spot on the globe to place A (click again to cancel)',
     ),
@@ -37,7 +37,7 @@ const ENDS = Object.freeze([
     id: 'b',
     letter: 'B',
     name: msg('Destination'),
-    set: msg('SET B'),
+    set: msg('Set B'),
     armedTitle: msg(
       'Click a spot on the globe to place B (click again to cancel)',
     ),

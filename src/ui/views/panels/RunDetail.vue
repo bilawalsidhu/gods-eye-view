@@ -245,7 +245,10 @@ const nextPass = computed(() =>
           ><span class="run-detail__label">{{ runText(item.label) }}</span
           ><UiButton
             v-if="folds(cluster) && position === 0"
+            variant="chip"
+            size="compact"
             class="run-detail__cluster-toggle"
+            :class="{ 'ui-chip--selected': isOpen(group, cluster) }"
             data-run-action="group"
             :data-run-group="cluster.name"
             :aria-expanded="String(isOpen(group, cluster))"

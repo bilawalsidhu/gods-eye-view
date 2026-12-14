@@ -94,7 +94,7 @@ const COMPARISON_IN_USE = msg('Comparison in use by another scene');
 const ESRI_POLICY = 'esri-if-photoreal';
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
-const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const ESRI_KEPT = msg('Imagery stays on Esri · Clear to use Google 3D');
 const SITE_CENTRED = msg(
   'Site is larger than one box covers · showing its centre',
 );

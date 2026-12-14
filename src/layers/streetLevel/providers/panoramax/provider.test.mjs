@@ -156,7 +156,7 @@ const withFetch = (fetchImpl) =>
 test('Panoramax registers keyless and off by default, with both filters and its own wording', () => {
   const { definition } = setup();
   assert.equal(definition.id, 'panoramax');
-  assert.equal(definition.label, 'PANORAMAX');
+  assert.equal(definition.label, 'Panoramax');
   assert.equal(definition.requiresKeyId, null);
   assert.equal(definition.defaultOn, false);
   assert.equal(definition.filters, undefined, 'pano and since both apply');

@@ -6468,6 +6468,7 @@
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
       "src/ui/kit/UiCheckbox.vue",
+      "src/ui/kit/UiChip.vue",
       "src/ui/kit/UiCloseButton.vue",
       "src/ui/kit/UiEmpty.vue",
       "src/ui/kit/UiIcon.vue",

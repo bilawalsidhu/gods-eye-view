@@ -17,7 +17,7 @@ export function providerSnapshot(overrides = {}) {
   return {
     id: 'mapillary',
     name: 'Mapillary',
-    label: 'MAPILLARY',
+    label: 'Mapillary',
     on: true,
     configured: true,
     keyRequired: false,
@@ -58,7 +58,7 @@ export function fakeStreetLevelProvider({
     context: () => context,
     id,
     name: 'Mapillary',
-    label: 'MAPILLARY',
+    label: 'Mapillary',
     requiresKeyId: null,
     pickPrefix,
     colors: { coverage: '#05cb63' },

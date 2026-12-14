@@ -154,7 +154,7 @@ test('before A: the modes, the waiting start, SET B and the hint', async (t) => 
     text('[data-directions-end="b"] .directions-card__name'),
     'Destination',
   );
-  assert.equal(text('[data-directions-end="b"] button'), 'SET B');
+  assert.equal(text('[data-directions-end="b"] button'), 'Set B');
   assert.equal(
     text('.directions-card__hint'),
     'Click the globe to place the start · OSM routing',

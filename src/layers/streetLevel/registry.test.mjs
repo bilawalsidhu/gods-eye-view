@@ -5,7 +5,7 @@ import { filtersOf, requiresKeyIdFor, validateProviders } from './registry.js';
 const def = (overrides = {}) => ({
   id: 'mapillary',
   name: 'Mapillary',
-  label: 'MAPILLARY',
+  label: 'Mapillary',
   requiresKeyId: 'mapillary',
   pickPrefix: 'mly:',
   colors: { coverage: '#05cb63' },

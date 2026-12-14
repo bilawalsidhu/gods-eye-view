@@ -5,6 +5,6 @@ import { msg } from '../../i18n/index.js';
 
 /** Messages for t(): the view button and the zoom-to-fit button. */
 export const RI_BUTTON_LABELS = Object.freeze({
-  useView: msg('USE VIEW'),
-  zoomIn: msg('ZOOM IN'),
+  useView: msg('Use view'),
+  zoomIn: msg('Zoom in'),
 });
