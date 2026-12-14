@@ -60,11 +60,17 @@ test('model handoff thresholds prewarm early, swap crisp at symPx, and finish ti
     assert.ok(addPx > keepPx, 'hysteresis prevents flicker');
     // At addPx, sprite drawn size is at most symPx + 2 (crisp on Retina).
     if (symPx >= MODEL_HANDOFF_MIN_ADD_PX) {
-      assert.equal(iconSmoothMax(symPx, addPx), symPx + ICON_SMOOTH_MAX_K_PX / 4);
+      assert.equal(
+        iconSmoothMax(symPx, addPx),
+        symPx + ICON_SMOOTH_MAX_K_PX / 4,
+      );
     }
     // Tint matching and ground-plane tilt finish cleanly at addPx (`[sym - 2k, sym]`).
     assert.equal(iconTrueSizeTintMix(symPx, addPx), 1);
-    assert.equal(iconTrueSizeTintMix(symPx, symPx - 2 * ICON_SMOOTH_MAX_K_PX), 0);
+    assert.equal(
+      iconTrueSizeTintMix(symPx, symPx - 2 * ICON_SMOOTH_MAX_K_PX),
+      0,
+    );
   }
   // Widebody concrete check: 37 -> prewarm 21 / add 37 / keep 29.
   assert.deepEqual(iconModelHandoffThresholds(37), {
@@ -81,24 +87,62 @@ test('iconModelMatchMinPixelSize matches sprite in handoff band and drops to exa
     fovy: Math.PI / 3,
   };
   const families = [
-    { name: 'widebody', symPx: 37, trueSizeM: 67.7, nativeRadiusM: 43.76, scale: 1 },
-    { name: 'airliner', symPx: 30, trueSizeM: 39.8, nativeRadiusM: 26.42, scale: 1 },
-    { name: 'light', symPx: 20, trueSizeM: 12.3, nativeRadiusM: 7.22, scale: 1 },
-    { name: 'vehicle (ZVEH car)', symPx: 14, trueSizeM: 4.62, nativeRadiusM: 2.6, scale: 1 },
-    { name: 'vessel (tanker)', symPx: 25, trueSizeM: 335, nativeRadiusM: 155, scale: 1 },
+    {
+      name: 'widebody',
+      symPx: 37,
+      trueSizeM: 67.7,
+      nativeRadiusM: 43.76,
+      scale: 1,
+    },
+    {
+      name: 'airliner',
+      symPx: 30,
+      trueSizeM: 39.8,
+      nativeRadiusM: 26.42,
+      scale: 1,
+    },
+    {
+      name: 'light',
+      symPx: 20,
+      trueSizeM: 12.3,
+      nativeRadiusM: 7.22,
+      scale: 1,
+    },
+    {
+      name: 'vehicle (ZVEH car)',
+      symPx: 14,
+      trueSizeM: 4.62,
+      nativeRadiusM: 2.6,
+      scale: 1,
+    },
+    {
+      name: 'vessel (tanker)',
+      symPx: 25,
+      trueSizeM: 335,
+      nativeRadiusM: 155,
+      scale: 1,
+    },
   ];
   for (const fam of families) {
     const modelDiameterM = 2 * fam.nativeRadiusM * fam.scale;
     const { addPx, keepPx } = iconModelHandoffThresholds(fam.symPx);
     // At deep zoom (truePx >= symPx + k): minPixelSize is STRICTLY 0 -> 1.0x scale.
-    for (const truePx of [fam.symPx + ICON_SMOOTH_MAX_K_PX, fam.symPx + 30, 200]) {
+    for (const truePx of [
+      fam.symPx + ICON_SMOOTH_MAX_K_PX,
+      fam.symPx + 30,
+      200,
+    ]) {
       const minPx = iconModelMatchMinPixelSize({
         symPx: fam.symPx,
         truePx,
         trueSizeM: fam.trueSizeM,
         modelDiameterM,
       });
-      assert.equal(minPx, 0, `${fam.name} at truePx=${truePx} must send minPixelSize=0`);
+      assert.equal(
+        minPx,
+        0,
+        `${fam.name} at truePx=${truePx} must send minPixelSize=0`,
+      );
       const rangeM = modelHandoffRangeM(fam.trueSizeM, truePx, pose, 1000);
       const drawn = modelDrawnScale({
         scale: fam.scale,
@@ -108,7 +152,11 @@ test('iconModelMatchMinPixelSize matches sprite in handoff band and drops to exa
         pose,
         viewportHeightPx: 1000,
       });
-      assert.equal(drawn, fam.scale, `${fam.name} deep zoom stays strictly 1.0x`);
+      assert.equal(
+        drawn,
+        fam.scale,
+        `${fam.name} deep zoom stays strictly 1.0x`,
+      );
     }
     // Inside the handoff band [keepPx, symPx + k): matches sprite drawnPx, capped at 1.6x.
     const atAdd = iconModelMatchMinPixelSize({
@@ -128,7 +176,8 @@ test('iconModelMatchMinPixelSize matches sprite in handoff band and drops to exa
       modelDiameterM,
     });
     assert.ok(
-      tinyBoost <= 10 * (modelDiameterM / fam.trueSizeM) * MODEL_HANDOFF_MAX_BOOST + 1e-9,
+      tinyBoost <=
+        10 * (modelDiameterM / fam.trueSizeM) * MODEL_HANDOFF_MAX_BOOST + 1e-9,
     );
     assert.ok(keepPx > 0);
   }
@@ -177,14 +226,21 @@ test('cssMetersPerPixel and modelHandoffRangeM are exact inverses', () => {
 test('iconDissolveReverse preserves opacity continuously across mid-fade reversals', () => {
   const t0 = Date.now();
   // Fade-out halfway (at +90 ms -> alpha 0.5) reversed into fade-in:
-  const enter = { startedAtMs: t0, durationMs: MODEL_DISSOLVE_MS, direction: 'out' };
+  const enter = {
+    startedAtMs: t0,
+    durationMs: MODEL_DISSOLVE_MS,
+    direction: 'out',
+  };
   const revIn = iconDissolveReverse(enter, 'in', t0 + 90, MODEL_DISSOLVE_MS);
   const alphaAtRevIn = iconDissolveAlpha(
     wallClockSeconds(t0 + 90),
     wallClockSeconds(revIn.startedAtMs),
     1000 / revIn.durationMs,
   );
-  assert.ok(Math.abs(alphaAtRevIn - 0.5) < 1e-6, `alpha stays 0.5 (${alphaAtRevIn})`);
+  assert.ok(
+    Math.abs(alphaAtRevIn - 0.5) < 1e-6,
+    `alpha stays 0.5 (${alphaAtRevIn})`,
+  );
   // Reaches 1.0 after the remaining 90 ms:
   const alphaDoneIn = iconDissolveAlpha(
     wallClockSeconds(t0 + 180),
@@ -194,14 +250,21 @@ test('iconDissolveReverse preserves opacity continuously across mid-fade reversa
   assert.ok(Math.abs(alphaDoneIn - 1) < 1e-6);
 
   // Fade-in at 25% (+45 ms -> alpha 0.25) reversed into fade-out:
-  const exit = { startedAtMs: t0, durationMs: MODEL_DISSOLVE_MS, direction: 'in' };
+  const exit = {
+    startedAtMs: t0,
+    durationMs: MODEL_DISSOLVE_MS,
+    direction: 'in',
+  };
   const revOut = iconDissolveReverse(exit, 'out', t0 + 45, MODEL_DISSOLVE_MS);
   const alphaAtRevOut = iconDissolveAlpha(
     wallClockSeconds(t0 + 45),
     wallClockSeconds(revOut.startedAtMs),
     -1000 / revOut.durationMs,
   );
-  assert.ok(Math.abs(alphaAtRevOut - 0.25) < 1e-6, `alpha stays 0.25 (${alphaAtRevOut})`);
+  assert.ok(
+    Math.abs(alphaAtRevOut - 0.25) < 1e-6,
+    `alpha stays 0.25 (${alphaAtRevOut})`,
+  );
   // Reaches 0.0 after the remaining 45 ms:
   const alphaDoneOut = iconDissolveAlpha(
     wallClockSeconds(t0 + 90),
@@ -224,8 +287,7 @@ test('iconNearFarScale matches Cesium squared-distance ** 0.2 interpolation', ()
     1.5 +
     (0.5 - 1.5) *
       Math.pow(
-        (50_000 * 50_000 - 1000 * 1000) /
-          (1_000_000 * 1_000_000 - 1000 * 1000),
+        (50_000 * 50_000 - 1000 * 1000) / (1_000_000 * 1_000_000 - 1000 * 1000),
         0.2,
       );
   assert.ok(Math.abs(at50km - expected) < 1e-12);
@@ -240,4 +302,118 @@ test('iconTrueSizeTintMix clamps lower edge at 0 so small symbolic icons never p
   );
   assert.equal(iconTrueSizeTintMix(8, 8, 8), 1);
   assert.equal(iconTrueSizeTintMix(0, 5, 8), 0);
+});
+
+test('the sizer reads every icon bit for bit as the helpers it stands for', async () => {
+  const { IconSizer, cssMetersPerPixel, iconNearFarScale, iconDrawnPx } =
+    await import('./iconTrueSize.js');
+  const {
+    aircraftRecessionScale,
+    aircraftRecessionFrame,
+    getAircraftRecessionParams,
+  } = await import('./aircraftRecession.js');
+  const { distance } = await import('../geo/vector.js');
+  const { fromDegrees } = await import('../geo/ellipsoid.js');
+  const same = (got, want, what) =>
+    assert.ok(Object.is(got, want), `${what}: ${got} vs ${want}`);
+  const curves = [
+    null,
+    { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+    { near: 5, nearValue: 1, far: 5, farValue: 2 },
+    { near: 0, nearValue: 2, far: Infinity, farValue: 1 },
+  ];
+  const { setAircraftRecessionParams, resetAircraftRecessionParams } =
+    await import('./aircraftRecession.js');
+  const sizer = new IconSizer();
+  // The production tuning, then one that shrinks with height and starts
+  // receding early; heights inside the globe-view blend band too.
+  for (const tuning of [
+    null,
+    {
+      shrinkFromM: 1e5,
+      shrinkPower: 0.7,
+      shrinkFloor: 0.3,
+      startLimbRatio: 0.1,
+    },
+  ]) {
+    resetAircraftRecessionParams();
+    if (tuning) setAircraftRecessionParams(tuning);
+    for (const heightM of [
+      -5,
+      0,
+      900,
+      12_000,
+      400_000,
+      3e6,
+      3.6e6,
+      4e6,
+      4.4e6,
+      23e6,
+      NaN,
+    ]) {
+      const eye = fromDegrees(-99, 39.5, heightM > 0 ? heightM : 100);
+      const toward = fromDegrees(-99.5, 39, 0);
+      const len = distance(eye, toward);
+      const pose = {
+        position: eye,
+        direction: {
+          x: (toward.x - eye.x) / len,
+          y: (toward.y - eye.y) / len,
+          z: (toward.z - eye.z) / len,
+        },
+        fovy: Math.PI / 3,
+        height: heightM,
+      };
+      for (const [p, vp, camPos] of [
+        [pose, 900, eye],
+        [pose, 0, eye],
+        [null, 900, eye],
+        [{ ...pose, fovy: 0 }, 900, null],
+        [{ ...pose, position: null }, 900, eye],
+        [{ ...pose, direction: undefined }, 900, eye],
+      ]) {
+        sizer.view(p, camPos, vp);
+        sizer.recedeBy(
+          aircraftRecessionFrame(p?.height),
+          getAircraftRecessionParams(),
+        );
+        for (let lon = -110; lon <= -88; lon += 5.5)
+          for (let lat = 30; lat <= 48; lat += 4.5) {
+            const pos = fromDegrees(lon, lat, 10_000);
+            for (const curve of curves) {
+              sizer.posX = pos.x;
+              sizer.posY = pos.y;
+              sizer.posZ = pos.z;
+              sizer.measure(curve);
+              const range = camPos ? distance(camPos, pos) : NaN;
+              same(sizer.rangeM, range, 'range');
+              same(sizer.metersPerPixel, cssMetersPerPixel(p, pos, vp), 'mpp');
+              same(
+                sizer.nearFarScale,
+                iconNearFarScale(curve, range),
+                'near-far',
+              );
+              sizer.measureRecede();
+              same(
+                sizer.recedeScale,
+                aircraftRecessionScale(range, p?.height),
+                `recede at ${heightM}`,
+              );
+              for (const symPx of [0, 3.5, 20, 41.25])
+                for (const trueSizeM of [0, -1, 8, 70, 300]) {
+                  sizer.symPx = symPx;
+                  sizer.trueSizeM = trueSizeM;
+                  sizer.drawn();
+                  same(
+                    sizer.drawnPx,
+                    iconDrawnPx(symPx, trueSizeM, sizer.metersPerPixel),
+                    'drawn',
+                  );
+                }
+            }
+          }
+      }
+    }
+  }
+  resetAircraftRecessionParams();
 });

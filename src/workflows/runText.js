@@ -91,11 +91,21 @@ export function scopeLabel(scope) {
  */
 export function runName(run) {
   if (typeof run?.name === 'string' && run.name) return run.name;
-  const place = run?.placeName
+  const name = run?.placeName
     ? runText(run.placeName)
     : scopeLabel(run?.resolvedInput?.scope);
+  const place = name
+    ? buffered(name, run?.resolvedInput?.params?.buffer_km)
+    : name;
   const title = translateKnown(run?.title ?? '');
   return place ? `${place} · ${title}` : title;
+}
+
+/** A place's name with the buffer its run took: "Lake Tahoe + 2 km". */
+function buffered(name, km) {
+  if (!Number.isFinite(km) || km === 0) return name;
+  const values = { name, km: formatNumber(Math.abs(km)) };
+  return km > 0 ? t('{name} + {km} km', values) : t('{name} − {km} km', values);
 }
 
 /**
@@ -122,11 +132,14 @@ export function nextPassOf(run, now = Date.now()) {
 
 /**
  * A run's settings in a few words, in its controls' order: a choice by its
- * label, a number after its label, a toggle by its label when on, chips by
- * their labels. A control hidden by its `when` is left out.
+ * label, a number after its label, a toggle by its label when on, chips and
+ * picks by their labels. A control hidden by its `when`, or one for
+ * unbuffered runs only in a run with a buffer, is left out.
  */
 export function runSettingsText(def, params = {}) {
   const words = [];
+  const km = params.buffer_km;
+  const buffered = Number.isFinite(km) && km !== 0;
   const optionLabel = (control, value) => {
     const option = control.options?.find((entry) => entry.value === value);
     return option ? translateKnown(option.label ?? option.value) : '';
@@ -134,13 +147,14 @@ export function runSettingsText(def, params = {}) {
   for (const control of def?.controls ?? []) {
     if (control.when && params[control.when.param] !== control.when.value)
       continue;
+    if (control.unbuffered && buffered) continue;
     const value = params[control.param];
     const label = translateKnown(control.label ?? control.param);
     if (control.kind === 'toggle') {
       if (value === true) words.push(label);
     } else if (control.kind === 'number') {
       if (Number.isFinite(value)) words.push(`${label} ${formatNumber(value)}`);
-    } else if (control.kind === 'chips') {
+    } else if (control.kind === 'chips' || control.kind === 'picks') {
       const picked = new Set(Array.isArray(value) ? value : []);
       for (const option of control.options ?? [])
         if (picked.has(option.value))
@@ -150,6 +164,10 @@ export function runSettingsText(def, params = {}) {
       if (text) words.push(text);
     } else if (typeof value === 'string' && value) words.push(value);
   }
+  if (buffered)
+    words.push(
+      `${t('Buffer')} ${km > 0 ? '+' : '−'}${formatNumber(Math.abs(km))} ${t('km')}`,
+    );
   return words.join(', ');
 }
 
@@ -170,6 +188,16 @@ const FAILED = msg('Failed');
  * workflow's refusal comes in the page's language and shows as it is.
  */
 function failureText(error) {
+  // A refusal of the run's own, as English text with values (a buffer's km).
+  if (error?.code === 'refused' && error.text && error.values) {
+    const { km } = error.values;
+    return t(error.text, {
+      ...error.values,
+      ...(Number.isFinite(km)
+        ? { km: `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}` }
+        : {}),
+    });
+  }
   if (error?.code === 'refused' && error.message) return error.message;
   if (/^en\b/i.test(getLocale() || 'en') && error?.message)
     return error.message;

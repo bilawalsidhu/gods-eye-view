@@ -1,4 +1,5 @@
 import { fromDegrees } from '../geo/ellipsoid.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** Exact below 1,000, then K with one decimal below 10K. Uses Latin digits in every locale. */
 export function formatCameraCount(count) {
@@ -95,9 +96,9 @@ export function cellBounds(cell) {
     ? cell.groundM
     : (cell.high + cell.low) / 2;
   const { halfWidthM, halfHeightM } = cellHalfExtents(cell);
-  const halfWidth = Math.hypot(halfWidthM, halfHeightM);
+  const halfWidth = hypot2(halfWidthM, halfHeightM);
   const vertical = Math.max(cell.high - height, height - cell.low);
-  const radius = 1.2 * Math.hypot(halfWidth, vertical);
+  const radius = 1.2 * hypot2(halfWidth, vertical);
   return { center: fromDegrees(lon, lat, height), radius: Math.max(1, radius) };
 }
 

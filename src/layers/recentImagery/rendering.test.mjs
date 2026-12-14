@@ -891,3 +891,83 @@ test('a rebuilt globe port gets the hatching back', () => {
     ['xyz', 'canvas'],
   );
 });
+
+// ---- display presets (recipes) ----------------------------------------------
+const preset = (recipe, products = ['S30', 'L30']) => ({
+  id: 'p',
+  label: 'Preset',
+  kinds: ['optical'],
+  products,
+  notes: 'Notes.',
+  recipe,
+});
+
+test('specFor with a layer recipe swaps the GIBS layer', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  const [layer] = globe.layers;
+  assert.match(layer.spec.url, /\/OTHER_LAYER\/default\/2026-09-18\//);
+  assert.equal(layer.spec.tileTransform, undefined);
+});
+
+test('specFor with a channels recipe adds a tile transform', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'channels', expr: { grey: 'r' } }),
+  });
+  const [layer] = globe.layers;
+  assert.equal(layer.spec.url, gibsTemplate('S30', '2026-09-18'));
+  assert.equal(typeof layer.spec.tileTransform, 'function');
+});
+
+test('before/after: the side that cannot make the preset draws true colour', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']);
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /OTHER_LAYER/);
+  assert.equal(b.spec.url, gibsTemplate('L30', '2026-09-16'));
+});
+
+test('a new preset on the same day redraws the slot', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {});
+  const first = globe.layers[0];
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  assert.equal(globe.layers.includes(first), false);
+  assert.match(globe.layers.at(-1).spec.url, /OTHER_LAYER/);
+});
+
+test('a bands preset sends its bands with each COG tile request', async () => {
+  const calls = [];
+  const cog = {
+    tile: async (req) => {
+      calls.push(req);
+      return { bytes: new ArrayBuffer(8), drawn: true };
+    },
+  };
+  const { renderer, globe } = fixture({ cog });
+  const ramp = [
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ];
+  renderer.showSlot('a', S2A, BOX, {
+    display: preset({ type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp }, [
+      'S2',
+    ]),
+  });
+  const { spec } = globe.layers[0];
+  await spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.deepEqual(calls[0].display, { bands: ['nir', 'red'], op: 'nd', ramp });
+  // A day the preset does not name draws as before: no display sent.
+  renderer.showSlot('b', S2B, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']),
+  });
+  await globe.layers[1].spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.equal('display' in calls[1], false);
+});

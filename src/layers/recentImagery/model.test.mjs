@@ -31,6 +31,7 @@ import {
   viirsCandidates,
   wvsSnapshotUrl,
   boxViewHeightM,
+  boxViewFrame,
   isClearDay,
   lookbackWindow,
   olderClearDays,
@@ -226,7 +227,7 @@ test('box width is the longitude span at the mid-latitude; a dateline box uses t
   assert.ok(Math.abs(crossing.width - 222.64) < 0.01, String(crossing.width));
 });
 
-test('boxFromPin builds a 10 km square within 2% at any latitude and refuses what cannot validate', () => {
+test('boxFromPin builds a 15 km square within 2% at any latitude and refuses what cannot validate', () => {
   for (const [lon, lat] of [
     [-97.75, 30.27],
     [18.07, 59.33],
@@ -235,8 +236,8 @@ test('boxFromPin builds a 10 km square within 2% at any latitude and refuses wha
   ]) {
     const box = boxFromPin(lon, lat);
     const { width, height } = boxSideKm(box);
-    assert.ok(Math.abs(width - 10) < 0.2, `width ${width} at ${lat}`);
-    assert.ok(Math.abs(height - 10) < 0.2, `height ${height} at ${lat}`);
+    assert.ok(Math.abs(width - 15) < 0.3, `width ${width} at ${lat}`);
+    assert.ok(Math.abs(height - 15) < 0.3, `height ${height} at ${lat}`);
     assert.ok(Math.abs((box.west + box.east) / 2 - lon) < 1e-9);
   }
   assert.ok(Math.abs(boxSideKm(boxFromPin(10, 10, 50)).width - 50) < 1);
@@ -744,14 +745,14 @@ test('thumbnails load the focused card, then the visible cards outward, then the
 
 test('boxFromPin returns the short-arc box for a pin near the dateline', () => {
   const near = (a, b) => Math.abs(a - b) < 1e-6;
-  const half = 5 / 111.32; // 5 km in degrees at the equator, about 0.04492
+  const half = 7.5 / 111.32; // 7.5 km in degrees at the equator, about 0.06737
   const spanOk = (box) => {
     const { width, height } = boxSideKm(box);
-    assert.ok(Math.abs(width - 10) < 0.2, `width ${width}`);
-    assert.ok(Math.abs(height - 10) < 0.2, `height ${height}`);
+    assert.ok(Math.abs(width - 15) < 0.3, `width ${width}`);
+    assert.ok(Math.abs(height - 15) < 0.3, `height ${height}`);
     assert.ok(lonSpanDeg(box.west, box.east) < 1, 'never a ~360 degree span');
   };
-  // 179.9 and -179.9 are 0.1 degrees from the line: a 10 km box stays on one side.
+  // 179.9 and -179.9 are 0.1 degrees from the line: a 15 km box stays on one side.
   for (const lon of [179.9, -179.9]) {
     const box = boxFromPin(lon, 0);
     spanOk(box);
@@ -957,6 +958,53 @@ test('the height whose top-down view shows a whole box, a little wider than the 
   );
   assert.ok(Math.abs(across - mirror) < 1e-6);
   assert.equal(boxViewHeightM(null, view), null);
+});
+
+test('boxViewFrame frames the box in the part of the view the panels leave clear', () => {
+  const view = {
+    width: 1000,
+    height: 500,
+    fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / 2),
+  };
+  const box = { west: 51.3, south: 25.1, east: 51.7, north: 25.5 };
+  const kmPerDeg = 111.32;
+  const cosLat = Math.cos(25.3 * (Math.PI / 180));
+  // No panels: the whole view, over the box's centre.
+  assert.deepEqual(boxViewFrame(box, view), {
+    viewM: boxViewHeightM(box, view),
+    lon: 51.5,
+    lat: 25.3,
+    x: 0.5,
+  });
+  // Where a point lands on screen, in CSS px, for a top-down camera.
+  const screen = (frame, lon, lat) => {
+    const mPerPx = (frame.viewM * Math.tan(view.fovy / 2)) / (view.height / 2);
+    return {
+      x:
+        view.width / 2 +
+        ((lon - frame.lon) * kmPerDeg * cosLat * 1000) / mPerPx,
+      y: view.height / 2 - ((lat - frame.lat) * kmPerDeg * 1000) / mPerPx,
+    };
+  };
+  // A 400 px rail on the left and a 100 px dock along the bottom.
+  const insets = { left: 400, right: 0, top: 0, bottom: 100 };
+  const frame = boxViewFrame(box, { ...view, insets });
+  assert.ok(
+    frame.viewM > boxViewHeightM(box, view),
+    'higher than without panels',
+  );
+  const middle = screen(frame, 51.5, 25.3);
+  assert.ok(Math.abs(middle.x - 700) < 1e-6, `centre x ${middle.x}`);
+  assert.equal(frame.x, 0.7, 'the divider starts over the box');
+  assert.ok(Math.abs(middle.y - 200) < 1e-6, `centre y ${middle.y}`);
+  const sw = screen(frame, box.west, box.south);
+  const ne = screen(frame, box.east, box.north);
+  assert.ok(sw.x >= 400 && ne.x <= 1000, `x ${sw.x}..${ne.x}`);
+  assert.ok(ne.y >= 0 && sw.y <= 400, `y ${ne.y}..${sw.y}`);
+  // A sheet over almost all of the view's height is framed as if absent.
+  const sheet = boxViewFrame(box, { ...view, insets: { bottom: 420 } });
+  assert.deepEqual(sheet, boxViewFrame(box, view));
+  assert.equal(boxViewFrame(null, { ...view, insets }), null);
 });
 
 test('a centred site box stays under the cap through a share link', () => {

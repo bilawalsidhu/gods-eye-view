@@ -8,6 +8,7 @@ import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { initKeySetup } from '../keySetup.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from '../voice/cloudVoiceAuth.js';
+import { turns, until } from '../testSupport/until.mjs';
 import { useProviderSettingsStore } from './stores/providerSettings.js';
 import ProviderSettingsView from './views/ProviderSettingsView.vue';
 
@@ -50,7 +51,6 @@ const STATUS = Object.freeze({
   ],
 });
 
-const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const frame = () =>
   new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -172,7 +172,7 @@ test('the chip opens the dialog onto its first field; closing fades it and resto
   assert.equal(dialog.hidden, false);
   assert.equal(dialog.classList.contains('visible'), false);
   await frame();
-  await wait();
+  await until(() => dialog.classList.contains('visible'));
   assert.equal(dialog.classList.contains('visible'), true);
   assert.equal(document.activeElement?.dataset.envVar, 'GOOGLE_MAPS_API_KEY');
 
@@ -230,7 +230,7 @@ test('saving posts the pasted keys, clears the fields and shows the result', asy
       },
     }),
   });
-  await wait();
+  await until(() => apply.getAttribute('aria-disabled') === 'false');
   await nextTick();
   assert.equal(apply.getAttribute('aria-disabled'), 'false');
   assert.equal(
@@ -268,7 +268,7 @@ test('removing a saved key asks first and posts nulls', async (t) => {
   assert.equal(requests.length, 1);
   answer = true;
   $('.key-setup-remove').click();
-  await wait();
+  await until(() => requests.length > 1);
   assert.deepEqual(requests.at(-1), {
     url: '/api/setup/keys',
     body: { OPENAI_API_KEY: null },
@@ -319,7 +319,7 @@ test('while the OAuth check runs, the toggle is busy and repeat presses are igno
   toggle.click();
   assert.deepEqual(calls, ['/api/realtime/oauth-status']);
   finish({ ok: true, json: async () => ({ available: true }) });
-  await wait();
+  await until(() => toggle.getAttribute('aria-disabled') === 'false');
   await nextTick();
   assert.equal(toggle.getAttribute('aria-disabled'), 'false');
   assert.equal(
@@ -335,7 +335,7 @@ test('the chip stays first in the corner row whatever the HUD layout', async (t)
   assert.equal(corner.firstElementChild?.id, 'key-setup-chip');
   // The removed Cyber skin no longer moves it into the top toolbar.
   document.documentElement.dataset.uiTheme = 'cyber';
-  await wait();
+  await turns();
   await nextTick();
   assert.equal(corner.firstElementChild?.id, 'key-setup-chip');
   assert.equal(toolbar.querySelector('#key-setup-chip') === null, true);
@@ -344,7 +344,7 @@ test('the chip stays first in the corner row whatever the HUD layout', async (t)
 
 test('a field focused while a save completes does not keep the saved key', async (t) => {
   let finish;
-  const { $ } = await fixture(t, {
+  const { $, text } = await fixture(t, {
     respond: () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -360,7 +360,7 @@ test('a field focused while a save completes does not keep the saved key', async
     ok: true,
     json: async () => ({ ok: true, saved: [], status: STATUS }),
   });
-  await wait();
+  await until(() => text('[data-key-setup-status]') !== 'Saving…');
   await nextTick();
   const fresh = $('input[data-env-var="GOOGLE_MAPS_API_KEY"]');
   assert.equal(fresh.value, '');
@@ -382,12 +382,12 @@ test('a repeated status message is written again for the live region', async (t)
   t.after(() => observer.disconnect());
   $('[data-key-setup-apply]').click();
   await nextTick();
-  await wait();
+  await until(() => writes.length > 0);
   const first = writes.length;
   assert.ok(first > 0);
   $('[data-key-setup-apply]').click();
   await nextTick();
-  await wait();
+  await until(() => writes.length > first);
   assert.ok(writes.length > first);
   assert.equal(line.textContent, 'Paste at least one key first.');
 });

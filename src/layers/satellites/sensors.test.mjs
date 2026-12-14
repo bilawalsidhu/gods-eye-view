@@ -423,3 +423,17 @@ test('the pack loads once and matches real catalog names', async () => {
   for (const [satellite, id] of cases)
     assert.equal(matchImagingSensor(index, satellite)?.id, id, satellite.name);
 });
+
+test('the bundled pack names each operator one way, so Group by Operator keeps it in one group', () => {
+  const pack = JSON.parse(readFileSync(PACK_URL, 'utf8'));
+  const operators = new Set(
+    pack.entries.map((entry) => entry.operator).filter(Boolean),
+  );
+  // "CGSTL" beside "Chang Guang Satellite Technology (CGSTL)": one operator, two groups.
+  const doubled = [...operators].filter((name) =>
+    [...operators].some(
+      (other) => other !== name && other.includes(`(${name})`),
+    ),
+  );
+  assert.deepEqual(doubled, []);
+});

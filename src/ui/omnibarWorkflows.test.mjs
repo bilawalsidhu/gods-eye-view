@@ -6,7 +6,11 @@ import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { placeScope, typedCoordinates } from '../workflows/placeScope.js';
 import { createOmnibar } from './omnibarRows.js';
 import { setLocale } from '../i18n/index.js';
-import { workflowAsk, workflowRefusal } from './omnibarWorkflows.js';
+import {
+  workflowAsk,
+  workflowRefusal,
+  workflowRow,
+} from './omnibarWorkflows.js';
 
 const ask = (line) => {
   const found = workflowAsk(line, CORE_WORKFLOWS);
@@ -185,4 +189,14 @@ test('a workflow row that cannot start says why in the page language', (t) => {
     "Caméras en direct ici est déjà en cours d'exécution.",
   );
   assert.match(workflowRefusal('nowhere'), /^Sélectionnez un élément/);
+});
+
+test('the row keeps the phrase the line used, so an ISS phrase runs for the ISS', () => {
+  const found = workflowAsk('next iss pass from Kyiv', CORE_WORKFLOWS);
+  assert.equal(found.phrase, 'next iss pass');
+  assert.equal(workflowRow(found).phrase, 'next iss pass');
+  assert.equal(
+    workflowAsk('satellite pass here', CORE_WORKFLOWS).phrase,
+    'satellite pass',
+  );
 });
