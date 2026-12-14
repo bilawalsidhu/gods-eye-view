@@ -32,14 +32,23 @@ export function encodePolyline6(points) {
  * s, with `maneuvers` (each `{type, street_names?, length, time,
  * begin_shape_index}`).
  */
-export function valhallaAnswer(points, { length = 0.1236, time = 80.2, maneuvers = [] } = {}) {
+export function valhallaAnswer(
+  points,
+  { length = 0.1236, time = 80.2, maneuvers = [] } = {},
+) {
   return {
     trip: {
       status: 0,
       status_message: 'Found route between points',
       units: 'kilometers',
       summary: { length, time },
-      legs: [{ shape: encodePolyline6(points), summary: { length, time }, maneuvers }],
+      legs: [
+        {
+          shape: encodePolyline6(points),
+          summary: { length, time },
+          maneuvers,
+        },
+      ],
     },
   };
 }

@@ -5130,5 +5130,9 @@
   "Travel": "移動手段",
   "No place found for “{text}”.": "「{text}」に該当する場所が見つかりません。",
   "Pick {name} on the globe": "地球儀で{name}を選択",
-  "Click the globe to place {name}.": "地球儀をクリックして{name}を配置します。"
+  "Click the globe to place {name}.": "地球儀をクリックして{name}を配置します。",
+  "Avoid (Drive)": "回避（車）",
+  "Motorways (interstates)": "高速道路",
+  "Toll roads": "有料道路",
+  "Ferries": "フェリー"
 }

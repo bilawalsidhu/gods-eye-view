@@ -1052,13 +1052,21 @@ test('the snapshot and change hook follow arming, clearing and the switch', (t) 
 });
 
 test('Avoid is a list of known road kinds, kept in order and asked for with each route', async (t) => {
-  assert.deepEqual(normalizeDirectionsParams({ avoid: ['tolls', 'motorways', 'tolls'] }), {
-    avoid: ['motorways', 'tolls'],
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['tolls', 'motorways', 'tolls'] }),
+    {
+      avoid: ['motorways', 'tolls'],
+    },
+  );
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['bridges', 'ferries'] }),
+    {
+      avoid: ['ferries'],
+    },
+  );
+  assert.deepEqual(normalizeDirectionsParams({ avoid: 'tolls' }), {
+    avoid: [],
   });
-  assert.deepEqual(normalizeDirectionsParams({ avoid: ['bridges', 'ferries'] }), {
-    avoid: ['ferries'],
-  });
-  assert.deepEqual(normalizeDirectionsParams({ avoid: 'tolls' }), { avoid: [] });
   const asked = [];
   directionsLayer = createApplicationDirections({
     source: {
@@ -1071,7 +1079,10 @@ test('Avoid is a list of known road kinds, kept in order and asked for with each
   });
   resetPointerOwnership();
   const viewer = {
-    scene: { pick: () => null, canvas: { clientWidth: 100, clientHeight: 100 } },
+    scene: {
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
   };
   const input = fakeInput(viewer);
   t.after(() => {
@@ -1081,7 +1092,10 @@ test('Avoid is a list of known road kinds, kept in order and asked for with each
   });
   directionsLayer.enable(viewer);
   directionsLayer.setParams({ avoid: ['tolls'] });
-  assert.deepEqual(directionsLayer.getParams(), { mode: 'car', avoid: ['tolls'] });
+  assert.deepEqual(directionsLayer.getParams(), {
+    mode: 'car',
+    avoid: ['tolls'],
+  });
   directionsLayer.placeEndpoint('a', A);
   directionsLayer.placeEndpoint('b', B);
   await until(() => asked.length === 1);

@@ -20,10 +20,13 @@ export function createDirectionsSource({
   return {
     async getRoute({ mode, a, b, avoid }, { signal } = {}) {
       signal?.throwIfAborted();
-      const response = await fetchImpl(directionsRequestUrl(mode, a, b, avoid), {
-        signal,
-        headers: { Accept: 'application/json' },
-      });
+      const response = await fetchImpl(
+        directionsRequestUrl(mode, a, b, avoid),
+        {
+          signal,
+          headers: { Accept: 'application/json' },
+        },
+      );
       // Proxy error pages may not be JSON.
       let payload = null;
       try {

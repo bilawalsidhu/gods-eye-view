@@ -320,7 +320,7 @@ test('a run refused for a missing place takes the route it took over off the map
 });
 
 test('a long route is framed whole, and a run that fails after it began turns the layer off', async (t) => {
-  // A cross-continent drive: OSRM's full geometry runs past 100,000 points.
+  // A cross-continent drive: the router's full geometry runs past 100,000 points.
   const geometry = Array.from({ length: 200_000 }, (_, i) => [
     -120 + i / 10_000,
     39 + i / 100_000,

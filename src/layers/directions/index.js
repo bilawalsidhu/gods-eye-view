@@ -4,7 +4,7 @@
  *
  * The row's chips arm a click ("SET A", then click the globe; "SET B", click
  * again). With both ends placed the layer asks the existing `/api/route`
- * proxy (OSRM on the FOSSGIS servers, © OpenStreetMap contributors) for the
+ * proxy (Valhalla on the FOSSGIS server, © OpenStreetMap contributors) for the
  * street-following route with turn-by-turn steps, drapes it on the terrain
  * and 3D tiles with the same flowing dashes the voice "route from A to B"
  * annotation uses, and drops one dot per maneuver. Click a dot for the
@@ -94,7 +94,7 @@ const ROUTE_STYLE = Object.freeze({
 const ROUTE_WIDTH_PX = 9;
 const STEP_PIXEL_SIZE = 8;
 const STEP_SELECTED_PIXEL_SIZE = 13;
-/** Route request timeout (ms) — the proxy itself gives OSRM 12 s. */
+/** Route request timeout (ms) — the proxy itself gives the router 12 s. */
 const ROUTE_TIMEOUT_MS = 15_000;
 
 /** Pointer-ownership id while a globe click is placing an endpoint. */
@@ -1721,7 +1721,9 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     },
 
     getParams() {
-      return _avoid.length ? { mode: _mode, avoid: [..._avoid] } : { mode: _mode };
+      return _avoid.length
+        ? { mode: _mode, avoid: [..._avoid] }
+        : { mode: _mode };
     },
 
     getRowControls() {

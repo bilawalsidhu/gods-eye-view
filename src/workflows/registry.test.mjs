@@ -96,7 +96,10 @@ test('a control’s heading is text', () => {
     defineWorkflow(
       cctv({ controls: [{ param: 'tolls', kind: 'toggle', heading }] }),
     );
-  assert.equal(withHeading('Avoid (Drive)').controls[0].heading, 'Avoid (Drive)');
+  assert.equal(
+    withHeading('Avoid (Drive)').controls[0].heading,
+    'Avoid (Drive)',
+  );
   for (const bad of ['', 7, {}])
     assert.throws(() => withHeading(bad), /heading must be text/);
 });

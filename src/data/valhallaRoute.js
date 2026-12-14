@@ -15,7 +15,11 @@
 import { ROUTE_STEPS_MAX, instructionFor, roadLabel } from './routeSteps.js';
 
 /** Valhalla's costing for each of the proxy's travel modes. */
-const COSTING = Object.freeze({ car: 'auto', foot: 'pedestrian', bike: 'bicycle' });
+const COSTING = Object.freeze({
+  car: 'auto',
+  foot: 'pedestrian',
+  bike: 'bicycle',
+});
 
 /** What Avoid can leave out of a drive, as Valhalla's auto costing options. */
 export const ROUTE_AVOID = Object.freeze({
@@ -33,7 +37,12 @@ export const ROUTE_AVOID = Object.freeze({
  * @param {boolean} [request.withSteps] Ask for maneuvers.
  * @returns {object}
  */
-export function valhallaRequest({ profile, points, avoid = [], withSteps = false }) {
+export function valhallaRequest({
+  profile,
+  points,
+  avoid = [],
+  withSteps = false,
+}) {
   const body = {
     locations: points.map(([lon, lat]) => ({ lat, lon })),
     costing: COSTING[profile] ?? 'pedestrian',
@@ -43,7 +52,8 @@ export function valhallaRequest({ profile, points, avoid = [], withSteps = false
   };
   if (profile === 'car') {
     const options = {};
-    for (const key of avoid) if (ROUTE_AVOID[key]) options[ROUTE_AVOID[key]] = 0;
+    for (const key of avoid)
+      if (ROUTE_AVOID[key]) options[ROUTE_AVOID[key]] = 0;
     if (Object.keys(options).length) body.costing_options = { auto: options };
   }
   return body;

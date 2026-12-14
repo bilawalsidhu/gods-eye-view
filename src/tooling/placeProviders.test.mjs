@@ -250,7 +250,8 @@ for (const [name, upstream, statusCode, cacheControl] of [
 }
 
 /** The JSON a Valhalla request URL carries. */
-const asked = (url) => JSON.parse(new URL(String(url)).searchParams.get('json'));
+const asked = (url) =>
+  JSON.parse(new URL(String(url)).searchParams.get('json'));
 const LINE = [
   [-97, 30],
   [-97.01, 30.01],
@@ -263,7 +264,10 @@ test('Valhalla routing preserves aliases, cache, span guards and upstream failur
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url) => {
     calls++;
-    assert.match(String(url), /^https:\/\/valhalla1\.openstreetmap\.de\/route\?json=/);
+    assert.match(
+      String(url),
+      /^https:\/\/valhalla1\.openstreetmap\.de\/route\?json=/,
+    );
     assert.deepEqual(asked(url).locations, [
       { lat: 30, lon: -97 },
       { lat: 30.01, lon: -97.01 },
@@ -300,7 +304,11 @@ test('Valhalla routing preserves aliases, cache, span guards and upstream failur
   now += 600001;
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json(
-      { error_code: 442, error: 'No path could be found for input', status_code: 400 },
+      {
+        error_code: 442,
+        error: 'No path could be found for input',
+        status_code: 400,
+      },
       { status: 400 },
     ),
   );
@@ -439,7 +447,11 @@ test('steps are opt-in: the upstream is only asked for them when a caller is', a
     ],
   });
   assert.equal('steps' in plain.body, false, 'no steps key at all');
-  assert.equal(asked(urls[0]).directions_type, 'none', 'the upstream payload stays small');
+  assert.equal(
+    asked(urls[0]).directions_type,
+    'none',
+    'the upstream payload stays small',
+  );
 
   // Directions asks, and gets them.
   _resetRouteUpstreamForTest();
@@ -524,7 +536,10 @@ test('Avoid leaves motorways, tolls and ferries out of a drive, and is its own c
   const route = '/api/route';
   const query = '?profile=car&coords=-97,30;-97.01,30.01';
   assert.equal((await request(route, query)).body.ok, true);
-  assert.equal((await request(route, `${query}&avoid=tolls,motorways`)).body.ok, true);
+  assert.equal(
+    (await request(route, `${query}&avoid=tolls,motorways`)).body.ok,
+    true,
+  );
   assert.equal(urls.length, 2, 'not the plain route from the cache');
   assert.deepEqual(asked(urls[1]).costing_options, {
     auto: { use_highways: 0, use_tolls: 0 },
@@ -533,9 +548,15 @@ test('Avoid leaves motorways, tolls and ferries out of a drive, and is its own c
   await request(route, `${query}&avoid=motorways,tolls`);
   assert.equal(urls.length, 2);
   // A walk or ride has nothing to avoid; an unknown kind is refused.
-  await request(route, '?profile=foot&coords=-97,30;-97.01,30.01&avoid=ferries');
+  await request(
+    route,
+    '?profile=foot&coords=-97,30;-97.01,30.01&avoid=ferries',
+  );
   assert.equal(asked(urls[2]).costing_options, undefined);
-  assert.equal((await request(route, `${query}&avoid=bridges`)).body.error, 'invalid avoid');
+  assert.equal(
+    (await request(route, `${query}&avoid=bridges`)).body.error,
+    'invalid avoid',
+  );
   assert.equal(urls.length, 3);
 });
 

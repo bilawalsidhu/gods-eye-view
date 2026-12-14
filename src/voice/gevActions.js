@@ -4291,7 +4291,7 @@ function selectedCockpitTarget(dataManager) {
 
 // Abuse guards: a single tool call may not request more than this many marks,
 // each route no more waypoints than this, and free-text fields are clamped so a
-// runaway model call can't drive unbounded geocode/Overpass/OSRM/DOM work. These
+// runaway model call can't drive unbounded geocode/Overpass/routing/DOM work. These
 // mirror the tool-schema caps (defense-in-depth: a direct or schema-ignoring call
 // is still bounded here).
 const MAX_ANNOTATIONS_PER_CALL = 24;

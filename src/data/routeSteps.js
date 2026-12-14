@@ -1,10 +1,10 @@
 /**
  * @module routeSteps
- * @description Turn-by-turn steps from an OSRM route, in plain English.
+ * @description Turn-by-turn steps in OSRM's vocabulary, in plain English.
  *
- * OSRM (the FOSSGIS servers behind `/api/route`) returns each step as a
- * maneuver `type` + `modifier` (+ roundabout `exit`) and the road name; it
- * does not phrase instructions. This module does, with the same vocabulary
+ * A step is a maneuver `type` + `modifier` (+ roundabout `exit`) and the road
+ * name, as OSRM gives them and as valhallaRoute.js turns Valhalla's maneuvers
+ * (the FOSSGIS server behind `/api/route`) into; neither phrases them here. This module does, with the same vocabulary
  * OSRM's own text-instructions package uses so a reader of either feels at
  * home. Pure: used by the Vite proxy and node:test.
  *

@@ -224,7 +224,8 @@ async function fetchRoute({
     clearTimeout(timer);
   }
   const trip = answer?.trip;
-  const payload = trip?.status === 0 ? projectValhallaTrip(trip, profile) : null;
+  const payload =
+    trip?.status === 0 ? projectValhallaTrip(trip, profile) : null;
   if (!payload) return { payload: null, error: 'no route found' };
   if (withSteps) {
     const { steps, truncated } = valhallaSteps(trip);
@@ -236,7 +237,10 @@ async function fetchRoute({
 
 export function installRouteMiddleware(
   middlewares,
-  { endpoint = VALHALLA_ENDPOINT, fetchImpl = (...args) => fetch(...args) } = {},
+  {
+    endpoint = VALHALLA_ENDPOINT,
+    fetchImpl = (...args) => fetch(...args),
+  } = {},
 ) {
   const _routeCache = new Map();
 

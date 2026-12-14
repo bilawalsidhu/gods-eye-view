@@ -999,7 +999,7 @@ export function createAnnotationEngine({
         err.failedTargets = failed;
         throw err;
       }
-      // Real street-following route (OSM/OSRM), mode-aware.
+      // Real street-following route (OSM/Valhalla), mode-aware.
       const mode = normalizeMode(spec.mode);
       const routed = await fetchRoute(
         resolvedPts.map((p) => [p.lon, p.lat]),
@@ -1425,7 +1425,7 @@ export function createAnnotationEngine({
       // approximate=true means the area was SYNTHESIZED (a buffered blob around a label
       // point), not a real OSM boundary — so the voice layer can be honest.
       ...(anno.synthesized ? { approximate: true } : {}),
-      // Route-specific signal so the voice layer can be honest about an OSRM outage:
+      // Route-specific signal so the voice layer can be honest about a routing outage:
       // fallback=true means a straight direct line, not a real route.
       ...(anno.type === 'route'
         ? {

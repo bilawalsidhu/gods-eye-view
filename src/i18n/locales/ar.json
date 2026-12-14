@@ -5795,5 +5795,9 @@
   "Travel": "التنقل",
   "No place found for “{text}”.": "لم يُعثر على مكان باسم «{text}».",
   "Pick {name} on the globe": "اختر {name} على الكرة الأرضية",
-  "Click the globe to place {name}.": "انقر على الكرة الأرضية لتحديد {name}."
+  "Click the globe to place {name}.": "انقر على الكرة الأرضية لتحديد {name}.",
+  "Avoid (Drive)": "تجنّب (بالسيارة)",
+  "Motorways (interstates)": "الطرق السريعة",
+  "Toll roads": "الطرق ذات الرسوم",
+  "Ferries": "العبّارات"
 }
