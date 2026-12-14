@@ -268,8 +268,8 @@ const MUTATIONS = [
   {
     defect: 'the 1-screen welcome headline drops the unified brand tagline',
     file: 'html',
-    from: '<h2 id="first-run-title">{{ t(\'Your window to the world\') }}</h2>',
-    to: '<h2 id="first-run-title">Choose your mode</h2>',
+    from: ">{{ t('Your window to the world') }}</UiDialogHeader",
+    to: '>Choose your mode</UiDialogHeader',
   },
   {
     defect: 'the maintainer-authored first-run line is quietly rewritten',

@@ -56,12 +56,6 @@
   background: rgba(0, 0, 0, 0.12);
 }
 
-.data-library-close {
-  min-width: 30px;
-  font-size: 16px;
-  line-height: 1;
-}
-
 /* At a glance: four stat tiles above the intro. Text tokens only. */
 .data-library-stats {
   display: grid;

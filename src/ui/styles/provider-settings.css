@@ -1,7 +1,8 @@
 /* ============================================================
    POWER UP — in-app key setup (dev server only, src/keySetup.js)
-   Same voice as the first-run launcher: glass card, cyan trim,
-   mono kickers. The chip retires once every key is configured.
+   Same voice as the first-run launcher: a glass card in the shared
+   dialog frame (dialog.css), which draws its border, header, footer
+   and main action. The chip retires once every key is configured.
    ============================================================ */
 
 /* The chip sits in the bottom-right corner row (#corner-actions,
@@ -71,8 +72,6 @@
   background:
     linear-gradient(145deg, rgba(10, 27, 37, 0.97), rgba(7, 13, 22, 0.95)),
     rgba(7, 17, 25, 0.96);
-  border: 1px solid rgba(54, 220, 255, 0.42);
-  border-radius: 0.65rem;
   box-shadow:
     0 1.4rem 4.5rem rgba(0, 0, 0, 0.72),
     0 0 2.5rem rgba(0, 212, 255, 0.09),
@@ -112,12 +111,8 @@
   pointer-events: none;
 }
 
-.key-setup-header,
+/* The footer's hint; the row itself is the shared footer (dialog.css). */
 .key-setup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   color: rgba(171, 210, 220, 0.6);
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -125,45 +120,9 @@
   text-transform: uppercase;
 }
 
-.key-setup-kicker {
-  color: rgba(54, 220, 255, 0.86);
-}
-
-/* A UiCloseButton (close-button.css). */
-.key-setup-close {
-  display: grid;
-  place-items: center;
-  padding: 0.15rem;
-  color: rgba(171, 210, 220, 0.6);
-  border: 1px solid transparent;
-  border-radius: 0.3rem;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.key-setup-close:hover,
-.key-setup-close:focus-visible {
-  color: rgba(225, 244, 248, 0.95);
-  border-color: rgba(54, 220, 255, 0.5);
-  outline: none;
-}
-
-.key-setup-close .material-symbols-outlined {
-  font-size: 1rem;
-}
-
-#key-setup h2 {
-  margin-top: 0.6rem;
-  font-family: var(--font-mono);
-  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
-  font-weight: 500;
-  letter-spacing: -0.045rem;
-}
-
 #key-setup-description {
   max-width: 31rem;
-  margin-top: 0.3rem;
+  margin-top: 0.65rem;
   color: rgba(215, 231, 235, 0.66);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -322,36 +281,6 @@
 .key-setup-cloud-auth-toggle[aria-disabled='true'] {
   cursor: wait;
   opacity: 0.5;
-}
-
-.key-setup-footer {
-  margin-top: 0.85rem;
-}
-
-.key-setup-apply {
-  padding: 0.5rem 0.95rem;
-  color: #04141c;
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.09rem;
-  background: linear-gradient(180deg, #45e0ff, #1fb9dd);
-  border: none;
-  border-radius: 0.38rem;
-  cursor: pointer;
-  transition: filter var(--transition-fast);
-}
-
-.key-setup-apply:hover,
-.key-setup-apply:focus-visible {
-  filter: brightness(1.08);
-  outline: none;
-}
-
-.key-setup-apply[aria-disabled='true'] {
-  cursor: wait;
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 .key-setup-note {

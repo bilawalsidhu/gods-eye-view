@@ -9,7 +9,7 @@ import { useLocaleStore } from '../stores/locale.js';
 import { useProviderSettingsStore } from '../stores/providerSettings.js';
 import LocalePicker from './panels/LocalePicker.vue';
 import UiButton from '../kit/UiButton.vue';
-import UiCloseButton from '../kit/UiCloseButton.vue';
+import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import UiIcon from '../kit/UiIcon.vue';
 
 const { picker } = storeToRefs(useLocaleStore());
@@ -28,6 +28,9 @@ const statusText = computed(() => ({
     t('The Google Maps key buys the photorealistic planet — everything else stacks on top.'),
   seq: view.value?.statusSeq ?? 0,
 }));
+// The close button's hook, as one object, so it is not bound again with every
+// render.
+const closeAttrs = { 'data-key-setup-close': '' };
 const removeTitle = (title) =>
   t("Remove {title} from this app's saved keys", { title });
 </script>
@@ -47,13 +50,9 @@ const removeTitle = (title) =>
     </UiButton>
     <LocalePicker v-if="picker" :key="picker.current" :current="picker.current" :on-select="picker.onSelect" :focus="picker.focus" />
   </div>
-  <aside v-if="available" id="key-setup" role="dialog" aria-labelledby="key-setup-title" aria-describedby="key-setup-description" :hidden="dialog.hidden" v-class-toggle="{ visible: dialog.visible }" :data-ready="view?.ready ? 'true' : undefined" @transitionend="controls?.transitionEnd()">
+  <aside v-if="available" id="key-setup" class="ui-dialog-frame" role="dialog" aria-labelledby="key-setup-title" aria-describedby="key-setup-description" :hidden="dialog.hidden" v-class-toggle="{ visible: dialog.visible }" :data-ready="view?.ready ? 'true' : undefined" @transitionend="controls?.transitionEnd()">
     <div class="key-setup-scanline" aria-hidden="true"></div>
-    <header class="key-setup-header">
-      <span class="key-setup-kicker">{{ t('GROUND STATION · PROVIDER SETTINGS') }}</span>
-      <UiCloseButton class="key-setup-close" glyph="icon" data-key-setup-close :label="t('Close key setup')" @click="controls?.close()" />
-    </header>
-    <h2 id="key-setup-title">{{ t('Power up the globe') }}</h2>
+    <UiDialogHeader title-id="key-setup-title" :close-label="t('Close key setup')" :close-attrs="closeAttrs" @close="controls?.close()">{{ t('Power up the globe') }}</UiDialogHeader>
     <p id="key-setup-description">{{ t('The globe already flies keyless. Every key below switches on another real feed — paste one and it\'s saved into this app\'s local configuration, then the server restarts itself. Server-side keys stay on this machine; Google Maps and Cesium ion run in the browser and must be provider-restricted. Keys you configured elsewhere are shown but never touched.') }}</p>
     <div class="key-setup-rows ui-scroll" data-key-setup-rows>
       <section v-for="key in view?.rows ?? []" :key="`${key.id}:${view.generation}`" class="key-setup-row" :data-key-id="key.id" :data-set="String(key.set)" :data-managed="key.managed || undefined">
@@ -76,9 +75,9 @@ const removeTitle = (title) =>
         </div>
       </section>
     </div>
-    <div class="key-setup-footer">
-      <UiButton class="key-setup-apply" data-key-setup-apply :aria-disabled="view?.saving == null ? undefined : String(view.saving)" @click="controls?.apply()">{{ t('SAVE KEYS') }}</UiButton>
+    <div class="ui-dialog-footer key-setup-footer">
       <span class="key-setup-hint">{{ t('ESC to close') }}</span>
+      <UiButton class="ui-dialog-action" data-key-setup-apply :aria-disabled="view?.saving == null ? undefined : String(view.saving)" @click="controls?.apply()">{{ t('SAVE KEYS') }}</UiButton>
     </div>
     <p class="key-setup-note" data-key-setup-status role="status" aria-live="polite" v-status-text="statusText"></p>
   </aside>
