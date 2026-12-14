@@ -166,11 +166,12 @@ test('the dialog frame lives once, in the kit: no feature rule restyles it', () 
     ruleWith(':where(.ui-dialog-frame)').body,
     /border:\s*1px solid var\(--glass-border\);\s*border-radius:\s*var\(--panel-radius\);/,
   );
-  // One close button size, with a 44px touch target outside the layout.
+  // From the padding edge of the border box: 32 - 2 × 1 + 2 × 7 = 44px.
   const close = ruleWith('.ui-dialog-close').body;
   assert.match(close, /width:\s*32px;/);
   assert.match(close, /height:\s*32px;/);
-  assert.match(ruleWith('.ui-dialog-close::before').body, /inset:\s*-6px;/);
+  assert.match(close, /border:\s*1px solid /);
+  assert.match(ruleWith('.ui-dialog-close::before').body, /inset:\s*-7px;/);
   // The main action is filled with the accent and ends the footer row.
   assert.match(
     ruleWith('.ui-dialog-action').body,

@@ -51,12 +51,12 @@
     background var(--transition-fast);
 }
 
-/* A 44px touch target drawn outside the layout, so the header keeps its
- * height. */
+/* Absolute insets start at the padding edge. The 32px border box leaves
+ * 30px inside the 1px border, so 7px on each side gives a 44px target. */
 .ui-dialog-close::before {
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -7px;
 }
 
 .ui-dialog-close:hover,

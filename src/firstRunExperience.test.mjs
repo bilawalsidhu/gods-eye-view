@@ -914,7 +914,7 @@ test('the card closes without a keyboard: its header has the shared close button
   // A 44px touch target that does not add to the header row's height.
   assert.match(
     css,
-    /\.ui-dialog-close::before \{[^}]*position: absolute;[^}]*inset: -6px;/,
+    /\.ui-dialog-close::before \{[^}]*position: absolute;[^}]*inset: -7px;/,
   );
 });
 
