@@ -1,6 +1,7 @@
 <script setup>
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
+import UiKbd from '../../kit/UiKbd.vue';
 
 // The Omnibar's guided walk: the spotlight ring and the callout beside it,
 // teleported to the end of `to` (the page's body). `startGuide()` in
@@ -61,7 +62,7 @@ const redrawWithView = true;
           ></div
         ><div class="gev-guide-actions"
           ><p class="gev-guide-keys" :hidden="view.keysHidden"
-            ><kbd>{{ view.keyCap }}</kbd><span>{{ view.keyText }}</span></p
+            ><UiKbd>{{ view.keyCap }}</UiKbd><span>{{ view.keyText }}</span></p
           ><span
             ><UiButton
               class="gev-guide-skip"

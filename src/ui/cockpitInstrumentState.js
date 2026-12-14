@@ -1,35 +1,13 @@
 /**
- * The Cockpit instruments, route and vision selector as they first render.
- * It needs only the i18n module, so the controller and the views can both
- * read it.
+ * The Cockpit instruments, route and look as they first render. It needs
+ * only the i18n module and the vision policy, so the controller and the
+ * views can both read it.
  */
-import { msg, t } from '../i18n/index.js';
+import { styleForCockpitVisionMode } from '../cockpitVisionPolicy.js';
+import { t } from '../i18n/index.js';
 
 /** Ticks on each altitude and speed rim. */
 const COCKPIT_RIM_TICKS = 9;
-
-/**
- * The vision selector's short label for each mode, in the modes' one order
- * (`COCKPIT_VISION_MODES`). NOIR keeps its name: classic monochrome film.
- */
-const COCKPIT_VISION_LABELS = Object.freeze({
-  optical: msg('NORMAL'),
-  thermal: msg('FLIR'),
-  nvg: msg('NVG'),
-  crt: msg('CRT'),
-  noir: msg('NOIR'),
-  anime: msg('ANIME'),
-});
-
-/** The name each mode is announced and titled with. */
-const COCKPIT_VISION_NAMES = Object.freeze({
-  optical: msg('Normal'),
-  thermal: msg('Thermal'),
-  nvg: msg('Night vision'),
-  crt: msg('CRT'),
-  noir: msg('Noir'),
-  anime: msg('Anime'),
-});
 
 /** A rim before any reading: its ticks shown but unplaced and unlabelled. */
 function createRimState(value) {
@@ -115,14 +93,10 @@ export function createRouteState() {
 }
 
 /**
- * The vision selector showing `mode`.
+ * The Cockpit's look: its vision `mode` and the look tile that shows it.
  * @param {string} mode A normalized Cockpit vision mode.
- * @returns {{mode: string, label: string, name: string}}
+ * @returns {{mode: string, style: string}}
  */
 export function createVisionState(mode = 'optical') {
-  return {
-    mode,
-    label: t(COCKPIT_VISION_LABELS[mode]),
-    name: t(COCKPIT_VISION_NAMES[mode]),
-  };
+  return { mode, style: styleForCockpitVisionMode(mode) };
 }

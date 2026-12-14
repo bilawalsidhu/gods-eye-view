@@ -450,7 +450,7 @@ test('entry holds the subject, takes the camera and shows the generic HUD', asyn
   assert.match(progress.textContent, /Origin/);
   assert.match(progress.textContent, /TIMETABLE/);
   assert.ok(hud.hasAttribute('data-progress'));
-  assert.match($('.cockpit-help').textContent, /ARROWS LOOK/);
+  assert.match($('.cockpit-help').textContent, /←↑↓→\s*LOOK/);
   // The route card is titled by the provider, not as a flight plan.
   const route = $('#cockpit-route');
   assert.equal(route.hidden, false);

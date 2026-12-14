@@ -35,6 +35,13 @@
   color: #ff9f43;
 }
 
+/* The look picker (VisualLooks): its heading and six tiles, here and in
+   Cockpit's Visual panel. */
+.visual-looks {
+  display: grid;
+  gap: 8px;
+}
+
 .visual-presets__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -74,13 +81,19 @@
   font: 500 11px/1 var(--font-sans);
 }
 
+/* A tile's key (1–6) is the kit's key box, in the tile's corner; a touch
+   screen has no keys to hint at. */
 .visual-presets__key {
   position: absolute;
-  top: 4px;
-  inset-inline-end: 5px;
-  color: var(--text-secondary);
-  font: 9px/1 var(--font-mono);
-  opacity: 0.6;
+  top: 3px;
+  inset-inline-end: 3px;
+  opacity: 0.7;
+}
+
+@media (pointer: coarse) {
+  .visual-presets__key {
+    display: none;
+  }
 }
 
 .visual-presets__chips {
@@ -115,7 +128,7 @@
 }
 
 #pp-toggles .pp-section-heading,
-#pp-toggles .visual-presets__heading {
+:is(#pp-toggles, #cockpit-display-panel) .visual-presets__heading {
   margin: 0.7rem 2px 0.35rem;
   text-align: start;
   color: rgba(199, 214, 222, 0.55);
@@ -126,7 +139,7 @@
   text-transform: uppercase;
 }
 
-#pp-toggles .visual-presets__heading:first-child {
+:is(#pp-toggles, #cockpit-display-panel) .visual-presets__heading:first-child {
   margin-top: 0.2rem;
 }
 

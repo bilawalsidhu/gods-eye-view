@@ -1,6 +1,7 @@
 <script setup>
 import { computed, getCurrentInstance, ref } from 'vue';
 import UiCloseButton from './UiCloseButton.vue';
+import UiKbd from './UiKbd.vue';
 
 // Core's search field, and its one look (search-field.css): a framed row of
 // the Material `search` glyph, an `<input type="search">` bound with v-model
@@ -9,7 +10,7 @@ import UiCloseButton from './UiCloseButton.vue';
 // empties the field and focuses the input again. The frame is the regular
 // button height (32px) or, with `size="small"`, the small one (24px).
 // `shortcut` is the key that focuses the field (`/`, `⌘K`), shown as a key
-// cap (`.ui-kbd`) at the end while the field is empty and unfocused; the
+// box (UiKbd) at the end while the field is empty and unfocused; the
 // caller owns the shortcut itself. The default slot follows, for a button that belongs in the
 // field. `tag` is the frame: a `div` (give it role="search") or a `label`,
 // which names the input by wrapping it. Attributes and classes pass through
@@ -106,12 +107,9 @@ defineExpose({ focus });
       :title="props.clearLabel"
       @click="clear"
     />
-    <kbd
-      v-if="props.shortcut && !props.modelValue"
-      class="ui-kbd"
-      aria-hidden="true"
-      >{{ props.shortcut }}</kbd
-    >
+    <UiKbd v-if="props.shortcut && !props.modelValue" aria-hidden="true">{{
+      props.shortcut
+    }}</UiKbd>
     <slot />
   </component>
 </template>
