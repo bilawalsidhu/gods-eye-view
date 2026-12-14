@@ -111,7 +111,11 @@ test('the composed dev and preview servers mount the key routes behind their gat
             ...localProviderPlugins({ nominatimStorageDir }),
             apiNotFoundPlugin(),
           ],
-          preview: { host: '127.0.0.1', port: 0 },
+          preview: {
+            host: '127.0.0.1',
+            port: 0,
+            allowedHosts: ['gev.example'],
+          },
         })
       : await createServer({
           ...base,
@@ -119,7 +123,12 @@ test('the composed dev and preview servers mount the key routes behind their gat
             ...localProviderPlugins({ nominatimStorageDir }),
             apiNotFoundPlugin(),
           ],
-          server: { host: '127.0.0.1', port: 0, hmr: false },
+          server: {
+            host: '127.0.0.1',
+            port: 0,
+            hmr: false,
+            allowedHosts: ['gev.example'],
+          },
         });
     if (!isPreview) await server.listen();
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
