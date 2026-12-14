@@ -3,10 +3,14 @@
   box-sizing: border-box;
   margin: 0;
 }
-/* The resets below leave the kit's chips (chip.css) alone, so a chip looks in
-   Stories as it does in the rest of GEV. */
+/* The resets below leave the kit's chips (chip.css) and its search box,
+   dropdown and key cap (search-field.css, form-field.css) alone, so they look
+   in Stories as they do in the rest of GEV. */
 #gev-stories,
-#gev-stories :where(:not(.ui-chip, .ui-button--chip)) {
+#gev-stories
+  :where(
+    :not(.ui-chip, .ui-button--chip, .ui-search-field, .ui-select, .ui-kbd)
+  ) {
   padding: 0;
 }
 #gev-stories [hidden] {
@@ -2067,41 +2071,6 @@
   background: rgba(10, 10, 16, 0.97);
   border-bottom: 1px solid var(--glass-border);
 }
-#gev-stories .cx-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 5px 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.04);
-}
-#gev-stories .cx-search:focus-within {
-  border-color: rgba(0, 212, 255, 0.55);
-}
-#gev-stories .cx-search > svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  color: var(--text-dim);
-}
-#gev-stories .cx-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font: 400 14px var(--font-sans);
-}
-#gev-stories .cx-search input::placeholder {
-  color: var(--text-dim);
-}
-#gev-stories .cx-search input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
 #gev-stories .cx-ic {
   width: 30px;
   height: 30px;
@@ -2718,28 +2687,11 @@
 }
 #gev-stories .fh-sort {
   flex: none;
-  height: 28px;
-  padding: 0 22px 0 9px;
-  border-radius: 8px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.03)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")
-    right 5px center / 12px no-repeat;
-  color: var(--text-secondary);
-  font: 500 11px var(--font-mono);
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
 }
-#gev-stories .fh-sort:focus-visible,
 #gev-stories .fh-filter:focus-visible,
 #gev-stories .fh-chips > :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-#gev-stories .fh-sort option {
-  background: #10121a;
-  color: var(--text-primary);
 }
 #gev-stories .fh-filter {
   position: relative;
@@ -2797,7 +2749,7 @@
   border: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px 14px;
 }
 #gev-stories .ex-filter legend {
   width: 100%;
@@ -2807,34 +2759,15 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
+/* A filter option: the kit checkbox (checkbox.css) and its words. */
 #gev-stories .fopt {
-  position: relative;
-  cursor: pointer;
-}
-#gev-stories .fopt input {
-  position: absolute;
-  opacity: 0;
-  inset: 0;
-  cursor: pointer;
-}
-#gev-stories .fopt span {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--glass-border-hover);
+  gap: 6px;
   font-size: 12px;
   color: var(--text-secondary);
+  cursor: pointer;
 }
-#gev-stories .fopt input:checked + span {
-  background: rgba(0, 212, 255, 0.14);
-  border-color: rgba(0, 212, 255, 0.6);
+#gev-stories .fopt:has(input:checked) {
   color: var(--accent);
-}
-#gev-stories .fopt input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 #gev-stories .ex-filter .fact {
   display: flex;
@@ -2848,78 +2781,6 @@
 #gev-stories .ex-filter .fact .tbtn {
   height: 32px;
 }
-#gev-stories .fh-search,
-#gev-stories .ex-msearch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 8px 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-dim);
-}
-#gev-stories .fh-search svg,
-#gev-stories .ex-msearch > svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-#gev-stories .fh-search:focus-within,
-#gev-stories .ex-msearch:focus-within {
-  border-color: rgba(0, 212, 255, 0.6);
-  color: var(--accent);
-}
-#gev-stories .ex-q {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font: 400 13px var(--font-sans);
-}
-#gev-stories .ex-q:focus {
-  outline: none;
-}
-#gev-stories .ex-q::-webkit-search-cancel-button {
-  display: none;
-}
-#gev-stories .ex-q::placeholder {
-  color: var(--text-dim);
-}
-#gev-stories .ex-qx {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-#gev-stories .ex-qx svg {
-  width: 13px;
-  height: 13px;
-}
-#gev-stories .ex-qx:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-#gev-stories .ex-msearch kbd {
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  border: 1px solid var(--glass-border-hover);
-  font: 500 11px var(--font-mono);
-  color: var(--text-dim);
-}
-#gev-stories .ex-msearch:focus-within kbd {
-  display: none;
-}
 #gev-stories .ex-msearch {
   position: absolute;
   z-index: 5;
@@ -2927,8 +2788,6 @@
   left: calc(50% + var(--feedw) / 2 * var(--fs));
   transform: translateX(-50%);
   width: min(440px, calc(100% - var(--feedw) - 48px));
-  height: 44px;
-  border-radius: 14px;
   background: rgba(12, 12, 20, 0.82);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
@@ -3449,23 +3308,9 @@
 #gev-stories .m-only-search {
   display: flex;
 }
-#gev-stories .ex-tools .fh-search kbd {
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  border: 1px solid var(--glass-border-hover);
-  font: 500 11px var(--font-mono);
-  color: var(--text-dim);
-}
-#gev-stories .ex-tools .fh-search:focus-within kbd {
-  display: none;
-}
+/* A phone has no `/` key to hint at. */
 @container app (max-width: 720px) {
-  #gev-stories .ex-tools .fh-search kbd {
+  #gev-stories .ex-tools .fh-search .ui-kbd {
     display: none;
   }
 }

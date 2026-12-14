@@ -79,8 +79,8 @@ test('the clear button shows only while text is typed, clears and refocuses', as
   wrapper.unmount();
 });
 
-test('Escape is emitted with its event and stops at the input', async () => {
-  const wrapper = bound();
+test('Escape is emitted with its event and stops at a field whose caller listens', async () => {
+  const wrapper = bound({ onEscape: () => {} });
   let bubbled = 0;
   const onKey = () => bubbled++;
   wrapper.element.addEventListener('keydown', onKey);
@@ -93,6 +93,69 @@ test('Escape is emitted with its event and stops at the input', async () => {
   await wrapper.get('input').trigger('keydown', { key: 'a' });
   assert.equal(wrapper.emitted('escape').length, 1);
   assert.equal(bubbled, 1);
+  wrapper.unmount();
+});
+
+test('Escape goes on past a field whose caller does not listen for it', async () => {
+  const wrapper = bound();
+  let bubbled = 0;
+  wrapper.element.addEventListener('keydown', () => bubbled++);
+  await wrapper.get('input').trigger('keydown', { key: 'Escape' });
+  assert.equal(wrapper.emitted('escape').length, 1);
+  assert.equal(bubbled, 1);
+  wrapper.unmount();
+});
+
+test('size="small" names the 24px frame; the regular one is the default', () => {
+  const regular = bound();
+  assert.deepEqual(regular.get('div').classes(), ['ui-search-field']);
+  regular.unmount();
+  const small = bound({ size: 'small' });
+  assert.ok(small.get('div').classes().includes('ui-search-field--small'));
+  small.unmount();
+});
+
+test('the shortcut is a key cap, hidden from readers, shown while the field is empty', async () => {
+  const wrapper = bound({ shortcut: '/' });
+  const cap = wrapper.get('kbd');
+  assert.deepEqual(cap.classes(), ['ui-kbd']);
+  assert.equal(cap.text(), '/');
+  assert.equal(cap.attributes('aria-hidden'), 'true');
+  await wrapper.setProps({ modelValue: 'rain' });
+  assert.equal(wrapper.find('kbd').exists(), false);
+  wrapper.unmount();
+  const plain = bound();
+  assert.equal(plain.find('kbd').exists(), false);
+  plain.unmount();
+});
+
+test('inputAttrs reach the input: a combobox role, its state and a key handler', async () => {
+  const keys = [];
+  const wrapper = bound({
+    inputAttrs: {
+      role: 'combobox',
+      'aria-expanded': 'true',
+      onKeydown: (event) => keys.push(event.key),
+    },
+  });
+  const input = wrapper.get('input');
+  assert.equal(input.attributes('role'), 'combobox');
+  assert.equal(input.attributes('aria-expanded'), 'true');
+  await input.trigger('keydown', { key: 'ArrowDown' });
+  await input.trigger('keydown', { key: 'Escape' });
+  assert.deepEqual(keys, ['ArrowDown', 'Escape']);
+  assert.equal(wrapper.emitted('escape').length, 1);
+  wrapper.unmount();
+});
+
+test('the default slot follows the input, inside the frame', () => {
+  const wrapper = mount(UiSearchField, {
+    props: { label: 'Search this story' },
+    slots: { default: '<button class="voice">mic</button>' },
+  });
+  const voice = wrapper.get('button.voice');
+  assert.equal(voice.element.parentElement, wrapper.element);
+  assert.equal(wrapper.element.lastElementChild, voice.element);
   wrapper.unmount();
 });
 

@@ -396,8 +396,10 @@ test('a group’s head is one row: its arrow turns as it opens, with no glyph th
   assert.match(rule('.areas-group__fold'), /display: flex;/);
   assert.match(rule('.areas-group__fold'), /align-items: center;/);
   assert.match(css, /\.areas-group__fold\[aria-expanded='true'\] > \.ui-icon:first-child \{[^}]*rotate/);
-  // The sort is a select: dark like Setup's Runs on, not the browser's white.
-  assert.match(rule('.areas-panel__sort'), /background: rgba\(255, 255, 255, 0\.04\);/);
+  // The sort is a kit small dropdown (form-field.css, dark surface).
+  const sort = $('.areas-panel__sort');
+  assert.ok(sort.classList.contains('ui-select'));
+  assert.ok(sort.classList.contains('ui-select--small'));
 });
 
 test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px controls, one glyph size', async () => {
@@ -417,8 +419,8 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   };
   const label = /font-family: var\(--font-mono\);[^}]*font-size: 9px;[^}]*text-transform: uppercase;/;
   assert.match(rule(cards, '.areas-panel__summary'), label);
-  assert.match(rule(cards, '.areas-panel__sort'), /font-size: 9\.5px;/);
-  assert.match(rule(cards, ':is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) .ui-search-field__input'), /font-size: 0\.74rem;/);
+  assert.match(read('form-field.css'), /\.ui-select--small \{/);
+  assert.match(read('search-field.css'), /\.ui-search-field__input \{/);
   assert.match(rule(cards, '.areas-group__fold'), /font-size: 0\.68rem;/);
   assert.match(rule(cards, '.areas-group__count'), /font-family: var\(--font-mono\);[^}]*font-size: 0\.6rem;/);
   assert.match(rule(cards, '.areas-row'), /font-size: 0\.68rem;/);

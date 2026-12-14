@@ -672,44 +672,6 @@
   color: var(--text-primary);
 }
 
-.first-run-suppress input {
-  appearance: none;
-  -webkit-appearance: none;
-  position: relative;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  border: 1px solid rgba(232, 234, 237, 0.35);
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.first-run-suppress input:hover {
-  border-color: rgba(0, 212, 255, 0.7);
-}
-
-.first-run-suppress input:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.first-run-suppress input:checked::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 1px;
-  width: 4px;
-  height: 8px;
-  border-right: 1.8px solid #02101a;
-  border-bottom: 1.8px solid #02101a;
-  transform: rotate(45deg);
-}
-
 #first-run-launcher .first-run-suppress input:focus-visible {
   outline: 2px solid var(--accent) !important;
   outline-offset: 2px;

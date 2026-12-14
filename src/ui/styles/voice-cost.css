@@ -173,10 +173,6 @@ html:not([lang='en'])
 .gev-voice-provider-field select {
   min-width: 0;
   width: 100%;
-  min-height: 30px;
-  border-radius: 4px;
-  font: inherit;
-  font-size: 0.65rem;
   --gev-field-background: #09121b;
   --gev-field-border-color: var(--glass-border);
 }
@@ -247,12 +243,6 @@ html:not([lang='en'])
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-#gev-voice-control:has(> .gev-voice-settings-button)
-  .gev-voice-provider-field
-  select {
-  min-height: 34px;
-  font-size: 0.7rem;
 }
 #gev-voice-control .gev-voice-settings-button {
   position: absolute;

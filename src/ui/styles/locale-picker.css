@@ -138,22 +138,9 @@
   text-transform: uppercase;
 }
 
-.locale-picker-search {
-  box-sizing: border-box;
-  width: 100%;
+/* A UiSearchField (search-field.css), across the popup. */
+.locale-picker-search-field {
   margin: 0 0 0.4rem;
-  padding: 0.45rem 0.55rem;
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(54, 220, 255, 0.28);
-  border-radius: 0.35rem;
-  outline: none;
-}
-
-.locale-picker-search:focus {
-  border-color: rgba(54, 220, 255, 0.7);
 }
 
 .locale-picker-list {
@@ -182,7 +169,7 @@
 
 /* Keyboard focus lives on the list (aria-activedescendant): show it. */
 .locale-picker-list:focus-visible .locale-picker-option.is-active,
-.locale-picker-search:focus
+.locale-picker-search-field:focus-within
   ~ .locale-picker-list
   .locale-picker-option.is-active {
   border-color: rgba(54, 220, 255, 0.75);
