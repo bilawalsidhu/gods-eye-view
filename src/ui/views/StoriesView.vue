@@ -54,16 +54,19 @@ const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
 const pop = ref({ top: 14, right: 14 });
 function placeEntry() {
+  const rtl = document.documentElement.dir === 'rtl';
+  const buttonWidth = rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110;
   entry.value = entryPlacement(
     cornerControls(document).map((el) => el.getBoundingClientRect()),
     innerWidth,
     document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
+    rtl, buttonWidth,
   );
   pop.value = popPlacement(
     entry.value,
-    rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110,
+    buttonWidth,
     document.querySelector(HUD_READOUT)?.getBoundingClientRect(),
-    innerWidth,
+    innerWidth, rtl,
   );
 }
 let entryTries = 0;
@@ -77,6 +80,7 @@ function watchCorner() {
   placeEntry();
   if (!bodyObserver && globalThis.MutationObserver) {
     bodyObserver = new MutationObserver(placeEntry);
+    bodyObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['dir', 'lang'] });
     bodyObserver.observe(document.body, {
       attributes: true,
       attributeFilter: ['class'],
@@ -414,7 +418,7 @@ watch([mode, storyId], () => nextTick(watchCredit));
         class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"
-        :style="{ top: `${entry.top}px`, right: `${entry.right}px` }"
+        :style="{ top: `${entry.top}px`, insetInlineEnd: `${entry.right}px` }"
         @click="openExplore"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" /></svg>
@@ -426,7 +430,7 @@ watch([mode, storyId], () => nextTick(watchCredit));
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${pop.top}px`, right: `${pop.right}px` }"
+        :style="{ top: `${pop.top}px`, insetInlineEnd: `${pop.right}px` }"
         @keydown.esc.stop.prevent="dismissPop"
       >
         <span class="k">{{ t('NEW') }}</span>

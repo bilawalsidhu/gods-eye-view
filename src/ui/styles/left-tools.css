@@ -6,6 +6,8 @@
   flex: 0 1 var(--left-panel-allocated-height, auto);
   min-height: 0;
   max-height: var(--left-panel-allocated-height, 100%);
+  /* The portal restores each scroll position when Visual changes owners. */
+  overflow-anchor: none;
   overflow-y: auto;
   pointer-events: auto;
 }

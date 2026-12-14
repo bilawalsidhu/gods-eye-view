@@ -198,3 +198,11 @@ test('the Stories button sits left of whatever is in the top-right corner', () =
     { top: 24, right: 249 },
   );
 });
+
+test('RTL Stories sits inward from the left corner and clamps to the viewport', () => {
+  const corner = { left: 16, right: 104, top: 24, width: 88, height: 36 };
+  const entry = entryPlacement([corner], 1440, null, true, 88);
+  assert.deepEqual(entry, { top: 24, right: 114 });
+  assert.equal(popPlacement(entry, 88, corner, 1440, true).right, 214);
+  assert.equal(popPlacement(entry, 88, corner, 480, true).right, 168);
+});

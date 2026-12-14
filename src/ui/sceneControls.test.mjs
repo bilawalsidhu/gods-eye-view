@@ -130,6 +130,9 @@ test('Scene controls render the supplied selection and running/download states',
   const f = fixture();
   try {
     await nextTick();
+    const body = f.elements.panel.querySelector('.scene-panel-body.ui-scroll');
+    assert.ok(body.previousElementSibling.classList.contains('panel-header'));
+    assert.ok(body.contains(f.elements.new) && body.contains(f.elements.status));
     assert.equal(f.elements.select.children[0].textContent, '<Scene A>');
     assert.equal(f.elements.select.value, 'scene-a');
     assert.equal(f.label().textContent, '<Shot A>');

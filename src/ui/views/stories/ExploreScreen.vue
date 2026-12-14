@@ -105,7 +105,7 @@ const chipsClipped = ref(false);
 function measureChips() {
   const row = chipsEl.value;
   chipsClipped.value = Boolean(
-    row && row.scrollLeft + row.clientWidth < row.scrollWidth - 1,
+    row && Math.abs(row.scrollLeft) + row.clientWidth < row.scrollWidth - 1,
   );
 }
 let chipsObserver = null;

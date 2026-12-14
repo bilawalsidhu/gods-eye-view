@@ -186,16 +186,6 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
-/* The Layers list scrolls inside its own panel, so Utilities and Authoring
-   stay below it in the sheet instead of being drawn over its rows: shrunk
-   to fit the sheet, the panel used to let its rows spill out under them. */
-body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #data-panel {
-  flex: 1 1 auto;
-  min-height: min(240px, 100%);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 /* Let the sheet scroll the full Layers, Tools and Authoring stack. Desktop
    allocations otherwise shrink each frame while its children still paint. */
 body.mobile-shell[data-mobile-sheet='layers']
@@ -204,6 +194,12 @@ body.mobile-shell[data-mobile-sheet='layers']
   flex: 0 0 auto;
   height: auto;
   max-height: none;
+}
+
+body.mobile-shell[data-mobile-sheet='layers'] .scene-panel-body {
+  flex: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
 }
 
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
@@ -399,6 +395,36 @@ body.mobile-shell #corner-actions {
    results take that, so the corner buttons the dock would cover step aside. */
 body.mobile-shell.mobile-keyboard-open #corner-actions {
   visibility: hidden;
+}
+
+body.mobile-shell.mobile-keyboard-open #corner-actions .locale-picker-popup {
+  visibility: visible;
+}
+
+/* The corner buttons would intercept the assistant's close button. */
+body.mobile-shell:has(
+    :is(#gev-chat-panel, #gev-voice-panel):not(
+      [hidden],
+      [data-minimized='true']
+    )
+  )
+  #corner-actions {
+  display: none;
+}
+
+body.mobile-shell
+  #command-dock
+  #gev-voice-control
+  :is(#gev-chat-panel, #gev-voice-panel[data-context='chat']):not(
+    [data-minimized]
+  ) {
+  max-height: min(
+    34rem,
+    calc(
+      100dvh - var(--omnibar-dock-raised) - 72px - var(--mobile-top-inset) -
+        56px
+    )
+  );
 }
 
 /* Full-screen modes hide the phone chrome like the desktop chrome. Scene

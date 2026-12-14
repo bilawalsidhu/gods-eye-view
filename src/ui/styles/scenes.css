@@ -94,8 +94,25 @@
   overflow: hidden;
 }
 
-#left-panel-stack > #utilities-panel:not(.collapsed) .utilities-panel-inner,
 #left-panel-stack > #scene-panel:not(.collapsed) .scene-panel-inner {
+  overflow: hidden;
+}
+
+#left-panel-stack
+  > #scene-panel:not(.collapsed)
+  .scene-panel-inner
+  > .panel-header {
+  position: static;
+  flex: none;
+}
+
+.scene-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#left-panel-stack > #utilities-panel:not(.collapsed) .utilities-panel-inner,
+.scene-panel-body {
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -105,6 +122,12 @@
   top: 0;
   z-index: 2;
   background: transparent;
+}
+
+#left-panel-stack > #pp-toggles:not(.collapsed) > .pp-header-row {
+  z-index: 96;
+  background: var(--color-surface);
+  box-shadow: 0 -8px 0 var(--color-surface);
 }
 
 #left-panel-stack > [data-panel-id]:not(.collapsed) .panel-divider {
@@ -205,7 +228,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
   background: rgb(var(--color-white-rgb) / 0.08);
 }
 
-.panel-header + .scene-step-heading {
+.scene-panel-body > .scene-step-heading:first-child {
   margin-top: 2px;
 }
 
@@ -492,12 +515,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 
 #data-panel.collapsed .data-toggle-list,
 #data-panel.collapsed .data-library-footer,
-#scene-panel.collapsed .scene-controls,
-#scene-panel.collapsed .scene-step-heading,
-#scene-panel.collapsed .scene-shot-hint,
-#scene-panel.collapsed .scene-shot-list,
-#scene-panel.collapsed .scene-progress,
-#scene-panel.collapsed #scene-status,
+#scene-panel.collapsed .scene-panel-body,
 #utilities-panel.collapsed .utilities-list,
 #utilities-panel.collapsed .utilities-tools,
 #param-slider-panel.collapsed #param-sliders {

@@ -514,11 +514,8 @@ export class VisualSettings {
     }
     if (!this._cockpitDisclosureOpen?.('display')) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
-    this._lifetime.frame(() =>
-      this._lifetime.frame(() => {
-        this._sliderPanel?.scrollIntoView?.({ block: 'nearest' });
-      }),
-    );
+    // Opening Visual or choosing a look must leave the picker in view.
+    // The expanded parameters follow it in the same scrolling panel.
   }
 
   _initBloomSharpen() {
@@ -1534,9 +1531,12 @@ export class VisualSettings {
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;
         if (!scrollOwner) return;
-        const ownerRect = scrollOwner.getBoundingClientRect();
+        const header = scrollOwner.querySelector?.('.pp-header-row');
+        const top =
+          header?.getBoundingClientRect().bottom ??
+          scrollOwner.getBoundingClientRect().top;
         const panelRect = this._sliderPanel.getBoundingClientRect();
-        scrollOwner.scrollTop += panelRect.top - ownerRect.top - 8;
+        scrollOwner.scrollTop += panelRect.top - top - 8;
       }),
     );
   }

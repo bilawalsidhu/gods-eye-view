@@ -117,7 +117,8 @@ onBeforeUnmount(() => stopOpenClass?.());
 
 
   <!-- Scene Director Panel -->
-  <RailPanel id="scene-panel" start-collapsed v-class-toggle="{ running: scene?.running, 'has-shots': scene?.hasShots }" :title="t('AUTHORING')" :hint="t('Create and edit scenes')" scroll>
+  <RailPanel id="scene-panel" start-collapsed v-class-toggle="{ running: scene?.running, 'has-shots': scene?.hasShots }" :title="t('AUTHORING')" :hint="t('Create and edit scenes')">
+    <div class="scene-panel-body ui-scroll">
       <p class="scene-step-heading">{{ t('SCENE') }}</p>
       <div class="scene-controls">
         <UiSelect id="scene-select" :aria-label="t('Scene')" :disabled="off('select')" @update:model-value="scenes.act('selectScene', $event)"><SceneOptions /></UiSelect>
@@ -161,6 +162,7 @@ onBeforeUnmount(() => stopOpenClass?.());
         <div id="scene-progress-fill" :style="scene ? { width: `${scene.progress}%` } : undefined">{{ scene?.progress ?? 0 }}%</div>
       </div>
       <div id="scene-status" role="status" aria-live="polite">{{ scene?.status ?? t('Ready') }}</div>
+    </div>
   </RailPanel>
 
   </div>

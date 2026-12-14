@@ -413,3 +413,10 @@ html[dir='rtl']
     bottom: calc(50vh + 8px);
   }
 }
+
+@media (max-width: 760px) {
+  body.mobile-shell.cockpit-mode:not(.ui-clean-view):not(.recording-mode)
+    :is(#gev-credits, #cesium-credits) {
+    bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+}

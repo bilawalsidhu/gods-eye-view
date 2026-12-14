@@ -339,7 +339,8 @@ export function onKeyDown(event) {
     // The credit lightbox owns Escape while its Close control or links hold
     // focus. Its target handler closes the overlay and restores attribution
     // focus; Cockpit must stay active behind it.
-    if (event.target?.closest?.('.cesium-credit-lightbox')) return;
+    if (event.target?.closest?.('.cesium-credit-lightbox, .gev-credits-panel'))
+      return;
     // An open Display or Radio popover takes Escape itself.
     if (this.isUtilityDisclosureOpen?.()) return;
     // So do the Data Layers search field and filter menu.

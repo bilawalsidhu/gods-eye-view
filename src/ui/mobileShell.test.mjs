@@ -704,6 +704,8 @@ test('the phone shell keeps the required attribution visible', () => {
     css,
     /&\[data-mobile-sheet\] :is\(#command-dock, #gev-omnibar\) \{ display: none; \}/,
   );
+  const layers = rule("body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > :is(#data-panel, #utilities-panel, #scene-panel):not(.collapsed)");
+  assert.match(layers, /flex: 0 0 auto; height: auto; max-height: none;/);
   const railSheet = rule(
     "body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack",
   );

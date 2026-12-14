@@ -254,9 +254,11 @@ const rangeAction = computed(() =>
     </div>
     <div class="cockpit-radar-readout">
       <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeAction">{{ rangeLabel }}</UiButton>
-      <label class="cockpit-radar-setting">{{ t('CHART') }} <UiToggle id="cockpit-radar-chart" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')" /></label>
-      <label class="cockpit-radar-setting">{{ t('NAMES') }} <UiToggle id="cockpit-radar-names" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')" /></label>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
+      <div class="cockpit-radar-settings">
+        <label class="cockpit-radar-setting">{{ t('CHART') }} <UiToggle id="cockpit-radar-chart" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')" /></label>
+        <label class="cockpit-radar-setting">{{ t('NAMES') }} <UiToggle id="cockpit-radar-names" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')" /></label>
+      </div>
     </div>
     <div class="cockpit-radar-footer">
       <span class="cockpit-radar-rings">{{ ringLabel }}</span>

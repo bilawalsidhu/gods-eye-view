@@ -2689,23 +2689,26 @@
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  margin-right: -16px;
+  margin-inline-end: -16px;
   scrollbar-width: none;
-  padding-right: 14px;
+  padding-inline-end: 14px;
 }
 /* The row's end fades while more chips are out of view there (ExploreScreen
    measures it), and not once the last chip is in view. */
 #gev-stories .fh-chips.is-clipped {
   -webkit-mask: linear-gradient(
-    90deg,
+    var(--fade-direction, 90deg),
     var(--color-black) calc(100% - 48px),
     transparent
   );
   mask: linear-gradient(
-    90deg,
+    var(--fade-direction, 90deg),
     var(--color-black) calc(100% - 48px),
     transparent
   );
+}
+:root[dir='rtl'] #gev-stories .fh-chips {
+  --fade-direction: 270deg;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;

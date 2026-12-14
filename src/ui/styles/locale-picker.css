@@ -282,3 +282,17 @@ body.scene-playback-mode #corner-actions {
     padding-block: 0.7rem;
   }
 }
+
+/* Keep filtered options above both the tabs and the software keyboard. */
+body.mobile-shell .locale-picker-popup {
+  --picker-bottom: calc(
+    max(var(--mobile-tab-space), var(--mobile-keyboard-inset, 0px)) + 8px
+  );
+  inset-block-end: var(--picker-bottom);
+  max-height: calc(
+    100vh - var(--picker-bottom) - var(--mobile-top-inset) - 16px
+  );
+  max-height: calc(
+    100dvh - var(--picker-bottom) - var(--mobile-top-inset) - 16px
+  );
+}

@@ -1833,6 +1833,7 @@ body.mobile-shell #map-view-switch .ui-kbd {
   display: none;
 }
 @media (pointer: coarse) {
+  .cockpit-help,
   #map-view-switch .ui-kbd {
     display: none;
   }
@@ -2018,7 +2019,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
   }
   body.cockpit-mode #view-switcher {
     right: auto;
-    bottom: max(76px, env(safe-area-inset-bottom));
+    bottom: calc(38px + env(safe-area-inset-bottom, 0px));
     width: max-content;
     max-width: calc(100vw - 20px);
     margin-bottom: 0;
@@ -2057,7 +2058,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
       .cockpit-utility-controls {
       top: clamp(
         72px,
-        calc(46% - 68px),
+        min(calc(46% - 68px), calc(100dvh - 286px)),
         calc(var(--cockpit-visor-top) + 108px)
       );
       bottom: auto;
@@ -2075,7 +2076,11 @@ body.cockpit-orbit #intel-hud .hud-summary {
     top: 96px;
     right: 12px;
     width: min(272px, calc(100vw - 24px));
-    max-height: calc(100vh - 260px);
+    /* Leave the instrument row and compass above the actions and credits. */
+    max-height: max(
+      100px,
+      calc(100dvh - 344px - env(safe-area-inset-bottom, 0px))
+    );
   }
   body.cockpit-mode
     .cockpit-utility-controls:has(.cockpit-utility-control.is-expanded)
@@ -2110,6 +2115,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
     transform: perspective(600px) rotateY(-7deg);
   }
   .cockpit-compass {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     width: 92vw;
   }
   .cockpit-instrument-row {

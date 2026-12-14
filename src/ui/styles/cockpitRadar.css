@@ -12,7 +12,7 @@
     var(--cockpit-accent, var(--color-accent-bright)) 16%,
     transparent
   );
-  --radar-readout-height: 22px;
+  --radar-readout-height: 66px;
   /* Two lines: the ring spacing, then the chart's credit. */
   --radar-footer-height: 20px;
   --radar-header-height: 28px;
@@ -251,8 +251,9 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 4px;
   box-sizing: border-box;
   width: 100%;
   height: var(--radar-readout-height);
@@ -280,15 +281,23 @@
   color: var(--color-white);
   outline: none;
 }
+.cockpit-radar-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
 .cockpit-radar-setting {
   display: flex;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
   gap: 3px;
   font-size: 9px;
   pointer-events: auto;
 }
 .cockpit-radar-count {
-  margin-left: auto;
+  flex: 1 1 0;
+  text-align: end;
 }
 .cockpit-radar-rings,
 .cockpit-radar-count,

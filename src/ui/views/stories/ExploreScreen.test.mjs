@@ -45,5 +45,7 @@ test('the topic row fades at its end only while more chips are out of view', asy
   // At the end, the last chip and its focus ring show whole.
   await scrolled({ client: 300, scroll: 520, left: 220 });
   assert.equal(row.classes().includes('is-clipped'), false);
+  await scrolled({ client: 300, scroll: 520, left: -220 });
+  assert.equal(row.classes().includes('is-clipped'), false);
   wrapper.unmount();
 });

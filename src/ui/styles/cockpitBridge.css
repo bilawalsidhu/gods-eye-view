@@ -7,7 +7,7 @@
   --cockpit-radar-size: 240px;
   /* Above and below the scope: the Previous and Next row, the range and
      switches, then the ring spacing and the chart credit, a line each. */
-  --cockpit-radar-label-height: 52px;
+  --cockpit-radar-label-height: 96px;
   /* Side margin of the bridge's corner controls. */
   --cockpit-bridge-edge: clamp(24px, 4vw, 58px);
   /* Look-around sits above the position readout, which sits above the
@@ -277,13 +277,13 @@ body.cockpit-bridge #view-switcher button {
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
-    --cockpit-radar-label-height: 48px;
+    --cockpit-radar-label-height: 92px;
   }
 }
 @media (max-width: 960px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 152px;
-    --cockpit-radar-label-height: 46px;
+    --cockpit-radar-label-height: 90px;
   }
 }
 /* Too small for a scope: the console keeps only its Previous and Next row. */
