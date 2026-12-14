@@ -163,6 +163,27 @@ export const useAreasStore = defineStore('gev-areas', () => {
     else delete next[areaId];
     members.value = next;
   }
+  /**
+   * Put back groups a host kept (see createApplicationTools' `keep`): both
+   * lists replace what is there, and the saved copy follows so a reload
+   * without the host reads the same groups. Entries that are not what a
+   * group or a membership looks like are dropped.
+   */
+  function setGroups(nextFolders, nextMembers) {
+    folders.value = (Array.isArray(nextFolders) ? nextFolders : [])
+      .filter(
+        (folder) =>
+          typeof folder?.id === 'string' && typeof folder?.name === 'string',
+      )
+      .map(({ id, name }) => ({ id, name }));
+    const known = new Set(folders.value.map((folder) => folder.id));
+    members.value = Object.fromEntries(
+      Object.entries(nextMembers ?? {}).filter(
+        ([, folderId]) => typeof folderId === 'string' && known.has(folderId),
+      ),
+    );
+    saveGroups();
+  }
   /** @param {boolean} on */
   function setAttention(on) {
     attention.value = Boolean(on);
@@ -206,6 +227,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     renameFolder,
     removeFolder,
     moveToFolder,
+    setGroups,
     setAttention,
     setPageSection,
     reconcile,

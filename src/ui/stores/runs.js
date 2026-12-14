@@ -46,6 +46,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const workflows = shallowRef([]);
   /** The Runs tab is Context's active tab while it has runs. */
   const shown = ref(false);
+  /**
+   * A line the host puts at the top of Runs (a kept session came back, or
+   * did not), `{text, action?: {label, run}}`, or null.
+   */
+  const hostNote = shallowRef(null);
   /** The run whose detail shows, or null for the list. */
   const selectedRunId = ref(null);
   /** Bumped when something asks Context to come forward on Runs. */
@@ -604,6 +609,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     runs,
     workflows,
     shown,
+    hostNote,
     selectedRunId,
     revealRevision,
     scopeOptions,
