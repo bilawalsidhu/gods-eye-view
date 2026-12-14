@@ -1,10 +1,12 @@
 import { applicationServices } from './services/application.js';
-import * as Cesium from 'cesium';
+import { toRadians } from './geo/vector.js';
+import { findCamera } from './render/rendererOf.js';
 import { greatCircleMeters } from './geoDistance.js';
 import {
   deriveWeatherEffectProfile,
   weatherAltitudeFactors,
 } from './weatherEffectsMath.js';
+import { prefersReducedMotion } from './reducedMotion.js';
 
 const WEATHER_REFRESH_MS = 5 * 60_000;
 const CLOUD_FRAME_MS = 1000 / 12;
@@ -165,11 +167,6 @@ export function cockpitCloudRenderSize(width, height) {
   };
 }
 
-/** Resolve the persisted cockpit-weather preference; missing values default off. */
-export function cockpitWeatherEnabledFromStoredValue(value) {
-  return value === '1';
-}
-
 /**
  * Weather-backed volumetric cloud pass that exists only while cockpit mode is
  * active. It owns no Cesium fog/post-process stages and cannot affect map mode.
@@ -201,16 +198,17 @@ class CockpitCloudEffectsController {
     this.pending = null;
     this.abort = null;
     this.destroyed = false;
-    this.reducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches;
+    this.reducedMotion = prefersReducedMotion();
     this.enabled = this.readEnabledPreference();
 
     this.onResize = () => this.resize();
+    this.orbit = false;
     this.onCockpitMode = (event) => {
       const active =
         event?.detail?.active ??
         document.body.classList.contains('cockpit-mode');
+      // No cloud pass in orbit: it fades out above 24 km (weatherAltitudeFactors).
+      this.orbit = active && event?.detail?.layerId === 'satellites';
       if (active && this.enabled) this.start();
       else this.stop();
     };
@@ -228,9 +226,7 @@ class CockpitCloudEffectsController {
 
   readEnabledPreference() {
     try {
-      return cockpitWeatherEnabledFromStoredValue(
-        localStorage.getItem(WEATHER_ENABLED_STORAGE_KEY),
-      );
+      return localStorage.getItem(WEATHER_ENABLED_STORAGE_KEY) === '1';
     } catch {
       return false;
     }
@@ -327,15 +323,14 @@ class CockpitCloudEffectsController {
   }
 
   cameraPoint() {
-    const cartographic = this.viewer?.camera?.positionCartographic;
-    if (!cartographic) return null;
-    const latitude = Cesium.Math.toDegrees(cartographic.latitude);
-    const longitude = Cesium.Math.toDegrees(cartographic.longitude);
+    const pose = this.viewer ? findCamera(this.viewer)?.pose() : null;
+    if (!pose) return null;
+    const { lat: latitude, lon: longitude } = pose;
     if (![latitude, longitude].every(Number.isFinite)) return null;
     return {
       latitude,
       longitude,
-      altitudeM: Math.max(0, Number(cartographic.height) || 0),
+      altitudeM: Math.max(0, Number(pose.height) || 0),
     };
   }
 
@@ -344,7 +339,8 @@ class CockpitCloudEffectsController {
       this.destroyed ||
       !this.enabled ||
       this.frame !== null ||
-      this.suspended
+      this.suspended ||
+      this.orbit
     )
       return;
     if (!this.gl) {
@@ -528,7 +524,7 @@ class CockpitCloudEffectsController {
   render(timeSec) {
     const gl = this.gl;
     if (!gl || !this.program || !this.locations) return;
-    const windRadians = Cesium.Math.toRadians(this.windDirectionDeg);
+    const windRadians = toRadians(this.windDirectionDeg);
     const windScale = 0.008 + this.windStrength * 0.022;
     gl.useProgram(this.program);
     gl.uniform2f(

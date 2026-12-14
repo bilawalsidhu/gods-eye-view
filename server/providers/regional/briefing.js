@@ -5,6 +5,7 @@ import { smnWeatherAtPoint } from './smn-model.js';
 import { isSmnCoveragePoint } from './smn.js';
 import { fetchRegionalNews } from './news.js';
 import { validRegionalPoint } from './query.js';
+import { REGIONAL_NEWS_WINDOW_HOURS } from '../../../src/data/regionalModel.js';
 import { coalesceProxyRequest } from '../common/http.js';
 import { createDmhObservationSource, isDmhCoveragePoint } from './dmh.js';
 import {
@@ -127,14 +128,18 @@ function regionalBriefProxy({
       .catch(() => null)) || { status: 'unavailable', articles: [] };
     // Only shared regional data and a model enter the cell cache. The seed
     // observations live solely on this in-flight result, never on the cache.
+    const retrievedAt = new Date().toISOString();
     const payload = {
-      retrievedAt: new Date().toISOString(),
+      retrievedAt,
       place: placeResult,
       placeStatus: placeResult ? 'ready' : 'unavailable',
       weather: weather?.source === 'smn' ? null : weather,
       newsStatus: news.status,
       newsQuery: news.query,
       newsSource: news.source,
+      newsWindowHours: REGIONAL_NEWS_WINDOW_HOURS,
+      // A cached or stale answer keeps this, so the client can show its age.
+      newsFetchedAt: retrievedAt,
       articles: news.articles,
     };
     return { entry: { payload, cachedAt: Date.now() }, point, weather, dmh };
@@ -247,6 +252,7 @@ function regionalBriefProxy({
             newsStatus: cached.payload.newsStatus,
             newsQuery: cached.payload.newsQuery,
             newsSource: cached.payload.newsSource,
+            newsFetchedAt: cached.payload.newsFetchedAt,
             articles: cached.payload.articles,
             retrievedAt: cached.payload.retrievedAt,
             weather,

@@ -3,16 +3,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from '../i18n/index.js';
-import { translateFeedError, translateStatusLine } from './statusText.js';
-
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    return run();
-  } finally {
-    setLocale('en');
-  }
-}
+import { inLocale } from '../testSupport/inLocale.mjs';
+import {
+  translateFeedError,
+  translateStatusLine,
+  translateStatusMessage,
+} from './statusText.js';
 
 const STATUS_LINES = [
   'feed 1090 unreachable',
@@ -28,7 +24,7 @@ test('en: status lines and errors show as they came', () => {
   setLocale('en');
   for (const text of [
     ...STATUS_LINES,
-    'ECCC HTTP 503',
+    'Provider HTTP 503',
     'GNSS feed unavailable (HTTP 503)',
     'Upstream response too large',
   ]) {
@@ -72,6 +68,58 @@ for (const locale of ['es', 'ru']) {
       const text = 'Upstream response too large';
       assert.notEqual(t(text), text, 'the catalog has the entry');
       assert.equal(translateFeedError(text), t(text));
+    });
+  });
+}
+
+// A layer's coverage note when no feed covers the view: one sentence with a
+// " · " in it (transit/queries.js, bikeshare/controls.js).
+const COVERAGE_NOTES = [
+  'Fly below 2,850 km to a covered region',
+  'No feed here yet · 16 regions available',
+  'Fly below 48 km to a covered city',
+  'No bike share here yet · 61 systems available',
+];
+
+test('en: coverage notes show as they came', () => {
+  setLocale('en');
+  for (const text of COVERAGE_NOTES)
+    assert.equal(translateStatusMessage(text), text);
+  assert.equal(
+    translateStatusMessage('No bike share here yet · 1 systems available'),
+    'No bike share here yet · 1 system available',
+  );
+});
+
+for (const locale of ['es', 'ru', 'ja']) {
+  test(`${locale}: a coverage note translates whole, numbers kept`, () => {
+    inLocale(locale, () => {
+      for (const text of COVERAGE_NOTES) {
+        const shown = translateStatusMessage(text);
+        assert.doesNotMatch(
+          shown,
+          /\b(Fly|below|covered|feed|bike share|available)\b/,
+          shown,
+        );
+        const number = /[\d,]+(?= km| regions| systems)/.exec(text)[0];
+        assert.ok(
+          shown.replace(/[^\d]/g, '').includes(number.replace(/,/g, '')),
+          shown,
+        );
+      }
+    });
+  });
+
+  test(`${locale}: a status message without a coverage note keeps its other forms`, () => {
+    inLocale(locale, () => {
+      assert.equal(
+        translateStatusMessage('Upstream response too large'),
+        t('Upstream response too large'),
+      );
+      assert.equal(
+        translateStatusMessage('2 feeds live · 14 heard'),
+        translateStatusLine('2 feeds live · 14 heard'),
+      );
     });
   });
 }

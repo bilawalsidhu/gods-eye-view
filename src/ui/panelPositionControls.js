@@ -50,6 +50,25 @@ export class PanelPositionControls {
     }
   }
 
+  /**
+   * One-time cleanup for visitors whose storage holds a stray `'0'` on
+   * `pp-toggles` written by the old wheel-trap, tour, or style-hotkey paths.
+   */
+  _resetStrayDisplayOpen() {
+    try {
+      const marker = `${this._panelCollapseStorageKey('pp-toggles')}.reset1`;
+      if (localStorage.getItem(marker)) return;
+      localStorage.setItem(marker, '1');
+      if (
+        localStorage.getItem(this._panelCollapseStorageKey('pp-toggles')) ===
+        '0'
+      )
+        localStorage.removeItem(this._panelCollapseStorageKey('pp-toggles'));
+    } catch {
+      // storage unavailable
+    }
+  }
+
   _panelCollapseStorageKey(panelId) {
     return `godsEyeView.${PANEL_LAYOUT_STORAGE_VERSION}.panelCollapsed.${panelId}`;
   }
@@ -68,14 +87,8 @@ export class PanelPositionControls {
         // storage unavailable
       }
     }
-    // DISPLAY starts COLLAPSED for a first-time visitor, then respects the
+    // VISUAL starts COLLAPSED for a first-time visitor, then respects the
     // user's persisted choice like every other panel.
-    //
-    // It used to start expanded, to advertise the HUD / DETECT / 3D toggles.
-    // That reason expired when those became ON by default: the rail now opens
-    // to offer controls for things already happening, while competing with the
-    // first-run mission card for the one first impression there is. A stored
-    // choice still wins in both directions, so anyone who opens it keeps it.
     if (panelId === 'pp-toggles' && stored === null) collapsed = true;
     this._presentPanel(panelEl, { collapsed });
     // Bodies that expand themselves on first appearance must not override a
@@ -89,6 +102,11 @@ export class PanelPositionControls {
   }
 
   _savePanelCollapsedState(panelId, collapsed) {
+    const panelEl =
+      typeof document !== 'undefined'
+        ? document.getElementById?.(panelId)
+        : null;
+    if (panelEl?.dataset) panelEl.dataset.collapsedPreference = 'stored';
     try {
       localStorage.setItem(
         this._panelCollapseStorageKey(panelId),
