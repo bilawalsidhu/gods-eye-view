@@ -11,6 +11,8 @@ export function createGroundFloor({
   floorResolveDeadlineMs = 1200,
 }) {
   const { cachedRealEllipsoidalGround, resolveEllipsoidalGround } = terrain;
+  // A terrain without the read by cell indices (a test double) is read by degrees.
+  const groundAtCell = terrain.cachedRealEllipsoidalGroundAtCell ?? null;
   signal?.throwIfAborted();
   // The coarse floor keeps entity render heights above the local ellipsoidal surface.
   // Moving aircraft and long trails share a 3-decimal (~111 m) grid over terrainHeights.
@@ -397,6 +399,11 @@ export function createGroundFloor({
    *  asked point, so a viaduct and the street beside it in one cell keep their
    *  own heights. */
   const _meshCells = new Map();
+  // Mesh cells changed since `takeFloorChanges`, for a copy kept elsewhere;
+  // kept only once a copy asks.
+  let _trackingMesh = false;
+  let _meshCleared = false;
+  const _meshChanged = new Set();
   /** @constant {number} Readings closer than this (degrees, about 5 m) are
    *  one spot: the lower one is kept there. */
   const MESH_READING_SAME_SPOT_DEG = 0.00005;
@@ -436,7 +443,10 @@ export function createGroundFloor({
     )
       return;
     const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
-    if (!_meshCells.has(key)) _meshCells.set(key, [{ lat, lon, h: heightM }]);
+    if (!_meshCells.has(key)) {
+      _meshCells.set(key, [{ lat, lon, h: heightM }]);
+      if (_trackingMesh) _meshChanged.add(key);
+    }
   }
 
   /** Return whether a rendered-mesh sample is plausible against a real DEM prior. */
@@ -466,6 +476,7 @@ export function createGroundFloor({
     if (!meshFloorSampleWithinPrior(heightM, prior)) return false;
     const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
+    if (_trackingMesh) _meshChanged.add(key);
     if (!readings) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       return true;
@@ -508,8 +519,17 @@ export function createGroundFloor({
     const readings = _meshCells.get(
       meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon)),
     );
-    if (!readings) return null;
-    if (readings.length === 1) return readings[0].h;
+    return readings ? nearestReading(readings, lat, lon).h : null;
+  }
+
+  /**
+   * The reading of a mesh cell nearest a point (the first of equals).
+   * @param {Array<{lat: number, lon: number, h: number}>} readings Non-empty.
+   * @param {number} lat @param {number} lon
+   * @returns {{lat: number, lon: number, h: number}}
+   */
+  function nearestReading(readings, lat, lon) {
+    if (readings.length === 1) return readings[0];
     const k = Math.cos((lat * Math.PI) / 180) ** 2;
     let best = readings[0],
       bestD = Infinity;
@@ -520,12 +540,50 @@ export function createGroundFloor({
         best = r;
       }
     }
-    return best.h;
+    return best;
   }
 
   /** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
   function _clearMeshFloorCellsForTest() {
     _meshCells.clear();
+    _meshCleared = true;
+    _meshChanged.clear();
+  }
+
+  /**
+   * What the floor reads have gained since the last call, for a copy kept
+   * elsewhere (`importFloorChanges`): mesh cells, the terrain cache's
+   * changes, and whether mesh cells apply. The first call gives everything,
+   * as does one with `all` (a new copy): the terrain cache's too, though
+   * something else has taken its changes before.
+   * @param {boolean} [all]
+   */
+  function takeFloorChanges(all = false) {
+    const whole = all || !_trackingMesh || _meshCleared;
+    const keys = whole ? _meshCells.keys() : _meshChanged;
+    const mesh = [];
+    for (const key of keys) {
+      const readings = _meshCells.get(key);
+      if (readings) mesh.push([key, readings.map((r) => ({ ...r }))]);
+    }
+    const out = {
+      meshCleared: whole,
+      mesh,
+      meshPreferred: _meshPreferred,
+      terrain: terrain.takeCacheChanges?.(whole) ?? null,
+    };
+    _trackingMesh = true;
+    _meshCleared = false;
+    _meshChanged.clear();
+    return out;
+  }
+
+  /** Take what another copy's `takeFloorChanges` gave. */
+  function importFloorChanges(changes) {
+    if (changes.meshCleared) _meshCells.clear();
+    for (const [key, readings] of changes.mesh) _meshCells.set(key, readings);
+    _meshPreferred = changes.meshPreferred;
+    if (changes.terrain) terrain.importCacheChanges?.(changes.terrain);
   }
 
   /**
@@ -540,12 +598,19 @@ export function createGroundFloor({
    */
   function cachedGroundFloor(lat, lon) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const mesh = cachedMeshFloor(lat, lon);
-    if (mesh != null) return mesh;
-    return cachedRealEllipsoidalGround(
-      coarseCellIndex(lat) / 1000,
-      coarseCellIndex(lon) / 1000,
-    );
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    // cachedMeshFloor, on the indices already at hand.
+    if (_meshPreferred) {
+      const readings = _meshCells.get(meshCellKey(latIndex, lonIndex));
+      if (readings) {
+        const mesh = nearestReading(readings, lat, lon).h;
+        if (mesh != null) return mesh;
+      }
+    }
+    return groundAtCell
+      ? groundAtCell(latIndex, lonIndex)
+      : cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
   }
 
   /**
@@ -700,6 +765,8 @@ export function createGroundFloor({
     'abort',
     () => {
       _meshCells.clear();
+      _meshCleared = true;
+      _meshChanged.clear();
       _pendingFloorCells.clear();
     },
     { once: true },
@@ -729,6 +796,8 @@ export function createGroundFloor({
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    takeFloorChanges,
+    importFloorChanges,
     floorReader,
     FLOOR_RESOLVE_DEADLINE_MS,
     resolveGroundFloorCellsBounded,

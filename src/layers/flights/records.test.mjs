@@ -687,6 +687,24 @@ test('TWR, GND and ground transmitters are fixed ground stations', () => {
     assert.equal(meta.transmitter, true);
     assert.equal(meta.onGround, true);
   }
+  // A TXP transmitter, as feeds send one: typed ZVEH or with no type, no
+  // height, standing still and not on the ground.
+  for (const typeCode of ['ZVEH', null]) {
+    const meta = store.receive(
+      observation({
+        id: `txp${typeCode}`,
+        typeCode,
+        callsign: 'TXP1HAWK',
+        baroAltitudeM: null,
+        speedMps: 0,
+        onGround: false,
+      }),
+      view(),
+    ).meta;
+    assert.equal(meta.klass, 'station', String(typeCode));
+    assert.equal(meta.transmitter, true, String(typeCode));
+    assert.equal(meta.onGround, true, String(typeCode));
+  }
   // A feed's ground transmitter (readsb C0 adsb_icao_nt on the ground).
   const c0 = store.receive(
     observation({ id: 'c0', callsign: '', transmitter: true, onGround: true }),

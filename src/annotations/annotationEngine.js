@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
+import { distance, hypot3, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -15,7 +15,12 @@ import {
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
+import {
+  AREA_SHAPES,
+  pathLengthM,
+  ringAreaM2,
+  ringCentroid,
+} from './drawMode.js';
 import {
   createWorkTrace,
   phaseTiming,
@@ -1548,6 +1553,14 @@ export function createAnnotationEngine({
       // there. `name` is the person's own label, before any distance is added.
       manual: spec?.manual === true,
       name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
+      // How a hand-drawn area was drawn: `area` (point by point), `rect` or
+      // `free`; null for anything else.
+      drawnAs:
+        spec?.manual === true &&
+        type === 'area' &&
+        AREA_SHAPES.has(spec?.drawnAs)
+          ? spec.drawnAs
+          : null,
       owner,
       hidden: false,
       // Single-focus automatic search outlines set `transient: true` so the UI
@@ -1565,13 +1578,22 @@ export function createAnnotationEngine({
       }));
       return {
         ...base,
-        label: composeRouteLabel(
-          base.label,
-          resolved.distanceM,
-          resolved.durationS,
-          resolved.mode,
-          resolved.fallback,
-        ),
+        // A line that asks not to be measured (a pass's in-view stretch)
+        // keeps its label bare.
+        label:
+          spec?.measure === false
+            ? base.label
+            : composeRouteLabel(
+                base.label,
+                resolved.distanceM,
+                resolved.durationS,
+                resolved.mode,
+                resolved.fallback,
+              ),
+        // A line that asks to be dashed draws dashed (worldAnnotationRenderer).
+        dashed: spec?.dashed === true,
+        // Kept so a rename keeps the label bare too (restyle).
+        ...(spec?.measure === false ? { unmeasured: true } : {}),
         anchor: path[0],
         to: null,
         path,
@@ -1944,7 +1966,7 @@ export function createAnnotationEngine({
     if (name !== undefined) {
       anno.name = cleanLabel(name) || null;
       anno.label =
-        anno.type === 'route'
+        anno.type === 'route' && !anno.unmeasured
           ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
           : Number.isFinite(anno.areaM2)
             ? composeAreaLabel(anno.name, anno.areaM2)
@@ -2085,7 +2107,7 @@ export function createAnnotationEngine({
         const c = at(3, 2) + sign * at(axis, 2);
         const d = at(3, 3) + sign * at(axis, 3);
         const distanceM =
-          (a * pos.x + b * pos.y + c * pos.z + d) / Math.hypot(a, b, c);
+          (a * pos.x + b * pos.y + c * pos.z + d) / hypot3(a, b, c);
         if (distanceM < -1) return false;
       }
       // On the near side of the globe.

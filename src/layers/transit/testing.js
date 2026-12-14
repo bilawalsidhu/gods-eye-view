@@ -8,6 +8,7 @@ import {
 import { seek, setRate, mergeHistory } from '../../data/contactPlayback.js';
 import { getRegisteredTransitFeed } from '../../data/transitFeeds.js';
 import { transitIconCacheSize } from '../../data/transitIcons.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /**
  * Test seams. Each one reaches into THIS instance's state, so a test that
@@ -99,7 +100,7 @@ export function createTesting({ state, parts }) {
             index = vehicle.qaIndex * 3;
           if (
             count > 1 &&
-            Math.hypot(
+            hypot3(
               p.x - previousPositions[index],
               p.y - previousPositions[index + 1],
               p.z - previousPositions[index + 2],

@@ -27,6 +27,7 @@ import {
   TUBE_OVERLAY_CLIP_RADIUS,
   warpScenePixel,
 } from '../styles/sensorWarp.js';
+import { hypot2, hypot3 } from '../geo/vector.js';
 
 /** Vertices closer than this on screen to the last one drawn are skipped. */
 export const MIN_SEGMENT_PX = 1.25;
@@ -166,12 +167,12 @@ export function boundingCap(positions) {
     const x = positions[i * 3];
     const y = positions[i * 3 + 1];
     const z = positions[i * 3 + 2];
-    const m = Math.hypot(x, y, z) || 1;
+    const m = hypot3(x, y, z) || 1;
     sx += x / m;
     sy += y / m;
     sz += z / m;
   }
-  const m = Math.hypot(sx, sy, sz);
+  const m = hypot3(sx, sy, sz);
   if (!(m > 1e-9)) return { x: 1, y: 0, z: 0, radius: Math.PI };
   sx /= m;
   sy /= m;
@@ -181,7 +182,7 @@ export function boundingCap(positions) {
     const x = positions[i * 3];
     const y = positions[i * 3 + 1];
     const z = positions[i * 3 + 2];
-    const dot = (x * sx + y * sy + z * sz) / (Math.hypot(x, y, z) || 1);
+    const dot = (x * sx + y * sy + z * sz) / (hypot3(x, y, z) || 1);
     if (dot < minDot) minDot = dot;
   }
   return { x: sx, y: sy, z: sz, radius: Math.acos(Math.max(-1, minDot)) };
@@ -505,7 +506,7 @@ export function geoViewOf(pose, widthPx, heightPx) {
     Number.isFinite(pose.aspectRatio) && pose.aspectRatio > 0
       ? pose.aspectRatio
       : widthPx / heightPx;
-  const eyeR = Math.hypot(eye.x, eye.y, eye.z);
+  const eyeR = hypot3(eye.x, eye.y, eye.z);
   if (!(eyeR > EARTH_RADIUS_M)) return null;
   const tanHalf = Math.tan(fovy / 2);
   // How far the view's centre ray runs to the ground (a sphere is enough
@@ -514,7 +515,7 @@ export function geoViewOf(pose, widthPx, heightPx) {
   const c = eyeR * eyeR - EARTH_RADIUS_M * EARTH_RADIUS_M;
   const disc = b * b - c;
   const groundM = disc >= 0 && b < 0 ? -b - Math.sqrt(disc) : Math.sqrt(c);
-  const halfDiag = Math.atan(tanHalf * Math.hypot(1, aspect));
+  const halfDiag = Math.atan(tanHalf * hypot2(1, aspect));
   const discRadius = Math.asin(EARTH_RADIUS_M / eyeR);
   return {
     eye: { x: eye.x, y: eye.y, z: eye.z },
@@ -548,7 +549,7 @@ export function capInView(cap, view) {
   const vx = cap.x * EARTH_RADIUS_M - view.eye.x;
   const vy = cap.y * EARTH_RADIUS_M - view.eye.y;
   const vz = cap.z * EARTH_RADIUS_M - view.eye.z;
-  const distance = Math.hypot(vx, vy, vz) || 1;
+  const distance = hypot3(vx, vy, vz) || 1;
   const theta = Math.acos(
     Math.max(
       -1,
@@ -802,7 +803,7 @@ export function placeGeoLabel(label, view, project, options, placed) {
   if (
     keepOut &&
     label.kind !== 'landfall' &&
-    Math.hypot(x - keepOut.x, y - keepOut.y) < keepOut.r
+    hypot2(x - keepOut.x, y - keepOut.y) < keepOut.r
   )
     return null;
   const name = options.textOf?.(label) ?? label.name;

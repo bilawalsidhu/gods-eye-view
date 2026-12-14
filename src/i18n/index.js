@@ -277,23 +277,40 @@ const usable = (entry, plural) =>
     ? Boolean(entry) && typeof entry === 'object' && filled(entry.other)
     : filled(entry);
 
+function overrideEntry(locale, text) {
+  const entries = overrides[locale];
+  return entries && Object.hasOwn(entries, text) ? entries[text] : undefined;
+}
+
+/** The locale overriddenEntry() last found an entry in. */
+let overrideFoundIn = DEFAULT_LOCALE;
+
 /**
  * The host's entry for a message, in the active locale or else in English,
- * with the locale it is worded in (whose plural rules pick its form).
+ * or undefined; `overrideFoundIn` then names the locale it is worded in
+ * (whose plural rules pick its form). t() runs this for every label drawn on
+ * every frame, so it builds nothing.
  */
-function overridden(text, plural = false) {
-  for (const locale of new Set([getLocale(), DEFAULT_LOCALE])) {
-    const entries = overrides[locale];
-    const entry =
-      entries && Object.hasOwn(entries, text) ? entries[text] : undefined;
-    if (usable(entry, plural)) return { entry, locale };
+function overriddenEntry(text, plural = false) {
+  const locale = getLocale();
+  let entry = overrideEntry(locale, text);
+  if (usable(entry, plural)) {
+    overrideFoundIn = locale;
+    return entry;
   }
-  return null;
+  if (locale !== DEFAULT_LOCALE) {
+    entry = overrideEntry(DEFAULT_LOCALE, text);
+    if (usable(entry, plural)) {
+      overrideFoundIn = DEFAULT_LOCALE;
+      return entry;
+    }
+  }
+  return undefined;
 }
 
 function lookup(text) {
-  const host = overridden(text);
-  return host ? host.entry : catalogEntry(text);
+  const host = overriddenEntry(text);
+  return host !== undefined ? host : catalogEntry(text);
 }
 
 /** Core's own catalog entry for a message in the active locale. */
@@ -332,11 +349,12 @@ export function t(text, values) {
  * @returns {string}
  */
 export function tn(count, one, other, values) {
-  const host = overridden(other, true);
-  if (host) {
-    const forms = host.entry;
-    const category = pluralRules(host.locale).select(count);
-    const pattern = filled(forms[category]) ? forms[category] : forms.other;
+  const hostForms = overriddenEntry(other, true);
+  if (hostForms !== undefined) {
+    const category = pluralRules(overrideFoundIn).select(count);
+    const pattern = filled(hostForms[category])
+      ? hostForms[category]
+      : hostForms.other;
     return interpolate(pattern, { count, ...values });
   }
   const entry = catalogEntry(other);
@@ -358,8 +376,8 @@ export function tn(count, one, other, values) {
  */
 export function translateKnown(text) {
   if (typeof text !== 'string') return text;
-  const host = overridden(text);
-  if (host) return host.entry;
+  const host = overriddenEntry(text);
+  if (host !== undefined) return host;
   const catalog = CATALOGS.get(getLocale());
   if (!catalog) return text;
   const entry = Object.hasOwn(catalog, text) ? catalog[text] : undefined;

@@ -1,7 +1,13 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../../geo/frames.js';
-import { copyInto, distance, smoothstep, vec } from '../../geo/vector.js';
+import {
+  copyInto,
+  distance,
+  hypot3,
+  smoothstep,
+  vec,
+} from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -286,7 +292,7 @@ function cross(a, b) {
 }
 
 function unit(a) {
-  const n = Math.hypot(a[0], a[1], a[2]);
+  const n = hypot3(a[0], a[1], a[2]);
   if (!(n > 0)) return null;
   return [a[0] / n, a[1] / n, a[2] / n];
 }
@@ -574,7 +580,7 @@ export function createStationModel(
         const teme = _temeKm(entry?.satrec, date);
         docked =
           Boolean(teme) &&
-          Math.hypot(
+          hypot3(
             teme.x - stationTeme.x,
             teme.y - stationTeme.y,
             teme.z - stationTeme.z,

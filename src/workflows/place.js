@@ -122,7 +122,10 @@ export function placeOf(scope) {
     return place({
       kind: 'shape',
       bbox: outline
-        ? boxOf(outline.coordinates, { drawn: scope.drawn === true })
+        ? boxOf(outline.coordinates, {
+            // A buffer round a drawn shape may cross ±180°.
+            drawn: scope.drawn === true && !scope.buffer,
+          })
         : null,
       outline,
       point: pin ? { lat: pin.lat, lon: pin.lon } : null,

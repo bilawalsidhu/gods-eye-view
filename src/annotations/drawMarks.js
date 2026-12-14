@@ -5,7 +5,7 @@
  * listed, only `manual` ones.
  */
 import { msg, t } from '../i18n/index.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { formatQuantity } from '../ui/unitLabels.js';
@@ -27,7 +27,7 @@ export const DRAW_COLOR_NAMES = Object.freeze({
 const SHAPE_NAMES = Object.freeze({
   area: msg('Area'),
   route: msg('Line'),
-  pin: msg('Pin'),
+  pin: msg('Point'),
 });
 
 // A new shape's name: its kind and a number.
@@ -167,6 +167,47 @@ function pinSpot(mark) {
     : null;
 }
 
+/** Every level of a GeoJSON value frozen: Vue leaves a frozen object unwatched. */
+const frozen = (value) => {
+  if (Array.isArray(value)) value.forEach(frozen);
+  else if (value && typeof value === 'object')
+    Object.values(value).forEach(frozen);
+  return Object.freeze(value);
+};
+
+/**
+ * A drawn shape as GeoJSON for its row (Areas' Copy): a pin's `Point`, else
+ * drawMarkGeometry's; null for a shape across ±180° or with no outline.
+ */
+export function drawMarkGeoJson(mark) {
+  if (mark?.type === 'pin') {
+    const spot = pinSpot(mark);
+    return spot
+      ? frozen({ type: 'Point', coordinates: [spot.lon, spot.lat] })
+      : null;
+  }
+  const geometry = drawMarkGeometry(mark);
+  return geometry ? frozen(geometry) : null;
+}
+
+/** Whether a drawn area or line has no geometry because it crosses ±180°. */
+function crossesDateLine(mark) {
+  if (mark?.type !== 'area' && mark?.type !== 'route') return false;
+  const sequences =
+    mark.type === 'route'
+      ? [mark.path]
+      : Array.isArray(mark.polygons) && mark.polygons.length
+        ? mark.polygons.flat()
+        : [mark.ring];
+  return sequences.some((points) => {
+    const pairs = finitePairs(points);
+    return (
+      !pairs.some(([, lat]) => Math.abs(lat) > 90) &&
+      crossesAntimeridian(pairs.map(([lon, lat]) => [wrapLon(lon), lat]))
+    );
+  });
+}
+
 /**
  * A drawn shape's figures for its Context card: its kind (`area`, `line` or
  * `point`), its points (a ring's closing point not counted), the box it
@@ -249,7 +290,7 @@ function originToSegment([ax, ay], [bx, by]) {
   const length2 = dx * dx + dy * dy;
   const along =
     length2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length2)) : 0;
-  return Math.hypot(ax + along * dx, ay + along * dy);
+  return hypot2(ax + along * dx, ay + along * dy);
 }
 
 /** Distance from the origin to the nearest edge of an open path. */
@@ -426,9 +467,11 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       const title = mark.name || fallback;
       const visible = !mark.hidden;
       const offered = drawMarkActionsFor(mark, actions).actions;
+      const geometry = drawMarkGeoJson(mark);
       return {
         id: mark.id,
         kind: DRAWN_KIND[mark.type] || 'point',
+        drawnAs: mark.drawnAs ?? null,
         title,
         name: mark.name || '',
         placeholder: fallback,
@@ -436,6 +479,9 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
         hidden: !visible,
         measure: drawMarkMeasure(mark),
         summary: drawMarkSummary(mark),
+        // The shape itself, for Copy; why it has none when it crosses ±180°.
+        geometry,
+        crossesDateLine: !geometry && crossesDateLine(mark),
         busy: notes.get(mark.id)?.busy === true,
         note: offered.length ? notes.get(mark.id)?.text || '' : '',
         actions: offered.map((action) => ({

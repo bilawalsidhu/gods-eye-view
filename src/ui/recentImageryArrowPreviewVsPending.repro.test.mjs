@@ -23,6 +23,7 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { until } from '../testSupport/until.mjs';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
@@ -147,6 +148,12 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     },
   });
   layer.attachMapStackController(controller);
+  // Settle, then wait for the readout update the invalidation queued above.
+  const flush = async () => {
+    await settle();
+    await until(() => !queued);
+    await settle();
+  };
   let active = false;
   const tool = {
     calls: [],
@@ -232,15 +239,11 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     layer.enable();
     layer.setBox(BOX);
     catalog.resolveLast();
-    await settle();
-    await new Promise((r) => setTimeout(r, 5));
-    await settle();
+    await flush();
   };
   const settleLease = async () => {
     controller.lease?.settle();
-    await settle();
-    await new Promise((r) => setTimeout(r, 5));
-    await settle();
+    await flush();
   };
   return {
     ...dom,
@@ -269,6 +272,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     key,
     ready,
     settleLease,
+    flush,
     snap: () => layer.getSnapshot(),
   };
 }
@@ -284,28 +288,20 @@ test('a later arrow-key preview overrides a pending click', async (t) => {
   f.thumbnails.setStatus(L16, 'present');
   f.layer.setVisibleRange(0, 4);
   f.layer.preview(S18);
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   assert.equal(f.snap().pins.a.key, null, 'A empty');
   assert.equal(f.snap().shown.a, S18, 'S18 previewed');
   f.part(f.card(V21), 'ri-card-open').click();
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   // arrow to L16 (index 2 in the strip)
   const keys = f.snap().candidates.map((c) => c.key);
   f.layer.focus(keys.indexOf(L16));
   f.timers.flush();
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   assert.equal(f.snap().focus?.key, L16);
   assert.equal(f.snap().shown.a, L16, 'L16 previewed after arrows');
   f.thumbnails.probe(V21, 'present');
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   assert.equal(f.snap().pins.a.key, null, 'later arrow preview keeps A empty');
   assert.equal(f.snap().shown.a, L16, 'L16 still previewed');
 });

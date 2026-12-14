@@ -871,6 +871,19 @@ export interface Columns {
   dirty?: ReadonlyArray<{ start: number; end: number }>;
 }
 
+/**
+ * Where an icon is and how it moves (`moveIcons`): its item's `pos`, `course`,
+ * `motion` and `courseGlide`, one undefined as an item without it. Points are
+ * ECEF `{ x, y, z }` only, unlike an item's.
+ */
+export interface IconMove {
+  id: string;
+  pos?: Ecef;
+  course?: number;
+  motion?: MotionSegment;
+  courseGlide?: CourseGlide;
+}
+
 export interface DrawWriteOptions {
   /**
    * Ask the renderer for a frame after writing (default `true`). Pass `false`
@@ -890,6 +903,20 @@ export interface DrawSet<T> {
   clear(): void;
   /** `columns`. */
   setColumns?(columns: Columns): void;
+  /**
+   * `iconMoves`: move icons already in the set. Each `at(k)` for `k` below
+   * `count` is drawn as its id's item with that `pos`, `course`, `motion` and
+   * `courseGlide`, its look as last written; an id the set does not have is
+   * skipped. Each value is read during the call only (`at` may give the same
+   * object each time).
+   * False, writing nothing, when the set cannot move its icons now (a set of
+   * anything but icons never can): the caller then upserts their items.
+   */
+  moveIcons?(
+    count: number,
+    at: (k: number) => IconMove,
+    options?: DrawWriteOptions,
+  ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
   /** Items in the set. */
