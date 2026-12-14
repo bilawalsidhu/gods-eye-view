@@ -81,7 +81,7 @@ const hasFilters = computed(() => Boolean(segmented.value || slider.value || con
       <UiButton class="entity-card__action" data-street-step="previous" :disabled="prevDisabled" :title="photo?.prevLabel || undefined" @click="step(-1, $event)">
         <UiIcon name="chevron_left" :size="null" />{{ t('Previous') }}
       </UiButton>
-      <UiButton v-if="ownViewer" class="entity-card__action" data-street-play :disabled="!viewerHere" :pressed="playing" @click="togglePlay">
+      <UiButton v-if="ownViewer" variant="action" class="entity-card__action" data-street-play :disabled="!viewerHere" :pressed="playing" @click="togglePlay">
         <UiIcon :name="playing ? 'pause' : 'play_arrow'" :size="null" />{{ playing ? t('Pause') : t('Play') }}
       </UiButton>
       <UiButton class="entity-card__action" data-street-step="next" :disabled="nextDisabled" :title="photo?.nextLabel || undefined" @click="step(1, $event)">

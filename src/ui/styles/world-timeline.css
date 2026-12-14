@@ -57,23 +57,26 @@ body.cockpit-mode #world-timeline {
   min-width: 32px;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid rgba(123, 189, 211, 0.28);
+  /* An ordinary action at rest: Live takes the selected look only while the
+     timeline is live (below). */
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
-  background: rgba(0, 212, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
   font: inherit;
   cursor: pointer;
 }
 
 #world-timeline .world-timeline-play:hover,
-#world-timeline .world-timeline-live:hover {
-  background: rgba(0, 212, 255, 0.18);
+#world-timeline .world-timeline-live:hover:not(.is-live) {
+  border-color: var(--accent);
+  background: rgba(0, 212, 255, 0.14);
 }
 
 #world-timeline .world-timeline-live.is-live {
-  border-color: rgba(0, 212, 255, 0.6);
-  background: rgba(0, 212, 255, 0.2);
-  color: var(--accent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
   cursor: default;
 }
 

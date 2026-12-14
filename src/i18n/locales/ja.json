@@ -3416,7 +3416,6 @@
   "radio|TALK": "トーク",
   "radio|TRANSIT": "交通",
   "radio|WEATHER": "気象",
-  "Radius": "半径",
   "Radius around a point (km)": "地点周辺の半径（km）",
   "Rail": "鉄道",
   "Rain": "雨",
@@ -5123,5 +5122,6 @@
   "Draft": "下書き",
   "satellite class|Nav": "測位",
   "satellite class|Classified": "機密",
-  "SEEK": "シーク"
+  "SEEK": "シーク",
+  "how far around a place Context looks|Range": "範囲"
 }

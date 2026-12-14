@@ -3521,7 +3521,6 @@
   "radio|TALK": "TALK",
   "radio|TRANSIT": "ÖPNV",
   "radio|WEATHER": "WETTER",
-  "Radius": "Radius",
   "Radius around a point (km)": "Radius um einen Punkt (km)",
   "Rail": "Bahn",
   "Rain": "Regen",
@@ -5256,5 +5255,6 @@
   "Draft": "Entwurf",
   "satellite class|Nav": "Nav",
   "satellite class|Classified": "Geheim",
-  "SEEK": "SUCHEN"
+  "SEEK": "SUCHEN",
+  "how far around a place Context looks|Range": "Radius"
 }

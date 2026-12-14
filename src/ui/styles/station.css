@@ -70,8 +70,9 @@
 }
 .station-mode.is-active,
 .station-button.is-active {
-  border-color: var(--cockpit-accent, #00dcff);
-  color: var(--cockpit-accent, #00dcff);
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 .station-mode:focus-visible,
 .station-button:focus-visible {

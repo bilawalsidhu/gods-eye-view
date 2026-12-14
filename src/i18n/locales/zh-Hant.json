@@ -3416,7 +3416,6 @@
   "radio|TALK": "脫口秀",
   "radio|TRANSIT": "公共交通",
   "radio|WEATHER": "天氣",
-  "Radius": "半徑",
   "Radius around a point (km)": "點周圍的半徑（km）",
   "Rail": "鐵路",
   "Rain": "雨",
@@ -5123,5 +5122,6 @@
   "Draft": "草稿",
   "satellite class|Nav": "導航",
   "satellite class|Classified": "機密",
-  "SEEK": "搜臺"
+  "SEEK": "搜臺",
+  "how far around a place Context looks|Range": "範圍"
 }

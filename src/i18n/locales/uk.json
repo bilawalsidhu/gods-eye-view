@@ -3731,7 +3731,6 @@
   "radio|TALK": "РОЗМОВНІ",
   "radio|TRANSIT": "ТРАНСПОРТ",
   "radio|WEATHER": "ПОГОДА",
-  "Radius": "Радіус",
   "Radius around a point (km)": "Радіус навколо точки (км)",
   "Rail": "Залізниця",
   "Rain": "Дощ",
@@ -5522,5 +5521,6 @@
   "Draft": "Чернетка",
   "satellite class|Nav": "Нав",
   "satellite class|Classified": "Секретні",
-  "SEEK": "ПОШУК"
+  "SEEK": "ПОШУК",
+  "how far around a place Context looks|Range": "Радіус"
 }

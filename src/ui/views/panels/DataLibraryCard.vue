@@ -70,7 +70,9 @@ const actionLabel = computed(() =>
     <div v-if="entry.kind !== 'pack'" class="data-library-actions">
       <UiButton
         v-if="row.added && row.canZoom"
-        class="panel-surface-control data-library-action"
+        variant="action"
+        size="small"
+        class="data-library-action"
         :data-library-id="entry.id"
         data-library-action="zoom"
         :disabled="row.busy"
@@ -80,7 +82,9 @@ const actionLabel = computed(() =>
         >{{ t('ZOOM') }}</UiButton
       >
       <UiButton
-        class="panel-surface-control data-library-action"
+        variant="action"
+        size="small"
+        class="data-library-action"
         :data-library-id="entry.id"
         :data-library-action="row.added ? 'remove' : 'add'"
         :disabled="row.busy || (!row.added && !row.available)"

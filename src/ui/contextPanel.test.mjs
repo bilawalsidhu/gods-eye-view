@@ -5081,7 +5081,7 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
   await nextTick();
   assert.deepEqual(labels().slice(0, 2), ['my_locationFly to', 'keepPin']);
   assert.ok(
-    $('.entity-card__action-row .entity-card__action--primary'),
+    $('.entity-card__action-row .ui-button--primary'),
     'Fly to leads when nothing else does',
   );
 });

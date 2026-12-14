@@ -48,7 +48,7 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   const menu = document.createElement('div');
   menu.className = 'area-page__menu';
   const runMenu = button(
-    'entity-card__action entity-card__action--primary area-page__run-menu',
+    'entity-card__action ui-button--primary area-page__run-menu',
   );
   const item = button('entity-card__action area-page__menu-item');
   // Run a workflow here shares its row with Zoom and Copy, icons sized as

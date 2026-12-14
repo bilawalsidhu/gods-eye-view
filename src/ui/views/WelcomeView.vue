@@ -162,6 +162,7 @@ function onSuppress(event) {
            height. -->
       <p class="first-run-note" data-first-run-status role="status" aria-live="polite">{{ launcher?.status ?? '' }}</p>
       <UiButton
+        variant="primary"
         class="first-run-enter"
         data-first-run-choice="explore"
         data-first-run-primary

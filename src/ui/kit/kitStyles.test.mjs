@@ -59,9 +59,15 @@ test('UiButton variants wear Core’s action and icon skins', () => {
     '.ui-button--action.ui-button--danger:hover:not(:disabled)',
     '.gev-action-button--danger:hover:not(:disabled)',
   );
+  // The main action is filled with the accent, in Stories too, whose rules
+  // are scoped by its id (looks.test.mjs pins the look and its one use a view).
   shares(
-    '.ui-button--primary:where(:not(:disabled))',
-    '#scene-panel .scene-btn-primary:not(:disabled)',
+    '.ui-button.ui-button--primary:not(:disabled)',
+    '#gev-stories .ui-button.ui-button--primary:not(:disabled)',
+  );
+  assert.match(
+    ruleWith('.ui-button.ui-button--primary:not(:disabled)').body,
+    /background:\s*var\(--primary-fill\);/,
   );
   shares(
     '.ui-button--compact:where(.ui-button--action)',
@@ -87,15 +93,16 @@ test('UiButton variants wear Core’s action and icon skins', () => {
   assert.match(ruleWith('.ui-button--icon:disabled').body, /opacity:\s*0\.45/);
 });
 
-test('a pressed styled button looks as a hovered one does', () => {
-  shares(
+test('a pressed styled button wears the selected look, or its tone’s', () => {
+  // A pressed action shows a state it holds: the kit's selected tokens.
+  const pressed = ruleWith(
     '.ui-button--action.ui-button--pressed:not(:disabled)',
-    '.gev-action-button:hover:not(:disabled)',
   );
-  shares(
-    '.ui-button--primary.ui-button--pressed:not(:disabled)',
-    '.gev-action-button:hover:not(:disabled)',
-  );
+  assert.deepEqual(pressed.selectors, [
+    '.ui-button--action.ui-button--pressed:not(:disabled)',
+  ]);
+  for (const token of ['text', 'border', 'fill'])
+    assert.match(pressed.body, new RegExp(`var\\(--selected-${token}\\)`));
   shares(
     '.ui-button--action.ui-button--danger.ui-button--pressed:not(:disabled)',
     '.gev-action-button--danger:hover:not(:disabled)',
@@ -132,7 +139,8 @@ test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
   // The read-only chip and the pressable one share a rule (chips.test.mjs).
   shares('.ui-chip', '.news-chip');
   shares('.ui-chip', '.ui-button--chip');
-  shares('.ui-chip--selected', '.news-chip--official');
+  // A chip marked selected wears the selected look with the pressed chip.
+  shares('.ui-chip--selected', '.ui-button--chip.ui-button--pressed');
   shares('.ui-empty', '.news-readout__empty');
   assert.match(ruleWith('.ui-empty__hint').body, /display:\s*block/);
   shares('.ui-badge', '.gev-status-badge');

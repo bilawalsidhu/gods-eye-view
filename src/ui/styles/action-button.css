@@ -1,8 +1,8 @@
 /* Ordinary actions share one surface; feature classes own placement and width.
  * Legacy scene-btn hooks keep untouched toggles/Street Level controls stable.
  * The kit's UiButton wears it as variant="action" (.ui-button--action) and
- * variant="primary" (.ui-button--primary); its resting rules select one kit
- * class, so a feature class loaded later still wins. */
+ * variant="primary" (.ui-button--primary); the surface's resting rules select
+ * one kit class, so a feature class loaded later still wins. */
 .ui-button--action,
 .ui-button--primary,
 .gev-action-button,
@@ -24,17 +24,20 @@
   white-space: nowrap;
 }
 
-/* A pressed kit action looks as a hovered regular one does (a compact one
-   too: its quieter hover below is for an unpressed button). */
 .ui-button--action:hover:not(:disabled),
-.ui-button--primary:hover:not(:disabled),
-.ui-button--action.ui-button--pressed:not(:disabled),
-.ui-button--primary.ui-button--pressed:not(:disabled),
 .gev-action-button:hover:not(:disabled),
 .scene-btn:hover:not(:disabled) {
   color: var(--accent);
   border-color: var(--accent);
   background: rgba(0, 212, 255, 0.14);
+}
+
+/* A pressed kit action shows the state it holds: the selected look
+   (selected.css), under the pointer too. */
+.ui-button--action.ui-button--pressed:not(:disabled) {
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 /* A disabled action dims and refuses the pointer, as a disabled toggle does
@@ -57,14 +60,30 @@
   background: rgba(255, 88, 88, 0.15);
 }
 
-/* One primary action per group: Authoring's CAPTURE SHOT and PLAY. The panel
-   id keeps those above the shared surface; scenes.css keeps their hover. The
-   kit selector stays at one class's weight. */
-.ui-button--primary:where(:not(:disabled)),
-#scene-panel .scene-btn-primary:not(:disabled) {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+/* The main action of a view: filled with the accent, a dark label. A view (a
+   panel, a card, a dialog, a page) has at most one, and nothing else in the
+   app is filled with the accent (src/ui/kit/looks.test.mjs). The two classes
+   outweigh a feature class that shapes the button, and Stories' rules, which
+   are scoped by its id, are outweighed by name. */
+:root {
+  --primary-fill: var(--accent);
+  --primary-fill-hover: #5ce4ff;
+  --primary-text: #001820;
+}
+
+.ui-button.ui-button--primary:not(:disabled),
+#gev-stories .ui-button.ui-button--primary:not(:disabled) {
+  color: var(--primary-text);
+  font-weight: 600;
+  border-color: var(--primary-fill);
+  background: var(--primary-fill);
+}
+
+.ui-button.ui-button--primary:hover:not(:disabled),
+#gev-stories .ui-button.ui-button--primary:hover:not(:disabled) {
+  color: var(--primary-text);
+  border-color: var(--primary-fill-hover);
+  background: var(--primary-fill-hover);
 }
 
 /* Shot-row actions keep tighter sides and a quieter hover (size="compact",
@@ -131,12 +150,17 @@
     color var(--transition-fast);
 }
 
-.gev-tool-button:hover:not(:disabled),
-.gev-tool-button.is-on,
-.gev-tool-button[aria-pressed='true'] {
+.gev-tool-button:hover:not(:disabled) {
   color: var(--gev-tool-on);
   border-color: var(--gev-tool-on);
   background: var(--gev-tool-on-fill);
+}
+
+.gev-tool-button.is-on,
+.gev-tool-button[aria-pressed='true'] {
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 .gev-tool-button:focus-visible {

@@ -54,10 +54,10 @@ never copied:
 | --- | --- | --- |
 | `UiButton` `variant="ghost"` (default) | none: the caller's classes style it | — |
 | `UiButton` `variant="action"` | the action surface (`gev-action-button`); `tone="danger"` hovers red, and with `size="compact"` it has the shot row's tighter sides and quieter hover | `src/ui/styles/action-button.css` |
-| `UiButton` `variant="primary"` | the action surface with a group's main-action accent | `src/ui/styles/action-button.css` |
+| `UiButton` `variant="primary"` | a view's main action: the action surface filled with the accent under a dark label. A view (a panel, a card, a dialog, a page) has at most one | `src/ui/styles/action-button.css` |
 | `UiButton` `variant="icon"` | the 24px square glyph button of a panel's collapse toggle (the small size on both sides) | `src/ui/styles/controls.css`, `src/ui/styles/button-size.css` |
 | `UiButton` `size` | a named size on any variant: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens | `src/ui/styles/button-size.css` |
-| `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
+| `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears the selected look (a cyan outline with a tint, `selected.css`). Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
 | `UiCloseButton` | a close, dismiss or clear button: a bare glyph, the Material `close` symbol (with `glyph="times"`, the default, it follows the button's font size as the × it replaced did; with `glyph="icon"` the caller's stylesheet sizes it) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
 | `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
 | `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
@@ -65,14 +65,35 @@ never copied:
 | `UiToggle` | the one on/off control: a compact button (20px, 6px corners, 9px mono) that reads ON or OFF and nothing else, with the state in `aria-pressed`. Off is a bright label and border, on the accent, disabled dimmed with a not-allowed cursor. What a layer's feed is doing (Stale, Unavailable, Enabling) is a chip beside it, never its text | `src/ui/styles/toggle.css` |
 | `UiDialog` | none: a native modal `<dialog>`; the site's feature class or inline style draws it | — |
 | `UiIcon` | the one icon system: a Material Symbols (outlined) glyph by name, `aria-hidden`, sized by `size` or, with `:size="null"`, by the stylesheet. Every icon in the app is one: a layer's `icon` and a Data Library entry's `icon` are glyph names, and no view draws an emoji or a text symbol as an icon. The name must be in `index.html`'s `icon_names` (`src/ui/kit/icons.test.mjs` pins all of it, with the few marks that stay and why) | `src/ui/styles/kit.css` |
-| `UiChip` | the read-only chip (a 20px pill of sentence-case text in the mono face, the shape and type the pressable chip shares); `selected` takes the accent | `src/ui/styles/chip.css` |
+| `UiChip` | the read-only chip (a 20px pill of sentence-case text in the mono face, the shape and type the pressable chip shares); `selected` wears the selected look | `src/ui/styles/chip.css` |
 | `UiEmpty` | the one-line empty state (dim mono text), its hint on a line below | `src/ui/styles/empty-state.css` |
 | `UiBadge` | the read-only badge (`gev-status-badge`) | `src/ui/styles/status-badge.css` |
-| `UiSegmented` | the segmented control (`gev-segmented`, `gev-segment`) | `src/ui/styles/segmented-control.css` |
+| `UiSegmented` | the segmented control (`gev-segmented`, `gev-segment`); the checked segment wears the selected look, its outline drawn inside the shared frame | `src/ui/styles/segmented-control.css` |
 
-A pressed action, primary or icon button looks as a hovered regular one does
-(a compact action's quieter hover is for an unpressed button), and a disabled
-one dims and ignores hover and press. `tone` is `accent` or `danger`, and
+Three meanings have three looks, each defined once in the kit
+(`src/ui/kit/looks.test.mjs`):
+- **The main action** of a view is filled with the accent: `UiButton`
+  `variant="primary"`, at most one in a view (Capture shot in Authoring; the
+  card's Cockpit, Bridge view or Orbital view, else Follow or Fly to; Stories
+  on the map's top bar and Browse stories in its first-visit popup; Share on
+  the Stories page and Play story on the picked story; Send in chat). Every
+  other action is an ordinary one, and no feature class fills a control with
+  the accent on its own.
+- **Selected**, the option chosen among several and a state a button holds,
+  is a cyan outline with a tint: the three tokens of
+  `src/ui/styles/selected.css` (`--selected-text`, `--selected-border`,
+  `--selected-fill`). The checked segment, the selected tab, the pressed chip
+  or look tile, the chosen shot or list row, the open rail item, and a button
+  that shows a state (Following, Pinned, Live on the timeline, a playing
+  transport) take their colours from the tokens and nowhere else: never a
+  fill, never an orange. A rule for such a state (an ARIA state, or a state
+  class such as `.active` or `.is-on`) that writes a cyan or an orange of its
+  own fails the guard; the few that stay are named there with their reason.
+- **On**, a setting, is the kit's toggle (`UiToggle`, below).
+
+A pressed action button wears the selected look, a pressed icon button looks
+as a hovered one does (a compact action's quieter hover is for an unpressed
+button), and a disabled one dims and ignores hover and press. `tone` is `accent` or `danger`, and
 `size` names a height, corners and label type on any variant (a chip has
 its own two sizes). Every button in the four side panels (Data Layers,
 Visual, Utilities, Authoring) names one, and no stylesheet but

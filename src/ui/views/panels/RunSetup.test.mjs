@@ -270,9 +270,9 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
-  // The shape being drawn is pressed in the accent, as Detail's pick is;
+  // The pressed shape inherits the kit selection without a local fill.
   // Cancel is a word in the banner's line.
-  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), /background: var\(--accent\);/);
+  assert.equal(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), '');
   assert.match(rule('.run-setup .run-setup__cancel-drawing'), /text-decoration: underline;/);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   await nextTick();

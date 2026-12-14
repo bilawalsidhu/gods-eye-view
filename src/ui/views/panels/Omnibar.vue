@@ -1781,11 +1781,15 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   border: 1px solid rgba(48, 194, 224, 0.4);
   border-radius: 8px;
 }
-.omnibar-mic.active,
 .omnibar-mic:not(:disabled):is(:hover, :focus-visible) {
   color: #36dcff;
   background: rgba(25, 151, 178, 0.2);
   border-color: #36dcff;
+}
+.omnibar-mic.active {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 .omnibar-edge {
   display: none;
@@ -1844,7 +1848,7 @@ p { padding: var(--omnibar-message-padding, 0.55rem) 0.7rem; }
   border-radius: 6px;
   cursor: pointer;
 }
-.omnibar-item[aria-selected=true] { color: #f0f4f8; background: rgba(255, 255, 255, 0.08); }
+.omnibar-item[aria-selected=true] { color: var(--selected-text); background: var(--selected-fill); box-shadow: inset 0 0 0 1px var(--selected-border); }
 /* Hover is a lighter mark than the row Enter runs. */
 @media (hover: hover) {
   .omnibar-item:hover:not([aria-selected=true]) { color: #e6ebf0; background: rgba(255, 255, 255, 0.04); }
@@ -1928,9 +1932,9 @@ small {
 }
 
 .omnibar-strip__chip.active {
-  color: #fff;
-  background: rgba(54, 220, 255, 0.16);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* The chip the arrow keys are on. */

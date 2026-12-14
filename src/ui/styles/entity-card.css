@@ -188,7 +188,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-  height: 1.9rem;
+  /* Every button on a card is the regular button's height and corners
+     (button-size.css), so the ones side by side match. */
+  height: var(--button-height-regular);
   padding: 0 0.4rem;
   min-width: 0;
   color: var(--gev-tool-text);
@@ -199,7 +201,7 @@
   white-space: nowrap;
   background: var(--gev-tool-fill);
   border: 1px solid var(--gev-tool-border);
-  border-radius: var(--gev-tool-radius);
+  border-radius: var(--button-radius);
   cursor: pointer;
   transition:
     background 140ms ease,
@@ -572,12 +574,10 @@
 
 .entity-card__action-row .entity-card__action {
   flex: 1;
-  height: 2.1rem;
 }
 
 #entity-card .entity-card__action--lead {
   width: 100%;
-  height: 2.2rem;
 }
 
 /* The lead button alone keeps the actions' layout; beside "Back to the run"
@@ -680,23 +680,10 @@
   border-end-end-radius: 8px;
 }
 
-/* Enter Cockpit: a quiet outline like Follow and Pin, the aircraft in a
-   cyan badge on the left and an arrow on the right. */
 #entity-card .entity-card__action.entity-card__action--lead {
   justify-content: flex-start;
   gap: 0.6rem;
   padding-inline: 0.3rem 0.55rem;
-  color: #e8fbff;
-  background: rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: none;
-}
-
-#entity-card .entity-card__action.entity-card__action--lead:hover,
-#entity-card .entity-card__action.entity-card__action--lead:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.28);
 }
 
 #entity-card .entity-card__ride-badge {
@@ -705,14 +692,13 @@
   width: 1.65rem;
   height: 1.65rem;
   border-radius: 6px;
-  color: #04121a;
-  background: var(--gev-tool-on, #36dcff);
+  color: inherit;
   font-size: 1rem;
 }
 
 #entity-card .entity-card__ride-arrow {
   margin-inline-start: auto;
-  color: var(--gev-tool-on, #36dcff);
+  color: inherit;
   font-size: 1rem;
 }
 
@@ -744,29 +730,7 @@
   width: 6px;
   height: 6px;
   margin-inline-start: auto;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: translateY(-2px) rotate(45deg);
-  content: '';
-}
-
-.entity-card__more[open] > summary::after {
-  transform: translateY(2px) rotate(225deg);
-}
-
-/* ── Callout states ──────────────────────────────────────────────────────
-   Enter 0-2.3 s (dot, leader, text), hold to 5.2 s (dot breathes, timer
-   fills), exit over 1 s (text, then leader back into the dot, then dot). */
-
-/* Exit: text first, then the leader retracts toward the dot, then the dot. */
-
-/* The route on its small globe, and the Route / Model switch above it. */
-
-/* In view, richer: region, the view's figures as tiles, places in view and
-   layer switches as chips. */
-.view-context__region {
-  margin: 0 0 0.15rem;
-  color: rgba(225, 236, 242, 0.7);
+  color: inherit;
   font-size: 0.7rem;
 }
 
@@ -816,11 +780,12 @@
 /* The minimap's compass, top right: north at the top (the view is north up),
    the cyan needle on the course to the destination, its bearing beneath. */
 
-/* Follow, while the camera is on the craft. */
+/* A state the card holds (Following, Pinned, Docked): the one selected look
+   (selected.css), never the main action's. */
 #entity-card .entity-card__action--on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* ── Context refinements: one heading style, one tile style, even rhythm ── */
@@ -876,10 +841,13 @@
   cursor: pointer;
 }
 
-.view-context__title .view-context__pin:hover,
-.view-context__title .view-context__pin.is-on {
+.view-context__title .view-context__pin:hover {
   color: var(--gev-tool-on);
   border-color: var(--gev-tool-border);
+}
+
+.view-context__title .view-context__pin.is-on {
+  color: var(--selected-text);
 }
 
 .view-context__title .view-context__pin .material-symbols-outlined {
@@ -1036,7 +1004,7 @@
 }
 
 .view-context__radius-steps .is-on {
-  color: #36dcff;
+  color: var(--selected-text);
 }
 
 /* One tile per layer that is on: a dot for its feed, then its count. */
@@ -2731,9 +2699,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes__actions .entity-card__action[aria-pressed='true'] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 .run-passes__over {
@@ -2872,8 +2840,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes .nearby-lists__row--nearest .run-passes__row::before {
-  background: rgba(54, 220, 255, 0.07);
-  border-inline-start-color: #36dcff;
+  background: var(--selected-fill);
+  border-inline-start-color: var(--selected-border);
 }
 
 .run-passes .run-passes__time {
@@ -3012,8 +2980,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes .run-passes__group-option[aria-checked='true'] {
-  color: var(--gev-tool-on, #4cc9f0);
-  background: rgba(76, 201, 240, 0.12);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 
 .run-passes .run-passes__group-option .ui-icon {
@@ -3804,19 +3773,6 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 /* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
-/* The lead action reads as on: cyan outline and text, a faint tint, no
-   solid fill. */
-#entity-card .entity-card__action--primary,
-.area-page .entity-card__action--primary {
-  width: 100%;
-  height: 2.3rem;
-  color: var(--gev-tool-on);
-  font-weight: 600;
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
-  box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
-}
-
 /* Cued from the tracked box over the map: one accent pulse round the
    controls. */
 #entity-card .entity-card__actions--cued {
@@ -3844,19 +3800,6 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
     animation: none;
     box-shadow: 0 0 0 2px rgba(54, 220, 255, 0.85);
   }
-}
-
-/* In the button row, the lead (Fly to, Follow) is as tall as the others. */
-#entity-card .entity-card__action-row .entity-card__action--primary {
-  width: auto;
-  height: 2.1rem;
-}
-
-#entity-card .entity-card__action--primary:hover,
-.area-page .entity-card__action--primary:hover {
-  color: #7be8ff;
-  background: rgba(0, 212, 255, 0.2);
-  border-color: #7be8ff;
 }
 
 /* An aircraft's altitude as a filled graph, graded by height: bright at
@@ -4281,9 +4224,12 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   cursor: pointer;
 }
 
+/* The view shown: the one selected look (selected.css), its outline drawn
+   inside the borderless segment. */
 .entity-card__preview-switch button:is(.active, .is-on) {
-  color: #06151b;
-  background: #36dcff;
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .route-globe__compass {
   position: absolute;
@@ -5061,10 +5007,14 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   pointer-events: auto;
 }
 
-.close-up-map__theme:hover,
-.close-up-map__theme[aria-pressed='true'] {
+.close-up-map__theme:hover {
   color: var(--accent, #00d4ff);
   border-color: currentColor;
+}
+
+.close-up-map__theme[aria-pressed='true'] {
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 
 /* The item's mark (its map sprite, or its glyph) at the centre of a ring
@@ -6194,9 +6144,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .radio-mini .radio-mini__pin.is-on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* Radio's volume: a speaker that mutes and a slider (RadioVolume.vue). */
@@ -6222,8 +6172,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .radio-volume__mute[aria-pressed='true'] {
-  color: var(--gev-tool-on);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 
 .radio-volume__mute .material-symbols-outlined {
@@ -7709,10 +7659,6 @@ button.airport-link:focus-visible {
 .directions-card__end:not(.is-placed) .directions-card__name {
   color: rgba(199, 214, 222, 0.7);
 }
-.directions-card__end .ui-button--action.active {
-  color: var(--accent);
-  border-color: var(--accent);
-}
 .directions-card__hint,
 .directions-card__status {
   margin: 0;
@@ -7749,9 +7695,13 @@ button.airport-link:focus-visible {
   border: 0;
   cursor: pointer;
 }
-.directions-card__step:hover,
+.directions-card__step:hover {
+  color: var(--text-primary);
+}
 .directions-card__steps .is-active .directions-card__step {
-  color: var(--accent);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .directions-card__step.is-note {
   cursor: default;
