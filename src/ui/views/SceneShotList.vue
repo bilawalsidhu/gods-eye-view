@@ -147,6 +147,7 @@ function onRenameKey(shot, event) {
             >
             <div class="scene-shot-actions" @dblclick.stop>
               <UiButton
+                size="compact"
                 class="gev-action-button gev-action-button--compact scene-shot-btn scene-shot-move"
                 :label="t('Move up')"
                 :disabled="running || index === 0"
@@ -154,6 +155,7 @@ function onRenameKey(shot, event) {
                 ><UiIcon name="arrow_upward" :size="12"
               /></UiButton>
               <UiButton
+                size="compact"
                 class="gev-action-button gev-action-button--compact scene-shot-btn scene-shot-move"
                 :label="t('Move down')"
                 :disabled="running || index === scene.shots.length - 1"
@@ -161,6 +163,7 @@ function onRenameKey(shot, event) {
                 ><UiIcon name="arrow_downward" :size="12"
               /></UiButton>
               <UiButton
+                size="compact"
                 tone="danger"
                 class="gev-action-button gev-action-button--danger gev-action-button--compact scene-shot-btn scene-shot-danger"
                 @click="act('remove', shot)"

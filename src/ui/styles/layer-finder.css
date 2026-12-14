@@ -3,13 +3,11 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--button-height-small);
   padding: 0;
   color: rgba(206, 232, 239, 0.65);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -52,13 +50,11 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.4rem 0.55rem;
+  padding-inline: 0.55rem;
   color: rgba(225, 236, 242, 0.85);
-  font-size: 0.72rem;
   text-align: start;
   background: none;
   border: 0;
-  border-radius: 7px;
   cursor: pointer;
 }
 

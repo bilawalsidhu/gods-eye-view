@@ -14,7 +14,7 @@ const { view, controls } = storeToRefs(useDataLibraryStore());
 
 <template>
   <div class="data-library-footer">
-    <UiButton
+    <UiButton size="regular"
       id="data-library-browse"
       class="data-library-browse"
       aria-haspopup="dialog"

@@ -118,23 +118,23 @@ if (props.part === 'buttons') {
 
 <template>
   <template v-if="part === 'buttons'">
-    <UiButton id="layer-finder-search-btn" class="layer-finder__btn" :class="{ active: searching || selection.query }" :pressed="Boolean(searching)" :aria-label="t('Search layers')" :title="t('Search layers')" @click="toggleSearch">
+    <UiButton size="small" id="layer-finder-search-btn" class="layer-finder__btn" :class="{ active: searching || selection.query }" :pressed="Boolean(searching)" :aria-label="t('Search layers')" :title="t('Search layers')" @click="toggleSearch">
       <UiIcon name="search" :size="null" />
     </UiButton>
     <span ref="filterEl" class="layer-finder__filter">
-      <UiButton id="layer-finder-filter-btn" class="layer-finder__btn" :class="{ active: selection.show !== 'all' || selection.category }" :aria-expanded="String(filtering)" aria-controls="layer-finder-menu" :aria-label="t('Filter layers')" :title="t('Filter layers')" @click="toggleFilter">
+      <UiButton size="small" id="layer-finder-filter-btn" class="layer-finder__btn" :class="{ active: selection.show !== 'all' || selection.category }" :aria-expanded="String(filtering)" aria-controls="layer-finder-menu" :aria-label="t('Filter layers')" :title="t('Filter layers')" @click="toggleFilter">
         <UiIcon name="filter_list" :size="null" />
       </UiButton>
       <span v-if="filtering" id="layer-finder-menu" ref="menuEl" class="layer-finder__menu" role="group" :aria-label="t('Filter layers')" @keydown="onMenuKey">
         <span role="group" :aria-label="t('Status')">
           <span class="layer-finder__menu-head" aria-hidden="true">{{ t('Status') }}</span>
-          <UiButton v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="store.select({ show: s.id })">
+          <UiButton size="small" v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="store.select({ show: s.id })">
             <UiIcon :name="selection.show === s.id ? 'radio_button_checked' : 'radio_button_unchecked'" :size="null" />{{ t(s.label) }}
           </UiButton>
         </span>
         <span v-if="categories.length" role="group" :aria-label="t('Category')">
           <span class="layer-finder__menu-head" aria-hidden="true">{{ t('Category') }}</span>
-          <UiButton v-for="c in categories" :key="c.key" :pressed="selection.category === c.key" pressed-class="active" @click="pickCategory(c.key)">
+          <UiButton size="small" v-for="c in categories" :key="c.key" :pressed="selection.category === c.key" pressed-class="active" @click="pickCategory(c.key)">
             <UiIcon :name="selection.category === c.key ? 'radio_button_checked' : 'radio_button_unchecked'" :size="null" />{{ c.label }}
           </UiButton>
         </span>

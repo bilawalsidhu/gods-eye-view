@@ -45,12 +45,12 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 9px 4px 7px;
+  align-content: center;
+  gap: 3px;
+  padding-inline: 4px;
   color: var(--text-secondary);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--glass-border);
-  border-radius: var(--btn-radius);
   cursor: pointer;
 }
 
@@ -66,6 +66,7 @@
 }
 
 .visual-presets__icon {
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1;
 }
@@ -145,7 +146,7 @@
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  min-height: 38px;
+  min-height: var(--button-height-large);
   padding: 0 12px;
   gap: 10px;
   background: transparent !important;
@@ -159,7 +160,7 @@
 :root #pp-toggles .pp-panel-body > .pp-toggle-btn {
   background: rgba(255, 255, 255, 0.03) !important;
   border: 1px solid rgba(255, 255, 255, 0.07) !important;
-  border-radius: 10px !important;
+  border-radius: var(--button-radius) !important;
 }
 
 :root #pp-toggles .pp-toggle-btn .pp-icon {
@@ -248,15 +249,12 @@
   justify-content: center;
   gap: 0.4rem;
   margin: 0.6rem 0 0.2rem !important;
-  padding: 0.55rem;
+  padding-inline: 0.55rem;
   color: rgba(225, 236, 242, 0.85);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
   letter-spacing: 0.12rem;
   text-transform: uppercase;
   background: transparent;
   border: 1px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 10px;
   cursor: pointer;
 }
 
