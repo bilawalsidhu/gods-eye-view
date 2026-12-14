@@ -5035,6 +5035,54 @@ class OverlayPass {
     this.isSettle = undefined;
     this.flightBracketMult = undefined;
   }
+
+  /** Let go of what the solve was copied (see `_drawOverlay`). */
+  release() {
+    this.collectiveBoxBudget = undefined;
+    this.keyholeOutsideOpacity = undefined;
+    this.width = undefined;
+    this.height = undefined;
+    this.keyhole = undefined;
+    this.altitude = undefined;
+    this.metersPerPx = undefined;
+    this.objects = undefined;
+    this.groupBrackets = undefined;
+    this.frame = undefined;
+    this.occluder = undefined;
+    this.viewProjection = undefined;
+    this.spotlightActive = undefined;
+    this.allGlyphs = undefined;
+    this.camPos = undefined;
+    this.renderIdentities = undefined;
+    this.colorFor = undefined;
+    this.sonarActive = undefined;
+    this.sonarSampler = undefined;
+    this.floorsSuspended = undefined;
+    this.selectedIdentities = undefined;
+    this.heldBoxFloor = undefined;
+    this.protectedPaths = undefined;
+    this.echoPaths = undefined;
+    this.now = undefined;
+    this.aircraftBracketSectors = undefined;
+    this.bracketOpacityCounts = undefined;
+    this.surfaceFactor = undefined;
+    this.isAmbientSurfaceInDeepSpace = undefined;
+    this.suppressAmbientSurface = undefined;
+    this.recordGlyph = undefined;
+    this.calloutOcclusionRects = undefined;
+    this.calloutsOnly = undefined;
+    this.flightSub = undefined;
+    this.keyholeRadiusSq = undefined;
+    this.collectiveLabelBudget = undefined;
+    this.viewRegime = undefined;
+    this.inSettleRamp = undefined;
+    this.cameraTeleported = undefined;
+    this.occupied = undefined;
+    this.cameraHeadingRad = undefined;
+    this.candidateMap = undefined;
+    this.isSettle = undefined;
+    this.flightBracketMult = undefined;
+  }
 }
 
 const _overlayPass = new OverlayPass();
@@ -5589,6 +5637,8 @@ function _drawOverlay(frame) {
     pass.isSettle = isSettle;
     pass.flightBracketMult = flightBracketMult;
     _solveOverlay(pass);
+    // What was copied in is let go, so nothing of this pass is kept to the next.
+    pass.release();
   } else {
     // Above Regional, only refresh the bounded cohort between text solves.
     let cachedLayerId = '';
