@@ -83,15 +83,43 @@ const view = (west, south, east, north) => ({
 test('a scope’s middle: an item’s point, else the middle of its box, also across the date line', () => {
   assert.deepEqual(scopeCentre(view(4, 51, 5, 52)), { lat: 51.5, lon: 4.5 });
   assert.deepEqual(scopeCentre(view(170, -1, -170, 1)), { lat: 0, lon: 180 });
-  assert.deepEqual(scopeCentre(item), { lat: 30.27, lon: -97.74 }, 'a selected item: its position');
+  assert.deepEqual(
+    scopeCentre(item),
+    { lat: 30.27, lon: -97.74 },
+    'a selected item: its position',
+  );
   // Densely drawn corners do not pull the middle: the box's middle.
-  const dense = drawnArea([[[0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [2, 0], [2, 1], [0, 1], [0, 0]]]);
+  const dense = drawnArea([
+    [
+      [0, 0],
+      [0.1, 0],
+      [0.2, 0],
+      [0.3, 0],
+      [2, 0],
+      [2, 1],
+      [0, 1],
+      [0, 0],
+    ],
+  ]);
   assert.deepEqual(scopeCentre(dense), { lat: 0.5, lon: 1 });
   // A place found by name across ±180° (Fiji, 177°E to 178.2°W).
-  const fiji = scopeCentre(foundPlace([[177, -19], [-178.2, -19], [-178.2, -16], [177, -16]]));
-  assert.ok(Math.abs(fiji.lon) > 178, `centred on Fiji, not the Atlantic: ${fiji.lon}`);
+  const fiji = scopeCentre(
+    foundPlace([
+      [177, -19],
+      [-178.2, -19],
+      [-178.2, -16],
+      [177, -16],
+    ]),
+  );
+  assert.ok(
+    Math.abs(fiji.lon) > 178,
+    `centred on Fiji, not the Atlantic: ${fiji.lon}`,
+  );
   assert.equal(fiji.lat, -17.5);
-  assert.equal(scopeCentre({ kind: 'aoi', geometry: 'polygon', positions: [] }), null);
+  assert.equal(
+    scopeCentre({ kind: 'aoi', geometry: 'polygon', positions: [] }),
+    null,
+  );
   assert.equal(scopeCentre(null), null);
 });
 
@@ -102,21 +130,46 @@ test('how big: measured as Areas measures the drawn shape, a line’s length, th
   const hole = ring(0.004, 0.004, 0.006, 0.006);
   const whole = scopeSizeText(drawnArea([square]));
   assert.equal(whole, '1.24 km²');
-  assert.ok(parseFloat(scopeSizeText(drawnArea([square, hole]))) < parseFloat(whole), 'less its hole');
+  assert.ok(
+    parseFloat(scopeSizeText(drawnArea([square, hole]))) < parseFloat(whole),
+    'less its hole',
+  );
   // The same number Areas and Setup show for the shape (drawMode's measure).
   const north = ring(4.3, 51.9, 4.6, 52.3);
-  const areasM2 = ringAreaM2(north.slice(0, -1).map(([lon, lat]) => ({ lat, lon })));
-  assert.equal(scopeSizeText(drawnArea([north])), `${(Math.round(areasM2 / 1e4) / 100).toFixed(2)} km²`);
+  const areasM2 = ringAreaM2(
+    north.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+  );
+  assert.equal(
+    scopeSizeText(drawnArea([north])),
+    `${(Math.round(areasM2 / 1e4) / 100).toFixed(2)} km²`,
+  );
   assert.match(
-    scopeSizeText({ ...drawnArea([square]), outline: { type: 'MultiPolygon', coordinates: [[square], [square]] } }),
+    scopeSizeText({
+      ...drawnArea([square]),
+      outline: { type: 'MultiPolygon', coordinates: [[square], [square]] },
+    }),
     /^2\.4\d km²$/,
   );
   assert.equal(
-    scopeSizeText({ kind: 'aoi', geometry: 'line', positions: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }] }),
+    scopeSizeText({
+      kind: 'aoi',
+      geometry: 'line',
+      positions: [
+        { lat: 0, lon: 0 },
+        { lat: 0, lon: 0.1 },
+      ],
+    }),
     '11 km',
   );
   assert.match(
-    scopeSizeText(foundPlace([[4.3, 51.9], [4.6, 51.9], [4.6, 52.3], [4.3, 52.3]])),
+    scopeSizeText(
+      foundPlace([
+        [4.3, 51.9],
+        [4.6, 51.9],
+        [4.6, 52.3],
+        [4.3, 52.3],
+      ]),
+    ),
     /^\d+\.\d\d km²$/,
     'a place found by name has a size too',
   );
@@ -127,7 +180,14 @@ test('how big: measured as Areas measures the drawn shape, a line’s length, th
   assert.ok(wide > 30_000 && narrow < 3000, `${wide} vs ${narrow}`);
   assert.match(scopeSizeText(view(-180, -60, 180, 60)), /^40075 × 13358 km$/);
   assert.equal(scopeSizeText(item), '', 'an item: no size');
-  assert.equal(scopeSizeText({ kind: 'aoi', geometry: 'point', positions: [{ lat: 1, lon: 2 }] }), '');
+  assert.equal(
+    scopeSizeText({
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [{ lat: 1, lon: 2 }],
+    }),
+    '',
+  );
   assert.equal(scopeSizeText(undefined), '');
   await setLocale('fr');
   assert.equal(scopeSizeText(drawnArea([square])), '1,24 km²');
@@ -171,17 +231,41 @@ test('the line under the name: the town, else the coordinates; a view, an item o
     ],
   };
   assert.match(
-    runHeadLine({ scope: drawn, def, params: { maxCloud: 20 }, city: 'Rotterdam' }),
+    runHeadLine({
+      scope: drawn,
+      def,
+      params: { maxCloud: 20 },
+      city: 'Rotterdam',
+    }),
     /^Rotterdam · \d+\.\d\d km² · Max cloud 20%$/,
   );
-  assert.match(runHeadLine({ scope: drawn, def, params: {} }), /^51\.92, 4\.48 · /, 'no town near: its coordinates');
-  assert.match(runHeadLine({ scope: view(4, 51, 5, 52), city: 'Breda' }), /^Breda · 51\.50, 4\.50 · \d+ × 111 km$/);
-  assert.equal(runHeadLine({ scope: item, city: 'Austin' }), 'Austin · 30.27, -97.74', 'a selected item: town and its point');
-  assert.equal(runHeadLine({ scope: item }), '30.27, -97.74', 'no town: still its point');
+  assert.match(
+    runHeadLine({ scope: drawn, def, params: {} }),
+    /^51\.92, 4\.48 · /,
+    'no town near: its coordinates',
+  );
+  assert.match(
+    runHeadLine({ scope: view(4, 51, 5, 52), city: 'Breda' }),
+    /^Breda · 51\.50, 4\.50 · \d+ × 111 km$/,
+  );
+  assert.equal(
+    runHeadLine({ scope: item, city: 'Austin' }),
+    'Austin · 30.27, -97.74',
+    'a selected item: town and its point',
+  );
+  assert.equal(
+    runHeadLine({ scope: item }),
+    '30.27, -97.74',
+    'no town: still its point',
+  );
   assert.equal(runHeadLine({ scope: null }), '');
   assert.equal(coordsText({ lat: -33.8688, lon: 151.2093 }), '-33.87, 151.21');
   await setLocale('ar');
-  assert.equal(coordsText({ lat: 51.5, lon: 4.5 }), '⁨51.50, 4.50⁩', 'kept in order in right-to-left text');
+  assert.equal(
+    coordsText({ lat: 51.5, lon: 4.5 }),
+    '⁨51.50, 4.50⁩',
+    'kept in order in right-to-left text',
+  );
 });
 
 test('the town under the name: the small town a run is on, not the big city next door', () => {
@@ -191,10 +275,45 @@ test('the town under the name: the small town a run is on, not the big city next
     ['Schiedam', 51.9192, 4.3889, 79279, 'NL', 'Q208989'],
     ['Kralingen', 51.93, 4.5, 2000, 'NL', 'Q1'],
   ]);
-  const town = (lat, lon) => nearestCityIn(cells, lat, lon, RUN_TOWN_REACH)?.name ?? null;
+  const town = (lat, lon) =>
+    nearestCityIn(cells, lat, lon, RUN_TOWN_REACH)?.name ?? null;
   assert.equal(town(52.0116, 4.3571), 'Delft', 'Rotterdam is 13 km off');
   assert.equal(town(51.925, 4.48), 'Rotterdam', 'in Rotterdam itself');
-  assert.equal(town(51.93, 4.495), 'Rotterdam', 'a village within the city: the city');
+  assert.equal(
+    town(51.93, 4.495),
+    'Rotterdam',
+    'a village within the city: the city',
+  );
   assert.equal(town(51.9192, 4.3889), 'Schiedam');
-  assert.equal(town(52.3, 4.2), null, 'nothing within 25 km: coordinates instead');
+  assert.equal(
+    town(52.3, 4.2),
+    null,
+    'nothing within 25 km: coordinates instead',
+  );
+});
+
+test('head labels follow the locale while literal run values stay as entered', async (t) => {
+  t.after(() => setLocale('en'));
+  const def = {
+    controls: [
+      {
+        head: true,
+        param: 'cloud',
+        label: 'Max cloud',
+        options: [{ value: -1, label: 'Any' }],
+      },
+      { head: true, param: 'name', label: 'Custom field' },
+    ],
+  };
+  const params = { cloud: -1, name: 'Any' };
+  await setLocale('de');
+  assert.equal(
+    headSettingsText(def, params),
+    'Max. Wolken Beliebig · Custom field Any',
+  );
+  await setLocale('ar');
+  assert.equal(
+    headSettingsText(def, params),
+    'أقصى غيوم أي · Custom field Any',
+  );
 });

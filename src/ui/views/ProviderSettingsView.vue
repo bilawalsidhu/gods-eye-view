@@ -61,7 +61,7 @@ const removeTitle = (title) =>
         <div class="key-setup-row-head">
           <span class="key-setup-led" aria-hidden="true"></span>
           <strong>{{ key.title }}</strong>
-          <span class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
+          <span v-if="key.tier" class="key-setup-tier" :data-tier="key.tier" role="img" :aria-label="key.tierTitle" :title="key.tierTitle"></span>
           <UiChip v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</UiChip>
           <UiChip v-if="key.external" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</UiChip>
         </div>
