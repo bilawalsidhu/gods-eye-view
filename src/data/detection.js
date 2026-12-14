@@ -21,6 +21,7 @@ import {
 } from './detectionDraw.js';
 import {
   getKeyholeFadeTuning,
+  keyholeLabelAlphaAt,
   keyholeLabelAlphaFromGeometry,
 } from '../celestialRing.js';
 import {
@@ -47,7 +48,7 @@ import {
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import {
-  worldCellKey,
+  worldCellKeyOf,
   worldLevelForResolution,
   WorldCellTable,
 } from './worldHierarchy.js';
@@ -74,7 +75,7 @@ import {
   canonicalizeDensity,
   deepSpaceSurfaceFactor,
   defaultDensityForProfile,
-  detectionBracketAlpha,
+  detectionBracketAlphaAt,
   detectionHorizontalSector,
   flightBracketAlphaScale,
   flightCalloutCapFor,
@@ -105,7 +106,7 @@ import {
   warpScenePixel,
 } from '../styles/sensorWarp.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
-import { hypot2, Rect } from '../geo/vector.js';
+import { hypot2, Rect, Vec3 } from '../geo/vector.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
   registerClickClaim,
@@ -126,6 +127,37 @@ import {
   awarenessEchoColor,
   getAwarenessEchoField,
 } from '../awarenessEcho.js';
+
+// Scratch points and counts written per object or per frame are instances of
+// classes of their own: every `{x, y}` (or `{x, y, z}`) literal in the page
+// shares one hidden shape whose fields hold their numbers boxed, so each
+// write to one would allocate a new heap number.
+
+/** A screen point, CSS pixels. */
+class ScreenPoint {
+  constructor() {
+    this.x = 0;
+    this.y = 0;
+  }
+}
+
+/** A frame's aircraft brackets by sector. */
+class BracketSectors {
+  constructor() {
+    this.left = 0;
+    this.front = 0;
+    this.right = 0;
+  }
+}
+
+/** A frame's brackets by opacity. */
+class BracketOpacityCounts {
+  constructor() {
+    this.full = 0;
+    this.partial = 0;
+    this.hidden = 0;
+  }
+}
 
 /**
  * @module detection
@@ -386,7 +418,7 @@ const _maskUnwarpedX = new Float64Array(16);
 const _maskUnwarpedY = new Float64Array(16);
 const _maskScreenX = new Float64Array(256);
 const _maskScreenY = new Float64Array(256);
-const _maskWarpPt = { x: 0, y: 0 };
+const _maskWarpPt = new ScreenPoint();
 const _bandArrayPool = [];
 const _bracketGroups = new DetectionBracketGroups();
 const GROUP_CLICK_SOURCE = 'detection-bracket-group';
@@ -552,7 +584,7 @@ let _airScreenCount = 0;
 const _airScreenHash = new SpatialHash(64);
 const _airRectPool = [];
 let _airRectCount = 0;
-const _airCheckRect = { x: 0, y: 0, w: 0, h: 0 };
+const _airCheckRect = new Rect();
 const _airCheckObj = { position: null };
 
 /** Pooled live aircraft refs from the latest solve for 60 fps non-solve reprojection. */
@@ -562,7 +594,14 @@ const _airCachePositions = [];
 let _airCacheRadii = new Float32Array(128);
 let _airCacheCount = 0;
 
-function _recordAirScreen(sx, sy, r) {
+// `_recordAirScreen`'s numbers (x, y, radius), written by its caller just
+// before the call: passed as numbers they would be boxed.
+const _airArgs = new Float64Array(3);
+
+function _recordAirScreen() {
+  const sx = _airArgs[0];
+  const sy = _airArgs[1];
+  const r = _airArgs[2];
   const idx = _airScreenCount++;
   if (_airScreenX.length < _airScreenCount) {
     let cap = _airScreenX.length * 2;
@@ -593,7 +632,12 @@ function _recordAirScreen(sx, sy, r) {
   _airScreenHash.add(rect);
 }
 
-function _recordAirCache(layerId, sourceId, pos, r) {
+// `_recordAirCache`'s radius, written by its caller just before the call:
+// passed as a number it would be boxed.
+const _airCacheArgs = new Float64Array(1);
+
+function _recordAirCache(layerId, sourceId, pos) {
+  const r = _airCacheArgs[0];
   const idx = _airCacheCount++;
   if (_airCacheRadii.length < _airCacheCount) {
     let cap = _airCacheRadii.length * 2;
@@ -880,8 +924,8 @@ const _candidateMap = new Map();
 const _candidateCache = new Map();
 const _candidateFreeList = [];
 const _renderEntries = [];
-const _bracketOpacityCounts = { full: 0, partial: 0, hidden: 0 };
-const _aircraftBracketSectors = { left: 0, front: 0, right: 0 };
+const _bracketOpacityCounts = new BracketOpacityCounts();
+const _aircraftBracketSectors = new BracketSectors();
 /** Pooled BoxState registry: Map<layerId, Map<sourceId, BoxState>> + free list. */
 const _boxStatesByLayer = new Map();
 const _boxStatePool = [];
@@ -891,7 +935,7 @@ let _paintFrameStamp = 0;
 let _lastLostSweepSpotlightRev = 0;
 let _boxSolveStamp = 0;
 /** Pooled scratch rect for paint-time callout occlusion & collision checks. */
-const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
+const _paintCheckRect = new Rect();
 /** Pooled entity-icon spatial hash for 4-corner fanning & icon avoidance. */
 const _iconObstacleHash = new SpatialHash(64);
 /** Pooled spatial hash of live moving air/maritime/orbital contacts so static surface markers yield. */
@@ -1948,13 +1992,38 @@ function _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId) {
   _protectedIconSourceIds[idx] = sourceId;
 }
 
-function _addIconObstacle(sx, sy, halfW, halfH, layerId, sourceId) {
+// `_addIconObstacle`'s numbers (x, y, half width, half height), written by
+// its caller just before the call: passed as numbers they would be boxed.
+const _obstacleArgs = new Float64Array(4);
+// `recordGlyph`'s numbers, written by its caller just before the call: passed
+// as numbers, every glyph of every frame would box them.
+const _glyphArgs = new Float64Array(7);
+const GLYPH_SX = 0;
+const GLYPH_SY = 1;
+const GLYPH_HW = 2;
+const GLYPH_HH = 3;
+const GLYPH_SONAR = 4;
+const GLYPH_KEYHOLE = 5;
+const GLYPH_SURFACE = 6;
+// An off-screen contact's x, y, half width and half height for
+// `_bracketGroups.sampleAt`.
+const _sampleBox = new Float64Array(4);
+// A contact's label (x, y) in, its keyhole alpha out, then the bracket
+// alpha (keyholeLabelAlphaAt, detectionBracketAlphaAt): numbers passed or
+// returned per contact would be boxed.
+const _alphaSlots = new Float64Array(5);
+
+function _addIconObstacle(layerId, sourceId) {
+  const sx = _obstacleArgs[0];
+  const sy = _obstacleArgs[1];
+  const halfW = _obstacleArgs[2];
+  const halfH = _obstacleArgs[3];
   const hw = halfW < 11 ? halfW : 11;
   const hh = halfH < 9 ? halfH : 9;
   const idx = _iconRectCount++;
   let rect = _iconRectPool[idx];
   if (!rect) {
-    rect = { x: 0, y: 0, w: 0, h: 0 };
+    rect = new Rect();
     _iconRectPool[idx] = rect;
   }
   rect.x = sx - hw;
@@ -2906,7 +2975,7 @@ function _semanticPriority(obj, layerWeight = 1, isSpotlightMatched = false) {
   return Math.round(20 + 15 * layerWeight) + 4 * salience + interest;
 }
 
-const _textOrigin = { x: 0, y: 0 };
+const _textOrigin = new ScreenPoint();
 
 /**
  * Record one solved callout into the pooled replay buffer consumed by
@@ -3100,18 +3169,23 @@ function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
   return alpha;
 }
 
+// `appendBandedBracket`'s numbers (alpha, x, y, half width, half height),
+// written by its caller just before the call: passed as numbers, each
+// bracket of each frame would box them.
+const _bandArgs = new Float64Array(5);
+
 function appendBandedBracket(
   map,
   color,
-  alpha,
-  sx,
-  sy,
-  halfW,
-  halfH,
   bracketShape,
   steps = AMBIENT_BRACKET_ALPHA_STEPS,
   strongCasing = false,
 ) {
+  const alpha = _bandArgs[0];
+  const sx = _bandArgs[1];
+  const sy = _bandArgs[2];
+  const halfW = _bandArgs[3];
+  const halfH = _bandArgs[4];
   const band = bracketAlphaBand(alpha, steps);
   if (band === 0) return false;
   const mapKey = strongCasing ? `${color}|hi` : color;
@@ -3145,14 +3219,19 @@ function _ambientBracketMapForStratum(stratum) {
   return _ambientSurfaceBracketPaths;
 }
 
-function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, bucket) {
+function _appendGroupedBracket(item, shape, bucket) {
   const map =
     bucket === 2 || bucket === true
       ? _ambientOrbitalPaths
       : bucket === 0
         ? _ambientSurfaceBracketPaths
         : _ambientBracketPaths;
-  appendBandedBracket(map, color, alpha, x, y, hw, hh, shape);
+  _bandArgs[0] = item.alpha;
+  _bandArgs[1] = item.x;
+  _bandArgs[2] = item.y;
+  _bandArgs[3] = item.hw;
+  _bandArgs[4] = item.hh;
+  appendBandedBracket(map, item.color, shape);
 }
 
 /**
@@ -3983,7 +4062,7 @@ function _updateCameraMotion(frame, now, altitude, width, height) {
 }
 
 const _glyphEcho = { band: 0, spreadPx: 0 };
-const _glyphScreen = { x: 0, y: 0 };
+const _glyphScreen = new ScreenPoint();
 
 // Include a guard band for a contact crossing an edge between label solves.
 function nearViewport(position, m) {
@@ -4135,12 +4214,12 @@ function _baseHalfExtents(obj, camPos, isProtected, out) {
   }
 }
 const _extentScratch = { halfW: 11, halfH: 7 };
-const _lostBoxPosition = { x: 0, y: 0, z: 0 };
+const _lostBoxPosition = new Vec3();
 
 // At orbital scale, acquire a bracket only when its anchor clears the limb by
 // one radial metre. Once visible it stays so until the renderer culls the anchor.
 const HORIZON_ENTRY_MARGIN_M = 1;
-const _horizonEntryPoint = { x: 0, y: 0, z: 0 };
+const _horizonEntryPoint = new Vec3();
 
 function _aboveDetectionHorizon(occluder, position, state, obj) {
   if (!occluder.isPointVisible(position)) return false;
@@ -4198,8 +4277,15 @@ function _clearCalloutRect(rect, ui, plates, count) {
 
 // Both sweeps retire a contact crossing panel chrome through the same lost-box
 // fade. Keep its world position current so the exit stays attached to the glyph.
-function _anchorBehindUi(x, y, rects, state, position) {
-  for (const r of rects) {
+// `_anchorBehindUi`'s anchor (x, y), written by its caller just before the
+// call: passed as numbers, every contact of every frame would box them.
+const _anchorArgs = new Float64Array(2);
+
+function _anchorBehindUi(rects, state, position) {
+  const x = _anchorArgs[0];
+  const y = _anchorArgs[1];
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
     if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
       if (state) {
         state.lastX = position.x;
@@ -4419,7 +4505,14 @@ function _sortBoxIncumbents(incumbents, count, now, renderIdentities) {
   }
 }
 
-function _computeSpreadRank(sx, sy, keyhole, cellSize) {
+// `_computeSpreadRank`'s numbers (x, y, cell size), written by its caller just
+// before the call: passed as numbers they would be boxed.
+const _spreadArgs = new Float64Array(3);
+
+function _computeSpreadRank(keyhole) {
+  const sx = _spreadArgs[0];
+  const sy = _spreadArgs[1];
+  const cellSize = _spreadArgs[2];
   const dx = sx - keyhole.centerX;
   const dy = sy - keyhole.centerY;
   const dist = Math.sqrt(dx * dx + dy * dy);
@@ -4811,31 +4904,47 @@ function _rectIntersectsAnnotationCallouts(rect, list) {
   return false;
 }
 
+// `_materializeCandidate`'s numbers, written by its caller just before the
+// call: a number passed to a call the optimizer does not inline is boxed into
+// a new heap number, and this runs for every candidate of every solve.
+const _matArgs = new Float64Array(11);
+const MAT_SX = 0;
+const MAT_SY = 1;
+const MAT_HALF_W = 2;
+const MAT_HALF_H = 3;
+const MAT_SONAR = 4;
+const MAT_PRIORITY = 5;
+const MAT_WIDTH = 6;
+const MAT_HEIGHT = 7;
+const MAT_SPREAD_RANK = 8;
+const MAT_HEADING = 9;
+const MAT_NOW = 10;
+
 /** Materialize one bounded rich-callout candidate into pooled storage. */
 function _materializeCandidate(
   obj,
-  sx,
-  sy,
-  halfW,
-  halfH,
   color,
-  sonarLabelFactor,
-  priority,
   layerId,
   sourceId,
-  width,
-  height,
   keyhole,
   occlusionRects,
   occupied,
   cameraPosition,
-  spreadRank,
   isIncumbent,
-  cameraHeadingRad,
   iconObstacles,
-  now,
   precomputedSpotMatch,
 ) {
+  const sx = _matArgs[MAT_SX];
+  const sy = _matArgs[MAT_SY];
+  const halfW = _matArgs[MAT_HALF_W];
+  const halfH = _matArgs[MAT_HALF_H];
+  const sonarLabelFactor = _matArgs[MAT_SONAR];
+  const priority = _matArgs[MAT_PRIORITY];
+  const width = _matArgs[MAT_WIDTH];
+  const height = _matArgs[MAT_HEIGHT];
+  const spreadRank = _matArgs[MAT_SPREAD_RANK];
+  const cameraHeadingRad = _matArgs[MAT_HEADING];
+  const now = _matArgs[MAT_NOW];
   const rawPrimary = obj.id;
   const rawMicro = obj.metric;
   const primary =
@@ -4954,7 +5063,7 @@ function _materializeCandidate(
   rec.color = _detectionSpotlightColor(isSpotMatch, obj, color);
   rec.spotlightMatch = isSpotMatch;
   rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
-  rec.sonarFactor = sonarLabelFactor ?? 1;
+  rec.sonarFactor = sonarLabelFactor;
   rec.plateScale = _plateScaleForBackdrop(
     skyBackdropFactor(cameraPosition, obj.position),
   );
@@ -5438,21 +5547,15 @@ function _drawOverlay(frame) {
       ? flightBracketScale
       : 1;
 
-  const recordGlyph = (
-    obj,
-    state,
-    layerId,
-    sourceId,
-    color,
-    shape,
-    sx,
-    sy,
-    hw,
-    hh,
-    sonar,
-    keyholeAlpha = 1,
-    surfaceAtten = 1,
-  ) => {
+  // Its numbers come through `_glyphArgs` (see there).
+  const recordGlyph = (obj, state, layerId, sourceId, color, shape) => {
+    const sx = _glyphArgs[GLYPH_SX];
+    const sy = _glyphArgs[GLYPH_SY];
+    const hw = _glyphArgs[GLYPH_HW];
+    const hh = _glyphArgs[GLYPH_HH];
+    const sonar = _glyphArgs[GLYPH_SONAR];
+    const keyholeAlpha = _glyphArgs[GLYPH_KEYHOLE];
+    const surfaceAtten = _glyphArgs[GLYPH_SURFACE];
     const highlighted = spotlightActive && hasLayerSpotlight(layerId);
     const matched = _detectionSpotlightMatched(
       spotlightActive,
@@ -5507,13 +5610,11 @@ function _drawOverlay(frame) {
       groupBrackets &&
       bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
     ) {
-      const cell = _bracketGroups.sample(
+      // _glyphArgs holds x, y, half width, half height first, as sampleAt reads.
+      const cell = _bracketGroups.sampleAt(
         frame,
         obj.position,
-        sx,
-        sy,
-        hw,
-        hh,
+        _glyphArgs,
         obj.type,
       );
       _bracketGroups.add(
@@ -5534,18 +5635,18 @@ function _drawOverlay(frame) {
             : 1,
       );
     } else if (
-      !appendBandedBracket(
+      !((_bandArgs[0] = alpha),
+      (_bandArgs[1] = sx),
+      (_bandArgs[2] = sy),
+      (_bandArgs[3] = hw),
+      (_bandArgs[4] = hh),
+      appendBandedBracket(
         paths,
         glyphColor,
-        alpha,
-        sx,
-        sy,
-        hw,
-        hh,
         shape,
         AMBIENT_BRACKET_ALPHA_STEPS,
         Boolean(obj.bracketCasing),
-      )
+      ))
     ) {
       bracketOpacityCounts.hidden++;
       return false;
@@ -5773,16 +5874,13 @@ function _drawOverlay(frame) {
         sy < -halfH ||
         sy > height + halfH
       ) {
-        if (groupBrackets && !isTracked)
-          _bracketGroups.sample(
-            frame,
-            obj.position,
-            sx,
-            sy,
-            halfW,
-            halfH,
-            obj.type,
-          );
+        if (groupBrackets && !isTracked) {
+          _sampleBox[0] = sx;
+          _sampleBox[1] = sy;
+          _sampleBox[2] = halfW;
+          _sampleBox[3] = halfH;
+          _bracketGroups.sampleAt(frame, obj.position, _sampleBox, obj.type);
+        }
         if (state)
           markRelease(
             _detectionKeyForObj(obj, layerId, sourceId),
@@ -5833,16 +5931,16 @@ function _drawOverlay(frame) {
       }
 
       const color = colorFor(resolveTier(obj));
-      const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
+      _alphaSlots[0] = sx;
+      _alphaSlots[1] = sy;
+      keyholeLabelAlphaAt(keyhole, _alphaSlots);
+      const keyholeAlpha = _alphaSlots[2];
       const sonar = sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
       const sonarFactor = sonar * depthAlpha;
       const sonarLabelFactor = sonarSampler.label(sonar) * depthAlpha;
-      const apertureAlpha = detectionBracketAlpha(
-        obj.type,
-        keyholeAlpha,
-        keyholeOutsideOpacity,
-        floorsSuspended,
-      );
+      _alphaSlots[4] = Number(keyholeOutsideOpacity);
+      detectionBracketAlphaAt(obj.type, _alphaSlots, floorsSuspended);
+      const apertureAlpha = _alphaSlots[3];
       const admissionAlpha = Math.max(
         apertureAlpha,
         floorsSuspended
@@ -5855,21 +5953,17 @@ function _drawOverlay(frame) {
       );
       const bracketShape = _bracketShapeFor(obj);
       if (allGlyphs && !isTracked) {
-        recordGlyph(
-          obj,
-          state,
-          layerId,
-          sourceId,
-          color,
-          bracketShape,
-          sx,
-          sy,
-          halfW,
-          halfH,
-          sonarFactor,
-          Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, admissionAlpha),
-          surfaceAtten,
+        _glyphArgs[GLYPH_SX] = sx;
+        _glyphArgs[GLYPH_SY] = sy;
+        _glyphArgs[GLYPH_HW] = halfW;
+        _glyphArgs[GLYPH_HH] = halfH;
+        _glyphArgs[GLYPH_SONAR] = sonarFactor;
+        _glyphArgs[GLYPH_KEYHOLE] = Math.max(
+          AIRCRAFT_BRACKET_ALPHA_FLOOR,
+          admissionAlpha,
         );
+        _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
+        recordGlyph(obj, state, layerId, sourceId, color, bracketShape);
         if (obj.pipLod === true || (!state && !liveForRender)) continue;
       }
 
@@ -5898,17 +5992,17 @@ function _drawOverlay(frame) {
         }
         const alpha = (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
         if (
+          ((_bandArgs[0] = alpha),
+          (_bandArgs[1] = sx),
+          (_bandArgs[2] = sy),
+          (_bandArgs[3] = halfW),
+          (_bandArgs[4] = halfH),
           appendBandedBracket(
             protectedPaths,
             color,
-            alpha,
-            sx,
-            sy,
-            halfW,
-            halfH,
             bracketShape,
             BRACKET_ALPHA_STEPS,
-          )
+          ))
         ) {
           const pKey = _detectionKey(
             obj.cardSourceId || layerId,
@@ -5953,7 +6047,9 @@ function _drawOverlay(frame) {
         continue;
       }
 
-      if (_anchorBehindUi(sx, sy, calloutOcclusionRects, state, obj.position)) {
+      _anchorArgs[0] = sx;
+      _anchorArgs[1] = sy;
+      if (_anchorBehindUi(calloutOcclusionRects, state, obj.position)) {
         if (state)
           markRelease(
             _detectionKeyForObj(obj, layerId, sourceId),
@@ -6025,18 +6121,18 @@ function _drawOverlay(frame) {
           isSpotMatchNonSolve,
         );
         if (
+          ((_bandArgs[0] = alpha),
+          (_bandArgs[1] = sx),
+          (_bandArgs[2] = sy),
+          (_bandArgs[3] = drawW),
+          (_bandArgs[4] = drawH),
           appendBandedBracket(
             nonSolveBracketMap,
             nonSolveColor,
-            alpha,
-            sx,
-            sy,
-            drawW,
-            drawH,
             bracketShape,
             AMBIENT_BRACKET_ALPHA_STEPS,
             Boolean(obj.bracketCasing),
-          )
+          ))
         ) {
           if (state) state.paintedStamp = _paintFrameStamp;
           pass.visibleCount++;
@@ -6084,28 +6180,28 @@ function _drawOverlay(frame) {
           isSpotMatchNonSolve,
         );
         pass.placementBuildCount++;
+        _matArgs[MAT_SX] = sx;
+        _matArgs[MAT_SY] = sy;
+        _matArgs[MAT_HALF_W] = halfW;
+        _matArgs[MAT_HALF_H] = halfH;
+        _matArgs[MAT_SONAR] = sonarLabelFactor ?? 1;
+        _matArgs[MAT_PRIORITY] = priority;
+        _matArgs[MAT_WIDTH] = width;
+        _matArgs[MAT_HEIGHT] = height;
+        _matArgs[MAT_SPREAD_RANK] = 0;
+        _matArgs[MAT_HEADING] = cameraHeadingRad;
+        _matArgs[MAT_NOW] = now;
         const cand = _materializeCandidate(
           obj,
-          sx,
-          sy,
-          halfW,
-          halfH,
           color,
-          sonarLabelFactor,
-          priority,
           layerId,
           sourceId,
-          width,
-          height,
           keyhole,
           calloutOcclusionRects,
           occupied,
           camPos,
-          0,
           true,
-          cameraHeadingRad,
           null,
-          now,
           isSpotMatchNonSolve,
         );
         if (cand && !candidateMap.has(cand.key)) {
@@ -6199,16 +6295,16 @@ function _drawOverlay(frame) {
       state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
     const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
     if (
+      ((_bandArgs[0] = alpha),
+      (_bandArgs[1] = sx),
+      (_bandArgs[2] = sy),
+      (_bandArgs[3] = drawW),
+      (_bandArgs[4] = drawH),
       appendBandedBracket(
         lostBracketMap,
         state.lastColor || _theme.line,
-        alpha,
-        sx,
-        sy,
-        drawW,
-        drawH,
         state.lastBracketShape,
-      )
+      ))
     ) {
       state.paintedStamp = _paintFrameStamp;
       pass.visibleCount++;
@@ -6540,7 +6636,9 @@ function _drawOverlay(frame) {
   // Every omission of a previously painted identity takes this path, including
   // the first solve dropping its box or its label. Keep the outgoing geometry
   // welded to the same reprojected bracket until its short fade completes.
-  for (const [key, row] of _paintedCallouts) {
+  // Keys, then each row: destructuring entries builds an array per callout.
+  for (const key of _paintedCallouts.keys()) {
+    const row = _paintedCallouts.get(key);
     if (row.seenStamp === _paintFrameStamp) continue;
     if (row.clearStamp !== _paintFrameStamp) row.clearSince = null;
     if (row.exitAt == null) {
@@ -6700,7 +6798,10 @@ function _drawOverlay(frame) {
         sy <= height + r &&
         _insideSensorAperture(sx, sy, width, height)
       ) {
-        _recordAirScreen(sx, sy, r);
+        _airArgs[0] = sx;
+        _airArgs[1] = sy;
+        _airArgs[2] = r;
+        _recordAirScreen();
       }
     }
   }
@@ -7004,8 +7105,12 @@ function _solveOverlay(pass) {
           sy <= pass.height + ph
         ) {
           const airR = Math.max(6.5, Math.min(pw, ph) * 0.85);
-          _recordAirScreen(sx, sy, airR);
-          _recordAirCache(layerId, sourceId, obj.position, airR);
+          _airArgs[0] = sx;
+          _airArgs[1] = sy;
+          _airArgs[2] = airR;
+          _recordAirScreen();
+          _airCacheArgs[0] = airR;
+          _recordAirCache(layerId, sourceId, obj.position);
         }
       }
       continue;
@@ -7019,16 +7124,13 @@ function _solveOverlay(pass) {
       sy < -halfH ||
       sy > pass.height + halfH
     ) {
-      if (pass.groupBrackets && !isTracked)
-        _bracketGroups.sample(
-          pass.frame,
-          obj.position,
-          sx,
-          sy,
-          halfW,
-          halfH,
-          obj.type,
-        );
+      if (pass.groupBrackets && !isTracked) {
+        _sampleBox[0] = sx;
+        _sampleBox[1] = sy;
+        _sampleBox[2] = halfW;
+        _sampleBox[3] = halfH;
+        _bracketGroups.sampleAt(pass.frame, obj.position, _sampleBox, obj.type);
+      }
       if (state)
         markRelease(
           _detectionKeyForObj(obj, layerId, sourceId),
@@ -7041,8 +7143,12 @@ function _solveOverlay(pass) {
     }
     if (trackAirAperture && obj.type === 'AIR') {
       const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
-      _recordAirScreen(sx, sy, airR);
-      _recordAirCache(layerId, sourceId, obj.position, airR);
+      _airArgs[0] = sx;
+      _airArgs[1] = sy;
+      _airArgs[2] = airR;
+      _recordAirScreen();
+      _airCacheArgs[0] = airR;
+      _recordAirCache(layerId, sourceId, obj.position);
     }
 
     let depthAlpha = 1;
@@ -7081,17 +7187,17 @@ function _solveOverlay(pass) {
     }
 
     const color = pass.colorFor(resolveTier(obj));
-    const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, pass.keyhole);
+    _alphaSlots[0] = sx;
+    _alphaSlots[1] = sy;
+    keyholeLabelAlphaAt(pass.keyhole, _alphaSlots);
+    const keyholeAlpha = _alphaSlots[2];
     const sonar =
       pass.sonarActive && !isTracked ? pass.sonarSampler.at(sx, sy) : 1;
     const sonarFactor = sonar * depthAlpha;
     const sonarLabelFactor = pass.sonarSampler.label(sonar) * depthAlpha;
-    const apertureAlpha = detectionBracketAlpha(
-      obj.type,
-      keyholeAlpha,
-      pass.keyholeOutsideOpacity,
-      pass.floorsSuspended,
-    );
+    _alphaSlots[4] = Number(pass.keyholeOutsideOpacity);
+    detectionBracketAlphaAt(obj.type, _alphaSlots, pass.floorsSuspended);
+    const apertureAlpha = _alphaSlots[3];
     const holdsLabel =
       !obj.skipLabel && pass.selectedIdentities.get(layerId)?.has(sourceId);
     const admissionAlpha = Math.max(
@@ -7144,17 +7250,17 @@ function _solveOverlay(pass) {
       }
       const paintBand = bracketAlphaBand(bracketAlpha, BRACKET_ALPHA_STEPS);
       if (paintBand > 0) {
-        appendBandedBracket(
-          pass.protectedPaths,
-          color,
-          bracketAlpha,
-          sx,
-          sy,
-          halfW,
-          halfH,
-          bracketShape,
-          BRACKET_ALPHA_STEPS,
-        );
+        ((_bandArgs[0] = bracketAlpha),
+          (_bandArgs[1] = sx),
+          (_bandArgs[2] = sy),
+          (_bandArgs[3] = halfW),
+          (_bandArgs[4] = halfH),
+          appendBandedBracket(
+            pass.protectedPaths,
+            color,
+            bracketShape,
+            BRACKET_ALPHA_STEPS,
+          ));
         _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId);
         // Export protected bracket extents so Native Selected Cards snap
         // their 10 px cardinal tick directly to the bracket perimeter.
@@ -7214,23 +7320,27 @@ function _solveOverlay(pass) {
       continue;
     }
 
-    const glyphPainted =
-      pass.allGlyphs &&
-      pass.recordGlyph(
+    let glyphPainted = pass.allGlyphs;
+    if (glyphPainted) {
+      _glyphArgs[GLYPH_SX] = sx;
+      _glyphArgs[GLYPH_SY] = sy;
+      _glyphArgs[GLYPH_HW] = halfW;
+      _glyphArgs[GLYPH_HH] = halfH;
+      _glyphArgs[GLYPH_SONAR] = sonarFactor;
+      _glyphArgs[GLYPH_KEYHOLE] = Math.max(
+        AIRCRAFT_BRACKET_ALPHA_FLOOR,
+        isTracked ? 1 : admissionAlpha,
+      );
+      _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
+      glyphPainted = pass.recordGlyph(
         obj,
         state,
         layerId,
         sourceId,
         color,
         bracketShape,
-        sx,
-        sy,
-        halfW,
-        halfH,
-        sonarFactor,
-        Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, isTracked ? 1 : admissionAlpha),
-        surfaceAtten,
       );
+    }
     if (obj.pipLod === true) continue;
 
     // Demand and cohort admission depend only on admissionAlpha (never sonarFactor),
@@ -7245,9 +7355,9 @@ function _solveOverlay(pass) {
     // Never admit ambient contacts whose anchor sits behind solid UI chrome
     // (e.g. an open Visual/Data Layers drawer), so no tether peeks out from
     // behind a panel to a hidden target.
-    if (
-      _anchorBehindUi(sx, sy, pass.calloutOcclusionRects, state, obj.position)
-    ) {
+    _anchorArgs[0] = sx;
+    _anchorArgs[1] = sy;
+    if (_anchorBehindUi(pass.calloutOcclusionRects, state, obj.position)) {
       if (state)
         markRelease(
           _detectionKeyForObj(obj, layerId, sourceId),
@@ -7323,12 +7433,7 @@ function _solveOverlay(pass) {
     }
 
     const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
-    const wCellKey = worldCellKey(
-      obj.position.x,
-      obj.position.y,
-      obj.position.z,
-      _worldBoxLevel,
-    );
+    const wCellKey = worldCellKeyOf(obj.position, _worldBoxLevel);
     const dxK = sx - pass.keyhole.centerX;
     const dyK = sy - pass.keyhole.centerY;
     const isOutside =
@@ -7912,39 +8017,30 @@ function _solveOverlay(pass) {
   _liveContactObstacleHash.reset();
   _iconRectCount = 0;
   for (let p = 0; p < _protectedIconCount; p++) {
-    _addIconObstacle(
-      _protectedIconXs[p],
-      _protectedIconYs[p],
-      _protectedIconHalfWs[p],
-      _protectedIconHalfHs[p],
-      _protectedIconLayerIds[p],
-      _protectedIconSourceIds[p],
-    );
+    _obstacleArgs[0] = _protectedIconXs[p];
+    _obstacleArgs[1] = _protectedIconYs[p];
+    _obstacleArgs[2] = _protectedIconHalfWs[p];
+    _obstacleArgs[3] = _protectedIconHalfHs[p];
+    _addIconObstacle(_protectedIconLayerIds[p], _protectedIconSourceIds[p]);
   }
   for (let k = 0; k < selectedBoxCount; k++) {
     const idx = _boxSelectedIndices[k];
-    _addIconObstacle(
-      _sweepX[idx],
-      _sweepY[idx],
-      _sweepBaseHalfW[idx],
-      _sweepBaseHalfH[idx],
-      _boxLayerIds[_sweepLayerIdx[idx]],
-      _sweepSourceId[idx],
-    );
+    _obstacleArgs[0] = _sweepX[idx];
+    _obstacleArgs[1] = _sweepY[idx];
+    _obstacleArgs[2] = _sweepBaseHalfW[idx];
+    _obstacleArgs[3] = _sweepBaseHalfH[idx];
+    _addIconObstacle(_boxLayerIds[_sweepLayerIdx[idx]], _sweepSourceId[idx]);
   }
   // Register every visible orbital satellite as an icon obstacle so newly
   // solved lower-altitude aircraft callouts actively fan away from passing
   // satellites in the first place.
   for (let s = 0; s < _orbitalScreenCount; s++) {
     const r = _orbitalScreenR[s] + 4;
-    _addIconObstacle(
-      _orbitalScreenX[s],
-      _orbitalScreenY[s],
-      r,
-      r,
-      'satellites',
-      -1 - s,
-    );
+    _obstacleArgs[0] = _orbitalScreenX[s];
+    _obstacleArgs[1] = _orbitalScreenY[s];
+    _obstacleArgs[2] = r;
+    _obstacleArgs[3] = r;
+    _addIconObstacle('satellites', -1 - s);
   }
   // Also register last paint's group count badges as soft icon obstacles at
   // rest so labels prefer a clear corner away from `BOS 76` / `ORD 42`
@@ -7954,14 +8050,11 @@ function _solveOverlay(pass) {
     const badgeCount = _bracketGroups.prevBadgeCount;
     for (let b = 0; b < badgeCount; b++) {
       const badge = prevBadges[b];
-      _addIconObstacle(
-        badge.x + badge.w * 0.5,
-        badge.y + badge.h * 0.5,
-        badge.w * 0.5,
-        badge.h * 0.5,
-        GROUP_CLICK_SOURCE,
-        b,
-      );
+      _obstacleArgs[0] = badge.x + badge.w * 0.5;
+      _obstacleArgs[1] = badge.y + badge.h * 0.5;
+      _obstacleArgs[2] = badge.w * 0.5;
+      _obstacleArgs[3] = badge.h * 0.5;
+      _addIconObstacle(GROUP_CLICK_SOURCE, b);
     }
   }
   const useRadialSpread =
@@ -8010,35 +8103,35 @@ function _solveOverlay(pass) {
 
     if (isLabelIncumbent) {
       pass.placementBuildCount++;
+      let spreadRank = _sweepHash[idx] >>> 8;
+      if (useRadialSpread) {
+        _spreadArgs[0] = _sweepX[idx];
+        _spreadArgs[1] = _sweepY[idx];
+        _spreadArgs[2] = labelCellSize;
+        spreadRank = _computeSpreadRank(pass.keyhole);
+      }
+      _matArgs[MAT_SX] = _sweepX[idx];
+      _matArgs[MAT_SY] = _sweepY[idx];
+      _matArgs[MAT_HALF_W] = _sweepBaseHalfW[idx];
+      _matArgs[MAT_HALF_H] = _sweepBaseHalfH[idx];
+      _matArgs[MAT_SONAR] = _sweepSonarLabelFactor[idx];
+      _matArgs[MAT_PRIORITY] = _sweepPriority[idx];
+      _matArgs[MAT_WIDTH] = pass.width;
+      _matArgs[MAT_HEIGHT] = pass.height;
+      _matArgs[MAT_SPREAD_RANK] = spreadRank;
+      _matArgs[MAT_HEADING] = pass.cameraHeadingRad;
+      _matArgs[MAT_NOW] = pass.now;
       const cand = _materializeCandidate(
         obj,
-        _sweepX[idx],
-        _sweepY[idx],
-        _sweepBaseHalfW[idx],
-        _sweepBaseHalfH[idx],
         _sweepColor[idx],
-        _sweepSonarLabelFactor[idx],
-        _sweepPriority[idx],
         layerId,
         srcId,
-        pass.width,
-        pass.height,
         pass.keyhole,
         pass.calloutOcclusionRects,
         pass.occupied,
         pass.camPos,
-        useRadialSpread
-          ? _computeSpreadRank(
-              _sweepX[idx],
-              _sweepY[idx],
-              pass.keyhole,
-              labelCellSize,
-            )
-          : _sweepHash[idx] >>> 8,
         true,
-        pass.cameraHeadingRad,
         _iconObstacleHash,
-        pass.now,
         _sweepSpotlight[idx] === 1,
       );
       if (cand && !pass.candidateMap.has(cand.key)) {
@@ -8085,35 +8178,35 @@ function _solveOverlay(pass) {
     const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
     const srcId = _sweepSourceId[idx];
     pass.placementBuildCount++;
+    let spreadRank = _sweepHash[idx] >>> 8;
+    if (useRadialSpread) {
+      _spreadArgs[0] = _sweepX[idx];
+      _spreadArgs[1] = _sweepY[idx];
+      _spreadArgs[2] = labelCellSize;
+      spreadRank = _computeSpreadRank(pass.keyhole);
+    }
+    _matArgs[MAT_SX] = _sweepX[idx];
+    _matArgs[MAT_SY] = _sweepY[idx];
+    _matArgs[MAT_HALF_W] = _sweepBaseHalfW[idx];
+    _matArgs[MAT_HALF_H] = _sweepBaseHalfH[idx];
+    _matArgs[MAT_SONAR] = _sweepSonarLabelFactor[idx];
+    _matArgs[MAT_PRIORITY] = _sweepPriority[idx];
+    _matArgs[MAT_WIDTH] = pass.width;
+    _matArgs[MAT_HEIGHT] = pass.height;
+    _matArgs[MAT_SPREAD_RANK] = spreadRank;
+    _matArgs[MAT_HEADING] = pass.cameraHeadingRad;
+    _matArgs[MAT_NOW] = pass.now;
     const cand = _materializeCandidate(
       obj,
-      _sweepX[idx],
-      _sweepY[idx],
-      _sweepBaseHalfW[idx],
-      _sweepBaseHalfH[idx],
       _sweepColor[idx],
-      _sweepSonarLabelFactor[idx],
-      _sweepPriority[idx],
       layerId,
       srcId,
-      pass.width,
-      pass.height,
       pass.keyhole,
       pass.calloutOcclusionRects,
       pass.occupied,
       pass.camPos,
-      useRadialSpread
-        ? _computeSpreadRank(
-            _sweepX[idx],
-            _sweepY[idx],
-            pass.keyhole,
-            labelCellSize,
-          )
-        : _sweepHash[idx] >>> 8,
       false,
-      pass.cameraHeadingRad,
       _iconObstacleHash,
-      pass.now,
       _sweepSpotlight[idx] === 1,
     );
     if (cand && !pass.candidateMap.has(cand.key)) {
@@ -8286,18 +8379,18 @@ function _solveOverlay(pass) {
       const alpha = rawAlpha * subMult;
       const targetBracketMap = _ambientBracketMapForStratum(_sweepStratum[idx]);
       if (
+        ((_bandArgs[0] = alpha),
+        (_bandArgs[1] = _sweepX[idx]),
+        (_bandArgs[2] = _sweepY[idx]),
+        (_bandArgs[3] = drawW),
+        (_bandArgs[4] = drawH),
         appendBandedBracket(
           targetBracketMap,
           _sweepColor[idx],
-          alpha,
-          _sweepX[idx],
-          _sweepY[idx],
-          drawW,
-          drawH,
           bracketShape,
           AMBIENT_BRACKET_ALPHA_STEPS,
           Boolean(obj.bracketCasing),
-        )
+        ))
       ) {
         if (state) state.paintedStamp = _paintFrameStamp;
         pass.visibleCount++;
@@ -8362,16 +8455,12 @@ function _solveOverlay(pass) {
         pass.flightBracketMult(layerId, obj, false);
       const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
       if (
-        appendBandedBracket(
-          fadeBracketMap,
-          _sweepColor[i],
-          alpha,
-          _sweepX[i],
-          _sweepY[i],
-          drawW,
-          drawH,
-          bracketShape,
-        )
+        ((_bandArgs[0] = alpha),
+        (_bandArgs[1] = _sweepX[i]),
+        (_bandArgs[2] = _sweepY[i]),
+        (_bandArgs[3] = drawW),
+        (_bandArgs[4] = drawH),
+        appendBandedBracket(fadeBracketMap, _sweepColor[i], bracketShape))
       ) {
         state.paintedStamp = _paintFrameStamp;
         pass.visibleCount++;

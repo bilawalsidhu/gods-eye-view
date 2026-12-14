@@ -139,6 +139,39 @@ export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
   return 1 - (1 - keyholeOutsideOpacity) * progress;
 }
 
+/**
+ * `keyholeLabelAlphaFromGeometry` through a caller's kept slots: the label at
+ * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`. A per-contact
+ * caller hands numbers over this way: passed or returned they are boxed.
+ * @param {object} geometry
+ * @param {Float64Array} slots
+ */
+export function keyholeLabelAlphaAt(geometry, slots) {
+  const labelX = slots[0];
+  const labelY = slots[1];
+  if (
+    !geometry ||
+    !(geometry.radius > 0) ||
+    !Number.isFinite(labelX) ||
+    !Number.isFinite(labelY)
+  ) {
+    slots[2] = 0;
+    return;
+  }
+  const feather = geometry.featherPx;
+  const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
+  if (distance <= geometry.radius) {
+    slots[2] = 1;
+    return;
+  }
+  if (!(feather > 0) || distance >= geometry.radius + feather) {
+    slots[2] = keyholeOutsideOpacity;
+    return;
+  }
+  const progress = clamp((distance - geometry.radius) / feather, 0, 1);
+  slots[2] = 1 - (1 - keyholeOutsideOpacity) * progress;
+}
+
 /** Normalize an angle to [0, 2π). */
 export function normalizeAngle(angle) {
   const wrapped = angle % TAU;
