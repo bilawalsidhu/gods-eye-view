@@ -16,6 +16,11 @@ import {
   nonCrossingBoxes,
 } from './model.js';
 import { BOX, FIJI_BOX } from './testDoubles.mjs';
+import {
+  registerRecentImageryExtensions,
+  resetRecentImageryExtensionsForTests,
+} from './extensions.js';
+import { displayFor } from './displays.js';
 import { DATA_CREDITS, registerDataCredits } from '../../data/dataCredits.js';
 import { rendererOf } from '../../render/rendererOf.js';
 import { bindFakeCesiumCredits } from '../../testSupport/fakeCreditsPort.mjs';
@@ -994,4 +999,36 @@ test('export of an S2 day sends the bands preset the map draws with', async () =
   await renderer.exportImage(S2A, BOX);
   assert.equal('display' in calls[1], false);
   assert.equal('display' in calls[2], false);
+});
+
+test('a day that cannot make the pick draws the first registered preset it can', (t) => {
+  t.after(() => resetRecentImageryExtensionsForTests());
+  registerRecentImageryExtensions({
+    products: {},
+    displays: [
+      {
+        id: 'own',
+        label: 'Own',
+        kinds: ['optical'],
+        products: ['S30'],
+        notes: 'Notes.',
+        recipe: { type: 'layer', gibsLayer: 'S30_ALT' },
+      },
+      {
+        id: 'alt',
+        label: 'Alt',
+        kinds: ['optical'],
+        products: ['L30'],
+        notes: 'Notes.',
+        recipe: { type: 'layer', gibsLayer: 'L30_ALT' },
+      },
+    ],
+  });
+  const { renderer, globe } = fixture();
+  const display = displayFor('own');
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /S30_ALT/);
+  assert.match(b.spec.url, /L30_ALT/);
 });

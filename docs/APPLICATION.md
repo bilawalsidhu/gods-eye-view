@@ -51,7 +51,10 @@ overwritten. The viewer helper preserves the standalone viewer's render settings
 it neither selects map sources nor reads keys. Supply a visible credit container
 and retain all attribution required by the chosen sources. Cesium is external to
 this export: the consuming build must provide the same instance used elsewhere
-in its application.
+in its application. On a touch-only device or one reporting 4 GB of memory or
+less, the first `createApplicationViewer` caps that instance's primitive
+geometry at 2 workers for the rest of the page, for every viewer on it, and
+destroying the viewer does not lift the cap.
 
 ## Lifecycle and ownership
 

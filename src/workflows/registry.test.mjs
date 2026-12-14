@@ -416,6 +416,18 @@ test('live.mapToggle must be a boolean when given', () => {
   );
 });
 
+test('live.badge must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.badge, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ badge: false }) })).live.badge,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ badge: 'no' }) })),
+    /badge must be true or false/,
+  );
+});
+
 test('a workflow has a tool or live, not both', () => {
   assert.throws(
     () => defineWorkflow(imagery({ tool: 'find_imagery' })),

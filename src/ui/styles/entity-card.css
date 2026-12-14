@@ -2314,7 +2314,7 @@ body.mobile-shell .areas-tick {
   justify-content: space-between;
   gap: 0.5rem;
 }
-.run-detail__when {
+.run-detail__ran {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -2354,9 +2354,8 @@ body.mobile-shell .areas-tick {
   color: var(--accent);
 }
 
-/* The run's name with Rename's pencil beside it, then the actions; when both
-   do not fit (Context's 290px card) the actions wrap to their own line under
-   the name. Renaming, a field takes the name's place. */
+/* The run's name with Rename's pencil beside it, then the actions on a line
+   of their own under it. Renaming, a field takes the name's place. */
 .run-detail__head-row {
   display: flex;
   flex-wrap: wrap;
@@ -2514,6 +2513,48 @@ body.mobile-shell .areas-tick {
 body.mobile-shell .workflow-runs__tick {
   width: 44px;
   min-height: 44px;
+}
+/* A run whose drawn area changed: its line stays for the row's height, and
+   a button with the same words sits over it, in the line's place. */
+.workflow-runs__row--modified {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.workflow-runs__row--modified .workflow-runs__open {
+  grid-area: 1 / 1 / 3 / 2;
+}
+.workflow-runs__row--modified .workflow-runs__line {
+  visibility: hidden;
+}
+.workflow-runs__row--modified .run-place-link {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.workflow-runs__again {
+  z-index: 1;
+  grid-area: 2 / 1 / 3 / 2;
+  justify-self: start;
+  align-self: end;
+  /* Under the run's name: the row's edge, padding, status icon and gap. */
+  margin-block-end: 0.3rem;
+  margin-inline-start: calc(2px + 0.4rem + 16px + 0.45rem);
+  padding: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.workflow-runs__again:hover,
+.workflow-runs__again:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.workflow-runs__again:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
 }
 /* A run made on an area names it at the row's end, as a link in its
    colour; the search's matching areas list above the runs. */
