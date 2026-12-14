@@ -714,7 +714,19 @@
   width: 6px;
   height: 6px;
   margin-inline-start: auto;
-  color: inherit;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  content: '';
+}
+
+.entity-card__more[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.view-context__region {
+  margin: 0 0 0.15rem;
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-size: 0.7rem;
 }
 
@@ -1212,7 +1224,12 @@
 
 /* Pager and folded card carets follow the reading direction. */
 :root[dir='rtl']
-  :is(.layer-card__toggle, .context-list-card__page-button)
+  :is(
+    .layer-card__toggle[aria-expanded='false'],
+    .context-list-card__page-button,
+    .view-context__pointer-go,
+    [data-entity-action='back-to-run']
+  )
   .material-symbols-outlined {
   transform: scaleX(-1);
 }
@@ -1715,6 +1732,12 @@
   flex: none;
   transition: transform 0.15s ease;
 }
+:root[dir='rtl']
+  .areas-group__fold[aria-expanded='false']
+  > .ui-icon:first-child {
+  transform: scaleX(-1);
+}
+
 .areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
   transform: rotate(90deg);
 }
@@ -5195,6 +5218,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   scrollbar-width: none;
   /* Room for a focused tab's outline. */
   padding: 2px;
+  scroll-padding-inline: 2px;
   margin: -2px;
 }
 
@@ -6822,7 +6846,7 @@ button.airport-link:focus-visible {
 
 /* Compare's modes under its label, with no box of their own. */
 .view-context__imagery #ri-selection {
-  grid-template-rows: auto 36px 20px 20px;
+  grid-template-rows: auto 36px repeat(2, minmax(var(--slot-height), auto));
   padding: 0;
   border: 0;
 }

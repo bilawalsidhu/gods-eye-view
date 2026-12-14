@@ -206,6 +206,11 @@ html[dir='rtl'] .ui-select--small {
   background-position: left 6px center;
 }
 
+/* Keep the time axis LTR, but reserve space on the caret side. */
+html[dir='rtl'] .world-timeline-speed {
+  direction: rtl;
+}
+
 /* A legend's range is printed under its colour ramp, which always runs low
    to high from left to right; the numbers keep that order. */
 html[dir='rtl'] .rail-card-scale {

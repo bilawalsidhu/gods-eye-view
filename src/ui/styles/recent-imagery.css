@@ -67,35 +67,21 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* The notice text yields room to ZOOM IN only while it shows; the chip sits
-   in a fixed slot at the line's right end either way. The ellipsis is a
-   safety net: every notice is written to fit the panel. */
+/* Let the translated action take its natural width. */
 .recent-imagery-readout .ri-notice {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
 }
 .recent-imagery-readout .ri-notice-text {
-  display: block;
+  flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.recent-imagery-readout .ri-notice.has-action .ri-notice-text {
-  padding-right: 52px;
-}
-/* The one chip smaller than the compact size: it sits inside the 14px line. */
-.recent-imagery-readout .ri-zoom-in {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 46px;
-  height: 14px;
-  min-height: 0;
-  padding: 0 3px;
-  font-size: 8px;
-  line-height: 12px;
-  letter-spacing: 0.4px;
-  color: var(--accent);
-  border-color: var(--accent);
+.recent-imagery-readout .ri-zoom-in.is-reserved {
+  display: none;
 }
 .recent-imagery-readout .ri-notice.warn {
   color: rgb(var(--color-feed-stale-rgb) / 0.95);
@@ -372,7 +358,8 @@ html:not([lang='en'])
 /* 4. The selection bar: the 36px mode tray, then two stable rows. */
 .recent-imagery-readout .ri-selection {
   display: grid;
-  grid-template-rows: 36px 20px 20px;
+  --slot-height: 24px;
+  grid-template-rows: 36px repeat(2, minmax(var(--slot-height), auto));
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
@@ -577,10 +564,10 @@ html:not([lang='en'])
 }
 .recent-imagery-readout .ri-slot {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 22px;
+  grid-template-columns: 44px minmax(0, 1fr) 24px;
   align-items: center;
   column-gap: 6px;
-  height: 20px;
+  min-height: var(--slot-height);
 }
 .recent-imagery-readout .ri-slot-tag {
   height: 16px;
@@ -615,7 +602,7 @@ html:not([lang='en'])
    the longest tag and both rows align; a long slot line (date · source ·
    resolution · state) takes a second line instead of losing the state. */
 html:not([lang='en']) .recent-imagery-readout .ri-selection {
-  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 24px;
   column-gap: 6px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-mode {
@@ -624,8 +611,6 @@ html:not([lang='en']) .recent-imagery-readout .ri-mode {
 html:not([lang='en']) .recent-imagery-readout .ri-slot {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  height: auto;
-  min-height: 20px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
   padding: 0 3px;
@@ -633,7 +618,12 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
 html:not([lang='en']) .recent-imagery-readout .ri-slot-value {
   white-space: normal;
 }
-/* A slot's unpin is the kit's close (UiCloseButton). */
+/* Each unpin gets a separate row for its full touch target. */
+@media (pointer: coarse) {
+  .recent-imagery-readout .ri-selection {
+    --slot-height: var(--tap-area-roomy);
+  }
+}
 
 /* 5. Opacity (both images), SWAP and export, one row. SWAP keeps its slot
    while no swipe is live. */

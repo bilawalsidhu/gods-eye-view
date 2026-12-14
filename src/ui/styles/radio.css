@@ -971,6 +971,10 @@ html:not([lang='en']) .data-row-list-text {
   white-space: nowrap;
 }
 
+.data-toggle-slider-tick.is-end {
+  transform: translateX(-100%);
+}
+
 .data-toggle-slider-tick:first-child {
   transform: none;
 }

@@ -69,7 +69,8 @@ body.mobile-shell .ui-search-field__input {
 }
 
 .ui-search-field__input::placeholder {
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: var(--color-text-cool);
+  opacity: 1;
 }
 
 /* The kit's own clear button stands in for the browser's. */
@@ -85,25 +86,11 @@ body.mobile-shell .ui-search-field__input {
   box-shadow: none;
 }
 
-/* A UiCloseButton (close-button.css). */
-.ui-search-field__clear {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  color: rgb(var(--color-text-cool-rgb) / 0.7);
-}
-
-.ui-search-field__clear:hover,
-.ui-search-field__clear:focus-visible {
-  color: var(--text-primary);
-  background: rgb(var(--color-white-rgb) / 0.08);
-}
-
-.ui-search-field__clear .material-symbols-outlined {
-  font-size: 16px;
+@media (forced-colors: active) {
+  .ui-search-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 /* The key that focuses a search box is the kit's key box (kbd.css). The hint

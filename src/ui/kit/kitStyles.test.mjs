@@ -166,8 +166,8 @@ test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
     ".gev-segment[aria-checked='true']",
   );
   shares(
-    '.ui-segmented__item:hover:not(:disabled)',
-    '.gev-segment:hover:not(:disabled)',
+    ".ui-segmented__item:hover:not(:disabled):not([aria-checked='true'])",
+    ".gev-segment:hover:not(:disabled):not([aria-checked='true'])",
   );
   shares('.ui-segmented__item:focus-visible', '.gev-segment:focus-visible');
   shares('.ui-segmented__item:disabled', '.gev-segment:disabled');

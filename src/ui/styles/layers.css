@@ -1101,8 +1101,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* An Edit's foot: Update this run, then Cancel beside it. */
 .run-setup__foot--edit {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
+}
+#global-context-panel
+  .run-setup__foot--edit
+  :is(.run-setup__run, .run-setup__cancel) {
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* The one primary action here: full width, icon and word on one line. */
 #global-context-panel .run-setup__run {
