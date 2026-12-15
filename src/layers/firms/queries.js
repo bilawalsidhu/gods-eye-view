@@ -535,7 +535,9 @@ export function createQueries({
       // Filled in place and cut to `count` however it ends
       // (a visitor that throws included): emptying it first (`length = 0`)
       // drops its storage, and refilling grows it again on every call.
-      let count = 0;
+      const fill = detectFill;
+      fill.count = 0;
+      fill.result = result;
       // Whether `result` is the walk's list, kept for the next call.
       let walked = false;
       try {
@@ -545,9 +547,10 @@ export function createQueries({
         const maxCount = Number.isFinite(options.maxCount)
           ? Math.max(1, Math.floor(options.maxCount))
           : 400;
-        const pool = (layerState._detectPool ??= []);
+        fill.pool = layerState._detectPool ??= [];
         const fires = layerState._firesByFrp;
         const selectedFire = layerState._selectedFire;
+        fill.selectedFire = selectedFire;
         // Suppress floating ambient `FIRE ... MW` text labels AND red detection
         // brackets at orbital/Globe scale (> 3,000 km with ±5% hysteresis) where
         // volumetric glow dots already carry fires cleanly without carpeting
@@ -559,46 +562,7 @@ export function createQueries({
           layerState._orbitalQuiet = orbitalQuiet;
           components.cards?.rebuildAmbientLabels?.();
         }
-        const pushFire = (
-          fire,
-          position,
-          halfExtent = 0,
-          allowOrbitalLabel = false,
-        ) => {
-          const slot = count;
-          const key = (fire._detKey ??= fireDetectionKey(fire));
-          const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
-          const metric =
-            fire._detMetric !== undefined
-              ? fire._detMetric
-              : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
-          const isSelected = fire === selectedFire;
-          const cardEntryId = isSelected
-            ? (fire._detSelCardId ??= `selected-fire:${key}`)
-            : (fire._detCardId ??= `fire:${key}`);
-          let entry = pool[slot];
-          if (!entry) {
-            entry = new FireDetectable();
-            pool[slot] = entry;
-          }
-          entry.sourceId = key;
-          detectFires[slot] = fire;
-          entry.position = position ?? components.model.firePosition(fire);
-          entry.lat = fire.lat;
-          entry.lon = fire.lon;
-          entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
-          entry.id = 'FIRE';
-          entry.metric = metric;
-          entry.type = 'FIRE';
-          entry.tier = 'fire';
-          entry.frp = frp;
-          entry.salience =
-            frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
-          entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
-          entry.cardEntryId = cardEntryId;
-          entry.skipLabel = isSelected || (orbitalQuiet && !allowOrbitalLabel);
-          result[count++] = entry;
-        };
+        fill.orbitalQuiet = orbitalQuiet;
         if (orbitalQuiet) {
           let emittedSelected = false;
           if (selectedFire && fires.includes(selectedFire)) {
@@ -629,7 +593,7 @@ export function createQueries({
               let i = 0;
               i < matches.length &&
               admitted < ORBITAL_SPOTLIGHT_MAX_FIRES &&
-              count < maxCount;
+              fill.count < maxCount;
               i++
             ) {
               const fire = matches[i];
@@ -678,22 +642,26 @@ export function createQueries({
           // same anchors, in the same records. Their floor reads are made
           // again, in the walk's order, so the floor's caches keep the same
           // cells as recently read as the walk would.
-          count = kept.count;
+          fill.count = kept.count;
           const readFireAnchor = components.model.readFireAnchor;
-          for (let i = 0; i < count; i++) readFireAnchor(detectFires[i]);
+          for (let i = 0; i < kept.count; i++) readFireAnchor(detectFires[i]);
         } else {
           // Always reserve slot 0 for the selected visible fire so a low-FRP
           // selection beyond maxCount is never truncated.
+          // Only this walk keeps each slot's fire, for the next call's
+          // floor reads.
+          fill.keepFires = true;
           let emittedSelected = false;
           if (selectedFire && fires.includes(selectedFire)) {
             pushFire(selectedFire);
             emittedSelected = true;
           }
-          for (let i = 0; i < fires.length && count < maxCount; i++) {
+          for (let i = 0; i < fires.length && fill.count < maxCount; i++) {
             const fire = fires[i];
             if (emittedSelected && fire === selectedFire) continue;
             pushFire(fire);
           }
+          fill.keepFires = false;
           kept.fires = fires;
           kept.selectedFire = selectedFire;
           kept.maxCount = maxCount;
@@ -702,10 +670,10 @@ export function createQueries({
             revision !== null
               ? (services?.anchors?.fireAnchorRevision?.() ?? null)
               : null;
-          kept.count = count;
+          kept.count = fill.count;
           // No fire of an older list held past this one's slots.
-          for (let i = count; i < detectFires.length; i++)
-            detectFires[i] = null;
+          for (let i = fill.count; i < detectFired; i++) detectFires[i] = null;
+          detectFired = fill.count;
         }
         walked = true;
         // A view (`options.view`) is not asked: a fire is placed by its card,
@@ -714,7 +682,9 @@ export function createQueries({
         return result;
       } finally {
         if (!walked) forgetDetectKept();
-        result.length = count;
+        fill.keepFires = false;
+        fill.selectedFire = null;
+        result.length = fill.count;
       }
     },
 
@@ -776,11 +746,73 @@ export function createQueries({
   };
 
   /**
+   * The fire of each slot of the kept walk's list (`detectKept`), for its
+   * floor reads on the calls after; `detectFired` slots of it may hold one.
+   * Emptied whenever the walk is dropped, so no fire is kept past it.
+   */
+  const detectFires = [];
+  let detectFired = 0;
+  /**
+   * What `pushFire` fills, set by `getDetectableObjects` for each call: one
+   * kept object and one function, so a call makes neither.
+   */
+  const detectFill = {
+    count: 0,
+    result: null,
+    pool: null,
+    selectedFire: null,
+    orbitalQuiet: false,
+    keepFires: false,
+  };
+
+  /**
+   * Fill the next slot of `detectFill.result` with a pooled entry for `fire`;
+   * `position` its anchor where the caller has it, `halfExtent` its bracket's
+   * half size, `allowOrbitalLabel` whether it keeps its label above 3,000 km.
+   */
+  function pushFire(fire, position, halfExtent = 0, allowOrbitalLabel = false) {
+    const fill = detectFill;
+    const slot = fill.count;
+    const key = (fire._detKey ??= fireDetectionKey(fire));
+    const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
+    const metric =
+      fire._detMetric !== undefined
+        ? fire._detMetric
+        : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
+    const isSelected = fire === fill.selectedFire;
+    const cardEntryId = isSelected
+      ? (fire._detSelCardId ??= `selected-fire:${key}`)
+      : (fire._detCardId ??= `fire:${key}`);
+    let entry = fill.pool[slot];
+    if (!entry) {
+      entry = new FireDetectable();
+      fill.pool[slot] = entry;
+    }
+    entry.sourceId = key;
+    if (fill.keepFires) {
+      detectFires[slot] = fire;
+      if (slot >= detectFired) detectFired = slot + 1;
+    }
+    entry.position = position ?? components.model.firePosition(fire);
+    entry.lat = fire.lat;
+    entry.lon = fire.lon;
+    entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
+    entry.id = 'FIRE';
+    entry.metric = metric;
+    entry.type = 'FIRE';
+    entry.tier = 'fire';
+    entry.frp = frp;
+    entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
+    entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
+    entry.cardEntryId = cardEntryId;
+    entry.skipLabel = isSelected || (fill.orbitalQuiet && !allowOrbitalLabel);
+    fill.result[fill.count++] = entry;
+  }
+
+  /**
    * The FRP walk's list as `getDetectableObjects` last made it, and what from;
    * `count` -1 when there is none (another call refilled the records).
    */
-  /** The fire of each slot of the detectable list, as `pushFire` filled it. */
-  const detectFires = [];
   const detectKept = {
     fires: null,
     selectedFire: null,
@@ -793,6 +825,8 @@ export function createQueries({
     detectKept.fires = null;
     detectKept.selectedFire = null;
     detectKept.count = -1;
+    for (let i = 0; i < detectFired; i++) detectFires[i] = null;
+    detectFired = 0;
   }
 
   function resetCaches() {

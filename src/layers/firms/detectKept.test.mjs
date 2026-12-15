@@ -1,6 +1,8 @@
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createModel } from './model.js';
 import { createQueries } from './queries.js';
 
@@ -29,17 +31,21 @@ function fixture() {
     fireAnchorRevision: () => floor.revision,
   };
   const model = createModel({ layerState, services: { anchors } });
-  const { methods } = createQueries({
+  const { methods, resetCaches } = createQueries({
     layerState,
     services: { anchors },
     components: {
       model,
       viewport: { cameraHeight: () => 800_000 },
-      rendering: { visitDrawnGlows: (visit) => visit(fires[3]) },
+      rendering: {
+        visitDrawnGlows: (visit) => {
+          if (fires[3]) visit(fires[3]);
+        },
+      },
     },
     config: { id: 'firms' },
   });
-  return { fires, layerState, floor, methods };
+  return { fires, layerState, floor, methods, resetCaches };
 }
 
 /** What a list says of each fire: enough to tell one walk from another. */
@@ -185,4 +191,44 @@ test('a kept walk reads its fires’ floor cells again, so the terrain cache let
   await terrain.resolveEllipsoidalGround([{ lat: 0, lon: 0.003 }]);
   assert.equal(terrain.cachedEllipsoidalGround(0, 0.002), null);
   assert.equal(height(), 3_006, 'fire A keeps its floor');
+});
+
+/** A full collection, for proving what the list no longer keeps alive. */
+function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  runInNewContext('gc')();
+}
+
+/**
+ * Twelve fires the layer walks, held weakly: the layer's state lets them go
+ * when `release` runs, so after it only the list could keep them.
+ */
+async function walkedThenReleased(release) {
+  const f = fixture();
+  const held = f.fires.map((fire) => new WeakRef(fire));
+  // A walk, a kept call, and a drawn-only call between.
+  f.methods.getDetectableObjects({ maxCount: 12 });
+  f.methods.getDetectableObjects({ maxCount: 12 });
+  f.methods.getDetectableObjects({ drawnOnly: true });
+  f.methods.getDetectableObjects({ maxCount: 12 });
+  release(f);
+  f.fires.length = 0;
+  await new Promise((resolve) => setImmediate(resolve));
+  collectGarbage();
+  return held.filter((ref) => ref.deref() !== undefined).length;
+}
+
+test('no fire is kept alive by the list once the layer is switched off, its caches reset or it is emptied', async () => {
+  const off = await walkedThenReleased((f) => {
+    f.layerState._enabled = false;
+    f.layerState._firesByFrp = [];
+    f.layerState._selectedFire = null;
+    f.methods.getDetectableObjects({ maxCount: 12 });
+  });
+  assert.equal(off, 0, 'switched off');
+  const reset = await walkedThenReleased((f) => {
+    f.layerState._firesByFrp = [];
+    f.resetCaches();
+  });
+  assert.equal(reset, 0, 'caches reset (releaseMemory)');
 });
