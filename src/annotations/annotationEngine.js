@@ -228,15 +228,54 @@ export function createAnnotationEngine({
     if (c._retain <= 0) activeControllers.delete(c);
   }
 
-  // World annotations carry persistent per-frame scene animation (pulsing
-  // live colors, camera-scaled rings, route-flow uniforms in the renderer),
-  // so the scene must render continuously while any mark exists. (perf wave 2)
-  // Only a mark someone can see needs every frame drawn: a board of marks
-  // hidden from Draw's list lets the scene idle.
+  const motionQuery =
+    globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+  const prefersReducedMotion = () =>
+    Boolean(
+      globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)')
+        ?.matches,
+    );
+
+  // Only non-manual directional routes drive a per-frame WebGL animation
+  // (`flow` shader uniform in `worldAnnotationRenderer.js`). Settled pins,
+  // highlights, arrows, labels, areas, buildings, and manual lines are static
+  // on the globe; their fades, building ground probes, and board edits ask
+  // for single frames on demand so a board of settled static marks lets the
+  // scene idle at 0 FPS.
+  function needsContinuousRender(anno) {
+    if (!anno || anno.hidden) return false;
+    return (
+      anno.type === 'route' &&
+      Array.isArray(anno.path) &&
+      anno.path.length >= 2 &&
+      !anno.manual &&
+      !prefersReducedMotion()
+    );
+  }
+
   function syncAnnotationHold() {
-    const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
+    let continuous = false;
+    for (const anno of annotations.values()) {
+      if (needsContinuousRender(anno)) {
+        continuous = true;
+        break;
+      }
+    }
+    if (continuous) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
+  }
+
+  const onReducedMotionChange = () => {
+    if (destroyed) return;
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    governorRequestRender('annotations');
+  };
+  if (motionQuery) {
+    if (typeof motionQuery.addEventListener === 'function')
+      motionQuery.addEventListener('change', onReducedMotionChange);
+    else if (typeof motionQuery.addListener === 'function')
+      motionQuery.addListener(onReducedMotionChange);
   }
 
   /**
@@ -521,6 +560,7 @@ export function createAnnotationEngine({
               /* keep failed cleanup addressable */
             }
             syncAnnotationHold();
+            governorRequestRender('annotations');
             results[index] = failResult(
               spec,
               error?.message || 'Annotation installation failed',
@@ -690,6 +730,7 @@ export function createAnnotationEngine({
                       annotations.delete(dup.id);
                       annotations.set(anno.id, anno);
                       syncAnnotationHold();
+                      governorRequestRender('annotations');
                       ensureTicking();
                       try {
                         cleanupRetired(anno);
@@ -933,6 +974,7 @@ export function createAnnotationEngine({
 
     if (ids.length) {
       renderer.sync(annotations);
+      governorRequestRender('annotations');
       ensureTicking();
       notifyChange();
     }
@@ -1246,6 +1288,8 @@ export function createAnnotationEngine({
           }
       }
       renderer.sync(annotations);
+      syncAnnotationHold();
+      governorRequestRender('annotations');
       if (groundInstallation || (fp && !anno.outlineUnavailable))
         phaseTiming(
           'install',
@@ -1337,6 +1381,7 @@ export function createAnnotationEngine({
           }
           syncAnnotationHold();
         }
+        governorRequestRender('annotations');
         if (workTrace) {
           recordWorkSlice(workTrace, 'engine-recovery', workStart);
           workStart = null;
@@ -1761,6 +1806,7 @@ export function createAnnotationEngine({
     }
     renderer.sync(annotations);
     syncAnnotationHold();
+    governorRequestRender('annotations');
     notifyChange();
     if (prevSelected != null) {
       dispatchBoardEvent('gev:annotation-deselected', { id: prevSelected });
@@ -1923,6 +1969,7 @@ export function createAnnotationEngine({
     }
     renderer.sync(annotations);
     syncAnnotationHold();
+    governorRequestRender('annotations');
     notifyChange();
     if (wasSelected) {
       dispatchBoardEvent('gev:annotation-deselected', { id });
@@ -1981,10 +2028,12 @@ export function createAnnotationEngine({
       annotations.delete(id);
       renderer.sync(annotations);
       syncAnnotationHold();
+      governorRequestRender('annotations');
       notifyChange();
       throw error;
     }
     renderer.sync(annotations);
+    governorRequestRender('annotations');
     ensureTicking();
     notifyChange();
     return true;
@@ -2194,6 +2243,12 @@ export function createAnnotationEngine({
       } finally {
         if (tickHandle != null) cancelAnimationFrame(tickHandle);
         tickHandle = null;
+        if (motionQuery) {
+          if (typeof motionQuery.removeEventListener === 'function')
+            motionQuery.removeEventListener('change', onReducedMotionChange);
+          else if (typeof motionQuery.removeListener === 'function')
+            motionQuery.removeListener(onReducedMotionChange);
+        }
         outlineListeners.clear();
         changeListeners.clear();
         releaseContinuousRender('annotations');
@@ -2202,6 +2257,13 @@ export function createAnnotationEngine({
     },
     fadeOutAll,
     count: () => liveCount(null),
+    /** Whether any live mark (personal or owned) is currently visible. */
+    hasVisibleMarks: () => {
+      for (const anno of annotations.values()) {
+        if (!anno.hidden) return true;
+      }
+      return false;
+    },
     /**
      * The board generation: advanced by every clear. A caller that resolves
      * something before drawing captures it first and draws only while it is
