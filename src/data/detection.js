@@ -988,7 +988,6 @@ let _sweepY = new Float64Array(256);
 let _sweepBaseHalfW = new Float64Array(256);
 let _sweepBaseHalfH = new Float64Array(256);
 let _sweepKeyholeAlpha = new Float32Array(256);
-let _sweepAdmissionAlpha = new Float32Array(256);
 let _sweepApertureAlpha = new Float64Array(256);
 // Float64, as frames between solves work them out: a float32 copy could
 // round a box's alpha into the band below on a solve frame alone.
@@ -1134,7 +1133,6 @@ function _ensureSweepCapacity(needed) {
   _sweepBaseHalfW = growF64(_sweepBaseHalfW);
   _sweepBaseHalfH = growF64(_sweepBaseHalfH);
   _sweepKeyholeAlpha = growF32(_sweepKeyholeAlpha);
-  _sweepAdmissionAlpha = growF32(_sweepAdmissionAlpha);
   _sweepApertureAlpha = growF64(_sweepApertureAlpha);
   _sweepSonarFactor = growF64(_sweepSonarFactor);
   _sweepSonarLabelFactor = growF64(_sweepSonarLabelFactor);
@@ -7641,7 +7639,6 @@ function _solveOverlay(pass) {
     _sweepBaseHalfW[idx] = halfW;
     _sweepBaseHalfH[idx] = halfH;
     _sweepKeyholeAlpha[idx] = keyholeAlpha;
-    _sweepAdmissionAlpha[idx] = admissionAlpha;
     _sweepApertureAlpha[idx] = apertureAlpha;
     _sweepSonarFactor[idx] = sonarFactor;
     _sweepSonarLabelFactor[idx] = sonarLabelFactor;
@@ -8195,7 +8192,6 @@ function _solveOverlay(pass) {
     state.lastColor = _sweepColor[idx];
     state.lastType = obj.type || '';
     state.lastBracketShape = _sweepBracketShape[idx];
-    state.lastAdmissionAlpha = _sweepAdmissionAlpha[idx];
     state.lastSonarFactor = _sweepSonarFactor[idx];
   }
 
@@ -8509,6 +8505,14 @@ function _solveOverlay(pass) {
   }
   _recycleExpiredBoxStates(pass.now);
 
+  // Every box's admission alpha as the frames between solves work it out
+  // from what this solve left, kept whether or not step 6 paints (it does
+  // not when every glyph is drawn): a box lost later is replayed with it.
+  for (let i = 0; i < sweepCount; i++) {
+    const state = _sweepBoxState[i];
+    if (state) state.lastAdmissionAlpha = _solvedAdmissionAlpha(pass, i, state);
+  }
+
   if (!pass.allGlyphs) {
     // 6. Paint ambient brackets, held then fading, by the rules of the frames
     // between solves (`_paintAmbientBox`).
@@ -8526,6 +8530,35 @@ function _solveOverlay(pass) {
   }
 }
 
+/** Whether sweep entry `idx`'s label renders after this solve. */
+function _solvedLabelRenders(obj, layerId, idx) {
+  return (
+    !obj.skipLabel &&
+    (_renderIdentities.get(layerId)?.has(_sweepSourceId[idx]) || false)
+  );
+}
+
+/**
+ * The admission alpha the frames between solves give sweep entry `idx`
+ * after this solve: its aperture alpha, raised to the callout floor while
+ * its label renders, else to the held-box floor while its box is held.
+ * @param {OverlayPass} pass
+ */
+function _solvedAdmissionAlpha(pass, idx, state) {
+  const obj = _sweepObj[idx];
+  const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+  return Math.max(
+    _sweepApertureAlpha[idx],
+    pass.floorsSuspended
+      ? 0
+      : _solvedLabelRenders(obj, layerId, idx)
+        ? CALLOUT_BRACKET_FLOOR
+        : state?.selected
+          ? pass.heldBoxFloor
+          : 0,
+  );
+}
+
 /**
  * Paint the box of sweep entry `idx` on a solve frame, held or fading, as a
  * frame between solves would (`_paintAmbientBox`): its label and its box as
@@ -8536,20 +8569,7 @@ function _solveOverlay(pass) {
 function _paintSolvedBox(pass, idx, state) {
   const obj = _sweepObj[idx];
   const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
-  const liveForRender =
-    !obj.skipLabel &&
-    (_renderIdentities.get(layerId)?.has(_sweepSourceId[idx]) || false);
-  const admissionAlpha = Math.max(
-    _sweepApertureAlpha[idx],
-    pass.floorsSuspended
-      ? 0
-      : liveForRender
-        ? CALLOUT_BRACKET_FLOOR
-        : state?.selected
-          ? pass.heldBoxFloor
-          : 0,
-  );
-  if (state) state.lastAdmissionAlpha = admissionAlpha;
+  const liveForRender = _solvedLabelRenders(obj, layerId, idx);
   const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
   if (tempAlpha <= 0) return;
   if (pass.calloutsOnly && !liveForRender) return;
@@ -8557,7 +8577,9 @@ function _paintSolvedBox(pass, idx, state) {
   _boxPaintArgs[BOX_SY] = _sweepY[idx];
   _boxPaintArgs[BOX_HW] = _sweepBaseHalfW[idx];
   _boxPaintArgs[BOX_HH] = _sweepBaseHalfH[idx];
-  _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
+  _boxPaintArgs[BOX_ADMISSION] = state
+    ? state.lastAdmissionAlpha
+    : _solvedAdmissionAlpha(pass, idx, state);
   _boxPaintArgs[BOX_SONAR] = _sweepSonarFactor[idx];
   _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
   _paintAmbientBox(
