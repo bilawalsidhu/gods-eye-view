@@ -14,6 +14,8 @@ const hit = {
   category: 'place',
   type: 'city',
   addresstype: 'city',
+  osm_type: 'relation',
+  osm_id: 65606,
   boundingbox: ['51', '52', '-1', '0'],
   address: {
     city: 'London',
@@ -39,6 +41,7 @@ test('Nominatim normalizes framing and reverse context through independent confi
   const answer = await adapter.geocode('London', { bias: '50,-2|53,1' });
   assert.equal(answer.answered, true);
   assert.equal(answer.place.name, 'London');
+  assert.deepEqual(answer.place.osm, { type: 'relation', id: 65606 });
   assert.deepEqual(answer.place.types, ['locality', 'political']);
   assert.deepEqual(answer.place.viewport, {
     southwest: { lat: 51, lng: -1 },
@@ -76,7 +79,7 @@ test('explicit Nominatim choice retains offline coordinates and bypasses the def
   assert.equal(calls.length, 2);
   assert(calls.every((url) => new URL(url).hostname === 'places.example'));
   assert.equal(search.attribution.reverseGeocode, 'OpenStreetMap / Nominatim');
-  assert.equal(search.attribution.route, 'OpenStreetMap / OSRM');
+  assert.equal(search.attribution.route, 'OpenStreetMap / Valhalla');
   await search.geocode('51.5, -0.12');
   assert.equal(calls.length, 2);
   assert.throws(() =>

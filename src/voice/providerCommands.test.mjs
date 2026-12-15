@@ -1,4 +1,5 @@
 // Imports intentionally target the candidate, never the immutable reference.
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,19 +13,11 @@ import { createPointerTracker } from './pointerContext.js';
 import { createReferentRegistry } from './referents.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { setLocale, t } from '../i18n/index.js';
+import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { applicationPinia } from '../ui/vueRuntime.js';
 
 const PROVIDER_KEY = 'gev.voice.provider';
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 
 // A real control whose listeners, removals and provider focus are counted.
 // Removal is counted but keeps the control, so an interaction after teardown
@@ -177,22 +170,20 @@ function compositionFixture(
   const canvas = new EventTarget();
   Object.assign(canvas, { clientWidth: 800, clientHeight: 600 });
   const position = { x: 6379137, y: 0, z: 0 };
-  const viewer = {
+  const viewer = bindFakeCesiumCamera({
     clock: { onTick: { addEventListener: () => () => {} } },
     camera: {
       positionWC: position,
       positionCartographic: { height: state.height },
       moveEnd: { addEventListener() {} },
       cancelFlight() {},
-      zoomIn(metres) {
-        position.x -= metres;
-        state.height -= metres;
-        this.positionCartographic.height = state.height;
-        state.zooms++;
-      },
-      zoomOut(metres) {
-        position.x += metres;
-        state.height += metres;
+      // Looking straight down at the surface along -x.
+      directionWC: { x: -1, y: 0, z: 0 },
+      upWC: { x: 0, y: 0, z: 1 },
+      rightWC: { x: 0, y: 1, z: 0 },
+      setView({ destination }) {
+        state.height -= position.x - destination.x;
+        position.x = destination.x;
         this.positionCartographic.height = state.height;
         state.zooms++;
       },
@@ -203,7 +194,7 @@ function compositionFixture(
         state.renders++;
       },
     },
-  };
+  });
   const dataManager = { layers: new Map() };
   pointer = createPointerTracker({ element: null, now: () => 1000 });
   const referents = createReferentRegistry();
@@ -273,7 +264,7 @@ function compositionFixture(
             const job = (async () => {
               if (attempt !== generation || hooks.signal.aborted) return;
               if (gateStarts(instance)) {
-                const gate = deferred();
+                const gate = Promise.withResolvers();
                 instance.gates.push(gate);
                 await gate.promise;
               }
@@ -600,6 +591,8 @@ test('active switch keeps PTT mode, retires the held key, and disposes before mo
   assert.equal(f.facade.sendTextCommand('hello'), 'gemini:hello');
   assert.deepEqual(first.texts, []);
   assert.deepEqual(second.texts, ['hello']);
+  const cards = useEntityCardStore(applicationPinia());
+  const beforeZoom = cards.viewCommandRevision;
   const result = await f.facade.runner('adjust_camera_zoom', {
     direction: 'in',
     amount: 'little',
@@ -610,6 +603,7 @@ test('active switch keeps PTT mode, retires the held key, and disposes before mo
     'the actual shared action runner remains usable after switching',
   );
   assert.equal(f.state.zooms, 1);
+  assert.equal(cards.viewCommandRevision, beforeZoom + 1);
 });
 
 for (const initialState of ['idle', 'error']) {

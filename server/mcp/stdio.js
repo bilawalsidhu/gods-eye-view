@@ -10,6 +10,7 @@
 
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { photonEndpointSetting } from '../../build/photonEndpoint.js';
 import { parseErrorResponse } from '../../src/tools/mcp/index.js';
 import { sharedPanelKey } from './panelKey.js';
 import { createLocalMcpServer } from './server.js';
@@ -101,7 +102,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     // A client may start several of these for one connection; they share
     // the install's panel key so the panel works whichever one it reaches.
     const panelKey = sharedPanelKey({ log: (line) => console.error(line) });
-    await serveStdio(createLocalMcpServer({ ...options, panelKey }), {
+    // This process does not read the env files the app's server does, nor
+    // knows its mode (preview is production): off in either mode is off,
+    // else the first endpoint set.
+    const { loadEnv } = await import('vite');
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const settings = ['production', 'development']
+      .map((mode) => loadEnv(mode, root, 'PHOTON_').PHOTON_URL)
+      .filter((value) => value !== undefined);
+    const photonUrl =
+      settings.find((value) => photonEndpointSetting(value) === null) ??
+      settings[0];
+    const server = createLocalMcpServer({ ...options, photonUrl, panelKey });
+    await serveStdio(server, {
       input: process.stdin,
       output: process.stdout,
       log: (line) => console.error(`<- ${line}`),

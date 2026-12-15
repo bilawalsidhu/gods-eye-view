@@ -3,7 +3,6 @@ import {
   roundHeadingDegrees,
 } from './data/headingDegrees.js';
 
-export { resolveHudRailLayout } from './ui/panelRailGeometry.js';
 export { normalizeHeading };
 
 /**
@@ -32,15 +31,9 @@ export function slewHeading(current, target, maxStepDeg) {
  * then uses this amount to converge on the layer's delayed display position.
  * Capping correction below forward speed prevents a late feed fix from
  * becoming a first-person surge or reversal while still removing drift.
- * @param {number} [maxDtSec] The longest step corrected for: 0.1 s, or an
- *   application subject's own (cockpitSubjectStepSec).
+ * `dtSec` is the step the anchor advanced by; its caller bounds it.
  */
-export function cockpitAnchorCorrectionStep(
-  distanceM,
-  speedMps,
-  dtSec,
-  maxDtSec = 0.1,
-) {
+export function cockpitAnchorCorrectionStep(distanceM, speedMps, dtSec) {
   if (
     !Number.isFinite(distanceM) ||
     distanceM <= 0 ||
@@ -48,22 +41,21 @@ export function cockpitAnchorCorrectionStep(
     dtSec <= 0
   )
     return 0;
-  const dt = Math.min(
-    Number.isFinite(maxDtSec) && maxDtSec > 0 ? maxDtSec : 0.1,
-    dtSec,
-  );
   const speed = Number.isFinite(speedMps) ? Math.max(0, speedMps) : 0;
-  const eased = distanceM * (1 - Math.exp(-1.25 * dt));
+  const eased = distanceM * (1 - Math.exp(-1.25 * dtSec));
   const correctionRateMps = Math.max(0.75, speed * 0.22);
-  return Math.min(distanceM, eased, correctionRateMps * dt);
+  return Math.min(distanceM, eased, correctionRateMps * dtSec);
 }
 
+/** How late past its interval an update may come and still count in full. */
+const COCKPIT_SUBJECT_LATE_SEC = 1;
+
 /**
- * The seconds an application subject's camera update advances its heading
- * slew, ground lift and anchor by: the time since the last update, at most
- * its update interval plus 0.1 s. A subject updated every 500 ms then turns
- * and eases at its configured rates, while a long stall (a hidden tab) still
- * moves it no further than one late update would.
+ * The seconds a camera update advances its heading slew, ground lift and
+ * anchor by: the time since the last update, at most
+ * its interval plus COCKPIT_SUBJECT_LATE_SEC. A subject updated every 500 ms,
+ * or a browser drawing 5 frames a second, then keeps up, while a long stall
+ * (a hidden tab) counts as one late update.
  * @param {number} elapsedMs Time since the last camera update.
  * @param {number} intervalMs The subject's update interval (0: every frame).
  * @returns {number}
@@ -75,7 +67,7 @@ export function cockpitSubjectStepSec(elapsedMs, intervalMs) {
   const intervalSec = Number.isFinite(intervalMs)
     ? Math.max(0, intervalMs) / 1000
     : 0;
-  return Math.min(intervalSec + 0.1, elapsedSec);
+  return Math.min(intervalSec + COCKPIT_SUBJECT_LATE_SEC, elapsedSec);
 }
 
 /** Return whether a throttled cockpit presentation update is due. */
@@ -412,7 +404,7 @@ export function relativeBearing(bearing, heading) {
  * Resolve which flight layer owns the cockpit's tracked aircraft.
  *
  * Both layers can briefly describe a tracked aircraft during a cross-layer
- * handoff, so the viewer's normalized tracked identity (`gevTrackedId`) is the
+ * handoff, so the viewer's normalized tracked identity (the entity record's `trackedId`) is the
  * tie-breaker — the same rule `militaryAwareness.currentTrackedFlightSubject`
  * uses. Layer precedence remains the fallback when no normalized identity is
  * available, so tracking paths that never stamp one keep working.

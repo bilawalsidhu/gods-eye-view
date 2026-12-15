@@ -99,3 +99,42 @@ test('trains the cap leaves out make the snapshot partial', async (t) => {
   assert.equal(app.state()._feedStatus.get('mbta-rail').capped, 0);
   assert.notEqual(app.layer.getStats().partial, true);
 });
+
+test('the prompt names the altitude the gate opens at, not 3,000 km', async (t) => {
+  // 2,900 km is under ACTIVATION_ALTITUDE_M but above the enter threshold.
+  const app = harness(t, { at: BOSTON, altitude: 2_900_000 });
+  await app.enable();
+  assert.equal(
+    app.layer.getStats().statusMessage,
+    'Fly below 2,850 km to a covered region',
+  );
+});
+
+test('HAL-1704: setVolumeCap immediately reconciles loaded trains and restores full fleet when cleared', async (t) => {
+  const app = harness(t, { at: BOSTON });
+  const trains = [1, 2, 3, 4, 5].map((i) =>
+    train(`T${i}`, near(i).lat, near(i).lon),
+  );
+  app.feeds.set('mbta-rail', () => trains);
+  await app.enable();
+  await app.poll();
+  assert.equal(app.state()._trains.size, 5);
+
+  // Tightening cap trims already-loaded trains immediately.
+  app.layer.setVolumeCap({ maxTrains: 2 });
+  assert.equal(
+    app.state()._trains.size,
+    2,
+    'tightening setVolumeCap trims existing loaded trains immediately',
+  );
+
+  // Clearing cap (manual pin) re-polls active feed and restores all 5 trains.
+  app.layer.setVolumeCap(null);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    app.state()._trains.size,
+    5,
+    'clearing setVolumeCap restores full train fleet from active feeds',
+  );
+});

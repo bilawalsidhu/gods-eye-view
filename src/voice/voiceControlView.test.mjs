@@ -67,7 +67,12 @@ test('the card renders its plan, chips, lines, referents and notes', async (t) =
   );
   const referent = $('#gev-voice-card-referents li');
   assert.equal(referent.value, 3);
-  assert.equal(referent.textContent, 'Tower');
+  assert.equal(
+    referent.querySelector('.gev-result-row-label').textContent,
+    'Tower',
+  );
+  // A row that names no item is text, not a button.
+  assert.equal(referent.querySelector('button'), null);
   assert.equal($('#gev-voice-card-notes').hidden, false);
   assert.equal($('#gev-voice-card-live').textContent, 'Austin');
 

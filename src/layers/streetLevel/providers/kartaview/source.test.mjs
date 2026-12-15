@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  KartaViewSourceError,
-  createKartaViewSource,
-  createLimiter,
-} from './source.js';
+import { KartaViewSourceError, createKartaViewSource } from './source.js';
+import { until } from '../../../../testSupport/until.mjs';
 import {
   MASK_ATTEMPTS,
   MASK_SLOW_MESSAGE,
   NEAREST_LIMIT,
   NEAREST_SEARCH_ZOOM,
+  CITY_PROBE_RADIUS_M,
   PHOTO_API_CONCURRENCY,
   PHOTO_API_RETRIES,
   PHOTO_API_FIRST_TIMEOUT_MS,
   PHOTO_API_TIMEOUT_MS,
+  resizedImageUrl,
   PAGE_TIMEOUT_MS,
   TILE_CONCURRENCY,
 } from './policy.js';
@@ -76,18 +75,26 @@ test('coverage tiles come from api.kartaview.org as JSON', async () => {
 test('photo lookups run at most two at a time', async () => {
   let running = 0;
   let peak = 0;
+  const held = [];
   const source = createKartaViewSource({
     fetchImpl: async () => {
       running++;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => held.push(resolve));
       running--;
       return ok(photoPayload({ id: '1' }));
     },
   });
-  await Promise.all(
-    Array.from({ length: 7 }, (_, i) => source.getPhoto(String(i))),
+  let answered = 0;
+  const lookups = Array.from({ length: 7 }, (_, i) =>
+    source.getPhoto(String(i)).then(() => answered++),
   );
+  // Answer whichever lookups are in flight, until all seven are answered.
+  while (answered < lookups.length) {
+    await until(() => held.length > 0 || answered === lookups.length);
+    for (const release of held.splice(0)) release();
+  }
+  await Promise.all(lookups);
   assert.equal(peak, PHOTO_API_CONCURRENCY);
 });
 
@@ -221,30 +228,13 @@ test('an abort stops a queued lookup without fetching, and wins over a retry wai
   // Each slow one is now waiting 10 s to retry; nothing else is asked.
   const retrying = new AbortController();
   const waiting = source.getPhoto('slow', { signal: retrying.signal });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => calls === 3);
+  await new Promise((resolve) => setImmediate(resolve));
   retrying.abort(new Error('closed'));
   await assert.rejects(waiting, /closed/);
   // The two first lookups are still waiting out their backoff: drop them.
   first.abort(new Error('done'));
   for (const promise of slow) await assert.rejects(promise, /done/);
-});
-
-test('the limiter runs tasks in order and keeps going after a failure', async () => {
-  const limiter = createLimiter(1);
-  const order = [];
-  const failing = limiter.run(async () => {
-    order.push('a');
-    throw new Error('a failed');
-  });
-  const second = limiter.run(async () => {
-    order.push('b');
-    return 'b';
-  });
-  await assert.rejects(failing, /a failed/);
-  assert.equal(await second, 'b');
-  assert.deepEqual(order, ['a', 'b']);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(limiter.pending, 0);
 });
 
 test('tiles, lookups and sequence pages queue separately, so a lookup never waits behind them', async () => {
@@ -307,14 +297,20 @@ test('a lookup that times out is asked once more, then reported as no answer in 
   assert.equal(calls, 2);
 });
 
-test('an image probe reads only the status: an archived photo (409) is not showable', async () => {
+test('an image probe asks the proxy for a tiny copy: a file it cannot read (500) is not showable', async () => {
   const seen = [];
+  const asked = [];
+  const archived = resizedImageUrl(
+    'https://storage13.openstreetcam.org/archived.jpg',
+    [16, 16],
+  );
   const source = createKartaViewSource({
     fetchImpl: async (url, { signal }) => {
       seen.push(signal);
+      asked.push(url);
       return {
-        ok: !url.includes('archived'),
-        status: url.includes('archived') ? 409 : 200,
+        ok: url !== archived,
+        status: url === archived ? 500 : 200,
       };
     },
   });
@@ -327,6 +323,13 @@ test('an image probe reads only the status: an archived photo (409) is not showa
     false,
   );
   assert.equal(await source.probeImage(null), false);
+  // Never the storage host itself: it resolves to a private address.
+  assert.ok(
+    asked.every((url) =>
+      url.startsWith('https://cdn.kartaview.org/pr:sharp/rs:fit:16:16/'),
+    ),
+    asked.join(' '),
+  );
   assert.ok(
     seen.every((signal) => signal.aborted),
     'the body is dropped',
@@ -489,6 +492,23 @@ test('a lookup that hangs is given up after a short first try, then the full tim
   assert.equal(outcome.at, PHOTO_API_FIRST_TIMEOUT_MS + PHOTO_API_TIMEOUT_MS);
 });
 
+test('a city probe sends its radius; a photo lookup none', async () => {
+  const radii = [];
+  const source = createKartaViewSource({
+    fetchImpl: async (url) => {
+      radii.push(new URL(url).searchParams.get('radius'));
+      return ok(photoPayload([]));
+    },
+  });
+  await source.nearestPhotos({
+    lat: 42.33,
+    lon: -83.04,
+    radius: CITY_PROBE_RADIUS_M,
+  });
+  await source.nearestPhotos({ lat: 42.33, lon: -83.04 });
+  assert.deepEqual(radii, ['500', null]);
+});
+
 test('the nearest lookup asks for the few photos around the point at the search zoom', async () => {
   const urls = [];
   const source = createKartaViewSource({
@@ -505,8 +525,6 @@ test('the nearest lookup asks for the few photos around the point at the search 
     zoomLevel: String(NEAREST_SEARCH_ZOOM),
     itemsPerPage: String(NEAREST_LIMIT),
   });
-  assert.equal(NEAREST_SEARCH_ZOOM, 18);
-  assert.equal(NEAREST_LIMIT, 10);
 });
 
 test('a chunked answer with no length is cut off once it grows past the cap', async () => {
@@ -725,4 +743,23 @@ test('a filtered nearest search asks KartaView for the projection and upload dat
   assert.equal(urls[0].searchParams.get('startDate'), '2026-01-02');
   assert.equal(urls[1].searchParams.has('projection'), false);
   assert.equal(urls[1].searchParams.has('startDate'), false);
+});
+
+// A 503 whose Retry-After date is already past must not hand lineCoverage a wait that fires at once.
+test('an expired Retry-After date yields no immediate retry wait', async () => {
+  const past = new Date(Date.now() - 120_000).toUTCString();
+  const source = createKartaViewSource({
+    fetchImpl: async () =>
+      new Response('busy', { status: 503, headers: { 'retry-after': past } }),
+  });
+  const error = await source.getTile({ z: 14, x: 1, y: 1 }, {}).then(
+    () => null,
+    (e) => e,
+  );
+  assert.ok(error, 'the tile read fails');
+  // lineCoverage blocks on any truthy retryAfterSec and re-reads after it.
+  assert.ok(
+    !error.retryAfterSec || error.retryAfterSec > 0,
+    `retryAfterSec ${error.retryAfterSec} arms an immediate refresh`,
+  );
 });

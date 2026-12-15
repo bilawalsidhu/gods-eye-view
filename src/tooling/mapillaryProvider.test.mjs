@@ -6,6 +6,7 @@ import {
   TILE_ROUTE_MAX_PER_MIN,
 } from 'gods-eye-view/server/providers/mapillary';
 import { stripTileLayers } from '../../server/providers/mapillary/trim.js';
+import { until } from '../testSupport/until.mjs';
 import {
   MAX_RETRY_AFTER_SEC,
   TILE_MAX_BYTES,
@@ -127,9 +128,10 @@ async function withUpstream(answer, run) {
 
 const ok = (body = SEQUENCE) => new Response(body, { status: 200 });
 
-test('the plugin mounts the status and tile routes for dev and preview servers', () => {
+test('the plugin mounts the status, overview and tile routes for dev and preview servers', () => {
   for (const mode of ['configureServer', 'configurePreviewServer'])
     assert.deepEqual([...install(mode).routes.keys()].sort(), [
+      '/api/mapillary/overview',
       '/api/mapillary/status',
       '/api/mapillary/tiles',
     ]);
@@ -194,7 +196,7 @@ test('a tile is trimmed, served with browser caching, then from memory', async (
       const res = await call('/api/mapillary/tiles', '/coverage/14/9/9');
       assert.equal(res.statusCode, 200);
       assert.equal(res.headers['content-type'], 'application/x-protobuf');
-      assert.equal(res.headers['cache-control'], 'public, max-age=3600');
+      assert.equal(res.headers['cache-control'], 'private, max-age=3600');
       assert.equal(res.headers['x-gev-cache'], 'upstream');
       assert.deepEqual(res.body, SEQUENCE, 'the image layer is dropped');
       assert.doesNotMatch(leakText(res), /MLY\|/);
@@ -384,7 +386,7 @@ test('identical concurrent tile requests share one upstream fetch', async () => 
       const pending = [1, 2, 3].map(() =>
         call('/api/mapillary/tiles', '/coverage/14/1/1'),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await until(() => calls.length >= 1);
       assert.equal(calls.length, 1);
       release();
       const sources = (await Promise.all(pending)).map((res) => {
@@ -411,7 +413,8 @@ test('at most a few upstream fetches run at once; the rest wait their turn', asy
       const pending = Array.from({ length: tiles }, (_, i) =>
         call('/api/mapillary/tiles', `/coverage/14/${i}/3`),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      // The rest wait for a slot, which only a release frees.
+      await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY);
       release();
       const done = await Promise.all(pending);
@@ -423,7 +426,7 @@ test('at most a few upstream fetches run at once; the rest wait their turn', asy
       const again = Array.from({ length: tiles }, (_, i) =>
         call('/api/mapillary/tiles', `/coverage/14/${i}/4`),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await until(() => calls.length >= tiles + TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, tiles + TILE_UPSTREAM_CONCURRENCY);
       reopen();
       await Promise.all(again);
@@ -446,86 +449,72 @@ function heldUpstream() {
   return { answer, release };
 }
 
-const settleSoon = () => new Promise((resolve) => setTimeout(resolve, 10));
-
-test(
-  'a queued fetch whose client left never reaches Mapillary',
-  { timeout: 5000 },
-  async () => {
-    const upstream = heldUpstream();
-    await withUpstream(upstream.answer, async ({ calls }) => {
-      const busy = Array.from({ length: TILE_UPSTREAM_CONCURRENCY }, (_, i) =>
-        fetchTile(parseTilePath(`/coverage/14/${i}/5`)),
-      );
-      const client = new AbortController();
-      const queued = fetchTile(parseTilePath('/coverage/14/99/5'), {
-        signal: client.signal,
-      });
-      await settleSoon();
-      assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'the 7th waits');
-      client.abort();
-      await assert.rejects(queued, { name: 'AbortError' });
-      upstream.release();
-      await Promise.all(busy);
-      await settleSoon();
-      assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'and never ran');
-      // The freed slots still serve a live request.
-      await fetchTile(parseTilePath('/coverage/14/98/5'));
-      assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY + 1);
+test('a queued fetch whose client left never reaches Mapillary', async () => {
+  const upstream = heldUpstream();
+  await withUpstream(upstream.answer, async ({ calls }) => {
+    const busy = Array.from({ length: TILE_UPSTREAM_CONCURRENCY }, (_, i) =>
+      fetchTile(parseTilePath(`/coverage/14/${i}/5`)),
+    );
+    const client = new AbortController();
+    const queued = fetchTile(parseTilePath('/coverage/14/99/5'), {
+      signal: client.signal,
     });
-  },
-);
+    await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
+    assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'the 7th waits');
+    client.abort();
+    await assert.rejects(queued, { name: 'AbortError' });
+    upstream.release();
+    // The busy fetches handed their slots on before they answered.
+    await Promise.all(busy);
+    assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'and never ran');
+    // The freed slots still serve a live request.
+    await fetchTile(parseTilePath('/coverage/14/98/5'));
+    assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY + 1);
+  });
+});
 
-test(
-  'a client that disconnects cancels its tile fetch and gets no answer',
-  { timeout: 5000 },
-  async () => {
-    const upstream = heldUpstream();
-    await withUpstream(upstream.answer, async ({ inits, call }) => {
-      let res;
-      const done = call(
-        '/api/mapillary/tiles',
-        '/coverage/14/8/8',
-        'GET',
-        {},
-        (r) => (res = r),
-      );
-      await settleSoon();
-      res.close();
-      await done;
-      assert.equal(inits[0].signal.aborted, true, 'the upstream fetch stopped');
-      assert.equal(res.body, undefined, 'nothing written to a closed socket');
-    });
-  },
-);
+test('a client that disconnects cancels its tile fetch and gets no answer', async () => {
+  const upstream = heldUpstream();
+  await withUpstream(upstream.answer, async ({ inits, call }) => {
+    let res;
+    const done = call(
+      '/api/mapillary/tiles',
+      '/coverage/14/8/8',
+      'GET',
+      {},
+      (r) => (res = r),
+    );
+    await until(() => inits.length >= 1);
+    res.close();
+    await done;
+    assert.equal(inits[0].signal.aborted, true, 'the upstream fetch stopped');
+    assert.equal(res.body, undefined, 'nothing written to a closed socket');
+  });
+});
 
-test(
-  'a shared fetch is cancelled only when its last client leaves',
-  { timeout: 5000 },
-  async () => {
-    const upstream = heldUpstream();
-    await withUpstream(upstream.answer, async ({ calls, inits }) => {
-      const address = parseTilePath('/coverage/14/7/7');
-      const first = new AbortController();
-      const second = new AbortController();
-      const a = fetchTile(address, { signal: first.signal });
-      const b = fetchTile(address, { signal: second.signal });
-      await settleSoon();
-      assert.equal(calls.length, 1, 'one fetch for both');
-      first.abort();
-      await assert.rejects(a, { name: 'AbortError' });
-      assert.equal(inits[0].signal.aborted, false, 'the other still waits');
-      second.abort();
-      await assert.rejects(b, { name: 'AbortError' });
-      assert.equal(inits[0].signal.aborted, true, 'the last one left');
-      // A new request starts afresh rather than joining the cancelled fetch.
-      upstream.release();
-      const again = await fetchTile(address);
-      assert.equal(again.source, 'upstream');
-      assert.equal(calls.length, 2);
-    });
-  },
-);
+test('a shared fetch is cancelled only when its last client leaves', async () => {
+  const upstream = heldUpstream();
+  await withUpstream(upstream.answer, async ({ calls, inits }) => {
+    const address = parseTilePath('/coverage/14/7/7');
+    const first = new AbortController();
+    const second = new AbortController();
+    const a = fetchTile(address, { signal: first.signal });
+    const b = fetchTile(address, { signal: second.signal });
+    await until(() => calls.length >= 1);
+    assert.equal(calls.length, 1, 'one fetch for both');
+    first.abort();
+    await assert.rejects(a, { name: 'AbortError' });
+    assert.equal(inits[0].signal.aborted, false, 'the other still waits');
+    second.abort();
+    await assert.rejects(b, { name: 'AbortError' });
+    assert.equal(inits[0].signal.aborted, true, 'the last one left');
+    // A new request starts afresh rather than joining the cancelled fetch.
+    upstream.release();
+    const again = await fetchTile(address);
+    assert.equal(again.source, 'upstream');
+    assert.equal(calls.length, 2);
+  });
+});
 
 test('a tile held in memory past its TTL is fetched again', async (t) => {
   await withUpstream(
@@ -610,33 +599,29 @@ test('a refusal is scoped to the token that was refused', async () => {
   );
 });
 
-test(
-  'fetches queued behind a 429 never reach Mapillary',
-  { timeout: 5000 },
-  async () => {
-    let release;
-    const gate = new Promise((resolve) => (release = resolve));
-    const answer = (n) => gate.then(() => (n === 1 ? rateLimited('60') : ok()));
-    await withUpstream(answer, async ({ calls }) => {
-      const busy = Array.from({ length: TILE_UPSTREAM_CONCURRENCY }, (_, i) =>
-        fetchTile(parseTilePath(`/coverage/14/${i}/6`)).catch((e) => e),
-      );
-      const queued = Array.from({ length: 3 }, (_, i) =>
-        fetchTile(parseTilePath(`/coverage/14/${i}/7`)).catch((e) => e),
-      );
-      await settleSoon();
-      assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'three wait');
-      release();
-      const [first] = await Promise.all(busy);
-      assert.equal(first.status, 429);
-      for (const outcome of await Promise.all(queued)) {
-        assert.equal(outcome.status, 429, 'refused here');
-        assert.equal(outcome.retryAfter, '60');
-      }
-      assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'and never ran');
-    });
-  },
-);
+test('fetches queued behind a 429 never reach Mapillary', async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const answer = (n) => gate.then(() => (n === 1 ? rateLimited('60') : ok()));
+  await withUpstream(answer, async ({ calls }) => {
+    const busy = Array.from({ length: TILE_UPSTREAM_CONCURRENCY }, (_, i) =>
+      fetchTile(parseTilePath(`/coverage/14/${i}/6`)).catch((e) => e),
+    );
+    const queued = Array.from({ length: 3 }, (_, i) =>
+      fetchTile(parseTilePath(`/coverage/14/${i}/7`)).catch((e) => e),
+    );
+    await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
+    assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'three wait');
+    release();
+    const [first] = await Promise.all(busy);
+    assert.equal(first.status, 429);
+    for (const outcome of await Promise.all(queued)) {
+      assert.equal(outcome.status, 429, 'refused here');
+      assert.equal(outcome.retryAfter, '60');
+    }
+    assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'and never ran');
+  });
+});
 
 test('an HTTP-date Retry-After is passed on as the seconds left; garbage means a minute', async (t) => {
   const now = Date.UTC(2026, 9, 13, 12, 0, 0);

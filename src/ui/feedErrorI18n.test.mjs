@@ -19,7 +19,7 @@ function flightsRow(error) {
       status: 429,
       retryInSec: 45,
       source: 'OpenSky',
-      lastUpdate: Date.now(),
+      lastUpdate: Date.now() - 30_000,
     },
   });
 }
@@ -33,8 +33,6 @@ const cases = [
     'network error',
     new LiveSourceError('unavailable', 'Flights network error').message,
   ],
-  ['stale snapshot', 'Source snapshot 7 min old'],
-  ['snapshot time unknown', 'Source snapshot time unavailable'],
   ['non-LiveSourceError', 'Live data unavailable'],
   ['malformed', 'Malformed OpenSky response'],
   ['malformed rows', 'Malformed adsb.lol aircraft rows'],
@@ -45,7 +43,7 @@ test('en: feed failure texts stay English', () => {
   for (const [, message] of cases)
     assert.equal(
       flightsRow(message),
-      `STALE · OpenSky · ${message} · retry 45s`,
+      `Updated 30 s ago · OpenSky · ${message} · retry 45s`,
     );
 });
 
@@ -60,7 +58,6 @@ for (const locale of ['es', 'ru']) {
           `${locale} ${name}: row still contains English detail: ${row}`,
         );
       }
-      assert.match(flightsRow('Source snapshot 7 min old'), /\b7\b/);
       assert.match(flightsRow('Flights HTTP 503'), /\b503\b/);
     } finally {
       setLocale('en');

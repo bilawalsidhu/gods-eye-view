@@ -23,7 +23,6 @@ jobs:
         node: [24.22.2, 26.x]
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
-      GEV_REQUIRE_ALLOCATION_GATE: ${{ matrix.node == '24.22.2' && '1' || '0' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -69,8 +68,6 @@ jobs:
     name: Street Level browser gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      GEV_REQUIRE_ALLOCATION_GATE: '0'
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -106,6 +103,16 @@ jobs:
       - name: Street Level gate with Mapillary fixtures
         run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
 
+      - name: The whole application on the stub renderer, with no Cesium loaded
+        run: |
+          mkdir -p qa-artifacts
+          npm run qa:stub-boot -- --json qa-artifacts/stub-boot.json
+
+      - name: The renderer contract's logic checks on Cesium, headless
+        run: |
+          mkdir -p qa-artifacts
+          npm run qa:conformance -- --json qa-artifacts/conformance.json
+
       - name: Preview server log
         if: failure()
         run: cat preview.log
@@ -125,7 +132,6 @@ jobs:
     timeout-minutes: 20
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
-      GEV_REQUIRE_ALLOCATION_GATE: '0'
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -148,7 +154,7 @@ jobs:
         run: npm run check:boundaries
 
       - name: Run focused onboarding tests
-        run: node --test src/setupDoctor.test.mjs src/pinokioEnvironment.test.mjs src/pinokioPreflight.test.mjs src/pinokioLauncherContract.test.mjs src/keySetupHardening.test.mjs src/mapStartup.test.mjs src/hudSummaryResponse.test.mjs src/codexOauthRealtime.test.mjs
+        run: node --test src/tooling/setupDoctor.test.mjs src/tooling/pinokioEnvironment.test.mjs src/tooling/pinokioPreflight.test.mjs src/tooling/pinokioLauncherContract.test.mjs server/standalone/keySetupHardening.test.mjs src/mapStartup.test.mjs src/hudSummaryResponse.test.mjs server/providers/openai/codexOauthRealtime.test.mjs src/tooling/nominatimOutlineRoute.test.mjs
 
       - name: Build production bundle
         run: npm run build

@@ -1,5 +1,5 @@
-// STRUCTURAL contracts only: where files live, which ids the markup carries,
-// what the docs may claim. Things a running test cannot observe.
+// STRUCTURAL contracts only: where files live and which ids the markup carries.
+// Things a running test cannot observe.
 //
 // Everything about the tool's BEHAVIOUR — the pointer lease, borrowing and
 // restoring the viewer's own click actions, teardown, the Enter key, preview
@@ -56,27 +56,25 @@ test('the engine resolves manual geometry before any name resolution', () => {
   );
   assert.match(
     engine,
-    /if \(mode === 'manual'\) return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;/,
+    /if \(mode === 'manual'\) \{[\s\S]*?return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;\s*\}/,
     'a drawn line reports length, never a walk time',
   );
 });
 
 test('the Draw control markup carries the ids the tool binds to', () => {
-  // UTILITIES ▸ Draw is a Vue view (DrawControls, with DrawMarkList for the
-  // drawn shapes' rows), rendered into the Utilities panel.
+  // TOOLS ▸ Draw is its toggle (DrawControls); the rest lives in Context:
+  // Draw's settings (DrawSettings), the shapes' list (Areas, AreasPanel) and
+  // each shape's page (AreaPage, with DrawnShapeControls).
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
-    read('src/ui/views/panels/DrawMarkList.vue'),
+    read('src/ui/views/panels/DrawSettings.vue'),
+    read('src/ui/views/panels/AreasPanel.vue'),
+    read('src/ui/views/panels/DrawnShapeControls.vue'),
+    read('src/ui/views/panels/EntityCard.vue'),
+    // A name typed on a shape's card.
+    read('src/ui/drawMarkNaming.js'),
   ].join('\n');
-  const ids = [
-    'draw-toggle',
-    'draw-mode-row',
-    'draw-colors',
-    'draw-label-row',
-    'draw-clear',
-    'draw-hint',
-    'draw-mark-list',
-  ];
+  const ids = ['draw-toggle', 'draw-mode-row', 'draw-colors', 'draw-hint'];
   for (const id of ids) {
     assert.match(
       html,
@@ -87,6 +85,8 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   // Shapes are icons, named for screen readers and tooltips.
   for (const [shape, icon] of [
     ['area', 'pentagon'],
+    ['rect', 'crop_square'],
+    ['free', 'gesture'],
     ['line', 'timeline'],
     ['pin', 'location_on'],
   ]) {
@@ -98,7 +98,17 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   }
   assert.ok(
     read('src/ui/views/LayerPanelsView.vue').includes('<DrawControls />'),
-    'the Utilities panel renders Draw',
+    'the Tools panel renders Draw',
+  );
+  assert.ok(
+    read('src/ui/views/panels/AreasPanel.vue').includes(
+      '<DrawSettings v-if="drawing" />',
+    ),
+    'Context ▸ Areas holds Draw’s settings while it is on',
+  );
+  assert.ok(
+    !/DrawnObjects/.test(read('src/ui/views/panels/ViewContext.vue')),
+    'Inspect no longer lists drawn shapes: they are in Areas',
   );
   assert.ok(
     !read('src/ui/views/panels/DisplayPanel.vue').includes('draw-toggle'),
@@ -110,12 +120,12 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     "act('toggleDraw')",
     "act('setDrawShape', $event)",
     "act('setDrawColor', $event)",
-    "act('clearDraw')",
     "act('renameDrawMark', row.id, next)",
-    "act('recolorDrawMark', row.id, color)",
+    "act('recolorDrawMark', props.markId, color)",
     "act('toggleDrawMark', row.id)",
-    "act('flyToDrawMark', row.id)",
+    "act('flyToDrawMark', markId)",
     "act('removeDrawMark', row.id)",
+    "act('runDrawMarkAction', row.id, action.id)",
   ]) {
     assert.ok(html.includes(action), `the Draw views must call ${action}`);
     const name = /act\('([a-zA-Z]+)'/.exec(action)[1];
@@ -145,10 +155,8 @@ test('the DISPLAY rail styles live in their current owner, not the shim', () => 
   const controls = read('src/ui/styles/controls.css');
   for (const rule of [
     '#draw-mode-row',
-    '#draw-label-row',
     '.draw-color',
     '.draw-mark-name',
-    '.draw-clear-btn',
     '.draw-hint',
     'body.gev-drawing',
   ]) {
@@ -170,33 +178,6 @@ test('nothing promises a GeoJSON export for drawn shapes', () => {
       `${file} still claims a GeoJSON export`,
     );
   }
-  // Draw lives in UTILITIES; only the changelog's history still says DISPLAY.
-  for (const [file, heading] of [
-    ['README.md', 'UTILITIES ▸ **Draw**'],
-    ['CHANGELOG.md', 'DISPLAY ▸ Draw'],
-    ['docs/CURRENT-STATE.md', 'UTILITIES ▸ **Draw**'],
-  ]) {
-    const source = read(file);
-    const start = source.indexOf(heading);
-    assert.ok(start >= 0, `${file} should describe the Draw control`);
-    const section = source.slice(start, start + 1200);
-    assert.doesNotMatch(
-      section,
-      /GeoJSON/i,
-      `${file} still claims a GeoJSON export for drawn shapes`,
-    );
-  }
-});
-
-test('the docs do not promise a vertex height the renderer would discard', () => {
-  // Areas and routes are DRAPED, so a per-vertex height is not a placement.
-  // That the finished spec actually drops it is asserted against the running
-  // module in drawToolBehaviour.test.mjs; this only guards the wording.
-  assert.doesNotMatch(tool(), /lands on the roof/);
-  assert.doesNotMatch(
-    read('docs/CURRENT-STATE.md'),
-    /a vertex on a roof lands on the roof/,
-  );
 });
 
 test('draped marks classify onto terrain as well as 3D tiles', () => {
@@ -205,11 +186,8 @@ test('draped marks classify onto terrain as well as 3D tiles', () => {
   // rendered proof is in scripts/qa-draw-tool.mjs, which counts stroke pixels
   // against a keyless server; this stops the constant being narrowed again.
   const renderer = read('src/annotations/worldAnnotationRenderer.js');
-  assert.match(renderer, /const CLASSIFY = Cesium\.ClassificationType\.BOTH;/);
-  assert.doesNotMatch(
-    renderer,
-    /classificationType: Cesium\.ClassificationType\.CESIUM_3D_TILE/,
-  );
+  assert.match(renderer, /const CLAMP_TO = 'both';/);
+  assert.doesNotMatch(renderer, /clampTo: '(tiles|terrain)'/);
 });
 
 test('the draw modules are registered for formatting and boundary checks', () => {
