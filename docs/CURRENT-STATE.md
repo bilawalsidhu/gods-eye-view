@@ -11,6 +11,12 @@ for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
 measured session heap budgets (300 MB / max 10 automatic layers on desktop;
 130 MB / max 6 excluding Cameras on constrained devices).
+On a constrained device a layer Smart Layers retires stops counting toward
+the budget once its module confirms it holds no data: `releaseMemory` frees
+it (Street Traffic, Fire Perimeters, FIRMS Active Fires, Earthquakes,
+Transit, Rail, Live AIS Vessels), or `releasesMemoryOnDisable` says `disable`
+already did (Rain radar, Lightning density, Cyclone advisories). Satellites,
+Flights and Military Flights confirm neither and stay charged.
 Rain radar and Lightning density fade with camera height only where Smart
 Layers merely keeps them (`radarAltitudeOpacityFactor`,
 `lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from
@@ -11535,7 +11541,11 @@ on it.
   slice of those tiles within 12 MiB and outlines within 8 MiB, charged at the
   slice's estimated object size. The charged budgets total 64 MiB;
   they are estimates, not a measured heap bound, and each consumer slice is a
-  copy (`structuredClone`) made once per cached tile. Other tile sources retain
+  copy (`structuredClone`) made once per cached tile. When Smart Layers
+  retires Street Traffic on a constrained device, the layer lets go of its
+  slice and of every stored tile in the shared decoded cache; installations
+  and outlines keep their slices and read a released tile again on their next
+  request, and no load in flight is aborted. Other tile sources retain
   the 64-tile/24 MiB defaults. Identical source-version/XYZ
   requests share one download/decode, with independent caller cancellation. Parsed road views have a separate 24 MiB/64-entry cap; incomplete
   views are not retained as complete snapshots. Buffer geometry is clipped and sub-12 m line slivers dropped; tile

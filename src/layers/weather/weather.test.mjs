@@ -3651,3 +3651,19 @@ test('lightning layer updates opacity live on camera height changes without refe
   );
   layer.destroy();
 });
+
+for (const id of ['weather-radar', 'weather-lightning', 'weather-satellite'])
+  test(`turned off, ${id} has let its frames go and says so to Smart Layers`, async () => {
+    const h = layerHarness({ id });
+    const update = h.layer.update();
+    await flush();
+    h.stages.at(-1).finish(true);
+    await update;
+    assert.equal(h.layer.getStats().count, 1);
+    const cleared = h.clears();
+    h.layer.disable();
+    assert.ok(h.clears() > cleared);
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(h.layer.releasesMemoryOnDisable, true);
+    h.layer.destroy();
+  });

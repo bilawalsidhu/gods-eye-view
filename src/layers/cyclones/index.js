@@ -255,6 +255,8 @@ export function createCyclonesLayer({
     icon: '◉',
     source: SOURCE,
     updateInterval: 300_000,
+    /** `disable` drops the advisories and their drawing: nothing is held while off. */
+    releasesMemoryOnDisable: true,
     init(nextViewer, { panel = null } = {}) {
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;
