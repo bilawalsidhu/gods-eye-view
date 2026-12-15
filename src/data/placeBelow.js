@@ -279,7 +279,7 @@ export async function divisionPolygons() {
 
 /**
  * The decoded divisions, made anew for each caller and not kept: its one
- * caller builds labels from them once, and 4,590 decoded divisions held for
+ * caller builds labels from them once, and 4,587 decoded divisions held for
  * the session were 18.5 MiB. The compact pack they decode from is kept.
  */
 async function readAllDivisions() {
