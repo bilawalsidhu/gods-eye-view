@@ -1013,6 +1013,8 @@ let _unsubscribeOpening = null;
 let _spotlightChanged = false;
 const _sweepColor = [];
 const _sweepSourceId = [];
+/** Each sweep entry's layer id, admission candidate or not. */
+const _sweepLayerId = [];
 const _sweepBoxState = [];
 const _layerWeightsMap = new Map();
 const _layerLimitsMap = new Map();
@@ -1508,6 +1510,7 @@ function _acquireBoxState(layerId, sourceId) {
     lastAlert: false,
     lastSkipLabel: false,
     lastSpotRevision: 0,
+    lastLayerSpotlit: false,
     lastStyleRevision: 0,
     seenStamp: 0,
     selectedStamp: 0,
@@ -2453,9 +2456,10 @@ function _publishDiagnostics() {
  *   Falls back to '_default' for unrecognized names.
  */
 export function setDetectionStyle(styleName) {
+  const previous = _theme;
   _themeName = styleName || 'normal';
   _theme = THEME_MAP[_themeName] || THEME_MAP._default;
-  _styleRevision++;
+  if (_theme !== previous) _styleRevision++;
   _primaryColorCache.clear();
   // Resolve the plate fills once per style change. The callout painter reads
   // these strings directly, so the hot path never builds a colour.
@@ -3320,6 +3324,8 @@ const _boxEcho = { band: 0, spreadPx: 0 };
 function _rememberLooks(state, obj, isSpotMatch) {
   state.lastSpotMatch = isSpotMatch;
   state.lastSpotRevision = getSpotlightRevision();
+  state.lastLayerSpotlit =
+    isSpotlightActive() && hasLayerSpotlight(state.layerId);
   state.lastStyleRevision = _styleRevision;
   state.lastBracketAlpha = obj.bracketAlpha ?? 1;
   state.lastCasing = Boolean(obj.bracketCasing);
@@ -6315,7 +6321,7 @@ function _drawOverlay(frame) {
             ? 0
             : liveForRender
               ? CALLOUT_BRACKET_FLOOR
-              : state?.selected
+              : state?.selected && !isTracked
                 ? heldBoxFloor
                 : 0,
         );
@@ -6533,7 +6539,9 @@ function _drawOverlay(frame) {
       const state = activeBoxesNow[i];
       if (state.seenStamp === _paintFrameStamp) continue;
       if (
-        state.lastSpotRevision !== spotRevNow ||
+        (state.lastSpotRevision !== spotRevNow &&
+          (state.lastLayerSpotlit ||
+            (spotlightActive && hasLayerSpotlight(state.layerId)))) ||
         state.lastStyleRevision !== _styleRevision
       ) {
         _retireBoxState(state);
@@ -7334,7 +7342,9 @@ function _solveOverlay(pass) {
   _ensureSweepCapacity(pass.objects.length);
   _ensureBoxLayerBuffers(_layers.length);
 
+  // Every contact the sweep keeps, and those of them up for admission.
   let sweepCount = 0;
+  let candidateCount = 0;
   let incumbentCount = 0;
   _protectedIconCount = 0;
   _airCacheCount = 0;
@@ -7529,7 +7539,9 @@ function _solveOverlay(pass) {
         ? 0
         : !obj.skipLabel && pass.renderIdentities.get(layerId)?.has(sourceId)
           ? CALLOUT_BRACKET_FLOOR
-          : state?.selected
+          : // A tracked contact's ambient box is let go as it is tracked
+            // (below, and between solves), so its held floor is not its.
+            state?.selected && !isTracked
             ? pass.heldBoxFloor
             : 0,
     );
@@ -7683,18 +7695,24 @@ function _solveOverlay(pass) {
         );
       continue;
     }
-    // In callouts-only mode, reserve slots for contacts eligible for text.
-    if (pass.calloutsOnly && (obj.skipLabel || (!obj.id && !obj.metric))) {
-      continue;
-    }
-    obj._cohortBand =
-      admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
+    // In callouts-only mode, reserve slots for contacts eligible for text. A
+    // contact that is not (it lost its callsign, say) but has a box stays in
+    // the sweep, out of admission, so its box is seen where it is now and
+    // painted as between solves.
+    const candidate = !(
+      pass.calloutsOnly &&
+      (obj.skipLabel || (!obj.id && !obj.metric))
+    );
+    if (!candidate && !state) continue;
 
-    let layerIdx;
-    let layerWeight;
-    let layerHasSpot;
-    let worldTable;
-    if (layerId === prevSweepLayerId && prevSweepLayerIdx >= 0) {
+    let layerIdx = -1;
+    let layerWeight = 1;
+    let layerHasSpot = false;
+    let worldTable = null;
+    if (!candidate) {
+      // Out of admission: no layer entry, demand or cohort.
+      layerHasSpot = pass.spotlightActive && hasLayerSpotlight(layerId);
+    } else if (layerId === prevSweepLayerId && prevSweepLayerIdx >= 0) {
       layerIdx = prevSweepLayerIdx;
       layerWeight = prevSweepLayerWeight;
       layerHasSpot = prevSweepHasSpot;
@@ -7722,9 +7740,12 @@ function _solveOverlay(pass) {
       prevSweepHasSpot = layerHasSpot;
       prevSweepWorldTable = worldTable;
     }
-    _boxLayerDemand[layerIdx]++;
-
-    _stampCohortHash(obj, layerId, sourceId);
+    if (candidate) {
+      obj._cohortBand =
+        admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
+      _boxLayerDemand[layerIdx]++;
+      _stampCohortHash(obj, layerId, sourceId);
+    }
     const isSpotMatch = _detectionSpotlightMatched(
       pass.spotlightActive,
       layerHasSpot,
@@ -7748,16 +7769,6 @@ function _solveOverlay(pass) {
       _rememberLooks(state, obj, isSpotMatch);
     }
 
-    const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
-    const wCellKey = worldCellKeyOf(obj.position, _worldBoxLevel);
-    const dxK = sx - pass.keyhole.centerX;
-    const dyK = sy - pass.keyhole.centerY;
-    const isOutside =
-      pass.keyholeOutsideOpacity < 0.99 &&
-      dxK * dxK + dyK * dyK > pass.keyholeRadiusSq
-        ? 1
-        : 0;
-
     const idx = sweepCount++;
     _sweepObj[idx] = obj;
     _sweepX[idx] = sx;
@@ -7769,14 +7780,31 @@ function _solveOverlay(pass) {
     _sweepSonarFactor[idx] = sonarFactor;
     _sweepSonarLabelFactor[idx] = sonarLabelFactor;
     _sweepBand[idx] = admissionBand;
+    _sweepBracketShape[idx] = bracketShape;
+    _sweepSpotlight[idx] = isSpotMatch ? 1 : 0;
+    _sweepColor[idx] = sweepColor;
+    _sweepSourceId[idx] = sourceId;
+    _sweepLayerId[idx] = layerId;
+    _sweepBoxState[idx] = state;
+    if (!candidate) continue;
+    candidateCount++;
+
+    const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
+    const wCellKey = worldCellKeyOf(obj.position, _worldBoxLevel);
+    const dxK = sx - pass.keyhole.centerX;
+    const dyK = sy - pass.keyhole.centerY;
+    const isOutside =
+      pass.keyholeOutsideOpacity < 0.99 &&
+      dxK * dxK + dyK * dyK > pass.keyholeRadiusSq
+        ? 1
+        : 0;
+
     // Charge a retained label to the side where it acquired its box. A pan
     // across the rim cannot evict it by exhausting the outside allowance.
     _sweepOutside[idx] =
       holdsLabel && state?.selected && !budgetDropped
         ? state.outside
         : isOutside;
-    _sweepBracketShape[idx] = bracketShape;
-    _sweepSpotlight[idx] = isSpotMatch ? 1 : 0;
     _sweepPriority[idx] = priority;
     _sweepHash[idx] = obj._cohortHash;
     _sweepLayerIdx[idx] = layerIdx;
@@ -7785,9 +7813,6 @@ function _solveOverlay(pass) {
       : 0;
     _sweepNextInLayer[idx] = _boxLayerHead[layerIdx];
     _boxLayerHead[layerIdx] = idx;
-    _sweepColor[idx] = sweepColor;
-    _sweepSourceId[idx] = sourceId;
-    _sweepBoxState[idx] = state;
 
     if (state && state.selected) {
       _boxIncumbents = _ensureInt32(_boxIncumbents, incumbentCount + 1);
@@ -7814,7 +7839,7 @@ function _solveOverlay(pass) {
     );
   }
 
-  pass.contactCount = sweepCount;
+  pass.contactCount = candidateCount;
   pass.ambientLabelBudget = Math.max(
     0,
     pass.collectiveLabelBudget -
@@ -8760,7 +8785,7 @@ function _solvedLabelRenders(obj, layerId, idx) {
  */
 function _solvedAdmissionAlpha(pass, idx, state) {
   const obj = _sweepObj[idx];
-  const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+  const layerId = _sweepLayerId[idx];
   return Math.max(
     _sweepApertureAlpha[idx],
     pass.floorsSuspended
@@ -8782,7 +8807,7 @@ function _solvedAdmissionAlpha(pass, idx, state) {
  */
 function _paintSolvedBox(pass, idx, state) {
   const obj = _sweepObj[idx];
-  const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+  const layerId = _sweepLayerId[idx];
   const liveForRender = _solvedLabelRenders(obj, layerId, idx);
   const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
   if (tempAlpha <= 0) return;

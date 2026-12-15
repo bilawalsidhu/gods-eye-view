@@ -1034,6 +1034,110 @@ test('a frame between solves that throws lets go of what its box paint was copie
   }
 });
 
+/**
+ * Paint a solve at one moment and the frame between solves after it, at
+ * the same moment, and give back what each stroked and `read()` after each.
+ */
+function solveThenBetween(env, read = () => null) {
+  const strokes = (from) =>
+    env.ctx.calls
+      .slice(from)
+      .filter((call) => call[0] === 'stroke' && call[1]?.points)
+      .map((call) => [call[2], call[3], call[4], call[1].points]);
+  markDetectionSourcesChanged('test');
+  let from = env.ctx.calls.length;
+  env.postRender.raise();
+  assert.equal(getDetectionDiagnostics().didSolve, true, 'a solve');
+  const solved = { strokes: strokes(from), read: read() };
+  from = env.ctx.calls.length;
+  env.postRender.raise();
+  assert.equal(getDetectionDiagnostics().didSolve, false, 'then not');
+  return { solved, between: { strokes: strokes(from), read: read() } };
+}
+
+test('a boxed satellite outside the aperture, then tracked, keeps its bracket from the solve to the frame after it', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const satellite = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'sat-1',
+      id: 'SAT1',
+      type: 'SAT',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => [satellite] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(satellite._boxState?.selected, 'it is boxed');
+    // Out past the aperture, its box held by the held-box floor.
+    satellite.position = worldAtScreen(120, 120);
+    for (let i = 0; i < 2; i++) {
+      env.advance(40);
+      env.postRender.raise();
+    }
+    assert.ok(satellite._boxState?.selected, 'its box is held');
+    // Tracked from now on.
+    satellite.skipLabel = true;
+    env.advance(20);
+    const { solved, between } = solveThenBetween(
+      env,
+      () =>
+        lookupDetectionBracketForEntity('satellites', 'sat-1', {}) !== false,
+    );
+    assert.deepEqual(between.strokes, solved.strokes, 'the same brackets');
+    assert.equal(between.read, solved.read, 'the same tracked bracket');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('in callouts-only mode, a labelled aircraft that moves as it loses its callsign is boxed where it is on both frames', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const aircraft = {
+      position: worldAtScreen(575, 450),
+      sourceId: 'a-1',
+      id: 'A1',
+      type: 'AIR',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [aircraft] }],
+      () => {},
+    );
+    // The mode first: setting it sets the density.
+    setMode('DENSE');
+    setDetectionTuning({ densityPct: 0 });
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(
+      getDetectionDiagnostics().labeledKeys.includes('flights:a-1'),
+      'it is labelled',
+    );
+    assert.equal(getDetectionDiagnostics().densityPct, 0, 'callouts only');
+    aircraft.position = worldAtScreen(680, 450);
+    aircraft.id = '';
+    env.advance(20);
+    const { solved, between } = solveThenBetween(env);
+    assert.ok(solved.strokes.length > 0, 'its box is stroked');
+    assert.deepEqual(between.strokes, solved.strokes, 'in the same place');
+  } finally {
+    setDetectionTuning({ densityPct: 50 });
+    env.cleanup();
+  }
+});
+
 test('a box at a band edge paints the same band on a solve frame as between solves', async () => {
   // A copy of detection.js whose aperture alpha and sonar factor are given,
   // on both kinds of frame: 0.758928572 x 0.70 is 0.53125, the edge between
@@ -1487,10 +1591,10 @@ test('with every glyph drawn, a box admitted on a solve frame is stroked as on t
  * back its strokes on that frame and on the frame its contact is lost,
  * then after `then` (run once it is lost) on the next frame.
  */
-function loseFlight({ pick, prepare, then }) {
+function loseFlight({ pick, prepare, then, spotlight = true }) {
   const env = installHostEnv({ altitudeM: 3_448_000 });
   try {
-    const grid = spotlitGrid(env);
+    const grid = spotlitGrid(env, { spotlight });
     const { flights, layer, strokesAt } = grid;
     prepare?.(grid);
     for (let i = 0; i < 4; i++) {
@@ -1555,6 +1659,26 @@ test('a lost box keeps how it was stroked: dimmed by a spotlight, with its label
   assert.ok(cased.seen.length > 0, 'a cased box is stroked');
   assert.deepEqual(cased.lost, cased.seen, 'cased');
 });
+
+for (const [what, then] of Object.entries({
+  'a spotlight on another layer': () =>
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['satellites'],
+      predicate: () => true,
+    }),
+  'the style it has set again': () => setDetectionStyle('normal'),
+})) {
+  test(`a lost box is kept through ${what}`, () => {
+    const { lost, after } = loseFlight({
+      pick: () => true,
+      then,
+      spotlight: false,
+    });
+    assert.ok(lost.length > 0, 'its lost box is stroked');
+    assert.ok(after.length > 0, 'and still is');
+  });
+}
 
 test('a lost box is let go when the spotlight or the detection style changes', () => {
   const changes = {
