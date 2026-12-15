@@ -3124,29 +3124,72 @@ function _stashCallout(entry, acquireFade, paintedRect, dpr, now) {
   _calloutCount++;
 }
 
-/** Paint a single band map of Light-Casing brackets. */
 /** A path map's keys in the order they are drawn, kept between paints. */
 const _bracketMapKeys = [];
+let _bracketMapKeyCount = 0;
 
 /**
- * Draw a path map's colours in a fixed order, their keys sorted, rather than
- * the order they were first added: that order is the order boxes were
- * painted in, which differs between a solve frame (the sweep's order) and
- * the frames between solves (by-id layers are looked up in their boxes'
- * order), and would swap which of two overlapping boxes is drawn over the
- * other.
+ * Where a path map key is drawn among the others: 2 for the style's
+ * emergency colour (on top), 1 for the spotlight match colour, 0 for the
+ * rest. Cased keys go with their colour.
+ */
+function _bracketKeyRank(key) {
+  const emergency = _theme.tiers?.emergency;
+  if (emergency && (key === emergency || key === _casedKey(emergency)))
+    return 2;
+  if (
+    key === SPOTLIGHT_MATCH_COLOR_CSS ||
+    key === _casedKey(SPOTLIGHT_MATCH_COLOR_CSS)
+  )
+    return 1;
+  return 0;
+}
+
+/**
+ * Whether path map key `a` is drawn after `b`: by rank, then in
+ * alphabetical order ignoring case, so `#FF5A36` and `#ff5a36` sit alike.
+ */
+function _bracketKeyAfter(a, b) {
+  const ra = _bracketKeyRank(a);
+  const rb = _bracketKeyRank(b);
+  if (ra !== rb) return ra > rb;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    let ca = a.charCodeAt(i);
+    let cb = b.charCodeAt(i);
+    if (ca >= 65 && ca <= 90) ca += 32;
+    if (cb >= 65 && cb <= 90) cb += 32;
+    if (ca !== cb) return ca > cb;
+  }
+  return a.length > b.length;
+}
+
+/** `Map#forEach` callback: insert a key into the kept list, in draw order. */
+function _collectBracketMapKey(_bands, key) {
+  const keys = _bracketMapKeys;
+  let j = _bracketMapKeyCount++;
+  while (j > 0 && _bracketKeyAfter(keys[j - 1], key)) {
+    keys[j] = keys[j - 1];
+    j--;
+  }
+  keys[j] = key;
+}
+
+/**
+ * Draw a path map's colours in a fixed order (`_bracketKeyAfter`): every
+ * other colour first, then the spotlight's, then the emergency colour on
+ * top, rather than in the order they were first added. That order is the
+ * order boxes were painted in, which differs between a solve frame (the
+ * sweep's order) and the frames between solves (by-id layers are looked up
+ * in their boxes' order), and would swap which of two overlapping boxes is
+ * drawn over the other. Keys are gathered by `forEach` with a function of
+ * the module, so no iterator or closure is made.
  */
 function _paintBracketMap(ctx, map, coreWidth) {
   const keys = _bracketMapKeys;
-  let count = 0;
-  for (const key of map.keys()) {
-    let j = count++;
-    while (j > 0 && keys[j - 1] > key) {
-      keys[j] = keys[j - 1];
-      j--;
-    }
-    keys[j] = key;
-  }
+  _bracketMapKeyCount = 0;
+  map.forEach(_collectBracketMapKey);
+  const count = _bracketMapKeyCount;
   for (let k = 0; k < count; k++) {
     const bands = map.get(keys[k]);
     keys[k] = undefined;
@@ -8598,11 +8641,10 @@ function _solveOverlay(pass) {
 
   if (!pass.allGlyphs) {
     // 6. Paint ambient brackets, held and fading, by the rules of the frames
-    // between solves (`_paintAmbientBox`), in the sweep's order, which is
-    // the contacts' order they paint in: a path map draws its colours in
-    // the order they were first added, so overlapping boxes stack alike on
-    // both kinds of frame. Every box held after this solve was admitted by
-    // it, so it has a state in the sweep.
+    // between solves (`_paintAmbientBox`), in the sweep's order (a path map
+    // draws its colours in a fixed order whatever order they are added in,
+    // see `_paintBracketMap`). Every box held after this solve was admitted
+    // by it, so it has a state in the sweep.
     for (let i = 0; i < sweepCount; i++) {
       const state = _sweepBoxState[i];
       // A state let go by this solve has no box to paint, as between solves.

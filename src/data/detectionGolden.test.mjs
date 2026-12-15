@@ -379,3 +379,45 @@ test('which contacts are tracked is caught: flights say tracked as the real laye
     );
   }
 });
+
+test('emergencyLane draws its emergency brackets over the other flights', async () => {
+  const { DETECTION_THEME_MAP } =
+    await import('../overlays/worldOverlayTokens.js');
+  const { tiers } = DETECTION_THEME_MAP._default;
+  const { frames } = await runInChild({
+    scene: 'emergencyLane',
+    renderer: RENDERERS.cesium,
+  });
+  let checked = 0;
+  for (const { frame, draw } of frames) {
+    // The bracket strokes of the frame, by colour, in order.
+    const colours = [];
+    let style = '';
+    for (const line of draw) {
+      const set = /^overlay\.strokeStyle=(.*)$/.exec(line);
+      if (set) style = set[1];
+      else if (line.startsWith('overlay.stroke(path[')) colours.push(style);
+    }
+    const first = colours.indexOf(tiers.emergency);
+    if (first < 0) continue;
+    checked++;
+    // After the first emergency bracket, no other flight's: only emergency
+    // brackets, their dark casing, and satellites, drawn in the orbital
+    // lane over the flights' lane.
+    const after = colours
+      .slice(first)
+      .filter(
+        (c) => c !== tiers.emergency && c !== '#05080C' && c !== tiers.space,
+      );
+    assert.deepEqual(after, [], `frame ${frame}`);
+    assert.ok(
+      colours.slice(0, first).includes(tiers.civil),
+      `frame ${frame}: other flights are drawn first`,
+    );
+  }
+  assert.equal(
+    checked,
+    frames.length,
+    'every frame draws an emergency bracket',
+  );
+});
