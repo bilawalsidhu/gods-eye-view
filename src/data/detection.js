@@ -999,7 +999,6 @@ let _sweepHash = new Uint32Array(256);
 let _sweepLayerIdx = new Int16Array(256);
 let _sweepZoomRing = new Int32Array(256);
 let _sweepBracketShape = new Uint8Array(256);
-let _sweepStratum = new Uint8Array(256);
 let _sweepSpotlight = new Uint8Array(256);
 let _sweepRankStamp = new Int32Array(256);
 let _sweepNextInLayer = new Int32Array(256);
@@ -1139,7 +1138,6 @@ function _ensureSweepCapacity(needed) {
   _sweepBand = growU8(_sweepBand);
   _sweepOutside = growU8(_sweepOutside);
   _sweepBracketShape = growU8(_sweepBracketShape);
-  _sweepStratum = growU8(_sweepStratum);
   _sweepSpotlight = growU8(_sweepSpotlight);
   _sweepPriority = growI16(_sweepPriority);
   _sweepLayerIdx = growI16(_sweepLayerIdx);
@@ -3212,10 +3210,124 @@ function _ambientBracketMapForType(type, orbitalOrMatched) {
   return _ambientSurfaceBracketPaths;
 }
 
-function _ambientBracketMapForStratum(stratum) {
-  if (stratum >= STRATUM_ORBITAL) return _ambientOrbitalPaths;
-  if (stratum >= STRATUM_MARITIME) return _ambientBracketPaths;
-  return _ambientSurfaceBracketPaths;
+/**
+ * The numbers of one ambient box for `_paintAmbientBox`, so a call allocates
+ * nothing: screen x and y, base half width and height, admission alpha, sonar
+ * factor (with depth) and the box's temporal alpha.
+ */
+const _boxPaintArgs = new Float64Array(7);
+const BOX_SX = 0;
+const BOX_SY = 1;
+const BOX_HW = 2;
+const BOX_HH = 3;
+const BOX_ADMISSION = 4;
+const BOX_SONAR = 5;
+const BOX_TEMPORAL = 6;
+
+/**
+ * Paint one untracked contact's ambient box, held or fading, by the same rules
+ * on every frame, a solve's or one between solves: a box without a live label
+ * at 0.6, dimmed to 0.35 when its layer is in a spotlight it does not match,
+ * faded with the deep-space surface handoff, scaled by the layer's bracket
+ * alpha and flight subordination, cased when asked, its lane chosen by type,
+ * and counted with its echo, sector and opacity. Its numbers are read from
+ * `_boxPaintArgs`.
+ * @param {OverlayPass} pass
+ */
+function _paintAmbientBox(
+  pass,
+  obj,
+  state,
+  layerId,
+  color,
+  bracketShape,
+  isSpotMatch,
+  liveForRender,
+) {
+  const sx = _boxPaintArgs[BOX_SX];
+  const sy = _boxPaintArgs[BOX_SY];
+  const halfW = _boxPaintArgs[BOX_HW];
+  const halfH = _boxPaintArgs[BOX_HH];
+  let drawW = halfW;
+  let drawH = halfH;
+  let rungAlpha = 1;
+  if (!liveForRender) {
+    rungAlpha = 0.6;
+    drawW = _t2HalfW(obj.type, drawW, bracketShape);
+    drawH = _t2HalfH(obj.type, drawH, bracketShape);
+  }
+  const spotDim =
+    pass.spotlightActive && hasLayerSpotlight(layerId) && !isSpotMatch
+      ? 0.35
+      : 1;
+  const surfaceAtten =
+    pass.surfaceFactor < 0.999 && obj.type !== 'SAT' && !isSpotMatch
+      ? pass.surfaceFactor
+      : 1;
+  const bracketMul =
+    typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
+      ? Math.max(0, Math.min(1, obj.bracketAlpha))
+      : 1;
+  const subMult = pass.flightBracketMult(layerId, obj, isSpotMatch);
+  const rawAlpha =
+    _boxPaintArgs[BOX_ADMISSION] *
+    _boxPaintArgs[BOX_SONAR] *
+    rungAlpha *
+    _boxPaintArgs[BOX_TEMPORAL] *
+    spotDim *
+    surfaceAtten *
+    bracketMul;
+  const alpha = rawAlpha * subMult;
+  if (
+    ((_bandArgs[0] = alpha),
+    (_bandArgs[1] = sx),
+    (_bandArgs[2] = sy),
+    (_bandArgs[3] = drawW),
+    (_bandArgs[4] = drawH),
+    appendBandedBracket(
+      _ambientBracketMapForType(obj.type, isSpotMatch),
+      color,
+      bracketShape,
+      AMBIENT_BRACKET_ALPHA_STEPS,
+      Boolean(obj.bracketCasing),
+    ))
+  ) {
+    if (state) state.paintedStamp = _paintFrameStamp;
+    pass.visibleCount++;
+    pass.boxCount++;
+    _boxesByLayerCounts.set(
+      layerId,
+      (_boxesByLayerCounts.get(layerId) || 0) + 1,
+    );
+    if (pass.echoPaths) {
+      const echo = awarenessEchoBracket(
+        layerId,
+        obj.position,
+        pass.now,
+        alpha,
+        ECHO_ALPHA_STEPS,
+      );
+      if (echo)
+        appendCornerBracket(
+          (pass.echoPaths[echo.band] ??= new Path2D()),
+          sx,
+          sy,
+          drawW + echo.spreadPx,
+          drawH + echo.spreadPx,
+        );
+    }
+    if (obj.type === 'AIR')
+      pass.aircraftBracketSectors[detectionHorizontalSector(sx, pass.width)]++;
+    if (alpha >= 1) pass.bracketOpacityCounts.full++;
+    else pass.bracketOpacityCounts.partial++;
+  } else if (
+    subMult < 1 &&
+    liveForRender &&
+    state &&
+    bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
+  ) {
+    state.paintedStamp = _paintFrameStamp;
+  }
 }
 
 function _appendGroupedBracket(item, shape, bucket) {
@@ -5867,6 +5979,15 @@ function _drawOverlay(frame) {
     }
   } else {
     // Above Regional, only refresh the bounded cohort between text solves.
+    // What `_paintAmbientBox` reads, as the solve has it.
+    pass.spotlightActive = spotlightActive;
+    pass.surfaceFactor = surfaceFactor;
+    pass.flightBracketMult = flightBracketMult;
+    pass.echoPaths = echoPaths;
+    pass.now = now;
+    pass.width = width;
+    pass.aircraftBracketSectors = aircraftBracketSectors;
+    pass.bracketOpacityCounts = bracketOpacityCounts;
     let cachedLayerId = '';
     let cachedBoxMap = null;
     let cachedRenderSet = null;
@@ -6209,88 +6330,24 @@ function _drawOverlay(frame) {
       }
 
       const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
-      const spotDimNonSolve =
-        spotlightActive && hasLayerSpotlight(layerId) && !isSpotMatchNonSolve
-          ? 0.35
-          : 1;
       if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
-        let drawW = halfW;
-        let drawH = halfH;
-        let rungAlpha = 1;
-        if (!liveForRender) {
-          rungAlpha = 0.6;
-          drawW = _t2HalfW(obj.type, drawW, bracketShape);
-          drawH = _t2HalfH(obj.type, drawH, bracketShape);
-        }
-        const bracketMul =
-          typeof obj.bracketAlpha === 'number' &&
-          Number.isFinite(obj.bracketAlpha)
-            ? Math.max(0, Math.min(1, obj.bracketAlpha))
-            : 1;
-        const subMult = flightBracketMult(layerId, obj, isSpotMatchNonSolve);
-        const rawAlpha =
-          admissionAlpha *
-          sonarFactor *
-          rungAlpha *
-          tempAlpha *
-          spotDimNonSolve *
-          surfaceAtten *
-          bracketMul;
-        const alpha = rawAlpha * subMult;
-        const nonSolveBracketMap = _ambientBracketMapForType(
-          obj.type,
+        _boxPaintArgs[BOX_SX] = sx;
+        _boxPaintArgs[BOX_SY] = sy;
+        _boxPaintArgs[BOX_HW] = halfW;
+        _boxPaintArgs[BOX_HH] = halfH;
+        _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
+        _boxPaintArgs[BOX_SONAR] = sonarFactor;
+        _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
+        _paintAmbientBox(
+          pass,
+          obj,
+          state,
+          layerId,
+          nonSolveColor,
+          bracketShape,
           isSpotMatchNonSolve,
+          liveForRender,
         );
-        if (
-          ((_bandArgs[0] = alpha),
-          (_bandArgs[1] = sx),
-          (_bandArgs[2] = sy),
-          (_bandArgs[3] = drawW),
-          (_bandArgs[4] = drawH),
-          appendBandedBracket(
-            nonSolveBracketMap,
-            nonSolveColor,
-            bracketShape,
-            AMBIENT_BRACKET_ALPHA_STEPS,
-            Boolean(obj.bracketCasing),
-          ))
-        ) {
-          if (state) state.paintedStamp = _paintFrameStamp;
-          pass.visibleCount++;
-          pass.boxCount++;
-          _boxesByLayerCounts.set(
-            layerId,
-            (_boxesByLayerCounts.get(layerId) || 0) + 1,
-          );
-          if (echoPaths) {
-            const echo = awarenessEchoBracket(
-              layerId,
-              obj.position,
-              now,
-              alpha,
-              ECHO_ALPHA_STEPS,
-            );
-            if (echo)
-              appendCornerBracket(
-                (echoPaths[echo.band] ??= new Path2D()),
-                sx,
-                sy,
-                drawW + echo.spreadPx,
-                drawH + echo.spreadPx,
-              );
-          }
-          if (obj.type === 'AIR')
-            aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
-          if (alpha >= 1) bracketOpacityCounts.full++;
-          else bracketOpacityCounts.partial++;
-        } else if (
-          subMult < 1 &&
-          liveForRender &&
-          state &&
-          bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
-        ) {
-          state.paintedStamp = _paintFrameStamp;
-        }
       }
 
       if (liveForRender) {
@@ -6331,6 +6388,7 @@ function _drawOverlay(frame) {
       }
     }
     _occlusionProbe.endFrame();
+    pass.release();
   }
 
   // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
@@ -7585,11 +7643,6 @@ function _solveOverlay(pass) {
         : isOutside;
     _sweepBracketShape[idx] = bracketShape;
     _sweepSpotlight[idx] = isSpotMatch ? 1 : 0;
-    _sweepStratum[idx] = _stratumFor(
-      obj.type,
-      false,
-      obj.tier === 'emergency' || isSpotMatch,
-    );
     _sweepPriority[idx] = priority;
     _sweepHash[idx] = obj._cohortHash;
     _sweepLayerIdx[idx] = layerIdx;
@@ -8445,154 +8498,53 @@ function _solveOverlay(pass) {
   _recycleExpiredBoxStates(pass.now);
 
   if (!pass.allGlyphs) {
-    // 6. Paint ambient brackets split cleanly into Sub-Orbital vs Orbital strata.
+    // 6. Paint ambient brackets, held then fading, by the rules of the frames
+    // between solves (`_paintAmbientBox`).
     for (let k = 0; k < selectedBoxCount; k++) {
       const idx = _boxSelectedIndices[k];
-      const state = _sweepBoxState[idx];
-      const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
-      if (tempAlpha <= 0) continue;
-      const obj = _sweepObj[idx];
-      const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
-      const srcId = _sweepSourceId[idx];
-      const isT1 = _renderIdentities.get(layerId)?.has(srcId) || false;
-      if (pass.calloutsOnly && !isT1) continue;
-      const bracketShape = _sweepBracketShape[idx];
-      let drawW = _sweepBaseHalfW[idx];
-      let drawH = _sweepBaseHalfH[idx];
-      let rungAlpha = 1;
-      if (!isT1) {
-        rungAlpha = 0.6;
-        drawW = _t2HalfW(obj.type, drawW, bracketShape);
-        drawH = _t2HalfH(obj.type, drawH, bracketShape);
-      }
-      const spotDim =
-        pass.spotlightActive &&
-        hasLayerSpotlight(layerId) &&
-        _sweepSpotlight[idx] === 0
-          ? 0.35
-          : 1;
-      const boxAlpha =
-        isT1 && !pass.floorsSuspended
-          ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
-          : _sweepAdmissionAlpha[idx];
-      const surfaceAtten =
-        pass.surfaceFactor < 0.999 &&
-        obj.type !== 'SAT' &&
-        _sweepSpotlight[idx] === 0
-          ? pass.surfaceFactor
-          : 1;
-      const bracketMul =
-        typeof obj.bracketAlpha === 'number' &&
-        Number.isFinite(obj.bracketAlpha)
-          ? Math.max(0, Math.min(1, obj.bracketAlpha))
-          : 1;
-      const subMult = pass.flightBracketMult(
-        layerId,
-        obj,
-        _sweepSpotlight[idx] === 1,
-      );
-      const rawAlpha =
-        boxAlpha *
-        _sweepSonarFactor[idx] *
-        rungAlpha *
-        tempAlpha *
-        spotDim *
-        surfaceAtten *
-        bracketMul;
-      const alpha = rawAlpha * subMult;
-      const targetBracketMap = _ambientBracketMapForStratum(_sweepStratum[idx]);
-      if (
-        ((_bandArgs[0] = alpha),
-        (_bandArgs[1] = _sweepX[idx]),
-        (_bandArgs[2] = _sweepY[idx]),
-        (_bandArgs[3] = drawW),
-        (_bandArgs[4] = drawH),
-        appendBandedBracket(
-          targetBracketMap,
-          _sweepColor[idx],
-          bracketShape,
-          AMBIENT_BRACKET_ALPHA_STEPS,
-          Boolean(obj.bracketCasing),
-        ))
-      ) {
-        if (state) state.paintedStamp = _paintFrameStamp;
-        pass.visibleCount++;
-        pass.boxCount++;
-        _boxesByLayerCounts.set(
-          layerId,
-          (_boxesByLayerCounts.get(layerId) || 0) + 1,
-        );
-        if (pass.echoPaths) {
-          const echo = awarenessEchoBracket(
-            layerId,
-            obj.position,
-            pass.now,
-            alpha,
-            ECHO_ALPHA_STEPS,
-          );
-          if (echo)
-            appendCornerBracket(
-              (pass.echoPaths[echo.band] ??= new Path2D()),
-              _sweepX[idx],
-              _sweepY[idx],
-              drawW + echo.spreadPx,
-              drawH + echo.spreadPx,
-            );
-        }
-        if (obj.type === 'AIR')
-          pass.aircraftBracketSectors[
-            detectionHorizontalSector(_sweepX[idx], pass.width)
-          ]++;
-        if (alpha >= 1) pass.bracketOpacityCounts.full++;
-        else pass.bracketOpacityCounts.partial++;
-      } else if (
-        subMult < 1 &&
-        isT1 &&
-        state &&
-        bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
-      ) {
-        state.paintedStamp = _paintFrameStamp;
-      }
+      _paintSolvedBox(pass, idx, _sweepBoxState[idx]);
     }
 
     // Also paint fading-out boxes that are still present in the sweep.
     for (let i = 0; i < sweepCount; i++) {
       const state = _sweepBoxState[i];
       if (!state || state.selected) continue;
-      const tempAlpha = _boxTemporalAlpha(state, pass.now);
-      if (tempAlpha <= 0) continue;
-      const obj = _sweepObj[i];
-      const layerId = _boxLayerIds[_sweepLayerIdx[i]];
-      const srcId = _sweepSourceId[i];
-      const hasFadingLabel =
-        _renderIdentities.get(layerId)?.has(srcId) || false;
-      if (pass.calloutsOnly && !hasFadingLabel) continue;
-      const bracketShape = _sweepBracketShape[i];
-      const drawW = _t2HalfW(obj.type, _sweepBaseHalfW[i], bracketShape);
-      const drawH = _t2HalfH(obj.type, _sweepBaseHalfH[i], bracketShape);
-      const alpha =
-        _sweepAdmissionAlpha[i] *
-        _sweepSonarFactor[i] *
-        0.6 *
-        tempAlpha *
-        pass.flightBracketMult(layerId, obj, false);
-      const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
-      if (
-        ((_bandArgs[0] = alpha),
-        (_bandArgs[1] = _sweepX[i]),
-        (_bandArgs[2] = _sweepY[i]),
-        (_bandArgs[3] = drawW),
-        (_bandArgs[4] = drawH),
-        appendBandedBracket(fadeBracketMap, _sweepColor[i], bracketShape))
-      ) {
-        state.paintedStamp = _paintFrameStamp;
-        pass.visibleCount++;
-        pass.boxCount++;
-        _boxesByLayerCounts.set(
-          layerId,
-          (_boxesByLayerCounts.get(layerId) || 0) + 1,
-        );
-      }
+      _paintSolvedBox(pass, i, state);
     }
   }
+}
+
+/**
+ * Paint the box of sweep entry `idx` on a solve frame, held or fading, as a
+ * frame between solves would (`_paintAmbientBox`).
+ * @param {OverlayPass} pass
+ */
+function _paintSolvedBox(pass, idx, state) {
+  const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
+  if (tempAlpha <= 0) return;
+  const obj = _sweepObj[idx];
+  const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+  const liveForRender =
+    _renderIdentities.get(layerId)?.has(_sweepSourceId[idx]) || false;
+  if (pass.calloutsOnly && !liveForRender) return;
+  _boxPaintArgs[BOX_SX] = _sweepX[idx];
+  _boxPaintArgs[BOX_SY] = _sweepY[idx];
+  _boxPaintArgs[BOX_HW] = _sweepBaseHalfW[idx];
+  _boxPaintArgs[BOX_HH] = _sweepBaseHalfH[idx];
+  _boxPaintArgs[BOX_ADMISSION] =
+    liveForRender && !pass.floorsSuspended
+      ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
+      : _sweepAdmissionAlpha[idx];
+  _boxPaintArgs[BOX_SONAR] = _sweepSonarFactor[idx];
+  _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
+  _paintAmbientBox(
+    pass,
+    obj,
+    state,
+    layerId,
+    _sweepColor[idx],
+    _sweepBracketShape[idx],
+    _sweepSpotlight[idx] === 1,
+    liveForRender,
+  );
 }
