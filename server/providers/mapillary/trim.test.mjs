@@ -111,7 +111,7 @@ test('a dense z14 tile thins inside a small heap: features are walked in place',
     const point = at(i % 4000, Math.floor(i / 4000) * 8);
     return {
       id: 1e12 + i,
-      ...at,
+      ...point,
       capturedAt: 1e12 + i,
       sequenceId: `s${i % 900}`,
       compassAngle: i % 360,
@@ -127,15 +127,14 @@ test('a dense z14 tile thins inside a small heap: features are walked in place',
       `import { trimCoverageTile } from ${JSON.stringify(new URL('./trim.js', import.meta.url).href)};
        const chunks = [];
        for await (const chunk of process.stdin) chunks.push(chunk);
-       const out = trimCoverageTile(Buffer.concat(chunks), 14);
-       process.stdout.write(String(out.length));`,
+       process.stdout.write(trimCoverageTile(Buffer.concat(chunks), 14));`,
     ],
-    { input: bytes, maxBuffer: 1 << 20 },
+    { input: bytes, maxBuffer: 64 << 20 },
   );
   assert.equal(child.status, 0, String(child.stderr));
-  const thinned = Number(String(child.stdout));
-  assert.ok(
-    thinned > 0 && thinned < bytes.length / 4,
-    `${bytes.length} -> ${thinned}`,
-  );
+  // 4,000 x 300 tile units of photos 1 x 8 apart: 125 x 10 cells of 32, one
+  // photo kept in each (all flat), so about 1,250 of 150,000.
+  const kept = photos(child.stdout).length;
+  assert.ok(kept >= 1_200 && kept <= 1_300, `${kept} photos kept`);
+  assert.ok(child.stdout.length < bytes.length / 20);
 });

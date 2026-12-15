@@ -5,8 +5,9 @@
 - Street Level's Mapillary layer shows its photos as dots at street zoom:
   click a dot to draw its sequence and open that photo, or the map for the
   nearest photo within about 50 m (from the dots drawn, else a lookup); line
-  clicks work as before. Dots stand on the tile's ground, read once, rather
-  than being clamped. The tile proxy keeps the z14 `image`
+  clicks work as before. Each dot stands on its own cell of the shared ground
+  floor, as fires do (drawn once that cell is warm, moved when it changes),
+  rather than being clamped. The tile proxy keeps the z14 `image`
   layer, thinned to the newest photo and newest 360° photo per ~20 m cell with
   only the fields drawn (a dense city tile ~1.2 MB instead of ~10 MB),
   walking the layer in place; a tile it cannot read is a 502, never served

@@ -129,8 +129,8 @@ function deferredSource() {
   };
 }
 
-function setup({ zoomFor, draw } = {}) {
-  const centre = tileCentre(-121.4944, 38.5816);
+function setup({ zoomFor, draw, at = [-121.4944, 38.5816] } = {}) {
+  const centre = tileCentre(...at);
   const viewer = fakeViewer(
     { lon: centre.lon, lat: centre.lat, height: 900 },
     draw ? { draw } : {},
@@ -1118,77 +1118,154 @@ const liveDots = (viewer) =>
     (set) => set.kind === 'points' && !set.disposed,
   );
 
-test('z14 photos are dots in the coverage colour at the ground read once per tile, never clamped', async () => {
-  const { viewer, source, state, centre } = setup();
-  // The finest ground the renderer reads: 30 m everywhere.
-  const reads = [];
-  viewer.groundHeight = (point) => {
-    reads.push(point);
-    return 30;
+/**
+ * A shared ground floor as `services.groundFloor` gives it: cells warm once
+ * `resolveGroundFloorCells` asks for them, from `ground(lon, lat)`; every warm
+ * or `move` bumps the revision. `reads` counts floor reads.
+ */
+function fakeGroundFloor(ground) {
+  const cells = new Map();
+  const key = ({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const floor = {
+    reads: 0,
+    revision: 0,
+    floorRevision: () => floor.revision,
+    floorPoint: (lat, lon) => ({ lat, lon }),
+    readFloorPoint(point, out) {
+      floor.reads++;
+      const height = cells.get(key(point));
+      if (height === undefined) return false;
+      out[0] = height;
+      return true;
+    },
+    async resolveGroundFloorCells(points) {
+      for (const point of points)
+        cells.set(key(point), ground(point.lon, point.lat));
+      floor.revision++;
+    },
+    /** The floor under a point changed (a finer cell landed). */
+    move(point, height) {
+      cells.set(key(point), height);
+      floor.revision++;
+    },
   };
+  return floor;
+}
+
+test('each photo dot stands on its own ground-floor cell, never clamped, drawn once warm', async () => {
+  const { viewer, source, state, centre } = setup();
+  // A 40 m roof at the centre photo, a street at 2 m beside it.
+  const floor = fakeGroundFloor((lon) => (lon < centre.lon + 0.0002 ? 40 : 2));
+  state.services.groundFloor = floor;
   const coverage = photoCoverage(state, source);
   coverage.refresh();
   source.calls[0].resolve(photoTile(centre));
   await settle();
-  await settle();
   const [set] = liveDots(viewer);
-  assert.ok(set, 'drawn once the ground is read');
   assert.ok(set.spec.id.startsWith('street-level:'), 'its picks are ours');
+  await settle();
   assert.deepEqual([...set.items.keys()], ['mly:photo:2:b', 'mly:photo:1:a']);
-  const item = set.items.get('mly:photo:1:a');
-  assert.equal(item.meta.pick, 'mly:photo:1:a');
-  assert.equal(item.color, COLORS.coverage);
-  assert.equal(item.height, 'absolute', 'not clamped');
   const { toLonLatH } = await import('../../geo/index.js');
-  assert.ok(
-    Math.abs(toLonLatH(item.pos).height - 31.5) < 0.01,
-    'ground + 1.5 m',
-  );
-  assert.equal(reads.length, 25, 'one 5 x 5 grid for the tile');
-  // The imagery filter thins the dots as it thins the lines, with no new reads.
+  const heightOf = (id) => toLonLatH(set.items.get(id).pos).height;
+  assert.ok(Math.abs(heightOf('mly:photo:1:a') - 41.5) < 0.01, 'on the roof');
+  assert.ok(Math.abs(heightOf('mly:photo:2:b') - 3.5) < 0.01, 'on the street');
+  const item = set.items.get('mly:photo:1:a');
+  assert.equal(item.height, 'absolute', 'not clamped');
+  assert.equal(item.color, COLORS.coverage);
+  assert.equal(item.meta.pick, 'mly:photo:1:a');
+  // Nothing changed: a camera move reads and writes nothing.
+  const { reads } = floor;
+  const writes = set.writes;
+  coverage.refresh();
+  assert.equal(floor.reads, reads);
+  assert.equal(set.writes, writes);
+  // The floor under one dot changed: only that dot is written.
+  floor.move({ lon: centre.lon + 0.0005, lat: centre.lat }, 7);
+  coverage.refresh();
+  assert.equal(set.writes, writes + 1);
+  assert.ok(Math.abs(heightOf('mly:photo:2:b') - 8.5) < 0.01);
+  assert.ok(Math.abs(heightOf('mly:photo:1:a') - 41.5) < 0.01);
+  // The imagery filter thins the dots as it thins the lines.
   state.filter = { pano: 'pano', sinceDays: 0 };
   coverage.rebuild();
   assert.deepEqual([...set.items.keys()], ['mly:photo:2:b']);
-  assert.equal(reads.length, 25);
   coverage.clear();
   assert.equal(set.disposed, true);
 });
 
-test('photo dots are clamped only where no ground can be read', async () => {
+test('photo dots are clamped only with no ground floor at all', async () => {
   const { viewer, source, state, centre } = setup();
   const coverage = photoCoverage(state, source);
   coverage.refresh();
   source.calls[0].resolve(photoTile(centre));
-  await settle();
   await settle();
   const [set] = liveDots(viewer);
   assert.equal(set.items.get('mly:photo:1:a').height, 'clampGround');
   coverage.clear();
 });
 
-test('the nearest drawn photo within range answers a map click, filtered like the dots', async () => {
-  const { source, state, centre } = setup();
+test('a map click finds the nearest drawn dot, an earlier zoom included, not a dot still waiting for its ground', async () => {
+  const { viewer, source, state, centre } = setup();
+  const floor = fakeGroundFloor(() => 10);
+  const resolve = floor.resolveGroundFloorCells;
+  let land = null;
+  floor.resolveGroundFloorCells = (points) =>
+    new Promise((done) => {
+      land = () => resolve(points).then(done);
+    });
+  state.services.groundFloor = floor;
   const coverage = photoCoverage(state, source);
   coverage.refresh();
   source.calls[0].resolve(photoTile(centre));
   await settle();
-  const near = coverage.photoNear(
-    { lon: centre.lon + 0.0001, lat: centre.lat },
-    50,
-  );
-  assert.equal(near.image.id, '1');
-  assert.ok(near.metres < 10);
+  const near = { lon: centre.lon + 0.0001, lat: centre.lat };
+  assert.equal(coverage.photoNear(near, 50), null, 'not drawn yet');
+  land();
+  await settle();
+  assert.equal(coverage.photoNear(near, 50).image.id, '1');
   assert.equal(
     coverage.photoNear({ lon: centre.lon + 0.01, lat: centre.lat }, 50),
     null,
     'none within 50 m',
   );
-  state.filter = { pano: 'pano', sinceDays: 0 };
-  assert.equal(
-    coverage.photoNear({ lon: centre.lon + 0.0001, lat: centre.lat }, 50).image
-      .id,
-    '2',
-  );
+  // An earlier zoom's dots are drawn until the new zoom loads: still found.
+  viewer.view.height = 3000;
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  assert.equal(coverage.photoNear(near, 50).image.id, '1');
+  coverage.clear();
+});
+
+test('far north the search still reaches 50 m east and west of a tile', async () => {
+  const { source, state, centre } = setup({ at: [25.0, 70.0] });
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  // A photo on the tile's west edge; a click 45 m west of it, off the tile.
+  const { west } = tileBounds(centre.tile.x, centre.tile.y, 14);
+  const bytes = encodeCoverageTile(centre.tile, {
+    images: [{ id: 5, lon: west + 1e-6, lat: centre.lat, capturedAt: 1 }],
+  });
+  source.calls[0].resolve(bytes);
+  await settle();
+  const metresPerDegree = 111_320 * Math.cos((centre.lat * Math.PI) / 180);
+  const click = { lon: west - 45 / metresPerDegree, lat: centre.lat };
+  const found = coverage.photoNear(click, 50);
+  assert.equal(found?.image.id, '5');
+  coverage.clear();
+});
+
+test('panning at one zoom off the highlighted line draws the highlight again from what is left', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  state.sequence.selectedId = 'seq-1';
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  coverage.highlight('seq-1');
+  assert.ok(state.coverage.highlight);
+  viewer.view.lon += 0.05; // same zoom, far off the tile
+  coverage.refresh();
+  assert.equal(state.coverage.tiles.size, 0);
+  assert.equal(state.coverage.highlight, null, 'none of its geometry is kept');
   coverage.clear();
 });
 

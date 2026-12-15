@@ -7,7 +7,6 @@ import {
   wrapLon,
   zoomForHeight,
 } from './tileMath.js';
-import { heightsOf } from '../../queries/heights.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import { Vec3 } from '../../geo/vector.js';
@@ -43,10 +42,10 @@ export function nearestOnLinePart(point, coordinates) {
 /** Line parts per draw set: smaller batches build, and show, sooner. */
 const SEQUENCE_PRIMITIVE_BATCH = 120;
 
-/** Ground reads a side per tile for its photo dots (a 5 x 5 grid, ~500 m apart at z14). */
-const PHOTO_GROUND_GRID = 5;
-/** Photo dots stand this far over the ground read under them, metres. */
+/** Photo dots stand this far over their ground-floor cell, metres. */
 const PHOTO_LIFT_M = 1.5;
+/** A dot is moved only when its ground changed by more than this, metres. */
+const PHOTO_HEIGHT_EPSILON_M = 0.25;
 
 /** Line sets made so far, so every set id is new. */
 let lineSets = 0;
@@ -527,127 +526,164 @@ export function createLineCoverage({
     drawPhotos(entry);
   }
 
+  /** The shared ground floor (`services.groundFloor`), or null. */
+  const floor = () => state.services.groundFloor ?? null;
+  /** One floor read's answer, reused: reads allocate nothing. */
+  const floorOut = new Float64Array(1);
+
   /**
-   * Ground heights over a tile: a `PHOTO_GROUND_GRID` square of reads at the
-   * finest tiles loaded, misses filled from the reads that landed. Null where
-   * no ground can be read (no height queries, or every read missed).
+   * A drawn photo's dot height: its own ground-floor cell + `PHOTO_LIFT_M`,
+   * or NaN while that cell is not warm. The floor point is made once per
+   * photo and kept.
    */
-  async function groundGrid(tile) {
-    const heights = heightsOf(state.viewer);
-    if (!heights.supported().surface) return null;
-    const { west, east, south, north } = tileBounds(tile.x, tile.y, tile.z);
-    const n = PHOTO_GROUND_GRID;
-    const points = [];
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++)
-        points.push({
-          lon: west + ((east - west) * i) / (n - 1),
-          lat: south + ((north - south) * j) / (n - 1),
-        });
-    const read = await heights.batch(points, { ellipsoidMisses: true });
-    const found = read.filter(Number.isFinite);
-    if (!found.length) return null;
-    const mean = found.reduce((sum, h) => sum + h, 0) / found.length;
+  function photoHeight(entry, index) {
+    const ground = floor();
+    const image = entry.images[index];
+    let point = entry.floorPoints[index];
+    if (point === undefined)
+      point = entry.floorPoints[index] = ground.floorPoint(
+        image.lat,
+        image.lon,
+      );
+    if (!point || !ground.readFloorPoint(point, floorOut)) return NaN;
+    return floorOut[0] + PHOTO_LIFT_M;
+  }
+
+  function photoItem(entry, index, height) {
+    const image = entry.images[index];
+    const pick = photos.pickId(image);
+    const clamped = Number.isNaN(height);
     return {
-      west,
-      east,
-      south,
-      north,
-      heights: read.map((h) => (Number.isFinite(h) ? h : mean)),
+      id: pick,
+      pos: fromDegrees(image.lon, image.lat, clamped ? 0 : height),
+      height: clamped ? 'clampGround' : 'absolute',
+      pixelSize: photos.pixelSize,
+      color: colors.coverage,
+      meta: { pick },
     };
   }
 
-  /** The ground under a point, interpolated across the tile's grid. */
-  function groundAt(grid, lon, lat) {
-    const n = PHOTO_GROUND_GRID;
-    const fx = Math.min(
-      n - 1,
-      Math.max(0, ((lon - grid.west) / (grid.east - grid.west)) * (n - 1)),
-    );
-    const fy = Math.min(
-      n - 1,
-      Math.max(0, ((lat - grid.south) / (grid.north - grid.south)) * (n - 1)),
-    );
-    const i = Math.min(n - 2, Math.floor(fx));
-    const j = Math.min(n - 2, Math.floor(fy));
-    const tx = fx - i;
-    const ty = fy - j;
-    const h = (a, b) => grid.heights[b * n + a];
-    return (
-      (h(i, j) * (1 - tx) + h(i + 1, j) * tx) * (1 - ty) +
-      (h(i, j + 1) * (1 - tx) + h(i + 1, j + 1) * tx) * ty
-    );
+  /** Warm the floor cells of a tile's cold dots, then draw those that landed. */
+  function warmPhotos(entry, cold) {
+    if (!cold?.length || entry.warming) return;
+    entry.warming = true;
+    floor()
+      .resolveGroundFloorCells(cold)
+      .then(() => {
+        entry.warming = false;
+        if (!entry.photoSet) return; // undrawn meanwhile
+        updatePhotoHeights(entry);
+        requestRender();
+      });
   }
 
   /**
    * A tile's photos as dots, newest first, those the imagery filter keeps,
-   * at most the per-tile share of `maxPhotos`; one set per tile, redrawn in
-   * place. Not clamped: a clamped point is kept on the ground by reading the
-   * 3D tiles under it as they load (costly by the thousand under photoreal
-   * tiles), so dots stand at the tile's ground grid, read once, lifted
-   * `PHOTO_LIFT_M`. Only where no ground can be read are they clamped.
+   * at most the per-tile share of `maxPhotos`; one set per tile. Each dot
+   * stands on its own cell of the shared ground floor (as fires do), lifted
+   * `PHOTO_LIFT_M`; a dot whose cell is not warm yet waits for it, so none is
+   * drawn floating or buried, and none is clamped (a clamped point reads the
+   * 3D tiles under it as they load, costly by the thousand under photoreal
+   * tiles). Only without a ground floor at all are dots clamped.
    */
   function drawPhotos(entry) {
     if (!photos || !entry.images?.length) return;
-    if (entry.ground === undefined) {
-      entry.ground = 'reading';
-      groundGrid(entry.tile)
-        .catch(() => null)
-        .then((grid) => {
-          if (entry.ground !== 'reading') return; // undrawn meanwhile
-          entry.ground = grid;
-          drawPhotos(entry);
-          requestRender();
-        });
-      return;
-    }
-    if (entry.ground === 'reading') return;
-    const grid = entry.ground;
     const current = filter();
-    const items = [];
-    for (const image of entry.images) {
-      if (items.length >= perTilePhotoCap) break;
-      if (!passes(image, current)) continue;
-      const pick = photos.pickId(image);
-      items.push({
-        id: pick,
-        pos: fromDegrees(
-          image.lon,
-          image.lat,
-          grid ? groundAt(grid, image.lon, image.lat) + PHOTO_LIFT_M : 0,
-        ),
-        height: grid ? 'absolute' : 'clampGround',
-        pixelSize: photos.pixelSize,
-        color: colors.coverage,
-        meta: { pick },
-      });
-    }
+    const chosen = [];
+    for (
+      let i = 0;
+      i < entry.images.length && chosen.length < perTilePhotoCap;
+      i++
+    )
+      if (passes(entry.images[i], current)) chosen.push(i);
+    entry.photoChosen = chosen;
+    entry.photoHeights = new Float64Array(chosen.length).fill(NaN);
     entry.photoSet ??= newPointSet();
+    const ground = floor();
+    const items = [];
+    let cold = null;
+    if (!ground) {
+      for (const index of chosen) items.push(photoItem(entry, index, NaN));
+    } else {
+      entry.floorPoints ??= new Array(entry.images.length);
+      entry.photoRevision = ground.floorRevision();
+      for (let k = 0; k < chosen.length; k++) {
+        const height = photoHeight(entry, chosen[k]);
+        if (Number.isNaN(height)) {
+          (cold ??= []).push(entry.images[chosen[k]]);
+          continue;
+        }
+        entry.photoHeights[k] = height;
+        items.push(photoItem(entry, chosen[k], height));
+      }
+    }
     entry.photoSet?.set(items);
+    if (cold) warmPhotos(entry, cold);
   }
 
   /**
-   * The nearest drawn photo within `radiusM` of a point that the imagery
-   * filter keeps, as `{image, metres}`; null when none is drawn there.
+   * Read a tile's dot heights again once the ground floor has changed (its
+   * revision moved): only dots whose cell landed, moved or went are written.
+   * Nothing runs while the floor is unchanged, and an unchanged dot
+   * allocates nothing.
+   */
+  function updatePhotoHeights(entry) {
+    const ground = floor();
+    if (!ground || !entry.photoChosen || !entry.photoSet) return;
+    const revision = ground.floorRevision();
+    if (revision === entry.photoRevision) return;
+    entry.photoRevision = revision;
+    const { photoChosen: chosen, photoHeights: heights } = entry;
+    let changed = null;
+    let gone = null;
+    let cold = null;
+    for (let k = 0; k < chosen.length; k++) {
+      const height = photoHeight(entry, chosen[k]);
+      const was = heights[k];
+      if (Number.isNaN(height)) {
+        if (!Number.isNaN(was))
+          (gone ??= []).push(photos.pickId(entry.images[chosen[k]]));
+        heights[k] = NaN;
+        (cold ??= []).push(entry.images[chosen[k]]);
+        continue;
+      }
+      if (!Number.isNaN(was) && Math.abs(height - was) < PHOTO_HEIGHT_EPSILON_M)
+        continue;
+      heights[k] = height;
+      (changed ??= []).push(photoItem(entry, chosen[k], height));
+    }
+    if (gone) entry.photoSet.remove(gone);
+    if (changed) entry.photoSet.upsert(changed);
+    if (cold) warmPhotos(entry, cold);
+  }
+
+  /**
+   * The nearest drawn photo dot within `radiusM` of a point, as
+   * `{image, metres}`, over every tile drawn (an earlier zoom's too); null
+   * when none is drawn there.
    */
   function photoNear(point, radiusM) {
     if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon))
       return null;
-    const current = filter();
+    const latPad = radiusM / 111_320;
+    const lonPad =
+      latPad / Math.max(Math.cos((point.lat * Math.PI) / 180), 1e-6);
     let best = null;
-    for (const entry of state.coverage.tiles.values()) {
-      if (!entry.images?.length) continue;
+    for (const entry of drawnEntries()) {
+      if (!entry.photoChosen?.length) continue;
       const box = tileBounds(entry.tile.x, entry.tile.y, entry.tile.z);
-      const margin = radiusM / 111_320;
       if (
-        point.lat < box.south - margin ||
-        point.lat > box.north + margin ||
-        point.lon < box.west - margin * 2 ||
-        point.lon > box.east + margin * 2
+        point.lat < box.south - latPad ||
+        point.lat > box.north + latPad ||
+        point.lon < box.west - lonPad ||
+        point.lon > box.east + lonPad
       )
         continue;
-      for (const image of entry.images) {
-        if (!passes(image, current)) continue;
+      // Without a ground floor every chosen dot is drawn (clamped).
+      const drawnOnly = Boolean(floor());
+      for (let k = 0; k < entry.photoChosen.length; k++) {
+        if (drawnOnly && Number.isNaN(entry.photoHeights[k])) continue;
+        const image = entry.images[entry.photoChosen[k]];
         const metres = approxDistanceM(point, image);
         if (metres <= radiusM && (!best || metres < best.metres))
           best = { image, metres };
@@ -662,7 +698,7 @@ export function createLineCoverage({
     entry.parts = new Map();
     entry.photoSet?.dispose();
     entry.photoSet = null;
-    entry.ground = undefined;
+    entry.photoChosen = null;
   }
 
   function removeTile(key, from = state.coverage.tiles) {
@@ -671,6 +707,10 @@ export function createLineCoverage({
     undrawTile(entry);
     from.delete(key);
     drawnVersion++;
+    // A highlight drawn along this tile's lines is drawn again from the tiles
+    // left, so it keeps none of its geometry.
+    if (state.coverage.highlight?.sequences?.has(entry))
+      highlight(highlighted());
   }
 
   /**
@@ -694,9 +734,7 @@ export function createLineCoverage({
         removeTile(key, state.coverage.outgoing);
         dropped = true;
       }
-    if (!dropped) return;
-    if (state.coverage.highlight) highlight();
-    requestRender();
+    if (dropped) requestRender();
   }
 
   /** Whether two lon/lat boxes overlap (tiles never cross the date line). */
@@ -923,6 +961,8 @@ export function createLineCoverage({
     state.coverage.lastError = firstFailure();
     for (const tile of tiles) loadTile(tile);
     settleOutgoing();
+    // Dots stand on the ground floor: read again only where it changed.
+    for (const entry of drawnEntries()) updatePhotoHeights(entry);
     notify();
   }
 
