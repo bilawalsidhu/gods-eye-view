@@ -330,24 +330,33 @@ async function untilOverlay(page, test, timeout) {
   return { ok: test(state), state };
 }
 
-/** The layer's markers: total and shown. */
+/**
+ * The layer's markers: total and shown. They are an icon set's billboards,
+ * nested under the renderer's own primitives, and a draw-set billboard
+ * carries its item id inside its pick id.
+ */
 const markers = (page) =>
   page.evaluate(() => {
-    const { primitives } = window.__godsEyeView.viewer.scene;
-    for (let i = 0; i < primitives.length; i++) {
-      const p = primitives.get(i);
-      if (typeof p?.get !== 'function' || !(p.length >= 0)) continue;
-      const ids = [];
-      let shown = 0;
-      for (let j = 0; j < p.length; j++) {
-        const id = String(p.get(j)?.id ?? '');
-        if (!id.startsWith('message-sign:')) continue;
-        ids.push(id);
-        if (p.get(j).show) shown++;
+    let total = 0;
+    let shown = 0;
+    const seen = new Set();
+    const visit = (node) => {
+      if (!node || typeof node !== 'object' || seen.has(node)) return;
+      seen.add(node);
+      if (Array.isArray(node._billboards)) {
+        for (const billboard of node._billboards) {
+          const id = String(billboard?.id?.id ?? billboard?.id ?? '');
+          if (!id.startsWith('message-sign:')) continue;
+          total++;
+          if (billboard.show) shown++;
+        }
+        return;
       }
-      if (ids.length) return { total: ids.length, shown };
-    }
-    return { total: 0, shown: 0 };
+      if (Array.isArray(node._primitives)) node._primitives.forEach(visit);
+      visit(node._billboardCollection);
+    };
+    visit(window.__godsEyeView.viewer.scene.primitives);
+    return { total, shown };
   });
 
 const rowCount = (page) =>
@@ -571,13 +580,19 @@ async function main() {
 
     await page.mouse.click(target.x, target.y);
     await cardOpen();
-    // Empty ground: a point clear of every face and of any scene object.
+    // Empty ground: a point clear of every face, of any scene object and of
+    // the panels drawn over the globe (the Data Layers panel is open here).
     const empty = await page.evaluate(() =>
       window.__qaAfterFrame(() => {
         const { viewer } = window.__godsEyeView;
-        const box = viewer.scene.canvas.getBoundingClientRect();
+        const { canvas } = viewer.scene;
+        const box = canvas.getBoundingClientRect();
         for (let x = 160; x < box.width - 160; x += 80) {
           const p = { x, y: box.height - 160 };
+          if (
+            document.elementFromPoint(box.left + p.x, box.top + p.y) !== canvas
+          )
+            continue;
           if (viewer.scene.pick(p)) continue;
           if (window.__qaOverlay.hitTestWorldOverlay(p.x, p.y)) continue;
           return { x: box.left + p.x, y: box.top + p.y };
