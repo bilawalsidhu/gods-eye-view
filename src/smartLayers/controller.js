@@ -166,6 +166,9 @@ export function createSmartLayersController({
   // Queued or loading Smart Layers enables, per-disable records
   // (including Undo and probe retirements), and recently aborted enables.
   const inFlightSmartEnables = new Map();
+  // Layers the manager freed while a Smart Layers switch-on of theirs was
+  // waiting: refunded when they settle off.
+  const refundWhenSettledOff = new Set();
   const latestEnableById = new Map();
   const inFlightDisables = new Set();
   const pendingClearRetryIds = new Set();
@@ -3143,9 +3146,28 @@ export function createSmartLayersController({
           // (or since aborted) holds none of the freed memory.
           const id = change.layerId;
           const settled = manager.getLayerLifecycleState?.(id);
-          if (settled?.enabled !== true && !inFlightSmartEnables.has(id))
-            hydratedIds.delete(id);
+          if (settled?.enabled === true) return;
+          if (inFlightSmartEnables.has(id)) refundWhenSettledOff.add(id);
+          else hydratedIds.delete(id);
           return;
+        }
+        // A freed layer whose own switch-on was waiting: once it settles,
+        // OFF gives the charge back and ON keeps it (it loaded again).
+        if (
+          change.layerId !== undefined &&
+          refundWhenSettledOff.has(change.layerId) &&
+          String(change.type).startsWith('visibility')
+        ) {
+          const id = change.layerId;
+          const settled = manager.getLayerLifecycleState?.(id);
+          if (settled?.enabled === true) refundWhenSettledOff.delete(id);
+          else if (
+            settled?.lifecycleState === 'disabled' &&
+            !inFlightSmartEnables.has(id)
+          ) {
+            refundWhenSettledOff.delete(id);
+            hydratedIds.delete(id);
+          }
         }
 
         if (change.type === 'selection-cleared') {
