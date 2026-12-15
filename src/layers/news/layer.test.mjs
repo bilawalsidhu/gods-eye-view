@@ -660,7 +660,11 @@ test('a host that draws the picture cards is handed one card per pictured event 
   layer.setParams({ reportId: 'bare' });
   assert.equal(handed.at(-1).selectedId, 'bare');
   layer.disable();
-  assert.deepEqual(handed.at(-1), { cards: [], selectedId: null });
+  assert.deepEqual(handed.at(-1), {
+    cards: [],
+    selectedId: null,
+    detail: false,
+  });
 });
 
 test("a host's picture cards stay at every height, beacons or markers", async (t) => {
@@ -708,15 +712,72 @@ test('a host told the view draws the zoomed-out reports itself', async (t) => {
   // Zoomed out: no beacon, marker or badge; the host hears it is far.
   assert.equal(handed.at(-1).detail, false);
   assert.deepEqual(drawnIds(), []);
-  // The selected report keeps its marker.
+  // The selected report keeps its marker, and only it.
   layer.setParams({ reportId: 'far' });
   assert.ok(drawnIds().some((id) => id.startsWith('news:report:far~')));
-  layer.setParams({ reportId: null });
+  assert.ok(!drawnIds().some((id) => id.startsWith('news:report:major~')));
+  layer.setParams({ clear: true });
+  assert.deepEqual(drawnIds(), []);
   // Close up the layer draws its markers again, and says so.
   camera.setHeight(500_000);
   camera.moveEnd();
   assert.equal(handed.at(-1).detail, true);
-  assert.ok(drawnIds().some((id) => id.startsWith('news:report:')));
+  assert.ok(drawnIds().some((id) => id.startsWith('news:report:major~')));
+  // Turned off, the host is told it is not close up either.
+  layer.disable();
+  assert.deepEqual(handed.at(-1), {
+    cards: [],
+    selectedId: null,
+    detail: false,
+  });
+});
+
+test('a host drawing the far view gets it whole in Local too, credits included', async (t) => {
+  const credits = [];
+  const handed = [];
+  const { layer, items } = fixture(t, {
+    // Zoomed out, but low enough for Local to read what is near.
+    height: 2_750_000,
+    credits,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('pictured', {
+            kind: 'liveuamap',
+            severity: 3,
+            event: {
+              size: 1,
+              lastAt: '2026-10-28T09:00:00.000Z',
+              sides: [],
+              image: { url: 'https://example.com/p.jpg', publisher: 'Example' },
+            },
+          }),
+          report('near', { kind: 'rss' }),
+        ],
+        nextBefore: null,
+      }),
+      getAreaOutline: async () => ukraine,
+    },
+  });
+  const drawn = () =>
+    [...items('points'), ...items('icons'), ...items('halos')].map((item) =>
+      String(item.id),
+    );
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ filters: { section: 'local' } });
+  await flush();
+  layer.getRowControls();
+  assert.equal(handed.at(-1).detail, false);
+  assert.ok(handed.at(-1).cards.some((card) => card.id === 'pictured'));
+  // No Local markers or badges, and no area outline (nor its credit).
+  assert.deepEqual(drawn(), []);
+  assert.ok(!credits.includes('natural-earth'));
+  // The card handed to the host still credits the service it came through.
+  assert.ok(credits.includes('liveuamap'));
 });
 
 test('without hostFarView the zoomed-out view keeps its beacons', async (t) => {
