@@ -2102,6 +2102,8 @@ function nearestPart(
   // a cable of many parts made a point for every nearer part it met.
   const parts = Array.isArray(record?.parts) ? record.parts : null;
   let nearest = -1;
+  let nearestLat = 0;
+  let nearestLon = 0;
   if (parts !== null)
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
@@ -2112,10 +2114,12 @@ function nearestPart(
       const partKm = distanceKm(here, part);
       if (partKm < km) {
         nearest = i;
+        nearestLat = part.lat;
+        nearestLon = part.lon;
         km = partKm;
       }
     }
-  if (nearest >= 0) at = { lat: parts[nearest].lat, lon: parts[nearest].lon };
+  if (nearest >= 0) at = { lat: nearestLat, lon: nearestLon };
   const paths = record?.[CONTEXT_LINES];
   if (!paths) return { at, km };
   // Radius queries measure cables to their samples and other drawn lines to the line itself.
