@@ -830,6 +830,9 @@ EPA Superfund sites and Toxics Release Inventory facilities (view-bounded); and
 tile overlays for Macrostrat geology, GBIF biodiversity density, USGS
 topographic and hydrography maps, IGN (France) aerial photos, BKG
 TopPlusOpen, GSI Japan map and photos and JRC surface water occurrence.
+NOAA SWPC's OVATION aurora forecast (JSON, browser-direct) is the first
+`grid` entry: the chance of visible aurora overhead on a 1° grid, clear
+under 5% (OVATION's equator row carries stray values up to about 4%).
 `npm run library:check` validates manifests,
 the ledger (append-only with `--base-ref`, run in CI on pull requests) and the
 generated DATA_SOURCES.md section; `npm run library:probe` hits every upstream

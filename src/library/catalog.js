@@ -95,6 +95,7 @@ import portlandMetroOr from './entries/portland-metro-or.json' with { type: 'jso
 import ptDgtOrtos from './entries/pt-dgt-ortos.json' with { type: 'json' };
 import riStatewideImagery from './entries/ri-statewide-imagery.json' with { type: 'json' };
 import swisstopoSwissimage from './entries/swisstopo-swissimage.json' with { type: 'json' };
+import swpcOvationAurora from './entries/swpc-ovation-aurora.json' with { type: 'json' };
 import txStatewideImagery from './entries/tx-statewide-imagery.json' with { type: 'json' };
 import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' };
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
@@ -194,6 +195,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   ptDgtOrtos,
   riStatewideImagery,
   swisstopoSwissimage,
+  swpcOvationAurora,
   txStatewideImagery,
   unionCountyOh,
   usgsHydrography,
