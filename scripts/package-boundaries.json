@@ -3416,6 +3416,7 @@
       "src/data/aircraftLayerIds.js",
       "src/data/aircraftRecession.js",
       "src/data/analystRecordLimit.js",
+      "src/data/detectionFields.js",
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",
       "src/data/firmsAdapt.js",
