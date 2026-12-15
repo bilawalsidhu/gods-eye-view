@@ -5564,5 +5564,12 @@
   "From {time} · {direction}, low": "З {time} · {direction}, низько",
   "Until {time} · {direction}": "До {time} · {direction}",
   "Until {time} · {direction}, low": "До {time} · {direction}, низько",
-  "{from}–{to}, low": "{from}–{to}, низько"
+  "{from}–{to}, low": "{from}–{to}, низько",
+  "No values high enough to show": "Немає значень, достатньо високих для показу",
+  "{count} cells": {
+    "one": "{count} клітинка",
+    "few": "{count} клітинки",
+    "many": "{count} клітинок",
+    "other": "{count} клітинки"
+  }
 }

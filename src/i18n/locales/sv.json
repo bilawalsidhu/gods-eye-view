@@ -5298,5 +5298,10 @@
   "From {time} · {direction}, low": "Från {time} · {direction}, lågt",
   "Until {time} · {direction}": "Till {time} · {direction}",
   "Until {time} · {direction}, low": "Till {time} · {direction}, lågt",
-  "{from}–{to}, low": "{from}–{to}, lågt"
+  "{from}–{to}, low": "{from}–{to}, lågt",
+  "No values high enough to show": "Inga värden är tillräckligt höga för att visas",
+  "{count} cells": {
+    "one": "{count} ruta",
+    "other": "{count} rutor"
+  }
 }

@@ -677,6 +677,46 @@ informational in Browse, names the host's own switch (`CCTV_NYC_ENABLED=1` and
 so on) and offers no Add. The `provider` kind from the RFC is refused by the
 validator until it ships.
 
+A `grid` dataset (`source.format: grid`) is a field of values on a regular
+lattice, JSON `[lon, lat, value]` records (the body, or the list at
+`source.records`), drawn as one image rather than as features: `formats.js`
+reads it and `gridRaster.js` paints it. Longitudes on 0–359 wrap to ±180, and a
+regional grid whose values sit closer together round the antimeridian than
+across their box (across ±180, or touching 180°, which wraps to −180) becomes
+world-wide, mostly empty. The cell size is `source.cellDegrees` or the gap most
+common between positions on each axis; an inferred size outside (0.01, 10], or
+an inferred lattice fewer than half the records sit on, is refused. A record
+that is not a lattice cell (not starting with three numbers, a latitude beyond
+±90, off the lattice the other records share, or nearest a lattice point beyond
+±90 or ±180) is skipped and counted; more than `source.maxCells` records
+(default 262,144), a box of over four times that many cells, or a box over four
+times its cells with a value (round the antimeridian, its narrowest arc) is
+refused rather than cut. Each pixel samples the grid bilinearly at its centre
+(the nearest cell's value beside a gap), up to eight pixels a cell side, 4,096
+a side and 4,194,304 in all; values at or above `display.threshold` take
+`display.ramp`'s colour and opacity (2–16 stops, each opacity above 0, times
+`display.opacity`, never below 1 of 255), the rest stay transparent but where
+the smoothing reaches into them from a higher neighbour, and every cell at or
+above the threshold shows (in the threshold's colour where the field dips below
+it inside the cell, in its centre's pixel when it is smaller than one). The
+image is one `single-image` drape at zOrder 0.9 (`LIBRARY_GRID_Z`: above Active
+Fires' heat and the air-quality field, under wind, clouds, radar, lightning and
+aerial photos), painted only once there is a host to drape on, on a new canvas
+for every refresh; a failed refresh keeps the last image, and a map stack
+switch moves the same one. With nowhere to drape nothing downloads: a load that
+falls due meanwhile runs when a surface is back, or on the next tick that finds
+one. Switched on again once due (as the refresh tick finds it, 5 s before
+`cacheSeconds`), a grid loads as on a first switch-on, so a failed load leaves
+it on with the reason in its row. A lattice that goes once round the world
+wraps at the antimeridian with no seam. The row counts the cells at or above
+the threshold ("270 cells"), reads "No values high enough to show" when there
+are none, and lists the labelled ramp stops as its legend. A proxied grid is
+read on the server and sent as one dense grid (`values` from the north-west,
+`null` for no value), which the page checks against its own manifest.
+`library:probe` reports a grid's cells, those at or above the threshold and the
+records skipped, and fails a grid with nothing to draw, or a body that is not a
+grid, with its HTTP status and why.
+
 Entries register their layer only when a viewer adds them, after the core
 catalog is sealed: `LayerLifecycle.registerLibraryLayer` accepts only ids in
 the `lib-<entry id>` namespace and only after `finalizeRegistrations`, and
@@ -749,7 +789,7 @@ offers ZOOM, which closes the dialog and flies to it. Above the intro, four
 stat tiles summarise the library: Datasets (every entry, broken down by kind),
 Themes (how many distinct themes the entries cover), Added (and how many are on
 the map), and Map features (features loaded by dataset layers that are on;
-tiles have no count).
+tiles and grids, drapes, have no feature count).
 They refresh with the dialog and once a second while it is open, so counts
 land as datasets finish loading. The line beside **REMOVE ALL** answers the
 filter ("Showing 2 of 8"). **REMOVE ALL** removes every added entry; its first

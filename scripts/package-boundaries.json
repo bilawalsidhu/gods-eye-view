@@ -6211,6 +6211,7 @@
       "src/library/entries/wv-statewide-imagery.json",
       "src/library/extent.js",
       "src/library/formats.js",
+      "src/library/gridRaster.js",
       "src/library/layers.js",
       "src/library/ledger.json",
       "src/library/manifest.js",

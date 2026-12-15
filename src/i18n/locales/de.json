@@ -5298,5 +5298,10 @@
   "From {time} · {direction}, low": "Ab {time} · {direction}, tief",
   "Until {time} · {direction}": "Bis {time} · {direction}",
   "Until {time} · {direction}, low": "Bis {time} · {direction}, tief",
-  "{from}–{to}, low": "{from}–{to}, tief"
+  "{from}–{to}, low": "{from}–{to}, tief",
+  "No values high enough to show": "Keine Werte hoch genug für die Anzeige",
+  "{count} cells": {
+    "one": "{count} Zelle",
+    "other": "{count} Zellen"
+  }
 }

@@ -5431,5 +5431,11 @@
   "From {time} · {direction}, low": "מ-{time} · {direction}, נמוך",
   "Until {time} · {direction}": "עד {time} · {direction}",
   "Until {time} · {direction}, low": "עד {time} · {direction}, נמוך",
-  "{from}–{to}, low": "{from}–{to}, נמוך"
+  "{from}–{to}, low": "{from}–{to}, נמוך",
+  "No values high enough to show": "אין ערכים גבוהים מספיק להצגה",
+  "{count} cells": {
+    "one": "{count} תא",
+    "two": "{count} תאים",
+    "other": "{count} תאים"
+  }
 }

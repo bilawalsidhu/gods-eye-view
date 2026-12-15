@@ -5165,5 +5165,9 @@
   "From {time} · {direction}, low": "{time}から · {direction}、低い",
   "Until {time} · {direction}": "{time}まで · {direction}",
   "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い"
+  "{from}–{to}, low": "{from}–{to}、低い",
+  "No values high enough to show": "表示できるほど高い値はありません",
+  "{count} cells": {
+    "other": "{count} セル"
+  }
 }
