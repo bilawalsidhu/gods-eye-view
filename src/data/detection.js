@@ -990,8 +990,10 @@ let _sweepBaseHalfH = new Float64Array(256);
 let _sweepKeyholeAlpha = new Float32Array(256);
 let _sweepAdmissionAlpha = new Float32Array(256);
 let _sweepApertureAlpha = new Float64Array(256);
-let _sweepSonarFactor = new Float32Array(256);
-let _sweepSonarLabelFactor = new Float32Array(256);
+// Float64, as frames between solves work them out: a float32 copy could
+// round a box's alpha into the band below on a solve frame alone.
+let _sweepSonarFactor = new Float64Array(256);
+let _sweepSonarLabelFactor = new Float64Array(256);
 let _sweepGlyphPainted = new Uint8Array(256);
 let _sweepBand = new Uint8Array(256);
 let _sweepOutside = new Uint8Array(256);
@@ -1134,8 +1136,8 @@ function _ensureSweepCapacity(needed) {
   _sweepKeyholeAlpha = growF32(_sweepKeyholeAlpha);
   _sweepAdmissionAlpha = growF32(_sweepAdmissionAlpha);
   _sweepApertureAlpha = growF64(_sweepApertureAlpha);
-  _sweepSonarFactor = growF32(_sweepSonarFactor);
-  _sweepSonarLabelFactor = growF32(_sweepSonarLabelFactor);
+  _sweepSonarFactor = growF64(_sweepSonarFactor);
+  _sweepSonarLabelFactor = growF64(_sweepSonarLabelFactor);
   _sweepGlyphPainted = growU8(_sweepGlyphPainted);
   _sweepBand = growU8(_sweepBand);
   _sweepOutside = growU8(_sweepOutside);

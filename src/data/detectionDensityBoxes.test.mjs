@@ -56,6 +56,7 @@ import {
   setMode,
 } from './detection.js';
 import { DETECTION_THEME_MAP } from '../overlays/worldOverlayTokens.js';
+import { mutantTree } from '../testSupport/detectionGoldenRun.mjs';
 import {
   destroyWorldOverlay,
   getOverlayPaintRect,
@@ -949,6 +950,81 @@ test('box hysteresis fades out lost contacts over 120ms and stops demanding fram
     );
   } finally {
     env.cleanup();
+  }
+});
+
+test('a box at a band edge paints the same band on a solve frame as between solves', async () => {
+  // A copy of detection.js whose aperture alpha and sonar factor are given,
+  // on both kinds of frame: 0.758928572 x 0.70 is 0.53125, the edge between
+  // bands 8 and 9 of 16, where a float32 copy of 0.70 falls into band 8.
+  const tree = mutantTree([
+    [
+      'const apertureAlpha = _alphaSlots[3];',
+      'const apertureAlpha = globalThis.__apertureForTest ?? _alphaSlots[3];',
+    ],
+    [
+      'const sonarFactor = sonar * depthAlpha;',
+      'const sonarFactor = globalThis.__sonarForTest ?? sonar * depthAlpha;',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  globalThis.__apertureForTest = 0.758928572;
+  globalThis.__sonarForTest = 0.7;
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'c-1',
+      id: 'C1',
+      type: 'AIR',
+    };
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'contacts', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(contact._boxState?.selected, 'the contact is boxed');
+    const alphas = (from) =>
+      env.ctx.calls
+        .slice(from)
+        .filter(
+          (call) =>
+            call[0] === 'stroke' &&
+            call[1]?.points?.length === 12 &&
+            call[1].points.every(
+              ([x, y]) => Math.abs(x - 800) < 40 && Math.abs(y - 450) < 40,
+            ),
+        )
+        .map((call) => call[4]);
+    const frame = (solve) => {
+      if (solve) detection.markDetectionSourcesChanged('test');
+      else env.advance(20);
+      const from = env.ctx.calls.length;
+      env.postRender.raise();
+      assert.equal(detection.getDetectionDiagnostics().didSolve, solve);
+      return alphas(from);
+    };
+    const between = frame(false);
+    const solved = frame(true);
+    const after = frame(false);
+    // Glow, casing and line of the one box; the line in band 9.
+    assert.equal(between.length, 3, 'one box is stroked between solves');
+    assert.equal(between[2], 9 / 16, 'its line is in band 9');
+    assert.deepEqual(solved, between, 'the solve frame strokes the same band');
+    assert.deepEqual(after, between, 'and so does the next frame');
+  } finally {
+    delete globalThis.__apertureForTest;
+    delete globalThis.__sonarForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
   }
 });
 
