@@ -405,3 +405,42 @@ test('a pass already underway clips rise to the requested start', () => {
     clipped.maxElevMs >= clipped.riseMs && clipped.maxElevMs <= clipped.setMs,
   );
 });
+
+test('an ISS pass in shadow at its peak counts as visible for its sunlit last half minute (Strait of Hormuz, 14 Dec 2026)', () => {
+  // ISS TLE of epoch 2026-12-14 13:09 UTC. Reference values from Skyfield
+  // 1.55 (SGP4, DE421 Sun, WGS84 observer): rise 00:52:08, peak 86.6° at
+  // 00:55:28, set 00:58:48; in Earth's shadow until 00:58:07, sunlit from
+  // 00:58:17 at 14° in the north-east; the Sun at -25.9° at the peak.
+  const satrec = twoline2satrec(
+    '1 25544U 98067A   26348.54818617  .00005443  00000-0  10372-3 0  9995',
+    '2 25544  51.6313 127.4454 0007106 128.3373 231.8255 15.49873516599715',
+  );
+  const hormuz = { latDeg: 26.5667, lonDeg: 56.25 };
+  const at = (hms) => Date.parse(`2026-12-14T${hms}Z`);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...hormuz,
+    fromMs: at('00:30:00'),
+    minElevDeg: 10,
+    horizonHours: 24,
+  });
+  assert.ok(Math.abs(pass.riseMs - at('00:52:08')) < 2000);
+  assert.ok(Math.abs(pass.maxElevMs - at('00:55:28')) < 2000);
+  assert.ok(Math.abs(pass.setMs - at('00:58:48')) < 2000);
+  assert.ok(Math.abs(pass.maxElevDeg - 86.6) < 0.2);
+  assert.ok(
+    Math.abs(observerSolarElevation(26.5667, 56.25, pass.maxElevMs) - -25.9) <
+      0.1,
+  );
+  assert.equal(pass.sunlit, false, 'in shadow at the peak');
+  assert.equal(pass.observerDark, true);
+  const sunlitAt = (ms) =>
+    isSatelliteSunlit(lookAnglesAt(satrec, ms, 26.5667, 56.25).satECI, ms);
+  for (let ms = pass.riseMs; ms <= at('00:57:50'); ms += 10_000) {
+    assert.equal(sunlitAt(ms), false, new Date(ms).toISOString());
+  }
+  for (const hms of ['00:58:25', '00:58:35', '00:58:45']) {
+    assert.equal(sunlitAt(at(hms)), true, hms);
+  }
+  assert.equal(pass.visible, true, 'sunlit under a dark sky before it sets');
+});
