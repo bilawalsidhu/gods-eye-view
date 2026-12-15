@@ -221,8 +221,10 @@ function reportPlace(geo) {
  *
  * `hostFarView: true`, with `pictureCards`, leaves the zoomed-out view to the
  * host: there the layer draws no beacons, report markers or country badges,
- * only the selected report's marker (the host draws the reports it is handed,
- * for example as counts).
+ * only the selected report's marker. The host is then also handed every
+ * report the view would mark, pictured or not (`reports`, in rank order:
+ * `{ id, title, lat, lon, publishedAt, severity, color }`), to draw, for
+ * example, as counts.
  */
 
 export function createNewsLayer({
@@ -845,6 +847,26 @@ export function createNewsLayer({
       });
   }
 
+  // Zoomed out, for a host that draws the far view: every report it would
+  // mark, pictured or not, most severe then newest first.
+  function hostReports(reports) {
+    return reports
+      .filter((r) => r.pins.length && onMap(r))
+      .sort(
+        (a, b) =>
+          reportSeverity(b) - reportSeverity(a) ||
+          (b.publishedAt || '').localeCompare(a.publishedAt || ''),
+      )
+      .map((report) => ({
+        id: report.id,
+        title: report.titleEn || report.title,
+        ...reportMarkerPosition(report, 0),
+        publishedAt: report.publishedAt || null,
+        severity: reportSeverity(report),
+        color: severityStyle(report).color,
+      }));
+  }
+
   // The selected report's card: what, where, how attested, the link to the
   // original article ("Source: host ↗"), which a click on it opens, and the
   // service it came through.
@@ -926,10 +948,14 @@ export function createNewsLayer({
     const carded = drawPictureCards ? (detail ? drawn : cardable()) : [];
     const cards = enabled && drawPictureCards ? hostCards(carded) : [];
     const cardIds = new Set(cards.map((card) => card.id));
+    // The host drawing the far view draws every report there, not only cards.
+    const farReports = enabled && hostFar ? hostReports(carded) : null;
     if (enabled)
       creditReports([
         ...drawn.filter((r) => r.pins.length && onMap(r)),
-        ...carded.filter((r) => cardIds.has(r.id)),
+        ...carded.filter(
+          (r) => cardIds.has(r.id) || (farReports && r.pins.length && onMap(r)),
+        ),
       ]);
     showOutlines(detail, hostFar);
     // Culled before they are written: the far side never draws a frame.
@@ -944,6 +970,7 @@ export function createNewsLayer({
       drawPictureCards(cards, {
         selectedId: enabled ? selectedId : null,
         detail,
+        ...(farReports ? { reports: farReports } : {}),
       });
     else pictureCards(drawn, current, labels);
     selectedCard(current, labels);
