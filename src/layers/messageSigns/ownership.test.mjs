@@ -266,19 +266,20 @@ function harness({
         drawImage(image) {
           drawn.push({ canvas, image, fill: null });
         },
-        strokeRect() {},
       }),
-      toDataURL: () => 'data:image/png;base64,',
     };
     return canvas;
   };
 
   let pointerFree = true;
+  // The card or label painted on top of a click, as the pick registry reads it.
+  let topCard = null;
   const layer = createMessageSignsLayer({
     source,
     overlayHost,
     picking: {
       resolvePickId: (hit) => hit?.id ?? null,
+      clickCard: () => topCard,
       registerPickOwner: (id) => pickOwners.add(id),
       unregisterPickOwner: (id) => pickOwners.delete(id),
     },
@@ -370,6 +371,9 @@ function harness({
       }),
     clickSubscribed: () => click !== null,
     pickOwners,
+    set topCard(card) {
+      topCard = card;
+    },
     get hostHit() {
       return overlayHost.hitTest;
     },
@@ -401,7 +405,7 @@ test('lit signs publish markers and GIF faces with stable labels (AE1)', async (
     );
     assert.equal(marker.disableDepthTest, Number.POSITIVE_INFINITY);
     assert.equal(marker.show, true);
-    assert.match(marker.image, /^data:image\/svg\+xml/);
+    assert.match(marker.image.svg, /^<svg /);
   }
   const { height } = toLonLatH(h.markers()[0].pos);
   assert.ok(Math.abs(height - (FLOOR_M + 6)) < 0.01);
@@ -976,6 +980,44 @@ test("a marker click selects; another layer's object keeps the click", async () 
   h.layer.destroy();
 });
 
+test('the card painted on top of a click takes it', async () => {
+  const h = harness({
+    snapshot: {
+      signs: [sign('V1', 'msg_00000001'), sign('V2', 'msg_00000002')],
+      ageMs: 0,
+      stale: false,
+    },
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+
+  // A face of ours over another layer's object: that layer steps aside for
+  // the face, so the face has to act or the click does nothing.
+  h.topCard = { sourceId: 'message-signs', entryId: 'V1' };
+  h.click({ x: 1, y: 1 }, { id: 'cctv:C001' });
+  assert.equal(h.cards().length, 1);
+  assert.equal(h.cards()[0].id, 'message-sign-card:V1');
+
+  // Another layer's card over one of our markers is that layer's click: the
+  // marker does not act and the open card stays.
+  h.topCard = { sourceId: 'cctv', entryId: 'C001' };
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:V2' });
+  assert.equal(h.cards().length, 1);
+  assert.equal(h.cards()[0].id, 'message-sign-card:V1');
+  h.click({ x: 1, y: 1 }); // over empty ground too
+  assert.equal(h.cards().length, 1);
+
+  // A face of ours whose sign has gone is still not the scene.
+  h.topCard = { sourceId: 'message-signs', entryId: 'GONE' };
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:V2' });
+  assert.equal(h.cards()[0].id, 'message-sign-card:V1');
+
+  h.topCard = null;
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:V2' });
+  assert.equal(h.cards()[0].id, 'message-sign-card:V2');
+  h.layer.destroy();
+});
+
 test('clicks are ignored while another tool owns the pointer', async () => {
   const h = harness({
     snapshot: { signs: [sign('V1', 'msg_00000001')], ageMs: 0, stale: false },
@@ -1078,12 +1120,16 @@ test('late, superseded and post-destroy results change nothing', async () => {
         }),
     );
     const pending = h.layer.update(h.viewer);
+    // Kept from before the action: destroy disposes the set, and a disposed
+    // set would read as empty whatever was written to it.
+    const set = h.markerSet();
     h.layer[action](h.viewer);
     resolve({ signs: [sign('V1', 'msg_00000001')], ageMs: 0, stale: false });
     assert.equal(await pending, false);
     assert.equal(h.layer.getStats().count, 0);
     assert.equal(h.faces().length, 0);
     assert.equal(h.markers().length, 0);
+    assert.equal(set.writes, 0, action);
   }
 
   const h = harness();
@@ -1535,6 +1581,8 @@ test('a camera with no height keeps every marker and shows no face', async () =>
   assert.equal(h.faces().length, 2);
   h.moveCamera(-93.2, 44.95, Number.NaN);
   await settle();
+  // A frame, so the horizon cull reads the pose with no height too.
+  h.drawFrame();
   assert.equal(h.faces().length, 0);
   assert.equal(h.markers().length, 2);
   assert.ok(h.markers().every(({ show }) => show));

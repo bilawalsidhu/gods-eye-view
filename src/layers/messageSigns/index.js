@@ -67,16 +67,15 @@ const MARKER_SCALE = Object.freeze({
  * An amber sign rectangle, distinct from the CCTV camera icon: an SVG, so it
  * needs no canvas (drawn at twice its size for dense screens).
  */
-const MARKER_IMAGE = (() => {
-  const svg =
+const MARKER_IMAGE = Object.freeze({
+  svg:
     `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 24 16">` +
     `<rect width="24" height="16" fill="#000" fill-opacity="0.9"/>` +
     `<rect x="1" y="1" width="22" height="14" fill="none" stroke="${STYLE.accent}" stroke-width="2"/>` +
     `<rect x="5" y="5" width="14" height="2" fill="${STYLE.accent}"/>` +
     `<rect x="5" y="9" width="10" height="2" fill="${STYLE.accent}"/>` +
-    `</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-})();
+    `</svg>`,
+});
 
 function reducedMotion() {
   try {
@@ -610,9 +609,22 @@ export function createMessageSignsLayer({
     if (!clicks) return;
     _clickHandler = clicks.onClick((click) => {
       if (!_enabled || (pointer && !pointer.isPointerFree())) return;
-      // Markers first, then faces: the CCTV and FIRMS order. A marker's item
-      // id is its pick id, read from what is exactly under the click: a
-      // touch's wider contact search would pick a sign the tap missed.
+      // The card or label painted on top takes the click, read once per
+      // click so every layer agrees: a face of ours toggles its sign whatever
+      // is drawn under it; another layer's is that layer's click, so nothing
+      // of ours under it acts and an open card stays.
+      const top = picking.clickCard?.(click) ?? null;
+      if (top) {
+        if (
+          top.sourceId === MESSAGE_SIGNS_FACE_SOURCE_ID &&
+          _byId.has(top.entryId)
+        )
+          toggleSelection(top.entryId);
+        return;
+      }
+      // Then markers. A marker's item id is its pick id, read from what is
+      // exactly under the click: a touch's wider contact search would pick a
+      // sign the tap missed.
       const picked = click.topHit;
       const pickId = picked ? (picking.resolvePickId(picked) ?? null) : null;
       if (typeof pickId === 'string' && pickId.startsWith(PICK_PREFIX)) {
@@ -621,7 +633,8 @@ export function createMessageSignsLayer({
       }
       // Any other identified scene object owns this click.
       if (pickId !== null) return;
-      // The card is not interactive, so a click on it closes it below.
+      // A face under a card that lets clicks through. Our own card is not
+      // interactive, so a click on it closes it below.
       const { x, y } = click.screenPosition ?? {};
       const face = overlayHost.hitTest?.(x, y, {
         sourceId: MESSAGE_SIGNS_FACE_SOURCE_ID,
