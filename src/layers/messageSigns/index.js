@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
 import { MESSAGE_SIGN_THUMBNAIL_STYLE as STYLE } from '../../overlays/worldOverlayTokens.js';
-import { createHorizonCull } from '../streetLevel/view.js';
+import { createHorizonCull } from '../../render/horizonCull.js';
 import { buildSignCard } from './cards.js';
 import {
   FACE_BUDGET,
