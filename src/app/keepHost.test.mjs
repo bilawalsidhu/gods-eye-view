@@ -722,3 +722,38 @@ test('an approximate area comes back dashed', async (t) => {
   assert.equal(a.annotations.list()[0].synthesized, true);
   assert.equal(b.annotations.list()[0].synthesized, true);
 });
+
+/** A Map-backed localStorage for one test. */
+function fakeStorage(t, seed = {}) {
+  const data = new Map(Object.entries(seed));
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (data.has(k) ? data.get(k) : null),
+      setItem: (k, v) => data.set(k, String(v)),
+      removeItem: (k) => data.delete(k),
+    },
+  });
+  t.after(() => {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had);
+    else delete globalThis.localStorage;
+  });
+  return data;
+}
+
+test("a host that listens keeps the groups, so the browser's copy stops", async (t) => {
+  const saved = JSON.stringify({ folders: [{ id: 'g1', name: 'Ops' }] });
+  const data = fakeStorage(t, { 'gev.areaGroups': saved });
+  // Standalone (nobody listens): the browser keeps its own copy.
+  const alone = page(t);
+  alone.areas.createFolder('Local');
+  assert.notEqual(data.get('gev.areaGroups'), saved);
+  data.set('gev.areaGroups', saved);
+  // A first visit with a host and no snapshot: it listens, never restores.
+  const p = page(t);
+  p.keep.onChange(() => {});
+  const id = p.areas.createFolder('Mine');
+  p.areas.renameFolder(id, 'Still mine');
+  assert.equal(data.get('gev.areaGroups'), saved);
+});

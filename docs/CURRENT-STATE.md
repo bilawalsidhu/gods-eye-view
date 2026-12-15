@@ -959,8 +959,9 @@ the Runs list. A snapshot holds the shapes the person drew, the files they
 imported, their area groups and their ended runs. Marks a workflow draws are
 not kept. Restoring beside live work gives restored items new ids where they
 would clash, and a failed item is skipped without stopping the rest. Once a
-host has put groups back, Core stops saving them in the browser
-(`gev.areaGroups`), so a later visit without the host never sees them.
+host listens with `onChange` or puts groups back, Core stops saving groups in
+the browser (`gev.areaGroups`), so a later visit without the host never sees
+them.
 
 A restored run comes back hidden and marked kept. The Runs list heads those
 "From your last visit · hidden until you open one". Opening one shows its

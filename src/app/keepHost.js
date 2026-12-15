@@ -373,6 +373,9 @@ export function installKeepHost({
       restore,
       onChange(listener) {
         if (typeof listener !== 'function') return () => {};
+        // A host that listens keeps the person's work, groups included, so
+        // the browser's own copy stops (standalone Core never listens).
+        areas.hostKeepsGroups?.();
         listeners.add(listener);
         return () => listeners.delete(listener);
       },

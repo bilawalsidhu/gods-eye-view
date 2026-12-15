@@ -78,9 +78,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // whose Setup gets the area the person picks in the list, or null.
   /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
   const picking = ref(null);
-  // Set once a host puts groups back (`setGroups`): from then on the host
-  // keeps them, and this browser's shared saved copy is left alone, so a
-  // later visit without that host never reads one person's group names.
+  // Set once a host keeps the person's work (`hostKeepsGroups`, `setGroups`):
+  // from then on the host keeps the groups, and this browser's shared saved
+  // copy is left alone, so a later visit without that host never reads one
+  // person's group names.
   let hostKeeps = false;
 
   function show() {
@@ -168,6 +169,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
     else delete next[areaId];
     members.value = next;
   }
+  /** A host keeps the groups from now on: stop saving them in this browser. */
+  function hostKeepsGroups() {
+    hostKeeps = true;
+  }
   /**
    * Put back groups a host kept (see createApplicationTools' `keep`): both
    * lists replace what is there. The host keeps them from then on, so
@@ -175,7 +180,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
    * that are not what a group or a membership looks like are dropped.
    */
   function setGroups(nextFolders, nextMembers) {
-    hostKeeps = true;
+    hostKeepsGroups();
     folders.value = (Array.isArray(nextFolders) ? nextFolders : [])
       .filter(
         (folder) =>
@@ -233,6 +238,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     removeFolder,
     moveToFolder,
     setGroups,
+    hostKeepsGroups,
     setAttention,
     setPageSection,
     reconcile,
