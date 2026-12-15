@@ -193,45 +193,6 @@ async function sampleScene(scene, from, last, leaveOut) {
 }
 
 allocationTest(
-  'steady frames read detection sources allocating nothing',
-  async () => {
-    // `portTraffic` (52 frames): sources on lerps and arcs, read by slot
-    // between solves and whole at each; icons sized by the camera, some
-    // turned; the tracked aircraft and another moved on the CPU. Sampled
-    // from frame 34 to 49: after the glides made anew at frame 25 and the
-    // satellites they bring into view (a contact first seen has its record
-    // made), before those of frame 50. Contacts here cross the horizon
-    // while holding boxes, whose releases are noted (`markRelease`, made
-    // where `_rowAboveHorizon` lets them go, as before sources): that test is
-    // left out here, and sampled whole in `portRegional` below. So is `pack`
-    // for the fires handed as objects: their own numbers are kept
-    // (`_detNumbers`), but detection's fields, added to each at its own
-    // moment, give them a dozen shapes, and V8 makes a handler now and then
-    // for a property they lack (some 200 B over these frames, where reading
-    // their FRP made 21 kB); objects of a layer's own shape are sampled
-    // whole below.
-    assert.deepEqual(
-      await sourceAllocations(
-        'portTraffic',
-        34,
-        49,
-        new Set(['_rowAboveHorizon', 'pack']),
-      ),
-      [],
-    );
-  },
-);
-
-allocationTest(
-  'steady frames read sources again between solves allocating nothing',
-  async () => {
-    // `portRegional` (48 frames): every glyph drawn, the collection read
-    // again between solves, military moved on the CPU.
-    assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
-  },
-);
-
-allocationTest(
   "packing a layer's objects of one shape allocates nothing",
   async () => {
     const objects = Array.from({ length: 80 }, (_, i) => ({
@@ -243,6 +204,8 @@ allocationTest(
       position: { x: 6_371_000 + i, y: 0.25 * i, z: 1.5 },
       positionXYZ: i % 2 === 0 ? new Float64Array(3) : null,
     }));
+    // First in this file: what `pack` has read before is these objects
+    // alone, as in a page whose packed layers hand one shape each.
     const cols = new PackedDetectionColumns();
     const frame = (k) => {
       cols.begin();
@@ -262,5 +225,44 @@ allocationTest(
       sampledBytes(profile, (f) => f.url.endsWith('/detectionSource.js')),
       [],
     );
+  },
+);
+
+allocationTest(
+  'steady frames read detection sources allocating nothing',
+  async () => {
+    // `portTraffic` (52 frames): sources on lerps and arcs, read by slot
+    // between solves and whole at each; icons sized by the camera, some
+    // turned; the tracked aircraft and another moved on the CPU. Sampled
+    // from frame 34 to 49: after the glides made anew at frame 25 and the
+    // satellites they bring into view (a contact first seen has its record
+    // made), before those of frame 50. Contacts here cross the horizon
+    // while holding boxes, whose releases are noted (`markRelease`, made
+    // where `_rowAboveHorizon` lets them go, as before sources): that test is
+    // left out here, and sampled whole in `portRegional` below. So is `pack`
+    // for the fires handed as objects, a layer's objects not a source's:
+    // detection's own fields, added to each at its own moment, give them a
+    // dozen shapes, so the FRP read each pack (a layer may revise it on the
+    // same object) is made anew, and V8 makes a handler now and then for a
+    // property they lack, as reading them did before sources; objects of a
+    // layer's own shape are sampled whole below.
+    assert.deepEqual(
+      await sourceAllocations(
+        'portTraffic',
+        34,
+        49,
+        new Set(['_rowAboveHorizon', 'pack']),
+      ),
+      [],
+    );
+  },
+);
+
+allocationTest(
+  'steady frames read sources again between solves allocating nothing',
+  async () => {
+    // `portRegional` (48 frames): every glyph drawn, the collection read
+    // again between solves, military moved on the CPU.
+    assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
   },
 );

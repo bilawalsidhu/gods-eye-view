@@ -665,6 +665,9 @@ const _airCachePositions = [];
 // A source row's columns and slot, read where the row is when the cache is.
 const _airCacheCols = [];
 const _airCacheSlots = [];
+// And its slot's generation then (`DetectionColumns.gen`): a slot let go and
+// taken again since, by any id, is passed over until the next solve.
+let _airCacheGens = new Uint32Array(128);
 /** Where a cached source row is, read. */
 const _airCacheXYZ = new Float64Array(3);
 const _airCachePos = new Vec3();
@@ -722,6 +725,7 @@ function _recordAirCacheRow(layerId, sourceId, cols, slot) {
   _recordAirCache(layerId, sourceId, null);
   _airCacheCols[_airCacheCount - 1] = cols;
   _airCacheSlots[_airCacheCount - 1] = slot;
+  _airCacheGens[_airCacheCount - 1] = cols.gen[slot];
 }
 
 function _recordAirCache(layerId, sourceId, pos) {
@@ -733,6 +737,9 @@ function _recordAirCache(layerId, sourceId, pos) {
     const nr = new Float32Array(cap);
     nr.set(_airCacheRadii);
     _airCacheRadii = nr;
+    const ng = new Uint32Array(cap);
+    ng.set(_airCacheGens);
+    _airCacheGens = ng;
   }
   _airCacheLayerIds[idx] = layerId;
   _airCacheSourceIds[idx] = sourceId;
@@ -7856,7 +7863,11 @@ function _drawOverlay(frame) {
       const cachedCols = _airCacheCols[i];
       if (cachedCols) {
         const cachedSlot = _airCacheSlots[i];
-        if (cachedCols.ids[cachedSlot] !== _airCacheSourceIds[i]) continue;
+        if (
+          cachedCols.ids[cachedSlot] !== _airCacheSourceIds[i] ||
+          cachedCols.gen[cachedSlot] !== _airCacheGens[i]
+        )
+          continue;
         _rowReader.position(cachedCols, cachedSlot, _airCacheXYZ);
         _airCachePos.x = _airCacheXYZ[0];
         _airCachePos.y = _airCacheXYZ[1];

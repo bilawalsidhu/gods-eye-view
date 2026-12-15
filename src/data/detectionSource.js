@@ -1688,15 +1688,6 @@ export class DetectionRowReader {
 // Packing objects
 // ---------------------------------------------------------------------------
 
-/** An object's FRP and magnitude, read under `id` (`PackedDetectionColumns`). */
-class PackedNumbers {
-  constructor() {
-    this.id = undefined;
-    this.frp = 0.5;
-    this.magnitude = 0.5;
-  }
-}
-
 /**
  * The columns of a layer that hands detection objects
  * (`getDetectableObjects`), packed by detection from them: a slot a call's
@@ -1796,24 +1787,17 @@ export class PackedDetectionColumns extends DetectionColumns {
       this.size[so + 1] = obj.bracketHalfHeight;
     } else this.sizeKind[slot] = SIZE_NONE;
     const id = obj.sourceId ?? obj.id ?? rowIndex;
-    // Its FRP and magnitude as last read, kept on it with the id it had
-    // then (as detection keeps its own fields on a layer's objects): read
-    // again only under another id. Those objects take detection's fields as
-    // it reads them, so a load of theirs sees many shapes, and a number
-    // read that way is made anew each time.
-    let numbers = obj._detNumbers;
-    if (numbers === undefined) {
-      numbers = new PackedNumbers();
-      obj._detNumbers = numbers;
-    }
-    if (numbers.id !== id) {
-      numbers.id = id;
-      numbers.frp = Number(obj.frp);
-      numbers.magnitude = Number(obj.magnitude);
-    }
+    // Its FRP and magnitude, read each pack (a layer may revise either on
+    // the same object), and only for the kinds sized by them: a layer's
+    // objects take detection's own fields as it reads them, so a load of
+    // theirs sees many shapes, and a number read that way is made anew.
     const no = slot * NUM_STRIDE;
-    this.num[no + NUM_FRP] = numbers.frp;
-    this.num[no + NUM_MAGNITUDE] = numbers.magnitude;
+    const type = obj.type;
+    const num = this.num;
+    if (type === 'FIRE') num[no + NUM_FRP] = Number(obj.frp);
+    else num[no + NUM_FRP] = Number.NaN;
+    if (type === 'QUAKE') num[no + NUM_MAGNITUDE] = Number(obj.magnitude);
+    else num[no + NUM_MAGNITUDE] = Number.NaN;
     this.sourceIds[slot] = id;
     return true;
   }

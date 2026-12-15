@@ -684,3 +684,33 @@ test('a source writing 10,000 labels keeps its string table bounded, its mirror 
     assert.equal(cols.stringAt(cols.cardSource[1]), 'cards');
   }
 });
+
+test("packed columns read an object's magnitude and power again when its layer revises them in place", () => {
+  const cols = new PackedDetectionColumns();
+  const quake = {
+    sourceId: 'q1',
+    type: 'QUAKE',
+    magnitude: 4.2,
+    position: { x: 6_371_000, y: 0, z: 0 },
+  };
+  const fire = {
+    sourceId: 'f1',
+    type: 'FIRE',
+    frp: 12,
+    position: { x: 6_371_000, y: 10, z: 0 },
+  };
+  const pack = () => {
+    cols.begin();
+    const q = cols.add(quake);
+    cols.pack(q, 0);
+    const f = cols.add(fire);
+    cols.pack(f, 1);
+    cols.trim();
+    return [cols.num[q * 6 + 4], cols.num[f * 6 + 3]];
+  };
+  assert.deepEqual(pack(), [4.2, 12]);
+  // The same objects, the same ids, revised.
+  quake.magnitude = 5.6;
+  fire.frp = 340;
+  assert.deepEqual(pack(), [5.6, 340]);
+});

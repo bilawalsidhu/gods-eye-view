@@ -829,9 +829,16 @@ export function createQueries({
     const src = detect.source;
     const next = detect.next;
     next.clear();
+    // Fires walked (toward the cap, as the objects count), and slots listed.
+    let walked = 0;
     let count = 0;
     const list = (fire) => {
+      walked++;
       const key = (fire._detKey ??= fireDetectionKey(fire));
+      // Two records of one detection (the same rounded place, time and
+      // satellite) share a key: the first walked is listed, pinned and
+      // ordered, as detection keeps the first of an id's objects.
+      if (next.has(key)) return;
       const slot = src.slotFor(key);
       const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
       const metric =
@@ -879,7 +886,7 @@ export function createQueries({
       list(selectedFire);
       emittedSelected = true;
     }
-    for (let i = 0; i < fires.length && count < maxCount; i++) {
+    for (let i = 0; i < fires.length && walked < maxCount; i++) {
       const fire = fires[i];
       if (emittedSelected && fire === selectedFire) continue;
       list(fire);

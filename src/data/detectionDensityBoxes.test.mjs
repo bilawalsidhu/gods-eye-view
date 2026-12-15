@@ -67,6 +67,7 @@ import {
   destroyWorldOverlay,
   getOverlayPaintRect,
   initWorldOverlay,
+  registerWorldOverlayPaintLane,
   setOverlayEntries,
 } from '../overlays/worldOverlay.js';
 import { setKeyholeFadeTuning } from '../celestialRing.js';
@@ -5224,6 +5225,52 @@ test('a paint reading the last collection again passes over a source slot let go
       !xs.some((x) => Math.abs(x - 1200) < 40),
       'C is not painted until the next collection',
     );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('between solves, an aircraft let go and taken again in the same slot is no air obstacle at the size it had before', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const source = new DetectionSource();
+    const place = (sx, half) => {
+      const slot = source.slotFor('a');
+      source.setPoint(slot, worldAtScreen(sx, 450));
+      source.setType(slot, 'AIR');
+      source.setLabel(slot, 'A1');
+      source.setFixedSize(slot, half, half);
+      source.setOrder([slot], 1);
+      return slot;
+    };
+    const first = place(600, 40);
+    const layer = { id: 'flights', getDetectionSource: () => source };
+    // The live-contact test surface-marker lanes ask, read after detection.
+    let overlaps = null;
+    const probe = { x: 1100 + 20, y: 450 - 1, w: 2, h: 2 };
+    initWorldOverlay(env.viewer);
+    registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        overlaps = frame.overlapsLiveContact(probe);
+      },
+      { id: 'probe-markers', active: true },
+    );
+    initDetection(env.viewer, [layer], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    // Let go and taken again under its id, in its slot, small and elsewhere.
+    source.release('a');
+    assert.equal(place(1100, 6), first);
+    for (let i = 0; i < 3; i++) {
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    // 20 px from its centre: inside its old radius (34 px), past its own.
+    assert.equal(overlaps, false);
   } finally {
     env.cleanup();
   }

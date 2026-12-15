@@ -280,3 +280,29 @@ test('disabling or destroying the layer lets the walk and its pins go', async ()
     assert.equal(layer.counts.pinned.size, 0, end);
   }
 });
+
+test('two records of one detection are listed, pinned and ordered once, and let go', () => {
+  const layer = firmsLayer(6);
+  // A second record of the strongest fire's detection (its key), weaker.
+  const [first] = layer.fires;
+  const twin = adaptFirmsRecords([
+    {
+      lat: first.lat,
+      lon: first.lon,
+      frp: first.frp - 1,
+      acqDate: '2026-12-01',
+      acqTime: '0800',
+    },
+  ])[0];
+  const fires = [first, twin, ...layer.fires.slice(1)];
+  layer.layerState._firesByFrp = fires;
+  const source = layer.methods.getDetectionSource(QUERY);
+  const order = [...source.order.subarray(0, source.count)];
+  assert.equal(new Set(order).size, order.length, 'each slot once');
+  assert.equal(source.count, 6);
+  assert.equal(rows(source)[0].frp, first.frp, 'the first record walked');
+  assert.equal(layer.counts.pinned.size, 6);
+  for (const n of layer.counts.pinned.values()) assert.equal(n, 1);
+  layer.resetCaches();
+  assert.equal(layer.counts.pinned.size, 0, 'every pin let go');
+});
