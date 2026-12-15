@@ -2,6 +2,8 @@ import * as Cesium from 'cesium';
 import { applyModelAtmosphereWorkaround } from '../../app/atmosphereCompat.js';
 import { frameRateCap } from '../../renderGovernor.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
+import { capGeometryWorkers } from './internals.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
 
 /**
@@ -95,6 +97,15 @@ export function resetViewportBeforeRender(scene) {
   };
 }
 
+// The limit is the page's, not a viewer's: Cesium shares its workers.
+let geometryWorkersCapped = false;
+function capGeometryWorkersOnce() {
+  if (geometryWorkersCapped || !isConstrainedMemoryClass(browserMemoryClass()))
+    return;
+  geometryWorkersCapped = true;
+  capGeometryWorkers(Cesium, 2);
+}
+
 // Dev convenience: expose the app's Cesium instance for console/preview probing
 // (single shared module instance — avoids dual-Cesium state bugs when testing).
 if (typeof window !== 'undefined' && !window.__CESIUM__)
@@ -144,7 +155,10 @@ export function applicationViewerOptions(
 
 /**
  * Create the standard globe viewer in caller-owned, visible containers;
- * `msaa` as `applicationViewerOptions` takes it.
+ * `msaa` as `applicationViewerOptions` takes it. On a device short of memory
+ * (`isConstrainedMemoryClass`) the first call caps Cesium's primitive geometry
+ * at 2 workers for the whole Cesium instance, every viewer on it included,
+ * for the rest of the page: destroying the viewer does not lift it.
  */
 export function createApplicationViewer({
   container,
@@ -154,6 +168,9 @@ export function createApplicationViewer({
 }) {
   if (!container || !creditContainer)
     throw new TypeError('Viewer and credit containers are required');
+  // Before the first primitive: Cesium never stops a geometry worker it
+  // has started.
+  capGeometryWorkersOnce();
   const viewer = new Cesium.Viewer(
     container,
     applicationViewerOptions(creditContainer, {

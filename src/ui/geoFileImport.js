@@ -284,6 +284,17 @@ export function initGeoFileImport({
       : true;
   };
 
+  /**
+   * Move the id counter past ids a host kept, so a new file never takes one.
+   * Reads `import-<n>` and the file part of `import:<file>:<index>`.
+   */
+  function reserveIds(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const match = /^import(?::import)?-(\d+)(?::\d+)?$/.exec(String(id));
+      if (match) seq = Math.max(seq, Number(match[1]));
+    }
+  }
+
   /** Remove one imported file from the globe and the list. */
   function remove(id) {
     const at = imports.findIndex((item) => item.id === id);
@@ -300,26 +311,33 @@ export function initGeoFileImport({
   /**
    * Import files, one after another. Returns one outcome per file.
    * @param {Iterable<File>} files
+   * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
+   *   [options] `restore[i]` gives `files[i]` back the id, color and shown
+   *   state it had before a reload, without flying the camera. An id already
+   *   in use is ignored and the file takes a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
    *   removed?: number, error?: string}>>}
    */
-  function importFiles(files) {
+  function importFiles(files, { restore } = {}) {
     const list = [...(files || [])];
     if (destroyed || !list.length) return Promise.resolve([]);
     // Capture the user's intent when the files are chosen, including time
     // spent waiting for an earlier batch. Later navigation must still win.
     const generation = beginAutoFly();
     const intent = ++cameraIntent;
-    const run = queue.then(() => importBatch(list, generation, intent));
+    const run = queue.then(() =>
+      importBatch(list, generation, intent, restore),
+    );
     queue = run.catch(() => {});
     return run;
   }
 
-  async function importBatch(list, generation, intent) {
+  async function importBatch(list, generation, intent, restore) {
     const outcomes = [];
     if (destroyed || !list.length) return outcomes;
-    for (const file of list) {
+    for (const [position, file] of list.entries()) {
       if (destroyed) break;
+      const saved = Array.isArray(restore) ? restore[position] : null;
       const fileName = String(file?.name || 'file');
       if (imports.length >= MAX_IMPORTED_FILES) {
         outcomes.push({
@@ -332,7 +350,10 @@ export function initGeoFileImport({
         continue;
       }
       setHint(t('Reading {name}…', { name: fileName }));
-      const color = COLORS[colorAt % COLORS.length];
+      const color =
+        typeof saved?.color === 'string'
+          ? saved.color
+          : COLORS[colorAt % COLORS.length];
       let loaded;
       try {
         loaded = await load(file, { viewer, color, signal: lifetime.signal });
@@ -366,22 +387,35 @@ export function initGeoFileImport({
         });
         continue;
       }
-      colorAt += 1;
-      seq += 1;
+      // A restored file keeps its saved id unless another file holds it; the
+      // counter moves past it so a later import never reuses it.
+      const keepId = saved && typeof saved.id === 'string' && !find(saved.id);
+      if (!saved) colorAt += 1;
+      // A restored palette colour moves the palette past it, so the next
+      // import takes the colour it would have had without the reload.
+      else if (COLORS.includes(color))
+        colorAt = Math.max(colorAt, COLORS.indexOf(color) + 1);
+      if (keepId) reserveIds([saved.id]);
+      else {
+        do seq += 1;
+        while (find(`import-${seq}`));
+      }
       const item = {
-        id: `import-${seq}`,
+        id: keepId ? saved.id : `import-${seq}`,
+        source: file,
         name: loaded.name || fileName,
         format: loaded.format,
         ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
         entityCount: loaded.entityCount,
         removed: loaded.removed || 0,
         color,
-        visible: true,
+        visible: saved ? saved.visible !== false : true,
         drawing: loaded.drawing,
         revoke: loaded.revoke,
         refreshGround: loaded.refreshGround,
       };
       imports.push(item);
+      if (!item.visible) showImportedDrawing(item.drawing, false);
       present();
       render();
       outcomes.push({
@@ -393,6 +427,7 @@ export function initGeoFileImport({
       // Fly to the first file of a batch that lands, so a drop shows its
       // result, unless something else took the camera meanwhile.
       if (
+        !saved &&
         outcomes.filter((o) => o.ok).length === 1 &&
         intent === cameraIntent &&
         autoFlyStillOwns(generation)
@@ -479,6 +514,9 @@ export function initGeoFileImport({
 
   const handle = {
     importFiles,
+    reserveIds,
+    /** The `File` the person gave for an imported file, or null. */
+    fileBytes: (id) => find(id)?.source ?? null,
     list: () =>
       imports.map(({ id, name, format, entityCount, removed, visible }) => ({
         id,

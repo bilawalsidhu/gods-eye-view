@@ -82,7 +82,7 @@ import {
   LERP_STEP_MS,
   motionEndsAt,
 } from '../motion/iconMotion.js';
-import { blobUrl, toCartesian } from './common.js';
+import { blobUrl, toCartesianInto } from './common.js';
 import { isViewRef } from '../../data/viewSheet.js';
 import { heightsFor } from './heights.js';
 import { hypot3 } from '../../geo/vector.js';
@@ -92,6 +92,7 @@ const GPU_ICON_CAPABILITIES = Object.freeze([
   'columns',
   'motionSegments',
   'courseGlide',
+  'iconMoves',
 ]);
 
 /**
@@ -151,14 +152,163 @@ function imageUrl(image) {
   return null;
 }
 
-/** What a row's segment and course easing are written from. */
-function motionOf(item) {
+/** What a row's segment and course easing are written from: copies, a
+ *  segment's points too when `deep` (a move's, written in place later). */
+function motionOf(item, deep = false) {
   return {
     pos: item.pos ? { ...item.pos } : undefined,
     course: item.course,
-    motion: item.motion ? { ...item.motion } : undefined,
+    motion: item.motion
+      ? deep
+        ? segmentCopy(item.motion)
+        : { ...item.motion }
+      : undefined,
     courseGlide: item.courseGlide ? { ...item.courseGlide } : undefined,
   };
+}
+
+/**
+ * `value`'s fields (a point, `{ x, y, z }` or `{ lon, lat, height }`, or a
+ * course glide) in `own`, reused when it has the same fields, else in a new
+ * object.
+ */
+function copyFlat(own, value) {
+  if (own) {
+    let keys = 0;
+    let same = true;
+    for (const key in value) {
+      if (!Object.hasOwn(own, key)) {
+        same = false;
+        break;
+      }
+      keys++;
+    }
+    if (same) {
+      for (const key in own) keys--;
+      if (keys === 0) {
+        for (const key in value) own[key] = value[key];
+        return own;
+      }
+    }
+  }
+  return { ...value };
+}
+
+/**
+ * Copy `from`'s fields into `to`, in place: a point's numbers into a point of
+ * `to`'s own, kept in `points` by field (made once, kept while the field is
+ * undefined), any other value as it is. Fields `to` has and `from` lacks
+ * become undefined.
+ */
+function copyInto(to, from, points) {
+  for (const key in to) if (!(key in from)) to[key] = undefined;
+  for (const key in from) {
+    const value = from[key];
+    if (value !== null && typeof value === 'object') {
+      const own = (points[key] = copyFlat(points[key], value));
+      to[key] = own;
+    } else to[key] = value;
+  }
+}
+
+/** What a row's ground was last written from: its mode and segment ends. */
+const createGroundKey = () => ({
+  mode: 0,
+  fx: 0,
+  fy: 0,
+  fz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+});
+
+/** Whether two numbers read the same (NaN as NaN). */
+const sameNumber = (a, b) => a === b || (a !== a && b !== b);
+
+/** Whether a ground key holds `mode` and these segment ends. */
+function sameGroundKey(key, mode, from, to) {
+  return (
+    key.mode === mode &&
+    sameNumber(key.fx, from.x) &&
+    sameNumber(key.fy, from.y) &&
+    sameNumber(key.fz, from.z) &&
+    sameNumber(key.tx, to.x) &&
+    sameNumber(key.ty, to.y) &&
+    sameNumber(key.tz, to.z)
+  );
+}
+
+/** Write `mode` and these segment ends into a ground key. */
+function writeGroundKey(key, mode, from, to) {
+  key.mode = mode;
+  key.fx = from.x;
+  key.fy = from.y;
+  key.fz = from.z;
+  key.tx = to.x;
+  key.ty = to.y;
+  key.tz = to.z;
+}
+
+/**
+ * A row's motion in objects of its own: `pos`, `course`, `motion` (one
+ * segment per kind, reused) and `courseGlide`; as `moveIcons` last gave it,
+ * or as the row's segment was last drawn from.
+ */
+function createMoved(id) {
+  return {
+    id,
+    pos: undefined,
+    course: undefined,
+    motion: undefined,
+    courseGlide: undefined,
+    ownPos: null,
+    ownGlide: null,
+    segments: new Map(),
+    // Each kind's points, by field (`copyInto`).
+    points: new Map(),
+    // Whether the row moves as this says: false once its item is handed over
+    // again, the objects kept for its next move.
+    active: false,
+  };
+}
+
+/** Copy `move`'s motion fields into `moved`, allocating nothing once a row
+ *  has had each kind of segment (and its position and glide their form). */
+function takeMove(moved, move) {
+  if (move.pos) moved.pos = moved.ownPos = copyFlat(moved.ownPos, move.pos);
+  else moved.pos = undefined;
+  moved.course = move.course;
+  if (move.courseGlide)
+    moved.courseGlide = moved.ownGlide = copyFlat(
+      moved.ownGlide,
+      move.courseGlide,
+    );
+  else moved.courseGlide = undefined;
+  const motion = move.motion;
+  if (!motion) {
+    moved.motion = undefined;
+    return;
+  }
+  let segment = moved.segments.get(motion.kind);
+  let points = moved.points.get(motion.kind);
+  if (!segment) {
+    moved.segments.set(motion.kind, (segment = {}));
+    moved.points.set(motion.kind, (points = {}));
+  }
+  copyInto(segment, motion, points);
+  moved.motion = segment;
+}
+
+/** A segment with each of its points copied, its undefined fields left out. */
+function segmentCopy(motion) {
+  const out = {};
+  for (const key in motion) {
+    const value = motion[key];
+    if (value === undefined) continue;
+    out[key] =
+      value !== null && typeof value === 'object' ? { ...value } : value;
+  }
+  return out;
 }
 
 /** Whether two `motionOf`s write the same segment. */
@@ -517,11 +667,18 @@ export function createGpuIcons({
         result,
       );
     }
-    // Its epoch starts at the clock, and the primitive keeps it near it.
-    const set = createIconSet({ epoch: clockTime() });
+    // Its epoch starts at the clock, and the primitive keeps it near it;
+    // each move of it writes the moving rows again (`rewriteMoving`).
+    const set = createIconSet({
+      epoch: clockTime(),
+      rebased: () => rewriteMoving(),
+    });
     const msScratch = new Cesium.JulianDate();
-    const tauOf = (ms) =>
-      set.seconds(Cesium.JulianDate.fromDate(new Date(ms), msScratch));
+    const dateScratch = new Date(0);
+    const tauOf = (ms) => {
+      dateScratch.setTime(ms);
+      return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
+    };
     const host = new IconSetPrimitive({
       set,
       renderTime: (frameState) =>
@@ -593,6 +750,33 @@ export function createGpuIcons({
 
     // What each row's segment was last written from, by id.
     const written = new Map();
+    // Rows moved by `moveIcons` since their item was last handed over, by
+    // id: how they move now (`createMoved`).
+    const moved = new Map();
+    // What each row's segment and course easing were last drawn from, by
+    // id, in objects of its own (`createMoved`): written on every segment
+    // write, whatever wrote it, and read to write the row again when the
+    // set's epoch moves (`rewriteMoving`).
+    const drawn = new Map();
+    // A moved row's id, height and motion, as `writeGround` reads it.
+    const groundView = { id: undefined, height: undefined, motion: undefined };
+
+    /** What moves an item's row: the item, or the move given it since. */
+    const movingOf = (item) => {
+      const own = moved.get(item.id);
+      return own?.active ? own : item;
+    };
+
+    /** `item` for `writeGround`, moving as `moving`. */
+    function groundOf(item, moving) {
+      if (moving === item) return item;
+      groundView.id = item.id;
+      // Its height as last written: a move keeps the look.
+      const look = looks.get(item.id);
+      groundView.height = look ? look.height : item.height;
+      groundView.motion = moving.motion;
+      return groundView;
+    }
     // What each row's look was last written from, by id.
     const looks = new Map();
     // The items `check` just found drawing their row's look, by id, until the
@@ -743,42 +927,64 @@ export function createGpuIcons({
       return item.course ?? 0;
     }
 
+    // What `writeMotion` hands the segment writers, which copy it: reused.
+    const lerpArgs = {
+      from: new Cesium.Cartesian3(),
+      to: new Cesium.Cartesian3(),
+      t0: 0,
+      t1: 0,
+      course0Deg: 0,
+      courseSlopeDeg: 0,
+    };
+    const arcArgs = {
+      fix: new Cesium.Cartesian3(),
+      t0: 0,
+      minDt: 0,
+      maxDt: 0,
+      speedMps: 0,
+      trackDeg: 0,
+      turnRateDps: 0,
+      climbMps: 0,
+    };
+    const holdAt = new Cesium.Cartesian3();
+
     /** Write a row's segment. */
     function writeMotion(row, item) {
       const seg = set.segments;
       const motion = can('motionSegments') ? item.motion : undefined;
-      const pos = toCartesian(item.pos);
       switch (motion?.kind) {
         case 'lerp': {
           const t0 = tauOf(motion.t0);
           // Not after t0: a step 1 ms after it.
           const t1 = Math.max(tauOf(motion.t1), t0 + LERP_STEP_MS / 1000);
-          writeLerpSegment(seg, row, {
-            from: toCartesian(motion.from),
-            to: toCartesian(motion.to),
-            t0,
-            t1,
-            course0Deg: courseOf(item),
-            courseSlopeDeg: motion.courseSlopeDeg ?? 0,
-          });
+          toCartesianInto(motion.from, lerpArgs.from);
+          toCartesianInto(motion.to, lerpArgs.to);
+          lerpArgs.t0 = t0;
+          lerpArgs.t1 = t1;
+          lerpArgs.course0Deg = courseOf(item);
+          lerpArgs.courseSlopeDeg = motion.courseSlopeDeg ?? 0;
+          writeLerpSegment(seg, row, lerpArgs);
           return;
         }
         case 'arc': {
-          const t0 = tauOf(motion.t0);
-          writeArcSegment(seg, row, {
-            fix: toCartesian(motion.fix),
-            t0,
-            minDt: motion.minDtS,
-            maxDt: motion.maxDtS,
-            speedMps: motion.speedMps,
-            trackDeg: motion.trackDeg,
-            turnRateDps: motion.turnRateDps,
-            climbMps: motion.climbMps ?? 0,
-          });
+          toCartesianInto(motion.fix, arcArgs.fix);
+          arcArgs.t0 = tauOf(motion.t0);
+          arcArgs.minDt = motion.minDtS;
+          arcArgs.maxDt = motion.maxDtS;
+          arcArgs.speedMps = motion.speedMps;
+          arcArgs.trackDeg = motion.trackDeg;
+          arcArgs.turnRateDps = motion.turnRateDps;
+          arcArgs.climbMps = motion.climbMps ?? 0;
+          writeArcSegment(seg, row, arcArgs);
           return;
         }
         default:
-          writeHoldSegment(seg, row, pos, courseOf(item));
+          writeHoldSegment(
+            seg,
+            row,
+            toCartesianInto(item.pos, holdAt),
+            courseOf(item),
+          );
       }
     }
 
@@ -797,11 +1003,12 @@ export function createGpuIcons({
         !added &&
         !look &&
         (confirmed.get(item.id) === item || sameLook(looks.get(item.id), item));
+      const moving = movingOf(item);
       if (same) {
         set.setFocus(row, item.focus ?? 1);
         writeShown(row, item);
-        writeSegment(row, item, false, motion);
-        writeGround(row, item);
+        writeSegment(row, moving, false, motion);
+        writeGround(row, groundOf(item, moving));
         return;
       }
       looks.set(item.id, lookOf(item));
@@ -894,8 +1101,8 @@ export function createGpuIcons({
       }
       writeShown(row, item);
       writeExtras(row, item);
-      writeSegment(row, item, added, motion);
-      writeGround(row, item);
+      writeSegment(row, moving, added, motion);
+      writeGround(row, groundOf(item, moving));
     }
 
     /** Whether a row shows: an empty range shows it nowhere. */
@@ -931,33 +1138,74 @@ export function createGpuIcons({
       if (!motion && !added) return;
       // A write moving it as it already moves (a restyle, a focus change)
       // keeps its segment and course easing as they are.
-      const from = motionOf(item);
+      const from = motionOf(item, moved.get(item.id) === item);
       if (!added && sameMotion(written.get(item.id), from)) return;
       written.set(item.id, from);
-      writeMotion(row, item);
-      // The row as the renderer reads it (copies, as `written`'s are): its
-      // motion, without a glide yet.
-      const along = {
-        pos: from.pos,
-        course: from.course,
-        motion: can('motionSegments') ? from.motion : undefined,
-      };
-      // A glide written with the offset the app reads, so a half turn goes the
-      // way `iconMotion` says.
-      const writeGlide = (g) =>
+      writeMoving(row, from);
+    }
+
+    // The row as the renderer reads it, reused (`writeMoving`).
+    const along = {
+      pos: undefined,
+      course: undefined,
+      motion: undefined,
+      courseGlide: undefined,
+    };
+
+    /**
+     * Write every moving row again from what it was last written from, once
+     * the set's epoch has moved (a half hour on, or a seek of the scene's
+     * clock): shifted, a float32 time keeps its rounding against the old
+     * epoch, so a segment written days from it, or a row written near it and
+     * brought back, would draw tens of metres off. Rewritten, each time is
+     * as exact as one written near the new epoch, and a segment written far
+     * from the epoch moves no other row's.
+     */
+    function rewriteMoving() {
+      for (let row = 0; row < set.count; row++) {
+        const id = set.idAt(row);
+        const kept = drawn.get(id);
+        if (!kept) continue;
+        writeMoving(row, kept);
+        // Its ground span too, taken along the segment as now written.
+        const item = record.items.get(id);
+        if (item) writeGround(row, groundOf(item, kept));
+      }
+      releaseRowViews();
+    }
+
+    /**
+     * Write a row's segment and course easing from `moving` (`pos`, `course`,
+     * `motion`, `courseGlide`), as they are now.
+     */
+    function writeMoving(row, from) {
+      // Drawn from values of its own, so a caller's objects changed in place
+      // later change nothing a rewrite draws.
+      const id = set.idAt(row);
+      let moving = drawn.get(id);
+      if (!moving) drawn.set(id, (moving = createMoved(id)));
+      if (from !== moving) takeMove(moving, from);
+      writeMotion(row, moving);
+      // Its motion, without a glide yet.
+      along.pos = moving.pos;
+      along.course = moving.course;
+      along.motion = can('motionSegments') ? moving.motion : undefined;
+      along.courseGlide = undefined;
+      let end = motionEndsAt(along);
+      const glide = can('courseGlide') ? moving.courseGlide : undefined;
+      if (glide) {
+        // Written with the offset the app reads, so a half turn goes the way
+        // `iconMotion` says.
         writeCourseGlide(
           set.segments,
           row,
-          g.fromCourseDeg,
-          tauOf(g.t0),
-          g.rateDps,
-          glideOffset(along.motion, along.course, g),
+          glide.fromCourseDeg,
+          tauOf(glide.t0),
+          glide.rateDps,
+          glideOffset(along.motion, along.course, glide),
         );
-      let end = motionEndsAt(along);
-      const glide = can('courseGlide') ? from.courseGlide : undefined;
-      if (glide) {
-        writeGlide(glide);
-        end = motionEndsAt({ ...along, courseGlide: glide });
+        along.courseGlide = glide;
+        end = motionEndsAt(along);
       }
       set.segmentWritten(row);
       if (end > movingUntil) movingUntil = end;
@@ -972,7 +1220,12 @@ export function createGpuIcons({
     let groundRefreshedAt = -Infinity;
     let tilesWereLoaded = false;
 
-    /** The two ends of a row's segment, ECEF. */
+    // A row's segment ends as `spanOf` writes them, reused (the set copies
+    // them).
+    const spanFrom = { x: 0, y: 0, z: 0 };
+    const spanTo = { x: 0, y: 0, z: 0 };
+
+    /** The two ends of a row's segment, ECEF, in `spanFrom` and `spanTo`. */
     function spanOf(row, item) {
       const motion = can('motionSegments') ? item.motion : undefined;
       let t0 = 0;
@@ -985,10 +1238,8 @@ export function createGpuIcons({
         t0 = t + motion.minDtS;
         t1 = t + motion.maxDtS;
       }
-      return [
-        set.position(row, t0, { x: 0, y: 0, z: 0 }),
-        set.position(row, t1, { x: 0, y: 0, z: 0 }),
-      ];
+      set.position(row, t0, spanFrom);
+      set.position(row, t1, spanTo);
     }
 
     /** A row's ground mode and segment ends, queued to sample when new. */
@@ -1004,15 +1255,16 @@ export function createGpuIcons({
         }
         return;
       }
-      const [from, to] = spanOf(row, item);
-      const key = `${mode}|${from.x}|${from.y}|${from.z}|${to.x}|${to.y}|${to.z}`;
+      spanOf(row, item);
       if (!grounded.has(item.id)) {
         grounded.add(item.id);
         unsampled.add(item.id);
       }
-      if (groundKeys.get(item.id) === key) return;
-      groundKeys.set(item.id, key);
-      set.setGround(row, mode, from, to);
+      let key = groundKeys.get(item.id);
+      if (key && sameGroundKey(key, mode, spanFrom, spanTo)) return;
+      if (!key) groundKeys.set(item.id, (key = createGroundKey()));
+      writeGroundKey(key, mode, spanFrom, spanTo);
+      set.setGround(row, mode, spanFrom, spanTo);
       groundQueue.add(item.id);
     }
 
@@ -1083,9 +1335,18 @@ export function createGpuIcons({
       return heights.now(carto, { against: 'terrain' });
     }
 
+    /** Let go of the last row `along` and `groundView` were filled from. */
+    function releaseRowViews() {
+      along.pos = along.course = along.motion = along.courseGlide = undefined;
+      groundView.id = groundView.height = groundView.motion = undefined;
+    }
+
     function removeRowState(id) {
+      releaseRowViews();
       set.remove(id);
+      moved.delete(id);
       written.delete(id);
+      drawn.delete(id);
       looks.delete(id);
       held.delete(id);
       grounded.delete(id);
@@ -1130,6 +1391,9 @@ export function createGpuIcons({
         sheetDropped = false;
         record.sheets = null;
         written.clear();
+        moved.clear();
+        drawn.clear();
+        releaseRowViews();
         looks.clear();
         confirmed.clear();
         grounded.clear();
@@ -1153,11 +1417,45 @@ export function createGpuIcons({
         try {
           if (fresh) return sync();
           columnIds = null;
-          for (const item of items) writeRow(record.items.get(item.id) ?? item);
+          for (const item of items) {
+            // Handed over again: it moves as its item says.
+            const own = moved.get(item.id);
+            if (own) own.active = false;
+            writeRow(record.items.get(item.id) ?? item);
+          }
           releaseSheetResources();
         } finally {
           confirmed.clear();
         }
+      },
+      /** Every row's item was replaced (`set`): none moves by a move given. */
+      replaced() {
+        moved.clear();
+      },
+      /**
+       * Move rows by their motion alone (the contract's `moveIcons`): each
+       * id's row, if there is one, its look as it is. False when every row is
+       * to be written anew first.
+       */
+      move(count, at) {
+        if (fresh) return false;
+        // As after any write but columns: the next columns are read whole.
+        columnIds = null;
+        for (let k = 0; k < count; k++) {
+          const move = at(k);
+          const row = set.row(move.id);
+          if (row < 0) continue;
+          let own = moved.get(move.id);
+          if (!own) moved.set(move.id, (own = createMoved(move.id)));
+          takeMove(own, move);
+          own.active = true;
+          // Its next item write compares with nothing, so writes it.
+          written.delete(move.id);
+          writeMoving(row, own);
+          const item = record.items.get(move.id);
+          if (item) writeGround(row, groundOf(item, own));
+        }
+        return true;
       },
       /** Rows of items gone from the record's. */
       drop(ids) {
@@ -1218,6 +1516,19 @@ export function createGpuIcons({
           ) {
             const id = ids[i];
             const item = { ...(record.items.get(id) ?? { id }) };
+            // Moved since its item: it moves as it was moved.
+            const own = moved.get(id);
+            if (own?.active) {
+              delete item.pos;
+              delete item.course;
+              delete item.motion;
+              delete item.courseGlide;
+              if (own.pos) item.pos = { ...own.pos };
+              if (own.course !== undefined) item.course = own.course;
+              if (own.motion) item.motion = segmentCopy(own.motion);
+              if (own.courseGlide) item.courseGlide = { ...own.courseGlide };
+              own.active = false;
+            }
             if (p) item.pos = { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] };
             if (courses) item.course = courses[i];
             if (shown) item.show = shown[i] !== 0;

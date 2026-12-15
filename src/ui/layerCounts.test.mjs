@@ -751,6 +751,22 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
     worldwideCountOf(counts, 'flights', 'nominal', { ...polled, atMs: 5 }),
     summary.flights,
   );
+  // A snapshot of unknown time keeps its last known time for its age, but
+  // its count is of no known time: a dated summary, even an older one, wins.
+  const undated = { ...polled, dataAt: null };
+  assert.deepEqual(
+    worldwideCountOf(
+      { state: { counts: { flights: { count: 10_700, at: 100_000 } } } },
+      'flights',
+      'stale',
+      undated,
+    ),
+    { count: 10_700, at: 100_000 },
+  );
+  assert.deepEqual(
+    worldwideCountOf({ state: { counts: {} } }, 'flights', 'stale', undated),
+    { count: 11_227, at: null },
+  );
   // A snapshot that does not say it covers the world: the summary.
   assert.deepEqual(
     worldwideCountOf(counts, 'flights', 'nominal', {

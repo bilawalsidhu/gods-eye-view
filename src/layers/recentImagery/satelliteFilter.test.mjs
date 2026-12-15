@@ -103,3 +103,13 @@ test('with Max cloud on as well, the empty list says the satellite hid them', as
   assert.equal(snap().cloudHiddenCount, 1);
   assert.equal(snap().satelliteHiddenCount, 3);
 });
+
+test('unfilteredCandidates gives every day the satellite and Max cloud filters hide', async () => {
+  const { layer, snap } = await fixture({ before: { maxCloud: '50' } });
+  layer.setParams({ satellite: 'S2B' });
+  assert.deepEqual(keys(snap()), [b20.key, bc17.key]);
+  assert.deepEqual(
+    layer.unfilteredCandidates().map((c) => c.key),
+    ALL.map((c) => c.key),
+  );
+});

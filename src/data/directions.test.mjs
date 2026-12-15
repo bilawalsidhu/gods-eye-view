@@ -1050,3 +1050,62 @@ test('the snapshot and change hook follow arming, clearing and the switch', (t) 
   directionsLayer.setParams({ arm: 'b' });
   assert.equal(seen.length, count, 'a stopped listener hears nothing more');
 });
+
+test('Avoid is a list of known road kinds, kept in order and asked for with each route', async (t) => {
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['tolls', 'motorways', 'tolls'] }),
+    {
+      avoid: ['motorways', 'tolls'],
+    },
+  );
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['bridges', 'ferries'] }),
+    {
+      avoid: ['ferries'],
+    },
+  );
+  assert.deepEqual(normalizeDirectionsParams({ avoid: 'tolls' }), {
+    avoid: [],
+  });
+  const asked = [];
+  directionsLayer = createApplicationDirections({
+    source: {
+      async getRoute(query) {
+        asked.push(query);
+        return { ok: false, error: 'no route found' };
+      },
+    },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+  });
+  resetPointerOwnership();
+  const viewer = {
+    scene: {
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
+  };
+  const input = fakeInput(viewer);
+  t.after(() => {
+    directionsLayer.disable(viewer);
+    input.destroy();
+    resetPointerOwnership();
+  });
+  directionsLayer.enable(viewer);
+  directionsLayer.setParams({ avoid: ['tolls'] });
+  assert.deepEqual(directionsLayer.getParams(), {
+    mode: 'car',
+    avoid: ['tolls'],
+  });
+  directionsLayer.placeEndpoint('a', A);
+  directionsLayer.placeEndpoint('b', B);
+  await until(() => asked.length === 1);
+  assert.deepEqual(asked[0].avoid, ['tolls']);
+  // A change of Avoid reroutes, as a change of mode does.
+  directionsLayer.setParams({ avoid: [] });
+  await until(() => asked.length === 2);
+  assert.deepEqual(asked[1].avoid, []);
+  // CLEAR forgets it, so a route placed later avoids nothing it was not told to.
+  directionsLayer.setParams({ avoid: ['ferries'] });
+  directionsLayer.setParams({ clear: true });
+  assert.deepEqual(directionsLayer.getParams(), { mode: 'car' });
+});
