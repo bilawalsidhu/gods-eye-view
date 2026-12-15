@@ -21,14 +21,19 @@ import { normalizeName, straitCore } from './naturalEarthRegions.js';
  * Straits the marine pack lacks. Centres and radii are APPROXIMATE, read off
  * the strait's geography: each circle is centred on the passage and sized to
  * cover its water from one end to the other, so it also takes in some coast.
- * `names` are normalizeName() forms; a strait ask in any spelling ("Strait of
- * X", "X Strait", "Straits of X") matches through its core name.
+ * A strait ask in any spelling ("Strait of X", "X Strait", "Straits of X")
+ * matches through its core name; `names` are normalizeName() forms that match
+ * alone. A bare core that also names a town or island (Dover, Messina,
+ * Kerch, Lombok) is never one of them.
  */
 export const APPROXIMATE_STRAITS = Object.freeze(
   [
     {
       name: 'Strait of Hormuz',
       cores: ['hormuz', 'ormuz'],
+      // "Hormuz" alone is how the strait is spoken of; the island in it is
+      // inside the circle anyway.
+      names: ['hormuz'],
       lat: 26.57,
       lon: 56.25,
       radiusKm: 60,

@@ -961,8 +961,6 @@ test('resolve_area honors explicit draw: false with around: true while keeping d
 test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
   const strategicCalls = [];
   const { areas, annotations } = makeAreas({
-    // Without the built-in strait circles, so the injected resolver answers.
-    findApproximateRegion: async () => null,
     findAdminCandidates: async (name) => {
       if (/^punjab$/i.test(name)) return PUNJABS;
       if (/^texas$/i.test(name)) {
@@ -1183,4 +1181,37 @@ test('a natural feature with no extent still refuses cleanly', async () => {
     level: 'admin1',
   });
   assert.equal(admin.ok, false);
+});
+
+test('a host gazetteer answers a curated strait first; the built-in circle is the fallback', async () => {
+  const asked = [];
+  const host = (answer) => async (name) => {
+    asked.push(name);
+    return answer;
+  };
+  const hosted = makeAreas({
+    resolveNamedScope: host({
+      name: 'Strait of Hormuz',
+      center: { lat: 26.6, lon: 56.4 },
+      radiusKm: 120,
+      source: 'approximate',
+      sourceLabel: 'Host gazetteer',
+      approximate: true,
+    }),
+  });
+  const region = await hosted.areas.resolveRegion('Hormuz');
+  assert.deepEqual(asked, ['Hormuz']);
+  assert.deepEqual(region?.center, { lat: 26.6, lon: 56.4 });
+  assert.equal(region.radiusKm, 120);
+  assert.equal(region.sourceLabel, 'Host gazetteer');
+
+  // The host has nothing: the built-in circle answers.
+  asked.length = 0;
+  const empty = makeAreas({ resolveNamedScope: host(null) });
+  const fallback = await empty.areas.resolveRegion('Hormuz');
+  assert.deepEqual(asked, ['Hormuz']);
+  assert.equal(fallback?.name, 'Strait of Hormuz');
+  assert.equal(fallback.radiusKm, 60);
+  assert.equal(fallback.sourceLabel, 'approximate outline');
+  assert.equal(fallback.approximate, true);
 });

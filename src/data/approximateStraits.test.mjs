@@ -34,12 +34,11 @@ test('straits the marine pack lacks resolve to a curated centre and radius', () 
   assert.ok(
     greatCircleKm(hormuz.center, { lat: 26.57, lon: 56.25 }) < hormuz.radiusKm,
   );
-  assert.equal(
-    findApproximateStrait('Hormuz'),
-    null,
-    'a bare name is not asked',
-  );
-  assert.equal(findApproximateStrait('Dover'), null);
+  for (const query of ['Hormuz', 'Strait of Ormuz'])
+    assert.equal(findApproximateStrait(query)?.name, 'Strait of Hormuz', query);
+  // A bare name that is also a town or an island stays that place.
+  for (const query of ['Dover', 'Messina', 'Kerch', 'Sunda', 'Lombok'])
+    assert.equal(findApproximateStrait(query), null, query);
   assert.equal(findApproximateStrait(''), null);
   assert.equal(findApproximateStrait('Texas'), null);
 });

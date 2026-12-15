@@ -13860,7 +13860,9 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
     {
       appliedArea: { lat: 41.12, lon: 29.08, radiusKm: 30 },
       region: {
-        // Not "Bosphorus Strait": that is the Natural Earth Bosporus polygon.
+        // Not "Bosphorus Strait": that spelling now finds the Natural Earth
+        // Bosporus polygon, which outranks a host gazetteer as every pack
+        // shape does.
         name: 'Bosphorus northern approach',
         center: { lat: 41.12, lon: 29.08 },
         radiusKm: 50,

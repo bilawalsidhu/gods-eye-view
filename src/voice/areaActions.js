@@ -670,6 +670,18 @@ export function createVoiceAreas({
    * silent scope resolver (`resolveNamedScope`) without drawing annotations.
    */
   async function resolveRegion(name, { signal } = {}) {
+    // A host gazetteer beats the built-in strait circles: for a name the
+    // table answers, the host is asked first and the table is the fallback.
+    // Natural Earth and admin names never reach the table, so their order
+    // is unchanged.
+    if (
+      typeof resolveNamedScope === 'function' &&
+      (await Promise.resolve(findApproximateRegion(name)).catch(() => null))
+    ) {
+      const hosted = await namedScopeRegion(name, signal);
+      if (signal?.aborted) return null;
+      if (hosted) return hosted;
+    }
     const result = await resolver.resolve(
       { query: name },
       { signal, budgetMs: REGION_BUDGET_MS },
@@ -697,100 +709,106 @@ export function createVoiceAreas({
     if (result.needsClarification) return result;
     if (result.code === 'AREA_TIMEOUT')
       return { name, ring: null, error: 'region-timeout' };
-    if (typeof resolveNamedScope === 'function') {
-      let fallback = null;
-      try {
-        fallback = await resolveNamedScope(name, { signal });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        fallback = null;
-      }
-      if (signal?.aborted) return null;
-      if (fallback && typeof fallback === 'object') {
-        const hasCenterRadius =
-          fallback.center &&
-          Number.isFinite(Number(fallback.center.lat)) &&
-          Number.isFinite(Number(fallback.center.lon)) &&
-          Number.isFinite(Number(fallback.radiusKm)) &&
-          Number(fallback.radiusKm) > 0;
-        const center = hasCenterRadius
-          ? {
-              lat: Number(fallback.center.lat),
-              lon: Number(fallback.center.lon),
-            }
-          : null;
-        const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
-        const geometry =
-          fallback.geometry ||
-          (Array.isArray(fallback.polygons) && fallback.polygons.length
-            ? fallback.polygons
-            : Array.isArray(fallback.ring) && fallback.ring.length >= 3
-              ? [[fallback.ring]]
-              : center && radiusKm
-                ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
-                : null);
-        if (geometry) {
-          const approximate =
-            fallback.approximate !== undefined
-              ? Boolean(fallback.approximate)
-              : Boolean(
-                  center &&
-                  radiusKm &&
-                  !fallback.geometry &&
-                  !fallback.polygons &&
-                  !fallback.ring,
-                );
-          const record = store.put({
-            geometry,
+    return (await namedScopeRegion(name, signal)) || null;
+  }
+
+  /**
+   * The host's silent scope resolver (`resolveNamedScope`), in the engine's
+   * region shape, or null when there is none or it has nothing.
+   */
+  async function namedScopeRegion(name, signal) {
+    if (typeof resolveNamedScope !== 'function') return null;
+    let fallback = null;
+    try {
+      fallback = await resolveNamedScope(name, { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      fallback = null;
+    }
+    if (signal?.aborted) return null;
+    if (fallback && typeof fallback === 'object') {
+      const hasCenterRadius =
+        fallback.center &&
+        Number.isFinite(Number(fallback.center.lat)) &&
+        Number.isFinite(Number(fallback.center.lon)) &&
+        Number.isFinite(Number(fallback.radiusKm)) &&
+        Number(fallback.radiusKm) > 0;
+      const center = hasCenterRadius
+        ? {
+            lat: Number(fallback.center.lat),
+            lon: Number(fallback.center.lon),
+          }
+        : null;
+      const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
+      const geometry =
+        fallback.geometry ||
+        (Array.isArray(fallback.polygons) && fallback.polygons.length
+          ? fallback.polygons
+          : Array.isArray(fallback.ring) && fallback.ring.length >= 3
+            ? [[fallback.ring]]
+            : center && radiusKm
+              ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
+              : null);
+      if (geometry) {
+        const approximate =
+          fallback.approximate !== undefined
+            ? Boolean(fallback.approximate)
+            : Boolean(
+                center &&
+                radiusKm &&
+                !fallback.geometry &&
+                !fallback.polygons &&
+                !fallback.ring,
+              );
+        const record = store.put({
+          geometry,
+          name: String(fallback.name || name).trim() || String(name),
+          source:
+            fallback.source || (approximate ? 'approximate' : 'natural-earth'),
+          sourceId: fallback.sourceId || undefined,
+          level: fallback.level || 'natural',
+          approximate,
+          meta: {
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          },
+        });
+        if (record) {
+          return {
+            name: record.name,
+            prepared: record.prepared,
+            geometry: record.geometry,
+            bbox:
+              Array.isArray(fallback.bbox) && fallback.bbox.length === 4
+                ? fallback.bbox
+                : record.bbox,
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            source: record.source,
+            sourceLabel:
+              fallback.sourceLabel ||
+              SOURCE_LABELS[record.source] ||
+              record.source,
+            areaId: record.areaId,
+            approximate: record.approximate,
+          };
+        }
+      } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
+        const prepared = prepareBboxArea(fallback.bbox);
+        if (prepared) {
+          const source = fallback.source || 'approximate';
+          return {
             name: String(fallback.name || name).trim() || String(name),
-            source:
-              fallback.source ||
-              (approximate ? 'approximate' : 'natural-earth'),
-            sourceId: fallback.sourceId || undefined,
-            level: fallback.level || 'natural',
-            approximate,
-            meta: {
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            },
-          });
-          if (record) {
-            return {
-              name: record.name,
-              prepared: record.prepared,
-              geometry: record.geometry,
-              bbox:
-                Array.isArray(fallback.bbox) && fallback.bbox.length === 4
-                  ? fallback.bbox
-                  : record.bbox,
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              source: record.source,
-              sourceLabel:
-                fallback.sourceLabel ||
-                SOURCE_LABELS[record.source] ||
-                record.source,
-              areaId: record.areaId,
-              approximate: record.approximate,
-            };
-          }
-        } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
-          const prepared = prepareBboxArea(fallback.bbox);
-          if (prepared) {
-            const source = fallback.source || 'approximate';
-            return {
-              name: String(fallback.name || name).trim() || String(name),
-              prepared,
-              bbox: prepared.bbox,
-              source,
-              sourceLabel:
-                fallback.sourceLabel || SOURCE_LABELS[source] || source,
-              approximate:
-                fallback.approximate !== undefined
-                  ? Boolean(fallback.approximate)
-                  : true,
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            };
-          }
+            prepared,
+            bbox: prepared.bbox,
+            source,
+            sourceLabel:
+              fallback.sourceLabel || SOURCE_LABELS[source] || source,
+            approximate:
+              fallback.approximate !== undefined
+                ? Boolean(fallback.approximate)
+                : true,
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          };
         }
       }
     }
