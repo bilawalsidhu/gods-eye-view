@@ -2423,6 +2423,104 @@ export const SCENES = Object.freeze({
     },
     expect: { cullFrames: 30 },
   },
+
+  /**
+   * Contacts lost while a box or a fading label holds them, at rest at
+   * 4,000 km: after a density drop some leave and come back 150 ms later
+   * (a fading label outlives a lost box by then); others leave just before
+   * the spotlight is retargeted, before it is cleared and before the
+   * detection style changes.
+   */
+  lostReturn: {
+    camera: { lon: -95, lat: 38, height: 4_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 72,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 200, 'lr', (i) =>
+        i < 160
+          ? [-120 + random() * 50, 25 + random() * 25, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      for (let i = 0; i < 8; i++) flights[i * 11].tier = 'emergency';
+      flights.forEach((o, i) => {
+        if (i % 9 === 4) o.bracketCasing = true;
+      });
+      return [{ id: 'flights', objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const { detection, spotlight } = world.core;
+      const hide = (rest, drawn) => {
+        for (const [i, obj] of world.layers[0].objects.entries())
+          if (i % 20 === rest) obj._drawn = drawn;
+      };
+      const endsWith = (digit) => (_layerId, record) =>
+        String(record?.sourceId ?? '').endsWith(digit);
+      if (f === 4)
+        spotlight.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate: endsWith('7'),
+        });
+      // Past a box's minimum lifetime (2 s).
+      if (f === 44) {
+        detection.setDetectionTuning({ densityPct: 25 });
+        hide(3, false);
+      }
+      if (f === 47) hide(3, true);
+      if (f === 52) hide(7, false);
+      if (f === 53)
+        spotlight.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate: endsWith('3'),
+        });
+      if (f === 58) hide(13, false);
+      if (f === 59) spotlight.clearSpotlight();
+      if (f === 64) hide(11, false);
+      if (f === 65) detection.setDetectionStyle('surveillance');
+    },
+    expect: { cullFrames: 30 },
+  },
+
+  /**
+   * Every glyph drawn at 1,600 km under a spotlight matching none of the
+   * flights, as hidden flights appear in three waves: a box admitted on a
+   * solve frame.
+   */
+  glyphAdmit: {
+    camera: { lon: -95, lat: 38, height: 1_600_000 },
+    density: 75,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 160, 'ga', () => [
+        -104 + random() * 18,
+        32 + random() * 12,
+        10_000,
+      ]);
+      flights.forEach((o, i) => {
+        if (i % 4 === 1) o._drawn = false;
+      });
+      return [{ id: 'flights', objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      if (f === 2)
+        world.core.spotlight.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate: () => false,
+        });
+      const wave = { 10: 0, 20: 1, 30: 2 }[f];
+      if (wave !== undefined)
+        for (const [i, obj] of world.layers[0].objects.entries())
+          if (i % 4 === 1 && Math.floor(i / 4) % 3 === wave) obj._drawn = true;
+    },
+  },
 });
 
 // ---------------------------------------------------------------------------
