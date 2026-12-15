@@ -4,6 +4,11 @@ import { tileLocalToLonLat } from '../../tileMath.js';
 
 // Bound the geometry retained for drawing, picking and Context per tile.
 const MAX_TILE_VERTICES = 65_536;
+/**
+ * Once the budget left is below this, no more lines are read: a dense tile
+ * would otherwise build every remaining line's geometry only to drop it.
+ */
+const MIN_LINE_BUDGET = 64;
 /** Photo dots kept per tile: a thinned dense city tile holds ~12k. */
 const MAX_TILE_IMAGES = 20_000;
 /** The only zoom whose tiles carry the `image` layer. */
@@ -41,7 +46,7 @@ function decodeSequences(layer, { x, y, z }) {
   const sequences = [];
   let remaining = MAX_TILE_VERTICES;
   for (const { feature, id, capturedAt, isPano } of ranked) {
-    if (remaining < 2) break;
+    if (remaining < MIN_LINE_BUDGET) break;
     // A sequence with a capture gap is a multi-line: keep each part as its
     // own line, so no straight segment is drawn across the gap.
     const lines = feature.loadGeometry().filter((line) => line.length >= 2);

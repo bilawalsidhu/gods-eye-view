@@ -28,6 +28,7 @@ import {
   KEY_REJECTED_MESSAGE,
   PICK_PREFIX,
   RATE_LIMITED_MESSAGE,
+  photoPickId,
 } from './providers/mapillary/policy.js';
 import {
   lonToTileX,
@@ -1070,9 +1071,9 @@ test('back to a zoom whose lines still show, they are the current ones again', a
   assert.equal(z14.disposed, true);
 });
 
-test('z14 photos are drawn as dots in the coverage colour, each picking its photo', async () => {
-  const { viewer, source, state, centre } = setup();
-  const coverage = createLineCoverage({
+/** Mapillary's coverage with photo dots, over `setup()`'s source. */
+function photoCoverage(state, source) {
+  return createLineCoverage({
     state,
     fetchTile: async (tile, { signal }) =>
       decodeCoverageTile(
@@ -1085,44 +1086,198 @@ test('z14 photos are drawn as dots in the coverage colour, each picking its phot
     renderKey: 'mapillary-coverage',
     tuning: COVERAGE_TUNING,
     messages: { rateLimited: RATE_LIMITED_MESSAGE },
-    photos: { pickPrefix: PICK_PREFIX.image, pixelSize: 4 },
+    photos: { pickId: photoPickId, pixelSize: 4 },
   });
-  const bytes = encodeCoverageTile(centre.tile, {
+}
+
+/** Two photos at the tile's centre and 0.0005° east, the second a newer 360°. */
+function photoTile(centre) {
+  return encodeCoverageTile(centre.tile, {
     images: [
-      { id: 1, lon: centre.lon, lat: centre.lat, capturedAt: 100 },
+      {
+        id: 1,
+        lon: centre.lon,
+        lat: centre.lat,
+        capturedAt: 100,
+        sequenceId: 'a',
+      },
       {
         id: 2,
         lon: centre.lon + 0.0005,
         lat: centre.lat,
         capturedAt: 200,
         isPano: true,
+        sequenceId: 'b',
       },
     ],
   });
+}
+
+const liveDots = (viewer) =>
+  [...viewer.draw.sets.values()].filter(
+    (set) => set.kind === 'points' && !set.disposed,
+  );
+
+test('z14 photos are dots in the coverage colour at the ground read once per tile, never clamped', async () => {
+  const { viewer, source, state, centre } = setup();
+  // The finest ground the renderer reads: 30 m everywhere.
+  const reads = [];
+  viewer.groundHeight = (point) => {
+    reads.push(point);
+    return 30;
+  };
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  await settle();
+  const [set] = liveDots(viewer);
+  assert.ok(set, 'drawn once the ground is read');
+  assert.ok(set.spec.id.startsWith('street-level:'), 'its picks are ours');
+  assert.deepEqual([...set.items.keys()], ['mly:photo:2:b', 'mly:photo:1:a']);
+  const item = set.items.get('mly:photo:1:a');
+  assert.equal(item.meta.pick, 'mly:photo:1:a');
+  assert.equal(item.color, COLORS.coverage);
+  assert.equal(item.height, 'absolute', 'not clamped');
+  const { toLonLatH } = await import('../../geo/index.js');
+  assert.ok(
+    Math.abs(toLonLatH(item.pos).height - 31.5) < 0.01,
+    'ground + 1.5 m',
+  );
+  assert.equal(reads.length, 25, 'one 5 x 5 grid for the tile');
+  // The imagery filter thins the dots as it thins the lines, with no new reads.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.deepEqual([...set.items.keys()], ['mly:photo:2:b']);
+  assert.equal(reads.length, 25);
+  coverage.clear();
+  assert.equal(set.disposed, true);
+});
+
+test('photo dots are clamped only where no ground can be read', async () => {
+  const { viewer, source, state, centre } = setup();
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  await settle();
+  const [set] = liveDots(viewer);
+  assert.equal(set.items.get('mly:photo:1:a').height, 'clampGround');
+  coverage.clear();
+});
+
+test('the nearest drawn photo within range answers a map click, filtered like the dots', async () => {
+  const { source, state, centre } = setup();
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  const near = coverage.photoNear(
+    { lon: centre.lon + 0.0001, lat: centre.lat },
+    50,
+  );
+  assert.equal(near.image.id, '1');
+  assert.ok(near.metres < 10);
+  assert.equal(
+    coverage.photoNear({ lon: centre.lon + 0.01, lat: centre.lat }, 50),
+    null,
+    'none within 50 m',
+  );
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  assert.equal(
+    coverage.photoNear({ lon: centre.lon + 0.0001, lat: centre.lat }, 50).image
+      .id,
+    '2',
+  );
+  coverage.clear();
+});
+
+test('only one earlier zoom stays drawn, never more tiles than the budget', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  // From a tile corner, so each zoom wants several tiles.
+  const { tile } = tileCentre(viewer.view.lon, viewer.view.lat);
+  const corner = tileBounds(tile.x, tile.y, 14);
+  viewer.view.lat = corner.north;
+  viewer.view.lon = corner.west;
+  const answered = new Set();
+  // Through three zooms and back, one tile of each loaded and the rest still
+  // loading at every switch.
+  for (const height of [900, 3000, 8000, 900, 3000, 8000, 900]) {
+    viewer.view.height = height;
+    coverage.refresh();
+    const next = source.calls.find(
+      (call) =>
+        !answered.has(call) &&
+        !call.signal?.aborted &&
+        call.z === state.coverage.zoom,
+    );
+    if (next) {
+      answered.add(next);
+      next.resolve(bytes);
+    }
+    await settle();
+    const zooms = new Set(
+      [...state.coverage.outgoing.values()].map((entry) => entry.tile.z),
+    );
+    assert.ok(zooms.size <= 1, `earlier zooms drawn: ${[...zooms]}`);
+    assert.ok(state.coverage.outgoing.size <= COVERAGE_TUNING.maxTiles);
+  }
+  coverage.clear();
+});
+
+test('earlier-zoom tiles the camera leaves go at once, and a refused key drops them', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
-  const dots = [...viewer.draw.sets.values()].filter(
-    (set) => set.kind === 'points' && !set.disposed,
-  );
-  assert.equal(dots.length, 1);
-  const [set] = dots;
-  assert.ok(
-    set.spec.id.startsWith('street-level:'),
-    'a Street Level set: its picks are ours',
-  );
-  assert.equal(set.spec.clampTo, 'both');
-  assert.deepEqual([...set.items.keys()], ['mly:img:2', 'mly:img:1']);
-  const item = set.items.get('mly:img:1');
-  assert.equal(item.meta.pick, 'mly:img:1');
-  assert.equal(item.color, COLORS.coverage);
-  assert.equal(item.height, 'clampGround');
-  // The imagery filter thins the dots as it thins the lines.
-  state.filter = { pano: 'pano', sinceDays: 0 };
-  coverage.rebuild();
-  assert.deepEqual([...set.items.keys()], ['mly:img:2']);
+  viewer.view.height = 3000; // z13, loading: the z14 tile stays meanwhile
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  viewer.view.lon += 0.5; // far away at z13: the z14 tile is not in view
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 0, 'pruned by position');
+  // Again, then the key is refused: the earlier zoom goes with it.
+  viewer.view.lon -= 0.5;
+  viewer.view.height = 900;
+  coverage.refresh();
+  await settle();
+  const z14 = source.calls.filter((call) => call.z === 14).at(-1);
+  z14.resolve(bytes);
+  await settle();
+  viewer.view.height = 3000;
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  source.calls
+    .at(-1)
+    .reject(Object.assign(new Error('rejected'), { keyRejected: true }));
+  await settle();
+  assert.equal(state.coverage.blocked, 'rejected');
+  assert.equal(state.coverage.outgoing.size, 0);
   coverage.clear();
-  assert.equal(set.disposed, true);
+  coverage.unblock();
+});
+
+test('the highlight is drawn again from the current tiles once the earlier zoom goes', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  state.sequence.selectedId = 'seq-1';
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  coverage.highlight('seq-1');
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const old = [...state.coverage.outgoing.values()][0];
+  assert.ok(
+    state.coverage.highlight.sequences.has(old),
+    'drawn from the z14 tile',
+  );
+  // The z13 tiles load, without seq-1: the highlight keeps nothing of z14.
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(state.coverage.outgoing.size, 0);
+  assert.equal(state.coverage.highlight, null, 'nothing of it is drawn now');
+  coverage.clear();
 });
 
 test('a rate limit holds every refresh inside its wait, not only the first', async (t) => {

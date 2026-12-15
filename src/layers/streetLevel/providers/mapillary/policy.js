@@ -24,7 +24,24 @@ export const PICK_PREFIX = Object.freeze({
   root: 'mly:',
   sequence: 'mly:seq:',
   image: 'mly:img:',
+  /** A street-zoom photo dot: `mly:photo:<imageId>:<sequenceId>`. */
+  photo: 'mly:photo:',
 });
+
+/** A photo dot's pick id; its sequence rides along so a click can select it. */
+export function photoPickId(image) {
+  return `${PICK_PREFIX.photo}${image.id}:${image.sequenceId ?? ''}`;
+}
+
+/** The image and sequence ids a photo dot's pick id carries, or null. */
+export function photoFromPick(pickId) {
+  if (typeof pickId !== 'string' || !pickId.startsWith(PICK_PREFIX.photo))
+    return null;
+  const [imageId, sequenceId = ''] = pickId
+    .slice(PICK_PREFIX.photo.length)
+    .split(':');
+  return imageId ? { imageId, sequenceId: sequenceId || null } : null;
+}
 
 /** Mapillary green for lines and cones; GEV cyan for the selection. */
 export const COLORS = Object.freeze({

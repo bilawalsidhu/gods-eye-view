@@ -1,7 +1,13 @@
 import { passesImageryFilter } from './filter.js';
 import { STREET_LEVEL_SET_PREFIX } from './policy.js';
 import { groundUnderCamera, viewFocus, visibleBbox } from './view.js';
-import { tilesForBbox, wrapLon, zoomForHeight } from './tileMath.js';
+import {
+  tileBounds,
+  tilesForBbox,
+  wrapLon,
+  zoomForHeight,
+} from './tileMath.js';
+import { heightsOf } from '../../queries/heights.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import { Vec3 } from '../../geo/vector.js';
@@ -36,6 +42,11 @@ export function nearestOnLinePart(point, coordinates) {
 
 /** Line parts per draw set: smaller batches build, and show, sooner. */
 const SEQUENCE_PRIMITIVE_BATCH = 120;
+
+/** Ground reads a side per tile for its photo dots (a 5 x 5 grid, ~500 m apart at z14). */
+const PHOTO_GROUND_GRID = 5;
+/** Photo dots stand this far over the ground read under them, metres. */
+const PHOTO_LIFT_M = 1.5;
 
 /** Line sets made so far, so every set id is new. */
 let lineSets = 0;
@@ -217,9 +228,9 @@ export function coverageZoom(level) {
  * @param {LineCoverageTuning} options.tuning
  * @param {{keyRejected?: string, rateLimited: string, tooHigh?: string}} options.messages
  * @param {(sequence: object, filter: object) => boolean} [options.passes]  Whether the imagery filter keeps a line (or a photo).
- * @param {{pickPrefix: string, pixelSize: number}} [options.photos]
+ * @param {{pickId: (image: object) => string, pixelSize: number}} [options.photos]
  *   Draw a decoded tile's `images` (`{id, lon, lat, capturedAt, isPano}`)
- *   as dots in the coverage colour, each picking `<pickPrefix><id>`.
+ *   as dots in the coverage colour, each picking `pickId(image)`.
  */
 export function createLineCoverage({
   state,
@@ -517,22 +528,95 @@ export function createLineCoverage({
   }
 
   /**
+   * Ground heights over a tile: a `PHOTO_GROUND_GRID` square of reads at the
+   * finest tiles loaded, misses filled from the reads that landed. Null where
+   * no ground can be read (no height queries, or every read missed).
+   */
+  async function groundGrid(tile) {
+    const heights = heightsOf(state.viewer);
+    if (!heights.supported().surface) return null;
+    const { west, east, south, north } = tileBounds(tile.x, tile.y, tile.z);
+    const n = PHOTO_GROUND_GRID;
+    const points = [];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++)
+        points.push({
+          lon: west + ((east - west) * i) / (n - 1),
+          lat: south + ((north - south) * j) / (n - 1),
+        });
+    const read = await heights.batch(points, { ellipsoidMisses: true });
+    const found = read.filter(Number.isFinite);
+    if (!found.length) return null;
+    const mean = found.reduce((sum, h) => sum + h, 0) / found.length;
+    return {
+      west,
+      east,
+      south,
+      north,
+      heights: read.map((h) => (Number.isFinite(h) ? h : mean)),
+    };
+  }
+
+  /** The ground under a point, interpolated across the tile's grid. */
+  function groundAt(grid, lon, lat) {
+    const n = PHOTO_GROUND_GRID;
+    const fx = Math.min(
+      n - 1,
+      Math.max(0, ((lon - grid.west) / (grid.east - grid.west)) * (n - 1)),
+    );
+    const fy = Math.min(
+      n - 1,
+      Math.max(0, ((lat - grid.south) / (grid.north - grid.south)) * (n - 1)),
+    );
+    const i = Math.min(n - 2, Math.floor(fx));
+    const j = Math.min(n - 2, Math.floor(fy));
+    const tx = fx - i;
+    const ty = fy - j;
+    const h = (a, b) => grid.heights[b * n + a];
+    return (
+      (h(i, j) * (1 - tx) + h(i + 1, j) * tx) * (1 - ty) +
+      (h(i, j + 1) * (1 - tx) + h(i + 1, j + 1) * tx) * ty
+    );
+  }
+
+  /**
    * A tile's photos as dots, newest first, those the imagery filter keeps,
    * at most the per-tile share of `maxPhotos`; one set per tile, redrawn in
-   * place.
+   * place. Not clamped: a clamped point is kept on the ground by reading the
+   * 3D tiles under it as they load (costly by the thousand under photoreal
+   * tiles), so dots stand at the tile's ground grid, read once, lifted
+   * `PHOTO_LIFT_M`. Only where no ground can be read are they clamped.
    */
   function drawPhotos(entry) {
     if (!photos || !entry.images?.length) return;
+    if (entry.ground === undefined) {
+      entry.ground = 'reading';
+      groundGrid(entry.tile)
+        .catch(() => null)
+        .then((grid) => {
+          if (entry.ground !== 'reading') return; // undrawn meanwhile
+          entry.ground = grid;
+          drawPhotos(entry);
+          requestRender();
+        });
+      return;
+    }
+    if (entry.ground === 'reading') return;
+    const grid = entry.ground;
     const current = filter();
     const items = [];
     for (const image of entry.images) {
       if (items.length >= perTilePhotoCap) break;
       if (!passes(image, current)) continue;
-      const pick = `${photos.pickPrefix}${image.id}`;
+      const pick = photos.pickId(image);
       items.push({
         id: pick,
-        pos: fromDegrees(image.lon, image.lat),
-        height: 'clampGround',
+        pos: fromDegrees(
+          image.lon,
+          image.lat,
+          grid ? groundAt(grid, image.lon, image.lat) + PHOTO_LIFT_M : 0,
+        ),
+        height: grid ? 'absolute' : 'clampGround',
         pixelSize: photos.pixelSize,
         color: colors.coverage,
         meta: { pick },
@@ -542,12 +626,43 @@ export function createLineCoverage({
     entry.photoSet?.set(items);
   }
 
+  /**
+   * The nearest drawn photo within `radiusM` of a point that the imagery
+   * filter keeps, as `{image, metres}`; null when none is drawn there.
+   */
+  function photoNear(point, radiusM) {
+    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon))
+      return null;
+    const current = filter();
+    let best = null;
+    for (const entry of state.coverage.tiles.values()) {
+      if (!entry.images?.length) continue;
+      const box = tileBounds(entry.tile.x, entry.tile.y, entry.tile.z);
+      const margin = radiusM / 111_320;
+      if (
+        point.lat < box.south - margin ||
+        point.lat > box.north + margin ||
+        point.lon < box.west - margin * 2 ||
+        point.lon > box.east + margin * 2
+      )
+        continue;
+      for (const image of entry.images) {
+        if (!passes(image, current)) continue;
+        const metres = approxDistanceM(point, image);
+        if (metres <= radiusM && (!best || metres < best.metres))
+          best = { image, metres };
+      }
+    }
+    return best;
+  }
+
   function undrawTile(entry) {
     for (const set of entry.sets) set.dispose();
     entry.sets = [];
     entry.parts = new Map();
     entry.photoSet?.dispose();
     entry.photoSet = null;
+    entry.ground = undefined;
   }
 
   function removeTile(key, from = state.coverage.tiles) {
@@ -565,10 +680,33 @@ export function createLineCoverage({
    */
   function settleOutgoing() {
     if (state.coverage.pending.size || state.coverage.blocked) return;
-    if (!state.coverage.outgoing.size) return;
-    for (const key of [...state.coverage.outgoing.keys()])
-      removeTile(key, state.coverage.outgoing);
+    dropOutgoing();
+  }
+
+  /**
+   * The earlier zoom's tiles go; a highlight drawn along their lines is drawn
+   * again from the current tiles, so it keeps none of their geometry.
+   */
+  function dropOutgoing(keep = () => false) {
+    let dropped = false;
+    for (const [key, entry] of [...state.coverage.outgoing])
+      if (!keep(entry)) {
+        removeTile(key, state.coverage.outgoing);
+        dropped = true;
+      }
+    if (!dropped) return;
+    if (state.coverage.highlight) highlight();
     requestRender();
+  }
+
+  /** Whether two lon/lat boxes overlap (tiles never cross the date line). */
+  function overlaps(a, b) {
+    return (
+      a.west < b.east &&
+      b.west < a.east &&
+      a.south < b.north &&
+      b.south < a.north
+    );
   }
 
   async function loadTile(tile) {
@@ -591,6 +729,7 @@ export function createLineCoverage({
         return;
       const sequences = decoded?.sequences || [];
       const entry = {
+        tile,
         sets: [],
         parts: new Map(),
         sequences: new Map(),
@@ -652,6 +791,9 @@ export function createLineCoverage({
     clearTimeout(state.coverage.blockTimer);
     state.coverage.blockTimer = null;
     state.coverage.blocked = reason;
+    // A refused key reads nothing more: the earlier zoom's lines go now, not
+    // beside the current ones until the layer goes off. A rate limit keeps them.
+    if (reason !== 'rate-limited') dropOutgoing();
     if (reason === 'rate-limited')
       state.coverage.blockTimer = setTimeout(() => {
         state.coverage.blockTimer = null;
@@ -743,10 +885,15 @@ export function createLineCoverage({
     const wanted = new Set(tiles.map(tileKey));
     const { outgoing } = state.coverage;
     // A new zoom: the old zoom's lines stay drawn until the new zoom's have
-    // loaded (settleOutgoing); panning at one zoom lets unwanted tiles go.
+    // loaded (settleOutgoing); panning at one zoom lets unwanted tiles go. Only
+    // one earlier zoom is ever kept, so never more than `maxTiles` tiles: a zoom
+    // change while the last one is still loading drops that zoom's tiles and
+    // keeps the zoom drawn before it.
+    const newZoom = previousZoom !== null && previousZoom !== zoom;
+    const keepCurrent = newZoom && outgoing.size === 0;
     for (const [key, entry] of [...state.coverage.tiles])
       if (!wanted.has(key)) {
-        if (previousZoom !== null && previousZoom !== zoom) {
+        if (keepCurrent) {
           state.coverage.tiles.delete(key);
           outgoing.set(key, entry);
         } else removeTile(key);
@@ -757,6 +904,13 @@ export function createLineCoverage({
         state.coverage.tiles.set(key, outgoing.get(key));
         outgoing.delete(key);
       }
+    // Earlier-zoom tiles the camera moved away from go at once.
+    const view = tiles.map(({ x, y, z }) => tileBounds(x, y, z));
+    dropOutgoing((entry) =>
+      view.some((box) =>
+        overlaps(tileBounds(entry.tile.x, entry.tile.y, entry.tile.z), box),
+      ),
+    );
     for (const [key, controller] of [...state.coverage.pending])
       if (!wanted.has(key)) {
         // The aborted request no longer owns its key, so its `finally` will
@@ -981,6 +1135,7 @@ export function createLineCoverage({
     reload,
     highlight,
     linesNear,
+    photoNear,
     stats,
   };
 }

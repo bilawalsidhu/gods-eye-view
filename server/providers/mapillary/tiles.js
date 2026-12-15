@@ -93,8 +93,9 @@ function trim(bytes, z) {
   try {
     return trimCoverageTile(bytes, z);
   } catch (error) {
+    // Never the whole tile: it may be 10 MB of photos, and it would be kept.
     console.warn('[Mapillary Proxy] tile trim failed:', error?.message);
-    return bytes;
+    throw new TileUpstreamError(502, 'Mapillary tile could not be read');
   }
 }
 
