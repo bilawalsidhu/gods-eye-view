@@ -3121,8 +3121,31 @@ function _stashCallout(entry, acquireFade, paintedRect, dpr, now) {
 }
 
 /** Paint a single band map of Light-Casing brackets. */
+/** A path map's keys in the order they are drawn, kept between paints. */
+const _bracketMapKeys = [];
+
+/**
+ * Draw a path map's colours in a fixed order, their keys sorted, rather than
+ * the order they were first added: that order is the order boxes were
+ * painted in, which differs between a solve frame (the sweep's order) and
+ * the frames between solves (by-id layers are looked up in their boxes'
+ * order), and would swap which of two overlapping boxes is drawn over the
+ * other.
+ */
 function _paintBracketMap(ctx, map, coreWidth) {
-  for (const bands of map.values()) {
+  const keys = _bracketMapKeys;
+  let count = 0;
+  for (const key of map.keys()) {
+    let j = count++;
+    while (j > 0 && keys[j - 1] > key) {
+      keys[j] = keys[j - 1];
+      j--;
+    }
+    keys[j] = key;
+  }
+  for (let k = 0; k < count; k++) {
+    const bands = map.get(keys[k]);
+    keys[k] = undefined;
     for (const entry of bands) {
       if (entry) {
         if (entry.strongCasing) {
