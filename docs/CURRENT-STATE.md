@@ -5653,7 +5653,9 @@ Above their altitude gates the rows read
 (London, Tokyo), `GTFS-RT · No feed here yet · N regions available` and
 `GBFS · No bike share here yet · N systems available` (covered regions,
 catalogued systems). The chip stays ON. A loading or failed Bike Share city
-shows its own text. Leaving coverage clears the last-update time. The voice
+shows its own text. The 60 s status poll retries a failed city still in range,
+so its failure clears once the feed answers again, without moving the camera.
+Leaving coverage clears the last-update time. The voice
 analyst gets the same English notes; both translate them through
 `translateStatusMessage` (`src/ui/statusText.js`).
 Above its gate Bike Share also marks every covered city on the globe: a
