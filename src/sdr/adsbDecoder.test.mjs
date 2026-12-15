@@ -125,6 +125,37 @@ test('preserves a Mode S frame split across consecutive USB blocks', () => {
   assert.deepEqual(decoder.extract(iq.slice(300).buffer, 2_000_000), []);
 });
 
+test('oversampled ADS-B counts the two timing phases once even across a block edge', () => {
+  const bytes = fromHex('8D4840D6202CC371C32CE0576098');
+  const iq = new Uint8Array(synthesizeIq(bytes));
+  const oversampled = new Float32Array(iq.length * 2);
+  for (let index = 0; index < iq.length; index += 2) {
+    const level = (iq[index] - 128) / 128;
+    oversampled[2 * index] = level;
+    oversampled[2 * index + 2] = level;
+  }
+  // The cut leaves the last sample of the second phase in the next block.
+  const cut = (2 * 240 - 1) * 2;
+  const decoder = new AdsbStreamDecoder();
+  assert.deepEqual(decoder.extractOversampled(oversampled.subarray(0, cut)), [
+    bytes,
+  ]);
+  assert.deepEqual(decoder.extractOversampled(oversampled.subarray(cut)), []);
+  assert.deepEqual(decoder.extractOversampled(oversampled), [bytes]);
+
+  decoder.reset();
+  const midpoint = 200;
+  assert.deepEqual(
+    decoder.extractOversampled(oversampled.subarray(0, midpoint)),
+    [],
+  );
+  decoder.reset();
+  assert.deepEqual(
+    decoder.extractOversampled(oversampled.subarray(midpoint)),
+    [],
+  );
+});
+
 test('a DC-offset HackRF block decodes once its IQ mean is removed', () => {
   const bytes = fromHex('8D4840D6202CC371C32CE0576098');
   const iq = new Uint8Array(32_768 * 2);

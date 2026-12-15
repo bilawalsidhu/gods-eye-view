@@ -120,6 +120,9 @@ export class LocalSdrControls {
       setHackrfGain: (stage, value) => {
         void this.receiver.setHackrfGain(stage, value);
       },
+      setAirspyGain: (field, value) => {
+        void this.receiver.setAirspyGain(field, value);
+      },
       tuneSdr: (value) => {
         const mhz = Number(value);
         if (!Number.isFinite(mhz)) return;

@@ -176,6 +176,7 @@ export function localSdrCardView(state) {
     gainValue: formatGain(state.gain),
     gainDisabled: transitional,
     hackrfGain: state.hackrfGain,
+    airspyGain: state.airspyGain,
     statsHidden: !(adsbActive && state.connected),
     stats: {
       rate: Number.isFinite(state.messagesPerSecond)

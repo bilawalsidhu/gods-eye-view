@@ -2,8 +2,8 @@
 import { storeToRefs } from 'pinia';
 import { ref, watch } from 'vue';
 import { retainRowPanel } from '../../layerPanel/rowPanelPlacement.js';
-import { t } from '../../../i18n/index.js';
-import { HACKRF_GAIN_STEPS_DB, R820T_GAIN_STEPS_DB } from '../../../sdr/gain.js';
+import { formatNumber, t } from '../../../i18n/index.js';
+import { AIRSPY_GAIN_STEPS, HACKRF_GAIN_STEPS_DB, R820T_GAIN_STEPS_DB } from '../../../sdr/gain.js';
 import { localSdrGainOptionLabel } from '../../localSdrPresentation.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import { vFieldValue } from '../../rail/fieldValue.js';
@@ -28,6 +28,7 @@ watch([receiverCard, () => Boolean(sdr.value?.connectionActive)], ([element, con
 });
 const frequency = ref(null);
 const GAINS = R820T_GAIN_STEPS_DB.map((gain) => gain.toFixed(1));
+const AIRSPY_MANUAL_STAGES = ['lna', 'mixer', 'vga'];
 const tune = () => act('tuneSdr', frequency.value.value);
 </script>
 
@@ -43,6 +44,7 @@ const tune = () => act('tuneSdr', frequency.value.value);
     <UiSelect class="gev-field" id="sdr-receiver-select" hold :model-value="sdr?.receiverKind ?? 'rtl'" @update:model-value="act('selectSdrReceiver', $event)" :disabled="sdr?.receiverDisabled ?? true">
       <option value="rtl" translate="no">RTL-SDR</option>
       <option value="hackrf" translate="no">HackRF One</option>
+      <option value="airspy" translate="no">Airspy R2</option>
     </UiSelect>
   </div>
   <div class="sdr-radio-actions">
@@ -54,14 +56,14 @@ const tune = () => act('tuneSdr', frequency.value.value);
     <UiButton id="sdr-mode-fm-btn" @click="act('setSdrMode', 'fm')" :pressed="sdr ? sdr.fmActive : true" pressed-class="active" :disabled="sdr?.modeDisabled" translate="no">FM</UiButton>
     <UiButton id="sdr-mode-adsb-btn" @click="act('setSdrMode', 'adsb')" :pressed="sdr?.adsbActive ?? false" pressed-class="active" :disabled="sdr?.modeDisabled" translate="no">ADS-B · 1090</UiButton>
   </div>
-  <div v-if="sdr?.receiverKind !== 'hackrf'" class="sdr-gain-row">
+  <div v-if="(sdr?.receiverKind ?? 'rtl') === 'rtl'" class="sdr-gain-row">
     <label for="sdr-gain-select">{{ t('GAIN') }}</label>
     <UiSelect class="gev-field" id="sdr-gain-select" hold :model-value="sdr ? sdr.gain : 'auto'" @update:model-value="act('setSdrGain', $event)" :aria-label="t('RTL-SDR tuner gain for the current mode')" :disabled="sdr?.gainDisabled">
       <option value="auto">{{ t('AUTO') }}</option>
       <option v-for="gain in GAINS" :key="gain" :value="gain" translate="no">{{ localSdrGainOptionLabel(gain) }}</option>
     </UiSelect>
   </div>
-  <template v-else>
+  <template v-else-if="sdr.receiverKind === 'hackrf'">
     <div v-for="(steps, stage) in HACKRF_GAIN_STEPS_DB" :key="stage" class="sdr-gain-row">
       <label :for="'sdr-hackrf-' + stage" translate="no">{{ stage.toUpperCase() }}</label>
       <UiSelect class="gev-field" :id="'sdr-hackrf-' + stage" hold :model-value="sdr.hackrfGain?.[stage]" @update:model-value="act('setHackrfGain', stage, $event)" :disabled="sdr.gainDisabled">
@@ -73,6 +75,37 @@ const tune = () => act('tuneSdr', frequency.value.value);
       <UiSelect class="gev-field" id="sdr-hackrf-amp" hold :model-value="sdr.hackrfGain?.amp ? 'on' : 'off'" @update:model-value="act('setHackrfGain', 'amp', $event === 'on')" :disabled="sdr.gainDisabled">
         <option value="off">{{ t('OFF') }}</option>
         <option value="on">{{ t('ON') }}</option>
+      </UiSelect>
+    </div>
+  </template>
+  <template v-else>
+    <div class="sdr-gain-row">
+      <label for="sdr-airspy-profile">{{ t('Gain profile') }}</label>
+      <UiSelect class="gev-field" id="sdr-airspy-profile" hold :model-value="sdr.airspyGain.mode" @update:model-value="act('setAirspyGain', 'mode', $event)" :disabled="sdr.gainDisabled">
+        <option value="linearity">{{ t('Linearity') }}</option>
+        <option value="sensitivity">{{ t('Sensitivity') }}</option>
+        <option value="free">{{ t('Free') }}</option>
+      </UiSelect>
+    </div>
+    <template v-if="sdr.airspyGain.mode === 'free'">
+      <div v-for="stage in AIRSPY_MANUAL_STAGES" :key="stage" class="sdr-gain-row">
+        <label :for="'sdr-airspy-' + stage"><template v-if="stage === 'mixer'">{{ t('Mixer') }}</template><span v-else translate="no">{{ stage.toUpperCase() }}</span></label>
+        <UiSelect class="gev-field" :id="'sdr-airspy-' + stage" hold :model-value="sdr.airspyGain[stage]" @update:model-value="act('setAirspyGain', stage, $event)" :disabled="sdr.gainDisabled || sdr.airspyGain[stage + 'Agc']">
+          <option v-for="index in AIRSPY_GAIN_STEPS[stage] + 1" :key="index" :value="index - 1">{{ formatNumber(index - 1) }}</option>
+        </UiSelect>
+      </div>
+      <div v-for="stage in ['lna', 'mixer']" :key="stage" class="sdr-gain-row">
+        <label :for="'sdr-airspy-' + stage + '-agc'">{{ stage === 'lna' ? t('LNA AGC') : t('Mixer AGC') }}</label>
+        <UiSelect class="gev-field" :id="'sdr-airspy-' + stage + '-agc'" hold :model-value="sdr.airspyGain[stage + 'Agc'] ? 'on' : 'off'" @update:model-value="act('setAirspyGain', stage + 'Agc', $event === 'on')" :disabled="sdr.gainDisabled">
+          <option value="off">{{ t('OFF') }}</option>
+          <option value="on">{{ t('ON') }}</option>
+        </UiSelect>
+      </div>
+    </template>
+    <div v-else class="sdr-gain-row">
+      <label for="sdr-airspy-step">{{ t('Gain step') }}</label>
+      <UiSelect class="gev-field" id="sdr-airspy-step" hold :model-value="sdr.airspyGain.step" @update:model-value="act('setAirspyGain', 'step', $event)" :disabled="sdr.gainDisabled">
+        <option v-for="index in AIRSPY_GAIN_STEPS.step + 1" :key="index" :value="index - 1">{{ formatNumber(index - 1) }}</option>
       </UiSelect>
     </div>
   </template>

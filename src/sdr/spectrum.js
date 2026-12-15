@@ -42,13 +42,14 @@ function fft(real, imag) {
 }
 
 /**
- * Create an FFT-shifted dB power spectrum from interleaved unsigned 8-bit IQ.
- * @param {ArrayBuffer} buffer Interleaved I and Q samples.
+ * Create an FFT-shifted dB power spectrum from interleaved IQ.
+ * @param {ArrayBuffer|Float32Array} samples Unsigned bytes or centered floats.
  * @param {{removeDc?: boolean}} [options]
  * @returns {Float32Array} FFT bins in dB.
  */
-export function analyzeSpectrum(buffer, { removeDc = false } = {}) {
-  const iq = new Uint8Array(buffer);
+export function analyzeSpectrum(samples, { removeDc = false } = {}) {
+  const float = samples instanceof Float32Array;
+  const iq = float ? samples : new Uint8Array(samples);
   const length = Math.min(
     nextPowerOfTwo(Math.floor(iq.length / 2)),
     MAX_SPECTRUM_BINS,
@@ -56,8 +57,9 @@ export function analyzeSpectrum(buffer, { removeDc = false } = {}) {
   const real = new Float32Array(length);
   const imag = new Float32Array(length);
   const sampleOffset = Math.max(0, Math.floor((iq.length / 2 - length) / 2));
-  let centerI = 127.5;
-  let centerQ = 127.5;
+  const scale = float ? 1 : 1 / 128;
+  let centerI = float ? 0 : 127.5;
+  let centerQ = centerI;
   if (removeDc) {
     // Remove the DC of this FFT window before applying the taper, which would
     // otherwise spread the centre spike into neighbouring bins.
@@ -74,8 +76,8 @@ export function analyzeSpectrum(buffer, { removeDc = false } = {}) {
   for (let index = 0; index < length; index += 1) {
     const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / (length - 1));
     const sample = (sampleOffset + index) * 2;
-    real[index] = ((iq[sample] - centerI) / 128) * window;
-    imag[index] = ((iq[sample + 1] - centerQ) / 128) * window;
+    real[index] = (iq[sample] - centerI) * scale * window;
+    imag[index] = (iq[sample + 1] - centerQ) * scale * window;
   }
   fft(real, imag);
   const bins = new Float32Array(length);

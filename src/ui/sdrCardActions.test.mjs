@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { AIRSPY_GAIN_DEFAULTS } from '../sdr/gain.js';
 import { localSdrGainOptionLabel } from './localSdrPresentation.js';
 import { useRadioStore } from './stores/radio.js';
 import SdrCard from './views/panels/SdrCard.vue';
@@ -138,5 +139,46 @@ test('selecting HackRF exposes its three gain stages', async (t) => {
     ['setHackrfGain', 'vga', '30'],
     ['setHackrfGain', 'amp', true],
     ['setHackrfGain', 'amp', false],
+  ]);
+});
+
+test('Airspy exposes the preset gain steps and independent Free controls', async (t) => {
+  const calls = mount(t);
+  const store = useRadioStore();
+  store.publishSdr({
+    receiverKind: 'airspy',
+    airspyGain: AIRSPY_GAIN_DEFAULTS,
+    stats: {},
+  });
+  await nextTick();
+  assert.equal($('sdr-receiver-select').value, 'airspy');
+  assert.deepEqual(
+    Array.from($('sdr-airspy-profile').options, (option) => option.value),
+    ['linearity', 'sensitivity', 'free'],
+  );
+  assert.equal($('sdr-airspy-step').options.length, 22);
+  assert.equal($('sdr-airspy-mixer'), null);
+  $('sdr-airspy-step').value = '21';
+  fire($('sdr-airspy-step'), 'change');
+  $('sdr-airspy-profile').value = 'free';
+  fire($('sdr-airspy-profile'), 'change');
+
+  store.publishSdr({
+    ...store.sdr,
+    airspyGain: { ...AIRSPY_GAIN_DEFAULTS, mode: 'free', lnaAgc: true },
+  });
+  await nextTick();
+  assert.equal($('sdr-airspy-step'), null);
+  assert.equal($('sdr-airspy-lna').options.length, 15);
+  assert.equal($('sdr-airspy-mixer').options.length, 16);
+  assert.equal($('sdr-airspy-vga').options.length, 16);
+  assert.equal($('sdr-airspy-lna').disabled, true);
+  assert.equal($('sdr-airspy-mixer').disabled, false);
+  $('sdr-airspy-mixer-agc').value = 'on';
+  fire($('sdr-airspy-mixer-agc'), 'change');
+  assert.deepEqual(calls, [
+    ['setAirspyGain', 'step', '21'],
+    ['setAirspyGain', 'mode', 'free'],
+    ['setAirspyGain', 'mixerAgc', true],
   ]);
 });
