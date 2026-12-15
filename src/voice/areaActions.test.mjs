@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { presentResult } from './resultDisplay.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
@@ -960,6 +961,8 @@ test('resolve_area honors explicit draw: false with around: true while keeping d
 test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
   const strategicCalls = [];
   const { areas, annotations } = makeAreas({
+    // Without the built-in strait circles, so the injected resolver answers.
+    findApproximateRegion: async () => null,
     findAdminCandidates: async (name) => {
       if (/^punjab$/i.test(name)) return PUNJABS;
       if (/^texas$/i.test(name)) {
@@ -1053,4 +1056,131 @@ test('resolveNamedScope supports bbox-only approximate scopes (polar & antimerid
   assert.equal(arctic?.name, 'Arctic');
   assert.equal(pointInPreparedArea(arctic.prepared, 80, 15), true);
   assert.equal(pointInPreparedArea(arctic.prepared, 50, 15), false);
+});
+
+/** A geocoder-only anchor: a named natural feature with no traceable outline. */
+function naturalFeatureLadder({ viewport, outline = null, calls = [] } = {}) {
+  return {
+    calls,
+    async resolveAnnotationTarget(request) {
+      calls.push(request);
+      if (!/lake ohrid|mount erebus/i.test(request.target)) return null;
+      return {
+        lat: 41.0,
+        lon: 20.75,
+        label: /erebus/i.test(request.target) ? 'Mount Erebus' : 'Lake Ohrid',
+        ring: null,
+        source: 'geocode',
+        naturalFeature: true,
+        ...(viewport ? { viewport } : {}),
+        resolveOutline: async () => outline,
+      };
+    },
+  };
+}
+
+test('the Strait of Hormuz resolves offline to an approximate circle, labelled so', async () => {
+  const { areas, annotations } = makeAreas();
+  const region = await areas.resolveRegion('Strait of Hormuz');
+  assert.equal(region?.name, 'Strait of Hormuz');
+  assert.equal(region.approximate, true);
+  assert.equal(region.sourceLabel, 'approximate outline');
+  assert.equal(pointInPreparedArea(region.prepared, 26.57, 56.25), true);
+  assert.equal(
+    pointInPreparedArea(region.prepared, 25.3, 55.3),
+    false,
+    'Dubai is not in the strait',
+  );
+
+  const shown = await areas.resolveAreaAction({ query: 'Hormuz Strait' });
+  assert.equal(shown.ok, true);
+  assert.equal(shown.approximate, true);
+  assert.equal(shown.source, 'approximate');
+  assert.equal(shown.display.source, 'approximate outline');
+  assert.match(shown.say, /^Rough area around Strait of Hormuz/);
+  assert.equal(shown.display.basis, 'buffer sized to the place');
+  assert.equal(annotations.calls.length, 0, 'nothing drawn unless asked');
+
+  // Counting over it says the area is approximate, to the model and on screen.
+  const engine = createAnalystEngine({
+    getRecords: () => [
+      { id: 'TANKER1', lat: 26.57, lon: 56.25, speedKts: 11 },
+      { id: 'DUBAI1', lat: 25.27, lon: 55.29, speedKts: 0 },
+    ],
+    resolveRegionRing: (name, options) => areas.resolveRegion(name, options),
+    getViewContext: () => ({ lat: 26.5, lon: 56.3, viewRadiusKm: 300 }),
+  });
+  const count = await engine.query({
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(count.ok, true, count.error);
+  assert.equal(count.count, 1);
+  assert.equal(count.scopeLabel, 'over Strait of Hormuz (approximate outline)');
+  assert.match(count.display.scope, /approximate outline/);
+  const card = presentResult('analyst_query', count);
+  assert.match(card.display.title, /approximate outline/);
+});
+
+test('a strait spelled another way resolves to the marine pack polygon, not a circle', async () => {
+  const { findNaturalRegion } = await import('../data/naturalEarthRegions.js');
+  const { areas } = makeAreas({ findRegion: findNaturalRegion });
+  for (const [query, name] of [
+    ['Bab al-Mandab', 'Bab el Mandeb'],
+    ['Strait of Taiwan', 'Taiwan Strait'],
+    ['Singapore Strait', 'Strait of Singapore'],
+    ['Strait of Bosphorus', 'Bosporus'],
+  ]) {
+    const region = await areas.resolveRegion(query);
+    assert.equal(region?.name, name, query);
+    assert.equal(region.source, 'natural-earth', query);
+    assert.equal(region.approximate, false, query);
+  }
+});
+
+test('a natural feature the geocoder finds without a polygon is a circle sized from its extent', async () => {
+  const viewport = {
+    low: { latitude: 40.85, longitude: 20.6 },
+    high: { latitude: 41.2, longitude: 20.9 },
+  };
+  for (const outline of [null, { unavailable: true, retryable: false }]) {
+    const { areas } = makeAreas({
+      annotationResolver: naturalFeatureLadder({ viewport, outline }),
+    });
+    const result = await areas.resolveAreaAction({ query: 'Lake Ohrid' });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.name, 'Lake Ohrid');
+    assert.equal(result.approximate, true);
+    assert.equal(result.display.source, 'approximate outline');
+    assert.equal(result.display.basis, 'buffer sized to the place');
+    // The circle holds the whole extent and not much more.
+    const [w, s, e, n] = result.bbox;
+    assert.ok(w <= 20.6 && e >= 20.9 && s <= 40.85 && n >= 41.2);
+    assert.ok(
+      result.areaKm2 > 1_000 && result.areaKm2 < 2_500,
+      `${result.areaKm2}`,
+    );
+  }
+});
+
+test('a natural feature with no extent still refuses cleanly', async () => {
+  const empty = makeAreas({ annotationResolver: naturalFeatureLadder() });
+  const none = await empty.areas.resolveAreaAction({ query: 'Lake Ohrid' });
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'AREA_NOT_FOUND');
+  assert.equal(await empty.areas.resolveRegion('Mount Erebus'), null);
+  // An administrative ask never takes a natural feature's circle.
+  const asked = makeAreas({
+    annotationResolver: naturalFeatureLadder({
+      viewport: {
+        low: { latitude: 40.85, longitude: 20.6 },
+        high: { latitude: 41.2, longitude: 20.9 },
+      },
+    }),
+  });
+  const admin = await asked.areas.resolveAreaAction({
+    query: 'Lake Ohrid',
+    level: 'admin1',
+  });
+  assert.equal(admin.ok, false);
 });

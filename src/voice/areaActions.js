@@ -27,6 +27,10 @@ import {
 } from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 import {
+  circleFromExtent,
+  findApproximateStrait,
+} from '../data/approximateStraits.js';
+import {
   adminQueryIdentity,
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
@@ -166,6 +170,7 @@ export function createVoiceAreas({
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
+  findApproximateRegion = async (query) => findApproximateStrait(query),
   resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
 } = {}) {
@@ -268,6 +273,8 @@ export function createVoiceAreas({
     const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
+      const circle = naturalFeatureCircle(resolved, query, level || levelHint);
+      if (circle) return circle;
       if (outline === null)
         return {
           ok: false,
@@ -417,10 +424,45 @@ export function createVoiceAreas({
     };
   }
 
+  /**
+   * A named natural feature the geocoder placed but no source can outline (a
+   * lake, a strait, a mountain): an approximate circle that holds the
+   * geocoder's extent. Never for an administrative ask, and nothing without
+   * an extent to size it from.
+   */
+  function naturalFeatureCircle(resolved, query, requestedLevel) {
+    if (!resolved?.naturalFeature) return null;
+    if (requestedLevel && requestedLevel !== 'natural') return null;
+    const circle = circleFromExtent(resolved.viewport);
+    if (!circle) return null;
+    const name =
+      String(resolved.label || query)
+        .split(',')[0]
+        .trim() || query;
+    return {
+      ok: true,
+      name,
+      polygons: [
+        [
+          circleRing(
+            circle.center.lat,
+            circle.center.lon,
+            circle.radiusKm * 1000,
+          ),
+        ],
+      ],
+      source: 'approximate',
+      rung: 'extent',
+      approximate: true,
+      basis: 'buffer sized to the place',
+    };
+  }
+
   const resolver = createAreaResolver({
     store,
     findNaturalRegion: findRegion,
     findAdminCandidates,
+    findApproximateRegion,
     resolveNamedOutline,
     viewCenter,
     onCredit: (source) => {
@@ -638,6 +680,14 @@ export function createVoiceAreas({
         prepared: result.record.prepared,
         geometry: result.record.geometry,
         bbox: result.record.bbox,
+        // A circle keeps its centre and radius, as a named-scope circle does.
+        ...(result.record.meta?.center &&
+        Number.isFinite(result.record.meta?.radiusKm)
+          ? {
+              center: result.record.meta.center,
+              radiusKm: result.record.meta.radiusKm,
+            }
+          : {}),
         source: result.record.source,
         sourceLabel:
           SOURCE_LABELS[result.record.source] || result.record.source,
