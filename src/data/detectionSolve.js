@@ -25,7 +25,7 @@ import { VIEW_BAND_IDS } from './viewBands.js';
 import {
   WorldCellTable,
   worldCellKeyAt,
-  worldLevelForResolution,
+  worldLevelForResolutionAt,
 } from './worldHierarchy.js';
 
 // ---------------------------------------------------------------------------
@@ -398,6 +398,15 @@ const _quotaWeighted = [];
 const _quotaPriority = [];
 const _quotaRemainders = [];
 const _layerIdScratch = [];
+let _layerIdCount = 0;
+
+/** `Map.forEach` callback: delete a layer this solve's input does not have. */
+function _dropInactiveLayer(_value, layerId, map) {
+  const ids = _in.layerIds;
+  for (let l = 0, n = _in.layerCount; l < n; l++)
+    if (ids[l] === layerId) return;
+  map.delete(layerId);
+}
 let _clrCellGen = new Int32Array(1024);
 let _clrCellHead = new Int32Array(1024);
 let _clrStamp = 0;
@@ -432,7 +441,15 @@ let _newAdmitted = 0;
 let _activeLayerCount = 0;
 let _boxCapacity = 0;
 let _outsideCap = 0;
-let _enterPad = 0;
+/**
+ * The solve's doubles kept between its helpers: a double written to a
+ * module variable or returned from a call that is not inlined is boxed.
+ * The bracket clearance pad (`NUM_ENTER_PAD`).
+ */
+const _nums = new Float64Array(1);
+const NUM_ENTER_PAD = 0;
+/** `worldLevelForResolutionAt`'s metres per pixel, spacing and last level. */
+const _levelArgs = new Float64Array(3);
 
 function _ensureScratch(rows, layers) {
   if (_ring.length < rows) {
@@ -454,27 +471,6 @@ function _ensureScratch(rows, layers) {
     _layerWeights = new Float64Array(cap);
     _layerExhausted = new Uint8Array(cap);
   }
-}
-
-function _clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-/** The area of the keyhole disc inside the viewport, px² (at least 1). */
-export function clippedDiscArea(width, height, radius) {
-  if (!(radius > 0)) return Math.max(1, width * height);
-  let area = Math.PI * radius * radius;
-  const hh = height * 0.5;
-  const hw = width * 0.5;
-  if (radius > hh) {
-    const theta = 2 * Math.acos(hh / radius);
-    area -= radius * radius * (theta - Math.sin(theta));
-  }
-  if (radius > hw) {
-    const theta = 2 * Math.acos(hw / radius);
-    area -= radius * radius * (theta - Math.sin(theta));
-  }
-  return Math.max(1, Math.min(width * height, area));
 }
 
 /**
@@ -833,7 +829,7 @@ function _runNewBoxPhase(spillover, alertsOnly) {
       _layerCursors[l]++;
       const outside = _out.outside[idx] === 1;
       if (outside && _acceptedOutside >= _outsideCap) continue;
-      if (!_isClear(idx, _enterPad)) continue;
+      if (!_isClear(idx, _nums[NUM_ENTER_PAD])) continue;
       _accept(idx, true);
       placed = true;
       break;
@@ -905,25 +901,43 @@ function _solve(input, output) {
   const budgetDropped = effectiveBoxBudget < lastBoxBudget;
   output.effectiveBoxBudget = effectiveBoxBudget;
 
-  const aEff =
-    labelOutsideFloor < 0.2 && outsideOpacity < 1 / (2 * BRACKET_ALPHA_STEPS)
-      ? clippedDiscArea(width, height, keyholeRadius)
-      : width * height;
-  const boxCellSize = _clamp(
-    Math.sqrt(aEff / Math.max(1, effectiveBoxBudget)),
+  // The area labels may take: the keyhole disc inside the viewport when
+  // nothing shows outside it, written out here as a returned double is boxed.
+  let aEff = width * height;
+  if (
+    labelOutsideFloor < 0.2 &&
+    outsideOpacity < 1 / (2 * BRACKET_ALPHA_STEPS)
+  ) {
+    if (!(keyholeRadius > 0)) {
+      aEff = Math.max(1, width * height);
+    } else {
+      let area = Math.PI * keyholeRadius * keyholeRadius;
+      const halfHeight = height * 0.5;
+      const halfWidth = width * 0.5;
+      if (keyholeRadius > halfHeight) {
+        const theta = 2 * Math.acos(halfHeight / keyholeRadius);
+        area -= keyholeRadius * keyholeRadius * (theta - Math.sin(theta));
+      }
+      if (keyholeRadius > halfWidth) {
+        const theta = 2 * Math.acos(halfWidth / keyholeRadius);
+        area -= keyholeRadius * keyholeRadius * (theta - Math.sin(theta));
+      }
+      aEff = Math.max(1, Math.min(width * height, area));
+    }
+  }
+  const boxCellSize = Math.max(
     28,
-    220,
+    Math.min(220, Math.sqrt(aEff / Math.max(1, effectiveBoxBudget))),
   );
   // Break ties between new contacts from the center out on approach.
   // Ignore height jitter smaller than one viewport pixel between solves.
   const zoomingIn =
     (!orbital || zooming) &&
     p[P_LAST_SOLVE_ALTITUDE] > p[P_ALTITUDE] * (1 + 1 / height);
-  const worldLevel = worldLevelForResolution(
-    p[P_METERS_PER_PX],
-    boxCellSize,
-    p[P_WORLD_LEVEL],
-  );
+  _levelArgs[0] = p[P_METERS_PER_PX];
+  _levelArgs[1] = boxCellSize;
+  _levelArgs[2] = p[P_WORLD_LEVEL];
+  const worldLevel = worldLevelForResolutionAt(_levelArgs);
   output.worldLevel = worldLevel;
 
   // 1. Each row: its side of the keyhole, its ring, and an incumbent, a
@@ -1008,9 +1022,14 @@ function _solve(input, output) {
   // 2. World-space hierarchical selection + physical bracket-rect clearance
   // (zero screen-grid seams on pan/twirl, monotonic zoom reveal, quota dead-band).
   _activeLayerCount = layerCount;
-  _demandByLayer.clear();
-  _weightsByLayer.clear();
-  _layerIdScratch.length = layerCount;
+  // The layer maps are kept between solves: a layer no longer active is
+  // deleted and the rest updated in place, as clearing a map allocates its
+  // table again.
+  _demandByLayer.forEach(_dropInactiveLayer);
+  _weightsByLayer.forEach(_dropInactiveLayer);
+  for (let l = layerCount; l < _layerIdCount; l++)
+    _layerIdScratch[l] = undefined;
+  _layerIdCount = layerCount;
   for (let l = 0; l < layerCount; l++) {
     const layerId = input.layerIds[l];
     _layerIdScratch[l] = layerId;
@@ -1109,13 +1128,15 @@ function _solve(input, output) {
   const outsideBoxCap = outsideKeyholeBoxCap(_capArgs);
   _outsideCap = outsideBoxCap;
   // Physical bracket clearance with enter/exit hysteresis (no screen-grid seams!).
-  _enterPad = _clamp(boxCellSize * 0.22, 3, 18);
+  _nums[NUM_ENTER_PAD] = Math.max(3, Math.min(18, boxCellSize * 0.22));
   const exitPad = 0;
   _resetClearance(width, height);
   const stopMult = STOP_ADMISSION_MULT[p[P_DENSITY]] ?? 1;
   const lastSolveAt = p[P_LAST_SOLVE_AT];
   const solveDtSec =
-    lastSolveAt > 0 ? _clamp((now - lastSolveAt) / 1000, 0.05, 1) : 0.25;
+    lastSolveAt > 0
+      ? Math.max(0.05, Math.min(1, (now - lastSolveAt) / 1000))
+      : 0.25;
   // Calm motion & zoom admission policy:
   //  - Brackets stay live at every pan/zoom speed (zero VIS:0 blackouts).
   //  - Pure fast lateral whip-pans / globe twirls freeze new text callouts so
@@ -1338,10 +1359,12 @@ function _solve(input, output) {
             24,
             0.8 * Math.sqrt(aEff / Math.max(1, effectiveLabelBudget)),
           )
-        : _clamp(
-            0.72 * Math.sqrt(aEff / Math.max(1, effectiveLabelBudget)),
+        : Math.max(
             24,
-            64,
+            Math.min(
+              64,
+              0.72 * Math.sqrt(aEff / Math.max(1, effectiveLabelBudget)),
+            ),
           );
   output.labelCellSize = labelCellSize;
   const invLabelCell = 1 / labelCellSize;
@@ -1384,8 +1407,8 @@ function _solve(input, output) {
     }
     const cellX = input.x[idx] * invLabelCell;
     const cellY = input.y[idx] * invLabelCell;
-    let lcx = _clamp(Math.floor(cellX), 0, lblCols - 1);
-    let lcy = _clamp(Math.floor(cellY), 0, lblRows - 1);
+    let lcx = Math.max(0, Math.min(lblCols - 1, Math.floor(cellX)));
+    let lcy = Math.max(0, Math.min(lblRows - 1, Math.floor(cellY)));
     if (orbital) {
       // A challenger may drift across a grid seam and back between solves.
       // Keep its previous cell through an eighth-cell band on either side.

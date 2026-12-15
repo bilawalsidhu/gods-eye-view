@@ -189,6 +189,25 @@ export function worldLevelForResolution(
   targetSpacingPx = 56,
   prevLevel = -1,
 ) {
+  _levelArgs[0] = metersPerPx;
+  _levelArgs[1] = targetSpacingPx;
+  _levelArgs[2] = prevLevel;
+  return worldLevelForResolutionAt(_levelArgs);
+}
+
+const _levelArgs = new Float64Array(3);
+
+/**
+ * `worldLevelForResolution` of the metres per pixel, target spacing and
+ * previous level in `args[0..2]`: for a caller whose numbers would be boxed
+ * if passed (a double handed to a call that is not inlined is).
+ * @param {Float64Array} args
+ * @returns {number}
+ */
+export function worldLevelForResolutionAt(args) {
+  const metersPerPx = args[0];
+  const targetSpacingPx = args[1];
+  const prevLevel = args[2];
   if (!(metersPerPx > 0) || !Number.isFinite(metersPerPx)) {
     return prevLevel >= 0 ? prevLevel : 2;
   }

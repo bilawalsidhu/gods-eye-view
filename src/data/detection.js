@@ -5172,12 +5172,16 @@ function _pushBoxRow(
 
 /** Let go of the rows' contacts, states and strings. */
 function _releasePaintRows() {
+  // The slots are emptied, not the arrays truncated: a truncated array
+  // drops its backing store and grows it again on the next paint.
+  for (let r = 0; r < _paintRowCount; r++) {
+    _paintRowObj[r] = undefined;
+    _paintRowState[r] = undefined;
+    _paintRowLayerId[r] = undefined;
+    _paintRowSourceId[r] = undefined;
+    _paintRowColor[r] = undefined;
+  }
   _paintRowCount = 0;
-  _paintRowObj.length = 0;
-  _paintRowState.length = 0;
-  _paintRowLayerId.length = 0;
-  _paintRowSourceId.length = 0;
-  _paintRowColor.length = 0;
 }
 
 /**
@@ -6001,7 +6005,7 @@ function _drawOverlay(frame) {
   // solve, a function of its own (`_solveOverlay`), and this pass together
   // were too big for V8 to optimize. Every box paint (`_paintAmbientBox`),
   // on solve frames, between them and for lost boxes, reads it too.
-  _paintRowCount = 0;
+  _releasePaintRows();
   pass.unbudgetedGlyphAlpha = unbudgetedGlyphAlpha;
   pass.spotlightActive = spotlightActive;
   pass.surfaceFactor = surfaceFactor;
@@ -7201,8 +7205,11 @@ function _packSolveInput(pass, rowCount, protectedPainted) {
   const layerCount = _boxLayerIds.length;
   input.ensureLayers(layerCount);
   input.rowCount = rowCount;
+  // The layers' string table keeps its length: a slot past this solve's
+  // layers is emptied, not the array truncated.
+  for (let l = layerCount; l < input.layerCount; l++)
+    input.layerIds[l] = undefined;
   input.layerCount = layerCount;
-  input.layerIds.length = layerCount;
   for (let l = 0; l < layerCount; l++) {
     const layerId = _boxLayerIds[l];
     input.layerIds[l] = layerId;
