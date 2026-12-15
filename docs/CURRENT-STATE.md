@@ -946,6 +946,31 @@ display (`#cesium-credits`) and the application's credit line
 (`#gev-credits`, `src/ui/creditsView.js`, with its list opening above it)
 alike, and exempts both from the rule that hides GEV's chrome.
 
+## Keeping work across visits
+
+Core stores nothing between page loads. An application that wants a person's
+work to survive a reload uses `tools.keep` (`src/app/keepHost.js`):
+`snapshot()` returns what to store, `fileBytes(id)` gives the bytes of an
+imported file, `restore(snapshot, {fileBytes})` puts it all back without
+moving the camera (its `fileBytes(id)` may answer with a File, Blob,
+ArrayBuffer or typed array, or a promise of one), `onChange` says when
+something changed, and `setNote(text)` sets one optional line for
+the Runs list. A note shows the Runs tab even when no run came back, so set
+one only when it has something to say. A snapshot holds the shapes the person drew, the files they
+imported, their area groups and their ended runs. Marks a workflow draws are
+not kept. Restoring beside live work gives restored items new ids where they
+would clash, and a failed item is skipped without stopping the rest. Once a
+host listens with `onChange` or puts groups back, Core stops saving groups in
+the browser (`gev.areaGroups`), so a later visit without the host never sees
+them.
+
+A restored run comes back hidden and marked kept. The Runs list heads those
+"From your last visit · hidden until you open one". Opening one shows its
+saved result with its time and an amber "Kept from your last visit · Run
+again for ..." line, and starts no search; Run again fetches fresh. A restored
+Recent imagery layer reuses a kept run on the same box rather than starting a
+duplicate.
+
 ## Tools panel
 
 TOOLS (named Utilities until December 2026) is its own left-side panel,
@@ -9742,6 +9767,7 @@ layer selection could not be restored` once the restore settles and the
 
 ### Live AIS Vessels
 
+- AISStream takes no new keys and shuts down on 31 Dec 2026 UTC; only an existing `AISSTREAM_API_KEY` connects until then.
 - Server-side `ws` websocket to `wss://stream.aisstream.io/v0/stream` maintained by Vite middleware; `AISSTREAM_API_KEY` never reaches the browser (AISStream has no browser CORS). The `ws` package is used rather than Node's built-in WebSocket because only it can hard-abort a wedged socket.
 - Browser polls same-origin `/api/vessels` cache every 60s.
 - The server cache (`server/providers/vessels/ais-store.js`) holds at most
@@ -10769,11 +10795,18 @@ at the view center as unknown.
   `#recent-imagery-panel-body`, which Inspect displays while the layer is on.
   Each day names the satellites it came from (Sentinel-2A, 2B, 2C, Landsat 8,
   9 from the archives' platform field, `archiveSatellite` in
-  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and with
-  two or more listed a Satellite chip row (`CityFilterChips`, as in the
-  camera list) shows one satellite's days, a shared day included. Pinned days
-  stay listed, START HERE picks from the days shown, and an empty list says
-  the satellite hid them. Share links keep the choice (share-only `k`).
+  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and a
+  Satellites dropdown above the days (`SetupPicks.vue` with mission groups and
+  Clear and Done) lists the satellites the days came from under their
+  missions ("Sentinel-2 · 10 m", the finest resolution of their days;
+  `mission` in the satellite table, registered satellites may name one).
+  Ticks show the days any ticked satellite took, a shared day included; a
+  mission's tick ticks or unticks all of it. The field reads Any, the one
+  satellite's name, or "Selected: N", and with a single satellite its name,
+  which is how an hour card's satellite is named. Pinned days stay listed,
+  START HERE picks from the days shown, and an empty list names the ticked
+  satellites. Share links keep the ticks (share-only `k`, codes joined by
+  `-`, `2c-l9`; an older single code still reads).
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews

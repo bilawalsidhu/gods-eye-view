@@ -65,6 +65,7 @@ function fixture(
     now = () => NOW,
     quality,
     pictureCards,
+    hostFarView,
     showReportList,
     underLabel = false,
     hitTestOverlay = () => null,
@@ -179,6 +180,7 @@ function fixture(
       return true;
     },
     ...(pictureCards ? { pictureCards } : {}),
+    ...(hostFarView ? { hostFarView } : {}),
   });
   // The context store announces selections on `window`, which Node lacks.
   const originalWindow = globalThis.window;
@@ -635,8 +637,9 @@ test('a host that draws the picture cards is handed one card per pictured event 
   layer.enable();
   await layer.update();
   layer.setParams({ filters: { minSeverity: 0 } });
-  const { cards, selectedId } = handed.at(-1);
+  const { cards, selectedId, detail } = handed.at(-1);
   assert.equal(selectedId, null);
+  assert.equal(detail, true);
   // A single source is enough; a report without a picture has none.
   assert.deepEqual(
     cards.map((card) => card.id),
@@ -657,7 +660,11 @@ test('a host that draws the picture cards is handed one card per pictured event 
   layer.setParams({ reportId: 'bare' });
   assert.equal(handed.at(-1).selectedId, 'bare');
   layer.disable();
-  assert.deepEqual(handed.at(-1), { cards: [], selectedId: null });
+  assert.deepEqual(handed.at(-1), {
+    cards: [],
+    selectedId: null,
+    detail: false,
+  });
 });
 
 test("a host's picture cards stay at every height, beacons or markers", async (t) => {
@@ -685,6 +692,164 @@ test("a host's picture cards stay at every height, beacons or markers", async (t
   assert.deepEqual(
     handed.at(-1).map((card) => card.id),
     ['major'],
+  );
+});
+
+test('a host told the view draws the zoomed-out reports itself', async (t) => {
+  const handed = [];
+  const { layer, camera, items } = fixture(t, {
+    height: 20_000_000,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+  });
+  const drawnIds = () =>
+    [...items('points'), ...items('icons'), ...items('halos')].map((item) =>
+      String(item.id),
+    );
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  // Zoomed out: no beacon, marker or badge; the host hears it is far.
+  assert.equal(handed.at(-1).detail, false);
+  assert.deepEqual(drawnIds(), []);
+  // The selected report keeps its marker, and only it.
+  layer.setParams({ reportId: 'far' });
+  assert.ok(drawnIds().some((id) => id.startsWith('news:report:far~')));
+  assert.ok(!drawnIds().some((id) => id.startsWith('news:report:major~')));
+  layer.setParams({ clear: true });
+  assert.deepEqual(drawnIds(), []);
+  // Close up the layer draws its markers again, and says so.
+  camera.setHeight(500_000);
+  camera.moveEnd();
+  assert.equal(handed.at(-1).detail, true);
+  assert.ok(drawnIds().some((id) => id.startsWith('news:report:major~')));
+  // Turned off, the host is told it is not close up either.
+  layer.disable();
+  assert.deepEqual(handed.at(-1), {
+    cards: [],
+    selectedId: null,
+    detail: false,
+  });
+});
+
+test('a host drawing the far view gets it whole in Local too, credits included', async (t) => {
+  const credits = [];
+  const handed = [];
+  const { layer, items } = fixture(t, {
+    // Zoomed out, but low enough for Local to read what is near.
+    height: 2_750_000,
+    credits,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('pictured', {
+            kind: 'liveuamap',
+            severity: 3,
+            event: {
+              size: 1,
+              lastAt: '2026-10-28T09:00:00.000Z',
+              sides: [],
+              image: { url: 'https://example.com/p.jpg', publisher: 'Example' },
+            },
+          }),
+          report('near', { kind: 'rss' }),
+        ],
+        nextBefore: null,
+      }),
+      getAreaOutline: async () => ukraine,
+    },
+  });
+  const drawn = () =>
+    [...items('points'), ...items('icons'), ...items('halos')].map((item) =>
+      String(item.id),
+    );
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ filters: { section: 'local' } });
+  await flush();
+  layer.getRowControls();
+  assert.equal(handed.at(-1).detail, false);
+  assert.ok(handed.at(-1).cards.some((card) => card.id === 'pictured'));
+  // No Local markers or badges, and no area outline (nor its credit).
+  assert.deepEqual(drawn(), []);
+  assert.ok(!credits.includes('natural-earth'));
+  // The card handed to the host still credits the service it came through.
+  assert.ok(credits.includes('liveuamap'));
+});
+
+test('a host drawing the far view is handed every report there, pictured or not', async (t) => {
+  const handed = [];
+  const credits = [];
+  const { layer, camera } = fixture(t, {
+    height: 20_000_000,
+    credits,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('pictured', {
+            kind: 'liveuamap',
+            severity: 3,
+            event: {
+              size: 1,
+              lastAt: '2026-10-28T09:00:00.000Z',
+              sides: [],
+              image: { url: 'https://example.com/p.jpg', publisher: 'Example' },
+            },
+          }),
+          report('plain', { kind: 'rss' }),
+        ],
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  const far = handed.at(-1);
+  assert.equal(far.detail, false);
+  // Cards stay the pictured ones; the reports are all of them, ranked.
+  assert.deepEqual(
+    far.cards.map((card) => card.id),
+    ['pictured'],
+  );
+  assert.deepEqual(
+    far.reports.map((r) => r.id),
+    ['pictured', 'plain'],
+  );
+  const plain = far.reports.find((r) => r.id === 'plain');
+  assert.ok(Number.isFinite(plain.lat) && Number.isFinite(plain.lon));
+  assert.equal(typeof plain.color, 'string');
+  // The selection stays among them, marked whatever the filters.
+  layer.setParams({ reportId: 'plain' });
+  layer.setParams({ filters: { minSeverity: 3 } });
+  assert.deepEqual(
+    handed.at(-1).reports.map((r) => r.id),
+    ['pictured', 'plain'],
+  );
+  // Close up the layer marks them itself: no reports are handed.
+  camera.setHeight(500_000);
+  camera.moveEnd();
+  assert.equal(handed.at(-1).detail, true);
+  assert.equal(handed.at(-1).reports, undefined);
+});
+
+test('without hostFarView the zoomed-out view keeps its beacons', async (t) => {
+  const { layer, items } = fixture(t, {
+    height: 20_000_000,
+    pictureCards: () => {},
+  });
+  layer.enable();
+  await layer.update();
+  assert.ok(
+    [...items('points'), ...items('icons')].some((item) =>
+      String(item.id).startsWith('news:hotspot:'),
+    ),
   );
 });
 
@@ -1748,7 +1913,10 @@ const keyedLike = (ids) => async (query) => ({
 
 test('a hotspot the news server does not list leaves the feed unfiltered', async (t) => {
   const { layer } = fixture(t, {
-    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
+    source: {
+      getHotspots: async () => WORLDWIDE_ONLY,
+      getFeed: keyedLike(['a', 'b']),
+    },
   });
   layer.enable();
   await layer.update();
@@ -1763,7 +1931,7 @@ test('a hotspot the news server does not list leaves the feed unfiltered', async
   assert.deepEqual(ids(), ['a', 'b']);
 });
 
-test('the selected report answers with its publication time and the card\'s other sides', async (t) => {
+test("the selected report answers with its publication time and the card's other sides", async (t) => {
   const side = (id, extra = {}) => ({
     url: `https://example.com/${id}`,
     title: `Side ${id}`,
@@ -1799,6 +1967,14 @@ test('the selected report answers with its publication time and the card\'s othe
   assert.equal(layer.getSelectedFeedCard(), null);
   layer.setParams({ reportId: 'lead' });
   const card = layer.getSelectedFeedCard();
+  assert.equal(card.id, 'lead');
+  assert.equal(card.publishedAt, '2026-10-28T09:00:00.000Z');
+  assert.deepEqual(card.place, {
+    name: 'Kharkiv',
+    precision: 'city',
+    lat: 50,
+    lon: 36,
+  });
   assert.match(card.published, /^Published .*UTC$/);
   assert.equal(card.sources, '6 sources');
   assert.deepEqual(
@@ -1808,4 +1984,27 @@ test('the selected report answers with its publication time and the card\'s othe
   // The selected report has left the window.
   at = NOW + 3 * 86_400_000;
   assert.equal(layer.getSelectedFeedCard(), null);
+});
+
+test('the selected report gives no place without a whole point', async (t) => {
+  const reports = [
+    report('half', { geo: { place: 'Kharkiv', lat: 50 } }),
+    report('origin', { geo: { place: 'Null Island', lat: 0, lon: 0 } }),
+  ];
+  const { layer } = fixture(t, {
+    now: () => NOW,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ reportId: 'half' });
+  assert.equal(layer.getSelectedFeedCard().place, null);
+  layer.setParams({ reportId: 'origin' });
+  assert.deepEqual(layer.getSelectedFeedCard().place, {
+    name: 'Null Island',
+    precision: 'city',
+    lat: 0,
+    lon: 0,
+  });
 });

@@ -15,6 +15,8 @@ import { importedScopeOf } from '../../areaList.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import { presentDrawMarks } from '../../../annotations/drawMarks.js';
+import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -543,6 +545,25 @@ test('Copy gives a drawn shape as a GeoJSON Feature, with no run places at all',
     geometry: SQUARE,
   });
 });
+
+// Each kind of shape drawn in Colorado (lon -105) as the browser draws it;
+// a host with no run places at all.
+const COLORADO = [-105, 39.7];
+const WEST = {
+  pin: ['pin', [COLORADO]],
+  line: ['line', [COLORADO, [-104.9, 39.75], [-104.8, 39.68]]],
+  rectangle: ['rect', [COLORADO, [-104.9, 39.78]]],
+  polygon: ['area', [COLORADO, [-104.9, 39.7], [-104.88, 39.79], [-105.02, 39.77]]],
+  freehand: ['free', freehandStroke(COLORADO)],
+};
+for (const [kind, [shape, points]] of Object.entries(WEST))
+  test(`a ${kind} drawn west of Greenwich copies, with no date-line note`, async (t) => {
+    const [row] = presentDrawMarks([await drawMark(shape, points)]);
+    mount(t, `drawn:${row.id}`, { marks: [row], connect: false });
+    await settle();
+    assert.equal($('[data-area-action="copy"]').disabled, false);
+    assert.equal($('[data-area-copy-note]'), null);
+  });
 
 test('a run update while renaming keeps the typed name', async (t) => {
   const { store } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });

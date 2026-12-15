@@ -239,10 +239,55 @@ function lastsText(item, cut) {
     : t('over {time}', { time: durationText(minutes) });
 }
 
-function visibleText(pass) {
-  if (pass.visible) return t('Yes');
-  if (!pass.observerDark) return t('No, daylight');
-  return t("No, in Earth's shadow");
+// A visible stretch that stays below this reads "low".
+const LOW_DEG = 30;
+// A stretch within this of rise and set is the whole pass.
+const WHOLE_MS = 10_000;
+
+/**
+ * Whether and when a pass can be seen, on one line: Yes for the whole pass,
+ * "From 12:58 AM · NE" when it leaves Earth's shadow late, "Until …" when it
+ * goes into it early, two times for a middle stretch, each ", low" while it
+ * stays under 30°. No says why: daylight all pass, or Earth's shadow.
+ */
+function visibleText(item) {
+  const { pass } = item;
+  if (!pass.visible)
+    return (pass.everDark ?? pass.observerDark)
+      ? t("No, in Earth's shadow")
+      : t('No, daylight');
+  const from = Date.parse(pass.visibleFrom);
+  const to = Date.parse(pass.visibleTo);
+  // A run kept from before the stretch was known.
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return t('Yes');
+  const low =
+    Number.isFinite(pass.visibleMaxDeg) && pass.visibleMaxDeg < LOW_DEG;
+  const fromRise = from - Date.parse(item.window.from) <= WHOLE_MS;
+  const toSet = Date.parse(pass.set) - to <= WHOLE_MS;
+  if (fromRise && toSet) return low ? t('Yes, low') : t('Yes');
+  if (toSet) {
+    const at = {
+      time: passClock(pass.visibleFrom),
+      direction: t(pass.visibleFromDir),
+    };
+    return low
+      ? t('From {time} · {direction}, low', at)
+      : t('From {time} · {direction}', at);
+  }
+  if (fromRise) {
+    const at = {
+      time: passClock(pass.visibleTo),
+      direction: t(pass.visibleToDir),
+    };
+    return low
+      ? t('Until {time} · {direction}, low', at)
+      : t('Until {time} · {direction}', at);
+  }
+  const span = {
+    from: passClock(pass.visibleFrom),
+    to: passClock(pass.visibleTo),
+  };
+  return low ? t('{from}–{to}, low', span) : t('{from}–{to}', span);
 }
 
 /**
@@ -346,6 +391,6 @@ export function passFacts(item, window) {
     // Imaging passes does not say whether a pass can be seen.
     ...(pass.visible == null
       ? []
-      : [{ key: 'visible', label: t('Visible'), value: visibleText(pass) }]),
+      : [{ key: 'visible', label: t('Visible'), value: visibleText(item) }]),
   ];
 }

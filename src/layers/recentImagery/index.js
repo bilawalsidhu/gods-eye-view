@@ -130,6 +130,32 @@ const KIND_VIEW_DEFAULTS = Object.freeze({
 /** Optical, then the kinds an app registered. */
 const kindIds = () => ['optical', ...imageryExtensions().kinds];
 
+/**
+ * The satellite filter from a param: 'any', one ARCHIVE_SATELLITES id, ids
+ * joined by commas, or a list of ids. Returns the ids in display order ([]
+ * for Any), or null when any id is unknown: the filter then stays as it is.
+ * @param {unknown} value
+ * @returns {string[] | null}
+ */
+function satellitePicks(value) {
+  if (value === 'any') return [];
+  const ids = Array.isArray(value)
+    ? value
+    : typeof value === 'string' && value
+      ? value.split(',')
+      : null;
+  if (!ids || !ids.every((id) => Object.hasOwn(ARCHIVE_SATELLITES, id)))
+    return null;
+  return ARCHIVE_SATELLITE_IDS.filter((id) => ids.includes(id));
+}
+
+/** The filter as a param: 'any', or the ids joined by commas. */
+const satelliteParam = (ids) => (ids.length ? ids.join(',') : 'any');
+
+/** Whether a day was taken by one of `ids`; any day when there are none. */
+const takenBy = (candidate, ids) =>
+  !ids.length || ids.some((id) => Boolean(candidate?.satellites?.includes(id)));
+
 const TIER_SOURCES = Object.freeze({
   '10m': Object.freeze({ hls: false, viirs: false }),
   '30m': Object.freeze({ hls: true, viirs: false }),
@@ -265,8 +291,8 @@ export function createRecentImageryLayer({
   let _candidates = [];
   /** The Max cloud limit in percent, or null for Any. */
   let _maxCloud = null;
-  /** The satellite filter, an ARCHIVE_SATELLITES id, or null for Any. */
-  let _satellite = null;
+  /** The ticked satellites, ARCHIVE_SATELLITES ids in display order; none is Any. */
+  let _satellites = [];
   /** The imagery kind on screen: optical, or one an app registered. */
   let _kind = 'optical';
   /** The display preset on screen; '' is the kind's own default view. */
@@ -366,7 +392,7 @@ export function createRecentImageryLayer({
     b: _assigned.b,
     mode: MODES.indexOf(_mode),
     split: Math.round(_split * 100),
-    satellite: _satellite ?? 'any',
+    satellite: satelliteParam(_satellites),
     show: _show,
   });
   const tiers = DETAIL_TIERS.filter((tier) => tier !== '10m' || s2Supported);
@@ -580,9 +606,8 @@ export function createRecentImageryLayer({
       Number.isInteger(candidate?.hour)) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  /** Any satellite, or a day the chosen one took. */
-  const satelliteOn = (candidate) =>
-    _satellite === null || Boolean(candidate?.satellites?.includes(_satellite));
+  /** Any satellite, or a day one of the ticked ones took. */
+  const satelliteOn = (candidate) => takenBy(candidate, _satellites);
   /**
    * Under the Max cloud limit (cloud over the box where measured) and taken
    * by the satellite filter, or pinned: a filter never takes a pick away.
@@ -2444,12 +2469,13 @@ export function createRecentImageryLayer({
       if (!answer) return null;
       const tenMetreView = tenMetreAllowed(view);
       // Optical's own satellite filter, kept aside while another kind shows.
-      const kept = optical() ? _satellite : _byKind.optical?.satellite;
-      const satellite = kept && kept !== 'any' ? kept : null;
+      const kept = optical()
+        ? _satellites
+        : (satellitePicks(_byKind.optical?.satellite) ?? []);
       const days = hlsDaysOver(answer, view).filter(
         (c) =>
           withinMaxCloud(c, _maxCloud) &&
-          (satellite === null || Boolean(c.satellites?.includes(satellite))) &&
+          takenBy(c, kept) &&
           (!PRODUCTS[c.product].cog || tenMetreView),
       );
       const rules = rankRules(tenMetreView);
@@ -2462,12 +2488,12 @@ export function createRecentImageryLayer({
       const resolutionM = PRODUCTS[candidate.product].resolutionM;
       // A 10 m day START HERE would take over this one may lie on or before
       // the Earth Search cut: in automatic detail any clear one, else one
-      // within a day of this day. None can while a Landsat or VIIRS
-      // satellite is chosen.
+      // within a day of this day. None can while only Landsat or VIIRS
+      // satellites are ticked.
       const cut = answer.s2Cutoff;
       const tenMetreUnread =
         tenMetreView &&
-        (satellite === null || satellite.startsWith('S2')) &&
+        (!kept.length || kept.some((id) => id.startsWith('S2'))) &&
         resolutionM > 10 &&
         cut &&
         (rules.tenMetre === 'prefer' ||
@@ -2734,6 +2760,19 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Tick satellites from the dropdown and keep them in the link.
+     * @param {string[]} ids Satellite ids; none is Any.
+     * @returns {boolean} Whether the ticks changed.
+     */
+    setSatellites(ids) {
+      const before = layer.getParams().satellite;
+      layer.setParams({ satellite: ids });
+      if (layer.getParams().satellite === before) return false;
+      publish(['satellite']);
+      return true;
+    },
+
+    /**
      * Switch the mode: `image`, `basemap` (the pinned day against the
      * basemap) or `ab` (two pinned days). Pins survive a mode switch; the
      * B pin only drapes in `ab`.
@@ -2916,6 +2955,18 @@ export function createRecentImageryLayer({
       }));
       const focus = candidates[focusIndex] || null;
       const comparing = swipeLive(shown);
+      const satelliteMetres = {};
+      for (const id of ARCHIVE_SATELLITE_IDS)
+        for (const c of _candidates) {
+          const metres = PRODUCTS[c.product]?.resolutionM;
+          if (
+            sourceOn(c) &&
+            availability(c) !== 'empty' &&
+            c.satellites?.includes(id) &&
+            !(satelliteMetres[id] <= metres)
+          )
+            satelliteMetres[id] = metres;
+        }
       return {
         enabled: _enabled,
         box: _box,
@@ -2946,23 +2997,18 @@ export function createRecentImageryLayer({
               ).filter((candidate) => !filterListed(candidate)).length,
         /** Calendar days the cloud limit hides whole (cloudHiddenCount counts products). */
         cloudHiddenDays: cloudHiddenDays(list),
-        satellite: _satellite,
+        /** The ticked satellites in display order; none is Any. */
+        satellitePicks: [..._satellites],
         /** The satellites the source-on days came from, in display order. */
-        satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>
-          _candidates.some(
-            (c) =>
-              sourceOn(c) &&
-              availability(c) !== 'empty' &&
-              c.satellites?.includes(id),
-          ),
-        ),
+        satellites: Object.keys(satelliteMetres),
+        /** Each of those satellites' finest resolution over its days, in metres. */
+        satelliteMetres,
         /** Days with imagery that only the satellite filter keeps off the list. */
-        satelliteHiddenCount:
-          _satellite === null
-            ? 0
-            : withoutEmpty(_candidates.filter(sourceOn)).filter(
-                (candidate) => !satelliteOn(candidate),
-              ).length,
+        satelliteHiddenCount: !_satellites.length
+          ? 0
+          : withoutEmpty(_candidates.filter(sourceOn)).filter(
+              (candidate) => !satelliteOn(candidate),
+            ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -3201,17 +3247,11 @@ export function createRecentImageryLayer({
             changed = true;
           }
         }
-        if (
-          params.satellite === 'any' ||
-          Object.hasOwn(ARCHIVE_SATELLITES, params.satellite ?? '')
-        ) {
-          const satellite =
-            params.satellite === 'any' ? null : params.satellite;
-          if (satellite !== _satellite) {
-            _satellite = satellite;
-            dropHiddenPreview();
-            changed = true;
-          }
+        const picks = satellitePicks(params.satellite);
+        if (picks && picks.join() !== _satellites.join()) {
+          _satellites = picks;
+          dropHiddenPreview();
+          changed = true;
         }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
@@ -3273,10 +3313,19 @@ export function createRecentImageryLayer({
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
         maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
-        satellite: _satellite ?? 'any',
+        satellite: satelliteParam(_satellites),
         kind: _kind,
         show: _show,
       };
+    },
+
+    /**
+     * The days found, the ones the satellite and Max cloud filters keep off
+     * the list included, with their cloud over the box: what a run keeps.
+     * @returns {Array<object>}
+     */
+    unfilteredCandidates() {
+      return withoutEmpty(_candidates.filter(sourceOn)).map(withSite);
     },
 
     /**
