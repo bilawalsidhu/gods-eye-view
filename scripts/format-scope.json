@@ -1208,6 +1208,7 @@
   "server/providers/mapillary.js",
   "server/providers/mapillary/tiles.js",
   "server/providers/mapillary/trim.js",
+  "server/providers/mapillary/trim.test.mjs",
   "src/layers/streetLevel/tileMath.test.mjs",
   "scripts/qa-street-level.mjs",
   "src/tooling/streetLevelQa.test.mjs",

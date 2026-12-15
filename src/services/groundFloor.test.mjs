@@ -452,3 +452,28 @@ test('a kept floor point over a terrain without the keyed read reads as cachedGr
     assert.equal(out[0], 321.5, name);
   }
 });
+
+test('the floor revision moves when a read could answer differently, and only then', async () => {
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map(() => ({ ellipsoid: 12 }));
+      },
+    },
+  });
+  const floor = createGroundFloor({ terrain });
+  const start = floor.floorRevision();
+  floor.cachedGroundFloor(10, 20);
+  assert.equal(floor.floorRevision(), start, 'a read changes nothing');
+  await floor.resolveGroundFloorCells([{ lat: 10, lon: 20 }]);
+  const warmed = floor.floorRevision();
+  assert.ok(warmed > start, 'a DEM cell landed');
+  floor.setMeshFloorPreferred(true);
+  floor.reportMeshFloorCell(10, 20, 15);
+  assert.ok(floor.floorRevision() > warmed, 'a mesh cell landed');
+  const meshed = floor.floorRevision();
+  floor.setMeshFloorPreferred(true);
+  assert.equal(floor.floorRevision(), meshed, 'unchanged preference');
+  floor.setMeshFloorPreferred(false);
+  assert.ok(floor.floorRevision() > meshed, 'mesh cells stop applying');
+});
