@@ -5292,5 +5292,11 @@
   "Kept from your last visit · Run again for new passes": "Sparad från ditt senaste besök · Kör igen för nya överflygningar",
   "Kept from your last visit · Run again for new cameras": "Sparad från ditt senaste besök · Kör igen för nya kameror",
   "Kept from your last visit · Run again for a new route": "Sparad från ditt senaste besök · Kör igen för en ny rutt",
-  "Kept from your last visit · Run again for a new result": "Sparad från ditt senaste besök · Kör igen för ett nytt resultat"
+  "Kept from your last visit · Run again for a new result": "Sparad från ditt senaste besök · Kör igen för ett nytt resultat",
+  "Yes, low": "Ja, lågt",
+  "From {time} · {direction}": "Från {time} · {direction}",
+  "From {time} · {direction}, low": "Från {time} · {direction}, lågt",
+  "Until {time} · {direction}": "Till {time} · {direction}",
+  "Until {time} · {direction}, low": "Till {time} · {direction}, lågt",
+  "{from}–{to}, low": "{from}–{to}, lågt"
 }

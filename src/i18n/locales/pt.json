@@ -5425,5 +5425,11 @@
   "Kept from your last visit · Run again for new passes": "Mantida da sua última visita · Execute de novo para obter novas passagens",
   "Kept from your last visit · Run again for new cameras": "Mantida da sua última visita · Execute de novo para obter novas câmeras",
   "Kept from your last visit · Run again for a new route": "Mantida da sua última visita · Execute de novo para obter uma nova rota",
-  "Kept from your last visit · Run again for a new result": "Mantida da sua última visita · Execute de novo para obter um novo resultado"
+  "Kept from your last visit · Run again for a new result": "Mantida da sua última visita · Execute de novo para obter um novo resultado",
+  "Yes, low": "Sim, baixo",
+  "From {time} · {direction}": "Desde {time} · {direction}",
+  "From {time} · {direction}, low": "Desde {time} · {direction}, baixo",
+  "Until {time} · {direction}": "Até {time} · {direction}",
+  "Until {time} · {direction}, low": "Até {time} · {direction}, baixo",
+  "{from}–{to}, low": "{from}–{to}, baixo"
 }
