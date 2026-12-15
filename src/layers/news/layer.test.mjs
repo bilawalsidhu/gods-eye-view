@@ -780,6 +780,65 @@ test('a host drawing the far view gets it whole in Local too, credits included',
   assert.ok(credits.includes('liveuamap'));
 });
 
+test('a host drawing the far view is handed every report there, pictured or not', async (t) => {
+  const handed = [];
+  const credits = [];
+  const { layer, camera } = fixture(t, {
+    height: 20_000_000,
+    credits,
+    pictureCards: (cards, state) => handed.push({ cards, ...state }),
+    hostFarView: true,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('pictured', {
+            kind: 'liveuamap',
+            severity: 3,
+            event: {
+              size: 1,
+              lastAt: '2026-10-28T09:00:00.000Z',
+              sides: [],
+              image: { url: 'https://example.com/p.jpg', publisher: 'Example' },
+            },
+          }),
+          report('plain', { kind: 'rss' }),
+        ],
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  const far = handed.at(-1);
+  assert.equal(far.detail, false);
+  // Cards stay the pictured ones; the reports are all of them, ranked.
+  assert.deepEqual(
+    far.cards.map((card) => card.id),
+    ['pictured'],
+  );
+  assert.deepEqual(
+    far.reports.map((r) => r.id),
+    ['pictured', 'plain'],
+  );
+  const plain = far.reports.find((r) => r.id === 'plain');
+  assert.ok(Number.isFinite(plain.lat) && Number.isFinite(plain.lon));
+  assert.equal(typeof plain.color, 'string');
+  // The selection stays among them, marked whatever the filters.
+  layer.setParams({ reportId: 'plain' });
+  layer.setParams({ filters: { minSeverity: 3 } });
+  assert.deepEqual(
+    handed.at(-1).reports.map((r) => r.id),
+    ['pictured', 'plain'],
+  );
+  // Close up the layer marks them itself: no reports are handed.
+  camera.setHeight(500_000);
+  camera.moveEnd();
+  assert.equal(handed.at(-1).detail, true);
+  assert.equal(handed.at(-1).reports, undefined);
+});
+
 test('without hostFarView the zoomed-out view keeps its beacons', async (t) => {
   const { layer, items } = fixture(t, {
     height: 20_000_000,

@@ -576,6 +576,7 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC",
+    "Visible",
     "Visual"
   ],
   "fr": [
@@ -881,6 +882,7 @@
     "{name} − {km} km",
     "point",
     "{time} UTC",
+    "Visible",
     "Cockpit",
     "HUD",
     "Guide",
