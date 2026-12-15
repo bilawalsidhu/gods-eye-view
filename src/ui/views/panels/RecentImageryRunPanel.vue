@@ -69,11 +69,18 @@ const page = computed(() =>
 );
 // The satellite chip chosen ('' is All) filters the kept days here only: the
 // layer is not involved. Chips show when the days came from two or more.
-const satellite = ref('');
 const satelliteIds = computed(() => [
   ...new Set((kept.value?.days ?? []).flatMap((day) => day.candidate?.satellites ?? [])),
 ]);
 const satelliteNames = computed(() => satelliteIds.value.map(satelliteName));
+// It starts on the satellite the run's list was filtered by, where it has a chip.
+const keptSatellite = () => {
+  const id = kept.value?.satellite;
+  return satelliteNames.value.length > 1 && satelliteIds.value.includes(id)
+    ? satelliteName(id)
+    : '';
+};
+const satellite = ref(keptSatellite());
 const shownDays = computed(() => {
   const days = kept.value?.days ?? [];
   if (!satellite.value) return days;
@@ -121,7 +128,7 @@ function loadPage() {
 watch(
   () => [props.run.runId, kept.value?.scene, keptThumbnailRequest.value],
   () => {
-    satellite.value = '';
+    satellite.value = keptSatellite();
     dropPictures();
   },
   { flush: 'sync' },

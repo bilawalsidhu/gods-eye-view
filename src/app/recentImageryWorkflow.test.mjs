@@ -12,6 +12,7 @@ import { createRuns } from '../workflows/runs.js';
 import {
   RECENT_IMAGERY_WORKFLOW,
   installRecentImageryWorkflow,
+  keepImageryView,
 } from './recentImageryWorkflow.js';
 
 const LAYER = 'recent-imagery';
@@ -105,7 +106,11 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       shown: state.shown ?? { a: null, b: null },
       kind: state.params.kind,
       show: state.params.show,
+      satellite: state.satellite ?? null,
+      maxCloud: state.maxCloud ?? null,
     }),
+    // Every day, whatever the satellite and Max cloud filters let through.
+    unfilteredCandidates: () => state.all ?? state.candidates ?? [],
     flyToBox: async () => (calls.push(['flyToBox']), 1000),
     subscribe: (listener) => {
       listeners.add(listener);
@@ -308,6 +313,98 @@ const keptRecord = (runId, box, createdAt = 1000) => ({
   liveBadge: true,
   viewState: null,
   keptView: { scene: { ...box } },
+});
+
+/** Two days the catalog found, as the layer lists them. */
+const CANDIDATES = [
+  {
+    key: 's2:2026-12-10',
+    day: '2026-12-10',
+    product: 'S2',
+    granules: [],
+    cloud: { min: 1, max: 2 },
+  },
+  {
+    key: 's2:2026-12-08',
+    day: '2026-12-08',
+    product: 'S2',
+    granules: [],
+    cloud: { min: 1, max: 2 },
+  },
+];
+
+test('a run whose box another action moved keeps its own box and days', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  const boxA = { ...layer.state.box };
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  // find_imagery or the panel's box tool: a new box, the catalog cleared,
+  // then the layer's listeners hear of it.
+  layer.state.box = { west: 10, south: 10, east: 10.5, north: 10.5 };
+  layer.state.candidates = [];
+  layer.change({});
+  assert.equal(runs.get(run.runId).liveOn, false);
+  const kept = runs.keptRecords().find((record) => record.runId === run.runId);
+  assert.deepEqual(kept.keptView.scene, boxA);
+  assert.equal(kept.keptView.days.length, 2);
+});
+
+test('a run whose layer was turned off elsewhere keeps its days', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  // The real layer's disable() clears its catalog before the manager says so.
+  layer.state.candidates = [];
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.equal(runs.get(run.runId).keptView.days.length, 2);
+});
+
+test('a site run is reused on the padded box it kept, not its outline bounds', async (t) => {
+  // The layer pads a site's outline box (boxForSite); the link keeps the padded box.
+  const padded = { west: 3.9, south: 51.4, east: 4.7, north: 52.1 };
+  const { dataManager, runs } = setup(t, { box: padded });
+  const record = keptRecord('site', padded, 1000);
+  record.resolvedInput.scope = {
+    kind: 'entity',
+    layer: 'airports',
+    id: 'x',
+    position: { lat: 51.75, lon: 4.3 },
+    name: 'Site',
+    bounds: { west: 4, south: 51.5, east: 4.6, north: 52 },
+  };
+  runs.restore([record]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'site');
+  assert.equal(runs.list().length, 1, 'no second Saved area run');
+});
+
+test('days arriving after a run succeeded move its readout on; a picture loading does not', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.keptRecords();
+  const rev = () => runs.get(run.runId).readoutRev;
+  const before = rev();
+  layer.state.candidates = CANDIDATES.map((day) => ({
+    ...day,
+    thumbnail: null,
+  }));
+  layer.change({});
+  assert.notEqual(rev(), before, 'days arrived');
+  const after = rev();
+  layer.state.candidates = CANDIDATES.map((day) => ({
+    ...day,
+    thumbnail: { status: 'present', objectUrl: 'blob:http://x/1' },
+  }));
+  layer.change({});
+  assert.equal(rev(), after, 'only pictures changed');
+  layer.state.shown = { a: CANDIDATES[1].key, b: null };
+  layer.change({});
+  assert.notEqual(rev(), after, 'another day shown');
 });
 
 test('a layer restored after a reload reuses the kept run with the same box', async (t) => {
@@ -918,4 +1015,49 @@ test('keep returns plain data: the days, the shown day, the kind and the outline
   assert.equal(outline.kind, 'outline');
   assert.equal(outline.positions.length, 4);
   off();
+});
+
+test('a kept view keeps every day, with the satellite and Max cloud the list was filtered by', () => {
+  const layer = fakeLayer({ box: VIEW_BOX });
+  const b = { ...CANDIDATES[0], satellites: ['S2B'] };
+  const a = {
+    ...CANDIDATES[1],
+    satellites: ['S2A'],
+    cloud: { min: 40, max: 60 },
+  };
+  // The list shows only Sentinel-2B's days under 20 % cloud.
+  layer.state.candidates = [b];
+  layer.state.all = [b, a];
+  layer.state.satellite = 'S2B';
+  layer.state.maxCloud = 20;
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+  });
+  const off = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(layer),
+    layer,
+  });
+  const view = registry.get(RECENT_IMAGERY_WORKFLOW).live.keep({});
+  assert.deepEqual(
+    view.days.map((day) => day.id),
+    [b.key, a.key],
+  );
+  assert.equal(view.satellite, 'S2B');
+  assert.equal(view.maxCloud, 20);
+  off();
+});
+
+test('a kept view falls back to the day shown in slot B', () => {
+  const box = { west: 4, south: 51.5, east: 4.6, north: 52 };
+  const days = [
+    { key: 'day-a', day: '2026-12-10', product: 'S2', granules: [] },
+    { key: 'day-b', day: '2026-12-08', product: 'S2', granules: [] },
+  ];
+  const view = (shown) => keepImageryView({ box, candidates: days, shown });
+  assert.equal(view({ a: null, b: 'day-b' }).shownDayId, 'day-b');
+  assert.equal(view({ a: 'day-a', b: 'day-b' }).shownDayId, 'day-a');
+  assert.equal(view({ a: null, b: null }).shownDayId, null);
 });

@@ -54,14 +54,17 @@ const sameBox = (a, b) =>
 
 /**
  * What a run keeps of the readout to show it again after a reload: the days
- * the layer listed and the one on the map, as plain data. A picture is a blob
- * address that dies with the page, so a day keeps what the thumbnail request
- * needs instead (`candidate`: its product, day and scenes) and the panel
- * fetches the picture again over `scene`.
+ * the layer found, the one on the map, and the satellite and Max cloud its
+ * list was filtered by, as plain data. A picture is a blob address that dies
+ * with the page, so a day keeps what the thumbnail request needs instead
+ * (`candidate`: its product, day and scenes) and the panel fetches the
+ * picture again over `scene`.
  * @param {?object} snapshot The layer's snapshot.
+ * @param {?Array<object>} [days] Every day the layer found, the ones its
+ *   filters hide included (layer `unfilteredCandidates`); else the listed ones.
  * @returns {?object} Null when the layer holds no box.
  */
-export function keepImageryView(snapshot) {
+export function keepImageryView(snapshot, days = snapshot?.candidates) {
   const box = snapshot?.box;
   if (!box) return null;
   return {
@@ -71,7 +74,7 @@ export function keepImageryView(snapshot) {
       east: box.east,
       north: box.north,
     },
-    days: (snapshot.candidates ?? []).map((candidate) => ({
+    days: (days ?? []).map((candidate) => ({
       id: candidate.key,
       date: candidate.day,
       cloud: Number.isFinite(candidate.cloud?.max) ? candidate.cloud.max : null,
@@ -90,9 +93,13 @@ export function keepImageryView(snapshot) {
         ...(candidate.satellites && { satellites: [...candidate.satellites] }),
       },
     })),
-    shownDayId: snapshot.shown?.a ?? null,
+    // Slot B alone shows while A is unpinned in a compare mode.
+    shownDayId: snapshot.shown?.a ?? snapshot.shown?.b ?? null,
     kind: snapshot.kind ?? 'optical',
     preset: snapshot.show ?? '',
+    // A satellite id (null for Any) and a percentage (null for Any).
+    satellite: snapshot.satellite ?? null,
+    maxCloud: snapshot.maxCloud ?? null,
   };
 }
 
@@ -260,6 +267,32 @@ export function installRecentImageryWorkflow({
     return summary;
   }
 
+  /**
+   * The readout as the run leaves it. The layer's own while it still shows
+   * the run's box; once it holds the next box, or has cleared its days on
+   * the way off, the one last read on the run's box.
+   */
+  let lastRead = null;
+  const keep = (record) => {
+    const snapshot = layer.getSnapshot?.();
+    const read = lastRead && lastRead.runId === record.runId ? lastRead : null;
+    const box =
+      owned && owned.runId === record.runId ? owned.box : (read?.box ?? null);
+    const movedOn =
+      box &&
+      (!snapshot?.box ||
+        !sameBox(box, snapshot.box) ||
+        snapshot.enabled === false ||
+        dataManager.isEnabled?.(IMAGERY_LAYER) === false);
+    if (movedOn) return read?.view ?? null;
+    const view = keepImageryView(
+      snapshot,
+      layer.unfilteredCandidates?.() ?? snapshot?.candidates,
+    );
+    if (view && box) lastRead = { runId: record.runId, box, view };
+    return view;
+  };
+
   const def = {
     workflowId: RECENT_IMAGERY_WORKFLOW,
     title: msg('Recent imagery'),
@@ -300,7 +333,7 @@ export function installRecentImageryWorkflow({
       start,
       stop: () => turnOff(),
       // The days and outline as the run lets go of the map, to show later.
-      keep: () => keepImageryView(layer.getSnapshot?.()),
+      keep,
       artifacts: imageryArtifacts,
       panel: RecentImageryRunPanel,
     },
@@ -349,8 +382,9 @@ export function installRecentImageryWorkflow({
     for (const record of runs.list()) {
       if (record.kept !== true || record.workflowId !== RECENT_IMAGERY_WORKFLOW)
         continue;
+      // The box the layer had: a site's outline bounds come back padded.
       const there =
-        record.resolvedInput?.scope?.bounds ?? record.keptView?.scene;
+        record.keptView?.scene ?? record.resolvedInput?.scope?.bounds;
       if (!closeBox(there, box)) continue;
       if (!best || (record.createdAt ?? 0) > (best.createdAt ?? 0))
         best = record;
@@ -443,11 +477,14 @@ export function installRecentImageryWorkflow({
     // the run and its outline let go, and the new box gets a run of its own.
     const box = (snapshot ?? layer.getSnapshot?.())?.box;
     if (owned?.runId === record.runId && box && !sameBox(owned.box, box)) {
-      owned = null;
+      // Released while it still owns its box, so it keeps that box's readout.
       runs.release(RECENT_IMAGERY_WORKFLOW);
+      owned = null;
       adopt(t('This view'));
       return;
     }
+    // Days arriving or another day shown: a keep hook hears of it.
+    runs.readoutChanged?.(record.runId);
     const params = layer.getParams();
     const state = Object.fromEntries(
       VIEW_PARAMS.map((key) => [key, params[key]]),

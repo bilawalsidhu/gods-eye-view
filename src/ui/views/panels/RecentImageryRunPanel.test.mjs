@@ -326,6 +326,19 @@ test('a kept run offers All and one chip per satellite, and a chip hides the oth
   assert.equal(fetched, 0);
 });
 
+test('a kept run starts on the satellite its list was filtered by', async (t) => {
+  mountPanel(t, keptRun('r8b', twoSatellites(), { satellite: 'S2B' }));
+  await flush();
+  assert.deepEqual(
+    [...document.querySelectorAll('.ri-card')].map((c) => c.dataset.key),
+    ['d1', 'd3'],
+  );
+  // A satellite none of the days came from starts on All.
+  mountPanel(t, keptRun('r8c', twoSatellites(), { satellite: 'L9' }));
+  await flush();
+  assert.equal(document.querySelectorAll('.ri-card').length, 4);
+});
+
 test('a kept run from one satellite shows no satellite chips', async (t) => {
   mountPanel(t, keptRun('r9', keptDays(2)));
   await flush();
