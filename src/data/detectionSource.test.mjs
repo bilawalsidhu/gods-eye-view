@@ -11,6 +11,9 @@ import {
   OUT_DRAWN_PX,
   OUT_HALF_HEIGHT,
   OUT_HALF_WIDTH,
+  FLAG_TURN_AS_MODEL,
+  FLAG_TURN_AT_TRUE_SIZE,
+  FLAG_TURN_BY_HEADING,
   PackedDetectionColumns,
   SIZE_FIXED,
   SIZE_NONE,
@@ -409,4 +412,76 @@ test("an icon's bracket is kept within the source's least and greatest half exte
   assert.equal(half(2), 6);
   assert.equal(half(40), Math.ceil(40 * 0.46) + 2);
   assert.equal(half(400), 44);
+});
+
+test('a hull is turned by its own heading once its true size reaches its symbol, a model always at its true size', () => {
+  const at = { x: 3_960_000, y: 301_000, z: 4_990_000 };
+  const len = Math.hypot(at.x, at.y, at.z);
+  const pose = {
+    position: { x: at.x * 1.002, y: at.y * 1.002, z: at.z * 1.002 },
+    direction: { x: -at.x / len, y: -at.y / len, z: -at.z / len },
+    right: { x: 0, y: 1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    fovy: Math.PI / 3,
+  };
+  const source = new DetectionSource();
+  source.setBracket({ num: 0.8, den: 2, pad: 2 });
+  const reader = new DetectionRowReader();
+  reader.view(pose, pose.position, 900);
+  const sizer = new IconSizer();
+  sizer.view(pose, pose.position, 900);
+  const curve = { near: 1_000, nearValue: 1.4, far: 2_000_000, farValue: 0.6 };
+  const frame = new Float64Array(16);
+  let turned = 0;
+  let kept = 0;
+  for (let i = 0; i < 60; i++) {
+    const p = { x: at.x + (i % 8) * 900, y: at.y + Math.floor(i / 8) * 900, z: at.z };
+    const length = 40 + (i % 7) * 60;
+    const model = i % 9 === 0;
+    const heading = (i * 37) % 360;
+    const symPx = 22 * (0.8 + (i % 4) * 0.15);
+    const slot = source.slotFor(`v${i}`);
+    source.setPoint(slot, p);
+    source.setFlags(
+      slot,
+      (model ? FLAG_TURN_AS_MODEL : FLAG_TURN_AT_TRUE_SIZE) |
+        FLAG_TURN_BY_HEADING,
+    );
+    source.setCourse(slot, heading);
+    source.setIconSize(slot, symPx, length, curve, {
+      beam: length / 6,
+      length,
+      height: model ? 12 : 0,
+      quadM: model ? Number.NaN : length,
+    });
+    const xyz = new Float64Array([p.x, p.y, p.z]);
+    reader.bracket(source, slot, xyz);
+    // As a layer sizes a vessel's hull.
+    sizer.posX = p.x;
+    sizer.posY = p.y;
+    sizer.posZ = p.z;
+    sizer.measure(curve);
+    sizer.measureRecede();
+    sizer.symPx = symPx * sizer.nearFarScale * sizer.recedeScale;
+    sizer.trueSizeM = length;
+    sizer.drawn();
+    const drawnPx = sizer.drawnPx;
+    const want = { bracketHalfWidth: Math.ceil((drawnPx * 0.8) / 2) + 2 };
+    want.bracketHalfHeight = want.bracketHalfWidth;
+    const mpp = sizer.metersPerPixel;
+    let units = Number.NaN;
+    if (model) units = mpp;
+    else if (!(length / mpp < sizer.symPx)) units = length / drawnPx;
+    if (units === units) {
+      turned++;
+      headingFrame(p, heading * (Math.PI / 180), frame);
+      sizeOrientedBracket(want, pose, frame, length / 6, length, model ? 12 : 0, units);
+    } else kept++;
+    assert.deepEqual(
+      [reader.out[OUT_HALF_WIDTH], reader.out[OUT_HALF_HEIGHT]],
+      [want.bracketHalfWidth, want.bracketHalfHeight],
+      `${i}`,
+    );
+  }
+  assert.ok(turned > 10 && kept > 10, `${turned} turned, ${kept} kept`);
 });

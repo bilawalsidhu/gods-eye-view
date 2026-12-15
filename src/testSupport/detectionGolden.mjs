@@ -1192,6 +1192,8 @@ function fakeLayer(layer, seen, world) {
   };
   const hand = (obj, horizon) => {
     const isTracked = obj._trackedSubject === true;
+    // Hidden by what the camera sees: not handed, as a layer leaves it out.
+    if (obj._hiddenByView === true) return null;
     // One a model draws (`_modelDrawn`) is handed whatever the horizon, as
     // the flights layer hands it.
     if (byId && !isTracked && obj._modelDrawn !== true) {
@@ -1318,37 +1320,42 @@ function placePortLayer(layer, world) {
     sizer.trueSizeM = icon.trueSizeM > 0 ? icon.trueSizeM : 0;
     sizer.drawn();
     const drawnPx = sizer.drawnPx;
-    const half =
-      Math.ceil((drawnPx * PORT_HALF.num) / PORT_HALF.den) + PORT_HALF.pad;
+    const bracket = layer.bracket ?? PORT_HALF;
+    const half = Math.ceil((drawnPx * bracket.num) / bracket.den) + bracket.pad;
     obj.bracketHalfWidth = obj.bracketHalfHeight = half;
-    if (
-      icon.oriented &&
-      drawnPx >= PORT_HALF.orientMinPx &&
-      pose.right &&
-      pose.up
-    ) {
-      const course = iconMotion.motionCourse(
-        obj._seg,
-        obj._course,
-        t,
-        obj._glide,
-      );
-      modelRecord.headingFrame(
-        obj._truth,
-        ((course || 0) * Math.PI) / 180,
-        frame,
-      );
-      iconTrueSize.sizeOrientedBracket(
-        obj,
-        pose,
-        frame,
-        icon.oriented.beam,
-        icon.oriented.length,
-        icon.oriented.height,
-        icon.oriented.quadM / drawnPx,
-      );
-      oriented++;
-    }
+    if (!icon.oriented || !pose.right || !pose.up) continue;
+    // When it turns: as a model always, at its true size once that reaches
+    // its symbol (a vessel's hull), or from a drawn size.
+    const mpp = sizer.metersPerPixel;
+    let units = Number.NaN;
+    if (icon.turn === 'model') {
+      if (mpp > 0) units = mpp;
+    } else if (icon.turn === 'true') {
+      const trueSizeM = sizer.trueSizeM;
+      if (mpp > 0 && trueSizeM > 0 && !(trueSizeM / mpp < sizer.symPx))
+        units = icon.oriented.quadM / drawnPx;
+    } else if (drawnPx >= (bracket.orientMinPx ?? Number.POSITIVE_INFINITY))
+      units = icon.oriented.quadM / drawnPx;
+    if (!(units === units)) continue;
+    // By its own heading (degrees, as given), else its motion's course.
+    const heading =
+      obj._heading !== undefined
+        ? obj._heading * (Math.PI / 180)
+        : ((iconMotion.motionCourse(obj._seg, obj._course, t, obj._glide) ||
+            0) *
+            Math.PI) /
+          180;
+    modelRecord.headingFrame(obj._truth, heading, frame);
+    iconTrueSize.sizeOrientedBracket(
+      obj,
+      pose,
+      frame,
+      icon.oriented.beam,
+      icon.oriented.length,
+      icon.oriented.height,
+      units,
+    );
+    oriented++;
   }
   return oriented;
 }
@@ -1411,7 +1418,7 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
     }
     source.setHorizonCulls(byId);
     source.setRecede(layer.recede ?? null, layer.recedeParams ?? null);
-    source.setBracket(PORT_HALF);
+    source.setBracket(layer.bracket ?? PORT_HALF);
     source.beginFrame(t);
     let n = 0;
     for (const obj of layer.objects) {
@@ -1437,6 +1444,10 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
       if (obj.bracketCasing) flags |= D.FLAG_CASING;
       if (obj.bracketShape === 'half') flags |= D.FLAG_HALF_SHAPE;
       if (obj._modelDrawn === true) flags |= D.FLAG_UNCULLED;
+      if (obj._hiddenByView === true) flags |= D.FLAG_HIDDEN;
+      if (obj._icon?.turn === 'true') flags |= D.FLAG_TURN_AT_TRUE_SIZE;
+      if (obj._icon?.turn === 'model') flags |= D.FLAG_TURN_AS_MODEL;
+      if (obj._heading !== undefined) flags |= D.FLAG_TURN_BY_HEADING;
       const tracked = isFlights ? obj._trackedSubject === true : isTracked;
       if (obj._drawn === false && (byId ? !tracked : drawnOnly))
         flags |= D.FLAG_HIDDEN;
@@ -1466,7 +1477,11 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
       }
       if (obj._seg || obj._pos) {
         source.setMotion(slot, obj._seg, obj._pos);
-        source.setCourse(slot, obj._course, obj._glide ?? null);
+        source.setCourse(
+          slot,
+          obj._heading !== undefined ? obj._heading : obj._course,
+          obj._glide ?? null,
+        );
       } else source.setPoint(slot, obj._truth);
       const icon = obj._icon;
       if (icon)
@@ -3271,6 +3286,140 @@ export const SCENES = Object.freeze({
       if (f === 20) world.moveEnd.raise();
     },
     expect: { sourceFrames: 40, overrideFrames: 40, cullFrames: 40 },
+  },
+
+  /**
+   * Vessels handing a source (by id) close in, where their hulls reach
+   * their true size: turned by their own heading once a hull's true size
+   * on screen reaches its symbol, and as a model always for those a model
+   * draws; brackets of their own fill (`ceil(drawnPx * 0.8 / 2) + 2`);
+   * some placed by their cards (none registered, so each at its own point);
+   * some hidden and shown again by what the camera sees; still, then
+   * moving on lerps, under a descending, turning camera.
+   */
+  portVessels: {
+    camera: { lon: 4.3, lat: 51.9, height: 12_000, pitch: -1.1 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const vessels = portContacts(
+        random,
+        90,
+        'pv',
+        () => [4.1 + random() * 0.4, 51.85 + random() * 0.2, 0],
+        (obj, i, r) =>
+          i % 3 === 0
+            ? null
+            : portLerp(obj, (r() - 0.5) * 0.01, (r() - 0.5) * 0.01, 8_000),
+        { type: 'SEA', metric: '12 kn' },
+      );
+      vessels.forEach((v, i) => {
+        const length = 60 + (i % 7) * 50;
+        v._heading = (i * 37) % 360;
+        v._icon = {
+          symPx: 22 * (0.8 + (i % 4) * 0.15),
+          trueSizeM: length,
+          curve: { near: 1_000, nearValue: 1.4, far: 2_000_000, farValue: 0.6 },
+          turn: i % 9 === 0 ? 'model' : 'true',
+          oriented: {
+            beam: length / 6,
+            length,
+            height: i % 9 === 0 ? 12 : 0,
+            quadM: i % 9 === 0 ? Number.NaN : length,
+          },
+        };
+        if (i % 5 === 0) {
+          v.cardSourceId = 'vessel-cards';
+          v.cardEntryId = v.sourceId;
+        }
+      });
+      return [
+        {
+          id: 'ais-live-vessels',
+          port: true,
+          objects: vessels,
+          bracket: { num: 0.8, den: 2, pad: 2 },
+        },
+      ];
+    },
+    step(f, world) {
+      for (const [i, v] of world.layers[0].objects.entries())
+        v._hiddenByView = i % 11 === 3 && f >= 12 && f < 30;
+      world.aim({
+        lon: 4.3 + f * 0.001,
+        lat: 51.9,
+        height: 12_000 - f * 120,
+        heading: f * 0.01,
+        pitch: -1.1,
+      });
+      if (f === 24) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 44, orientedFrames: 30 },
+  },
+
+  /**
+   * Satellites handing a source, on one-second glides made anew from where
+   * each is every 20 frames, the ISS placed by its card, some hidden by
+   * what the camera sees (a model shown in its place, a class hidden) and
+   * shown again; from orbit, the camera turning: a capped layer, its rows
+   * sampled as objects are.
+   */
+  portSatellites: {
+    camera: { lon: 20, lat: 10, height: 12_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const satellites = portContacts(
+        random,
+        260,
+        'ps',
+        (i) => [
+          -180 + random() * 360,
+          -70 + random() * 140,
+          i % 6 === 5 ? 20_000_000 + i * 50_000 : 400_000 + i * 3_000,
+        ],
+        (obj, i, r) =>
+          portLerp(obj, 0.05 + r() * 0.06, (r() - 0.5) * 0.04, 1_000),
+        { type: 'SAT' },
+      );
+      Object.assign(satellites[0], {
+        id: 'ISS',
+        salience: 3,
+        cardSourceId: 'iss-card',
+        cardEntryId: '25544',
+        _lon: 20,
+        _lat: 12,
+      });
+      geoPlace(satellites[0]);
+      satellites[0]._pos = Cesium.Cartesian3.clone(satellites[0]._truth);
+      satellites[0]._seg = portLerp(satellites[0], 0.06, 0.01, 1_000);
+      for (const [i, sat] of satellites.entries())
+        if (i % 13 === 0 && i > 0) sat.salience = 2;
+      return [{ id: 'satellites', port: true, objects: satellites }];
+    },
+    step(f, world) {
+      const satellites = world.layers[0].objects;
+      if (f > 0 && f % 20 === 0) {
+        const t0 = world.clockMs();
+        for (const sat of satellites) {
+          const p = Cesium.Cartographic.fromCartesian(sat._truth);
+          sat._lon = Cesium.Math.toDegrees(p.longitude);
+          sat._lat = Cesium.Math.toDegrees(p.latitude);
+          sat._seg = portLerp(sat, 0.06, 0.01, 1_000, t0);
+        }
+      }
+      for (const [i, sat] of satellites.entries())
+        sat._hiddenByView = i % 17 === 4 && f >= 10 && f < 32;
+      world.aim({ lon: 20 + f * 0.4, lat: 10, height: 12_000_000 });
+      if (f === 30) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 44, satOnscreenFrames: 40 },
   },
 
   /**

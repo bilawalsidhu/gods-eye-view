@@ -3066,6 +3066,8 @@ function _refreshSources() {
 
 /** Whether `_viewRows` ran this paint. */
 let _rowsViewed = false;
+/** The paint's height (CSS px) the rows' icons are sized at. */
+let _rowsHeight = 0;
 
 /** The camera the rows' icons are sized against this paint (`_rowReader`). */
 function _viewRows() {
@@ -3073,10 +3075,8 @@ function _viewRows() {
   const camera = _viewer ? findCamera(_viewer) : null;
   const pose = camera?.pose?.() ?? null;
   const eye = pose?.position ?? camera?.position ?? null;
-  const height = _viewer
-    ? Number(rendererOf(_viewer)?.canvas?.clientHeight) || 0
-    : 0;
-  _rowReader.view(pose, eye, height);
+  // The paint's height in CSS px: the page's, as the layers read it.
+  _rowReader.view(pose, eye, _rowsHeight);
 }
 
 /**
@@ -6564,6 +6564,7 @@ function _drawOverlay(frame) {
   const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
   phaseBegin(PHASE_COLLECT);
   _rowsViewed = false;
+  _rowsHeight = height;
   _collectOccluder = frame.occluder ?? null;
   if (reuseCollected) _refreshSources();
   else if (

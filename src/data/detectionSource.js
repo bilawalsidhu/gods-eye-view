@@ -47,7 +47,7 @@ import {
 } from '../render/motion/iconMotion.js';
 import { IconSizer } from './iconTrueSize.js';
 import { WGS84 } from '../geo/ellipsoid.js';
-import { EPSILON14, Vec3 } from '../geo/vector.js';
+import { EPSILON14, RADIANS_PER_DEGREE, Vec3 } from '../geo/vector.js';
 
 const DEG = Math.PI / 180;
 
@@ -92,6 +92,30 @@ export const FLAG_HAS_CARD = 1024;
  * model draws, say) does.
  */
 export const FLAG_UNCULLED = 2048;
+/**
+ * An icon's bracket turned (`SIZE_ICON` with a beam) once its true size
+ * on screen (true size m over metres per px) reaches its symbol's drawn px,
+ * rather than from `PARAM_ORIENT_MIN_PX`; it needs a true size and a
+ * camera.
+ */
+export const FLAG_TURN_AT_TRUE_SIZE = 4096;
+/**
+ * An icon's bracket always turned (with a beam and a camera), the beam,
+ * length and height at their true size: units per px are metres per px (a
+ * model drawn at its size), not its quad's metres over drawn px.
+ */
+export const FLAG_TURN_AS_MODEL = 8192;
+/**
+ * A turned bracket turned by the slot's own course (`setCourse`) as given,
+ * degrees times pi over 180, rather than by the course its motion draws.
+ */
+export const FLAG_TURN_BY_HEADING = 16384;
+/**
+ * Not detectable now, by what the camera sees (a model shown in its place,
+ * a class hidden, ...): `FLAG_HIDDEN`, written by the layer when it
+ * changes. The same bit.
+ */
+export const FLAG_HIDDEN_BY_VIEW = FLAG_HIDDEN;
 
 /** Salience, 0 to 3. */
 export const NUM_SALIENCE = 0;
@@ -118,7 +142,10 @@ export const SIZE_FIXED = 1;
  * far and far value (2 to 5, NaN near for none), and, for a bracket turned
  * with the contact above `PARAM_ORIENT_MIN_PX`, the beam, length and height
  * (m) of what it draws and the metres its quad spans (6 to 9, NaN beam for
- * none). Its bracket's half extent is `ceil(drawnPx * PARAM_HALF_NUM /
+ * none; NaN quad metres with `FLAG_TURN_AS_MODEL`). When it is turned is
+ * `PARAM_ORIENT_MIN_PX`, `FLAG_TURN_AT_TRUE_SIZE` or `FLAG_TURN_AS_MODEL`;
+ * by what, its motion's course or `FLAG_TURN_BY_HEADING`. Its bracket's
+ * half extent is `ceil(drawnPx * PARAM_HALF_NUM /
  * PARAM_HALF_DEN) + PARAM_HALF_PAD`, kept within `PARAM_HALF_MIN` and
  * `PARAM_HALF_MAX`; it recedes toward the limb unless `FLAG_TRACKED`.
  */
@@ -155,6 +182,9 @@ export const OUT_HALF_WIDTH = 0;
 export const OUT_HALF_HEIGHT = 1;
 export const OUT_DRAWN_PX = 2;
 export const OUT_COURSE = 3;
+/** Units per px a turned bracket is sized by, then its heading (radians). */
+export const OUT_UNITS = 4;
+export const OUT_HEADING = 5;
 
 /** Numbers an override has: x, y, z, bracket half width and half height. */
 export const OVERRIDE_STRIDE = 5;
@@ -1141,7 +1171,7 @@ export class DetectionRowReader {
      * each of whose writes would box the number once a field holds more
      * than one kind of value.
      */
-    this.out = new Float64Array(4);
+    this.out = new Float64Array(6);
     /** The camera, for icons (`view`). */
     this.sizer = new IconSizer();
     this._pose = null;
@@ -1346,15 +1376,28 @@ export class DetectionRowReader {
         this.out[OUT_HALF_WIDTH] = half;
         this.out[OUT_HALF_HEIGHT] = half;
         const pose = this._pose;
-        if (
-          drawnPx >= p[PARAM_ORIENT_MIN_PX] &&
-          s[o + 6] === s[o + 6] &&
-          pose?.right &&
-          pose.up
-        ) {
-          this.course(cols, slot);
-          this._turned(xyz, pose, s, o);
+        if (s[o + 6] !== s[o + 6] || !pose?.right || !pose.up) return;
+        const flags = cols.flags[slot];
+        const mpp = sizer.metersPerPixel;
+        if ((flags & FLAG_TURN_AS_MODEL) !== 0) {
+          if (!(mpp > 0)) return;
+          this.out[OUT_UNITS] = mpp;
+        } else if ((flags & FLAG_TURN_AT_TRUE_SIZE) !== 0) {
+          const trueSizeM = sizer.trueSizeM;
+          if (!(mpp > 0) || !(trueSizeM > 0)) return;
+          if (trueSizeM / mpp < sizer.symPx) return;
+          this.out[OUT_UNITS] = s[o + 9] / drawnPx;
+        } else {
+          if (!(drawnPx >= p[PARAM_ORIENT_MIN_PX])) return;
+          this.out[OUT_UNITS] = s[o + 9] / drawnPx;
         }
+        if ((flags & FLAG_TURN_BY_HEADING) !== 0)
+          this.out[OUT_HEADING] = cols.course[slot] * RADIANS_PER_DEGREE;
+        else {
+          this.course(cols, slot);
+          this.out[OUT_HEADING] = ((this.out[OUT_COURSE] || 0) * Math.PI) / 180;
+        }
+        this._turned(xyz, pose, s, o);
         return;
       }
       default:
@@ -1364,15 +1407,13 @@ export class DetectionRowReader {
   }
 
   /**
-   * The bracket of a contact turned with its course (`courseDeg`), at
-   * `xyz`: `sizeOrientedBracket` (`iconTrueSize.js`) of `headingFrame`
+   * The bracket of a contact turned by `OUT_HEADING` (radians), at `xyz`:
+   * `sizeOrientedBracket` (`iconTrueSize.js`) of `headingFrame`
    * (`modelRecord.js`) at its point, by the beam, length and height in
-   * `s` from `o + 6` and units per pixel its quad's metres over its drawn
-   * px (`OUT_DRAWN_PX`),
+   * `s` from `o + 6` and `OUT_UNITS` units per pixel,
    * step for step, allocating nothing.
    */
   _turned(xyz, pose, s, o) {
-    const drawnPx = this.out[OUT_DRAWN_PX];
     const ox = xyz[0];
     const oy = xyz[1];
     const oz = xyz[2];
@@ -1401,7 +1442,7 @@ export class DetectionRowReader {
       ny = uz * ex;
       nz = ux * ey - uy * ex;
     }
-    const heading = ((this.out[OUT_COURSE] || 0) * Math.PI) / 180;
+    const heading = this.out[OUT_HEADING];
     const c = Math.cos(heading);
     const sn = Math.sin(heading);
     const f0 = ex * c - nx * sn;
@@ -1413,7 +1454,7 @@ export class DetectionRowReader {
     const beam = s[o + 6];
     const length = s[o + 7];
     const vertical = s[o + 8];
-    const mpp = s[o + 9] / drawnPx;
+    const mpp = this.out[OUT_UNITS];
     // `modelBracketHalfExtent` along the camera's right, then its up.
     for (let axis = 0; axis < 2; axis++) {
       const a = axis === 0 ? pose.right : pose.up;

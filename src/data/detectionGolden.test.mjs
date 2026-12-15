@@ -445,6 +445,8 @@ const PORT_SCENES = [
   'portRegional',
   'portSpotlight',
   'portLimb',
+  'portVessels',
+  'portSatellites',
 ];
 
 test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {
