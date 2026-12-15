@@ -1799,6 +1799,14 @@ test('the selected report answers with its publication time and the card\'s othe
   assert.equal(layer.getSelectedFeedCard(), null);
   layer.setParams({ reportId: 'lead' });
   const card = layer.getSelectedFeedCard();
+  assert.equal(card.id, 'lead');
+  assert.equal(card.publishedAt, '2026-10-28T09:00:00.000Z');
+  assert.deepEqual(card.place, {
+    name: 'Kharkiv',
+    precision: 'city',
+    lat: 50,
+    lon: 36,
+  });
   assert.match(card.published, /^Published .*UTC$/);
   assert.equal(card.sources, '6 sources');
   assert.deepEqual(

@@ -1819,7 +1819,20 @@ export function createNewsLayer({
       const at = now();
       if (!report || !withinNewsWindow(report, at, windowMs)) return null;
       const card = feedCardView(report, at);
+      const geo = report.geo;
       return {
+        id: report.id,
+        // The exact time and the named place, for what an application runs
+        // on the report (its own card section).
+        publishedAt: report.publishedAt,
+        place: geo
+          ? {
+              name: geo.place || '',
+              precision: geo.precision || 'city',
+              lat: geo.lat,
+              lon: geo.lon,
+            }
+          : null,
         title: card.title,
         publisher: card.publisher,
         published: card.published,
