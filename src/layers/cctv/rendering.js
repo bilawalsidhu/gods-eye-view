@@ -1999,11 +1999,7 @@ export function createRendering({
    */
 
   function rebuildViewshedVolume(record, isActive) {
-    if (
-      !layerState._viewer ||
-      !record?.frustumPositions ||
-      !recordViewshedColors(record)
-    ) {
+    if (!layerState._viewer || !record?.frustumPositions) {
       destroyViewshedVolume(record);
       return;
     }
