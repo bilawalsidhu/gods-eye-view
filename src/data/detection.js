@@ -990,6 +990,12 @@ const _surfaceSuppressedKeys = new Set();
 const _rowCols = [];
 const _rowLayer = [];
 let _rowSlot = new Int32Array(256);
+/**
+ * Each row's slot generation when it was collected (`DetectionColumns.gen`):
+ * a paint that reads the collection again passes over a row whose slot was
+ * let go or taken by another contact since.
+ */
+let _rowGen = new Uint32Array(256);
 /** A source row's position, read where it was collected (x, y, z a row). */
 let _rowXYZ = new Float64Array(256 * 3);
 let _rowCount = 0;
@@ -1010,6 +1016,9 @@ function _pushRow(cols, slot, layerId) {
     const next = new Int32Array(_rowSlot.length * 2);
     next.set(_rowSlot);
     _rowSlot = next;
+    const gen = new Uint32Array(_rowSlot.length);
+    gen.set(_rowGen);
+    _rowGen = gen;
     const xyz = new Float64Array(_rowSlot.length * 3);
     xyz.set(_rowXYZ);
     _rowXYZ = xyz;
@@ -1017,6 +1026,7 @@ function _pushRow(cols, slot, layerId) {
   _rowCols[_rowCount] = cols;
   _rowLayer[_rowCount] = layerId;
   _rowSlot[_rowCount] = slot;
+  _rowGen[_rowCount] = cols.gen[slot];
   _rowCount++;
 }
 
@@ -1074,7 +1084,7 @@ function _collectSourceSlot(source, slot, layerId) {
     _collectOccluder !== null &&
     source.params[PARAM_HORIZON_CULLS] === 1 &&
     (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&
-    !_visibleAt(_collectOccluder)
+    !_liftedVisible(source, _collectOccluder)
   ) {
     _rowCount = r;
     _rowCols[r] = undefined;
@@ -1084,13 +1094,20 @@ function _collectSourceSlot(source, slot, layerId) {
   return true;
 }
 
-/** Whether the point in `_candXYZ` is on this side of the horizon. */
-function _visibleAt(occluder) {
+/** The point `_liftedVisible` judges. */
+const _horizonXYZ = new Float64Array(3);
+
+/**
+ * Whether the point in `_candXYZ` is on this side of the horizon, lifted as
+ * its source's own test lifts it (`horizonPoint`).
+ */
+function _liftedVisible(source, occluder) {
+  _rowReader.horizonPoint(source, _candXYZ, _horizonXYZ);
   if (typeof occluder.isPointVisibleAt === 'function')
-    return occluder.isPointVisibleAt(_candXYZ);
-  _collectPos.x = _candXYZ[0];
-  _collectPos.y = _candXYZ[1];
-  _collectPos.z = _candXYZ[2];
+    return occluder.isPointVisibleAt(_horizonXYZ);
+  _collectPos.x = _horizonXYZ[0];
+  _collectPos.y = _horizonXYZ[1];
+  _collectPos.z = _horizonXYZ[2];
   return occluder.isPointVisible(_collectPos);
 }
 
@@ -1895,6 +1912,18 @@ function _rebuildActiveLayers() {
 }
 
 /**
+ * Whether `mod` gives detection anything: objects (`getDetectableObjects`)
+ * or a source of columns (`getDetectionSource`), or both.
+ */
+function _isDetectableModule(mod) {
+  return (
+    !!mod &&
+    (typeof mod.getDetectableObjects === 'function' ||
+      typeof mod.getDetectionSource === 'function')
+  );
+}
+
+/**
  * Wrap a detectable layer module with its resolved id and optional live
  * DataManager record (for `enabled` gating).
  * @param {object} mod
@@ -1911,7 +1940,16 @@ function _makeDetectionLayerEntry(mod, explicitId, record) {
     id: resolvedId,
     _module: mod,
     _record: record || null,
-    getDetectableObjects: (opts) => mod.getDetectableObjects(opts),
+    getDetectableObjects:
+      typeof mod.getDetectableObjects === 'function'
+        ? (opts) => mod.getDetectableObjects(opts)
+        : undefined,
+    // A layer's detection source (`getDetectionSource`) is carried through,
+    // so a managed layer reads its port as it does registered directly.
+    getDetectionSource:
+      typeof mod.getDetectionSource === 'function'
+        ? (query) => mod.getDetectionSource(query)
+        : undefined,
     getDetectableObjectById:
       typeof mod.getDetectableObjectById === 'function'
         ? (id, pass) => mod.getDetectableObjectById(id, pass)
@@ -1972,7 +2010,7 @@ export function registerDetectionLayers(layers) {
       const mod = record?.module ?? record;
       if (id) _everManagedIds.add(id);
       if (mod && typeof mod === 'object') _everManagedMods.add(mod);
-      if (!mod || typeof mod.getDetectableObjects !== 'function') continue;
+      if (!_isDetectableModule(mod)) continue;
       const resolvedId = id || mod.id;
       if (resolvedId) _everManagedIds.add(resolvedId);
       if (seenMods.has(mod) || (resolvedId && seenIds.has(resolvedId))) {
@@ -2037,7 +2075,7 @@ export function registerDetectionLayers(layers) {
     } else {
       mod = raw;
     }
-    if (!mod || typeof mod.getDetectableObjects !== 'function') continue;
+    if (!_isDetectableModule(mod)) continue;
     const resolvedId = explicitId || mod.id;
     let matchedIndex = -1;
     let sameMod = false;
@@ -3058,7 +3096,8 @@ function _refreshSources() {
     const source = range.cols;
     for (let i = from; i < range.end; i++) {
       const slot = _rowSlot[i];
-      if (source.ids[slot] === undefined) continue;
+      if (source.ids[slot] === undefined || source.gen[slot] !== _rowGen[i])
+        continue;
       _rowReader.position(source, slot, _candXYZ);
       const o = i * 3;
       _rowXYZ[o] = _candXYZ[0];
@@ -6865,8 +6904,14 @@ function _drawOverlay(frame) {
             if (_collectedRanges[rangeIndex].layer._record?.enabled === false)
               continue;
           }
-          // A slot let go or hidden since it was collected is passed over.
-          if ((cols.flags[slot] & FLAG_HIDDEN) !== 0) continue;
+          // A slot let go, taken by another contact or hidden since it was
+          // collected is passed over (its contact is gone, as a layer looked
+          // up by id gives none), until the next collection.
+          if (
+            cols.gen[slot] !== _rowGen[i] ||
+            (cols.flags[slot] & FLAG_HIDDEN) !== 0
+          )
+            continue;
           sourceId = cols.ids[slot];
         }
         // Its position read once into numbers for the tests below.

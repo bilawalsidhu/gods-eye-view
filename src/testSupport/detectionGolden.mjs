@@ -764,6 +764,8 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
     position: { x: 0, y: 0, z: 0 },
     height: Number.NaN,
     heading: 0,
+    pitch: 0,
+    roll: 0,
   };
   // A posed scene's pose says where the camera looks too (`aimCamera`).
   if (posed) {
@@ -784,6 +786,8 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
       pose.position.z = c.positionWC.z;
       pose.height = c.positionCartographic?.height ?? Number.NaN;
       pose.heading = c.heading ?? 0;
+      pose.pitch = c.pitch ?? 0;
+      pose.roll = c.roll ?? 0;
       if (posed && c._pose) {
         for (const key of ['direction', 'right', 'up']) {
           pose[key].x = c._pose[key].x;
@@ -974,6 +978,8 @@ function aimCamera(
     height,
   };
   cam.heading = heading;
+  cam.pitch = pitch;
+  cam.roll = 0;
   cam.viewMatrix = Cesium.Matrix4.computeView(
     position,
     direction,

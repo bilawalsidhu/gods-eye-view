@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import { runScene } from '../testSupport/detectionGolden.mjs';
+import { useDetectionPhaseTimeline } from './detectionPhases.js';
 import {
   DetectionSolveInput,
   DetectionSolveOutput,
@@ -173,6 +174,9 @@ allocationTest(
   },
 );
 
+// The phases' measures (detectionPhases.js).
+const PHASE_FUNCTIONS = new Set(['phaseBegin', 'phaseEnd', 'clearPhases']);
+
 // The paint rows' arrays keep their backing stores between frames.
 const PAINT_ROW_FUNCTIONS = new Set([
   '_pushPaintRow',
@@ -184,11 +188,24 @@ const PAINT_ROW_FUNCTIONS = new Set([
 ]);
 
 allocationTest(
-  'steady frames grow none of the paint rows’ arrays',
-  async () => {
+  'steady frames grow none of the paint rows’ arrays, and their phases allocate nothing',
+  async (t) => {
     // `still` (48 frames): its contacts and camera hold, so after a few
     // frames every row array has grown to the scene.
     const warmFrames = 12;
+    // A timeline whose measures keep nothing, so what is sampled in the
+    // phases' functions is theirs (a page's `performance.measure` makes an
+    // entry each call, a few a paint, in its own code).
+    const clock = new Float64Array(1);
+    const before = useDetectionPhaseTimeline({
+      now: () => (clock[0] += 0.25),
+      measure() {},
+      clearMeasures() {},
+    });
+    t.after(() => useDetectionPhaseTimeline(before));
+    // Whole runs first, so what is sampled runs optimized, as after a few
+    // seconds in a page.
+    for (let run = 0; run < 6; run++) await runScene('still');
     let session = null;
     let started = null;
     let profile = null;
@@ -218,8 +235,10 @@ allocationTest(
       sampledBytes(
         profile,
         (frame) =>
-          frame.url.endsWith('/detection.js') &&
-          PAINT_ROW_FUNCTIONS.has(frame.functionName),
+          (frame.url.endsWith('/detection.js') &&
+            PAINT_ROW_FUNCTIONS.has(frame.functionName)) ||
+          (frame.url.endsWith('/detectionPhases.js') &&
+            PHASE_FUNCTIONS.has(frame.functionName)),
       ),
       [],
     );

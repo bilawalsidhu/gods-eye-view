@@ -181,7 +181,13 @@ export const PARAM_HALF_MAX = 12;
  * default) when it takes every `ceil(count / cap)`-th from the seed.
  */
 export const PARAM_TAKE_FIRST = 13;
-export const PARAM_COUNT = 14;
+/**
+ * How high above the ellipsoid (m) a contact is judged at least by the
+ * collection's horizon test (`PARAM_HORIZON_CULLS`), as the layer's own test
+ * lifts it: 0, none.
+ */
+export const PARAM_HORIZON_LIFT_M = 14;
+export const PARAM_COUNT = 15;
 
 /** A reader's outputs (`DetectionRowReader.out`). */
 export const OUT_HALF_WIDTH = 0;
@@ -252,6 +258,12 @@ export class DetectionColumns {
     this.cardSource = new Int32Array(0);
     this.cardEntry = new Int32Array(0);
     this.rev = new Int32Array(0);
+    /**
+     * Each slot's generation: bumped when the slot is let go or taken by
+     * another id, so a reader that kept a slot can tell it is no longer the
+     * contact it read.
+     */
+    this.gen = new Uint32Array(0);
     /** The slots in the layer's order, `count` of them. */
     this.order = new Int32Array(0);
     this.count = 0;
@@ -317,6 +329,7 @@ export class DetectionColumns {
     this.cardSource = grownI32(this.cardSource, size, -1);
     this.cardEntry = grownI32(this.cardEntry, size, -1);
     this.rev = grownI32(this.rev, size);
+    this.gen = grownU32(this.gen, size);
     this.overrideFrame = grownU32(this.overrideFrame, size);
     this.override = grownF64(this.override, size, OVERRIDE_STRIDE);
     this.order = grownI32(this.order, size);
@@ -341,6 +354,7 @@ export class DetectionColumns {
     this.cardEntry[slot] = -1;
     this.overrideFrame[slot] = 0;
     this.rev[slot]++;
+    this.gen[slot]++;
   }
 
   /** The slot of `id`, or -1. */
@@ -469,10 +483,14 @@ function fit(array, n, per = 1) {
   return new array.constructor(size);
 }
 
+/** A source's string table is compacted past this many at least. */
+const STRINGS_COMPACT_MIN = 1024;
+
 /**
  * A layer's source: the columns, written through its methods, each of which
  * marks the slot changed only when a value changes.
  */
+
 export class DetectionSource extends DetectionColumns {
   constructor() {
     super();
@@ -488,6 +506,8 @@ export class DetectionSource extends DetectionColumns {
     this._stringsSent = 0;
     this._sentFirst = false;
     this._stringIndex = new Map();
+    /** The table's length past which it is compacted (`_compactStrings`). */
+    this._compactAt = STRINGS_COMPACT_MIN;
     this._typeIndex = new Map();
     this._tierIndex = new Map([['', 0]]);
     /** @type {DetectionSourceMessage[]} */
@@ -525,8 +545,12 @@ export class DetectionSource extends DetectionColumns {
     this.ids[slot] = id;
     this.clearSlot(slot);
     this.records[slot] = undefined;
-    this._newIds.push(id);
-    this._newIdSlots.push(slot);
+    // Kept for the next message only once one was sent: the first lists
+    // every live id, and a source read in process sends none.
+    if (this._sentFirst) {
+      this._newIds.push(id);
+      this._newIdSlots.push(slot);
+    }
     this.touch(slot);
     return slot;
   }
@@ -541,7 +565,20 @@ export class DetectionSource extends DetectionColumns {
     this.trackedSlots.delete(slot);
     this.clearSlot(slot);
     this.free.push(slot);
-    this._freed.push(slot);
+    if (!this._sentFirst) return;
+    // An id made since the last message is not sent at all (were it sent
+    // with its slot freed, the receiver would free first, then add it);
+    // one sent before is sent freed.
+    const ids = this._newIds;
+    let k = ids.length - 1;
+    while (k >= 0 && ids[k] !== id) k--;
+    if (k >= 0) {
+      const last = ids.length - 1;
+      ids[k] = ids[last];
+      this._newIdSlots[k] = this._newIdSlots[last];
+      ids.length = last;
+      this._newIdSlots.length = last;
+    } else this._freed.push(slot);
   }
 
   _string(text) {
@@ -549,11 +586,52 @@ export class DetectionSource extends DetectionColumns {
     const value = typeof text === 'string' ? text : String(text);
     let index = this._stringIndex.get(value);
     if (index === undefined) {
+      if (this.strings.length >= this._compactAt) this._compactStrings();
       index = this.strings.length;
       this.strings.push(value);
       this._stringIndex.set(value, index);
     }
     return index;
+  }
+
+  /**
+   * Keep only the strings live slots use, renumbered in their order: a
+   * table appended to only grows with every label, metric and card a long
+   * session writes. The next message is a full one (its receiver's table is
+   * made anew from it). Allowed to grow to twice what is kept before the
+   * next.
+   */
+  _compactStrings() {
+    const old = this.strings;
+    const kept = [];
+    const index = this._stringIndex;
+    index.clear();
+    const remap = (column, slot) => {
+      const i = column[slot];
+      if (i < 0) return;
+      const value = old[i];
+      let j = index.get(value);
+      if (j === undefined) {
+        j = kept.length;
+        kept.push(value);
+        index.set(value, j);
+      }
+      column[slot] = j;
+    };
+    for (let s = 0; s < this.high; s++) {
+      if (this.ids[s] === undefined) continue;
+      remap(this.label, s);
+      remap(this.metric, s);
+      remap(this.cardSource, s);
+      remap(this.cardEntry, s);
+    }
+    this.strings = kept;
+    this._stringsSent = 0;
+    this._sentFirst = false;
+    this._newIds.length = 0;
+    this._newIdSlots.length = 0;
+    this._freed.length = 0;
+    this._compactAt = Math.max(STRINGS_COMPACT_MIN, kept.length * 2);
   }
 
   _code(map, names, name) {
@@ -868,9 +946,13 @@ export class DetectionSource extends DetectionColumns {
     this.params[PARAM_TAKE_FIRST] = first ? 1 : 0;
   }
 
-  /** Whether the layer leaves out contacts past the horizon. */
-  setHorizonCulls(culls) {
+  /**
+   * Whether the layer leaves out contacts past the horizon, judging each
+   * lifted to at least `liftM` above the ellipsoid as its own test does.
+   */
+  setHorizonCulls(culls, liftM = 0) {
     this.params[PARAM_HORIZON_CULLS] = culls ? 1 : 0;
+    this.params[PARAM_HORIZON_LIFT_M] = liftM > 0 ? liftM : 0;
   }
 
   /**
@@ -1070,10 +1152,14 @@ export class DetectionSourceMirror extends DetectionColumns {
       this.slots.clear();
       this.free.length = 0;
       for (let s = 0; s < this.high; s++) {
+        if (this.ids[s] !== undefined) this.gen[s]++;
         this.ids[s] = undefined;
         this.records[s] = undefined;
       }
       this.strings.length = 0;
+      // A full message may come from another source whose frames count
+      // from where this one's did: none of the old overrides holds.
+      this.overrideFrame.fill(0);
     }
     this.ensureSlots(msg.high);
     for (let i = 0; i < msg.freedCount; i++) {
@@ -1091,14 +1177,25 @@ export class DetectionSourceMirror extends DetectionColumns {
       const was = this.ids[slot];
       if (was !== undefined && this.slots.get(was) === slot)
         this.slots.delete(was);
+      if (was !== id) this.gen[slot]++;
       this.ids[slot] = id;
       this.slots.set(id, slot);
       this.records[slot] = undefined;
     }
-    this.high = msg.high;
-    this.free.length = 0;
-    for (let s = 0; s < this.high; s++)
-      if (this.ids[s] === undefined) this.free.push(s);
+    // The free slots again only when ids came or went (written in place:
+    // an array emptied drops its storage, and grows it again).
+    if (
+      msg.full ||
+      msg.idCount > 0 ||
+      msg.freedCount > 0 ||
+      msg.high !== this.high
+    ) {
+      this.high = msg.high;
+      let k = 0;
+      for (let s = 0; s < this.high; s++)
+        if (this.ids[s] === undefined) this.free[k++] = s;
+      this.free.length = k;
+    }
     for (let i = 0; i < msg.stringCount; i++)
       this.strings[msg.stringStart + i] = msg.strings[i];
     if (msg.types) {
@@ -1136,10 +1233,24 @@ export class DetectionSourceMirror extends DetectionColumns {
       this.cardEntry[s] = c.cardEntry[i];
       this.rev[s]++;
     }
-    this.trackedSlots.clear();
-    for (let s = 0; s < this.high; s++)
-      if (this.ids[s] !== undefined && (this.flags[s] & FLAG_TRACKED) !== 0)
-        this.trackedSlots.add(s);
+    // The tracked slots: every one again on a full message, else those
+    // let go and those changed.
+    const tracked = this.trackedSlots;
+    if (msg.full) {
+      tracked.clear();
+      for (let s = 0; s < this.high; s++)
+        if (this.ids[s] !== undefined && (this.flags[s] & FLAG_TRACKED) !== 0)
+          tracked.add(s);
+    } else {
+      if (tracked.size > 0)
+        for (let i = 0; i < msg.freedCount; i++) tracked.delete(msg.freed[i]);
+      for (let i = 0; i < msg.dirtyCount; i++) {
+        const s = c.slots[i];
+        if (this.ids[s] !== undefined && (this.flags[s] & FLAG_TRACKED) !== 0)
+          tracked.add(s);
+        else if (tracked.size > 0) tracked.delete(s);
+      }
+    }
     if (msg.orderCount >= 0) {
       this.order.set(msg.order.subarray(0, msg.orderCount));
       this.orderRevision++;
@@ -1216,6 +1327,36 @@ export class DetectionRowReader {
    * The camera icons are sized against this pass (as `IconSizer.view`),
    * with the pose's `right` and `up` for turned brackets.
    */
+  /**
+   * The point `xyz` (a slot's, as `position` read it) as the collection's
+   * horizon test judges it, into `out`: raised along its geocentric
+   * direction to at least the source's `PARAM_HORIZON_LIFT_M` above the
+   * ellipsoid (`liftedForHorizonInto`, step for step); as it is with none.
+   */
+  horizonPoint(cols, xyz, out) {
+    const px = xyz[0];
+    const py = xyz[1];
+    const pz = xyz[2];
+    const lift = cols.params[PARAM_HORIZON_LIFT_M];
+    if (!(lift > 0)) {
+      out[0] = px;
+      out[1] = py;
+      out[2] = pz;
+      return;
+    }
+    const o = WGS84.oneOverRadii;
+    const radius = Math.sqrt(px * px + py * py + pz * pz);
+    const sx = px * o.x;
+    const sy = py * o.y;
+    const sz = pz * o.z;
+    const scaled = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    const height = radius * (1 - 1 / scaled);
+    const k = Math.max(0, lift - height) / radius;
+    out[0] = px + px * k;
+    out[1] = py + py * k;
+    out[2] = pz + pz * k;
+  }
+
   view(pose, eye, viewportHeightCssPx) {
     this.sizer.view(pose, eye, viewportHeightCssPx);
     this._pose = pose ?? null;
@@ -1426,8 +1567,10 @@ export class DetectionRowReader {
           if (!(drawnPx >= p[PARAM_ORIENT_MIN_PX])) return;
           this.out[OUT_UNITS] = s[o + 9] / drawnPx;
         }
+        // A heading of its own that is not a number turns it as 0 (north),
+        // as a course that is not does.
         if ((flags & FLAG_TURN_BY_HEADING) !== 0)
-          this.out[OUT_HEADING] = cols.course[slot] * RADIANS_PER_DEGREE;
+          this.out[OUT_HEADING] = (cols.course[slot] || 0) * RADIANS_PER_DEGREE;
         else {
           this.course(cols, slot);
           this.out[OUT_HEADING] = ((this.out[OUT_COURSE] || 0) * Math.PI) / 180;
@@ -1545,6 +1688,15 @@ export class DetectionRowReader {
 // Packing objects
 // ---------------------------------------------------------------------------
 
+/** An object's FRP and magnitude, read under `id` (`PackedDetectionColumns`). */
+class PackedNumbers {
+  constructor() {
+    this.id = undefined;
+    this.frp = 0.5;
+    this.magnitude = 0.5;
+  }
+}
+
 /**
  * The columns of a layer that hands detection objects
  * (`getDetectableObjects`), packed by detection from them: a slot a call's
@@ -1643,10 +1795,26 @@ export class PackedDetectionColumns extends DetectionColumns {
       this.size[so] = obj.bracketHalfWidth;
       this.size[so + 1] = obj.bracketHalfHeight;
     } else this.sizeKind[slot] = SIZE_NONE;
+    const id = obj.sourceId ?? obj.id ?? rowIndex;
+    // Its FRP and magnitude as last read, kept on it with the id it had
+    // then (as detection keeps its own fields on a layer's objects): read
+    // again only under another id. Those objects take detection's fields as
+    // it reads them, so a load of theirs sees many shapes, and a number
+    // read that way is made anew each time.
+    let numbers = obj._detNumbers;
+    if (numbers === undefined) {
+      numbers = new PackedNumbers();
+      obj._detNumbers = numbers;
+    }
+    if (numbers.id !== id) {
+      numbers.id = id;
+      numbers.frp = Number(obj.frp);
+      numbers.magnitude = Number(obj.magnitude);
+    }
     const no = slot * NUM_STRIDE;
-    this.num[no + NUM_FRP] = Number(obj.frp);
-    this.num[no + NUM_MAGNITUDE] = Number(obj.magnitude);
-    this.sourceIds[slot] = obj.sourceId ?? obj.id ?? rowIndex;
+    this.num[no + NUM_FRP] = numbers.frp;
+    this.num[no + NUM_MAGNITUDE] = numbers.magnitude;
+    this.sourceIds[slot] = id;
     return true;
   }
 }

@@ -7,6 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import { runScene } from '../testSupport/detectionGolden.mjs';
+import { useDetectionPhaseTimeline } from './detectionPhases.js';
+import { PackedDetectionColumns } from './detectionSource.js';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -45,10 +47,28 @@ if (!PREDICTABLE)
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
   });
 
-
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived.
 const SAMPLING_INTERVAL_BYTES = 16;
+
+/** Sample what `run` allocates. */
+async function sampleAllocations(run) {
+  const session = new Session();
+  session.connect();
+  try {
+    await session.post('HeapProfiler.enable');
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: SAMPLING_INTERVAL_BYTES,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    await run();
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    return profile;
+  } finally {
+    session.disconnect();
+  }
+}
 
 /** Bytes sampled where `match(callFrame)` is the allocating frame. */
 function sampledBytes(profile, match) {
@@ -68,7 +88,7 @@ function sampledBytes(profile, match) {
 const SOURCE_ROW_FUNCTIONS = new Set([
   '_pushRow',
   '_collectSourceSlot',
-  '_visibleAt',
+  '_liftedVisible',
   '_pushSourceRows',
   '_pushSourceSlot',
   '_sourceRowMoves',
@@ -88,14 +108,25 @@ const SOURCE_ROW_FUNCTIONS = new Set([
   '_recordAirCacheRow',
 ]);
 
-// What reads a source's slots in detectionSource.js (`DetectionRowReader`).
+// What reads a source's slots in detectionSource.js (`DetectionRowReader`),
+// and what packs a layer's objects into columns (`PackedDetectionColumns`).
 const SOURCE_READER_FUNCTIONS = new Set([
+  'horizonPoint',
   'position',
   'course',
   'bracket',
   '_measure',
   '_fill',
+  'begin',
+  'add',
+  'trim',
+  'pack',
+  '_typeCode',
 ]);
+
+// The phases' measures (detectionPhases.js): what `performance.measure`
+// keeps of each is the timeline's, allocated in its own code, not here.
+const PHASE_FUNCTIONS = new Set(['phaseBegin', 'phaseEnd', 'clearPhases']);
 
 /** Runs of a scene before the one sampled. */
 const WARM_RUNS = 12;
@@ -107,6 +138,23 @@ const WARM_RUNS = 12;
  * do.
  */
 async function sourceAllocations(scene, from, last, leaveOut = null) {
+  // A timeline whose measures keep nothing, so what is sampled in the
+  // phases' functions is theirs: a page's `performance.measure` makes an
+  // entry each call (a few a paint), in its own code.
+  const clock = new Float64Array(1);
+  const before = useDetectionPhaseTimeline({
+    now: () => (clock[0] += 0.25),
+    measure() {},
+    clearMeasures() {},
+  });
+  try {
+    return await sampleScene(scene, from, last, leaveOut);
+  } finally {
+    useDetectionPhaseTimeline(before);
+  }
+}
+
+async function sampleScene(scene, from, last, leaveOut) {
   for (let run = 0; run < WARM_RUNS; run++) await runScene(scene);
   let session = null;
   let profile = null;
@@ -135,30 +183,84 @@ async function sourceAllocations(scene, from, last, leaveOut = null) {
     (frame) =>
       (frame.url.endsWith('/detection.js') &&
         SOURCE_ROW_FUNCTIONS.has(frame.functionName) &&
-        frame.functionName !== leaveOut) ||
+        !leaveOut?.has(frame.functionName)) ||
       (frame.url.endsWith('/detectionSource.js') &&
-        SOURCE_READER_FUNCTIONS.has(frame.functionName)),
+        SOURCE_READER_FUNCTIONS.has(frame.functionName) &&
+        !leaveOut?.has(frame.functionName)) ||
+      (frame.url.endsWith('/detectionPhases.js') &&
+        PHASE_FUNCTIONS.has(frame.functionName)),
   );
 }
 
-allocationTest('steady frames read detection sources allocating nothing', async () => {
-  // `portTraffic` (52 frames): sources on lerps and arcs, read by slot
-  // between solves and whole at each; icons sized by the camera, some
-  // turned; the tracked aircraft and another moved on the CPU. Sampled
-  // from frame 34 to 49: after the glides made anew at frame 25 and the
-  // satellites they bring into view (a contact first seen has its record
-  // made), before those of frame 50. Contacts here cross the horizon
-  // while holding boxes, whose releases are noted (`markRelease`, made
-  // where `_rowAboveHorizon` lets them go, as before sources): that test is
-  // left out here, and sampled whole in `portRegional` below.
-  assert.deepEqual(
-    await sourceAllocations('portTraffic', 34, 49, '_rowAboveHorizon'),
-    [],
-  );
-});
+allocationTest(
+  'steady frames read detection sources allocating nothing',
+  async () => {
+    // `portTraffic` (52 frames): sources on lerps and arcs, read by slot
+    // between solves and whole at each; icons sized by the camera, some
+    // turned; the tracked aircraft and another moved on the CPU. Sampled
+    // from frame 34 to 49: after the glides made anew at frame 25 and the
+    // satellites they bring into view (a contact first seen has its record
+    // made), before those of frame 50. Contacts here cross the horizon
+    // while holding boxes, whose releases are noted (`markRelease`, made
+    // where `_rowAboveHorizon` lets them go, as before sources): that test is
+    // left out here, and sampled whole in `portRegional` below. So is `pack`
+    // for the fires handed as objects: their own numbers are kept
+    // (`_detNumbers`), but detection's fields, added to each at its own
+    // moment, give them a dozen shapes, and V8 makes a handler now and then
+    // for a property they lack (some 200 B over these frames, where reading
+    // their FRP made 21 kB); objects of a layer's own shape are sampled
+    // whole below.
+    assert.deepEqual(
+      await sourceAllocations(
+        'portTraffic',
+        34,
+        49,
+        new Set(['_rowAboveHorizon', 'pack']),
+      ),
+      [],
+    );
+  },
+);
 
-allocationTest('steady frames read sources again between solves allocating nothing', async () => {
-  // `portRegional` (48 frames): every glyph drawn, the collection read
-  // again between solves, military moved on the CPU.
-  assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
-});
+allocationTest(
+  'steady frames read sources again between solves allocating nothing',
+  async () => {
+    // `portRegional` (48 frames): every glyph drawn, the collection read
+    // again between solves, military moved on the CPU.
+    assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
+  },
+);
+
+allocationTest(
+  "packing a layer's objects of one shape allocates nothing",
+  async () => {
+    const objects = Array.from({ length: 80 }, (_, i) => ({
+      sourceId: `f${i}`,
+      id: 'FIRE',
+      type: 'FIRE',
+      tier: 'fire',
+      frp: 10 + i * 1.5,
+      position: { x: 6_371_000 + i, y: 0.25 * i, z: 1.5 },
+      positionXYZ: i % 2 === 0 ? new Float64Array(3) : null,
+    }));
+    const cols = new PackedDetectionColumns();
+    const frame = (k) => {
+      cols.begin();
+      for (let i = 0; i < objects.length; i++) {
+        const o = objects[i];
+        o.position.x = 6_371_000 + i + k;
+        if (o.positionXYZ) o.positionXYZ[0] = o.position.x;
+        cols.pack(cols.add(o), i);
+      }
+      cols.trim();
+    };
+    for (let k = 0; k < 5000; k++) frame(k * 0.01);
+    const profile = await sampleAllocations(() => {
+      for (let k = 0; k < 200; k++) frame(k * 0.013);
+    });
+    assert.deepEqual(
+      sampledBytes(profile, (f) => f.url.endsWith('/detectionSource.js')),
+      [],
+    );
+  },
+);

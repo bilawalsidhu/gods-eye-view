@@ -9,7 +9,10 @@
  *
  * Always on: a phase costs two `performance.now()` and one
  * `performance.measure`, and allocates nothing of ours (the names, each
- * phase's measure options and where it started are made once, here). Our
+ * phase's measure options and where it started are made once, here). The
+ * timeline makes an entry for each measure, which no caller can avoid, so
+ * phases are taken a few times a paint, one each at most, never per row or
+ * per contact. Our
  * measures are cleared by name every `PHASE_CLEAR_MS`, so the timeline
  * buffer stays small; a trace records each measure as it is taken, cleared
  * or not. A timeline without `measure` (a test's) measures nothing.

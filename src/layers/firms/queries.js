@@ -548,7 +548,12 @@ export function createQueries({
         forgetWalk();
         return null;
       }
-      if (query.drawnOnly) return null;
+      // Objects instead (see above): the walk and its pins are let go, so
+      // none is kept while the source is not read.
+      if (query.drawnOnly) {
+        forgetWalk();
+        return null;
+      }
       const camHeightM = components.viewport?.cameraHeight?.();
       const wasQuiet = layerState._orbitalQuiet === true;
       const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
@@ -556,7 +561,10 @@ export function createQueries({
         layerState._orbitalQuiet = orbitalQuiet;
         components.cards?.rebuildAmbientLabels?.();
       }
-      if (orbitalQuiet) return null;
+      if (orbitalQuiet) {
+        forgetWalk();
+        return null;
+      }
       const maxCount = Number.isFinite(query.maxCount)
         ? Math.max(1, Math.floor(query.maxCount))
         : 400;
@@ -784,7 +792,9 @@ export function createQueries({
   };
 
   // The walk's source (`getDetectionSource`): what it was made from, and
-  // the fires it lists, each pinned by its anchor's point.
+  // the fires it lists by detection key (a feed refresh makes new objects
+  // for the same fires, which keep their slots), each pinned by its
+  // anchor's point.
   const detect = {
     source: new DetectionSource(),
     fires: null,
@@ -792,8 +802,8 @@ export function createQueries({
     maxCount: 0,
     revision: null,
     used: false,
-    listed: new Set(),
-    next: new Set(),
+    listed: new Map(),
+    next: new Map(),
     slots: [],
     // Each slot's fire, for the spotlight's tests (`describe`).
     bySlot: [],
@@ -832,12 +842,16 @@ export function createQueries({
       const cardEntryId = isSelected
         ? (fire._detSelCardId ??= `selected-fire:${key}`)
         : (fire._detCardId ??= `fire:${key}`);
-      // Its anchor, read here (and its point made) before it is pinned.
+      // Its anchor, read here (and its point made) before it is pinned. A
+      // fire listed before under this key as another object (a refresh) is
+      // unpinned for it.
       const position = components.model.firePosition(fire);
+      const before = detect.listed.get(key);
+      if (before !== undefined && before !== fire) unpinListed(before);
       if (fire._pinnedPoint !== fire._anchorPoint) {
         unpinListed(fire);
         pinListed(fire);
-      } else if (!detect.listed.has(fire)) pinListed(fire);
+      } else if (before !== fire) pinListed(fire);
       src.setPoint(slot, position);
       src.setType(slot, 'FIRE');
       src.setTier(slot, 'fire');
@@ -856,7 +870,7 @@ export function createQueries({
       src.setNoSize(slot);
       detect.bySlot[slot] = fire;
       detect.slots[count++] = slot;
-      next.add(fire);
+      next.set(key, fire);
     };
     // Always reserve slot 0 for the selected visible fire so a low-FRP
     // selection beyond maxCount is never truncated.
@@ -871,11 +885,11 @@ export function createQueries({
       list(fire);
     }
     // Those no longer listed are let go, and their points unpinned.
-    for (const fire of detect.listed) {
-      if (next.has(fire)) continue;
+    for (const [key, fire] of detect.listed) {
+      if (next.has(key)) continue;
       unpinListed(fire);
-      detect.bySlot[src.slotOf(fire._detKey)] = undefined;
-      src.release(fire._detKey);
+      detect.bySlot[src.slotOf(key)] = undefined;
+      src.release(key);
     }
     detect.next = detect.listed;
     detect.listed = next;
@@ -888,9 +902,9 @@ export function createQueries({
 
   /** Let go of the walk: its fires, their pins and its source's slots. */
   function forgetWalk() {
-    for (const fire of detect.listed) {
+    for (const [key, fire] of detect.listed) {
       unpinListed(fire);
-      detect.source.release(fire._detKey);
+      detect.source.release(key);
     }
     detect.listed.clear();
     detect.bySlot.length = 0;

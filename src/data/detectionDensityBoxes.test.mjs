@@ -57,6 +57,7 @@ import {
   setMode,
 } from './detection.js';
 import { DETECTION_THEME_MAP } from '../overlays/worldOverlayTokens.js';
+import { DetectionSource, NUM_SALIENCE } from './detectionSource.js';
 import {
   clearAwarenessEchoField,
   setAwarenessEchoField,
@@ -5073,6 +5074,156 @@ test('[AR-MultiLayer] registerDetectionLayers auto-discovers Map & array entries
     env.advance(16);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().didSolve, true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] a managed FIRMS layer reads its detection source, registered alone or over its explicit registration', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 2_600_000,
+  });
+  try {
+    // Above where every glyph is drawn (those paints ask for drawn objects).
+    const fires = [1500, 300, 40].map((frp, i) => ({
+      index: i + 1,
+      lat: 34 + i * 0.1,
+      lon: -118 - i * 0.1,
+      frp,
+      acqMs: 1_700_000_000_000,
+      sensor: 'VIIRS',
+    }));
+    const positions = new Map(
+      fires.map((f, i) => [f, worldAtScreen(600 + i * 200, 450)]),
+    );
+    const firmsQueries = createFirmsQueries({
+      layerState: { _enabled: true, _firesByFrp: fires, _selectedFire: null },
+      services: {},
+      components: {
+        model: { firePosition: (f) => positions.get(f) },
+        viewport: { cameraHeight: () => 2_600_000 },
+        rendering: { visitDrawnGlows() {} },
+      },
+      config: { id: 'local-firms', name: 'FIRMS', icon: '▲', source: 'NASA' },
+      feed: {},
+    }).methods;
+    const calls = { source: 0, objects: 0 };
+    const firmsModule = {
+      getDetectionSource(query) {
+        calls.source++;
+        return firmsQueries.getDetectionSource(query);
+      },
+      getDetectableObjects(query) {
+        calls.objects++;
+        return firmsQueries.getDetectableObjects(query);
+      },
+    };
+    const paint = () => {
+      env.advance(250);
+      env.postRender.raise();
+      return getDetectionDiagnostics();
+    };
+    initWorldOverlay(env.viewer);
+    // Registered first as an explicit layer, then managed by the data
+    // manager: the managed entry, which replaces it, carries the source.
+    initDetection(
+      env.viewer,
+      [{ id: 'local-firms', ...firmsModule }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    registerDetectionLayers(
+      new Map([['local-firms', { module: firmsModule, enabled: true }]]),
+    );
+    const diag = paint();
+    assert.ok(calls.source > 0, 'the source is asked for');
+    assert.equal(calls.objects, 0, 'no objects are asked for');
+    assert.equal(diag.boxesByLayer['local-firms'], 3);
+
+    // A module that gives only a source is managed too.
+    destroyDetection();
+    calls.source = 0;
+    calls.objects = 0;
+    const sourceOnly = { getDetectionSource: firmsModule.getDetectionSource };
+    initDetection(env.viewer, [], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    assert.equal(
+      registerDetectionLayers(
+        new Map([['local-firms', { module: sourceOnly, enabled: true }]]),
+      ),
+      1,
+    );
+    assert.equal(paint().boxesByLayer['local-firms'], 3);
+    assert.ok(calls.source > 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('a paint reading the last collection again passes over a source slot let go and taken by another contact since', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const source = new DetectionSource();
+    const place = (id, sx) => {
+      const slot = source.slotFor(id);
+      source.setPoint(slot, worldAtScreen(sx, 450));
+      source.setType(slot, 'FIRE');
+      source.setTier(slot, 'fire');
+      source.setLabel(slot, 'FIRE');
+      source.setNumber(slot, NUM_SALIENCE, 1);
+      source.setNoSize(slot);
+      return slot;
+    };
+    const a = place('a', 600);
+    const b = place('b', 900);
+    source.setOrder([a, b], 2);
+    const layer = { id: 'fires', getDetectionSource: () => source };
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [layer], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    // Every glyph is drawn at this height; the next paint reads the
+    // collection again.
+    env.advance(16);
+    env.postRender.raise();
+    const steady = getDetectionDiagnostics();
+    assert.equal(steady.didSolve, false);
+    assert.equal(steady.boxCount, 2);
+    // A goes; C takes its slot; the order is B, C.
+    source.release('a');
+    const c = place('c', 1200);
+    assert.equal(c, a, "C has A's slot");
+    source.setOrder([b, c], 2);
+    // Bracket points stroked this paint, on either surface.
+    const strokedXs = () => {
+      const xs = [];
+      for (const surface of [env.ctx, env.detectionCtx])
+        for (const call of surface.calls)
+          if (call[0] === 'stroke' && call[1]?.points)
+            for (const [x] of call[1].points) xs.push(x);
+      return xs;
+    };
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    const reused = getDetectionDiagnostics();
+    assert.equal(reused.didSolve, false);
+    // A's row is passed over: C is not painted in its place.
+    const xs = strokedXs();
+    assert.ok(
+      xs.some((x) => Math.abs(x - 900) < 40),
+      'B is painted',
+    );
+    assert.ok(
+      !xs.some((x) => Math.abs(x - 1200) < 40),
+      'C is not painted until the next collection',
+    );
   } finally {
     env.cleanup();
   }

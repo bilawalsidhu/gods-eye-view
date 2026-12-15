@@ -132,7 +132,7 @@ test('an icon is bracketed as IconSizer sizes it, turned above its threshold as 
     const xyz = new Float64Array(3);
     reader.position(source, slot, xyz);
     reader.bracket(source, slot, xyz);
-    // As a layer sizes its own (Hosted's flights, before the port).
+    // As a layer handing objects sizes its own.
     sizer.posX = xyz[0];
     sizer.posY = xyz[1];
     sizer.posZ = xyz[2];
@@ -253,7 +253,9 @@ test('a mirror kept by messages reads as its source, through copies that move th
     assert.ok(transfer.every((b) => b.detached));
     mirror.apply(copy);
     // Handed back, written again.
-    source.recycle(structuredClone(copy, { transfer: detectionMessageTransfer(copy) }));
+    source.recycle(
+      structuredClone(copy, { transfer: detectionMessageTransfer(copy) }),
+    );
   };
   const slots = [];
   list.forEach((seg, i) => {
@@ -435,7 +437,11 @@ test('a hull is turned by its own heading once its true size reaches its symbol,
   let turned = 0;
   let kept = 0;
   for (let i = 0; i < 60; i++) {
-    const p = { x: at.x + (i % 8) * 900, y: at.y + Math.floor(i / 8) * 900, z: at.z };
+    const p = {
+      x: at.x + (i % 8) * 900,
+      y: at.y + Math.floor(i / 8) * 900,
+      z: at.z,
+    };
     const length = 40 + (i % 7) * 60;
     const model = i % 9 === 0;
     const heading = (i * 37) % 360;
@@ -475,7 +481,15 @@ test('a hull is turned by its own heading once its true size reaches its symbol,
     if (units === units) {
       turned++;
       headingFrame(p, heading * (Math.PI / 180), frame);
-      sizeOrientedBracket(want, pose, frame, length / 6, length, model ? 12 : 0, units);
+      sizeOrientedBracket(
+        want,
+        pose,
+        frame,
+        length / 6,
+        length,
+        model ? 12 : 0,
+        units,
+      );
     } else kept++;
     assert.deepEqual(
       [reader.out[OUT_HALF_WIDTH], reader.out[OUT_HALF_HEIGHT]],
@@ -484,4 +498,189 @@ test('a hull is turned by its own heading once its true size reaches its symbol,
     );
   }
   assert.ok(turned > 10 && kept > 10, `${turned} turned, ${kept} kept`);
+});
+
+/** A source with `ids` placed in order, at distinct points. */
+function placed(ids) {
+  const source = new DetectionSource();
+  const slots = ids.map((id, i) => {
+    const slot = source.slotFor(id);
+    source.setPoint(slot, { x: 6_371_000 + i, y: i * 10, z: 0 });
+    source.setType(slot, 'AIR');
+    return slot;
+  });
+  source.setOrder(slots, slots.length);
+  return source;
+}
+
+test('an id made and let go between two messages is not alive in the mirror', () => {
+  const source = placed(['a', 'b']);
+  const mirror = new DetectionSourceMirror();
+  mirror.apply(source.writeMessage());
+  // Made, then let go, before the next message.
+  source.slotFor('ghost');
+  source.release('ghost');
+  // A slot let go, then taken by another id: the new one is alive.
+  source.release('b');
+  const c = source.slotFor('c');
+  mirror.apply(source.writeMessage());
+  assert.equal(mirror.slotOf('ghost'), -1);
+  assert.equal(mirror.slotOf('b'), -1);
+  assert.equal(mirror.slotOf('c'), c);
+  assert.equal(mirror.ids.filter((id) => id !== undefined).length, 2);
+  assert.ok(mirror.free.every((s) => mirror.ids[s] === undefined));
+});
+
+test('a full message from a replacement source drops the old overrides', () => {
+  const old = placed(['a']);
+  old.beginFrame(1000);
+  old.setOverride(0, { x: 1, y: 2, z: 3 }, 9, 9);
+  const mirror = new DetectionSourceMirror();
+  mirror.apply(old.writeMessage());
+  assert.ok(mirror.overridden(0));
+  // A new source, at the same frame number, with no override.
+  const next = placed(['a']);
+  next.beginFrame(1000);
+  mirror.apply(next.writeMessage());
+  assert.equal(mirror.overridden(0), false);
+});
+
+test('a source never sent keeps no record of ids made and let go', () => {
+  const source = placed(['a']);
+  for (let i = 0; i < 1000; i++) {
+    source.slotFor(`t${i}`);
+    source.release(`t${i}`);
+  }
+  assert.equal(source._newIds.length, 0);
+  assert.equal(source._newIdSlots.length, 0);
+  assert.equal(source._freed.length, 0);
+  // Its first message still lists every live id.
+  const mirror = new DetectionSourceMirror();
+  mirror.apply(source.writeMessage());
+  assert.equal(mirror.slotOf('a'), 0);
+});
+
+test("the collection's horizon test lifts a slot as its source's own test does", async () => {
+  const { liftedForHorizonInto } = await import('../geo/horizon.js');
+  const source = placed(['a']);
+  // On the ellipsoid at the equator.
+  const xyz = new Float64Array([6_378_137, 0, 0]);
+  const out = new Float64Array(3);
+  const reader = new DetectionRowReader();
+  source.setHorizonCulls(true);
+  reader.horizonPoint(source, xyz, out);
+  assert.deepEqual([...out], [...xyz]);
+  source.setHorizonCulls(true, 12);
+  reader.horizonPoint(source, xyz, out);
+  const lifted = liftedForHorizonInto({ x: xyz[0], y: 0, z: 0 }, {}, 12);
+  assert.deepEqual([...out], [lifted.x, lifted.y, lifted.z]);
+  assert.ok(out[0] > xyz[0]);
+});
+
+test('a hull turned by a heading that is not a number is turned as one of 0', () => {
+  const at = { x: 3_960_000, y: 301_000, z: 4_990_000 };
+  const len = Math.hypot(at.x, at.y, at.z);
+  const pose = {
+    position: { x: at.x * 1.002, y: at.y * 1.002, z: at.z * 1.002 },
+    direction: { x: -at.x / len, y: -at.y / len, z: -at.z / len },
+    right: { x: 0, y: 1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    fovy: Math.PI / 3,
+  };
+  const source = new DetectionSource();
+  source.setBracket({ num: 0.8, den: 2, pad: 2 });
+  const reader = new DetectionRowReader();
+  reader.view(pose, pose.position, 900);
+  const xyz = new Float64Array([at.x, at.y, at.z]);
+  const sized = (heading) => {
+    const slot = source.slotFor(`v${heading}`);
+    source.setPoint(slot, at);
+    source.setFlags(slot, FLAG_TURN_AS_MODEL | FLAG_TURN_BY_HEADING);
+    source.setCourse(slot, heading);
+    source.setIconSize(slot, 22, 200, null, {
+      beam: 30,
+      length: 200,
+      height: 12,
+      quadM: Number.NaN,
+    });
+    reader.bracket(source, slot, xyz);
+    return [reader.out[OUT_HALF_WIDTH], reader.out[OUT_HALF_HEIGHT]];
+  };
+  const none = sized(Number.NaN);
+  assert.ok(none.every(Number.isFinite), `${none}`);
+  assert.deepEqual(none, sized(0));
+});
+
+test('a mirror applying messages where no id changed allocates nothing', async () => {
+  const source = placed(Array.from({ length: 60 }, (_, i) => `c${i}`));
+  source.setFlags(3, FLAG_TRACKED);
+  const mirror = new DetectionSourceMirror();
+  const send = (f) => {
+    source.beginFrame(1_000_000 + f * 16);
+    source.setNumber(f % 60, NUM_HEADING, f % 360);
+    const msg = source.writeMessage();
+    mirror.apply(msg);
+    source.recycle(msg);
+  };
+  for (let f = 0; f < 4000; f++) send(f);
+  assert.ok(mirror.trackedSlots.has(3));
+  const session = new Session();
+  session.connect();
+  await session.post('HeapProfiler.enable');
+  await session.post('HeapProfiler.startSampling', {
+    samplingInterval: 16,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
+  });
+  for (let f = 0; f < 300; f++) send(f);
+  const { profile } = await session.post('HeapProfiler.stopSampling');
+  session.disconnect();
+  const found = [];
+  const visit = (node) => {
+    if (
+      node.selfSize > 0 &&
+      node.callFrame.url.endsWith('/detectionSource.js') &&
+      node.callFrame.functionName === 'apply'
+    )
+      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(profile.head);
+  assert.deepEqual(found, []);
+  // The tracked slot is kept as its flags change, and let go with its id.
+  source.setFlags(3, 0);
+  source.setFlags(4, FLAG_TRACKED);
+  send(0);
+  assert.deepEqual([...mirror.trackedSlots], [4]);
+  source.release('c4');
+  send(1);
+  assert.equal(mirror.trackedSlots.size, 0);
+  assert.ok(mirror.free.includes(4));
+});
+
+test('a source writing 10,000 labels keeps its string table bounded, its mirror reading the same', () => {
+  const source = placed(['a', 'b']);
+  source.setCard(1, 'cards', 'card:b');
+  const mirror = new DetectionSourceMirror();
+  mirror.apply(source.writeMessage());
+  let most = 0;
+  for (let i = 0; i < 10_000; i++) {
+    source.setLabel(0, `CALL${i}`);
+    source.setMetric(0, `${i} M`);
+    most = Math.max(most, source.strings.length);
+    if (i % 97 === 0) {
+      const msg = source.writeMessage();
+      mirror.apply(msg);
+      source.recycle(msg);
+    }
+  }
+  assert.ok(most <= 2_100, `${most} strings`);
+  const msg = source.writeMessage();
+  mirror.apply(msg);
+  for (const cols of [source, mirror]) {
+    assert.equal(cols.stringAt(cols.label[0]), 'CALL9999');
+    assert.equal(cols.stringAt(cols.metric[0]), '9999 M');
+    assert.equal(cols.stringAt(cols.cardEntry[1]), 'card:b');
+    assert.equal(cols.stringAt(cols.cardSource[1]), 'cards');
+  }
 });

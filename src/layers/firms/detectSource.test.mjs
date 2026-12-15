@@ -17,6 +17,7 @@ import { createQueries } from './queries.js';
  * `revision.value` does.
  */
 function firmsLayer(count, { maxCameraM = 1_500_000 } = {}) {
+  const camera = { heightM: maxCameraM };
   const fires = adaptFirmsRecords(
     Array.from({ length: count }, (_, i) => ({
       lat: 10 + i * 0.01,
@@ -62,12 +63,23 @@ function firmsLayer(count, { maxCameraM = 1_500_000 } = {}) {
     services: { anchors },
     components: {
       model,
-      viewport: { cameraHeight: () => maxCameraM },
+      viewport: { cameraHeight: () => camera.heightM },
       rendering: { scenePorts: () => ({}) },
     },
     config: {},
   });
-  return { methods, resetCaches, layerState, fires, counts, revision, height };
+  return {
+    methods,
+    resetCaches,
+    layerState,
+    fires,
+    counts,
+    revision,
+    height,
+    setCameraHeight: (m) => {
+      camera.heightM = m;
+    },
+  };
 }
 
 /** The source's rows as detection reads them, in its order. */
@@ -174,8 +186,97 @@ test('orbital heights and drawn-only asks hand objects; an ask with no query rea
   const far = firmsLayer(20, { maxCameraM: 20_000_000 });
   assert.equal(far.methods.getDetectionSource(QUERY), null);
   const near = firmsLayer(20);
-  assert.equal(near.methods.getDetectionSource({ ...QUERY, drawnOnly: true }), null);
+  assert.equal(
+    near.methods.getDetectionSource({ ...QUERY, drawnOnly: true }),
+    null,
+  );
   assert.equal(near.methods.getDetectionSource(null), null);
   const source = near.methods.getDetectionSource(QUERY);
   assert.equal(near.methods.getDetectionSource(null), source);
+});
+
+test('a feed refresh with the same fires as new objects keeps every slot, and its pins move to them', () => {
+  const layer = firmsLayer(3);
+  layer.methods.getDetectionSource(QUERY);
+  // The same detections, made again by a refresh.
+  const again = adaptFirmsRecords(
+    layer.fires.map((f) => ({
+      lat: f.lat,
+      lon: f.lon,
+      frp: f.frp,
+      acqDate: '2026-12-01',
+      acqTime: '0800',
+    })),
+  ).sort((a, b) => b.frp - a.frp);
+  assert.notEqual(again[0], layer.fires[0]);
+  layer.layerState._firesByFrp = again;
+  const source = layer.methods.getDetectionSource(QUERY);
+  assert.equal(source.count, 3);
+  assert.deepEqual(
+    rows(source),
+    objects(layer.methods.getDetectableObjects(QUERY)),
+  );
+  for (const row of rows(source)) assert.notEqual(row.sourceId, undefined);
+  // The old objects' points are let go; the new ones' held once each.
+  assert.equal(layer.counts.pinned.size, 3);
+  const points = new Set(again.map((f) => f._anchorPoint));
+  for (const [point, n] of layer.counts.pinned) {
+    assert.ok(points.has(point));
+    assert.equal(n, 1);
+  }
+});
+
+test('falling back to objects (orbital heights, drawn-only asks) lets the walk and its pins go', () => {
+  const layer = firmsLayer(30);
+  layer.methods.getDetectionSource(QUERY);
+  assert.equal(layer.counts.pinned.size, 30);
+  assert.equal(
+    layer.methods.getDetectionSource({ ...QUERY, drawnOnly: true }),
+    null,
+  );
+  assert.equal(layer.counts.pinned.size, 0);
+  layer.methods.getDetectionSource(QUERY);
+  assert.equal(layer.counts.pinned.size, 30);
+  const far = { value: 20_000_000 };
+  layer.setCameraHeight(far.value);
+  assert.equal(layer.methods.getDetectionSource(QUERY), null);
+  assert.equal(layer.counts.pinned.size, 0);
+});
+
+test('disabling or destroying the layer lets the walk and its pins go', async () => {
+  const { createLifecycle } = await import('./lifecycle.js');
+  for (const end of ['disable', 'destroy']) {
+    const layer = firmsLayer(25);
+    layer.methods.getDetectionSource(QUERY);
+    assert.equal(layer.counts.pinned.size, 25);
+    const noop = () => {};
+    const components = {
+      queries: { methods: layer.methods, resetCaches: layer.resetCaches },
+      selection: {
+        clearFireSelection: noop,
+        removeClickHandler: noop,
+        clearContextRegistrations: noop,
+      },
+      viewport: { removeMoveEndWatcher: noop, removeLodWatcher: noop },
+      rendering: { removeDetectionCollections: noop },
+    };
+    const layerState = layer.layerState;
+    layerState._visibility = { show: true };
+    layerState._cellCacheByGrid = new Map();
+    layerState._pickIndexById = new Map();
+    const { methods } = createLifecycle({
+      layerState,
+      services: {
+        picking: { registerPickOwner: noop, unregisterPickOwner: noop },
+        context: { clearSelectedEntityContextForLayer: noop },
+      },
+      components,
+      config: {
+        id: 'firms',
+        overlayHost: { clearSource: noop, setVisible: noop },
+      },
+    });
+    methods[end]();
+    assert.equal(layer.counts.pinned.size, 0, end);
+  }
 });
