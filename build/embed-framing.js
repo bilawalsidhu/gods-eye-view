@@ -35,8 +35,16 @@ export function isEmbedDocumentRequest(url) {
 }
 
 const KEYWORDS = new Set(["'self'", "'none'"]);
-/** A CSP host source: scheme, host (optionally `*.`-prefixed) and port, no path or quotes. */
-const HOST_SOURCE = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:\*\.)?[a-z0-9.-]+(?::(?:\d{1,5}|\*))?\/?$/i;
+/**
+ * A CSP host source: optional scheme, host (optionally `*.`-prefixed, or a
+ * bare `*` after a scheme), optional port and optional path. The path keeps
+ * its trailing slash, which makes it a prefix rather than an exact match. No
+ * quotes, query, fragment, comma or `;`.
+ */
+const HOST_SOURCE =
+  /^(?:[a-z][a-z0-9+.-]*:\/\/(?:\*|(?:\*\.)?[a-z0-9.-]+)|(?:\*\.)?[a-z0-9.-]+)(?::(?:\d{1,5}|\*))?(?:\/[a-z0-9\-._~%!$&()*+=:@/]*)?$/i;
+/** A host source whose only path is `/`, which matches the same as none. */
+const ROOT_PATH = /^((?:[a-z][a-z0-9+.-]*:\/\/)?[^/]+)\/$/i;
 const SCHEME_SOURCE = /^[a-z][a-z0-9+.-]*:$/i;
 
 /**
@@ -45,8 +53,9 @@ const SCHEME_SOURCE = /^[a-z][a-z0-9+.-]*:$/i;
  * shape for env lists) used to be pasted verbatim, giving browsers an invalid
  * directive that silently blocks every framing page. Commas and any
  * whitespace now separate sources, bare keywords gain their quotes, and
- * anything that is not a source (a path, a `;`) is dropped with a warning
- * rather than injected into the header.
+ * anything that is not a source (a quoted word, a query or fragment) is
+ * dropped with a warning rather than injected into the header. A `;` anywhere
+ * makes the whole value ignored.
  */
 export function parseFrameAncestors(value, { warn = console.warn } = {}) {
   const raw = String(value ?? '').trim();
@@ -63,10 +72,13 @@ export function parseFrameAncestors(value, { warn = console.warn } = {}) {
   const sources = [];
   for (const token of tokens) {
     const keyword = /^'?(self|none)'?$/i.exec(token);
-    const source = keyword ? `'${keyword[1].toLowerCase()}'` : token.replace(/\/$/, '');
-    if (token === '*') {
-      warn('GEV_EMBED_FRAME_ANCESTORS: "*" must be the whole value to allow any page; ignoring it here');
-    } else if (KEYWORDS.has(source) || SCHEME_SOURCE.test(source) || HOST_SOURCE.test(token)) {
+    const source = keyword ? `'${keyword[1].toLowerCase()}'` : token.replace(ROOT_PATH, '$1');
+    if (
+      token === '*' ||
+      KEYWORDS.has(source) ||
+      SCHEME_SOURCE.test(source) ||
+      HOST_SOURCE.test(token)
+    ) {
       if (!sources.includes(source)) sources.push(source);
     } else {
       warn(`GEV_EMBED_FRAME_ANCESTORS: ignoring "${token}", which is not a CSP source`);

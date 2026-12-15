@@ -305,8 +305,12 @@ No page may frame the app by default: every document keeps
 `X-Frame-Options: DENY` and `frame-ancestors 'none'`. Setting
 `GEV_EMBED_FRAME_ANCESTORS` lets the pages it names (CSP frame-ancestors
 sources, separated by spaces or commas, or `*` alone for any page) frame
-embed-mode documents only. Entries that are not CSP sources (a path, a `;`)
-are dropped with a startup warning rather than written into the header. The MCP Apps
+embed-mode documents only. Sources may carry a path, such as
+`https://partner.example/embed/` (the trailing slash matches every path under
+it), or a `*` host after a scheme, such as `https://*`. Entries that are not
+CSP sources (another quoted word, a query or fragment) are dropped with a
+startup warning rather than written into the header, and a `;` makes the whole
+value ignored, so embed documents keep `frame-ancestors 'none'`. The MCP Apps
 panel loads the app into its own page and needs no framing.
 
 Answers that have something to show include `data.view`: the view that
