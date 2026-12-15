@@ -5101,6 +5101,7 @@
   "{count} · last {when}": "{count} · 上次 {when}",
   "{count} · next {when}": "{count} · 下次 {when}",
   "Back to the run": "返回运行",
+  "Fix on OSM": "在 OSM 上修正",
   "Imagery kind": "影像类型",
   "{name} day": "{name} 日",
   "What am I seeing": "我看到的是什么",

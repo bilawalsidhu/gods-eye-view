@@ -5365,6 +5365,7 @@
   "{count} · last {when}": "{count} · último {when}",
   "{count} · next {when}": "{count} · próximo {when}",
   "Back to the run": "Volver a la ejecución",
+  "Fix on OSM": "Corregir en OSM",
   "Imagery kind": "Tipo de imagen",
   "{name} day": "Día de {name}",
   "What am I seeing": "Qué estoy viendo",

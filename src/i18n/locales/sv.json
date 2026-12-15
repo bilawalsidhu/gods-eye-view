@@ -5233,6 +5233,7 @@
   "{count} · last {when}": "{count} · senast {when}",
   "{count} · next {when}": "{count} · nästa {when}",
   "Back to the run": "Tillbaka till körningen",
+  "Fix on OSM": "Rätta på OSM",
   "Imagery kind": "Bildtyp",
   "{name} day": "{name}-dag",
   "What am I seeing": "Vad ser jag",

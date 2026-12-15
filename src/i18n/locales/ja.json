@@ -5101,6 +5101,7 @@
   "{count} · last {when}": "{count} · 前回 {when}",
   "{count} · next {when}": "{count} · 次 {when}",
   "Back to the run": "実行に戻る",
+  "Fix on OSM": "OSMで修正",
   "Imagery kind": "画像の種類",
   "{name} day": "{name}の日",
   "What am I seeing": "何が見えているか",

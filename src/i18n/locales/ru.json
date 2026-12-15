@@ -5497,6 +5497,7 @@
   "{count} · last {when}": "{count} · последний {when}",
   "{count} · next {when}": "{count} · следующий {when}",
   "Back to the run": "Назад к запуску",
+  "Fix on OSM": "Исправить в OSM",
   "Imagery kind": "Тип снимков",
   "{name} day": "День {name}",
   "What am I seeing": "Что я вижу",

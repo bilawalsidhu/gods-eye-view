@@ -5761,6 +5761,7 @@
   "{count} · last {when}": "{count} · الأخير {when}",
   "{count} · next {when}": "{count} · التالي {when}",
   "Back to the run": "العودة إلى التشغيل",
+  "Fix on OSM": "تصحيح على OSM",
   "Imagery kind": "نوع الصور",
   "{name} day": "يوم {name}",
   "What am I seeing": "ماذا أرى",
