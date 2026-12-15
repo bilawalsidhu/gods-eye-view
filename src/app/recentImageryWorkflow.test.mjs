@@ -382,6 +382,22 @@ test('a site run is reused on the padded box it kept, not its outline bounds', a
   assert.equal(runs.list().length, 1, 'no second Saved area run');
 });
 
+test('a reopened run never keeps the days from before it took the map again', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.equal(runs.get(run.runId).keptView.days.length, 2);
+  // Opened again; the catalog has not answered when the layer goes off.
+  layer.state.candidates = [];
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.notEqual(runs.get(run.runId).keptView?.days?.length, 2);
+});
+
 test('days arriving after a run succeeded move its readout on; a picture loading does not', async (t) => {
   const { layer, runs } = setup(t);
   const run = start(runs);

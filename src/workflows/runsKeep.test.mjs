@@ -352,7 +352,7 @@ test('Run again on a shown kept live run takes its kept overlay off the map', as
   assert.equal(drawn, 0, 'nor on a later Show');
 });
 
-test('a refused Run again on a kept live run keeps no readout from before', async () => {
+test('a refused Run again on a kept live run is its earlier result again, with that time', async () => {
   const { runs } = setup({
     start: async () => ({ refused: 'No route found' }),
     keep: () => null,
@@ -360,9 +360,89 @@ test('a refused Run again on a kept live run keeps no readout from before', asyn
   runs.restore([keptRoute()]);
   runs.reopen('k1');
   await runs.done('k1');
-  assert.equal(runs.get('k1').status, 'failed');
+  // Never a failed run paired with the earlier route.
+  const record = runs.get('k1');
+  assert.equal(record.status, 'succeeded');
+  assert.equal(record.endedAt, 2);
+  assert.equal(record.kept, true);
+  assert.deepEqual(record.keptView.route, [
+    [1, 2],
+    [3, 4],
+  ]);
   const [kept] = runs.keptRecords();
-  assert.equal(kept.keptView, null);
+  assert.equal(kept.status, 'succeeded');
+  assert.equal(kept.endedAt, 2);
+  assert.deepEqual(kept.keptView.turns, ['old turn']);
+});
+
+test('a cancelled Run again on a kept live run is its earlier result again, its overlay as it was', async () => {
+  let drawn = 0;
+  const artifacts = createRunArtifacts({
+    apply: () => {
+      drawn += 1;
+      return () => (drawn -= 1);
+    },
+  });
+  const { runs } = setup({
+    artifacts,
+    start: () => new Promise(() => {}),
+    keep: () => null,
+    liveArtifacts: (view) =>
+      Array.isArray(view?.route)
+        ? [{ kind: 'track', positions: view.route }]
+        : [],
+  });
+  runs.restore([keptRoute()]);
+  runs.showArtifacts('k1');
+  runs.reopen('k1');
+  await tick();
+  assert.equal(drawn, 0);
+  runs.stopLive('k1');
+  const record = await runs.done('k1');
+  assert.equal(record.status, 'succeeded');
+  assert.equal(record.endedAt, 2);
+  assert.deepEqual(record.keptView.turns, ['old turn']);
+  assert.equal(record.artifactsShown, true);
+  assert.equal(drawn, 1, 'the kept route is drawn again');
+  const [kept] = runs.keptRecords();
+  assert.equal(kept.status, 'succeeded');
+  assert.deepEqual(kept.keptView.turns, ['old turn']);
+});
+
+test('a live run reopened while on whose rerun is refused keeps the readout it had', async () => {
+  let shown = 'route-A';
+  let refuse = false;
+  const { runs } = setup({
+    start: async () =>
+      refuse ? { refused: 'No route found' } : { summary: '' },
+    keep: () => (shown ? { route: shown } : null),
+  });
+  const run = await startLive(runs);
+  const endedAt = run.endedAt;
+  refuse = true;
+  runs.reopen(run.runId);
+  shown = null;
+  const record = await runs.done(run.runId);
+  assert.equal(record.status, 'succeeded');
+  assert.equal(record.endedAt, endedAt);
+  assert.equal(record.liveOn, false, 'it no longer holds the map');
+  assert.equal(record.keptView.route, 'route-A');
+});
+
+test('a successful Run again replaces the kept readout and time', async () => {
+  let shown = 'route-B';
+  const { runs } = setup({
+    keep: () => ({ route: shown }),
+  });
+  runs.restore([keptRoute()]);
+  runs.reopen('k1');
+  const record = await runs.done('k1');
+  assert.equal(record.status, 'succeeded');
+  assert.notEqual(record.endedAt, 2);
+  assert.equal(record.kept, false);
+  const [kept] = runs.keptRecords();
+  assert.equal(kept.keptView.route, 'route-B');
+  assert.notEqual(kept.endedAt, 2);
 });
 
 test('readoutChanged moves the holding run on when its readout changes, not when it reads the same', async () => {

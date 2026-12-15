@@ -146,9 +146,13 @@ export function installRecentImageryWorkflow({
   const adopting = new Set();
   // The box the live run set: moved elsewhere, the run lets go of it.
   let owned = null;
+  // The holding run's readout last read on its own box (`keep`).
+  let lastRead = null;
   const own = (runId) => {
     const box = layer.getSnapshot?.()?.box;
     owned = box ? { runId, box: { ...box } } : null;
+    // A run that takes the map again reads afresh, not its last time's days.
+    lastRead = null;
   };
   // Turning the layer off for `stop` or a refusal is not "off elsewhere".
   let ownOff = 0;
@@ -270,9 +274,8 @@ export function installRecentImageryWorkflow({
   /**
    * The readout as the run leaves it. The layer's own while it still shows
    * the run's box; once it holds the next box, or has cleared its days on
-   * the way off, the one last read on the run's box.
+   * the way off, the one last read on the run's box (`lastRead`).
    */
-  let lastRead = null;
   const keep = (record) => {
     const snapshot = layer.getSnapshot?.();
     const read = lastRead && lastRead.runId === record.runId ? lastRead : null;

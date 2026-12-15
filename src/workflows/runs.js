@@ -198,7 +198,10 @@ export function createRuns({
     const record = records.get(runId);
     if (!record || ENDED.has(record.status)) return;
     if (busy.get(record.workflowId) === runId) busy.delete(record.workflowId);
-    update(runId, { ...patch, endedAt: now() });
+    const before = beforeReopen.get(runId);
+    beforeReopen.delete(runId);
+    if (before && patch.status !== 'succeeded') putBack(runId, before);
+    else update(runId, { ...patch, endedAt: now() });
     const entry = live.get(runId);
     live.delete(runId);
     entry?.settle(records.get(runId));
@@ -208,6 +211,65 @@ export function createRuns({
   const unstored = new Set();
   /** Holding live runs → their readout as last read, as JSON (`readoutChanged`). */
   const readoutSeen = new Map();
+  /** Reopened live runs → their last ended result, while the rerun goes. */
+  const beforeReopen = new Map();
+
+  /** What `reopen` overwrites, as the run's last ended result had it. */
+  const endedResult = (record) => ({
+    status: record.status,
+    startedAt: record.startedAt,
+    endedAt: record.endedAt,
+    summary: record.summary,
+    error: record.error,
+    kept: record.kept,
+    // A run on the map read its readout live: what it showed is its result.
+    keptView: record.liveOn ? readout(record) : (record.keptView ?? null),
+    artifactsShown: record.artifactsShown,
+    mapArtifacts: record.mapArtifacts,
+    runScope: record.runScope,
+  });
+
+  /**
+   * A rerun that ended with no result of its own (refused, failed or
+   * cancelled): the run is its earlier result again, with that result's
+   * time, and its overlays as they were. It no longer holds the map.
+   */
+  const putBack = (runId, before) => {
+    artifacts?.clear(runId);
+    const record = update(runId, { ...before, liveOn: false });
+    // A kept run's overlays are handed over again on Show, readout and all.
+    if (record.kept) unstored.add(runId);
+    else if (record.mapArtifacts.length)
+      artifacts?.set(runId, record.mapArtifacts);
+    if (before.artifactsShown) showArtifacts(runId);
+  };
+
+  // The API's showArtifacts; also how a put-back run's overlays come back.
+  function showArtifacts(runId) {
+    // A restored run's overlays were never stored with the registry: its
+    // first Show hands them over.
+    if (unstored.delete(runId)) {
+      const record = records.get(runId);
+      // A kept live run also draws what its workflow draws from its readout.
+      let kept = [];
+      try {
+        kept = record?.keptView
+          ? listOf(
+              registry
+                .get(record.workflowId)
+                ?.live?.artifacts?.(record.keptView),
+            )
+          : [];
+      } catch {
+        kept = [];
+      }
+      artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
+    }
+    const count = artifacts?.show(runId) ?? 0;
+    if (records.has(runId))
+      update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });
+    return count;
+  }
 
   const forget = (runId) => {
     const record = records.get(runId);
@@ -215,6 +277,7 @@ export function createRuns({
     artifacts?.clear(runId);
     unstored.delete(runId);
     readoutSeen.delete(runId);
+    beforeReopen.delete(runId);
     records.delete(runId);
     if (record.requestId) byRequest.delete(record.requestId);
   };
@@ -663,10 +726,13 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(record.workflowId),
         });
+      // Its result until the rerun has one: one that ends without (refused,
+      // failed, cancelled) puts it back whole, time and all.
+      beforeReopen.set(runId, endedResult(record));
       const controller = track(runId, record.workflowId);
       hold(record.workflowId, runId);
-      // What it kept goes from the map and the record: a new run of it draws
-      // and keeps its own, and a refused one keeps nothing from before.
+      // What it kept goes from the map and the record meanwhile: a rerun
+      // draws and keeps its own.
       artifacts?.clear(runId);
       unstored.delete(runId);
       update(runId, {
@@ -877,31 +943,7 @@ export function createRuns({
     /** Runs, newest first. */
     list,
     /** Draw a run's stored overlays again; returns how many are drawn. */
-    showArtifacts(runId) {
-      // A restored run's overlays were never stored with the registry: its
-      // first Show hands them over.
-      if (unstored.delete(runId)) {
-        const record = records.get(runId);
-        // A kept live run also draws what its workflow draws from its readout.
-        let kept = [];
-        try {
-          kept = record?.keptView
-            ? listOf(
-                registry
-                  .get(record.workflowId)
-                  ?.live?.artifacts?.(record.keptView),
-              )
-            : [];
-        } catch {
-          kept = [];
-        }
-        artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
-      }
-      const count = artifacts?.show(runId) ?? 0;
-      if (records.has(runId))
-        update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });
-      return count;
-    },
+    showArtifacts,
     hideArtifacts(runId) {
       artifacts?.hide(runId);
       if (records.has(runId)) update(runId, { artifactsShown: false });
