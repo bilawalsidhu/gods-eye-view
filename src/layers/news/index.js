@@ -848,10 +848,11 @@ export function createNewsLayer({
   }
 
   // Zoomed out, for a host that draws the far view: every report it would
-  // mark, pictured or not, most severe then newest first.
+  // mark, pictured or not, and the selection (marked whatever the filters),
+  // most severe then newest first.
   function hostReports(reports) {
     return reports
-      .filter((r) => r.pins.length && onMap(r))
+      .filter((r) => r.pins.length && (onMap(r) || r.id === selectedId))
       .sort(
         (a, b) =>
           reportSeverity(b) - reportSeverity(a) ||
@@ -954,7 +955,9 @@ export function createNewsLayer({
       creditReports([
         ...drawn.filter((r) => r.pins.length && onMap(r)),
         ...carded.filter(
-          (r) => cardIds.has(r.id) || (farReports && r.pins.length && onMap(r)),
+          (r) =>
+            cardIds.has(r.id) ||
+            farReports?.some((handed) => handed.id === r.id),
         ),
       ]);
     showOutlines(detail, hostFar);

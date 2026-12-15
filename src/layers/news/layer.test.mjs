@@ -825,6 +825,13 @@ test('a host drawing the far view is handed every report there, pictured or not'
   const plain = far.reports.find((r) => r.id === 'plain');
   assert.ok(Number.isFinite(plain.lat) && Number.isFinite(plain.lon));
   assert.equal(typeof plain.color, 'string');
+  // The selection stays among them, marked whatever the filters.
+  layer.setParams({ reportId: 'plain' });
+  layer.setParams({ filters: { minSeverity: 3 } });
+  assert.deepEqual(
+    handed.at(-1).reports.map((r) => r.id),
+    ['pictured', 'plain'],
+  );
   // Close up the layer marks them itself: no reports are handed.
   camera.setHeight(500_000);
   camera.moveEnd();
