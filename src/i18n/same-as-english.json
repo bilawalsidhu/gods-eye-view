@@ -66,7 +66,11 @@
     "{speed} {direction}",
     "{time} UTC",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS"
   ],
   "de": [
     "1 min/s",
@@ -343,6 +347,10 @@
     "▲ {frp} MW",
     "Polygon",
     "Name",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -567,6 +575,10 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -871,6 +883,11 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Point",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
+    "En route",
     "{name} + {km} km",
     "{name} − {km} km",
     "point",
@@ -1144,6 +1161,10 @@
     "▲ {frp} MW",
     "Zoom",
     "{count} files ({features})",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -1249,6 +1270,10 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -1476,6 +1501,10 @@
     "{n} ha",
     "{n} km²",
     "Zoom",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -1535,7 +1564,11 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS"
   ],
   "sv": [
     "1 min/s",
@@ -1758,6 +1791,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Polygon",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
@@ -1812,7 +1849,11 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1909,6 +1950,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} km²",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -2008,6 +2053,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} km²",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS",
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC"
@@ -2135,6 +2184,10 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "ATIS",
+    "CTAF",
+    "UNICOM",
+    "AFIS"
   ]
 }
