@@ -78,6 +78,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // whose Setup gets the area the person picks in the list, or null.
   /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
   const picking = ref(null);
+  // Set once a host puts groups back (`setGroups`): from then on the host
+  // keeps them, and this browser's shared saved copy is left alone, so a
+  // later visit without that host never reads one person's group names.
+  let hostKeeps = false;
 
   function show() {
     shown.value = true;
@@ -123,6 +127,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     own.value = next;
   }
   function saveGroups() {
+    if (hostKeeps) return;
     try {
       globalThis.localStorage?.setItem(
         GROUPS_KEY,
@@ -165,11 +170,12 @@ export const useAreasStore = defineStore('gev-areas', () => {
   }
   /**
    * Put back groups a host kept (see createApplicationTools' `keep`): both
-   * lists replace what is there, and the saved copy follows so a reload
-   * without the host reads the same groups. Entries that are not what a
-   * group or a membership looks like are dropped.
+   * lists replace what is there. The host keeps them from then on, so
+   * neither these nor later edits go to this browser's saved copy. Entries
+   * that are not what a group or a membership looks like are dropped.
    */
   function setGroups(nextFolders, nextMembers) {
+    hostKeeps = true;
     folders.value = (Array.isArray(nextFolders) ? nextFolders : [])
       .filter(
         (folder) =>
@@ -182,7 +188,6 @@ export const useAreasStore = defineStore('gev-areas', () => {
         ([, folderId]) => typeof folderId === 'string' && known.has(folderId),
       ),
     );
-    saveGroups();
   }
   /** @param {boolean} on */
   function setAttention(on) {

@@ -951,12 +951,16 @@ alike, and exempts both from the rule that hides GEV's chrome.
 Core stores nothing between page loads. An application that wants a person's
 work to survive a reload uses `tools.keep` (`src/app/keepHost.js`):
 `snapshot()` returns what to store, `fileBytes(id)` gives the bytes of an
-imported file, `restore(snapshot, {fileBytes})` puts it all back, `onChange`
-says when something changed, and `setNote(text)` sets one optional line for
+imported file, `restore(snapshot, {fileBytes})` puts it all back without
+moving the camera (its `fileBytes(id)` may answer with a File, Blob,
+ArrayBuffer or typed array, or a promise of one), `onChange` says when
+something changed, and `setNote(text)` sets one optional line for
 the Runs list. A snapshot holds the shapes the person drew, the files they
 imported, their area groups and their ended runs. Marks a workflow draws are
 not kept. Restoring beside live work gives restored items new ids where they
-would clash, and a failed item is skipped without stopping the rest.
+would clash, and a failed item is skipped without stopping the rest. Once a
+host has put groups back, Core stops saving them in the browser
+(`gev.areaGroups`), so a later visit without the host never sees them.
 
 A restored run comes back hidden and marked kept. The Runs list heads those
 "From your last visit · hidden until you open one". Opening one shows its
