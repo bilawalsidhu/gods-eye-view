@@ -5159,5 +5159,11 @@
   "Kept from your last visit · Run again for new passes": "前回の訪問から保持 · 再実行すると新しい通過が見つかります",
   "Kept from your last visit · Run again for new cameras": "前回の訪問から保持 · 再実行すると新しいカメラが見つかります",
   "Kept from your last visit · Run again for a new route": "前回の訪問から保持 · 再実行すると新しいルートが見つかります",
-  "Kept from your last visit · Run again for a new result": "前回の訪問から保持 · 再実行すると新しい結果が得られます"
+  "Kept from your last visit · Run again for a new result": "前回の訪問から保持 · 再実行すると新しい結果が得られます",
+  "Yes, low": "はい、低い",
+  "From {time} · {direction}": "{time}から · {direction}",
+  "From {time} · {direction}, low": "{time}から · {direction}、低い",
+  "Until {time} · {direction}": "{time}まで · {direction}",
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い"
 }

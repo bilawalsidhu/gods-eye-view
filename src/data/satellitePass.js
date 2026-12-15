@@ -193,10 +193,18 @@ const MAX_HORIZON_HOURS = 85;
  *   maxElevMs: number,
  *   riseAzDeg: number,
  *   visible: boolean,
+ *   visibleFromMs: number | null,
+ *   visibleToMs: number | null,
+ *   visibleFromAzDeg: number | null,
+ *   visibleToAzDeg: number | null,
+ *   visibleMaxElevDeg: number | null,
+ *   everDark: boolean,
  *   sunlit: boolean,
  *   observerDark: boolean
  * } | null} `visible` is true when any sampled part of the pass is sunlit under a
- *   dark sky; `sunlit` and `observerDark` describe the peak only.
+ *   dark sky, from `visibleFromMs` to `visibleToMs` (null when none is);
+ *   `everDark` is whether the sky is dark at any point of the pass; `sunlit`
+ *   and `observerDark` describe the peak only.
  */
 export function findNextSatellitePass({
   satrec,
@@ -420,6 +428,25 @@ export function findNextSatellitePass({
       continue;
     }
 
+    // When and where it can be seen: from its first visible moment to its
+    // last, and how high it gets meanwhile.
+    const span = hasVisibleSegment
+      ? visibleSpan(riseMs, setMs, (time) => {
+          const look = lookAnglesAt(satrec, time, latDeg, lonDeg);
+          return [
+            Boolean(look && isSatelliteSunlit(look.satECI, time)),
+            isObserverDark(latDeg, lonDeg, time, maxSunElevDeg),
+          ];
+        })
+      : null;
+    const fromLook = span && lookAnglesAt(satrec, span.from, latDeg, lonDeg);
+    const toLook = span && lookAnglesAt(satrec, span.to, latDeg, lonDeg);
+    const spanMaxElevDeg = !span
+      ? null
+      : refinedPeakMs >= span.from && refinedPeakMs <= span.to
+        ? refinedPeakElevDeg
+        : Math.max(fromLook?.elevDeg ?? -90, toLook?.elevDeg ?? -90);
+
     const riseLook = lookAnglesAt(satrec, riseMs, latDeg, lonDeg);
     return {
       riseMs,
@@ -428,12 +455,66 @@ export function findNextSatellitePass({
       maxElevMs: refinedPeakMs,
       riseAzDeg: riseLook ? riseLook.azDeg : 0,
       visible: hasVisibleSegment,
+      visibleFromMs: span ? span.from : null,
+      visibleToMs: span ? span.to : null,
+      visibleFromAzDeg: fromLook ? fromLook.azDeg : null,
+      visibleToAzDeg: toLook ? toLook.azDeg : null,
+      visibleMaxElevDeg: spanMaxElevDeg,
+      // Darkness changes at most once in a pass, so its ends and peak tell.
+      everDark:
+        peakDark ||
+        isObserverDark(latDeg, lonDeg, riseMs, maxSunElevDeg) ||
+        isObserverDark(latDeg, lonDeg, setMs, maxSunElevDeg),
       sunlit: peakSunlit,
       observerDark: peakDark,
     };
   }
 
   return null;
+}
+
+/**
+ * The part of [start, end] that is sunlit under a dark sky, from its first
+ * visible moment to its last, crossings resolved to 20 ms; null when none is.
+ * Samples as hasVisibleInterval does, but looks at the whole pass.
+ */
+export function visibleSpan(start, end, conditionsAt) {
+  const visible = (states) => states[0] && states[1];
+  let a = conditionsAt(start);
+  if (!(end > start)) return visible(a) ? { from: start, to: start } : null;
+  const step = Math.max(5000, Math.ceil((end - start) / 720));
+  let from = null;
+  let to = null;
+  const mark = (low, high) => {
+    if (from == null) from = Math.round(low);
+    to = Math.round(high);
+  };
+  for (let left = start; left < end; left += step) {
+    const right = Math.min(end, left + step);
+    const b = conditionsAt(right);
+    const cuts = [left, right];
+    for (let condition = 0; condition < 2; condition++) {
+      if (a[condition] === b[condition]) continue;
+      let low = left;
+      let high = right;
+      while (high - low > 20) {
+        const mid = (low + high) / 2;
+        if (conditionsAt(mid)[condition] === a[condition]) low = mid;
+        else high = mid;
+      }
+      cuts.push((low + high) / 2);
+    }
+    if (cuts.length === 2) {
+      if (visible(a)) mark(left, right);
+    } else {
+      cuts.sort((x, y) => x - y);
+      for (let i = 1; i < cuts.length; i++)
+        if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2)))
+          mark(cuts[i - 1], cuts[i]);
+    }
+    a = b;
+  }
+  return from == null ? null : { from, to };
 }
 
 /**

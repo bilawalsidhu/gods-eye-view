@@ -1131,6 +1131,24 @@ test('visible only keeps the passes to see', async () => {
   const seen = await passOf(services, { hours: 72, visible_only: true });
   assert.ok(seen.data.passes.length <= all.data.passes.length);
   for (const pass of seen.data.passes) assert.equal(pass.visible, true);
+  for (const pass of all.data.passes)
+    assert.equal(typeof pass.ever_dark, 'boolean');
+  assert.ok(seen.data.passes.length > 0, 'a pass to see in 72 hours');
+  for (const pass of seen.data.passes) {
+    const [rise, from, to, set] = [
+      pass.rise,
+      pass.visible_from,
+      pass.visible_to,
+      pass.set,
+    ].map(Date.parse);
+    assert.ok(rise <= from && from <= to && to <= set, JSON.stringify(pass));
+    assert.match(pass.visible_from_direction, /^[NESW]{1,3}$/);
+    assert.match(pass.visible_to_direction, /^[NESW]{1,3}$/);
+    assert.ok(Number.isFinite(pass.visible_max_elevation_deg));
+    assert.equal(pass.ever_dark, true);
+  }
+  const hidden = all.data.passes.find((pass) => !pass.visible);
+  if (hidden) assert.equal(hidden.visible_from, null);
 });
 
 test('the pass list gives the page a turn between satellites that have no pass, as the soonest search does', async (t) => {

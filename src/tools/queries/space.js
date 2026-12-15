@@ -170,6 +170,8 @@ const GROUP_SCHEMA = {
     'Satellite group to search (default "stations"): a CelesTrak group, or "classified" for classified satellites tracked by amateur observers.',
 };
 
+// A stretch within this of rise and set counts as the whole pass.
+const SEEN_ALL_MS = 10_000;
 const compass = (degrees) =>
   COMPASS[Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16];
 const round = (value, digits) =>
@@ -478,6 +480,35 @@ async function passList(candidates, options, signal) {
   };
 }
 
+/** When and where a pass can be seen by eye (nulls when it cannot), and
+ * whether the sky is dark at any point of it. */
+function visibleFields(pass) {
+  const seen = Number.isFinite(pass.visibleFromMs);
+  return {
+    visible_from: seen ? isoTime(pass.visibleFromMs) : null,
+    visible_to: seen ? isoTime(pass.visibleToMs) : null,
+    visible_from_direction: seen ? compass(pass.visibleFromAzDeg) : null,
+    visible_to_direction: seen ? compass(pass.visibleToAzDeg) : null,
+    visible_max_elevation_deg: seen ? round(pass.visibleMaxElevDeg, 1) : null,
+    ever_dark: Boolean(pass.everDark),
+  };
+}
+
+/** The summary's words on seeing a pass: throughout, or only part of it. */
+function visibleSummary(pass) {
+  if (!pass.visible) return '';
+  if (!Number.isFinite(pass.visibleFromMs)) return '; visible to the naked eye';
+  if (
+    pass.visibleFromMs - pass.riseMs <= SEEN_ALL_MS &&
+    pass.setMs - pass.visibleToMs <= SEEN_ALL_MS
+  )
+    return '; visible to the naked eye throughout';
+  return (
+    `; visible to the naked eye only from ${isoTime(pass.visibleFromMs)} (${compass(pass.visibleFromAzDeg)})` +
+    ` to ${isoTime(pass.visibleToMs)} (${compass(pass.visibleToAzDeg)}), up to ${Math.round(pass.visibleMaxElevDeg)}°`
+  );
+}
+
 /**
  * One pass of a list as the tool gives it: ISO times, directions, whether
  * it is up now, rose before the window or sets after it, and its ground
@@ -497,6 +528,7 @@ function passRow(entry, pass, point, { upNow, before, after }) {
     set_direction: compass(setLook?.azDeg ?? 0),
     rise_azimuth_deg: roundHeadingDegrees(pass.riseAzDeg),
     visible: pass.visible,
+    ...visibleFields(pass),
     sunlit: pass.sunlit,
     observer_dark: pass.observerDark,
     up_now: upNow,
@@ -772,7 +804,7 @@ export const nextSatellitePass = defineTool({
       summary:
         `${name}${among} next rises over ${point.label} at ${isoTime(pass.riseMs)} in the ${compass(pass.riseAzDeg)}, ` +
         `peaking at ${Math.round(pass.maxElevDeg)}°` +
-        `${pass.visible ? '; visible to the naked eye' : ''}${staleNote}.` +
+        `${visibleSummary(pass)}${staleNote}.` +
         listed,
       data: {
         view: followSatellite(services, point, satellite),
@@ -789,6 +821,7 @@ export const nextSatellitePass = defineTool({
           rise_azimuth_deg: roundHeadingDegrees(pass.riseAzDeg),
           rise_direction: compass(pass.riseAzDeg),
           visible: pass.visible,
+          ...visibleFields(pass),
         },
         passes,
         capped: list.capped,

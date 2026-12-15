@@ -5425,5 +5425,11 @@
   "Kept from your last visit · Run again for new passes": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למעברים חדשים",
   "Kept from your last visit · Run again for new cameras": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למצלמות חדשות",
   "Kept from your last visit · Run again for a new route": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למסלול חדש",
-  "Kept from your last visit · Run again for a new result": "נשמרה מהביקור האחרון שלך · הרצה חוזרת לתוצאה חדשה"
+  "Kept from your last visit · Run again for a new result": "נשמרה מהביקור האחרון שלך · הרצה חוזרת לתוצאה חדשה",
+  "Yes, low": "כן, נמוך",
+  "From {time} · {direction}": "מ-{time} · {direction}",
+  "From {time} · {direction}, low": "מ-{time} · {direction}, נמוך",
+  "Until {time} · {direction}": "עד {time} · {direction}",
+  "Until {time} · {direction}, low": "עד {time} · {direction}, נמוך",
+  "{from}–{to}, low": "{from}–{to}, נמוך"
 }

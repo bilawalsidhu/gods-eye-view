@@ -5,6 +5,7 @@ import { twoline2satrec, propagate } from 'satellite.js';
 import {
   findNextSatellitePass,
   hasVisibleInterval,
+  visibleSpan,
   lookAnglesAt,
   solarPositionECI,
   isSatelliteSunlit,
@@ -443,4 +444,88 @@ test('an ISS pass in shadow at its peak counts as visible for its sunlit last ha
     assert.equal(sunlitAt(at(hms)), true, hms);
   }
   assert.equal(pass.visible, true, 'sunlit under a dark sky before it sets');
+  // The stretch that can be seen: from leaving the shadow until it sets,
+  // low in the north-east, under a sky dark all pass.
+  assert.ok(
+    pass.visibleFromMs > at('00:57:55') && pass.visibleFromMs < at('00:58:20'),
+    new Date(pass.visibleFromMs).toISOString(),
+  );
+  assert.ok(Math.abs(pass.visibleToMs - pass.setMs) < 1000);
+  assert.ok(
+    pass.visibleFromAzDeg > 30 && pass.visibleFromAzDeg < 60,
+    String(pass.visibleFromAzDeg),
+  );
+  assert.ok(
+    pass.visibleMaxElevDeg > 12 && pass.visibleMaxElevDeg < 16,
+    String(pass.visibleMaxElevDeg),
+  );
+  assert.equal(pass.everDark, true);
+});
+
+test('the visible stretch of a pass: all of it, none, a late or early part, or a middle part', () => {
+  const span = (sunlit, dark) =>
+    visibleSpan(0, 600_000, (t) => [sunlit(t), dark(t)]);
+  const always = () => true;
+  assert.deepEqual(span(always, always), { from: 0, to: 600_000 });
+  assert.equal(
+    span(() => false, always),
+    null,
+    'in shadow throughout',
+  );
+  assert.equal(
+    span(always, () => false),
+    null,
+    'in daylight throughout',
+  );
+  const late = span((t) => t >= 512_345, always);
+  assert.ok(
+    Math.abs(late.from - 512_345) <= 20 && late.to === 600_000,
+    JSON.stringify(late),
+  );
+  const early = span((t) => t <= 87_654, always);
+  assert.ok(
+    early.from === 0 && Math.abs(early.to - 87_654) <= 20,
+    JSON.stringify(early),
+  );
+  // Dark from 200 s (dusk), in shadow from 300 s.
+  const middle = span(
+    (t) => t <= 300_000,
+    (t) => t >= 200_000,
+  );
+  assert.ok(
+    Math.abs(middle.from - 200_000) <= 20 &&
+      Math.abs(middle.to - 300_000) <= 20,
+    JSON.stringify(middle),
+  );
+  // A 3 s overlap between two samples is still found.
+  const short = span(
+    (t) => t >= 2400,
+    (t) => t <= 2500,
+  );
+  assert.ok(short && short.to - short.from < 200, JSON.stringify(short));
+});
+
+test('a pass that cannot be seen says whether the sky was dark at any point of it', () => {
+  const satrec = twoline2satrec(
+    '1 25544U 98067A   26348.54818617  .00005443  00000-0  10372-3 0  9995',
+    '2 25544  51.6313 127.4454 0007106 128.3373 231.8255 15.49873516599715',
+  );
+  const passFrom = (iso) =>
+    findNextSatellitePass({
+      satrec,
+      latDeg: 26.5667,
+      lonDeg: 56.25,
+      fromMs: Date.parse(iso),
+      minElevDeg: 10,
+      horizonHours: 24,
+    });
+  const day = passFrom('2026-12-14T08:00:00Z'); // rises 09:03Z, 13:03 local
+  assert.equal(day.visible, false);
+  assert.equal(day.everDark, false, 'daylight all pass');
+  assert.equal(day.visibleFromMs, null);
+  assert.equal(day.visibleToMs, null);
+  const night = passFrom('2026-12-14T23:30:00Z'); // rises 00:04Z, 04:04 local
+  assert.equal(night.visible, false);
+  assert.equal(night.everDark, true, "dark sky, in Earth's shadow");
+  assert.equal(night.visibleFromMs, null);
 });
