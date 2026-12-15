@@ -228,6 +228,12 @@ function defineControl(id, control) {
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
+ * - `setupPanel: {component, params}`: a panel of the workflow's own that
+ *   Setup shows under its controls (a list of satellite passes to pick
+ *   from), given `place` (the scope Runs on shows, or null), `params` (the
+ *   values so far) and `setParam(name, value)`; it may set only the
+ *   `params` it names, none of them a control's, and Run passes them on as
+ *   they are.
  * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
  *   (translated when asked) that Setup shows before it runs, with Cancel and Run
  *   anyway; null otherwise. An optional `exact(signal)` on it resolves to a
@@ -249,6 +255,7 @@ export function defineWorkflow({
   toArgs,
   collect,
   warning,
+  setupPanel,
   live,
   frame,
   section,
@@ -335,6 +342,25 @@ export function defineWorkflow({
   for (const { param, when } of frozenControls)
     if (when && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
+  if (setupPanel !== undefined) {
+    const component = setupPanel?.component;
+    if (
+      !component ||
+      (typeof component !== 'object' && typeof component !== 'function')
+    )
+      fail(id, 'setupPanel needs a component');
+    if (
+      !Array.isArray(setupPanel.params) ||
+      !setupPanel.params.length ||
+      setupPanel.params.some((p) => typeof p !== 'string' || !p)
+    )
+      fail(id, 'setupPanel must name its params');
+    for (const param of setupPanel.params)
+      if (params.has(param))
+        fail(id, `${param} is both a control and a setupPanel param`);
+      else if (param === 'buffer_km')
+        fail(id, "buffer_km is Setup's own Buffer, not a setupPanel param");
+  }
   for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
@@ -382,6 +408,14 @@ export function defineWorkflow({
     ...(toArgs ? { toArgs } : {}),
     ...(collect ? { collect } : {}),
     ...(warning ? { warning } : {}),
+    ...(setupPanel
+      ? {
+          setupPanel: Object.freeze({
+            component: setupPanel.component,
+            params: Object.freeze([...new Set(setupPanel.params)]),
+          }),
+        }
+      : {}),
   });
   DEFINED.add(def);
   return def;
