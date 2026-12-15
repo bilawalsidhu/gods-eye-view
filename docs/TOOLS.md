@@ -94,7 +94,12 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
   (default: the params). `collect(result, { params, scope })` returns
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
-  run's frozen input (default: those keys of `result.data`). Text kept in a run
+  run's frozen input (default: those keys of `result.data`). `setupPanel:
+  { component, params }` adds a panel of the workflow's own under Setup's
+  controls, such as a list of satellite passes to pick from. It gets `place`
+  (the scope Runs on shows, or null), `params` (the values so far) and
+  `setParam(name, value)`, and may set only the params it names, none of
+  them a control's; Run passes those on as they are. Text kept in a run
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration

@@ -5,7 +5,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, defineComponent, h, markRaw, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -47,7 +47,7 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
+function mount(t, { controls = [], geometry = ['polygon'], setupPanel } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
@@ -56,6 +56,7 @@ function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
     group: 'detect',
     appliesTo: { scopes: ['aoi', 'scene'], geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
+    ...(setupPanel ? { setupPanel } : {}),
   });
   // As Next pass of a satellite: only the place's centre counts.
   registry.register({
@@ -378,6 +379,49 @@ test('a text option shows its control’s placeholder as a grey hint, and none w
   assert.equal($('[data-param="satellite"] input').getAttribute('placeholder'), 'ISS');
   assert.equal($('[data-param="satellite"] input').value, '', 'the box stays empty');
   assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
+});
+
+test('a workflow’s own Setup panel shows under its controls with the place, and what it sets reaches the run', async (t) => {
+  const seen = [];
+  const PassPicker = defineComponent({
+    props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+    setup(props) {
+      seen.push(props.place?.kind ?? null);
+      return () =>
+        h('button', { type: 'button', class: 'pass-picker', onClick: () => props.setParam('pass_id', 'S1:S1D:2026-11-18T14') }, `Pass ${props.params.pass_id ?? 'none'}`);
+    },
+  });
+  const { store } = mount(t, { setupPanel: { component: markRaw(PassPicker), params: ['pass_id'] } });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const picker = $('.run-setup__panel .pass-picker');
+  assert.ok(picker, 'the panel is in Setup');
+  assert.ok($('[data-param="hours"]').compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING, 'under the controls');
+  assert.deepEqual(seen, ['scene']);
+  assert.equal(text(picker), 'Pass none');
+  picker.click();
+  await nextTick();
+  assert.equal(text($('.run-setup__panel .pass-picker')), 'Pass S1:S1D:2026-11-18T14');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, 'S1:S1D:2026-11-18T14');
+  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
+});
+
+test('a Setup panel cannot set a param it does not name', async (t) => {
+  const Sneaky = defineComponent({
+    props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+    setup(props) {
+      return () => h('button', { type: 'button', class: 'sneaky', onClick: () => props.setParam('hours', 999) }, 'x');
+    },
+  });
+  const { store } = mount(t, { setupPanel: { component: markRaw(Sneaky), params: ['pass_id'] } });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .sneaky').click();
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
 });
 
 test('a Category of ticks: one ticked reads its name, several Selected: N, all or none Any; Run takes the ticks', async (t) => {

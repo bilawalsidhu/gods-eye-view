@@ -40,6 +40,38 @@ test('a definition is validated and frozen, with its lists copied', () => {
   });
 });
 
+test('a workflow may add its own panel to Setup, with the params it sets', () => {
+  const panel = { name: 'PassPicker' };
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: panel, params: ['pass_id'] } }),
+  );
+  assert.equal(def.setupPanel.component, panel);
+  assert.deepEqual(def.setupPanel.params, ['pass_id']);
+  assert.ok(
+    Object.isFrozen(def.setupPanel) && Object.isFrozen(def.setupPanel.params),
+  );
+  assert.equal(defineWorkflow(cctv()).setupPanel, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ setupPanel: { params: ['pass_id'] } })),
+    /setupPanel needs a component/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(cctv({ setupPanel: { component: panel, params: [] } })),
+    /setupPanel must name its params/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({
+          controls: [{ param: 'pass_id', kind: 'text' }],
+          setupPanel: { component: panel, params: ['pass_id'] },
+        }),
+      ),
+    /pass_id is both a control and a setupPanel param/,
+  );
+});
+
 test('a number default must be one the browser submits: in range and on the step grid from min', () => {
   const number = (control) =>
     defineWorkflow(

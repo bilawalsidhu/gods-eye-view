@@ -309,6 +309,19 @@ async function focusRun(runId, from) {
   }
 }
 
+// The place Runs on shows, as Run takes it, for the workflow's own Setup panel.
+const panelPlace = computed(() => {
+  const shown = chosen.value;
+  return shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+});
+// What the workflow's own Setup panel set: only the params it names.
+function panelParams(workflow, params) {
+  return Object.fromEntries((workflow.setupPanel?.params ?? []).filter((name) => params[name] !== undefined).map((name) => [name, params[name]]));
+}
+function setPanelParam(name, value) {
+  if (def.value?.setupPanel?.params.includes(name)) values.value[name] = value;
+}
+
 function run() {
   const workflow = def.value;
   if (!workflow) return;
@@ -327,6 +340,7 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  Object.assign(clean, panelParams(workflow, params));
   const kind = bufferable(workflow, scope);
   const km = bufferKm.value;
   if (kind && km !== 0) {
@@ -364,6 +378,7 @@ async function runPlaced(workflow) {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  Object.assign(clean, panelParams(workflow, params));
   const name = places.map((control) => clean[control.param].label).join(' → ');
   // Its places' points box the run, for the camera to frame it.
   const positions = places.map((control) => ({ lat: clean[control.param].lat, lon: clean[control.param].lon }));
@@ -495,6 +510,9 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
             <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
+        <div v-if="def.setupPanel && !placed" class="run-setup__panel" data-setup-panel>
+          <component :is="def.setupPanel.component" :place="panelPlace" :params="values" :set-param="setPanelParam" />
+        </div>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
         </template>
       </div>
