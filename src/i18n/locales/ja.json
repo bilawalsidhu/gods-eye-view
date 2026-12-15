@@ -1972,7 +1972,7 @@
   "Gemini Live connection is expiring. Start voice again for a new conversation.": "Gemini Liveの接続がまもなく期限切れです。新しい会話を始めるには、音声をもう一度開始してください。",
   "Gemini Live could not start. Start voice again to request a fresh session.": "Gemini Liveを開始できませんでした。新しいセッションを要求するには、音声をもう一度開始してください。",
   "Gemini Live is unavailable for the configured model.": "設定されたモデルではGemini Liveを利用できません。",
-  "Gemini Live voice control": "Gemini Live音声コントロール",
+  "Gemini Live voice control + AI HUD summary when no OpenAI key is set": "Gemini Live音声コントロール + OpenAIキーが未設定のときのAI HUDサマリー",
   "Gemini quota is unavailable. Try again later.": "Geminiの割り当てを利用できません。後でもう一度お試しください。",
   "Gemini rejected the voice session. Start voice again to request a fresh session.": "Geminiが音声セッションを拒否しました。新しいセッションを要求するには、音声をもう一度開始してください。",
   "Gemini reliable transport did not drain. Start voice again.": "Geminiの高信頼トランスポートのキューが空になりませんでした。音声をもう一度開始してください。",

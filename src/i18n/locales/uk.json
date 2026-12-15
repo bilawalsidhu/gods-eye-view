@@ -2254,7 +2254,7 @@
   "Gemini Live connection is expiring. Start voice again for a new conversation.": "Термін дії зʼєднання з Gemini Live спливає. Запустіть голосовий режим знову для нової розмови.",
   "Gemini Live could not start. Start voice again to request a fresh session.": "Не вдалося запустити Gemini Live. Запустіть голосовий режим знову, щоб запитати новий сеанс.",
   "Gemini Live is unavailable for the configured model.": "Gemini Live недоступний для вибраної моделі.",
-  "Gemini Live voice control": "Голосове керування через Gemini Live",
+  "Gemini Live voice control + AI HUD summary when no OpenAI key is set": "Голосове керування через Gemini Live + ШІ-підсумок HUD, якщо ключ OpenAI не задано",
   "Gemini quota is unavailable. Try again later.": "Квота Gemini недоступна. Спробуйте пізніше.",
   "Gemini rejected the voice session. Start voice again to request a fresh session.": "Gemini відхилив голосовий сеанс. Запустіть голосовий режим знову, щоб запитати новий сеанс.",
   "Gemini reliable transport did not drain. Start voice again.": "Черга надійного передавання Gemini не звільнилася. Запустіть голосовий режим знову.",

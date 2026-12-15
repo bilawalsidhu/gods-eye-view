@@ -2160,7 +2160,7 @@
   "Gemini Live connection is expiring. Start voice again for a new conversation.": "La connexion à Gemini Live expire. Relancez la voix pour une nouvelle conversation.",
   "Gemini Live could not start. Start voice again to request a fresh session.": "Gemini Live n'a pas pu démarrer. Relancez la voix pour demander une nouvelle session.",
   "Gemini Live is unavailable for the configured model.": "Gemini Live n'est pas disponible pour le modèle configuré.",
-  "Gemini Live voice control": "Commande vocale Gemini Live",
+  "Gemini Live voice control + AI HUD summary when no OpenAI key is set": "Commande vocale Gemini Live + résumé IA du HUD quand aucune clé OpenAI n’est définie",
   "Gemini quota is unavailable. Try again later.": "Le quota Gemini est indisponible. Réessayez plus tard.",
   "Gemini rejected the voice session. Start voice again to request a fresh session.": "Gemini a refusé la session vocale. Relancez la voix pour demander une nouvelle session.",
   "Gemini reliable transport did not drain. Start voice again.": "La file d'envoi fiable de Gemini ne s'est pas vidée. Relancez la voix.",

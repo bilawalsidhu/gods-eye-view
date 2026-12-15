@@ -1952,5 +1952,8 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "server/providers/gemini/interactions.js",
+  "src/geminiInteractions.test.mjs",
+  "src/hudSummaryProvider.test.mjs"
 ]

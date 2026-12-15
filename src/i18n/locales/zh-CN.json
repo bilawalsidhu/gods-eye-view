@@ -1972,7 +1972,7 @@
   "Gemini Live connection is expiring. Start voice again for a new conversation.": "Gemini Live 连接即将到期。请重新启动语音以开始新对话。",
   "Gemini Live could not start. Start voice again to request a fresh session.": "Gemini Live 无法启动。请重新启动语音以申请新的会话。",
   "Gemini Live is unavailable for the configured model.": "所配置的模型无法使用 Gemini Live。",
-  "Gemini Live voice control": "Gemini Live 语音控制",
+  "Gemini Live voice control + AI HUD summary when no OpenAI key is set": "Gemini Live 语音控制 + 未设置 OpenAI 密钥时的 AI HUD 摘要",
   "Gemini quota is unavailable. Try again later.": "Gemini 配额不可用。请稍后重试。",
   "Gemini rejected the voice session. Start voice again to request a fresh session.": "Gemini 拒绝了语音会话。请重新启动语音以申请新的会话。",
   "Gemini reliable transport did not drain. Start voice again.": "Gemini 可靠传输的队列未能清空。请重新启动语音。",

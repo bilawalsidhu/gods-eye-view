@@ -1060,6 +1060,7 @@
       "server/providers/common/textChat.js",
       "server/providers/common/textInstructions.js",
       "server/providers/common/textTools.js",
+      "server/providers/gemini/interactions.js",
       "server/providers/gemini/request.js",
       "server/providers/openai.js",
       "server/providers/openai/chat.js",

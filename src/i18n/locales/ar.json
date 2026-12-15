@@ -2442,7 +2442,7 @@
   "Gemini Live connection is expiring. Start voice again for a new conversation.": "اتصال Gemini Live يوشك على الانتهاء. ابدأ الصوت مجددًا لمحادثة جديدة.",
   "Gemini Live could not start. Start voice again to request a fresh session.": "تعذّر بدء Gemini Live. ابدأ الصوت مجددًا لطلب جلسة جديدة.",
   "Gemini Live is unavailable for the configured model.": "Gemini Live غير متاح للنموذج المُعَدّ.",
-  "Gemini Live voice control": "التحكم الصوتي عبر Gemini Live",
+  "Gemini Live voice control + AI HUD summary when no OpenAI key is set": "التحكم الصوتي عبر Gemini Live + ملخص HUD بالذكاء الاصطناعي عند عدم تعيين مفتاح OpenAI",
   "Gemini quota is unavailable. Try again later.": "حصة Gemini غير متاحة. أعد المحاولة لاحقًا.",
   "Gemini rejected the voice session. Start voice again to request a fresh session.": "رفض Gemini الجلسة الصوتية. ابدأ الصوت مجددًا لطلب جلسة جديدة.",
   "Gemini reliable transport did not drain. Start voice again.": "لم تُفرَّغ قائمة النقل الموثوق لـ Gemini. ابدأ الصوت مجددًا.",
