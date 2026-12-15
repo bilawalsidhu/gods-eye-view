@@ -298,23 +298,25 @@ export function gnssIntegrityLevel(total, degraded) {
 
 /** Cells whose Context geometry is kept at once (`contextGeometryOf`). */
 const CONTEXT_GEOMETRY_KEPT = 4096;
-/** Each recently read cell's Context area and outline, oldest first. */
-const contextGeometry = new Map();
+/**
+ * Each read cell's Context area and outline, by record: let go with its
+ * record (a window replaced, the layer off), and past CONTEXT_GEOMETRY_KEPT
+ * for the cells read longest ago (`keptOrder`, weakly held, oldest first).
+ */
+const contextGeometry = new WeakMap();
+const keptOrder = [];
+let keptStart = 0;
 
 /**
  * A cell's Context area (its ring as `[lon, lat]` pairs, closed) and outline
  * (`contextLine` of the ring), made from its `boundary` when first read and
- * kept for the most recently read cells only: a window of tens of thousands
+ * kept for the most recently made cells only: a window of tens of thousands
  * of cells kept four copies of every hexagon for Context.
  * @param {{boundary: {lat: number, lon: number}[]}} cell
  */
 function contextGeometryOf(cell) {
   let geometry = contextGeometry.get(cell);
-  if (geometry) {
-    contextGeometry.delete(cell);
-    contextGeometry.set(cell, geometry);
-    return geometry;
-  }
+  if (geometry) return geometry;
   // Inspect intersects the drawn cell even when its centre is outside the view.
   const ring = [...cell.boundary, cell.boundary[0]];
   geometry = {
@@ -322,8 +324,17 @@ function contextGeometryOf(cell) {
     lines: [contextLine(ring)],
   };
   contextGeometry.set(cell, geometry);
-  if (contextGeometry.size > CONTEXT_GEOMETRY_KEPT)
-    contextGeometry.delete(contextGeometry.keys().next().value);
+  keptOrder.push(new WeakRef(cell));
+  if (keptOrder.length - keptStart > CONTEXT_GEOMETRY_KEPT) {
+    const oldest = keptOrder[keptStart].deref();
+    keptOrder[keptStart++] = undefined;
+    if (oldest) contextGeometry.delete(oldest);
+    // Compacted now and then, so the queue stays near its size.
+    if (keptStart > CONTEXT_GEOMETRY_KEPT) {
+      keptOrder.splice(0, keptStart);
+      keptStart = 0;
+    }
+  }
   return geometry;
 }
 
