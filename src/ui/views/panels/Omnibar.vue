@@ -535,7 +535,7 @@ const strip = computed(() => {
       chips: [
         { key: 'draw:area', kind: 'draw', shape: 'area', icon: 'pentagon', name: t('Area'), pressed: on && shape === 'area' },
         { key: 'draw:line', kind: 'draw', shape: 'line', icon: 'timeline', name: t('Line'), pressed: on && shape === 'line' },
-        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Pin'), pressed: on && shape === 'pin' },
+        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Point'), pressed: on && shape === 'pin' },
         ...(on ? [{ key: 'draw:stop', kind: 'draw-stop', icon: 'close', name: t('Stop drawing') }] : []),
       ],
     };

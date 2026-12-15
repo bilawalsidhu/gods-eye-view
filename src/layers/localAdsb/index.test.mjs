@@ -1081,7 +1081,7 @@ test('row status reflects decoder feeds and the browser SDR together', () => {
   assert.equal(layerFeedState(stats), 'nominal');
   assert.equal(
     stats.loadingLabel,
-    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 stale · feed 1090 #2 invalid',
+    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 not updating · feed 1090 #2 invalid',
   );
 });
 
@@ -1098,14 +1098,16 @@ test('a stale decoder feed does not mark a streaming browser receiver degraded',
     feedState: {
       configured: true,
       polling: true,
-      feeds: [{ band: '1090', label: '1090 MHz', status: 'stale' }],
+      feeds: [
+        { band: '1090', label: '1090 MHz', status: 'stale', ageMs: 240_000 },
+      ],
     },
     heard: 3,
   });
   assert.deepEqual(stats, {
     source: 'WebUSB + decoder feeds',
     status: 'streaming',
-    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 stale',
+    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 updated 4 min ago',
   });
   assert.equal(layerFeedState(stats), 'nominal');
 });
@@ -1131,7 +1133,7 @@ test('a browser receiver error beside a live feed is a note on a nominal row', (
   assert.equal(stats.loadingLabel, '2 heard · USB error');
 });
 
-test('every feed stale reads STALE, not an error; unreachable stays an error', () => {
+test('every feed not updating reads stale, not an error; unreachable stays an error', () => {
   const idle = {
     webUsbSupported: true,
     connected: false,
@@ -1155,7 +1157,7 @@ test('every feed stale reads STALE, not an error; unreachable stays an error', (
   assert.equal(stats.status, 'stale');
   assert.equal(stats.error, undefined);
   assert.equal(layerFeedState(stats), 'stale');
-  assert.equal(stats.statusMessage, 'feeds 1090, 978 stale · 3 heard');
+  assert.equal(stats.statusMessage, 'feeds 1090, 978 not updating · 3 heard');
 
   // An invalid entry is a configuration note, not a reason to fail the row.
   stats = status(feedState(['1090', 'stale'], ['978', 'invalid']), 0);

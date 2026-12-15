@@ -157,3 +157,11 @@ test('a Data Layers row slider keeps its ticks over their values in right-to-lef
     /html\[dir='rtl'\]\s+\.data-toggle-slider\s+:is\(\.data-toggle-slider-input, \.data-toggle-slider-ticks\) \{\s*direction: ltr;\s*\}/,
   );
 });
+
+test("the back arrows of 'All runs' and 'All areas' point back in right-to-left", () => {
+  const css = sheet('entity-card.css');
+  assert.match(
+    css,
+    /:root\[dir='rtl'\]\s+:is\(\.run-detail__back, \.area-page__back\)\s+\.material-symbols-outlined\s*\{\s*transform: scaleX\(-1\);/,
+  );
+});

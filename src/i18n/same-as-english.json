@@ -64,6 +64,7 @@
     "{n}°",
     "{source} HTTP {status}",
     "{speed} {direction}",
+    "{time} UTC",
     "{utc} UTC",
     "▲ {frp} MW",
     "ATIS",
@@ -248,6 +249,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -350,7 +352,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "es": [
     "1 min/s",
@@ -577,7 +580,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "fr": [
     "1 min/s",
@@ -614,6 +618,7 @@
     "CCTV",
     "CHAT",
     "COMMERCIAL",
+    "Constellation",
     "CONTACT",
     "CONTACTS · 250 KM",
     "CRS {value}°",
@@ -659,6 +664,7 @@
     "HDG {value}°",
     "Hip-Hop",
     "House",
+    "Hyperspectral",
     "ICAO24",
     "IMAGE",
     "Image",
@@ -690,6 +696,7 @@
     "Minutes",
     "Mode",
     "Monorail",
+    "Multispectral",
     "NAV",
     "NE",
     "NNE",
@@ -734,6 +741,7 @@
     "RADAR · {units}",
     "RADIO",
     "REC",
+    "rectangle",
     "REPTILE · {name}",
     "ROUTE",
     "Radio",
@@ -880,7 +888,9 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "point",
+    "{time} UTC"
   ],
   "it": [
     "1 min/s",
@@ -1098,6 +1108,7 @@
     "voice area|Area",
     "voice|OFF",
     "{count} MSGS",
+    "{count} areas",
     "{count} datasets",
     "{count} feeds live",
     "{count} scenes",
@@ -1154,7 +1165,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ja": [
     "1090 MHz",
@@ -1262,7 +1274,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "pt": [
     "1 min/s",
@@ -1492,7 +1505,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ru": [
     "1900–1945",
@@ -1548,6 +1562,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC",
     "ATIS",
     "CTAF",
@@ -1695,6 +1710,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -1779,7 +1795,9 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "polygon",
+    "{time} UTC"
   ],
   "uk": [
     "1900–1945",
@@ -1829,6 +1847,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC",
     "ATIS",
     "CTAF",
@@ -1935,7 +1954,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2037,7 +2057,8 @@
     "UNICOM",
     "AFIS",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "he": [
     "1090 MHz",
@@ -2154,6 +2175,7 @@
     "{range} NM",
     "{source} HTTP {status}",
     "{speed} kn",
+    "{time} UTC",
     "{type}  SPD: {speed}  HDG: {heading}",
     "{utc} UTC",
     "{value} KM",

@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -41,8 +41,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
-import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
-import DrawnShapeControls from './DrawnShapeControls.vue';
+import { _contextCardSections, _onContextCardSections } from '../../contextCard.js';
 import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
@@ -55,6 +54,7 @@ import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
+import { useRunsStore } from '../../stores/runs.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
 import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
@@ -92,6 +92,22 @@ const cardRoot = ref(null);
 const saveView = () => readCardView(cardRoot.value);
 store.setViewSaver(saveView);
 onBeforeUnmount(() => store.dropViewSaver(saveView));
+
+// The host's own sections (ui/context/card's addContextCardSection), with
+// the item they are on: no position the card withholds or blurs.
+const hostSections = shallowRef(_contextCardSections());
+onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
+const hostItem = computed(() => {
+  if (!card.value) return null;
+  const exact = !locationWithheld.value && !card.value.obscured;
+  return {
+    layerId: card.value.layerId,
+    id: card.value.identity?.id ?? null,
+    label: shownTitle.value ?? '',
+    lat: exact ? card.value.lat : null,
+    lon: exact ? card.value.lon : null,
+  };
+});
 watch(
   [restoreView, cardRoot],
   ([view, root]) => {
@@ -443,6 +459,24 @@ function toggleCameraDock() {
 // moving item is now. Nothing on Pinned refreshes it. The card stays on
 // Inspect.
 const isPinned = computed(() => Boolean(card.value && pinned.isPinned(card.value.key)));
+// A card a pass's Open showed (Runs): the way back to that run, beside the
+// lead button.
+const runsStore = useRunsStore();
+const backRunId = computed(() => (card.value ? runsStore.openedFromRun(card.value.layerId, card.value.identity?.id) : null));
+// Back to the run takes the card away with Inspect: focus that was on it
+// moves to the run's pass card (its Open, else the run's first control)
+// rather than fall to the page.
+async function backToRun(event) {
+  const hadFocus = Boolean(event?.currentTarget?.contains?.(document.activeElement));
+  if (!runsStore.backToRun() || !hadFocus) return;
+  for (let turn = 0; turn < 10; turn += 1) {
+    await nextTick();
+    const detail = document.querySelector('.run-detail');
+    const target = detail?.querySelector('[data-run-passes] [data-run-action="open"]') ?? detail?.querySelector('button');
+    if (target) return void target.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
 // A drawn line's card names a point, not a photo: Pin waits for the photo it
 // opens, which moves the card on to that photo (entityContextBridge advance).
 const pinWaits = computed(() => !isPinned.value && isCoverageLineCard(card.value));
@@ -753,9 +787,12 @@ watch(
             </div>
           </div>
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
-            <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
-              <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
-            </UiButton>
+            <div :class="backRunId ? 'entity-card__action-row' : 'entity-card__lead-slot'">
+              <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
+                <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
+              </UiButton>
+              <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
+            </div>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
@@ -763,9 +800,10 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <!-- A drawn shape lives in Areas, not Pinned: Edit opens its page there,
+                   the one home of its name, colour, Hide, Remove and workflows. -->
               <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
-                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+                <UiIcon name="pentagon" :size="null" />{{ t('Edit') }}
               </UiButton>
               <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
@@ -782,11 +820,9 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
-          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
-          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
+          <template v-if="!card.place?.drawn && !contextNeedle && !embedded"><component :is="section.component" v-for="section in hostSections" :key="section.key" :item="hostItem" /></template>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

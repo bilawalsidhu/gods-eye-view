@@ -2098,17 +2098,28 @@ function nearestPart(
   if (at && ((rect && !insideRect(at, rect)) || (visible && !visible(at))))
     at = null;
   let km = at ? distanceKm(here, at) : Infinity;
-  for (const part of Array.isArray(record?.parts) ? record.parts : []) {
-    // A degree of latitude is more than 110 km: a part that far is not nearer.
-    if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
-    if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
-      continue;
-    const partKm = distanceKm(here, part);
-    if (partKm < km) {
-      at = { lat: part.lat, lon: part.lon };
-      km = partKm;
+  // The nearest part is kept by index and its point made once, at the end:
+  // a cable of many parts made a point for every nearer part it met.
+  const parts = Array.isArray(record?.parts) ? record.parts : null;
+  let nearest = -1;
+  let nearestLat = 0;
+  let nearestLon = 0;
+  if (parts !== null)
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      // A degree of latitude is more than 110 km: a part that far is not nearer.
+      if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
+      if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
+        continue;
+      const partKm = distanceKm(here, part);
+      if (partKm < km) {
+        nearest = i;
+        nearestLat = part.lat;
+        nearestLon = part.lon;
+        km = partKm;
+      }
     }
-  }
+  if (nearest >= 0) at = { lat: nearestLat, lon: nearestLon };
   const paths = record?.[CONTEXT_LINES];
   if (!paths) return { at, km };
   // Radius queries measure cables to their samples and other drawn lines to the line itself.
@@ -2283,6 +2294,48 @@ export function nearbyEntities(
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, limit);
   return { same, other };
+}
+
+/**
+ * How many loaded items of each enabled layer lie inside an outline now (an
+ * area page's What's inside now), most first; a layer with none is left out.
+ * `on` is how many layers are on.
+ * @param {object} dataManager
+ * @param {{type: string, coordinates: Array}|null} geometry A GeoJSON Polygon or MultiPolygon.
+ * @param {object} [options]
+ * @param {(name: string, id: string) => string} [options.shownLayerName] The name a layer shows as.
+ * @returns {{on: number, rows: Array<{layerId: string, name: string, count: number}>}}
+ */
+export function layerCountsInside(
+  dataManager,
+  geometry,
+  { shownLayerName } = {},
+) {
+  const layers = enabledLayers(dataManager);
+  const coordinates =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates
+        : null;
+  const prepared = coordinates ? prepareArea(coordinates) : null;
+  const rows = [];
+  for (const layer of prepared ? layers : []) {
+    let count = 0;
+    for (const record of layerRecords(dataManager, layer.id)) {
+      const at = recordPosition(record);
+      if (pointInPreparedArea(prepared, at.lat, at.lon)) count += 1;
+    }
+    if (!count) continue;
+    const name = layerName(dataManager, layer.id);
+    rows.push({
+      layerId: layer.id,
+      name: shownLayerName ? shownLayerName(name, layer.id) : name,
+      count,
+    });
+  }
+  rows.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { on: layers.length, rows };
 }
 
 /**
