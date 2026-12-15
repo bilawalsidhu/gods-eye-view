@@ -15,7 +15,8 @@
  *   (ii)   LOW VIEW — over I-35W at 2.5 km the three Minneapolis faces paint,
  *          each at least 40 CSS px tall, the Rochester sign gets a marker but
  *          no face, and the row reads "4 signs lit".
- *   (iii)  STATEWIDE — from 900 km no face paints and all four markers show.
+ *   (iii)  STATEWIDE — from 900 km no face paints and all four markers show;
+ *          clicking a marker opens its sign's card and empty ground closes it.
  *   (iv)   CARD — clicking a face opens its card, spoken by the status node
  *          with the location, the message and the data age; a second click,
  *          an empty click and Escape each close it.
@@ -359,6 +360,68 @@ const markers = (page) =>
     return { total, shown };
   });
 
+/**
+ * Page coordinates of a shown marker clear of the panels, with the item id
+ * the renderer picks there (markers overlap from far out, so the id is read
+ * from the pick, not assumed); null when no marker can be clicked.
+ */
+const markerPoint = (page) =>
+  page.evaluate(() =>
+    window.__qaAfterFrame(() => {
+      const { viewer } = window.__godsEyeView;
+      const { scene } = viewer;
+      const box = scene.canvas.getBoundingClientRect();
+      const seen = new Set();
+      let found = null;
+      const visit = (node) => {
+        if (found || !node || typeof node !== 'object' || seen.has(node))
+          return;
+        seen.add(node);
+        if (Array.isArray(node._billboards)) {
+          for (const billboard of node._billboards) {
+            const id = String(billboard?.id?.id ?? billboard?.id ?? '');
+            if (!id.startsWith('message-sign:') || !billboard.show) continue;
+            const p = scene.cartesianToCanvasCoordinates(billboard.position);
+            if (!p) continue;
+            const at = { x: box.left + p.x, y: box.top + p.y };
+            if (document.elementFromPoint(at.x, at.y) !== scene.canvas)
+              continue;
+            const picked = scene.pick(p)?.id;
+            found = { ...at, id: String(picked?.id ?? picked ?? '') };
+            return;
+          }
+          return;
+        }
+        if (Array.isArray(node._primitives)) node._primitives.forEach(visit);
+        visit(node._billboardCollection);
+      };
+      visit(scene.primitives);
+      return found;
+    }),
+  );
+
+/**
+ * Empty ground: a point clear of every face, of any scene object and of the
+ * panels drawn over the globe (the Data Layers panel is open here).
+ */
+const emptyPoint = (page) =>
+  page.evaluate(() =>
+    window.__qaAfterFrame(() => {
+      const { viewer } = window.__godsEyeView;
+      const { canvas } = viewer.scene;
+      const box = canvas.getBoundingClientRect();
+      for (let x = 160; x < box.width - 160; x += 80) {
+        const p = { x, y: box.height - 160 };
+        if (document.elementFromPoint(box.left + p.x, box.top + p.y) !== canvas)
+          continue;
+        if (viewer.scene.pick(p)) continue;
+        if (window.__qaOverlay.hitTestWorldOverlay(p.x, p.y)) continue;
+        return { x: box.left + p.x, y: box.top + p.y };
+      }
+      return null;
+    }),
+  );
+
 const rowCount = (page) =>
   page.evaluate(
     (id) =>
@@ -578,41 +641,27 @@ async function main() {
     await page.mouse.click(target.x, target.y);
     record('CARD: a second click on the face closes it', await cardClosed());
 
+    // Each close below counts only if the card was open again first.
     await page.mouse.click(target.x, target.y);
-    await cardOpen();
-    // Empty ground: a point clear of every face, of any scene object and of
-    // the panels drawn over the globe (the Data Layers panel is open here).
-    const empty = await page.evaluate(() =>
-      window.__qaAfterFrame(() => {
-        const { viewer } = window.__godsEyeView;
-        const { canvas } = viewer.scene;
-        const box = canvas.getBoundingClientRect();
-        for (let x = 160; x < box.width - 160; x += 80) {
-          const p = { x, y: box.height - 160 };
-          if (
-            document.elementFromPoint(box.left + p.x, box.top + p.y) !== canvas
-          )
-            continue;
-          if (viewer.scene.pick(p)) continue;
-          if (window.__qaOverlay.hitTestWorldOverlay(p.x, p.y)) continue;
-          return { x: box.left + p.x, y: box.top + p.y };
-        }
-        return null;
-      }),
-    );
+    const reopened = await cardOpen();
+    const empty = await emptyPoint(page);
     if (empty) await page.mouse.click(empty.x, empty.y);
     record(
       'CARD: an empty click closes it',
-      Boolean(empty) && (await cardClosed()),
+      reopened && Boolean(empty) && (await cardClosed()),
       empty
-        ? `at ${Math.round(empty.x)},${Math.round(empty.y)}`
+        ? `reopened=${reopened} at ${Math.round(empty.x)},${Math.round(empty.y)}`
         : 'no empty point',
     );
 
     await page.mouse.click(target.x, target.y);
-    await cardOpen();
+    const reopenedAgain = await cardOpen();
     await page.keyboard.press('Escape');
-    record('CARD: Escape closes it', await cardClosed());
+    record(
+      'CARD: Escape closes it',
+      reopenedAgain && (await cardClosed()),
+      `reopened=${reopenedAgain}`,
+    );
 
     // ---- (vi) FLIP ---------------------------------------------------------
     // Measured before (v) so no refresh or camera move lands in the window.
@@ -711,6 +760,29 @@ async function main() {
     await page.screenshot({
       path: path.join(SHOTS_DIR, 'message-signs-statewide.png'),
     });
+    // No face is up here, so this click reaches a marker through the
+    // renderer's pick, the one route to a card the face clicks do not take.
+    const pin = await markerPoint(page);
+    if (pin) await page.mouse.click(pin.x, pin.y);
+    const pinOpened = Boolean(pin) && (await cardOpen());
+    const pinSpoken = await spoken(page);
+    const pinSign = SIGNS.find((s) => `message-sign:${s.id}` === pin?.id);
+    record(
+      'STATEWIDE: clicking a marker opens its card',
+      pinOpened &&
+        Boolean(pinSign) &&
+        pinSpoken.startsWith(`Message sign, ${pinSign.location}.`),
+      `picked=${pin?.id ?? 'no marker'} "${pinSpoken}"`,
+    );
+    const farEmpty = await emptyPoint(page);
+    if (farEmpty) await page.mouse.click(farEmpty.x, farEmpty.y);
+    record(
+      "STATEWIDE: an empty click closes the marker's card",
+      pinOpened && Boolean(farEmpty) && (await cardClosed()),
+      farEmpty
+        ? `at ${Math.round(farEmpty.x)},${Math.round(farEmpty.y)}`
+        : 'no empty point',
+    );
 
     // ---- (vii) EMPTY -------------------------------------------------------
     await page.evaluate(() => {
