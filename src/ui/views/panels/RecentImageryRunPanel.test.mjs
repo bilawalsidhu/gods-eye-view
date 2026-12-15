@@ -516,6 +516,7 @@ test('a kept run lists the days under its Max cloud, and the heading says how ma
 
 test('in List the day shown last visit says so, not that it is on the map', async (t) => {
   resetListCardMemory();
+  t.after(() => setDayView('pictures'));
   mountPanel(t, keptRun('k9', keptDays(2), { shownDayId: 'd1' }));
   await flush();
   await chooseDayView('list');
@@ -576,6 +577,7 @@ const liveView = () => ({
 
 test('the live readout and a kept run share one Pictures/List choice', async (t) => {
   resetListCardMemory();
+  t.after(() => setDayView('pictures'));
   document.body.replaceChildren();
   const app = createApp(
     defineComponent({

@@ -167,9 +167,12 @@
   text-align: start;
 }
 /* A kept run's day is read-only, not a button. It takes the type a button
-   gets from the browser, so it reads as the live day does. */
+   gets from the browser, so it reads as the live day does. Each engine
+   drops the keyword it does not know and keeps its own button font. */
 .recent-imagery-readout div.ri-card-open {
+  font: -moz-button;
   font: -webkit-small-control;
+  line-height: normal;
   letter-spacing: normal;
 }
 .recent-imagery-readout .ri-card-open .ri-thumb {
