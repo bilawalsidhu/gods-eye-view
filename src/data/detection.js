@@ -996,7 +996,6 @@ let _sweepApertureAlpha = new Float64Array(256);
 // round a box's alpha into the band below on a solve frame alone.
 let _sweepSonarFactor = new Float64Array(256);
 let _sweepSonarLabelFactor = new Float64Array(256);
-let _sweepGlyphPainted = new Uint8Array(256);
 let _sweepBand = new Uint8Array(256);
 let _sweepOutside = new Uint8Array(256);
 let _sweepPriority = new Int16Array(256);
@@ -1139,7 +1138,6 @@ function _ensureSweepCapacity(needed) {
   _sweepApertureAlpha = growF64(_sweepApertureAlpha);
   _sweepSonarFactor = growF64(_sweepSonarFactor);
   _sweepSonarLabelFactor = growF64(_sweepSonarLabelFactor);
-  _sweepGlyphPainted = growU8(_sweepGlyphPainted);
   _sweepBand = growU8(_sweepBand);
   _sweepOutside = growU8(_sweepOutside);
   _sweepBracketShape = growU8(_sweepBracketShape);
@@ -7309,6 +7307,10 @@ function _solveOverlay(pass) {
   let prevSweepHasSpot = false;
   let prevSweepWorldTable = null;
 
+  // A queue a solve that threw left behind is dropped, contacts and all.
+  for (let q = 0; q < _glyphQueueCount; q++) _glyphQueueObj[q] = undefined;
+  _glyphQueueCount = 0;
+
   // 1. O(N) sweep: project, filter, paint protected contacts, populate per-layer cell winners.
   for (let i = 0; i < pass.objects.length; i++) {
     const obj = pass.objects[i];
@@ -7599,26 +7601,17 @@ function _solveOverlay(pass) {
       continue;
     }
 
-    let glyphPainted = pass.allGlyphs;
-    if (glyphPainted) {
-      _glyphArgs[GLYPH_SX] = sx;
-      _glyphArgs[GLYPH_SY] = sy;
-      _glyphArgs[GLYPH_HW] = halfW;
-      _glyphArgs[GLYPH_HH] = halfH;
-      _glyphArgs[GLYPH_SONAR] = sonarFactor;
-      _glyphArgs[GLYPH_KEYHOLE] = Math.max(
-        AIRCRAFT_BRACKET_ALPHA_FLOOR,
-        isTracked ? 1 : admissionAlpha,
-      );
-      _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
-      glyphPainted = pass.recordGlyph(
-        obj,
-        state,
-        layerId,
-        sourceId,
-        color,
-        bracketShape,
-      );
+    // Drawn once the solve has settled boxes and labels (`_recordQueuedGlyphs`),
+    // by what it left, as the next frame draws it.
+    if (pass.allGlyphs) {
+      _glyphQueueArgs[GQ_SX] = sx;
+      _glyphQueueArgs[GQ_SY] = sy;
+      _glyphQueueArgs[GQ_HW] = halfW;
+      _glyphQueueArgs[GQ_HH] = halfH;
+      _glyphQueueArgs[GQ_SONAR] = sonarFactor;
+      _glyphQueueArgs[GQ_SURFACE] = surfaceAtten;
+      _glyphQueueArgs[GQ_APERTURE] = apertureAlpha;
+      _queueGlyph(obj, layerId, sourceId, color, bracketShape);
     }
     if (obj.pipLod === true) continue;
 
@@ -7733,7 +7726,6 @@ function _solveOverlay(pass) {
     _sweepSonarFactor[idx] = sonarFactor;
     _sweepSonarLabelFactor[idx] = sonarLabelFactor;
     _sweepBand[idx] = admissionBand;
-    _sweepGlyphPainted[idx] = glyphPainted ? 1 : 0;
     // Charge a retained label to the side where it acquired its box. A pan
     // across the rim cannot evict it by exhausting the outside allowance.
     _sweepOutside[idx] =
@@ -8260,7 +8252,6 @@ function _solveOverlay(pass) {
       obj._boxState = state;
       _sweepBoxState[idx] = state;
     }
-    if (_sweepGlyphPainted[idx]) state.paintedStamp = _paintFrameStamp;
     if (!state.selected) {
       const curA = _boxTemporalAlpha(state, pass.now);
       state.fadeStartAlpha = curA > 0.25 ? curA : 0.25;
@@ -8603,6 +8594,7 @@ function _solveOverlay(pass) {
     const state = _sweepBoxState[i];
     if (state) state.lastAdmissionAlpha = _solvedAdmissionAlpha(pass, i, state);
   }
+  _recordQueuedGlyphs(pass);
 
   if (!pass.allGlyphs) {
     // 6. Paint ambient brackets, held and fading, by the rules of the frames
@@ -8617,6 +8609,97 @@ function _solveOverlay(pass) {
       if (state?.active) _paintSolvedBox(pass, i, state);
     }
   }
+}
+
+// The glyphs a solve's sweep would draw, queued until the solve has settled
+// boxes and labels: their contacts, layers, source ids, colours and shapes,
+// and their numbers, GQ_FIELDS a glyph (see `_queueGlyph`).
+const GQ_SX = 0;
+const GQ_SY = 1;
+const GQ_HW = 2;
+const GQ_HH = 3;
+const GQ_SONAR = 4;
+const GQ_SURFACE = 5;
+const GQ_APERTURE = 6;
+const GQ_FIELDS = 7;
+/** A queued glyph's numbers, written before `_queueGlyph`. */
+const _glyphQueueArgs = new Float64Array(GQ_FIELDS);
+const _glyphQueueObj = [];
+const _glyphQueueLayer = [];
+const _glyphQueueSource = [];
+const _glyphQueueColor = [];
+const _glyphQueueShape = [];
+let _glyphQueueNum = new Float64Array(256 * GQ_FIELDS);
+let _glyphQueueCount = 0;
+
+/** Queue a glyph of the solve's sweep, its numbers in `_glyphQueueArgs`. */
+function _queueGlyph(obj, layerId, sourceId, color, shape) {
+  const q = _glyphQueueCount++;
+  if (_glyphQueueNum.length < _glyphQueueCount * GQ_FIELDS) {
+    const next = new Float64Array(_glyphQueueNum.length * 2);
+    next.set(_glyphQueueNum);
+    _glyphQueueNum = next;
+  }
+  _glyphQueueObj[q] = obj;
+  _glyphQueueLayer[q] = layerId;
+  _glyphQueueSource[q] = sourceId;
+  _glyphQueueColor[q] = color;
+  _glyphQueueShape[q] = shape;
+  _glyphQueueNum.set(_glyphQueueArgs, q * GQ_FIELDS);
+}
+
+/**
+ * Draw the glyphs the solve's sweep queued, in its order, by the boxes and
+ * labels the solve left, as the next frame between solves draws them: the
+ * box state now, the label as it renders now, and the admission alpha of
+ * that (the aperture alpha, raised to the callout floor while the label
+ * renders, else to the held-box floor while the box is held).
+ * @param {OverlayPass} pass
+ */
+function _recordQueuedGlyphs(pass) {
+  for (let q = 0; q < _glyphQueueCount; q++) {
+    const obj = _glyphQueueObj[q];
+    const layerId = _glyphQueueLayer[q];
+    const sourceId = _glyphQueueSource[q];
+    const at = q * GQ_FIELDS;
+    const state = _boxStatesByLayer.get(layerId)?.get(sourceId) || null;
+    const live =
+      !obj.skipLabel &&
+      (_renderIdentities.get(layerId)?.has(sourceId) || false);
+    const admission = Math.max(
+      _glyphQueueNum[at + GQ_APERTURE],
+      pass.floorsSuspended
+        ? 0
+        : live
+          ? CALLOUT_BRACKET_FLOOR
+          : state?.selected
+            ? pass.heldBoxFloor
+            : 0,
+    );
+    _glyphArgs[GLYPH_SX] = _glyphQueueNum[at + GQ_SX];
+    _glyphArgs[GLYPH_SY] = _glyphQueueNum[at + GQ_SY];
+    _glyphArgs[GLYPH_HW] = _glyphQueueNum[at + GQ_HW];
+    _glyphArgs[GLYPH_HH] = _glyphQueueNum[at + GQ_HH];
+    _glyphArgs[GLYPH_SONAR] = _glyphQueueNum[at + GQ_SONAR];
+    _glyphArgs[GLYPH_KEYHOLE] = Math.max(
+      AIRCRAFT_BRACKET_ALPHA_FLOOR,
+      admission,
+    );
+    _glyphArgs[GLYPH_SURFACE] = _glyphQueueNum[at + GQ_SURFACE];
+    pass.recordGlyph(
+      obj,
+      state,
+      layerId,
+      sourceId,
+      _glyphQueueColor[q],
+      _glyphQueueShape[q],
+    );
+    _glyphQueueObj[q] = undefined;
+    _glyphQueueLayer[q] = undefined;
+    _glyphQueueSource[q] = undefined;
+    _glyphQueueColor[q] = undefined;
+  }
+  _glyphQueueCount = 0;
 }
 
 /** Whether sweep entry `idx`'s label renders after this solve. */

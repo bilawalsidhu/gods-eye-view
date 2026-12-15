@@ -1286,6 +1286,40 @@ test('a contact whose box state is retired while its label is held gets no box o
   }
 });
 
+test('with every glyph drawn, a box admitted on a solve frame is stroked as on the frame after it', () => {
+  const env = installHostEnv({ altitudeM: 1_600_000 });
+  try {
+    const { flights, layer, draw, alphaOf } = spotlitGrid(env);
+    // A flight appears beside the grid, under the spotlight matching none.
+    const flight = {
+      position: worldAtScreen(1075, 325),
+      sourceId: 'f-new',
+      id: 'FNEW',
+      type: 'AIR',
+      sx: 1075,
+      sy: 325,
+    };
+    layer.list = [...flights, flight];
+    env.advance(20);
+    markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, true);
+    assert.ok(flight._boxState?.selected, 'the solve admits its box');
+    const solved = draw(from);
+    const solvedAlpha = alphaOf(from, flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(solvedAlpha > 0, 'its glyph is stroked');
+    assert.equal(alphaOf(from, flight), solvedAlpha, 'at the same alpha');
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
 /**
  * Lose one flight of the spotlit grid (`pick` chooses it, `prepare` runs
  * before), at the same moment as a frame that strokes its box, and give
