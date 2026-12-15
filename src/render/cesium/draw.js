@@ -997,7 +997,6 @@ export function createCesiumDraw({
       // What it drew before its ground primitives were ready, still shown.
       retiring: null,
       pending: null,
-      pendingFailed: false,
       // The host's ground primitives, and the collection beside them.
       ground: null,
       own: null,
@@ -1568,7 +1567,7 @@ export function createCesiumDraw({
       !record.retiring &&
       !record.pending &&
       record.ground &&
-      (!record.pendingFailed || drawsGround(record))
+      (!groundBuildFailed(record) || drawsGround(record))
     ) {
       record.retiring = old;
       if (record.own) old.remove(record.own);
@@ -1582,7 +1581,6 @@ export function createCesiumDraw({
     // Hidden one by one: a hidden collection would not build them.
     if (waiting) for (const primitive of waiting) primitive.show = false;
     record.pending = waiting;
-    record.pendingFailed = false;
     record.ground = waiting;
     record.own = waiting ? own : null;
     record.host = host;
@@ -1800,7 +1798,6 @@ export function createCesiumDraw({
       if (!ground) continue;
       // Cesium calls a failed build ready too. Show only what can draw
       // when the old host is retired.
-      record.pendingFailed = ground.some(failedGroundBuild);
       if (ground.some((p) => liveBuild(p) && !p.ready)) continue;
       showPending(record);
       for (const primitive of ground)
@@ -1811,34 +1808,33 @@ export function createCesiumDraw({
     }
   }
 
+  // A set that may say `drawn` now (`tellDrawn`).
+  function canSayDrawn(record) {
+    return (
+      !record.pending &&
+      record.spec.show !== false &&
+      !visibleGroundFailure(record)
+    );
+  }
+
   /**
    * After a draw and `swapReady`: a shape or line set written since it last
-   * said `drawn`, shown and with no ground primitives still building, says
-   * it. Its ground primitives swapped in show from the next frame, as do
-   * sets disposed or hidden by its listeners.
+   * said `drawn`, shown, with no ground primitives still building and no failed
+   * ground build on an item in view, says it. Its ground primitives swapped in
+   * show from the next frame, as do sets disposed or hidden by its listeners.
    */
   function tellDrawn() {
     const due = [];
     for (const record of sets.values())
-      if (
-        record.drawnOwed &&
-        !record.pending &&
-        record.spec.show !== false &&
-        !(record.pendingFailed && visibleGroundFailure(record))
-      ) {
+      if (record.drawnOwed && canSayDrawn(record)) {
         due.push(record);
         record.drawnOwed = false;
       }
     for (const record of due) {
       // An earlier listener may write again, hide or dispose this set.
       if (record.disposed || record.drawnOwed) continue;
-      if (
-        record.pending ||
-        record.spec.show === false ||
-        (record.pendingFailed && visibleGroundFailure(record))
-      )
-        record.drawnOwed = true;
-      else record.listeners.drawn.fire();
+      if (canSayDrawn(record)) record.listeners.drawn.fire();
+      else record.drawnOwed = true;
     }
   }
 
@@ -2151,37 +2147,7 @@ export function createCesiumDraw({
 
   /** Whether a shown set shows flow lines, which draw on in later frames. */
   const flowing = () =>
-    anySet((record) => {
-      if (record.spec.show === false) return false;
-      if (!record.pendingFailed) return record.flowShown;
-      for (const [id, item] of record.items) {
-        if (item.show === false) continue;
-        const part = record.lineParts?.get(id);
-        if (item.style?.kind === 'flow' && lineFlowVisible(part)) return true;
-      }
-      return false;
-    });
-
-  function lineFlowVisible(part) {
-    return Boolean(
-      part?.polyline?.show ||
-      part?.deep?.show ||
-      (liveBuild(part?.ground) &&
-        part.ground.show &&
-        part.ground.ready &&
-        (part.segments ?? [part.id]).some(
-          (id) => id && shownOn(part.ground, id),
-        )) ||
-      part?.pieces?.some(
-        (piece) =>
-          piece?.primitive.show &&
-          (!piece.draped ||
-            (liveBuild(piece.primitive) &&
-              piece.primitive.ready &&
-              shownOn(piece.primitive, piece.id))),
-      ),
-    );
-  }
+    anySet((record) => record.spec.show !== false && record.flowShown);
 
   /** Whether any set passes `test`, without copying the sets (per frame). */
   function anySet(test) {
@@ -5101,18 +5067,13 @@ export function createCesiumDraw({
   function patchLines(record, list, shouldRequest = true) {
     const parts = record.lineParts;
     if (record.kind !== 'lines' || !parts) return false;
-    if (pendingBuildFailed(record)) {
+    if (groundBuildFailed(record)) {
       // A style tick cannot repair failed geometry. Ignore just the ticks for
       // failed lines; healthy siblings still take their updates in place.
       const healthy = [];
       for (const item of list) {
         const part = parts.get(item.id);
-        if (
-          !failedGroundBuild(part?.ground) &&
-          !part?.pieces?.some(
-            (piece) => piece?.draped && failedGroundBuild(piece.primitive),
-          )
-        ) {
+        if (!partBuildFailed(part)) {
           healthy.push(item);
           continue;
         }
@@ -5614,7 +5575,8 @@ export function createCesiumDraw({
     const { primitives, members } = record.batchPending;
     const failed = primitives.find((p) => p.failed || failedBuildIn(p, Cesium));
     if (failed) {
-      // A hidden collection may not have called StaticLines.update.
+      // `failed` is set only in StaticLines.update, which a hidden
+      // collection may not have run.
       const error = failed.failed ?? dropFailedBuildError(failed);
       // The collection draws on; the set settles no more.
       unsettle(record);
@@ -5709,10 +5671,21 @@ export function createCesiumDraw({
   const liveBuild = (primitive) =>
     primitive && !primitive.isDestroyed() && !failedGroundBuild(primitive);
 
-  const pendingBuildFailed = (record) =>
-    record.pendingFailed || record.pending?.some(failedGroundBuild);
+  const groundBuildFailed = (record) =>
+    Boolean(record.ground?.some(failedGroundBuild));
+
+  // Whether a line or shape part has a ground primitive that failed to build.
+  const partBuildFailed = (part) =>
+    Boolean(
+      failedGroundBuild(part?.ground) ||
+      failedGroundBuild(part?.outlineGround) ||
+      part?.pieces?.some(
+        (piece) => piece?.draped && failedGroundBuild(piece.primitive),
+      ),
+    );
 
   function visibleGroundFailure(record) {
+    if (!groundBuildFailed(record)) return false;
     const parts = record.lineParts ?? record.shapeParts;
     if (!parts) return false;
     for (const [id, item] of record.items) {
@@ -6526,12 +6499,8 @@ export function createCesiumDraw({
     if (
       record.kind !== 'shapes' ||
       (!parts && !solids) ||
-      (pendingBuildFailed(record) &&
-        list.some(
-          ({ id }) =>
-            failedGroundBuild(parts?.get(id)?.ground) ||
-            failedGroundBuild(parts?.get(id)?.outlineGround),
-        ))
+      (groundBuildFailed(record) &&
+        list.some(({ id }) => partBuildFailed(parts?.get(id))))
     )
       return false;
     // Each item's way in: `true` moves it (`moveShape`), `'solid'` changes
@@ -6820,23 +6789,20 @@ export function createCesiumDraw({
         for (const part of parts?.values() ?? []) {
           if (!part.pulse || !part.show) continue;
           const ground = part.ground;
-          const activeGround =
-            liveBuild(ground) && (!record.pendingFailed || ground.show);
           const imageFill =
             typeof part.look.fill === 'object' &&
             !Array.isArray(part.look.fill);
-          if (activeGround && imageFill) {
-            // An image fill, a ground primitive of its own, pulses through
-            // its material's colour.
-            pulsing = true;
-            ground.appearance.material.uniforms.color =
-              Cesium.Color.WHITE.withAlpha(
-                pulseAlpha(part.pulse, now) * setAlpha,
-              );
-          } else if (activeGround) {
+          if (liveBuild(ground)) {
             // One still building asks for frames, to pulse once it is ready.
             pulsing = true;
-            if (ground.ready)
+            if (imageFill) {
+              // An image fill, a ground primitive of its own, pulses through
+              // its material's colour.
+              ground.appearance.material.uniforms.color =
+                Cesium.Color.WHITE.withAlpha(
+                  pulseAlpha(part.pulse, now) * setAlpha,
+                );
+            } else if (ground.ready)
               colourOn(
                 ground,
                 part.id,
@@ -6859,11 +6825,7 @@ export function createCesiumDraw({
           }
           // A clamped outline pulses through its material's colour.
           const outline = part.outlineGround;
-          if (
-            liveBuild(outline) &&
-            (!record.pendingFailed || outline.show) &&
-            part.look.outline
-          ) {
+          if (liveBuild(outline) && part.look.outline) {
             pulsing = true;
             outline.appearance.material.uniforms.color = baseColour(
               part,
@@ -7502,15 +7464,14 @@ export function createCesiumDraw({
         (record) =>
           record.spec.show !== false &&
           record.pending &&
-          (!pendingBuildFailed(record) || !visibleGroundFailure(record)),
+          !visibleGroundFailure(record),
       ),
+    /** Whether a shown set or field has a failed build in view
+     * (`whenSettled` fails with 'draw'). */
     buildFailed: () =>
       fieldPart.buildFailed() ||
       anySet(
-        (record) =>
-          record.spec.show !== false &&
-          pendingBuildFailed(record) &&
-          visibleGroundFailure(record),
+        (record) => record.spec.show !== false && visibleGroundFailure(record),
       ),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {

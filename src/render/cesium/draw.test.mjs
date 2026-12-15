@@ -13,6 +13,7 @@ import {
   unboundDrawPart,
 } from './draw.js';
 import { drawHitOf } from './drawHit.js';
+import { failBuild, failInnerBuild } from './failedBuildFixture.mjs';
 import { setAsideFailedBuilds } from './failedBuilds.js';
 import { MODEL_RETRY_MS } from './drawModels.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
@@ -244,7 +245,8 @@ test('draped lines are ground polylines; a rebuild keeps the old ones until the 
   assert.equal(scene.added.length, 0);
 });
 
-test('a failed ground outline leaves a healthy fill visible', () => {
+test('a failed ground outline leaves a healthy fill visible', (t) => {
+  t.mock.method(console, 'warn', () => {});
   const scene = fakeScene();
   const draw = createCesiumDraw({ scene, capabilities: new Set(['setDrawn']) });
   const rectangle = (id, fill) => ({
@@ -258,9 +260,7 @@ test('a failed ground outline leaves a healthy fill visible', () => {
     outline: '#fff',
   });
   function fail(primitive, host) {
-    primitive._primitive = new Cesium.Primitive();
-    primitive._primitive._state = Cesium.PrimitiveState.FAILED;
-    primitive._primitive._error = new Error('outline worker failed');
+    failInnerBuild(primitive, new Error('outline worker failed'));
     Object.defineProperty(primitive, 'ready', { value: true });
     assert.equal(setAsideFailedBuilds({ primitives: host }).length, 1);
   }
@@ -314,7 +314,8 @@ test('a moved draped line stays in view during the next ground handoff', () =>
     set.dispose();
   }));
 
-test('resubmitting unchanged segments retries a failed ground line', () => {
+test('resubmitting unchanged segments retries a failed ground line', (t) => {
+  t.mock.method(console, 'warn', () => {});
   const scene = fakeScene();
   const draw = createCesiumDraw({ scene });
   const set = draw.port.lines({ id: 'retry-segments' });
@@ -333,9 +334,7 @@ test('resubmitting unchanged segments retries a failed ground line', () => {
   set.set([item]);
   const failedHost = scene.added[0];
   const ground = failedHost.get(1);
-  ground._primitive = new Cesium.Primitive();
-  ground._primitive._state = Cesium.PrimitiveState.FAILED;
-  ground._primitive._error = new Error('ground-line worker failed');
+  failInnerBuild(ground, new Error('ground-line worker failed'));
   setAsideFailedBuilds({ primitives: failedHost });
   draw.afterRender();
   assert.equal(draw.buildFailed(), true);
@@ -344,8 +343,9 @@ test('resubmitting unchanged segments retries a failed ground line', () => {
   set.dispose();
 });
 
-test('updating a draped line styles its healthy run after another run fails', () =>
+test('updating a draped line styles its healthy run after another run fails', (t) =>
   withImageClasses(() => {
+    t.mock.method(console, 'warn', () => {});
     const scene = fakeScene();
     const draw = createCesiumDraw({
       scene,
@@ -372,9 +372,7 @@ test('updating a draped line styles its healthy run after another run fails', ()
     const failed = host.get(1);
     const healthy = host.get(2);
     assert.ok(healthy instanceof Cesium.GroundPolylinePrimitive);
-    failed._primitive = new Cesium.Primitive();
-    failed._primitive._state = Cesium.PrimitiveState.FAILED;
-    failed._primitive._error = new Error('first run failed');
+    failInnerBuild(failed, new Error('first run failed'));
     setAsideFailedBuilds({ primitives: host });
     Object.defineProperty(healthy, 'ready', { value: true });
     healthy.getGeometryInstanceAttributes = () => ({
@@ -391,8 +389,9 @@ test('updating a draped line styles its healthy run after another run fails', ()
     set.dispose();
   }));
 
-test('a failed ground replacement omits that line and only acknowledges a successful retry', () =>
+test('a failed ground replacement omits that line and only acknowledges a successful retry', (t) =>
   withImageClasses(() => {
+    t.mock.method(console, 'warn', () => {});
     const scene = fakeScene();
     const draw = createCesiumDraw({
       scene,
@@ -421,9 +420,7 @@ test('a failed ground replacement omits that line and only acknowledges a succes
     const failedHost = scene.added[1];
     const failed = failedHost.get(1);
     const buildError = new Error('ground-line worker failed');
-    failed._primitive = new Cesium.Primitive();
-    failed._primitive._state = Cesium.PrimitiveState.FAILED;
-    failed._primitive._error = buildError;
+    failInnerBuild(failed, buildError);
     Object.defineProperty(failed, 'ready', { value: true });
     assert.deepEqual(setAsideFailedBuilds({ primitives: failedHost }), [
       buildError,
@@ -478,9 +475,7 @@ test('a failed ground replacement omits that line and only acknowledges a succes
     const healthy = hiddenHost.get(1);
     Object.defineProperty(healthy, 'ready', { value: true });
     const hidden = hiddenHost.get(2);
-    hidden._primitive = new Cesium.Primitive();
-    hidden._primitive._state = Cesium.PrimitiveState.FAILED;
-    hidden._primitive._error = buildError;
+    failInnerBuild(hidden, buildError);
     Object.defineProperty(hidden, 'ready', { value: true });
     setAsideFailedBuilds({ primitives: hiddenHost });
     draw.afterRender();
@@ -4078,28 +4073,33 @@ test('a settling line set rebuilt or gone while its batch builds, or after the v
     set.dispose();
   }));
 
+// A line set whose static batch is still building.
+function failingStaticBatch(t) {
+  timeFrames(t);
+  const scene = fakeScene();
+  const reported = [];
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => reported.push(error),
+  });
+  const afterFrame = () => {
+    frameClock.ms += FRAME_MS;
+    part.afterRender();
+  };
+  const set = part.port.lines({ id: 'failing' });
+  set.set([settleStem('a', 100)]);
+  for (let i = 0; i < SETTLE_FRAMES; i++) afterFrame();
+  const host = scene.added[0];
+  const batch = host.get(1);
+  assert.ok(batch, 'building');
+  return { reported, afterFrame, set, host, batch };
+}
+
 test('a static batch that fails to build is reported once, and its lines stay in the collection', (t) =>
   withImageClasses(() => {
-    timeFrames(t);
-    const scene = fakeScene();
-    const reported = [];
-    const part = createCesiumDraw({
-      scene,
-      report: (error) => reported.push(error),
-    });
-    const afterFrame = () => {
-      frameClock.ms += FRAME_MS;
-      part.afterRender();
-    };
-    const set = part.port.lines({ id: 'failing' });
-    set.set([settleStem('a', 100)]);
-    for (let i = 0; i < SETTLE_FRAMES; i++) afterFrame();
-    const host = scene.added[0];
-    const batch = host.get(1);
-    assert.ok(batch, 'building');
+    const { reported, afterFrame, set, host, batch } = failingStaticBatch(t);
     const buildError = new Error('line worker failed');
-    batch._state = Cesium.PrimitiveState.FAILED;
-    batch._error = buildError;
+    failBuild(batch, buildError);
     assert.deepEqual(setAsideFailedBuilds({ primitives: host }), []);
     // StaticLines handles the error before the normal batch swap.
     batch.update({ passes: { render: true }, mode: Cesium.SceneMode.SCENE3D });
@@ -4111,6 +4111,26 @@ test('a static batch that fails to build is reported once, and its lines stay in
     for (let i = 0; i < SETTLE_FRAMES * 2; i++) afterFrame();
     assert.equal(host.length, 1, 'it settles no more');
     assert.equal(reported.length, 1);
+    set.dispose();
+  }));
+
+test('a static batch that fails while its set is hidden is dropped once, and its lines show again', (t) =>
+  withImageClasses(() => {
+    const { reported, afterFrame, set, host, batch } = failingStaticBatch(t);
+    const buildError = new Error('line worker failed');
+    set.show = false;
+    assert.equal(host.show, false);
+    failBuild(batch, buildError);
+    afterFrame();
+    assert.deepEqual(reported, [buildError]);
+    assert.equal(host.length, 1, 'the build is gone');
+    for (let i = 0; i < SETTLE_FRAMES * 2; i++) afterFrame();
+    assert.equal(reported.length, 1);
+    set.show = true;
+    const lines = host.get(0);
+    assert.equal(lines.length, 1);
+    assert.equal(lines.get(0).id.id, 'a');
+    assert.ok(host.show && lines.show && lines.get(0).show);
     set.dispose();
   }));
 
@@ -9264,6 +9284,7 @@ const firstGround = (host) => {
 
 test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) =>
   withTerrainHeights(() => {
+    t.mock.method(console, 'warn', () => {});
     timeFrames(t);
     const { scene, draw, frame } = drawOver();
     const set = draw.shapes({ id: 'moving-ground-box' });
@@ -9273,9 +9294,7 @@ test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) 
     set.upsert([groundBox('box', 1.5)]);
     const solo = host.get(host.length - 1);
     assert.ok(solo instanceof Cesium.GroundPrimitive && solo !== batch);
-    batch._primitive = new Cesium.Primitive();
-    batch._primitive._state = Cesium.PrimitiveState.FAILED;
-    batch._primitive._error = new Error('ground-fill worker failed');
+    failInnerBuild(batch, new Error('ground-fill worker failed'));
     setAsideFailedBuilds({ primitives: host });
     Object.defineProperty(solo, 'ready', { value: true });
     const attributes = {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
+import { failBuild } from './failedBuildFixture.mjs';
 import { guardFailedBuilds, setAsideFailedBuilds } from './failedBuilds.js';
 import { renderLoopFixture } from './renderLoopFixture.mjs';
 
@@ -23,15 +24,9 @@ function polyline() {
   });
 }
 
-// As Cesium leaves a Primitive whose geometry worker failed: FAILED, holding
-// the error the worker posted back (a failed request, copied without its
-// class).
-function failBuild(primitive) {
-  const error = structuredClone(new Cesium.RequestErrorEvent());
-  primitive._state = Cesium.PrimitiveState.FAILED;
-  primitive._error = error;
-  return error;
-}
+// A failed request, as a worker posts it back without its class.
+const failRequestBuild = (primitive) =>
+  failBuild(primitive, structuredClone(new Cesium.RequestErrorEvent()));
 
 const collection = (...items) => {
   const made = new Cesium.PrimitiveCollection({ destroyPrimitives: false });
@@ -39,9 +34,9 @@ const collection = (...items) => {
   return made;
 };
 
-test('a failed build stops throwing and has no bounds once set aside', async (t) => {
-  const error = structuredClone(new Cesium.RequestErrorEvent());
+function startFailingBuild(t, shape, error) {
   t.mock.method(Cesium.TaskProcessor.prototype, 'scheduleTask', async () => {
+    Cesium.TaskProcessor.taskCompletedEvent.raiseEvent(error);
     throw error;
   });
   // Let Cesium build the batch table, skipping its texture upload.
@@ -53,9 +48,16 @@ test('a failed build stops throwing and has no bounds once set aside', async (t)
     context: { createPickId: () => ({ color: Cesium.Color.WHITE }) },
     afterRender: [],
   };
+  shape.update(frame);
+  return frame;
+}
+
+test('a failed build stops throwing and has no bounds once set aside', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const error = structuredClone(new Cesium.RequestErrorEvent());
   const shape = polyline();
   const scene = { primitives: collection(shape) };
-  shape.update(frame);
+  const frame = startFailingBuild(t, shape, error);
   await new Promise(setImmediate);
   for (let i = 0; i < 2; i += 1)
     assert.throws(
@@ -76,7 +78,8 @@ test('a failed build stops throwing and has no bounds once set aside', async (t)
   assert.equal(attributes.boundingSphereCV, undefined);
 });
 
-test('failed builds are found in nested, ground and entity ground collections', () => {
+test('failed builds are found in nested, ground and entity ground collections', (t) => {
+  t.mock.method(console, 'warn', () => {});
   // A ground line or polygon builds in an inner primitive (a ground polygon
   // through its classification primitive); their constructors need a
   // browser, so stand-ins hold the inner ones here.
@@ -85,7 +88,7 @@ test('failed builds are found in nested, ground and entity ground collections', 
   const groundPolygon = polyline();
   const entityShape = polyline();
   const errors = [nested, groundLine, groundPolygon, entityShape].map(
-    failBuild,
+    failRequestBuild,
   );
   // Where entities keep their ground shapes, one collection per z-index.
   const entityGround = new Cesium.OrderedGroundPrimitiveCollection();
@@ -109,11 +112,12 @@ test('failed builds are found in nested, ground and entity ground collections', 
   assert.equal(entity.getBoundingSphere('entity'), undefined);
 });
 
-test('an application primitive with the same private field names is left alone', () => {
+test('an application primitive with the same private field names is left alone', (t) => {
+  t.mock.method(console, 'warn', () => {});
   const error = new Error('belongs to the application');
   const custom = { _state: Cesium.PrimitiveState.FAILED, _error: error };
   const failed = polyline();
-  const failedError = failBuild(failed);
+  const failedError = failRequestBuild(failed);
   const scene = { primitives: collection(custom, failed) };
   assert.deepEqual(setAsideFailedBuilds(scene), [failedError]);
   assert.equal(custom._error, error);
@@ -122,51 +126,49 @@ test('an application primitive with the same private field names is left alone',
 
 test('a build still under way, or one that drew, is left alone', () => {
   const building = polyline();
-  const error = failBuild(building);
+  const error = failRequestBuild(building);
   building._state = Cesium.PrimitiveState.CREATING;
   const scene = { primitives: collection(building, polyline()) };
   assert.deepEqual(setAsideFailedBuilds(scene), []);
   assert.equal(building._error, error);
 });
 
-function guarded(scene) {
-  const failed = new Cesium.Event();
-  const deferred = [];
-  const logged = [];
-  const stop = guardFailedBuilds(scene, {
-    onTaskFailed: (cb) => failed.addEventListener(cb),
-    defer: (fn) => {
-      deferred.push(fn);
-      return () => {
-        const at = deferred.indexOf(fn);
-        if (at >= 0) deferred.splice(at, 1);
-      };
-    },
-    logSetAside: (error) => logged.push(error),
-  });
-  return { failed, deferred, logged, stop };
+function guarded(t, scene) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warn = t.mock.method(console, 'warn', () => {});
+  const failed = () =>
+    Cesium.TaskProcessor.taskCompletedEvent.raiseEvent(
+      new Error('worker task failed'),
+    );
+  const stop = guardFailedBuilds(scene);
+  return { failed, warn, stop, turn: () => t.mock.timers.tick(0) };
 }
 
-test('worker failures share a deferred check that sets both builds aside', () => {
+test('worker failures share a deferred check that sets both builds aside', (t) => {
   const shape = polyline();
   const other = polyline();
   const scene = {
     primitives: collection(shape, other),
     preUpdate: new Cesium.Event(),
   };
-  const { failed, deferred, logged, stop } = guarded(scene);
-  failed.raiseEvent();
+  const walks = t.mock.method(scene.primitives, 'get');
+  const { failed, warn, stop, turn } = guarded(t, scene);
+  t.after(stop);
+  failed();
   // The task's promise reaches the primitive after the event.
-  const error = failBuild(shape);
-  failed.raiseEvent();
-  const otherError = failBuild(other);
-  assert.equal(deferred.length, 1);
-  deferred[0]();
-  assert.deepEqual(new Set(logged), new Set([error, otherError]));
-  assert.equal(deferred.length, 0);
+  const error = failRequestBuild(shape);
+  failed();
+  const otherError = failRequestBuild(other);
+  assert.equal(shape._error, error);
+  assert.equal(other._error, otherError);
+  turn();
+  assert.equal(walks.mock.callCount(), 2, 'one walk over both shapes');
+  assert.equal(warn.mock.callCount(), 2);
   assert.doesNotThrow(() => shape.update(frameState));
   assert.doesNotThrow(() => other.update(frameState));
-  stop();
+  turn();
+  assert.equal(walks.mock.callCount(), 2, 'no second walk');
+  assert.equal(warn.mock.callCount(), 2);
 });
 
 test('a failed request warning logs only the reply preview', (t) => {
@@ -175,15 +177,10 @@ test('a failed request warning logs only the reply preview', (t) => {
     primitives: collection(shape),
     preUpdate: new Cesium.Event(),
   };
-  const failed = new Cesium.Event();
-  const warn = t.mock.method(console, 'warn', () => {});
-  t.after(
-    guardFailedBuilds(scene, {
-      onTaskFailed: (cb) => failed.addEventListener(cb),
-    }),
-  );
-  failed.raiseEvent();
-  const error = failBuild(shape);
+  const { failed, warn, stop } = guarded(t, scene);
+  t.after(stop);
+  failed();
+  const error = failRequestBuild(shape);
   error.statusCode = 503;
   error.response = 'Service unavailable. '.repeat(64);
   error.responseHeaders = { 'x-detail': 'upstream metadata' };
@@ -197,44 +194,53 @@ test('a failed request warning logs only the reply preview', (t) => {
   assert.ok(args[1].length < 200);
 });
 
-test('a frame that comes first sets it aside, and the turn is cancelled', () => {
+test('a frame that comes first sets it aside, and the turn is cancelled', (t) => {
   const shape = polyline();
   const scene = {
     primitives: collection(shape),
     preUpdate: new Cesium.Event(),
   };
-  const { failed, deferred, logged, stop } = guarded(scene);
-  failed.raiseEvent();
-  const error = failBuild(shape);
+  const walks = t.mock.method(scene.primitives, 'get');
+  const { failed, warn, stop, turn } = guarded(t, scene);
+  t.after(stop);
+  failed();
+  failRequestBuild(shape);
   scene.preUpdate.raiseEvent(scene);
-  assert.deepEqual(logged, [error]);
-  assert.equal(deferred.length, 0);
-  scene.preUpdate.raiseEvent(scene);
-  assert.equal(logged.length, 1);
-  stop();
+  assert.equal(walks.mock.callCount(), 1);
+  assert.equal(warn.mock.callCount(), 1);
+  turn();
+  assert.equal(walks.mock.callCount(), 1, 'the cancelled turn walks nothing');
+  assert.equal(warn.mock.callCount(), 1);
 });
 
-test('without a failed task, no frame walks the scene', () => {
+test('without a failed task, no frame walks the scene', (t) => {
   const shape = polyline();
-  const error = failBuild(shape);
+  const error = failRequestBuild(shape);
   const scene = {
     primitives: collection(shape),
     preUpdate: new Cesium.Event(),
   };
-  const { logged, stop } = guarded(scene);
+  const { warn, stop } = guarded(t, scene);
+  t.after(stop);
+  Cesium.TaskProcessor.taskCompletedEvent.raiseEvent();
   scene.preUpdate.raiseEvent(scene);
-  assert.deepEqual(logged, []);
+  assert.equal(warn.mock.callCount(), 0);
   assert.equal(shape._error, error);
-  stop();
 });
 
-test('stopping removes the listeners and a check still to come', () => {
+test('stopping removes the listeners and a check still to come', (t) => {
   const scene = { primitives: collection(), preUpdate: new Cesium.Event() };
-  const { failed, deferred, stop } = guarded(scene);
-  failed.raiseEvent();
+  const tasks = Cesium.TaskProcessor.taskCompletedEvent;
+  const before = tasks.numberOfListeners;
+  const { failed, warn, turn, stop } = guarded(t, scene);
+  failed();
   stop();
-  assert.equal(deferred.length, 0);
-  assert.equal(failed.numberOfListeners, 0);
+  const shape = polyline();
+  failRequestBuild(shape);
+  scene.primitives.add(shape);
+  turn();
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(tasks.numberOfListeners, before);
   assert.equal(scene.preUpdate.numberOfListeners, 0);
 });
 
@@ -266,18 +272,23 @@ function primitiveScene() {
   };
 }
 
-test('a shape whose worker build failed does not stop the render loop', () => {
+test('a shape whose worker build failed does not stop the render loop', async (t) => {
   const scene = primitiveScene();
-  const { failed, stop } = guarded(scene);
+  const { warn, stop } = guarded(t, scene);
   const { frames, viewer, store, logged, runFrames, restore } =
     renderLoopFixture(scene);
   try {
     viewer.useDefaultRenderLoop = true;
     runFrames(2);
     const shape = polyline();
+    const error = structuredClone(new Cesium.RequestErrorEvent());
+    startFailingBuild(t, shape, error);
+    await new Promise(setImmediate);
+    assert.throws(
+      () => shape.update(frameState),
+      (thrown) => thrown === error,
+    );
     scene.primitives.add(shape);
-    failed.raiseEvent();
-    failBuild(shape);
     scene.drawn = 0;
     runFrames(3);
     assert.equal(scene.drawn, 3, 'the globe draws once a frame');
@@ -285,20 +296,22 @@ test('a shape whose worker build failed does not stop the render loop', () => {
     assert.equal(frames.length, 1, 'one render loop');
     assert.equal(store.renderFailure, null, 'no notice');
     assert.deepEqual(logged, []);
+    assert.equal(warn.mock.callCount(), 1);
   } finally {
     restore();
     stop();
   }
 });
 
-test('Retry sets aside a failed build no failed task announced', () => {
+test('Retry sets aside a failed build no failed task announced', (t) => {
+  t.mock.method(console, 'warn', () => {});
   const scene = primitiveScene();
   const { viewer, store, runFrames, restore } = renderLoopFixture(scene);
   try {
     viewer.useDefaultRenderLoop = true;
     const shape = polyline();
     scene.primitives.add(shape);
-    failBuild(shape);
+    failRequestBuild(shape);
     runFrames(1);
     assert.equal(store.renderFailure?.reason, 'render-error');
     store.renderFailure.retry();

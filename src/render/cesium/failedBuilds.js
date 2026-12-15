@@ -1,35 +1,23 @@
 /**
  * @module render/cesium/failedBuilds
- * @description Keep a shape whose build failed in a web worker from stopping
- * the globe.
- *
- * Cesium builds most shapes in workers. When a worker fails, the shape's
- * `Primitive` keeps the worker's error and throws it on every frame after, so
- * the render loop stops and Retry stops it again. A worker that fetches
- * something itself (the ground-line worker loads Cesium's
- * `approximateTerrainHeights.json`) fails when the network or the server
- * goes away, and its error arrives as a copy without its class: a failed
- * request is a bare `{statusCode, response, responseHeaders}`.
- *
- * After a worker task fails, every primitive holding such an error drops it
- * at the start of the next frame, or a timer turn later if no frame comes:
- * that shape draws nothing, and the rest of the globe draws on. A pick in
- * that short gap can still throw it. Retry sets aside a failed build no task
- * announced. A worker whose terrain heights failed to load keeps that failure
- * until the page reloads, so a ground line it builds later fails too and is
- * left out the same way.
+ * @description A Cesium Primitive whose worker build failed throws its error
+ * every frame and stops the loop. This drops such errors (see
+ * docs/CURRENT-STATE.md). A pick between the worker rejection and the next
+ * check can still throw. A worker whose terrain heights failed keeps failing
+ * ground lines until reload.
  */
 import * as Cesium from 'cesium';
 import { describeErrorForLog } from '../../app/errors.js';
 import {
   dropFailedBuildError,
   failedBuildIn,
-  onEngineTaskFailed,
+  onEngineTask,
   orderedGroundLayers,
 } from './internals.js';
 
 /**
- * Drop the error of every primitive in `scene` whose build failed.
+ * Drop and log the error of every primitive in `scene` whose build failed.
+ * Skips items with `handlesWorkerBuildFailure`, which handle their own failure.
  * @param {object} scene Cesium Scene.
  * @returns {unknown[]} The errors dropped.
  */
@@ -50,56 +38,39 @@ export function setAsideFailedBuilds(scene) {
     const failed = failedBuildIn(item, Cesium);
     if (failed) dropped.push(dropFailedBuildError(failed, item));
   }
+  for (const error of dropped)
+    console.warn(
+      '[Render] A shape failed to build and is left out:',
+      describeErrorForLog(error),
+    );
   return dropped;
 }
 
-/** Warn about a shape that was left out without logging raw worker data. */
-export function warnFailedBuild(error) {
-  console.warn(
-    '[Render] A shape failed to build and is left out:',
-    describeErrorForLog(error),
-  );
-}
-
 /**
- * After each failed worker task, set aside the builds it failed in `scene`:
- * once the rejection has reached them, at the next `preUpdate` or timer
- * turn, whichever comes first.
+ * After any failed worker task (in any scene), set aside every failed build
+ * in `scene` at the next `preUpdate` or timer turn, whichever comes first.
  * @param {object} scene Cesium Scene.
- * @param {object} [options]
- * @param {(cb: () => void) => () => void} [options.onTaskFailed]
- * @param {(fn: () => void) => () => void} [options.defer]
- * @param {(error: unknown) => void} [options.logSetAside]
  * @returns {() => void} Stops guarding.
  */
-export function guardFailedBuilds(
-  scene,
-  {
-    onTaskFailed = (cb) => onEngineTaskFailed(Cesium, cb),
-    defer = (fn) => {
-      const timer = setTimeout(fn, 0);
-      return () => clearTimeout(timer);
-    },
-    logSetAside = warnFailedBuild,
-  } = {},
-) {
-  let cancelCheck = null;
+export function guardFailedBuilds(scene) {
+  let timer = null;
   const check = () => {
-    cancelCheck?.();
-    cancelCheck = null;
-    for (const error of setAsideFailedBuilds(scene)) logSetAside(error);
+    clearTimeout(timer);
+    timer = null;
+    setAsideFailedBuilds(scene);
   };
-  const offFailed = onTaskFailed(() => {
+  const offTask = onEngineTask(Cesium, (error) => {
+    if (error === undefined) return;
     // The task's promise settles after this event: check a turn later.
-    cancelCheck ??= defer(check);
+    timer ??= setTimeout(check, 0);
   });
   const offFrame = scene.preUpdate?.addEventListener(() => {
-    if (cancelCheck) check();
+    if (timer !== null) check();
   });
   return () => {
-    offFailed();
+    offTask();
     offFrame?.();
-    cancelCheck?.();
-    cancelCheck = null;
+    clearTimeout(timer);
+    timer = null;
   };
 }

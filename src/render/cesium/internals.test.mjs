@@ -20,7 +20,6 @@ import {
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
-  onEngineTaskFailed,
   onEngineWorkCompleted,
   orderedGroundLayers,
   pickOffscreenView,
@@ -99,6 +98,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
     [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
     [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheresKeys'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheres'],
     [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
     [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
     [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
@@ -171,7 +172,7 @@ test('every private field the app reaches is still declared by the installed Ces
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
   // A failed worker task raises its error, a done one nothing
-  // (`onEngineTaskFailed`).
+  // (`onEngineTask`).
   assert.match(
     read('Core/TaskProcessor.js'),
     /taskCompletedEvent\.raiseEvent\(error\);\s*reject\(error\);\s*\} else \{\s*taskCompletedEvent\.raiseEvent\(\);/,
@@ -547,28 +548,6 @@ test('orderedGroundLayers lists the collections of an ordered ground collection'
   assert.equal(orderedGroundLayers({ _collectionsArray: layers }), layers);
   assert.deepEqual(orderedGroundLayers({}), []);
   assert.deepEqual(orderedGroundLayers(undefined), []);
-});
-
-test('onEngineTaskFailed hears failed worker tasks only', () => {
-  const listeners = new Set();
-  const taskCompletedEvent = {
-    addEventListener(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    raise: (...args) => listeners.forEach((cb) => cb(...args)),
-  };
-  let calls = 0;
-  const off = onEngineTaskFailed(
-    { TaskProcessor: { taskCompletedEvent } },
-    () => (calls += 1),
-  );
-  taskCompletedEvent.raise();
-  taskCompletedEvent.raise({ statusCode: undefined });
-  assert.equal(calls, 1);
-  off();
-  taskCompletedEvent.raise(new Error('boom'));
-  assert.equal(calls, 1);
 });
 
 test('camera coasts stop, and wheel movements are forgotten for every modifier', () => {

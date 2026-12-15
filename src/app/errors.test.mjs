@@ -75,27 +75,19 @@ test('errors, strings and objects with a message read as before', () => {
   assert.equal(describeError(null), 'Unknown initialization error');
 });
 
-test('logs retain the stack from a serialized worker exception', () => {
-  const stack =
-    'SyntaxError: Unexpected token\n    at createGeometry (worker.js:11)';
+test('a log gets a failed request as its bounded detail, anything else as it is', () => {
+  const error = new Error('boom');
+  assert.equal(describeErrorForLog(error), error);
+  const posted = {
+    name: 'Error',
+    message: 'worker rejected',
+    stack: 'build@worker.js:1:2',
+  };
+  assert.equal(describeErrorForLog(posted), posted);
   assert.equal(
-    describeErrorForLog({
-      name: 'SyntaxError',
-      message: 'Unexpected token',
-      stack,
-    }),
-    stack,
-  );
-});
-
-test('serialized worker exceptions keep their message when the stack has no heading', () => {
-  const error = { name: 'Error', message: 'worker rejected' };
-  assert.equal(
-    describeErrorForLog({ ...error, stack: 'build@worker.js:1:2' }),
-    'Error: worker rejected\nbuild@worker.js:1:2',
-  );
-  assert.equal(
-    describeErrorForLog({ ...error, stack: '' }),
-    'Error: worker rejected',
+    describeErrorForLog(
+      structuredClone(new Cesium.RequestErrorEvent(500, 'x'.repeat(600), {})),
+    ),
+    `Cesium HTTP 500: ${'x'.repeat(159)}…`,
   );
 });

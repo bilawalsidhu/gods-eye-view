@@ -4,7 +4,7 @@ import {
   requestErrorDescription,
 } from '../../app/errors.js';
 import { appRootUrl } from '../../share/shareLinkPath.js';
-import { setAsideFailedBuilds, warnFailedBuild } from './failedBuilds.js';
+import { setAsideFailedBuilds } from './failedBuilds.js';
 import {
   finishEventRaise,
   markRenderLoopRunning,
@@ -48,8 +48,8 @@ export function installRenderFailureNotice(
       locationRef.reload();
       return;
     }
-    // A failed build can draw nothing again, only stop the restarted loop.
-    for (const error of setAsideFailedBuilds(scene)) warnFailedBuild(error);
+    // A failed build never draws. Left in place it stops the restarted loop.
+    setAsideFailedBuilds(scene);
     viewer.useDefaultRenderLoop = true;
     scene.requestRender();
   }
@@ -87,9 +87,9 @@ export function installRenderFailureNotice(
   }
 
   function present(error) {
-    const requestDetail = requestErrorDescription(error);
-    const fixedDetail = !requestDetail && error ? describeError(error) : '';
-    const detail = () => (requestDetail ? requestDetail() : fixedDetail);
+    const detail =
+      requestErrorDescription(error) ??
+      (() => (error ? describeError(error) : ''));
     const reason = contextLost ? 'context-lost' : 'render-error';
     // A loop restarted into the same error keeps the notice as it was.
     if (notice?.reason === reason && notice.detail === detail()) return;

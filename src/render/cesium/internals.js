@@ -108,7 +108,7 @@ export function renderPending(scene) {
 export function onEngineWorkCompleted({ RequestScheduler, TaskProcessor }, cb) {
   const offs = [
     RequestScheduler.requestCompletedEvent.addEventListener(() => cb()),
-    TaskProcessor.taskCompletedEvent.addEventListener(() => cb()),
+    onEngineTask({ TaskProcessor }, () => cb()),
   ];
   return () => offs.forEach((off) => off());
 }
@@ -506,7 +506,7 @@ function findBuildPart(primitive, matches) {
  * Primitive FAILED with that error (`_state`, `_error`), and
  * `Primitive.update` throws it on every frame after. A ground or
  * classification primitive builds in an inner `_primitive`, which is
- * followed here. Used by `failedBuilds.js`.
+ * followed here.
  * @param {object} primitive A Cesium primitive.
  * @param {{Primitive: Function, PrimitiveState: object}} Cesium The Cesium namespace.
  * @returns {object|null} The failed Cesium `Primitive`.
@@ -521,18 +521,16 @@ export function failedBuildIn(primitive, { Primitive, PrimitiveState }) {
   );
 }
 
-/** Whether a ground primitive's build was set aside before it could draw. */
+/** Whether `dropFailedBuildError` set aside this primitive's build (or an inner one). */
 export function buildWasSetAside(primitive) {
   return findBuildPart(primitive, (part) => setAsideBuilds.has(part)) !== null;
 }
 
 /**
- * Stop a Primitive whose build failed from throwing its error, and return
- * the error. Without `_error`, `Primitive.update` returns early for a FAILED
- * Primitive and draws nothing. Its batch table was made in the update that
- * started the build. An early worker failure leaves the bounds arrays unset,
- * even though Cesium marks the primitive ready. Use empty arrays so entity
- * bounding sphere lookups return no bounds.
+ * Clear `_error` so the FAILED Primitive draws nothing instead of throwing.
+ * Return the error. Its batch table exists, so `getGeometryInstanceAttributes`
+ * still works. Empty bounds arrays (unset after an early worker failure)
+ * make entity bounding-sphere lookups return none.
  * @param {object} primitive A Cesium `Primitive` (`failedBuildIn`).
  * @param {object} owner A ground, classification or regular primitive.
  * @returns {unknown}
@@ -565,15 +563,13 @@ export function orderedGroundLayers(collection) {
 }
 
 /**
- * Calls `cb` each time a Cesium worker task fails, in any scene:
- * `TaskProcessor.taskCompletedEvent` (marked private) carries the error
- * then, and nothing on success.
+ * Calls `cb(error)` each time a Cesium worker task completes, in any scene.
+ * `TaskProcessor.taskCompletedEvent` (marked private) carries the error of a
+ * failed task and nothing on success.
  * @param {{TaskProcessor: object}} cesium The Cesium namespace.
- * @param {() => void} cb
+ * @param {(error: unknown) => void} cb
  * @returns {() => void} Removes the listener.
  */
-export function onEngineTaskFailed({ TaskProcessor }, cb) {
-  return TaskProcessor.taskCompletedEvent.addEventListener((error) => {
-    if (error !== undefined) cb();
-  });
+export function onEngineTask({ TaskProcessor }, cb) {
+  return TaskProcessor.taskCompletedEvent.addEventListener(cb);
 }

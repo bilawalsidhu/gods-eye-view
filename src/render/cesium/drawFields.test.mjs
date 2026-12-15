@@ -507,6 +507,72 @@ test('a failed raster shell replacement releases the stage and stops asking for 
   field.dispose();
 });
 
+test('a raster shell retried before its failed stage is noticed drops the stage and builds once', () => {
+  const h = fieldHarness();
+  const field = h.fields.field({
+    kind: 'rasterShell',
+    id: 'retried-shell',
+    image: h.image(),
+    rectangle: RECT,
+    heightM: 6_000,
+  });
+  let drawn = 0;
+  field.on('drawn', () => drawn++);
+  h.render();
+  const [original] = h.live();
+  field.update({ heightM: 7_000 });
+  const staged = h.live().find((p) => p !== original);
+  dropFailedBuildError(staged);
+  // Retried before any frame saw the failure.
+  field.update({ image: h.image() });
+  assert.equal(staged.isDestroyed(), true, 'the failed stage is released');
+  assert.equal(h.live().length, 2, 'one replacement');
+  const [, retry] = h.live();
+  assert.equal(h.fields.building(), true);
+  h.render();
+  assert.deepEqual(h.live(), [retry]);
+  assert.equal(original.isDestroyed(), true);
+  assert.equal(drawn, 2);
+  assert.equal(h.fields.building(), false);
+  assert.equal(h.fields.buildFailed(), false);
+  field.dispose();
+});
+
+test('a raster shell retry waits for an alpha change made during postRender to draw', () => {
+  const h = fieldHarness();
+  const field = h.fields.field({
+    kind: 'rasterShell',
+    id: 'retry-alpha',
+    image: h.image(),
+    rectangle: RECT,
+    heightM: 6_000,
+  });
+  let drawn = 0;
+  field.on('drawn', () => drawn++);
+  h.render();
+  const [original] = h.live();
+  field.update({ heightM: 7_000 });
+  dropFailedBuildError(h.live().find((p) => p !== original));
+  h.render(1);
+  assert.equal(h.fields.buildFailed(), true);
+
+  // Retry at the original height. An earlier listener changes the alpha
+  // after the frame draws but before the field checks it.
+  h.scene.frameState = { frameNumber: 5 };
+  const off = h.scene.postRender.addEventListener(() => {
+    off();
+    field.update({ alpha: 0.4 });
+  });
+  field.update({ heightM: 6_000 });
+  h.scene.frameState.frameNumber++;
+  h.render(1);
+  assert.equal(drawn, 1);
+  h.scene.frameState.frameNumber++;
+  h.render(1);
+  assert.equal(drawn, 2);
+  field.dispose();
+});
+
 test("a raster shell tells 'drawn' once its content is drawn, once per change", () => {
   const h = fieldHarness();
   const field = h.fields.field({

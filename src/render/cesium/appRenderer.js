@@ -24,7 +24,7 @@
 import * as Cesium from 'cesium';
 import { createApplicationViewer } from './applicationViewer.js';
 import { CONTRACT_VERSION } from '../contract/index.js';
-import { bindRenderer, rendererOf } from '../rendererOf.js';
+import { bindRenderer } from '../rendererOf.js';
 import { FREE_LOOK_MAX_HEIGHT_METERS } from '../../globeInView.js';
 import { createCesiumInput } from './input.js';
 import { cesiumCapabilities, createCesiumPorts } from './ports.js';
@@ -110,7 +110,7 @@ export function createCesiumRendererPlugin({
       let releaseFreeLook = () => {};
       let releaseFailedBuilds = () => {};
       try {
-        const createdViewer = createViewer({
+        viewer = createViewer({
           container,
           creditContainer,
           // The application's notice (`renderFailureNotice`) replaces
@@ -118,9 +118,6 @@ export function createCesiumRendererPlugin({
           showRenderLoopErrors: false,
           msaa,
         });
-        if (rendererOf(createdViewer))
-          throw new Error('This scene already has a renderer');
-        viewer = createdViewer;
         if (Number.isFinite(time))
           viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(time));
         const now = clock ? () => clock.now() : undefined;

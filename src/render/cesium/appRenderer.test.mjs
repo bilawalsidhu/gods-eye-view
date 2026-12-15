@@ -203,26 +203,6 @@ test('the renderer listens for failed worker tasks until it is destroyed', async
   assert.equal(failures.numberOfListeners, before);
 });
 
-test('a duplicate viewer binding adds no worker-task listener', async (t) => {
-  withDocument(t, fakeDocument());
-  const viewer = fakeViewer([]);
-  const failures = Cesium.TaskProcessor.taskCompletedEvent;
-  const before = failures.numberOfListeners;
-  const plugin = createCesiumRendererPlugin({ createViewer: () => viewer });
-  const renderer = await plugin.create({ container: {} });
-  t.after(() => renderer.destroy());
-  await assert.rejects(
-    plugin.create({ container: {} }),
-    /already has a renderer/,
-  );
-  assert.equal(failures.numberOfListeners, before + 1);
-  assert.equal(
-    viewer.isDestroyed(),
-    false,
-    'the original viewer remains usable',
-  );
-});
-
 test('with the governor installed, the loop ticks at the user’s frame rate, unlimited being the display’s, the renderer’s own holds included', async (t) => {
   withDocument(t, fakeDocument());
   let viewer;

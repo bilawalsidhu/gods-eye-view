@@ -30,11 +30,12 @@ export function describeError(error) {
 }
 
 /**
- * Prepare a failed Cesium request detail. Only the bounded preview and
- * status are kept so a notice can render it in the current language.
+ * A failed Cesium request (`RequestErrorEvent` or its classless worker copy,
+ * both `{statusCode, response, responseHeaders}`) as a function giving its
+ * detail in the current language. Returns null for anything else. Keeps
+ * only the status and a bounded preview.
  */
 export function requestErrorDescription(error) {
-  // RequestErrorEvent and its worker copy have the same three fields.
   if (
     !error ||
     typeof error !== 'object' ||
@@ -67,23 +68,9 @@ export function requestErrorDescription(error) {
   };
 }
 
-/** Keep stacks for exceptions without logging raw worker request objects. */
+/** What to log for `error`: a failed request's bounded detail, anything else
+ * unchanged. */
 export function describeErrorForLog(error) {
-  if (error instanceof Error) return error;
-  if (
-    typeof error?.name === 'string' &&
-    typeof error?.message === 'string' &&
-    typeof error?.stack === 'string'
-  ) {
-    const limit = 4096;
-    const heading =
-      `${error.name.slice(0, limit)}: ${error.message.slice(0, limit)}`.slice(
-        0,
-        limit,
-      );
-    const stack = error.stack.slice(0, limit);
-    if (stack.startsWith(heading)) return stack;
-    return (stack ? `${heading}\n${stack}` : heading).slice(0, limit);
-  }
-  return describeError(error);
+  const detail = requestErrorDescription(error);
+  return detail ? detail() : error;
 }
