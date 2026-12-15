@@ -515,4 +515,30 @@ test("isOccludedAt answers as Cesium's EllipsoidalOccluder for eyes and points o
     occluded > checked * 0.2 && occluded < checked * 0.8,
     `${occluded} of ${checked}`,
   );
+  // The eye moved and asked first by point (`isOccluded` rebuilds the
+  // occluder), then by numbers; and a globe of another ellipsoid.
+  const mars = new Cesium.Ellipsoid(3396190, 3396190, 3376200);
+  for (const [globe, radius] of [
+    [undefined, R],
+    [{ ellipsoid: mars }, 3396190],
+  ]) {
+    scene.globe = globe;
+    const shape = globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    for (let e = 0; e < 20; e++) {
+      const eye = onSphere(radius * (1.01 + random()));
+      Cesium.Cartesian3.clone(eye, scene.camera.positionWC);
+      const reference = new Cesium.EllipsoidalOccluder(shape, eye);
+      const first = onSphere(radius);
+      assert.equal(query.isOccluded(first), !reference.isPointVisible(first));
+      for (let k = 0; k < 100; k++) {
+        const point = onSphere(radius * (0.999 + 0.002 * random()));
+        assert.equal(
+          query.isOccludedAt(Float64Array.of(point.x, point.y, point.z)),
+          !reference.isPointVisible(point),
+          `globe ${radius} eye ${e} point ${k}`,
+        );
+      }
+    }
+  }
+  scene.globe = undefined;
 });
