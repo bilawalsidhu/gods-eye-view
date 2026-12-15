@@ -435,6 +435,7 @@ export function createLifecycle({
 
       layerState._count = layerState._records.length;
       layerState._catalogLoaded = true;
+      layerState._releasedPositions = null;
       layerState._glowBucketCache = null;
       layerState._feedTallyCache = null;
       layerState._panel?.invalidate();
@@ -679,6 +680,21 @@ export function createLifecycle({
       parts.rendering.resetAtlasSelection?.();
       parts.rendering.destroyCameraIcons();
       parts.drawSets.dispose();
+      // Where the cameras are, as [lat, lon] pairs: whether a place has
+      // cameras is still answered (`hasCamerasNear`), so Smart Layers does
+      // not load the catalog again to ask.
+      const records = layerState._records;
+      const positions = new Float64Array(records.length * 2);
+      let count = 0;
+      for (const record of records) {
+        const cam = record?.camera;
+        if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))
+          continue;
+        positions[count * 2] = cam.lat;
+        positions[count * 2 + 1] = cam.lon;
+        count++;
+      }
+      const catalogKnown = layerState._catalogLoaded;
       // A docked camera plays with the layer off: its record stays.
       const held = [];
       for (const id of heldCameraIds()) {
@@ -686,6 +702,9 @@ export function createLifecycle({
         if (record) held.push(record);
       }
       clearRuntimeState();
+      layerState._releasedPositions = catalogKnown
+        ? positions.subarray(0, count * 2)
+        : null;
       for (const record of held)
         layerState._recordById.set(record.camera.id, record);
       layerState._activeCameraId = null;
@@ -739,6 +758,7 @@ export function createLifecycle({
       parts.rendering.destroyCameraIcons();
       parts.drawSets.dispose();
       clearRuntimeState();
+      layerState._releasedPositions = null;
       layerState._viewer = null;
       layerState._enabled = false;
       layerState._activeCameraId = null;
@@ -760,7 +780,10 @@ export function createLifecycle({
    * @returns {boolean|null}
    */
   function hasCamerasNear(lat, lon, radiusKm = 25) {
-    if (!layerState._catalogLoaded) return null;
+    const released = layerState._catalogLoaded
+      ? null
+      : layerState._releasedPositions;
+    if (!layerState._catalogLoaded && !released) return null;
     if (
       !Number.isFinite(lat) ||
       !Number.isFinite(lon) ||
@@ -770,6 +793,18 @@ export function createLifecycle({
       return false;
     const latMargin = radiusKm / 111 + 0.1;
     const point = { lat, lon };
+    if (released) {
+      for (let i = 0; i < released.length; i += 2) {
+        const camLat = released[i];
+        if (Math.abs(camLat - lat) > latMargin) continue;
+        if (
+          greatCircleKm(point, { lat: camLat, lon: released[i + 1] }) <=
+          radiusKm
+        )
+          return true;
+      }
+      return false;
+    }
     for (const record of layerState._records) {
       const cam = record?.camera;
       if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))

@@ -3137,14 +3137,11 @@ export function createSmartLayersController({
 
         if (change.type === 'memory-released') {
           // The manager freed a layer left off: its memory is no longer
-          // charged, and a released camera catalog may be probed again.
+          // charged. (A released camera layer still answers where its
+          // cameras are, so it is not probed again.)
           const id = change.layerId;
           if (!isLayerEnabledOrEnabling(id) && !inFlightSmartEnables.has(id))
             hydratedIds.delete(id);
-          if (id === 'cctv') {
-            cctvColdProbeAttempted = false;
-            probedCctvRetryUsed = false;
-          }
           return;
         }
 
