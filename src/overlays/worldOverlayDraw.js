@@ -522,6 +522,84 @@ function resolveNativeCardCache(entry) {
   return cache;
 }
 
+const LABEL_BADGE_H = 16;
+const LABEL_BADGE_RADIUS = 8;
+const LABEL_BADGE_PAD_X = 5;
+const LABEL_BADGE_MIN_W = 22;
+const LABEL_BADGE_GAP = 5;
+const LABEL_BADGE_RING = 'rgba(4, 12, 20, 0.7)';
+const _badgeInkCache = new Map();
+
+function badgeInkColor(color) {
+  if (typeof color !== 'string' || !color) return '#ffffff';
+  const cached = _badgeInkCache.get(color);
+  if (cached) return cached;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const hex = color.trim();
+  if (hex.startsWith('#')) {
+    const raw = hex.slice(1);
+    if (raw.length === 3) {
+      r = parseInt(raw[0] + raw[0], 16);
+      g = parseInt(raw[1] + raw[1], 16);
+      b = parseInt(raw[2] + raw[2], 16);
+    } else if (raw.length >= 6) {
+      r = parseInt(raw.slice(0, 2), 16);
+      g = parseInt(raw.slice(2, 4), 16);
+      b = parseInt(raw.slice(4, 6), 16);
+    }
+  } else {
+    const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(hex);
+    if (m) {
+      r = Number(m[1]);
+      g = Number(m[2]);
+      b = Number(m[3]);
+    }
+  }
+  const toLinear = (c) => {
+    const s = Math.max(0, Math.min(255, Number.isFinite(c) ? c : 0)) / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const lum =
+    0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  // Pick whichever ink yields the higher WCAG contrast ratio against the pill fill
+  // (#06130b relative luminance ~0.0044 vs #ffffff 1.0).
+  const darkContrast = (lum + 0.05) / 0.0544;
+  const lightContrast = 1.05 / (lum + 0.05);
+  const ink = darkContrast >= lightContrast ? '#06130b' : '#ffffff';
+  if (_badgeInkCache.size < 128) _badgeInkCache.set(color, ink);
+  return ink;
+}
+
+function measureLabelBadgeWidth(ctx, badge) {
+  if (typeof badge?.text !== 'string' || !badge.text) return 0;
+  const textW = measureWorldOverlayText(
+    ctx,
+    badge.text,
+    WORLD_OVERLAY_STYLE.fontTrack,
+  );
+  return Math.max(LABEL_BADGE_MIN_W, Math.ceil(textW) + LABEL_BADGE_PAD_X * 2);
+}
+
+function drawLabelBadge(ctx, badge, bx, by, bw, bh, alpha, paintScale = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  roundedRectPath(ctx, bx, by, bw, bh, LABEL_BADGE_RADIUS);
+  ctx.fillStyle = badge.color || WORLD_OVERLAY_STYLE.accent;
+  ctx.fill();
+  ctx.strokeStyle = LABEL_BADGE_RING;
+  ctx.lineWidth = 1 / (paintScale || 1);
+  ctx.stroke();
+  ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = badgeInkColor(badge.color || WORLD_OVERLAY_STYLE.accent);
+  ctx.fillText(badge.text, bx + bw * 0.5, by + bh * 0.5 + 0.5);
+  ctx.restore();
+}
+
 /**
  * Measure the selected entry variant into a caller-owned layout object.
  * @param {CanvasRenderingContext2D} ctx
@@ -636,16 +714,31 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
   }
 
   if (glass && variant === 'label') {
-    // 15 px compact HUD callout silhouette matching `paintDetectionCallout`.
-    out.padX = 5;
-    out.padY = 2;
-    out.titleH = 11;
+    const hasBadge =
+      typeof entry?.badge?.text === 'string' && entry.badge.text.length > 0;
+    const hasTitle = Boolean(entry?.title);
+    const badgeW = hasBadge ? measureLabelBadgeWidth(ctx, entry.badge) : 0;
     out.lineH = 13;
     out.dividerH = 0;
     out.thumbW = 0;
     out.thumbH = 0;
-    out.w = Math.max(8, Math.ceil(titleWidth) + out.padX * 2);
-    out.h = 15;
+    if (hasBadge && !hasTitle) {
+      out.padX = 0;
+      out.padY = 0;
+      out.titleH = LABEL_BADGE_H;
+      out.w = badgeW;
+      out.h = LABEL_BADGE_H;
+      return out;
+    }
+    // 15 px compact HUD callout silhouette matching `paintDetectionCallout`.
+    out.padX = 5;
+    out.padY = 2;
+    out.titleH = 11;
+    const contentW = hasBadge
+      ? badgeW + LABEL_BADGE_GAP + titleWidth
+      : titleWidth;
+    out.w = Math.max(8, Math.ceil(contentW) + out.padX * 2);
+    out.h = hasBadge ? Math.max(18, LABEL_BADGE_H + 2) : 15;
     return out;
   }
 
@@ -681,6 +774,29 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
       out.titleH +
       details.length * out.lineH +
       out.padBottom;
+  } else if (
+    variant === 'label' &&
+    typeof entry?.badge?.text === 'string' &&
+    entry.badge.text.length > 0
+  ) {
+    const badgeW = measureLabelBadgeWidth(ctx, entry.badge);
+    const hasTitle = Boolean(entry?.title);
+    if (!hasTitle) {
+      out.padX = 0;
+      out.padY = 0;
+      out.w = badgeW;
+      out.h = LABEL_BADGE_H;
+    } else {
+      out.w =
+        Math.ceil(
+          Math.max(badgeW + LABEL_BADGE_GAP + titleWidth, detailWidth),
+        ) +
+        out.padX * 2;
+      out.h = Math.max(
+        out.padY * 2 + out.titleH + details.length * out.lineH,
+        LABEL_BADGE_H + 4,
+      );
+    }
   } else {
     out.w = Math.ceil(Math.max(titleWidth, detailWidth)) + out.padX * 2;
     out.h = out.padY * 2 + out.titleH + details.length * out.lineH;
@@ -1811,6 +1927,14 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
   const accent = cachedGlassAccent(entry);
   const paintScale = placement.paintScale || 1;
   const glassWeight = _activeGlassWeight;
+  const hasBadge =
+    typeof entry?.badge?.text === 'string' && entry.badge.text.length > 0;
+  const text = String(entry?.title || '');
+
+  if (hasBadge && !text) {
+    drawLabelBadge(ctx, entry.badge, x, y, w, h, alpha, paintScale);
+    return placement.rect;
+  }
 
   ctx.save();
   if (entry?.emphasis === 'spotlight') {
@@ -1891,8 +2015,20 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
     entry._overlayGlassTitleAccent = accent;
     entry._overlayGlassTitleColor = titleColor;
   }
-  const text = String(entry.title || '');
-  const textX = x + 5;
+  const badgeW = hasBadge ? measureLabelBadgeWidth(ctx, entry.badge) : 0;
+  if (hasBadge) {
+    drawLabelBadge(
+      ctx,
+      entry.badge,
+      x + 5,
+      y + (h - LABEL_BADGE_H) * 0.5,
+      badgeW,
+      LABEL_BADGE_H,
+      alpha,
+      paintScale,
+    );
+  }
+  const textX = hasBadge ? x + 5 + badgeW + LABEL_BADGE_GAP : x + 5;
   const baseline = y + h - 4;
   ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
   ctx.textAlign = 'left';
@@ -1904,7 +2040,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
     ctx.globalAlpha = alpha * 0.78;
     ctx.strokeText(text, textX, baseline);
   }
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = hasBadge ? alpha * 0.86 : alpha;
   ctx.fillStyle = titleColor;
   ctx.fillText(text, textX, baseline);
   ctx.restore();
@@ -2028,6 +2164,14 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
   if (entry?.cardStyle === 'glass') {
     return paintGlassLabel(ctx, entry, placement, alpha);
   }
+  const hasBadge =
+    typeof entry?.badge?.text === 'string' && entry.badge.text.length > 0;
+  const text = String(entry?.title || '');
+  if (hasBadge && !text) {
+    const { x, y, w, h } = placement.rect;
+    drawLabelBadge(ctx, entry.badge, x, y, w, h, alpha, placement.paintScale);
+    return placement.rect;
+  }
   ctx.save();
   ctx.globalAlpha = alpha;
   if (entry?.emphasis === 'spotlight') {
@@ -2045,12 +2189,31 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
     drawCardChrome(ctx, entry, placement, false);
     ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
   }
+  let textX = placement.rect.x + 6;
+  if (hasBadge) {
+    const badgeW = measureLabelBadgeWidth(ctx, entry.badge);
+    drawLabelBadge(
+      ctx,
+      entry.badge,
+      textX,
+      placement.rect.y + (placement.rect.h - LABEL_BADGE_H) * 0.5,
+      badgeW,
+      LABEL_BADGE_H,
+      alpha,
+      placement.paintScale,
+    );
+    textX += badgeW + LABEL_BADGE_GAP;
+    ctx.globalAlpha = alpha * 0.82;
+    ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  }
   ctx.font = WORLD_OVERLAY_STYLE.fontLabel;
-  ctx.textBaseline = 'top';
+  ctx.textBaseline = hasBadge ? 'middle' : 'top';
   ctx.fillText(
-    String(entry.title || ''),
-    placement.rect.x + 6,
-    placement.rect.y + 4,
+    text,
+    textX,
+    hasBadge
+      ? placement.rect.y + placement.rect.h * 0.5 + 0.5
+      : placement.rect.y + 4,
   );
   ctx.restore();
   return placement.rect;

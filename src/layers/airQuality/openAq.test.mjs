@@ -171,7 +171,8 @@ test('injected viewport travels through the fixed snapshot route without exposin
   assert.ok(source.definitions.find((p) => p.id === 'openaq').viewDriven);
 });
 
-test('snapshot adapter carries cooldown metadata and tolerates malformed rate-limit responses', async () => {
+test('snapshot adapter carries cooldown metadata and tolerates malformed rate-limit responses', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { createAirQualitySnapshotSource } = await import('./providers.js');
   for (const [body, expected] of [
     [JSON.stringify({ retryAt: now + 120_000 }), now + 120_000],

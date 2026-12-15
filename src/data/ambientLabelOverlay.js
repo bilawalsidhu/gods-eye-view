@@ -2,7 +2,8 @@
  * One ambient label: a non-interactive title above its anchor, keyhole-faded
  * and horizon-culled, competing for the shared ambient-label budget.
  * @param {{id: *, position: object, title: string, accent: string,
- *   priority: number, gapPx: number}} input
+ *   priority: number, gapPx: number,
+ *   badge?: {text: string, color?: string} | null}} input
  */
 export function ambientLabelEntry({
   id,
@@ -11,6 +12,7 @@ export function ambientLabelEntry({
   accent,
   priority,
   gapPx,
+  badge = null,
 }) {
   return {
     id: String(id),
@@ -18,6 +20,9 @@ export function ambientLabelEntry({
     variant: 'label',
     title,
     accent,
+    ...(badge && typeof badge.text === 'string' && badge.text
+      ? { badge: { text: badge.text, color: badge.color || accent } }
+      : {}),
     priority,
     collisionGroup: 'ambient-label',
     paintLane: 'ambient-label',

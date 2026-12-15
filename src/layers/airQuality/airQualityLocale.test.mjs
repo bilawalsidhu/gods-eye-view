@@ -236,7 +236,8 @@ for (const [scale, { provider = scale, view, labels }] of Object.entries(
           .flatMap((group) => group.tiles)
           .find((item) => item.id === view);
         assert.ok(tile.title.endsWith(` · ${label}`), tile.title);
-        assert.ok(overlays[0].title.endsWith(` · ${label}`));
+        assert.ok(overlays[0].badge?.text, 'map label carries reading badge');
+        assert.equal(overlays[0].badge?.color, overlays[0].accent);
         if (view !== 'aqi')
           assert.equal(
             rows[0].assessment.label,

@@ -1528,7 +1528,7 @@ test('a row whose reading has no observation time still has its tooltip', async 
 });
 
 test("a pollutant view's map label gives the value in the view's unit", async () => {
-  const titles = [];
+  const entries = [];
   const viewer = { canvas: { clientWidth: 800, clientHeight: 600 } };
   bindFakeDraw(viewer, {
     camera: {
@@ -1549,7 +1549,7 @@ test("a pollutant view's map label gives the value in the view's unit", async ()
       ],
     },
     overlayHost: {
-      setEntries: (_id, entries) => titles.push(...entries.map((e) => e.title)),
+      setEntries: (_id, list) => entries.push(...list),
       setVisible() {},
       clearSource() {},
     },
@@ -1559,7 +1559,8 @@ test("a pollutant view's map label gives the value in the view's unit", async ()
   layer.enable();
   await layer.update();
   await flush();
-  assert.equal(titles.at(-1), '\u2068Cape Town\u2069 19 µg/m³ · Fair');
+  assert.equal(entries.at(-1).title, '\u2068Cape Town\u2069');
+  assert.equal(entries.at(-1).badge?.text, '19 µg/m³');
   const [record] = layer.getAnalystRecords();
   assert.equal(record.value, 18.82);
   assert.equal(record.units, 'µg/m³');

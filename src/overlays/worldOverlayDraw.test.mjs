@@ -1289,3 +1289,113 @@ test('createOverlayPlacement returns plain Object.prototype records', () => {
   assert.equal(Object.getPrototypeOf(first.rect), Object.prototype);
   assert.deepEqual(first, JSON.parse(JSON.stringify(first)));
 });
+
+test('ambient label badge survives normalizeOverlayEntry and paints standalone pills and pill + station names with WCAG ink contrast', () => {
+  const ctx = mockContext();
+  // Pill-only (G3 Regional auto): normalized through normalizeOverlayEntry, 16 px tall, >= 22 px wide, dark ink on bright fill.
+  const pillOnly = normalizeOverlayEntry('air-quality', {
+    id: 'aq-g3',
+    position: { x: 1, y: 2, z: 3 },
+    variant: 'label',
+    title: '',
+    accent: '#00e400',
+    badge: { text: '42', color: '#00e400' },
+  });
+  assert.deepEqual(pillOnly.badge, { text: '42', color: '#00e400' });
+  const pillLayout = measureOverlayEntry(ctx, pillOnly, {});
+  assert.equal(pillLayout.h, 16);
+  assert.ok(pillLayout.w >= 22);
+  paintLabel(
+    ctx,
+    pillOnly,
+    { rect: { x: 10, y: 10, w: pillLayout.w, h: pillLayout.h } },
+    1,
+  );
+  assert.ok(
+    ctx.calls.some(([name, text]) => name === 'fillText' && text === '42'),
+    'paints AQI value inside standalone pill after normalization',
+  );
+  assert.equal(
+    ctx.fillStyle,
+    '#06130b',
+    'uses dark ink on high-luminance green AQI pill',
+  );
+
+  // Orange AQI badge (#ff7e00 / #fb923c): WCAG contrast picks dark ink (~7.45:1) over white (~2.55:1).
+  const orangeCtx = mockContext();
+  const orangeEntry = normalizeOverlayEntry('air-quality', {
+    id: 'aq-orange',
+    position: { x: 1, y: 2, z: 3 },
+    variant: 'label',
+    title: '',
+    accent: '#ff7e00',
+    badge: { text: '128', color: '#ff7e00' },
+  });
+  const orangeLayout = measureOverlayEntry(orangeCtx, orangeEntry, {});
+  paintLabel(
+    orangeCtx,
+    orangeEntry,
+    { rect: { x: 10, y: 10, w: orangeLayout.w, h: orangeLayout.h } },
+    1,
+  );
+  assert.equal(
+    orangeCtx.fillStyle,
+    '#06130b',
+    'uses dark ink on orange AQI pill for higher WCAG contrast',
+  );
+
+  // Pill + title (G4+ and manual, glass style): normalized, wider than bare title, white ink on dark fill.
+  const bare = measureOverlayEntry(
+    ctx,
+    normalizeOverlayEntry('air-quality', {
+      id: 'aq-bare',
+      position: { x: 1, y: 2, z: 3 },
+      variant: 'label',
+      cardStyle: 'glass',
+      title: 'Downtown',
+    }),
+    {},
+  );
+  const withBadge = normalizeOverlayEntry('air-quality', {
+    id: 'aq-g4',
+    position: { x: 1, y: 2, z: 3 },
+    variant: 'label',
+    cardStyle: 'glass',
+    title: 'Downtown',
+    accent: '#8f3f97',
+    badge: { text: '215', color: '#8f3f97' },
+  });
+  assert.deepEqual(withBadge.badge, { text: '215', color: '#8f3f97' });
+  const badgeLayout = measureOverlayEntry(ctx, withBadge, {});
+  assert.ok(
+    badgeLayout.w >= bare.w + 22,
+    'reserves pill width + gap before station title',
+  );
+  assert.ok(badgeLayout.h >= 18);
+
+  const glassCtx = mockContext();
+  const badgeFills = [];
+  const origFillText = glassCtx.fillText.bind(glassCtx);
+  glassCtx.fillText = (text, x, y) => {
+    badgeFills.push([text, glassCtx.fillStyle]);
+    return origFillText(text, x, y);
+  };
+  paintLabel(
+    glassCtx,
+    withBadge,
+    {
+      rect: { x: 20, y: 20, w: badgeLayout.w, h: badgeLayout.h },
+      corner: 'above',
+    },
+    1,
+  );
+  assert.deepEqual(
+    badgeFills.map(([text]) => text),
+    ['215', 'Downtown'],
+  );
+  assert.equal(
+    badgeFills[0][1],
+    '#ffffff',
+    'uses white ink on low-luminance purple AQI pill',
+  );
+});

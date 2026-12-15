@@ -726,6 +726,19 @@ export function normalizeOverlayEntry(sourceId, entry) {
       ? entry.details.map((line) => String(line))
       : [],
     accent: entry.accent || WORLD_OVERLAY_STYLE.accent,
+    badge:
+      entry.badge &&
+      typeof entry.badge === 'object' &&
+      typeof entry.badge.text === 'string' &&
+      entry.badge.text
+        ? {
+            text: entry.badge.text,
+            color:
+              typeof entry.badge.color === 'string' && entry.badge.color
+                ? entry.badge.color
+                : entry.accent || WORLD_OVERLAY_STYLE.accent,
+          }
+        : null,
     paintLane: entry.paintLane,
     priority: Number.isFinite(Number(entry.priority))
       ? Number(entry.priority)
