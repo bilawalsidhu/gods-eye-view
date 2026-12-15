@@ -333,7 +333,8 @@ export function createWorldAnnotationRenderer(viewer) {
 
     const items = itemsOf(anno, options);
     const selected = Boolean(anno.selected);
-    anno._drawn = { alpha: alphaOf(anno), selected, items };
+    const reducedMotion = prefersReducedMotion();
+    anno._drawn = { alpha: alphaOf(anno), selected, reducedMotion, items };
     const current = () => options.isCurrent?.() ?? true;
     const building = anno.footprintKind === 'building';
     for (const kind of ['shapes', 'lines']) {
@@ -344,7 +345,9 @@ export function createWorldAnnotationRenderer(viewer) {
       }
       if (building && !current()) throw new Error('Building install cancelled');
       setOf(anno, kind).set(
-        items[kind].map((item) => item(anno._drawn.alpha, selected)),
+        items[kind].map((item) =>
+          item(anno._drawn.alpha, selected, reducedMotion),
+        ),
       );
       if (building && !current()) {
         clearSets(anno);
@@ -384,6 +387,7 @@ export function createWorldAnnotationRenderer(viewer) {
    * takes its new colours in place.
    */
   function sync() {
+    const reducedMotion = prefersReducedMotion();
     for (const anno of drawn) {
       const sets = anno._draw;
       if (!sets) continue;
@@ -393,13 +397,20 @@ export function createWorldAnnotationRenderer(viewer) {
       const was = anno._drawn;
       const alpha = alphaOf(anno);
       const selected = Boolean(anno.selected);
-      if (!was || (was.alpha === alpha && was.selected === selected)) continue;
+      if (
+        !was ||
+        (was.alpha === alpha &&
+          was.selected === selected &&
+          was.reducedMotion === reducedMotion)
+      )
+        continue;
       was.alpha = alpha;
       was.selected = selected;
+      was.reducedMotion = reducedMotion;
       for (const kind of ['shapes', 'lines'])
         if (sets[kind] && was.items[kind].length)
           sets[kind].upsert(
-            was.items[kind].map((item) => item(alpha, selected)),
+            was.items[kind].map((item) => item(alpha, selected, reducedMotion)),
           );
     }
   }
@@ -429,14 +440,15 @@ function itemsOf(anno, options) {
   const base = PALETTE[anno.color] || PALETTE.primary;
   const shapes = [];
   const lines = [];
-  const draped = (id, positions, widthPx, style) => (alpha, selected) => ({
-    id,
-    positions,
-    widthPx: typeof widthPx === 'function' ? widthPx(selected) : widthPx,
-    mode: 'draped',
-    clampTo: CLAMP_TO,
-    style: style(alpha, selected),
-  });
+  const draped =
+    (id, positions, widthPx, style) => (alpha, selected, reducedMotion) => ({
+      id,
+      positions,
+      widthPx: typeof widthPx === 'function' ? widthPx(selected) : widthPx,
+      mode: 'draped',
+      clampTo: CLAMP_TO,
+      style: style(alpha, selected, reducedMotion),
+    });
   if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
     // Single building → calm translucent extruded enclosure around the
     // building, a crisp static decimated wireframe cage, and a dark-cased
@@ -613,7 +625,6 @@ function itemsOf(anno, options) {
         ),
       );
     } else {
-      const flowSpeed = prefersReducedMotion() ? 0 : 0.25;
       lines.push(
         draped(
           'route-casing',
@@ -628,12 +639,12 @@ function itemsOf(anno, options) {
           'route',
           positions,
           (selected) => (selected ? 4.5 : 3.5),
-          (alpha, selected) => ({
+          (alpha, selected, reducedMotion) => ({
             kind: 'flow',
             color: withAlpha(base, (selected ? 1.0 : 0.94) * alpha),
             repeat: 40,
             duty: 0.62,
-            speed: flowSpeed,
+            speed: reducedMotion ? 0 : 0.25,
           }),
         ),
       );

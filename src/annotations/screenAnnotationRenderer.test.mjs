@@ -1126,3 +1126,125 @@ test('a height kept over a far loaded view is asked again once the ground next f
   assert.equal(drawnHeight(), 4300, 'a miss keeps the height found before');
   renderer.destroy();
 });
+
+test('refused height samples beyond the per-frame budget request follow-up frames until drained, then stay idle', (t) => {
+  const store = samplingBoard(t);
+  projectTo(t, () => ({ x: 100, y: 100 }));
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let requested = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => 250,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' };
+  const origRequestRender = rendererOf(viewer).frame.requestRender;
+  rendererOf(viewer).frame.requestRender = (reason) => {
+    if (reason === 'annotations') requested += 1;
+    return origRequestRender?.(reason);
+  };
+
+  // Add 40 distinct pins (more than the 32/frame sampling budget).
+  for (let i = 0; i < 40; i++) {
+    renderer.add({
+      id: `p-${i}`,
+      type: 'pin',
+      anchor: { lon: i * 0.001, lat: 0 },
+      label: `Pin ${i}`,
+    });
+  }
+  requested = 0;
+  postRender.raiseEvent();
+  // First pass samples 32 (or remaining) and settles all 40 after at most one follow-up pass.
+  // Clear cache by simulating a fresh ground load so all 40 need re-sampling in one pass.
+  rendererOf(viewer).globe = { isSettled: () => false };
+  postRender.raiseEvent();
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' };
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(requested, 1, '8 refused anchors request one follow-up frame');
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(requested, 0, 'once all 40 settle, zero extra frames requested');
+  renderer.destroy();
+});
+
+test('provisional loading height resamples immediately when surface settles and schedules wake-up while still loading', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let ground = 300;
+  let loaded = false;
+  let requested = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => ground,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const origRequestRender = rendererOf(viewer).frame.requestRender;
+  rendererOf(viewer).frame.requestRender = (reason) => {
+    if (reason === 'annotations') requested += 1;
+    return origRequestRender?.(reason);
+  };
+
+  // Sample provisional 300 m while surface is still loading.
+  renderer.add({ id: 'peak', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Peak' });
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.at(-1), 300);
+
+  // While still loading, a wake-up fires after the 1 s retry window.
+  requested = 0;
+  t.mock.timers.tick(1000);
+  assert.equal(requested, 1, 'schedules a retry wake-up while loading');
+
+  // Re-sample 300 m while loading, then surface settles at 4,300 m just 100 ms later.
+  postRender.raiseEvent();
+  ground = 4300;
+  loaded = true;
+  t.mock.timers.tick(100);
+  projected.length = 0;
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(
+    projected.at(-1),
+    4300,
+    'bypasses 1 s cooldown immediately when surface settles',
+  );
+  // Once settled, no retry timer wakes the idle globe.
+  t.mock.timers.tick(5000);
+  assert.equal(requested, 0, 'settled pin schedules zero retry wake-ups');
+  renderer.destroy();
+});
