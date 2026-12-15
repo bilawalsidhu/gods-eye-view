@@ -229,10 +229,13 @@ test('sequence lines are draped on the globe and on 3D tiles alike', async () =>
   assert.equal(line.widthPx, COVERAGE_TUNING.lineWidthPx);
   assert.equal(line.style.kind, 'solid');
   assert.equal(line.style.color[3], 0.92);
-  assert.equal(line.positions.length, 2);
+  // Flat positions: x, y and z for each of its two points.
+  assert.ok(line.positions instanceof Float64Array);
+  assert.equal(line.positions.length, 6);
   const start = Cesium.Cartesian3.fromDegrees(centre.lon - 0.001, centre.lat);
+  const first = new Cesium.Cartesian3(...line.positions.subarray(0, 3));
   // Within the tile encoding's rounding.
-  assert.ok(Cesium.Cartesian3.distance(line.positions[0], start) < 1);
+  assert.ok(Cesium.Cartesian3.distance(first, start) < 1);
   coverage.clear();
   assert.equal(drawnLineSets(viewer, { empty: true }).length, 0);
 });

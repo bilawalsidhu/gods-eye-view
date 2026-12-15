@@ -3,7 +3,8 @@ import { STREET_LEVEL_SET_PREFIX } from './policy.js';
 import { groundUnderCamera, viewFocus, visibleBbox } from './view.js';
 import { tilesForBbox, wrapLon, zoomForHeight } from './tileMath.js';
 import { msg } from '../../i18n/index.js';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import { Vec3 } from '../../geo/vector.js';
 import { nearestOnSegment } from '../../geoDistance.js';
 import { approxDistanceM } from '../../data/approxDistance.js';
 import { linePointInRect } from '../../data/contextGeometry.js';
@@ -89,17 +90,26 @@ export function freshCoverage({ keyless = false } = {}) {
   };
 }
 
-/** ECEF positions of a part's `[lon, lat]` points; null for a part that cannot be drawn. */
+/**
+ * ECEF positions of a part's `[lon, lat]` points, x, y and z for each point
+ * in one array (the draw port's flat positions); null for a part that cannot
+ * be drawn. A point object each held twice the memory for a city's lines.
+ */
 function partPositions(coordinates) {
   if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
-  const positions = [];
-  for (const point of coordinates) {
-    const [lon, lat] = point ?? [];
+  const positions = new Float64Array(coordinates.length * 3);
+  for (let i = 0; i < coordinates.length; i++) {
+    const [lon, lat] = coordinates[i] ?? [];
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-    positions.push(fromDegrees(lon, lat));
+    fromDegreesInto(lon, lat, 0, partPoint);
+    positions[i * 3] = partPoint.x;
+    positions[i * 3 + 1] = partPoint.y;
+    positions[i * 3 + 2] = partPoint.z;
   }
   return positions;
 }
+/** `partPositions`' point, written into and copied out. */
+const partPoint = new Vec3();
 
 /**
  * Draped line items for sequences' parts, on terrain and 3D tiles (Google
