@@ -5385,7 +5385,6 @@ class OverlayPass {
   release() {
     this.collectiveBoxBudget = undefined;
     this.keyholeOutsideOpacity = undefined;
-    this.width = undefined;
     this.height = undefined;
     this.keyhole = undefined;
     this.altitude = undefined;
@@ -5395,7 +5394,6 @@ class OverlayPass {
     this.frame = undefined;
     this.occluder = undefined;
     this.viewProjection = undefined;
-    this.spotlightActive = undefined;
     this.allGlyphs = undefined;
     this.camPos = undefined;
     this.renderIdentities = undefined;
@@ -5406,11 +5404,6 @@ class OverlayPass {
     this.selectedIdentities = undefined;
     this.heldBoxFloor = undefined;
     this.protectedPaths = undefined;
-    this.echoPaths = undefined;
-    this.now = undefined;
-    this.aircraftBracketSectors = undefined;
-    this.bracketOpacityCounts = undefined;
-    this.surfaceFactor = undefined;
     this.isAmbientSurfaceInDeepSpace = undefined;
     this.suppressAmbientSurface = undefined;
     this.recordGlyph = undefined;
@@ -5426,6 +5419,21 @@ class OverlayPass {
     this.cameraHeadingRad = undefined;
     this.candidateMap = undefined;
     this.isSettle = undefined;
+  }
+
+  /**
+   * Let go of what every box paint reads (`_paintAmbientBox`), copied in
+   * for the whole pass: the solve's, the frames between solves' and the
+   * lost boxes' paint.
+   */
+  releasePaint() {
+    this.spotlightActive = undefined;
+    this.echoPaths = undefined;
+    this.now = undefined;
+    this.width = undefined;
+    this.aircraftBracketSectors = undefined;
+    this.bracketOpacityCounts = undefined;
+    this.surfaceFactor = undefined;
     this.flightBracketMult = undefined;
   }
 }
@@ -5930,576 +5938,572 @@ function _drawOverlay(frame) {
     return true;
   };
 
-  if (shouldSolve) {
-    // The solve, a function of its own (`_solveOverlay`): together they were
-    // too big for V8 to optimize. What it reads is copied onto the pass first.
-    pass.collectiveBoxBudget = collectiveBoxBudget;
-    pass.keyholeOutsideOpacity = keyholeOutsideOpacity;
-    pass.width = width;
-    pass.height = height;
-    pass.keyhole = keyhole;
-    pass.altitude = altitude;
-    pass.metersPerPx = metersPerPx;
-    pass.objects = objects;
-    pass.groupBrackets = groupBrackets;
-    pass.frame = frame;
-    pass.occluder = occluder;
-    pass.viewProjection = viewProjection;
-    pass.spotlightActive = spotlightActive;
-    pass.allGlyphs = allGlyphs;
-    pass.camPos = camPos;
-    pass.renderIdentities = renderIdentities;
-    pass.colorFor = colorFor;
-    pass.sonarActive = sonarActive;
-    pass.sonarSampler = sonarSampler;
-    pass.floorsSuspended = floorsSuspended;
-    pass.selectedIdentities = selectedIdentities;
-    pass.heldBoxFloor = heldBoxFloor;
-    pass.protectedPaths = protectedPaths;
-    pass.echoPaths = echoPaths;
-    pass.now = now;
-    pass.aircraftBracketSectors = aircraftBracketSectors;
-    pass.bracketOpacityCounts = bracketOpacityCounts;
-    pass.surfaceFactor = surfaceFactor;
-    pass.isAmbientSurfaceInDeepSpace = isAmbientSurfaceInDeepSpace;
-    pass.suppressAmbientSurface = suppressAmbientSurface;
-    pass.recordGlyph = recordGlyph;
-    pass.calloutOcclusionRects = calloutOcclusionRects;
-    pass.calloutsOnly = calloutsOnly;
-    pass.flightSub = flightSub;
-    pass.keyholeRadiusSq = keyholeRadiusSq;
-    pass.collectiveLabelBudget = collectiveLabelBudget;
-    pass.viewRegime = viewRegime;
-    pass.inSettleRamp = inSettleRamp;
-    pass.cameraTeleported = cameraTeleported;
-    pass.occupied = occupied;
-    pass.cameraHeadingRad = cameraHeadingRad;
-    pass.candidateMap = candidateMap;
-    pass.isSettle = isSettle;
-    pass.flightBracketMult = flightBracketMult;
-    try {
-      _solveOverlay(pass);
-    } finally {
-      // What was copied in is let go, so nothing of this pass is kept to the
-      // next.
-      pass.release();
-    }
-  } else {
-    // Above Regional, only refresh the bounded cohort between text solves.
-    // What `_paintAmbientBox` reads, as the solve has it.
-    pass.spotlightActive = spotlightActive;
-    pass.surfaceFactor = surfaceFactor;
-    pass.flightBracketMult = flightBracketMult;
-    pass.echoPaths = echoPaths;
-    pass.now = now;
-    pass.width = width;
-    pass.aircraftBracketSectors = aircraftBracketSectors;
-    pass.bracketOpacityCounts = bracketOpacityCounts;
-    let cachedLayerId = '';
-    let cachedBoxMap = null;
-    let cachedRenderSet = null;
-    let rangeIndex = 0;
-    for (let i = 0; i < objects.length; i++) {
-      let obj = objects[i];
-      if (!obj.position) continue;
-      const layerId = obj._layerId || 'unknown';
-      const sourceId = obj.sourceId ?? obj.id ?? i;
-      if (reuseCollected) {
-        while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
-        const layer = _collectedRanges[rangeIndex].layer;
-        if (layer._record?.enabled === false) continue;
-        // Most regional candidates are outside the viewport. Only refresh
-        // snapshot-backed anchors near it. Live position references (e.g.
-        // satellite dots) already hold this paint's world position.
+  // What every box paint reads (`_paintAmbientBox`), on solve frames, between
+  // them and for lost boxes; let go once they are painted.
+  pass.spotlightActive = spotlightActive;
+  pass.surfaceFactor = surfaceFactor;
+  pass.flightBracketMult = flightBracketMult;
+  pass.echoPaths = echoPaths;
+  pass.now = now;
+  pass.width = width;
+  pass.aircraftBracketSectors = aircraftBracketSectors;
+  pass.bracketOpacityCounts = bracketOpacityCounts;
+  try {
+    if (shouldSolve) {
+      // The solve, a function of its own (`_solveOverlay`): together they were
+      // too big for V8 to optimize. What it reads is copied onto the pass first.
+      pass.collectiveBoxBudget = collectiveBoxBudget;
+      pass.keyholeOutsideOpacity = keyholeOutsideOpacity;
+      pass.height = height;
+      pass.keyhole = keyhole;
+      pass.altitude = altitude;
+      pass.metersPerPx = metersPerPx;
+      pass.objects = objects;
+      pass.groupBrackets = groupBrackets;
+      pass.frame = frame;
+      pass.occluder = occluder;
+      pass.viewProjection = viewProjection;
+      pass.allGlyphs = allGlyphs;
+      pass.camPos = camPos;
+      pass.renderIdentities = renderIdentities;
+      pass.colorFor = colorFor;
+      pass.sonarActive = sonarActive;
+      pass.sonarSampler = sonarSampler;
+      pass.floorsSuspended = floorsSuspended;
+      pass.selectedIdentities = selectedIdentities;
+      pass.heldBoxFloor = heldBoxFloor;
+      pass.protectedPaths = protectedPaths;
+      pass.isAmbientSurfaceInDeepSpace = isAmbientSurfaceInDeepSpace;
+      pass.suppressAmbientSurface = suppressAmbientSurface;
+      pass.recordGlyph = recordGlyph;
+      pass.calloutOcclusionRects = calloutOcclusionRects;
+      pass.calloutsOnly = calloutsOnly;
+      pass.flightSub = flightSub;
+      pass.keyholeRadiusSq = keyholeRadiusSq;
+      pass.collectiveLabelBudget = collectiveLabelBudget;
+      pass.viewRegime = viewRegime;
+      pass.inSettleRamp = inSettleRamp;
+      pass.cameraTeleported = cameraTeleported;
+      pass.occupied = occupied;
+      pass.cameraHeadingRad = cameraHeadingRad;
+      pass.candidateMap = candidateMap;
+      pass.isSettle = isSettle;
+      try {
+        _solveOverlay(pass);
+      } finally {
+        // What was copied in is let go, so nothing of this pass is kept to the
+        // next.
+        pass.release();
+      }
+    } else {
+      // Above Regional, only refresh the bounded cohort between text solves.
+      let cachedLayerId = '';
+      let cachedBoxMap = null;
+      let cachedRenderSet = null;
+      let rangeIndex = 0;
+      for (let i = 0; i < objects.length; i++) {
+        let obj = objects[i];
+        if (!obj.position) continue;
+        const layerId = obj._layerId || 'unknown';
+        const sourceId = obj.sourceId ?? obj.id ?? i;
+        if (reuseCollected) {
+          while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
+          const layer = _collectedRanges[rangeIndex].layer;
+          if (layer._record?.enabled === false) continue;
+          // Most regional candidates are outside the viewport. Only refresh
+          // snapshot-backed anchors near it. Live position references (e.g.
+          // satellite dots) already hold this paint's world position.
+          if (
+            layer.getDetectableObjectById &&
+            (_isTracked(obj) || nearViewport(obj.position, viewProjection))
+          ) {
+            try {
+              obj = layer.getDetectableObjectById(sourceId, _detectionPass);
+            } catch {
+              continue;
+            }
+            if (!obj?.position) continue;
+            obj._layerId = layerId;
+            objects[i] = obj;
+          }
+        }
+        const isTracked = _isTracked(obj);
+        if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
+        let state = null;
+        let liveForRender = false;
+        if (!isTracked) {
+          if (layerId !== cachedLayerId) {
+            cachedLayerId = layerId;
+            cachedBoxMap = _boxStatesByLayer.get(layerId) || null;
+            cachedRenderSet = renderIdentities.get(layerId) || null;
+          }
+          const cached = obj._boxState;
+          if (
+            cached &&
+            cached.active &&
+            cached.gen === _boxStateGeneration &&
+            cached.layerId === layerId &&
+            cached.sourceId === sourceId
+          ) {
+            state = cached;
+          } else {
+            if (cached) obj._boxState = null;
+            if (cachedBoxMap) {
+              state = cachedBoxMap.get(sourceId) || null;
+              if (state) obj._boxState = state;
+            }
+          }
+          liveForRender =
+            !obj.skipLabel &&
+            cachedRenderSet !== null &&
+            cachedRenderSet.has(sourceId);
+          // Satellites still project on non-solve frames so passing orbital icons
+          // update the 3D fly-over aperture smoothly at 60 fps.
+          if (!allGlyphs && !state && !liveForRender && obj.type !== 'SAT')
+            continue;
+        } else {
+          state = _lookupBoxState(obj, layerId, sourceId);
+        }
+
+        // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
+        // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
+        // badges never strobe between solve and non-solve frames.
         if (
-          layer.getDetectableObjectById &&
-          (_isTracked(obj) || nearViewport(obj.position, viewProjection))
+          _detectionSpotlightHidden(
+            spotlightActive,
+            isTracked,
+            layerId,
+            sourceId,
+            obj,
+          )
         ) {
-          try {
-            obj = layer.getDetectableObjectById(sourceId, _detectionPass);
-          } catch {
+          if (state) _retireBoxState(state);
+          continue;
+        }
+
+        // Its position read once into numbers for the tests below.
+        _readCandidate(obj);
+        if (!_contactAboveHorizonAt(occluder, obj, state)) continue;
+        const screen = _projectGlyphAt(obj, viewProjection, width, height);
+        if (!screen) {
+          if (state)
+            markRelease(
+              _detectionKeyForObj(obj, layerId, sourceId),
+              'edge',
+              'behind-camera',
+            );
+          continue;
+        }
+        const sx = screen.x;
+        const sy = screen.y;
+        if (!_insideSensorAperture(sx, sy, width, height)) {
+          if (state)
+            markRelease(
+              _detectionKeyForObj(obj, layerId, sourceId),
+              'edge',
+              'aperture',
+              sx,
+              sy,
+            );
+          continue;
+        }
+        const isSurfaceInDeepSpace =
+          surfaceFactor < 0.999 &&
+          isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
+        const surfaceAtten = isSurfaceInDeepSpace ? surfaceFactor : 1;
+        if (suppressAmbientSurface && isSurfaceInDeepSpace) {
+          if (state) _retireBoxState(state);
+          continue;
+        }
+
+        _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
+        const halfW = _extentScratch.halfW;
+        const halfH = _extentScratch.halfH;
+        if (
+          sx < -halfW ||
+          sx > width + halfW ||
+          sy < -halfH ||
+          sy > height + halfH
+        ) {
+          if (groupBrackets && !isTracked) {
+            _sampleBox[0] = sx;
+            _sampleBox[1] = sy;
+            _sampleBox[2] = halfW;
+            _sampleBox[3] = halfH;
+            _sampleCandidate(frame, obj.type);
+          }
+          if (state)
+            markRelease(
+              _detectionKeyForObj(obj, layerId, sourceId),
+              'edge',
+              'viewport',
+              sx,
+              sy,
+            );
+          continue;
+        }
+        if (obj.type === 'SAT') {
+          _recordOrbitalScreen(
+            sx,
+            sy,
+            Math.max(5.5, Math.min(halfW, halfH) * 0.65),
+          );
+          if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
+        }
+
+        let depthAlpha = 1;
+        if (obj.depthTested === true || _orbitalActive) {
+          depthAlpha = _surfaceOcclusion.opacity(
+            layerId,
+            sourceId,
+            obj.position,
+            _orbitalActive ? camPos : null,
+          );
+          const hidden = depthAlpha === 0;
+          if ((hidden || _surfaceSuppressedKeys.size > 0) && liveForRender) {
+            const key = _detectionKey(layerId, sourceId);
+            if (hidden) {
+              _surfaceSuppressedKeys.add(key);
+              markRelease(key, 'hidden-at-paint');
+            } else {
+              _surfaceSuppressedKeys.delete(key);
+            }
+          }
+          if (hidden) {
+            if (state) {
+              state.seenStamp = _paintFrameStamp;
+              state.selected = false;
+              state.exitStartedAt = Number.NEGATIVE_INFINITY;
+              state.lostAt = Number.NEGATIVE_INFINITY;
+              state.cooldownUntil = 0;
+            }
             continue;
           }
-          if (!obj?.position) continue;
-          obj._layerId = layerId;
-          objects[i] = obj;
         }
-      }
-      const isTracked = _isTracked(obj);
-      if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
-      let state = null;
-      let liveForRender = false;
-      if (!isTracked) {
-        if (layerId !== cachedLayerId) {
-          cachedLayerId = layerId;
-          cachedBoxMap = _boxStatesByLayer.get(layerId) || null;
-          cachedRenderSet = renderIdentities.get(layerId) || null;
-        }
-        const cached = obj._boxState;
-        if (
-          cached &&
-          cached.active &&
-          cached.gen === _boxStateGeneration &&
-          cached.layerId === layerId &&
-          cached.sourceId === sourceId
-        ) {
-          state = cached;
-        } else {
-          if (cached) obj._boxState = null;
-          if (cachedBoxMap) {
-            state = cachedBoxMap.get(sourceId) || null;
-            if (state) obj._boxState = state;
-          }
-        }
-        liveForRender =
-          !obj.skipLabel &&
-          cachedRenderSet !== null &&
-          cachedRenderSet.has(sourceId);
-        // Satellites still project on non-solve frames so passing orbital icons
-        // update the 3D fly-over aperture smoothly at 60 fps.
-        if (!allGlyphs && !state && !liveForRender && obj.type !== 'SAT')
-          continue;
-      } else {
-        state = _lookupBoxState(obj, layerId, sourceId);
-      }
 
-      // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
-      // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
-      // badges never strobe between solve and non-solve frames.
-      if (
-        _detectionSpotlightHidden(
-          spotlightActive,
-          isTracked,
-          layerId,
-          sourceId,
-          obj,
-        )
-      ) {
-        if (state) _retireBoxState(state);
-        continue;
-      }
-
-      // Its position read once into numbers for the tests below.
-      _readCandidate(obj);
-      if (!_contactAboveHorizonAt(occluder, obj, state)) continue;
-      const screen = _projectGlyphAt(obj, viewProjection, width, height);
-      if (!screen) {
-        if (state)
-          markRelease(
-            _detectionKeyForObj(obj, layerId, sourceId),
-            'edge',
-            'behind-camera',
-          );
-        continue;
-      }
-      const sx = screen.x;
-      const sy = screen.y;
-      if (!_insideSensorAperture(sx, sy, width, height)) {
-        if (state)
-          markRelease(
-            _detectionKeyForObj(obj, layerId, sourceId),
-            'edge',
-            'aperture',
-            sx,
-            sy,
-          );
-        continue;
-      }
-      const isSurfaceInDeepSpace =
-        surfaceFactor < 0.999 &&
-        isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
-      const surfaceAtten = isSurfaceInDeepSpace ? surfaceFactor : 1;
-      if (suppressAmbientSurface && isSurfaceInDeepSpace) {
-        if (state) _retireBoxState(state);
-        continue;
-      }
-
-      _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
-      const halfW = _extentScratch.halfW;
-      const halfH = _extentScratch.halfH;
-      if (
-        sx < -halfW ||
-        sx > width + halfW ||
-        sy < -halfH ||
-        sy > height + halfH
-      ) {
-        if (groupBrackets && !isTracked) {
-          _sampleBox[0] = sx;
-          _sampleBox[1] = sy;
-          _sampleBox[2] = halfW;
-          _sampleBox[3] = halfH;
-          _sampleCandidate(frame, obj.type);
-        }
-        if (state)
-          markRelease(
-            _detectionKeyForObj(obj, layerId, sourceId),
-            'edge',
-            'viewport',
-            sx,
-            sy,
-          );
-        continue;
-      }
-      if (obj.type === 'SAT') {
-        _recordOrbitalScreen(
-          sx,
-          sy,
-          Math.max(5.5, Math.min(halfW, halfH) * 0.65),
+        const color = colorFor(resolveTier(obj));
+        _alphaSlots[0] = sx;
+        _alphaSlots[1] = sy;
+        keyholeLabelAlphaAt(keyhole, _alphaSlots);
+        const keyholeAlpha = _alphaSlots[2];
+        const sonar = sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
+        const sonarFactor = sonar * depthAlpha;
+        const sonarLabelFactor = sonarSampler.label(sonar) * depthAlpha;
+        _alphaSlots[4] = Number(keyholeOutsideOpacity);
+        detectionBracketAlphaAt(obj.type, _alphaSlots, floorsSuspended);
+        const apertureAlpha = _alphaSlots[3];
+        const admissionAlpha = Math.max(
+          apertureAlpha,
+          floorsSuspended
+            ? 0
+            : liveForRender
+              ? CALLOUT_BRACKET_FLOOR
+              : state?.selected
+                ? heldBoxFloor
+                : 0,
         );
-        if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
-      }
-
-      let depthAlpha = 1;
-      if (obj.depthTested === true || _orbitalActive) {
-        depthAlpha = _surfaceOcclusion.opacity(
-          layerId,
-          sourceId,
-          obj.position,
-          _orbitalActive ? camPos : null,
-        );
-        const hidden = depthAlpha === 0;
-        if ((hidden || _surfaceSuppressedKeys.size > 0) && liveForRender) {
-          const key = _detectionKey(layerId, sourceId);
-          if (hidden) {
-            _surfaceSuppressedKeys.add(key);
-            markRelease(key, 'hidden-at-paint');
-          } else {
-            _surfaceSuppressedKeys.delete(key);
-          }
+        const bracketShape = _bracketShapeFor(obj);
+        if (allGlyphs && !isTracked) {
+          _glyphArgs[GLYPH_SX] = sx;
+          _glyphArgs[GLYPH_SY] = sy;
+          _glyphArgs[GLYPH_HW] = halfW;
+          _glyphArgs[GLYPH_HH] = halfH;
+          _glyphArgs[GLYPH_SONAR] = sonarFactor;
+          _glyphArgs[GLYPH_KEYHOLE] = Math.max(
+            AIRCRAFT_BRACKET_ALPHA_FLOOR,
+            admissionAlpha,
+          );
+          _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
+          recordGlyph(obj, state, layerId, sourceId, color, bracketShape);
+          if (obj.pipLod === true || (!state && !liveForRender)) continue;
         }
-        if (hidden) {
+
+        if (obj.skipLabel) {
+          const key = _detectionKeyForObj(obj, layerId, sourceId);
+          markRelease(key, 'stale', 'layer-withdrew-label');
+          _labelArbiter.remove(key);
+          if (_paintedCallouts.has(key)) {
+            recordRelease(
+              key,
+              'stale',
+              _priorLabelKeys.has(key) ? 'selection' : 'paint',
+            );
+            _priorLabelKeys.delete(key);
+          }
+          _paintedCallouts.delete(key);
+        }
+        if (isTracked) {
           if (state) {
             state.seenStamp = _paintFrameStamp;
             state.selected = false;
             state.exitStartedAt = Number.NEGATIVE_INFINITY;
             state.lostAt = Number.NEGATIVE_INFINITY;
             state.cooldownUntil = 0;
+            state.paintedStamp = 0;
+          }
+          const alpha = (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
+          if (
+            ((_bandArgs[0] = alpha),
+            (_bandArgs[1] = sx),
+            (_bandArgs[2] = sy),
+            (_bandArgs[3] = halfW),
+            (_bandArgs[4] = halfH),
+            appendBandedBracket(
+              protectedPaths,
+              color,
+              bracketShape,
+              BRACKET_ALPHA_STEPS,
+            ))
+          ) {
+            const pKey = _detectionKey(
+              obj.cardSourceId || layerId,
+              obj.cardEntryId || sourceId,
+            );
+            const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
+            _protectedBracketByEntity.set(pKey, brRecord);
+            _activeTrackedBracket = brRecord;
+            if (obj.cardSourceId && obj.cardEntryId) {
+              _protectedBracketByEntity.set(
+                _detectionKey(layerId, sourceId),
+                brRecord,
+              );
+            }
+            pass.visibleCount++;
+            pass.protectedVisibleCount++;
+            obj._protectedPaintStamp = _paintFrameStamp;
+            if (echoPaths) {
+              const echo = awarenessEchoBracket(
+                layerId,
+                obj.position,
+                now,
+                alpha,
+                ECHO_ALPHA_STEPS,
+              );
+              if (echo)
+                appendCornerBracket(
+                  (echoPaths[echo.band] ??= new Path2D()),
+                  sx,
+                  sy,
+                  halfW + echo.spreadPx,
+                  halfH + echo.spreadPx,
+                );
+            }
+            if (obj.type === 'AIR')
+              aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
+            if (alpha >= 1) bracketOpacityCounts.full++;
+            else bracketOpacityCounts.partial++;
+          } else {
+            bracketOpacityCounts.hidden++;
           }
           continue;
         }
-      }
 
-      const color = colorFor(resolveTier(obj));
-      _alphaSlots[0] = sx;
-      _alphaSlots[1] = sy;
-      keyholeLabelAlphaAt(keyhole, _alphaSlots);
-      const keyholeAlpha = _alphaSlots[2];
-      const sonar = sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
-      const sonarFactor = sonar * depthAlpha;
-      const sonarLabelFactor = sonarSampler.label(sonar) * depthAlpha;
-      _alphaSlots[4] = Number(keyholeOutsideOpacity);
-      detectionBracketAlphaAt(obj.type, _alphaSlots, floorsSuspended);
-      const apertureAlpha = _alphaSlots[3];
-      const admissionAlpha = Math.max(
-        apertureAlpha,
-        floorsSuspended
-          ? 0
-          : liveForRender
-            ? CALLOUT_BRACKET_FLOOR
-            : state?.selected
-              ? heldBoxFloor
-              : 0,
-      );
-      const bracketShape = _bracketShapeFor(obj);
-      if (allGlyphs && !isTracked) {
-        _glyphArgs[GLYPH_SX] = sx;
-        _glyphArgs[GLYPH_SY] = sy;
-        _glyphArgs[GLYPH_HW] = halfW;
-        _glyphArgs[GLYPH_HH] = halfH;
-        _glyphArgs[GLYPH_SONAR] = sonarFactor;
-        _glyphArgs[GLYPH_KEYHOLE] = Math.max(
-          AIRCRAFT_BRACKET_ALPHA_FLOOR,
-          admissionAlpha,
-        );
-        _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
-        recordGlyph(obj, state, layerId, sourceId, color, bracketShape);
-        if (obj.pipLod === true || (!state && !liveForRender)) continue;
-      }
-
-      if (obj.skipLabel) {
-        const key = _detectionKeyForObj(obj, layerId, sourceId);
-        markRelease(key, 'stale', 'layer-withdrew-label');
-        _labelArbiter.remove(key);
-        if (_paintedCallouts.has(key)) {
-          recordRelease(
-            key,
-            'stale',
-            _priorLabelKeys.has(key) ? 'selection' : 'paint',
-          );
-          _priorLabelKeys.delete(key);
-        }
-        _paintedCallouts.delete(key);
-      }
-      if (isTracked) {
-        if (state) {
-          state.seenStamp = _paintFrameStamp;
-          state.selected = false;
-          state.exitStartedAt = Number.NEGATIVE_INFINITY;
-          state.lostAt = Number.NEGATIVE_INFINITY;
-          state.cooldownUntil = 0;
-          state.paintedStamp = 0;
-        }
-        const alpha = (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
-        if (
-          ((_bandArgs[0] = alpha),
-          (_bandArgs[1] = sx),
-          (_bandArgs[2] = sy),
-          (_bandArgs[3] = halfW),
-          (_bandArgs[4] = halfH),
-          appendBandedBracket(
-            protectedPaths,
-            color,
-            bracketShape,
-            BRACKET_ALPHA_STEPS,
-          ))
-        ) {
-          const pKey = _detectionKey(
-            obj.cardSourceId || layerId,
-            obj.cardEntryId || sourceId,
-          );
-          const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
-          _protectedBracketByEntity.set(pKey, brRecord);
-          _activeTrackedBracket = brRecord;
-          if (obj.cardSourceId && obj.cardEntryId) {
-            _protectedBracketByEntity.set(
-              _detectionKey(layerId, sourceId),
-              brRecord,
+        _anchorArgs[0] = sx;
+        _anchorArgs[1] = sy;
+        if (_anchorBehindUi(calloutOcclusionRects, state, obj.position)) {
+          if (state)
+            markRelease(
+              _detectionKeyForObj(obj, layerId, sourceId),
+              'hidden-at-paint',
+              'anchor-under-chrome',
+              sx,
+              sy,
             );
-          }
-          pass.visibleCount++;
-          pass.protectedVisibleCount++;
-          obj._protectedPaintStamp = _paintFrameStamp;
-          if (echoPaths) {
-            const echo = awarenessEchoBracket(
-              layerId,
-              obj.position,
-              now,
-              alpha,
-              ECHO_ALPHA_STEPS,
-            );
-            if (echo)
-              appendCornerBracket(
-                (echoPaths[echo.band] ??= new Path2D()),
-                sx,
-                sy,
-                halfW + echo.spreadPx,
-                halfH + echo.spreadPx,
-              );
-          }
-          if (obj.type === 'AIR')
-            aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
-          if (alpha >= 1) bracketOpacityCounts.full++;
-          else bracketOpacityCounts.partial++;
-        } else {
-          bracketOpacityCounts.hidden++;
+          continue;
         }
-        continue;
-      }
 
-      _anchorArgs[0] = sx;
-      _anchorArgs[1] = sy;
-      if (_anchorBehindUi(calloutOcclusionRects, state, obj.position)) {
-        if (state)
-          markRelease(
-            _detectionKeyForObj(obj, layerId, sourceId),
-            'hidden-at-paint',
-            'anchor-under-chrome',
-            sx,
-            sy,
-          );
-        continue;
-      }
-
-      const isSpotMatchNonSolve = _detectionSpotlightMatched(
-        spotlightActive,
-        hasLayerSpotlight(layerId),
-        layerId,
-        sourceId,
-        obj,
-      );
-      const nonSolveColor = _detectionSpotlightColor(
-        isSpotMatchNonSolve,
-        obj,
-        color,
-      );
-      if (state) {
-        state.seenStamp = _paintFrameStamp;
-        state.lastX = obj.position.x;
-        state.lastY = obj.position.y;
-        state.lastZ = obj.position.z;
-        state.lastBaseHalfW = halfW;
-        state.lastBaseHalfH = halfH;
-        state.lastColor = nonSolveColor;
-        state.lastType = obj.type || '';
-        state.lastBracketShape = bracketShape;
-        state.lastAdmissionAlpha = admissionAlpha;
-        state.lastSonarFactor = sonarFactor;
-      }
-
-      const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
-      if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
-        _boxPaintArgs[BOX_SX] = sx;
-        _boxPaintArgs[BOX_SY] = sy;
-        _boxPaintArgs[BOX_HW] = halfW;
-        _boxPaintArgs[BOX_HH] = halfH;
-        _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
-        _boxPaintArgs[BOX_SONAR] = sonarFactor;
-        _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
-        _paintAmbientBox(
-          pass,
-          obj,
-          state,
-          layerId,
-          nonSolveColor,
-          bracketShape,
-          isSpotMatchNonSolve,
-          liveForRender,
-        );
-      }
-
-      if (liveForRender) {
-        const layerWeight = layerWeightFor(layerId, altitude, flightSub);
-        const priority = _semanticPriority(
-          obj,
-          layerWeight,
-          isSpotMatchNonSolve,
-        );
-        pass.placementBuildCount++;
-        _matArgs[MAT_SX] = sx;
-        _matArgs[MAT_SY] = sy;
-        _matArgs[MAT_HALF_W] = halfW;
-        _matArgs[MAT_HALF_H] = halfH;
-        _matArgs[MAT_SONAR] = sonarLabelFactor ?? 1;
-        _matArgs[MAT_PRIORITY] = priority;
-        _matArgs[MAT_WIDTH] = width;
-        _matArgs[MAT_HEIGHT] = height;
-        _matArgs[MAT_SPREAD_RANK] = 0;
-        _matArgs[MAT_HEADING] = cameraHeadingRad;
-        _matArgs[MAT_NOW] = now;
-        const cand = _materializeCandidate(
-          obj,
-          color,
+        const isSpotMatchNonSolve = _detectionSpotlightMatched(
+          spotlightActive,
+          hasLayerSpotlight(layerId),
           layerId,
           sourceId,
-          keyhole,
-          calloutOcclusionRects,
-          occupied,
-          camPos,
-          true,
-          null,
-          isSpotMatchNonSolve,
+          obj,
         );
-        if (cand && !candidateMap.has(cand.key)) {
-          candidateMap.set(cand.key, cand);
+        const nonSolveColor = _detectionSpotlightColor(
+          isSpotMatchNonSolve,
+          obj,
+          color,
+        );
+        if (state) {
+          state.seenStamp = _paintFrameStamp;
+          state.lastX = obj.position.x;
+          state.lastY = obj.position.y;
+          state.lastZ = obj.position.z;
+          state.lastBaseHalfW = halfW;
+          state.lastBaseHalfH = halfH;
+          state.lastColor = nonSolveColor;
+          state.lastType = obj.type || '';
+          state.lastBracketShape = bracketShape;
+          state.lastAdmissionAlpha = admissionAlpha;
+          state.lastSonarFactor = sonarFactor;
+        }
+
+        const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
+        if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
+          _boxPaintArgs[BOX_SX] = sx;
+          _boxPaintArgs[BOX_SY] = sy;
+          _boxPaintArgs[BOX_HW] = halfW;
+          _boxPaintArgs[BOX_HH] = halfH;
+          _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
+          _boxPaintArgs[BOX_SONAR] = sonarFactor;
+          _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
+          _paintAmbientBox(
+            pass,
+            obj,
+            state,
+            layerId,
+            nonSolveColor,
+            bracketShape,
+            isSpotMatchNonSolve,
+            liveForRender,
+          );
+        }
+
+        if (liveForRender) {
+          const layerWeight = layerWeightFor(layerId, altitude, flightSub);
+          const priority = _semanticPriority(
+            obj,
+            layerWeight,
+            isSpotMatchNonSolve,
+          );
+          pass.placementBuildCount++;
+          _matArgs[MAT_SX] = sx;
+          _matArgs[MAT_SY] = sy;
+          _matArgs[MAT_HALF_W] = halfW;
+          _matArgs[MAT_HALF_H] = halfH;
+          _matArgs[MAT_SONAR] = sonarLabelFactor ?? 1;
+          _matArgs[MAT_PRIORITY] = priority;
+          _matArgs[MAT_WIDTH] = width;
+          _matArgs[MAT_HEIGHT] = height;
+          _matArgs[MAT_SPREAD_RANK] = 0;
+          _matArgs[MAT_HEADING] = cameraHeadingRad;
+          _matArgs[MAT_NOW] = now;
+          const cand = _materializeCandidate(
+            obj,
+            color,
+            layerId,
+            sourceId,
+            keyhole,
+            calloutOcclusionRects,
+            occupied,
+            camPos,
+            true,
+            null,
+            isSpotMatchNonSolve,
+          );
+          if (cand && !candidateMap.has(cand.key)) {
+            candidateMap.set(cand.key, cand);
+          }
         }
       }
+      _occlusionProbe.endFrame();
     }
-    _occlusionProbe.endFrame();
-    pass.release();
-  }
 
-  // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
-  const spotRevNow = spotlightActive ? getSpotlightRevision() : 0;
-  const spotModeNow = spotlightActive ? getSpotlightMode() : null;
-  const spotHidingRevChanged =
-    spotlightActive &&
-    spotRevNow !== _lastLostSweepSpotlightRev &&
-    (spotModeNow === 'isolate' || spotModeNow === 'exclude');
-  _lastLostSweepSpotlightRev = spotRevNow;
-  const activeBoxesNow = _refreshBoxActiveList();
-  for (let i = 0; i < activeBoxesNow.length; i++) {
-    const state = activeBoxesNow[i];
-    if (state.seenStamp === _paintFrameStamp) continue;
-    if (spotHidingRevChanged && layerMatchesSpotlightTarget(state.layerId)) {
-      _retireBoxState(state);
-      continue;
-    }
-    if (state.selected && !Number.isFinite(state.lostAt)) {
-      state.fadeStartAlpha = _boxTemporalAlpha(state, now);
-      state.selected = false;
-      state.lostAt = now;
-      state.exitStartedAt = now;
-      state.cooldownUntil = 0;
-    }
-    if (state.paintedStamp === _paintFrameStamp) continue;
-    const tempAlpha = _boxTemporalAlpha(state, now);
-    if (tempAlpha <= 0) continue;
-    // At Stop 0 (callouts only), never materialize a lost bracket for a contact
-    // that did not have a live or fading label.
-    if (
-      calloutsOnly &&
-      !(_renderIdentities.get(state.layerId)?.has(state.sourceId) || false)
-    ) {
-      continue;
-    }
-    const px = state.lastX;
-    const py = state.lastY;
-    const pz = state.lastZ;
-    _lostBoxPosition.x = px;
-    _lostBoxPosition.y = py;
-    _lostBoxPosition.z = pz;
-    if (!_aboveDetectionHorizon(occluder, _lostBoxPosition, state)) continue;
-    const clipW = vp3 * px + vp7 * py + vp11 * pz + vp15;
-    if (clipW <= 0) continue;
-    const invW = 1 / clipW;
-    _glyphScreen.x =
-      ((vp0 * px + vp4 * py + vp8 * pz + vp12) * invW * 0.5 + 0.5) * width;
-    _glyphScreen.y =
-      (0.5 - (vp1 * px + vp5 * py + vp9 * pz + vp13) * invW * 0.5) * height;
-    if (_sensor.warp) {
-      if (
-        _glyphScreen.x < 0 ||
-        _glyphScreen.x > width ||
-        _glyphScreen.y < 0 ||
-        _glyphScreen.y > height
-      )
+    // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
+    const spotRevNow = spotlightActive ? getSpotlightRevision() : 0;
+    const spotModeNow = spotlightActive ? getSpotlightMode() : null;
+    const spotHidingRevChanged =
+      spotlightActive &&
+      spotRevNow !== _lastLostSweepSpotlightRev &&
+      (spotModeNow === 'isolate' || spotModeNow === 'exclude');
+    _lastLostSweepSpotlightRev = spotRevNow;
+    const activeBoxesNow = _refreshBoxActiveList();
+    for (let i = 0; i < activeBoxesNow.length; i++) {
+      const state = activeBoxesNow[i];
+      if (state.seenStamp === _paintFrameStamp) continue;
+      if (spotHidingRevChanged && layerMatchesSpotlightTarget(state.layerId)) {
+        _retireBoxState(state);
         continue;
-      warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
-    }
-    const sx = _glyphScreen.x;
-    const sy = _glyphScreen.y;
-    if (!_insideSensorAperture(sx, sy, width, height)) continue;
-    const drawW = _t2HalfW(
-      state.lastType,
-      state.lastBaseHalfW,
-      state.lastBracketShape,
-    );
-    const drawH = _t2HalfH(
-      state.lastType,
-      state.lastBaseHalfH,
-      state.lastBracketShape,
-    );
-    if (
-      sx < -drawW ||
-      sx > width + drawW ||
-      sy < -drawH ||
-      sy > height + drawH
-    ) {
-      continue;
-    }
-    const alpha =
-      state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-    const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
-    if (
-      ((_bandArgs[0] = alpha),
-      (_bandArgs[1] = sx),
-      (_bandArgs[2] = sy),
-      (_bandArgs[3] = drawW),
-      (_bandArgs[4] = drawH),
-      appendBandedBracket(
-        lostBracketMap,
-        state.lastColor || _theme.line,
+      }
+      if (state.selected && !Number.isFinite(state.lostAt)) {
+        state.fadeStartAlpha = _boxTemporalAlpha(state, now);
+        state.selected = false;
+        state.lostAt = now;
+        state.exitStartedAt = now;
+        state.cooldownUntil = 0;
+      }
+      if (state.paintedStamp === _paintFrameStamp) continue;
+      const tempAlpha = _boxTemporalAlpha(state, now);
+      if (tempAlpha <= 0) continue;
+      // At Stop 0 (callouts only), never materialize a lost bracket for a contact
+      // that did not have a live or fading label.
+      if (
+        calloutsOnly &&
+        !(_renderIdentities.get(state.layerId)?.has(state.sourceId) || false)
+      ) {
+        continue;
+      }
+      const px = state.lastX;
+      const py = state.lastY;
+      const pz = state.lastZ;
+      _lostBoxPosition.x = px;
+      _lostBoxPosition.y = py;
+      _lostBoxPosition.z = pz;
+      if (!_aboveDetectionHorizon(occluder, _lostBoxPosition, state)) continue;
+      const clipW = vp3 * px + vp7 * py + vp11 * pz + vp15;
+      if (clipW <= 0) continue;
+      const invW = 1 / clipW;
+      _glyphScreen.x =
+        ((vp0 * px + vp4 * py + vp8 * pz + vp12) * invW * 0.5 + 0.5) * width;
+      _glyphScreen.y =
+        (0.5 - (vp1 * px + vp5 * py + vp9 * pz + vp13) * invW * 0.5) * height;
+      if (_sensor.warp) {
+        if (
+          _glyphScreen.x < 0 ||
+          _glyphScreen.x > width ||
+          _glyphScreen.y < 0 ||
+          _glyphScreen.y > height
+        )
+          continue;
+        warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+      }
+      const sx = _glyphScreen.x;
+      const sy = _glyphScreen.y;
+      if (!_insideSensorAperture(sx, sy, width, height)) continue;
+      const drawW = _t2HalfW(
+        state.lastType,
+        state.lastBaseHalfW,
         state.lastBracketShape,
-      ))
-    ) {
-      state.paintedStamp = _paintFrameStamp;
-      pass.visibleCount++;
-      pass.boxCount++;
-      _boxesByLayerCounts.set(
-        state.layerId,
-        (_boxesByLayerCounts.get(state.layerId) || 0) + 1,
       );
+      const drawH = _t2HalfH(
+        state.lastType,
+        state.lastBaseHalfH,
+        state.lastBracketShape,
+      );
+      if (
+        sx < -drawW ||
+        sx > width + drawW ||
+        sy < -drawH ||
+        sy > height + drawH
+      ) {
+        continue;
+      }
+      const alpha =
+        state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
+      const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
+      if (
+        ((_bandArgs[0] = alpha),
+        (_bandArgs[1] = sx),
+        (_bandArgs[2] = sy),
+        (_bandArgs[3] = drawW),
+        (_bandArgs[4] = drawH),
+        appendBandedBracket(
+          lostBracketMap,
+          state.lastColor || _theme.line,
+          state.lastBracketShape,
+        ))
+      ) {
+        state.paintedStamp = _paintFrameStamp;
+        pass.visibleCount++;
+        pass.boxCount++;
+        _boxesByLayerCounts.set(
+          state.layerId,
+          (_boxesByLayerCounts.get(state.layerId) || 0) + 1,
+        );
+      }
     }
+  } finally {
+    pass.releasePaint();
   }
 
   const fade = acquireAlpha(_enableTime, now, FADE_MS);
