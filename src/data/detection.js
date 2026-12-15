@@ -1447,6 +1447,7 @@ function _retireBoxState(state, bySource = null) {
 }
 
 function _releaseSweepRefs() {
+  _releasePaintRows();
   _sweepObj.length = 0;
   _sweepColor.length = 0;
   _sweepSourceId.length = 0;
@@ -2006,16 +2007,8 @@ function _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId) {
 // `_addIconObstacle`'s numbers (x, y, half width, half height), written by
 // its caller just before the call: passed as numbers they would be boxed.
 const _obstacleArgs = new Float64Array(4);
-// `recordGlyph`'s numbers, written by its caller just before the call: passed
-// as numbers, every glyph of every frame would box them.
-const _glyphArgs = new Float64Array(7);
-const GLYPH_SX = 0;
-const GLYPH_SY = 1;
-const GLYPH_HW = 2;
-const GLYPH_HH = 3;
-const GLYPH_SONAR = 4;
-const GLYPH_KEYHOLE = 5;
-const GLYPH_SURFACE = 6;
+// A glyph's x, y, half width and half height for `_bracketGroups.sampleAt`.
+const _glyphArgs = new Float64Array(4);
 // An off-screen contact's x, y, half width and half height for
 // `_bracketGroups.sampleAt`.
 const _sampleBox = new Float64Array(4);
@@ -5432,6 +5425,562 @@ function _materializeCandidate(
   return rec;
 }
 
+// ---------------------------------------------------------------------------
+// Paint rows
+// ---------------------------------------------------------------------------
+// What a pass's collection (the solve's sweep, or the refresh between
+// solves) hands its paint: one row a bracket-group sample, protected
+// bracket, glyph or held box, in collection order. Every frame paints them
+// through `_paintDetectionRows`; the solve decides and paints nothing, and a
+// solve frame paints its glyphs and boxes by what the solve left.
+
+/** An off-screen contact counted by its bracket group. */
+const PAINT_ROW_SAMPLE = 1;
+/** A tracked or selected contact's protected bracket. */
+const PAINT_ROW_PROTECTED = 2;
+/** A glyph of a paint that draws every glyph. */
+const PAINT_ROW_GLYPH = 3;
+/** A held box of a frame between solves. */
+const PAINT_ROW_BOX = 4;
+/** A row's numbers: x, y, half width and half height, then four by kind. */
+const PAINT_ROW_STRIDE = 8;
+const ROW_SX = 0;
+const ROW_SY = 1;
+const ROW_HW = 2;
+const ROW_HH = 3;
+/**
+ * The numbers after the extents: a sample's world x, y and z; a protected
+ * bracket's alpha; a glyph's sonar factor, its keyhole alpha (a solve's
+ * glyph: its aperture alpha) and deep-space fade; a box's admission alpha
+ * and sonar factor.
+ */
+const ROW_A = 4;
+const ROW_B = 5;
+const ROW_C = 6;
+/** A glyph whose contact held a selected box when it was collected. */
+const ROW_FLAG_SELECTED = 1;
+/** A contact with a live or fading label when it was collected. */
+const ROW_FLAG_LABEL = 2;
+/** A box whose contact the spotlight matches. */
+const ROW_FLAG_SPOT = 4;
+/**
+ * A glyph of a solve's sweep: drawn by the box and label the solve left
+ * (`_paintGlyphRow`), as the next frame between solves draws it.
+ */
+const ROW_FLAG_SOLVED = 8;
+
+let _paintRowKind = new Uint8Array(256);
+let _paintRowFlags = new Uint8Array(256);
+let _paintRowShape = new Uint8Array(256);
+let _paintRowNum = new Float64Array(256 * PAINT_ROW_STRIDE);
+const _paintRowObj = [];
+const _paintRowLayerId = [];
+const _paintRowSourceId = [];
+const _paintRowState = [];
+const _paintRowColor = [];
+let _paintRowCount = 0;
+
+/**
+ * Append a row and return its index; the caller writes its numbers at
+ * `index * PAINT_ROW_STRIDE`.
+ */
+function _pushPaintRow(
+  kind,
+  obj,
+  state,
+  layerId,
+  sourceId,
+  color,
+  shape,
+  flags,
+) {
+  const r = _paintRowCount++;
+  if (_paintRowKind.length < _paintRowCount) {
+    const cap = _paintRowKind.length * 2;
+    const kinds = new Uint8Array(cap);
+    const rowFlags = new Uint8Array(cap);
+    const shapes = new Uint8Array(cap);
+    const nums = new Float64Array(cap * PAINT_ROW_STRIDE);
+    kinds.set(_paintRowKind);
+    rowFlags.set(_paintRowFlags);
+    shapes.set(_paintRowShape);
+    nums.set(_paintRowNum);
+    _paintRowKind = kinds;
+    _paintRowFlags = rowFlags;
+    _paintRowShape = shapes;
+    _paintRowNum = nums;
+  }
+  _paintRowKind[r] = kind;
+  _paintRowFlags[r] = flags;
+  _paintRowShape[r] = shape;
+  _paintRowObj[r] = obj;
+  _paintRowState[r] = state;
+  _paintRowLayerId[r] = layerId;
+  _paintRowSourceId[r] = sourceId;
+  _paintRowColor[r] = color;
+  return r;
+}
+
+/** An off-screen contact's sample, its position as `_readCandidate` read it. */
+function _pushSampleRow(obj, sx, sy, halfW, halfH) {
+  const base =
+    _pushPaintRow(PAINT_ROW_SAMPLE, obj, null, '', null, '', 0, 0) *
+    PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = sx;
+  _paintRowNum[base + ROW_SY] = sy;
+  _paintRowNum[base + ROW_HW] = halfW;
+  _paintRowNum[base + ROW_HH] = halfH;
+  _paintRowNum[base + ROW_A] = _candXYZ[0];
+  _paintRowNum[base + ROW_B] = _candXYZ[1];
+  _paintRowNum[base + ROW_C] = _candXYZ[2];
+}
+
+function _pushProtectedRow(
+  obj,
+  layerId,
+  sourceId,
+  color,
+  shape,
+  alpha,
+  sx,
+  sy,
+  halfW,
+  halfH,
+) {
+  const base =
+    _pushPaintRow(
+      PAINT_ROW_PROTECTED,
+      obj,
+      null,
+      layerId,
+      sourceId,
+      color,
+      shape,
+      0,
+    ) * PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = sx;
+  _paintRowNum[base + ROW_SY] = sy;
+  _paintRowNum[base + ROW_HW] = halfW;
+  _paintRowNum[base + ROW_HH] = halfH;
+  _paintRowNum[base + ROW_A] = alpha;
+}
+
+/**
+ * A glyph, with whether its contact held a selected box and a label as it
+ * was collected; a solve's glyph is marked `ROW_FLAG_SOLVED` instead, and
+ * drawn by what its solve left.
+ */
+function _pushGlyphRow(
+  obj,
+  state,
+  layerId,
+  sourceId,
+  color,
+  shape,
+  hasRenderLabel,
+  sx,
+  sy,
+  halfW,
+  halfH,
+  sonar,
+  keyholeAlpha,
+  surfaceAtten,
+) {
+  const r = _pushPaintRow(
+    PAINT_ROW_GLYPH,
+    obj,
+    state,
+    layerId,
+    sourceId,
+    color,
+    shape,
+    (state?.selected ? ROW_FLAG_SELECTED : 0) |
+      (hasRenderLabel ? ROW_FLAG_LABEL : 0),
+  );
+  const base = r * PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = sx;
+  _paintRowNum[base + ROW_SY] = sy;
+  _paintRowNum[base + ROW_HW] = halfW;
+  _paintRowNum[base + ROW_HH] = halfH;
+  _paintRowNum[base + ROW_A] = sonar;
+  _paintRowNum[base + ROW_B] = keyholeAlpha;
+  _paintRowNum[base + ROW_C] = surfaceAtten;
+  return r;
+}
+
+function _pushBoxRow(
+  obj,
+  state,
+  layerId,
+  sourceId,
+  color,
+  shape,
+  hasRenderLabel,
+  spotMatch,
+  sx,
+  sy,
+  halfW,
+  halfH,
+  admissionAlpha,
+  sonarFactor,
+) {
+  const base =
+    _pushPaintRow(
+      PAINT_ROW_BOX,
+      obj,
+      state,
+      layerId,
+      sourceId,
+      color,
+      shape,
+      (hasRenderLabel ? ROW_FLAG_LABEL : 0) | (spotMatch ? ROW_FLAG_SPOT : 0),
+    ) * PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = sx;
+  _paintRowNum[base + ROW_SY] = sy;
+  _paintRowNum[base + ROW_HW] = halfW;
+  _paintRowNum[base + ROW_HH] = halfH;
+  _paintRowNum[base + ROW_A] = admissionAlpha;
+  _paintRowNum[base + ROW_B] = sonarFactor;
+}
+
+/** Let go of the rows' contacts, states and strings. */
+function _releasePaintRows() {
+  _paintRowCount = 0;
+  _paintRowObj.length = 0;
+  _paintRowState.length = 0;
+  _paintRowLayerId.length = 0;
+  _paintRowSourceId.length = 0;
+  _paintRowColor.length = 0;
+}
+
+/**
+ * Mark row `r`'s box painted this frame: `state` while it is still that
+ * contact's box (a box let go of during the solve is not, nor one taken
+ * again by another contact since).
+ */
+function _stampRowBox(r, state) {
+  if (
+    state &&
+    state.active &&
+    state.layerId === _paintRowLayerId[r] &&
+    state.sourceId === _paintRowSourceId[r]
+  )
+    state.paintedStamp = _paintFrameStamp;
+}
+
+/**
+ * The per-frame paint: every row in collection order; on a solve frame, its
+ * glyphs after the rest (the solve settled their boxes and labels), then the
+ * boxes the solve left (`_paintSolvedBoxes`).
+ */
+function _paintDetectionRows(pass) {
+  const solved = pass.didSolve;
+  for (let r = 0; r < _paintRowCount; r++) {
+    switch (_paintRowKind[r]) {
+      case PAINT_ROW_SAMPLE: {
+        const base = r * PAINT_ROW_STRIDE;
+        _sampleBox[0] = _paintRowNum[base + ROW_SX];
+        _sampleBox[1] = _paintRowNum[base + ROW_SY];
+        _sampleBox[2] = _paintRowNum[base + ROW_HW];
+        _sampleBox[3] = _paintRowNum[base + ROW_HH];
+        _candXYZ[0] = _paintRowNum[base + ROW_A];
+        _candXYZ[1] = _paintRowNum[base + ROW_B];
+        _candXYZ[2] = _paintRowNum[base + ROW_C];
+        _sampleCandidate(pass.frame, _paintRowObj[r].type);
+        break;
+      }
+      case PAINT_ROW_PROTECTED:
+        _paintProtectedRow(pass, r);
+        break;
+      case PAINT_ROW_GLYPH:
+        if (!solved) _paintGlyphRow(pass, r);
+        break;
+      case PAINT_ROW_BOX:
+        _paintBoxRow(pass, r);
+        break;
+    }
+  }
+  if (!solved) return;
+  for (let r = 0; r < _paintRowCount; r++)
+    if (_paintRowKind[r] === PAINT_ROW_GLYPH) _paintGlyphRow(pass, r);
+  if (!pass.allGlyphs) _paintSolvedBoxes(pass);
+}
+
+function _paintProtectedRow(pass, r) {
+  const base = r * PAINT_ROW_STRIDE;
+  const sx = _paintRowNum[base + ROW_SX];
+  const sy = _paintRowNum[base + ROW_SY];
+  const halfW = _paintRowNum[base + ROW_HW];
+  const halfH = _paintRowNum[base + ROW_HH];
+  const alpha = _paintRowNum[base + ROW_A];
+  const obj = _paintRowObj[r];
+  const layerId = _paintRowLayerId[r];
+  const sourceId = _paintRowSourceId[r];
+  _bandArgs[0] = alpha;
+  _bandArgs[1] = sx;
+  _bandArgs[2] = sy;
+  _bandArgs[3] = halfW;
+  _bandArgs[4] = halfH;
+  if (
+    !appendBandedBracket(
+      pass.protectedPaths,
+      _paintRowColor[r],
+      _paintRowShape[r],
+      BRACKET_ALPHA_STEPS,
+    )
+  ) {
+    pass.bracketOpacityCounts.hidden++;
+    return;
+  }
+  // Export protected bracket extents so Native Selected Cards snap their
+  // 10 px cardinal tick directly to the bracket perimeter.
+  const pKey = _detectionKey(
+    obj.cardSourceId || layerId,
+    obj.cardEntryId || sourceId,
+  );
+  const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
+  _protectedBracketByEntity.set(pKey, brRecord);
+  _activeTrackedBracket = brRecord;
+  if (obj.cardSourceId && obj.cardEntryId) {
+    _protectedBracketByEntity.set(_detectionKey(layerId, sourceId), brRecord);
+  }
+  pass.visibleCount++;
+  pass.protectedVisibleCount++;
+  obj._protectedPaintStamp = _paintFrameStamp;
+  if (pass.echoPaths) {
+    const echo = awarenessEchoBracket(
+      layerId,
+      obj.position,
+      pass.now,
+      alpha,
+      ECHO_ALPHA_STEPS,
+      _boxEcho,
+    );
+    if (echo)
+      appendCornerBracket(
+        (pass.echoPaths[echo.band] ??= new Path2D()),
+        sx,
+        sy,
+        halfW + echo.spreadPx,
+        halfH + echo.spreadPx,
+      );
+  }
+  if (obj.type === 'AIR')
+    pass.aircraftBracketSectors[detectionHorizontalSector(sx, pass.width)]++;
+  if (alpha >= 1) pass.bracketOpacityCounts.full++;
+  else pass.bracketOpacityCounts.partial++;
+}
+
+/**
+ * A glyph, by whether its contact held a selected box and a label as it was
+ * collected, its box marked painted. A solve's glyph is drawn by the box and
+ * label its solve left, as the next frame between solves draws it: the box
+ * state now, the label as it renders now, and the admission alpha of those
+ * (its aperture alpha, raised to the callout floor while the label renders,
+ * else to the held-box floor while the box is held).
+ */
+function _paintGlyphRow(pass, r) {
+  const base = r * PAINT_ROW_STRIDE;
+  const sx = _paintRowNum[base + ROW_SX];
+  const sy = _paintRowNum[base + ROW_SY];
+  const hw = _paintRowNum[base + ROW_HW];
+  const hh = _paintRowNum[base + ROW_HH];
+  const sonar = _paintRowNum[base + ROW_A];
+  let keyholeAlpha = _paintRowNum[base + ROW_B];
+  const surfaceAtten = _paintRowNum[base + ROW_C];
+  const obj = _paintRowObj[r];
+  const layerId = _paintRowLayerId[r];
+  const sourceId = _paintRowSourceId[r];
+  const color = _paintRowColor[r];
+  const shape = _paintRowShape[r];
+  let flags = _paintRowFlags[r];
+  let state = _paintRowState[r];
+  if ((flags & ROW_FLAG_SOLVED) !== 0) {
+    state = _boxStatesByLayer.get(layerId)?.get(sourceId) || null;
+    const rendered = pass.renderIdentities.get(layerId)?.has(sourceId) || false;
+    const admission = Math.max(
+      keyholeAlpha,
+      pass.floorsSuspended
+        ? 0
+        : !obj.skipLabel && rendered
+          ? CALLOUT_BRACKET_FLOOR
+          : state?.selected
+            ? pass.heldBoxFloor
+            : 0,
+    );
+    keyholeAlpha = Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, admission);
+    flags =
+      (state?.selected ? ROW_FLAG_SELECTED : 0) |
+      (rendered ? ROW_FLAG_LABEL : 0);
+  }
+  const hasRenderLabel = (flags & ROW_FLAG_LABEL) !== 0;
+  const spotlightActive = pass.spotlightActive;
+  const unbudgetedGlyphAlpha = pass.unbudgetedGlyphAlpha;
+  const highlighted = spotlightActive && hasLayerSpotlight(layerId);
+  const matched = _detectionSpotlightMatched(
+    spotlightActive,
+    highlighted,
+    layerId,
+    sourceId,
+    obj,
+  );
+  const glyphRamp =
+    unbudgetedGlyphAlpha >= 0.999 ||
+    (flags & ROW_FLAG_SELECTED) !== 0 ||
+    matched ||
+    hasRenderLabel
+      ? 1
+      : unbudgetedGlyphAlpha;
+  const apertureDim = pass.floorsSuspended
+    ? keyholeAlpha
+    : Math.max(
+        hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
+        keyholeAlpha,
+      );
+  const bracketMul =
+    typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
+      ? Math.max(0, Math.min(1, obj.bracketAlpha))
+      : 1;
+  const subMult = pass.flightBracketMult(layerId, obj, matched);
+  const rawAlpha =
+    sonar *
+    (highlighted && !matched ? 0.35 : 1) *
+    glyphRamp *
+    surfaceAtten *
+    apertureDim *
+    bracketMul;
+  const alpha = rawAlpha * subMult;
+  if (alpha <= 0.01) {
+    if (subMult < 1 && rawAlpha > 0.01 && hasRenderLabel)
+      _stampRowBox(r, state);
+    return;
+  }
+  const paths = _ambientBracketMapForType(obj.type, matched);
+  const glyphColor = _detectionSpotlightColor(
+    matched,
+    obj,
+    color,
+    _isTracked(obj),
+  );
+  if (
+    pass.groupBrackets &&
+    bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
+  ) {
+    _glyphArgs[0] = sx;
+    _glyphArgs[1] = sy;
+    _glyphArgs[2] = hw;
+    _glyphArgs[3] = hh;
+    const cell = _bracketGroups.sampleAt(
+      pass.frame,
+      obj.position,
+      _glyphArgs,
+      obj.type,
+    );
+    _bracketGroups.add(
+      cell,
+      layerId,
+      sourceId,
+      glyphColor,
+      alpha,
+      sx,
+      sy,
+      hw,
+      hh,
+      shape,
+      paths === _ambientOrbitalPaths
+        ? 2
+        : paths === _ambientSurfaceBracketPaths
+          ? 0
+          : 1,
+    );
+  } else if (
+    !((_bandArgs[0] = alpha),
+    (_bandArgs[1] = sx),
+    (_bandArgs[2] = sy),
+    (_bandArgs[3] = hw),
+    (_bandArgs[4] = hh),
+    appendBandedBracket(
+      paths,
+      glyphColor,
+      shape,
+      AMBIENT_BRACKET_ALPHA_STEPS,
+      Boolean(obj.bracketCasing),
+    ))
+  ) {
+    pass.bracketOpacityCounts.hidden++;
+    return;
+  }
+  _stampRowBox(r, state);
+  pass.visibleCount++;
+  pass.boxCount++;
+  if (layerId === pass.lastGlyphLayerId) {
+    pass.lastGlyphLayerCount++;
+  } else {
+    if (pass.lastGlyphLayerCount > 0) {
+      _boxesByLayerCounts.set(
+        pass.lastGlyphLayerId,
+        (_boxesByLayerCounts.get(pass.lastGlyphLayerId) || 0) +
+          pass.lastGlyphLayerCount,
+      );
+    }
+    pass.lastGlyphLayerId = layerId;
+    pass.lastGlyphLayerCount = 1;
+  }
+  if (alpha >= 1) pass.bracketOpacityCounts.full++;
+  else pass.bracketOpacityCounts.partial++;
+  if (obj.type === 'AIR')
+    pass.aircraftBracketSectors[detectionHorizontalSector(sx, pass.width)]++;
+  if (pass.echoPaths) {
+    const echo = awarenessEchoBracket(
+      layerId,
+      obj.position,
+      pass.now,
+      alpha,
+      ECHO_ALPHA_STEPS,
+      _glyphEcho,
+    );
+    if (echo)
+      appendCornerBracket(
+        (pass.echoPaths[echo.band] ??= new Path2D()),
+        sx,
+        sy,
+        hw + echo.spreadPx,
+        hh + echo.spreadPx,
+      );
+  }
+}
+
+/**
+ * A held or fading box of a frame between solves, in collection order, by
+ * the rules every box is painted by (`_paintAmbientBox`). A contact without
+ * a box has none to paint, as on a solve frame: a label still fading after
+ * its lost box expired does not bring one back.
+ */
+function _paintBoxRow(pass, r) {
+  const state = _paintRowState[r];
+  const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 0;
+  if (!(tempAlpha > 0)) return;
+  const base = r * PAINT_ROW_STRIDE;
+  const flags = _paintRowFlags[r];
+  _boxPaintArgs[BOX_SX] = _paintRowNum[base + ROW_SX];
+  _boxPaintArgs[BOX_SY] = _paintRowNum[base + ROW_SY];
+  _boxPaintArgs[BOX_HW] = _paintRowNum[base + ROW_HW];
+  _boxPaintArgs[BOX_HH] = _paintRowNum[base + ROW_HH];
+  _boxPaintArgs[BOX_ADMISSION] = _paintRowNum[base + ROW_A];
+  _boxPaintArgs[BOX_SONAR] = _paintRowNum[base + ROW_B];
+  _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
+  _paintAmbientBox(
+    pass,
+    _paintRowObj[r],
+    state,
+    _paintRowLayerId[r],
+    _paintRowColor[r],
+    _paintRowShape[r],
+    (flags & ROW_FLAG_SPOT) !== 0,
+    (flags & ROW_FLAG_LABEL) !== 0,
+  );
+}
+
 /**
  * What one `_drawOverlay` pass shares with its solve (`_solveOverlay`): the
  * pass's own variables the solve reads or writes (counts, budgets, whether and
@@ -5457,6 +6006,7 @@ class OverlayPass {
     this.boxCount = undefined;
     this.lastGlyphLayerId = undefined;
     this.lastGlyphLayerCount = undefined;
+    this.sweepCount = 0;
     this.collectiveBoxBudget = undefined;
     this.keyholeOutsideOpacity = undefined;
     this.width = undefined;
@@ -5487,7 +6037,7 @@ class OverlayPass {
     this.surfaceFactor = undefined;
     this.isAmbientSurfaceInDeepSpace = undefined;
     this.suppressAmbientSurface = undefined;
-    this.recordGlyph = undefined;
+    this.unbudgetedGlyphAlpha = undefined;
     this.calloutOcclusionRects = undefined;
     this.calloutsOnly = undefined;
     this.flightSub = undefined;
@@ -5528,7 +6078,7 @@ class OverlayPass {
     this.protectedPaths = undefined;
     this.isAmbientSurfaceInDeepSpace = undefined;
     this.suppressAmbientSurface = undefined;
-    this.recordGlyph = undefined;
+    this.unbudgetedGlyphAlpha = undefined;
     this.calloutOcclusionRects = undefined;
     this.calloutsOnly = undefined;
     this.flightSub = undefined;
@@ -5916,153 +6466,12 @@ function _drawOverlay(frame) {
       ? flightBracketScale
       : 1;
 
-  // Its numbers come through `_glyphArgs` (see there).
-  const recordGlyph = (obj, state, layerId, sourceId, color, shape) => {
-    const sx = _glyphArgs[GLYPH_SX];
-    const sy = _glyphArgs[GLYPH_SY];
-    const hw = _glyphArgs[GLYPH_HW];
-    const hh = _glyphArgs[GLYPH_HH];
-    const sonar = _glyphArgs[GLYPH_SONAR];
-    const keyholeAlpha = _glyphArgs[GLYPH_KEYHOLE];
-    const surfaceAtten = _glyphArgs[GLYPH_SURFACE];
-    const highlighted = spotlightActive && hasLayerSpotlight(layerId);
-    const matched = _detectionSpotlightMatched(
-      spotlightActive,
-      highlighted,
-      layerId,
-      sourceId,
-      obj,
-    );
-    const hasRenderLabel = Boolean(
-      renderIdentities.get(layerId)?.has(sourceId),
-    );
-    const glyphRamp =
-      unbudgetedGlyphAlpha >= 0.999 ||
-      Boolean(state?.selected) ||
-      matched ||
-      hasRenderLabel
-        ? 1
-        : unbudgetedGlyphAlpha;
-    const apertureDim = floorsSuspended
-      ? keyholeAlpha
-      : Math.max(
-          hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
-          keyholeAlpha,
-        );
-    const bracketMul =
-      typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
-        ? Math.max(0, Math.min(1, obj.bracketAlpha))
-        : 1;
-    const subMult = flightBracketMult(layerId, obj, matched);
-    const rawAlpha =
-      sonar *
-      (highlighted && !matched ? 0.35 : 1) *
-      glyphRamp *
-      surfaceAtten *
-      apertureDim *
-      bracketMul;
-    const alpha = rawAlpha * subMult;
-    if (alpha <= 0.01) {
-      if (subMult < 1 && rawAlpha > 0.01 && hasRenderLabel && state) {
-        state.paintedStamp = _paintFrameStamp;
-      }
-      return false;
-    }
-    const paths = _ambientBracketMapForType(obj.type, matched);
-    const glyphColor = _detectionSpotlightColor(
-      matched,
-      obj,
-      color,
-      _isTracked(obj),
-    );
-    if (
-      groupBrackets &&
-      bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
-    ) {
-      // _glyphArgs holds x, y, half width, half height first, as sampleAt reads.
-      const cell = _bracketGroups.sampleAt(
-        frame,
-        obj.position,
-        _glyphArgs,
-        obj.type,
-      );
-      _bracketGroups.add(
-        cell,
-        layerId,
-        sourceId,
-        glyphColor,
-        alpha,
-        sx,
-        sy,
-        hw,
-        hh,
-        shape,
-        paths === ambientOrbitalPaths
-          ? 2
-          : paths === _ambientSurfaceBracketPaths
-            ? 0
-            : 1,
-      );
-    } else if (
-      !((_bandArgs[0] = alpha),
-      (_bandArgs[1] = sx),
-      (_bandArgs[2] = sy),
-      (_bandArgs[3] = hw),
-      (_bandArgs[4] = hh),
-      appendBandedBracket(
-        paths,
-        glyphColor,
-        shape,
-        AMBIENT_BRACKET_ALPHA_STEPS,
-        Boolean(obj.bracketCasing),
-      ))
-    ) {
-      bracketOpacityCounts.hidden++;
-      return false;
-    }
-    if (state) state.paintedStamp = _paintFrameStamp;
-    pass.visibleCount++;
-    pass.boxCount++;
-    if (layerId === pass.lastGlyphLayerId) {
-      pass.lastGlyphLayerCount++;
-    } else {
-      if (pass.lastGlyphLayerCount > 0) {
-        _boxesByLayerCounts.set(
-          pass.lastGlyphLayerId,
-          (_boxesByLayerCounts.get(pass.lastGlyphLayerId) || 0) +
-            pass.lastGlyphLayerCount,
-        );
-      }
-      pass.lastGlyphLayerId = layerId;
-      pass.lastGlyphLayerCount = 1;
-    }
-    if (alpha >= 1) bracketOpacityCounts.full++;
-    else bracketOpacityCounts.partial++;
-    if (obj.type === 'AIR')
-      aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
-    if (echoPaths) {
-      const echo = awarenessEchoBracket(
-        layerId,
-        obj.position,
-        now,
-        alpha,
-        ECHO_ALPHA_STEPS,
-        _glyphEcho,
-      );
-      if (echo)
-        appendCornerBracket(
-          (echoPaths[echo.band] ??= new Path2D()),
-          sx,
-          sy,
-          hw + echo.spreadPx,
-          hh + echo.spreadPx,
-        );
-    }
-    return true;
-  };
-
-  // What every box paint reads (`_paintAmbientBox`), on solve frames, between
-  // them and for lost boxes; let go once they are painted.
+  // What the solve and the paint read is copied onto the pass first: the
+  // solve, a function of its own (`_solveOverlay`), and this pass together
+  // were too big for V8 to optimize. Every box paint (`_paintAmbientBox`),
+  // on solve frames, between them and for lost boxes, reads it too.
+  _paintRowCount = 0;
+  pass.unbudgetedGlyphAlpha = unbudgetedGlyphAlpha;
   pass.spotlightActive = spotlightActive;
   pass.surfaceFactor = surfaceFactor;
   pass.flightBracketMult = flightBracketMult;
@@ -6071,53 +6480,44 @@ function _drawOverlay(frame) {
   pass.width = width;
   pass.aircraftBracketSectors = aircraftBracketSectors;
   pass.bracketOpacityCounts = bracketOpacityCounts;
+  pass.collectiveBoxBudget = collectiveBoxBudget;
+  pass.keyholeOutsideOpacity = keyholeOutsideOpacity;
+  pass.height = height;
+  pass.keyhole = keyhole;
+  pass.altitude = altitude;
+  pass.metersPerPx = metersPerPx;
+  pass.objects = objects;
+  pass.groupBrackets = groupBrackets;
+  pass.frame = frame;
+  pass.occluder = occluder;
+  pass.viewProjection = viewProjection;
+  pass.allGlyphs = allGlyphs;
+  pass.camPos = camPos;
+  pass.renderIdentities = renderIdentities;
+  pass.colorFor = colorFor;
+  pass.sonarActive = sonarActive;
+  pass.sonarSampler = sonarSampler;
+  pass.floorsSuspended = floorsSuspended;
+  pass.selectedIdentities = selectedIdentities;
+  pass.heldBoxFloor = heldBoxFloor;
+  pass.protectedPaths = protectedPaths;
+  pass.isAmbientSurfaceInDeepSpace = isAmbientSurfaceInDeepSpace;
+  pass.suppressAmbientSurface = suppressAmbientSurface;
+  pass.calloutOcclusionRects = calloutOcclusionRects;
+  pass.calloutsOnly = calloutsOnly;
+  pass.flightSub = flightSub;
+  pass.keyholeRadiusSq = keyholeRadiusSq;
+  pass.collectiveLabelBudget = collectiveLabelBudget;
+  pass.viewRegime = viewRegime;
+  pass.inSettleRamp = inSettleRamp;
+  pass.cameraTeleported = cameraTeleported;
+  pass.occupied = occupied;
+  pass.cameraHeadingRad = cameraHeadingRad;
+  pass.candidateMap = candidateMap;
+  pass.isSettle = isSettle;
   try {
     if (shouldSolve) {
-      // The solve, a function of its own (`_solveOverlay`): together they were
-      // too big for V8 to optimize. What it reads is copied onto the pass first.
-      pass.collectiveBoxBudget = collectiveBoxBudget;
-      pass.keyholeOutsideOpacity = keyholeOutsideOpacity;
-      pass.height = height;
-      pass.keyhole = keyhole;
-      pass.altitude = altitude;
-      pass.metersPerPx = metersPerPx;
-      pass.objects = objects;
-      pass.groupBrackets = groupBrackets;
-      pass.frame = frame;
-      pass.occluder = occluder;
-      pass.viewProjection = viewProjection;
-      pass.allGlyphs = allGlyphs;
-      pass.camPos = camPos;
-      pass.renderIdentities = renderIdentities;
-      pass.colorFor = colorFor;
-      pass.sonarActive = sonarActive;
-      pass.sonarSampler = sonarSampler;
-      pass.floorsSuspended = floorsSuspended;
-      pass.selectedIdentities = selectedIdentities;
-      pass.heldBoxFloor = heldBoxFloor;
-      pass.protectedPaths = protectedPaths;
-      pass.isAmbientSurfaceInDeepSpace = isAmbientSurfaceInDeepSpace;
-      pass.suppressAmbientSurface = suppressAmbientSurface;
-      pass.recordGlyph = recordGlyph;
-      pass.calloutOcclusionRects = calloutOcclusionRects;
-      pass.calloutsOnly = calloutsOnly;
-      pass.flightSub = flightSub;
-      pass.keyholeRadiusSq = keyholeRadiusSq;
-      pass.collectiveLabelBudget = collectiveLabelBudget;
-      pass.viewRegime = viewRegime;
-      pass.inSettleRamp = inSettleRamp;
-      pass.cameraTeleported = cameraTeleported;
-      pass.occupied = occupied;
-      pass.cameraHeadingRad = cameraHeadingRad;
-      pass.candidateMap = candidateMap;
-      pass.isSettle = isSettle;
-      try {
-        _solveOverlay(pass);
-      } finally {
-        // What was copied in is let go, so nothing of this pass is kept to the
-        // next.
-        pass.release();
-      }
+      _solveOverlay(pass);
     } else {
       // Above Regional, only refresh the bounded cohort between text solves.
       let cachedLayerId = '';
@@ -6248,13 +6648,8 @@ function _drawOverlay(frame) {
           sy < -halfH ||
           sy > height + halfH
         ) {
-          if (groupBrackets && !isTracked) {
-            _sampleBox[0] = sx;
-            _sampleBox[1] = sy;
-            _sampleBox[2] = halfW;
-            _sampleBox[3] = halfH;
-            _sampleCandidate(frame, obj.type);
-          }
+          if (groupBrackets && !isTracked)
+            _pushSampleRow(obj, sx, sy, halfW, halfH);
           if (state)
             markRelease(
               _detectionKeyForObj(obj, layerId, sourceId),
@@ -6327,17 +6722,22 @@ function _drawOverlay(frame) {
         );
         const bracketShape = _bracketShapeFor(obj);
         if (allGlyphs && !isTracked) {
-          _glyphArgs[GLYPH_SX] = sx;
-          _glyphArgs[GLYPH_SY] = sy;
-          _glyphArgs[GLYPH_HW] = halfW;
-          _glyphArgs[GLYPH_HH] = halfH;
-          _glyphArgs[GLYPH_SONAR] = sonarFactor;
-          _glyphArgs[GLYPH_KEYHOLE] = Math.max(
-            AIRCRAFT_BRACKET_ALPHA_FLOOR,
-            admissionAlpha,
+          _pushGlyphRow(
+            obj,
+            state,
+            layerId,
+            sourceId,
+            color,
+            bracketShape,
+            renderIdentities.get(layerId)?.has(sourceId),
+            sx,
+            sy,
+            halfW,
+            halfH,
+            sonarFactor,
+            Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, admissionAlpha),
+            surfaceAtten,
           );
-          _glyphArgs[GLYPH_SURFACE] = surfaceAtten;
-          recordGlyph(obj, state, layerId, sourceId, color, bracketShape);
           if (obj.pipLod === true || (!state && !liveForRender)) continue;
         }
 
@@ -6364,61 +6764,18 @@ function _drawOverlay(frame) {
             state.cooldownUntil = 0;
             state.paintedStamp = 0;
           }
-          const alpha = (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
-          if (
-            ((_bandArgs[0] = alpha),
-            (_bandArgs[1] = sx),
-            (_bandArgs[2] = sy),
-            (_bandArgs[3] = halfW),
-            (_bandArgs[4] = halfH),
-            appendBandedBracket(
-              protectedPaths,
-              color,
-              bracketShape,
-              BRACKET_ALPHA_STEPS,
-            ))
-          ) {
-            const pKey = _detectionKey(
-              obj.cardSourceId || layerId,
-              obj.cardEntryId || sourceId,
-            );
-            const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
-            _protectedBracketByEntity.set(pKey, brRecord);
-            _activeTrackedBracket = brRecord;
-            if (obj.cardSourceId && obj.cardEntryId) {
-              _protectedBracketByEntity.set(
-                _detectionKey(layerId, sourceId),
-                brRecord,
-              );
-            }
-            pass.visibleCount++;
-            pass.protectedVisibleCount++;
-            obj._protectedPaintStamp = _paintFrameStamp;
-            if (echoPaths) {
-              const echo = awarenessEchoBracket(
-                layerId,
-                obj.position,
-                now,
-                alpha,
-                ECHO_ALPHA_STEPS,
-                _boxEcho,
-              );
-              if (echo)
-                appendCornerBracket(
-                  (echoPaths[echo.band] ??= new Path2D()),
-                  sx,
-                  sy,
-                  halfW + echo.spreadPx,
-                  halfH + echo.spreadPx,
-                );
-            }
-            if (obj.type === 'AIR')
-              aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
-            if (alpha >= 1) bracketOpacityCounts.full++;
-            else bracketOpacityCounts.partial++;
-          } else {
-            bracketOpacityCounts.hidden++;
-          }
+          _pushProtectedRow(
+            obj,
+            layerId,
+            sourceId,
+            color,
+            bracketShape,
+            (allGlyphs ? 1 : admissionAlpha) * sonarFactor,
+            sx,
+            sy,
+            halfW,
+            halfH,
+          );
           continue;
         }
 
@@ -6463,29 +6820,23 @@ function _drawOverlay(frame) {
           _rememberLooks(state, obj, isSpotMatchNonSolve);
         }
 
-        // A contact without a box has none to paint, as on a solve frame: a
-        // label still fading after its lost box expired does not bring one
-        // back.
-        const tempAlpha = state ? _boxTemporalAlpha(state, now) : 0;
-        if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
-          _boxPaintArgs[BOX_SX] = sx;
-          _boxPaintArgs[BOX_SY] = sy;
-          _boxPaintArgs[BOX_HW] = halfW;
-          _boxPaintArgs[BOX_HH] = halfH;
-          _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
-          _boxPaintArgs[BOX_SONAR] = sonarFactor;
-          _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
-          _paintAmbientBox(
-            pass,
+        if (state && !allGlyphs && (!calloutsOnly || liveForRender))
+          _pushBoxRow(
             obj,
             state,
             layerId,
+            sourceId,
             nonSolveColor,
             bracketShape,
-            isSpotMatchNonSolve,
             liveForRender,
+            isSpotMatchNonSolve,
+            sx,
+            sy,
+            halfW,
+            halfH,
+            admissionAlpha,
+            sonarFactor,
           );
-        }
 
         if (liveForRender) {
           const layerWeight = layerWeightFor(layerId, altitude, flightSub);
@@ -6526,6 +6877,10 @@ function _drawOverlay(frame) {
       }
       _occlusionProbe.endFrame();
     }
+
+    // Every frame paints what its collection handed over, and a solve frame
+    // the glyphs and boxes its solve left; the solve itself paints nothing.
+    _paintDetectionRows(pass);
 
     // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
     // A box whose contact was last seen under another spotlight or another
@@ -6638,6 +6993,9 @@ function _drawOverlay(frame) {
       _lostBoxObj.position = null;
     }
   } finally {
+    // What was copied in is let go, so nothing of this pass is kept to the
+    // next.
+    pass.release();
     pass.releasePaint();
   }
 
@@ -7346,6 +7704,7 @@ function _solveOverlay(pass) {
   let sweepCount = 0;
   let candidateCount = 0;
   let incumbentCount = 0;
+  let protectedPainted = 0;
   _protectedIconCount = 0;
   _airCacheCount = 0;
   const trackAirAperture =
@@ -7359,10 +7718,6 @@ function _solveOverlay(pass) {
   let prevSweepLayerWeight = 1;
   let prevSweepHasSpot = false;
   let prevSweepWorldTable = null;
-
-  // A queue a solve that threw left behind is dropped, contacts and all.
-  for (let q = 0; q < _glyphQueueCount; q++) _glyphQueueObj[q] = undefined;
-  _glyphQueueCount = 0;
 
   // 1. O(N) sweep: project, filter, paint protected contacts, populate per-layer cell winners.
   for (let i = 0; i < pass.objects.length; i++) {
@@ -7457,13 +7812,8 @@ function _solveOverlay(pass) {
       sy < -halfH ||
       sy > pass.height + halfH
     ) {
-      if (pass.groupBrackets && !isTracked) {
-        _sampleBox[0] = sx;
-        _sampleBox[1] = sy;
-        _sampleBox[2] = halfW;
-        _sampleBox[3] = halfH;
-        _sampleCandidate(pass.frame, obj.type);
-      }
+      if (pass.groupBrackets && !isTracked)
+        _pushSampleRow(obj, sx, sy, halfW, halfH);
       if (state)
         markRelease(
           _detectionKeyForObj(obj, layerId, sourceId),
@@ -7583,65 +7933,24 @@ function _solveOverlay(pass) {
         state.cooldownUntil = 0;
         state.paintedStamp = 0;
       }
-      const paintBand = bracketAlphaBand(bracketAlpha, BRACKET_ALPHA_STEPS);
-      if (paintBand > 0) {
-        ((_bandArgs[0] = bracketAlpha),
-          (_bandArgs[1] = sx),
-          (_bandArgs[2] = sy),
-          (_bandArgs[3] = halfW),
-          (_bandArgs[4] = halfH),
-          appendBandedBracket(
-            pass.protectedPaths,
-            color,
-            bracketShape,
-            BRACKET_ALPHA_STEPS,
-          ));
+      // Painted with the rest (`_paintDetectionRows`); the solve counts it
+      // here, as the label budget leaves room for it.
+      if (bracketAlphaBand(bracketAlpha, BRACKET_ALPHA_STEPS) > 0) {
+        protectedPainted++;
         _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId);
-        // Export protected bracket extents so Native Selected Cards snap
-        // their 10 px cardinal tick directly to the bracket perimeter.
-        const pKey = _detectionKey(
-          obj.cardSourceId || layerId,
-          obj.cardEntryId || sourceId,
-        );
-        const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
-        _protectedBracketByEntity.set(pKey, brRecord);
-        _activeTrackedBracket = brRecord;
-        if (obj.cardSourceId && obj.cardEntryId) {
-          _protectedBracketByEntity.set(
-            _detectionKey(layerId, sourceId),
-            brRecord,
-          );
-        }
-        pass.visibleCount++;
-        pass.protectedVisibleCount++;
-        obj._protectedPaintStamp = _paintFrameStamp;
-        if (pass.echoPaths) {
-          const echo = awarenessEchoBracket(
-            layerId,
-            obj.position,
-            pass.now,
-            bracketAlpha,
-            ECHO_ALPHA_STEPS,
-            _boxEcho,
-          );
-          if (echo)
-            appendCornerBracket(
-              (pass.echoPaths[echo.band] ??= new Path2D()),
-              sx,
-              sy,
-              halfW + echo.spreadPx,
-              halfH + echo.spreadPx,
-            );
-        }
-        if (obj.type === 'AIR')
-          pass.aircraftBracketSectors[
-            detectionHorizontalSector(sx, pass.width)
-          ]++;
-        if (bracketAlpha >= 1) pass.bracketOpacityCounts.full++;
-        else pass.bracketOpacityCounts.partial++;
-      } else {
-        pass.bracketOpacityCounts.hidden++;
       }
+      _pushProtectedRow(
+        obj,
+        layerId,
+        sourceId,
+        color,
+        bracketShape,
+        bracketAlpha,
+        sx,
+        sy,
+        halfW,
+        halfH,
+      );
       continue;
     }
 
@@ -7656,18 +7965,27 @@ function _solveOverlay(pass) {
       continue;
     }
 
-    // Drawn once the solve has settled boxes and labels (`_recordQueuedGlyphs`),
-    // by what it left, as the next frame draws it.
-    if (pass.allGlyphs) {
-      _glyphQueueArgs[GQ_SX] = sx;
-      _glyphQueueArgs[GQ_SY] = sy;
-      _glyphQueueArgs[GQ_HW] = halfW;
-      _glyphQueueArgs[GQ_HH] = halfH;
-      _glyphQueueArgs[GQ_SONAR] = sonarFactor;
-      _glyphQueueArgs[GQ_SURFACE] = surfaceAtten;
-      _glyphQueueArgs[GQ_APERTURE] = apertureAlpha;
-      _queueGlyph(obj, layerId, sourceId, color, bracketShape);
-    }
+    // Drawn after the solve (`_paintGlyphRow`), by the box and label it
+    // left, as the next frame draws it.
+    if (pass.allGlyphs)
+      _paintRowFlags[
+        _pushGlyphRow(
+          obj,
+          null,
+          layerId,
+          sourceId,
+          color,
+          bracketShape,
+          false,
+          sx,
+          sy,
+          halfW,
+          halfH,
+          sonarFactor,
+          apertureAlpha,
+          surfaceAtten,
+        )
+      ] = ROW_FLAG_SOLVED;
     if (obj.pipLod === true) continue;
 
     // Demand and cohort admission depend only on admissionAlpha (never sonarFactor),
@@ -7843,7 +8161,7 @@ function _solveOverlay(pass) {
   pass.ambientLabelBudget = Math.max(
     0,
     pass.collectiveLabelBudget -
-      Math.min(pass.collectiveLabelBudget, pass.protectedVisibleCount),
+      Math.min(pass.collectiveLabelBudget, protectedPainted),
   );
   if (_motionState === 'MOVING' && _effectiveLabelBudget > 0) {
     pass.effectiveLabelBudget =
@@ -8662,111 +8980,26 @@ function _solveOverlay(pass) {
     const state = _sweepBoxState[i];
     if (state) state.lastAdmissionAlpha = _solvedAdmissionAlpha(pass, i, state);
   }
-  _recordQueuedGlyphs(pass);
 
-  if (!pass.allGlyphs) {
-    // 6. Paint ambient brackets, held and fading, by the rules of the frames
-    // between solves (`_paintAmbientBox`), in the sweep's order (a path map
-    // draws its colours in a fixed order whatever order they are added in,
-    // see `_paintBracketMap`). Every box held after this solve was admitted
-    // by it, so it has a state in the sweep.
-    for (let i = 0; i < sweepCount; i++) {
-      const state = _sweepBoxState[i];
-      // A state let go by this solve has no box to paint, as between solves.
-      if (state?.active) _paintSolvedBox(pass, i, state);
-    }
-  }
-}
-
-// The glyphs a solve's sweep would draw, queued until the solve has settled
-// boxes and labels: their contacts, layers, source ids, colours and shapes,
-// and their numbers, GQ_FIELDS a glyph (see `_queueGlyph`).
-const GQ_SX = 0;
-const GQ_SY = 1;
-const GQ_HW = 2;
-const GQ_HH = 3;
-const GQ_SONAR = 4;
-const GQ_SURFACE = 5;
-const GQ_APERTURE = 6;
-const GQ_FIELDS = 7;
-/** A queued glyph's numbers, written before `_queueGlyph`. */
-const _glyphQueueArgs = new Float64Array(GQ_FIELDS);
-const _glyphQueueObj = [];
-const _glyphQueueLayer = [];
-const _glyphQueueSource = [];
-const _glyphQueueColor = [];
-const _glyphQueueShape = [];
-let _glyphQueueNum = new Float64Array(256 * GQ_FIELDS);
-let _glyphQueueCount = 0;
-
-/** Queue a glyph of the solve's sweep, its numbers in `_glyphQueueArgs`. */
-function _queueGlyph(obj, layerId, sourceId, color, shape) {
-  const q = _glyphQueueCount++;
-  if (_glyphQueueNum.length < _glyphQueueCount * GQ_FIELDS) {
-    const next = new Float64Array(_glyphQueueNum.length * 2);
-    next.set(_glyphQueueNum);
-    _glyphQueueNum = next;
-  }
-  _glyphQueueObj[q] = obj;
-  _glyphQueueLayer[q] = layerId;
-  _glyphQueueSource[q] = sourceId;
-  _glyphQueueColor[q] = color;
-  _glyphQueueShape[q] = shape;
-  _glyphQueueNum.set(_glyphQueueArgs, q * GQ_FIELDS);
+  // What the paint of solved boxes reads (`_paintSolvedBoxes`).
+  pass.sweepCount = sweepCount;
 }
 
 /**
- * Draw the glyphs the solve's sweep queued, in its order, by the boxes and
- * labels the solve left, as the next frame between solves draws them: the
- * box state now, the label as it renders now, and the admission alpha of
- * that (the aperture alpha, raised to the callout floor while the label
- * renders, else to the held-box floor while the box is held).
+ * A solve frame's boxes, painted after its solve and its glyphs, held and
+ * fading, by the rules of the frames between solves (`_paintSolvedBox`), in
+ * the sweep's order (a path map draws its colours in a fixed order whatever
+ * order they are added in, see `_paintBracketMap`). Every box held after
+ * the solve was admitted by it, so it has a state in the sweep.
  * @param {OverlayPass} pass
  */
-function _recordQueuedGlyphs(pass) {
-  for (let q = 0; q < _glyphQueueCount; q++) {
-    const obj = _glyphQueueObj[q];
-    const layerId = _glyphQueueLayer[q];
-    const sourceId = _glyphQueueSource[q];
-    const at = q * GQ_FIELDS;
-    const state = _boxStatesByLayer.get(layerId)?.get(sourceId) || null;
-    const live =
-      !obj.skipLabel &&
-      (_renderIdentities.get(layerId)?.has(sourceId) || false);
-    const admission = Math.max(
-      _glyphQueueNum[at + GQ_APERTURE],
-      pass.floorsSuspended
-        ? 0
-        : live
-          ? CALLOUT_BRACKET_FLOOR
-          : state?.selected
-            ? pass.heldBoxFloor
-            : 0,
-    );
-    _glyphArgs[GLYPH_SX] = _glyphQueueNum[at + GQ_SX];
-    _glyphArgs[GLYPH_SY] = _glyphQueueNum[at + GQ_SY];
-    _glyphArgs[GLYPH_HW] = _glyphQueueNum[at + GQ_HW];
-    _glyphArgs[GLYPH_HH] = _glyphQueueNum[at + GQ_HH];
-    _glyphArgs[GLYPH_SONAR] = _glyphQueueNum[at + GQ_SONAR];
-    _glyphArgs[GLYPH_KEYHOLE] = Math.max(
-      AIRCRAFT_BRACKET_ALPHA_FLOOR,
-      admission,
-    );
-    _glyphArgs[GLYPH_SURFACE] = _glyphQueueNum[at + GQ_SURFACE];
-    pass.recordGlyph(
-      obj,
-      state,
-      layerId,
-      sourceId,
-      _glyphQueueColor[q],
-      _glyphQueueShape[q],
-    );
-    _glyphQueueObj[q] = undefined;
-    _glyphQueueLayer[q] = undefined;
-    _glyphQueueSource[q] = undefined;
-    _glyphQueueColor[q] = undefined;
+function _paintSolvedBoxes(pass) {
+  const sweepCount = pass.sweepCount;
+  for (let i = 0; i < sweepCount; i++) {
+    const state = _sweepBoxState[i];
+    // A state let go by the solve has no box to paint, as between solves.
+    if (state?.active) _paintSolvedBox(pass, i, state);
   }
-  _glyphQueueCount = 0;
 }
 
 /** Whether sweep entry `idx`'s label renders after this solve. */
