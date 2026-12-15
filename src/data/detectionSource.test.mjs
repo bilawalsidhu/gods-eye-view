@@ -390,3 +390,20 @@ test('a source made current, read and sized each frame allocates nothing once op
   visit(profile.head);
   assert.deepEqual(found, []);
 });
+
+test("an icon's bracket is kept within the source's least and greatest half extent", () => {
+  const source = new DetectionSource();
+  source.setSizing(null, null, 0.46, 1, 2, Number.POSITIVE_INFINITY, 6, 44);
+  const reader = new DetectionRowReader();
+  const xyz = new Float64Array([1, 2, 3]);
+  const half = (symPx) => {
+    const slot = source.slotFor(`s${symPx}`);
+    source.setPoint(slot, { x: 1, y: 2, z: 3 });
+    source.setIconSize(slot, symPx, 0);
+    reader.bracket(source, slot, xyz);
+    return reader.out[OUT_HALF_WIDTH];
+  };
+  assert.equal(half(2), 6);
+  assert.equal(half(40), Math.ceil(40 * 0.46) + 2);
+  assert.equal(half(400), 44);
+});

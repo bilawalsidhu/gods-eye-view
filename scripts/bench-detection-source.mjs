@@ -6,10 +6,10 @@
  *
  *   node scripts/bench-detection-source.mjs [count] [frames]
  *
- * The objects' layer places and sizes every contact each frame, as a layer
- * handing objects does; the source's layer here writes every contact's
- * columns each frame (a real one writes only what changed), so the
- * source's cost is an upper bound.
+ * The objects' layer places and sizes every contact each frame (`layerPlace`),
+ * as a layer handing objects does; the source's layer writes its contacts'
+ * columns once (their arcs hold) and then only starts each frame
+ * (`sourceUpkeep`). `collect` and `readRows` are detection's own.
  */
 import { Session } from 'node:inspector/promises';
 import { runScene, portBenchScene } from '../src/testSupport/detectionGolden.mjs';
@@ -30,6 +30,10 @@ async function profileRun(handObjects) {
     variant: {
       beforeInit(ctx) {
         ctx.world.handObjects = handObjects;
+        // A source's layer moves nothing itself and writes its contacts
+        // once: their arcs hold.
+        ctx.world.placePorts = handObjects;
+        ctx.world.portWritesOnce = !handObjects;
       },
       async afterFrame({ frame }) {
         if (frame === WARM - 1) await session.post('Profiler.start');
@@ -55,8 +59,9 @@ async function profileRun(handObjects) {
 const GROUPS = {
   // The layer's own work for objects: placing and sizing every contact.
   layerPlace: (k) =>
-    /detectionGolden\.mjs$/.test(k) ||
-    /iconMotion\.js$|iconTrueSize\.js$|modelRecord\.js$|frames\.js$/.test(k),
+    /^(placePortLayer|sync|motionPosition|measure|measureRecede|drawn|motionCourse|headingFrame|eastNorthUpInto|sizeOrientedBracket|modelBracketHalfExtent|component|geodeticSurfaceNormalInto) /.test(
+      k,
+    ),
   // Detection's collection and row reading.
   collect: (k) =>
     /^(_collectDetectableObjects|_collectNonSolveDetectableObjects|_pushSourceRows|_pushSourceSlot|_collectSourceSlot|_visibleAt|_pushRow|_refreshSources|_sourceOf|add|trim|begin) detection(Source)?\.js$/.test(
@@ -66,6 +71,8 @@ const GROUPS = {
     /^(_readRow|pack|position|bracket|course|_measure|_turned|_fill|_rowBaseHalfExtents|_rowAboveHorizon|_projectRowAt|_rowRecord|_placeRecord|_rowObject|_fillRecord) detection(Source)?\.js$/.test(
       k,
     ),
+  // Evaluating segments: the layer's (objects) or detection's (a source).
+  motionEval: (k) => /^motionPositionAt /.test(k),
   sourceUpkeep: (k) =>
     /^(slotFor|setFlags|setType|setTier|setLabel|setMetric|setCard|setNumber|_commit|setMotion|setCourse|setIconSize|setFixedSize|setNoSize|setPoint|setOverride|setOrder|setSizing|setHorizonCulls|beginFrame|_string|_code|_setString|touch) detectionSource\.js$/.test(
       k,

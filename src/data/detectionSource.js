@@ -112,8 +112,8 @@ export const SIZE_FIXED = 1;
  * with the contact above `PARAM_ORIENT_MIN_PX`, the beam, length and height
  * (m) of what it draws and the metres its quad spans (6 to 9, NaN beam for
  * none). Its bracket's half extent is `ceil(drawnPx * PARAM_HALF_NUM /
- * PARAM_HALF_DEN) + PARAM_HALF_PAD`; it recedes toward the limb unless
- * `FLAG_TRACKED`.
+ * PARAM_HALF_DEN) + PARAM_HALF_PAD`, kept within `PARAM_HALF_MIN` and
+ * `PARAM_HALF_MAX`; it recedes toward the limb unless `FLAG_TRACKED`.
  */
 export const SIZE_ICON = 2;
 /** Numbers a slot in `size`. */
@@ -138,7 +138,10 @@ export const PARAM_ORIENT_MIN_PX = 9;
  * not collected (the tracked one always is).
  */
 export const PARAM_HORIZON_CULLS = 10;
-export const PARAM_COUNT = 11;
+/** An icon's bracket half extent kept within these (px). */
+export const PARAM_HALF_MIN = 11;
+export const PARAM_HALF_MAX = 12;
+export const PARAM_COUNT = 13;
 
 /** A reader's outputs (`DetectionRowReader.out`). */
 export const OUT_HALF_WIDTH = 0;
@@ -222,6 +225,8 @@ export class DetectionColumns {
     this.params[PARAM_LIMB_M] = 1;
     this.params[PARAM_SCALE_FLOOR] = 1;
     this.params[PARAM_ORIENT_MIN_PX] = Number.POSITIVE_INFINITY;
+    this.params[PARAM_HALF_MIN] = Number.NEGATIVE_INFINITY;
+    this.params[PARAM_HALF_MAX] = Number.POSITIVE_INFINITY;
     /** The motion clock: epoch ms the segments are read at. */
     this.clock = 0;
     /** The frame the overrides of `overrideFrame` hold for. */
@@ -762,8 +767,9 @@ export class DetectionSource extends DetectionColumns {
 
   /**
    * How its icons are sized: the recession frame and its tuning (as
-   * `IconSizer.recedeBy` takes them), and a bracket half extent of
-   * `ceil(drawnPx * num / den) + pad`, turned from `orientMinPx` drawn px.
+   * `IconSizer.recedeBy` takes them; none for icons that do not recede),
+   * and a bracket half extent of `ceil(drawnPx * num / den) + pad`, kept
+   * within `halfMin` and `halfMax`, turned from `orientMinPx` drawn px.
    */
   setSizing(
     recede,
@@ -772,6 +778,8 @@ export class DetectionSource extends DetectionColumns {
     den,
     pad,
     orientMinPx = Number.POSITIVE_INFINITY,
+    halfMin = Number.NEGATIVE_INFINITY,
+    halfMax = Number.POSITIVE_INFINITY,
   ) {
     const p = this.params;
     p[PARAM_RECEDES] = recede?.active ? 1 : 0;
@@ -784,6 +792,8 @@ export class DetectionSource extends DetectionColumns {
     p[PARAM_HALF_DEN] = den;
     p[PARAM_HALF_PAD] = pad;
     p[PARAM_ORIENT_MIN_PX] = orientMinPx;
+    p[PARAM_HALF_MIN] = halfMin;
+    p[PARAM_HALF_MAX] = halfMax;
   }
 
   /** Whether the layer leaves out contacts past the horizon. */
@@ -1316,9 +1326,14 @@ export class DetectionRowReader {
         sizer.drawn();
         const drawnPx = sizer.drawnPx;
         this.out[OUT_DRAWN_PX] = drawnPx;
-        const half =
-          Math.ceil((drawnPx * p[PARAM_HALF_NUM]) / p[PARAM_HALF_DEN]) +
-          p[PARAM_HALF_PAD];
+        const half = Math.max(
+          p[PARAM_HALF_MIN],
+          Math.min(
+            p[PARAM_HALF_MAX],
+            Math.ceil((drawnPx * p[PARAM_HALF_NUM]) / p[PARAM_HALF_DEN]) +
+              p[PARAM_HALF_PAD],
+          ),
+        );
         this.out[OUT_HALF_WIDTH] = half;
         this.out[OUT_HALF_HEIGHT] = half;
         const pose = this._pose;

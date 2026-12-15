@@ -1402,6 +1402,10 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
         world.portLinks.push(transport);
       }
     }
+    if (world.portWritesOnce && source.count > 0) {
+      source.beginFrame(world.clockMs());
+      return source;
+    }
     source.setHorizonCulls(byId);
     source.setSizing(
       layer.recede ?? null,
@@ -3647,6 +3651,11 @@ export async function runScene(
     // Port layers (`portAdapter`): hand objects instead (a variant's), the
     // transport sources cross (a variant's), and the transports made.
     handObjects: false,
+    // A bench's: port layers not moved by the harness (`placePortLayer`),
+    // and sources written once, then only made current (`beginFrame`), as
+    // a layer whose contacts' segments hold writes them.
+    placePorts: true,
+    portWritesOnce: false,
     portTransport: null,
     transports: Transports,
     portLinks: [],
@@ -3720,7 +3729,8 @@ export async function runScene(
       // Port layers move their contacts to the paint's time, as layers do
       // before a frame is drawn.
       for (const layer of layers)
-        if (layer.port) seen.oriented += placePortLayer(layer, world);
+        if (layer.port && world.placePorts)
+          seen.oriented += placePortLayer(layer, world);
       env.postRender.raise();
       await hook(variant, 'afterFrame', ctx);
       const draw = env.log.splice(0);
