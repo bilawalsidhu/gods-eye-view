@@ -1151,6 +1151,29 @@ test('visible only keeps the passes to see', async () => {
   if (hidden) assert.equal(hidden.visible_from, null);
 });
 
+test('a pass that is seen, lost in Earth’s shadow, then seen again says so (GPS over London, 15 Dec 2026)', async () => {
+  // Built from the public elements of 13 Dec 2026.
+  const gps = `GPS BIIR-11 (PRN 19)
+1 28190U 04009A   26347.25698068 -.00000026  00000-0  00000-0 0  9998
+2 28190  54.6908 268.4352 0119401 178.3947  93.5974  2.00570235166531
+`;
+  const { data, summary } = await composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: satellites(gps),
+      clock: { now: () => Date.UTC(2026, 11, 15, 20) },
+    },
+  }).call('next_satellite_pass', {
+    location: { lat: 51.5, lon: -0.13 },
+    satellite: '28190',
+  });
+  assert.equal(data.pass.visible, true);
+  assert.equal(data.pass.visible_again_later, true);
+  assert.ok(Date.parse(data.pass.visible_to) < Date.parse(data.pass.set));
+  assert.match(summary, /visible to the naked eye from .+, and again later/);
+  assert.doesNotMatch(summary, /throughout|only from/);
+});
+
 test('the pass list gives the page a turn between satellites that have no pass, as the soonest search does', async (t) => {
   // From the South Pole the ISS's orbit never climbs to 10°: no satellite
   // here has a pass, and each search ends on the no-pass path.

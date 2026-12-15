@@ -1,7 +1,7 @@
 // src/data/satellitePass.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { twoline2satrec, propagate } from 'satellite.js';
+import { json2satrec, twoline2satrec, propagate } from 'satellite.js';
 import {
   findNextSatellitePass,
   hasVisibleInterval,
@@ -466,7 +466,11 @@ test('the visible stretch of a pass: all of it, none, a late or early part, or a
   const span = (sunlit, dark) =>
     visibleSpan(0, 600_000, (t) => [sunlit(t), dark(t)]);
   const always = () => true;
-  assert.deepEqual(span(always, always), { from: 0, to: 600_000 });
+  assert.deepEqual(span(always, always), {
+    from: 0,
+    to: 600_000,
+    again: false,
+  });
   assert.equal(
     span(() => false, always),
     null,
@@ -528,4 +532,98 @@ test('a pass that cannot be seen says whether the sky was dark at any point of i
   assert.equal(night.visible, false);
   assert.equal(night.everDark, true, "dark sky, in Earth's shadow");
   assert.equal(night.visibleFromMs, null);
+});
+
+test("a pass with Earth's shadow inside its visible part reports the first stretch and that it is seen again", () => {
+  const MIN = 60_000;
+  const span = visibleSpan(0, 240 * MIN, (t) => [
+    t < 90 * MIN || t >= 150 * MIN,
+    true,
+  ]);
+  assert.ok(
+    span.from === 0 && Math.abs(span.to - 90 * MIN) <= 20 && span.again,
+    JSON.stringify(span),
+  );
+});
+
+// Public elements (OMM), epochs 13 and 14 Dec 2026.
+const GPS_PRN19 = {
+  OBJECT_NAME: 'GPS BIIR-11 (PRN 19)',
+  OBJECT_ID: '2004-009A',
+  EPOCH: '2026-12-13T06:10:03.130752',
+  MEAN_MOTION: 2.00570235,
+  ECCENTRICITY: 0.0119401,
+  INCLINATION: 54.6908,
+  RA_OF_ASC_NODE: 268.4352,
+  ARG_OF_PERICENTER: 178.3947,
+  MEAN_ANOMALY: 93.5974,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 28190,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 16653,
+  BSTAR: 0,
+  MEAN_MOTION_DOT: -2.6e-7,
+  MEAN_MOTION_DDOT: 0,
+};
+const NSS10 = {
+  OBJECT_NAME: 'NSS-10',
+  OBJECT_ID: '2005-003A',
+  EPOCH: '2026-12-14T01:59:48.848064',
+  MEAN_MOTION: 1.00272386,
+  ECCENTRICITY: 0.0004363,
+  INCLINATION: 6.8917,
+  RA_OF_ASC_NODE: 68.2331,
+  ARG_OF_PERICENTER: 196.8,
+  MEAN_ANOMALY: 170.2395,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 28526,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 5496,
+  BSTAR: 0,
+  MEAN_MOTION_DOT: -0.00000234,
+  MEAN_MOTION_DDOT: 0,
+};
+const LONDON = { latDeg: 51.5, lonDeg: -0.13 };
+// Crossings are resolved to 20 ms, so the stretch's own ends may sit a few
+// milliseconds outside it; look from a second in.
+const hiddenMsInside = (satrec, pass) => {
+  let hidden = 0;
+  const last = pass.visibleToMs - 1000;
+  for (let t = pass.visibleFromMs + 1000; t <= last; t += 15_000) {
+    const look = lookAnglesAt(satrec, t, LONDON.latDeg, LONDON.lonDeg);
+    const seen =
+      Boolean(look && isSatelliteSunlit(look.satECI, t)) &&
+      isObserverDark(LONDON.latDeg, LONDON.lonDeg, t);
+    if (!seen) hidden += 15_000;
+  }
+  return hidden;
+};
+
+test("a navigation satellite that passes through Earth's shadow mid-pass is not visible throughout (GPS over London, 15 Dec 2026)", () => {
+  const satrec = json2satrec(GPS_PRN19);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...LONDON,
+    fromMs: Date.UTC(2026, 11, 15, 20),
+    horizonHours: 24,
+  });
+  assert.equal(pass.visible, true);
+  assert.equal(hiddenMsInside(satrec, pass), 0, 'no shadow inside the stretch');
+  assert.ok(pass.visibleToMs < pass.setMs - 600_000, 'ends well before set');
+  assert.equal(pass.visibleAgain, true);
+});
+
+test('a geostationary window that starts and ends in daylight still knows the night came (NSS-10 over London)', () => {
+  const satrec = json2satrec(NSS10);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...LONDON,
+    fromMs: Date.UTC(2026, 11, 15, 12),
+    horizonHours: 24,
+  });
+  assert.equal(pass.visible, true);
+  assert.equal(pass.everDark, true);
+  assert.equal(hiddenMsInside(satrec, pass), 0, 'the stretch is one night');
 });

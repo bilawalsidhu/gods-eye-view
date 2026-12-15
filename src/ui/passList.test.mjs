@@ -156,6 +156,15 @@ test('the Visible line keeps to one line', () => {
   );
   assert.ok(rule, 'a rule for the Visible value');
   assert.match(rule[1], /white-space: nowrap;/);
+  // A long translated label wraps in its own column instead of taking the
+  // value's room.
+  const row = css.match(
+    /\.run-passes__facts \.mission-card__row\[data-fact=['"]visible['"]\] \{([^}]*)\}/,
+  );
+  assert.match(
+    row[1],
+    /grid-template-columns: fit-content\(3rem\) minmax\(0, 1fr\);/,
+  );
 });
 
 test('a pass cut by the window reads before, after and over', () => {

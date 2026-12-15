@@ -5828,7 +5828,7 @@
   "Yes, low": "نعم، منخفض",
   "From {time} · {direction}": "من {time} · {direction}",
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
-  "Until {time} · {direction}": "حتى {time} · {direction}",
-  "Until {time} · {direction}, low": "حتى {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
   "{from}–{to}, low": "{from}–{to}، منخفض"
 }

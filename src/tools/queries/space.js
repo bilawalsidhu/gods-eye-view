@@ -480,8 +480,8 @@ async function passList(candidates, options, signal) {
   };
 }
 
-/** When and where a pass can be seen by eye (nulls when it cannot), and
- * whether the sky is dark at any point of it. */
+/** When and where a pass can first be seen by eye (nulls when it cannot),
+ * whether it is seen again later, and whether the sky is dark at any point. */
 function visibleFields(pass) {
   const seen = Number.isFinite(pass.visibleFromMs);
   return {
@@ -490,6 +490,7 @@ function visibleFields(pass) {
     visible_from_direction: seen ? compass(pass.visibleFromAzDeg) : null,
     visible_to_direction: seen ? compass(pass.visibleToAzDeg) : null,
     visible_max_elevation_deg: seen ? round(pass.visibleMaxElevDeg, 1) : null,
+    visible_again_later: Boolean(pass.visibleAgain),
     ever_dark: Boolean(pass.everDark),
   };
 }
@@ -499,14 +500,17 @@ function visibleSummary(pass) {
   if (!pass.visible) return '';
   if (!Number.isFinite(pass.visibleFromMs)) return '; visible to the naked eye';
   if (
+    !pass.visibleAgain &&
     pass.visibleFromMs - pass.riseMs <= SEEN_ALL_MS &&
     pass.setMs - pass.visibleToMs <= SEEN_ALL_MS
   )
     return '; visible to the naked eye throughout';
-  return (
-    `; visible to the naked eye only from ${isoTime(pass.visibleFromMs)} (${compass(pass.visibleFromAzDeg)})` +
-    ` to ${isoTime(pass.visibleToMs)} (${compass(pass.visibleToAzDeg)}), up to ${Math.round(pass.visibleMaxElevDeg)}°`
-  );
+  const stretch =
+    `from ${isoTime(pass.visibleFromMs)} (${compass(pass.visibleFromAzDeg)})` +
+    ` to ${isoTime(pass.visibleToMs)} (${compass(pass.visibleToAzDeg)}), up to ${Math.round(pass.visibleMaxElevDeg)}°`;
+  return pass.visibleAgain
+    ? `; visible to the naked eye ${stretch}, and again later`
+    : `; visible to the naked eye only ${stretch}`;
 }
 
 /**
