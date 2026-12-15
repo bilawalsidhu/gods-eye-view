@@ -47,16 +47,19 @@ test('military records preserve feet for aviation, metres for rendering and sour
   assert.equal(Object.hasOwn(next.meta, 'cullPosition'), false);
 });
 
+// A camera 2 km up, right over the contacts below (39, -77).
+const nearCamera = { viewerLatDeg: 39, viewerLonDeg: -77, viewerHeightKm: 2 };
+
 test('military ground records leave model-owned placement alone and warm the same floor cell', () => {
   const records = store();
-  const owned = context({ modelOwnsVisual: true });
+  const owned = context({ modelOwnsVisual: true, ...nearCamera });
   const first = records.receive(
     observation({ onGround: true, baroAltitudeM: null }),
     owned,
   );
   assert.equal(first.meta.renderAltitudeM, 0);
   assert.deepEqual(owned.floorWarmPoints, [{ lat: 39, lon: -77 }]);
-  const unowned = context();
+  const unowned = context(nearCamera);
   const second = records.receive(
     observation({ onGround: true, baroAltitudeM: null }),
     unowned,
@@ -84,6 +87,7 @@ test('a military contact that lands with no altitude sits on the ground, not at 
       assert.equal(landed.meta.renderAltitudeM, expected);
       // The aviation readout keeps the last reported altitude, as before.
       assert.equal(landed.meta.altitudeFt, 1539 / 0.3048);
+      assert.equal(landed.meta.groundAltitudeM, null);
     }
   }
 });
@@ -100,6 +104,7 @@ test('a grounded military contact holds a ground altitude it reported earlier', 
       context({ modelOwnsVisual: true }),
     );
     assert.equal(next.meta.renderAltitudeM, 320);
+    assert.equal(next.meta.groundAltitudeM, 320);
   }
   // Airborne again: that ground altitude is forgotten, so the next landing
   // without an altitude starts from the ground, not from it.
@@ -634,5 +639,31 @@ test('military records keep a TXLU station through a report without its callsign
   assert.deepEqual(
     { klass: next.klass, callsign: next.callsign },
     { klass: 'station', callsign: 'TXLU03' },
+  );
+});
+
+test("military records ask for a flying contact's floor only near the camera, its height counted", () => {
+  const warmed = (fields, aircraft = {}) => {
+    const view = context(fields);
+    store().receive(observation({ baroAltitudeM: 300, ...aircraft }), view);
+    store().receive(
+      observation({ onGround: true, baroAltitudeM: null, ...aircraft }),
+      view,
+    );
+    return view.floorWarmPoints.length;
+  };
+  // Low airborne and grounded contacts under a low camera: both floors.
+  assert.equal(warmed(nearCamera), 2);
+  // The same contacts from a whole-globe view, 23,000 km up: only the parked
+  // one's, read once and kept warm for when the camera comes down.
+  assert.equal(warmed({ ...nearCamera, viewerHeightKm: 23_000 }), 1);
+  // A low camera 500 km away: none.
+  assert.equal(warmed({ ...nearCamera, viewerLonDeg: -71 }), 0);
+  // No camera: none.
+  assert.equal(warmed({}), 0);
+  // The selected contact's floor, wherever the camera is.
+  assert.equal(
+    warmed({ ...nearCamera, viewerHeightKm: 23_000, trackedId: 'aaa001' }),
+    2,
   );
 });

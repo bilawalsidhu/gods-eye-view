@@ -46,7 +46,7 @@ import { encodedBody, gzipBody } from '../common/compress.js';
  * holds off only the route that failed, so a bad SATCAT answer never stops
  * TLE refreshes.
  */
-export function celestrakProxy() {
+export function celestrakProxy({ extraGroups = [] } = {}) {
   const TLE_TTL_MS = 6 * 3600_000;
   const SATCAT_TTL_MS = 24 * 3600_000;
   const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
@@ -64,6 +64,11 @@ export function celestrakProxy() {
     'sar',
     'science',
   ];
+  const validatedExtras = Array.isArray(extraGroups)
+    ? extraGroups.filter(
+        (group) => typeof group === 'string' && /^[A-Za-z0-9-]+$/.test(group),
+      )
+    : [];
   const feeds = [
     {
       route: '/api/celestrak',
@@ -74,6 +79,7 @@ export function celestrakProxy() {
       upstreamUrl: celestrakOmmUrl,
       groups: new Set([
         ...coreGroups,
+        ...validatedExtras,
         'starlink',
         // Space Missions (`getActiveTle`) reads the full active catalog.
         'active',

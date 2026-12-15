@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
-import { listCardMemory, LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
+import { listCardMemory } from '../../kit/ContextListCard.vue';
+import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import { clearCardShown, setCardShown } from '../../cardsShown.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';

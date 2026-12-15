@@ -405,6 +405,9 @@ export function createVesselSource({
       }
       return {
         ...vesselSnapshot(payload, { source: feedSource(response, 'Vessels') }),
+        // Require the endpoint to confirm worldwide coverage before Context
+        // uses it to certify a count.
+        loadedCountArea: payload.countScope === 'worldwide' ? null : undefined,
         status: response.status,
       };
     },

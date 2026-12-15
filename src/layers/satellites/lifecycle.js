@@ -62,8 +62,11 @@ export function createLifecycle({
       layerState._orbitPaths = new Map();
       layerState._count = 0;
       layerState._lastUpdate = null;
+      layerState._lastError = null;
+      layerState._partialFailedCount = 0;
       layerState._coreStale = false;
       layerState._denseStale = false;
+      layerState._constellationHighlight = null;
       layerState._trackedNorad = null;
       parts.tracking._cancelPendingTrackingRestore();
       layerState._trackedEntity = null;
@@ -81,6 +84,8 @@ export function createLifecycle({
       layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, false);
       // Dense extras rebuild via update() when _params.catalog === 'dense'
       // (the catalog-mode preference itself is sticky across init/destroy).
+      layerState._coreIds = [];
+      layerState._coreCursor = 0;
       layerState._denseIds = [];
       layerState._denseCursor = 0;
       layerState._denseLoadPromise = null;
@@ -217,6 +222,8 @@ export function createLifecycle({
       layerState._detectionResult.length = 0;
       layerState._orbitPaths.clear();
       layerState._catalog.clear();
+      layerState._coreIds = [];
+      layerState._coreCursor = 0;
       layerState._denseIds = [];
       layerState._denseCursor = 0;
       layerState._denseLoadToken++;
@@ -229,6 +236,8 @@ export function createLifecycle({
       layerState._coreStale = false;
       layerState._denseStale = false;
       layerState._lastError = null;
+      layerState._partialFailedCount = 0;
+      layerState._constellationHighlight = null;
       layerState._lastFocusUpdate = 0;
       layerState._activeFocusCount = 0;
       layerState._trackingRefreshEpoch += 1;

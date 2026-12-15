@@ -14,6 +14,12 @@ const STILL_REQUEST_TIMEOUT_MS = 30_000;
 const OWN_RETRY_MS = [5_000, 15_000, 45_000, 120_000];
 const OWN_STEADY_MS = 60_000;
 
+/** Whether two stream sources name the same video (the layer's `key`). */
+function sameStream(a, b) {
+  if (!a || !b) return a === b;
+  return a.feedType === b.feedType && (a.key ?? a.url) === (b.key ?? b.url);
+}
+
 /**
  * A docked camera's picture, and whether it is live.
  *
@@ -61,10 +67,26 @@ export function useDockedCamera({
   };
   document?.addEventListener?.('visibilitychange', onVisibility);
 
-  // The docked camera's stream, held from when it is first known: its URL
-  // carries a time stamp, so reading it again would restart a playing hold.
+  // The docked camera's stream. The layer is asked again each time it
+  // publishes; only a URL that names something else (not just a new `ts`
+  // time stamp) replaces it, so a playing hold is not restarted.
   const stream = shallowRef(null);
   const ownFailed = ref(false);
+  // True while the dock's own recorded stream waits for video to start: its
+  // stills show meanwhile.
+  const ownGap = ref(false);
+  // The map's stream for this camera is attached but waiting for video: the
+  // dock shows stills as its plane does, without a stream of its own.
+  const mapWaiting = computed(
+    () =>
+      Boolean(cameraId.value) &&
+      cctvView.value?.activeCameraId === cameraId.value &&
+      Boolean(cctvView.value?.activeVideoWaiting),
+  );
+  // Whether the dock shows the stream's frames rather than reading stills.
+  const playsStream = computed(
+    () => Boolean(stream.value) && !ownGap.value && !mapWaiting.value,
+  );
   // True from a retry until its stream draws: the last frame stays meanwhile.
   const retrying = ref(false);
   let ownRetries = 0;
@@ -80,6 +102,7 @@ export function useDockedCamera({
   }
   function resetOwnRetry() {
     ownFailed.value = false;
+    ownGap.value = false;
     ownRetries = 0;
     retrying.value = false;
     cancelOwnRetry();
@@ -105,15 +128,20 @@ export function useDockedCamera({
     ownRetries += 1;
     ownRetryTimer = setTimeout(retryOwnStream, wait);
   }
+  // Asked again on each read and whenever the layer publishes its state.
   watch(
-    [tick, key],
+    [tick, key, cctvView],
     ([, next], [, was]) => {
       if (next !== was) {
         stream.value = null;
         resetOwnRetry();
       }
-      if (!cameraId.value || stream.value) return;
-      stream.value = layer()?.streamSourceForCamera?.(cameraId.value) || null;
+      if (!cameraId.value) return;
+      const fresh = layer()?.streamSourceForCamera?.(cameraId.value) || null;
+      if (sameStream(stream.value, fresh)) return;
+      // A new source plays at once, also after a failure; none shows stills.
+      resetOwnRetry();
+      stream.value = fresh;
     },
     { immediate: true },
   );
@@ -124,9 +152,13 @@ export function useDockedCamera({
       Boolean(cctvLive.value) &&
       cctvView.value?.activeCameraId === cameraId.value,
   );
+  // The map's stream stays the dock's while it waits for video, so the wait
+  // goes on and video comes back on its own.
   watch(
     () =>
-      shared.value && !suspended.value && !pageHidden.value
+      (shared.value || mapWaiting.value) &&
+      !suspended.value &&
+      !pageHidden.value
         ? cameraId.value
         : '',
     (id, _, onCleanup) => {
@@ -141,10 +173,19 @@ export function useDockedCamera({
   watch(shared, (isShared) => {
     if (isShared) resetOwnRetry();
   });
+  // Whether the dock holds the stream itself (it may be showing stills).
+  const ownHeld = computed(
+    () =>
+      Boolean(cameraId.value) &&
+      !shared.value &&
+      !mapWaiting.value &&
+      Boolean(stream.value) &&
+      !ownFailed.value,
+  );
   const streamMode = computed(() => {
     if (!cameraId.value) return '';
     if (shared.value) return 'shared';
-    return stream.value && !ownFailed.value ? 'own' : '';
+    return ownHeld.value && !ownGap.value ? 'own' : '';
   });
 
   // The dock's own hold on the stream, only while the map's is not there.
@@ -154,9 +195,10 @@ export function useDockedCamera({
     hold?.dispose();
     hold = null;
     ownVideo.value = null;
+    ownGap.value = false;
   }
   watch(
-    [() => streamMode.value === 'own', pageHidden, stream, key, suspended],
+    [ownHeld, pageHidden, stream, key, suspended],
     ([own, hidden, source, , away]) => {
       release();
       if (!own || hidden || away || !source || !document?.createElement) return;
@@ -168,6 +210,12 @@ export function useDockedCamera({
             if (!handle || hold !== handle) return;
             release();
             ownStreamFailed();
+          },
+          onStills: () => {
+            if (handle && hold === handle) ownGap.value = true;
+          },
+          onVideo: () => {
+            if (handle && hold === handle) ownGap.value = false;
           },
         }) || null;
       if (!handle) {
@@ -305,7 +353,7 @@ export function useDockedCamera({
         still.value = '';
         return;
       }
-      if (stream.value) {
+      if (playsStream.value) {
         still.value = docked.lastStillOf(next) || cardFallback;
         return;
       }
@@ -356,7 +404,7 @@ export function useDockedCamera({
   // A stream that stops leaves its last frame at once, not on the next read.
   watch(streamOn, (on) => {
     if (on) still.value = '';
-    else if (stream.value)
+    else if (playsStream.value)
       still.value = docked.lastStillOf(key.value) || cardFallback;
   });
   // A new frame is loading until it loads; one already shown stays live
@@ -381,7 +429,7 @@ export function useDockedCamera({
       if (!frame?.readImage) {
         // A card can hand the dock a proxy URL before a descriptor is available.
         const liveUrl =
-          !stream.value && url.startsWith('/api/cctv/frame/')
+          !playsStream.value && url.startsWith('/api/cctv/frame/')
             ? url + (url.includes('?') ? '&' : '?') + 'liveOnly=1'
             : url;
         return showImage({ ...request, url: liveUrl });
@@ -407,7 +455,7 @@ export function useDockedCamera({
   function isCurrentImage(image) {
     const shown = display.value;
     return (
-      !stream.value &&
+      !playsStream.value &&
       image?.isConnected &&
       shown?.requestUrl === still.value &&
       shown.attempt === stillAttempt.value &&
@@ -450,7 +498,7 @@ export function useDockedCamera({
       if (retryStill.value) return 'paused';
       return streamState.value === 'stalled' ? 'stalled' : 'loading';
     }
-    if (stream.value) return still.value ? 'paused' : 'lost';
+    if (playsStream.value) return still.value ? 'paused' : 'lost';
     if (!still.value) return 'lost';
     if (stillState.value === 'ok') return 'live';
     return stillState.value === 'failed' ? 'failed' : 'loading';
@@ -458,7 +506,7 @@ export function useDockedCamera({
   /** Whether a picture is drawn under the dock's label. */
   const pictured = computed(() => {
     if (streamOn.value) return everDrawn.value || Boolean(retryStill.value);
-    if (stream.value) return Boolean(still.value);
+    if (playsStream.value) return Boolean(still.value);
     return Boolean(still.value) && stillState.value === 'ok';
   });
 

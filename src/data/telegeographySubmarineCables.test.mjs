@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as Cesium from 'cesium';
-import { MAP_STACKS } from '../maps/catalog.js';
-import { CABLE_LANDING_REVEALS_PER_FRAME } from '../layers/submarineCables/policy.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import {
@@ -17,14 +15,18 @@ import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import {
+  CABLE_GROUND_MAX_ALTITUDE_M,
+  CABLE_GROUND_MAX_BATCH,
+  CABLE_NODE_DISPLAY_RANGE,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_OVERLAY_COLLISION_CAPACITY,
   CABLE_OVERLAY_SOURCE_ID,
   CABLE_REFERENCE_LABEL_WINNER_CAP,
   CABLE_STEM_TIP_EPSILON_M,
   CABLE_SWEEP_MOTION_EPSILON_M,
   CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS,
-  cableClassificationTypeForScene,
-  cableClassificationTypeForStack,
   cableReferencePriority,
   createCableOverlayEntry,
   createCableOverlayPublisher as createPublisher,
@@ -33,6 +35,7 @@ import {
   updateCableReferenceStem,
 } from '../layers/submarineCables/index.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
+import { featureReference } from '../layers/submarineCables/geometry.js';
 import { createApplicationCables } from '../app/layers/submarineCables.js';
 import { overlayHost } from '../app/layers/overlayHost.js';
 
@@ -197,66 +200,6 @@ test('cable overlay publisher owns the production show/publish/hide lifecycle', 
     CABLE_OVERLAY_SOURCE_ID,
     [{ id: 'cable-2' }],
   ]);
-});
-
-test('cable ground lines drape on exactly the active surface on every stack', () => {
-  // Photorealistic tiles render with the globe hidden — the tiles only.
-  assert.equal(cableClassificationTypeForStack('photoreal'), 'tiles');
-  // Every globe stack renders imagery on the shown globe — terrain only.
-  for (const stackId of ['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']) {
-    assert.equal(
-      cableClassificationTypeForStack(stackId),
-      'terrain',
-      `${stackId} must drape on terrain so cables stay visible there`,
-    );
-  }
-  // Unknown stack → both: visible on every surface, the shipped fallback.
-  // A TRUTHY unknown id must reach it too — "not photoreal" is not the same
-  // claim as "renders on the globe", and asserting terrain for an id this
-  // module has never heard of would hide the cables on a future 3D-tile
-  // stack instead of degrading to the documented safe behavior.
-  for (const id of ['some-future-stack', 'photoreal-v2', '', undefined, null])
-    assert.equal(cableClassificationTypeForStack(id), 'both');
-
-  // Every id that actually ships must be a KNOWN id: a stack added to
-  // MAP_STACKS without a mapping here silently loses its halved command set,
-  // so the omission fails loudly instead of degrading quietly.
-  for (const stack of MAP_STACKS) {
-    assert.notEqual(
-      cableClassificationTypeForStack(stack.id),
-      'both',
-      `MAP_STACKS id '${stack.id}' has no cable surface mapping`,
-    );
-  }
-
-  // Boot fires no stack event; the initial value derives from live scene
-  // state exactly like the height-datum listeners: photoreal ⇔ globe hidden.
-  let globeShown = false;
-  const host = {};
-  const unbind = bindRenderer(host, {
-    globe: { isGlobeVisible: () => globeShown },
-  });
-  assert.equal(cableClassificationTypeForScene(host), 'tiles');
-  globeShown = true;
-  assert.equal(cableClassificationTypeForScene(host), 'terrain');
-  unbind();
-  assert.equal(cableClassificationTypeForScene(null), 'both');
-  // A scene that cannot say whether the globe is shown: every surface.
-  const other = {};
-  const unbindOther = bindRenderer(other, { globe: {} });
-  assert.equal(cableClassificationTypeForScene(other), 'both');
-  unbindOther();
-  // A viewer of its own with no renderer bound reads its globe through the
-  // unbound port; with no globe it gives no reading.
-  assert.equal(
-    cableClassificationTypeForScene({ scene: { globe: { show: false } } }),
-    'tiles',
-  );
-  assert.equal(
-    cableClassificationTypeForScene({ scene: { globe: { show: true } } }),
-    'terrain',
-  );
-  assert.equal(cableClassificationTypeForScene({ scene: {} }), 'both');
 });
 
 test('cable reference sweep gate is dirty-only — no timer path', () => {
@@ -426,7 +369,6 @@ test('cables create no native labels and reach no renderer but through its ports
   const files = [
     'rendering.js',
     'overlay.js',
-    'surface.js',
     'ingestion.js',
     'interaction.js',
     'geometry.js',
@@ -452,6 +394,9 @@ test('cables create no native labels and reach no renderer but through its ports
     'labels must flow through the shared world-overlay host',
   );
 });
+
+/** Where the fixture cable's label stands: halfway along its rhumb line. */
+const CABLE_MIDDLE = { lon: -35.083405352, lat: 37.500530002 };
 
 const CABLE_FIXTURE = {
   type: 'FeatureCollection',
@@ -559,7 +504,7 @@ const settle = async () => {
  */
 function createCableHarness({
   source = deferredSource().source,
-  subscribeMapStack = null,
+  terrain = null,
 } = {}) {
   const hostCalls = [];
   // The sweep gate's motion-fallback clock is FROZEN here and advanced only by
@@ -588,7 +533,7 @@ function createCableHarness({
       },
     }),
     source: watched,
-    subscribeMapStack,
+    terrain,
     sweepClock: () => clockMs,
   });
   const preRender = new Set();
@@ -743,7 +688,8 @@ test('a real enabled cable layer draws its sets, publishes host entries and has 
 
 test('cables, landing pins and references draw as their entities did', async () => {
   const env = await loadedHarness();
-  assert.deepEqual(env.set('lines').spec.clampTo, 'both');
+  // Lines lie on the sea, over the terrain and 3D tiles on every stack.
+  assert.equal(env.set('lines').spec.clampTo, 'overlay');
   assert.equal(env.set('pins').spec.blend, 'translucent');
   assert.equal(env.set('pins').spec.horizonCull, true);
   assert.equal(env.set('references').spec.blend, 'translucent');
@@ -756,8 +702,8 @@ test('cables, landing pins and references draw as their entities did', async () 
     kind: 'solid',
     color: [0x39 / 255, 0xd5 / 255, 1, 0.92],
   });
-  assert.equal(line.clampTo, undefined, 'cable lines follow the stack');
-  // Along the rhumb line, as GeoJSON lines were, in steps under 10 km.
+  assert.equal(line.clampTo, undefined, "cable lines take the set's overlay");
+  // Along the rhumb line, as GeoJSON lines were, in steps under 50 km.
   const ends = [line.positions[0], line.positions.at(-1)].map(toLonLatH);
   assert.ok(
     Math.abs(ends[0].lon + 40) < 1e-9 && Math.abs(ends[0].lat - 35) < 1e-9,
@@ -765,7 +711,7 @@ test('cables, landing pins and references draw as their entities did', async () 
   assert.ok(
     Math.abs(ends[1].lon + 30) < 1e-9 && Math.abs(ends[1].lat - 40) < 1e-9,
   );
-  assert.ok(line.positions.length > 100);
+  assert.ok(line.positions.length > 20);
   const rhumb = new Cesium.EllipsoidRhumbLine(
     Cesium.Cartographic.fromDegrees(-40, 35),
     Cesium.Cartographic.fromDegrees(-30, 40),
@@ -781,11 +727,17 @@ test('cables, landing pins and references draw as their entities did', async () 
   );
 
   const [pin] = env.set('pins').items.values();
+  // At sea level on initial load, drawn as a zoom-revealed glowing coastal node
+  // hidden past 2,000 km orbit and smoothly fading in on coastal approach.
   assert.deepEqual(pin.pos, { lon: -9.1, lat: 38.7, height: 0 });
-  assert.equal(pin.height, 'clampGround');
-  assert.deepEqual(pin.size, [6, 6]);
-  assert.equal(pin.anchor, 'bottom');
-  assert.ok(pin.image.svg?.includes('fill="rgb(143,255,210)"'));
+  assert.equal(pin.height, 'absolute');
+  assert.equal(pin.disableDepthTest, Infinity);
+  assert.deepEqual(pin.size, [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX]);
+  assert.equal(pin.anchor, 'center');
+  assert.ok(pin.image.svg?.includes('<radialGradient'));
+  assert.deepEqual(pin.fadeByDistance, CABLE_NODE_FADE_BY_DISTANCE);
+  assert.deepEqual(pin.scaleByDistance, CABLE_NODE_SCALE_BY_DISTANCE);
+  assert.deepEqual(pin.displayRange, CABLE_NODE_DISPLAY_RANGE);
 
   const [cableStem, landingStem] = env.set('stems').items.values();
   assert.equal(cableStem.mode, '3d');
@@ -804,32 +756,6 @@ test('cables, landing pins and references draw as their entities did', async () 
   env.layer.destroy();
 });
 
-test('a map-stack change re-drapes the cable lines once, and destroy detaches the listener', async () => {
-  const listeners = new Map();
-  const subscribeMapStack = (fn) => {
-    listeners.set('gev:map-stack-changed', fn);
-    return () => listeners.delete('gev:map-stack-changed');
-  };
-  const env = await loadedHarness({ subscribeMapStack });
-  // The harness scene has no globe → both at init (safe unknown fallback).
-  assert.equal(env.set('lines').spec.clampTo, 'both');
-  const listener = listeners.get('gev:map-stack-changed');
-  assert.equal(typeof listener, 'function', 'init must subscribe');
-
-  listener({ detail: { activeId: 'photoreal', status: 'ready' } });
-  assert.equal(env.set('lines').spec.clampTo, 'tiles');
-  listener({ detail: { activeId: 'osm', status: 'ready' } });
-  assert.equal(env.set('lines').spec.clampTo, 'terrain');
-  assert.equal(env.set('fills').spec.clampTo, 'both', 'fills never followed');
-
-  env.layer.destroy();
-  assert.equal(
-    listeners.has('gev:map-stack-changed'),
-    false,
-    'destroy must detach the stack listener',
-  );
-});
-
 test('a click on a cable, pin, stem or reference names it and centres it; others do nothing', async () => {
   const env = await loadedHarness();
   const [lineId] = env.set('lines').items.keys();
@@ -846,9 +772,9 @@ test('a click on a cable, pin, stem or reference names it and centres it; others
     return namedAt(env);
   });
   assert.deepEqual(named, [
-    { lon: -35, lat: 37.5 },
+    CABLE_MIDDLE,
     { lon: -9.1, lat: 38.7 },
-    { lon: -35, lat: 37.5 },
+    CABLE_MIDDLE,
     { lon: -9.1, lat: 38.7 },
   ]);
   const flights = env.flights.filter((flight) => flight !== 'cancel');
@@ -920,7 +846,7 @@ test('the card stands where a line is clicked, and at the reference above a stem
   env.click({ set: env.set('stems').spec.id, id: cableRef }, ground);
   assert.deepEqual(
     namedAt(env),
-    { lon: -35, lat: 37.5 },
+    CABLE_MIDDLE,
     'a stem stands above the ground: its reference, not the ground behind it',
   );
   env.layer.destroy();
@@ -1303,26 +1229,17 @@ test('multipart cables keep their own styling, picking and culling on every segm
     { lon: -40, lat: 35 },
     { lon: 140, lat: -35 },
   ]);
-  // Culled by the feature's reference: Beta is on the far side.
-  assert.deepEqual(
-    lines.map((line) => line.show),
-    [true, true, true, false],
-  );
-  env.raiseSweep();
-  assert.deepEqual(
-    [...env.set('lines').items.values()].map((line) => line.show),
-    [true, true, true, false],
-  );
-  // Turning the globe brings Beta round and sends Alpha away: only the
-  // lines that changed are sent.
+  // Never culled by the feature's reference: a line drops what is past the
+  // horizon as it draws, so Beta, on the far side, is not hidden whole.
+  assert.ok(lines.every((line) => line.show === true));
+  // Turning the globe sends no line again.
   env.setEye(140, -35, 4_500_000);
   env.moveEnd();
   const writes = env.set('lines').writes;
   env.raiseSweep();
-  assert.equal(env.set('lines').writes, writes + 1);
-  assert.deepEqual(
-    [...env.set('lines').items.values()].map((line) => line.show),
-    [false, false, false, true],
+  assert.equal(env.set('lines').writes, writes);
+  assert.ok(
+    [...env.set('lines').items.values()].every((line) => line.show === true),
   );
   assert.equal(env.set('references').items.size, 2, 'one per feature');
   assert.equal(JSON.stringify(features), before, 'features stay unchanged');
@@ -1480,70 +1397,316 @@ test('every bundled cable segment is drawn with its source feature', async () =>
   env.layer.destroy();
 });
 
-test('landing pins go into their set a few per frame, those in view first', async () => {
-  // The camera looks down on the North Atlantic (-40°, 35°): the far-side
-  // pins come first in the source, so only the in-view ordering puts them
-  // last.
-  const batch = CABLE_LANDING_REVEALS_PER_FRAME;
-  const far = batch;
-  const near = batch + 10;
+test('every landing pin goes into its set at once, at sea level', async () => {
   const point = (i, lon, lat) => ({
     type: 'Feature',
     id: `landing-${i}`,
     properties: { id: `landing-${i}`, name: `Landing ${i}` },
     geometry: { type: 'Point', coordinates: [lon, lat] },
   });
-  const landingPoints = [
-    ...Array.from({ length: far }, (_, i) =>
-      point(i, 140 + (i % 10) * 0.5, -35 + Math.floor(i / 10)),
-    ),
-    ...Array.from({ length: near }, (_, i) =>
-      point(far + i, -45 + (i % 20) * 0.5, 30 + Math.floor(i / 20)),
-    ),
-  ];
+  const landingPoints = Array.from({ length: 120 }, (_, i) =>
+    point(i, -45 + (i % 20) * 0.5, 30 + Math.floor(i / 20)),
+  );
   const env = createCableHarness({ source: geometrySource([], landingPoints) });
-  let renderRequests = 0;
-  env.viewer.scene.requestRender = () => {
-    renderRequests++;
-  };
-  // In view first, each group in source order.
-  const order = [
-    ...Array.from({ length: near }, (_, i) => far + i),
-    ...Array.from({ length: far }, (_, i) => i),
-  ];
   const pins = env.set('pins');
-  // Pin ids are `landing-point:<feature index>:pin:<part>`.
-  const drawn = () =>
-    [...pins.items.keys()].map((id) => Number(id.split(':')[1]));
-
   await env.load();
-  assert.deepEqual(drawn(), order.slice(0, batch), 'pins in view go first');
-  renderRequests = 0;
-  env.raiseSweep();
-  assert.deepEqual(drawn(), order.slice(0, batch * 2));
-  assert.ok(renderRequests > 0, 'another frame is asked for');
-  renderRequests = 0;
-  env.raiseSweep();
-  assert.deepEqual(drawn(), order, 'every pin ends up drawn');
+  assert.equal(pins.items.size, landingPoints.length);
+  assert.ok(
+    [...pins.items.values()].every(
+      (pin) =>
+        pin.height === 'absolute' &&
+        pin.pos.height === 0 &&
+        pin.disableDepthTest === Infinity,
+    ),
+  );
+  // A disable empties the set; the next enable (from the cached JSON) draws
+  // every pin again.
+  env.layer.disable();
+  assert.equal(pins.items.size, 0);
+  env.layer.enable(env.viewer);
+  assert.equal(pins.items.size, landingPoints.length);
+  env.layer.destroy();
+});
+
+test('a cable with no label point of its own takes one halfway along its longest part, on the line', () => {
+  // Across the Pacific and the antimeridian: the mean of its coordinates is
+  // on the other side of the world, near 0° longitude.
+  const pacific = {
+    type: 'Feature',
+    properties: { id: 'pacific', name: 'Pacific' },
+    geometry: {
+      type: 'MultiLineString',
+      coordinates: [
+        [
+          [150, 10],
+          [170, 12],
+          [-170, 14],
+          [-150, 16],
+        ],
+        // A short branch: never the longest part.
+        [
+          [150, 10],
+          [151, 11],
+        ],
+      ],
+    },
+  };
+  const at = featureReference(pacific);
+  assert.ok(
+    Math.abs(Math.abs(at.lon) - 180) < 1 && Math.abs(at.lat - 13) < 0.5,
+    `on the line, at the antimeridian: ${JSON.stringify(at)}`,
+  );
+  // Its own label point still wins, and a collection still has none.
+  assert.deepEqual(
+    featureReference({
+      ...pacific,
+      properties: { ...pacific.properties, coordinates: [10, 20] },
+    }),
+    { lon: 10, lat: 20 },
+  );
   assert.equal(
-    renderRequests,
+    featureReference({
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'GeometryCollection',
+        geometries: [pacific.geometry],
+      },
+    }),
+    null,
+  );
+});
+
+test('initial whole-globe load makes zero terrain reads; close-up (< 50 km) resolves bounded <= 32 visible cohort', async () => {
+  const landings = [
+    // 40 nearby stations clustered around Bude, UK.
+    ...Array.from({ length: 40 }, (_, i) => ({
+      type: 'Feature',
+      id: `bude-${i}`,
+      properties: { id: `bude-${i}`, name: `Bude Station ${i}` },
+      geometry: {
+        type: 'Point',
+        coordinates: [-4.55 + (i % 8) * 0.01, 50.83 + Math.floor(i / 8) * 0.01],
+      },
+    })),
+    // 5 antipodal stations far behind the horizon.
+    ...Array.from({ length: 5 }, (_, i) => ({
+      type: 'Feature',
+      id: `far-${i}`,
+      properties: { id: `far-${i}`, name: `Antipode ${i}` },
+      geometry: { type: 'Point', coordinates: [175 + i * 0.1, -45] },
+    })),
+  ];
+
+  const requests = [];
+  const terrain = {
+    async resolveEllipsoidalGround(coords, { signal } = {}) {
+      requests.push({ coords, signal });
+      return coords.map((_, i) => ({ ellipsoid: 55 + i, source: 'reearth' }));
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+  // Whole-globe initial load (4,500 km altitude): zero terrain reads.
+  assert.equal(
+    requests.length,
     0,
-    'the frame that drains the queue asks for no more',
+    'initial whole-globe load must not read terrain heights',
+  );
+  // Still zero terrain reads at regional altitude >= 50 km.
+  env.setEye(-4.55, 50.83, CABLE_GROUND_MAX_ALTITUDE_M + 5_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(
+    requests.length,
+    0,
+    'camera at or above 50 km must not read terrain heights',
   );
 
-  // A disable mid-reveal empties the set and reveals nothing more; the next
-  // enable (from the cached JSON) starts over.
+  // Drop below 50 km over Bude: bounded visible cohort capped at <= 32.
+  env.setEye(-4.55, 50.83, 18_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].coords.length,
+    CABLE_GROUND_MAX_BATCH,
+    'close-up terrain pass caps visible stations to CABLE_GROUND_MAX_BATCH (32)',
+  );
+  assert.ok(
+    requests[0].coords.every((c) => c.lat > 40),
+    'antipodal stations behind the horizon are excluded',
+  );
+  await settle();
+
+  // Resolved real terrain heights update both pin pos.height and stem base.
+  const firstPin = env.set('pins').items.get('landing-point:0:pin:0');
+  const firstStem = env
+    .set('stems')
+    .items.get('landing-point-reference-0-bude-0');
+  assert.equal(firstPin.pos.height, 55);
+  assert.ok(
+    Math.abs(toLonLatH(firstStem.positions[0]).height - 55) < 0.01,
+    'stem base lifts to the same real terrain height as the landing pin',
+  );
+  env.layer.destroy();
+});
+
+test('selected landing station is prioritized and updates pin dot + LANDING POINT card anchor together', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'bude-uk',
+      properties: { id: 'bude-uk', name: 'Bude, United Kingdom' },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+  ];
+  let resolveBatch;
+  const requests = [];
+  const terrain = {
+    resolveEllipsoidalGround(coords, { signal } = {}) {
+      requests.push({ coords, signal });
+      return new Promise((resolve) => {
+        resolveBatch = resolve;
+      });
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+  assert.equal(requests.length, 0);
+
+  // Click Bude from > 50 km altitude: card initially opens at sea level,
+  // prioritized terrain read fires immediately for the selected station.
+  const pinId = 'landing-point:0:pin:0';
+  env.click({ set: env.set('pins').spec.id, id: pinId });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].coords.length, 1);
+  const initialCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(initialCard?.title.includes('LANDING POINT'));
+  assert.ok(Math.abs(toLonLatH(initialCard.position).height) < 0.01);
+
+  // Real Re:Earth terrain result resolves (+68 m): BOTH pin dot AND card move together!
+  resolveBatch([{ ellipsoid: 68, source: 'reearth' }]);
+  await settle();
+
+  const updatedPin = env.set('pins').items.get(pinId);
+  assert.equal(updatedPin.pos.height, 68);
+  const updatedCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(
+    Math.abs(toLonLatH(updatedCard.position).height - 68) < 0.01,
+    'selected LANDING POINT card anchor lifts to match the grounded pin dot',
+  );
+
+  // Deselect and click Bude again: already grounded -> anchors at 68 m immediately, no extra read.
+  env.click(null);
+  env.click({ set: env.set('pins').spec.id, id: pinId });
+  assert.equal(
+    requests.length,
+    1,
+    'already-grounded station makes no repeat read',
+  );
+  const reselectedCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(Math.abs(toLonLatH(reselectedCard.position).height - 68) < 0.01);
+  env.layer.destroy();
+});
+
+test('stale terrain results are cancelled/discarded on zoom-out or disable, and geoid-only fallback keeps 0 m', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'bude-uk',
+      properties: { id: 'bude-uk', name: 'Bude, United Kingdom' },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+  ];
+  const pending = [];
+  const terrain = {
+    resolveEllipsoidalGround(coords, { signal } = {}) {
+      return new Promise((resolve) => {
+        pending.push({ coords, signal, resolve });
+      });
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+
+  // 1. Zoom in < 50 km, then zoom back out >= 50 km before terrain resolves.
+  env.setEye(-4.55, 50.83, 15_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 1);
+
+  env.setEye(-4.55, 50.83, 180_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(
+    pending[0].signal.aborted,
+    true,
+    'leaving < 50 km aborts in-flight close-cohort terrain request',
+  );
+  // Even if the stale promise resolves anyway, its height is discarded.
+  pending[0].resolve([{ ellipsoid: 72, source: 'reearth' }]);
+  await settle();
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+    'stale close-cohort height is discarded after zooming out',
+  );
+
+  // 2. Zoom back in < 50 km and receive geoid-only fallback: retains 0 m ellipsoid height.
+  env.setEye(-4.55, 50.83, 15_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 2);
+  pending[1].resolve([{ ellipsoid: 51.4, source: 'geoid-fallback' }]);
+  await settle();
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+    'geoid-only fallback retains original 0 m ellipsoid height',
+  );
+
+  // 3. After cooldown, start another read and disable before it completes: aborted & discarded.
+  env.advanceClock(65_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 3);
   env.layer.disable();
+  assert.equal(
+    pending[2].signal.aborted,
+    true,
+    'disable aborts in-flight terrain request',
+  );
+  pending[2].resolve([{ ellipsoid: 80, source: 'reearth' }]);
+  await settle();
+
+  // Re-enable from cached JSON: pin starts clean at 0 m, never polluted by stale disable result.
+  env.setEye(-4.55, 50.83, 4_500_000);
   env.layer.enable(env.viewer);
-  assert.deepEqual(drawn(), order.slice(0, batch));
-  env.layer.disable();
-  assert.equal(pins.items.size, 0);
-  env.raiseSweep();
-  assert.equal(pins.items.size, 0);
-  env.layer.enable(env.viewer);
-  assert.deepEqual(drawn(), order.slice(0, batch), 'only pins in view again');
-  env.raiseSweep();
-  env.raiseSweep();
-  assert.deepEqual(drawn(), order, 'every pin drawn again');
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+  );
   env.layer.destroy();
 });

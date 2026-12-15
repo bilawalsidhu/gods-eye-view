@@ -8,6 +8,7 @@ import {
 } from '../../data/clickSelect.js';
 import { WGS84 } from '../../geo/ellipsoid.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
+import { hypot3 } from '../../geo/vector.js';
 
 // On a surface miss, give tiny dots above low Earth orbit the same reach as a touch pick.
 const DOT_PICK_WINDOW_PX = 14;
@@ -114,7 +115,7 @@ export function createInteraction({
         const pos = nearby && parts.rendering._pointPosition(noradId);
         if (
           !nearby ||
-          (pos && Math.hypot(pos.x, pos.y, pos.z) > LEO_OUTER_RADIUS_M)
+          (pos && hypot3(pos.x, pos.y, pos.z) > LEO_OUTER_RADIUS_M)
         ) {
           parts.tracking._cancelPendingTrackingRestore();
           parts.tracking._trackSatellite(noradId, {

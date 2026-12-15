@@ -15,6 +15,8 @@ import {
   normalizeOsrmSteps,
 } from '../../src/data/routeSteps.js';
 import * as placePayloads from '../../src/data/placeProviderPayloads.js';
+import { valhallaSteps } from '../../src/data/valhallaRoute.js';
+import { valhallaAnswer } from '../../src/testSupport/polyline6.mjs';
 import {
   projectNearbyPlaces,
   projectTextSearchPlaces,
@@ -247,29 +249,31 @@ for (const [name, upstream, statusCode, cacheControl] of [
   });
 }
 
-test('OSRM routing preserves aliases, cache, span guards and upstream failure behavior', async (t) => {
+/** The JSON a Valhalla request URL carries. */
+const asked = (url) =>
+  JSON.parse(new URL(String(url)).searchParams.get('json'));
+const LINE = [
+  [-97, 30],
+  [-97.01, 30.01],
+];
+
+test('Valhalla routing preserves aliases, cache, span guards and upstream failure behavior', async (t) => {
   const request = install(installRouteMiddleware);
   let calls = 0;
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url) => {
     calls++;
-    assert.match(url, /routed-car\/route\/v1\/driving\//);
-    return Response.json({
-      code: 'Ok',
-      routes: [
-        {
-          distance: 123.6,
-          duration: 80.2,
-          geometry: {
-            coordinates: [
-              [-97, 30],
-              [-97.01, 30.01],
-            ],
-          },
-        },
-      ],
-    });
+    assert.match(
+      String(url),
+      /^https:\/\/valhalla1\.openstreetmap\.de\/route\?json=/,
+    );
+    assert.deepEqual(asked(url).locations, [
+      { lat: 30, lon: -97 },
+      { lat: 30.01, lon: -97.01 },
+    ]);
+    assert.equal(asked(url).costing, 'auto');
+    return Response.json(valhallaAnswer(LINE));
   });
   const route = '/api/route';
   const query = '?profile=driving&coords=-97,30;-97.01,30.01';
@@ -300,7 +304,11 @@ test('OSRM routing preserves aliases, cache, span guards and upstream failure be
   now += 600001;
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json(
-      { code: 'NoRoute', message: 'Impossible route between points' },
+      {
+        error_code: 442,
+        error: 'No path could be found for input',
+        status_code: 400,
+      },
       { status: 400 },
     ),
   );
@@ -308,7 +316,7 @@ test('OSRM routing preserves aliases, cache, span guards and upstream failure be
   assert.equal(noRoute.statusCode, 200);
   assert.deepEqual(noRoute.body, { ok: false, error: 'no route found' });
   t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ code: 'NoRoute', routes: [] }),
+    Response.json({ trip: { status: 0, legs: [] } }),
   );
   assert.equal((await request(route, query)).body.error, 'no route found');
 });
@@ -382,7 +390,7 @@ test('a budget spent in the outbound queue is reported as busy, not as an outage
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
     calls += 1;
-    return Response.json(osrmRouteWithSteps(2));
+    return Response.json(routeWithSteps(2));
   });
   const first = request(
     '/api/route',
@@ -400,46 +408,27 @@ test('a budget spent in the outbound queue is reported as busy, not as an outage
   assert.equal(calls, 1, 'the spent request never reaches the routing service');
 });
 
-/** One OSRM route with `count` maneuvers, for the step tests. */
-function osrmRouteWithSteps(count) {
-  return {
-    code: 'Ok',
-    routes: [
-      {
-        distance: 123.6,
-        duration: 80.2,
-        geometry: {
-          coordinates: [
-            [-97, 30],
-            [-97.01, 30.01],
-          ],
-        },
-        legs: [
-          {
-            steps: Array.from({ length: count }, (_, i) => ({
-              name: `Road ${i}`,
-              distance: 10,
-              duration: 5,
-              maneuver: {
-                type: i === 0 ? 'depart' : 'turn',
-                modifier: 'left',
-                location: [-97 + i / 1000, 30],
-              },
-            })),
-          },
-        ],
-      },
-    ],
-  };
+/** One Valhalla route with `count` maneuvers, for the step tests. */
+function routeWithSteps(count) {
+  return valhallaAnswer(LINE, {
+    maneuvers: Array.from({ length: count }, (_, i) => ({
+      // 1 = start, 15 = left turn.
+      type: i === 0 ? 1 : 15,
+      street_names: [`Road ${i}`],
+      length: 0.01,
+      time: 5,
+      begin_shape_index: Math.min(i, 1),
+    })),
+  });
 }
 
 test('steps are opt-in: the upstream is only asked for them when a caller is', async (t) => {
   _resetRouteUpstreamForTest();
   const request = install(installRouteMiddleware);
-  const asked = [];
+  const urls = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
-    asked.push(String(url));
-    return Response.json(osrmRouteWithSteps(3));
+    urls.push(String(url));
+    return Response.json(routeWithSteps(3));
   });
   const route = '/api/route';
   const query = '?profile=car&coords=-97,30;-97.01,30.01';
@@ -458,20 +447,24 @@ test('steps are opt-in: the upstream is only asked for them when a caller is', a
     ],
   });
   assert.equal('steps' in plain.body, false, 'no steps key at all');
-  assert.match(asked[0], /steps=false/, 'the upstream payload stays small');
+  assert.equal(
+    asked(urls[0]).directions_type,
+    'none',
+    'the upstream payload stays small',
+  );
 
   // Directions asks, and gets them.
   _resetRouteUpstreamForTest();
   const withSteps = await request(route, `${query}&steps=1`);
-  assert.equal(asked.length, 2);
-  assert.match(asked[1], /steps=true/);
+  assert.equal(urls.length, 2);
+  assert.equal(asked(urls[1]).directions_type, 'maneuvers');
   assert.equal(withSteps.body.steps.length, 3);
   assert.equal(withSteps.body.steps[0].instruction, 'Head out on Road 0');
   assert.equal(withSteps.body.steps[1].instruction, 'Turn left onto Road 1');
 
   // A stepful cache entry still serves a stepless caller its own shape.
   const reuse = await request(route, query);
-  assert.equal(asked.length, 2, 'served from cache');
+  assert.equal(urls.length, 2, 'served from cache');
   assert.deepEqual(
     reuse.body,
     plain.body,
@@ -490,7 +483,7 @@ test('identical concurrent route requests make one upstream call', async (t) => 
   t.mock.method(globalThis, 'fetch', async () => {
     calls += 1;
     await gate;
-    return Response.json(osrmRouteWithSteps(4));
+    return Response.json(routeWithSteps(4));
   });
   const route = '/api/route';
   const query = '?profile=car&coords=-97,30;-97.01,30.01&steps=1';
@@ -529,13 +522,64 @@ test('identical concurrent route requests make one upstream call', async (t) => 
 
 test('the place payloads entry serves the same route steps the dev proxy does', () => {
   assert.equal(placePayloads.normalizeOsrmSteps, normalizeOsrmSteps);
+  assert.equal(placePayloads.valhallaSteps, valhallaSteps);
+});
+
+test('Avoid leaves motorways, tolls and ferries out of a drive, and is its own cached route', async (t) => {
+  _resetRouteUpstreamForTest();
+  const request = install(installRouteMiddleware);
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(String(url));
+    return Response.json(valhallaAnswer(LINE));
+  });
+  const route = '/api/route';
+  const query = '?profile=car&coords=-97,30;-97.01,30.01';
+  assert.equal((await request(route, query)).body.ok, true);
+  assert.equal(
+    (await request(route, `${query}&avoid=tolls,motorways`)).body.ok,
+    true,
+  );
+  assert.equal(urls.length, 2, 'not the plain route from the cache');
+  assert.deepEqual(asked(urls[1]).costing_options, {
+    auto: { use_highways: 0, use_tolls: 0 },
+  });
+  // The same set in another order is the same route.
+  await request(route, `${query}&avoid=motorways,tolls`);
+  assert.equal(urls.length, 2);
+  // A walk or ride has nothing to avoid; an unknown kind is refused.
+  await request(
+    route,
+    '?profile=foot&coords=-97,30;-97.01,30.01&avoid=ferries',
+  );
+  assert.equal(asked(urls[2]).costing_options, undefined);
+  assert.equal(
+    (await request(route, `${query}&avoid=bridges`)).body.error,
+    'invalid avoid',
+  );
+  assert.equal(urls.length, 3);
+});
+
+test('the endpoint option points every route at another Valhalla', async (t) => {
+  _resetRouteUpstreamForTest();
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(String(url));
+    return Response.json(valhallaAnswer(LINE));
+  });
+  const request = install((server) =>
+    installRouteMiddleware(server, { endpoint: 'https://valhalla.example/' }),
+  );
+  await request('/api/route', '?profile=bike&coords=-97,30;-97.01,30.01');
+  assert.match(urls[0], /^https:\/\/valhalla\.example\/route\?json=/);
+  assert.equal(asked(urls[0]).costing, 'bicycle');
 });
 
 test('a pathological maneuver count is bounded before it reaches the browser', async (t) => {
   _resetRouteUpstreamForTest();
   const request = install(installRouteMiddleware);
   t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(osrmRouteWithSteps(5000)),
+    Response.json(routeWithSteps(5000)),
   );
   const result = await request(
     '/api/route',
@@ -553,7 +597,7 @@ test('past the outbound queue depth the answer is an honest 429, not a growing q
   t.after(() => _resetRouteUpstreamForTest());
   const request = install(installRouteMiddleware);
   t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(osrmRouteWithSteps(2)),
+    Response.json(routeWithSteps(2)),
   );
   const pending = [];
   for (let i = 0; i < ROUTE_UPSTREAM_QUEUE_MAX + 3; i += 1) {
@@ -607,7 +651,7 @@ test('the upstream host is pinned: a redirect is refused, not followed', async (
   const seen = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     seen.push(options?.redirect);
-    return Response.json(osrmRouteWithSteps(2));
+    return Response.json(routeWithSteps(2));
   });
   await request('/api/route', '?profile=car&coords=-97,30;-97.01,30.01');
   assert.deepEqual(seen, ['error'], 'a redirect would escape the pinned host');

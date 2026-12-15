@@ -2,6 +2,7 @@ import {
   GROUND_STATION_MODEL,
   aircraftLayerModelSpec,
   aircraftModelSpecCacheKey,
+  contactModelSpecs,
 } from './modelSpec.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
 import {
@@ -21,9 +22,28 @@ export function createRendering({
   parts,
   layer,
   resolveAsset,
+  contactModels,
 }) {
   const { isMilitaryIcao } = services.militaryRegistry;
   const { tr3bIconKind } = services.aircraftPresentation;
+  /** The models contacts may bring of their own, by key (`contactModelSpecs`). */
+  const ownModels = contactModelSpecs(contactModels);
+
+  /** The model a record names of its own (`model`), or null: an unknown
+   *  key, or none, draws by its type. */
+  function _ownModelSpec(meta) {
+    const key = meta?.model;
+    return (typeof key === 'string' && ownModels.get(key)) || null;
+  }
+
+  /** The view sheets contacts' own models draw from, to register with a
+   *  draw port: `[{id, sheet}]`. */
+  const ownViewSheets = Object.freeze(
+    [...ownModels.values()]
+      .filter((spec) => spec.views)
+      .map(({ views }) => Object.freeze({ id: views.id, sheet: views.sheet })),
+  );
+  const _ownViewSheets = () => ownViewSheets;
 
   /** True while this contact's latest poll broadcast an emergency code. */
 
@@ -40,6 +60,8 @@ export function createRendering({
     icao24,
     info = flightState.records.data.get(icao24),
   ) {
+    // A contact in its own colours is never tinted.
+    if (_ownModelSpec(info)?.colour) return FLEET_TINT;
     if (_isEmergency(icao24, info)) return EMERGENCY_TINT;
     if (info?.klass === 'vehicle') return VEHICLE_TINT;
     return isMilitaryIcao(icao24) ? MIL_TINT : FLEET_TINT;
@@ -65,6 +87,8 @@ export function createRendering({
    *  a ground transmitter or a feed's station (GRND, TWR, GND) draws a ground
    *  station's mast whatever its type. */
   function _modelSpec(meta) {
+    const own = _ownModelSpec(meta);
+    if (own) return own;
     if (meta?.transmitter === true || meta?.stationType)
       meta = GROUND_STATION_MODEL;
     const key = aircraftModelSpecCacheKey(meta);
@@ -89,7 +113,9 @@ export function createRendering({
    *  emergency. Tracking never recolours it. */
 
   function _modelColor(icao24) {
-    return _isEmergency(icao24) ? EMERGENCY_TINT : policy.MODEL_WHITE;
+    const info = flightState.records.data.get(icao24);
+    if (_ownModelSpec(info)?.colour) return policy.MODEL_WHITE;
+    return _isEmergency(icao24, info) ? EMERGENCY_TINT : policy.MODEL_WHITE;
   }
 
   const models = createAircraftModels({
@@ -138,6 +164,8 @@ export function createRendering({
     _fleetBillboardScale,
     _cockpitContactColor,
     _modelSpec,
+    _ownModelSpec,
+    _ownViewSheets,
     _iconKind,
     _modelColor,
     ...models,

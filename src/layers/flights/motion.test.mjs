@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createMotion } from './motion.js';
+import { createFlightState } from './state.js';
+import { createFlightState as createMilitaryFlightState } from '../military/state.js';
 import { arcOffsetEnu } from '../../data/motionModel.js';
 import { createMotion as createMilitaryMotion } from '../military/motion.js';
 import { createQueries } from './queries.js';
@@ -251,6 +253,41 @@ const declining = (asked) =>
     'aircraft',
   );
 
+/** Build the descriptor for one aircraft, by default drawn at a fixed point. */
+function describeRecord(
+  queriesOf,
+  record,
+  {
+    flightState = {
+      feed: {},
+      records: { data: new Map(), missingPolls: new Map() },
+    },
+    motion = { _deadReckon: () => null },
+    iconPosition = () => Cesium.Cartesian3.fromDegrees(-77, 39, 2000),
+  } = {},
+) {
+  flightState.records.data.set('abc123', record);
+  return queriesOf({
+    flightState,
+    services: {
+      aircraftPresentation: {
+        tr3bTypeLabel: (_, label) => label,
+        tr3bAircraftClass: () => null,
+      },
+      labels: { formatFlightLevel: String },
+      militaryRegistry: {},
+      focus: {},
+      recession: {},
+    },
+    parts: {
+      motion,
+      icons: { _iconPosition: iconPosition },
+      tracking: { _routeIsPlausible: () => false },
+      testing: {},
+    },
+  })._describeFlight('abc123');
+}
+
 // Each kind's record carries only its own kinematics fields.
 for (const [name, create, record, queriesOf] of [
   [
@@ -292,28 +329,12 @@ for (const [name, create, record, queriesOf] of [
     flightState.now = () => start + 2000;
     flightState.feed = {};
     flightState.records.missingPolls = new Map();
-    const describe = (kinematics) => {
-      flightState.records.data.set('abc123', { ...record, ...kinematics });
-      return queriesOf({
-        flightState,
-        services: {
-          aircraftPresentation: {
-            tr3bTypeLabel: (_, label) => label,
-            tr3bAircraftClass: () => null,
-          },
-          labels: { formatFlightLevel: String },
-          militaryRegistry: {},
-          focus: {},
-          recession: {},
-        },
-        parts: {
-          motion,
-          icons: { _iconPosition: () => null },
-          tracking: { _routeIsPlausible: () => false },
-          testing: {},
-        },
-      })._describeFlight('abc123');
-    };
+    const describe = (kinematics) =>
+      describeRecord(
+        queriesOf,
+        { ...record, ...kinematics },
+        { flightState, motion, iconPosition: () => null },
+      );
     const waiting = describe({});
     assert.equal(flightState._drSpeedMps, 0);
     assert.equal(waiting.velocityMps, 100);
@@ -387,6 +408,27 @@ for (const [name, create, record, queriesOf] of [
     assert.equal(asked.length, before);
     assert.ok(Cesium.Cartesian3.distance(own, out) > 1000);
   });
+
+  test(`${name} descriptor reports the reported altitude, never the height it is drawn at`, () => {
+    const field = name === 'civil' ? 'altitude' : 'altitudeFt';
+    const altitudeOf = (value) =>
+      describeRecord(queriesOf, { ...record, [field]: value }).altitudeM;
+    assert.equal(altitudeOf(name === 'civil' ? 3048 : 10000), 3048);
+    assert.equal(altitudeOf(0), 0);
+    assert.equal(altitudeOf(null), null);
+    if (name === 'military') {
+      // On the ground only an altitude reported there counts.
+      const grounded = (groundAltitudeM) =>
+        describeRecord(queriesOf, {
+          ...record,
+          onGround: true,
+          altitudeFt: 5000,
+          groundAltitudeM,
+        }).altitudeM;
+      assert.equal(grounded(null), null);
+      assert.equal(grounded(320), 320);
+    }
+  });
 }
 
 test('an aircraft fix is told to the placement live, with its drawn height', () => {
@@ -442,6 +484,66 @@ test('an aircraft fix is told to the placement live, with its drawn height', () 
   assert.ok(Number.isNaN(told[1][1].speedMps));
   assert.ok(Number.isNaN(told[1][1].courseDeg));
   assert.equal(told[1][1].onGround, true);
+});
+
+test('the tracked aircraft is known to be past its newest fix only while a placement says so', () => {
+  for (const [create, createState] of [
+    [createMotion, createFlightState],
+    [createMilitaryMotion, createMilitaryFlightState],
+  ]) {
+    let answer = null;
+    const placement = layerPlacement(
+      { layer: () => ({ place: () => answer }) },
+      'aircraft',
+    );
+    const services = {
+      groundFloor: {},
+      geoid: {},
+      camera: {},
+      focus: { publishFocusTargetAt() {}, clearFocusTarget() {} },
+      groundSnap: { createGroundSnap: () => ({ clear() {} }) },
+      placement,
+    };
+    const flightState = createState({ services });
+    const motion = create({
+      flightState,
+      services,
+      parts: { rendering: { _modelOwnsVisual: () => false } },
+    });
+    const start = Date.parse('2026-10-24T12:00:00Z');
+    flightState.records.data.set('abc123', {
+      icao24: 'abc123',
+      velocity: 100,
+      true_track: 90,
+    });
+    flightState._positionHistory.set(
+      'abc123',
+      [0, 60].map((seconds, i) => ({
+        time: Cesium.JulianDate.fromDate(new Date(start + seconds * 1000)),
+        position: Cesium.Cartesian3.fromDegrees(-97 + i * 0.01, 30, 1000),
+        track: 90,
+        velocity: 100,
+      })),
+    );
+    flightState._trackedIcao = 'abc123';
+    flightState.now = () => start + 61_000;
+    const drawnPast = (placed) => {
+      answer = placed;
+      // A new frame each time: the cached position is worked out again.
+      flightState._cachedDRFrame = -2;
+      motion._trackedDisplayPosition('abc123');
+      return motion._trackedPlacedPast();
+    };
+    const placed = { lat: 30, lon: -96.98, altitudeM: 1000 };
+    assert.equal(drawnPast({ ...placed, extrapolating: true }), true);
+    assert.equal(drawnPast({ ...placed, extrapolating: false }), false);
+    // The layer's own motion, past its newest fix or not, is not a placement.
+    assert.equal(drawnPast(null), false);
+    assert.equal(drawnPast({ ...placed, extrapolating: true }), true);
+    // Following the world clock the placement is never asked.
+    flightState.timeline = { active: () => true };
+    assert.equal(drawnPast({ ...placed, extrapolating: true }), false);
+  }
 });
 
 test('the trail head reads the tracked position only from the frame it is drawn in', () => {

@@ -14,6 +14,8 @@ import {
   streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { setLocale } from '../../i18n/index.js';
+import { configureExternalMedia } from '../../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../../testSupport/fakeExternalMediaHost.mjs';
 import { CITY_ROWS } from '../../testSupport/cityMarkerScene.mjs';
 import { until } from '../../testSupport/until.mjs';
 // Loaded up front: it brings Vue, which reads `document` once when it loads,
@@ -871,6 +873,24 @@ test('Street View appears only on the Google 3D map: chip, credit, source and im
   assert.equal(ui().street.open, false, 'closed with the map');
   assert.equal(credited(), false);
   assert.deepEqual(listed(), ['mapillary']);
+});
+
+test('a withdrawal of Google closes its open panorama and the row asks again', async (t) => {
+  const host = fakeExternalMediaHost({ allowed: ['google'] });
+  t.after(configureExternalMedia(host.policy));
+  const { layer, fake } = await withStreetView(t);
+  layer.setProviderEnabled('google', true);
+  await settle();
+  assert.equal(await layer.openImage('google', 'pano-a'), true);
+  const google = () =>
+    layer.getUIState().providers.find((p) => p.id === 'google');
+  assert.equal(google().consentRequired, false);
+
+  host.change('google', false);
+  await settle();
+  assert.equal(layer.getUIState().street.open, false, 'the panorama closed');
+  assert.equal(google().consentRequired, true, 'the row shows the notice');
+  assert.equal(fake.built.at(-1).visible, false);
 });
 
 test('under Google 3D the ground is measured again once its tiles load, without a move', async (t) => {

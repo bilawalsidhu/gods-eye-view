@@ -17,7 +17,7 @@ export function createState({ sweepClock, overlayHost }) {
     /** Monotonic load-ownership token; every load() start claims a new one. */
     _loadGeneration: 0,
     /**
-     * The layer's draw sets, made at init: cable and landing lines (draped),
+     * The layer's draw sets, made at init: cable and landing lines (over the surface),
      * pins (landing points), fills (polygons), stems and reference points.
      */
     _sets: null,
@@ -25,10 +25,16 @@ export function createState({ sweepClock, overlayHost }) {
     _setIds: new Set(),
     /** What each drawn item is, by set id then item id (picks fly to it). */
     _picks: new Map(),
-    /** Drawn surface items, culled by their feature's reference each sweep. */
+    /** Drawn areas, culled by their feature's reference each sweep. */
     _surfaceItems: [],
-    /** Landing pins drawn but not in their set yet, in view first. */
-    _pendingLandingReveals: [],
+    /** Unraised coastal landing pins eligible for close-up async terrain anchoring. */
+    _landingPins: [],
+    /** Generation token invalidating in-flight terrain reads across redraw/disable/destroy. */
+    _groundGeneration: 0,
+    /** Active AbortControllers for close-up terrain height requests. */
+    _groundControllers: new Set(),
+    /** Clock used for terrain fallback cooldowns (shared with sweep gate). */
+    _sweepClock: sweepClock,
     /** Fetched JSON kept across disable/enable (see releaseDrawing). */
     _cachedCableJson: null,
     _cachedLandingJson: null,
@@ -41,9 +47,6 @@ export function createState({ sweepClock, overlayHost }) {
     _selectionYield: null,
     _preRenderRemover: null,
     _moveEndRemover: null,
-    _mapStackRemover: null,
-    /** What ground lines drape on; refined from live scene state at init. */
-    _clampTo: 'both',
     _referenceLabelCount: 0,
     _referenceSweepGate: createCableReferenceSweepGate({ now: sweepClock }),
     _overlayPublisher: createCableOverlayPublisher({ host: overlayHost }),

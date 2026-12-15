@@ -2,10 +2,11 @@ import {
   copyInto,
   distanceSquared,
   equalsEpsilon,
+  hypot2,
   lerpInto,
 } from '../../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { MAX_DOTS, roadDotBudget } from './policy.js';
+import { effectiveTrafficDotCap, roadDotBudget } from './policy.js';
 
 export const DOT_CHANGE_BUDGET = 768;
 export const DOT_FADE_MS = 180;
@@ -106,14 +107,19 @@ export function createRetention({ state, parts }) {
         const dot = record.dots[i];
         if (dot.retiring) continue;
         dot.retiring = now;
+        dot.dirty = true;
         active--;
         budget--;
       }
       if (active < record.target && budget > 0) {
+        const dotCap = effectiveTrafficDotCap(
+          state._qualityTier,
+          state._volumeCap,
+        );
         const count = Math.min(
           record.target - active,
           budget,
-          MAX_DOTS - state._dots.length,
+          dotCap - state._dots.length,
         );
         if (count > 0) {
           const before = state._dots.length;
@@ -160,6 +166,9 @@ export function createRetention({ state, parts }) {
           ...candidate,
           waypoints: candidate.waypoints.map(({ x, y, z }) => ({ x, y, z })),
           segmentDist: candidate.segmentDist.slice(),
+          vertexRight: candidate.vertexRight,
+          paired: candidate.paired,
+          leftHandTraffic: candidate.leftHandTraffic,
           source: candidate,
           targetWaypoints: candidate.waypoints.map(({ x, y, z }) => ({
             x,
@@ -190,10 +199,11 @@ export function createRetention({ state, parts }) {
       if (record.wanted) wanted.push(record.road);
       else record.target = 0;
     }
+    const dotCap = effectiveTrafficDotCap(state._qualityTier, state._volumeCap);
     const budgets = parts.model.allocateRoadDotBudgets(
       wanted,
       altitude,
-      roadDotBudget(altitude),
+      roadDotBudget(altitude, dotCap),
     );
     for (let i = 0; i < wanted.length; i++)
       records.get(wanted[i].key).target = budgets[i];
@@ -221,7 +231,7 @@ export function createRetention({ state, parts }) {
       height: canvas.clientHeight,
     };
   }
-  function easeHeights(dt) {
+  function easeHeights(dt, frameNum = state._animFrame) {
     const blend = Math.min(1, dt * 12);
     let view;
     state._heightPending = false;
@@ -249,7 +259,7 @@ export function createRetention({ state, parts }) {
                 step *= 0.5;
                 continue;
               }
-              const pixels = Math.hypot(
+              const pixels = hypot2(
                 screenFrom.x - screenTo.x,
                 screenFrom.y - screenTo.y,
               );
@@ -272,6 +282,7 @@ export function createRetention({ state, parts }) {
           road.waypoints[i + 1],
         );
       road.heightMoving = moving;
+      road._heightMovedFrame = frameNum;
     }
   }
   /**

@@ -268,7 +268,14 @@ export function createOverpassAlprSource({
           : response.status === 504
             ? 'Overpass timed out'
             : 'Overpass temporarily unavailable';
-      throw new Error(message);
+      const retryHeader = response.headers?.get?.('retry-after');
+      const retryAfterSec =
+        retryHeader != null && /^\d+$/.test(String(retryHeader).trim())
+          ? Number(retryHeader)
+          : 0;
+      const error = new Error(message);
+      if (retryAfterSec > 0) error.retryAfterSec = retryAfterSec;
+      throw error;
     }
     const stale = response.headers.get('x-overpass-cache') === 'STALE';
     const payload = await response.json();

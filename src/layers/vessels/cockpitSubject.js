@@ -7,6 +7,7 @@ import { normalizeVesselType } from '../../data/vesselTypes.js';
 import { displayVesselType } from '../../data/vesselLabels.js';
 import { KNOT_MPS } from '../../data/units.js';
 import { finiteNumber } from './records.js';
+import { vesselFixAgeSec } from '../../cockpitSubjects.js';
 
 /** The layer id a vessel subject carries through Cockpit events and state. */
 export const VESSEL_COCKPIT_LAYER_ID = 'ais-live-vessels';
@@ -132,4 +133,26 @@ export function vesselCockpitInfo(record) {
     stale: (record.missedRefreshes || 0) > 0,
     onGround: false,
   };
+}
+
+/**
+ * How old a vessel record's fix is now, seconds (see vesselFixAgeSec: each
+ * part read on one clock), or null without a fix time.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {number|null}
+ */
+export function vesselRecordFixAgeSec(record, nowMs = Date.now()) {
+  const epochSec = finiteNumber(
+    record?.lastPositionEpoch ?? record?.positionEpochSec,
+  );
+  const feedSec = finiteNumber(record?.fixFeedEpoch);
+  return vesselFixAgeSec(
+    {
+      fixEpochMs: epochSec === null ? null : epochSec * 1000,
+      receivedAtMs: finiteNumber(record?.fixReceivedAtMs),
+      feedEpochMs: feedSec === null ? null : feedSec * 1000,
+    },
+    nowMs,
+  );
 }

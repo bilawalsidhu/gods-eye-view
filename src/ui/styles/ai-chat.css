@@ -502,11 +502,17 @@
   max-height: 2rem;
   padding: 0.4rem 0;
 }
+#gev-chat-panel[data-minimized='true']:not(:has(#gev-chat-input:focus))
+  #gev-chat-input {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 #gev-chat-panel[data-minimized='true'] #gev-chat-send {
   align-self: center;
 }
 
-#gev-chat-panel[data-minimized='true']:focus-within {
+#gev-chat-panel[data-minimized='true']:has(#gev-chat-input:focus) {
   width: min(25rem, calc(100vw - 1.5rem));
   border-color: rgba(54, 220, 255, 0.45);
   box-shadow:
@@ -715,22 +721,29 @@
 }
 
 .gev-chat-message[data-role='assistant'] {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0.65rem;
+  row-gap: 0.45rem;
   padding: 0;
   background: transparent;
 }
 .gev-chat-message[data-role='assistant'] > span {
-  flex: 1;
+  grid-column: 2;
   min-width: 0;
   padding: 0.65rem 0.8rem;
   border-radius: 0.6rem;
   background: #ffffff05;
 }
+.gev-chat-message[data-role='assistant'] > .gev-chat-results {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 0;
+}
 .gev-chat-message[data-role='assistant'] small {
-  order: 0;
-  flex: 0 0 1.75rem;
+  grid-column: 1;
+  grid-row: 1;
   width: 1.75rem;
   height: 1.75rem;
   margin: 0.4rem 0 0;
@@ -1372,7 +1385,7 @@
 :root
   #command-dock
   #gev-voice-control
-  #gev-chat-panel[data-minimized='true']:focus-within {
+  #gev-chat-panel[data-minimized='true']:has(#gev-chat-input:focus) {
   border-color: rgba(54, 220, 255, 0.45);
 }
 
@@ -1577,4 +1590,131 @@
   #gev-chat-panel {
     max-height: min(34rem, calc(100dvh - 10rem - 74px + 2vh));
   }
+}
+
+/* Tool results under the chat reply they belong to (ChatResultCard.vue): the
+   tool's counted title, chips, lines and ranked rows. */
+.gev-chat-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  white-space: normal;
+}
+.gev-chat-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.6rem;
+  background: rgba(4, 14, 20, 0.62);
+  border: 1px solid rgba(54, 220, 255, 0.24);
+  border-radius: 0.5rem;
+  text-align: start;
+}
+.gev-chat-result [hidden] {
+  display: none;
+}
+.gev-chat-result-title {
+  color: var(--text-primary);
+  font: 600 0.74rem/1.35 var(--font-sans);
+  overflow-wrap: break-word;
+}
+/* Counting has not finished: the title says Loading, in the busy colour. */
+.gev-chat-result[data-coverage='loading'] .gev-chat-result-title {
+  color: #ffc46b;
+}
+.gev-chat-result-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.gev-chat-result-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gev-chat-result-lines li {
+  color: rgba(223, 245, 250, 0.82);
+  font: 0.66rem/1.4 var(--font-sans);
+  overflow-wrap: break-word;
+}
+.gev-chat-result-notes summary {
+  color: var(--text-dim);
+  font: 600 0.46rem var(--font-mono);
+  letter-spacing: 0.1rem;
+  cursor: pointer;
+}
+.gev-chat-result-notes[open] summary {
+  margin-bottom: 0.2rem;
+}
+
+/* Placement (src/voice/panelLayout.js): from 720px voice and chat dock at the
+   bottom-start corner, taking only the height above what they sit on, or
+   float where their header was dragged. Phones keep the sheet above the dock. */
+.gev-chat-drag-grip {
+  display: none;
+}
+.gev-chat-mini-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+@media (min-width: 720px) {
+  #command-dock #gev-voice-control #gev-chat-panel:not([data-minimized]) {
+    max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
+  }
+  #command-dock
+    #gev-voice-control
+    #gev-voice-panel:not([data-minimized]):not([data-context='chat']) {
+    max-height: min(
+      28rem,
+      max(7.5rem, var(--gev-assistant-room, calc(100dvh - 12rem)))
+    );
+  }
+  #gev-voice-control
+    :is(
+      .gev-chat-header,
+      .gev-voice-panel-header,
+      #gev-chat-mini-reply > header,
+      #gev-chat-panel[data-minimized='true'] #gev-chat-form
+    ) {
+    cursor: grab;
+    touch-action: none;
+  }
+  #gev-chat-panel[data-minimized='true'] .gev-chat-drag-grip {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    opacity: 0.6;
+    cursor: grab;
+  }
+  #gev-chat-panel[data-minimized='true'] .gev-chat-drag-grip:hover {
+    color: var(--text-primary);
+    opacity: 1;
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-floating='true'] {
+    box-shadow:
+      0 1.4rem 3.5rem rgba(0, 0, 0, 0.66),
+      0 0 0 1px rgba(54, 220, 255, 0.16),
+      0 0 1.6rem rgba(0, 212, 255, 0.1);
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-dragging='true'] {
+    user-select: none;
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-dragging='true']
+    * {
+    cursor: grabbing;
+  }
+}
+@media (max-width: 719.98px) {
+  #command-dock #gev-voice-control .gev-panel-layout [data-layout-undock] {
+    display: none;
+  }
+}
+html[dir='rtl'] .gev-panel-layout [data-layout-undock] svg {
+  transform: scaleX(-1);
 }

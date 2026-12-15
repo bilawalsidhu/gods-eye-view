@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createControls } from './controls.js';
 import { createIngestion } from './ingestion.js';
+import { createInstallationSource } from './source.js';
+import { decodeOpenFreeMapMilitaryTile } from '../../sources/openFreeMap.js';
 import { baladSite } from '../../testSupport/baladInstallation.mjs';
 
 // Taveuni, Fiji: Cesium reports a view across 180° with west > east. Each view
@@ -141,3 +144,81 @@ test('a Places result under any name of a mapped site at its spot is not added a
     [site.id, 'google:d'],
   );
 });
+
+test(
+  'transient Overpass 429 and 503 render tile sites immediately and ' +
+    'preserve retry metadata on double failure',
+  async () => {
+    const box = { south: 30.3, west: -97.77, north: 30.32, east: -97.75 };
+    const tile = decodeOpenFreeMapMilitaryTile(
+      readFileSync(
+        new URL(
+          '../../data/fixtures/ofm-camp-mabry-12-935-1685.pbf',
+          import.meta.url,
+        ),
+      ),
+      12,
+      935,
+      1685,
+    );
+    const cases = [
+      {
+        status: 429,
+        reason: 'rate_limited',
+        retryAfterMs: 15000,
+      },
+      {
+        status: 503,
+        reason: 'timeout',
+        retryAfterMs: 20000,
+      },
+    ];
+    for (const { status, reason, retryAfterMs } of cases) {
+      let failTiles = false;
+      const scheduled = [];
+      const state = { enabled: true, viewer: {}, records: [] };
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          Response.json({ reason, retryAfterMs }, { status }),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            if (failTiles) throw new Error('tile server down');
+            return { tiles: [tile], partial: false };
+          },
+        },
+      });
+      const ingestion = createIngestion({
+        state,
+        source,
+        services: {
+          render: { governorRequestRender() {} },
+          ground: { resolveGroundFloorCellsBounded: async () => {} },
+        },
+        parts: {
+          viewport: {
+            loadArea: () => ({ box, coverage: { kind: 'viewport' } }),
+            clearUnavailableRetry() {},
+            scheduleUnavailableRetry(ms) {
+              scheduled.push(ms);
+            },
+          },
+          rendering: { renderRecords() {}, warmInstallationFloors() {} },
+        },
+      });
+
+      await ingestion.loadInstallations();
+      assert.equal(state.status, 'ready');
+      assert.equal(state.error, null);
+      assert.equal(state.failureReason, null);
+      assert.ok(state.records.length > 0);
+      assert.deepEqual(scheduled, []);
+
+      failTiles = true;
+      await ingestion.loadInstallations();
+      assert.equal(state.status, 'unavailable');
+      assert.equal(state.failureReason, reason);
+      assert.deepEqual(scheduled, [retryAfterMs]);
+    }
+  },
+);

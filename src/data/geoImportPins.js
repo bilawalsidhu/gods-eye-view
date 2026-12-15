@@ -71,6 +71,56 @@ function turnedCorners({ west, south, east: eastEdge, north }, rotation = 0) {
  * @param {object} viewer
  * @param {object[]} features From `readKmlFeatures` or `readGeoJsonFeatures`.
  */
+const PART_KINDS = { Point: 'point', LineString: 'line', Polygon: 'polygon' };
+const MULTI = {
+  Point: 'MultiPoint',
+  LineString: 'MultiLineString',
+  Polygon: 'MultiPolygon',
+};
+const flat = (c) => [c[0], c[1]];
+
+/** One drawn part as GeoJSON geometry, two-dimensional; null for none. */
+function partGeometry(feature) {
+  switch (feature.kind) {
+    case 'pin':
+      return Number.isFinite(feature.lon) && Number.isFinite(feature.lat)
+        ? { type: 'Point', coordinates: [feature.lon, feature.lat] }
+        : null;
+    case 'line':
+    case 'wall': {
+      const coords = feature.raw ?? feature.coords ?? [];
+      return coords.length >= 2
+        ? { type: 'LineString', coordinates: coords.map(flat) }
+        : null;
+    }
+    case 'polygon': {
+      const rings = (feature.raw ?? feature.rings ?? []).filter(
+        (ring) => ring.length >= 3,
+      );
+      return rings.length
+        ? {
+            type: 'Polygon',
+            coordinates: rings.map((ring) => ring.map(flat)),
+          }
+        : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** A feature's parts as one geometry: Multi* when they share a type. */
+function joinParts(parts) {
+  if (parts.length === 1) return parts[0];
+  const type = parts[0].type;
+  if (parts.every((part) => part.type === type))
+    return {
+      type: MULTI[type],
+      coordinates: parts.map((part) => part.coordinates),
+    };
+  return { type: 'GeometryCollection', geometries: parts };
+}
+
 export function createImportedDrawing(viewer, features) {
   const prefix = `geo-import:${++drawings}`;
   const ids = {
@@ -229,6 +279,40 @@ export function createImportedDrawing(viewer, features) {
       default:
         return null;
     }
+  }
+
+  /** The source feature each part was read from; its own place if untold. */
+  const sourceOf = (feature, index) =>
+    Number.isInteger(feature.source) ? feature.source : index;
+  /** The file's features as areas, built on first use. */
+  let areaFeatures = null;
+  function listFeatures() {
+    if (areaFeatures) return areaFeatures;
+    const bySource = new Map();
+    features.forEach((feature, index) => {
+      const part = partGeometry(feature);
+      if (!part) return;
+      const source = sourceOf(feature, index);
+      let entry = bySource.get(source);
+      if (!entry) {
+        entry = { index: source, name: feature.name || null, parts: [] };
+        bySource.set(source, entry);
+      }
+      entry.parts.push(part);
+    });
+    areaFeatures = Object.freeze(
+      [...bySource.values()]
+        .sort((a, b) => a.index - b.index)
+        .map(({ index, name, parts }) =>
+          Object.freeze({
+            index,
+            kind: PART_KINDS[parts[0].type],
+            name,
+            geometry: joinParts(parts),
+          }),
+        ),
+    );
+    return areaFeatures;
   }
 
   /** A feature's footprint, `[lon, lat, height]`. */
@@ -450,6 +534,21 @@ export function createImportedDrawing(viewer, features) {
     points() {
       if (!show) return [];
       return features.flatMap(footprintOf);
+    },
+    /**
+     * One entry per feature of the file, in its order, with the parts it was
+     * drawn in joined again (a MultiPolygon is one entry). Ground overlays
+     * are pictures, not areas, and are left out.
+     * @returns {ReadonlyArray<{index: number, kind: 'point'|'line'|'polygon',
+     *   name: string|null, geometry: object}>}
+     */
+    features: listFeatures,
+    /** The feature a drawn item (`s3`, `l0`, `p12`) belongs to, or null. */
+    featureOfItem(itemId) {
+      const index = Number(String(itemId).slice(1));
+      const feature = Number.isInteger(index) ? features[index] : undefined;
+      if (!feature || !partGeometry(feature)) return null;
+      return sourceOf(feature, index);
     },
     /** The draw sets' ids, by kind. */
     ids,

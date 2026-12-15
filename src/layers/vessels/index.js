@@ -86,6 +86,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
         });
       state.feed.count = state.records.all.length;
       state.feed.lastUpdate = null;
+      state.feed.loadedCountArea = undefined;
     },
     resumeLive: () => parts.ingestion.resumeLive(vesselState.state.viewer),
   });

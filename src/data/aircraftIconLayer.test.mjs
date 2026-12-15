@@ -844,7 +844,7 @@ test('a hidden placed contact, or one the placement has no end for, is drawn whe
  */
 function viewsFixture(
   records,
-  { viewSheets = true, kinds = {}, resolveAsset } = {},
+  { viewSheets = true, kinds = {}, resolveAsset, ownModels = {} } = {},
 ) {
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer, {
@@ -863,6 +863,11 @@ function viewsFixture(
     parts: {
       rendering: {
         _iconKind: (id, klass) => kinds[id] ?? klass,
+        _ownModelSpec: (info) => ownModels[info?.model] ?? null,
+        _ownViewSheets: () =>
+          Object.values(ownModels)
+            .filter((own) => own.views)
+            .map(({ views }) => ({ id: views.id, sheet: views.sheet })),
         _fleetBillboardColor: () => [1, 1, 1, 1],
         _fleetBillboardScale: () => 1.25,
         _cockpitContactColor: () => [1, 0, 0, 1],
@@ -955,6 +960,132 @@ test('with view sheets, the TR-3B and ground stations stay flat and an airport v
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
   assert.equal(mast.rotation, 0);
+});
+
+test('a contact with a model of its own draws its own icon, upright', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const records = new Map([
+    // Its type would turn a rotor: its own icon turns none.
+    ['s1', { klass: 'helicopter', model: 'glider9', velocity: 80 }],
+    ['p1', { klass: 'airliner', model: 'nothing' }],
+  ]);
+  const { state, icons, unbind } = viewsFixture(records, {
+    ownModels: { glider9: { icon, length: 17 } },
+  });
+  t.after(unbind);
+  const own = state._icons.item('s1');
+  assert.equal(own.image, icon);
+  assert.equal(own.imageLod, undefined);
+  assert.equal(own.rotationMode, 'screen');
+  assert.equal(own.rotation, 0);
+  assert.equal(icons._fleetLook('s1').image, icon);
+  assert.equal(icons._rotorsTurning(), false);
+  // An unknown key draws its type's icon.
+  assert.equal(state._icons.item('p1').rotationMode, 'course');
+  assert.notEqual(state._icons.item('p1').image, icon);
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws them along its course: frames step while it moves, the middle one while still', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const sheet = {
+    image: '/test/glider-views.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 4,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    fill: 0.8,
+    colour: true,
+  };
+  const specs = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      colour: true,
+      views: {
+        id: 'glider-views',
+        sheet,
+        subject: { first: 0, radiusM: 8, frames: { count: 3, fps: 5 } },
+      },
+    },
+  });
+  const own = specs.get('glider9');
+  const records = new Map([
+    ['m1', { klass: 'airliner', model: 'glider9', onGround: false }],
+    [
+      'm2',
+      { klass: 'airliner', model: 'glider9', onGround: true, velocity: 0 },
+    ],
+  ]);
+  const { state, icons, registered, unbind } = viewsFixture(records, {
+    ownModels: { glider9: own },
+  });
+  t.after(unbind);
+  // Its sheet is registered beside the aircraft sheet, in colour.
+  const [, [id, registeredSheet]] = registered;
+  assert.equal(id, 'glider-views');
+  assert.equal(registeredSheet.image, sheet.image);
+  assert.equal(registeredSheet.colour, true);
+  // Drawn along its course from its own sheet, its icon the upright fallback.
+  const still = state._icons.item('m2');
+  assert.equal(still.image, own.views.refs[1], 'the middle of three frames');
+  assert.equal(still.image.fallback, icon);
+  assert.equal(still.image.upright, true);
+  assert.equal(still.rotationMode, 'course');
+  assert.equal(still.imageLod, undefined);
+  // Moving, it steps through every frame; still, it keeps the middle one.
+  const seen = new Set();
+  for (let step = 0; step <= 12; step++) {
+    if (step) t.mock.timers.tick(70);
+    icons._turnRotors(Date.now(), Date.now());
+    seen.add(state._icons.item('m1').image);
+    assert.equal(state._icons.item('m2').image, own.views.refs[1]);
+  }
+  assert.deepEqual(seen, new Set(own.views.refs));
+  assert.equal(icons._rotorDrawnFps(), 5, 'the pace asks for its frame rate');
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws its own icon, upright, where the renderer has no view sheets', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const own = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      views: {
+        id: 'glider-views',
+        sheet: {
+          image: '/test/glider-views.webp',
+          cellPx: 16,
+          columns: 4,
+          rows: 1,
+          ringStepDeg: 60,
+          rings: [1, 2, 1],
+        },
+        subject: { first: 0 },
+      },
+    },
+  }).get('glider9');
+  const { state, icons, registered, unbind } = viewsFixture(
+    new Map([['m1', { klass: 'airliner', model: 'glider9' }]]),
+    { viewSheets: false, ownModels: { glider9: own } },
+  );
+  t.after(unbind);
+  assert.deepEqual(registered, []);
+  const item = state._icons.item('m1');
+  assert.equal(item.image, icon);
+  assert.equal(item.rotationMode, 'screen');
+  assert.equal(item.rotation, 0);
+  assert.equal(icons._rotorsTurning(), false);
+  icons._disposeIcons();
 });
 
 test('with view sheets, an airborne helicopter turns its rotor through the sheet’s three blocks', async (t) => {
@@ -1325,4 +1456,101 @@ test('aircraft spotlight highlight tints & lifts ONLY in spotlight mode, yields 
     clearSpotlight();
     icons._disposeIcons();
   }
+});
+
+test('orbital helicopters drawn at or below VIEW_GLYPH_FADE_MIN_PX step frames without forcing 10 Hz pacing; close or tracked helicopters do', async (t) => {
+  const { nearFarScalarValueAtDistance } = await import('./focusDeemphasis.js');
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const target = fromDegrees(0, 0, 1_500);
+  const orbitalEye = fromDegrees(0, 0, 23_000_000);
+  const closeEye = fromDegrees(0, 0, 200_000);
+  let pose = {
+    position: orbitalEye,
+    direction: { x: -1, y: 0, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    right: { x: 0, y: 1, z: 0 },
+    height: 23_000_000,
+    fovy: Math.PI / 3,
+  };
+  const viewer = { canvas: { clientHeight: 900 } };
+  const { unbind } = bindFakeDraw(viewer, {
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    camera: { pose: () => pose },
+  });
+  t.after(unbind);
+  const records = new Map([['h1', { klass: 'helicopter', onGround: false }]]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: {
+      focus: {
+        focusPassIsNeeded: () => false,
+        nearFarScalarValueAtDistance,
+      },
+    },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 0.7,
+      },
+      tracking: { _syncTrackedBillboardImage: () => {} },
+    },
+    layerId: 'military',
+    displayDelay: fixedDelay(0),
+    followsClock: () => false,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  icons._createIcons(viewer);
+  state._icons.put(
+    { id: 'h1', pos: target, show: true },
+    { expiresAt: Infinity },
+  );
+  icons._applyIconPresentation('h1');
+
+  // 1. At 23,000 km (drawnPx ≈ 7 px <= 10 px): frame still updates on drawn frames,
+  // but rotorDrawnAtMs / rotorDrawnFps stay silent so idle pace drops to 3 Hz.
+  const beforeImg = state._icons.item('h1').image;
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.notEqual(
+    state._icons.item('h1').image,
+    beforeImg,
+    'orbital helicopter still steps frames on frames already being drawn',
+  );
+  assert.equal(
+    icons._rotorDrawnAtMs(),
+    -Infinity,
+    'orbital flat-glyph helicopter must not force 10 Hz pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 0);
+
+  // 2. Tracked helicopter ALWAYS paces at 10 Hz even from orbital altitude.
+  state._trackedIcao = 'h1';
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.equal(icons._rotorDrawnAtMs(), Date.now());
+  assert.equal(icons._rotorDrawnFps(), 10);
+
+  // 3. Untracked helicopter zoomed in (drawnPx > 10 px) resumes 10 Hz pacing.
+  state._trackedIcao = null;
+  const trackedAt = icons._rotorDrawnAtMs();
+  pose = { ...pose, position: closeEye, height: 200_000 };
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.ok(
+    icons._rotorDrawnAtMs() > trackedAt,
+    'close-range untracked helicopter (> 10 CSS px) forces 10 Hz rotor pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 10);
+  icons._disposeIcons();
 });

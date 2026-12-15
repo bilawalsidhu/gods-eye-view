@@ -2,19 +2,6 @@ import { zonedParts } from '../data/railTimeZones.js';
 import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
 import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
 
-/** Date and time of a hazard observation in UTC. */
-export function utcStamp(ms) {
-  return formatDate(ms, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-    timeZoneName: 'short',
-  });
-}
-
 /** Fire radiative power in MW, to one decimal below 10 MW. */
 export function frpNumber(frp) {
   return formatNumber(frp, { maximumFractionDigits: frp < 10 ? 1 : 0 });
@@ -58,6 +45,37 @@ export function durationText(minutes) {
     h: formatNumber(Math.floor(total / 60)),
     m: formatNumber(total % 60),
   });
+}
+
+/** Seconds as "m:ss", in the page's own digits. */
+function clockSpan(seconds) {
+  return `${formatNumber(Math.floor(seconds / 60))}:${formatNumber(seconds % 60, { minimumIntegerDigits: 2 })}`;
+}
+
+/** Seconds as "m:ss" within the hour, else "{h} h {m} min". */
+const spanText = (seconds) =>
+  seconds < 3600 ? clockSpan(seconds) : durationText(seconds / 60);
+
+/**
+ * A pass's countdown at `now`: "in 2 h 14 min", "in 12:34" within the hour,
+ * "Up now · 3:20 left" (or "Up now · 3 h 12 min left") from `fromMs` to
+ * `toMs`, then its age ("3 h ago"). Without the lead (`lead: false`, a
+ * pass's row) the time left reads "3:20 left".
+ * @param {number} now
+ * @param {number} fromMs
+ * @param {number} toMs
+ * @param {{lead?: boolean}} [options]
+ */
+export function countdownText(now, fromMs, toMs, { lead = true } = {}) {
+  if (now < fromMs)
+    return t('in {time}', { time: spanText(Math.ceil((fromMs - now) / 1000)) });
+  if (now <= toMs) {
+    const time = spanText(Math.ceil((toMs - now) / 1000));
+    return lead
+      ? t('Up now · {time} left', { time })
+      : t('{time} left', { time });
+  }
+  return contextAgeText(now - toMs);
 }
 
 /** "HH:MM" in UTC. */

@@ -2182,3 +2182,71 @@ test('links made before filters open unchanged; a v1 code never carries a filter
     reason: 'unsupported-version',
   });
 });
+
+test('v2 share links round-trip multi-value OR satellite filters, military typeCode filters, and expanded cargo prefixes', () => {
+  const place = { lat: 35, lon: 140, worldTime: NOW_MS };
+  const satMulti = {
+    layers: ['satellites'],
+    mode: 'spotlight',
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['FLOCK', 'DOVE', 'SKYSAT', 'PELICAN', 'TANAGER', 'PLANET'],
+      },
+    ],
+    label: 'Planet imaging constellation',
+  };
+  const satCode = assertRoundTrip({ ...place, spotlight: satMulti });
+  assert.deepEqual(decodeOk(satCode).state.spotlight, satMulti);
+
+  const milTankers = {
+    layers: ['military'],
+    mode: 'spotlight',
+    filters: [
+      {
+        field: 'typeCode',
+        op: 'eq',
+        value: ['K35R', 'K35E', 'K35T', 'KC10', 'KC46', 'K46A', 'KC30', 'IL78'],
+      },
+    ],
+    label: 'Military tankers',
+  };
+  const milCode = assertRoundTrip({ ...place, spotlight: milTankers });
+  assert.deepEqual(decodeOk(milCode).state.spotlight, milTankers);
+
+  const cargo = {
+    layers: ['flights'],
+    mode: 'spotlight',
+    callsignPrefixes: [
+      'FDX',
+      'UPS',
+      'GTI',
+      'CLX',
+      'BCS',
+      'DHK',
+      'ABX',
+      'CKS',
+      'ATN',
+      'PAC',
+      'NCA',
+      'GEC',
+    ],
+    label: 'Known cargo operators',
+  };
+  const cargoCode = assertRoundTrip({ ...place, spotlight: cargo });
+  assert.deepEqual(decodeOk(cargoCode).state.spotlight, cargo);
+});
+
+test('a Recent Imagery link keeps the satellite filter; without one it opens as Any', () => {
+  const code = encodeShareView(imageryLinkState({ satellite: 'S2B' }));
+  const { state } = decodeShareView(code);
+  assert.equal(state.layerState.options['recent-imagery'].satellite, 'S2B');
+  const spec = optionSpecs('recent-imagery').find((s) => s.key === 'satellite');
+  assert.equal(spec.decode('2x'), null);
+  assert.equal(
+    decodeShareView(encodeShareView(imageryLinkState())).state.layerState
+      .options['recent-imagery'].satellite,
+    'any',
+  );
+});

@@ -201,6 +201,12 @@ export function createCatalog({ state: layerState, services, parts, source }) {
       const feedType = parts.model.normalizeFeedType(
         source.feedType || source.type || 'image',
       );
+      // Real upstream FeedKind when reported ('video' | 'still'); omitted
+      // when unknown so presentation never fabricates a feed classification.
+      const feedKind =
+        source.feedKind === 'video' || source.feedKind === 'still'
+          ? source.feedKind
+          : null;
       const headingConfidence = String(
         source.headingConfidence || (seed ? 'high' : 'low'),
       ).toLowerCase();
@@ -224,6 +230,7 @@ export function createCatalog({ state: layerState, services, parts, source }) {
             (source.url ? 'configured' : 'seed'),
         ).toLowerCase(),
         feedType,
+        ...(feedKind ? { feedKind } : {}),
         hasSnapshot: source.hasSnapshot === true,
         feedConfigured: typeof source.url === 'string' && !!source.url.trim(),
         lat,

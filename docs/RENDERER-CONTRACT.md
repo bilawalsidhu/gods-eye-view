@@ -19,6 +19,9 @@ The pieces that do not depend on Cesium are exported too, each with its
 own `.d.ts`:
 
 - `gods-eye-view/render/input/router`: the input port's leases and routing;
+- `gods-eye-view/render/camera/anchoredZoom`: the wheel zoom on the selected
+  thing (`controls.zoomAnchor`): when a gesture anchors, its stop short of
+  the thing and its steps, for a camera controller to zoom by the same rule;
 - `gods-eye-view/render/stub/camera`, `.../stub/viewRectangle` and
   `.../stub/harness`: the stub's camera, its view rectangle and its
   conformance harness;
@@ -258,6 +261,17 @@ optional:
   commands are not held to it and end its turn. The Cesium port eases the
   view until the Earth's limb is 8° below its centre line above 300 km
   (`zoomOutGuard.js`). The application turns it on where a renderer has it.
+- `camera.controls.zoomAnchor` (capability `zoomAnchor`) is a function that
+  answers the selected thing a wheel zoom can head for (`ZoomAnchor`: where
+  it is drawn, which thing it is, its follow minimum, its speed on screen),
+  or null. A wheel gesture that starts zooming in with the cursor on that
+  point moves the eye along its ray to it, so it keeps its pixel, and eases
+  to a stop short of it (`render/camera/anchoredZoom.js`), staying on that
+  thing until the wheel rests; any other wheel zooms as before. The Cesium
+  port listens on the canvas ahead of Cesium's own handler and holds
+  Cesium's wheel zoom for the anchored gesture, leaving the events to every
+  other listener (`anchoredZoom.js`). The application sets it to the current
+  selection where a renderer has it.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The
@@ -307,16 +321,34 @@ optional:
   nothing, a move stretches with `axisScale`, and a slide and a hinge stop
   at their limits. The live layers drive it from each vehicle's record
   (`src/data/modelPartDrivers.js`).
+- `ModelItem.animation` names one of a model's glTF animations, looped by
+  the wall clock for as long as the item has it, so it plays on while the
+  scene's clock is paused or moved. Every renderer reads it, under no
+  capability; one that cannot play glTF animations, and any model without
+  that animation, draws the model still, as its file draws it. The Cesium
+  port adds it to the model's `activeAnimations` once the model is ready
+  (`loopAnimation`, `src/render/cesium/drawModels.js`), playing while the
+  scene's time is paused, and asks for frames while an animated model is in
+  view.
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
-  registers a grey sheet of views. Registering the same id again replaces it
+  registers a sheet of views, grey unless it says `colour: true`. A grey
+  sheet's views take the icon's colour; a colour sheet's views keep their
+  own colours, drawn with a white tint (the icon's alpha still applies),
+  while the view's fallback keeps the icon's colour, also as they fade.
+  Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
   it throws a `RangeError` and keeps the previous sheet.
   Register the sheet before drawing an icon with a `ViewRef` image
-  (`{views, first, fallback?}`). The icon draws the frame that shows its subject
-  from the eye. It requires `rotationMode: 'course'`, takes no `imageLod`, and
-  shares one sheet with the set's other view icons. Until the sheet loads, and
-  for good if it fails, the icon draws its fallback or nothing if omitted.
-  Cesium offers this on WebGL 2 and keeps the texture for the context's life.
+  (`{views, first, fallback?, upright?}`). The icon draws the frame that shows
+  its subject from the eye. It requires `rotationMode: 'course'` and takes no
+  `imageLod`. A set draws from at most two sheets, the first two its views
+  name; a write with a view of a third is refused whole. Until the sheet
+  loads, and for good if it fails, the icon draws its fallback along its
+  course, upright on screen with `upright: true`, or nothing if omitted.
+  Cesium offers this on WebGL 2 and keeps each texture for the context's
+  life: each icon set holds its two sheets in two textures, a grey one as
+  grey and alpha and a colour one as red, green, blue and alpha, and each
+  row reads its own (`src/render/cesium/iconSetPrimitive.js`).
   Layers send flat images to renderers without the capability.
 
 The Cesium port lists `gpuTiming` where its context has

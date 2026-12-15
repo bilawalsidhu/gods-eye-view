@@ -25,7 +25,6 @@ function startModule(script) {
     for (const waiter of [...waiters]) {
       if (!line.startsWith(waiter.prefix)) continue;
       waiters.splice(waiters.indexOf(waiter), 1);
-      clearTimeout(waiter.timer);
       waiter.resolve(line);
     }
   };
@@ -39,25 +38,22 @@ function startModule(script) {
   child.stderr.on('data', (chunk) => {
     stderr += chunk;
   });
+  child.once('close', () => {
+    for (const waiter of waiters.splice(0))
+      waiter.reject(
+        new Error(`exited before ${waiter.prefix}; stderr: ${stderr.trim()}`),
+      );
+  });
 
   return {
     child,
     lines,
-    waitFor(prefix, timeoutMs = 3000) {
+    // The line, or a rejection once the child has exited without it.
+    waitFor(prefix) {
       const existing = lines.find((line) => line.startsWith(prefix));
       if (existing) return Promise.resolve(existing);
       return new Promise((resolve, reject) => {
-        const waiter = { prefix, resolve, reject, timer: null };
-        waiter.timer = setTimeout(() => {
-          const index = waiters.indexOf(waiter);
-          if (index >= 0) waiters.splice(index, 1);
-          reject(
-            new Error(
-              `timed out waiting for ${prefix}; stderr: ${stderr.trim()}`,
-            ),
-          );
-        }, timeoutMs);
-        waiters.push(waiter);
+        waiters.push({ prefix, resolve, reject });
       });
     },
     exited: new Promise((resolve, reject) => {

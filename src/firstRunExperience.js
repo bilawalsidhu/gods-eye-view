@@ -390,6 +390,7 @@ export function initFirstRunExperience({
     closing = true;
     rememberFirstRunSessionDismissed(sessionStorageRef);
     present({ visible: false, closing: true });
+    root.removeEventListener('keydown', onRootKeyDown);
     globalThis.removeEventListener?.('resize', onViewportResize);
     surfaceObserver?.disconnect();
     const remove = () => {
@@ -509,6 +510,25 @@ export function initFirstRunExperience({
     present({ scrollable: String(overflows) });
   };
 
+  // When auto-revealed, focus sits on the dialog root (`tabindex="-1"`) so the
+  // primary CTA does not draw an unsolicited keyboard focus ring on first paint.
+  // Pressing Enter while the dialog itself holds focus still launches Keyhole.
+  const onRootKeyDown = (event) => {
+    if (
+      event.key !== 'Enter' ||
+      event.repeat ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    if (event.target !== root || closing || busy || !isTopmost()) return;
+    event.preventDefault();
+    void onChoice('explore');
+  };
+  root.addEventListener('keydown', onRootKeyDown);
+
   let revealed = false;
   const reveal = () => {
     if (revealed || closing) return;
@@ -518,9 +538,7 @@ export function initFirstRunExperience({
       if (closing) return;
       present({ visible: true });
       syncScrollAffordance();
-      root
-        .querySelector('[data-first-run-primary]')
-        ?.focus?.({ preventScroll: true });
+      root.focus?.({ preventScroll: true });
     });
   };
 
@@ -605,6 +623,7 @@ export function initFirstRunExperience({
   // Teardown is not a user dismissal and must not change the show preference.
   const destroy = () => {
     closing = true;
+    root.removeEventListener('keydown', onRootKeyDown);
     keyboard.destroy();
     globalThis.removeEventListener?.('resize', onViewportResize);
     surfaceObserver?.disconnect();

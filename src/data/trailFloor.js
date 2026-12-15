@@ -90,8 +90,10 @@ function floorMembers(groundFloor) {
  * floors the history again on what they found (`refloor`).
  * @param {object} options
  * @param {Array<{lat: number, lon: number, timeMs: number, onGround: boolean,
- *   heightM: number|null}>} options.points - The history, oldest first;
- *   `heightM` is the point's own ellipsoidal height, or null when it has none.
+ *   heightM: number|null, simulated?: boolean}>} options.points - The history,
+ *   oldest first; `heightM` is the point's own ellipsoidal height, or null
+ *   when it has none; `simulated` marks a simulated contact's point, whose
+ *   fix never breaks from another such for speed (`trailFixBreaks`).
  *   Only the newest `maxPoints` are looked up and kept (mutated).
  * @param {object} options.groundFloor - The floor service.
  * @param {number} options.meshReachKm - How far from the camera the mesh
@@ -143,10 +145,11 @@ export async function floorTrailHistory({
   // it is known, never drawn at its own height. A point in the air with no
   // altitude rests on the floor too (see `layout`).
   const waypoints = parsed.map(
-    ({ lat, lon, heightM, onGround, timeMs, track }) => ({
+    ({ lat, lon, heightM, onGround, timeMs, track, simulated }) => ({
       lat,
       lon,
       track,
+      simulated: simulated === true,
       cell: null,
       key: null,
       timeMs,
@@ -230,12 +233,13 @@ export async function floorTrailHistory({
   };
   const backfillFixes = ({ alone }, positions) =>
     trailBackfillFixes(
-      waypoints.map(({ timeMs, onGround, track }, i) => ({
+      waypoints.map(({ timeMs, onGround, track, simulated }, i) => ({
         position: positions[i],
         timeMs,
         nullAltitude: alone[i],
         onGround,
         track,
+        simulated,
       })),
     );
   // A history that ends in the air does not join an aircraft now on the
@@ -577,7 +581,7 @@ function lonLatOf(position) {
  * @param {number} maxPoints - Point limit across all segments.
  * @param {object} groundFloor - The floor service.
  * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number,
- *   estimated?: boolean, breakBefore?: boolean}} [options] - As
+ *   estimated?: boolean, breakBefore?: boolean, simulated?: boolean}} [options] - As
  *   `insertTrailFix`; `onGround` places the report on the floor.
  * @param {(position: object) => object} [air] - Where a report in the air
  *   goes; as reported by default.

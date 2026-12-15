@@ -203,6 +203,18 @@ export function createIngestion({
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
       });
+      if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
+        // Track the footprint and clock that actually landed in records, never
+        // the pre-fetch `lastArea`, so callers waiting on a destination move
+        // cannot treat an older viewport's completion as the new area.
+        feed.appliedArea = area ?? null;
+        feed.appliedAtMs = timed ? atMs : null;
+        feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
+      }
+      if (applied.reconciled) feed.loadedCountArea = snapshot.loadedCountArea;
+      else if (replace && applied.acceptedRowCount === 0)
+        // An empty replay replacement cleared the previous snapshot's records.
+        feed.loadedCountArea = undefined;
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -353,6 +365,7 @@ export function createIngestion({
       course: record.courseDeg,
       heading: record.headingDeg,
       virtual: record.virtual === true,
+      sarAircraft: record.sarAircraft === true,
       altitudeM: record.altitudeM ?? null,
       altitudeDatum: record.altitudeDatum ?? 'sea-surface',
       last_position_epoch:
@@ -432,6 +445,14 @@ export function createVesselFeed() {
     abort: null,
     /** The area last asked for, null for every vessel. */
     lastArea: null,
+    /** The area whose snapshot has actually been applied (`undefined` before any lands, `null` for global). */
+    appliedArea: undefined,
+    /** World clock timestamp (ms) of the last applied snapshot, or `null` for live. */
+    appliedAtMs: null,
+    /** Monotonic counter bumped only when a snapshot is applied to records. */
+    appliedGeneration: 0,
+    /** Count coverage of the applied snapshot: null for worldwide, undefined when unknown (Context counts then show Unavailable). */
+    loadedCountArea: undefined,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };

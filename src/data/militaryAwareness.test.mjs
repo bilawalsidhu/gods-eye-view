@@ -2398,6 +2398,106 @@ test('reset camera release preserves the selected Contact for explicit refocus',
   }
 });
 
+test('releaseCameraOwnership with preserveSelection releases camera only across planes and vessels without clearing selection', () => {
+  const positions = {
+    'selected-flight': Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000),
+  };
+  const runtime = installAwarenessRuntime();
+  const restores = [];
+  const calls = [];
+
+  try {
+    militaryAwarenessLayer.enable(runtime.viewer);
+    runtime.dispatch('gev:awareness-subject-selected', {
+      layerId: 'flights',
+      id: 'selected-flight',
+      label: 'DAL42',
+      position: positions['selected-flight'],
+    });
+
+    replaceMethod(
+      flightsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['flights:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      flightsLayer,
+      'stopTracking',
+      () => {
+        calls.push(['flights:stopTracking']);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      militaryFlightsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['military:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      militaryFlightsLayer,
+      'stopTracking',
+      () => {
+        calls.push(['military:stopTracking']);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      aisLiveVesselsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['ais:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      aisLiveVesselsLayer,
+      'clearSelection',
+      () => {
+        calls.push(['ais:clearSelection']);
+        return true;
+      },
+      restores,
+    );
+
+    assert.equal(
+      militaryAwarenessLayer.releaseCameraOwnership({
+        preserveVesselSelection: true,
+        preserveSelection: true,
+        origin: 'tool',
+      }),
+      true,
+    );
+
+    assert.deepEqual(calls, [
+      ['flights:releaseCameraOwnership', { origin: 'tool' }],
+      ['military:releaseCameraOwnership', { origin: 'tool' }],
+      ['ais:releaseCameraOwnership', { origin: 'tool' }],
+    ]);
+    assert.equal(
+      militaryAwarenessLayer.getContextSnapshot()?.subject.id,
+      'selected-flight',
+    );
+    assert.equal(
+      _getAwarenessNavigationStateForTest().pendingSelectionKey,
+      null,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    runtime.restore();
+  }
+});
+
 test('same-layer selection clear is suppressed during a synchronous navigation reselect', () => {
   const positions = {
     a: Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000),

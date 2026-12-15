@@ -44,6 +44,7 @@ import {
   corridorPathLatLon,
 } from '../../data/motionModel.js';
 import { placeLiveAircraft } from './placed.js';
+import { floorNearEye } from './recordPolicy.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   modelVisualAnchor,
@@ -236,6 +237,7 @@ export function createMotion({
         info,
         history,
         out,
+        cachedGroundFloor,
       )
     )
       return out;
@@ -306,6 +308,22 @@ export function createMotion({
       regime,
       { cachedGroundFloor, knowsAt },
     );
+  }
+
+  /**
+   * When the plane's newest position report was made, ms; without a report
+   * in its history, when it was last heard from; null without either.
+   * @param {string} icao24
+   * @returns {number|null}
+   */
+  function _lastReportEpochMs(icao24) {
+    const newest = flightState._positionHistory.get(icao24)?.at(-1);
+    if (newest)
+      return Number.isFinite(newest.reportEpochMs)
+        ? newest.reportEpochMs
+        : fixEpochMs(newest);
+    const contactMs = flightState.records.data.get(icao24)?.lastContactEpochMs;
+    return Number.isFinite(contactMs) ? contactMs : null;
   }
 
   /**
@@ -449,6 +467,8 @@ export function createMotion({
     const raw = _deadReckon(icao24, flightState._scratchDrRaw);
     flightState._cachedDRPlaced =
       Boolean(raw) && flightState._drSpeedPlaced === true;
+    flightState._cachedDRPlacedPast =
+      flightState._cachedDRPlaced && flightState._drExtrapolating === true;
     flightState._cachedDRCourse = flightState._drCourseDeg;
     flightState._cachedDRSpeedMps = flightState._drSpeedMps;
     flightState._cachedDRHold = flightState._drCourseHold;
@@ -603,6 +623,13 @@ export function createMotion({
     );
   }
 
+  /** Whether that placement drew the tracked aircraft past its newest fix
+   *  this frame (coasting on from it, or holding at it). */
+
+  function _trackedPlacedPast() {
+    return _trackedPlaced() && flightState._cachedDRPlacedPast === true;
+  }
+
   function _trackedDisplayCached() {
     return flightState._drReconcileValid &&
       flightState._drReconcileIcao === flightState._trackedIcao
@@ -626,18 +653,34 @@ export function createMotion({
    * so the follow-camera anti-jitter contract on the entity record's `displayPosition` is untouched.
    */
 
+  /**
+   * The rendering model record currently drawing the tracked aircraft (tracked
+   * model once rendered, or the fleet model still drawing while the tracked
+   * model is absent or loading), or null when the billboard owns the visual.
+   */
+  function _trackedVisualModel(icao24) {
+    if (!icao24) return null;
+    if (typeof parts.rendering._visualModelRecord === 'function')
+      return parts.rendering._visualModelRecord(icao24);
+    if (!parts.rendering._modelOwnsVisual(icao24)) return null;
+    if (flightState._trackedModel?.ready && flightState._trackedModel?.show)
+      return flightState._trackedModel;
+    const fleet = flightState._models?.get?.(icao24);
+    if (fleet?.ready && fleet?.show) return fleet;
+    return flightState._trackedModel?.matrix ? flightState._trackedModel : null;
+  }
+
   function _trackedVisualCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       return modelVisualAnchor(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.visualCenterNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedVisualPos,
       );
     }
@@ -654,13 +697,9 @@ export function createMotion({
    *  measured from, so the trail clip and the envelope agree on one frame. */
 
   function _trackedModelCenterWorld() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return null;
-    const m = flightState._trackedModel.matrix;
+    const model = _trackedVisualModel(flightState._trackedIcao);
+    if (!model?.matrix) return null;
+    const m = model.matrix;
     const out = flightState._scratchTrailClip;
     out.x = m[12];
     out.y = m[13];
@@ -669,39 +708,32 @@ export function createMotion({
   }
 
   function _trackedModelEnvelopeM() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return 0;
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (!model?.matrix) return 0;
     const spec = parts.rendering._modelSpec(
-      flightState.records.data.get(flightState._trackedIcao),
+      flightState.records.data.get(icao24),
     );
-    return (
-      spec.nativeRadiusM *
-      parts.rendering._modelDrawnScale(flightState._trackedModel, spec)
-    );
+    return spec.nativeRadiusM * parts.rendering._modelDrawnScale(model, spec);
   }
 
   /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
   const _trailAnchorFrame = new Float64Array(16);
 
   function _trackedTrailCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       // Through the model's OWN render chain (modelVisualAnchor's hand-rolled
       // half-correction put this offset on the lateral axis — see
       // modelAnchorWorld).
       return modelAnchorWorld(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.trailAnchorNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedTrailPos,
       );
     }
@@ -1163,9 +1195,15 @@ export function createMotion({
    *
    * @param {Array<{lat: number, lon: number}>} out - This poll's warm points.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+   * @param {number} [viewerHeightKm] - The camera's height: from high up no floor shows.
    */
 
-  function _collectDisplayCorridorCells(out, viewerLat, viewerLon) {
+  function _collectDisplayCorridorCells(
+    out,
+    viewerLat,
+    viewerLon,
+    viewerHeightKm = 0,
+  ) {
     if (viewerLat == null || viewerLon == null) return;
     // Cells the poll already collected (grounded + low-airborne fix cells).
     const seen = new Set();
@@ -1181,9 +1219,18 @@ export function createMotion({
       if (parts.rendering._modelOwnsVisual(icao24)) continue;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
         continue;
+      // Within the corridor radius along the ground, and near enough the
+      // camera, its height counted, for the floor to show (floorNearEye).
       if (
         approxDistanceKm(viewerLat, viewerLon, info.rawLat, info.rawLon) >
-        DISPLAY_CORRIDOR_RADIUS_KM
+          DISPLAY_CORRIDOR_RADIUS_KM ||
+        !floorNearEye(
+          viewerLat,
+          viewerLon,
+          viewerHeightKm,
+          info.rawLat,
+          info.rawLon,
+        )
       )
         continue;
       const dr = _deadReckon(icao24, flightState._scratchCorridorPos);
@@ -1241,12 +1288,14 @@ export function createMotion({
     _historyFix: historyFix,
     _motionRegime,
     _signalLost,
+    _lastReportEpochMs,
     _extrapolateFix,
     _isTrackWarmingUp,
     _trackedFocusSizePx,
     _trackedDisplayPosition,
     _trackedDisplayCached,
     _trackedPlaced,
+    _trackedPlacedPast,
     _trackedVisualCached,
     _trackedModelCenterWorld,
     _trackedModelEnvelopeM,

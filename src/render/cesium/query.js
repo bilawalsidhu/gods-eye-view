@@ -345,6 +345,15 @@ export function createCesiumQuery({
   let occluderEllipsoid = null;
   const occluderEye = new Cesium.Cartesian3(NaN, NaN, NaN);
   const occludedPoint = new Cesium.Cartesian3();
+  /**
+   * `isOccludedAt`'s horizon in numbers, worked out from the occluder's eye
+   * as Cesium's `EllipsoidalOccluder` works it out: the ellipsoid's inverse
+   * radii [0..2], the eye in its scaled space [3..5] and the squared
+   * distance to its limb there [6]. `occluderAt` is the occluder they were
+   * worked out for.
+   */
+  const occluderNumbers = new Float64Array(7);
+  let occluderAt = null;
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
@@ -458,7 +467,7 @@ export function createCesiumQuery({
       if (!ray) return null;
       return { origin: ecef(ray.origin), direction: ecef(ray.direction) };
     },
-    project(position) {
+    project(position, out = undefined) {
       projectedPoint.x = position.x;
       projectedPoint.y = position.y;
       projectedPoint.z = position.z;
@@ -467,7 +476,12 @@ export function createCesiumQuery({
         projectedPoint,
         projectedWindow,
       );
-      return s ? { x: s.x, y: s.y } : null;
+      if (!s) return null;
+      // Written into `out` when given, so a per-frame caller allocates nothing.
+      const at = out !== null && typeof out === 'object' ? out : {};
+      at.x = s.x;
+      at.y = s.y;
+      return at;
     },
     projectMany(source, out) {
       // In 3D the scene's own projection, its arithmetic step for step
@@ -506,6 +520,50 @@ export function createCesiumQuery({
       occludedPoint.y = position.y;
       occludedPoint.z = position.z;
       return !occluder.isPointVisible(occludedPoint);
+    },
+    /**
+     * `isOccluded` of the point in `xyz[0..2]`: for a per-contact caller
+     * that has its point in numbers. A point read here, where points of every
+     * kind are read, would have each number boxed.
+     * @param {Float64Array} xyz
+     */
+    isOccludedAt(xyz) {
+      const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+      const eye = camera.positionWC;
+      if (
+        !occluder ||
+        occluderEllipsoid !== ellipsoid ||
+        !Cesium.Cartesian3.equals(occluderEye, eye)
+      ) {
+        occluder = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
+        occluderEllipsoid = ellipsoid;
+        Cesium.Cartesian3.clone(eye, occluderEye);
+      }
+      const h = occluderNumbers;
+      if (occluderAt !== occluder) {
+        // As the occluder's `cameraPosition` does: the eye's components
+        // times the inverse radii, and that point's squared length less one.
+        const inverse = ellipsoid.oneOverRadii;
+        h[0] = inverse.x;
+        h[1] = inverse.y;
+        h[2] = inverse.z;
+        h[3] = occluderEye.x * h[0];
+        h[4] = occluderEye.y * h[1];
+        h[5] = occluderEye.z * h[2];
+        h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
+        occluderAt = occluder;
+      }
+      // `occluder.isPointVisible` of the point, the same sums in the same
+      // order on numbers: Cesium's vector functions, shared by every caller
+      // in the app, box each number they read from a point.
+      const tx = xyz[0] * h[0] - h[3];
+      const ty = xyz[1] * h[1] - h[4];
+      const tz = xyz[2] * h[2] - h[5];
+      const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+      const limb = h[6];
+      return limb < 0
+        ? dot > 0
+        : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
     },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.

@@ -56,7 +56,10 @@ function heldThrough(history, fixes) {
  * keeps no position for it). A fix on the ground has none of its own to
  * invent: the trail stands it on the floor. In the air:
  *  - while the record is in the air, at the record's render height moved by
- *    the fix's own barometric change from the record's;
+ *    the fix's own barometric change from the record's and, with the geoid,
+ *    by the geoid's change from the record's place to the fix's: a fast
+ *    contact's fixes span places whose sea level stands apart, and its trail
+ *    stands each of them at its own;
  *  - while the record is on the ground its render height is the ground's, so
  *    a fix that says it was in the air stands at its own barometric altitude
  *    plus the geoid, as an airborne record's report does; a fix that does
@@ -65,10 +68,12 @@ function heldThrough(history, fixes) {
  * @param {number|null} baroM The record's barometric altitude.
  * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean, onGround?: boolean}} meta
  * @param {((lat: number, lon: number) => number)|null} geoidHeight
+ * @param {number} [recordGeoidM] The geoid at the record's place
+ *   (`meta.rawLat`, `meta.rawLon`), when known with `geoidHeight`.
  * @returns {{heightM: number, invented: boolean, ownHeight?: boolean}}
  *   `ownHeight`: the height is the fix's own, not derived from the record's.
  */
-function timelineFixHeight(fix, baroM, meta, geoidHeight) {
+function timelineFixHeight(fix, baroM, meta, geoidHeight, recordGeoidM) {
   if (meta.onGround === true) {
     if (fix.onGround === true)
       return { heightM: meta.renderAltitudeM, invented: false };
@@ -80,10 +85,14 @@ function timelineFixHeight(fix, baroM, meta, geoidHeight) {
       };
     return { heightM: meta.renderAltitudeM, invented: true };
   }
+  const geoidStepM =
+    geoidHeight && Number.isFinite(recordGeoidM)
+      ? geoidHeight(fix.lat, fix.lon) - recordGeoidM
+      : 0;
   return {
     heightM:
       baroM !== null && fix.altitudeM !== null
-        ? meta.renderAltitudeM + (fix.altitudeM - baroM)
+        ? meta.renderAltitudeM + (fix.altitudeM - baroM) + geoidStepM
         : meta.renderAltitudeM,
     invented: fix.onGround !== true && meta.renderAltitudeInvented === true,
   };
@@ -107,19 +116,22 @@ export function recordsGeoid(records) {
  * (`observation.fixes`, see src/time/timelineFixes.js) merged in, so the
  * layer places it on its own track at any time they span; null when the
  * record carries none. Each fix is drawn at the record's render height,
- * moved by the fix's own barometric change from the record's, and heads
+ * moved by the fix's own barometric change from the record's (and the
+ * geoid's change between their places), and heads
  * along its reported track (`courseDeg`), or without one where its track goes
  * next (the last, where it came from). Entries are
  * marked `timeline`.
  * @param {object[]|undefined} history The contact's history entries.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
  * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
- *   onGround?: boolean}} meta
+ *   onGround?: boolean, rawLat?: number, rawLon?: number}} meta `rawLat` and
+ *   `rawLon` are the record's place, where the geoid is read for it.
  * @param {number|null} velocity The record's ground speed (m/s).
  * @param {number} centreMs The snapshot's time: the fixes kept are nearest it.
  * @param {{geoidHeight?: (lat: number, lon: number) => number}} [options] -
- *   The geoid, for a fix in the air while the record is on the ground; with
- *   none, such a fix is invented.
+ *   The geoid, for a fix in the air while the record is on the ground (with
+ *   none, such a fix is invented), and for the geoid's change from the
+ *   record's place to each fix while it is in the air (with none, no change).
  * @returns {object[]|null}
  */
 export function mergeAircraftTimelineFixes(
@@ -139,6 +151,10 @@ export function mergeAircraftTimelineFixes(
   // run reaches back into the held fixes, those stay as they are and only
   // the seam and the fixes past it are made and added.
   const from = heldThrough(history, fixes);
+  const recordGeoidM =
+    geoidHeight && Number.isFinite(meta.rawLat) && Number.isFinite(meta.rawLon)
+      ? geoidHeight(meta.rawLat, meta.rawLon)
+      : undefined;
   const entries = fixes.slice(from).map((fix, offset) => {
     const index = from + offset;
     const course =
@@ -150,6 +166,7 @@ export function mergeAircraftTimelineFixes(
       baroM,
       meta,
       geoidHeight,
+      recordGeoidM,
     );
     const entry = {
       time: julianFromEpochMs(fix.atMs),

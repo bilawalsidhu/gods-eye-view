@@ -9,10 +9,12 @@ import {
 import { aircraftViewRef } from '../../data/aircraftViews.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { createQueries } from './queries.js';
+import { createMotion } from './motion.js';
 import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
 import { createModelRecord } from '../../data/modelRecord.js';
+import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 
 /** A model record in a given load and show state, placed at `at` unturned. */
 function modelRecord({ ready, show, at = null }) {
@@ -184,6 +186,36 @@ test('candidate text follows in-place enrichment without freezing identity or po
   f.flightState.records.data.delete('abc123');
   assert.equal(f.queries.getDetectableObjects()[0].id, 'abc123');
   assert.equal(first.sourceId, 'abc123');
+});
+
+test("an aircraft's detection object keeps one shape whatever a pass finds", () => {
+  const f = fixture();
+  const read = () => f.queries.getDetectableObjects()[0];
+  assertOneShape(read(), () => {
+    // A squawked emergency, a new height, on the ground, renamed.
+    Object.assign(f.info, {
+      squawk: '7700',
+      altitude: 3000,
+      onGround: true,
+      callsign: ' OTHER1 ',
+      stale: true,
+    });
+    read();
+    f.info.squawk = '1200';
+    return read();
+  });
+});
+
+test('the detection list is the same array, cut to what a pass found', () => {
+  const f = fixture();
+  const list = f.queries.getDetectableObjects();
+  assert.equal(list.length, 1);
+  f.show(false);
+  assert.equal(f.queries.getDetectableObjects(), list);
+  assert.equal(list.length, 0);
+  assert.equal(list[0], undefined, 'nothing left past its length');
+  f.show(true);
+  assert.equal(f.queries.getDetectableObjects().length, 1);
 });
 
 test('a callout names a contact by callsign, registration, else type; a grounded hex-only contact keeps its box without a label', () => {
@@ -431,4 +463,179 @@ test('a broadside aircraft view fits the baked airframe within its transparent s
   // A320 sheet: 37.57 m long, 7.56 m above its origin, in a ~41 m cell.
   assert.equal(object.bracketHalfWidth, 57);
   assert.equal(object.bracketHalfHeight, 25);
+});
+
+test('getTrackedDrawnPosition tracks scrub ticks and honours drawnFor', () => {
+  const f = fixture();
+  f.flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+  f.flightState._trackedIcao = 'abc123';
+  f.info.onGround = false;
+  let currentPos = Cesium.Cartesian3.fromDegrees(10, 30, 9000);
+  let visualPos = null;
+  let modelOwns = false;
+  f.parts.motion._trackedDisplayPosition = (icao24) =>
+    icao24 === 'abc123' ? currentPos : null;
+  f.parts.motion._trackedVisualCached = () => visualPos;
+  f.parts.rendering._modelOwnsVisual = () => modelOwns;
+
+  // Mismatched drawnFor returns null.
+  assert.equal(
+    f.queries.getTrackedDrawnPosition({}, { drawnFor: 'other99' }),
+    null,
+  );
+
+  // Across multiple scrub positions, result & ground match with zero lag.
+  const out = { x: 0, y: 0, z: 0 };
+  const drawn = { drawnFor: 'ABC123', ground: {} };
+  for (const [lon, lat, alt] of [
+    [10, 30, 9000],
+    [10.5, 30.2, 9200],
+    [11.0, 30.4, 9400],
+  ]) {
+    currentPos = Cesium.Cartesian3.fromDegrees(lon, lat, alt);
+    const got = f.queries.getTrackedDrawnPosition(out, drawn);
+    assert.equal(got, out, 'writes into caller scratch');
+    assert.equal(got.x, currentPos.x);
+    assert.equal(got.y, currentPos.y);
+    assert.equal(got.z, currentPos.z);
+    assert.ok(Math.abs(drawn.ground.lat - lat) < 1e-6);
+    assert.ok(Math.abs(drawn.ground.lon - lon) < 1e-6);
+    assert.ok(Math.abs(drawn.ground.altitudeM - alt) < 1e-3);
+    assert.equal(drawn.onGround, false);
+  }
+
+  // When a 3D model owns the visual, getTrackedDrawnPosition returns its visual centre.
+  modelOwns = true;
+  visualPos = Cesium.Cartesian3.fromDegrees(11.1, 30.5, 9450);
+  const gotVisual = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.equal(gotVisual.x, visualPos.x);
+  assert.equal(gotVisual.y, visualPos.y);
+  assert.equal(gotVisual.z, visualPos.z);
+});
+
+test('getTrackedDrawnPosition reads visible fleet model while tracked model loads', () => {
+  const f = fixture();
+  f.flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+  f.flightState._trackedVisualPos = { x: 0, y: 0, z: 0 };
+  f.flightState._cachedDRPosition = { x: 0, y: 0, z: 0 };
+  f.flightState._specCache = new Map();
+  f.flightState._trackedIcao = 'abc123';
+  f.info.onGround = false;
+  f.parts.motion = createMotion({
+    flightState: f.flightState,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      groundFloor: { cachedFloorM: () => null },
+      geoid: { geoidOffsetM: () => 0 },
+      focus: {},
+      camera: {},
+      trails: {},
+      sprites: {},
+      render: {},
+      labels: {},
+      recession: {},
+    },
+    parts: f.parts,
+  });
+  const displayPos = Cesium.Cartesian3.fromDegrees(10, 30, 9000);
+  f.parts.motion._trackedDisplayPosition = () => displayPos;
+
+  const fleetPos = Cesium.Cartesian3.fromDegrees(10.02, 30.01, 9050);
+  const loadingTrackedPos = Cesium.Cartesian3.fromDegrees(10.5, 30.5, 9500);
+  const readyTrackedPos = Cesium.Cartesian3.fromDegrees(10.04, 30.02, 9060);
+  const fleet = modelRecord({ ready: true, show: true, at: fleetPos });
+  f.flightState._models.set('abc123', fleet);
+
+  // Absent tracked model while fleet model renders: reads fleet model, never throws.
+  f.flightState._trackedModel = null;
+  const out = { x: 0, y: 0, z: 0 };
+  const fromFleetAbsent = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromFleetAbsent);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetAbsent, fleetPos) < 100,
+    'reads visible fleet model when tracked model is null',
+  );
+
+  // Loading/hidden tracked model while fleet model renders: still reads fleet model.
+  const loadingTracked = modelRecord({
+    ready: false,
+    show: false,
+    at: loadingTrackedPos,
+  });
+  f.flightState._trackedModel = loadingTracked;
+  const fromFleetLoading = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromFleetLoading);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetLoading, fleetPos) < 100,
+    'ignores hidden/loading tracked model matrix',
+  );
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetLoading, loadingTrackedPos) > 10_000,
+  );
+
+  // Once the tracked model renders, it takes over from the fleet model.
+  const readyTracked = modelRecord({
+    ready: true,
+    show: true,
+    at: readyTrackedPos,
+  });
+  f.flightState._trackedModel = readyTracked;
+  const fromTracked = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromTracked);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromTracked, readyTrackedPos) < 100,
+    'switches to tracked model once it renders',
+  );
+});
+
+test('lookups within one detection pass read the camera once; a new pass or none reads it again', (t) => {
+  const f = fixture();
+  let reads = 0;
+  const pose = {
+    position: { x: 1, y: 2, z: 1004 },
+    height: 1001,
+    fovy: Math.PI / 2,
+    direction: { x: 0, y: 0, z: -1 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 },
+  };
+  f.flightState._viewer = {};
+  t.after(
+    bindRenderer(f.flightState._viewer, {
+      camera: {
+        pose: () => {
+          reads++;
+          return pose;
+        },
+      },
+      canvas: { clientHeight: 2000 },
+    }),
+  );
+  f.parts.icons._aboveHorizon = () => true;
+  const one = (pass) => f.queries.getDetectableObjectById('abc123', pass);
+  assert.ok(one(7), 'the aircraft is found');
+  // What one lookup reads (the pose, and the horizon from it).
+  const perPass = reads;
+  assert.ok(perPass > 0);
+  one(7);
+  f.flightState._trackedIcao = 'abc123';
+  assert.ok(
+    f.queries.getTrackedDetectableObject(7),
+    'the tracked aircraft too',
+  );
+  assert.equal(reads, perPass, 'nothing more within the pass');
+  f.flightState._trackedIcao = null;
+  one(8);
+  assert.equal(reads, 2 * perPass, 'a new pass reads again');
+  one();
+  one();
+  assert.equal(reads, 4 * perPass, 'with no pass, every lookup reads');
 });

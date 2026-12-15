@@ -1,3 +1,4 @@
+import { ageChipText, ageChipWidestText } from '../../ui/dataAge.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -571,7 +572,7 @@ function outOfCoverage() {
 const pastReport = (afterSec) =>
   T0 + 30 * SEC + RENDER_DELAY_SEC * SEC + afterSec * SEC;
 
-test('a plane that stops reporting keeps moving dimmed as STALE from its first missed update, then stops as SIGNAL LOST', () => {
+test('a plane that stops reporting keeps moving dimmed, showing the age of its newest report, from its first missed update, then stops as SIGNAL LOST', () => {
   const { fixes, info } = outOfCoverage();
   const h = harness({ fixes, info, nowMs: pastReport(-5) });
   try {
@@ -580,15 +581,21 @@ test('a plane that stops reporting keeps moving dimmed as STALE from its first m
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
       text: '',
       dimmed: false,
+      chip: '',
+      line: '',
+      widest: '',
     });
     assert.equal(h.tracking._trackedIconColor()[3], 1);
     // The first missed update.
     h.flightState.records.missingPolls.set(ICAO, 1);
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '1M AGO',
       dimmed: true,
+      chip: '1M AGO',
+      line: '',
+      widest: '59M AGO',
     });
-    assert.match(h.tracking._trackedLabelText(ICAO), /STALE/);
+    assert.match(h.tracking._trackedLabelText(ICAO), /1M AGO/);
     // Drawn with the fleet's stale fade.
     assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
     // Still moving well past 90 s.
@@ -612,6 +619,9 @@ test('a plane that stops reporting keeps moving dimmed as STALE from its first m
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
       text: `SIGNAL LOST · ${minutes} min`,
       dimmed: true,
+      chip: 'SIGNAL LOST',
+      line: `No report for ${minutes} min`,
+      widest: '',
     });
     assert.match(
       h.tracking._trackedLabelText(ICAO),
@@ -639,6 +649,9 @@ test('a plane held at its last report shows SIGNAL LOST in seconds under a minut
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
       text: `SIGNAL LOST · ${10 + RENDER_DELAY_SEC} s`,
       dimmed: true,
+      chip: 'SIGNAL LOST',
+      line: `No report for ${10 + RENDER_DELAY_SEC} s`,
+      widest: '',
     });
   } finally {
     h.restore();
@@ -700,7 +713,7 @@ test('a report arriving 200 s into a coast: the plane eases onto it with no jump
   }
 });
 
-test('a tracked plane that stops reporting: STALE from the first missed poll, SIGNAL LOST after the five-minute coast, kept at 9 min, removed at 10 min', () => {
+test('a tracked plane that stops reporting: the age of its newest report from the first missed poll, SIGNAL LOST after the five-minute coast, kept at 9 min, removed at 10 min', () => {
   const { fixes, info } = outOfCoverage();
   const fixMs = fixes.at(-1).epochMs;
   // Contact stops with the position: the plane left coverage.
@@ -734,13 +747,28 @@ test('a tracked plane that stops reporting: STALE from the first missed poll, SI
     const coastEndSec = 300 + RENDER_DELAY_SEC;
     for (const [afterSec, { cue }] of polls) {
       if (afterSec <= coastEndSec) {
-        assert.deepEqual(cue, { text: 'STALE', dimmed: true }, `${afterSec} s`);
+        // The newest report's age, as the chip says it.
+        const age = ageChipText(afterSec * SEC);
+        assert.deepEqual(
+          cue,
+          {
+            text: age,
+            dimmed: true,
+            chip: age,
+            line: '',
+            widest: ageChipWidestText(afterSec * SEC),
+          },
+          `${afterSec} s`,
+        );
       } else {
         assert.deepEqual(
           cue,
           {
             text: `SIGNAL LOST · ${Math.floor(afterSec / 60)} min`,
             dimmed: true,
+            chip: 'SIGNAL LOST',
+            line: `No report for ${Math.floor(afterSec / 60)} min`,
+            widest: '',
           },
           `${afterSec} s`,
         );
@@ -753,10 +781,13 @@ test('a tracked plane that stops reporting: STALE from the first missed poll, SI
     // Stopped once the coast has ended.
     const after = Math.ceil(coastEndSec / 10) * 10;
     assert.ok(moved(after, 540) < 0.01);
-    assert.equal(polls.get(300).cue.text, 'STALE');
+    assert.equal(polls.get(300).cue.chip, '5M AGO');
     assert.deepEqual(polls.get(540).cue, {
       text: 'SIGNAL LOST · 9 min',
       dimmed: true,
+      chip: 'SIGNAL LOST',
+      line: 'No report for 9 min',
+      widest: '',
     });
     assert.equal(removedAtSec, 600);
   } finally {
@@ -773,12 +804,18 @@ test('a repeated old fix counts as a missed update for the tracked plane', () =>
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
       text: '',
       dimmed: false,
+      chip: '',
+      line: '',
+      widest: '',
     });
     // The feed re-sends the last position: its fix time did not advance.
     h.flightState.records.fixRepeated.add(ICAO);
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '28S AGO',
       dimmed: true,
+      chip: '28S AGO',
+      line: '',
+      widest: '59S AGO',
     });
     assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
     assert.equal(h.flightState.records.missingPolls.has(ICAO), false);
@@ -787,7 +824,35 @@ test('a repeated old fix counts as a missed update for the tracked plane', () =>
   }
 });
 
-test('a stalled feed dims the tracked plane as STALE', () => {
+test('a missed update with no known report time reads CACHED, falling back to the last contact first', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.missingPolls.set(ICAO, 1);
+    // No position history: the last contact dates it.
+    h.flightState._positionHistory.delete(ICAO);
+    h.flightState.records.data.get(ICAO).lastContactEpochMs =
+      pastReport(-2) - 90 * SEC;
+    h.run(pastReport(-1));
+    assert.equal(h.tracking._trackedStaleCue(ICAO).chip, '1M AGO');
+    // Neither: CACHED, never an empty chip.
+    delete h.flightState.records.data.get(ICAO).lastContactEpochMs;
+    h.run(pastReport(0));
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'CACHED',
+      dimmed: true,
+      chip: 'CACHED',
+      line: '',
+      widest: '',
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('a stalled feed dims the tracked plane and shows the age of its newest report', () => {
   const { fixes, info } = outOfCoverage();
   const h = harness({ fixes, info, nowMs: pastReport(-5) });
   try {
@@ -797,8 +862,11 @@ test('a stalled feed dims the tracked plane as STALE', () => {
     // position is coming in.
     h.flightState.feed._backoff = true;
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '28S AGO',
       dimmed: true,
+      chip: '28S AGO',
+      line: '',
+      widest: '59S AGO',
     });
     assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
     assert.deepEqual(
@@ -847,7 +915,7 @@ test('a report arriving after the plane has stopped far back: it jumps onto the 
   }
 });
 
-test('a held tracked plane reads POSITION UNCONFIRMED, not STALE, and is drawn dimmed', () => {
+test('a held tracked plane reads POSITION UNCONFIRMED, not its age, and is drawn dimmed', () => {
   const { fixes, info } = outOfCoverage();
   const h = harness({ fixes, info, nowMs: pastReport(-5) });
   try {
@@ -863,17 +931,20 @@ test('a held tracked plane reads POSITION UNCONFIRMED, not STALE, and is drawn d
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
       text: 'POSITION UNCONFIRMED',
       dimmed: true,
+      chip: '',
+      line: 'POSITION UNCONFIRMED',
+      widest: '',
     });
     const label = h.tracking._trackedLabelText(ICAO);
     assert.match(label, /POSITION UNCONFIRMED/);
-    assert.doesNotMatch(label, /STALE/);
+    assert.doesNotMatch(label, /AGO/);
     assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
   } finally {
     h.restore();
   }
 });
 
-test('a tracked plane that really stopped reporting still reads STALE, position in doubt or not', () => {
+test('a tracked plane that really stopped reporting still shows the age of its newest report, position in doubt or not', () => {
   const { fixes, info } = outOfCoverage();
   const h = harness({ fixes, info, nowMs: pastReport(-5) });
   try {
@@ -881,13 +952,19 @@ test('a tracked plane that really stopped reporting still reads STALE, position 
     h.run(pastReport(-2));
     h.flightState.records.missingPolls.set(ICAO, 1);
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '28S AGO',
       dimmed: true,
+      chip: '28S AGO',
+      line: '',
+      widest: '59S AGO',
     });
     h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '28S AGO',
       dimmed: true,
+      chip: '28S AGO',
+      line: '',
+      widest: '59S AGO',
     });
     assert.doesNotMatch(
       h.tracking._trackedLabelText(ICAO),
@@ -898,7 +975,7 @@ test('a tracked plane that really stopped reporting still reads STALE, position 
   }
 });
 
-test('a flagged position the feed keeps re-sending reads STALE: nothing is held back', () => {
+test('a flagged position the feed keeps re-sending shows its age: nothing is held back', () => {
   const { fixes, info } = outOfCoverage();
   const h = harness({ fixes, info, nowMs: pastReport(-5) });
   try {
@@ -908,8 +985,11 @@ test('a flagged position the feed keeps re-sending reads STALE: nothing is held 
     h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
     h.flightState.records.fixRepeated.add(ICAO);
     assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
-      text: 'STALE',
+      text: '28S AGO',
       dimmed: true,
+      chip: '28S AGO',
+      line: '',
+      widest: '59S AGO',
     });
   } finally {
     h.restore();

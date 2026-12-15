@@ -386,7 +386,8 @@ export function createIngestion({ state, services, parts, source }) {
         seen += 1;
         if (!heard.accepted) continue;
       } else {
-        if (held >= MAX_TRAINS_TOTAL) {
+        const trainCap = effectiveTrainCap();
+        if (held >= trainCap) {
           capped += 1;
           continue;
         }
@@ -404,7 +405,7 @@ export function createIngestion({ state, services, parts, source }) {
     if (capped > 0 && !state._capWarned) {
       state._capWarned = true;
       console.warn(
-        `[Data:Rail] train cap ${MAX_TRAINS_TOTAL} reached; ${capped} trains of ${feed.id} are not drawn`,
+        `[Data:Rail] train cap ${effectiveTrainCap()} reached; ${capped} trains of ${feed.id} are not drawn`,
       );
     }
     for (const [key, entry] of state._trains) {
@@ -524,6 +525,41 @@ export function createIngestion({ state, services, parts, source }) {
     return promise;
   }
 
+  function effectiveTrainCap() {
+    return Number.isFinite(state._volumeCap?.maxTrains) &&
+      state._volumeCap.maxTrains > 0
+      ? Math.min(MAX_TRAINS_TOTAL, Math.floor(state._volumeCap.maxTrains))
+      : MAX_TRAINS_TOTAL;
+  }
+
+  function reconcileVolumeCap() {
+    const cap = effectiveTrainCap();
+    if (state._trains.size <= cap) return 0;
+    const keys = [...state._trains.keys()];
+    let removed = 0;
+    for (let i = keys.length - 1; i >= 0 && state._trains.size > cap; i--) {
+      const key = keys[i];
+      if (key === state._selectedKey || key === state._cockpitSubjectKey)
+        continue;
+      removeTrain(key);
+      removed += 1;
+    }
+    if (removed > 0) {
+      for (const [feedId, status] of state._feedStatus) {
+        let count = 0;
+        for (const entry of state._trains.values()) {
+          if (entry.feedId === feedId) count += 1;
+        }
+        status.count = count;
+      }
+      duplicates.scheduleRefresh();
+      parts.rendering.syncRenderHold();
+      governorRequestRender('rail-cap');
+      state._panel?.invalidate();
+    }
+    return removed;
+  }
+
   function abortAllInFlight() {
     for (const { controller } of state._inFlight.values()) controller.abort();
     state._inFlight.clear();
@@ -538,5 +574,7 @@ export function createIngestion({ state, services, parts, source }) {
     pollFeed,
     abortAllInFlight,
     duplicates,
+    effectiveTrainCap,
+    reconcileVolumeCap,
   };
 }

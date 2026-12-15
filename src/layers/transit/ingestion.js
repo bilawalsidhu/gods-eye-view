@@ -290,11 +290,12 @@ export function createIngestion({ state, services, parts, source }) {
           state._heightDirty.add(entry);
         }
       } else {
-        if (state._vehicles.size >= MAX_VEHICLES_TOTAL) {
+        const vehicleCap = effectiveVehicleCap();
+        if (state._vehicles.size >= vehicleCap) {
           if (!state._limitWarned) {
             state._limitWarned = true;
             console.warn(
-              `[Data:Transit] vehicle cap ${MAX_VEHICLES_TOTAL} reached — extra vehicles are not rendered`,
+              `[Data:Transit] vehicle cap ${vehicleCap} reached — extra vehicles are not rendered`,
             );
           }
           continue;
@@ -495,6 +496,41 @@ export function createIngestion({ state, services, parts, source }) {
     return promise;
   }
 
+  function effectiveVehicleCap() {
+    return Number.isFinite(state._volumeCap?.maxVehicles) &&
+      state._volumeCap.maxVehicles > 0
+      ? Math.min(MAX_VEHICLES_TOTAL, Math.floor(state._volumeCap.maxVehicles))
+      : MAX_VEHICLES_TOTAL;
+  }
+
+  function reconcileVolumeCap() {
+    const cap = effectiveVehicleCap();
+    if (state._vehicles.size <= cap) return 0;
+    const keys = [...state._vehicles.keys()];
+    let removed = 0;
+    for (let i = keys.length - 1; i >= 0 && state._vehicles.size > cap; i--) {
+      const key = keys[i];
+      if (key === state._selectedKey) continue;
+      removeVehicle(key);
+      removed += 1;
+    }
+    if (removed > 0) {
+      for (const [feedId, status] of state._feedStatus) {
+        let count = 0;
+        for (const entry of state._vehicles.values()) {
+          if (entry.feedId === feedId) count += 1;
+        }
+        status.count = count;
+      }
+      parts.rendering.flushMarkers();
+      parts.rendering.requestVisibility();
+      parts.rendering.syncRenderHold();
+      governorRequestRender('transit-cap');
+      state._panel?.invalidate();
+    }
+    return removed;
+  }
+
   function abortAllInFlight() {
     for (const { controller } of state._inFlight.values()) controller.abort();
     state._inFlight.clear();
@@ -508,5 +544,7 @@ export function createIngestion({ state, services, parts, source }) {
     applySnapshot,
     pollFeed,
     abortAllInFlight,
+    effectiveVehicleCap,
+    reconcileVolumeCap,
   };
 }
