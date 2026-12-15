@@ -193,6 +193,8 @@ file's `meta`). Public domain, as above.
 **Schema:** `meta` and `names`, the pack's English name in lower case → the
 name in that language, only where the two differ. zh-CN is `NAME_ZH` converted
 to Simplified characters (OpenCC t→cn). zh-Hant is converted from it as the
-UI catalog is (`toZhHant`). The script's `OVERRIDES` replace names that are
-a long official form or name another place, and Natural Earth's capitals
-become title case. States and provinces are not included.
+UI catalog is (`toZhHant`), except that the transliteration characters 里,
+布 and 托 stay. The script's `OVERRIDES` replace names that are a long
+official or political form, or that name another or a wider place, and
+Natural Earth's capitals become title case. States and provinces are not
+included.

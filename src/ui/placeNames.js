@@ -1,11 +1,5 @@
 /**
  * Place names as the page shows them.
- *
- * localizePlaceName translates a preset city. Once preloadPlaceNames loads the
- * active language's names, localizeAreaName also translates countries, seas
- * and natural regions identified by their area level. Other places (a geocoded
- * address, a name the model chose, a state or a drawing) are shown as given.
- *
  * No DOM.
  * @module ui/placeNames
  */
@@ -14,6 +8,10 @@ import {
   naturalEarthName,
 } from '../data/naturalEarthNames.js';
 import { getLocale, msg, t } from '../i18n/index.js';
+
+/** The names areaActions gives a drawing or an outline that has none. */
+export const UNNAMED_DRAWN_AREA = 'the drawn area';
+export const UNNAMED_OUTLINED_AREA = 'the outlined area';
 
 // The preset cities (CITY_POIS names, kept in step by placeNames.test.mjs),
 // and Los Angeles, which voice results name for the analyst's region scopes.
@@ -47,15 +45,16 @@ export function localizePlaceName(name) {
 const NATURAL_EARTH_LEVELS = new Set(['country', 'natural']);
 
 /**
- * An area's name in the active language: a Natural Earth country, sea or
- * natural region when `level` says the area is one (a state, a drawing or
- * an outline keeps the name it was given); otherwise as localizePlaceName.
+ * Translate a Natural Earth country, sea or natural region when `level`
+ * identifies one. A drawing keeps the name the person gave it. Other
+ * names follow localizePlaceName.
  * @param {string} name English area name, e.g. `Baltic Sea`.
  * @param {?string} level The area's level: 'country', 'natural', 'admin1', 'drawn', …
  * @returns {string}
  */
 export function localizeAreaName(name, level) {
-  if (typeof name === 'string' && NATURAL_EARTH_LEVELS.has(level)) {
+  if (level === 'drawn') return name;
+  if (NATURAL_EARTH_LEVELS.has(level)) {
     const local = naturalEarthName(name, getLocale());
     if (local) return local;
   }

@@ -18,6 +18,7 @@
  */
 
 import { msg } from '../i18n/index.js';
+import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
@@ -545,8 +546,8 @@ export function createVoiceAreas({
         geometry,
         // A drawn area's label carries its size; its name is the person's own.
         name: drawn
-          ? anno.name || 'the drawn area'
-          : anno.label || 'the outlined area',
+          ? anno.name || UNNAMED_DRAWN_AREA
+          : anno.label || UNNAMED_OUTLINED_AREA,
         source: drawn ? 'drawn' : 'annotation',
         level: drawn ? 'drawn' : null,
         sourceId: `anno:${anno.id}`,

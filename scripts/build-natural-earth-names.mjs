@@ -24,18 +24,24 @@ import { shippedLocales, toZhHant } from './i18n.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = 'src/data/local_data/natural_earth/names';
-let t2cn;
 /** NAME_ZH mixes Traditional and Simplified characters; zh-CN shows Simplified. */
-const toSimplified = (text) =>
-  (t2cn ??= createRequire(import.meta.url)('opencc-js/t2cn').Converter({
-    from: 't',
-    to: 'cn',
-  }))(text);
+const toSimplified = createRequire(import.meta.url)('opencc-js/t2cn').Converter({
+  from: 't',
+  to: 'cn',
+});
+
+/** OpenCC cn→tw reads 里, 布 and 托 as 裡 (inside), 佈 and 託; in place names they transliterate. */
+const TRANSLITERATION = { 裡: '里', 佈: '布', 託: '托' };
+const toZhHantPlace = (text) =>
+  toZhHant(text).replace(/[裡佈託]/g, (ch) => TRANSLITERATION[ch]);
 
 /** Each source, with the fields its pack takes the English name from. */
 const SOURCES = Object.freeze({
   countries: {
     ...ADMIN_SOURCES.countries,
+    // The Spratly Islands row carries Wake Island's NAME_<LANG> values.
+    // Use the natural-region row for the islands instead.
+    keep: (properties) => properties.ADMIN !== 'Spratly Islands',
     // build-admin-packs.mjs names a country `ADMIN || NAME_EN || NAME`.
     english: ['ADMIN', 'NAME_EN', 'NAME'],
   },
@@ -43,7 +49,6 @@ const SOURCES = Object.freeze({
     ...ADMIN_SOURCES.mapUnits,
     // build-admin-packs.mjs adds the UK's four countries by GEOUNIT.
     english: ['GEOUNIT'],
-    keep: (properties) => properties.ADM0_A3 === 'GBR',
   },
   marine: {
     url: `${NE_BASE}/ne_10m_geography_marine_polys.geojson`,
@@ -73,9 +78,14 @@ const NE_FIELD = Object.freeze({
   'zh-CN': 'ZH',
 });
 
-/** Plain translations where NAME_<LANG> is a long official form or another name for the place. */
+/**
+ * Plain names where NAME_<LANG> is a long official or political form, or
+ * names another or a wider place (the whole ocean for its northern half).
+ */
 const OVERRIDES = Object.freeze({
-  China: {
+  'caspian depression': { 'zh-Hant': '裡海盆地' },
+  'caspian sea': { 'zh-Hant': '裡海' },
+  china: {
     de: 'China',
     fr: 'Chine',
     he: 'סין',
@@ -84,23 +94,29 @@ const OVERRIDES = Object.freeze({
     uk: 'Китай',
     'zh-CN': '中国',
   },
-  Cyprus: { de: 'Zypern' },
-  Czechia: { es: 'Chequia', it: 'Cechia' },
-  Haiti: { ru: 'Гаити' },
-  'Inner Sea': { fr: 'mer intérieure de Seto' },
-  Ireland: { ar: 'أيرلندا', pt: 'Irlanda' },
-  Karelia: {
+  'cordillera oriental': { 'zh-CN': '东部山脉' },
+  cyprus: { de: 'Zypern' },
+  czechia: { es: 'Chequia', it: 'Cechia' },
+  'guiana highlands': { es: 'Macizo Guayanés' },
+  haiti: { ru: 'Гаити' },
+  'inner sea': { fr: 'mer intérieure de Seto' },
+  ireland: { ar: 'أيرلندا', pt: 'Irlanda' },
+  karelia: {
     ar: 'كاريليا',
     de: 'Karelien',
     ja: 'カレリア',
     pt: 'Carélia',
+    sv: 'Karelen',
     uk: 'Карелія',
     'zh-CN': '卡累利阿',
   },
-  Kosovo: { ja: 'コソボ', ru: 'Косово' },
-  Mali: { ja: 'マリ' },
-  Moldova: { de: 'Moldau' },
-  'North Atlantic Ocean': {
+  kosovo: { ja: 'コソボ', ru: 'Косово' },
+  mali: { ja: 'マリ' },
+  'martin peninsula': { ru: 'полуостров Мартина' },
+  moldova: { de: 'Moldau' },
+  monaco: { it: 'Monaco' },
+  'myeik arch.': { de: 'Mergui-Archipel' },
+  'north atlantic ocean': {
     ar: 'شمال المحيط الأطلسي',
     de: 'Nordatlantik',
     es: 'océano Atlántico Norte',
@@ -114,13 +130,13 @@ const OVERRIDES = Object.freeze({
     uk: 'Північна Атлантика',
     'zh-CN': '北大西洋',
   },
-  'North Korea': {
+  'north korea': {
     ja: '北朝鮮',
     ru: 'Северная Корея',
     uk: 'Північна Корея',
     'zh-CN': '朝鲜',
   },
-  'North Pacific Ocean': {
+  'north pacific ocean': {
     ar: 'شمال المحيط الهادئ',
     de: 'Nordpazifik',
     es: 'océano Pacífico Norte',
@@ -134,7 +150,7 @@ const OVERRIDES = Object.freeze({
     uk: 'північна частина Тихого океану',
     'zh-CN': '北太平洋',
   },
-  'Northern Cyprus': {
+  'northern cyprus': {
     de: 'Nordzypern',
     es: 'Chipre del Norte',
     he: 'צפון קפריסין',
@@ -144,10 +160,11 @@ const OVERRIDES = Object.freeze({
     uk: 'Північний Кіпр',
     'zh-CN': '北塞浦路斯',
   },
-  Palau: { uk: 'Палау' },
-  Palestine: { he: 'פלסטין' },
-  'South Africa': { ja: '南アフリカ', uk: 'Південна Африка' },
-  'South Atlantic Ocean': {
+  oman: { ar: 'عُمان' },
+  palau: { uk: 'Палау' },
+  palestine: { he: 'פלסטין' },
+  'south africa': { ja: '南アフリカ', uk: 'Південна Африка' },
+  'south atlantic ocean': {
     ar: 'جنوب المحيط الأطلسي',
     de: 'Südatlantik',
     es: 'océano Atlántico Sur',
@@ -161,8 +178,8 @@ const OVERRIDES = Object.freeze({
     uk: 'Південна Атлантика',
     'zh-CN': '南大西洋',
   },
-  'South Korea': { ja: '韓国', ru: 'Южная Корея', 'zh-CN': '韩国' },
-  'South Pacific Ocean': {
+  'south korea': { ja: '韓国', ru: 'Южная Корея', 'zh-CN': '韩国' },
+  'south pacific ocean': {
     ar: 'جنوب المحيط الهادئ',
     de: 'Südpazifik',
     es: 'océano Pacífico Sur',
@@ -176,44 +193,22 @@ const OVERRIDES = Object.freeze({
     uk: 'південна частина Тихого океану',
     'zh-CN': '南太平洋',
   },
-  Taiwan: {
+  taiwan: {
     de: 'Taiwan',
     es: 'Taiwán',
-    it: 'Taiwan',
     ja: '台湾',
-    pt: 'Taiwan',
     uk: 'Тайвань',
     'zh-CN': '台湾',
   },
+  thailand: { ja: 'タイ' },
 });
-const OVERRIDE_BY_KEY = new Map(
-  Object.entries(OVERRIDES).map(([name, names]) => [name.toLowerCase(), names]),
-);
 
-/** Admin-0 rows whose NAME_<LANG> names another place (Spratly Islands
- *  carries Wake Island's names); the natural-region row of the same name
- *  names them instead. */
-const MISNAMED_COUNTRIES = new Set(['spratly islands']);
-
-/** Words a name in capitals keeps in lower case ("Tierra de Arnhem"). */
-const LOWER_WORDS = new Set([
-  'de',
-  'del',
-  'des',
-  'du',
-  'da',
-  'do',
-  'di',
-  'la',
-  'las',
-  'los',
-  'el',
-  'y',
-  'e',
-  'et',
-  'und',
-  'von',
-]);
+/** Words a name in capitals keeps in lower case after its first word ("Tierra de Arnhem", "Гиданський півострів"). */
+const LOWER_WORDS = {
+  es: new Set(['de', 'del']),
+  // \p{L}+ stops at the apostrophe, so нагір’я is matched as нагір.
+  uk: new Set(['гори', 'хребет', 'півострів', 'нагір', 'дрібносопковик']),
+};
 
 /** A name the source wrote in capitals, in title case; short ones (USA, КНДР) stay. */
 function fromCapitals(value, locale) {
@@ -225,17 +220,14 @@ function fromCapitals(value, locale) {
   return value
     .toLocaleLowerCase(locale)
     .replace(/(^|[\s-])(\p{L}+)/gu, (match, before, word) =>
-      before && LOWER_WORDS.has(word)
+      before && LOWER_WORDS[locale]?.has(word)
         ? match
         : before + word[0].toLocaleUpperCase(locale) + word.slice(1),
     );
 }
 
 const clean = (value) =>
-  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
-
-const localName = (value) =>
-  clean(typeof value === 'string' ? value.replaceAll('_', ' ') : value);
+  typeof value === 'string' ? value.replace(/[\s_]+/g, ' ').trim() : '';
 
 /** Feature properties with upper-case keys (marine uses lower case). */
 const upperKeys = (properties) =>
@@ -257,8 +249,6 @@ async function readSources() {
         .map((field) => clean(properties[field]))
         .find(Boolean);
       if (!english) continue;
-      if (name === 'countries' && MISNAMED_COUNTRIES.has(english.toLowerCase()))
-        continue;
       features.push({ english, properties });
     }
   }
@@ -271,23 +261,18 @@ async function readSources() {
  * "Alps".
  */
 function namesFor(features, locale) {
-  const hant = locale === 'zh-Hant';
-  const base = hant ? 'zh-CN' : locale;
-  const field = NE_FIELD[base];
-  const convert = hant
-    ? (text) => toZhHant(toSimplified(text))
-    : base === 'zh-CN'
-      ? toSimplified
-      : (text) => text;
+  const field = NE_FIELD[locale];
+  const convert = locale === 'zh-CN' ? toSimplified : (text) => text;
   const names = {};
   const seen = new Set();
+  // SOURCES order is the priority: the first feature with a name takes the key, even when it writes nothing.
   for (const { english, properties } of features) {
     const key = english.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     const local =
-      OVERRIDE_BY_KEY.get(key)?.[base] ||
-      fromCapitals(localName(properties[`NAME_${field}`]), base);
+      OVERRIDES[key]?.[locale] ||
+      fromCapitals(clean(properties[`NAME_${field}`]), locale);
     if (local && local.toLowerCase() !== key) names[key] = convert(local);
   }
   return Object.fromEntries(
@@ -306,8 +291,19 @@ async function main() {
   if (missing.length)
     throw new Error(`No Natural Earth name field for ${missing.join(', ')}`);
   await mkdir(path.join(ROOT, OUT_DIR), { recursive: true });
+  const zhCN = namesFor(features, 'zh-CN');
   for (const locale of locales) {
-    const names = namesFor(features, locale);
+    const names =
+      locale === 'zh-Hant'
+        ? Object.fromEntries(
+            Object.entries(zhCN).map(([key, value]) => [
+              key,
+              OVERRIDES[key]?.['zh-Hant'] || toZhHantPlace(value),
+            ]),
+          )
+        : locale === 'zh-CN'
+          ? zhCN
+          : namesFor(features, locale);
     const file = {
       meta: {
         title: `Natural Earth place names (${locale})`,
@@ -320,7 +316,7 @@ async function main() {
           'Public domain (https://www.naturalearthdata.com/about/terms-of-use/)',
         field:
           locale === 'zh-Hant'
-            ? 'NAME_ZH in Simplified characters, converted like the zh-Hant UI catalog'
+            ? 'NAME_ZH converted to Simplified (OpenCC t→cn), then to zh-Hant like the UI catalog (toZhHant), keeping 里, 布 and 托'
             : locale === 'zh-CN'
               ? 'NAME_ZH, converted to Simplified characters (OpenCC t→cn)'
               : `NAME_${NE_FIELD[locale]}`,

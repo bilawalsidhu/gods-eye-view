@@ -10,7 +10,7 @@ import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
 
 const NAMES = new Map();
-/** One loader per locale: a success is kept, a failure retried after a cooldown. */
+/** createRetryableLoader per locale. */
 const loaders = new Map();
 
 /**

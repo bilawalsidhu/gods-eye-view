@@ -175,6 +175,47 @@ test('sv: a region card names the sea and the ships note in Swedish', async () =
   }
 });
 
+test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
+  const unnamed = (scopeLabel, scope) =>
+    presentResult('analyst_query', {
+      ...analyst,
+      partial: false,
+      feedState: 'nominal',
+      unanswered: [],
+      scopeLabel,
+      display: { scope },
+    }).display;
+  setLocale('sv');
+  try {
+    const drawn = unnamed('inside the drawn area', 'inside the drawn area · drawn by hand');
+    assert.match(drawn.title, /inom det ritade området$/);
+    assert.equal(drawn.lines[0], 'inom det ritade området · ritad för hand');
+    const outlined = unnamed('inside the outlined area', 'inside the outlined area · map outline');
+    assert.equal(outlined.lines[0], 'inom det markerade området · kontur på kartan');
+    // The loading card says "over" the area.
+    const loading = unnamed('over the drawn area', 'over the drawn area');
+    assert.match(loading.title, /inom det ritade området$/);
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('sv: external bidi controls are stripped from the title and scope line', () => {
+  setLocale('sv');
+  try {
+    const scopeLabel = 'inside Foo\u2069 \u2067bar';
+    const { title, lines } = presentResult('analyst_query', {
+      ...analyst,
+      scopeLabel,
+      display: { scope: `${scopeLabel} · \u200fOpenStreetMap` },
+    }).display;
+    assert.match(title, /inom Foo bar$/);
+    assert.equal(lines[0], 'inom Foo bar · OpenStreetMap');
+  } finally {
+    setLocale('en');
+  }
+});
+
 test('ar: a scope line keeps the source outside the isolated name even when shortened', () => {
   setLocale('ar');
   try {

@@ -33,7 +33,12 @@ import {
   translateKnown,
 } from '../i18n/index.js';
 import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
-import { localizeAreaName, localizePlaceName } from '../ui/placeNames.js';
+import {
+  localizeAreaName,
+  localizePlaceName,
+  UNNAMED_DRAWN_AREA,
+  UNNAMED_OUTLINED_AREA,
+} from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
@@ -162,8 +167,8 @@ const FIXED_SCOPES = new Map(
 
 /** areaActions' names for an unnamed drawing or outline, as whole phrases. */
 const UNNAMED_AREAS = new Map([
-  ['the drawn area', msg('inside the drawn area')],
-  ['the outlined area', msg('inside the outlined area')],
+  [UNNAMED_DRAWN_AREA, msg('inside the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('inside the outlined area')],
 ]);
 
 /**
@@ -202,32 +207,39 @@ const SCOPE_PATTERNS = [
   // SOURCE_LABELS phrases.
   [
     /^(over|inside) (.+?)( \(approximate outline\))?(?: · (.+))?$/,
-    ([, preposition, name, approximate, source], { areaLevel } = {}) =>
+    ([, preposition, name, approximate, source], { areaLevel }) =>
       shownAreaScope(preposition, name, areaLevel, approximate, source),
   ],
 ];
 
 function shownAreaScope(preposition, name, areaLevel, approximate, source) {
-  const unnamed = preposition === 'inside' && UNNAMED_AREAS.get(name);
+  const unnamed = UNNAMED_AREAS.get(name);
+  const scope = (place) =>
+    unnamed
+      ? t(unnamed)
+      : preposition === 'over'
+        ? t('over {region}', { region: place })
+        : t('inside {area}', { area: place });
   const place = localizeAreaName(name, areaLevel);
-  const scope = unnamed
-    ? t(unnamed)
-    : preposition === 'over'
-      ? t('over {region}', { region: place })
-      : t('inside {area}', { area: place });
-  const head = scope + (approximate ? ` (${t('approximate outline')})` : '');
-  if (!source) return head;
-  const tail = ` · ${translateKnown(source)}`;
-  const limit = Math.max(MAX_SHOWN_LINE - tail.length, 24);
-  const label = boundedLabel(head, limit);
-  // If truncation cut off the name's closing isolate, restore it before the source.
-  if (label.lastIndexOf('\u2068') > label.lastIndexOf('\u2069'))
-    return boundedLabel(head, limit - 1) + '\u2069' + tail;
-  return label + tail;
+  const qualifier = approximate ? ` (${t('approximate outline')})` : '';
+  const tail = source ? ` · ${translateKnown(source)}` : '';
+  const whole = scope(place);
+  // A line with a qualifier or a source fits the card by cutting the name only.
+  const over = whole.length + qualifier.length + tail.length - MAX_SHOWN_LINE;
+  if (unnamed || over <= 0 || !(qualifier || tail))
+    return whole + qualifier + tail;
+  return (
+    scope(boundedLabel(place, Math.max(place.length - over, 1))) +
+    qualifier +
+    tail
+  );
 }
 
 function shownScope(text, context = {}) {
-  const scope = String(text || '').trim();
+  // Strip external bidi controls before t() adds its own isolates.
+  const scope = String(text || '')
+    .replace(/\p{Bidi_Control}/gu, '')
+    .trim();
   if (!scope) return '';
   if (FIXED_SCOPES.has(scope)) return t(FIXED_SCOPES.get(scope));
   for (const [pattern, show] of SCOPE_PATTERNS) {

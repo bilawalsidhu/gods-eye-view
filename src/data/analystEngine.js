@@ -21,11 +21,12 @@
  *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
- *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
+ *   resolveRegionRing(name, {signal}?) → Promise<{name, level?, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
- *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, prepared,
+ *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
  *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
  *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
  *
  * @module data/analystEngine

@@ -52,9 +52,9 @@ import {
 /**
  * Construct every service Core's tools read. `keylessGeocoder` (e.g.
  * `createPhotonGeocoder`) looks place names up when the app's own route says
- * it has no geocoder; none, the default, sends them nowhere else. `language`
- * gives the page's language, which the app's `/api/geocode` route names
- * addresses in. The keyless lookup takes none.
+ * it has no geocoder; none, the default, sends them nowhere else. `language()`
+ * is the page's language: `/api/geocode` (Nominatim) answers addresses in it;
+ * the keyless lookup ignores it.
  */
 export function createToolServices({
   fetchImpl,

@@ -1482,11 +1482,13 @@ test('a search asks Nominatim for the page language first, English otherwise', a
   await search('Östersund', null);
   await search('Östersund', null, { language: 'zh-Hant' });
   await search('Östersund', null, { language: 'sv;q=1,xx' });
+  await search('Östersund', null, { language: 'zz' });
+  await search('Östersund', null, { language: 'zh-CN' });
   const languages = calls.map((url) =>
     new URL(url).searchParams.get('accept-language'),
   );
   // An unknown tag falls back to English; that answer is the cached one.
-  assert.deepEqual(languages, ['sv,en', 'en', 'zh-Hant,en']);
+  assert.deepEqual(languages, ['sv,en', 'en', 'zh-Hant,en', 'zh-CN,en']);
 });
 
 test('the search route passes the page language to Nominatim', async (t) => {

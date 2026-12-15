@@ -472,7 +472,7 @@ export function createAreaResolver({
     const record = store.put({
       geometry: outline.polygons,
       name: outline.name || query,
-      level: level || levelHint || outline.adminLevel || null,
+      level: outline.adminLevel || level || levelHint || null,
       source: outline.approximate ? 'approximate' : outline.source,
       approximate: Boolean(outline.approximate),
       meta: {

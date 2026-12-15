@@ -32,7 +32,7 @@ export function createGeocodePlaceService({
   // Asked when the app's route has no geocoder configured: `geocode(name,
   // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder).
   keylessGeocoder = null,
-  // The page's language ("sv"). "en" or null asks without one.
+  // () => the page's language ("sv"); "en" or null sends no `lang`.
   language = () => null,
 } = {}) {
   // Recent answers by name, so tools that combine others resolve a place to

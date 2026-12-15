@@ -270,7 +270,7 @@ export function reduceVoiceCard(state, event) {
 
 // Lines keep the bidi isolates t() puts around values (U+2066–U+2069), so a
 // Latin name and its source stay apart in a right-to-left line.
-function shownLine(line, max) {
+function cardLine(line, max) {
   const text = boundedLabel(
     String(line ?? '').replace(/(?:(?![\u2066-\u2069])[\p{Cc}\p{Cf}])+/gu, ' '),
     max,
@@ -332,7 +332,7 @@ export function formatResultCardView(resultState) {
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
     lines: (display?.lines || [])
       .map((line) =>
-        shownLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
+        cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
       )
       .slice(0, MAX_LINES),
     referents,
