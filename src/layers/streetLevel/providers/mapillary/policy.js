@@ -41,6 +41,14 @@ export const RATE_LIMITED_MESSAGE = msg(
   'Coverage requests are being rate-limited — they resume on their own',
 );
 
+/** Sequence-tile zoom by camera height above ground (m), see zoomForHeight; Mapillary stops at z14. */
+export const COVERAGE_ZOOMS = Object.freeze([
+  [1_800, 14],
+  [5_000, 13],
+  [12_000, 12],
+  [60_000, 11],
+]);
+
 /** Coverage tuning (see LineCoverageTuning in lineCoverage.js). */
 export const COVERAGE_TUNING = Object.freeze({
   maxTiles: 9,
@@ -59,7 +67,7 @@ export const COVERAGE_TUNING = Object.freeze({
 /** Per-sequence image cones after a sequence is selected. */
 export const SEQUENCE_IMAGES_LIMIT = 2000;
 
-/** On-globe credit: Mapillary imagery is CC BY-SA 4.0 and needs attribution. */
+/** Mapillary's credit, in Data attribution: its imagery is CC BY-SA 4.0 and needs attribution. */
 export const MAPILLARY_CREDIT_HTML =
   'Street Level: imagery © <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors, CC BY-SA 4.0';
 
@@ -81,10 +89,17 @@ export const SEQUENCE_IMAGE_FIELDS =
  */
 export const NEAREST_LIMIT = 100;
 /**
- * A nearest-image search not answered in full (body included) by then is
- * given up: a link or posted view, and every view queued behind it, waits.
+ * Maximum time to receive and read a nearest-image response.
  */
 export const NEAREST_TIMEOUT_MS = 12_000;
-/** Fields a nearest-image search needs: where each is, and the filter's. */
+/**
+ * Fields a nearest-image search needs: where each is, the filter's, and its
+ * sequence (a line click prefers that line's images).
+ */
 export const NEAREST_IMAGE_FIELDS =
-  'id,captured_at,geometry,computed_geometry,is_pano';
+  'id,captured_at,geometry,computed_geometry,is_pano,sequence';
+
+/** The overview answer read at most (bytes): 20,000 cells with their points are under 1 MB. */
+export const OVERVIEW_MAX_BYTES = 4 * 1024 * 1024;
+/** Cells an overview may carry: the server's own cap (server/providers/mapillary/overview.js OVERVIEW_MAX_CELLS). */
+export const OVERVIEW_MAX_CELLS = 20_000;

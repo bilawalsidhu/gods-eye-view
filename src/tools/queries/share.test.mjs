@@ -114,8 +114,10 @@ test('links carry a camera, style, map and an entity to follow', async () => {
   );
 });
 
-test('links can open street-level photos at the area, on the map the source needs', async () => {
+test('links can open street-level photos at the area, on the map the source needs', async (t) => {
   const { viewFromParams } = await import('../../view/index.js');
+  const issuedAt = Date.UTC(2026, 10, 30, 17, 30);
+  t.mock.timers.enable({ apis: ['Date'], now: issuedAt });
   const catalog = composeCatalog({
     tools: coreTools,
     services: { app: { baseUrl: 'http://localhost:4173/' } },
@@ -137,7 +139,7 @@ test('links can open street-level photos at the area, on the map the source need
   assert.equal(params.get('map'), 'photoreal');
   assert.deepEqual(viewFromParams(params), view);
   // The panel opens a billed photo only for a result it gets fresh.
-  assert.ok(Math.abs(Date.now() - result.data.issued_at) < 60_000);
+  assert.equal(result.data.issued_at, issuedAt);
 
   const point = await catalog.call('show_in_gods_eye_view', {
     view,

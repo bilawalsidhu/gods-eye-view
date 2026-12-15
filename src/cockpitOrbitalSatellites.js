@@ -3,21 +3,13 @@
  * No DOM, Cesium or i18n dependencies: vectors are plain `{x, y, z}` objects
  * in Earth-fixed (ECEF) metres.
  */
+import { finiteVector, hypot3 } from './geo/vector.js';
 
 /** The most nearby satellites asked for the orbital rows, nearest first. */
 export const ORBITAL_SATELLITES_MAX = 8;
 
 /** How long the camera takes to hop to another satellite, ms. */
 export const ORBITAL_HOP_MS = 1200;
-
-function finiteVector(v) {
-  return (
-    Boolean(v) &&
-    Number.isFinite(v.x) &&
-    Number.isFinite(v.y) &&
-    Number.isFinite(v.z)
-  );
-}
 
 /**
  * Where the camera is part-way through a hop: along the great circle
@@ -34,8 +26,8 @@ function finiteVector(v) {
 export function hopPosition(from, to, progress) {
   if (!finiteVector(from) || !finiteVector(to)) return null;
   const p = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 1));
-  const ra = Math.hypot(from.x, from.y, from.z);
-  const rb = Math.hypot(to.x, to.y, to.z);
+  const ra = hypot3(from.x, from.y, from.z);
+  const rb = hypot3(to.x, to.y, to.z);
   if (!(ra > 0) || !(rb > 0)) return null;
   const a = { x: from.x / ra, y: from.y / ra, z: from.z / ra };
   const b = { x: to.x / rb, y: to.y / rb, z: to.z / rb };
@@ -46,7 +38,7 @@ export function hopPosition(from, to, progress) {
     y: b.y - cosine * a.y,
     z: b.z - cosine * a.z,
   };
-  let rc = Math.hypot(c.x, c.y, c.z);
+  let rc = hypot3(c.x, c.y, c.z);
   const r = ra + (rb - ra) * p;
   const omega = Math.atan2(rc, cosine);
   if (!(rc > 1e-12)) {
@@ -61,7 +53,7 @@ export function hopPosition(from, to, progress) {
       y: pole.y - along * a.y,
       z: pole.z - along * a.z,
     };
-    rc = Math.hypot(c.x, c.y, c.z);
+    rc = hypot3(c.x, c.y, c.z);
   }
   const angle = p * omega;
   const cos = Math.cos(angle);

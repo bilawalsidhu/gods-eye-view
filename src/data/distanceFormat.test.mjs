@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   distanceParts,
+  formatAreaText,
   formatDistanceText,
   kilometreDigits,
 } from './distanceFormat.js';
@@ -47,4 +48,14 @@ test('kilometres come back rounded, so toFixed and Intl agree', () => {
   assert.deepEqual(distanceParts(1450), { value: 1.5, unit: 'km', digits: 1 });
   assert.equal(formatDistanceText(1450), '1.5 km');
   assert.equal(formatDistanceText(1150), '1.2 km');
+});
+
+test('an area reads in m², then hectares, then km², each cut taken after rounding', () => {
+  assert.equal(formatAreaText(840.4), '840 m²');
+  assert.equal(formatAreaText(9999.6), '1.0 ha');
+  assert.equal(formatAreaText(268_000), '26.8 ha');
+  assert.equal(formatAreaText(999_960), '1.00 km²');
+  assert.equal(formatAreaText(1_070_000), '1.07 km²');
+  assert.equal(formatAreaText(-1), null);
+  assert.equal(formatAreaText(Number.NaN), null);
 });

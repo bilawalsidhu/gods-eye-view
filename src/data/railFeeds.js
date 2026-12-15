@@ -1,4 +1,8 @@
 import { greatCircleKm } from '../geoDistance.js';
+import {
+  NORWAY_TRAIN_LINES,
+  railDrawsNorwayJourney,
+} from './norwayTrainLines.js';
 
 /**
  * @module railFeeds
@@ -38,13 +42,13 @@ import { greatCircleKm } from '../geoDistance.js';
  */
 
 /**
- * Service categories, narrowest first. `transit` is rail inside the urban
- * fabric (metro, light rail, tram); `local` is suburban and commuter rail and
- * short branch lines; `regional` stays inside one state or province;
+ * Service categories, narrowest first. `local` is suburban and commuter rail
+ * and short branch lines; `regional` stays inside one state or province;
  * `national` crosses one; `international` crosses a national border.
+ * City-core rail (metro, light rail, tram) is not shown here: the Transit
+ * layer draws it, from its own feeds (src/data/transitFeeds.js).
  */
 export const RAIL_CATEGORIES = Object.freeze([
-  'transit',
   'local',
   'regional',
   'national',
@@ -52,18 +56,23 @@ export const RAIL_CATEGORIES = Object.freeze([
 ]);
 
 /**
- * What runs on the track, for the icon: `rail` (main-line trains), `metro`
- * (grade-separated urban rail), `tram` (light rail and streetcars).
+ * What runs on the track: `rail`, main-line trains, the only mode this layer
+ * shows (metro and tram are Transit's).
  */
-export const RAIL_MODES = Object.freeze(['rail', 'metro', 'tram']);
+export const RAIL_MODES = Object.freeze(['rail']);
 
 /**
  * Where a feed's positions come from, which the layer states to the user:
- * `gps` (the train reports where it is) or `event` (the train was last seen
+ * `gps` (the train reports where it is), `event` (the train was last seen
  * at a station or timing point by the signalling system, not tracked between
- * them).
+ * them) or `schedule` (a server placed the train from its timetable; the
+ * built-in proxy serves none).
  */
-export const RAIL_POSITION_SOURCES = Object.freeze(['gps', 'event']);
+export const RAIL_POSITION_SOURCES = Object.freeze([
+  'gps',
+  'event',
+  'schedule',
+]);
 
 /** One classified train: the category the layer filters on and the icon mode. */
 function train(category, mode) {
@@ -73,8 +82,6 @@ const LOCAL_RAIL = train('local', 'rail');
 const REGIONAL_RAIL = train('regional', 'rail');
 const NATIONAL_RAIL = train('national', 'rail');
 const INTERNATIONAL_RAIL = train('international', 'rail');
-const TRANSIT_METRO = train('transit', 'metro');
-const TRANSIT_TRAM = train('transit', 'tram');
 
 /** Every vehicle in a rail-only feed is the same kind of train. */
 function always(kind) {
@@ -207,28 +214,24 @@ function byRoute(table) {
 }
 
 /**
- * MBTA route ids are mode-typed: commuter rail is `CR-*`, heavy rapid transit
- * is Red/Orange/Blue, the Green Line branches and the Mattapan trolley are
- * light rail. Buses, ferries and shuttles are dropped.
+ * MBTA route ids are mode-typed: commuter rail is `CR-*`. The rapid transit
+ * (Red/Orange/Blue), the Green Line and the Mattapan trolley are city-core
+ * rail, which the Transit layer draws from the same feed; they are dropped
+ * here with the buses, ferries and shuttles.
  */
 function mbtaTrain(routeId) {
-  const id = String(routeId ?? '');
-  if (/^CR-/.test(id)) return LOCAL_RAIL;
-  if (/^(Red|Orange|Blue)$/.test(id)) return TRANSIT_METRO;
-  if (/^(Green-[BCDE]|Mattapan)$/.test(id)) return TRANSIT_TRAM;
-  return null;
+  return /^CR-/.test(String(routeId ?? '')) ? LOCAL_RAIL : null;
 }
 
 /**
  * RTD Denver: commuter rail is the A Line plus the 113 and 117 corridors
- * (`113B`, `113G`, `117N`); light rail is the 101, 103 and 107 corridors with a
- * line letter (`101E`, `103W`, `107R`). Everything else in the feed is a bus.
+ * (`113B`, `113G`, `117N`). The light rail (the 101, 103 and 107 corridors with
+ * a line letter, `101E`) is the Transit layer's, from the same feed; it is
+ * dropped here with the buses.
  */
 function rtdTrain(routeId) {
   const id = String(routeId ?? '');
-  if (id === 'A' || /^11[37][A-Z]$/.test(id)) return LOCAL_RAIL;
-  if (/^10[137][A-Z]$/.test(id)) return TRANSIT_TRAM;
-  return null;
+  return id === 'A' || /^11[37][A-Z]$/.test(id) ? LOCAL_RAIL : null;
 }
 
 /**
@@ -339,72 +342,23 @@ function renfeRouteRename(route, { stop, stateAt }) {
   return `${product}~${scope}~${id}`;
 }
 
-/**
- * Norway (Entur), by line, with the counties (fylker, as of 2024) at each
- * end of the line, read from each codespace's GTFS `route_long_name`
- * (2026-11-06):
- *  - local: the `L` lines (L1, L2, L2x, L4 Bergen–Arna, L5 Jærbanen) and the
- *    Flytoget airport expresses (FLY1, FLY2).
- *  - international, to Sweden: F1 Oslo–Karlstad, RE20/RX20 Oslo–Göteborg,
- *    R71 Meråkerbanen (Trondheim–Storlien).
- *  - national, crossing a county line: the long-distance F4 Bergensbanen,
- *    F5 Sørlandsbanen, F6 Dovrebanen, F7 Nordlandsbanen; and the regional
- *    lines whose ends are in different counties (R12 Buskerud–Akershus, R13,
- *    R14, R21, R22, R23, R31, RE10, RE11/RX11, RE30, R40 Vestland–Buskerud,
- *    R60 Rørosbanen, R65 Raumabanen).
- *  - regional, inside one county: R55 (Telemark), R50 Sørtoget lokal
- *    (Agder), R70 Trønderbanen (Trøndelag), R75 Saltenpendelen (Nordland),
- *    and R45 Flåmsbana (Vestland, a tourist line).
- * Vy runs replacement buses under the train line ids; their journeys are
- * `ServiceJourney:BUS-*` and are dropped.
- */
+// Norway's train lines by kind: src/data/norwayTrainLines.js.
 const NORWAY_TOURIST_REGIONAL = Object.freeze({
   ...REGIONAL_RAIL,
   tourist: true,
 });
 const NORWAY_LINES = new Map(
   [
-    [LOCAL_RAIL, ['VYG:Line:L1', 'VYG:Line:L2', 'VYG:Line:L2x', 'VYG:Line:L4']],
-    [LOCAL_RAIL, ['GOA:Line:59', 'FLT:Line:FLY1', 'FLT:Line:FLY2']],
-    [
-      INTERNATIONAL_RAIL,
-      ['VYG:Line:F1', 'VYG:Line:RE20', 'VYG:Line:RX20', 'SJN:Line:72'],
-    ],
-    [
-      NATIONAL_RAIL,
-      [
-        'VYG:Line:F4',
-        'GOA:Line:50',
-        'SJN:Line:21',
-        'SJN:Line:71',
-        'VYG:Line:R12',
-        'VYG:Line:R13',
-        'VYG:Line:R13x',
-        'VYG:Line:R14',
-        'VYG:Line:R21',
-        'VYG:Line:R22',
-        'VYG:Line:R23',
-        'VYG:Line:R23x',
-        'VYG:Line:R31',
-        'VYG:Line:RE10',
-        'VYG:Line:RE11',
-        'VYG:Line:RX11',
-        'VYG:Line:RE30',
-        'VYG:Line:R40',
-        'SJN:Line:25',
-        'SJN:Line:22',
-      ],
-    ],
-    [
-      REGIONAL_RAIL,
-      ['VYG:Line:R55', 'GOA:Line:53', 'SJN:Line:26', 'SJN:Line:79'],
-    ],
-    [NORWAY_TOURIST_REGIONAL, ['VYG:Line:R45']],
+    [LOCAL_RAIL, NORWAY_TRAIN_LINES.local],
+    [INTERNATIONAL_RAIL, NORWAY_TRAIN_LINES.international],
+    [NATIONAL_RAIL, NORWAY_TRAIN_LINES.national],
+    [REGIONAL_RAIL, NORWAY_TRAIN_LINES.regional],
+    [NORWAY_TOURIST_REGIONAL, NORWAY_TRAIN_LINES.touristRegional],
   ].flatMap(([kind, ids]) => ids.map((id) => [id, kind])),
 );
 
 function norwayTrain(routeId, context) {
-  if (/:ServiceJourney:BUS-/.test(String(context?.tripId ?? ''))) return null;
+  if (!railDrawsNorwayJourney(routeId, context?.tripId)) return null;
   return NORWAY_LINES.get(String(routeId ?? '')) ?? null;
 }
 
@@ -450,18 +404,6 @@ function triRailTrain(routeId, context) {
   if (route) return null;
   return /^P\d{3}X?$/.test(String(context?.tripId ?? '')) ? LOCAL_RAIL : null;
 }
-
-// ------------------------------------------ United States
-// Helpers for the feeds that publish no terms and are used without a
-// published licence by project owner decision of 2026-11-10 (Charlotte
-// LYNX). They sit before the registry, which uses them.
-
-/**
- * The basis each of those feeds records, before its own facts. It records a
- * decision to use the data, not a licence: none was granted.
- */
-const OWNER_AUTHORIZED_NO_TERMS =
-  'Publishes no terms; used without a published licence (project owner decision, 2026-11-10).';
 
 /**
  * Registry of feeds. Order is presentation order in the stats/credit text.
@@ -597,7 +539,7 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
     terms: Object.freeze({
       quote:
         'MassDOT ... hereby grants You (Licensee) non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data. ... Clearly acknowledge MassDOT as the provider of the Data.',
-      note: 'The same feed the Transit layer polls; this layer keeps only Commuter Rail, rapid transit and light rail.',
+      note: 'The same feed the Transit layer polls; this layer keeps only Commuter Rail.',
     }),
     classify: mbtaTrain,
   }),
@@ -625,42 +567,6 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
       note: 'The agreement names the static data; SEPTA publishes the realtime feeds on the same developer page with no separate terms. Credit is text only: SEPTA trademarks may not be used.',
     }),
     classify: always(LOCAL_RAIL),
-  }),
-  Object.freeze({
-    id: 'septa-trolley',
-    name: 'SEPTA trolleys',
-    operator: 'Southeastern Pennsylvania Transportation Authority',
-    region: 'Philadelphia, PA',
-    center: Object.freeze({ lat: 39.98, lon: -75.2 }),
-    loadRadiusKm: 60,
-    format: 'gtfs-rt',
-    url: 'https://www3.septa.org/gtfsrt/septa-pa-us/Vehicle/rtVehiclePosition.pb',
-    // The bus feed's trip updates (about 1 MB), filtered like its vehicles.
-    tripUpdatesUrl:
-      'https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb',
-    staticGtfsUrl:
-      'https://github.com/septadev/GTFS/releases/latest/download/gtfs_public.zip',
-    staticGtfsEntry: 'google_bus.zip',
-    license: 'SEPTA Trip Planning Data Agreement',
-    licenseUrl: 'https://www3.septa.org/developer/',
-    attribution: 'SEPTA',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote:
-        'non-exclusive, limited and revocable right to use, reproduce and redistribute the Trip Planning Data',
-      note: 'The bus feed, filtered to the trolley routes and the Norristown High Speed Line. The Market-Frankford and Broad Street lines are in no SEPTA feed.',
-    }),
-    classify: byRoute({
-      T1: TRANSIT_TRAM,
-      T2: TRANSIT_TRAM,
-      T3: TRANSIT_TRAM,
-      T4: TRANSIT_TRAM,
-      T5: TRANSIT_TRAM,
-      G1: TRANSIT_TRAM,
-      D1: TRANSIT_TRAM,
-      D2: TRANSIT_TRAM,
-      M1: TRANSIT_METRO,
-    }),
   }),
   Object.freeze({
     id: 'marc',
@@ -737,7 +643,7 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
     terms: Object.freeze({
       quote:
         'non-exclusive, limited and revocable rights to use, reproduce, and redistribute the Data',
-      note: 'RTD marks may not be used with the data, so the credit is text only.',
+      note: "RTD marks may not be used with the data, so the credit is text only. The same feed the Transit layer polls; this layer keeps only commuter rail, and the light rail is Transit's.",
     }),
     classify: rtdTrain,
   }),
@@ -764,77 +670,6 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
     classify: byRoute({ 550: LOCAL_RAIL }),
   }),
   Object.freeze({
-    id: 'metrotransit-rail',
-    name: 'METRO light rail',
-    operator: 'Metro Transit (Metropolitan Council)',
-    region: 'Minneapolis–St Paul, MN',
-    center: Object.freeze({ lat: 44.95, lon: -93.2 }),
-    loadRadiusKm: 50,
-    format: 'gtfs-rt',
-    url: 'https://svc.metrotransit.org/mtgtfs/vehiclepositions.pb',
-    staticGtfsUrl: 'https://svc.metrotransit.org/mtgtfs/gtfs.zip',
-    license: 'No licence published',
-    licenseUrl: 'https://svc.metrotransit.org/',
-    attribution: 'Metro Transit / Metropolitan Council',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: '',
-      note: 'Publishes no licence or terms: the data feeds page linked above (read 2026-11-10) lists the GTFS and GTFS-realtime files and shows only "© 2020 Metro Transit", so there is nothing to quote. Used without a published licence, on the same basis as the Transit layer\'s Metro Transit feed, which polls the same file (DATA_SOURCES.md). Blue Line 901 and Green Line 902 only; Northstar ended on 2026-01-04 and route 888 is now a bus.',
-    }),
-    classify: byRoute({ 901: TRANSIT_TRAM, 902: TRANSIT_TRAM }),
-  }),
-  Object.freeze({
-    id: 'charlotte-lynx',
-    name: 'LYNX',
-    operator: 'Charlotte Area Transit System',
-    region: 'Charlotte, NC',
-    center: Object.freeze({ lat: 35.22, lon: -80.84 }),
-    loadRadiusKm: 40,
-    format: 'gtfs-rt',
-    url: 'https://gtfsrealtime.ridetransit.org/GTFSRealTime/Vehicle/VehiclePositions.pb',
-    // The URLs the Transitland and Mobility Database catalogues list for
-    // CATS. The trip updates carry every bus too; only the two lines' are
-    // kept.
-    tripUpdatesUrl:
-      'https://gtfsrealtime.ridetransit.org/GTFSRealTime/TripUpdate/Tripupdates.pb',
-    staticGtfsUrl:
-      'https://gtfsrealtime.ridetransit.org/GTFSStatic/api/GTFSDownload/GTFS.zip',
-    license: 'No licence published',
-    licenseUrl: 'https://www.charlottenc.gov/cats',
-    attribution: 'Charlotte Area Transit System',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: '',
-      note: `${OWNER_AUTHORIZED_NO_TERMS} The feed host (gtfsrealtime.ridetransit.org) serves the files with no page and no terms, so there is nothing to quote (2026-11-10: 126 vehicles, 13 of them trains; 205 trip updates, 11 on the two lines; every realtime trip id is a static trip id). No CATS page with terms for them was found: charlottenc.gov answered 403 to automated requests, and the CATS Terms and Conditions found there by search govern the CATS mobile app. Routes 501 LYNX Blue Line (light rail) and 510 CityLYNX Gold Line (streetcar), both route_type 0: transit, tram.`,
-    }),
-    classify: byRoute({ 501: TRANSIT_TRAM, 510: TRANSIT_TRAM }),
-  }),
-  Object.freeze({
-    id: 'grt-ion',
-    name: 'ION',
-    operator: 'Grand River Transit (Region of Waterloo)',
-    region: 'Waterloo Region, ON',
-    center: Object.freeze({ lat: 43.45, lon: -80.5 }),
-    loadRadiusKm: 40,
-    format: 'gtfs-rt',
-    // The suffix-less URL catalogued in Transitland serves a file frozen in
-    // February 2026; `/2` is the light-rail feed the status page publishes.
-    url: 'https://webapps.regionofwaterloo.ca/api/grt-routes/api/vehiclepositions/2',
-    staticGtfsUrl:
-      'https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/2',
-    license: 'Region of Waterloo Open Data Licence v2.0',
-    licenseUrl:
-      'https://www.regionofwaterloo.ca/government-and-council/transparency-and-accountability/open-data/',
-    attribution:
-      'Contains information licensed under the Open Data Licence – Region of Waterloo',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote:
-        'You are free to: Copy, publish, distribute and transmit the Information ... Use the Information commercially',
-    }),
-    classify: byRoute({ 301: TRANSIT_TRAM }),
-  }),
-  Object.freeze({
     id: 'translink-seq-rail',
     name: 'Queensland Rail Citytrain',
     operator: 'Translink (Queensland Government)',
@@ -856,30 +691,6 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
       note: 'The terms add: "You must not represent that the State in any way endorses your Application."',
     }),
     classify: translinkRailTrain,
-  }),
-  Object.freeze({
-    id: 'translink-seq-tram',
-    name: 'G:link',
-    operator: 'Translink (Queensland Government)',
-    region: 'Gold Coast, Australia',
-    center: Object.freeze({ lat: -27.98, lon: 153.4 }),
-    loadRadiusKm: 50,
-    format: 'gtfs-rt',
-    url: 'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/VehiclePositions/Tram',
-    tripUpdatesUrl:
-      'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/TripUpdates/Tram',
-    staticGtfsUrl: 'https://gtfsrt.api.translink.com.au/GTFS/SEQ_GTFS.zip',
-    // The static GTFS is all of SEQ; only its tram routes are G:link.
-    staticRouteTypes: Object.freeze([0]),
-    license: 'CC BY 4.0',
-    licenseUrl: 'https://translink.com.au/about-translink/open-data',
-    attribution: 'Translink / Queensland Government',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote:
-        'Our data is licensed under a Creative Commons Attribution 4.0 International License.',
-    }),
-    classify: always(TRANSIT_TRAM),
   }),
   Object.freeze({
     id: 'adelaide-metro',
@@ -907,7 +718,7 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
     defaultEnabled: true,
     terms: Object.freeze({
       quote: 'Creative Commons Attribution 4.0',
-      note: 'Licence as catalogued on data.sa.gov.au; the operator developer page sits behind a bot check. The feed is labelled beta.',
+      note: "Licence as catalogued on data.sa.gov.au; the operator developer page sits behind a bot check. The feed is labelled beta. The same feed the Transit layer polls; this layer keeps only the trains, and the trams are Transit's.",
     }),
     classify: byRoute({
       BEL: LOCAL_RAIL,
@@ -921,9 +732,7 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
       PTDOCK: LOCAL_RAIL,
       SALIS: LOCAL_RAIL,
       SEAFRD: LOCAL_RAIL,
-      GLNELG: TRANSIT_TRAM,
-      BTANIC: TRANSIT_TRAM,
-      FESTVL: TRANSIT_TRAM,
+      // The trams (GLNELG, BTANIC, FESTVL) are the Transit layer's.
     }),
   }),
   Object.freeze({
@@ -1153,195 +962,7 @@ export const RAIL_FEED_REGISTRY = Object.freeze([
     }),
     classify: ktmbTrain,
   }),
-  // ------------------------------------------ United States
-  // The BTS National Transit Map's rail agencies (snapshot of 2025-09-02)
-  // that no feed covered yet: each agency's current files and terms, read
-  // on 2026-11-10 unless the note says otherwise. Helpers are above the
-  // registry.
-  Object.freeze({
-    id: 'seattle-streetcar',
-    name: 'Seattle Streetcar',
-    operator:
-      'City of Seattle (South Lake Union and First Hill lines), via King County Metro',
-    region: 'Seattle, WA',
-    center: Object.freeze({ lat: 47.61, lon: -122.33 }),
-    loadRadiusKm: 10,
-    format: 'gtfs-rt',
-    // King County Metro's whole-fleet files (about 500 vehicles in 50 KB; the
-    // trip updates about 1.1 MB): only the two streetcar routes are kept.
-    url: 'https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb',
-    tripUpdatesUrl:
-      'https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb',
-    staticGtfsUrl: 'https://metro.kingcounty.gov/GTFS/google_transit.zip',
-    license: 'King County Transit Data Terms of Use',
-    licenseUrl:
-      'https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps',
-    attribution:
-      'Transit scheduling, geographic, and real-time data provided by permission of King County',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote:
-        'King County grants you a limited, revocable license to use, reproduce, and redistribute the Data in accordance with these Terms.',
-      note: 'Transit Data Terms of Use on the page linked above (undated; read 2026-11-10), which links the GTFS and GTFS-RT used here and covers "schedule, geographic, real-time, or any other data posted by King County". King County also permits users "to copy, distribute, store (electronically or otherwise), create derivative works based on and perform and display (publicly or otherwise) such Data, and make such Data available to end users", and asks for the legend the credit carries; no King County service marks beyond it. Commercial use is not mentioned. The feed bundles King County Metro, Sound Transit and City of Seattle routes; only the City of Seattle streetcars (agency 23) are kept, `100340` South Lake Union and `102638` First Hill (transit, tram). Link light rail is not in this GTFS.',
-    }),
-    classify: byRoute({ 100340: TRANSIT_TRAM, 102638: TRANSIT_TRAM }),
-  }),
-  Object.freeze({
-    id: 'cincinnati-connector',
-    name: 'Connector streetcar',
-    operator: 'Southwest Ohio Regional Transit Authority (SORTA/Metro)',
-    region: 'Cincinnati, OH',
-    center: Object.freeze({ lat: 39.11, lon: -84.51 }),
-    loadRadiusKm: 8,
-    format: 'gtfs-rt',
-    // Metro's whole-fleet files (about 150 vehicles in 12 KB; trip updates
-    // about 300 KB): only the streetcar is kept.
-    url: 'https://tmgtfsprd.sorttrpcloud.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb',
-    tripUpdatesUrl:
-      'https://tmgtfsprd.sorttrpcloud.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb',
-    // The developer page's "Metro GTFS data" link, replaced in place.
-    staticGtfsUrl:
-      'https://www.go-metro.com/wp-content/uploads/2024/12/google_transit-1.zip',
-    license: 'SORTA/Metro developer data Terms',
-    licenseUrl: 'https://www.go-metro.com/about/developer-data/',
-    attribution: 'Southwest Ohio Regional Transit Authority (SORTA/Metro)',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote:
-        'The Southwest Ohio Regional Transit Authority (SORTA/Metro) hereby grants you (Licensee) non-exclusive, limited and revocable rights to use, reproduce, and redistribute SORTA/Metro’s transit route schedules, pricing, and other associated data (“Data”) subject to the following Terms:',
-      note: 'The developer data page linked above (read 2026-11-10), which links the GTFS and these GTFS-RT files. SORTA/Metro trademarks "may not be used in association with Data unless approved in writing by SORTA/Metro", so the credit is text only; "Any modification, alteration, combination or arrangement of the Data is solely at your own risk." Commercial use is not mentioned. Seen 2026-11-10: 2 streetcars among 147 vehicles, 6 streetcar trips among 265 updates, trip ids those of the static file. The file of 2026-10-01 ends on 2026-12-05. One rail route, `100` Streetcar - OTR - Banks (route_type 0): transit, tram.',
-    }),
-    classify: byRoute({ 100: TRANSIT_TRAM }),
-  }),
-  Object.freeze({
-    id: 'jp-manyosen',
-    name: 'Manyōsen',
-    operator: '万葉線 Manyōsen (Takaoka–Kōshinokata tram)',
-    region: 'Toyama, Japan',
-    center: Object.freeze({ lat: 36.77, lon: 137.06 }),
-    loadRadiusKm: 25,
-    format: 'gtfs-rt',
-    url: 'https://gtfs-rt-files.buscatch.jp/toyama/manyo_line/VehiclePositions.pb',
-    pollIntervalMs: 30_000,
-    tripUpdatesUrl:
-      'https://gtfs-rt-files.buscatch.jp/toyama/manyo_line/TripUpdates.pb',
-    staticGtfsUrl:
-      'https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen/files/feed.zip?rid=current',
-    license: 'CC0 1.0',
-    licenseUrl:
-      'https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen',
-    attribution: '万葉線株式会社, via the GTFS Data Repository (gtfs-data.jp)',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: '"feed_license": "CC0 1.0"',
-      note: 'GTFS Data Repository record of the feed "万葉線", read 2026-11-10: the record lists the GTFS-RT VehiclePositions and TripUpdates (buscatch.jp, keyless) with the CC0 feed. Tram: transit.',
-    }),
-    classify: always(TRANSIT_TRAM),
-  }),
-  Object.freeze({
-    id: 'jp-toyama-tram',
-    name: 'Toyama tram',
-    operator:
-      '富山地方鉄道 Toyama Chihō Railway city tram (city lines, Toyamakō Line, loop line)',
-    region: 'Toyama, Japan',
-    center: Object.freeze({ lat: 36.72, lon: 137.21 }),
-    loadRadiusKm: 25,
-    format: 'gtfs-rt',
-    url: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu_tram/VehiclePositions.pb',
-    pollIntervalMs: 30_000,
-    // No staticGtfsUrl: the tram's static GTFS codes every route as a bus
-    // (route_type 3), so the path build would keep none of it. Its
-    // TripUpdates are not used either: there are no stops to show delays at.
-    license: 'CC0 1.0',
-    licenseUrl:
-      'https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha',
-    attribution:
-      '富山地方鉄道株式会社, via the GTFS Data Repository (gtfs-data.jp)',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: '"feed_license": "CC0 1.0"',
-      note: 'GTFS Data Repository record of the feed "富山地方鉄道市内電車", read 2026-11-10: the record lists the GTFS-RT VehiclePositions and TripUpdates (buscatch.jp, keyless) with the CC0 feed. The tram-only feed (the company\'s buses are a separate feed). Tram: transit.',
-    }),
-    classify: always(TRANSIT_TRAM),
-  }),
-  Object.freeze({
-    id: 'tbm-bordeaux',
-    name: 'Bordeaux tram',
-    operator: 'TBM (Bordeaux Métropole): trams A to F',
-    region: 'Bordeaux, France',
-    center: Object.freeze({ lat: 44.85, lon: -0.58 }),
-    loadRadiusKm: 25,
-    format: 'gtfs-rt',
-    // Every TBM vehicle (about 80 KB); the tram routes are kept. The
-    // `apiKey` in these links is a fixed public value the publisher prints
-    // on the dataset page for everyone: the same for every user, not a
-    // credential of the deployer's, and nothing is signed up for to get it.
-    url: 'https://bdx.mecatran.com/utw/ws/gtfsfeed/vehicles/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt',
-    tripUpdatesUrl:
-      'https://bdx.mecatran.com/utw/ws/gtfsfeed/realtime/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt',
-    tripUpdatesIntervalMs: 60_000,
-    staticGtfsUrl:
-      'https://bdx.mecatran.com/utw/ws/gtfsfeed/static/bordeaux?apiKey=opendata-bordeaux-metropole-flux-gtfs-rt',
-    license: 'Licence Ouverte / Open Licence 1.0',
-    licenseUrl:
-      'https://transport.data.gouv.fr/datasets/offres-de-services-bus-tram-et-scolaire-au-format-gtfs-netex-gtfs-rt-siri-lite',
-    attribution: 'Bordeaux Métropole (TBM)',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: 'fr-lo',
-      note: 'Licence field of the transport.data.gouv.fr dataset "Réseau urbain et scolaire TBM" (publisher Bordeaux Métropole; read through its API on 2026-11-10), covering its GTFS and its GTFS-RT VehiclePositions and TripUpdates; Licence Ouverte 1.0 (Etalab) allows reuse, commercial included, with attribution. Tram: transit, tram.',
-    }),
-    classify: byRoute({
-      59: TRANSIT_TRAM, // A
-      60: TRANSIT_TRAM, // B
-      61: TRANSIT_TRAM, // C
-      62: TRANSIT_TRAM, // D
-      163: TRANSIT_TRAM, // E
-      164: TRANSIT_TRAM, // F
-    }),
-  }),
-  Object.freeze({
-    id: 'tam-montpellier',
-    name: 'Montpellier tram',
-    operator: 'TaM (Montpellier Méditerranée Métropole): trams 1 to 5',
-    region: 'Montpellier, France',
-    center: Object.freeze({ lat: 43.61, lon: 3.88 }),
-    loadRadiusKm: 25,
-    format: 'gtfs-rt',
-    // Every TaM vehicle (about 15 KB); the tram routes are kept.
-    url: 'https://gtfsproxy.e-tam.fr/COMMON/VehiclePosition.pb',
-    // Speeds are km/h where the spec asks m/s (the Transit layer's entry for
-    // this feed measured readings at 3.3 times the movement); the proxy
-    // converts them.
-    speedUnit: 'km/h',
-    tripUpdatesUrl: 'https://gtfsproxy.e-tam.fr/COMMON/TripUpdate.pb',
-    tripUpdatesIntervalMs: 60_000,
-    staticGtfsUrl: 'https://gtfsproxy.e-tam.fr/COMMON/GTFS.zip',
-    license: 'ODbL 1.0',
-    licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/',
-    attribution: 'TaM / Montpellier Méditerranée Métropole',
-    defaultEnabled: true,
-    terms: Object.freeze({
-      quote: 'odc-odbl',
-      note: `Licence field of the transport.data.gouv.fr dataset "Réseau urbain TaM" (publisher Montpellier Méditerranée Métropole; read through its API on 2026-11-10), covering its GTFS and its GTFS-RT VehiclePositions and TripUpdates. ${panOdblNote()} Tram: transit, tram.`,
-    }),
-    classify: byRoute(
-      Object.fromEntries(
-        ['1', '2', '3', '4', '5'].map((line) => [line, TRANSIT_TRAM]),
-      ),
-    ),
-  }),
 ]);
-
-/**
- * What ODbL means for a transport.data.gouv.fr dataset: the access point
- * applies its "Conditions Particulières d'Utilisation" to every ODbL
- * dataset it lists (doc.transport.data.gouv.fr, "Licence ODbL", read
- * 2026-11-10).
- */
-function panOdblNote() {
-  return 'ODbL is share-alike, with the access point\'s special conditions (doc.transport.data.gouv.fr "Licence ODbL", read 2026-11-10): the share-alike clause covers information "de même nature, de même granularité, de mêmes conditions temporelles et de même emprise géographique", and "Les bases de données ainsi repartagées doivent être publiées sur le Point d\'accès national transport.data.gouv.fr, dans le format d\'origine." The path and schedule packs built from this GTFS are such a database once shared: offered under ODbL with the attribution kept.';
-}
 
 /**
  * Where a run goes, from its two ends as the path build reads them
@@ -1527,7 +1148,7 @@ export function getRegisteredRailFeed(id) {
 /**
  * Where a feed's positions come from (RAIL_POSITION_SOURCES).
  * @param {object} feed
- * @returns {'gps'|'event'}
+ * @returns {'gps'|'event'|'schedule'}
  */
 export function railFeedPositions(feed) {
   return RAIL_POSITION_SOURCES.includes(feed?.positions)

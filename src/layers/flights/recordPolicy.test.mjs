@@ -1,18 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  approxDistanceKm,
-  GROUND_FLOOR_CLAMP_RADIUS_KM,
-} from './recordPolicy.js';
+import { floorNearEye } from './recordPolicy.js';
 
-test('approximate distance takes the short way across the antimeridian', () => {
-  // 0.2° of longitude at Taveuni, Fiji (16.8° S) is about 21 km.
-  for (const [lon1, lon2] of [
-    [179.9, -179.9],
-    [-179.9, 179.9],
-  ]) {
-    const km = approxDistanceKm(-16.8, lon1, -16.8, lon2);
-    assert.ok(Math.abs(km - 21.31) < 0.01, `${lon1} → ${lon2}: ${km} km`);
-    assert.ok(km <= GROUND_FLOOR_CLAMP_RADIUS_KM);
-  }
+test('a floor is near the eye within 150 km of the camera, its height counted', () => {
+  // Right under a camera 2 km up.
+  assert.equal(floorNearEye(39, -77, 2, 39, -77), true);
+  // 100 km along the ground from a low camera.
+  assert.equal(floorNearEye(39, -77, 2, 39.9, -77), true);
+  // 200 km along the ground.
+  assert.equal(floorNearEye(39, -77, 2, 40.8, -77), false);
+  // Right under a camera 200 km up.
+  assert.equal(floorNearEye(39, -77, 200, 39, -77), false);
+  // Right under a whole-globe view.
+  assert.equal(floorNearEye(39, -77, 23_000, 39, -77), false);
+  // No camera.
+  assert.equal(floorNearEye(null, null, 0, 39, -77), false);
+  // An unknown height counts as on the ground.
+  assert.equal(floorNearEye(39, -77, Number.NaN, 39, -77), true);
+  // Another radius.
+  assert.equal(floorNearEye(39, -77, 2, 39.1, -77, 25), true);
+  assert.equal(floorNearEye(39, -77, 30, 39, -77, 25), false);
 });

@@ -163,15 +163,12 @@ test('snapshots keep classified trains only and count what was dropped', () => {
   );
   assert.equal(snapshot.feedId, 'mbta-rail');
   assert.equal(snapshot.entityCount, 5);
-  assert.equal(snapshot.count, 3);
-  assert.equal(snapshot.dropped, 2);
+  // Rapid transit and the Green Line are the Transit layer's, as buses are.
+  assert.equal(snapshot.count, 1);
+  assert.equal(snapshot.dropped, 4);
   assert.deepEqual(
     snapshot.trains.map(({ id, category, mode }) => [id, category, mode]),
-    [
-      ['cr1', 'local', 'rail'],
-      ['red1', 'transit', 'metro'],
-      ['grn1', 'transit', 'tram'],
-    ],
+    [['cr1', 'local', 'rail']],
   );
   assert.equal(snapshot.trains[0].timestampSource, 'vehicle');
   assert.equal(snapshot.vehicles, undefined, 'buses never leave the server');
@@ -321,14 +318,11 @@ test('trip updates keep rail trips only, with category, and refuse differential 
   assert.equal(snapshot.feedId, 'mbta-rail');
   assert.equal(snapshot.fetchedAt, 5_000);
   assert.equal(snapshot.feedTimestamp, 1_794_000_000);
-  assert.equal(snapshot.count, 2);
-  assert.equal(snapshot.dropped, 2);
+  assert.equal(snapshot.count, 1);
+  assert.equal(snapshot.dropped, 3);
   assert.deepEqual(
     snapshot.trips.map((t) => [t.tripId, t.routeId, t.delaySec, t.category]),
-    [
-      ['cr', 'CR-Worcester', 120, 'local'],
-      ['red', 'Red', -30, 'transit'],
-    ],
+    [['cr', 'CR-Worcester', 120, 'local']],
   );
   assert.deepEqual(snapshot.trips[0].stops[0], {
     stopId: 's0',

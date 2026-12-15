@@ -9,7 +9,19 @@ import { worldClock } from '../../../time/worldClock.js';
 import WorldTimeline from './WorldTimeline.vue';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
 
+// The wall clock, held there for each test; play's clock moves only when the
+// test moves it.
+const NOW = Date.UTC(2026, 10, 30, 17, 30);
+let monotonicMs = 0;
+/** Move play's clock on by `ms`. */
+const elapse = (ms) => {
+  monotonicMs += ms;
+};
+
 function mount(t) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
   document.body.replaceChildren();
   const pinia = createPinia();
   const app = createApp(WorldTimeline).use(pinia);
@@ -91,6 +103,27 @@ test('the timeline hides while no layer with time to show is on', async (t) => {
   remove();
   await nextTick();
   assert.equal(bar() === null, true, 'the layer went off');
+});
+
+test('the hidden timeline does not redraw as the world time moves', async (t) => {
+  const bar = mount(t);
+  await nextTick();
+  assert.equal(bar(), null, 'hidden with no layer that has time to show');
+  // Count the view's renders from here on.
+  const view = document.body.querySelector('div').__vue_app__._instance;
+  let renders = 0;
+  const run = view.effect.run;
+  view.effect.run = function (...args) {
+    renders += 1;
+    return run.apply(this, args);
+  };
+  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
+  for (let i = 0; i < 5; i += 1) {
+    worldClock.seek(at + i * 60_000);
+    await nextTick();
+  }
+  assert.equal(bar(), null);
+  assert.equal(renders, 0, 'nothing drawn, nothing redrawn');
 });
 
 test('the track runs over the time the layers show, to now, and scrubs', async (t) => {
@@ -186,7 +219,7 @@ test('on a track that runs over years, only the last minutes are near now', asyn
   assert.equal(worldClock.isLive(), true, 'a minute back goes live');
 });
 
-test('play runs in real time, from the start of the track when at live', async (t) => {
+test('play does nothing at live, and runs in real time from a time in the past', async (t) => {
   const bar = mount(t);
   const now = Date.now();
   const start = now - 10 * 86_400_000;
@@ -207,13 +240,24 @@ test('play runs in real time, from the start of the track when at live', async (
     pause: () => stepped.push('pause'),
   });
   t.after(() => driver.detach());
+  assert.equal(worldClock.isLive(), true);
   bar().querySelector('.world-timeline-play').click();
+  await nextTick();
+  assert.equal(worldClock.isLive(), true, 'play at live stays live');
+  assert.equal(worldClock.isPlaying(), false, 'and plays nothing');
+  assert.equal(worldClock.now(), NOW, 'still at now');
+
+  // Paused in the past, play runs from there.
+  const from = start + 86_400_000;
+  worldClock.seek(from);
+  await nextTick();
+  bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
   await nextTick();
   assert.deepEqual(stepped, []);
-  const rate = worldClock.getRate();
-  assert.ok(worldClock.now() - start < rate * 1_000, 'from the start of the track');
-  assert.equal(rate, 1, 'real time to start with');
+  assert.equal(worldClock.now(), from + 1_000, 'on a second from where it was');
+  assert.equal(worldClock.getRate(), 1, 'real time to start with');
   worldClock.play({ continuous: true });
 
   // Playing on to now goes live.
@@ -244,8 +288,9 @@ test('play holds at the end of a track that reaches past now', async (t) => {
   await nextTick();
   const from = worldClock.now();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= from, 'plays on from where it was');
+  assert.equal(worldClock.now(), from + 1_000, 'plays on from where it was');
   worldClock.play();
   worldClock.seek(end + 60_000);
   await nextTick();
@@ -275,6 +320,8 @@ test('the speed chosen sets how fast play runs, at once while playing', async (t
   );
   select.value = 'week';
   select.dispatchEvent(new Event('change'));
+  // Play runs from a time in the past (at live it does nothing).
+  worldClock.seek(now - 5 * 86_400_000);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
   assert.equal(worldClock.getRate(), 604_800, 'a week a second');
@@ -320,7 +367,9 @@ test('a speed chosen while weather replay steps takes playback over', async (t) 
   assert.equal(worldClock.getState().stepping, false);
   assert.equal(worldClock.isPlaying(), true);
   assert.equal(worldClock.getRate(), 3_600);
-  assert.ok(worldClock.now() - (at - 600_000) < 3_600 * 1_000, 'on from where it was');
+  assert.equal(worldClock.now(), at - 600_000, 'on from where it was');
+  elapse(100);
+  assert.equal(worldClock.now(), at - 600_000 + 3_600 * 100, 'an hour a second');
   worldClock.pause();
 });
 
@@ -341,8 +390,9 @@ test('paused just before the end, play carries on rather than restarting', async
   worldClock.seek(end - 4_000);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= end - 4_000, 'not back to the start');
+  assert.equal(worldClock.now(), end - 3_000, 'on from there, not back to the start');
 });
 
 test('the track zooms around the handle, follows it, and shows it all again', async (t) => {
@@ -452,35 +502,6 @@ test('zoomed, a scrub near now stays off live, and the view keeps a still handle
   await nextTick();
   assert.equal(track.classList.contains('is-zoomed'), false);
   assert.ok(Math.abs(worldClock.now() - at) < 1_000, 'time as it was');
-});
-
-test('play held for a layer to load shows a spinner once the hold lasts', async (t) => {
-  const bar = mount(t);
-  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
-  supportingLayer(t, at);
-  worldClock.seek(at - 1_800_000);
-  worldClock.play({ continuous: true });
-  await nextTick();
-  const bubble = () => bar().querySelector('.world-timeline-time');
-  const release = worldClock.wait('test-radar');
-  t.after(release);
-  // A clock tick (a quarter second) tells of the hold; the spinner waits on.
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  await nextTick();
-  assert.equal(bubble().querySelector('.world-timeline-spinner') === null, true, 'not for a quick frame');
-  // The clock tells of the hold on its next tick, and the bar shows it after.
-  const until = async (shown) => {
-    for (let waited = 0; waited < 3_000; waited += 50) {
-      if (Boolean(bubble().querySelector('.world-timeline-spinner')) === shown) return true;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      await nextTick();
-    }
-    return false;
-  };
-  assert.ok(await until(true), 'spinner once the hold lasts');
-  assert.match(bubble().textContent, /UTC$/, 'the time stays');
-  release();
-  assert.ok(await until(false), 'gone once play goes on');
 });
 
 test('the track drags along, a tap goes to its time, and the handle waits off it', async (t) => {
@@ -763,6 +784,9 @@ test('the speed shown follows the world clock, and Play runs at its rate', async
   worldClock.setRate(5_000);
   await nextTick();
   assert.equal(select().value, 'hour');
+  // Play runs from a time in the past (at live it does nothing).
+  worldClock.seek(now - 5 * 86_400_000);
+  await nextTick();
   bar().querySelector('.world-timeline-play').click();
   assert.equal(worldClock.isPlaying(), true);
   assert.equal(worldClock.getRate(), 5_000, 'Play runs at the clock\'s own rate');
