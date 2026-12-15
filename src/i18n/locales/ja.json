@@ -169,7 +169,7 @@
     "other": "衛星による火災検知{count}件"
   },
   "{count} satellite fire hits within {km} km in the last 24 hours": {
-    "other": "過去24時間、半径{km} km以内の衛星による火災検知{count}件"
+    "other": "過去24時間、半径{km} km以内で衛星が検知した火災{count}件"
   },
   "{count} satellites in frame": {
     "other": "視野内の衛星 {count}基"
@@ -610,7 +610,7 @@
   "28.2710° N · 85.5150° E": "北緯28.2710° · 東経85.5150°",
   "3,000 m and above": "3,000 m以上",
   "30-DAY MISSION INDEX UNAVAILABLE": "30日間のミッション一覧を取得できません",
-  "34-knot wind danger area": "風速34ノットの危険域",
+  "34-knot wind danger area": "風速34 ktの危険域",
   "360° panorama": "360°パノラマ",
   "3D": "3D",
   "3D aircraft — flat icons zoomed out, 3D models up close": "3D航空機：遠景はフラットアイコン、近景は3Dモデル",
@@ -908,7 +908,7 @@
   "BIKE": "自転車",
   "Bike Share": "シェアサイクル",
   "bike station": "自転車ステーション",
-  "Bikes": "貸出可",
+  "Bikes": "自転車",
   "Bikeshare": "シェアサイクル",
   "Bing imagery map stacks + world terrain": "Bing画像のマップスタック + 全球地形",
   "Birds": "鳥類",
@@ -971,7 +971,7 @@
   "calculated from the station": "測定局のデータから算出",
   "Calculated US AQI · main pollutant {pollutant}": "算出したUS AQI · 主な汚染物質 {pollutant}",
   "Calculated US AQI (NowCast) · main pollutant {pollutant}": "算出したUS AQI（NowCast） · 主な汚染物質 {pollutant}",
-  "CALIBRATED": "校正済み",
+  "CALIBRATED": "キャリブレーション済み",
   "Calibration": "キャリブレーション",
   "California": "カリフォルニア",
   "Callsign": "コールサイン",
@@ -1105,7 +1105,7 @@
   "CLASSIFIED": "機密",
   "Classified satellites from amateur visual observations": "アマチュアの目視観測による機密衛星",
   "Clean UI": "クリーンUI",
-  "Clean UI hides the panels and readouts for a clear view": "クリーンUIはパネルや表示情報を隠し、地図を見やすくします",
+  "Clean UI hides the panels and readouts for a clear view": "［クリーンUI］はパネルや表示情報を隠し、地図を見やすくします",
   "Clear": "消去",
   "CLEAR": "快晴",
   "Clear all": "すべてクリア",
@@ -1509,7 +1509,7 @@
   "Docked · replay": "ドック中 · リプレイ",
   "Docked · stalled": "ドック中 · 停止中",
   "Docked: {name}": "ドック中：{name}",
-  "Docks": "返却可",
+  "Docks": "空きドック",
   "Don't show this again": "今後表示しない",
   "done": "完了",
   "Done": "完了",
@@ -2348,8 +2348,8 @@
   "Last contact": "最終受信",
   "last day": "過去1日",
   "last growth {age} ago": "{age}前に最終拡大",
-  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "最終拡大はWFIGSの測図時刻から、なければ記録の最終編集時刻から数えます。延焼範囲は約100 mに簡略化されています。",
-  "Last growth time": "最終拡大時刻",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "最終拡大はWFIGSの測図時刻から、なければ記録の最終編集時刻から数えます。延焼範囲の境界線は約100 mの許容誤差で簡略化されています。",
+  "Last growth time": "最終拡大日",
   "Last known {age}": "最終確認 {age}",
   "LAST MONTH": "過去1か月",
   "Last reading · {age}": "最終データ · {age}",

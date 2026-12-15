@@ -346,9 +346,6 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC",
-    "-{n} h",
-    "+{n} h",
-    "{n} h",
     "Phase",
     "{h} h {m} min",
     "{n} min",
@@ -1568,8 +1565,7 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "KEYHOLE",
-    "≤ {value}%"
+    "KEYHOLE"
   ],
   "sv": [
     "1 min/s",
@@ -1794,10 +1790,7 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC",
-    "{n} h",
-    "+{n} h",
-    "-{n} h"
+    "{time} UTC"
   ],
   "uk": [
     "1900–1945",
@@ -1848,8 +1841,7 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC",
-    "≤ {value}%"
+    "{utc} UTC"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1949,13 +1941,10 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC",
-    "{from}–{to}",
     "HUD",
     "{value} km²",
     "km²",
-    "m²",
-    "{n} mm",
-    "{kind} {name}"
+    "{n} mm"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2055,13 +2044,10 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC",
-    "{from}–{to}",
     "HUD",
     "{value} km²",
     "km²",
-    "m²",
-    "{n} mm",
-    "{kind} {name}"
+    "{n} mm"
   ],
   "he": [
     "1090 MHz",

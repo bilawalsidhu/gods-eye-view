@@ -300,7 +300,7 @@
     "many": "{count} de stations",
     "other": "{count} stations"
   },
-  "{count} still": "images fixes : {count}",
+  "{count} still": "caméras à images fixes : {count}",
   "{count} tile layers": {
     "one": "{count} couche de tuiles",
     "many": "{count} de couches de tuiles",
@@ -524,7 +524,7 @@
   "{n} min": "{n} min",
   "{n} min ago": "il y a {n} min",
   "{n} mm": "{n} mm",
-  "{n} more in range, farther out": "{n} de plus dans le rayon, plus loin",
+  "{n} more in range, farther out": "{n} de plus dans la zone, plus loin",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "one": "{n} sur {count} récit",
@@ -843,7 +843,7 @@
   "ADS-B PRIORITY · {status}": "PRIORITÉ ADS-B · {status}",
   "Advisories unavailable": "Bulletins indisponibles",
   "Advisory center / forecast track": "Centre selon le bulletin / trajectoire prévue",
-  "Aerial lift": "Téléphérique",
+  "Aerial lift": "Remontée par câble",
   "AFT": "ARRIÈRE",
   "After 1945": "Après 1945",
   "age|{count}d": "{count} j",
@@ -3081,8 +3081,8 @@
   "No other layers are on": "Aucune autre couche active",
   "no Panoramax photos here match the filters": "aucune photo Panoramax de cet endroit ne correspond aux filtres",
   "no Panoramax photos in view": "aucune photo Panoramax dans la vue",
-  "No pass above {deg}° in the next {hours} hours.": "Aucun passage au-dessus de {deg}° d'ici {hours} h.",
-  "No pass in the next {hours} hours": "Aucun passage d'ici {hours} h",
+  "No pass above {deg}° in the next {hours} hours.": "Aucun passage au-dessus de {deg}° dans les {hours} h à venir.",
+  "No pass in the next {hours} hours": "Aucun passage dans les {hours} h à venir",
   "No photo available": "Aucune photo disponible",
   "No physical event": "Aucun événement physique",
   "No place found for {place}.": "Aucun lieu trouvé pour {place}.",
@@ -3120,8 +3120,8 @@
   "No usable measurement.": "Aucune mesure exploitable.",
   "No value at the centre of the view": "Aucune valeur au centre de la vue",
   "No vessels within {radius} of the current view": "Aucun navire dans un rayon de {radius} autour de la vue actuelle",
-  "No visible pass above {deg}° in the next {hours} hours.": "Aucun passage visible au-dessus de {deg}° d'ici {hours} h.",
-  "No visible pass in the next {hours} hours": "Aucun passage visible d'ici {hours} h",
+  "No visible pass above {deg}° in the next {hours} hours.": "Aucun passage visible au-dessus de {deg}° dans les {hours} h à venir.",
+  "No visible pass in the next {hours} hours": "Aucun passage visible dans les {hours} h à venir",
   "No weather reading here.": "Aucune donnée météo ici.",
   "NOAA GFS surface forecast": "Prévision de surface NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Les échos radar NOAA MRMS indiquent la structure des précipitations, pas l'intensité de la pluie, une alerte d'orage ou une prévision. Résolution native d'environ 1 km ; l'affichage est limité au niveau 6. Les images utilisent les heures d'observation exactes publiées.",
@@ -3251,7 +3251,7 @@
   "Open {name} on iNaturalist": "Ouvrir {name} sur iNaturalist",
   "Open {names} at the centre of the view": "Ouvrir {names} au centre de la vue",
   "Open {panel}": "Ouvrir {panel}",
-  "Open {place} to count": "Aller à {place} pour compter",
+  "Open {place} to count": "Ouvrir {place} pour compter",
   "Open {title} on InciWeb": "Ouvrir {title} sur InciWeb",
   "Open AI chat": "Ouvrir la discussion IA",
   "Open Authoring": "Ouvrir Création",
@@ -3259,7 +3259,7 @@
   "Open Context": "Ouvrir Contexte",
   "Open Context to view street-level imagery": "Ouvrez Contexte pour voir les images au niveau de la rue",
   "Open data layers": "Ouvrir les couches de données",
-  "Open Data Layers": "Ouvrir le panneau Couches",
+  "Open Data Layers": "Ouvrir les couches de données",
   "Open draw options": "Ouvrir les options de dessin",
   "Open in Context": "Ouvrir dans Contexte",
   "Open on YouTube": "Ouvrir sur YouTube",
@@ -3435,7 +3435,7 @@
   "Pick a day to show it on the map": "Choisissez un jour pour l'afficher sur la carte",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Choisissez un aspect : Normal, CRT, NVG, FLIR, Anime ou Noir (touches 1 à 6)",
   "Pick a shape, then click the map.": "Choisissez une forme, puis cliquez sur la carte.",
-  "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Choisissez un état (actives ou inactives) et une catégorie. Chaque filtre s’affiche sous forme d’étiquette que vous pouvez retirer.",
+  "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Choisissez un état (ON ou OFF) et une catégorie. Chaque filtre s’affiche sous forme d’étiquette que vous pouvez retirer.",
   "Pick a story or a pin to preview it here": "Choisissez un récit ou une épingle pour l'afficher en aperçu ici",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "Choisissez « Ligne » pour mesurer une distance ou « Zone » pour mesurer une superficie, puis cliquez sur la carte pour placer des points ; double-clic ou Enter pour terminer",
   "Picked spot": "Point choisi",
@@ -3538,7 +3538,7 @@
   "prescribed burn": "brûlage dirigé",
   "Prescribed burn": "Brûlage dirigé",
   "Press {action} to look for images of the area in view": "Appuyez sur {action} pour chercher des images de la zone affichée",
-  "Press / to search places, live flights, ships or > commands.": "Appuyez sur / pour chercher des lieux, des vols en direct ou des navires. Tapez > pour les commandes.",
+  "Press / to search places, live flights, ships or > commands.": "Appuyez sur / pour chercher des lieux, des vols en direct ou des navires ; pour les commandes, commencez la recherche par >.",
   "Press and drag round the area; let go to finish. Esc cancels.": "Appuyez et tracez autour de la zone ; relâchez pour terminer. Esc annule.",
   "Press Draw to start drawing on the map": "Appuyez sur « Dessin » pour commencer à dessiner sur la carte",
   "Press Enter to try again.": "Appuyez sur Enter pour réessayer.",
@@ -5204,9 +5204,9 @@
     "other": "Les {count} premiers passages · jusqu'à {time}"
   },
   "Next {hours} hours · {count} passes": {
-    "one": "D'ici {hours} h · {count} passage",
-    "many": "D'ici {hours} h · {count} de passages",
-    "other": "D'ici {hours} h · {count} passages"
+    "one": "Les {hours} h à venir · {count} passage",
+    "many": "Les {hours} h à venir · {count} de passages",
+    "other": "Les {hours} h à venir · {count} passages"
   },
   "+{n} h": "+{n} h",
   "Passes": "Passages",
@@ -5218,9 +5218,9 @@
     "other": "Passages de {count} satellites correspondants, les plus proches d'abord."
   },
   "{satellite} · {count} passes in the next {hours} hours": {
-    "one": "{satellite} · {count} passage d'ici {hours} h",
-    "many": "{satellite} · {count} de passages d'ici {hours} h",
-    "other": "{satellite} · {count} passages d'ici {hours} h"
+    "one": "{satellite} · {count} passage dans les {hours} h à venir",
+    "many": "{satellite} · {count} de passages dans les {hours} h à venir",
+    "other": "{satellite} · {count} passages dans les {hours} h à venir"
   },
   "{satellite} · first {count} passes, until {time}": {
     "one": "{satellite} · premier passage ({count}), jusqu'à {time}",
@@ -5233,9 +5233,9 @@
     "other": "Les {count} premiers passages de {m} satellites, jusqu'à {time}"
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
-    "one": "{count} passage de {m} satellites d'ici {hours} h",
-    "many": "{count} de passages de {m} satellites d'ici {hours} h",
-    "other": "{count} passages de {m} satellites d'ici {hours} h"
+    "one": "{count} passage de {m} satellites dans les {hours} h à venir",
+    "many": "{count} de passages de {m} satellites dans les {hours} h à venir",
+    "other": "{count} passages de {m} satellites dans les {hours} h à venir"
   },
   "Images it": "Prise de vue",
   "Ground track": "Trace au sol",
@@ -5294,7 +5294,7 @@
   "That box has no area — drag further.": "Ce rectangle n'a pas de surface — faites glisser plus loin.",
   "Drawing a box: drag on the map.": "Tracé d'un rectangle : faites glisser sur la carte.",
   "Drawing an area: click its corners on the map.": "Tracé d'une zone : cliquez sur la carte pour placer ses coins.",
-  "Drawing freehand: press and drag round the area.": "Tracé à main levée : maintenez le clic et tracez autour de la zone.",
+  "Drawing freehand: press and drag round the area.": "Tracé à main levée : maintenez appuyé et tracez autour de la zone.",
   "Drawing a line: click its points on the map.": "Tracé d'une ligne : cliquez sur la carte pour placer ses points.",
   "Drawing a point: click where it goes.": "Pose d'un point : cliquez à l'endroit où le poser.",
   "polygon": "polygone",
@@ -5363,7 +5363,7 @@
   "Thermal and low-light": "Thermique et bas niveau de lumière",
   "up now": "en cours",
   "{count} · last {when}": "{count} · dernier {when}",
-  "{count} · next {when}": "{count} · prochain {when}",
+  "{count} · next {when}": "{count} · passage {when}",
   "Back to the run": "Retour à l'exécution",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Navires en direct, dans le monde entier. AISStream est fermé aux nouvelles clés et prend fin le 31 déc. 2026",
   "Imagery kind": "Type d’imagerie",

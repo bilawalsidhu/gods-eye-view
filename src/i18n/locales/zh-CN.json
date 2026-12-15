@@ -70,10 +70,10 @@
     "other": "{count} 个 CelesTrak 分组不可用"
   },
   "{count} cities with mapped cameras — click one to fly in": {
-    "other": "{count} 个城市有地图标注的摄像头——点击其中一个即可飞往"
+    "other": "{count} 个城市有地图标注的摄像头——点击城市即可飞往该处"
   },
   "{count} cities with street-level imagery — click one to fly in": {
-    "other": "{count} 个城市有街景影像——点击其中一个即可飞往"
+    "other": "{count} 个城市有街景影像——点击城市即可飞往该处"
   },
   "{count} CONTACTS": {
     "other": "{count} 个目标"
@@ -275,9 +275,9 @@
   "{layer} is on. Want to fine-tune what it shows?": "{layer} 已启用。要进一步调整显示内容吗？",
   "{layer} is unavailable. Showing the saved item.": "{layer}不可用，当前显示已保存的项目。",
   "{layer} M{mag}+": "{layer}（震级 M{mag} 及以上）",
-  "{layer} off": "{layer} 已关闭",
+  "{layer} off": "{layer}：关",
   "{layer} off · turn it on in Data Layers to count arrivals and departures": "{layer} 已关闭 · 在数据图层中打开即可统计到达和出发航班",
-  "{layer} on": "{layer} 已开启",
+  "{layer} on": "{layer}：开",
   "{layer} options appear here once it has loaded.": "加载完成后，{layer} 的选项会显示在此处。",
   "{layer} options. {options}": "{layer} 的选项：{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "{layer} 分布范围很广，当前视角太近，只能看到少量内容。请缩小视图或切换到地球视图。",
@@ -1365,7 +1365,7 @@
   "Custom": "自定义",
   "Cyan": "青色",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "选中后青色摄像头变为珊瑚色。扇形仅示意已标绘方向，并非实测覆盖范围。附近的摄像头可能不在屏幕内。",
-  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "摄像头在细杆上发光，靠近时变为标记；选中的摄像头会显示对焦框。楔形表示地图标注的朝向，而非实测覆盖范围。附近的摄像头可能在屏幕之外。",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "摄像头在细杆上发光，靠近时变为标记；选中的摄像头会显示对焦框。扇形表示地图标注的朝向，而非实测覆盖范围。附近的摄像头可能在屏幕之外。",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "每 9 秒自动轮换简报页面（信号 → 新闻 → 本地）。悬停或聚焦面板时暂停。无论是否轮换，实时信号数据都会持续刷新。",
   "CYCLE OFF": "轮换关",
   "CYCLE ON": "轮换开",
@@ -1758,8 +1758,8 @@
   "FALLBACK": "备用",
   "Fallback image": "备用图像",
   "Fallback Street View frame": "备用街景画面",
-  "Fast jet": "喷气战机",
-  "Fast jets": "喷气战机",
+  "Fast jet": "高速喷气机",
+  "Fast jets": "高速喷气机",
   "Fast orbit (40 s)": "快速绕行（40 秒）",
   "Fatalities": "死亡人数",
   "Fatalities: {count}": "遇难人数：{count}",
@@ -3134,7 +3134,7 @@
   "Outline area": "绘制区域轮廓",
   "Outline traced": "轮廓已绘制",
   "Outline unavailable": "轮廓不可用",
-  "Output": "输出功率",
+  "Output": "发电",
   "Outside": "外部",
   "OUTSIDE IMAGERY SWIPE": "不在影像对比范围内",
   "Outside party": "第三方",

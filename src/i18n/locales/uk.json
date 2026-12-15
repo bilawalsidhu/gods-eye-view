@@ -94,13 +94,13 @@
     "other": "{count} групи CelesTrak недоступні"
   },
   "{count} cities with mapped cameras — click one to fly in": {
-    "one": "{count} місто з камерами на карті — клацніть будь-яке, щоб перелетіти",
+    "one": "{count} місто з камерами на карті — клацніть, щоб перелетіти",
     "few": "{count} міста з камерами на карті — клацніть будь-яке, щоб перелетіти",
     "many": "{count} міст із камерами на карті — клацніть будь-яке, щоб перелетіти",
     "other": "{count} міста з камерами на карті — клацніть будь-яке, щоб перелетіти"
   },
   "{count} cities with street-level imagery — click one to fly in": {
-    "one": "{count} місто з вуличними знімками — клацніть будь-яке, щоб перелетіти",
+    "one": "{count} місто з вуличними знімками — клацніть, щоб перелетіти",
     "few": "{count} міста з вуличними знімками — клацніть будь-яке, щоб перелетіти",
     "many": "{count} міст із вуличними знімками — клацніть будь-яке, щоб перелетіти",
     "other": "{count} міста з вуличними знімками — клацніть будь-яке, щоб перелетіти"
@@ -351,7 +351,7 @@
     "many": "{count} станцій",
     "other": "{count} станції"
   },
-  "{count} still": "знімки: {count}",
+  "{count} still": "камери зі знімками: {count}",
   "{count} tile layers": {
     "one": "{count} шар тайлів",
     "few": "{count} шари тайлів",
@@ -3410,7 +3410,7 @@
   "OPTICAL PLANE · 01": "ОПТИЧНА ПЛОЩИНА · 01",
   "Optional paid token — public access works without one": "Необовʼязковий платний токен — публічний доступ працює без нього",
   "Or choose a data-pack folder": "Або виберіть теку пакета даних",
-  "Orbit": "Орбіта",
+  "Orbit": "Обертати камеру",
   "ORBIT": "ОБЛІТ",
   "Orbit replay": "Повтор орбіти",
   "ORBIT REPLAY · {mission}": "ПОВТОР ОРБІТИ · {mission}",
@@ -3538,7 +3538,7 @@
   "Pick a day to show it on the map": "Виберіть день, щоб показати його на карті",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Виберіть стиль: Звичайний, CRT, NVG, FLIR, Аніме або Нуар (клавіші 1–6)",
   "Pick a shape, then click the map.": "Виберіть фігуру й клацніть на карті.",
-  "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Виберіть стан («Увімкнені» або «Вимкнені») і категорію. Кожен фільтр показано як мітку, яку можна прибрати.",
+  "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Виберіть стан («Увімк.» або «Вимк.») і категорію. Кожен фільтр показано як мітку, яку можна прибрати.",
   "Pick a story or a pin to preview it here": "Виберіть історію або мітку, щоб переглянути її тут",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "Виберіть «Лінія», щоб виміряти відстань, або «Зона» — площу, і клацайте точки на карті; подвійне клацання або Enter завершує",
   "Picked spot": "Вибрана точка",
@@ -4028,7 +4028,7 @@
   "San Francisco": "Сан-Франциско",
   "San Francisco Bay Area": "Район затоки Сан-Франциско",
   "SAR": "РЯТУВАЛЬНЕ",
-  "SAR AIRCRAFT": "ПОШУКОВО-РЯТУВАЛЬНИЙ ЛІТАК",
+  "SAR AIRCRAFT": "ПОШУКОВО-РЯТУВАЛЬНЕ ПС",
   "satellite": "супутник",
   "Satellite": "Супутник",
   "Satellite clouds": "Супутникова хмарність",
@@ -4315,7 +4315,7 @@
   "SIMULATED — traffic service unreachable": "ІМІТАЦІЯ — сервіс руху недоступний",
   "SIMULATED · Roads: {source} · Flow {percent}%": "ІМІТАЦІЯ · Дороги: {source} · Потік {percent}%",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "ІМІТАЦІЯ · Дороги: OpenStreetMap · Потік: TomTom (немає збігів)",
-  "Simulated (no live flow on this road)": "Імітація (на цій дорозі немає потоку в реальному часі)",
+  "Simulated (no live flow on this road)": "Імітація (немає даних про рух на цій дорозі в реальному часі)",
   "Simulated (no TomTom key)": "Імітація (немає ключа TomTom)",
   "SINCE": "З ДАТИ",
   "Since selected": "З моменту вибору",
@@ -5378,7 +5378,7 @@
   "Closest": "Найближче",
   "Imaged it": "Зняв",
   "Recent pass · {name}": "Нещодавній проліт · {name}",
-  "Last {back} h and next {ahead} h": "За {back} год і на {ahead} год уперед",
+  "Last {back} h and next {ahead} h": "Останні {back} год і найближчі {ahead} год",
   "Next {hours} h": {
     "one": "На {hours} год уперед",
     "few": "На {hours} год уперед",
@@ -5495,7 +5495,7 @@
   "Thermal and low-light": "Тепловий і для слабкого освітлення",
   "up now": "зараз над місцем",
   "{count} · last {when}": "{count} · останній {when}",
-  "{count} · next {when}": "{count} · наступний {when}",
+  "{count} · next {when}": "{count} · проліт {when}",
   "Back to the run": "Назад до запуску",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Судна в реальному часі по всьому світу. AISStream закритий для нових ключів і завершує роботу 31 грудня 2026",
   "Imagery kind": "Тип знімків",
