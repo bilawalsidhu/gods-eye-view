@@ -587,3 +587,27 @@ test('a control label may name the context it is translated in', () => {
     /labelContext/,
   );
 });
+
+test('a live workflow may name `artifacts`, the overlays Show draws for a kept run', () => {
+  const live = { start() {}, stop() {}, panel: { name: 'P' } };
+  const artifacts = () => [];
+  const def = defineWorkflow({
+    workflowId: 'live_one',
+    title: 'Live one',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: { ...live, artifacts },
+  });
+  assert.equal(def.live.artifacts, artifacts);
+  assert.throws(
+    () =>
+      defineWorkflow({
+        workflowId: 'live_two',
+        title: 'Live two',
+        group: 'monitor',
+        appliesTo: { scopes: ['aoi'] },
+        live: { ...live, artifacts: 'no' },
+      }),
+    /live\.artifacts must be a function/,
+  );
+});

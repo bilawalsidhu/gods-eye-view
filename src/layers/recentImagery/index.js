@@ -39,6 +39,7 @@ import {
   mergeCandidates,
   hlsDaysOver,
   parseCandidateKey,
+  timeOf,
   quantizeBox,
   rankLatest,
   utcDay,
@@ -105,6 +106,11 @@ const DEFAULT_SPLIT = 0.5;
 const BOX_EDGES = ['west', 'south', 'east', 'north'];
 const OTHER_SLOT = { a: 'b', b: 'a' };
 /** What each imagery kind keeps of its own while another kind is on screen. */
+/** Play's pace on the time strip of an hour of frames. */
+const PLAY_STEP_MS = 1000;
+/** Ticks play waits on an hour still being probed before passing it over. */
+const PLAY_WAIT_TICKS = 3;
+
 const KIND_VIEW_KEYS = Object.freeze([
   'a',
   'b',
@@ -123,6 +129,32 @@ const KIND_VIEW_DEFAULTS = Object.freeze({
 });
 /** Optical, then the kinds an app registered. */
 const kindIds = () => ['optical', ...imageryExtensions().kinds];
+
+/**
+ * The satellite filter from a param: 'any', one ARCHIVE_SATELLITES id, ids
+ * joined by commas, or a list of ids. Returns the ids in display order ([]
+ * for Any), or null when any id is unknown: the filter then stays as it is.
+ * @param {unknown} value
+ * @returns {string[] | null}
+ */
+function satellitePicks(value) {
+  if (value === 'any') return [];
+  const ids = Array.isArray(value)
+    ? value
+    : typeof value === 'string' && value
+      ? value.split(',')
+      : null;
+  if (!ids || !ids.every((id) => Object.hasOwn(ARCHIVE_SATELLITES, id)))
+    return null;
+  return ARCHIVE_SATELLITE_IDS.filter((id) => ids.includes(id));
+}
+
+/** The filter as a param: 'any', or the ids joined by commas. */
+const satelliteParam = (ids) => (ids.length ? ids.join(',') : 'any');
+
+/** Whether a day was taken by one of `ids`; any day when there are none. */
+const takenBy = (candidate, ids) =>
+  !ids.length || ids.some((id) => Boolean(candidate?.satellites?.includes(id)));
 
 const TIER_SOURCES = Object.freeze({
   '10m': Object.freeze({ hls: false, viirs: false }),
@@ -259,8 +291,8 @@ export function createRecentImageryLayer({
   let _candidates = [];
   /** The Max cloud limit in percent, or null for Any. */
   let _maxCloud = null;
-  /** The satellite filter, an ARCHIVE_SATELLITES id, or null for Any. */
-  let _satellite = null;
+  /** The ticked satellites, ARCHIVE_SATELLITES ids in display order; none is Any. */
+  let _satellites = [];
   /** The imagery kind on screen: optical, or one an app registered. */
   let _kind = 'optical';
   /** The display preset on screen; '' is the kind's own default view. */
@@ -360,7 +392,7 @@ export function createRecentImageryLayer({
     b: _assigned.b,
     mode: MODES.indexOf(_mode),
     split: Math.round(_split * 100),
-    satellite: _satellite ?? 'any',
+    satellite: satelliteParam(_satellites),
     show: _show,
   });
   const tiers = DETAIL_TIERS.filter((tier) => tier !== '10m' || s2Supported);
@@ -416,6 +448,16 @@ export function createRecentImageryLayer({
   let _framed = null;
   let _splitFromLink = false;
   let _splitTimer = null;
+  /** Each hour's open step by its key: minutes into it, 0 when unset. */
+  const _frameMinutes = new Map();
+  /** A strip or play pick waiting on its hour's probe: `{ key, minute }`. */
+  let _frameWait = null;
+  /** Play's position, apart from what is drawn: `{ key, minute }` or null. */
+  let _playAt = null;
+  /** Ticks play has waited on `_frameWait`; past PLAY_WAIT_TICKS it moves on. */
+  let _playWaits = 0;
+  /** Play's armed timer; null when the time strip is not playing. */
+  let _playTimer = null;
   let _swipeKind = 'none';
   /**
    * SWAP: the two sides of the divider traded (A right and B left, or the
@@ -560,12 +602,12 @@ export function createRecentImageryLayer({
    * stays listed and can still be picked.
    */
   const previewFailed = (candidate) =>
-    Boolean(PRODUCTS[candidate?.product]?.cog) &&
+    (Boolean(PRODUCTS[candidate?.product]?.cog) ||
+      Number.isInteger(candidate?.hour)) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  /** Any satellite, or a day the chosen one took. */
-  const satelliteOn = (candidate) =>
-    _satellite === null || Boolean(candidate?.satellites?.includes(_satellite));
+  /** Any satellite, or a day one of the ticked ones took. */
+  const satelliteOn = (candidate) => takenBy(candidate, _satellites);
   /**
    * Under the Max cloud limit (cloud over the box where measured) and taken
    * by the satellite filter, or pinned: a filter never takes a pick away.
@@ -759,9 +801,13 @@ export function createRecentImageryLayer({
       }
     }
     // A followed day that turns out empty is dropped; an automatic one hands
-    // over to the next ranked day.
+    // over to the next ranked day, as it does when its preview failed.
     const followed = candidateFor(_followKey);
-    if (followed && availability(followed) === 'empty') {
+    if (
+      followed &&
+      (availability(followed) === 'empty' ||
+        (_auto?.key === followed.key && previewFailed(followed)))
+    ) {
       const wasAuto = _auto?.key === followed.key;
       _followKey = null;
       if (wasAuto) {
@@ -818,6 +864,160 @@ export function createRecentImageryLayer({
     } catch (error) {
       console.warn('[Data:RecentImagery] publish failed:', error);
     }
+  }
+
+  /**
+   * An hour's open step: its picked minute on its product's cadence, and no
+   * later than its last published step.
+   */
+  function minuteOf(candidate) {
+    const step = candidate.stepMinutes;
+    const picked = _frameMinutes.get(candidate.key) ?? 0;
+    return Math.min(picked - (picked % step), candidate.lastMinute);
+  }
+
+  /** The candidate a slot draws: an hour of frames carries its open step. */
+  function withFrame(candidate) {
+    return candidate && Number.isInteger(candidate.hour)
+      ? { ...candidate, minute: minuteOf(candidate) }
+      : candidate;
+  }
+
+  /** Every published step of the hours listed, oldest first: `{ key, minute }`. */
+  function frameSteps() {
+    const hours = stripList()
+      .filter((candidate) => Number.isInteger(candidate.hour))
+      .sort((a, b) => (a.key < b.key ? -1 : 1));
+    return hours.flatMap((candidate) => {
+      const steps = [];
+      for (let m = 0; m <= candidate.lastMinute; m += candidate.stepMinutes)
+        steps.push({ key: candidate.key, minute: m });
+      return steps;
+    });
+  }
+
+  /** The time strip's step: a waiting pick, else A's hour (pinned or previewed). */
+  function frameSelection() {
+    if (_frameWait) return { ..._frameWait };
+    const candidate = candidateFor(_assigned.a ?? plan().a);
+    return Number.isInteger(candidate?.hour)
+      ? { key: candidate.key, minute: minuteOf(candidate) }
+      : null;
+  }
+
+  function stopPlay() {
+    if (_playTimer !== null) clearTimeoutImpl(_playTimer);
+    _playTimer = null;
+    _playAt = null;
+    _playWaits = 0;
+  }
+
+  /** Forget every hour's step and any waiting pick (a new box, kind or clear). */
+  function resetFrames() {
+    stopPlay();
+    _frameMinutes.clear();
+    _frameWait = null;
+  }
+
+  /**
+   * Opens an hour at a step: pins the hour as A and draws its minute. An
+   * hour not probed yet waits for its probe, the drawn frame staying until
+   * then; an empty hour is refused and changes nothing.
+   */
+  function openFrame(key, minute) {
+    const candidate = candidateFor(key);
+    if (
+      !Number.isInteger(candidate?.hour) ||
+      availability(candidate) === 'empty'
+    )
+      return false;
+    const at = Math.min(minute, candidate.lastMinute);
+    if (
+      _enabled &&
+      _assigned.a !== key &&
+      sourceOn(candidate) &&
+      !drapable(candidate) &&
+      thumbnailFor(candidate)?.status !== 'error'
+    ) {
+      const changed = _frameWait?.key !== key || _frameWait.minute !== at;
+      _frameWait = { key, minute: at };
+      if (changed) {
+        requestThumbnails();
+        notify();
+      }
+      return changed;
+    }
+    _frameWait = null;
+    const before = _frameMinutes.get(key);
+    const changed = at !== minuteOf(candidate);
+    _frameMinutes.set(key, at);
+    if (_assigned.a !== key) {
+      if (layer.setAssignment('a', key)) return true;
+      if (before === undefined) _frameMinutes.delete(key);
+      else _frameMinutes.set(key, before);
+      return false;
+    }
+    if (changed && _enabled) syncRender();
+    if (changed) notify();
+    return changed;
+  }
+
+  /** A waiting pick whose hour was probed: drawn if present, else dropped. */
+  function settleFrameWait() {
+    if (!_frameWait) return false;
+    const candidate = candidateFor(_frameWait.key);
+    const status = thumbnailFor(candidate)?.status;
+    if (
+      !candidate ||
+      availability(candidate) === 'empty' ||
+      status === 'error'
+    ) {
+      _frameWait = null;
+      return true;
+    }
+    if (!drapable(candidate)) return false;
+    const { key, minute } = _frameWait;
+    _frameWait = null;
+    openFrame(key, minute);
+    return true;
+  }
+
+  /**
+   * One step of play, from play's own position: B's hour and hours whose
+   * probe failed or came back empty are passed over, an hour still being
+   * probed is waited on for PLAY_WAIT_TICKS ticks, and play stops when no
+   * step is left. The next tick is armed first, so the step's listeners see
+   * play running.
+   */
+  function playStep() {
+    _playTimer = setTimeoutImpl(playStep, PLAY_STEP_MS);
+    if (_frameWait && _playWaits < PLAY_WAIT_TICKS) {
+      _playWaits += 1;
+      return;
+    }
+    _playWaits = 0;
+    const skip = new Set(
+      [_frameWait?.key, _mode === 'ab' ? _assigned.b : null].filter(Boolean),
+    );
+    _frameWait = null;
+    const playable = (step) => {
+      const status = thumbnailFor(candidateFor(step.key))?.status;
+      return !skip.has(step.key) && status !== 'error' && status !== 'empty';
+    };
+    const steps = frameSteps();
+    const from = _playAt ?? frameSelection();
+    let at = from
+      ? steps.findIndex((s) => s.key === from.key && s.minute === from.minute)
+      : -1;
+    for (let n = 0; n < steps.length; n += 1) {
+      at = (at + 1) % steps.length;
+      if (!playable(steps[at])) continue;
+      _playAt = steps[at];
+      openFrame(steps[at].key, steps[at].minute);
+      return;
+    }
+    stopPlay();
+    notify();
   }
 
   function clearSplitTimer() {
@@ -1020,7 +1220,7 @@ export function createRecentImageryLayer({
     trackSwipeStart(shown.swipe);
     const live = swipeLive(shown);
     for (const slotId of SLOT_IDS) {
-      const candidate = candidateFor(shown[slotId]);
+      const candidate = withFrame(candidateFor(shown[slotId]));
       if (candidate && _hostInfo.collection) {
         const { availableBoxes, emptyBoxes } = thumbnailFor(candidate) ?? {};
         measureShownClouds(candidate);
@@ -1083,6 +1283,7 @@ export function createRecentImageryLayer({
       _assigned.b,
       _previewKey,
       _followKey,
+      _frameWait?.key,
     ])) {
       const candidate = candidateFor(key);
       if (!sourceOn(candidate)) continue;
@@ -1255,6 +1456,7 @@ export function createRecentImageryLayer({
     _catalogError = null;
     _auto = null;
     _handoverDeferred = false;
+    resetFrames();
   }
 
   /**
@@ -1433,14 +1635,24 @@ export function createRecentImageryLayer({
    */
   async function searchPinnedDay(key) {
     if (_pinSearches.has(key)) return;
-    const { product, day } = parseCandidateKey(key);
+    const { product, day, hour } = parseCandidateKey(key);
+    const latency = PRODUCTS[product]?.frames?.latencyMinutes;
+    // An hour is searched as of its end plus its latency: its own hour is
+    // then the newest, every step published.
+    const asOf =
+      Number.isInteger(hour) && Number.isFinite(latency)
+        ? new Date(
+            Date.parse(`${day}T${String(hour).padStart(2, '0')}:59:59Z`) +
+              latency * 60_000,
+          )
+        : new Date(`${day}T23:59:59Z`);
     const abort = new AbortController();
     _pinSearches.set(key, abort);
     let result = null;
     try {
       result = await search({
         box: _box,
-        now: new Date(`${day}T23:59:59Z`),
+        now: asOf,
         days: 1,
         signal: abort.signal,
         s2: product === 'S2',
@@ -1552,7 +1764,12 @@ export function createRecentImageryLayer({
     for (const slot of SLOT_IDS) {
       const key = _assigned[slot];
       if (!key || candidateFor(key)) continue;
-      const { product, day } = parseCandidateKey(key);
+      const { product, day, hour } = parseCandidateKey(key);
+      // An hour leaves the rolling hours within hours: look it up on its own.
+      if (Number.isInteger(hour)) {
+        if (final) void searchPinnedDay(key);
+        continue;
+      }
       // An early answer cannot rule out a day from before the window.
       if (day < windowStart() && (product !== 'S2' || tenMetreAllowed(_box))) {
         if (final) void searchPinnedDay(key);
@@ -1845,14 +2062,25 @@ export function createRecentImageryLayer({
     return out;
   }
 
+  /** An image's date, and for an hour of frames the time of its open step. */
+  function imageWhen(candidate) {
+    if (!Number.isInteger(candidate.hour)) return displayDay(candidate.day);
+    const minute = candidate.stepMinutes ? minuteOf(candidate) : 0;
+    const clock = [candidate.hour, minute]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+    return `${displayDay(candidate.day)} ${t('{time} UTC', { time: clock })}`;
+  }
+
   function imageSnapshot(key) {
     const parsed = parseCandidateKey(key);
     const sourceOff = Boolean(parsed) && !_sources[sourceOf(parsed.product)];
+    const candidate = withFrame(candidateFor(key));
     return {
       key: key || null,
-      candidate: candidateFor(key),
+      candidate,
       label: parsed
-        ? `${displayDay(parsed.day)} · ${t(PRODUCTS[parsed.product].name)} · ${displayMetres(PRODUCTS[parsed.product].resolutionM)}`
+        ? `${imageWhen(candidate ?? parsed)} · ${t(PRODUCTS[parsed.product].name)} · ${displayMetres(PRODUCTS[parsed.product].resolutionM)}`
         : null,
       sourceOff,
       drapable: drapable(candidateFor(key)),
@@ -1935,6 +2163,7 @@ export function createRecentImageryLayer({
         // follows the thumbnail one.
         const previousFollow = _followKey;
         const previousPreview = _previewKey;
+        const waited = settleFrameWait();
         const pruned = pruneEmpty();
         if (
           pruned &&
@@ -1958,7 +2187,7 @@ export function createRecentImageryLayer({
         const moved = !followed && syncHost();
         if (!followed) syncRender();
         notify('thumbnail');
-        if (pruned || followed || drapesChanged || moved) notify();
+        if (waited || pruned || followed || drapesChanged || moved) notify();
       });
       syncHost();
       if (_box && !_candidates.length) void runSearch();
@@ -1971,6 +2200,7 @@ export function createRecentImageryLayer({
     },
 
     disable() {
+      stopPlay();
       cancelSearch();
       clearPending();
       _followKey = null;
@@ -1998,6 +2228,7 @@ export function createRecentImageryLayer({
 
     destroy() {
       if (_destroyed) return;
+      stopPlay();
       if (_enabled) this.disable();
       clearPending();
       clearSplitTimer();
@@ -2238,12 +2469,13 @@ export function createRecentImageryLayer({
       if (!answer) return null;
       const tenMetreView = tenMetreAllowed(view);
       // Optical's own satellite filter, kept aside while another kind shows.
-      const kept = optical() ? _satellite : _byKind.optical?.satellite;
-      const satellite = kept && kept !== 'any' ? kept : null;
+      const kept = optical()
+        ? _satellites
+        : (satellitePicks(_byKind.optical?.satellite) ?? []);
       const days = hlsDaysOver(answer, view).filter(
         (c) =>
           withinMaxCloud(c, _maxCloud) &&
-          (satellite === null || Boolean(c.satellites?.includes(satellite))) &&
+          takenBy(c, kept) &&
           (!PRODUCTS[c.product].cog || tenMetreView),
       );
       const rules = rankRules(tenMetreView);
@@ -2256,12 +2488,12 @@ export function createRecentImageryLayer({
       const resolutionM = PRODUCTS[candidate.product].resolutionM;
       // A 10 m day START HERE would take over this one may lie on or before
       // the Earth Search cut: in automatic detail any clear one, else one
-      // within a day of this day. None can while a Landsat or VIIRS
-      // satellite is chosen.
+      // within a day of this day. None can while only Landsat or VIIRS
+      // satellites are ticked.
       const cut = answer.s2Cutoff;
       const tenMetreUnread =
         tenMetreView &&
-        (satellite === null || satellite.startsWith('S2')) &&
+        (!kept.length || kept.some((id) => id.startsWith('S2'))) &&
         resolutionM > 10 &&
         cut &&
         (rules.tenMetre === 'prefer' ||
@@ -2469,6 +2701,42 @@ export function createRecentImageryLayer({
      * @param {string} kind `'optical'` or a registered kind.
      * @returns {boolean} Whether the kind changed.
      */
+    /**
+     * Open an hour of frames at one of its steps (the time strip): the hour
+     * becomes A and the map draws the picture `minute` minutes into it.
+     * @param {string} key An hour's key, `PRODUCT:YYYY-MM-DDTHH`.
+     * @param {number} minute Minutes into the hour, 0-59; rounded down to
+     *   the product's step and held at the hour's last published one.
+     * @returns {boolean} Whether anything changed; false for a refused hour.
+     */
+    setFrame(key, minute) {
+      const step = candidateFor(key)?.stepMinutes;
+      if (!step || !Number.isInteger(minute) || minute < 0 || minute > 59)
+        return false;
+      _playAt = null;
+      return openFrame(key, minute - (minute % step));
+    },
+
+    /**
+     * Play the time strip: one step a second through the hours listed,
+     * oldest to newest and round again; false stops it.
+     * @param {boolean} on
+     * @returns {boolean} Whether it is playing now.
+     */
+    setPlaying(on) {
+      if (!on || !frameSteps().length) {
+        const was = _playTimer !== null;
+        stopPlay();
+        if (was) notify();
+        return false;
+      }
+      if (_playTimer === null) {
+        _playTimer = setTimeoutImpl(playStep, PLAY_STEP_MS);
+        notify();
+      }
+      return true;
+    },
+
     setKind(kind) {
       if (kind === _kind || !kindIds().includes(kind)) return false;
       layer.setParams({ kind });
@@ -2488,6 +2756,19 @@ export function createRecentImageryLayer({
       if (_enabled) syncRender();
       publish(['show']);
       notify();
+      return true;
+    },
+
+    /**
+     * Tick satellites from the dropdown and keep them in the link.
+     * @param {string[]} ids Satellite ids; none is Any.
+     * @returns {boolean} Whether the ticks changed.
+     */
+    setSatellites(ids) {
+      const before = layer.getParams().satellite;
+      layer.setParams({ satellite: ids });
+      if (layer.getParams().satellite === before) return false;
+      publish(['satellite']);
       return true;
     },
 
@@ -2611,6 +2892,7 @@ export function createRecentImageryLayer({
      * sources survive.
      */
     clear() {
+      stopPlay();
       cancelSearch();
       clearPending();
       clearSplitTimer();
@@ -2673,6 +2955,18 @@ export function createRecentImageryLayer({
       }));
       const focus = candidates[focusIndex] || null;
       const comparing = swipeLive(shown);
+      const satelliteMetres = {};
+      for (const id of ARCHIVE_SATELLITE_IDS)
+        for (const c of _candidates) {
+          const metres = PRODUCTS[c.product]?.resolutionM;
+          if (
+            sourceOn(c) &&
+            availability(c) !== 'empty' &&
+            c.satellites?.includes(id) &&
+            !(satelliteMetres[id] <= metres)
+          )
+            satelliteMetres[id] = metres;
+        }
       return {
         enabled: _enabled,
         box: _box,
@@ -2703,23 +2997,18 @@ export function createRecentImageryLayer({
               ).filter((candidate) => !filterListed(candidate)).length,
         /** Calendar days the cloud limit hides whole (cloudHiddenCount counts products). */
         cloudHiddenDays: cloudHiddenDays(list),
-        satellite: _satellite,
+        /** The ticked satellites in display order; none is Any. */
+        satellitePicks: [..._satellites],
         /** The satellites the source-on days came from, in display order. */
-        satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>
-          _candidates.some(
-            (c) =>
-              sourceOn(c) &&
-              availability(c) !== 'empty' &&
-              c.satellites?.includes(id),
-          ),
-        ),
+        satellites: Object.keys(satelliteMetres),
+        /** Each of those satellites' finest resolution over its days, in metres. */
+        satelliteMetres,
         /** Days with imagery that only the satellite filter keeps off the list. */
-        satelliteHiddenCount:
-          _satellite === null
-            ? 0
-            : withoutEmpty(_candidates.filter(sourceOn)).filter(
-                (candidate) => !satelliteOn(candidate),
-              ).length,
+        satelliteHiddenCount: !_satellites.length
+          ? 0
+          : withoutEmpty(_candidates.filter(sourceOn)).filter(
+              (candidate) => !satelliteOn(candidate),
+            ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -2763,6 +3052,12 @@ export function createRecentImageryLayer({
           pending: pendingKey,
         },
         shown: { a: shown.a, b: shown.b, swipe: shown.swipe },
+        /** The time strip's step (`frameSelection`) and every published step. */
+        frame: frameSelection(),
+        frameMinute: frameSelection()?.minute ?? 0,
+        frameSteps: frameSteps(),
+        playing: _playTimer !== null,
+        today: utcDay(now()),
         alpha: _alpha,
         showClouds: _showClouds,
         // A shown day has a cloud map to hatch (Sentinel-2, or HLS S30
@@ -2952,17 +3247,11 @@ export function createRecentImageryLayer({
             changed = true;
           }
         }
-        if (
-          params.satellite === 'any' ||
-          Object.hasOwn(ARCHIVE_SATELLITES, params.satellite ?? '')
-        ) {
-          const satellite =
-            params.satellite === 'any' ? null : params.satellite;
-          if (satellite !== _satellite) {
-            _satellite = satellite;
-            dropHiddenPreview();
-            changed = true;
-          }
+        const picks = satellitePicks(params.satellite);
+        if (picks && picks.join() !== _satellites.join()) {
+          _satellites = picks;
+          dropHiddenPreview();
+          changed = true;
         }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
@@ -3024,10 +3313,19 @@ export function createRecentImageryLayer({
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
         maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
-        satellite: _satellite ?? 'any',
+        satellite: satelliteParam(_satellites),
         kind: _kind,
         show: _show,
       };
+    },
+
+    /**
+     * The days found, the ones the satellite and Max cloud filters keep off
+     * the list included, with their cloud over the box: what a run keeps.
+     * @returns {Array<object>}
+     */
+    unfilteredCandidates() {
+      return withoutEmpty(_candidates.filter(sourceOn)).map(withSite);
     },
 
     /**
@@ -3095,7 +3393,7 @@ export function createRecentImageryLayer({
       const newest = (list) =>
         list.reduce(
           (best, candidate) =>
-            !best || candidate.day > best.day ? candidate : best,
+            !best || timeOf(candidate) > timeOf(best) ? candidate : best,
           null,
         );
       const hls = newest(
@@ -3132,10 +3430,13 @@ export function createRecentImageryLayer({
         );
       if (!found) return null;
       const product = PRODUCTS[found.product];
-      const end = Date.parse(found.timeRange?.end);
+      const hourly = Number.isInteger(found.hour);
+      const end = hourly
+        ? Date.parse(timeOf(found, minuteOf(found)))
+        : Date.parse(found.timeRange?.end);
       const at = Number.isFinite(end) ? end : dayTime(found.day);
       return {
-        value: READOUT_WORDS.date(found.day),
+        value: hourly ? imageWhen(found) : READOUT_WORDS.date(found.day),
         detail: [
           // A 10 m day is told from HLS Sentinel-2 by its sensor line.
           t(product.cog ? product.sensor : product.name),

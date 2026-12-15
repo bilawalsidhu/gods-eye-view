@@ -33,15 +33,30 @@ import {
  *   day's year, as Sentinel-2 credits carry it: "Contains modified
  *   Copernicus Sentinel data {year} · …". No other placeholder is allowed.
  * - `satelliteOf(umm)`: optional; names the satellite of a CMR granule.
+ * - `wms: { url, layer }` in place of `gibsLayer`: the days come from a
+ *   keyless WMS server (https) as GetMap requests with `TIME` the day, for
+ *   tiles, thumbnails and EXPORT; a thumbnail with no opaque pixel is a day
+ *   with no data over the box. A `layer` recipe names another layer there.
  * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
  *   days are listed one a UTC date, as Core's daily overview is, under the
  *   satellite ids in `satellites` (optional).
+ * - `frames: { stepMinutes, hours, latencyMinutes }` on a daily mosaic: it
+ *   has a picture every `stepMinutes` (5, 10, 15, 30 or 60). A run lists its
+ *   last `hours` (1-24), one an hour, keyed `PRODUCT:YYYY-MM-DDTHH`; the
+ *   newest is the hour of now less `latencyMinutes` (0-180). Tiles,
+ *   thumbnails and EXPORT ask for the time of the open step.
+ * - `footprint: { lon, maxDeg }` on a frames product: a geostationary
+ *   satellite's longitude and how far (degrees of arc) from the point under
+ *   it a box's centre may be. Of the frames products whose disc holds the
+ *   box, only the nearest is listed.
  *
  * A display preset is `{ id, label, kinds, products, notes, unavailable?,
  * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
  * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
- * gibsLayer }` (`gibsLayer` one layer, or `{ [product]: layer }` naming one
- * for each of its products), `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
+ * gibsLayer, maxLevel? }` (`gibsLayer` one layer, or `{ [product]: layer }`
+ * naming one for each of its products; `maxLevel`, one level or
+ * `{ [product]: level }`, for a layer published to another tile grid than
+ * its product's), `{ type: 'channels', expr }` with `expr` `{ grey: 'r'|'g'|'b' }`
  * or `{ ratio: [a, b] }`, and, for Sentinel-2 10 m days, `{ type: 'bands',
  * bands, op: 'rgb'|'nd', ramp? }` (`ramp`: `[value, '#rrggbb']` stops over
  * -1…1, needed for `nd`).
@@ -63,6 +78,61 @@ const isText = (value) =>
 const fail = (message) => {
   throw new TypeError(`Recent imagery extensions: ${message}`);
 };
+
+/** A keyless WMS server's https address and the layer a day draws. */
+function isWms(wms) {
+  if (!wms || typeof wms !== 'object') return false;
+  if (typeof wms.layer !== 'string' || !wms.layer) return false;
+  try {
+    return new URL(wms.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const STEP_MINUTES = [5, 10, 15, 30, 60];
+const inRange = (value, low, high) =>
+  Number.isFinite(value) && value >= low && value <= high;
+
+/** The checked, frozen `frames` and `footprint` of a product, or {}. */
+function checkFrames(key, spec) {
+  const { frames, footprint } = spec;
+  if (frames === undefined) {
+    if (footprint !== undefined) fail(`product ${key} footprint needs frames`);
+    return {};
+  }
+  if (!spec.overview || spec.cmrCollection !== null)
+    fail(`product ${key} frames need overview: true and cmrCollection: null`);
+  const latency = frames?.latencyMinutes ?? 0;
+  if (
+    !STEP_MINUTES.includes(frames?.stepMinutes) ||
+    !(Number.isInteger(frames.hours) && inRange(frames.hours, 1, 24)) ||
+    !inRange(latency, 0, 180)
+  )
+    fail(
+      `product ${key} frames need stepMinutes 5/10/15/30/60, hours 1-24 and latencyMinutes 0-180`,
+    );
+  if (
+    footprint !== undefined &&
+    !(inRange(footprint?.lon, -180, 180) && inRange(footprint.maxDeg, 1, 90))
+  )
+    fail(`product ${key} footprint needs lon -180..180 and maxDeg 1-90`);
+  return {
+    frames: Object.freeze({
+      stepMinutes: frames.stepMinutes,
+      hours: frames.hours,
+      latencyMinutes: latency,
+    }),
+    ...(footprint
+      ? {
+          footprint: Object.freeze({
+            lon: footprint.lon,
+            maxDeg: footprint.maxDeg,
+          }),
+        }
+      : {}),
+  };
+}
 
 function checkProduct(key, spec, letters) {
   if (!PRODUCT_KEY.test(key)) fail(`bad product key ${key}`);
@@ -90,8 +160,13 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} needs maxLevel 0-22`);
   if (spec.format !== 'png' && spec.format !== 'jpg')
     fail(`product ${key} format must be png or jpg`);
-  if (typeof spec.gibsLayer !== 'string' || !spec.gibsLayer)
-    fail(`product ${key} needs gibsLayer`);
+  const hasGibs = typeof spec.gibsLayer === 'string' && spec.gibsLayer !== '';
+  if (spec.wms !== undefined && spec.gibsLayer !== undefined)
+    fail(`product ${key} needs gibsLayer or wms, not both`);
+  if (spec.wms === undefined && !hasGibs)
+    fail(`product ${key} needs gibsLayer or wms`);
+  if (spec.wms !== undefined && !isWms(spec.wms))
+    fail(`product ${key} wms needs an https url and a layer`);
   if (spec.cmrCollection !== null && typeof spec.cmrCollection !== 'string')
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
@@ -110,15 +185,20 @@ function checkProduct(key, spec, letters) {
   if (BUILT_IN_LETTERS.includes(letter) || letters.has(letter))
     fail(`product ${key} link letter ${letter} is taken`);
   letters.add(letter);
+  const timing = checkFrames(key, spec);
   return {
     ...spec,
     kind,
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
+    ...(spec.wms
+      ? { wms: Object.freeze({ url: spec.wms.url, layer: spec.wms.layer }) }
+      : {}),
     ...(spec.satellites
       ? { satellites: Object.freeze([...spec.satellites]) }
       : {}),
+    ...timing,
     cog: false,
   };
 }
@@ -135,6 +215,8 @@ function checkSatellite(id, satellite, codes) {
     fail(`satellite ${id} needs a family`);
   if (satellite.short != null && typeof satellite.short !== 'string')
     fail(`satellite ${id} short name must be text`);
+  if (satellite.mission != null && typeof satellite.mission !== 'string')
+    fail(`satellite ${id} mission must be text`);
   const code = satellite.code;
   if (
     !SATELLITE_CODE.test(code ?? '') ||
@@ -148,6 +230,7 @@ function checkSatellite(id, satellite, codes) {
     ...(satellite.short ? { short: satellite.short } : {}),
     norad: satellite.norad,
     family: satellite.family,
+    ...(satellite.mission ? { mission: satellite.mission } : {}),
     code,
   };
 }
@@ -169,6 +252,20 @@ function checkRecipe(display, products) {
         Object.keys(layer).every((key) => products.includes(key));
       if (!named(layer) && !perProduct)
         fail(`${where} needs gibsLayer, or one for each of its products`);
+      const level = recipe.maxLevel;
+      const isLevel = (value) =>
+        Number.isInteger(value) && value >= 0 && value <= 22;
+      const levels =
+        level === undefined ||
+        isLevel(level) ||
+        (level !== null &&
+          typeof level === 'object' &&
+          !Array.isArray(level) &&
+          Object.entries(level).every(
+            ([key, value]) => products.includes(key) && isLevel(value),
+          ));
+      if (!levels)
+        fail(`${where} maxLevel must be 0-22, or one for some of its products`);
       return;
     }
     case 'channels': {
@@ -262,7 +359,7 @@ function checkDisplays(displays, kinds) {
  * Error when called a second time.
  * @param {{
  *   products?: Record<string, object>,
- *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, code: string}>,
+ *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, mission?: string, code: string}>,
  *   displays?: Array<object>,
  *   kindLabels?: Record<string, string>,
  * }} [extensions]

@@ -620,7 +620,7 @@ export function createControls({ state: layerState, parts, source }) {
         loading,
         mode: feed.mode,
         // Cached proxy tiles (TomTom budget spent or upstream failing): the
-        // manager reads this as STALE. Any error (flow, roads, detail) reads
+        // manager reads this as stale and shows their age. Any error (flow, roads, detail) reads
         // DEGRADED instead.
         stale: Boolean(
           layerState._liveMode &&

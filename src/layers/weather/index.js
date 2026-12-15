@@ -853,7 +853,7 @@ export function createWeatherLayer({
             (observationDelayed()
               ? t('Source observations delayed')
               : manifest?.stale
-                ? t('Stale source')
+                ? t('Cached source')
                 : loading
                   ? t('Loading next frame…')
                   : outside
@@ -921,7 +921,7 @@ export function createWeatherLayer({
         })),
         info: hostHidden
           ? shownHost
-          : `${infoHeading}\n${infoTime}${missing ? `\n${missing}` : ''}${manifest?.stale ? `\n${t('STALE · cached source metadata')}` : ''}${shownProblem ? `\n${shownProblem}` : ''}\n${infoCoverage}${outside ? `\n${t('Map center is outside source coverage')}` : ''}${infoMotion ? `\n${infoMotion}` : ''}`,
+          : `${infoHeading}\n${infoTime}${missing ? `\n${missing}` : ''}${manifest?.stale ? `\n${t('Cached source metadata')}` : ''}${shownProblem ? `\n${shownProblem}` : ''}\n${infoCoverage}${outside ? `\n${t('Map center is outside source coverage')}` : ''}${infoMotion ? `\n${infoMotion}` : ''}`,
         infoTitle: display.info ?? kind().infoTitle(),
       };
       controls.summary.settings = [

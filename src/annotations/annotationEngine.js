@@ -228,15 +228,54 @@ export function createAnnotationEngine({
     if (c._retain <= 0) activeControllers.delete(c);
   }
 
-  // World annotations carry persistent per-frame scene animation (pulsing
-  // live colors, camera-scaled rings, route-flow uniforms in the renderer),
-  // so the scene must render continuously while any mark exists. (perf wave 2)
-  // Only a mark someone can see needs every frame drawn: a board of marks
-  // hidden from Draw's list lets the scene idle.
+  const motionQuery =
+    globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+  const prefersReducedMotion = () =>
+    Boolean(
+      globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)')
+        ?.matches,
+    );
+
+  // Only non-manual directional routes drive a per-frame WebGL animation
+  // (`flow` shader uniform in `worldAnnotationRenderer.js`). Settled pins,
+  // highlights, arrows, labels, areas, buildings, and manual lines are static
+  // on the globe; their fades, building ground probes, and board edits ask
+  // for single frames on demand so a board of settled static marks lets the
+  // scene idle at 0 FPS.
+  function needsContinuousRender(anno) {
+    if (!anno || anno.hidden) return false;
+    return (
+      anno.type === 'route' &&
+      Array.isArray(anno.path) &&
+      anno.path.length >= 2 &&
+      !anno.manual &&
+      !prefersReducedMotion()
+    );
+  }
+
   function syncAnnotationHold() {
-    const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
+    let continuous = false;
+    for (const anno of annotations.values()) {
+      if (needsContinuousRender(anno)) {
+        continuous = true;
+        break;
+      }
+    }
+    if (continuous) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
+  }
+
+  const onReducedMotionChange = () => {
+    if (destroyed) return;
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    governorRequestRender('annotations');
+  };
+  if (motionQuery) {
+    if (typeof motionQuery.addEventListener === 'function')
+      motionQuery.addEventListener('change', onReducedMotionChange);
+    else if (typeof motionQuery.addListener === 'function')
+      motionQuery.addListener(onReducedMotionChange);
   }
 
   /**
@@ -435,6 +474,10 @@ export function createAnnotationEngine({
    *   person (a workflow run's results): they have their own mark limit, stay
    *   out of `list()`, `count()`, clear and undo, and never move the camera.
    *   The owner removes them by id.
+   * @param {boolean} [opts.restore] Putting a saved board back: a manual
+   *   request's `id` is kept when no live mark has it, so whatever was saved
+   *   against that id still finds its mark, and `hidden: true` keeps it
+   *   hidden from its first frame. A restore never moves the camera.
    * @returns {Promise<{ok, drawn, failed, ids, results}>}
    */
   async function annotate(requests, opts = {}) {
@@ -521,6 +564,7 @@ export function createAnnotationEngine({
               /* keep failed cleanup addressable */
             }
             syncAnnotationHold();
+            governorRequestRender('annotations');
             results[index] = failResult(
               spec,
               error?.message || 'Annotation installation failed',
@@ -566,7 +610,13 @@ export function createAnnotationEngine({
             );
             continue;
           }
-          const anno = buildAnnotation(spec, resolved, persist, owner);
+          const anno = buildAnnotation(
+            spec,
+            resolved,
+            persist,
+            owner,
+            opts.restore === true,
+          );
           // De-dup: the voice model re-narrates the same places across turns, and
           // annotations now accumulate by default — so without this, "Presidio" / "Marina"
           // pile up into duplicate stacked labels. A live mark that is semantically the SAME
@@ -690,6 +740,7 @@ export function createAnnotationEngine({
                       annotations.delete(dup.id);
                       annotations.set(anno.id, anno);
                       syncAnnotationHold();
+                      governorRequestRender('annotations');
                       ensureTicking();
                       try {
                         cleanupRetired(anno);
@@ -933,11 +984,13 @@ export function createAnnotationEngine({
 
     if (ids.length) {
       renderer.sync(annotations);
+      governorRequestRender('annotations');
       ensureTicking();
       notifyChange();
     }
     if (opts.flyTo && firstAnchor) frameAnnotation(firstAnchor);
-    else if (ids.length && !owner) ensureMarksVisible(ids);
+    else if (ids.length && !owner && opts.restore !== true)
+      ensureMarksVisible(ids);
 
     const drawn = results.filter((r) => r.ok).length;
     return {
@@ -1246,6 +1299,8 @@ export function createAnnotationEngine({
           }
       }
       renderer.sync(annotations);
+      syncAnnotationHold();
+      governorRequestRender('annotations');
       if (groundInstallation || (fp && !anno.outlineUnavailable))
         phaseTiming(
           'install',
@@ -1337,6 +1392,7 @@ export function createAnnotationEngine({
           }
           syncAnnotationHold();
         }
+        governorRequestRender('annotations');
         if (workTrace) {
           recordWorkSlice(workTrace, 'engine-recovery', workStart);
           workStart = null;
@@ -1528,9 +1584,36 @@ export function createAnnotationEngine({
     return null;
   }
 
-  function buildAnnotation(spec, resolved, persist, owner = null) {
+  /**
+   * Move the id counter past `ids`, so a new mark never takes an id that a
+   * saved board (or anything else holding ids) still uses. Ids that are not
+   * `anno-<n>` are ignored.
+   */
+  function reserveIds(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const match = /^anno-(\d+)$/.exec(String(id));
+      if (match) _seq = Math.max(_seq, Number(match[1]));
+    }
+  }
+
+  function buildAnnotation(
+    spec,
+    resolved,
+    persist,
+    owner = null,
+    restore = false,
+  ) {
     const type = normalizeType(spec?.type);
-    const id = `anno-${++_seq}`;
+    // A restored mark keeps its saved id unless a live mark already has it.
+    const saved =
+      restore &&
+      spec?.manual === true &&
+      typeof spec.id === 'string' &&
+      !annotations.has(spec.id)
+        ? spec.id
+        : null;
+    if (saved) reserveIds([saved]);
+    const id = saved || `anno-${++_seq}`;
     const color = COLORS.has(spec?.color) ? spec.color : 'primary';
     const label =
       cleanLabel(spec?.label) ||
@@ -1538,6 +1621,7 @@ export function createAnnotationEngine({
       resolved?.from?.label ||
       null;
     const now = performance.now();
+    const hidden = restore && spec?.hidden === true;
 
     const base = {
       id,
@@ -1547,7 +1631,9 @@ export function createAnnotationEngine({
       createdAt: now,
       ttlMs: persist ? null : Number(spec?.ttlMs) || DEFAULT_TTL_MS,
       alpha: 0, // animate in
-      bornAt: now,
+      // A mark restored hidden skips its fade-in, as setHidden does, so
+      // showing it later is immediate.
+      bornAt: hidden ? now - 260 : now,
       expiring: false,
       // Drawn by hand (drawTool.js): listed under Draw, renamed and recoloured
       // there. `name` is the person's own label, before any distance is added.
@@ -1562,7 +1648,7 @@ export function createAnnotationEngine({
           ? spec.drawnAs
           : null,
       owner,
-      hidden: false,
+      hidden,
       // Single-focus automatic search outlines set `transient: true` so the UI
       // renders a hollow-circle cue and offers 1-click Keep; promoting via
       // `keep(id)` flips `transient` to false in place.
@@ -1761,6 +1847,7 @@ export function createAnnotationEngine({
     }
     renderer.sync(annotations);
     syncAnnotationHold();
+    governorRequestRender('annotations');
     notifyChange();
     if (prevSelected != null) {
       dispatchBoardEvent('gev:annotation-deselected', { id: prevSelected });
@@ -1923,6 +2010,7 @@ export function createAnnotationEngine({
     }
     renderer.sync(annotations);
     syncAnnotationHold();
+    governorRequestRender('annotations');
     notifyChange();
     if (wasSelected) {
       dispatchBoardEvent('gev:annotation-deselected', { id });
@@ -1981,10 +2069,12 @@ export function createAnnotationEngine({
       annotations.delete(id);
       renderer.sync(annotations);
       syncAnnotationHold();
+      governorRequestRender('annotations');
       notifyChange();
       throw error;
     }
     renderer.sync(annotations);
+    governorRequestRender('annotations');
     ensureTicking();
     notifyChange();
     return true;
@@ -2176,6 +2266,7 @@ export function createAnnotationEngine({
     getSelectedId: () => selectedId,
     keep,
     remove,
+    reserveIds,
     setHidden,
     restyle,
     frame,
@@ -2194,6 +2285,12 @@ export function createAnnotationEngine({
       } finally {
         if (tickHandle != null) cancelAnimationFrame(tickHandle);
         tickHandle = null;
+        if (motionQuery) {
+          if (typeof motionQuery.removeEventListener === 'function')
+            motionQuery.removeEventListener('change', onReducedMotionChange);
+          else if (typeof motionQuery.removeListener === 'function')
+            motionQuery.removeListener(onReducedMotionChange);
+        }
         outlineListeners.clear();
         changeListeners.clear();
         releaseContinuousRender('annotations');
@@ -2202,6 +2299,13 @@ export function createAnnotationEngine({
     },
     fadeOutAll,
     count: () => liveCount(null),
+    /** Whether any live mark (personal or owned) is currently visible. */
+    hasVisibleMarks: () => {
+      for (const anno of annotations.values()) {
+        if (!anno.hidden) return true;
+      }
+      return false;
+    },
     /**
      * The board generation: advanced by every clear. A caller that resolves
      * something before drawing captures it first and draws only while it is

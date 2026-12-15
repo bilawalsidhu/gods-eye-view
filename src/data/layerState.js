@@ -237,6 +237,49 @@ function dynamicEnumOption(key, token, defaultValue, entries) {
   });
 }
 
+/**
+ * Recent Imagery's ticked satellites: 'any', or their ids joined by `,` in
+ * the order `entries()` gives (`S2C,L9`); a link carries their codes joined
+ * by `-` (`2c-l9`). Takes one id, the joined ids or a list. Any unknown id
+ * or code makes the whole value invalid.
+ */
+function satelliteListOption(key, token, entries) {
+  const ids = (list) => {
+    const known = entries();
+    if (!list.every((id) => known.some((pair) => pair[0] === id))) return null;
+    return known.map((pair) => pair[0]).filter((id) => list.includes(id));
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: 'any',
+    normalize: (value) => {
+      if (value === 'any') return 'any';
+      const list = Array.isArray(value)
+        ? value
+        : typeof value === 'string' && value
+          ? value.split(',')
+          : null;
+      const picked = list && ids(list);
+      return picked?.length ? picked.join(',') : null;
+    },
+    encode: (value) =>
+      value
+        .split(',')
+        .map((id) => entries().find((pair) => pair[0] === id)?.[1])
+        .join('-'),
+    decode: (value) => {
+      if (value === 'a') return 'any'; // older links spelled Any out
+      const codes = typeof value === 'string' ? value.split('-') : [];
+      const list = codes.map(
+        (code) => entries().find((pair) => pair[1] === code)?.[0],
+      );
+      if (!list.length || list.some((id) => !id)) return null;
+      return ids(list).join(',');
+    },
+  });
+}
+
 function integerOption(key, token, defaultValue) {
   return Object.freeze({
     key,
@@ -305,8 +348,9 @@ const IMAGERY_LETTERS = Object.freeze({
   VIIRS: 'V',
   S2: 'E',
 });
-const IMAGERY_KEY = /^([A-Z0-9]{2,6}):(\d{4})-(\d{2})-(\d{2})$/;
-const IMAGERY_PIN = /^([A-Z])(\d{4})(\d{2})(\d{2})$/;
+// A day, or an hour of frames (`T14`): `X1:2026-12-10T14` ↔ `X20261210T14`.
+const IMAGERY_KEY = /^([A-Z0-9]{2,6}):(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}))?$/;
+const IMAGERY_PIN = /^([A-Z])(\d{4})(\d{2})(\d{2})(?:T(\d{2}))?$/;
 
 function imageryLetter(product) {
   if (Object.hasOwn(IMAGERY_LETTERS, product)) return IMAGERY_LETTERS[product];
@@ -325,14 +369,14 @@ function imageryProduct(letter) {
   return pairs.find((pair) => pair[1] === letter)?.[0] ?? null;
 }
 
-function imageryKey(product, year, month, day) {
+function imageryKey(product, year, month, day, hour) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
   const iso = Number.isFinite(time)
     ? new Date(time).toISOString().slice(0, 10)
     : '';
-  return product && iso === `${year}-${month}-${day}`
-    ? `${product}:${iso}`
-    : null;
+  if (!product || iso !== `${year}-${month}-${day}`) return null;
+  if (hour === undefined) return `${product}:${iso}`;
+  return Number(hour) <= 23 ? `${product}:${iso}T${hour}` : null;
 }
 
 function imageryPinOption(key, token) {
@@ -345,17 +389,24 @@ function imageryPinOption(key, token) {
         typeof value === 'string' ? value.trim() : '',
       );
       return match && imageryLetter(match[1])
-        ? imageryKey(match[1], match[2], match[3], match[4])
+        ? imageryKey(match[1], match[2], match[3], match[4], match[5])
         : null;
     },
     encode: (value) => {
-      const [product, day] = value.split(':');
+      const [product, ...rest] = value.split(':');
+      const day = rest.join(':');
       return `${imageryLetter(product)}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
       const match = IMAGERY_PIN.exec(typeof value === 'string' ? value : '');
       return match
-        ? imageryKey(imageryProduct(match[1]), match[2], match[3], match[4])
+        ? imageryKey(
+            imageryProduct(match[1]),
+            match[2],
+            match[3],
+            match[4],
+            match[5],
+          )
         : null;
     },
   });
@@ -639,8 +690,7 @@ const OPTION_GROUPS = Object.freeze({
     // The satellite filter on listed days (src/data/archiveSatellites.js);
     // an app's registered satellites bring their own codes.
     shareOnlyOption(
-      dynamicEnumOption('satellite', 'k', 'any', () => [
-        ['any', 'a'],
+      satelliteListOption('satellite', 'k', () => [
         ['S2A', '2a'],
         ['S2B', '2b'],
         ['S2C', '2c'],

@@ -8,6 +8,7 @@ import { createApplicationTransit } from './layers/transit.js';
 import { createApplicationRail } from './layers/rail.js';
 import { createApplicationSatellites } from './layers/satellites.js';
 import { createApplicationMilitary } from './layers/militaryFlights.js';
+import { createApplicationBikeshare } from './layers/bikeshare.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -465,4 +466,26 @@ test('a host builds the Military layer itself with the arguments the catalog wou
   assert.equal(seen.placementProvider, placement);
   assert.equal(typeof seen.placement.place, 'function');
   assert.equal(catalog.get('military')?.id, 'military');
+});
+
+test('a host builds the Bikeshare layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      bikeshare: (args) => {
+        seen = args;
+        return createApplicationBikeshare(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.bikeshare);
+  assert.ok(seen.surface);
+  assert.ok(Object.hasOwn(seen, 'placementProvider'));
+  assert.equal(catalog.get('bikeshare')?.id, 'bikeshare');
 });

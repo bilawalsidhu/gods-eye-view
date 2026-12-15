@@ -142,6 +142,7 @@ import {
 } from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 import {
   initCameraVerbs,
   moveCamera,
@@ -1210,6 +1211,10 @@ export function createGevActionRunner({
         label: layer?.name || layerId,
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
+        // How old data that stopped updating is, so the answer can say so.
+        ...(snapshot?.feedState === 'stale' && Number.isFinite(snapshot.ageSec)
+          ? { ageSec: snapshot.ageSec }
+          : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
         ...(radioAudio
           ? {
@@ -1330,12 +1335,18 @@ export function createGevActionRunner({
       const stats = layerModule?.getStats?.() || {};
       const source =
         String(stats.source || layerModule?.source || '').trim() || null;
+      const feedState = layerFeedState({ ...stats, source });
       const feed = {
-        state: layerFeedState({ ...stats, source }),
+        state: feedState,
         source,
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        // How old data that stopped updating is, by the rule every surface
+        // ages it by, so the answer can say so.
+        ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
+          ? { ageSec: Math.floor(layerDataAgeMs(stats) / 1000) }
+          : {}),
       };
 
       reportProgress('nearest', location.label);

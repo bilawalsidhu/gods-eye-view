@@ -16,8 +16,9 @@
  * refresh never blinks. `horizonCull` hides a set's points and icons past
  * the ellipsoid's horizon, each frame before it draws, tested at the
  * position each was given (not where clamping put it). The ground fills and
- * draped lines of a set made with `pickable: false` stay out of the pick
- * pass, so they never hide the ground geometry drawn under them from picks.
+ * draped lines of a set made with `pickable: false`, and its overlays and
+ * lines, stay out of the pick pass, so they never hide what is drawn under
+ * them from picks.
  *
  * Solid lines in space start in a polyline collection, which costs every
  * line every frame; once a set's lines stop changing for a few frames they
@@ -389,6 +390,25 @@ class UnpickableGroundPrimitive extends Cesium.GroundPrimitive {
     if (!frameState.passes.pick) super.update(frameState);
   }
 }
+
+/**
+ * Fills and lines of a set that never takes part in picks, drawn as plain
+ * primitives (overlays, lines in space). `allowPicking: false` drops their
+ * ids, but Cesium still draws a primitive's own colour in the pick pass,
+ * where it covers what is under it (an overlay, drawn over the surface with
+ * no depth test, covers everything) and picks nothing; these skip the pick
+ * pass altogether.
+ */
+class UnpickablePrimitive extends Cesium.Primitive {
+  update(frameState) {
+    if (!frameState.passes.pick) super.update(frameState);
+  }
+}
+
+/** The primitive class for a set's fills and lines: one that never picks
+ *  stays out of the pick pass (`UnpickablePrimitive`). */
+const primitiveFor = (pickable) =>
+  pickable ? Cesium.Primitive : UnpickablePrimitive;
 
 /**
  * Images an icon set's collection may hold, or twice those it draws when
@@ -2148,7 +2168,11 @@ export function createCesiumDraw({
     record.flowShown = false;
     if (!record.flowMaterials?.length) return;
     for (const item of record.items.values())
-      if (item.style?.kind === 'flow' && item.show !== false) {
+      if (
+        item.style?.kind === 'flow' &&
+        item.show !== false &&
+        item.style.speed !== 0
+      ) {
         record.flowShown = true;
         return;
       }
@@ -3731,7 +3755,7 @@ export function createCesiumDraw({
     if (!instances.length) return null;
     const material = lineMaterial(record, item.style);
     const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
-    return new Cesium.Primitive({
+    return new UnpickablePrimitive({
       geometryInstances: instances,
       appearance: overlayLineAppearance(material),
       depthFailAppearance: overlayLineAppearance(depthMaterial),
@@ -3793,13 +3817,14 @@ export function createCesiumDraw({
       );
     }
     if (!instances.length) return null;
-    const primitive = new Cesium.Primitive({
+    const pickable = record.spec.pickable !== false;
+    const primitive = new (primitiveFor(pickable))({
       geometryInstances: instances,
       appearance: overlayColorAppearance(),
       depthFailAppearance: overlayColorAppearance(),
       asynchronous: false,
       // A set that never picks keeps these out of the pick pass too.
-      allowPicking: record.spec.pickable !== false,
+      allowPicking: pickable,
     });
     for (const { part } of entries) part.overlayBatch = primitive;
     record.overlayBatchAlpha = alpha;
@@ -3854,7 +3879,7 @@ export function createCesiumDraw({
       item.overlaid
         ? overlayLineAppearance(m)
         : new Cesium.PolylineMaterialAppearance({ material: m });
-    const primitive = new Cesium.Primitive({
+    const primitive = new (primitiveFor(record.spec.pickable !== false))({
       geometryInstances: new Cesium.GeometryInstance({
         geometry: new Cesium.PolylineGeometry({
           positions,
@@ -6182,7 +6207,7 @@ export function createCesiumDraw({
       : UnpickableGroundPrimitive;
     const grounds = batches.map((batch) => {
       if (batch.overlay) {
-        const fill = new Cesium.Primitive({
+        const fill = new (primitiveFor(pickable))({
           geometryInstances: batch.instances,
           appearance: overlayFillAppearance(),
           allowPicking: pickable,
@@ -6806,7 +6831,7 @@ export function createCesiumDraw({
       }),
     ];
     if (overlay)
-      part.ground = new Cesium.Primitive({
+      part.ground = new (primitiveFor(pickable))({
         geometryInstances,
         appearance: overlayFillAppearance(),
         allowPicking: pickable,

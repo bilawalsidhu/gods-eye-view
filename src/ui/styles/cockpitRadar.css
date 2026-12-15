@@ -77,6 +77,11 @@
 .cockpit-radar-beyond li > span:last-child {
   flex: none;
 }
+/* A vessel's fix age ("3 min ago") stays on one line; the name gives way. */
+.cockpit-radar-beyond li > small {
+  flex: none;
+  white-space: nowrap;
+}
 .cockpit-radar-scope {
   position: relative;
   flex: none;

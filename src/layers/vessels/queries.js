@@ -1,7 +1,7 @@
 import { distance } from '../../geo/vector.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
-import { vesselCockpitInfo } from './cockpitSubject.js';
+import { vesselCockpitInfo, vesselRecordFixAgeSec } from './cockpitSubject.js';
 import { finiteNumber } from './records.js';
 import {
   NON_VESSEL_STYLES,
@@ -132,6 +132,7 @@ export function createQueries({
 
   /** A record as a radar row; a ship with no id still needs a key of its own. */
   function radarContact(record, index) {
+    const stale = (record.missedRefreshes || 0) > 0;
     return {
       id: record.id ? String(record.id) : `unkeyed:${index}`,
       name: radarName(record),
@@ -141,7 +142,11 @@ export function createQueries({
       heading: finiteNumber(record.heading),
       type: String(record.type || ''),
       color: radarColor(record),
-      stale: (record.missedRefreshes || 0) > 0,
+      stale,
+      // How old the fix of a vessel missing from recent refreshes is.
+      ...(stale
+        ? { fixAgeSec: vesselRecordFixAgeSec(record, vesselState.recordsNow()) }
+        : {}),
     };
   }
 
@@ -1026,6 +1031,9 @@ export function createQueries({
       const record = state.selectedRecord;
       const info = vesselCockpitInfo(record);
       if (!info || groundPending(record)) return null;
+      // The time its fix's age counts to: the world's while following the
+      // clock.
+      info.fixAgeNowMs = vesselState.recordsNow();
       // The surface under it and its mark's height as the layer draws it: a
       // station's ground, a SAR aircraft's reported altitude, else the water
       // (read without moving the level the drawing keeps for the ship).

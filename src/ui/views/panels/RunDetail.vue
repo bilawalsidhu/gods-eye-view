@@ -22,7 +22,7 @@
 // calls the workflow again.
 import { computed, nextTick, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { formatRunTime, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+import { formatRunTime, keptLineOf, nextPassOf, rerunFailureText, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
 import { RUN_TOWN_REACH, liveFresh, runHeadLine, scopeCentre } from '../../../workflows/runHead.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
@@ -41,10 +41,16 @@ const active = computed(() => props.run.status === 'queued' || props.run.status 
 const def = computed(() => store.workflows.find((item) => item.workflowId === props.run.workflowId) ?? null);
 const live = computed(() => (props.run.live ? def.value?.live ?? null : null));
 const place = computed(() => (live.value ? placeOf(props.run.resolvedInput.scope) : null));
+// A Run again that failed says why above the earlier result it left shown.
+const rerunFailure = computed(() => rerunFailureText(props.run));
+// The status line's tone: failed while a Run again failure shows.
+const tone = computed(() => (rerunFailure.value ? 'failed' : props.run.status));
 // A run that succeeded without a summary (Recent imagery: its head line
 // says where) shows no status line rather than "Done"; screen readers still
 // hear "Done" from the status region, which stays mounted.
-const status = computed(() => (props.run.status === 'succeeded' && !props.run.summary ? '' : runText(runStatusText(props.run))));
+const status = computed(() =>
+  rerunFailure.value || (props.run.status === 'succeeded' && !props.run.summary ? '' : runText(runStatusText(props.run))),
+);
 const spokenStatus = computed(() => status.value || (props.run.status === 'succeeded' ? t('Done') : ''));
 const hasOverlays = computed(() => props.run.mapArtifacts.length > 0);
 const busy = computed(() =>
@@ -61,7 +67,8 @@ const notes = computed(() => props.run.fallbacks.filter((note) => note?.tone !==
 // The head: when it ran, LIVE while it is fresh, and the line under the name.
 const ranText = computed(() => formatRunTime(new Date(runRanAt(props.run)).toISOString()));
 const clock = useNow(15_000, () => Boolean(props.run.liveOn));
-const fresh = computed(() => liveFresh(props.run, clock.value));
+// A run kept from an earlier visit is not live, whatever its workflow is.
+const fresh = computed(() => !props.run.kept && liveFresh(props.run, clock.value));
 // The town of the run's place from the bundled city index (RUN_TOWN_REACH);
 // no town in reach: the line shows the coordinates.
 const city = ref(null);
@@ -86,8 +93,9 @@ const headLine = computed(() =>
   runHeadLine({ scope: props.run.resolvedInput.scope, def: def.value, params: props.run.resolvedInput.params, city: city.value }),
 );
 const modified = computed(() => store.areaModified(props.run));
-// On the map: a live run while it holds it, a tool run while its overlays show.
-const onMap = computed(() => (props.run.live ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
+// On the map: a live run while it holds it, a tool run (or a kept live run,
+// which is drawn from its kept result) while its overlays show.
+const onMap = computed(() => (props.run.live && !props.run.kept ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
 const mapToggle = computed(() => (props.run.live ? live.value?.mapToggle !== false : hasOverlays.value));
 
 // Rename in place: Enter keeps the name, Esc or leaving the field does not.
@@ -198,6 +206,7 @@ const nextPass = computed(() =>
         <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
       </div>
       <p v-if="headLine" class="run-detail__place" data-run-place>{{ headLine }}</p>
+      <p v-if="run.kept" class="run-detail__kept" data-run-kept>{{ keptLineOf(run) }}</p>
       <div class="run-detail__actions">
         <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
@@ -215,7 +224,7 @@ const nextPass = computed(() =>
       </div>
     </div>
     <UiButton v-if="modified" class="run-detail__modified" data-run-action="again-area" :disabled="busy || active" @click="store.runAgain(run.runId)"><UiIcon name="warning" :size="14" />{{ t('Area modified, Run again') }}</UiButton>
-    <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="run.status">
+    <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="tone">
       {{ spokenStatus }}
     </p>
     <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">
