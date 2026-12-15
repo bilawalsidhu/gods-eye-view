@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
-import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
@@ -11,6 +10,7 @@ import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
 import ShowPicker from './ShowPicker.vue';
+import SetupPicks from '../views/panels/SetupPicks.vue';
 import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import {
@@ -30,8 +30,8 @@ const props = defineProps({
   onOpenDetails: { type: Function, default: () => {} },
   onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
-  // A satellite chip, by its name; '' is All.
-  onSetSatellite: { type: Function, default: () => {} },
+  // The ticked satellites' ids; none is Any.
+  onSetSatellites: { type: Function, default: () => {} },
   // The kind switch (Optical and any registered kind), by kind id.
   onSetKind: { type: Function, default: () => {} },
   // A SHOW preset, by id.
@@ -146,14 +146,16 @@ const modeOptions = computed(() =>
         /><p v-if="view.inRun && view.satellite" class="ri-label">{{
           t('Satellites')
         }}</p
-        ><CityFilterChips
+        ><SetupPicks
           v-if="view.satellite"
-          class="ri-satellites ri-satellites--wrap"
-          wrap
-          :cities="view.satellite.names"
-          :model-value="view.satellite.chosen"
-          :label="t('Satellite')"
-          @update:model-value="onSetSatellite"
+          id="ri-satellite-picks"
+          class="ri-satellites"
+          footer
+          :options="view.satellite.options"
+          :groups="view.satellite.groups"
+          :model-value="view.satellite.picked"
+          :label="t('Satellites')"
+          @update:model-value="onSetSatellites"
         /><div v-if="view.inRun" class="ri-days-head"
           ><p class="ri-label"
             >{{ daysLabel

@@ -1120,6 +1120,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .run-setup__pick {
   gap: 8px;
+  color: var(--text-primary);
   padding: 4px 8px;
   border-radius: 5px;
   white-space: nowrap;
@@ -1130,6 +1131,42 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .ui-checkbox__input {
   accent-color: var(--accent);
+}
+/* A group's head (a mission): small capitals, its tick at the end. */
+.run-setup__picks-list .run-setup__picks-group {
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 8px 2px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__picks-group:first-child {
+  margin-top: 0;
+}
+/* The head's note ("10 m") keeps its case: an upper-case M reads as megametres. */
+.run-setup__picks-list .run-setup__picks-note {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.run-setup__picks-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 4px 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.run-setup__picks-foot .run-setup__picks-clear,
+.run-setup__picks-foot .run-setup__picks-done {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
 }
 /* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
 .run-setup__veil {

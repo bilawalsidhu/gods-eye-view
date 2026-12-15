@@ -217,6 +217,37 @@ test('a registered satellite keeps its short name for day cards', () => {
   assert.equal(ARCHIVE_SATELLITES.S1C.short, 'S-1C');
 });
 
+test('a registered satellite keeps its mission, which heads it in the satellite dropdown', () => {
+  assert.throws(
+    () =>
+      registerRecentImageryExtensions({
+        products: { X1: testProduct() },
+        satellites: {
+          MT3: { name: 'M', mission: 3, norad: 3, family: 'm', code: 'm3' },
+        },
+      }),
+    /satellite MT3 mission must be text/,
+  );
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    satellites: {
+      MT2: {
+        name: 'Meteosat-12',
+        mission: 'Meteosat',
+        norad: 2,
+        family: 'meteosat',
+        code: 'm2',
+      },
+    },
+  });
+  assert.equal(ARCHIVE_SATELLITES.MT2.mission, 'Meteosat');
+});
+
+test('Core’s satellites name their missions', () => {
+  assert.equal(ARCHIVE_SATELLITES.S2B.mission, 'Sentinel-2');
+  assert.equal(ARCHIVE_SATELLITES.L9.mission, 'Landsat');
+});
+
 test("a registered credit's {year} is its day's year, as Sentinel-2 credits carry", () => {
   registerRecentImageryExtensions({
     products: {
