@@ -20,8 +20,6 @@ test('a fire record declares, unset, every field the layer writes on it later', 
     const source = readFileSync(new URL(name, dir), 'utf8');
     for (const m of source.matchAll(/\bfire\.([_A-Za-z]+)\s*(?:\?\?=|=(?!=))/g))
       written.add(m[1]);
-    for (const m of source.matchAll(/\bfire\.([_A-Za-z]+)\s*=\s*\n/g))
-      written.add(m[1]);
   }
   const fire = record();
   for (const field of written)
@@ -44,10 +42,10 @@ test('a fire drawn and listed keeps the shape it was made with; a pooled entry c
     layerState,
     services: {
       anchors: {
-        fireAnchorHeight: () => 12,
+        fireAnchorHeight: () => 0,
         fireAnchorPoint: (lat, lon) => ({ lat, lon }),
         fireAnchorHeightAt: (_point, out) => {
-          out[0] = 12;
+          out[0] = 0;
         },
       },
     },
@@ -61,8 +59,12 @@ test('a fire drawn and listed keeps the shape it was made with; a pooled entry c
     },
     config: {},
   });
+  // Selected, and at the ground (below the cull height), so its selected
+  // card id and its cull point are written too.
+  layerState._selectedFire = fire;
   const [entry] = methods.getDetectableObjects();
-  model.fireCullPosition?.(fire);
+  model.fireCullPosition(fire);
+  assert.ok(fire._detSelCardId && fire.cullPosition);
   // Every field it was given since is one it was made with, in that order.
   assert.deepEqual(Object.keys(fire), keys);
   assert.ok(fire.position && fire._detKey && fire._anchorPoint);
