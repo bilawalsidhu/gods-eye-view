@@ -1817,3 +1817,26 @@ test('the selected report answers with its publication time and the card\'s othe
   at = NOW + 3 * 86_400_000;
   assert.equal(layer.getSelectedFeedCard(), null);
 });
+
+test('the selected report gives no place without a whole point', async (t) => {
+  const reports = [
+    report('half', { geo: { place: 'Kharkiv', lat: 50 } }),
+    report('origin', { geo: { place: 'Null Island', lat: 0, lon: 0 } }),
+  ];
+  const { layer } = fixture(t, {
+    now: () => NOW,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ reportId: 'half' });
+  assert.equal(layer.getSelectedFeedCard().place, null);
+  layer.setParams({ reportId: 'origin' });
+  assert.deepEqual(layer.getSelectedFeedCard().place, {
+    name: 'Null Island',
+    precision: 'city',
+    lat: 0,
+    lon: 0,
+  });
+});
