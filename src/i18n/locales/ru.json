@@ -4001,6 +4001,7 @@
   "Run a workflow": "Запустить рабочий процесс",
   "Run a workflow here": "Запустить рабочий процесс здесь",
   "Run again": "Запустить снова",
+  "Run again failed · {reason}": "Повторный запуск не удался · {reason}",
   "Area modified, Run again": "Область изменена, запустить снова",
   "RUN LOG": "ЖУРНАЛ ТАЙМИНГОВ",
   "running": "работает",
@@ -5447,6 +5448,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "С подложкой",
   "{day} · on the map": "{day} · на карте",
+  "{day} · shown last visit": "{day} · показано в прошлый визит",
+  "shown last visit": "показано в прошлый визит",
   "Not in a group": "Без группы",
   "{count} groups": {
     "one": "{count} группа",
@@ -5548,5 +5551,11 @@
   "Last {n} hours · {days}": "Последние {n} ч · {days}",
   "Every {n} min · {from} → {to}": "Каждые {n} мин · {from} → {to}",
   "Time of the picture": "Время снимка",
-  "{name} hour": "Час {name}"
+  "{name} hour": "Час {name}",
+  "From your last visit · hidden until you open one": "С прошлого визита · скрыты, пока вы не откроете одну",
+  "Kept from your last visit · Run again for new days": "Сохранён с прошлого визита · Запустите снова, чтобы получить новые дни",
+  "Kept from your last visit · Run again for new passes": "Сохранён с прошлого визита · Запустите снова, чтобы получить новые пролёты",
+  "Kept from your last visit · Run again for new cameras": "Сохранён с прошлого визита · Запустите снова, чтобы получить новые камеры",
+  "Kept from your last visit · Run again for a new route": "Сохранён с прошлого визита · Запустите снова, чтобы получить новый маршрут",
+  "Kept from your last visit · Run again for a new result": "Сохранён с прошлого визита · Запустите снова, чтобы получить новый результат"
 }

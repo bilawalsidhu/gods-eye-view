@@ -946,6 +946,31 @@ display (`#cesium-credits`) and the application's credit line
 (`#gev-credits`, `src/ui/creditsView.js`, with its list opening above it)
 alike, and exempts both from the rule that hides GEV's chrome.
 
+## Keeping work across visits
+
+Core stores nothing between page loads. An application that wants a person's
+work to survive a reload uses `tools.keep` (`src/app/keepHost.js`):
+`snapshot()` returns what to store, `fileBytes(id)` gives the bytes of an
+imported file, `restore(snapshot, {fileBytes})` puts it all back without
+moving the camera (its `fileBytes(id)` may answer with a File, Blob,
+ArrayBuffer or typed array, or a promise of one), `onChange` says when
+something changed, and `setNote(text)` sets one optional line for
+the Runs list. A note shows the Runs tab even when no run came back, so set
+one only when it has something to say. A snapshot holds the shapes the person drew, the files they
+imported, their area groups and their ended runs. Marks a workflow draws are
+not kept. Restoring beside live work gives restored items new ids where they
+would clash, and a failed item is skipped without stopping the rest. Once a
+host listens with `onChange` or puts groups back, Core stops saving groups in
+the browser (`gev.areaGroups`), so a later visit without the host never sees
+them.
+
+A restored run comes back hidden and marked kept. The Runs list heads those
+"From your last visit · hidden until you open one". Opening one shows its
+saved result with its time and an amber "Kept from your last visit · Run
+again for ..." line, and starts no search; Run again fetches fresh. A restored
+Recent imagery layer reuses a kept run on the same box rather than starting a
+duplicate.
+
 ## Tools panel
 
 TOOLS (named Utilities until December 2026) is its own left-side panel,

@@ -3896,6 +3896,7 @@
   "Run a workflow": "Ejecutar un flujo de trabajo",
   "Run a workflow here": "Ejecutar un flujo de trabajo aquí",
   "Run again": "Volver a ejecutar",
+  "Run again failed · {reason}": "No se pudo volver a ejecutar · {reason}",
   "Area modified, Run again": "Área modificada, volver a ejecutar",
   "RUN LOG": "REGISTRO DE EJECUCIÓN",
   "running": "activo",
@@ -5318,6 +5319,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Vs mapa base",
   "{day} · on the map": "{day} · en el mapa",
+  "{day} · shown last visit": "{day} · mostrado en tu última visita",
+  "shown last visit": "mostrado en tu última visita",
   "Not in a group": "Sin grupo",
   "{count} groups": {
     "one": "{count} grupo",
@@ -5415,5 +5418,11 @@
   "Last {n} hours · {days}": "Últimas {n} horas · {days}",
   "Every {n} min · {from} → {to}": "Cada {n} min · {from} → {to}",
   "Time of the picture": "Hora de la imagen",
-  "{name} hour": "Hora de {name}"
+  "{name} hour": "Hora de {name}",
+  "From your last visit · hidden until you open one": "De tu última visita · ocultas hasta que abras una",
+  "Kept from your last visit · Run again for new days": "Guardada de tu última visita · Ejecuta de nuevo para obtener días nuevos",
+  "Kept from your last visit · Run again for new passes": "Guardada de tu última visita · Ejecuta de nuevo para obtener pasadas nuevas",
+  "Kept from your last visit · Run again for new cameras": "Guardada de tu última visita · Ejecuta de nuevo para obtener cámaras nuevas",
+  "Kept from your last visit · Run again for a new route": "Guardada de tu última visita · Ejecuta de nuevo para obtener una ruta nueva",
+  "Kept from your last visit · Run again for a new result": "Guardada de tu última visita · Ejecuta de nuevo para obtener un resultado nuevo"
 }

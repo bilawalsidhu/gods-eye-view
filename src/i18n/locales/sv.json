@@ -3791,6 +3791,7 @@
   "Run a workflow": "Kör ett arbetsflöde",
   "Run a workflow here": "Kör ett arbetsflöde här",
   "Run again": "Kör igen",
+  "Run again failed · {reason}": "Kör igen misslyckades · {reason}",
   "Area modified, Run again": "Området ändrat, kör igen",
   "RUN LOG": "KÖRLOGG",
   "running": "körs",
@@ -5189,6 +5190,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Jfr karta",
   "{day} · on the map": "{day} · på kartan",
+  "{day} · shown last visit": "{day} · visades vid ditt senaste besök",
+  "shown last visit": "visades vid ditt senaste besök",
   "Not in a group": "Utan grupp",
   "{count} groups": {
     "one": "{count} grupp",
@@ -5282,5 +5285,11 @@
   "Last {n} hours · {days}": "Senaste {n} timmarna · {days}",
   "Every {n} min · {from} → {to}": "Var {n}:e min · {from} → {to}",
   "Time of the picture": "Bildens tid",
-  "{name} hour": "{name}-timme"
+  "{name} hour": "{name}-timme",
+  "From your last visit · hidden until you open one": "Från ditt senaste besök · dolda tills du öppnar en",
+  "Kept from your last visit · Run again for new days": "Sparad från ditt senaste besök · Kör igen för nya dagar",
+  "Kept from your last visit · Run again for new passes": "Sparad från ditt senaste besök · Kör igen för nya överflygningar",
+  "Kept from your last visit · Run again for new cameras": "Sparad från ditt senaste besök · Kör igen för nya kameror",
+  "Kept from your last visit · Run again for a new route": "Sparad från ditt senaste besök · Kör igen för en ny rutt",
+  "Kept from your last visit · Run again for a new result": "Sparad från ditt senaste besök · Kör igen för ett nytt resultat"
 }

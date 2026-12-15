@@ -3686,6 +3686,7 @@
   "Run a workflow": "ワークフローを実行",
   "Run a workflow here": "ここでワークフローを実行",
   "Run again": "再実行",
+  "Run again failed · {reason}": "再実行に失敗しました · {reason}",
   "Area modified, Run again": "エリアが変更されました。再実行",
   "RUN LOG": "実行ログ",
   "running": "実行中",
@@ -5060,6 +5061,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "地図と比較",
   "{day} · on the map": "{day} · 地図上",
+  "{day} · shown last visit": "{day} · 前回の訪問で表示",
+  "shown last visit": "前回の訪問で表示",
   "Not in a group": "グループなし",
   "{count} groups": {
     "other": "{count} グループ"
@@ -5149,5 +5152,11 @@
   "Last {n} hours · {days}": "過去{n}時間 · {days}",
   "Every {n} min · {from} → {to}": "{n}分ごと · {from} → {to}",
   "Time of the picture": "画像の時刻",
-  "{name} hour": "{name}の時刻"
+  "{name} hour": "{name}の時刻",
+  "From your last visit · hidden until you open one": "前回の訪問から · 開くまで非表示",
+  "Kept from your last visit · Run again for new days": "前回の訪問から保持 · 再実行すると新しい日が見つかります",
+  "Kept from your last visit · Run again for new passes": "前回の訪問から保持 · 再実行すると新しい通過が見つかります",
+  "Kept from your last visit · Run again for new cameras": "前回の訪問から保持 · 再実行すると新しいカメラが見つかります",
+  "Kept from your last visit · Run again for a new route": "前回の訪問から保持 · 再実行すると新しいルートが見つかります",
+  "Kept from your last visit · Run again for a new result": "前回の訪問から保持 · 再実行すると新しい結果が得られます"
 }

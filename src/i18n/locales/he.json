@@ -3896,6 +3896,7 @@
   "Run a workflow": "הרצת תהליך עבודה",
   "Run a workflow here": "הרצת תהליך עבודה כאן",
   "Run again": "הרצה חוזרת",
+  "Run again failed · {reason}": "ההרצה החוזרת נכשלה · {reason}",
   "Area modified, Run again": "האזור השתנה, הרצה חוזרת",
   "RUN LOG": "יומן הריצה",
   "running": "רץ",
@@ -5318,6 +5319,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "מול מפת הבסיס",
   "{day} · on the map": "{day} · על המפה",
+  "{day} · shown last visit": "{day} · הוצג בביקור האחרון שלך",
+  "shown last visit": "הוצג בביקור האחרון שלך",
   "Not in a group": "לא בקבוצה",
   "{count} groups": {
     "one": "{count} קבוצה",
@@ -5415,5 +5418,11 @@
   "Last {n} hours · {days}": "{n} השעות האחרונות · {days}",
   "Every {n} min · {from} → {to}": "כל {n} דק׳ · {from} ← {to}",
   "Time of the picture": "שעת התמונה",
-  "{name} hour": "שעת {name}"
+  "{name} hour": "שעת {name}",
+  "From your last visit · hidden until you open one": "מהביקור האחרון שלך · מוסתרות עד שתפתח אחת",
+  "Kept from your last visit · Run again for new days": "נשמרה מהביקור האחרון שלך · הרצה חוזרת לימים חדשים",
+  "Kept from your last visit · Run again for new passes": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למעברים חדשים",
+  "Kept from your last visit · Run again for new cameras": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למצלמות חדשות",
+  "Kept from your last visit · Run again for a new route": "נשמרה מהביקור האחרון שלך · הרצה חוזרת למסלול חדש",
+  "Kept from your last visit · Run again for a new result": "נשמרה מהביקור האחרון שלך · הרצה חוזרת לתוצאה חדשה"
 }

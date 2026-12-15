@@ -190,7 +190,10 @@ function defineControl(id, control) {
  *   would mean nothing, and the run card then leaves that action out;
  *   `badge` (optional boolean, default true) is false where the run's
  *   result is a moment, not a feed (a count), and its card and row then
- *   never read LIVE.
+ *   never read LIVE; `keep(run)` (optional) returns plain data, the
+ *   readout the run keeps once it lets go of the map and across a reload
+ *   (runs.js `keptView`), or null; `artifacts(keptView)` (optional) returns
+ *   the map overlays Show draws for a kept run (src/workflows/artifacts.js).
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
@@ -268,6 +271,10 @@ export function defineWorkflow({
       fail(id, 'live.mapToggle must be true or false');
     if (live.badge !== undefined && typeof live.badge !== 'boolean')
       fail(id, 'live.badge must be true or false');
+    if (live.keep !== undefined && typeof live.keep !== 'function')
+      fail(id, 'live.keep must be a function');
+    if (live.artifacts !== undefined && typeof live.artifacts !== 'function')
+      fail(id, 'live.artifacts must be a function');
     if (toArgs !== undefined || collect !== undefined)
       fail(id, 'live workflows take no toArgs or collect');
   } else if (typeof tool !== 'string' || !tool)
@@ -341,6 +348,8 @@ export function defineWorkflow({
             panel: live.panel,
             mapToggle: live.mapToggle ?? true,
             badge: live.badge ?? true,
+            ...(live.keep ? { keep: live.keep } : {}),
+            ...(live.artifacts ? { artifacts: live.artifacts } : {}),
           }),
         }
       : { tool }),

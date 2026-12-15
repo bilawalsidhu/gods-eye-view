@@ -3686,6 +3686,7 @@
   "Run a workflow": "运行工作流",
   "Run a workflow here": "在此运行工作流",
   "Run again": "重新运行",
+  "Run again failed · {reason}": "重新运行失败 · {reason}",
   "Area modified, Run again": "区域已修改，重新运行",
   "RUN LOG": "运行日志",
   "running": "运行中",
@@ -5060,6 +5061,8 @@
   "{from}–{to}": "第 {from}–{to} 项",
   "Vs basemap": "对比底图",
   "{day} · on the map": "{day} · 地图上",
+  "{day} · shown last visit": "{day} · 上次访问时显示",
+  "shown last visit": "上次访问时显示",
   "Not in a group": "未分组",
   "{count} groups": {
     "other": "{count} 个分组"
@@ -5149,5 +5152,11 @@
   "Last {n} hours · {days}": "最近 {n} 小时 · {days}",
   "Every {n} min · {from} → {to}": "每 {n} 分钟 · {from} → {to}",
   "Time of the picture": "图像时间",
-  "{name} hour": "{name} 小时"
+  "{name} hour": "{name} 小时",
+  "From your last visit · hidden until you open one": "来自你上次访问 · 打开后才会显示",
+  "Kept from your last visit · Run again for new days": "保留自你上次访问 · 再次运行以获取新的日期",
+  "Kept from your last visit · Run again for new passes": "保留自你上次访问 · 再次运行以获取新的过境",
+  "Kept from your last visit · Run again for new cameras": "保留自你上次访问 · 再次运行以获取新的摄像头",
+  "Kept from your last visit · Run again for a new route": "保留自你上次访问 · 再次运行以获取新的路线",
+  "Kept from your last visit · Run again for a new result": "保留自你上次访问 · 再次运行以获取新的结果"
 }

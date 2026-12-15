@@ -46,6 +46,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const workflows = shallowRef([]);
   /** The Runs tab is Context's active tab while it has runs. */
   const shown = ref(false);
+  /**
+   * A line the host puts at the top of Runs (a kept session came back, or
+   * did not), `{text, action?: {label, run}}`, or null.
+   */
+  const hostNote = shallowRef(null);
   /** The run whose detail shows, or null for the list. */
   const selectedRunId = ref(null);
   /** Bumped when something asks Context to come forward on Runs. */
@@ -485,11 +490,18 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const record = runId ? host?.runs.get(runId) : null;
     // A refused run would be refused again, and take the map from the run
     // that holds it.
+    // A kept run shows the result it was left with; it never searches by itself.
+    // Opening a hidden one puts it back on the map, as Show does.
+    if (record?.kept && !record.artifactsShown && !going(record)) {
+      host.runs.showArtifacts(runId);
+    }
     if (
       record?.live &&
+      !record.kept &&
       !record.liveOn &&
       !going(record) &&
-      record.error?.code !== 'refused'
+      record.error?.code !== 'refused' &&
+      record.rerunError?.code !== 'refused'
     ) {
       try {
         host.runs.reopen?.(runId);
@@ -555,7 +567,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function toggleOnMap(runId) {
     const record = host?.runs.get(runId);
     if (!record) return;
-    if (record.live) {
+    // A kept live run is not on the map by search; Show reads its kept result.
+    if (record.live && !record.kept) {
       if (record.liveOn) host.runs.stopLive?.(runId);
       else if (!going(record)) reopenLive(runId);
       return;
@@ -601,6 +614,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     runs,
     workflows,
     shown,
+    hostNote,
     selectedRunId,
     revealRevision,
     scopeOptions,

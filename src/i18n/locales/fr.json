@@ -3896,6 +3896,7 @@
   "Run a workflow": "Lancer un flux de travail",
   "Run a workflow here": "Lancer un flux de travail ici",
   "Run again": "Relancer",
+  "Run again failed · {reason}": "Échec de la relance · {reason}",
   "Area modified, Run again": "Zone modifiée, relancer",
   "RUN LOG": "JOURNAL",
   "running": "actif",
@@ -5318,6 +5319,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Vs carte",
   "{day} · on the map": "{day} · sur la carte",
+  "{day} · shown last visit": "{day} · affiché lors de votre dernière visite",
+  "shown last visit": "affiché lors de votre dernière visite",
   "Not in a group": "Hors groupe",
   "{count} groups": {
     "one": "{count} groupe",
@@ -5415,5 +5418,11 @@
   "Last {n} hours · {days}": "{n} dernières heures · {days}",
   "Every {n} min · {from} → {to}": "Toutes les {n} min · {from} → {to}",
   "Time of the picture": "Heure de l’image",
-  "{name} hour": "Heure {name}"
+  "{name} hour": "Heure {name}",
+  "From your last visit · hidden until you open one": "De votre dernière visite · masquées jusqu’à ce que vous en ouvriez une",
+  "Kept from your last visit · Run again for new days": "Conservée de votre dernière visite · Relancez pour obtenir de nouveaux jours",
+  "Kept from your last visit · Run again for new passes": "Conservée de votre dernière visite · Relancez pour obtenir de nouveaux passages",
+  "Kept from your last visit · Run again for new cameras": "Conservée de votre dernière visite · Relancez pour obtenir de nouvelles caméras",
+  "Kept from your last visit · Run again for a new route": "Conservée de votre dernière visite · Relancez pour obtenir un nouvel itinéraire",
+  "Kept from your last visit · Run again for a new result": "Conservée de votre dernière visite · Relancez pour obtenir un nouveau résultat"
 }

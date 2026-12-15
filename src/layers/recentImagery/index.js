@@ -3280,6 +3280,15 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * The days found, the ones the satellite and Max cloud filters keep off
+     * the list included, with their cloud over the box: what a run keeps.
+     * @returns {Array<object>}
+     */
+    unfilteredCandidates() {
+      return withoutEmpty(_candidates.filter(sourceOn)).map(withSite);
+    },
+
+    /**
      * The other kinds' pins and settings (link form), for a run to keep.
      * @returns {Record<string, object>}
      */

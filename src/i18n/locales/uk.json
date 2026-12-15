@@ -4001,6 +4001,7 @@
   "Run a workflow": "Запустити робочий процес",
   "Run a workflow here": "Запустити робочий процес тут",
   "Run again": "Запустити знову",
+  "Run again failed · {reason}": "Повторний запуск не вдався · {reason}",
   "Area modified, Run again": "Область змінено, запустити знову",
   "RUN LOG": "ЖУРНАЛ ВІДТВОРЕННЯ",
   "running": "працює",
@@ -5447,6 +5448,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "З підкладкою",
   "{day} · on the map": "{day} · на карті",
+  "{day} · shown last visit": "{day} · показано під час минулого візиту",
+  "shown last visit": "показано під час минулого візиту",
   "Not in a group": "Без групи",
   "{count} groups": {
     "one": "{count} група",
@@ -5548,5 +5551,11 @@
   "Last {n} hours · {days}": "Останні {n} год · {days}",
   "Every {n} min · {from} → {to}": "Кожні {n} хв · {from} → {to}",
   "Time of the picture": "Час знімка",
-  "{name} hour": "Година {name}"
+  "{name} hour": "Година {name}",
+  "From your last visit · hidden until you open one": "З вашого минулого візиту · приховані, поки ви не відкриєте одну",
+  "Kept from your last visit · Run again for new days": "Збережено з минулого візиту · Запустіть знову, щоб отримати нові дні",
+  "Kept from your last visit · Run again for new passes": "Збережено з минулого візиту · Запустіть знову, щоб отримати нові проліти",
+  "Kept from your last visit · Run again for new cameras": "Збережено з минулого візиту · Запустіть знову, щоб отримати нові камери",
+  "Kept from your last visit · Run again for a new route": "Збережено з минулого візиту · Запустіть знову, щоб отримати новий маршрут",
+  "Kept from your last visit · Run again for a new result": "Збережено з минулого візиту · Запустіть знову, щоб отримати новий результат"
 }
