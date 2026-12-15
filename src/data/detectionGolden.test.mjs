@@ -12,6 +12,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  CORE_ROOT,
   RENDERERS,
   SCENES,
   FULL_FRAMES_KEPT,
@@ -26,7 +27,10 @@ import {
 } from '../testSupport/detectionGolden.mjs';
 import {
   GOLDEN_DIR,
+  assertDistinctCodePaths,
+  canonicalCodePath,
   loadVariant,
+  mutantTree,
   readGolden,
   runInChild,
 } from '../testSupport/detectionGoldenRun.mjs';
@@ -149,10 +153,12 @@ test('with a lag, selection may move by up to k frames, positions may not', () =
   assert.equal(p.frame, 3);
   assert.equal(p.parts[0], 'positions');
   assert.equal(p.path, 'boxes flights:b.at');
-  // On a frame where the selections are the same, the draw must match.
+  // The draw is told apart by frame, not contact: it must match on every
+  // frame no contact's shift excuses (here, with no settling, frame 3).
   const drawn = structuredClone(b);
   drawn[3].draw[0] = 'detection.save()';
-  assert.equal(compareRuns(a, drawn, { lag: 1 }).frame, 3);
+  assert.equal(compareRuns(a, drawn, { lag: 1, settle: 0 })?.frame, 3);
+  assert.equal(compareRuns(a, drawn, { lag: 1 }), null);
   // The protected path and tracking must match on every frame.
   const tracked = structuredClone(b);
   tracked[1].tracking['tracked:'] = { sx: 1 };
@@ -237,4 +243,139 @@ test('a code path must be main, a tree, or a module with a known hook', async (t
     write('ok.mjs', 'export default { async afterFrame() {} };\n'),
   );
   assert.equal(typeof ok.afterFrame, 'function');
+});
+
+test('a relative tree is resolved where it is typed, and one checkout is not compared with itself', async (t) => {
+  assert.equal(canonicalCodePath('tree:.', '/a/b'), 'tree:/a/b');
+  assert.equal(canonicalCodePath('tree:../c', '/a/b'), 'tree:/a/c');
+  assert.equal(canonicalCodePath('variant.mjs', '/a/b'), '/a/b/variant.mjs');
+  assert.equal(canonicalCodePath('main', '/a/b'), 'main');
+  // `tree:.` typed in this checkout is `main` again: refused.
+  const here = await loadVariant('tree:.', CORE_ROOT);
+  assert.throws(
+    () => assertDistinctCodePaths({}, here),
+    /Both code paths run .*detection\.js/,
+  );
+  // A relative tree typed in another directory is that directory's tree,
+  // in the child too: run from beside a changed tree, its change shows.
+  const mutant = mutantTree([
+    [
+      'return obj.skipLabel === true && obj.tracked !== false;',
+      'return obj.skipLabel === true;',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  assert.doesNotThrow(() => assertDistinctCodePaths({}, { root: mutant.root }));
+  const cwd = process.cwd();
+  process.chdir(path.dirname(mutant.root));
+  let run;
+  try {
+    run = await runInChild({
+      scene: 'trackedOffscreen',
+      renderer: RENDERERS.cesium,
+      variant: `tree:./${path.basename(mutant.root)}`,
+    });
+  } finally {
+    process.chdir(cwd);
+  }
+  assert.notEqual(
+    compareWithGolden(readGolden('trackedOffscreen'), run.frames),
+    null,
+  );
+});
+
+test('with a lag, each selection event is matched once and nothing else is excused', async () => {
+  const { frames: a } = await runInChild({
+    scene: 'moving',
+    renderer: RENDERERS.cesium,
+  });
+  assert.equal(compareRuns(a, structuredClone(a), { lag: 1 }), null);
+  const key = a[1].boxes[0].key;
+  // A box gone for one frame: its exit and return match nothing.
+  const lost = structuredClone(a);
+  lost[1].boxes = lost[1].boxes.filter((b) => b.key !== key);
+  const d = compareRuns(a, lost, { lag: 1 });
+  assert.equal(d?.frame, 1);
+  assert.deepEqual(d.parts, ['selection']);
+  // A frame drawn with nothing, where every decision is the same.
+  const blank = structuredClone(a);
+  blank[1].draw = [];
+  assert.equal(compareRuns(a, blank, { lag: 1 })?.frame, 1);
+  // A hundred render requests.
+  const asking = structuredClone(a);
+  asking[1].requests.renders += 100;
+  assert.equal(compareRuns(a, asking, { lag: 1 })?.frame, 1);
+  // All three at once, as the review tried.
+  const all = structuredClone(lost);
+  all[1].draw = [];
+  all[1].requests.renders += 100;
+  assert.equal(compareRuns(a, all, { lag: 1 })?.frame, 1);
+  // A box a frame late is excused, for that contact only.
+  const late = structuredClone(a);
+  late[0].boxes = late[0].boxes.filter((b) => b.key !== key);
+  assert.notEqual(compareRuns(a, late), null);
+  assert.equal(compareRuns(a, late, { lag: 1 }), null);
+  const other = late[3].boxes.find((b) => b.key !== key);
+  other.admission = other.admission === 1 ? 0.5 : 1;
+  const o = compareRuns(a, late, { lag: 1 });
+  assert.equal(o?.frame, 3);
+  assert.deepEqual(o.parts, ['boxes']);
+});
+
+test('with a lag, one event cannot answer two', () => {
+  const box = (key) => ({ key, selected: true, at: [0, 0, 0] });
+  const frame = (f, keys) => ({
+    frame: f,
+    draw: [],
+    boxes: keys.map(box),
+    labels: [],
+    protected: [],
+    tracking: {},
+    releases: { byReason: {}, evictions: [] },
+    overlay: {},
+    queries: {},
+    diagnostics: {},
+    requests: {},
+  });
+  // Expected: k from frame 2 on. Actual: k at 1, gone at 2, back at 3.
+  const a = [0, 1, 2, 3, 4].map((f) => frame(f, f >= 2 ? ['k'] : []));
+  const b = [0, 1, 2, 3, 4].map((f) =>
+    frame(f, f === 1 || f >= 3 ? ['k'] : []),
+  );
+  const d = compareRuns(a, b, { lag: 1 });
+  assert.equal(d?.frame, 2);
+  assert.match(d.text, /exit box k|enter box k/);
+});
+
+test('a stale detection pass is caught: the layers keep their view by pass', async (t) => {
+  const mutant = mutantTree([['_detectionPass += 1;', '_detectionPass = 1;']]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'descentFade',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('descentFade'), frames), null);
+});
+
+test('which contacts are tracked is caught: flights say tracked as the real layer does', async (t) => {
+  for (const replace of [
+    'return obj.skipLabel === true;',
+    'return obj.skipLabel === true && obj.tracked === false;',
+  ]) {
+    const mutant = mutantTree([
+      ['return obj.skipLabel === true && obj.tracked !== false;', replace],
+    ]);
+    t.after(() => mutant.dispose());
+    const { frames } = await runInChild({
+      scene: 'trackedOffscreen',
+      renderer: RENDERERS.cesium,
+      variant: `tree:${mutant.root}`,
+    });
+    assert.notEqual(
+      compareWithGolden(readGolden('trackedOffscreen'), frames),
+      null,
+      replace,
+    );
+  }
 });

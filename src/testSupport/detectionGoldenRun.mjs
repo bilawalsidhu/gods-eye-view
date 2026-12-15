@@ -39,6 +39,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -65,19 +67,31 @@ const VARIANT_KEYS = Object.freeze([
 ]);
 
 /**
- * Load a code path: `main`, `tree:<path>` or a variant module's path.
- * Throws when the module's default export (or the module) has none of
- * `VARIANT_KEYS`, has any other key, or has one of the wrong kind.
+ * A code path with its paths made absolute against `cwd`: `main`,
+ * `tree:<absolute path>` or a module's absolute path. A child is handed
+ * this, never the spec as typed, as it runs in another directory.
  */
-export async function loadVariant(spec) {
+export function canonicalCodePath(spec, cwd = process.cwd()) {
   if (!spec)
     throw new Error('A code path is required: main, tree:<path> or a module');
-  if (spec === 'main') return {};
-  if (spec.startsWith('tree:')) {
-    const tree = path.resolve(spec.slice('tree:'.length));
-    return { root: tree };
-  }
-  const mod = await import(pathToFileURL(path.resolve(spec)).href);
+  if (spec === 'main') return 'main';
+  if (spec.startsWith('tree:'))
+    return `tree:${path.resolve(cwd, spec.slice('tree:'.length))}`;
+  return path.resolve(cwd, spec);
+}
+
+/**
+ * Load a code path: `main`, `tree:<path>` or a variant module's path, each
+ * relative to `cwd`. Throws when the module's default export (or the
+ * module) has none of `VARIANT_KEYS`, has any other key, or has one of the
+ * wrong kind. A module's `root` is taken relative to the module.
+ */
+export async function loadVariant(spec, cwd = process.cwd()) {
+  const canonical = canonicalCodePath(spec, cwd);
+  if (canonical === 'main') return {};
+  if (canonical.startsWith('tree:'))
+    return { root: canonical.slice('tree:'.length) };
+  const mod = await import(pathToFileURL(canonical).href);
   const variant = mod.default ?? mod;
   const keys = Object.keys(variant).filter((k) => k !== 'name');
   const unknown = keys.filter((k) => !VARIANT_KEYS.includes(k));
@@ -94,7 +108,33 @@ export async function loadVariant(spec) {
     throw new Error(`${spec}: probe has no install()`);
   if ('root' in variant && typeof variant.root !== 'string')
     throw new Error(`${spec}: root is not a path`);
+  if ('root' in variant)
+    return {
+      ...variant,
+      root: path.resolve(path.dirname(canonical), variant.root),
+    };
   return variant;
+}
+
+/** The `detection.js` a loaded code path runs, its real path. */
+export function detectionFileOf(variant) {
+  const file = path.join(variant.root ?? root, 'src/data/detection.js');
+  if (!existsSync(file)) throw new Error(`No detection.js at ${file}`);
+  return realpathSync(file);
+}
+
+/**
+ * Throw when two code paths would run the same thing: the same
+ * `detection.js` and neither with a hook or probe of its own (two spellings
+ * of one checkout, `tree:.` beside `main`, say).
+ */
+export function assertDistinctCodePaths(a, b) {
+  const own = (v) => Object.keys(v).some((k) => k !== 'root' && k !== 'name');
+  const fileA = detectionFileOf(a);
+  if (!own(a) && !own(b) && fileA === detectionFileOf(b))
+    throw new Error(
+      `Both code paths run ${fileA}: the comparison would be of one checkout with itself`,
+    );
 }
 
 /** The scenes' names and the renderers' names. */
@@ -111,6 +151,7 @@ export async function sceneNames() {
  * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: object}>}
  */
 export function runInChild({ scene, renderer, variant = 'main' }) {
+  variant = canonicalCodePath(variant);
   const dir = mkdtempSync(path.join(tmpdir(), 'detection-golden-run-'));
   const out = path.join(dir, 'run.json');
   const args = [
@@ -222,6 +263,48 @@ export async function goldenRecords(scene, renderer, ref) {
   }
 }
 
+/**
+ * A Core tree that is this checkout with `detection.js` edited: a
+ * directory of its own whose `src/` links every entry to this checkout's,
+ * but for a copy of `src/data/detection.js` with each `[find, replace]` of
+ * `edits` made wherever `find` is (it must be there at least once). Every module but that one is
+ * this checkout's own (links resolve to their real files). For tests that
+ * prove a change to detection is caught. `dispose()` takes it away.
+ * @param {Array<[string, string]>} edits
+ */
+export function mutantTree(edits) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'detection-golden-mutant-'));
+  try {
+    const src = path.join(root, 'src');
+    mkdirSync(path.join(dir, 'src', 'data'), { recursive: true });
+    for (const entry of readdirSync(src))
+      if (entry !== 'data')
+        symlinkSync(path.join(src, entry), path.join(dir, 'src', entry));
+    for (const entry of readdirSync(path.join(src, 'data')))
+      if (entry !== 'detection.js')
+        symlinkSync(
+          path.join(src, 'data', entry),
+          path.join(dir, 'src', 'data', entry),
+        );
+    let text = readFileSync(path.join(src, 'data', 'detection.js'), 'utf8');
+    for (const [find, replace] of edits) {
+      if (!text.includes(find))
+        throw new Error(`detection.js no longer has ${JSON.stringify(find)}`);
+      text = text.split(find).join(replace);
+    }
+    writeFileSync(path.join(dir, 'src', 'data', 'detection.js'), text);
+    const modules = modulesDir(root);
+    if (modules) symlinkSync(modules, path.join(dir, 'node_modules'));
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  return {
+    root: dir,
+    dispose: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
 function option(argv, name) {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
@@ -229,8 +312,7 @@ function option(argv, name) {
 
 async function main(argv) {
   if (argv.includes('--emit')) {
-    // Standard output carries the run alone: what the code logs goes to
-    // standard error.
+    // The run goes to `--out`; what the code logs goes to standard error.
     for (const name of ['log', 'info', 'debug'])
       console[name] = (...args) => console.error(...args);
     const { runScene } = await import('./detectionGolden.mjs');
@@ -284,14 +366,13 @@ async function main(argv) {
       throw new Error(
         '--compare needs two code paths: main, tree:<path> or a module',
       );
-    await loadVariant(a);
-    await loadVariant(b);
+    assertDistinctCodePaths(await loadVariant(a), await loadVariant(b));
     const lag = Number(option(argv, '--lag') ?? 0);
     let failed = 0;
     for (const { scene, renderer } of runs) {
       const [left, right] = await Promise.all([
-        runInChild({ scene, renderer, variant: a }),
-        runInChild({ scene, renderer, variant: b }),
+        runInChild({ scene, renderer, variant: canonicalCodePath(a) }),
+        runInChild({ scene, renderer, variant: canonicalCodePath(b) }),
       ]);
       const d = compareRuns(left.frames, right.frames, { lag });
       process.stdout.write(
