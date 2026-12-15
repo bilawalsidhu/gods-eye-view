@@ -89,6 +89,7 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/data/heldCameras.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "src/ui/views/panels/StreetLevelConsentNotice.vue",
@@ -1727,6 +1728,7 @@
     "modules": [
       "src/app/openingState.js",
       "src/data/bytesKey.js",
+      "src/data/heldCameras.js",
       "src/ui/stores/areas.js",
       "src/privacy/externalMedia.js",
       "src/render/cesium/memoryClass.js",
@@ -4286,6 +4288,7 @@
       "src/data/followed.js",
       "src/data/geojsonPins.js",
       "src/data/headingDegrees.js",
+      "src/data/heldCameras.js",
       "src/data/iconAtlas.js",
       "src/data/iconOrientation.js",
       "src/data/iconSegment.js",
@@ -5216,6 +5219,7 @@
     ],
     "modules": [
       "src/app/openingState.js",
+      "src/data/heldCameras.js",
       "src/ui/stores/areas.js",
       "src/ui/areaHighlight.js",
       "scripts/qa-street-level.mjs",
@@ -7066,6 +7070,7 @@
       "src/data/groundFloor.js",
       "src/data/gtfsRealtime.js",
       "src/data/headingDegrees.js",
+      "src/data/heldCameras.js",
       "src/data/iconAtlas.js",
       "src/data/iconOrientation.js",
       "src/data/iconSegment.js",

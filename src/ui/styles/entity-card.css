@@ -2884,6 +2884,18 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 0.72rem;
 }
 
+/* Visible keeps to one line ("From 12:58 AM · NE, low"): its label takes
+   no more room than "Visible" and a longer translation wraps under it. */
+.run-passes__facts .mission-card__row[data-fact='visible'] {
+  grid-template-columns: fit-content(3rem) minmax(0, 1fr);
+}
+
+.run-passes__facts .mission-card__row[data-fact='visible'] dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .run-passes__actions {
   display: flex;
   gap: 0.4rem;
