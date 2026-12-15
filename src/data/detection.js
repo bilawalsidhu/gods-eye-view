@@ -3220,6 +3220,8 @@ function _ambientBracketMapForType(type, orbitalOrMatched) {
  * factor (with depth) and the box's temporal alpha.
  */
 const _boxPaintArgs = new Float64Array(7);
+/** The echo `_paintAmbientBox` asks for, kept so a box's echo allocates nothing. */
+const _boxEcho = { band: 0, spreadPx: 0 };
 const BOX_SX = 0;
 const BOX_SY = 1;
 const BOX_HW = 2;
@@ -3310,6 +3312,7 @@ function _paintAmbientBox(
         pass.now,
         alpha,
         ECHO_ALPHA_STEPS,
+        _boxEcho,
       );
       if (echo)
         appendCornerBracket(
