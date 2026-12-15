@@ -5448,6 +5448,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "З підкладкою",
   "{day} · on the map": "{day} · на карті",
+  "{day} · shown last visit": "{day} · показано під час минулого візиту",
+  "shown last visit": "показано під час минулого візиту",
   "Not in a group": "Без групи",
   "{count} groups": {
     "one": "{count} група",

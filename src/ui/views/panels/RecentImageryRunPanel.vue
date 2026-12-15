@@ -17,6 +17,7 @@ import {
   displayFor,
   displaysFor,
 } from '../../../layers/recentImagery/displays.js';
+import { withinMaxCloud } from '../../../layers/recentImagery/model.js';
 import { createThumbnailLoader } from '../../../layers/recentImagery/thumbnails.js';
 import { keptThumbnailRequest, runImageryHost } from '../../imageryHost.js';
 import ContextListCard, {
@@ -27,9 +28,11 @@ import UiIcon from '../../kit/UiIcon.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import RecentImageryCard from '../../recentImagery/RecentImageryCard.vue';
 import {
+  cloudHiddenWords,
+  dayView,
   dayViewOptions,
-  storeDayView,
-  storedDayView,
+  pageWords as pageRange,
+  setDayView,
 } from '../../recentImagery/dayView.js';
 import {
   PLACEHOLDERS,
@@ -81,7 +84,7 @@ const keptSatellite = () => {
     : '';
 };
 const satellite = ref(keptSatellite());
-const shownDays = computed(() => {
+const satelliteDays = computed(() => {
   const days = kept.value?.days ?? [];
   if (!satellite.value) return days;
   return days.filter((day) =>
@@ -90,16 +93,44 @@ const shownDays = computed(() => {
     ),
   );
 });
+// The run's Max cloud then hides days as the live list does: the day that
+// was shown stays, as a pin does there.
+const shownDays = computed(() =>
+  satelliteDays.value.filter(
+    (day) =>
+      day.id === kept.value.shownDayId ||
+      withinMaxCloud(day.candidate, kept.value.maxCloud),
+  ),
+);
+// The Days heading as the live readout words it: calendar days (two
+// products on one day are one), and the days Max cloud hides whole.
+const dayCount = computed(
+  () => new Set(shownDays.value.map((day) => day.date)).size,
+);
+const cloudHidden = computed(() => {
+  const listed = new Set(shownDays.value.map((day) => day.date));
+  const hidden = new Set(
+    satelliteDays.value
+      .map((day) => day.date)
+      .filter((date) => !listed.has(date)),
+  );
+  return cloudHiddenWords({
+    days: dayCount.value,
+    cloudHiddenDays: hidden.size,
+    maxCloud: kept.value?.maxCloud,
+  });
+});
+const daysLabel = computed(() =>
+  cloudHidden.value
+    ? t('Days')
+    : t('Days · {n}', { n: formatNumber(dayCount.value) }),
+);
+const pageWords = (pager) => pageRange(pager, dayCount.value);
 function chooseSatellite(name) {
   satellite.value = name;
   page.value.page = 0;
 }
-const dayView = ref(storedDayView());
 const dayViewChoices = computed(dayViewOptions);
-function setDayView(value) {
-  dayView.value = value;
-  storeDayView(value);
-}
 const pictures = reactive({});
 let loader = null;
 function dropPictures() {
@@ -120,16 +151,31 @@ function loadPage() {
   }
   const last = Math.max(0, Math.ceil(shownDays.value.length / PAGE_SIZE) - 1);
   const first = Math.min(page.value.page, last) * PAGE_SIZE;
-  for (const day of shownDays.value.slice(first, first + PAGE_SIZE))
-    if (day.candidate) loader.request(day.candidate, view.scene, 0);
+  const visible = shownDays.value
+    .slice(first, first + PAGE_SIZE)
+    .filter((day) => day.candidate);
+  // Pages left behind give up their requests first, as the layer's do.
+  loader.retain(visible.map((day) => day.candidate.key));
+  for (const day of visible) loader.request(day.candidate, view.scene, 0);
 }
-// Another run, another area or another request starts the pictures over;
-// no kept readout at all drops them.
+// The area as words: every record update (Show, Hide, a rename) brings a new
+// copy of the same kept view, which must not start the pictures over.
+const sceneKey = computed(() => {
+  const scene = kept.value?.scene;
+  return scene
+    ? [scene.west, scene.south, scene.east, scene.north].join(',')
+    : '';
+});
+// Another run, another area or another request starts the pictures over and
+// asks for the page on screen again; no kept readout at all drops them. The
+// request is read in a getter: Vue calls back for a shallow ref given as a
+// source on every record update, even with nothing changed.
 watch(
-  () => [props.run.runId, kept.value?.scene, keptThumbnailRequest.value],
+  [() => props.run.runId, sceneKey, () => keptThumbnailRequest.value],
   () => {
     satellite.value = keptSatellite();
     dropPictures();
+    if (kept.value) loadPage();
   },
   { flush: 'sync' },
 );
@@ -151,15 +197,17 @@ const cards = computed(() =>
     const candidate = { ...(day.candidate ?? {}), thumbnail: picture };
     const shown = picture?.status === 'present' && Boolean(picture.objectUrl);
     const status = picture?.status ?? 'unknown';
-    const onMap = day.id === kept.value.shownDayId;
+    // Only the area's outline is on the map: the day shown is history.
+    const shownLastVisit = day.id === kept.value.shownDayId;
     const figures = dayCardCloud(candidate);
     const date = displayDay(day.date);
     return {
       key: day.id,
       focused: false,
-      pinned: onMap,
+      pinned: shownLastVisit,
       preview: false,
-      onMap,
+      onMap: false,
+      shownLastVisit,
       status,
       image: shown ? { src: picture.objectUrl, hidden: false } : null,
       placeholder: PLACEHOLDERS[status]
@@ -174,7 +222,9 @@ const cards = computed(() =>
       cloudPct: figures.cloudPct,
       cloudFigure: figures.cloudFigure,
       chips: [],
-      ariaLabel: dayCardLabel(candidate, date, figures),
+      ariaLabel: dayCardLabel(candidate, date, figures, [
+        shownLastVisit ? t('shown last visit') : '',
+      ]),
     };
   }),
 );
@@ -225,6 +275,7 @@ onBeforeUnmount(() => {
     <div class="recent-imagery-readout" :data-day-view="dayView">
       <ContextListCard
         :id="`recent-imagery-kept-${run.runId}`"
+        :key="run.runId"
         class="ri-block ri-strip"
         :title="t('Recent imagery')"
         icon="satellite_alt"
@@ -249,9 +300,11 @@ onBeforeUnmount(() => {
             :label="t('Satellite')"
             @update:model-value="chooseSatellite"
           /><div class="ri-days-head"
-            ><p class="ri-label">{{
-              t('Days · {n}', { n: formatNumber(cards.length) })
-            }}</p
+            ><p class="ri-label"
+              >{{ daysLabel
+              }}<template v-if="pager.paged">
+                · <span data-list-range>{{ pageWords(pager) }}</span></template
+              ></p
             ><UiSegmented
               class="ri-day-view"
               keyboard="arrows"
@@ -275,9 +328,16 @@ onBeforeUnmount(() => {
                 :label="t('Next')"
                 :aria-disabled="String(pager.atEnd)"
                 @click="turn(1)"
-                ><UiIcon name="chevron_right" :size="null" /></UiButton></nav></div></template
+                ><UiIcon name="chevron_right" :size="null" /></UiButton></nav></div
+          ><p v-if="cloudHidden" class="ri-label ri-label__filtered ri-days-hidden"
+            ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
+            <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
+          ></template
         ><template #row="{ item }"
-          ><RecentImageryCard :card="item" :list="dayView === 'list'" /></template
+          ><RecentImageryCard
+            :card="item"
+            :list="dayView === 'list'"
+            read-only /></template
         ></ContextListCard>
     </div>
   </section>

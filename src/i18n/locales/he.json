@@ -5319,6 +5319,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "מול מפת הבסיס",
   "{day} · on the map": "{day} · על המפה",
+  "{day} · shown last visit": "{day} · הוצג בביקור האחרון שלך",
+  "shown last visit": "הוצג בביקור האחרון שלך",
   "Not in a group": "לא בקבוצה",
   "{count} groups": {
     "one": "{count} קבוצה",

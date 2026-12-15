@@ -5319,6 +5319,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Vs mapa base",
   "{day} · on the map": "{day} · no mapa",
+  "{day} · shown last visit": "{day} · exibido na sua última visita",
+  "shown last visit": "exibido na sua última visita",
   "Not in a group": "Sem grupo",
   "{count} groups": {
     "one": "{count} grupo",

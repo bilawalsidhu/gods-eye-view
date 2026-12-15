@@ -13,7 +13,13 @@ import RecentImageryCard from './RecentImageryCard.vue';
 import ShowPicker from './ShowPicker.vue';
 import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
-import { dayViewOptions, storeDayView, storedDayView } from './dayView.js';
+import {
+  cloudHiddenWords,
+  dayView,
+  dayViewOptions,
+  pageWords as pageRange,
+  setDayView,
+} from './dayView.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -34,30 +40,17 @@ const props = defineProps({
   onSetFrame: { type: Function, default: () => {} },
   onSetPlaying: { type: Function, default: () => {} },
 });
-const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
 // "What am I seeing" under SHOW starts closed.
 const seeingOpen = ref(false);
-function setDayView(value) {
-  dayView.value = value;
-  storeDayView(value);
-}
 const dayViewChoices = computed(dayViewOptions);
 // While Max cloud hides whole days, the heading says how many of how many.
 const cloudHidden = computed(() => {
   const strip = props.view.strip;
   if (strip.state !== 'ready' && strip.state !== 'empty') return null;
-  if (strip.maxCloud == null) return null;
-  if (!(strip.cloudHiddenDays > 0)) return null;
-  // Its own line under DAYS and the switch; each part stays whole.
-  return [
-    t('{shown} of {total} shown', {
-      shown: formatNumber(strip.days),
-      total: formatNumber(strip.days + strip.cloudHiddenDays),
-    }),
-    t('Max cloud {max}%', { max: formatNumber(Number(strip.maxCloud)) }),
-  ];
+  // Its own line under DAYS and the switch.
+  return cloudHiddenWords(strip);
 });
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready' && !cloudHidden.value
@@ -65,14 +58,8 @@ const daysLabel = computed(() =>
       t('Days · {n}', { n: formatNumber(props.view.strip.days) }))
     : (props.view.strip.headingIdle ?? t('Days')),
 );
-// The page of days, after the count: '1–6' when every picture is its own
-// day, '1–6 of 15' when two satellites share a day and the totals differ.
-function pageWords({ from, to, total }) {
-  const words = { from: formatNumber(from), to: formatNumber(to) };
-  return total === props.view.strip.days
-    ? t('{from}–{to}', words)
-    : t('{from}–{to} of {total}', { ...words, total: formatNumber(total) });
-}
+// The page of days, after the count (dayView.js).
+const pageWords = (pager) => pageRange(pager, props.view.strip.days);
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,

@@ -5061,6 +5061,8 @@
   "{from}–{to}": "第 {from}–{to} 项",
   "Vs basemap": "对比底图",
   "{day} · on the map": "{day} · 地图上",
+  "{day} · shown last visit": "{day} · 上次访问时显示",
+  "shown last visit": "上次访问时显示",
   "Not in a group": "未分组",
   "{count} groups": {
     "other": "{count} 个分组"

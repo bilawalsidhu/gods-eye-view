@@ -5706,6 +5706,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "مقابل الخريطة",
   "{day} · on the map": "{day} · على الخريطة",
+  "{day} · shown last visit": "{day} · معروض في زيارتك الأخيرة",
+  "shown last visit": "معروض في زيارتك الأخيرة",
   "Not in a group": "خارج المجموعات",
   "{count} groups": {
     "zero": "{count} مجموعات",

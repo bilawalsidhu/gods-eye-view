@@ -5190,6 +5190,8 @@
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Jfr karta",
   "{day} · on the map": "{day} · på kartan",
+  "{day} · shown last visit": "{day} · visades vid ditt senaste besök",
+  "shown last visit": "visades vid ditt senaste besök",
   "Not in a group": "Utan grupp",
   "{count} groups": {
     "one": "{count} grupp",
