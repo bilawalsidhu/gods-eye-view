@@ -189,8 +189,50 @@ const SCOPE_PATTERNS = [
     /^within (\d+(?:\.\d+)?) km$/,
     ([, km]) => t('within {radius}', { radius: shownRadius(km) }),
   ],
-  [/^over (.+)$/, ([, region]) => t('over {region}', { region })],
+  // analystEngine's region and area lines: "over Baltic Sea (approximate
+  // outline) · Natural Earth"; the source is a name, apart from the three
+  // phrases below.
+  [
+    /^over (.+?)( \(approximate outline\))?(?: · (.+))?$/,
+    ([, region, approximate, source]) =>
+      shownAreaScope(
+        t('over {region}', { region: localizePlaceName(region) }),
+        approximate,
+        source,
+      ),
+  ],
+  [
+    /^inside (.+?)( \(approximate outline\))?(?: · (.+))?$/,
+    ([, area, approximate, source]) =>
+      shownAreaScope(
+        t('inside {area}', { area: localizePlaceName(area) }),
+        approximate,
+        source,
+      ),
+  ],
 ];
+
+function shownAreaScope(scope, approximate, source) {
+  return [
+    scope + (approximate ? ` (${t('approximate outline')})` : ''),
+    source ? shownAreaSource(source) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The area sources named by a phrase rather than a name (areaActions). */
+const AREA_SOURCE_PHRASES = new Map(
+  [msg('drawn by hand'), msg('map outline'), msg('approximate outline')].map(
+    (text) => [text, text],
+  ),
+);
+
+function shownAreaSource(source) {
+  return AREA_SOURCE_PHRASES.has(source)
+    ? t(AREA_SOURCE_PHRASES.get(source))
+    : source;
+}
 
 function shownScope(text) {
   const scope = String(text || '').trim();
@@ -301,6 +343,7 @@ export function shownSnapshotTime(iso, now = Date.now()) {
 const FIXED_NOTES = new Map(
   [
     msg('the flights layer loads by viewport'),
+    msg('the ships layer loads by viewport'),
     msg('distance is ground distance, not overhead'),
     msg(
       'the count is a lower bound because at least one layer reached its retained limit.',

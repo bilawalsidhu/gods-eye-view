@@ -52,7 +52,8 @@ import {
 /**
  * Construct every service Core's tools read. `keylessGeocoder` (e.g.
  * `createPhotonGeocoder`) looks place names up when the app's own route says
- * it has no geocoder; none, the default, sends them nowhere else.
+ * it has no geocoder; none, the default, sends them nowhere else. `language`
+ * gives the page's language, which geocoded addresses are named in.
  */
 export function createToolServices({
   fetchImpl,
@@ -60,6 +61,7 @@ export function createToolServices({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  language,
 }) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
@@ -109,6 +111,7 @@ export function createToolServices({
     places: createGeocodePlaceService({
       fetchImpl,
       keylessGeocoder,
+      ...(typeof language === 'function' ? { language } : {}),
       ...(typeof viewBounds === 'function' ? { bounds: viewBounds } : {}),
     }),
   };

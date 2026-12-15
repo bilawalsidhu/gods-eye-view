@@ -5079,7 +5079,9 @@
       "src/browserStorage.js",
       "src/cityPois.js",
       "src/data/aircraftLayerIds.js",
+      "src/data/bundledJson.js",
       "src/data/displayText.js",
+      "src/data/naturalEarthNames.js",
       "src/data/railTimeZones.js",
       "src/geo/lowPrecisionSun.js",
       "src/geo/vector.js",
@@ -6857,7 +6859,8 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/data/naturalEarthNames.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8632,7 +8635,9 @@
       "src/browserStorage.js",
       "src/cityPois.js",
       "src/data/aircraftLayerIds.js",
+      "src/data/bundledJson.js",
       "src/data/displayText.js",
+      "src/data/naturalEarthNames.js",
       "src/data/railTimeZones.js",
       "src/geo/lowPrecisionSun.js",
       "src/geo/vector.js",

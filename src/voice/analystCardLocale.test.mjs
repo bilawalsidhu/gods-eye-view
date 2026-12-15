@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
+import { preloadPlaceNames } from '../ui/placeNames.js';
 import { presentResult } from './resultDisplay.js';
 import { attachVoiceResult as withSpeech } from './speech.js';
 import {
@@ -128,6 +129,44 @@ test('ar: the analyst card title keeps the bidi isolates around its values', () 
     const { title } = presentResult('analyst_query', radius).display;
     assert.match(title, /\u20681,234\u2069/);
     assert.match(title, /\u2069 \u2068[^\u2068\u2069]+\u2069/);
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('sv: a region card names the sea and the ships note in Swedish', async () => {
+  const overSea = {
+    ...analyst,
+    count: 73,
+    partial: false,
+    feedState: 'nominal',
+    unanswered: [],
+    scopeLabel: 'over Baltic Sea',
+    display: { scope: 'over Baltic Sea (approximate outline) · map outline' },
+    coverage: {
+      layersQueried: [{ layerKey: 'ais-live-vessels', source: 'AIS' }],
+      note: 'the ships layer loads by viewport',
+    },
+  };
+  setLocale('sv');
+  try {
+    await preloadPlaceNames();
+    const { view } = cardFor('analyst_query', overSea);
+    assert.match(view.result.title, /över Östersjön$/);
+    assert.deepEqual(view.result.lines.slice(0, 1), [
+      'över Östersjön (ungefärlig kontur) · kontur på kartan',
+    ]);
+    assert.ok(
+      view.result.notes.includes('lagret ”Livefartyg” laddar data för aktuell vy'),
+      JSON.stringify(view.result.notes),
+    );
+    const inside = cardFor('analyst_query', {
+      ...overSea,
+      scopeLabel: 'inside Sweden',
+      display: { scope: 'inside Sweden · Natural Earth' },
+    }).view.result;
+    assert.match(inside.title, /inom Sverige$/);
+    assert.equal(inside.lines[0], 'inom Sverige · Natural Earth');
   } finally {
     setLocale('en');
   }

@@ -1472,3 +1472,19 @@ test('a same-name outline answers the ask whose anchor it holds, cached or not',
   assert.equal(unanchored.outline.osm, 'relation/1', 'first without an anchor');
   assert.equal(calls.length, 1, 'one upstream request for every anchor');
 });
+
+test('a search asks Nominatim for the page language first, English otherwise', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () => json([]));
+  const gate = publicGate(t, { fetchImpl, ...time });
+  const search = createNominatimSearchProvider({ gate });
+  await search('Östersund', null, { language: 'sv' });
+  await search('Östersund', null);
+  await search('Östersund', null, { language: 'zh-Hant' });
+  await search('Östersund', null, { language: 'sv;q=1,xx' });
+  const languages = calls.map((url) =>
+    new URL(url).searchParams.get('accept-language'),
+  );
+  // An unknown tag falls back to English; that answer is the cached one.
+  assert.deepEqual(languages, ['sv,en', 'en', 'zh-Hant,en']);
+});
