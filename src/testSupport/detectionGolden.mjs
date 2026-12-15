@@ -2299,6 +2299,130 @@ export const SCENES = Object.freeze({
     },
     expect: { cullFrames: 30 },
   },
+
+  /**
+   * Emergency flights at 4,000 km, satellites drawn over six of them, while
+   * the camera pans (a solve every few frames): an emergency contact's
+   * bracket lane, and so which box is drawn over which.
+   */
+  emergencyLane: {
+    camera: { lon: -95, lat: 38, height: 4_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 200, 've', (i) =>
+        i < 160
+          ? [-120 + random() * 50, 25 + random() * 25, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      for (let i = 0; i < 12; i++) flights[i * 7].tier = 'emergency';
+      const satellites = geoContacts(
+        random,
+        20,
+        'ves',
+        (i) =>
+          i < 6
+            ? [flights[i * 7]._lon, flights[i * 7]._lat, 800_000]
+            : [-120 + random() * 50, 25 + random() * 25, 800_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({ lon: -95 + f * 0.25, lat: 38, height: 4_000_000 });
+    },
+    expect: { cullFrames: 30 },
+  },
+
+  /**
+   * At 18,000 km, in the deep-space handoff, a spotlight on the flights
+   * matching a few, then a density drop that releases most boxes while
+   * their contacts stay in view: fading boxes on solve frames and between
+   * them, some with a bracket alpha of their own, some cased.
+   */
+  spotlightFade: {
+    camera: { lon: -90, lat: 38, height: 18_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 64,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 240, 'sf', (i) =>
+        i < 180
+          ? [-130 + random() * 80, 10 + random() * 50, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      flights.forEach((o, i) => {
+        if (i % 5 === 1) o.bracketAlpha = 0.6;
+        if (i % 7 === 2) o.bracketCasing = true;
+      });
+      const satellites = geoContacts(
+        random,
+        20,
+        'sfs',
+        () => [-130 + random() * 80, 10 + random() * 50, 800_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const { setDetectionTuning } = world.core.detection;
+      if (f === 4)
+        world.core.spotlight.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate: (_layerId, record) =>
+            String(record?.sourceId ?? '').endsWith('7'),
+        });
+      // Past a box's minimum lifetime (2 s), so the solves may let boxes go.
+      if (f === 44) setDetectionTuning({ densityPct: 50 });
+      if (f === 52) setDetectionTuning({ densityPct: 25 });
+      world.aim({ lon: -90 + f * 0.05, lat: 38, height: 18_000_000 });
+    },
+  },
+
+  /**
+   * Under a sensor tube (the aperture's floors suspended): boxes admitted
+   * as the camera pans contacts into view, then, at rest, released by a
+   * density drop.
+   */
+  suspendedFloors: {
+    camera: { lon: 0, lat: 30, height: 5_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 64,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 260, 'sp', (i) =>
+        i < 200
+          ? [-30 + random() * 80, 5 + random() * 50, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      return [{ id: 'flights', objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      if (f === 0)
+        world.core.styleStages.registerStyleStages(world.viewer, {
+          surveillance: { enabled: true, uniforms: { intensity: 1 } },
+        });
+      // The pan stops at frame 36; boxes are held while the camera moves.
+      if (f === 36) world.moveEnd.raise();
+      if (f === 44) world.core.detection.setDetectionTuning({ densityPct: 25 });
+      world.aim({ lon: Math.min(f, 36) * 0.3, lat: 30, height: 5_000_000 });
+    },
+    expect: { cullFrames: 30 },
+  },
 });
 
 // ---------------------------------------------------------------------------
