@@ -1459,7 +1459,8 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
       },
       focus: {
         focusNowMs: () => 0,
-        getFocusTarget: () => (hasExternalFocus ? { id: 'other-entity' } : null),
+        getFocusTarget: () =>
+          hasExternalFocus ? { id: 'other-entity' } : null,
         focusPassIsNeeded: () => hasExternalFocus,
         advanceSpriteFocus: () => ({
           factor: 1,
@@ -1727,7 +1728,8 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
       }),
       getHealth: async () => ({}),
       getFrameUrl: (c) => `/api/cctv/frame?id=${c.id}`,
-      getMediaUrl: () => (mediaAvailable ? 'https://example.test/late.mp4' : ''),
+      getMediaUrl: () =>
+        mediaAvailable ? 'https://example.test/late.mp4' : '',
     },
     services: {
       overlays: {
@@ -1838,6 +1840,166 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
   assert.ok(
     layer.getActiveVideoElement(),
     'explicitly picking the same camera at 3,000 km reattaches video despite unchanged URL',
+  );
+  layer.destroy(viewer);
+});
+
+test('quiet auto-managed CCTV skips unsolicited opening camera activation and caps auto ground prior at 2 s', async (t) => {
+  const { GROUND_PRIOR_INIT_WAIT_MS, CCTV_AUTO_CARD_LIMIT } =
+    await import('./policy.js');
+  assert.equal(GROUND_PRIOR_INIT_WAIT_MS, 2_000);
+  assert.equal(CCTV_AUTO_CARD_LIMIT, 3);
+
+  const { createCctvLayer } = await import('./index.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/index.js');
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  const unbind = bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fakeDrawPort(),
+    camera: {
+      pose: () => ({
+        lat: 37.78,
+        lon: -122.41,
+        position: fromDegrees(-122.41, 37.78, 30_000),
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        height: 30_000,
+        pitch: (-45 * Math.PI) / 180,
+        fovy: Math.PI / 3,
+        aspectRatio: 16 / 9,
+      }),
+      visiblePoints: () => true,
+      on: () => () => {},
+      flyToBounds: () => {},
+    },
+    query: { project: () => ({ x: 400, y: 300 }), pick: () => null },
+    globe: {
+      isGlobeVisible: () => true,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+  t.after(unbind);
+  const layer = createCctvLayer({
+    source: {
+      getCatalog: async () => ({
+        sources: [
+          {
+            id: 'auto-quiet-cam',
+            name: 'Quiet Auto Cam',
+            city: 'San Francisco',
+            lat: 37.78,
+            lon: -122.41,
+            imageUrl: 'https://example.test/cam.jpg',
+          },
+        ],
+      }),
+      getHealth: async () => ({}),
+      getFrameUrl: (cam) => cam?.imageUrl ?? null,
+      getMediaUrl: () => null,
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: () => {},
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+  await layer.init(viewer);
+  layer.setAutoManaged(true);
+  layer.enable(viewer);
+  assert.equal(
+    layer.getParams().selectedCameraId,
+    null,
+    'auto-managed CCTV must not unsolicitedly activate a camera on enable',
+  );
+  layer.setParams({ showProjection: false });
+  // Clearing auto-managed without promote keeps it quiet; a follow-up promote still opens it.
+  layer.setAutoManaged(false);
+  assert.equal(
+    layer.getParams().selectedCameraId,
+    null,
+    'clearing auto-managed without promote keeps withheld opening quiet',
+  );
+  layer.setAutoManaged(false, { promote: true });
+  assert.equal(
+    layer.getParams().selectedCameraId,
+    'auto-quiet-cam',
+    'same-false promote opens the withheld opening camera',
   );
   layer.destroy(viewer);
 });

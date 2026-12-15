@@ -106,6 +106,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'satellites',
       'weather-cyclones',
       'earthquakes',
+      'news',
       'local-firms',
       'fire-perimeters',
       'weather-lightning',
@@ -114,35 +115,25 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'flights',
       'military',
       'ais-live-vessels',
-      'satellites',
-      'weather-cyclones',
       'earthquakes',
-      'weather-radar',
-      'local-firms',
-      'fire-perimeters',
-      'weather-lightning',
-    ],
-    [
-      'flights',
-      'military',
-      'ais-live-vessels',
       'weather-cyclones',
-      'earthquakes',
       'weather-radar',
-      'rail',
-      'weather-lightning',
+      'news',
       'local-firms',
       'fire-perimeters',
+      'weather-lightning',
     ],
     [
       'flights',
       'military',
       'ais-live-vessels',
-      'weather-radar',
-      'transit',
       'rail',
       'local-firms',
       'fire-perimeters',
+      'weather-radar',
+      'air-quality',
+      'news',
+      'weather-lightning',
     ],
     [
       'flights',
@@ -150,7 +141,22 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'ais-live-vessels',
       'transit',
       'rail',
-      'local-firms',
+      'cctv',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
+      'fire-perimeters',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'transit',
+      'rail',
+      'cctv',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
       'fire-perimeters',
     ],
     [
@@ -161,8 +167,9 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'transit',
       'rail',
       'cctv',
-      'local-firms',
-      'fire-perimeters',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
     ],
   ];
   for (let band = 0; band <= 6; band++) {
@@ -178,6 +185,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       includeLongDwell: true,
     });
     for (const id of plan.retire) owned.delete(id);
+    for (const id of plan.reclaim) hydrated.delete(id);
     for (const id of plan.enable) {
       owned.add(id);
       hydrated.add(id);
@@ -247,17 +255,17 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'flights',
       'military',
       'ais-live-vessels',
-      'weather-radar',
-      'fire-perimeters',
+      'transit',
       'rail',
+      'air-quality',
     ],
     [
       'flights',
       'military',
       'ais-live-vessels',
-      'fire-perimeters',
-      'rail',
       'transit',
+      'rail',
+      'air-quality',
     ],
     ['flights', 'military', 'ais-live-vessels', 'rail', 'transit', 'traffic'],
   ];
@@ -378,8 +386,8 @@ test('replay sets match free and paid timeCapable tables', () => {
       'weather-lightning',
       'weather-radar',
     ],
-    ['fire-perimeters', 'local-firms', 'weather-radar'],
-    ['fire-perimeters', 'local-firms'],
+    ['cctv', 'fire-perimeters', 'local-firms', 'weather-radar'],
+    ['cctv', 'fire-perimeters', 'local-firms'],
     ['cctv', 'fire-perimeters', 'local-firms'],
   ]);
 
@@ -425,6 +433,7 @@ test('replay sets match free and paid timeCapable tables', () => {
     ],
     [
       'ais-live-vessels',
+      'cctv',
       'fire-perimeters',
       'flights',
       'local-firms',
@@ -433,12 +442,13 @@ test('replay sets match free and paid timeCapable tables', () => {
     ],
     [
       'ais-live-vessels',
+      'cctv',
       'fire-perimeters',
       'flights',
       'local-firms',
       'military',
     ],
-    // With lean local-firms (28 MB), total replay heap stays well under 300 MB so CCTV is admitted at G6.
+    // With lean local-firms (28 MB), total replay heap stays well under 300 MB so CCTV is admitted from G4..G6.
     [
       'ais-live-vessels',
       'cctv',
@@ -544,8 +554,9 @@ test('keep-only roles never start, locked-off layers stay off, and allowlist exc
   assert.equal(g2.enable.includes('fire-perimeters'), true);
   assert.equal(g2.enable.includes('weather-lightning'), true);
   assert.equal(g2.enable.includes('telegeography-submarine-cables'), false);
-  assert.equal(g2.enable.includes('news'), false);
+  assert.equal(g2.enable.includes('news'), true);
   assert.equal(g2.enable.includes('air-quality'), false);
+  assert.equal(g2.enable.includes('bikeshare'), false);
 
   // G3 Regional: transit is keep-only (○), so it never starts from empty.
   const g3 = planSmartLayers({

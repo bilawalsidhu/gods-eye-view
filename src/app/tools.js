@@ -128,6 +128,7 @@ export function createApplicationTools({
   // Stop the module-wide jump at teardown so the next application starts idle.
   defer(stopGlobeJump);
   onSceneDirector?.(sceneDirector);
+  const displayStore = useDisplayStore(applicationPinia());
   let smartLayersController = null;
   if (smartLayers !== false) {
     const hasRealShareState = () =>
@@ -166,6 +167,10 @@ export function createApplicationTools({
     smartLayersController = createSmartLayersController({
       manager: dataManager,
       camera: renderer.camera,
+      displayQuality: displayStore.quality,
+      qualityEvents: window,
+      frameSignals: renderer.quality?.signals,
+      frameRate: () => displayStore.frameRate?.fps,
       clock: worldClock,
       paused: isCorePaused,
       selectionLayerId: protectedLayerIds,
@@ -286,7 +291,6 @@ export function createApplicationTools({
       })
     : null;
   if (workflows) defer(() => workflows.destroy());
-  const displayStore = useDisplayStore(applicationPinia());
   // The Display panel's controls answer through the store; returns the
   // disconnect.
   const connectDisplay = (actions) => {

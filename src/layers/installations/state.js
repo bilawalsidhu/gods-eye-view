@@ -6,6 +6,8 @@ export function createState({ services }) {
     /** The layer's draw sets (`dots`, `outlines`, `fills`) while attached. */
     sets: null,
     enabled: false,
+    /** True while Smart Layers, not the person, has this layer on. */
+    autoManaged: false,
     records: [],
     recordById: new Map(),
     selectedId: null,

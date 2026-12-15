@@ -24,6 +24,13 @@ import {
   COLOR_BY_CLASS,
   createAmbientLabelGate,
 } from './policy.js';
+import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
+
+/**
+ * Eye altitude above which auto-managed installation dots hide during a fast
+ * climb before Smart Layers retires the layer (G4 Metro ceiling * 1.12).
+ */
+const AUTO_CLIMB_CEILING_M = Math.round(VIEW_BAND_BOUNDS_M[3] * 1.12);
 import { createInfrastructureOverlayEntry } from '../../data/infrastructureOverlayEntry.js';
 import {
   tacticalBadgeSvg,
@@ -171,11 +178,16 @@ export function createNamedMarkers({
       worldXyz = new Float64Array(ordered.length * 3);
       screenXy = new Float32Array(ordered.length * 2);
     }
+    const hideForAutoClimb =
+      state.autoManaged && pose.height > AUTO_CLIMB_CEILING_M;
     let shown = 0;
     for (let index = 0; index < ordered.length; index++) {
       const marker = ordered[index];
       const point = marker.point;
-      point.show = marker.named && horizon.isPointVisible(point.position);
+      point.show =
+        !hideForAutoClimb &&
+        marker.named &&
+        horizon.isPointVisible(point.position);
       point.ambientLabel = false;
       if (!point.show) continue;
       projected[shown] = marker;
@@ -186,8 +198,12 @@ export function createNamedMarkers({
     }
     projected.length = shown;
     shownPoints = 0;
-    labelCap =
-      pose.height <= overlayHandoffM ? 0 : labelGate.capFor(pose.height);
+    const rawLabelCap =
+      hideForAutoClimb || pose.height <= overlayHandoffM
+        ? 0
+        : labelGate.capFor(pose.height);
+    // Keep auto-managed ambient labels compact alongside transit, aircraft, and cameras.
+    labelCap = state.autoManaged ? Math.min(rawLabelCap, 8) : rawLabelCap;
     const query = findQuery(viewer);
     if (!query || !shown) {
       if (useBadgeMarkers)
@@ -242,12 +258,15 @@ export function createNamedMarkers({
   }
 
   function publishLabels() {
+    const labelLimit = state.autoManaged
+      ? Math.min(MILITARY_LABEL_CAP, 8)
+      : MILITARY_LABEL_CAP;
     overlayHost.setEntries(LAYER_ID, entries, {
       // Keep the bounded point cohort available while Contacts owns the window.
-      // The arbiter spends at most 24 slots on currently visible, separated titles.
+      // The arbiter spends at most 24 slots (8 in Auto) on currently visible, separated titles.
       cohortLimit: MILITARY_POINT_CAP,
-      collisionCapacity: MILITARY_LABEL_CAP,
-      maxVisible: MILITARY_LABEL_CAP - (state.selectedId ? 1 : 0),
+      collisionCapacity: labelLimit,
+      maxVisible: Math.max(0, labelLimit - (state.selectedId ? 1 : 0)),
       moving: false,
       visible: state.enabled,
     });
@@ -845,6 +864,7 @@ export function createNamedMarkers({
       labelCap: MILITARY_LABEL_CAP,
       ambientLabelCap: labelCap,
     }),
+    publishLabels,
     destroy() {
       hide();
       ordered = [];

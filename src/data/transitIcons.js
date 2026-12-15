@@ -129,11 +129,19 @@ export const TIMETABLE_RING =
   '<circle cx="0" cy="0" r="42" fill="none" stroke="rgba(4,12,20,0.6)" stroke-width="8"/>' +
   '<circle cx="0" cy="0" r="42" fill="none" stroke="white" stroke-width="4.5"/>';
 
+// Two open arcs mark a projected subterranean location without depth.
+// Leave the ends of the heading glyph clear and reserve the full ring for timetable positions.
+const LOCATION_ARCS = 'M-29,-26 A39,39 0 0 0 -29,26 M29,-26 A39,39 0 0 1 29,26';
+const PROJECTED_LOCATION =
+  `<path d="${LOCATION_ARCS}" fill="none" stroke="rgba(4,12,20,0.7)" stroke-width="9"/>` +
+  `<path d="${LOCATION_ARCS}" fill="none" stroke="white" stroke-width="5"/>`;
+
 /**
- * Compact circular corridor pip used above silhouette range (`imageLod` far
- * image). White fill with a restrained dark edge so mode-colour tinting works
- * identically to `transitIcon` and reads crisply at 5–7 px without jagged
- * rectangular silhouettes.
+ * Soft, borderless luminous corridor glow pip used above silhouette range
+ * (`imageLod` far image and far-zoom `ViewRef` fallback). White fill + radial
+ * gradient glow halo with zero dark rim so mode-colour tinting works
+ * identically to `transitIcon` and harmonises with luminous globe orbs across
+ * Normal, CRT, NVG, FLIR, and Noir presets.
  *
  * @param {string} [style='normal'] Active visual preset id.
  * @returns {string} `data:image/svg+xml;base64,...`
@@ -142,16 +150,28 @@ export function transitPipIcon(style = 'normal') {
   const profile = transitStyleProfile(style);
   let uri = _pipCache.get(profile);
   if (!uri) {
-    const stroke =
-      profile === 'mono'
-        ? 'stroke="#05080C" stroke-opacity="0.95" stroke-width="10"'
-        : profile === 'crt'
-          ? 'stroke="#05080C" stroke-opacity="0.72" stroke-width="8"'
-          : 'stroke="rgba(4,12,20,0.68)" stroke-width="7"';
+    const haloInner =
+      profile === 'crt' ? '0.78' : profile === 'mono' ? '0.68' : '0.72';
+    const haloEdge =
+      profile === 'crt' ? '0.66' : profile === 'mono' ? '0.56' : '0.60';
+    const haloMid =
+      profile === 'crt' ? '0.30' : profile === 'mono' ? '0.24' : '0.26';
+    const coreR = profile === 'normal' ? 21 : 23;
+    const coreOpacity = profile === 'normal' ? '0.96' : '0.98';
+    const pinR = profile === 'normal' ? 10 : 11;
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${FLEET_RASTER_PX}" height="${FLEET_RASTER_PX}" viewBox="0 0 ${VIEW} ${VIEW}">` +
-      `<circle cx="${C}" cy="${C}" r="36" fill="white" ${stroke}/>` +
-      `<circle cx="${C}" cy="${C}" r="20" fill="white" fill-opacity="0.92"/>` +
+      `<defs>` +
+      `<radialGradient id="g" cx="50%" cy="50%" r="50%">` +
+      `<stop offset="0%" stop-color="white" stop-opacity="${haloInner}"/>` +
+      `<stop offset="46%" stop-color="white" stop-opacity="${haloEdge}"/>` +
+      `<stop offset="72%" stop-color="white" stop-opacity="${haloMid}"/>` +
+      `<stop offset="100%" stop-color="white" stop-opacity="0"/>` +
+      `</radialGradient>` +
+      `</defs>` +
+      `<circle cx="${C}" cy="${C}" r="44" fill="url(#g)"/>` +
+      `<circle cx="${C}" cy="${C}" r="${coreR}" fill="white" fill-opacity="${coreOpacity}"/>` +
+      `<circle cx="${C}" cy="${C}" r="${pinR}" fill="white" fill-opacity="0.95"/>` +
       `</svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _pipCache.set(profile, uri);
@@ -172,11 +192,12 @@ export function transitPipIcon(style = 'normal') {
  * @param {string} kind One of TRANSIT_ICON_KINDS; anything else draws `unknown`.
  * @param {number} [px] Raster size.
  * @param {{haloScreenPx?: number, screenPx?: number, style?: string,
- *   heading?: boolean, timetable?: boolean}} [options] `heading: false` draws
+ *   heading?: boolean, timetable?: boolean, projected?: boolean}} [options] `heading: false` draws
  *   the symmetric outline for a vehicle whose course is unknown (its
  *   billboard is not rotated, so a front would point north for no reason).
  *   `timetable: true` rings the glyph with a hollow halo, for a vehicle placed
  *   from its timetable rather than reported ({@link TIMETABLE_RING}).
+ *   `projected: true` marks a reported subterranean location with no depth.
  * @returns {string} `data:image/svg+xml;base64,...`
  */
 export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
@@ -198,8 +219,9 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
   const frame = haloFrame(presetSpriteOutlinePx(style, selected), displayPx);
   const heading = options.heading !== false;
   const timetable = options.timetable === true;
+  const projected = !timetable && options.projected === true;
   const bodies = heading ? HEADING_BODIES : NEUTRAL_BODIES;
-  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}${timetable ? ':t' : ''}`;
+  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}${timetable ? ':t' : projected ? ':p' : ''}`;
   let uri = _iconCache.get(key);
   if (!uri) {
     const size = VIEW + 2 * frame.pad;
@@ -219,9 +241,14 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
                 `<path d="${d}" fill="none" stroke="#05080C" stroke-opacity="0.95" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`,
             )
         : '';
+    const cue = timetable
+      ? TIMETABLE_RING
+      : projected
+        ? PROJECTED_LOCATION
+        : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(px * frame.ratio)}" height="${Math.round(px * frame.ratio)}" viewBox="${-frame.pad} ${-frame.pad} ${size} ${size}">` +
-      `<g transform="translate(${C},${C})">${timetable ? TIMETABLE_RING : ''}${halo}${body}</g></svg>`;
+      `<g transform="translate(${C},${C})">${cue}${halo}${body}</g></svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _iconCache.set(key, uri);
   }

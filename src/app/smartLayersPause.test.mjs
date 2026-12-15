@@ -72,6 +72,16 @@ function minimalControllerHarness(pausedFn) {
   };
 }
 
+async function tickWithMicrotasks(t, totalMs, stepMs = 100) {
+  let remaining = totalMs;
+  while (remaining > 0) {
+    const dt = Math.min(remaining, stepMs);
+    t.mock.timers.tick(dt);
+    remaining -= dt;
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+  }
+}
+
 test('R3 #12: hidden WelcomeView launcher does NOT pause Smart Layers, while shown launcher pauses and dismissal wakes controller', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { pinia, store } = mountWelcome(t);
@@ -125,8 +135,7 @@ test('R3 #12: hidden WelcomeView launcher does NOT pause Smart Layers, while sho
   assert.equal(document.getElementById('first-run-launcher'), null);
   assert.equal(isCoreSmartLayersPaused({ doc: document }), false);
 
-  t.mock.timers.tick(SETTLE_MS);
-  for (let i = 0; i < 15; i++) await Promise.resolve();
+  await tickWithMicrotasks(t, SETTLE_MS + 600);
   assert.equal(
     controller.getState().phase,
     'active',
@@ -161,8 +170,7 @@ test('R3 #12: direct DOM removal of #first-run-launcher wakes Smart Layers via M
   await nextTick();
   for (let i = 0; i < 10; i++) await Promise.resolve();
 
-  t.mock.timers.tick(SETTLE_MS);
-  for (let i = 0; i < 15; i++) await Promise.resolve();
+  await tickWithMicrotasks(t, SETTLE_MS + 600);
   assert.equal(controller.getState().phase, 'active');
   assert.equal(manager.isEnabled('earthquakes'), true);
 });

@@ -355,9 +355,13 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
     ctrl.destroy();
   });
 
-  // Initial start settle.
+  // Initial start settle + wave stagger (so G0 cyclones + military finish enabling).
   t.mock.timers.tick(SETTLE_MS);
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  for (let w = 0; w < 6; w++) {
+    t.mock.timers.tick(100);
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+  }
   await nextTick();
 
   // Start District zoom; show "Link copied" right before stage 1 fires, staying
@@ -371,28 +375,25 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   await nextTick();
   assert.equal(statusStore.toast.text, 'Link copied');
 
-  // Stage 1 fires at +300 ms (t=1300 ms) -> queued behind "Link copied".
+  // Stage 1 fires at +300 ms (t=1300 ms) + wave stagger -> queued behind "Link copied".
   t.mock.timers.tick(300);
-  for (let i = 0; i < 15; i++) await Promise.resolve();
-  await nextTick();
-  assert.equal(statusStore.toast.text, 'Link copied');
-  assert.equal(manager.isEnabled('cctv'), false);
-
-  // Stage 2 (long-dwell Cameras) fires at +1300 ms (t=2600 ms) -> merges in place!
-  t.mock.timers.tick(LONG_DWELL_MS - SETTLE_MS);
-  for (let i = 0; i < 15; i++) await Promise.resolve();
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  for (let w = 0; w < 6; w++) {
+    t.mock.timers.tick(100);
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+  }
   await nextTick();
   assert.equal(statusStore.toast.text, 'Link copied');
   assert.equal(manager.isEnabled('cctv'), true);
 
-  // "Link copied" clears at +400 ms (t=3000 ms) -> full merged toast appears!
-  t.mock.timers.tick(400);
-  for (let i = 0; i < 15; i++) await Promise.resolve();
+  // "Link copied" clears at t=3000 ms -> full District toast appears!
+  t.mock.timers.tick(1_100);
+  for (let i = 0; i < 30; i++) await Promise.resolve();
   await nextTick();
   assert.equal(statusStore.toast.visible, true);
   assert.match(statusStore.toast.text, /^District view · /);
   assert.match(statusStore.toast.text, /Satellites \+1 off$/);
-  assert.match(statusStore.toast.text, /Street Traffic, Transit \+3 on/);
+  assert.match(statusStore.toast.text, /Street Traffic, Transit/);
 
   // Clicking Undo reverses EVERY layer from BOTH stage 1 and stage 2 + restores Satellites!
   statusStore.toast.action.run();

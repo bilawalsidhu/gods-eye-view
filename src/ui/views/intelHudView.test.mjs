@@ -261,7 +261,7 @@ function countPresents(hud) {
   return counted;
 }
 
-const TIMERS = ['_timestampInterval', '_recBlinkInterval', '_updateInterval'];
+const TIMERS = ['_stopSeconds', '_recBlinkInterval', '_updateInterval'];
 
 test('a HUD that is not displayed works out and publishes no readouts', (t) => {
   const { hud, camera, published } = countedHud(t);

@@ -4,13 +4,9 @@ import {
   railFeedsInRange,
 } from '../data/railFeeds.js';
 import { transitFeedsInRange } from '../data/transitFeeds.js';
-import { greatCircleKm } from '../geoDistance.js';
-import { GBFS_CITY_REGISTRY } from '../layers/bikeshare/registry.js';
 
 export const TRANSIT_SLACK_KM = 40;
 export const RAIL_SLACK_KM = 40;
-export const BIKESHARE_MAX_RADIUS_KM = 60;
-export const BIKESHARE_SLACK_KM = 15;
 export const RECT_SLACK_DEG = 1;
 export const MAX_VIEW_RECT_SPAN_DEG = 60;
 
@@ -55,6 +51,17 @@ export const DEFAULT_FIRE_LAND_EXTENTS = Object.freeze([
   // Australia + New Zealand + New Guinea
   Object.freeze({ west: 111, south: -48, east: 180, north: 2 }),
 ]);
+
+/**
+ * Coarse landmass envelopes for land-based infrastructure (`local-datacenters`,
+ * `military-installations`): the fire envelopes, with Europe reaching west to Iceland.
+ */
+export const DEFAULT_LAND_EXTENTS = Object.freeze(
+  DEFAULT_FIRE_LAND_EXTENTS.map((rect) =>
+    rect.west === -12 ? Object.freeze({ ...rect, west: -25 }) : rect,
+  ),
+);
+export const DEFAULT_DATACENTER_LAND_EXTENTS = DEFAULT_LAND_EXTENTS;
 
 function wrapLongitude(lon) {
   let wrapped = ((((lon + 180) % 360) + 360) % 360) - 180;
@@ -137,10 +144,14 @@ export function lookAtPoint(camera) {
  *
  * @param {string} layerId
  * @param {{ lat: number, lon: number }|null|undefined} lookAt
- * @param {{ on?: boolean, overrides?: Record<string, object[]>|null }} [options]
+ * @param {{ on?: boolean, overrides?: Record<string, object[]>|null, transitFeeds?: readonly object[] }} [options]
  * @returns {boolean}
  */
-export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
+export function covers(
+  layerId,
+  lookAt,
+  { on = false, overrides = null, transitFeeds } = {},
+) {
   if (overrides && Object.hasOwn(overrides, layerId)) {
     return insideAnyRect(lookAt, overrides[layerId], on ? RECT_SLACK_DEG : 0);
   }
@@ -148,8 +159,12 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
     if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
       return false;
     return (
-      transitFeedsInRange(lookAt.lat, lookAt.lon, on ? TRANSIT_SLACK_KM : 0)
-        .length > 0
+      transitFeedsInRange(
+        lookAt.lat,
+        lookAt.lon,
+        on ? TRANSIT_SLACK_KM : 0,
+        transitFeeds,
+      ).length > 0
     );
   }
   if (layerId === 'rail') {
@@ -162,16 +177,6 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
         on ? RAIL_SLACK_KM : 0,
         RAIL_PACKLESS_FEEDS,
       ).length > 0
-    );
-  }
-  if (layerId === 'bikeshare') {
-    if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
-      return false;
-    const slack = on ? BIKESHARE_SLACK_KM : 0;
-    return GBFS_CITY_REGISTRY.some(
-      (city) =>
-        greatCircleKm(lookAt, { lat: city.centerLat, lon: city.centerLon }) <=
-        Math.min(city.loadRadiusKm, BIKESHARE_MAX_RADIUS_KM) + slack,
     );
   }
   if (layerId === 'weather-radar') {
@@ -202,6 +207,14 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
     return insideAnyRect(
       lookAt,
       DEFAULT_FIRE_LAND_EXTENTS,
+      on ? RECT_SLACK_DEG * 2 : 0,
+    );
+  }
+  if (layerId === 'local-datacenters' || layerId === 'military-installations') {
+    if (!lookAt) return on;
+    return insideAnyRect(
+      lookAt,
+      DEFAULT_LAND_EXTENTS,
       on ? RECT_SLACK_DEG * 2 : 0,
     );
   }

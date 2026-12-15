@@ -1,3 +1,4 @@
+import { layerLimits } from './adaptive.js';
 import { covers } from './coverage.js';
 
 import {
@@ -39,7 +40,22 @@ export function retryCooldownMs(failures) {
   return RETRY_BACKOFF_MS[failures - 1] ?? RETRY_COOLDOWN_MS;
 }
 export const REPLAY_LIVE_EDGE_MS = 60_000;
-export const CCTV_PROBE_RADIUS_KM = 25;
+export const CCTV_PROBE_RADIUS_KM = 40;
+export const CCTV_KEEP_SLACK_KM = 20;
+
+/**
+ * Layers whose memory is reclaimed when retired on desktop descent so
+ * visiting orbital/continental bands never starves Metro/City layers
+ * (`local-datacenters`, `military-installations`, `cctv`) under the 300 MB cap.
+ */
+export const DESKTOP_RECLAIM_ON_RETIRE = Object.freeze(
+  new Set(['news', 'weather-cyclones', 'weather-radar']),
+);
+
+/** Layers Core itself can keep on in replay without a host override. */
+export const CORE_REPLAY_LAYERS = Object.freeze(
+  new Set(['satellites', 'local-datacenters', 'military-installations']),
+);
 
 export const SESSION_BUDGET_MB = Object.freeze({
   desktop: 300,
@@ -91,6 +107,7 @@ export const MOBILE_LAYER_VOLUME_CAPS = Object.freeze({
   }),
   earthquakes: Object.freeze({ maxEvents: 500 }),
   'fire-perimeters': Object.freeze({ maxFires: 250 }),
+  'air-quality': Object.freeze({ maxStations: 48 }),
   'weather-radar': Object.freeze({ maxCachedFrames: 2 }),
   'weather-lightning': Object.freeze({ maxCachedFrames: 2 }),
 });
@@ -218,6 +235,12 @@ export const LAYER_POLICY = Object.freeze({
     constrained: true,
     roles: Object.freeze([null, 'on', 'on', 'on', 'on', 'on', 'on']),
   }),
+  news: Object.freeze({
+    costMb: 19.5,
+    dwell: 'short',
+    constrained: false,
+    roles: Object.freeze([null, 'on', 'on', 'on', null, null, null]),
+  }),
   transit: Object.freeze({
     costMb: 3,
     dwell: 'short',
@@ -230,11 +253,29 @@ export const LAYER_POLICY = Object.freeze({
     constrained: true,
     roles: Object.freeze([null, null, null, 'on', 'on', 'on', 'on']),
   }),
+  'air-quality': Object.freeze({
+    costMb: 5,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze([null, null, null, 'on', 'on', 'on', 'keep']),
+  }),
   cctv: Object.freeze({
     costMb: 40,
-    dwell: 'long',
+    dwell: 'short',
     constrained: false,
-    roles: Object.freeze([null, null, null, null, null, 'keep', 'on']),
+    roles: Object.freeze([null, null, null, null, 'on', 'on', 'on']),
+  }),
+  'military-installations': Object.freeze({
+    costMb: 31.8,
+    dwell: 'short',
+    constrained: false,
+    roles: Object.freeze([null, null, null, null, 'on', 'on', 'keep']),
+  }),
+  'local-datacenters': Object.freeze({
+    costMb: 47.7,
+    dwell: 'short',
+    constrained: false,
+    roles: Object.freeze([null, null, null, null, 'on', 'on', 'keep']),
   }),
   traffic: Object.freeze({
     costMb: 10.5,
@@ -261,6 +302,7 @@ export const PRIORITY = Object.freeze([
     'satellites',
     'weather-cyclones',
     'earthquakes',
+    'news',
     'local-firms',
     'fire-perimeters',
     'weather-lightning',
@@ -272,6 +314,7 @@ export const PRIORITY = Object.freeze([
     'earthquakes',
     'weather-cyclones',
     'weather-radar',
+    'news',
     'local-firms',
     'fire-perimeters',
     'weather-lightning',
@@ -281,10 +324,12 @@ export const PRIORITY = Object.freeze([
     'flights',
     'military',
     'ais-live-vessels',
+    'rail',
     'local-firms',
     'fire-perimeters',
     'weather-radar',
-    'rail',
+    'air-quality',
+    'news',
     'weather-lightning',
     'earthquakes',
     'weather-cyclones',
@@ -294,11 +339,15 @@ export const PRIORITY = Object.freeze([
     'flights',
     'military',
     'ais-live-vessels',
+    'transit',
+    'rail',
+    'cctv',
+    'air-quality',
+    'military-installations',
+    'local-datacenters',
     'fire-perimeters',
     'local-firms',
-    'rail',
     'weather-radar',
-    'transit',
   ]),
   Object.freeze([
     'flights',
@@ -306,9 +355,12 @@ export const PRIORITY = Object.freeze([
     'ais-live-vessels',
     'transit',
     'rail',
+    'cctv',
+    'air-quality',
+    'military-installations',
+    'local-datacenters',
     'local-firms',
     'fire-perimeters',
-    'cctv',
   ]),
   Object.freeze([
     'flights',
@@ -318,10 +370,71 @@ export const PRIORITY = Object.freeze([
     'transit',
     'rail',
     'cctv',
+    'air-quality',
+    'military-installations',
+    'local-datacenters',
     'local-firms',
     'fire-perimeters',
   ]),
 ]);
+
+// Keep local motion and city context ahead of regional weather/fire layers
+// when quality tiers tighten slot ceilings.
+const LOCAL_FIRST = Object.freeze(
+  [
+    null,
+    null,
+    null,
+    ['transit', 'rail', 'air-quality', 'weather-radar'],
+    [
+      'transit',
+      'rail',
+      'cctv',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
+      'weather-radar',
+    ],
+    [
+      'cctv',
+      'transit',
+      'rail',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
+    ],
+    [
+      'traffic',
+      'transit',
+      'cctv',
+      'rail',
+      'air-quality',
+      'military-installations',
+      'local-datacenters',
+    ],
+  ].map(
+    (first, band) =>
+      first &&
+      Object.freeze([
+        ...PRIORITY[band].slice(0, 3),
+        ...first,
+        ...PRIORITY[band].slice(3).filter((id) => !first.includes(id)),
+      ]),
+  ),
+);
+
+export function priorityFor(band, tier) {
+  return (tier && LOCAL_FIRST[band]) || PRIORITY[band];
+}
+
+// Low on desktop has six slots. Keep a running rail feed alongside transit
+// and roads before reserving the last slot for a cold camera probe.
+const KEEP_RAIL = LOCAL_FIRST.map((order, band) => {
+  if (band < 5) return null;
+  const ids = order.filter((id) => id !== 'rail');
+  ids.splice(ids.indexOf('cctv'), 0, 'rail');
+  return Object.freeze(ids);
+});
 
 /** Measured cold heap cost in MB for a layer id. */
 export function costMbOf(layerId) {
@@ -428,8 +541,10 @@ export function planSmartLayers({
   coolingDownIds = [],
   selectionLayerId = null,
   eligible = () => true,
-  timeCapable = (id) => id === 'satellites',
+  timeCapable = (id) => CORE_REPLAY_LAYERS.has(id),
   coverageOverrides = null,
+  transitFeeds,
+  tier,
   camerasNear = undefined,
   allowCctvProbe = true,
   includeLongDwell = false,
@@ -445,13 +560,18 @@ export function planSmartLayers({
   const protectedIds = toSet(selectionLayerId);
   const resumeAuto = toSet(resumeAutoIds);
 
-  const priority = PRIORITY[band];
+  const priority =
+    (tier === 'low' &&
+      profile === 'desktop' &&
+      auto.has('rail') &&
+      KEEP_RAIL[band]) ||
+    priorityFor(band, tier);
   if (!priority) {
     return { enable: [], retire: [], deferred: [], probe: [], skipped: [] };
   }
 
   const budgetMb = SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop;
-  const maxAuto = MAX_AUTO[profile] ?? MAX_AUTO.desktop;
+  const { maxAuto } = layerLimits(profile, tier);
   const maxHeavyAuto = MAX_HEAVY_AUTO[profile] ?? MAX_HEAVY_AUTO.desktop;
   let spentMb = 0;
   for (const id of hydrated) spentMb += costMbOf(id);
@@ -484,7 +604,11 @@ export function planSmartLayers({
       // Catalog cold (`null` or `undefined`): probe when not yet owned; keep if already on.
       return isOn;
     }
-    return covers(id, lookAt, { on: isOn, overrides: coverageOverrides });
+    return covers(id, lookAt, {
+      on: isOn,
+      overrides: coverageOverrides,
+      transitFeeds,
+    });
   };
 
   const canKeepOwned = (otherId) => {
@@ -498,14 +622,14 @@ export function planSmartLayers({
     return true;
   };
 
-  // On constrained profiles, compute hydrated non-protected auto layers that
-  // will definitely be retired and reclaimed if `candidateId` is admitted
-  // (either ineligible for this band or lower-priority heavy layers bumped by
-  // `maxHeavyAuto`), so higher-priority heavy layers like AIS can plan a clean
-  // replacement instead of starving behind a lower-priority heavy layer.
+  // Compute hydrated non-protected auto layers that will definitely be retired
+  // and reclaimed if `candidateId` is admitted: on constrained profiles any
+  // ineligible or bumped-heavy layer; on desktop any retiring layer in
+  // `DESKTOP_RECLAIM_ON_RETIRE` so visiting orbital/continental bands never
+  // starves Metro/City layers under the 300 MB cap.
   const replaceableAutoFor = (candidateId) => {
-    if (profile !== 'constrained') return { ids: [], mb: 0 };
-    const fillsHeavyCap = ownedHeavyCount + 1 >= maxHeavyAuto;
+    const isConstrained = profile === 'constrained';
+    const fillsHeavyCap = isConstrained && ownedHeavyCount + 1 >= maxHeavyAuto;
     const ids = [];
     let mb = 0;
     for (const otherId of auto) {
@@ -518,6 +642,7 @@ export function planSmartLayers({
       ) {
         continue;
       }
+      if (!isConstrained && !DESKTOP_RECLAIM_ON_RETIRE.has(otherId)) continue;
       const otherCost = costMbOf(otherId);
       const bumpedHeavy = fillsHeavyCap && otherCost > LIGHT_FLOOR_MB;
       if (!canKeepOwned(otherId) || bumpedHeavy) {
@@ -531,7 +656,16 @@ export function planSmartLayers({
   for (const id of priority) {
     const policy = LAYER_POLICY[id];
     if (!policy) continue;
-    const role = policy.roles[band];
+    // On Balanced/High/Ultra tiers, direct descent to District activates
+    // Metro/City infrastructure and regional descent activates transit.
+    const role =
+      tier &&
+      tier !== 'low' &&
+      ((id === 'transit' && band === 3) ||
+        ((id === 'local-datacenters' || id === 'military-installations') &&
+          band === 6))
+        ? 'on'
+        : policy.roles[band];
     if (!role) continue;
 
     const isOwned = auto.has(id);
@@ -676,7 +810,10 @@ export function planSmartLayers({
   return {
     enable,
     retire,
-    reclaim: profile === 'constrained' ? [...retire] : [],
+    reclaim:
+      profile === 'constrained'
+        ? [...retire]
+        : retire.filter((id) => DESKTOP_RECLAIM_ON_RETIRE.has(id)),
     deferred,
     probe,
     skipped,

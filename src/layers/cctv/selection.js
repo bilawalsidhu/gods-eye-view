@@ -135,7 +135,10 @@ export function createSelection({
       // settled moves must leave it alone, and if the camera was previously
       // provisional above the altitude gate, wake its projection runtime/loop.
       const wasProvisional = layerState._openingCameraProvisional;
-      if (!opening) layerState._openingCameraProvisional = false;
+      if (!opening) {
+        layerState._openingCameraProvisional = false;
+        layerState._openingWithheld = false;
+      }
       if (!opening && wasProvisional && layerState._enabled && record) {
         if (
           !parts.model.isBrowserOverlayCamera(record.camera) &&
@@ -151,6 +154,7 @@ export function createSelection({
             parts.frames.refreshProjectionImage(record, true);
           }
         }
+        parts.cards?.syncCardFrameLoop?.();
         parts.presentation.notifyListeners();
       }
       // Browser-only feeds have a separate player; a reselect retries it
@@ -170,6 +174,8 @@ export function createSelection({
     });
     if (parts.rendering.atlasSelectionAnimating?.())
       services.render.governorRequestRender?.('atlas-select');
+    // A camera the person chose: no opening camera is owed any more.
+    if (!opening) layerState._openingWithheld = false;
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {

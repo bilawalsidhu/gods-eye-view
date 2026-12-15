@@ -1748,7 +1748,10 @@ const keyedLike = (ids) => async (query) => ({
 
 test('a hotspot the news server does not list leaves the feed unfiltered', async (t) => {
   const { layer } = fixture(t, {
-    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
+    source: {
+      getHotspots: async () => WORLDWIDE_ONLY,
+      getFeed: keyedLike(['a', 'b']),
+    },
   });
   layer.enable();
   await layer.update();
@@ -1763,7 +1766,7 @@ test('a hotspot the news server does not list leaves the feed unfiltered', async
   assert.deepEqual(ids(), ['a', 'b']);
 });
 
-test('the selected report answers with its publication time and the card\'s other sides', async (t) => {
+test("the selected report answers with its publication time and the card's other sides", async (t) => {
   const side = (id, extra = {}) => ({
     url: `https://example.com/${id}`,
     title: `Side ${id}`,
@@ -1808,4 +1811,39 @@ test('the selected report answers with its publication time and the card\'s othe
   // The selected report has left the window.
   at = NOW + 3 * 86_400_000;
   assert.equal(layer.getSelectedFeedCard(), null);
+});
+
+test('disable clears outline caches and ignores late outline responses', async (t) => {
+  const pendingOutline = Promise.withResolvers();
+  const { layer, items } = fixture(t, {
+    height: 1_000_000,
+    source: {
+      getArea: async () => ukraine,
+      getOutline: () => pendingOutline.promise,
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { section: 'local' } });
+  await settle();
+  // Trigger outline request then disable before it resolves.
+  layer.disable();
+  pendingOutline.resolve(ukraine);
+  await settle();
+  assert.equal(
+    items('outline-fills').length,
+    0,
+    'late outline response after disable must not repopulate outline-fills',
+  );
+  assert.equal(
+    items('outline-lines').length,
+    0,
+    'late outline response after disable must not repopulate outline-lines',
+  );
+  assert.deepEqual(
+    layer.getRowControls().feed.hotspots.map((chip) => chip.id),
+    ['all'],
+    'disable clears cached hotspot records',
+  );
 });

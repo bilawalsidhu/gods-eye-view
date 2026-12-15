@@ -534,3 +534,18 @@ test('marks merge on their whole label, so labels alike up to the cut stay two',
     assert.equal(Object.isFrozen(mark), true);
   }
 });
+
+test('subscribeSecond shares one 1 Hz tick without waking state subscribers', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const clock = createWorldClock();
+  const stateCalls = [];
+  const secondCalls = [];
+  clock.subscribe((s) => stateCalls.push(s.timeMs));
+  const stop = clock.subscribeSecond((ms) => secondCalls.push(ms));
+  t.mock.timers.tick(1_050);
+  t.mock.timers.tick(1_050);
+  stop();
+  t.mock.timers.tick(2_000);
+  assert.equal(stateCalls.length, 0);
+  assert.ok(secondCalls.length >= 2, `expected >= 2 ticks, got ${secondCalls.length}`);
+});

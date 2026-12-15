@@ -30,9 +30,14 @@ test('transit covers Boston, not London, and slack keeps it on 30 km past the ed
   assert.equal(covers('transit', justOffEdge, { on: true }), true);
 });
 
-test('bikeshare covers Manhattan and not the mid-Atlantic', () => {
-  assert.equal(covers('bikeshare', { lat: 40.758, lon: -73.985 }), true);
-  assert.equal(covers('bikeshare', { lat: 30.0, lon: -40.0 }), false);
+test('land guards cover continental cities and Iceland for infrastructure, never mid-ocean', () => {
+  for (const id of ['local-datacenters', 'military-installations']) {
+    assert.equal(covers(id, { lat: 40.758, lon: -73.985 }), true);
+    assert.equal(covers(id, { lat: 64.146, lon: -21.942 }), true); // Reykjavik
+    assert.equal(covers(id, { lat: 30.0, lon: -40.0 }), false); // mid-Atlantic
+    assert.equal(covers(id, null, { on: false }), false);
+    assert.equal(covers(id, null, { on: true }), true);
+  }
 });
 
 test('rail covers US Northeast and European national corridors, not mid-Atlantic, with slack at edge', () => {

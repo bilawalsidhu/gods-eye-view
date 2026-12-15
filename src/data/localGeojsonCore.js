@@ -10,6 +10,7 @@ import {
   drawCapabilitiesOf,
   drawOf,
   findCamera,
+  findDraw,
   findFrame,
   findGlobe,
   findQuery,
@@ -837,6 +838,8 @@ export function createLocalGeoJsonLayer(
   let _enabled = false;
   let _inGlobeDotBand = false;
   let _globeDotBandInit = false;
+  /** True while Smart Layers, not the person, has this layer on. */
+  let _autoManaged = false;
   let _clickSubscription = null;
   /**
    * The records whose badges are drawn, as the last visibility walk left
@@ -1279,7 +1282,9 @@ export function createLocalGeoJsonLayer(
     _inGlobeDotBand = nextInBand;
     if (wasInBand && !nextInBand) _stemGeometryDirty = true;
     if (!wasInit || wasInBand !== nextInBand || force) {
-      drawn.sets.globeDots.show = nextInBand;
+      // Smart Layers never shows the globe-dot tier: a layer it still has on
+      // during a fast climb draws nothing up here until it is retired.
+      drawn.sets.globeDots.show = nextInBand && !_autoManaged;
       drawn.sets.pins.show = !nextInBand;
       drawn.sets.stems.show = !nextInBand;
       drawn.sets.fills.show = !nextInBand;
@@ -1298,8 +1303,11 @@ export function createLocalGeoJsonLayer(
   };
 
   const disableLayer = (viewer) => {
+    const prevViewer = viewer ?? _activeViewer;
     _enabled = false;
     _activeViewer = null;
+    overlayHost?.setSourceAlpha?.(id, 1);
+    if (prevViewer) findDraw(prevViewer)?.setPrefixAlpha?.([`${id}:`], 1);
     _loadSeq += 1;
     _parseController?.abort();
     _parseController = null;
@@ -2007,6 +2015,34 @@ export function createLocalGeoJsonLayer(
 
     init: async (viewer) => {
       // DataLayerManager calls this once
+    },
+
+    /**
+     * Smart Layers says whether it, not the person, has this layer on. While
+     * it does, the globe-dot tier is not drawn, so a fast climb from Metro to
+     * the globe never shows every site as a dot before the layer is retired.
+     * A layer the person switched on or pinned keeps the tier.
+     * @param {boolean} flag
+     */
+    setAutoManaged(flag) {
+      const next = flag === true;
+      if (next === _autoManaged) return;
+      _autoManaged = next;
+      if (!hasGlobeDots || !_drawn) return;
+      syncGlobeDotBand(_drawn, findCamera(_activeViewer)?.pose()?.height, {
+        force: true,
+      });
+      findFrame(_activeViewer)?.requestRender('local-geojson');
+    },
+
+    setLayerOpacity(alpha) {
+      const clamped = Math.max(
+        0,
+        Math.min(1, Number.isFinite(alpha) ? alpha : 1),
+      );
+      overlayHost?.setSourceAlpha?.(id, clamped);
+      const draw = _activeViewer ? findDraw(_activeViewer) : null;
+      return draw?.setPrefixAlpha?.([`${id}:`], clamped) !== false;
     },
 
     update: async (viewer) => {

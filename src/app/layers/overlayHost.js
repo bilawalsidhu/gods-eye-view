@@ -5,6 +5,7 @@ import {
   hitTestWorldOverlay,
   setOverlayEntries,
   setOverlayMarkerObstacles,
+  setOverlaySourceAlpha,
   setOverlaySourceVisible,
 } from '../../overlays/worldOverlay.js';
 export const overlayHost = Object.freeze({
@@ -14,6 +15,7 @@ export const overlayHost = Object.freeze({
   paintRect: getOverlayPaintRect,
   setEntries: setOverlayEntries,
   setMarkerObstacles: setOverlayMarkerObstacles,
+  setSourceAlpha: setOverlaySourceAlpha,
   setVisible: setOverlaySourceVisible,
 });
 

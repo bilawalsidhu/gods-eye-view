@@ -76,6 +76,10 @@ export const GEO_PROGRESS_NOTIFY_BATCH_LIMIT = 10;
 // every camera shows close up.
 
 export const VIEW_CELL_PX = 40;
+/** Coarser grouping cell (CSS px) above 25 km when Auto Layers owns Cameras. */
+export const AUTO_METRO_VIEW_CELL_PX = 56;
+/** Eye height (m) above which auto-managed Cameras stay grouped into count pills. */
+export const AUTO_GROUP_ONLY_ALTITUDE_M = 25_000;
 
 export const VIEW_MIN_CELL_M = 60;
 
@@ -183,11 +187,12 @@ export const PROBE_CLEARANCE_M = 4;
 export const PROBE_MIN_RANGE_M = 12;
 
 // Bounded wait for the enable-time ground-prior batch: warm proxy disk cache
-// resolves in milliseconds; a cold/slow upstream must never hang layer init,
-// so past this budget init proceeds on catalog fallbacks and the batch applies
-// post-hoc (applyLateGroundPriors) when it lands.
+// resolves in milliseconds; a cold/slow upstream must never hang layer init or
+// collide with Smart Layers' 8 s Cameras probe timeout, so past this 2 s budget
+// init proceeds on catalog fallbacks and the batch applies post-hoc
+// (applyLateGroundPriors) when it lands.
 
-export const GROUND_PRIOR_INIT_WAIT_MS = 8000;
+export const GROUND_PRIOR_INIT_WAIT_MS = 2000;
 
 /** Default calibration offsets — all zeroed, range scale 1x. */
 
@@ -631,9 +636,14 @@ export const GLOW_BAND_CITY_MAX_MARKS = 320;
  * hysteresis around each threshold so zooming near a boundary never flickers.
  * @param {number} eyeHeightM
  * @param {number} [previousBand=-1]
+ * @param {number} [streetM] Boundary for individual camera icons.
  * @returns {0|1|2|3}
  */
-export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
+export function resolveGlowAltitudeBand(
+  eyeHeightM,
+  previousBand = -1,
+  streetM = GLOW_BAND_CITY_M,
+) {
   if (!Number.isFinite(eyeHeightM)) return 1;
   const h = Math.max(0, eyeHeightM);
   if (previousBand === 0) {
@@ -644,16 +654,16 @@ export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
   } else if (previousBand === 2) {
     if (h > GLOW_BAND_MACRO_M) return 0;
     if (h > GLOW_BAND_REGIONAL_M * 1.1) return 1;
-    if (h >= GLOW_BAND_CITY_M * 0.9) return 2;
+    if (h >= streetM * 0.9) return 2;
   } else if (previousBand === 3) {
     if (h > GLOW_BAND_MACRO_M) return 0;
     if (h > GLOW_BAND_REGIONAL_M) return 1;
-    if (h > GLOW_BAND_CITY_M * 1.1) return 2;
+    if (h > streetM * 1.1) return 2;
     return 3;
   }
   if (h >= GLOW_BAND_MACRO_M) return 0;
   if (h > GLOW_BAND_REGIONAL_M) return 1;
-  if (h > GLOW_BAND_CITY_M) return 2;
+  if (h > streetM) return 2;
   return 3;
 }
 
@@ -690,6 +700,9 @@ export const PLANE_OUTLINE_COLOR = hexColor('#6be8ff', 0.55);
  */
 
 export const CCTV_AMBIENT_CARD_DRAIN_CAP = 16;
+
+// Only ambient thumbnails count. Hover and explicit selection stay independent.
+export const CCTV_AUTO_CARD_LIMIT = 3;
 
 // Global static-frame pacing: the pacer ticks at the burst spacing (250 ms) but
 // cardFetchPolicy gates launches — cold fill (selected cards still missing

@@ -27,6 +27,7 @@
  * distance ramp (cardAlpha).
  */
 
+import { VIEW_BAND_BOUNDS_M, VIEW_BAND_HYSTERESIS } from './viewBands.js';
 import { CCTV_THUMBNAIL_STYLE } from '../overlays/worldOverlayTokens.js';
 
 // ─── Card geometry / style constants ───────────────────────────────────────
@@ -62,19 +63,22 @@ const CCTV_CARD_SCALE_MIN = 0.35;
 // city, regional, and macro views stay clean micro-dots and compact counts.
 export const CCTV_AMBIENT_CARD_FADE_START_M = 1_600;
 export const CCTV_AMBIENT_CARD_FADE_END_M = 2_000;
-// Hover-summoned previews stay available whenever an individual camera icon
-// is ungrouped and hovered at city/street approach.
-export const CCTV_HOVER_CARD_FADE_START_M = 25_000;
-export const CCTV_HOVER_CARD_FADE_END_M = 35_000;
+// Hover-summoned previews stay full across City and District and fade out by
+// the height a climbing view leaves City for Metro (50.4 km).
+export const CCTV_HOVER_CARD_FADE_START_M = VIEW_BAND_BOUNDS_M[4];
+export const CCTV_HOVER_CARD_FADE_END_M = Math.round(
+  VIEW_BAND_BOUNDS_M[4] * (1 + VIEW_BAND_HYSTERESIS),
+);
 
 /**
  * Highest viewer altitude (metres) where background CCTV frame prefetch and
- * bulk view-geometry loading run. Matches the hover-card visibility ceiling
- * (`CCTV_HOVER_CARD_FADE_END_M`, 35 km): above this height no CCTV thumbnail
- * card can appear, so regional, continental, and orbital views skip bulk
- * prefetching and avoid showing `LOADING FRAMES X/Y`.
+ * bulk view-geometry loading run (35 km). Kept separate from the hover-preview
+ * fade ceiling (`CCTV_HOVER_CARD_FADE_END_M`, 50.4 km) so city-entry views and
+ * manual high-altitude enables skip bulk prefetching above 35 km while
+ * intentional hover previews and explicitly selected cameras still load on
+ * demand.
  */
-export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = CCTV_HOVER_CARD_FADE_END_M;
+export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = 35_000;
 
 /**
  * Whether background/bulk CCTV frame prefetch and view-geometry loading are

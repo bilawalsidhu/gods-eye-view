@@ -1,3 +1,5 @@
+import { findDraw } from '../../render/rendererOf.js';
+import { LAYER_ID } from './policy.js';
 import { createNamedMarkers } from './namedMarkers.js';
 import { createRendering } from './rendering.js';
 import { createIngestion } from './ingestion.js';
@@ -29,12 +31,41 @@ export function createInstallationsLayer({
   parts.selection = createSelection(context);
   parts.controls = createControls(context);
   parts.lifecycle = createLifecycle(context);
+  const resetOpacity = () => {
+    overlayHost?.setSourceAlpha?.(LAYER_ID, 1);
+    const draw = state.viewer ? findDraw(state.viewer) : null;
+    draw?.setPrefixAlpha?.([`${LAYER_ID}:`], 1);
+  };
   return Object.assign(
     {},
     parts.controls.methods,
     parts.lifecycle.methods,
     parts.ingestion.methods,
-    { installationSurfaceHeightM: parts.rendering.installationSurfaceHeightM },
+    {
+      disable(...args) {
+        resetOpacity();
+        return parts.lifecycle.methods.disable.apply(this, args);
+      },
+      installationSurfaceHeightM: parts.rendering.installationSurfaceHeightM,
+      setAutoManaged(flag) {
+        const next = flag === true;
+        if (next === state.autoManaged) return;
+        state.autoManaged = next;
+        if (!state.enabled) return;
+        parts.namedMarkers.refresh();
+        parts.namedMarkers.publishLabels?.();
+        services.render.governorRequestRender('installation-auto-managed');
+      },
+      setLayerOpacity(alpha) {
+        const clamped = Math.max(
+          0,
+          Math.min(1, Number.isFinite(alpha) ? alpha : 1),
+        );
+        overlayHost?.setSourceAlpha?.(LAYER_ID, clamped);
+        const draw = state.viewer ? findDraw(state.viewer) : null;
+        return draw?.setPrefixAlpha?.([`${LAYER_ID}:`], clamped) !== false;
+      },
+    },
   );
 }
 export { createInstallationSource } from './source.js';

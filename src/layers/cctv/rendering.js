@@ -3,6 +3,8 @@ import { addCellCamera, createCameraCell } from '../../data/cctvCellCounts.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import {
   ACTIVE_CAMERA_COLOR,
+  AUTO_GROUP_ONLY_ALTITUDE_M,
+  AUTO_METRO_VIEW_CELL_PX,
   CAMERA_ICON,
   CAMERA_ICON_PX,
   CAMERA_LOD_SWITCH_PX,
@@ -15,6 +17,7 @@ import {
   CCTV_VIDEO_CRISP_ICON,
   CCTV_VIDEO_GLOW_ICON,
   COUNT_MERGE_GAP_PX,
+  GLOW_BAND_CITY_M,
   GLOW_BAND_CITY_MAX_MARKS,
   GLOW_BAND_CITY_MIN_SEP_PX,
   GLOW_BAND_MACRO_CELL_PX,
@@ -195,6 +198,14 @@ const GLOW_BAND2_FADE_BY_DISTANCE = Object.freeze({
   far: 900_000,
   farValue: 0.38,
 });
+// Keep automatic camera clusters readable across Metro and City (G4-G5) while
+// letting transit corridors read cleanly beneath them.
+const AUTO_CAMERA_FADE_BY_DISTANCE = Object.freeze({
+  near: 10_000,
+  nearValue: 0.9,
+  far: 134_400,
+  farValue: 0.45,
+});
 const EMPTY_GLOW_CLUSTERS = new Map();
 const GLOW_HIDE_FIELDS = Object.freeze({ show: false });
 
@@ -321,7 +332,6 @@ export function createRendering({
   function cameraIconItem(record) {
     const id = record.camera.id;
     const glowMode = presentation?.markerMode === 'glow';
-    if (glowMode) record.viewGrouped = true;
     return {
       id,
       pos: copyPoint(record.spreadPosition ?? record.position),
@@ -332,18 +342,21 @@ export function createRendering({
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },
       meta: { layer: 'cctv', id },
-      show: !glowMode,
+      show: !glowMode || !record.viewGrouped,
     };
   }
 
   /**
    * A camera's icon item with `fields` changed, to write with the pass's
-   * others in one go (`writeCameraIcons`); null when none of them changes
-   * or it has no icon, so a large catalog writes only what changed.
+   * others in one go (`writeCameraIcons`). Only the visible glow pass can
+   * create a missing item. Hide and coverage passes leave those alone.
    */
-  function patchedCameraIcon(id, fields) {
+  function patchedCameraIcon(id, fields, firstVisible = null) {
     const item = layerState._icons?.item(id);
-    if (!item) return null;
+    if (!item)
+      return firstVisible
+        ? { ...cameraIconItem(firstVisible), ...fields }
+        : null;
     for (const key in fields)
       if (item[key] !== fields[key]) return { ...item, ...fields };
     return null;
@@ -358,6 +371,13 @@ export function createRendering({
   function addCameraIcon(record) {
     const icons = layerState._icons;
     if (!icons || !record.position) return;
+    // A large catalog can have tens of thousands of cameras and only a
+    // few dozen visible cells. The glow pass creates each winning icon
+    // together with its first visible style, in the same batched write.
+    if (presentation?.markerMode === 'glow') {
+      record.viewGrouped = true;
+      return;
+    }
     icons.put(cameraIconItem(record));
   }
 
@@ -372,6 +392,7 @@ export function createRendering({
     const item = icons.item(record.camera.id);
     // A camera whose icon waited for a position is drawn now.
     if (!item) {
+      if (presentation?.markerMode === 'glow' && record.viewGrouped) return;
       icons.put(cameraIconItem(record));
       return;
     }
@@ -698,7 +719,14 @@ export function createRendering({
         screen.x <= maxX &&
         screen.y >= minY &&
         screen.y <= maxY;
-      const cellM = VIEW_CELL_PX * metresPerPixelPerMetre * range;
+      const autoMetroGrouping =
+        layerState._autoManaged &&
+        Number.isFinite(pose.height) &&
+        pose.height > AUTO_GROUP_ONLY_ALTITUDE_M;
+      const effectiveCellPx = autoMetroGrouping
+        ? AUTO_METRO_VIEW_CELL_PX
+        : VIEW_CELL_PX;
+      const cellM = effectiveCellPx * metresPerPixelPerMetre * range;
       if (record.camera.id === activeId) {
         if (!nearScreen) continue;
         record.viewPass = pass;
@@ -781,7 +809,7 @@ export function createRendering({
         record.spreadPosition = null;
         fields.pos = copyPoint(record.position);
       }
-      const item = patchedCameraIcon(record.camera.id, fields);
+      const item = patchedCameraIcon(record.camera.id, fields, record);
       if (item) writes.push(item);
     }
     writeCameraIcons(writes);
@@ -824,6 +852,7 @@ export function createRendering({
    */
   function getGlowWorldBuckets(band, level, filterMask, activeId) {
     const records = layerState._records;
+    const automatic = band === 2 && layerState._autoManaged;
     const activeKey = band === 2 ? activeId || '' : '';
     const cached = layerState._glowBucketCache;
     if (
@@ -832,6 +861,7 @@ export function createRendering({
       cached.level === level &&
       cached.filterMask === filterMask &&
       cached.activeKey === activeKey &&
+      cached.automatic === automatic &&
       cached.records === records &&
       cached.length === records.length
     ) {
@@ -947,7 +977,9 @@ export function createRendering({
           color: WHITE_COLOR,
           scale: 1.0,
           scaleByDistance: GLOW_BAND2_SCALE_BY_DISTANCE,
-          fadeByDistance: GLOW_BAND2_FADE_BY_DISTANCE,
+          fadeByDistance: automatic
+            ? AUTO_CAMERA_FADE_BY_DISTANCE
+            : GLOW_BAND2_FADE_BY_DISTANCE,
         };
       }
     }
@@ -972,6 +1004,7 @@ export function createRendering({
       level,
       filterMask,
       activeKey,
+      automatic,
       records,
       length: records.length,
       buckets,
@@ -1015,7 +1048,12 @@ export function createRendering({
     const project = screenProjector(pose, width, height);
     const pass = (layerState._viewPassId = (layerState._viewPassId || 0) + 1);
     const previousBand = layerState._glowBand;
-    const band = resolveGlowAltitudeBand(pose.height, previousBand);
+    // Shared views keep camera clusters through the transit approach.
+    // Manually enabled cameras retain their broader individual coverage.
+    const streetM = layerState._autoManaged
+      ? AUTO_CAMERA_FADE_BY_DISTANCE.near
+      : GLOW_BAND_CITY_M;
+    const band = resolveGlowAltitudeBand(pose.height, previousBand, streetM);
     layerState._glowBand = band;
     atlas?.beginPass(pose);
     const filters = layerState._feedFilters;
@@ -1041,7 +1079,7 @@ export function createRendering({
 
     const shown = [];
     const focusRange = Math.max(
-      25_000,
+      GLOW_BAND_CITY_M,
       Number.isFinite(pose.height) ? pose.height : 50_000,
     );
 
@@ -1052,7 +1090,10 @@ export function createRendering({
           : band === 1
             ? GLOW_BAND_REGIONAL_CELL_PX
             : GLOW_BAND_CITY_MIN_SEP_PX;
-      const cellM = cellPx * metresPerPixelPerMetre * focusRange;
+      // When cameras share the map with transit, use one coarser grid
+      // level on approach. Individual street icons and picks are unchanged.
+      const spacing = band === 2 && layerState._autoManaged ? 2 : 1;
+      const cellM = cellPx * spacing * metresPerPixelPerMetre * focusRange;
       const level = resolveGlowCellLevel(band, previousBand, cellM);
       const cache = getGlowWorldBuckets(band, level, filterMask, activeId);
       layerState._glowClusters = cache.clustersByWinnerId;
@@ -1300,7 +1341,7 @@ export function createRendering({
         record.spreadPosition = null;
         fields = { ...fields, pos: copyPoint(record.position) };
       }
-      const item = patchedCameraIcon(record.camera.id, fields);
+      const item = patchedCameraIcon(record.camera.id, fields, record);
       if (item) writes.push(item);
     }
 
@@ -1527,7 +1568,7 @@ export function createRendering({
         ? { show: false, pos: copyPoint(record.position) }
         : GLOW_HIDE_FIELDS;
       record.spreadOffset = record.spreadPosition = null;
-      const item = patchedCameraIcon(record.camera.id, fields);
+      const item = patchedCameraIcon(record.camera.id, fields, record);
       if (item) writes.push(item);
     }
     writeCameraIcons(writes);

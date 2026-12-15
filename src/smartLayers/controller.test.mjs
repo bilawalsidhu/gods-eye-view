@@ -11,6 +11,7 @@ import { createCameraEvents } from '../render/camera/events.js';
 import { LayerBindings } from '../ui/layerBindings.js';
 import {
   ENABLE_DISSOLVE_MS,
+  ENABLE_WAVE_STAGGER_MS,
   RETIRE_DISSOLVE_MS,
   createSmartLayersController,
 } from './controller.js';
@@ -25,6 +26,8 @@ import {
 } from './policy.js';
 
 const BOSTON = { lat: 42.36, lon: -71.06 };
+/** Sufficient to drain concurrent light/warm enable waves without reaching LONG_DWELL_MS. */
+const WAVE_SETTLE_MS = ENABLE_WAVE_STAGGER_MS * 8;
 
 function fakeTimers() {
   let now = 1_000;
@@ -43,6 +46,7 @@ function fakeTimers() {
       },
     },
     async advance(ms) {
+      for (let i = 0; i < 60; i++) await Promise.resolve();
       const target = now + ms;
       while (true) {
         let earliest = null;
@@ -55,10 +59,10 @@ function fakeTimers() {
         now = earliest.at;
         tasks.delete(earliest.id);
         earliest.fn();
-        for (let i = 0; i < 20; i++) await Promise.resolve();
+        for (let i = 0; i < 60; i++) await Promise.resolve();
       }
       now = target;
-      for (let i = 0; i < 20; i++) await Promise.resolve();
+      for (let i = 0; i < 60; i++) await Promise.resolve();
     },
   };
 }
@@ -253,7 +257,7 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
     'satellites',
     'weather-cyclones',
   ]);
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.calls.length, 0, 'start settle at G0 makes no calls');
   assert.equal(transitions.length, 0, 'start settle emits no toast');
 
@@ -267,12 +271,19 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
   await advance(1);
   assert.deepEqual(fm.calls, [
     { id: 'earthquakes', enabled: true, origin: SMART_LAYER_ORIGIN },
+    { id: 'news', enabled: true, origin: SMART_LAYER_ORIGIN },
+  ]);
+  await advance(ENABLE_WAVE_STAGGER_MS * 2);
+  assert.deepEqual(fm.calls, [
+    { id: 'earthquakes', enabled: true, origin: SMART_LAYER_ORIGIN },
+    { id: 'news', enabled: true, origin: SMART_LAYER_ORIGIN },
     { id: 'fire-perimeters', enabled: true, origin: SMART_LAYER_ORIGIN },
     { id: 'weather-lightning', enabled: true, origin: SMART_LAYER_ORIGIN },
   ]);
   assert.equal(transitions.length, 1);
   assert.deepEqual(transitions[0].enabled, [
     'earthquakes',
+    'news',
     'fire-perimeters',
     'weather-lightning',
   ]);
@@ -301,24 +312,20 @@ test('long-dwell layers wait 2600 ms from last activity and merge into active to
       ctrl.notifyToastShown(e.transition.id);
     }
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
-  // Zoom straight to G6 (5 km): stage 1 at 1300 ms, long-dwell cctv at 2600 ms.
+  // Zoom straight to G6 (5 km): Cameras arrive on the first settle alongside
+  // traffic/transit/rail in a single calm notice.
   fc.moveTo({ height: 5_000 });
-  await advance(SETTLE_MS);
+  await advance(1299);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  await advance(1 + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('satellites'), false);
   assert.equal(fm.manager.isEnabled('traffic'), true);
-  assert.equal(fm.manager.isEnabled('cctv'), false);
-  assert.equal(transitions.length, 1);
-
-  await advance(LONG_DWELL_MS - SETTLE_MS - 1);
-  assert.equal(fm.manager.isEnabled('cctv'), false);
-  await advance(1);
   assert.equal(fm.manager.isEnabled('cctv'), true);
-  assert.equal(transitions.length, 2);
-  assert.equal(transitions[1].merged, true);
-  assert.ok(transitions[1].enabled.includes('cctv'));
-  assert.ok(transitions[1].retired.includes('satellites'));
+  assert.equal(transitions.length, 1);
+  assert.ok(transitions[0].enabled.includes('cctv'));
+  assert.ok(transitions[0].retired.includes('satellites'));
   ctrl.destroy();
 });
 
@@ -338,11 +345,11 @@ test('user OFF locks off, user ON locks on, pin removes AUTO chip, and Undo reve
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     host: { onEvent: (e) => hostEvents.push(e) },
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Zoom to G1 → earthquakes enabled automatically.
   fc.moveTo({ height: 3_500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl.isAuto('earthquakes'), true);
 
   // User turns earthquakes OFF → locked off, does not come back on next settle.
@@ -359,7 +366,7 @@ test('user OFF locks off, user ON locks on, pin removes AUTO chip, and Undo reve
     ),
   );
   fc.moveTo({ height: 3_400_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('earthquakes'), false);
 
   // Pin satellites → stays on, no longer auto, survives zoom to G3.
@@ -379,7 +386,7 @@ test('user OFF locks off, user ON locks on, pin removes AUTO chip, and Undo reve
   // Zoom to G3: satellites stays ON (locked), weather-radar + rail turn on
   // (fire-perimeters already arrived at Continental).
   fc.moveTo({ height: 500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('satellites'), true);
   assert.equal(fm.manager.isEnabled('weather-radar'), true);
   assert.equal(fm.manager.isEnabled('rail'), true);
@@ -423,7 +430,7 @@ test('scene-origin OFF removes ownership without locking; pause suppresses chang
   ctrl.subscribe((e) => {
     if (e.type === 'transition') transitions.push(e.transition);
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Pause (e.g. Stories mode), scene turns off flights.
   isPaused = true;
@@ -443,7 +450,7 @@ test('scene-origin OFF removes ownership without locking; pause suppresses chang
   // Resume: reconciles and evaluates silently (no toast).
   isPaused = false;
   ctrl.syncPause();
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('flights'), true);
   assert.equal(fm.manager.isEnabled('earthquakes'), true);
   assert.equal(transitions.length, 0, 'resume emits no toast');
@@ -469,7 +476,7 @@ test('fresh share link starts dormant until band changes and never retires share
 
   assert.equal(ctrl.getState().phase, 'dormant');
   assert.deepEqual(ctrl.getState().autoActiveIds, []);
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   // First settle records baseline G3 without touching layers.
   assert.equal(ctrl.getState().phase, 'dormant');
   assert.equal(ctrl.getState().band, 3);
@@ -477,13 +484,13 @@ test('fresh share link starts dormant until band changes and never retires share
 
   // Panning within G3 stays dormant.
   fc.moveTo({ lat: 42.4, height: 500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl.getState().phase, 'dormant');
   assert.equal(fm.calls.length, 0);
 
   // Zooming to G5 wakes Smart Layers, adds G5 layers, keeps share-restored satellites & earthquakes.
   fc.moveTo({ height: 25_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl.getState().phase, 'active');
   assert.equal(
     fm.manager.isEnabled('satellites'),
@@ -521,7 +528,7 @@ test('time flip applies after 1500 ms and cancels if returned to live sooner', a
   ctrl.subscribe((e) => {
     if (e.type === 'transition') transitions.push(e.transition);
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Quick scrub back and forth inside 1500 ms changes nothing.
   fclk.setReplay(3_600_000);
@@ -561,11 +568,11 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
     selectionLayerId: () => selected,
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Zoom to G3: satellites stays because it owns selection; fire-perimeters fails and cools down.
   fc.moveTo({ height: 500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('satellites'), true);
   const perimeterAttempts = fm.calls.filter(
     (c) => c.id === 'fire-perimeters',
@@ -574,7 +581,7 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
 
   // Another pan settle inside cooldown does not retry fire-perimeters.
   fc.moveTo({ lat: 42.4, height: 500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(
     fm.calls.filter((c) => c.id === 'fire-perimeters').length,
     1,
@@ -610,7 +617,7 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
   });
   assert.equal(ctrl2.getState().phase, 'active', 'session skips dormant');
   assert.ok(ctrl2.getState().sessionLockedOff.includes('weather-radar'));
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm2.manager.isEnabled('weather-radar'), false);
   ctrl2.destroy();
 });
@@ -624,7 +631,7 @@ test('Cameras probe announces only when cameras are near and retires silently ot
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const transitions = [];
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -639,11 +646,9 @@ test('Cameras probe announces only when cameras are near and retires silently ot
         ctrl.notifyToastShown(e.transition.id);
       }
     });
-    await advance(SETTLE_MS); // start settle at G6
+    await advance(SETTLE_MS + WAVE_SETTLE_MS); // start settle at G0
     fc.moveTo({ height: 4_500 });
-    await advance(SETTLE_MS); // stage 1
-    assert.equal(fm.manager.isEnabled('cctv'), false);
-    await advance(LONG_DWELL_MS - SETTLE_MS); // long dwell starts probe
+    await advance(SETTLE_MS + WAVE_SETTLE_MS); // G6 settle starts cold probe
     assert.equal(fm.manager.isEnabled('cctv'), true);
     const beforeProbeResolve = transitions.length;
     fm.setCamerasNear(true);
@@ -662,7 +667,7 @@ test('Cameras probe announces only when cameras are near and retires silently ot
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const transitions = [];
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -674,9 +679,9 @@ test('Cameras probe announces only when cameras are near and retires silently ot
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 4_500 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('cctv'), true);
     const countBefore = transitions.length;
     await advance(PROBE_TIMEOUT_MS);
@@ -711,7 +716,7 @@ test('replay scrub during a camera settle respects TIME_SETTLE_MS and never muta
     if (e.type === 'transition') transitions.push(e.transition);
   });
 
-  await advance(SETTLE_MS); // G0 live baseline
+  await advance(SETTLE_MS + WAVE_SETTLE_MS); // G0 live baseline
 
   // Zoom into G1 (starts 1300 ms camera settle) and 200 ms later briefly scrub
   // into replay, then return to live before 1500 ms.
@@ -769,9 +774,16 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     timers,
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+    host: {
+      eligible: (id) =>
+        id !== 'cctv' &&
+        id !== 'military-installations' &&
+        id !== 'local-datacenters' &&
+        id !== 'air-quality',
+    },
   });
 
-  await advance(SETTLE_MS); // G0
+  await advance(SETTLE_MS + WAVE_SETTLE_MS); // G0
   // Descend through G3 (dwell for Active Fires + Weather Radar) down to G4 where
   // both weather-radar and local-firms are keep-only (○).
   fc.moveTo({ height: 500_000 });
@@ -815,13 +827,20 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     storage: memoryStorage(),
     hasShareState: () => true,
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-    host: { session: session2 },
+    host: {
+      session: session2,
+      eligible: (id) =>
+        id !== 'cctv' &&
+        id !== 'military-installations' &&
+        id !== 'local-datacenters' &&
+        id !== 'air-quality',
+    },
   });
   ctrl3.subscribe((e) => {
     if (e.type === 'transition') transitions3.push(e.transition);
   });
 
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(
     fm3.manager.isEnabled('weather-radar'),
     true,
@@ -851,7 +870,7 @@ test('#1 continuous motion between moveStart and moveEnd never settles early and
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Move below `changed` threshold after `moveStart` for 2 seconds: no change!
   fc.moveTo({ height: 3_500_000 }, 'moveStart');
@@ -920,10 +939,10 @@ test('#2 production LayerLifecycle: pausing aborts an in-flight enable before it
     paused: () => paused,
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   fc.moveTo({ height: 3_500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   // earthquakes init is pending; now pause before init resolves!
   paused = true;
   ctrl.syncPause();
@@ -972,26 +991,19 @@ test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell
       ctrl.notifyToastShown(e.transition.id);
     }
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Descend directly to 5 km (G6): satellites retires, traffic hangs,
-  // transit + bikeshare finish immediately, long-dwell cctv waits for 2.6 s.
+  // transit + cctv finish immediately without waiting for slow traffic.
   fc.moveTo({ height: 5_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.ok(
     transitions.length >= 1,
     'first-stage toast publishes without waiting for slow traffic',
   );
   assert.ok(transitions.at(-1).enabled.includes('transit'));
   assert.ok(transitions.at(-1).retired.includes('satellites'));
-  assert.equal(fm.manager.isEnabled('cctv'), false);
-
-  await advance(LONG_DWELL_MS - SETTLE_MS);
-  assert.equal(
-    fm.manager.isEnabled('cctv'),
-    true,
-    'long-dwell Cameras fires at 2.6 s even while traffic is still pending',
-  );
+  assert.equal(fm.manager.isEnabled('cctv'), true);
   assert.ok(transitions.at(-1).enabled.includes('cctv'));
 
   releaseTraffic();
@@ -1037,7 +1049,7 @@ test('#4 ongoing replay scrub restarts 1.5 s timer while ordinary playback ticks
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Seek -1 h, then seek -2 h at +1000 ms -> timer restarts for another 1500 ms!
   live = false;
@@ -1102,7 +1114,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
     }
     paused = false;
     ctrl.notifyInitialShareRestoreSettled();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       fm.manager.isEnabled('satellites'),
       false,
@@ -1129,10 +1141,10 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
     await fm.manager.setEnabled('satellites', true, {
       origin: LAYER_RESTORE_ORIGINS.share,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     ctrl.setEnabled(false);
     ctrl.setEnabled(true);
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       fm.manager.isEnabled('satellites'),
       true,
@@ -1158,11 +1170,11 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.getState().phase, 'dormant');
     ctrl.notifyNavigationRestoreSettled();
     assert.equal(ctrl.getState().phase, 'active');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
     assert.equal(
       transitions.length,
@@ -1190,9 +1202,9 @@ test('#8 #9 #10 Undo preserves clock timer, silent pan keeps Undo alive, and sel
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
 
     clock.setReplay(3_600_000);
@@ -1221,16 +1233,16 @@ test('#8 #9 #10 Undo preserves clock timer, silent pan keeps Undo alive, and sel
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     // Descend straight to Country (1500 km): enables earthquakes + weather-radar.
     fc.moveTo({ height: 1_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
     assert.equal(fm.manager.isEnabled('weather-radar'), true);
 
     // Pan to Paris (outside US radar coverage): radar retires silently.
     fc.moveTo({ lat: 48.85, lon: 2.35, height: 1_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('weather-radar'), false);
 
     // Pressing Undo on the still-visible Country toast reverses earthquakes!
@@ -1267,7 +1279,7 @@ test('#8 #9 #10 Undo preserves clock timer, silent pan keeps Undo alive, and sel
       selectionLayerId: () => selected,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     clock.setReplay(3_600_000);
     await advance(TIME_SETTLE_MS);
@@ -1328,7 +1340,7 @@ test('#11 #12 production LayerLifecycle: refused retirement keeps ownership and 
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     host: { available: (id) => (id === 'local-firms' ? true : undefined) },
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // #12: Blocked Submarine Cables (305 MB) must NOT consume heap budget.
   const cablesOk = await manager.setEnabled(
@@ -1357,7 +1369,7 @@ test('#11 #12 production LayerLifecycle: refused retirement keeps ownership and 
   // Remove guard and settle again -> Satellites now retires cleanly!
   blockSatOff = false;
   fc.moveTo({ height: 490_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(manager.isEnabled('satellites'), false);
   ctrl.destroy();
 });
@@ -1366,7 +1378,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
   // #15: Production LayerLifecycle where cctv init() invalidates panel before enable() runs.
   {
     const { timers, advance } = fakeTimers();
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
     const transitions = [];
     let releaseEnable;
@@ -1429,9 +1441,9 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
     });
-    await advance(SETTLE_MS); // start
+    await advance(SETTLE_MS + WAVE_SETTLE_MS); // start at Globe
     fc.moveTo({ height: 4_500 });
-    await advance(LONG_DWELL_MS); // starts cctv probe -> init() fires panel invalidation!
+    await advance(SETTLE_MS + WAVE_SETTLE_MS); // G6 triggers probe -> init() fires panel invalidation!
     assert.equal(
       transitions.some((t) => t.enabled.includes('cctv')),
       false,
@@ -1455,7 +1467,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     let paused = false;
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -1465,9 +1477,9 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       paused: () => paused,
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 4_500 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     const disableBefore = fm.calls.filter(
       (c) => c.id === 'cctv' && c.enabled === false,
     ).length;
@@ -1481,10 +1493,12 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       disableBefore,
       'cancelling probe on pause must not call setEnabled(false) during pause',
     );
-    // After pause ends and settles, unconfirmed probe retires cleanly.
+    // After pause ends and settles, a cold probe interrupted before the catalog
+    // loaded may retry cleanly; if it still times out, Cameras retires silently.
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    await advance(PROBE_TIMEOUT_MS);
     assert.equal(fm.manager.isEnabled('cctv'), false);
     ctrl.destroy();
   }
@@ -1497,7 +1511,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const ctrl = createSmartLayersController({
       manager: fm.manager,
       camera: fc.camera,
@@ -1505,9 +1519,9 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       storage: memoryStorage(),
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 4_500 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await advance(PROBE_TIMEOUT_MS);
     const cctvEnablesAfterFirst = fm.calls.filter(
       (c) => c.id === 'cctv' && c.enabled === true,
@@ -1585,7 +1599,8 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
         available: (id) =>
           id === 'local-firms' ||
           id === 'fire-perimeters' ||
-          id === 'weather-lightning'
+          id === 'weather-lightning' ||
+          id === 'news'
             ? false
             : undefined,
       },
@@ -1595,7 +1610,7 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
         transitions.push({ at: timers.now(), transition: e.transition });
       }
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     const moveAt = timers.now();
     fc.moveTo({ height: 3_500_000 });
     await advance(SETTLE_MS);
@@ -1647,7 +1662,8 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
         available: (id) =>
           id === 'local-firms' ||
           id === 'fire-perimeters' ||
-          id === 'weather-lightning'
+          id === 'weather-lightning' ||
+          id === 'news'
             ? false
             : undefined,
       },
@@ -1655,9 +1671,9 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
     ctrl.subscribe((e) => {
       if (e.type === 'transition' || e.type === 'hide-toast') events.push(e);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.deepEqual(events, []);
     await advance(925);
     assert.deepEqual(events, []);
@@ -1698,26 +1714,27 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
         ctrl.notifyToastShown(e.transition.id);
       }
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 }); // Regional: weather-radar + fire-perimeters (transit is keep-only)
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     transitions.length = 0;
-    fc.moveTo({ height: 5_000 }); // District: enables traffic + transit, retires weather-radar
-    await advance(SETTLE_MS);
+    fc.moveTo({ height: 5_000 }); // District: enables traffic + transit + cctv, retires weather-radar
+    await advance(SETTLE_MS + ENABLE_WAVE_STAGGER_MS);
     assert.equal(transitions.length, 1);
-    assert.deepEqual(transitions[0].enabled, ['transit']);
+    assert.deepEqual(transitions[0].enabled, ['transit', 'cctv']);
     await advance(400);
     assert.equal(transitions.length, 2);
     assert.equal(transitions[1].id, transitions[0].id);
     assert.ok(transitions[1].merged);
     assert.deepEqual(
       transitions[1].enabled,
-      ['traffic', 'transit'],
+      ['traffic', 'transit', 'cctv'],
       'District toast preserves PRIORITY order even when Live Transit resolves before Traffic',
     );
     assert.deepEqual(transitions[0].retired, [
       'weather-cyclones',
       'weather-radar',
+      'news',
     ]);
     await advance(500);
     assert.equal(fm.manager.isEnabled('traffic'), true);
@@ -1742,7 +1759,7 @@ test('R3 #2: switching Smart Layers off/on during camera motion preserves motion
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.emit('moveStart');
     ctrl.setEnabled(false);
@@ -1772,7 +1789,7 @@ test('R3 #2: switching Smart Layers off/on during camera motion preserves motion
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     ctrl.setEnabled(false);
     fc.setPose({ height: 25_000 });
@@ -1785,7 +1802,7 @@ test('R3 #2: switching Smart Layers off/on during camera motion preserves motion
       'must not enable City layers while camera motion started during off is still active',
     );
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       fm.manager.isEnabled('transit'),
       true,
@@ -1845,18 +1862,18 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // Continental starts enabling Earthquakes (stuck in init #1).
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(initCalls, 1);
 
     // Move to Country while Earthquakes #1 is still initializing.
     fc.emit('moveStart');
     fc.setPose({ height: 1_500_000 });
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     releaseFirstInit();
     await advance(50);
 
@@ -1896,11 +1913,11 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
       profile: () => 'constrained',
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     // Country: tries to retire Satellites (refused by guard!) to make room for Weather Radar.
     // Earthquakes takes the sixth slot.
     fc.moveTo({ height: 1_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(manager.isEnabled('satellites'), true);
     assert.equal(manager.isEnabled('earthquakes'), true);
     assert.equal(
@@ -1911,17 +1928,17 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
     assert.equal(ctrl.getState().autoActiveIds.length, 6);
 
     // Regional retires weather-cyclones and earthquakes (2 slots freed), Satellites stays
-    // refused, so Weather Radar and Fire Perimeters take the freed slots and Rail is skipped
+    // refused, so Rail and Fire Perimeters take the freed slots and Weather Radar is skipped
     // to hold cap <= 6.
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     assert.equal(manager.isEnabled('satellites'), true);
+    assert.equal(manager.isEnabled('rail'), true);
     assert.equal(manager.isEnabled('fire-perimeters'), true);
-    assert.equal(manager.isEnabled('weather-radar'), true);
     assert.equal(
-      manager.isEnabled('rail'),
+      manager.isEnabled('weather-radar'),
       false,
-      'Rail skipped so constrained cap stays <= 6 when Satellites retirement is refused',
+      'Weather Radar skipped so constrained cap stays <= 6 when Satellites retirement is refused',
     );
     assert.ok(ctrl.getState().autoActiveIds.length <= 6);
     ctrl.destroy();
@@ -1975,7 +1992,7 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: { available: (id) => (id === 'local-firms' ? true : undefined) },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // Launch Cables #1, let it enter init(), then supersede with Cables #2 and let #1 unwind as cancelled.
     const p1 = manager.setEnabled('telegeography-submarine-cables', true, {
@@ -2019,7 +2036,7 @@ test('R3 #6 #7: renderer switch retires handedView Satellites at District and re
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
   // Zoom to Boston District: Satellites retires, Cameras probes and confirms ON.
   fc.moveTo({ height: 5_000 });
@@ -2092,13 +2109,13 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.emit('moveStart');
     fc.setPose({ height: 500_000 });
     ctrl.notifyNavigationRestoreSettled();
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('weather-radar'), true);
     assert.equal(
       transitions.length,
@@ -2138,22 +2155,23 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
         available: (id) =>
           id === 'local-firms' ||
           id === 'fire-perimeters' ||
-          id === 'weather-lightning'
+          id === 'weather-lightning' ||
+          id === 'news'
             ? false
             : undefined,
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // Continental: Earthquakes ON, toast #1 active.
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
     assert.deepEqual(ctrl.getLastTransition()?.enabled, ['earthquakes']);
 
     // Move to District: District settle starts (retiring Satellites awaited, Cameras long-dwell timer armed).
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     // Click Undo on the older Continental toast while District is mid-apply!
     assert.equal(await ctrl.undo(), true);
     assert.equal(fm.manager.isEnabled('earthquakes'), false);
@@ -2231,7 +2249,7 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
       paused: () => paused,
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     // Trigger cold probe and interrupt it via pause.
     fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS);
@@ -2249,7 +2267,7 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
     // Resume from pause: old interrupted probe must NOT turn off share-restored Cameras!
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       manager.isEnabled('cctv'),
       true,
@@ -2308,12 +2326,12 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.deepEqual(ctrl.getLastTransition()?.enabled, [
       'traffic',
@@ -2373,17 +2391,16 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       selectionLayerId: () => selected,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
-    fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     selected = null;
-    await advance(LONG_DWELL_MS - SETTLE_MS); // Stage 2 starts retiring satellites
+    fc.moveTo({ height: 5_000 });
+    await advance(SETTLE_MS); // Stage 1 starts retiring satellites (held by satOff)
     await manager.setEnabled('telegeography-submarine-cables', true, {
       origin: 'user',
     });
     satOff.open(true);
     await spin();
-    await advance(50);
+    await advance(WAVE_SETTLE_MS + 50);
 
     assert.equal(manager.isEnabled('telegeography-submarine-cables'), true);
     assert.equal(
@@ -2433,7 +2450,7 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     ctrl.subscribe((e) => {
       if (e.type === 'transition') ctrl.notifyToastShown(e.transition.id);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     assert.equal(
@@ -2443,10 +2460,10 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     );
     satOff.open(true);
     await spin();
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
     radarInit.open(true);
     await spin();
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
 
     assert.equal(manager.isEnabled('weather-radar'), true);
     assert.equal(ctrl.isAuto('weather-radar'), true);
@@ -2487,7 +2504,8 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
         available: (id) =>
           id === 'local-firms' ||
           id === 'fire-perimeters' ||
-          id === 'weather-lightning'
+          id === 'weather-lightning' ||
+          id === 'news'
             ? false
             : undefined,
       },
@@ -2495,14 +2513,14 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     ctrl.subscribe((e) => {
       if (e.type === 'transition' || e.type === 'hide-toast') events.push(e);
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.getLastTransition(), null);
 
     fc.moveTo({ height: 10_000_000 }, 'moveStart');
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     eqInit.open(true);
     await spin();
 
@@ -2558,7 +2576,7 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       ev.stepChanged();
     };
     frame();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     flying = true;
     h = x = 3_500_000;
     frame();
@@ -2596,9 +2614,16 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       timers,
       storage,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      host: { available: (id) => (id === 'local-firms' ? true : undefined) },
+      host: {
+        available: (id) => (id === 'local-firms' ? true : undefined),
+        eligible: (id) =>
+          id !== 'cctv' &&
+          id !== 'military-installations' &&
+          id !== 'local-datacenters' &&
+          id !== 'air-quality',
+      },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     fc.moveTo({ height: 80_000 });
@@ -2620,6 +2645,11 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       hasShareState: () => true,
       host: {
+        eligible: (id) =>
+          id !== 'cctv' &&
+          id !== 'military-installations' &&
+          id !== 'local-datacenters' &&
+          id !== 'air-quality',
         session,
         available: (id) => (id === 'local-firms' ? true : undefined),
       },
@@ -2668,11 +2698,11 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     updateGate.open(true);
     await spin();
     assert.equal(
@@ -2743,13 +2773,13 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 80_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     const undoPromise = ctrl.undo();
     await spin();
@@ -2797,7 +2827,7 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     const bindings = new LayerBindings({});
     bindings._dataManager = manager;
@@ -2854,7 +2884,7 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 5_000 });
     await advance(LONG_DWELL_MS);
     await spin();
@@ -2908,9 +2938,9 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     clock.setReplay(86_400_000);
     await advance(TIME_SETTLE_MS);
@@ -2946,7 +2976,7 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: { available: (id) => (id === 'local-firms' ? true : undefined) },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     ctrl1.setEnabled(false);
@@ -3064,7 +3094,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     await initial;
     paused = false;
     ctrl.notifyInitialShareRestoreSettled();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(ctrl.isAuto('rail'), true);
 
@@ -3124,10 +3154,10 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -3188,13 +3218,13 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 80_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     const undoPromise = ctrl.undo();
     await spin();
@@ -3242,15 +3272,16 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
         available: (id) =>
           id === 'local-firms' ||
           id === 'fire-perimeters' ||
-          id === 'weather-lightning'
+          id === 'weather-lightning' ||
+          id === 'news'
             ? false
             : undefined,
         onEvent: (e) => events.push(e),
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(manager.isEnabled('earthquakes'), true);
 
     const undone = await ctrl.undo();
@@ -3331,12 +3362,12 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 80_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(disableCount, 1);
     assert.equal(
@@ -3397,12 +3428,12 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     await spin();
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     delayDisable = true;
@@ -3460,15 +3491,15 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 80_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     const undoPromise = ctrl.undo();
@@ -3521,15 +3552,15 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 80_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     const undoPromise = ctrl.undo();
@@ -3591,9 +3622,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     const undoPromise = ctrl.undo();
@@ -3673,12 +3704,12 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     await spin();
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     delay = true;
@@ -3694,14 +3725,14 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     assert.equal(ctrl.isAuto('satellites'), false);
 
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     h.open(true);
     await Promise.all([voiceOff, undoPromise]);
     await spin();
 
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.isEnabled('satellites'),
@@ -3791,12 +3822,12 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     await spin();
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     delay = true;
@@ -3808,7 +3839,7 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
     );
 
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.ok(ctrl.getLastTransition()?.enabled.includes('earthquakes'));
     const undo2 = ctrl.undo();
@@ -3824,14 +3855,14 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
     assert.equal(ctrl.isAuto('satellites'), false);
 
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     h.open(true);
     await Promise.all([undo1, undo2, voiceOff]);
     await spin();
 
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.isEnabled('satellites'),
@@ -3888,12 +3919,12 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(manager.isEnabled('traffic'), true);
-    assert.equal(manager.isEnabled('cctv'), false);
+    assert.equal(manager.isEnabled('cctv'), true);
 
     delay = true;
     const clearPromise = manager.clearSelectedLayers({ origin: 'user' });
@@ -3977,9 +4008,9 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -4047,12 +4078,12 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     await spin();
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     delay = true;
@@ -4064,7 +4095,7 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
     );
 
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.ok(ctrl.getLastTransition()?.enabled.includes('earthquakes'));
     const undo2 = ctrl.undo();
@@ -4116,12 +4147,12 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     clk.setReplay(300_000);
     await advance(TIME_SETTLE_MS);
     await spin();
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     clk.setLive();
@@ -4199,7 +4230,7 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.setPose({ height: 500_000 });
     fc.emit('moveStart');
@@ -4230,7 +4261,7 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
     fc.emit('moveStart');
     fc.emit('changed');
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.isEnabled('transit'),
@@ -4283,9 +4314,9 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -4379,9 +4410,9 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -4448,7 +4479,7 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.setPose({ height: 6_161_000 });
     fc.emit('moveStart');
@@ -4468,7 +4499,7 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
     fc.setPose({ height: 6_159_000 });
     await advance(500);
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(
@@ -4554,9 +4585,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -4645,9 +4676,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
     assert.equal(
       manager.getLayerLifecycleState('satellites').lifecycleState,
@@ -4717,9 +4748,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     paused = true;
@@ -4789,7 +4820,7 @@ test('R17 #1–#2: back-to-back pauses drop un-restored AUTO snapshot and first 
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.isAuto('satellites'), true);
 
     paused = true;
@@ -4807,7 +4838,7 @@ test('R17 #1–#2: back-to-back pauses drop un-restored AUTO snapshot and first 
     await manager.setEnabled('satellites', true, { origin: 'scene' });
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(
@@ -4856,7 +4887,7 @@ test('R17 #1–#2: back-to-back pauses drop un-restored AUTO snapshot and first 
     fc.moveTo({ height: 500_000 });
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(
@@ -4909,7 +4940,7 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // Pause becomes true AND the hold immediately turns off flights BEFORE syncPause().
     paused = true;
@@ -4926,7 +4957,7 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
       origin: 'programmatic',
     });
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(ctrl.isAuto('flights'), true);
@@ -4966,7 +4997,7 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.isAuto('satellites'), true);
 
     paused = true;
@@ -4985,7 +5016,7 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
     await enabling;
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(
@@ -5035,7 +5066,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.isAuto('satellites'), true);
 
     paused = true;
@@ -5045,7 +5076,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     await manager.setEnabled('satellites', true, { origin: 'scene' });
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(
@@ -5082,7 +5113,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: { timeCapable: () => false },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     ctrl.setEnabled(false);
 
     paused = true;
@@ -5096,7 +5127,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     paused = false;
     ctrl.syncPause();
     ctrl.setEnabled(true);
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(ctrl.isAuto('flights'), true);
@@ -5145,7 +5176,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     }
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(ctrl.isAuto('flights'), true);
@@ -5188,7 +5219,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: { timeCapable: () => false },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     paused = true;
     ctrl.syncPause();
@@ -5206,7 +5237,7 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     }
     paused = false;
     ctrl.syncPause();
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     await spin();
 
     assert.equal(ctrl.isAuto('flights'), true);
@@ -5241,7 +5272,7 @@ test('R22: hashchange share stays dormant without adding layers, and Back to loc
       paused: () => paused,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.getState().phase, 'active');
 
     // Incoming Regional share with ONLY Satellites enabled.
@@ -5285,7 +5316,7 @@ test('R22: hashchange share stays dormant without adding layers, and Back to loc
     });
     paused = false;
     ctrl.notifyNavigationRestoreSettled({ isShare: false });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(ctrl.getState().phase, 'active');
     assert.deepEqual(ctrl.getState().autoActiveIds.slice().sort(), [
       'ais-live-vessels',
@@ -5294,7 +5325,7 @@ test('R22: hashchange share stays dormant without adding layers, and Back to loc
     ]);
     // Zooming to Regional now retires Satellites automatically again.
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), false);
     ctrl.destroy();
   }
@@ -5311,7 +5342,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
     storage: memoryStorage(),
     hasShareState: () => true,
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl1.getState().phase, 'dormant');
   assert.equal(ctrl1.getState().band, 3);
   const session = ctrl1.exportSession();
@@ -5339,7 +5370,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
 
   // Changing band wakes cleanly from dormant without retiring the share's Satellites.
   fc.moveTo({ height: 25_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl2.getState().phase, 'active');
   assert.equal(fm2.manager.isEnabled('satellites'), true);
   assert.equal(fm2.manager.isEnabled('transit'), true);
@@ -5390,7 +5421,7 @@ test('heavy cold hydrates serialize instead of starting concurrently, while ligh
       },
     });
 
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.ok(
       enableStarts.includes('ais-live-vessels'),
       'first heavy cold layer starts immediately',
@@ -5590,7 +5621,7 @@ for (const [destination, height, wanted] of [
         ctrl.notifyToastShown(transition.id);
       }
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 800_000 });
     await advance(7_000);
     assert.equal(signals.length, 1);
@@ -5651,9 +5682,9 @@ for (const finishDuringMotion of [true, false]) {
         ctrl.notifyToastShown(event.transition.id);
       }
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.deepEqual(starts, ['ais-live-vessels']);
     assert.ok(ctrl.isAuto('local-firms'), 'queued behind vessels');
     assert.deepEqual(transitions, [], 'neither cold enable has succeeded');
@@ -5669,7 +5700,7 @@ for (const finishDuringMotion of [true, false]) {
       );
     }
     fc.emit('moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     if (!finishDuringMotion) {
       assert.ok(
         !starts.includes('local-firms'),
@@ -5726,9 +5757,9 @@ test('a heavy cold enable finishing after toast dismissal stays silent', async (
       ctrl.notifyToastShown(event.transition.id);
     }
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   fc.moveTo({ height: 3_500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.deepEqual(
     transitions.map((t) => t.enabled),
     [['earthquakes']],
@@ -5827,7 +5858,7 @@ test('silently retires AUTO layers whose initial fetch fails unavailable, while 
   );
 
   // Start settle must respect cooldown and not immediately re-enable weather-cyclones.
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('weather-cyclones'), false);
 
   // A previously loaded AUTO layer hitting a transient refresh error stays ON.
@@ -5912,19 +5943,18 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
       cancelAnimationFrame: raf.cancelAnimationFrame,
       reducedMotion: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     events.length = 0;
 
-    // Descend to Continental (3.5M m): fire-perimeters & weather-lightning arrive.
+    // Descend to Continental (3.5M m): earthquakes arrives on wave 0.
     fc.moveTo({ height: 3_500_000 });
     await advance(SETTLE_MS);
 
     const perimsFirstOpacity = events.findIndex(
-      (e) =>
-        e.kind === 'opacity' && e.id === 'fire-perimeters' && e.alpha === 0,
+      (e) => e.kind === 'opacity' && e.id === 'earthquakes' && e.alpha === 0,
     );
     const perimsEnableIdx = events.findIndex(
-      (e) => e.kind === 'setEnabled' && e.id === 'fire-perimeters' && e.enabled,
+      (e) => e.kind === 'setEnabled' && e.id === 'earthquakes' && e.enabled,
     );
     assert.ok(
       perimsFirstOpacity >= 0 && perimsFirstOpacity < perimsEnableIdx,
@@ -5935,7 +5965,7 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
     await advance(ENABLE_DISSOLVE_MS / 2);
     await raf.flush(timers.now());
     const midPerims = events
-      .filter((e) => e.kind === 'opacity' && e.id === 'fire-perimeters')
+      .filter((e) => e.kind === 'opacity' && e.id === 'earthquakes')
       .at(-1);
     assert.ok(
       Math.abs(midPerims.alpha - 0.5) < 1e-6,
@@ -5945,9 +5975,12 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
     await advance(ENABLE_DISSOLVE_MS / 2);
     await raf.flush(timers.now());
     const endPerims = events
-      .filter((e) => e.kind === 'opacity' && e.id === 'fire-perimeters')
+      .filter((e) => e.kind === 'opacity' && e.id === 'earthquakes')
       .at(-1);
     assert.equal(endPerims.alpha, 1);
+    // Drain any staggered wave arrival dissolves before starting the retirement check.
+    await advance(WAVE_SETTLE_MS + ENABLE_DISSOLVE_MS);
+    await raf.flush(timers.now());
     assert.equal(raf.pending.size, 0, 'completed arrival dissolve stops rAF');
 
     // Now descend to Metro (45 km): satellites retires (1 -> 0 over 240 ms before disable).
@@ -6027,11 +6060,11 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
       cancelAnimationFrame: raf.cancelAnimationFrame,
       reducedMotion: true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     opacities.length = 0;
 
     fc.moveTo({ height: 45_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(raf.pending.size, 0, 'reduced motion never schedules rAF');
     assert.equal(
       fm.manager.isEnabled('satellites'),
@@ -6070,7 +6103,7 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
       cancelAnimationFrame: raf.cancelAnimationFrame,
       reducedMotion: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     satAlphas.length = 0;
 
     fc.moveTo({ height: 45_000 });
@@ -6079,10 +6112,16 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
     await raf.flush(timers.now());
     assert.ok(satAlphas.at(-1) < 1);
 
-    // Camera begins moving mid-dissolve -> abort retirement & restore full opacity.
+    // Camera begins moving mid-dissolve -> abort retirement & ease smoothly back to full opacity.
     fc.emit('moveStart');
     for (let i = 0; i < 20; i++) await Promise.resolve();
-    assert.equal(raf.pending.size, 0, 'cancelled retire clears pending rAF');
+    assert.ok(
+      raf.pending.size > 0,
+      'cancelled retire reverses smoothly instead of snapping',
+    );
+    await advance(ENABLE_DISSOLVE_MS);
+    await raf.flush(timers.now());
+    assert.equal(raf.pending.size, 0, 'completed reverse dissolve stops rAF');
     assert.equal(satAlphas.at(-1), 1, 'cancelled retire restores alpha 1');
     assert.equal(
       fm.manager.isEnabled('satellites'),
@@ -6111,9 +6150,9 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
       cancelAnimationFrame: raf.cancelAnimationFrame,
       reducedMotion: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 45_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(raf.pending.size, 0, 'unsupported layer schedules no rAF');
     assert.equal(fm.manager.isEnabled('satellites'), false);
     ctrl.destroy();
@@ -6145,9 +6184,9 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
       cancelAnimationFrame: raf.cancelAnimationFrame,
       reducedMotion: false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(wildfireAlphas[0], 0);
     await advance(ENABLE_DISSOLVE_MS);
     await raf.flush(timers.now());
@@ -6184,7 +6223,7 @@ test('a CCTV probe that times out and cannot retire leaves the layer visible, ne
     cancelAnimationFrame: () => {},
     reducedMotion: false,
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   fc.moveTo({ height: 4_500 });
   await advance(LONG_DWELL_MS);
   assert.equal(fm.manager.isEnabled('cctv'), true);
@@ -6213,7 +6252,7 @@ test('calm notices: a zoom that only turns layers off says nothing, and a notice
   ctrl.subscribe((e) => {
     if (e.type === 'transition' || e.type === 'hide-toast') events.push(e);
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   // Down to Continental: layers arrive and are announced.
   fc.moveTo({ height: 3_500_000 });
   await advance(SETTLE_MS + LONG_DWELL_MS);
@@ -6281,10 +6320,10 @@ test('setAutoManaged syncs on Smart Layers ownership, manual pin, and retirement
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   // Descend to Country (1,500 km): weather-radar becomes auto-managed.
   fc.moveTo({ height: 1_500_000 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(radarAutoStates.at(-1), true);
   // Pinning weather-radar clears auto-managed so manual altitude floor applies.
   await ctrl.pin('weather-radar');
@@ -6308,24 +6347,24 @@ test('a layer that failed once is tried again by itself 15 s later, then 60 s, t
   });
   const attempts = () =>
     fm.calls.filter((c) => c.id === 'weather-radar' && c.enabled).length;
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   fc.moveTo({ height: 456_700 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(attempts(), 1);
   assert.equal(ctrl.isAuto('weather-radar'), false);
 
   // Still inside the first wait: a pan does not try again.
   fc.moveTo({ lat: BOSTON.lat + 0.2, height: 456_700 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(attempts(), 1);
 
   // The camera rests; the first wait ends and the view is planned again.
-  await advance(RETRY_BACKOFF_MS[0]);
+  await advance(RETRY_BACKOFF_MS[0] - WAVE_SETTLE_MS);
   assert.equal(attempts(), 2, 'tried again without a camera move');
-  // The second wait runs from that try, SETTLE_MS before now.
-  await advance(RETRY_BACKOFF_MS[1] - SETTLE_MS - 1);
+  // The second wait runs from that try, SETTLE_MS + wave delay before now.
+  await advance(RETRY_BACKOFF_MS[1] - SETTLE_MS - WAVE_SETTLE_MS - 1);
   assert.equal(attempts(), 2);
-  await advance(1);
+  await advance(WAVE_SETTLE_MS + 1);
   assert.equal(attempts(), 3);
 
   // Three failures in a row: no more tries by itself.
@@ -6334,7 +6373,7 @@ test('a layer that failed once is tried again by itself 15 s later, then 60 s, t
   // The source answers again; the next settled view brings the radar.
   failIds.clear();
   fc.moveTo({ lat: BOSTON.lat, height: 456_700 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(attempts(), 4);
   assert.equal(fm.manager.isEnabled('weather-radar'), true);
   assert.equal(ctrl.isAuto('weather-radar'), true);
@@ -6357,9 +6396,9 @@ test('a layer whose source answers the second request arrives by itself, and its
   ctrl.subscribe((event) => {
     if (event.type === 'transition') transitions.push(event.transition);
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   fc.moveTo({ height: 456_700 });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('weather-radar'), false);
   failIds.clear();
   await advance(RETRY_BACKOFF_MS[0]);
@@ -6385,9 +6424,9 @@ test('a pending retry does not bring a layer back after Clear All, after Smart L
       storage: memoryStorage(),
       startLayerIds: ['flights'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 456_700 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('weather-radar'), false);
     // The source answers from here on: only a retry is missing.
     failIds.clear();
@@ -6536,14 +6575,16 @@ test('aborting after parallel retirement dissolves restores opacity on all remai
     cancelAnimationFrame: raf.cancelAnimationFrame,
     reducedMotion: false,
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   await advance(ENABLE_DISSOLVE_MS + 50);
   await raf.flush(timers.now());
   await spin();
   // Descend to Country (1.5 Mm) so weather-radar, weather-lightning, weather-cyclones are auto-enabled.
   fc.moveTo({ height: 1_500_000 });
   await advance(SETTLE_MS);
-  await advance(ENABLE_DISSOLVE_MS + 50);
+  await advance(RETIRE_DISSOLVE_MS + 50);
+  await raf.flush(timers.now());
+  await advance(WAVE_SETTLE_MS + ENABLE_DISSOLVE_MS + 50);
   await raf.flush(timers.now());
   await spin();
   assert.equal(fm.manager.isEnabled('weather-radar'), true);
@@ -6594,7 +6635,7 @@ test('mid-ascent silent retirement clears AUTO street layers before moveEnd whil
     storage: memoryStorage(),
     startLayerIds: ['flights', 'ais-live-vessels', 'traffic'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   // Make traffic AUTO-owned; toggle cctv manually so it must survive ascent.
   assert.equal(ctrl.isAuto('traffic'), true);
   assert.equal(ctrl.isAuto('cctv'), false);
@@ -6629,7 +6670,7 @@ test('mid-ascent silent retirement re-reads live ownership when a visibility lis
     storage: memoryStorage(),
     startLayerIds: ['flights', 'ais-live-vessels', 'traffic', 'cctv'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(ctrl.isAuto('traffic'), true);
   assert.equal(ctrl.isAuto('cctv'), true);
   // Synchronously pin CCTV when Traffic's mid-ascent disable fires.
@@ -6671,7 +6712,7 @@ test('toggling Smart Layers OFF then ON releases sessionLockedOff and re-populat
     storage: memoryStorage(),
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
   });
-  await advance(SETTLE_MS);
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
   assert.equal(fm.manager.isEnabled('flights'), true);
   assert.equal(fm.manager.isEnabled('earthquakes'), true);
 
@@ -6699,7 +6740,7 @@ test('toggling Smart Layers OFF then ON releases sessionLockedOff and re-populat
 
   // Turning Smart Layers back ON releases sessionLockedOff and populates the Continental band cleanly.
   ctrl.setEnabled(true);
-  await advance(10);
+  await advance(WAVE_SETTLE_MS);
   assert.deepEqual(ctrl.getState().sessionLockedOff, []);
   assert.equal(fm.manager.isEnabled('flights'), true);
   assert.equal(fm.manager.isEnabled('military'), true);
@@ -6730,7 +6771,7 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
       storage: memoryStorage(),
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     await fm.manager.setEnabled('flights', false, { origin: 'user' });
     await fm.manager.setEnabled('ais-live-vessels', false, { origin: 'user' });
@@ -6738,7 +6779,7 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
 
     fc.setPose({ height: 23_000_000 });
     ctrl.notifyGlobeReset();
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
     assert.deepEqual(ctrl.getState().sessionLockedOff, []);
     assert.equal(fm.manager.isEnabled('flights'), true);
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
@@ -6760,7 +6801,7 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
       storage: memoryStorage(),
       startLayerIds: ['flights', 'ais-live-vessels', 'satellites'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     await fm.manager.setEnabled('flights', false, { origin: 'user' });
     await fm.manager.setEnabled('ais-live-vessels', false, { origin: 'user' });
@@ -6777,7 +6818,7 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
     assert.deepEqual(ctrl.getState().sessionLockedOff, []);
 
     ctrl.setEnabled(true);
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('flights'), true);
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
     assert.equal(fm.manager.isEnabled('satellites'), true);
@@ -6800,7 +6841,7 @@ test('stale sessionLockedOn after an empty share restore does not block Smart La
       storage: memoryStorage(),
       startLayerIds: ['flights', 'ais-live-vessels', 'satellites'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     await ctrl.pin('flights');
     await ctrl.pin('ais-live-vessels');
@@ -6832,7 +6873,7 @@ test('stale sessionLockedOn after an empty share restore does not block Smart La
     // Toggling Smart Layers OFF -> ON repopulates the Globe band cleanly.
     ctrl.setEnabled(false);
     ctrl.setEnabled(true);
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('flights'), true);
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
     assert.equal(fm.manager.isEnabled('satellites'), true);
@@ -6864,7 +6905,7 @@ test('stale sessionLockedOn after an empty share restore does not block Smart La
     fc.emit('moveStart');
     fc.emit('moveEnd');
     ctrl.notifyGlobeReset();
-    await advance(10);
+    await advance(WAVE_SETTLE_MS);
     assert.deepEqual(ctrl.getState().sessionLockedOn, []);
     assert.equal(fm.manager.isEnabled('flights'), true);
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
@@ -6981,7 +7022,7 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
         },
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
     assert.ok(
       volumeCaps.get('ais-live-vessels')?.maxModels > 0,
@@ -6991,7 +7032,7 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
     // Zoom into Boston 800 m (G6 Street): retires satellites & weather-cyclones,
     // admits rail, transit, traffic.
     fc.moveTo({ ...BOSTON, height: 800 });
-    await advance(SETTLE_MS + 100);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('traffic'), true);
     assert.equal(fm.manager.isEnabled('transit'), true);
     assert.equal(fm.manager.isEnabled('rail'), true);
@@ -7018,9 +7059,9 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
     // Jump to SF 800 m, then ascend to Global 18,000 km: street/metro layers
     // retire, reclaim memory, and refund hydratedIds cleanly while AIS stays ON.
     fc.moveTo({ ...SF, height: 800 });
-    await advance(SETTLE_MS + 100);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ ...SF, height: 18_000_000 });
-    await advance(SETTLE_MS + 100);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('traffic'), false);
     assert.equal(fm.manager.isEnabled('transit'), false);
     assert.equal(fm.manager.isEnabled('rail'), false);
@@ -7068,13 +7109,13 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
         available: (id) => (id === 'ais-live-vessels' ? aisAvailable : true),
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('local-firms'), true);
     assert.ok(ctrl.exportSession().hydratedIds.includes('local-firms'));
 
     // Pan to mid-Atlantic (no FIRMS coverage) -> retires & refunds local-firms.
     fc.moveTo({ lat: 35.0, lon: -40.0, height: 1_500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('local-firms'), false);
     assert.ok(released.includes('local-firms'));
     assert.equal(
@@ -7086,7 +7127,7 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
     // Now AIS becomes available: refunded budget admits AIS (69.3 MB) cleanly.
     aisAvailable = true;
     fc.moveTo({ ...BOSTON, height: 18_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       fm.manager.isEnabled('ais-live-vessels'),
       true,
@@ -7109,9 +7150,9 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
       startLayerIds: ['flights', 'satellites'],
       releaseLayerMemory: () => false,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), false);
     assert.equal(
       ctrl.exportSession().hydratedIds.includes('satellites'),
@@ -7146,9 +7187,9 @@ test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds acro
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       releaseLayerMemory: (id) => released.push(id),
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), false);
     assert.deepEqual(released, [], 'desktop never reclaims retired layers');
     assert.equal(
@@ -7190,10 +7231,10 @@ test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ig
       profile: () => 'constrained',
       startLayerIds: ['flights'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(trafficSignals.length, 1);
     assert.equal(trafficSignals[0].aborted, false);
 
@@ -7244,10 +7285,10 @@ test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ig
         return true;
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 18_000_000 }, 'moveStart');
     trafficGate.resolve();
     await advance(20);
@@ -7297,11 +7338,11 @@ test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ig
         return true;
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.ok(ctrl.exportSession().hydratedIds.includes('satellites'));
 
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     // Camera moves while satellites retirement disable is still awaiting.
     fc.emit('moveStart');
     disableGate.resolve();
@@ -7341,7 +7382,7 @@ test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ig
         return true;
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.ok(ctrl.exportSession().hydratedIds.includes('traffic'));
 
     fc.emit('moveStart');
@@ -7375,9 +7416,9 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
       profile: () => 'constrained',
       startLayerIds: ['flights', 'satellites'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), false);
     assert.equal(
       ctrl.exportSession().hydratedIds.includes('satellites'),
@@ -7423,20 +7464,20 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
         },
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // First retirement starts and stalls inside module.releaseMemory().
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(releaseCalls, 1);
 
     // Ascend back to Globe (re-enables satellites -> epoch 2), then descend again
     // (second retirement fails releaseMemory() -> stays charged).
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), true);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), false);
     assert.equal(releaseCalls, 2);
 
@@ -7485,9 +7526,9 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
         return true;
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 18_000_000 }, 'moveStart');
     trafficGate.resolve();
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -7526,15 +7567,15 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
       startLayerIds: ['flights'],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(trafficAttempts, 1);
 
     // Move briefly and re-settle at street level: second Traffic enable succeeds.
     fc.moveTo({ height: 900 }, 'moveStart');
     fc.moveTo({ height: 800 }, 'moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(trafficAttempts, 2);
     assert.equal(fm.manager.isEnabled('traffic'), true);
     assert.ok(ctrl.getState().autoActiveIds.includes('traffic'));
@@ -7587,7 +7628,7 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
       ],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('local-firms'), true);
     assert.equal(
       fm.manager.isEnabled('ais-live-vessels'),
@@ -7625,7 +7666,7 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
       ],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('local-firms'), false);
     assert.equal(
       fm.manager.isEnabled('ais-live-vessels'),
@@ -7664,17 +7705,17 @@ test('HAL-1704 review regressions: unhooked modules, release epoch races, cancel
       profile: () => 'desktop',
       startLayerIds: ['flights'],
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(trafficEnables, 1);
 
     // Briefly cross Metro retirement altitude during motion, then return to District and settle.
     fc.emit('moveStart');
     fc.moveTo({ height: 80_000 }, 'changed');
     fc.moveTo({ height: 800 }, 'moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     trafficGate.resolve();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
@@ -7733,12 +7774,12 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
       ],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(firmsDisables, 1);
 
     // Second camera settle fires while FIRMS disable is still pending.
     fc.moveTo({ lat: BOSTON.lat + 1, lon: BOSTON.lon, height: 18_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(
       fm.manager.isEnabled('ais-live-vessels'),
       false,
@@ -7778,9 +7819,9 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
       startLayerIds: ['flights'],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 18_000_000 }, 'moveStart');
     trafficGate.resolve();
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -7827,20 +7868,20 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
         return releaseCalls !== 1;
       },
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // First retirement turns satellites off, then stalls before disable resolves.
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(disableCalls, 1);
     assert.equal(fm.manager.isEnabled('satellites'), false);
 
     // Re-enable satellites (epoch 2), then retire again (release fails -> stays charged).
     fc.moveTo({ height: 10_000_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('satellites'), true);
     fc.moveTo({ height: 500_000 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(disableCalls, 2);
     assert.equal(releaseCalls, 1);
     assert.equal(ctrl.exportSession().hydratedIds.includes('satellites'), true);
@@ -7889,9 +7930,9 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
       startLayerIds: ['flights'],
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     fc.moveTo({ height: 800 });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(trafficAttempts, 1);
 
     fc.moveTo({ height: 18_000_000 }, 'moveStart');
@@ -7952,7 +7993,7 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
       },
       releaseLayerMemory: () => true,
     });
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
 
     // Move triggers abort of in-flight FIRMS; FIRMS ignores signal and starts cleanup disable.
     fc.moveTo({ height: 18_000_000 }, 'moveStart');
@@ -7970,7 +8011,7 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
     pausedFlag = false;
     ctrl.syncPause();
     fc.moveTo({ height: 18_000_000 }, 'moveEnd');
-    await advance(SETTLE_MS);
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
     assert.equal(fm.manager.isEnabled('local-firms'), true);
     assert.ok(
       ctrl.getState().autoActiveIds.includes('local-firms'),
@@ -7980,6 +8021,219 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
       fm.manager.isEnabled('ais-live-vessels'),
       false,
       'AIS must not stack alongside unretirable FIRMS after resume',
+    );
+    ctrl.destroy();
+  }
+});
+
+test('Wave 1: adaptive quality events, 90 ms wave stagger, explicit pin promote, and manual-enable recovery', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    camerasNear: true,
+  });
+  const cctvAutoCalls = [];
+  let retainedTransit = false;
+  const transitAutoCalls = [];
+  fm.manager.layers.set('cctv', {
+    module: {
+      hasCamerasNear: () => true,
+      setAutoManaged(flag, opts) {
+        cctvAutoCalls.push({ flag, promote: Boolean(opts?.promote) });
+      },
+    },
+  });
+  fm.manager.layers.set('transit', {
+    module: {
+      hasRetainedAutoPresentation: () => retainedTransit,
+      setAutoManaged(flag) {
+        transitAutoCalls.push(flag);
+        if (!flag) retainedTransit = false;
+      },
+    },
+  });
+  const qualityTarget = new EventTarget();
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    displayQuality: { preset: 'ultra', resolved: 'ultra' },
+    qualityEvents: qualityTarget,
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  assert.equal(ctrl.getState().tier, 'ultra');
+  await advance(600 + WAVE_SETTLE_MS);
+
+  // Quality change updates tier and settle delay immediately.
+  qualityTarget.dispatchEvent(
+    new CustomEvent('gev:quality-change', {
+      detail: { preset: 'low', resolved: 'low' },
+    }),
+  );
+  assert.equal(ctrl.getState().tier, 'low');
+
+  // Descend to Metro (80 km): Cameras arrive at Metro with setAutoManaged(true) before enable.
+  qualityTarget.dispatchEvent(
+    new CustomEvent('gev:quality-change', {
+      detail: { preset: 'high', resolved: 'high' },
+    }),
+  );
+  fc.moveTo({ height: 80_000 });
+  await advance(700 + WAVE_SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('cctv'), true);
+  assert.equal(
+    cctvAutoCalls.some((c) => c.flag === true),
+    true,
+  );
+
+  // Explicit pin passes promote: true to cctv.setAutoManaged(false, { promote: true }).
+  await ctrl.pin('cctv');
+  assert.deepEqual(cctvAutoCalls.at(-1), { flag: false, promote: true });
+
+  // Manual-enable recovery: if Smart Layers turned off leaving retained auto presentation,
+  // a subsequent manual enable still clears auto-managed state.
+  assert.equal(fm.manager.isEnabled('transit'), true);
+  ctrl.setEnabled(false);
+  retainedTransit = true;
+  transitAutoCalls.length = 0;
+  fm.emitChange({
+    type: 'visibility',
+    layerId: 'transit',
+    enabled: true,
+    origin: 'user',
+  });
+  assert.deepEqual(transitAutoCalls, [false]);
+  ctrl.destroy();
+});
+
+test('Wave 1 regressions: aborted retire dissolve ownership, settled enable fast-climb retirement, and AQI canAutoManage gate', async () => {
+  // 1. Aborted retirement finally must not clobber replacement dissolve alpha.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const opacities = [];
+    let rafId = 0;
+    const rafQueue = new Map();
+    const flushRaf = async (dt) => {
+      const cbs = [...rafQueue.values()];
+      rafQueue.clear();
+      await advance(dt);
+      for (const cb of cbs) cb(timers.now());
+    };
+    fm.manager.layers.set('satellites', {
+      module: {
+        setLayerOpacity(alpha) {
+          opacities.push(alpha);
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      requestAnimationFrame: (cb) => {
+        const id = ++rafId;
+        rafQueue.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame: (id) => {
+        rafQueue.delete(id);
+      },
+    });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    opacities.length = 0;
+
+    // Descend to Regional: satellites starts retiring dissolve (240 ms).
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    await flushRaf(120); // ~0.5 alpha
+    const midAlpha = opacities.at(-1);
+    assert.ok(
+      midAlpha > 0 && midAlpha < 1,
+      'retirement dissolve is mid-flight',
+    );
+
+    // Abort retirement by moving camera back up before disable runs.
+    const beforeAbortLen = opacities.length;
+    fc.moveTo({ height: 10_000_000 }, 'moveStart');
+    await Promise.resolve();
+    await Promise.resolve();
+    const afterAbort = opacities.slice(beforeAbortLen);
+    assert.ok(
+      !afterAbort.includes(1),
+      'aborted retire finally must not snap opacity to 1 while recovery dissolve owns the layer',
+    );
+    ctrl.destroy();
+  }
+
+  // 2. Settled enables still awaiting delayed toast are retired immediately on fast climb.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+      camerasNear: true,
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+
+    // Descend to Metro and advance just enough for the first wave enable (transit)
+    // to settle while later wave items remain pending.
+    fc.moveTo({ height: 30_000 });
+    await advance(SETTLE_MS + 250);
+    assert.equal(fm.manager.isEnabled('transit'), true);
+
+    // Fast climb back to Globe: settled transit must retire during climb, not ride to 23,000 km.
+    fc.moveTo({ height: 23_000_000 }, 'moveStart');
+    fc.emit('changed');
+    await Promise.resolve();
+    await Promise.resolve();
+    await advance(50);
+    assert.equal(
+      fm.manager.isEnabled('transit'),
+      false,
+      'settled wave enable retires on fast climb instead of staying enabled in flight',
+    );
+    ctrl.destroy();
+  }
+
+  // 3. AQI admission requires module.canAutoManage === true.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    fm.manager.layers.set('air-quality', {
+      module: { canAutoManage: false },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    fc.moveTo({ height: 250_000 });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(
+      fm.manager.isEnabled('air-quality'),
+      false,
+      'air-quality must not auto-enable when module.canAutoManage is false',
     );
     ctrl.destroy();
   }

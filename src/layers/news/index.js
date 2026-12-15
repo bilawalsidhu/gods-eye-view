@@ -253,6 +253,7 @@ export function createNewsLayer({
     // then keeps to the radius until the layer is turned off.
     noAreaRoute = false;
   let hotspots = [];
+  let disableEpoch = 0;
   // Each section's missing or refused key (keyNeed), while its reads say so.
   let needs = { conflicts: null, local: null };
   // The window the server serves (newsWindowMs): a host may serve
@@ -1062,16 +1063,19 @@ export function createNewsLayer({
   function loadOutline(key, fetchOutline, style) {
     if (outlineParts.has(key) || outlineRequests.has(key) || !fetchOutline)
       return;
+    const epoch = disableEpoch;
     outlineRequests.add(key);
     fetchOutline()
       .then((outline) => {
-        if (destroyed) return;
+        if (destroyed || !enabled || epoch !== disableEpoch) return;
         addOutline(key, outline, style);
-        if (enabled) render();
+        render();
       })
       // An outline is an extra: the bounding box stands in for it.
       .catch(() => {})
-      .finally(() => outlineRequests.delete(key));
+      .finally(() => {
+        if (epoch === disableEpoch) outlineRequests.delete(key);
+      });
   }
   function loadOutlines() {
     for (const hotspot of hotspots) {
@@ -1574,6 +1578,7 @@ export function createNewsLayer({
     icon: '◆',
     source: 'GEV news',
     updateInterval: 120_000,
+    releasesMemoryOnDisable: true,
 
     init(nextViewer, { panel = null } = {}) {
       // The panels' handle: invalidated when the row or readout changed.
@@ -1649,6 +1654,8 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
+      disableEpoch += 1;
+      hotspots = [];
       hotspotsRead = false;
       listOrder = null;
       listOrderFor = '';
@@ -1670,7 +1677,12 @@ export function createNewsLayer({
       horizon.stop();
       cullTargets = [];
       stopPulse();
+      outlineParts.clear();
+      outlineDisputed.clear();
+      outlineRequests.clear();
       if (sets) {
+        sets.outlineFills.clear();
+        sets.outlineLines.clear();
         sets.outlineFills.show = false;
         sets.outlineLines.show = false;
       }
@@ -1689,6 +1701,9 @@ export function createNewsLayer({
         }
       overlayHost.clearSource(NEWS_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(NEWS_OVERLAY_SOURCE_ID, false);
+      overlayHost.setSourceAlpha?.(NEWS_OVERLAY_SOURCE_ID, 1);
+      drawPictureCards?.setOpacity?.(1);
+      if (viewer) findDraw(viewer)?.setPrefixAlpha?.([`${NEWS_LAYER_ID}:`], 1);
       drawPictureCards?.([], { selectedId: null });
       requestRender();
       notify();
@@ -1887,6 +1902,16 @@ export function createNewsLayer({
           : {}),
         source: 'GEV news',
       };
+    },
+    setLayerOpacity(alpha) {
+      const clamped = Math.max(
+        0,
+        Math.min(1, Number.isFinite(alpha) ? alpha : 1),
+      );
+      overlayHost.setSourceAlpha?.(NEWS_OVERLAY_SOURCE_ID, clamped);
+      drawPictureCards?.setOpacity?.(clamped);
+      const draw = viewer ? findDraw(viewer) : null;
+      return draw?.setPrefixAlpha?.([`${NEWS_LAYER_ID}:`], clamped) !== false;
     },
     destroy() {
       if (destroyed) return;
