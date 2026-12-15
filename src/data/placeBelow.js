@@ -17,7 +17,11 @@
  */
 
 import { loadBundledJson } from './bundledJson.js';
-import { createRetryableLoader } from './retryableLoad.js';
+import {
+  RETRY_COOLDOWN_MAX_MS,
+  RETRY_COOLDOWN_MS,
+  createRetryableLoader,
+} from './retryableLoad.js';
 import { containsAnchor, decodeRing } from './adminBoundaries.js';
 import { greatCircleKm } from '../geoDistance.js';
 
@@ -274,8 +278,30 @@ const loadDivisions = createRetryableLoader(readDivisions);
  *   parts: Array<Array<Array<[number, number]>>>}>>}
  */
 export async function divisionPolygons() {
-  return readAllDivisions();
+  // A failed decode is replayed until a cooldown passes, doubling as the
+  // retryable loader's does: a caller retrying each frame decodes again only
+  // then. A success is returned and not kept.
+  const wait = Math.min(
+    RETRY_COOLDOWN_MS * 2 ** (divisionFailures - 1),
+    RETRY_COOLDOWN_MAX_MS,
+  );
+  if (divisionFailures > 0 && Date.now() - divisionFailedAt < wait)
+    throw divisionFailure;
+  try {
+    const divisions = await readAllDivisions();
+    divisionFailures = 0;
+    divisionFailure = null;
+    return divisions;
+  } catch (error) {
+    divisionFailures += 1;
+    divisionFailure = error;
+    divisionFailedAt = Date.now();
+    throw error;
+  }
 }
+let divisionFailures = 0;
+let divisionFailure = null;
+let divisionFailedAt = 0;
 
 /**
  * The decoded divisions, made anew for each caller and not kept: its one
