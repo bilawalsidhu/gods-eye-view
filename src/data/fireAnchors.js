@@ -6,6 +6,7 @@ export const {
   fireAnchorHeight,
   fireAnchorPoint,
   fireAnchorHeightAt,
+  fireAnchorRevision,
   warmFireAnchorFloors,
   _resetFireAnchorsForTest,
 } = anchors;

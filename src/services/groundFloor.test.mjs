@@ -452,3 +452,44 @@ test('a kept floor point over a terrain without the keyed read reads as cachedGr
     assert.equal(out[0], 321.5, name);
   }
 });
+
+test('floorRevision changes with every floor change and only then', () => {
+  const store = new Map();
+  let revision = 0;
+  const terrain = {
+    cachedRealEllipsoidalGround: (lat, lon) =>
+      store.get(`${lat.toFixed(3)},${lon.toFixed(3)}`) ?? null,
+    cacheRevision: () => revision,
+  };
+  const floor = createGroundFloor({ terrain });
+  store.set('10.000,20.000', 100);
+  let last = floor.floorRevision();
+  const changed = () => {
+    const now = floor.floorRevision();
+    const moved = now !== last;
+    last = now;
+    return moved;
+  };
+  assert.ok(Number.isFinite(last));
+  assert.equal(floor.reportValidatedMeshFloorCell(10, 20, 101), true);
+  assert.equal(changed(), true, 'a new cell');
+  floor.reportValidatedMeshFloorCell(10, 20, 101);
+  assert.equal(changed(), false, 'the same reading again');
+  floor.reportValidatedMeshFloorCell(10, 20, 100.5);
+  assert.equal(changed(), true, 'lowered');
+  floor.reportValidatedMeshFloorCell(10.0003, 20, 102);
+  assert.equal(changed(), true, 'another spot');
+  floor.setMeshFloorPreferred(true);
+  assert.equal(changed(), false, 'as it was');
+  floor.setMeshFloorPreferred(false);
+  assert.equal(changed(), true);
+  revision++;
+  assert.equal(changed(), true, 'the terrain cache');
+  assert.equal(
+    createGroundFloor({
+      terrain: { ...terrain, cacheRevision: undefined },
+    }).floorRevision(),
+    null,
+    'no count kept',
+  );
+});

@@ -13,4 +13,5 @@ export const {
   resolveEllipsoidalGround,
   takeCacheChanges,
   importCacheChanges,
+  cacheRevision,
 } = terrainHeights;

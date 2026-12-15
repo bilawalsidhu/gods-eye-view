@@ -270,6 +270,29 @@ export function createModel({
   }
 
   /**
+   * The floor reads {@link firePosition} makes for a fire, made again with
+   * nothing else, for a caller that keeps the anchor it built while the floor
+   * has not changed (`fireAnchorRevision`): the cells it reads are kept as
+   * recently read in the same order, so the floor caches let the same cells
+   * go. A fire whose kept point would be made again takes firePosition whole.
+   * @param {Object} fire - Detection record.
+   */
+
+  function readFireAnchor(fire) {
+    const point = fire._anchorPoint;
+    if (
+      !point ||
+      fire._anchorPointOf !== fireAnchorHeightAt ||
+      point.lat !== fire.lat ||
+      point.lon !== fire.lon
+    ) {
+      firePosition(fire);
+      return;
+    }
+    fireAnchorHeightAt(point, anchorHeight);
+  }
+
+  /**
    * The anchor already built for a detection, without the floor lookup;
    * for the far marker band, where floors are never warmed and the height
    * difference is invisible, so tens of thousands of markers skip a cache
@@ -622,6 +645,7 @@ export function createModel({
     sizeBucket,
     glowSprite,
     firePosition,
+    readFireAnchor,
     fireBuiltPosition,
     fireCullPosition,
     cellCullPosition,

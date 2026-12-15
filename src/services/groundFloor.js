@@ -449,9 +449,25 @@ export function createGroundFloor({
    *  there and mesh heights would float. Kept current by meshFloorSampler's
    *  'gev:map-stack-changed' listener. Photoreal is the boot default. */
   let _meshPreferred = true;
+  /** Bumped by every change to the mesh cells or whether they apply. */
+  let _meshRevision = 0;
+
+  /**
+   * A count that changes whenever a floor read could answer differently: a
+   * mesh cell or the terrain cache changed, or whether mesh cells apply.
+   * Null when the terrain cache keeps no count.
+   * @returns {number|null}
+   */
+  function floorRevision() {
+    const terrainRevision = terrain.cacheRevision?.();
+    return Number.isFinite(terrainRevision)
+      ? _meshRevision + terrainRevision
+      : null;
+  }
 
   /** @param {boolean} preferred - google-3d regime active. */
   function setMeshFloorPreferred(preferred) {
+    if (_meshPreferred !== !!preferred) _meshRevision++;
     _meshPreferred = !!preferred;
   }
 
@@ -475,6 +491,7 @@ export function createGroundFloor({
       return;
     const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
     if (!_meshCells.has(key)) {
+      _meshRevision++;
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       if (_trackingMesh) _meshChanged.add(key);
     }
@@ -508,7 +525,10 @@ export function createGroundFloor({
     const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (_trackingMesh) _meshChanged.add(key);
+    // Counted only when a reading is kept or lowered: a ground snap reports
+    // the same spot again and again.
     if (!readings) {
+      _meshRevision++;
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       return true;
     }
@@ -518,8 +538,12 @@ export function createGroundFloor({
         Math.abs(r.lon - lon) < MESH_READING_SAME_SPOT_DEG,
     );
     if (same) {
-      if (heightM < same.h) same.h = heightM;
+      if (heightM < same.h) {
+        _meshRevision++;
+        same.h = heightM;
+      }
     } else if (readings.length < MESH_READINGS_PER_CELL) {
+      _meshRevision++;
       readings.push({ lat, lon, h: heightM });
     }
     return true;
@@ -599,6 +623,7 @@ export function createGroundFloor({
   }
 
   function _clearMeshFloorCellsForTest() {
+    _meshRevision++;
     _meshCells.clear();
     _meshCleared = true;
     _meshChanged.clear();
@@ -634,6 +659,7 @@ export function createGroundFloor({
 
   /** Take what another copy's `takeFloorChanges` gave. */
   function importFloorChanges(changes) {
+    _meshRevision++;
     if (changes.meshCleared) _meshCells.clear();
     for (const [key, readings] of changes.mesh) _meshCells.set(key, readings);
     _meshPreferred = changes.meshPreferred;
@@ -870,6 +896,7 @@ export function createGroundFloor({
   signal?.addEventListener(
     'abort',
     () => {
+      _meshRevision++;
       _meshCells.clear();
       _meshCleared = true;
       _meshChanged.clear();
@@ -904,6 +931,7 @@ export function createGroundFloor({
     cachedGroundFloor,
     floorPoint,
     readFloorPoint,
+    floorRevision,
     takeFloorChanges,
     importFloorChanges,
     floorReader,

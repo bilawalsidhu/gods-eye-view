@@ -521,15 +521,23 @@ export function createQueries({
      * `maxCount` (default 400), reusing pooled records for zero per-frame GC.
      * Coordinates `cardSourceId`/`cardEntryId` with FIRMS world-overlay cards
      * so detection brackets never double-label an active fire card.
+     *
+     * The walk's list is kept between calls and made again only when what it
+     * is made from changes: the fires, the selected fire, the cap, or the
+     * anchor heights (`fireAnchorRevision`); each call reads the kept
+     * fires' floor cells again, in the walk's order (`readFireAnchor`).
      * @param {{maxCount?: number}} [options]
      * @returns {Array<Object>}
      */
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
+      const kept = detectKept;
       // Filled in place and cut to `count` however it ends
       // (a visitor that throws included): emptying it first (`length = 0`)
       // drops its storage, and refilling grows it again on every call.
       let count = 0;
+      // Whether `result` is the walk's list, kept for the next call.
+      let walked = false;
       try {
         if (!layerState._enabled || !layerState._firesByFrp.length) {
           return result;
@@ -574,6 +582,7 @@ export function createQueries({
             pool[slot] = entry;
           }
           entry.sourceId = key;
+          detectFires[slot] = fire;
           entry.position = position ?? components.model.firePosition(fire);
           entry.lat = fire.lat;
           entry.lon = fire.lon;
@@ -656,20 +665,55 @@ export function createQueries({
           components.rendering.visitDrawnGlows(pushFire);
           return result;
         }
-        // Always reserve slot 0 for the selected visible fire so a low-FRP
-        // selection beyond maxCount is never truncated.
-        let emittedSelected = false;
-        if (selectedFire && fires.includes(selectedFire)) {
-          pushFire(selectedFire);
-          emittedSelected = true;
+        const revision = services?.anchors?.fireAnchorRevision?.() ?? null;
+        if (
+          kept.count >= 0 &&
+          revision !== null &&
+          kept.fires === fires &&
+          kept.selectedFire === selectedFire &&
+          kept.maxCount === maxCount &&
+          kept.revision === revision
+        ) {
+          // Nothing it was made from has changed: the same fires at the
+          // same anchors, in the same records. Their floor reads are made
+          // again, in the walk's order, so the floor's caches keep the same
+          // cells as recently read as the walk would.
+          count = kept.count;
+          const readFireAnchor = components.model.readFireAnchor;
+          for (let i = 0; i < count; i++) readFireAnchor(detectFires[i]);
+        } else {
+          // Always reserve slot 0 for the selected visible fire so a low-FRP
+          // selection beyond maxCount is never truncated.
+          let emittedSelected = false;
+          if (selectedFire && fires.includes(selectedFire)) {
+            pushFire(selectedFire);
+            emittedSelected = true;
+          }
+          for (let i = 0; i < fires.length && count < maxCount; i++) {
+            const fire = fires[i];
+            if (emittedSelected && fire === selectedFire) continue;
+            pushFire(fire);
+          }
+          kept.fires = fires;
+          kept.selectedFire = selectedFire;
+          kept.maxCount = maxCount;
+          // Read again after the walk: a fire's first anchor reads its floor.
+          kept.revision =
+            revision !== null
+              ? (services?.anchors?.fireAnchorRevision?.() ?? null)
+              : null;
+          kept.count = count;
+          // No fire of an older list held past this one's slots.
+          for (let i = count; i < detectFires.length; i++)
+            detectFires[i] = null;
         }
-        for (let i = 0; i < fires.length && count < maxCount; i++) {
-          const fire = fires[i];
-          if (emittedSelected && fire === selectedFire) continue;
-          pushFire(fire);
-        }
+        walked = true;
+        // A view (`options.view`) is not asked: a fire is placed by its card,
+        // so a view leaves one out past the horizon only, the test detection
+        // makes first anyway; the list is kept whole, made once.
         return result;
       } finally {
+        if (!walked) forgetDetectKept();
         result.length = count;
       }
     },
@@ -731,7 +775,28 @@ export function createQueries({
     },
   };
 
+  /**
+   * The FRP walk's list as `getDetectableObjects` last made it, and what from;
+   * `count` -1 when there is none (another call refilled the records).
+   */
+  /** The fire of each slot of the detectable list, as `pushFire` filled it. */
+  const detectFires = [];
+  const detectKept = {
+    fires: null,
+    selectedFire: null,
+    maxCount: 0,
+    revision: null,
+    count: -1,
+  };
+
+  function forgetDetectKept() {
+    detectKept.fires = null;
+    detectKept.selectedFire = null;
+    detectKept.count = -1;
+  }
+
   function resetCaches() {
+    forgetDetectKept();
     seenMemo.of = null;
     seenMemo.records = [];
     outMemo.of = null;

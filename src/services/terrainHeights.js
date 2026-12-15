@@ -67,6 +67,8 @@ export function createTerrainHeights({
    * @type {Map<number|string, LruNode>}
    */
   const cache = new Map();
+  /** Bumped by every change to `cache` (`cacheRevision`). */
+  let revision = 0;
   // What changed in `cache` since `takeCacheChanges`, for a copy kept
   // elsewhere; kept only once a copy asks.
   let tracking = false;
@@ -138,6 +140,7 @@ export function createTerrainHeights({
    * @param {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}} entry
    */
   function cacheStore(key, entry) {
+    revision++;
     let node = cache.get(key);
     if (node) unlink(node);
     else {
@@ -209,6 +212,7 @@ export function createTerrainHeights({
    * `takeCacheChanges`.
    */
   function importCacheChanges({ cleared: wasCleared, set, drop }) {
+    revision++;
     if (wasCleared) {
       cache.clear();
       oldest = newest = null;
@@ -229,6 +233,15 @@ export function createTerrainHeights({
       node.entry = entry;
       linkNewest(node);
     }
+  }
+
+  /**
+   * A count that changes whenever an entry is stored, evicted or cleared:
+   * what a read answers is the same while it does not change.
+   * @returns {number}
+   */
+  function cacheRevision() {
+    return revision;
   }
 
   /**
@@ -557,6 +570,7 @@ export function createTerrainHeights({
   signal?.addEventListener(
     'abort',
     () => {
+      revision++;
       cache.clear();
       oldest = newest = null;
       cleared = true;
@@ -575,6 +589,7 @@ export function createTerrainHeights({
     resolveEllipsoidalGround,
     takeCacheChanges,
     importCacheChanges,
+    cacheRevision,
   };
 }
 

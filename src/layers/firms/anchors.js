@@ -30,6 +30,7 @@ export function createFireAnchors({
   resolveGroundFloorCells,
   floorPoint = null,
   readFloorPoint = null,
+  floorRevision = null,
 }) {
   function fireAnchorHeight(lat, lon) {
     const floor = cachedGroundFloor(lat, lon);
@@ -58,6 +59,16 @@ export function createFireAnchors({
   function fireAnchorHeightAt(point, out) {
     if (readFloorPoint(point, out)) out[0] += FIRE_ANCHOR_LIFT_M;
     else out[0] = 0;
+  }
+
+  /**
+   * A count that changes whenever an anchor height read here could answer
+   * differently, or null when the floor keeps none (then every read may).
+   * @returns {number|null}
+   */
+  function fireAnchorRevision() {
+    const revision = floorRevision?.();
+    return Number.isFinite(revision) ? revision : null;
   }
 
   /** @type {?Promise<boolean>} Tail of the batch chain — batches run strictly
@@ -118,6 +129,7 @@ export function createFireAnchors({
     fireAnchorHeight,
     fireAnchorPoint,
     fireAnchorHeightAt,
+    fireAnchorRevision,
     warmFireAnchorFloors,
     _resetFireAnchorsForTest,
   };
