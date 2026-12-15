@@ -188,8 +188,6 @@ function* cellsInBounds(cells, rect, scale) {
       }
 }
 
-// Include every position the exact reader can use: the record anchor, isolated
-// parts, drawn paths and polygon interiors. Wrapped paths have conservative bounds.
 /** Bounds of records that say their geometry never changes (CONTEXT_STATIC). */
 const staticBounds = new WeakMap();
 
@@ -205,6 +203,8 @@ function geometryBounds(point, anchor) {
   return measureGeometryBounds(point, anchor);
 }
 
+// Include every position the exact reader can use: the record anchor, isolated
+// parts, drawn paths and polygon interiors. Wrapped paths have conservative bounds.
 function measureGeometryBounds(point, anchor) {
   let west = Infinity,
     east = -Infinity,
@@ -284,7 +284,11 @@ export function createInspectorSpatialIndex() {
     },
     add(point) {
       const at = recordPosition(point);
-      if (hasGeometry(point)) {
+      // A static record with known bounds has geometry: not read again.
+      if (
+        (point?.[CONTEXT_STATIC] === true && staticBounds.has(point)) ||
+        hasGeometry(point)
+      ) {
         const box = geometryBounds(point, at);
         boxes.set(point, box);
         const entry = { point, box, order: geometry.length };
