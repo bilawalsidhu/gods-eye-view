@@ -989,6 +989,7 @@ let _sweepBaseHalfW = new Float64Array(256);
 let _sweepBaseHalfH = new Float64Array(256);
 let _sweepKeyholeAlpha = new Float32Array(256);
 let _sweepAdmissionAlpha = new Float32Array(256);
+let _sweepApertureAlpha = new Float64Array(256);
 let _sweepSonarFactor = new Float32Array(256);
 let _sweepSonarLabelFactor = new Float32Array(256);
 let _sweepGlyphPainted = new Uint8Array(256);
@@ -1132,6 +1133,7 @@ function _ensureSweepCapacity(needed) {
   _sweepBaseHalfH = growF64(_sweepBaseHalfH);
   _sweepKeyholeAlpha = growF32(_sweepKeyholeAlpha);
   _sweepAdmissionAlpha = growF32(_sweepAdmissionAlpha);
+  _sweepApertureAlpha = growF64(_sweepApertureAlpha);
   _sweepSonarFactor = growF32(_sweepSonarFactor);
   _sweepSonarLabelFactor = growF32(_sweepSonarLabelFactor);
   _sweepGlyphPainted = growU8(_sweepGlyphPainted);
@@ -7631,6 +7633,7 @@ function _solveOverlay(pass) {
     _sweepBaseHalfH[idx] = halfH;
     _sweepKeyholeAlpha[idx] = keyholeAlpha;
     _sweepAdmissionAlpha[idx] = admissionAlpha;
+    _sweepApertureAlpha[idx] = apertureAlpha;
     _sweepSonarFactor[idx] = sonarFactor;
     _sweepSonarLabelFactor[idx] = sonarLabelFactor;
     _sweepBand[idx] = admissionBand;
@@ -8516,25 +8519,36 @@ function _solveOverlay(pass) {
 
 /**
  * Paint the box of sweep entry `idx` on a solve frame, held or fading, as a
- * frame between solves would (`_paintAmbientBox`).
+ * frame between solves would (`_paintAmbientBox`): its label and its box as
+ * this solve left them, so its admission alpha is the one the next frame
+ * paints with, not the one the sweep admitted it by before the solve.
  * @param {OverlayPass} pass
  */
 function _paintSolvedBox(pass, idx, state) {
-  const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
-  if (tempAlpha <= 0) return;
   const obj = _sweepObj[idx];
   const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
   const liveForRender =
-    _renderIdentities.get(layerId)?.has(_sweepSourceId[idx]) || false;
+    !obj.skipLabel &&
+    (_renderIdentities.get(layerId)?.has(_sweepSourceId[idx]) || false);
+  const admissionAlpha = Math.max(
+    _sweepApertureAlpha[idx],
+    pass.floorsSuspended
+      ? 0
+      : liveForRender
+        ? CALLOUT_BRACKET_FLOOR
+        : state?.selected
+          ? pass.heldBoxFloor
+          : 0,
+  );
+  if (state) state.lastAdmissionAlpha = admissionAlpha;
+  const tempAlpha = state ? _boxTemporalAlpha(state, pass.now) : 1;
+  if (tempAlpha <= 0) return;
   if (pass.calloutsOnly && !liveForRender) return;
   _boxPaintArgs[BOX_SX] = _sweepX[idx];
   _boxPaintArgs[BOX_SY] = _sweepY[idx];
   _boxPaintArgs[BOX_HW] = _sweepBaseHalfW[idx];
   _boxPaintArgs[BOX_HH] = _sweepBaseHalfH[idx];
-  _boxPaintArgs[BOX_ADMISSION] =
-    liveForRender && !pass.floorsSuspended
-      ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
-      : _sweepAdmissionAlpha[idx];
+  _boxPaintArgs[BOX_ADMISSION] = admissionAlpha;
   _boxPaintArgs[BOX_SONAR] = _sweepSonarFactor[idx];
   _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
   _paintAmbientBox(
