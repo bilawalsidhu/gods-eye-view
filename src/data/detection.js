@@ -5852,47 +5852,24 @@ function _pushPaintRow(
  * An off-screen contact's sample, of type `type`, its position as
  * `_readRow` read it.
  */
-function _pushSampleRow(type, sx, sy, halfW, halfH) {
+function _pushSampleRow(type) {
   const r = _pushPaintRow(PAINT_ROW_SAMPLE, null, null, '', null, '', 0, 0);
   _paintRowType[r] = type;
-  const base = r * PAINT_ROW_STRIDE;
-  _paintRowNum[base + ROW_SX] = sx;
-  _paintRowNum[base + ROW_SY] = sy;
-  _paintRowNum[base + ROW_HW] = halfW;
-  _paintRowNum[base + ROW_HH] = halfH;
-  _paintRowNum[base + ROW_A] = _candXYZ[0];
-  _paintRowNum[base + ROW_B] = _candXYZ[1];
-  _paintRowNum[base + ROW_C] = _candXYZ[2];
+  return r;
 }
 
-function _pushProtectedRow(
-  obj,
-  layerId,
-  sourceId,
-  color,
-  shape,
-  alpha,
-  sx,
-  sy,
-  halfW,
-  halfH,
-) {
-  const base =
-    _pushPaintRow(
-      PAINT_ROW_PROTECTED,
-      obj,
-      null,
-      layerId,
-      sourceId,
-      color,
-      shape,
-      0,
-    ) * PAINT_ROW_STRIDE;
-  _paintRowNum[base + ROW_SX] = sx;
-  _paintRowNum[base + ROW_SY] = sy;
-  _paintRowNum[base + ROW_HW] = halfW;
-  _paintRowNum[base + ROW_HH] = halfH;
-  _paintRowNum[base + ROW_A] = alpha;
+function _pushProtectedRow(obj, layerId, sourceId, color, shape) {
+  const r = _pushPaintRow(
+    PAINT_ROW_PROTECTED,
+    obj,
+    null,
+    layerId,
+    sourceId,
+    color,
+    shape,
+    0,
+  );
+  return r;
 }
 
 /**
@@ -5908,13 +5885,6 @@ function _pushGlyphRow(
   color,
   shape,
   hasRenderLabel,
-  sx,
-  sy,
-  halfW,
-  halfH,
-  sonar,
-  keyholeAlpha,
-  surfaceAtten,
 ) {
   const r = _pushPaintRow(
     PAINT_ROW_GLYPH,
@@ -5927,14 +5897,6 @@ function _pushGlyphRow(
     (state?.selected ? ROW_FLAG_SELECTED : 0) |
       (hasRenderLabel ? ROW_FLAG_LABEL : 0),
   );
-  const base = r * PAINT_ROW_STRIDE;
-  _paintRowNum[base + ROW_SX] = sx;
-  _paintRowNum[base + ROW_SY] = sy;
-  _paintRowNum[base + ROW_HW] = halfW;
-  _paintRowNum[base + ROW_HH] = halfH;
-  _paintRowNum[base + ROW_A] = sonar;
-  _paintRowNum[base + ROW_B] = keyholeAlpha;
-  _paintRowNum[base + ROW_C] = surfaceAtten;
   return r;
 }
 
@@ -5947,30 +5909,18 @@ function _pushBoxRow(
   shape,
   hasRenderLabel,
   spotMatch,
-  sx,
-  sy,
-  halfW,
-  halfH,
-  admissionAlpha,
-  sonarFactor,
 ) {
-  const base =
-    _pushPaintRow(
-      PAINT_ROW_BOX,
-      obj,
-      state,
-      layerId,
-      sourceId,
-      color,
-      shape,
-      (hasRenderLabel ? ROW_FLAG_LABEL : 0) | (spotMatch ? ROW_FLAG_SPOT : 0),
-    ) * PAINT_ROW_STRIDE;
-  _paintRowNum[base + ROW_SX] = sx;
-  _paintRowNum[base + ROW_SY] = sy;
-  _paintRowNum[base + ROW_HW] = halfW;
-  _paintRowNum[base + ROW_HH] = halfH;
-  _paintRowNum[base + ROW_A] = admissionAlpha;
-  _paintRowNum[base + ROW_B] = sonarFactor;
+  const r = _pushPaintRow(
+    PAINT_ROW_BOX,
+    obj,
+    state,
+    layerId,
+    sourceId,
+    color,
+    shape,
+    (hasRenderLabel ? ROW_FLAG_LABEL : 0) | (spotMatch ? ROW_FLAG_SPOT : 0),
+  );
+  return r;
 }
 
 /** Let go of the rows' contacts, states and strings. */
@@ -7037,8 +6987,16 @@ function _drawOverlay(frame) {
           sy < -halfH ||
           sy > height + halfH
         ) {
-          if (groupBrackets && !isTracked)
-            _pushSampleRow(type, sx, sy, halfW, halfH);
+          if (groupBrackets && !isTracked) {
+            const base = _pushSampleRow(type) * PAINT_ROW_STRIDE;
+            _paintRowNum[base + ROW_SX] = sx;
+            _paintRowNum[base + ROW_SY] = sy;
+            _paintRowNum[base + ROW_HW] = halfW;
+            _paintRowNum[base + ROW_HH] = halfH;
+            _paintRowNum[base + ROW_A] = _candXYZ[0];
+            _paintRowNum[base + ROW_B] = _candXYZ[1];
+            _paintRowNum[base + ROW_C] = _candXYZ[2];
+          }
           if (state)
             markRelease(
               _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
@@ -7114,22 +7072,26 @@ function _drawOverlay(frame) {
         );
         const bracketShape = _bracketShapeFor(obj);
         if (allGlyphs && !isTracked) {
-          _pushGlyphRow(
-            obj,
-            state,
-            layerId,
-            sourceId,
-            color,
-            bracketShape,
-            renderIdentities.get(layerId)?.has(sourceId),
-            sx,
-            sy,
-            halfW,
-            halfH,
-            sonarFactor,
-            Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, admissionAlpha),
-            surfaceAtten,
+          const base =
+            _pushGlyphRow(
+              obj,
+              state,
+              layerId,
+              sourceId,
+              color,
+              bracketShape,
+              renderIdentities.get(layerId)?.has(sourceId),
+            ) * PAINT_ROW_STRIDE;
+          _paintRowNum[base + ROW_SX] = sx;
+          _paintRowNum[base + ROW_SY] = sy;
+          _paintRowNum[base + ROW_HW] = halfW;
+          _paintRowNum[base + ROW_HH] = halfH;
+          _paintRowNum[base + ROW_A] = sonarFactor;
+          _paintRowNum[base + ROW_B] = Math.max(
+            AIRCRAFT_BRACKET_ALPHA_FLOOR,
+            admissionAlpha,
           );
+          _paintRowNum[base + ROW_C] = surfaceAtten;
           if (obj.pipLod === true || (!state && !liveForRender)) continue;
         }
 
@@ -7156,18 +7118,15 @@ function _drawOverlay(frame) {
             state.cooldownUntil = 0;
             state.paintedStamp = 0;
           }
-          _pushProtectedRow(
-            obj,
-            layerId,
-            sourceId,
-            color,
-            bracketShape,
-            (allGlyphs ? 1 : admissionAlpha) * sonarFactor,
-            sx,
-            sy,
-            halfW,
-            halfH,
-          );
+          const base =
+            _pushProtectedRow(obj, layerId, sourceId, color, bracketShape) *
+            PAINT_ROW_STRIDE;
+          _paintRowNum[base + ROW_SX] = sx;
+          _paintRowNum[base + ROW_SY] = sy;
+          _paintRowNum[base + ROW_HW] = halfW;
+          _paintRowNum[base + ROW_HH] = halfH;
+          _paintRowNum[base + ROW_A] =
+            (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
           continue;
         }
 
@@ -7212,23 +7171,25 @@ function _drawOverlay(frame) {
           _rememberLooks(state, obj, isSpotMatchNonSolve);
         }
 
-        if (state && !allGlyphs && (!calloutsOnly || liveForRender))
-          _pushBoxRow(
-            obj,
-            state,
-            layerId,
-            sourceId,
-            nonSolveColor,
-            bracketShape,
-            liveForRender,
-            isSpotMatchNonSolve,
-            sx,
-            sy,
-            halfW,
-            halfH,
-            admissionAlpha,
-            sonarFactor,
-          );
+        if (state && !allGlyphs && (!calloutsOnly || liveForRender)) {
+          const base =
+            _pushBoxRow(
+              obj,
+              state,
+              layerId,
+              sourceId,
+              nonSolveColor,
+              bracketShape,
+              liveForRender,
+              isSpotMatchNonSolve,
+            ) * PAINT_ROW_STRIDE;
+          _paintRowNum[base + ROW_SX] = sx;
+          _paintRowNum[base + ROW_SY] = sy;
+          _paintRowNum[base + ROW_HW] = halfW;
+          _paintRowNum[base + ROW_HH] = halfH;
+          _paintRowNum[base + ROW_A] = admissionAlpha;
+          _paintRowNum[base + ROW_B] = sonarFactor;
+        }
 
         if (liveForRender) {
           const layerWeight = layerWeightFor(layerId, altitude, flightSub);
@@ -8319,8 +8280,16 @@ function _solveOverlay(pass) {
       sy < -halfH ||
       sy > pass.height + halfH
     ) {
-      if (pass.groupBrackets && !isTracked)
-        _pushSampleRow(type, sx, sy, halfW, halfH);
+      if (pass.groupBrackets && !isTracked) {
+        const base = _pushSampleRow(type) * PAINT_ROW_STRIDE;
+        _paintRowNum[base + ROW_SX] = sx;
+        _paintRowNum[base + ROW_SY] = sy;
+        _paintRowNum[base + ROW_HW] = halfW;
+        _paintRowNum[base + ROW_HH] = halfH;
+        _paintRowNum[base + ROW_A] = _candXYZ[0];
+        _paintRowNum[base + ROW_B] = _candXYZ[1];
+        _paintRowNum[base + ROW_C] = _candXYZ[2];
+      }
       if (state)
         markRelease(
           _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
@@ -8448,18 +8417,14 @@ function _solveOverlay(pass) {
         protectedPainted++;
         _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId);
       }
-      _pushProtectedRow(
-        obj,
-        layerId,
-        sourceId,
-        color,
-        bracketShape,
-        bracketAlpha,
-        sx,
-        sy,
-        halfW,
-        halfH,
-      );
+      const base =
+        _pushProtectedRow(obj, layerId, sourceId, color, bracketShape) *
+        PAINT_ROW_STRIDE;
+      _paintRowNum[base + ROW_SX] = sx;
+      _paintRowNum[base + ROW_SY] = sy;
+      _paintRowNum[base + ROW_HW] = halfW;
+      _paintRowNum[base + ROW_HH] = halfH;
+      _paintRowNum[base + ROW_A] = bracketAlpha;
       continue;
     }
 
@@ -8484,25 +8449,26 @@ function _solveOverlay(pass) {
 
     // Drawn after the solve (`_paintGlyphRow`), by the box and label it
     // left, as the next frame draws it.
-    if (pass.allGlyphs)
-      _paintRowFlags[
-        _pushGlyphRow(
-          obj,
-          null,
-          layerId,
-          sourceId,
-          color,
-          bracketShape,
-          false,
-          sx,
-          sy,
-          halfW,
-          halfH,
-          sonarFactor,
-          apertureAlpha,
-          surfaceAtten,
-        )
-      ] = ROW_FLAG_SOLVED;
+    if (pass.allGlyphs) {
+      const glyphRow = _pushGlyphRow(
+        obj,
+        null,
+        layerId,
+        sourceId,
+        color,
+        bracketShape,
+        false,
+      );
+      _paintRowFlags[glyphRow] = ROW_FLAG_SOLVED;
+      const base = glyphRow * PAINT_ROW_STRIDE;
+      _paintRowNum[base + ROW_SX] = sx;
+      _paintRowNum[base + ROW_SY] = sy;
+      _paintRowNum[base + ROW_HW] = halfW;
+      _paintRowNum[base + ROW_HH] = halfH;
+      _paintRowNum[base + ROW_A] = sonarFactor;
+      _paintRowNum[base + ROW_B] = apertureAlpha;
+      _paintRowNum[base + ROW_C] = surfaceAtten;
+    }
     if (obj.pipLod === true) continue;
 
     // Demand and cohort admission depend only on admissionAlpha (never sonarFactor),
