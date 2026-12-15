@@ -5,4 +5,4 @@
   under 30°; a pass that cannot be seen says daylight or Earth's shadow for
   the whole pass, not just its peak. The tool gives the first visible
   stretch's times and directions, and says when a slow satellite is seen
-  again after Earth's shadow (Denis Groshev, @ZloyS).
+  again after Earth's shadow (Denis Groshev, @ZloyS, #2433).

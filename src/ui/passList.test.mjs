@@ -167,6 +167,22 @@ test('the Visible line keeps to one line', () => {
   );
 });
 
+test('the Visible label is one short word where a long translation would wrap', () => {
+  const label = (lang) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../i18n/locales/${lang}.json`, import.meta.url),
+        'utf8',
+      ),
+    ).Visible;
+  assert.deepEqual(['es', 'fr', 'ru', 'uk'].map(label), [
+    'Visible',
+    'Visible',
+    'Видно',
+    'Видно',
+  ]);
+});
+
 test('a pass cut by the window reads before, after and over', () => {
   const item = passItem(START, 72 * 60, { before: true, after: true });
   const value = Object.fromEntries(
