@@ -3,6 +3,10 @@ import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
 import { until } from '../../testSupport/kartaViewFakes.mjs';
 import { searchHls } from './catalog.js';
+import {
+  registerRecentImageryExtensions,
+  resetRecentImageryExtensionsForTests,
+} from './extensions.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
 import {
@@ -1059,6 +1063,8 @@ test('share links restore the box, both pins, the mode and a non-default split o
     detail: '250m',
     maxCloud: 'any',
     satellite: 'any',
+    kind: 'optical',
+    show: '',
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
@@ -2812,6 +2818,26 @@ test('EXPORT of a pinned or previewed S2 day renders through the renderer and na
   f.layer.setAssignment('a', S18);
   assert.equal(await f.layer.exportImage(f.snap().pins.a.candidate), null);
   assert.equal(f.renderer.exports.length, 1);
+});
+
+test('EXPORT of an S2 day passes the SHOW preset to the renderer', async () => {
+  registerRecentImageryExtensions({
+    displays: [
+      // prettier-ignore
+      { id: 'true', label: 'True colour', kinds: ['optical'], products: ['S2'], notes: 'As the eye sees it.', recipe: { type: 'tile' } },
+      // prettier-ignore
+      { id: 'ndbi', label: 'NDBI', kinds: ['optical'], products: ['S2'], notes: 'Built-up index.', recipe: { type: 'bands', op: 'nd', bands: ['swir16', 'nir'], ramp: [[-1, '#000000'], [1, '#ffffff']] } },
+    ],
+  });
+  try {
+    const f = fixture();
+    await f.ready([candidate('S2', '2026-09-20', 3)]);
+    assert.equal(f.layer.setShow('ndbi'), true);
+    await f.layer.exportImage(f.snap().preview.candidate);
+    assert.equal(f.renderer.exports[0].options.display?.id, 'ndbi');
+  } finally {
+    resetRecentImageryExtensionsForTests();
+  }
 });
 
 test('an S2 export with nothing drawn returns null', async () => {

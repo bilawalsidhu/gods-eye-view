@@ -7,6 +7,10 @@ export const {
   cachedEllipsoidalGround,
   cachedRealEllipsoidalGround,
   cachedRealEllipsoidalGroundAtCell,
+  cellKeyAt,
+  realEllipsoidalGroundByKey,
   cachedRealOrthometricGround,
   resolveEllipsoidalGround,
+  takeCacheChanges,
+  importCacheChanges,
 } = terrainHeights;

@@ -41,6 +41,8 @@ import {
 import { localizePlaceName } from '../ui/placeNames.js';
 import { CITY_POIS } from '../cityPois.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { ageUnit } from '../time/ageUnit.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 const LAYER_NOUNS = Object.freeze({
   flights: 'aircraft',
@@ -79,10 +81,23 @@ export function analystHeadline(result) {
 
 /** Feed states that change what a spoken answer means. */
 const MATERIAL_FEED_TAGS = Object.freeze({
-  stale: 'stale',
   degraded: 'degraded',
   unavailable: 'feed unavailable',
 });
+
+const SPOKEN_AGE_UNITS = Object.freeze({
+  s: 'second',
+  m: 'minute',
+  h: 'hour',
+  d: 'day',
+});
+
+/** An age as said aloud: "3 minutes", "1 hour"; '' when not known. */
+function spokenAge(ageSec) {
+  const age = ageUnit(Number.isFinite(ageSec) ? ageSec * 1000 : Number.NaN);
+  if (!age) return '';
+  return `${age.count} ${SPOKEN_AGE_UNITS[age.unit]}${age.count === 1 ? '' : 's'}`;
+}
 
 const MAX_LABEL = 48;
 
@@ -376,7 +391,17 @@ function sentence(text) {
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function feedTag(state) {
+/**
+ * What a feed state adds to a spoken answer. Data that stopped updating
+ * says how old it is: "updated 3 minutes ago".
+ * @param {string|null|undefined} state Feed state.
+ * @param {number|null} [ageSec] How old stale data is.
+ */
+function feedTag(state, ageSec = null) {
+  if (state === 'stale') {
+    const age = spokenAge(ageSec);
+    return age ? `updated ${age} ago` : 'not updating';
+  }
   return MATERIAL_FEED_TAGS[state] || null;
 }
 
@@ -385,20 +410,29 @@ const FEED_STATE_LABELS = Object.freeze({
   nominal: msg('nominal'),
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function feedStateLabel(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows its age ("3 min ago"), Cached when that is not known.
+ */
+function feedStateLabel(state, ageSec = null) {
+  if (state === 'stale')
+    return Number.isFinite(ageSec)
+      ? dataAgeText(Math.max(0, ageSec) * 1000)
+      : t('Cached');
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
 
 /** A feed chip only when the state is worth seeing; nominal is the default. */
-function feedChips(state) {
-  return state && state !== 'nominal' ? [{ label: feedStateLabel(state) }] : [];
+function feedChips(state, ageSec = null) {
+  return state && state !== 'nominal'
+    ? [{ label: feedStateLabel(state, ageSec) }]
+    : [];
 }
 
 /** '{label} on' / '{label} off' as the card shows it. */
@@ -520,7 +554,7 @@ function setLayerVisibility(result, args = {}) {
     };
   }
   const on = result.enabled !== false;
-  const tag = on ? feedTag(result.feedState) : null;
+  const tag = on ? feedTag(result.feedState, result.ageSec) : null;
   const say =
     tag === 'feed unavailable'
       ? `${label} on, but its feed is unavailable.`
@@ -529,7 +563,7 @@ function setLayerVisibility(result, args = {}) {
     say,
     display: {
       title: switchedTitle(shownLayerLabel(result), on),
-      chips: on ? feedChips(result.feedState) : [],
+      chips: on ? feedChips(result.feedState, result.ageSec) : [],
       sources: shownSources(result.source),
     },
   };
@@ -638,7 +672,7 @@ function selectNearestAircraft(result) {
       display: {
         title: nearestTitle(result?.layerId),
         lines: errorLines(result),
-        chips: feedChips(feed.state),
+        chips: feedChips(feed.state, feed.ageSec),
         sources,
       },
     };
@@ -647,7 +681,7 @@ function selectNearestAircraft(result) {
   const name = spokenLabel(aircraft.callsign || result.label || aircraft.id);
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
-  const tag = feedTag(feed.state);
+  const tag = feedTag(feed.state, feed.ageSec);
   const say = sentence(
     [
       `Selected ${name}`,
@@ -675,7 +709,7 @@ function selectNearestAircraft(result) {
             })
           : null,
       ].filter(Boolean),
-      chips: feedChips(feed.state),
+      chips: feedChips(feed.state, feed.ageSec),
       sources,
     },
     referents: [
@@ -900,7 +934,7 @@ function getCurrentViewState(result) {
     .filter((layer) => feedTag(layer.feedState))
     .map(
       (layer) =>
-        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState)}`,
+        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState, layer.ageSec)}`,
     );
   const style = spokenLabel(result.style || 'normal', 20);
   const parts = [
@@ -920,7 +954,7 @@ function getCurrentViewState(result) {
       title: t('View state'),
       lines: enabled.map(
         (layer) =>
-          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal')}`,
+          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
       ),
     },
     schedule: 'silent',
@@ -992,7 +1026,12 @@ function analystQuery(result) {
     result.feedState ||
     result.feedProvenance?.overall ||
     result.coverage?.feedProvenance?.overall;
-  const tag = feedTag(state);
+  const tag = feedTag(
+    state,
+    staleProvenanceAgeSec(
+      result.feedProvenance || result.coverage?.feedProvenance,
+    ),
+  );
   const scope = spokenLabel(result.scopeLabel || '', 96);
   const answer =
     tag === 'feed unavailable'

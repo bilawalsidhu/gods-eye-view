@@ -1,23 +1,13 @@
-import { msg } from '../../i18n/marker.js';
 import { createIngestion as createAircraftIngestion } from '../flights/ingestion.js';
 
-/** A military snapshot's own reason, or a note when its time is unknown. */
-function militaryStaleError(snapshot) {
-  return (
-    snapshot.reason ||
-    (snapshot.freshness === 'unknown'
-      ? msg('Source snapshot time unavailable')
-      : null)
-  );
-}
-
-/** The aircraft ingestion under the Military label, with the snapshot's own reason as its error. */
+/** The aircraft ingestion under the Military label, with the reason the
+ *  source gives for a snapshot (never only its age) as its error. */
 export function createIngestion(options) {
   return createAircraftIngestion({
     ...options,
     // i18n-ignore: names the feed in console lines and the abort error
     label: 'Military',
-    staleError: militaryStaleError,
+    snapshotError: (snapshot) => snapshot.reason || null,
   });
 }
 

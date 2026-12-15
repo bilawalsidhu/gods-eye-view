@@ -173,6 +173,23 @@ test('removing a group drops it and its members', (t) => {
   ]);
 });
 
+test("groups a host put back stay out of this browser's saved copy", (t) => {
+  const saved = JSON.stringify({ folders: [{ id: 'g1', name: 'Ops' }] });
+  const data = fakeStorage(t, { 'gev.areaGroups': saved });
+  const areas = store();
+  areas.setGroups([{ id: 'g-private', name: 'Private folder' }], {});
+  assert.deepEqual(areas.folders, [
+    { id: 'g-private', name: 'Private folder' },
+  ]);
+  // Later edits are the host's to keep too.
+  const id = areas.createFolder('Mine');
+  areas.renameFolder(id, 'Still mine');
+  areas.removeFolder('g-private');
+  assert.equal(data.get('gev.areaGroups'), saved);
+  // The next visit on this browser, without the host's snapshot.
+  assert.deepEqual(store().folders, [{ id: 'g1', name: 'Ops' }]);
+});
+
 test('unreadable saved groups start empty', (t) => {
   fakeStorage(t, { 'gev.areaGroups': '{not json' });
   const areas = store();

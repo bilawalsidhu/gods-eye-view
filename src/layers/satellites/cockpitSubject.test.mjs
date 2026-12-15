@@ -7,6 +7,7 @@ import { createOrbits } from './orbits.js';
 import { createLabels } from './labels.js';
 import { createTracking } from './tracking.js';
 import { createRendering } from './rendering.js';
+import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 import {
   BUDGET_DISSOLVE_MS,
   createSatelliteViewSprites,
@@ -1374,4 +1375,17 @@ test('a satellite drawn 1 km off a non-station ride is not a companion', async (
     'label cluster picks it up',
   );
   assert.deepEqual(f.methods.getCockpitCompanions(), []);
+});
+
+test('every satellite detection mark is one shape, the station with its card too', async (t) => {
+  const f = await fixture(t);
+  const list = f.methods.getDetectableObjects();
+  assert.ok(list.length > 1, 'satellites were collected');
+  const keys = Object.keys(list[0]);
+  for (const mark of list) assert.deepEqual(Object.keys(mark), keys, mark.id);
+  assertOneShape(list[0], () =>
+    f.methods
+      .getDetectableObjects()
+      .find((mark) => mark.sourceId === list[0].sourceId),
+  );
 });

@@ -1,7 +1,7 @@
 /**
  * COG worker requests:
- * { id, type: 'tile', tile, scenes }, { id, type: 'thumbnail', box, scenes, size },
- * { id, type: 'export', box, scenes, credit, scale }, { id, type: 'cancel' }.
+ * { id, type: 'tile', tile, scenes, display? }, { id, type: 'thumbnail', box, scenes, size },
+ * { id, type: 'export', box, scenes, credit, scale, display? }, { id, type: 'cancel' }.
  * Replies: { id, ok: true, bytes, drawn } or { id, ok: false } with error or cancelled: true.
  */
 import GeoTIFF from 'geotiff';
@@ -21,8 +21,14 @@ import {
   renderBox,
   renderTile,
 } from './cogTiles.js';
-import { clippedShare, isBrightScene, paintReflectance } from './tone.js';
-import { boxKey, boxSideKm } from './model.js';
+import {
+  clippedShare,
+  isBrightScene,
+  paintBandsRgb,
+  paintIndex,
+  paintReflectance,
+} from './tone.js';
+import { S2_BAND_ASSETS, boxKey, boxSideKm } from './model.js';
 import {
   cloudMask,
   cloudShare,
@@ -201,28 +207,107 @@ function windowTooLarge(image, [x0, y0, x1, y1]) {
   );
 }
 
+/** A level's window in a band read at `factor` times its pixel size, rounded out. */
+function bandWindow([x0, y0, x1, y1], factor) {
+  return factor === 1
+    ? [x0, y0, x1, y1]
+    : [
+        Math.floor(x0 / factor),
+        Math.floor(y0 / factor),
+        Math.ceil(x1 / factor),
+        Math.ceil(y1 / factor),
+      ];
+}
+
+/**
+ * A band read at `factor` times the level's pixel size, upsampled nearest
+ * neighbour to the level's window.
+ */
+function upsample(raster, [x0, y0, x1, y1], factor) {
+  if (factor === 1) return raster;
+  const [bx0, by0] = bandWindow([x0, y0, x1, y1], factor);
+  const width = x1 - x0;
+  const height = y1 - y0;
+  const out = new raster.constructor(width * height);
+  for (let row = 0; row < height; row++) {
+    const from = (Math.floor((y0 + row) / factor) - by0) * raster.width;
+    for (let col = 0; col < width; col++)
+      out[row * width + col] =
+        raster[from + Math.floor((x0 + col) / factor) - bx0];
+  }
+  return out;
+}
+
+/**
+ * The levels of a scene opened as several band files: the finest band's
+ * levels, each with every band's image at the same pixel size or, for a band
+ * at half the resolution (a 20 m band beside a 10 m one), the image with half
+ * the width and its `factor` 2. Levels a band cannot match are left out.
+ * Throws when the finest level cannot be matched.
+ * @param {{ levels: Array<{ width: number, image: object }> }[]} files
+ */
+export function matchBandLevels(files) {
+  const reference = files.reduce((finest, file) =>
+    file.levels[0].width > finest.levels[0].width ? file : finest,
+  );
+  const levels = [];
+  for (const level of reference.levels) {
+    const matched = files.map((file) => {
+      const same = file.levels.find(({ width }) => width === level.width);
+      if (same) return { image: same.image, factor: 1 };
+      const half = file.levels.find(
+        ({ width }) => Math.abs(width * 2 - level.width) <= 1,
+      );
+      return half ? { image: half.image, factor: 2 } : null;
+    });
+    if (matched.every(Boolean))
+      levels.push({
+        ...level,
+        images: matched.map(({ image }) => image),
+        factors: matched.map(({ factor }) => factor),
+      });
+    else if (!levels.length) throw new Error('Band COGs differ');
+  }
+  return levels;
+}
+
 /**
  * `cogTiles.js` reader: the window of one level at native size, one array
  * per band. The renderer verifies the returned band count and dimensions.
- * A level with `images` is three reflectance bands, read side by side and
- * painted through the tone curve.
+ * A level with `images` is reflectance bands, read side by side (a coarser
+ * band upsampled to the level's window) and painted by the level's `paint`,
+ * true colour through the tone curve by default.
  */
 export async function readWindow(scene, { overview, window, signal }) {
-  const { image, images } = scene.levels[overview];
-  if (windowTooLarge(image, window)) throw new Error('COG window too large');
+  const { image, images, factors, paint } = scene.levels[overview];
   if (images) {
+    const windows = images.map((_, i) => bandWindow(window, factors?.[i] ?? 1));
+    if (images.some((band, i) => windowTooLarge(band, windows[i])))
+      throw new Error('COG window too large');
     const rasters = await Promise.all(
-      images.map((band) =>
-        band.readRasters({ window, samples: [0], interleave: false, signal }),
+      images.map((band, i) =>
+        band.readRasters({
+          window: windows[i],
+          samples: [0],
+          interleave: false,
+          signal,
+        }),
       ),
     );
     return {
-      bands: rasters.map((raster) => raster[0]),
-      width: rasters[0].width,
-      height: rasters[0].height,
-      paint: paintReflectance,
+      bands: rasters.map((raster, i) =>
+        upsample(
+          Object.assign(raster[0], { width: raster.width }),
+          window,
+          factors?.[i] ?? 1,
+        ),
+      ),
+      width: window[2] - window[0],
+      height: window[3] - window[1],
+      paint: paint ?? paintReflectance,
     };
   }
+  if (windowTooLarge(image, window)) throw new Error('COG window too large');
   const rasters = await image.readRasters({
     window,
     samples: [0, 1, 2],
@@ -461,6 +546,28 @@ function createExportCanvas({
 
 const BAND_ASSETS = ['red', 'green', 'blue'];
 
+/**
+ * A tile request's `display` (a `bands` preset) as `{ bands, paint }`, or
+ * null when there is none or it names a band or op the worker does not read.
+ */
+function bandsDisplay(display) {
+  const bands = display?.bands;
+  if (
+    !Array.isArray(bands) ||
+    !bands.every((name) => Object.hasOwn(S2_BAND_ASSETS, name))
+  )
+    return null;
+  if (display.op === 'rgb' && bands.length === 3)
+    return { bands, paint: paintBandsRgb };
+  if (display.op === 'nd' && bands.length === 2 && Array.isArray(display.ramp))
+    try {
+      return { bands, paint: paintIndex(display.ramp) };
+    } catch {
+      return null;
+    }
+  return null;
+}
+
 /** The promise's value, unless the signal aborts first. */
 function untilAborted(promise, signal) {
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -480,11 +587,9 @@ function untilAborted(promise, signal) {
   });
 }
 
-/** Whether a granule lists its three reflectance bands. */
-function hasBands(granule) {
-  return BAND_ASSETS.every(
-    (name) => typeof granule.assets?.[name] === 'string',
-  );
+/** Whether a granule lists the named reflectance bands (true colour's three by default). */
+function hasBands(granule, names = BAND_ASSETS) {
+  return names.every((name) => typeof granule.assets?.[name] === 'string');
 }
 
 /** The granules of a request that have a TCI to draw. */
@@ -627,10 +732,18 @@ export function createCogHandler({
   /**
    * The listed scenes of one request. A failed open or read is collected in
    * failures and answers null, unless the request was aborted. On a `bright`
-   * day a scene with bands is opened as its three bands; one that fails to
-   * open or read falls back to its TCI.
+   * day a scene with bands is opened as its three bands, and with a `display`
+   * (see bandsDisplay) a scene listing the preset's bands as those; one that
+   * fails to open or read falls back to its TCI, unless `strict` (an
+   * export's preset bands), where the failure is collected instead.
    */
-  function sceneAccess(scenes, signal, bright = false) {
+  function sceneAccess(
+    scenes,
+    signal,
+    bright = false,
+    display = null,
+    strict = false,
+  ) {
     const listed = listedScenes(scenes);
     const failures = [];
     const skip = (error) => {
@@ -648,35 +761,22 @@ export function createCogHandler({
       const { epsg, levels } = await levelsFor(await open(url), url);
       return { epsg: sameProjection(epsg, granule), levels };
     };
-    const openBands = async (granule) => {
+    const openBands = async (granule, names = BAND_ASSETS, paint) => {
       const files = await Promise.all(
-        BAND_ASSETS.map(async (name) => {
+        names.map(async (name) => {
           const url = granule.assets[name];
           return levelsFor(await open(url), url, { band: true });
         }),
       );
       const [first] = files;
-      if (
-        files.some(
-          ({ epsg, levels }) =>
-            epsg !== first.epsg ||
-            levels.length !== first.levels.length ||
-            levels.some(
-              (level, i) =>
-                level.width !== first.levels[i].width ||
-                level.height !== first.levels[i].height ||
-                level.pixelSize !== first.levels[i].pixelSize,
-            ),
-        )
-      )
+      if (files.some(({ epsg }) => epsg !== first.epsg))
         throw new Error('Band COGs differ');
       let tci = null;
       return {
         epsg: sameProjection(first.epsg, granule),
-        levels: first.levels.map((level, i) => ({
-          ...level,
-          images: files.map((file) => file.levels[i].image),
-        })),
+        levels: matchBandLevels(files).map((level) =>
+          paint ? { ...level, paint } : level,
+        ),
         // The TCI shares the bands' grid, so a failed read can redo the same
         // window there.
         tci: () => (tci ??= openTci(granule)),
@@ -684,7 +784,13 @@ export function createCogHandler({
     };
     const openScene = async (granule) => {
       try {
-        if (bright && hasBands(granule))
+        if (display && hasBands(granule, display.bands))
+          try {
+            return await openBands(granule, display.bands, display.paint);
+          } catch (error) {
+            if (signal.aborted || strict) throw error;
+          }
+        else if (bright && hasBands(granule))
           try {
             return await openBands(granule);
           } catch (error) {
@@ -699,7 +805,8 @@ export function createCogHandler({
       try {
         return await readWindow(scene, options);
       } catch (error) {
-        if (signal.aborted || !scene.tci) return skip(error);
+        if (signal.aborted || !scene.tci || (strict && display))
+          return skip(error);
         try {
           const tci = await scene.tci();
           const level = tci.levels[options.overview];
@@ -725,9 +832,9 @@ export function createCogHandler({
     let bytes = 0;
     const images = requests.flatMap(({ scene, overview, window }) => {
       const level = scene?.levels?.[overview];
-      return (level?.images ?? [level?.image]).map((image) => ({
+      return (level?.images ?? [level?.image]).map((image, i) => ({
         image,
-        window,
+        window: bandWindow(window, level?.factors?.[i] ?? 1),
       }));
     });
     for (const { image, window } of images) {
@@ -761,9 +868,13 @@ export function createCogHandler({
     );
   }
 
-  async function drawTile({ tile, scenes }, signal) {
-    const bright = await brightDay(listedScenes(scenes), signal);
-    const access = sceneAccess(scenes, signal, bright);
+  async function drawTile({ tile, scenes, display }, signal) {
+    const preset = bandsDisplay(display);
+    // A preset's own bands set its look, so the bright-day test is skipped.
+    const bright = preset
+      ? false
+      : await brightDay(listedScenes(scenes), signal);
+    const access = sceneAccess(scenes, signal, bright, preset);
     const { rgba, drawn } = await renderTile({
       tile,
       scenes: access.listed,
@@ -783,15 +894,23 @@ export function createCogHandler({
    * bands onto one canvas, with the credit and scale in a footer below the
    * image and the credit in the PNG's `Copyright` text.
    */
-  async function drawExport({ box, scenes, credit = '', scale = '' }, signal) {
+  async function drawExport(
+    { box, scenes, credit = '', scale = '', display },
+    signal,
+  ) {
     if (box && Number(box.west) > Number(box.east))
       throw new Error('An export cannot cross the dateline');
     const geometry = exportGeometry(box);
     if (!geometry) throw new Error('An export needs a box with an area');
     const { width, height, metresPerPixel } = geometry;
-    const bright = await brightDay(listedScenes(scenes), signal);
-    const access = sceneAccess(scenes, signal, bright);
-    const plan = sceneAccess(scenes, signal, bright);
+    // A bands preset draws the box as its tiles do (see drawTile), but a
+    // band that fails fails the export rather than export true colour.
+    const preset = bandsDisplay(display);
+    const bright = preset
+      ? false
+      : await brightDay(listedScenes(scenes), signal);
+    const access = sceneAccess(scenes, signal, bright, preset, true);
+    const plan = sceneAccess(scenes, signal, bright, preset, true);
     // Only bands with a pixel drawn are put on the canvas, which is made for
     // the first of them.
     let canvas = null;
