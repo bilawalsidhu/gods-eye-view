@@ -66,9 +66,8 @@ const MARKER_SCALE = Object.freeze({
 /**
  * An amber sign rectangle, distinct from the CCTV camera icon: an SVG, so it
  * needs no canvas (drawn at twice its size for dense screens).
- * @returns {string}
  */
-function markerImage() {
+const MARKER_IMAGE = (() => {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 24 16">` +
     `<rect width="24" height="16" fill="#000" fill-opacity="0.9"/>` +
@@ -77,7 +76,7 @@ function markerImage() {
     `<rect x="5" y="9" width="10" height="2" fill="${STYLE.accent}"/>` +
     `</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
+})();
 
 function reducedMotion() {
   try {
@@ -126,7 +125,6 @@ export function createMessageSignsLayer({
   let _selectedId = null;
   /** The icon set every marker is drawn in, from init to destroy. */
   let _markers = null;
-  const _markerImage = markerImage();
   let _clickHandler = null;
   let _removeMoveEnd = null;
   let _clockTimer = null;
@@ -211,7 +209,7 @@ export function createMessageSignsLayer({
       item: {
         id: `${PICK_PREFIX}${sign.id}`,
         pos: position,
-        image: _markerImage,
+        image: MARKER_IMAGE,
         size: MARKER_SIZE,
         scaleByDistance: MARKER_SCALE,
         // The horizon cull hides far-side markers (see `_horizon`).
@@ -257,7 +255,8 @@ export function createMessageSignsLayer({
     _changedPins.clear();
     if (!_pins.size) return;
     _pins.clear();
-    _markers?.clear();
+    // A scene already torn down has nothing left to clear.
+    if (_viewer && !_viewer.isDestroyed?.()) _markers?.clear();
   }
 
   // ---- faces -------------------------------------------------------------
@@ -690,14 +689,15 @@ export function createMessageSignsLayer({
     init(viewer) {
       if (_viewer)
         throw new Error('Message signs layer is already initialized');
-      _viewer = viewer;
       // One set for every marker, above the listed sprite layers
-      // (`SPRITE_LAYER_ORDER`), blended as its billboards were.
+      // (`SPRITE_LAYER_ORDER`), blended as its billboards were. Made before
+      // the viewer is kept, so a scene with no draw port can be tried again.
       _markers = drawOf(viewer).icons({
         id: 'message-signs:markers',
         drawOrder: spriteDrawOrder(MESSAGE_SIGNS_LAYER_ID),
         show: false,
       });
+      _viewer = viewer;
     },
 
     enable() {

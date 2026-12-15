@@ -1540,3 +1540,35 @@ test('a camera with no height keeps every marker and shows no face', async () =>
   assert.ok(h.markers().every(({ show }) => show));
   h.layer.destroy();
 });
+
+test('init on a scene with no draw port throws and can be tried again', () => {
+  const layer = createMessageSignsLayer({
+    source: {
+      getSnapshot: async () => ({ signs: [], ageMs: 0, stale: false }),
+    },
+  });
+  assert.throws(() => layer.init({}));
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  layer.init(viewer);
+  assert.equal(draw.set(MARKER_SET_ID).show, false);
+  assert.throws(() => layer.init(viewer), /already initialized/);
+  layer.destroy();
+  assert.equal(draw.set(MARKER_SET_ID), undefined);
+});
+
+test('disabling after the scene is destroyed writes nothing to the marker set', async () => {
+  const h = harness({
+    snapshot: { signs: [sign('V1', 'msg_00000001')], ageMs: 0, stale: false },
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  const set = h.markerSet();
+  const { writes } = set;
+  h.viewer.isDestroyed = () => true;
+  h.layer.disable();
+  assert.equal(set.writes, writes);
+  assert.equal(h.faces().length, 0);
+  assert.equal(h.cards().length, 0);
+  h.layer.destroy();
+});
