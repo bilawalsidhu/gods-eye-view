@@ -1,3 +1,4 @@
+import { declareDetectionFields } from '../../data/detectionFields.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { fireId } from './model.js';
@@ -65,6 +66,10 @@ class FireDetectable {
     // In the order `getDetectableObjects` first gave them (height, width).
     this.bracketHalfHeight = 0.5;
     this.bracketHalfWidth = 0.5;
+    // Detection's own fields, declared as the other layers' objects declare
+    // them: added as detection first wrote each, the pooled fires came to
+    // differ in shape, and each number written into them was boxed.
+    declareDetectionFields(this);
   }
 }
 
