@@ -1,7 +1,7 @@
-import * as Cesium from 'cesium';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { inputFor } from '../../input/dispatcher.js';
 import { MESSAGE_SIGN_THUMBNAIL_STYLE as STYLE } from '../../overlays/worldOverlayTokens.js';
 import { createHorizonCull } from '../../render/horizonCull.js';
 import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
@@ -99,7 +99,7 @@ export function createMessageSignsLayer({
   overlayHost = null,
   picking = null,
   pointer = null,
-  screenSpaceEventHandlerFactory = null,
+  input = (viewer) => inputFor(viewer),
   surface = null,
   requestRender = null,
   createCanvas = defaultCanvas,
@@ -595,19 +595,27 @@ export function createMessageSignsLayer({
   };
 
   function installClickHandler() {
-    if (!overlayHost || !screenSpaceEventHandlerFactory || !picking) return;
-    if (_clickHandler || !_viewer) return;
+    if (!overlayHost || !picking || _clickHandler || !_viewer) return;
     picking.registerPickOwner?.(
       MESSAGE_SIGNS_LAYER_ID,
       (pickedId) =>
         typeof pickedId === 'string' && pickedId.startsWith(PICK_PREFIX),
     );
-    _clickHandler = screenSpaceEventHandlerFactory(_viewer);
-    _clickHandler.setInputAction((click) => {
+    // A scene with no renderer input bound takes no clicks.
+    let clicks = null;
+    try {
+      clicks = input(_viewer) ?? null;
+    } catch {
+      clicks = null;
+    }
+    if (!clicks) return;
+    _clickHandler = clicks.onClick((click) => {
       if (!_enabled || (pointer && !pointer.isPointerFree())) return;
-      const { x, y } = click.position ?? {};
-      // Markers first, then faces: the CCTV and FIRMS order.
-      const pickId = picking.resolvePickId(_viewer.scene.pick(click.position));
+      // Markers first, then faces: the CCTV and FIRMS order. A marker's item
+      // id is its pick id, read from what is exactly under the click: a
+      // touch's wider contact search would pick a sign the tap missed.
+      const picked = click.topHit;
+      const pickId = picked ? (picking.resolvePickId(picked) ?? null) : null;
       if (typeof pickId === 'string' && pickId.startsWith(PICK_PREFIX)) {
         toggleSelection(pickId.slice(PICK_PREFIX.length));
         return;
@@ -615,6 +623,7 @@ export function createMessageSignsLayer({
       // Any other identified scene object owns this click.
       if (pickId !== null) return;
       // The card is not interactive, so a click on it closes it below.
+      const { x, y } = click.screenPosition ?? {};
       const face = overlayHost.hitTest?.(x, y, {
         sourceId: MESSAGE_SIGNS_FACE_SOURCE_ID,
       });
@@ -626,11 +635,11 @@ export function createMessageSignsLayer({
         clearSelection();
         render();
       }
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    });
   }
 
   function removeClickHandler() {
-    _clickHandler?.destroy();
+    _clickHandler?.();
     _clickHandler = null;
     picking?.unregisterPickOwner?.(MESSAGE_SIGNS_LAYER_ID);
   }

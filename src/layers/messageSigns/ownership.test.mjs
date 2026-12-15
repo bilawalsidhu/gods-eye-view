@@ -91,6 +91,8 @@ function harness({
     resolveGroundFloorCellsBounded: async () => {},
     resolveGroundFloorCells: async () => {},
   },
+  // The scene's clicks; a test replaces it to stand for a scene with none.
+  input = null,
 } = {}) {
   const clock = { now: 1_000_000 };
   const pending = new Map();
@@ -135,12 +137,9 @@ function harness({
   const listeners = new Map();
   const statusNodes = [];
   let renders = 0;
-  let picked;
-  let click;
-  const viewer = {
-    isDestroyed: () => false,
-    scene: { pick: () => picked },
-  };
+  let click = null;
+  const pickOwners = new Set();
+  const viewer = { isDestroyed: () => false };
   const camera = fakeCameraPort({ pose: poseAt(-93.2, 44.95, 1500) });
   // The frame's pre-render listeners: the horizon cull re-culls from one.
   const preRender = new Set();
@@ -279,19 +278,21 @@ function harness({
     source,
     overlayHost,
     picking: {
-      resolvePickId: (value) => value?.id ?? null,
-      registerPickOwner() {},
-      unregisterPickOwner() {},
+      resolvePickId: (hit) => hit?.id ?? null,
+      registerPickOwner: (id) => pickOwners.add(id),
+      unregisterPickOwner: (id) => pickOwners.delete(id),
     },
     pointer: { isPointerFree: () => pointerFree },
-    screenSpaceEventHandlerFactory: () => ({
-      setInputAction(fn) {
-        click = fn;
-      },
-      destroy() {
-        click = null;
-      },
-    }),
+    input:
+      input ??
+      (() => ({
+        onClick(fn) {
+          click = fn;
+          return () => {
+            click = null;
+          };
+        },
+      })),
     surface: { groundFloor },
     requestRender: () => {
       renders += 1;
@@ -359,10 +360,16 @@ function harness({
       documentRef.visibilityState = state;
       listeners.get('visibilitychange')?.();
     },
-    click: (position, pick = undefined) => {
-      picked = pick;
-      click({ position });
-    },
+    /** A click at `position`; `pick` is the item exactly under it, if any. */
+    click: (position, pick = undefined) =>
+      click({
+        screenPosition: position,
+        topHit: pick
+          ? { set: MARKER_SET_ID, id: pick.id, surface: false }
+          : null,
+      }),
+    clickSubscribed: () => click !== null,
+    pickOwners,
     get hostHit() {
       return overlayHost.hitTest;
     },
@@ -1374,7 +1381,51 @@ test('disable releases markers, faces, the card, timers and the status node', as
   assert.equal(h.statusNodes.length, 0);
   assert.equal(h.cameraListeners(), 0);
   assert.equal(h.frameListeners(), 0);
+  assert.equal(h.clickSubscribed(), false);
+  assert.equal(h.pickOwners.size, 0);
   assert.equal(h.listeners.size, 0);
+  h.layer.destroy();
+  assert.equal(h.clickSubscribed(), false);
+});
+
+test('a click on nothing, or naming a sign that has gone, selects nothing', async () => {
+  const h = harness({
+    snapshot: { signs: [sign('V1', 'msg_00000001')], ageMs: 0, stale: false },
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  assert.deepEqual([...h.pickOwners], ['message-signs']);
+
+  // Nothing open, nothing under the click: no card and no render.
+  const renders = h.renders();
+  h.click({ x: 1, y: 1 });
+  assert.equal(h.cards().length, 0);
+  assert.equal(h.renders(), renders);
+
+  // A marker the list no longer holds opens no card and closes none.
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:GONE' });
+  assert.equal(h.cards().length, 0);
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:V1' });
+  assert.equal(h.cards().length, 1);
+  h.click({ x: 1, y: 1 }, { id: 'message-sign:GONE' });
+  assert.equal(h.cards().length, 1);
+  h.layer.destroy();
+});
+
+test('a scene with no input port enables and takes no clicks', async () => {
+  const h = harness({
+    snapshot: { signs: [sign('V1', 'msg_00000001')], ageMs: 0, stale: false },
+    input: () => {
+      throw new Error('This scene has no renderer to take input with');
+    },
+  });
+  assert.equal(await h.layer.update(h.viewer), true);
+  await settle();
+  assert.equal(h.markers().length, 1);
+  assert.equal(h.faces().length, 1);
+  assert.equal(h.clickSubscribed(), false);
+  h.layer.disable();
+  assert.equal(h.pickOwners.size, 0);
   h.layer.destroy();
 });
 
