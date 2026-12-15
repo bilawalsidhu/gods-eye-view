@@ -1,5 +1,3 @@
-- Say that AISStream is closed to new keys and ends on 31 Dec 2026 UTC. The
-  README, `.env.example`, `DATA_SOURCES.md`, `docs/CURRENT-STATE.md` and the
-  POWER UP row no longer promise a free AISStream key, and that row has no GET
-  KEY link. Live Vessels still works for existing keys until then (daikaginza,
-  #2356, for issue #2253).
+- AISStream takes no new keys and shuts down on 31 Dec 2026 UTC. The docs and
+  the POWER UP row no longer offer a free AISStream key; an existing key keeps
+  Live Vessels working until then (daikaginza, #2356).
