@@ -6739,6 +6739,7 @@
       "src/ui/views/panels/CityFilterChips.vue",
       "src/ui/views/panels/MarqueeText.vue",
       "src/ui/views/panels/QuebecCctvOverlay.vue",
+      "src/ui/views/panels/SetupPicks.vue",
       "src/ui/views/panels/WildlifeSightingCard.vue",
       "src/ui/views/stories/ExploreScreen.vue",
       "src/ui/views/stories/StoriesHeader.vue",
