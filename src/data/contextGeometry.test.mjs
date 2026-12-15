@@ -174,7 +174,7 @@ test('the distance to a view footprint is the one the vector sums gave, bit for 
     }
     // Points just off each edge's pole, where the tangent is short.
     for (const { normal } of planes.edges)
-      for (const off of [1e-5, 3e-4, 2e-3]) {
+      for (const off of [0, 1e-5, 3e-4, 2e-3]) {
         const x = -normal.x + off;
         const y = -normal.y - off / 2;
         const z = -normal.z + off / 3;
