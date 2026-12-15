@@ -454,6 +454,13 @@ export const satellitePassWorkflow = defineWorkflow({
         riseDir: pass.rise_direction,
         setDir: pass.set_direction,
         visible: Boolean(pass.visible),
+        // When and where it can be seen (null when it cannot).
+        visibleFrom: pass.visible_from ?? null,
+        visibleTo: pass.visible_to ?? null,
+        visibleFromDir: pass.visible_from_direction ?? null,
+        visibleToDir: pass.visible_to_direction ?? null,
+        visibleMaxDeg: pass.visible_max_elevation_deg ?? null,
+        everDark: Boolean(pass.ever_dark),
         sunlit: Boolean(pass.sunlit),
         observerDark: Boolean(pass.observer_dark),
         before: Boolean(pass.rises_before_window),

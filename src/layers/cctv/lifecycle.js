@@ -7,7 +7,6 @@ import {
   findFrame,
   findGlobe,
 } from '../../render/rendererOf.js';
-import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
 import {
   CCTV_AMBIENT_CARD_FADE_END_M,
   CCTV_OVERLAY_SOURCE_ID,
@@ -419,10 +418,12 @@ export function createLifecycle({
           // the range slider (slider overrides the clamp).
           probeClampRangeM: null,
           // Viewshed: per-camera color identity + the volume primitive handle
-          // (exists only in viewshed mode for the visible set).
-          viewshedColors: viewshedColors(
-            cameraHue(hueIndexById.get(camera.id) ?? 0),
-          ),
+          // (exists only in viewshed mode for the visible set). The colours
+          // are made from the hue when first drawn (`recordViewshedColors`):
+          // a few cameras show a viewshed, and every camera's made at load
+          // were megabytes for a large catalog.
+          viewshedHueIndex: hueIndexById.get(camera.id) ?? 0,
+          viewshedColors: null,
           viewshedVolume: null,
           viewshedActiveTint: false,
         };
