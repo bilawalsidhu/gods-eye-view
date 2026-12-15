@@ -24,6 +24,7 @@
 import {
   CONTEXT_AREA,
   CONTEXT_LINES,
+  CONTEXT_STATIC,
   contextLine,
 } from '../../data/contextGeometry.js';
 import { cellToBoundary, cellToLatLng, latLngToCell } from 'h3-js';
@@ -334,6 +335,11 @@ class GnssCellRecord {
 
   get [CONTEXT_LINES]() {
     return contextGeometryOf(this).lines;
+  }
+
+  /** A cell never moves: Context keeps its bounds. */
+  get [CONTEXT_STATIC]() {
+    return true;
   }
 }
 
