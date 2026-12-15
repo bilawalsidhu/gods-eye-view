@@ -4798,6 +4798,22 @@ export function createCesiumDraw({
    * of it is revealed: lines that keep it can be changed in place.
    */
   const lineLook = (item, colourless = false) =>
+    internedLook(lineLookText(item, colourless));
+  /**
+   * The one kept copy of each look: a set of thousands of lines drawn alike
+   * kept a copy of the same text for every line. Looks are compared by
+   * value, so the kept copy answers as any other would.
+   */
+  const lookTexts = new Map();
+  const internedLook = (text) => {
+    const kept = lookTexts.get(text);
+    if (kept !== undefined) return kept;
+    // Distinct looks are few; a renderer that met very many forgets them.
+    if (lookTexts.size >= 4096) lookTexts.clear();
+    lookTexts.set(text, text);
+    return text;
+  };
+  const lineLookText = (item, colourless) =>
     JSON.stringify([
       item.mode,
       item.widthPx,
