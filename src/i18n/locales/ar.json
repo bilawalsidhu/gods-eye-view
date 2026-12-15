@@ -3660,6 +3660,8 @@
   "Over {area}": "فوق {area}",
   "over {region}": "فوق {region}",
   "inside {area}": "داخل {area}",
+  "inside the drawn area": "داخل المنطقة المرسومة",
+  "inside the outlined area": "داخل المنطقة المحددة",
   "Over Africa": "فوق أفريقيا",
   "Over Florida": "فوق فلوريدا",
   "Over Paris": "فوق باريس",

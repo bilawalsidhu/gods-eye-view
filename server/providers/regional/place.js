@@ -2,6 +2,7 @@ import path from 'node:path';
 import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
 import { admitSameSite } from '../common/same-site.js';
 import { defaultSourceRoot } from '../common/source-root.js';
+import { normalizeLocale } from '../../../src/i18n/locale.js';
 import { naturalRegionAtPoint } from '../../../src/data/naturalEarthRegions.js';
 import {
   nominatimToGeocodeResult,
@@ -166,16 +167,6 @@ function coarseBounds(bounds) {
   return `${fix(clamp(cLat - step / 2, 90))},${fix(clamp(cLng - step / 2, 180))}|${fix(clamp(cLat + step / 2, 90))},${fix(clamp(cLng + step / 2, 180))}`;
 }
 
-/** A UI language tag the search accepts: "sv", "zh-CN", "zh-Hant". */
-const SEARCH_LANGUAGE = /^[a-z]{2}(?:-(?:[A-Z]{2}|[A-Z][a-z]{3}))?$/;
-
-/** Nominatim's accept-language for a page language: it first, then English. */
-function searchLanguage(language) {
-  return SEARCH_LANGUAGE.test(language || '') && language !== 'en'
-    ? `${language},en`
-    : 'en';
-}
-
 /**
  * Construct the forward search adapter over the shared gate.
  *
@@ -197,14 +188,13 @@ export function createNominatimSearchProvider({
     { signal, language = null } = {},
   ) {
     const coarse = coarseBounds(bounds);
+    const lang = normalizeLocale(language);
     const params = new URLSearchParams({
       format: 'jsonv2',
       q: upstreamQuery(query),
       addressdetails: '1',
       limit: '1',
-      // The page's language first, so the address a card shows reads
-      // "Jämtlands län, Sverige" in Swedish; English for the rest.
-      'accept-language': searchLanguage(language),
+      'accept-language': lang && lang !== 'en' ? `${lang},en` : 'en',
     });
     const viewbox = nominatimViewboxFromBounds(coarse);
     if (viewbox) params.set('viewbox', viewbox);

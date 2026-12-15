@@ -3351,6 +3351,8 @@
   "Over {area}": "מעל {area}",
   "over {region}": "מעל {region}",
   "inside {area}": "בתוך {area}",
+  "inside the drawn area": "בתוך האזור שצויר",
+  "inside the outlined area": "בתוך האזור המסומן",
   "Over Africa": "מעל אפריקה",
   "Over Florida": "מעל פלורידה",
   "Over Paris": "מעל פריז",

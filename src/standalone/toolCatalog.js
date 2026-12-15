@@ -35,7 +35,6 @@ function loadComposed({ viewBounds } = {}) {
           fetchImpl,
           appUrl: new URL(globalThis.document.baseURI).origin,
           viewBounds,
-          // Addresses in the page's language, as the card shows them.
           language: getLocale,
           // The search box's own keyless lookup; null is the operator's
           // "no Photon".

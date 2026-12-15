@@ -3454,6 +3454,8 @@
   "Over {area}": "Область: {area}",
   "over {region}": "у регіоні {region}",
   "inside {area}": "всередині області {area}",
+  "inside the drawn area": "всередині намальованої області",
+  "inside the outlined area": "всередині обведеної області",
   "Over Africa": "Над Африкою",
   "Over Florida": "Над Флоридою",
   "Over Paris": "Над Парижем",

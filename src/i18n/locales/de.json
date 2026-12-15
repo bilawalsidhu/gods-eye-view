@@ -3248,6 +3248,8 @@
   "Over {area}": "Gebiet: {area}",
   "over {region}": "über {region}",
   "inside {area}": "innerhalb von {area}",
+  "inside the drawn area": "innerhalb des gezeichneten Bereichs",
+  "inside the outlined area": "innerhalb des umrissenen Bereichs",
   "Over Africa": "Über Afrika",
   "Over Florida": "Über Florida",
   "Over Paris": "Über Paris",

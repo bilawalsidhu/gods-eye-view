@@ -266,6 +266,6 @@ test('a lookup names the page language and is cached apart per language', async 
   await places.resolve('Tokyo');
   language = 'en';
   await places.resolve('Tokyo');
-  // English asks without a language, as before.
+  // English asks without `lang`.
   assert.deepEqual(requests, ['sv', null]);
 });

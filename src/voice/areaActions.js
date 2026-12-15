@@ -17,6 +17,7 @@
  * @module voice/areaActions
  */
 
+import { msg } from '../i18n/index.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
@@ -60,7 +61,7 @@ const ENTITY_KIND = Object.freeze({
   site: 'compound',
 });
 
-/** How each area source is named on screen. */
+/** How each area source is named on screen. The card translates the phrases (resultDisplay). */
 const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
   'us-census': 'US Census',
@@ -68,9 +69,9 @@ const SOURCE_LABELS = Object.freeze({
   datasf: 'DataSF',
   osm: 'OpenStreetMap',
   openfreemap: 'OpenStreetMap via OpenFreeMap',
-  drawn: 'drawn by hand',
-  annotation: 'map outline',
-  approximate: 'approximate outline',
+  drawn: msg('drawn by hand'),
+  annotation: msg('map outline'),
+  approximate: msg('approximate outline'),
 });
 
 const ADMIN_IDENTITY_LEVEL = Object.freeze({
@@ -571,6 +572,7 @@ export function createVoiceAreas({
               area: {
                 areaId: record.areaId,
                 name: record.name,
+                level: record.level,
                 prepared: record.prepared,
                 geometry: record.geometry,
                 bbox: record.bbox,
@@ -635,6 +637,7 @@ export function createVoiceAreas({
     if (result.ok)
       return {
         name: result.record.name,
+        level: result.record.level,
         prepared: result.record.prepared,
         geometry: result.record.geometry,
         bbox: result.record.bbox,
@@ -707,6 +710,7 @@ export function createVoiceAreas({
           if (record) {
             return {
               name: record.name,
+              level: record.level,
               prepared: record.prepared,
               geometry: record.geometry,
               bbox:

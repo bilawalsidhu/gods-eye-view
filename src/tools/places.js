@@ -32,7 +32,7 @@ export function createGeocodePlaceService({
   // Asked when the app's route has no geocoder configured: `geocode(name,
   // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder).
   keylessGeocoder = null,
-  // The language a place's name is shown in ("sv"), or null for English.
+  // The page's language ("sv"). "en" or null asks without one.
   language = () => null,
 } = {}) {
   // Recent answers by name, so tools that combine others resolve a place to
@@ -117,13 +117,8 @@ export function createGeocodePlaceService({
       } catch {
         near = null;
       }
-      let lang = null;
-      try {
-        const value = language();
-        lang = value && value !== 'en' ? String(value) : null;
-      } catch {
-        lang = null;
-      }
+      const value = language();
+      const lang = value && value !== 'en' ? value : null;
       const key = `${near || ''}\n${lang || ''}\n${name.trim().toLowerCase()}`;
       let entry = cache.get(key);
       if (entry && now() - entry.at < cacheMs) {

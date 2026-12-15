@@ -142,7 +142,10 @@ test('sv: a region card names the sea and the ships note in Swedish', async () =
     feedState: 'nominal',
     unanswered: [],
     scopeLabel: 'over Baltic Sea',
-    display: { scope: 'over Baltic Sea (approximate outline) · map outline' },
+    display: {
+      areaLevel: 'natural',
+      scope: 'over Baltic Sea (approximate outline) · map outline',
+    },
     coverage: {
       layersQueried: [{ layerKey: 'ais-live-vessels', source: 'AIS' }],
       note: 'the ships layer loads by viewport',
@@ -163,10 +166,29 @@ test('sv: a region card names the sea and the ships note in Swedish', async () =
     const inside = cardFor('analyst_query', {
       ...overSea,
       scopeLabel: 'inside Sweden',
-      display: { scope: 'inside Sweden · Natural Earth' },
+      display: { areaLevel: 'country', scope: 'inside Sweden · Natural Earth' },
     }).view.result;
     assert.match(inside.title, /inom Sverige$/);
     assert.equal(inside.lines[0], 'inom Sverige · Natural Earth');
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('ar: a scope line keeps the source outside the isolated name even when shortened', () => {
+  setLocale('ar');
+  try {
+    for (const name of ['Kathmandu', 'Kathmandu'.repeat(10)]) {
+      const scopeLabel = `inside ${name}`;
+      const { view } = cardFor('analyst_query', {
+        ...analyst,
+        scopeLabel,
+        display: { scope: `${scopeLabel} · OpenStreetMap` },
+      });
+      const [line] = view.result.lines;
+      assert.match(line, /\u2068Kathmandu.*\u2069 · OpenStreetMap$/);
+      assert.ok(line.length <= 80);
+    }
   } finally {
     setLocale('en');
   }

@@ -3145,6 +3145,8 @@
   "Over {area}": "範囲：{area}",
   "over {region}": "{region}全域",
   "inside {area}": "{area}内",
+  "inside the drawn area": "描いた範囲内",
+  "inside the outlined area": "輪郭で囲んだ範囲内",
   "Over Africa": "アフリカ上空",
   "Over Florida": "フロリダ上空",
   "Over Paris": "パリ上空",

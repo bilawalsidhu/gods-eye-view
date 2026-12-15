@@ -3248,6 +3248,8 @@
   "Over {area}": "Över {area}",
   "over {region}": "över {region}",
   "inside {area}": "inom {area}",
+  "inside the drawn area": "inom det ritade området",
+  "inside the outlined area": "inom det markerade området",
   "Over Africa": "Över Afrika",
   "Over Florida": "Över Florida",
   "Over Paris": "Över Paris",

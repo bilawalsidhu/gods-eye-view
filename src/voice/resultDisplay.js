@@ -33,7 +33,7 @@ import {
   translateKnown,
 } from '../i18n/index.js';
 import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
-import { localizePlaceName } from '../ui/placeNames.js';
+import { localizeAreaName, localizePlaceName } from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
@@ -59,6 +59,8 @@ function notesOf(...values) {
 // "Al menos 12 aeronaves militares en un radio de 40 km de Los Ángeles" is 67.
 // English keeps the spoken bound, so its card title still equals `say`.
 const SHOWN_HEADLINE_MAX = 120;
+/** The card's line cap (voiceCardPresentation). */
+export const MAX_SHOWN_LINE = 80;
 
 /** Area levels in words. */
 const LEVEL_WORDS = Object.freeze({
@@ -158,6 +160,12 @@ const FIXED_SCOPES = new Map(
   ]),
 );
 
+/** areaActions' names for an unnamed drawing or outline, as whole phrases. */
+const UNNAMED_AREAS = new Map([
+  ['the drawn area', msg('inside the drawn area')],
+  ['the outlined area', msg('inside the outlined area')],
+]);
+
 /**
  * The engine's scope phrases (analystEngine, the Contacts window in
  * gevActions) as the card shows them. The English is exactly the engine's;
@@ -190,57 +198,41 @@ const SCOPE_PATTERNS = [
     ([, km]) => t('within {radius}', { radius: shownRadius(km) }),
   ],
   // analystEngine's region and area lines: "over Baltic Sea (approximate
-  // outline) · Natural Earth"; the source is a name, apart from the three
-  // phrases below.
+  // outline) · Natural Earth". The source is a name or one of areaActions'
+  // SOURCE_LABELS phrases.
   [
-    /^over (.+?)( \(approximate outline\))?(?: · (.+))?$/,
-    ([, region, approximate, source]) =>
-      shownAreaScope(
-        t('over {region}', { region: localizePlaceName(region) }),
-        approximate,
-        source,
-      ),
-  ],
-  [
-    /^inside (.+?)( \(approximate outline\))?(?: · (.+))?$/,
-    ([, area, approximate, source]) =>
-      shownAreaScope(
-        t('inside {area}', { area: localizePlaceName(area) }),
-        approximate,
-        source,
-      ),
+    /^(over|inside) (.+?)( \(approximate outline\))?(?: · (.+))?$/,
+    ([, preposition, name, approximate, source], { areaLevel } = {}) =>
+      shownAreaScope(preposition, name, areaLevel, approximate, source),
   ],
 ];
 
-function shownAreaScope(scope, approximate, source) {
-  return [
-    scope + (approximate ? ` (${t('approximate outline')})` : ''),
-    source ? shownAreaSource(source) : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+function shownAreaScope(preposition, name, areaLevel, approximate, source) {
+  const unnamed = preposition === 'inside' && UNNAMED_AREAS.get(name);
+  const place = localizeAreaName(name, areaLevel);
+  const scope = unnamed
+    ? t(unnamed)
+    : preposition === 'over'
+      ? t('over {region}', { region: place })
+      : t('inside {area}', { area: place });
+  const head = scope + (approximate ? ` (${t('approximate outline')})` : '');
+  if (!source) return head;
+  const tail = ` · ${translateKnown(source)}`;
+  const limit = Math.max(MAX_SHOWN_LINE - tail.length, 24);
+  const label = boundedLabel(head, limit);
+  // If truncation cut off the name's closing isolate, restore it before the source.
+  if (label.lastIndexOf('\u2068') > label.lastIndexOf('\u2069'))
+    return boundedLabel(head, limit - 1) + '\u2069' + tail;
+  return label + tail;
 }
 
-/** The area sources named by a phrase rather than a name (areaActions). */
-const AREA_SOURCE_PHRASES = new Map(
-  [msg('drawn by hand'), msg('map outline'), msg('approximate outline')].map(
-    (text) => [text, text],
-  ),
-);
-
-function shownAreaSource(source) {
-  return AREA_SOURCE_PHRASES.has(source)
-    ? t(AREA_SOURCE_PHRASES.get(source))
-    : source;
-}
-
-function shownScope(text) {
+function shownScope(text, context = {}) {
   const scope = String(text || '').trim();
   if (!scope) return '';
   if (FIXED_SCOPES.has(scope)) return t(FIXED_SCOPES.get(scope));
   for (const [pattern, show] of SCOPE_PATTERNS) {
     const match = pattern.exec(scope);
-    if (match) return show(match);
+    if (match) return show(match, context);
   }
   return translateKnown(scope);
 }
@@ -251,7 +243,9 @@ function shownAnalystHeadline(result) {
     (layer) => layer.layerKey,
   );
   const noun = analystNounFor(keys);
-  const scope = shownScope(result?.scopeLabel);
+  const scope = shownScope(result?.scopeLabel, {
+    areaLevel: result?.display?.areaLevel,
+  });
   const rawCount = result?.count;
   const hasCount =
     rawCount !== null &&
@@ -547,7 +541,9 @@ function analystCard(result, args = {}) {
       title: shownAnalystHeadline(result),
       // The precise scope, unless the title already says exactly that.
       lines: [
-        display.scope !== result.scopeLabel ? shownScope(display.scope) : null,
+        display.scope !== result.scopeLabel
+          ? shownScope(display.scope, { areaLevel: display.areaLevel })
+          : null,
         shownWindow(display.window),
       ].filter(Boolean),
       chips: [

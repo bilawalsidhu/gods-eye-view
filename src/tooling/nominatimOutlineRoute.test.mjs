@@ -1488,3 +1488,12 @@ test('a search asks Nominatim for the page language first, English otherwise', a
   // An unknown tag falls back to English; that answer is the cached one.
   assert.deepEqual(languages, ['sv,en', 'en', 'zh-Hant,en']);
 });
+
+test('the search route passes the page language to Nominatim', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () => json([]));
+  const request = mount({ gate: publicGate(t, { fetchImpl, ...time }) });
+  const answer = await request('/?q=%C3%96stersund&lang=sv');
+  assert.equal(answer.status, 200);
+  assert.equal(new URL(calls[0]).searchParams.get('accept-language'), 'sv,en');
+});

@@ -174,12 +174,16 @@ rounded to 3 decimals (~110 m). Result: 229,461 bytes (98,444 with gzip -9).
 ## Place names (`names/<locale>.json`)
 
 The countries, seas and natural regions above in each UI language, so a
-result card says "över Östersjön" rather than "över Baltic Sea". Read by
-`src/data/naturalEarthNames.js` through `localizePlaceName`
-(`src/ui/placeNames.js`); a locale's file loads once voice or chat is set up
-in that language, never for English.
+result card says "över Östersjön" rather than "över Baltic Sea".
+
+Loaded by `src/data/naturalEarthNames.js` for `localizeAreaName`
+(`src/ui/placeNames.js`) at startup for a non-English UI and on a UI language
+change. English never loads a file. Only an area whose level is a country
+or a natural region (sea, mountain range, …) is named from it. A state,
+a drawing or an outline keeps its name.
 
 **Source:** `NAME_<LANG>` of `ne_10m_admin_0_countries`,
+`ne_10m_admin_0_map_units` (England, Scotland, Wales and Northern Ireland),
 `ne_10m_geography_marine_polys` and `ne_10m_geography_regions_polys` at the
 pinned commit `ca96624a56bd078437bca8184e78163e5039ad19` (hashes in each
 file's `meta`). Public domain, as above.
@@ -187,8 +191,8 @@ file's `meta`). Public domain, as above.
 **Regenerate:** `node scripts/build-natural-earth-names.mjs`.
 
 **Schema:** `meta` and `names`, the pack's English name in lower case → the
-name in that language, only where the two differ. zh-Hant is converted from
-`NAME_ZH` as the UI catalog is (`toZhHant`). The script's `OVERRIDES` replace
-the few Natural Earth names that say something other than the English name
-(a long official form, or another name for the place). States and provinces
-are not included.
+name in that language, only where the two differ. zh-CN is `NAME_ZH` converted
+to Simplified characters (OpenCC t→cn). zh-Hant is converted from it as the
+UI catalog is (`toZhHant`). The script's `OVERRIDES` replace names that are
+a long official form or name another place, and Natural Earth's capitals
+become title case. States and provinces are not included.

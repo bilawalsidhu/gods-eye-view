@@ -31,8 +31,8 @@ import { normalizeAdminName } from '../src/data/adminBoundaries.js';
 import { douglasPeucker } from '../src/sources/featureGeometry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
-const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
+export const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
+export const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
 
 export const SOURCES = Object.freeze({
   countries: {

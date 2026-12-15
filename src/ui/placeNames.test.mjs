@@ -7,6 +7,7 @@ import { setLocale } from '../i18n/index.js';
 import { CITY_POIS } from '../cityPois.js';
 import {
   KNOWN_PLACE_NAMES,
+  localizeAreaName,
   localizePlaceName,
   preloadPlaceNames,
 } from './placeNames.js';
@@ -39,14 +40,17 @@ for (const [locale, tokyo, losAngeles] of [
 
 test('sv: Natural Earth countries, seas and regions once their names load', async () => {
   setLocale('sv');
-  assert.equal(localizePlaceName('Baltic Sea'), 'Baltic Sea');
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
   assert.equal(await preloadPlaceNames(), true);
-  assert.equal(localizePlaceName('Baltic Sea'), 'Östersjön');
-  assert.equal(localizePlaceName('Sweden'), 'Sverige');
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Östersjön');
+  assert.equal(localizeAreaName('Sweden', 'country'), 'Sverige');
+  assert.equal(localizePlaceName('Sweden'), 'Sweden');
+  assert.equal(localizeAreaName('Georgia', 'admin1'), 'Georgia');
+  assert.equal(localizeAreaName('Sweden', 'drawn'), 'Sweden');
   // The source spells it "ALPS"; the pack, and the lookup, "Alps".
-  assert.equal(localizePlaceName('Alps'), 'Alperna');
+  assert.equal(localizeAreaName('Alps', 'natural'), 'Alperna');
   assert.equal(localizePlaceName('Ulaanbaatar'), 'Ulaanbaatar');
   setLocale('en');
-  assert.equal(localizePlaceName('Baltic Sea'), 'Baltic Sea');
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
   assert.equal(await preloadPlaceNames(), false);
 });
