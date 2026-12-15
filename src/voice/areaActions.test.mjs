@@ -1215,3 +1215,75 @@ test('a host gazetteer answers a curated strait first; the built-in circle is th
   assert.equal(fallback.sourceLabel, 'approximate outline');
   assert.equal(fallback.approximate, true);
 });
+
+test('resolve_area and analyst_query take the host gazetteer’s shape for the same strait', async () => {
+  // A corridor polygon of the host's own, not a circle.
+  const corridor = square(55.6, 25.9, 57.2, 27.0);
+  const asked = [];
+  const { areas } = makeAreas({
+    resolveNamedScope: async (name) => {
+      asked.push(name);
+      return /hormuz/i.test(name)
+        ? {
+            name: 'Strait of Hormuz',
+            ring: corridor,
+            source: 'approximate',
+            sourceLabel: 'Host gazetteer',
+          }
+        : null;
+    },
+  });
+  const shown = await areas.resolveAreaAction({ query: 'Strait of Hormuz' });
+  assert.equal(shown.ok, true, shown.error);
+  assert.equal(shown.name, 'Strait of Hormuz');
+  assert.deepEqual(shown.bbox, [55.6, 25.9, 57.2, 27]);
+  assert.equal(shown.display.source, 'Host gazetteer');
+  assert.deepEqual(asked, ['Strait of Hormuz']);
+
+  // The same name counted: inside the host's corridor, outside Core's circle.
+  const engine = createAnalystEngine({
+    getRecords: () => [{ id: 'EAST1', lat: 26.0, lon: 57.1, speedKts: 9 }],
+    resolveRegionRing: (name, options) => areas.resolveRegion(name, options),
+    getViewContext: () => ({ lat: 26.5, lon: 56.3, viewRadiusKm: 300 }),
+  });
+  const count = await engine.query({
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(count.ok, true, count.error);
+  assert.equal(count.count, 1);
+  assert.match(count.display.scope, /Host gazetteer/);
+
+  // The host has nothing for a geocoded natural feature: its extent circle.
+  const lake = makeAreas({
+    annotationResolver: naturalFeatureLadder({
+      viewport: {
+        low: { latitude: 40.85, longitude: 20.6 },
+        high: { latitude: 41.2, longitude: 20.9 },
+      },
+    }),
+    resolveNamedScope: async () => null,
+  });
+  const ohrid = await lake.areas.resolveAreaAction({ query: 'Lake Ohrid' });
+  assert.equal(ohrid.ok, true, ohrid.error);
+  assert.equal(ohrid.approximate, true);
+  assert.equal(ohrid.display.source, 'approximate outline');
+  // …and the host's shape when it has one, before that circle.
+  const hostLake = makeAreas({
+    annotationResolver: naturalFeatureLadder({
+      viewport: {
+        low: { latitude: 40.85, longitude: 20.6 },
+        high: { latitude: 41.2, longitude: 20.9 },
+      },
+    }),
+    resolveNamedScope: async () => ({
+      name: 'Lake Ohrid',
+      ring: square(20.65, 40.9, 20.85, 41.15),
+      source: 'approximate',
+    }),
+  });
+  const hosted = await hostLake.areas.resolveAreaAction({
+    query: 'Lake Ohrid',
+  });
+  assert.deepEqual(hosted.bbox, [20.65, 40.9, 20.85, 41.15]);
+});

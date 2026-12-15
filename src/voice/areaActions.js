@@ -670,22 +670,13 @@ export function createVoiceAreas({
    * silent scope resolver (`resolveNamedScope`) without drawing annotations.
    */
   async function resolveRegion(name, { signal } = {}) {
-    // A host gazetteer beats the built-in strait circles: for a name the
-    // table answers, the host is asked first and the table is the fallback.
-    // Natural Earth and admin names never reach the table, so their order
-    // is unchanged.
-    if (
-      typeof resolveNamedScope === 'function' &&
-      (await Promise.resolve(findApproximateRegion(name)).catch(() => null))
-    ) {
-      const hosted = await namedScopeRegion(name, signal);
-      if (signal?.aborted) return null;
-      if (hosted) return hosted;
-    }
     const result = await resolver.resolve(
       { query: name },
       { signal, budgetMs: REGION_BUDGET_MS },
     );
+    const hosted = await hostOutranks(result, name, signal);
+    if (signal?.aborted) return null;
+    if (hosted) return hosted;
     if (result.ok)
       return {
         name: result.record.name,
@@ -710,6 +701,19 @@ export function createVoiceAreas({
     if (result.code === 'AREA_TIMEOUT')
       return { name, ring: null, error: 'region-timeout' };
     return (await namedScopeRegion(name, signal)) || null;
+  }
+
+  /**
+   * A host gazetteer beats Core's own approximate circles (the built-in
+   * strait table and the geocoder-extent circle): when the ladder answered
+   * with one, the host is asked and its shape, when it has one, wins. Natural
+   * Earth and admin polygons are never replaced. resolve_area and the
+   * analyst's region scope share this order, so one name is one area.
+   */
+  async function hostOutranks(result, name, signal) {
+    if (typeof resolveNamedScope !== 'function' || !result?.ok) return null;
+    if (!['curated', 'extent'].includes(result.record.meta?.rung)) return null;
+    return namedScopeRegion(name, signal);
   }
 
   /**
@@ -937,7 +941,7 @@ export function createVoiceAreas({
     // The board as it was when the user asked: a clear while the lookup runs
     // means the outline (and its camera move) is no longer wanted.
     const boardAtStart = boardGeneration();
-    const result = args.around
+    let result = args.around
       ? await resolveAround(args, { signal: runOptions.signal })
       : await resolver.resolve(
           {
@@ -948,6 +952,20 @@ export function createVoiceAreas({
           },
           { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
         );
+    // The same host-first order the analyst's region scope uses. A host
+    // answer without a stored shape (a bare bbox) leaves the ladder's.
+    const hosted = args.around
+      ? null
+      : await hostOutranks(result, String(args.query || ''), runOptions.signal);
+    const hostRecord = hosted?.areaId ? store.get(hosted.areaId) : null;
+    if (hostRecord)
+      result = {
+        ok: true,
+        record: hostRecord,
+        confidence: hostRecord.approximate ? 0.5 : 0.8,
+        rung: 'host',
+        sourceLabel: hosted.sourceLabel,
+      };
     if (!current())
       return {
         ok: false,
@@ -1028,7 +1046,8 @@ export function createVoiceAreas({
         ? `${baseSay}. I resolved the area, but couldn't draw the outline: ${notDrawn}.`
         : baseSay,
       display: {
-        source: SOURCE_LABELS[record.source] || record.source,
+        source:
+          result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(basis ? { basis } : {}),
         ...(record.parts > 1 ? { parts: `${record.parts} parts` } : {}),
         ...(drawing?.totalParts
