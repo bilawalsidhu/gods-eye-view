@@ -24,12 +24,19 @@ export const usePinnedStore = defineStore('gev-pinned', () => {
   const pins = ref([]);
   // Pinned cameras stay in use while Cameras is off: the layer keeps their
   // records when it frees its memory.
+  // An unpinned camera its Undo may bring back is in use too.
   onScopeDispose(
-    addHeldCameraSource(() =>
-      pins.value
-        .filter((pin) => pin.kind === 'camera' && pin.identity?.id)
-        .map((pin) => pin.identity.id),
-    ),
+    addHeldCameraSource(() => {
+      const undo = unpinned.value;
+      const undoable = undo?.all
+        ? undo.all.map((entry) => entry.pin)
+        : undo?.removed
+          ? [undo.removed]
+          : [];
+      return [...pins.value, ...undoable]
+        .filter((pin) => pin?.kind === 'camera' && pin.identity?.id)
+        .map((pin) => pin.identity.id);
+    }),
   );
   /** The tab Context shows while something is pinned. */
   const tab = ref('inspect');

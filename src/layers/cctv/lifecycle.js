@@ -302,7 +302,15 @@ export function createLifecycle({
           parts.cards.handleVisibilityChange,
         );
       layerState._viewer = viewer;
+      // Cameras in use (a docked one playing) keep their records until the
+      // new catalog's replace them.
+      const inUse = heldCameraIds();
+      const held = [...layerState._recordById.values()].filter((record) =>
+        inUse.has(record.camera.id),
+      );
       clearRuntimeState();
+      for (const record of held)
+        layerState._recordById.set(record.camera.id, record);
       layerState._enabled = false;
       layerState._activeCameraId = null;
       layerState._autoHopSuspended = false;

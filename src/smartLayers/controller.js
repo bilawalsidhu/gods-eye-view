@@ -3139,8 +3139,11 @@ export function createSmartLayersController({
           // The manager freed a layer left off: its memory is no longer
           // charged. (A released camera layer still answers where its
           // cameras are, so it is not probed again.)
+          // Settled state, not the last request: a switch-on still queued
+          // (or since aborted) holds none of the freed memory.
           const id = change.layerId;
-          if (!isLayerEnabledOrEnabling(id) && !inFlightSmartEnables.has(id))
+          const settled = manager.getLayerLifecycleState?.(id);
+          if (settled?.enabled !== true && !inFlightSmartEnables.has(id))
             hydratedIds.delete(id);
           return;
         }
