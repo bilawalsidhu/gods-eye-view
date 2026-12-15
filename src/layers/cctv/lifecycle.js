@@ -1,3 +1,4 @@
+import { heldCameraIds } from '../../data/heldCameras.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance, dot } from '../../geo/vector.js';
 import { greatCircleKm } from '../../geoDistance.js';
@@ -678,7 +679,15 @@ export function createLifecycle({
       parts.rendering.resetAtlasSelection?.();
       parts.rendering.destroyCameraIcons();
       parts.drawSets.dispose();
+      // A docked camera plays with the layer off: its record stays.
+      const held = [];
+      for (const id of heldCameraIds()) {
+        const record = layerState._recordById.get(id);
+        if (record) held.push(record);
+      }
       clearRuntimeState();
+      for (const record of held)
+        layerState._recordById.set(record.camera.id, record);
       layerState._activeCameraId = null;
       layerState._autoHopSuspended = false;
       layerState._openingCameraProvisional = false;

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { markRaw, ref, shallowRef } from 'vue';
+import { addHeldCameraSource } from '../../data/heldCameras.js';
 
 /** How long the notice that a pin went stays, once nothing holds it. */
 const NOTICE_MS = 8000;
@@ -21,6 +22,13 @@ export const usePinnedStore = defineStore('gev-pinned', () => {
    * flies back to. A map pin keeps its captured coordinates and zoom in `map`.
    */
   const pins = ref([]);
+  // Pinned cameras stay in use while Cameras is off: the layer keeps their
+  // records when it frees its memory. The store lives as long as the page.
+  addHeldCameraSource(() =>
+    pins.value
+      .filter((pin) => pin.kind === 'camera' && pin.identity?.id)
+      .map((pin) => pin.identity.id),
+  );
   /** The tab Context shows while something is pinned. */
   const tab = ref('inspect');
   /**

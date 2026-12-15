@@ -711,6 +711,7 @@ export class LayerLifecycle {
   _armOffRelease(entry, layerId) {
     this._cancelOffRelease(entry);
     if (
+      entry.destroying ||
       !entry.initialized ||
       (typeof entry.module.releaseMemory !== 'function' &&
         entry.module.releasesMemoryOnDisable !== true)
@@ -732,9 +733,10 @@ export class LayerLifecycle {
 
   /**
    * Free a switched-off layer's memory: its module's `releaseMemory(viewer)`,
-   * in turn with its visibility changes, only while it is off and no request
-   * to switch it on is waiting. A module whose release undoes its `init`
-   * (`releaseMemoryNeedsInit`) is initialized again by its next enable.
+   * in turn with its visibility changes, only while it is settled off: a
+   * switch-on queued behind it finds it released. A module whose release
+   * undoes its `init` (`releaseMemoryNeedsInit`) is initialized again by its
+   * next enable. Listeners hear `{type: 'memory-released', layerId}`.
    * Resolves whether the memory was freed.
    * @param {string} layerId
    * @returns {Promise<boolean>}
@@ -748,14 +750,13 @@ export class LayerLifecycle {
       return Promise.resolve(
         entry.module.releasesMemoryOnDisable === true &&
           !entry.enabled &&
-          !entry.visibilityIntentEnabled,
+          entry.lifecycleState === 'disabled',
       );
     return this._enqueueToggle(entry, async () => {
       if (
         this.layers.get(layerId) !== entry ||
         entry.destroying ||
         entry.enabled ||
-        entry.visibilityIntentEnabled ||
         entry.lifecycleState !== 'disabled' ||
         !entry.initialized
       )
@@ -763,9 +764,10 @@ export class LayerLifecycle {
       const { module } = entry;
       try {
         const released = (await module.releaseMemory(this.viewer)) !== false;
-        if (released && module.releaseMemoryNeedsInit === true)
-          entry.initialized = false;
-        return released;
+        if (!released) return false;
+        if (module.releaseMemoryNeedsInit === true) entry.initialized = false;
+        this._notifyListeners({ type: 'memory-released', layerId });
+        return true;
       } catch (error) {
         console.warn(`[Data] ${layerId} release-memory error:`, error);
         return false;
@@ -793,6 +795,10 @@ export class LayerLifecycle {
 
   _settleLifecycle(entry) {
     entry.lifecycleState = entry.enabled ? 'enabled' : 'disabled';
+    // Every settled OFF, however it was reached (a cancelled or failed
+    // enable too), starts the wait to free the layer's memory.
+    if (entry.enabled) this._cancelOffRelease(entry);
+    else this._armOffRelease(entry, entry.module.id);
     this._syncModuleLifecyclePresentation(entry);
   }
 
@@ -1251,8 +1257,6 @@ export class LayerLifecycle {
       signal?.removeEventListener('abort', cancelEnable);
     }
 
-    if (entry.enabled) this._cancelOffRelease(entry);
-    else this._armOffRelease(entry, layerId);
     this._publishActivity({ type: 'status' });
     this._publishActivity({ type: 'visibility-settled', layerId });
 
@@ -1302,7 +1306,6 @@ export class LayerLifecycle {
     if (!entry) return { intentEpoch: null, promise: Promise.resolve() };
     const desiredState = Boolean(shouldEnable);
     if (!desiredState) cancelCameraArrival(this.viewer);
-    else this._cancelOffRelease(entry);
     if (entry.destroying) {
       return {
         intentEpoch: null,
@@ -1581,6 +1584,9 @@ export class LayerLifecycle {
         ) {
           this._settleLifecycle(entry);
         }
+        // Already off: its wait to free memory runs on, or starts.
+        if (!entry.enabled && entry.offReleaseTimer === null)
+          this._armOffRelease(entry, layerId);
         this._publishActivity({ type: 'status' });
         this._notifyListeners({
           type: 'visibility',

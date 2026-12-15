@@ -110,3 +110,61 @@ test('releaseLayerMemory refuses a layer that is on, and one with nothing to fre
   await plain.setEnabled('feed', false);
   assert.equal(await plain.releaseLayerMemory('feed'), false);
 });
+
+test('a switch-on that is aborted leaves the layer off, and it is freed after OFF_RELEASE_MS', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  let started;
+  const begun = new Promise((resolve) => (started = resolve));
+  let finish;
+  let block = false;
+  const lifecycle = new LayerLifecycle({});
+  lifecycle.register(
+    layer(calls, {
+      enable() {
+        calls.push('enable');
+        if (!block) return true;
+        started();
+        return new Promise((resolve) => (finish = resolve));
+      },
+      releaseMemory() {
+        calls.push('release');
+        return true;
+      },
+    }),
+  );
+  await lifecycle.setEnabled('feed', true);
+  await lifecycle.setEnabled('feed', false);
+  block = true;
+  const controller = new AbortController();
+  const switching = lifecycle.setEnabled('feed', true, {
+    signal: controller.signal,
+  });
+  await begun;
+  controller.abort();
+  finish(true);
+  await switching;
+  await flush();
+  assert.equal(lifecycle.isEnabled('feed'), false);
+  t.mock.timers.tick(OFF_RELEASE_MS);
+  await flush();
+  await flush();
+  assert.equal(calls.at(-1), 'release');
+});
+
+test('listeners hear memory-released when a layer is freed', async () => {
+  const lifecycle = new LayerLifecycle({});
+  lifecycle.register(
+    layer([], {
+      releaseMemory: () => true,
+    }),
+  );
+  const heard = [];
+  lifecycle.subscribe((change) => {
+    if (change?.type === 'memory-released') heard.push(change.layerId);
+  });
+  await lifecycle.setEnabled('feed', true);
+  await lifecycle.setEnabled('feed', false);
+  assert.equal(await lifecycle.releaseLayerMemory('feed'), true);
+  assert.deepEqual(heard, ['feed']);
+});

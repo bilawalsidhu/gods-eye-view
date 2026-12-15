@@ -3135,6 +3135,19 @@ export function createSmartLayersController({
       manager.subscribe((change) => {
         if (destroyed || !change) return;
 
+        if (change.type === 'memory-released') {
+          // The manager freed a layer left off: its memory is no longer
+          // charged, and a released camera catalog may be probed again.
+          const id = change.layerId;
+          if (!isLayerEnabledOrEnabling(id) && !inFlightSmartEnables.has(id))
+            hydratedIds.delete(id);
+          if (id === 'cctv') {
+            cctvColdProbeAttempted = false;
+            probedCctvRetryUsed = false;
+          }
+          return;
+        }
+
         if (change.type === 'selection-cleared') {
           cancelAllDissolves({ restoreFull: true });
           const explicitClear = isExplicitLayerStateOrigin(change.origin);
