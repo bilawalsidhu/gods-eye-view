@@ -57,6 +57,7 @@ import {
   findFrame,
   findQuery,
 } from '../render/rendererOf.js';
+import { hypot3 } from '../geo/vector.js';
 
 /**
  * @module worldOverlay
@@ -397,7 +398,23 @@ const _viewport = { width: 0, height: 0 };
  */
 const _horizon = Object.freeze({
   isPointVisible: (position) => !_query?.isOccluded(position),
+  /**
+   * `isPointVisible` of the point in `xyz[0..2]`, read once by its caller:
+   * the renderer's numeric test where it has one, else its own, through a
+   * kept point.
+   */
+  isPointVisibleAt: (xyz) => {
+    if (!_query) return true;
+    if (typeof _query.isOccludedAt === 'function')
+      return !_query.isOccludedAt(xyz);
+    _horizonPoint.x = xyz[0];
+    _horizonPoint.y = xyz[1];
+    _horizonPoint.z = xyz[2];
+    return !_query.isOccluded(_horizonPoint);
+  },
 });
+/** `_horizon.isPointVisibleAt`'s point for a renderer without `isOccludedAt`. */
+const _horizonPoint = { x: 0, y: 0, z: 0 };
 let _occluder = null;
 /** Cached keyhole geometry, versioned by both its box and shared tuning. */
 let _keyhole = null;
@@ -698,6 +715,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
     micro: entry.micro != null ? String(entry.micro) : '',
     meta: entry.meta != null ? String(entry.meta) : '',
     status: entry.status != null ? String(entry.status) : '',
+    statusSizer: entry.statusSizer != null ? String(entry.statusSizer) : '',
     emphasis:
       entry.emphasis === true
         ? true
@@ -1448,7 +1466,7 @@ export function setSurfaceBracketMaskQuad(sourceId, corners) {
   const nx = uy * vz - uz * vy;
   const ny = uz * vx - ux * vz;
   const nz = ux * vy - uy * vx;
-  const nLen = Math.hypot(nx, ny, nz);
+  const nLen = hypot3(nx, ny, nz);
   if (!(nLen > 1e-6)) {
     if (_surfaceBracketMaskSourceId === id) {
       _surfaceBracketMaskSourceId = null;
@@ -2834,7 +2852,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   }
   // Keep the source-configurable piecewise curve local to the projection hot
   // path. Passing its five doubles through a non-inlined helper boxed them for
-  // every thumbnail candidate and broke the shared 154 B/candidate gate.
+  // every thumbnail candidate.
   const altitudeCurve = entry.altitudeScale;
   if (altitudeCurve && Number.isFinite(cameraAltitude)) {
     let altitudeFactor = 1;
@@ -3124,8 +3142,8 @@ function collectFrameCandidates(keyhole, viewProjection) {
         // Anchor separation runs HERE, not inside the arbiter. The shipped pass
         // filtered the candidate list and then drew it; rejecting inside the
         // arbiter's fill loop instead leaves the source's quota permanently
-        // unfillable, so it rebuilds its spatial queue every solve and blows the
-        // per-frame allocation budget. Filtering first keeps the quota honest.
+        // unfillable, so it rebuilds its spatial queue every solve. Filtering
+        // first keeps the quota honest.
         // Cohorts arrive in rank order (nearest/highest priority first), which is
         // the order the shipped greedy accept used.
         const separation = record.candidate.minAnchorSeparationPx;

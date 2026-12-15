@@ -115,6 +115,6 @@ test('IntelHUD Fusion Bus surfaces partial, stale, and syncing layer provenance 
   hud._updateCameraData();
   assert.equal(
     elements.get('hud-summary').textContent,
-    '▸ FUSION: ADS-B · AIS · AIS STALE',
+    '▸ FUSION: ADS-B · AIS · AIS 10M AGO',
   );
 });

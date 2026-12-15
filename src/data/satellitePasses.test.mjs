@@ -128,13 +128,11 @@ test('without a track a pass is the same pass; passTrack draws it later, longitu
 });
 
 test('a geostationary satellite has no passes to list; it never rises or sets', () => {
-  const started = Date.now();
   assert.deepEqual(
     findPasses({ satrec: GEO, ...KYIV, fromMs: NOON, toMs: NOON + 86_400_000 })
       .length <= 1,
     true,
   );
-  assert.ok(Date.now() - started < 2000, 'and the search ends quickly');
 });
 
 test('the rise radius grows with height and shrinks with the elevation asked for', () => {

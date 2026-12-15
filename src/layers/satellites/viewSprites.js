@@ -12,7 +12,7 @@ import {
   isSpotlightHidden,
 } from '../../data/spotlight.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
-import { distance, smoothstep, vec } from '../../geo/vector.js';
+import { distance, hypot2, smoothstep, vec } from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -171,7 +171,7 @@ export function satelliteVelocityCourseDeg(positionEcef, velocityEcefAxes) {
   // Local east & north as `IconSetPrimitive` constructs them on the ellipsoid.
   const hx = -positionEcef.y;
   const hy = positionEcef.x;
-  const hLen = Math.hypot(hx, hy);
+  const hLen = hypot2(hx, hy);
   const ex = hLen > 1 ? hx / hLen : 0;
   const ey = hLen > 1 ? hy / hLen : 1;
   const ez = 0;
@@ -181,7 +181,7 @@ export function satelliteVelocityCourseDeg(positionEcef, velocityEcefAxes) {
   const nz = up[0] * ey - up[1] * ex;
   const sinC = fwd[0] * ex + fwd[1] * ey + fwd[2] * ez;
   const cosC = fwd[0] * nx + fwd[1] * ny + fwd[2] * nz;
-  if (!(Math.hypot(sinC, cosC) > 1e-8)) return 0;
+  if (!(hypot2(sinC, cosC) > 1e-8)) return 0;
   return ((((Math.atan2(sinC, cosC) * 180) / Math.PI) % 360) + 360) % 360;
 }
 
@@ -995,7 +995,10 @@ export function createSatelliteViewSprites({
     // 1 = tracked, 2 = stations (ISS / Tiangong), 4 = nearby payloads & dense.
     const activeStationPositions = [];
     const candidates = [];
-    for (const [noradId, sat] of layerState._catalog) {
+    // Keys, not entries: an entry is a new array each step.
+    const catalog = layerState._catalog;
+    for (const noradId of catalog.keys()) {
+      const sat = catalog.get(noradId);
       const isTracked = noradId === trackedNorad;
       const isStation = STATION_NORAD_SET.has(noradId);
       if (!isTracked && !parts.controls._classVisible(noradId)) continue;

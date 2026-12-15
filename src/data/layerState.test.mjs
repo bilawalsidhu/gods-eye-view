@@ -2645,6 +2645,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: 'any',
     satellite: 'any',
+    kind: 'optical',
+    show: '',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2661,6 +2663,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: '20',
     satellite: 'L9',
+    kind: 'optical',
+    show: '',
   };
   const encoded = encode(state);
   assert.ok(
@@ -2750,6 +2754,8 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
   );
   // Max cloud keeps its stops; anything else is Any.

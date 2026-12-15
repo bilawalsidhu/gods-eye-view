@@ -1,5 +1,5 @@
 import { START_VIEW } from '../camera.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
@@ -128,9 +128,7 @@ export function heightForGlobeRadius(radiusPx, { fovy, viewportHeight }) {
  */
 function eyeCoverScale(windowRadius, view) {
   return (
-    (WINDOW_COVER_MARGIN * Math.hypot(view.width, view.height)) /
-    2 /
-    windowRadius
+    (WINDOW_COVER_MARGIN * hypot2(view.width, view.height)) / 2 / windowRadius
   );
 }
 

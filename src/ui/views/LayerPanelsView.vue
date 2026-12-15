@@ -97,8 +97,9 @@ onBeforeUnmount(() => stopOpenClass?.());
   </RailPanel>
 
   <!-- TOOLS (id kept from its old name, Utilities), in sections like Data
-       Layers: Vectors (Import, Draw, and Directions, whose row LayerPanel
-       renders), Imagery (Recent Imagery's workflow row), Workflows. -->
+       Layers: Vectors (Import, Draw and Directions; where no Directions
+       tool is installed, LayerPanel renders its layer row in the list below),
+       Imagery (Recent Imagery's workflow row), Workflows. -->
   <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
     <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
       <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
