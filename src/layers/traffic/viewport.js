@@ -10,8 +10,8 @@ import {
   ACTIVATION_ALTITUDE,
   CITY_ASCENT_HOLD_MAX_M,
   CITY_OVERVIEW_DEBOUNCE_MS,
-  CITY_OVERVIEW_FRESH_MS,
   CITY_OVERVIEW_MAX_ALTITUDE,
+  CITY_OVERVIEW_RETAIN_MS,
   CITY_XFADE_FLOOR_M,
   FETCH_DEBOUNCE,
   MAX_LOOKAT_PULL_KM,
@@ -279,7 +279,7 @@ export function createViewport({ state: layerState, parts }) {
     if (
       layerState._cityActive &&
       alt < CITY_XFADE_FLOOR_M &&
-      Date.now() - layerState._cityLastUpdatedAt >= CITY_OVERVIEW_FRESH_MS
+      Date.now() - layerState._cityLastUpdatedAt >= CITY_OVERVIEW_RETAIN_MS
     ) {
       parts.rendering?.clearCityOverview?.({ resetCooldown: false });
     }

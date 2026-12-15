@@ -803,12 +803,15 @@ export function createRendering({ state: layerState, parts }) {
       positions[i * 3 + 1] = tmp.y;
       positions[i * 3 + 2] = tmp.z;
     }
+    const altM =
+      parts.viewport?.getCameraAltitude?.() ?? layerState._cityAltitude ?? 0;
+    const highCity = Number.isFinite(altM) && altM > 12_000;
     const coreColor = [spec.color[0], spec.color[1], spec.color[2], 1];
     pickSet.set([
       {
         id: 'city:pick:casing',
         positions,
-        widthPx: baseWidth + 4,
+        widthPx: baseWidth + (highCity ? 5.5 : 4),
         mode: 'draped',
         clampTo: 'overlay',
         style: { kind: 'solid', color: CITY_PICK_CASING_COLOR },
@@ -816,7 +819,7 @@ export function createRendering({ state: layerState, parts }) {
       {
         id: 'city:pick:core',
         positions,
-        widthPx: baseWidth + 1.5,
+        widthPx: baseWidth + (highCity ? 2 : 1.5),
         mode: 'draped',
         clampTo: 'overlay',
         style: { kind: 'solid', color: coreColor },
@@ -869,7 +872,9 @@ export function createRendering({ state: layerState, parts }) {
     const detailPresent =
       layerState._dots.length > 0 || layerState._heatLineCount > 0;
     if (!hadCity && built.segmentCount > 0) {
-      layerState._cityReadyAt = detailPresent ? Date.now() : 0;
+      // Always ease city arterials in over CITY_XFADE_EASE_MS so they never
+      // hard-pop in a single frame on cold enable or cold ascent.
+      layerState._cityReadyAt = Date.now();
     }
     layerState._cityCount = built.segmentCount;
     layerState._cityBucketCounts = built.bucketCounts;

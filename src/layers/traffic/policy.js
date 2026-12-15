@@ -36,7 +36,7 @@ export const CITY_XFADE_FLOOR_M = 5_500;
 export const CITY_XFADE_TOP_M = ACTIVATION_ALTITUDE;
 
 /** @const {number} Meters — max altitude where cold District→City ascent holds detail awaiting city tiles. */
-export const CITY_ASCENT_HOLD_MAX_M = 12_000;
+export const CITY_ASCENT_HOLD_MAX_M = 18_000;
 
 /** @const {number} Milliseconds — arrival ease-in duration when an incoming scale lands. */
 export const CITY_XFADE_EASE_MS = 200;
@@ -81,8 +81,11 @@ export const CITY_OVERVIEW_MAX_ZOOM = 10;
 /** @const {number} Hard cap on coarse flow tiles fetched per city overview view. */
 export const CITY_OVERVIEW_MAX_TILES = 4;
 
-/** A parked overview stays visible but ages out with its two-minute tile cache. */
+/** A parked overview refreshes on settle once its two-minute tile TTL ages out. */
 export const CITY_OVERVIEW_FRESH_MS = 120_000;
+
+/** Retained hidden city overview survives street-level browsing so ascent cross-fades cleanly without a void. */
+export const CITY_OVERVIEW_RETAIN_MS = 600_000;
 
 /** @const {number} Milliseconds — settle wait before city overview fetches on camera.changed. */
 export const CITY_OVERVIEW_DEBOUNCE_MS = 600;

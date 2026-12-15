@@ -411,10 +411,14 @@ test('city overview stays unpickable 3-bucket batched while CPU click-claim pick
   // Works for manual enable (no setAutoManaged(true) required).
   h.layer.enable(h.viewer);
   await new Promise((r) => setTimeout(r, 30));
+  assert.equal(h.renderHeld, true); // smooth arrival ease-in holds render demand
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 30));
+  h.emitFrame('preRender');
 
   const citySet = h.citySet();
   assert.equal(citySet.spec.pickable, false);
   assert.equal(citySet.show, true);
+  assert.equal(h.layer.getStats().cityEffAlpha, 1);
   assert.equal(citySet.items.length, 2); // jam + free buckets
   assert.equal(h.layer.getStats().cityOverview, true);
   assert.equal(h.layer.getStats().cityLines, 2);
@@ -571,7 +575,8 @@ test('descent holds city strokes until detail lands, cross-fades smoothly, dismi
   t.after(() => h.layer.destroy(h.viewer));
 
   h.layer.enable(h.viewer);
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 40));
+  h.emitFrame('preRender');
   assert.equal(h.citySet().show, true);
   assert.equal(h.layer.getStats().cityEffAlpha, 1);
 
@@ -644,7 +649,7 @@ test('descent holds city strokes until detail lands, cross-fades smoothly, dismi
   assert.equal(h.citySet().show, true);
 });
 
-test('cold ascent from District holds detail up to 12 km and clears detail after fade past 12 km', async (t) => {
+test('cold ascent from District holds detail up to 18 km and clears detail after fade past 18 km', async (t) => {
   const h = makeHarness({
     altitude: 3_000,
     fetchCityFlow: () => new Promise(() => {}), // city not ready yet
@@ -655,9 +660,9 @@ test('cold ascent from District holds detail up to 12 km and clears detail after
   await new Promise((r) => setTimeout(r, 40));
   assert.ok(h.layer.getStats().count > 0);
 
-  // Climb through 7.5 km, 8.5 km, 8.96 km, and 10 km without city geometry:
-  // street detail MUST stay at full opacity (never fades to zero mid-band).
-  for (const alt of [7_500, 8_500, ACTIVATION_ALTITUDE, 10_000]) {
+  // Climb through 7.5 km, 8.96 km, 12.7 km, and 18 km without city geometry:
+  // street detail MUST stay at full opacity (never voids before city arrives).
+  for (const alt of [7_500, ACTIVATION_ALTITUDE, 12_700, 18_000]) {
     h.setAltitude(alt);
     h.emitCamera('changed');
     h.emitFrame('preRender');
@@ -665,7 +670,7 @@ test('cold ascent from District holds detail up to 12 km and clears detail after
     assert.ok(h.layer.getStats().count > 0, `alt=${alt}`);
   }
 
-  // Climb past 12 km: detail begins 250 ms fade-out and clears cleanly once done.
+  // Climb past 18 km: detail begins 250 ms fade-out and clears cleanly once done.
   h.setAltitude(CITY_ASCENT_HOLD_MAX_M + 1_000);
   h.emitFrame('preRender');
   assert.equal(h.renderHeld, true);
@@ -773,7 +778,8 @@ test('P2 regressions: setLayerOpacity(0) blocks picking and dismisses selection;
   });
 
   h.layer.enable(h.viewer);
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 40));
+  h.emitFrame('preRender');
 
   const clickEvent = {
     surface: true,
@@ -875,7 +881,14 @@ test('oblique city view stays visible when camera eye stands 35 km south of look
   t.after(() => h.layer.destroy(h.viewer));
 
   h.layer.enable(h.viewer);
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 40));
+  h.emitFrame('preRender');
+  const midAlpha = h.layer.getStats().cityEffAlpha;
+  assert.ok(
+    midAlpha > 0 && midAlpha < 1,
+    `expected smooth ease-in, got ${midAlpha}`,
+  );
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 20));
   h.emitFrame('preRender');
   assert.equal(h.citySet().show, true);
   assert.equal(h.layer.getStats().cityEffAlpha, 1);
