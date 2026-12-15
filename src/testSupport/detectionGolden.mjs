@@ -77,6 +77,8 @@ const CORE_MODULES = Object.freeze({
   rendererOf: 'render/rendererOf.js',
   renderGovernor: 'renderGovernor.js',
   horizon: 'geo/horizon.js',
+  spotlight: 'data/spotlight.js',
+  styleStages: 'styles/styleStages.js',
 });
 
 /**
@@ -992,9 +994,24 @@ function geoDrift(objects) {
 /** Layers whose real ones look contacts up by id between solves. */
 const BY_ID_LAYERS = new Set(['flights', 'military', 'ais-live-vessels']);
 
-/** A query as recorded: every field, sorted, values encoded. */
+/**
+ * A query as recorded: every field, sorted, values encoded; but `view`, a
+ * paint's detection view (`detectableView.js`) where detection hands one,
+ * which the fake answers by (see `fakeLayer`) and the run counts apart.
+ */
 function queryText(query) {
+  if (query && typeof query === 'object' && 'view' in query) {
+    const { view: _view, ...rest } = query;
+    return JSON.stringify(encode(rest));
+  }
   return JSON.stringify(encode(query ?? null));
+}
+
+/** A contact's margin off the screen for a view: its bracket's half size. */
+function viewMargin(obj) {
+  const w = Number(obj.bracketHalfWidth) || 0;
+  const h = Number(obj.bracketHalfHeight) || 0;
+  return w > h ? w : h;
 }
 
 /**
@@ -1071,6 +1088,20 @@ function fakeLayer(layer, seen, world) {
         if (!obj) continue;
         result[count++] = obj;
         if (count >= maxCount) break;
+      }
+      // A view where detection hands one: what it leaves out is not handed
+      // over, as a real layer leaves it out before making it (after the
+      // sample, so one left out still counts against `maxCount`).
+      const view = query?.view;
+      if (view) {
+        seen.viewGiven++;
+        let kept = 0;
+        for (let i = 0; i < count; i++) {
+          const obj = result[i];
+          if (view.keepsCandidate(obj, viewMargin(obj))) result[kept++] = obj;
+          else seen.viewLeft++;
+        }
+        count = kept;
       }
       result.length = count;
       return result;
@@ -1637,6 +1668,7 @@ export const SCENES = Object.freeze({
       if (f === 46 || f === 55) world.moveEnd.raise();
     },
     expect: { groupFrames: 20 },
+    expectNone: ['viewFrames'],
   },
 
   /**
@@ -1726,6 +1758,7 @@ export const SCENES = Object.freeze({
       );
     },
     expect: { cardFrames: 20, obstacleFrames: 30, dodgeFrames: 20 },
+    expectNone: ['viewFrames'],
   },
 
   /**
@@ -1835,6 +1868,436 @@ export const SCENES = Object.freeze({
       world.aim({ lon: 20, lat: 0, height: 1_000_000 });
     },
     expect: { satOffscreenFrames: 10, satOnscreenFrames: 10 },
+    expectNone: ['viewFrames'],
+  },
+
+  /**
+   * Every kind of contact under a view at a continental height (2,600 km),
+   * panned east, turned and tilted: aircraft (some with a sized bracket),
+   * satellites low and high (the ISS by its card), vessels and fires placed
+   * by their cards (none registered, so each at its own point), a tracked
+   * aircraft and a selected fire beside the screen, a selected vessel, an
+   * aircraft past the limb.
+   */
+  viewLayers: {
+    camera: { lon: -100, lat: 40, height: 2_600_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 40,
+    build(random) {
+      const flights = geoContacts(random, 220, 'vl', (i) =>
+        i < 150
+          ? [-125 + random() * 50, 25 + random() * 30, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      for (let i = 0; i < flights.length; i += 4) {
+        flights[i].bracketHalfWidth = 10 + (i % 9);
+        flights[i].bracketHalfHeight = 8 + (i % 7);
+      }
+      const tracked = flights[1];
+      Object.assign(tracked, {
+        _lon: -70,
+        _lat: 40,
+        _vlon: -0.6,
+        _vlat: 0,
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+      });
+      geoPlace(tracked);
+      Object.assign(flights[2], { _lon: 80, _lat: -40, _vlon: 0, _vlat: 0 });
+      geoPlace(flights[2]);
+      const satellites = geoContacts(
+        random,
+        80,
+        'vs',
+        (i) => [
+          -180 + random() * 360,
+          -60 + random() * 120,
+          i % 5 === 4 ? 20_000_000 + i * 100_000 : 450_000 + i * 5_000,
+        ],
+        { type: 'SAT', _live: true },
+      );
+      Object.assign(satellites[0], {
+        id: 'ISS',
+        salience: 3,
+        cardSourceId: 'iss-card',
+        cardEntryId: '25544',
+      });
+      const vessels = geoContacts(
+        random,
+        120,
+        'vv',
+        () => [-130 + random() * 70, 20 + random() * 30, 0],
+        { type: 'SEA', metric: '12 kn', cardSourceId: 'vessel-cards' },
+      );
+      for (const v of vessels) {
+        v.cardEntryId = v.sourceId;
+        v._vlon *= 0.1;
+        v._vlat *= 0.1;
+      }
+      Object.assign(vessels[3], { skipLabel: true, selected: true });
+      const fires = geoContacts(
+        random,
+        200,
+        'vf',
+        () => [-125 + random() * 60, 25 + random() * 25, 5],
+        { type: 'FIRE', tier: 'fire', id: 'FIRE', cardSourceId: 'fire-cards' },
+      );
+      for (const fire of fires) {
+        fire.frp = Math.round(Math.pow(10, random() * 3.5) * 10) / 10;
+        fire.metric = `${fire.frp} MW`;
+        fire.cardEntryId = `fire:${fire.sourceId}`;
+        fire._vlon = 0;
+        fire._vlat = 0;
+      }
+      Object.assign(fires[0], {
+        _lon: -60,
+        _lat: 40,
+        skipLabel: true,
+        cardEntryId: 'selected-fire:vf-0',
+      });
+      geoPlace(fires[0]);
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+        { id: 'ais-live-vessels', objects: vessels },
+        { id: 'firms', objects: fires },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const t = Math.min(1, Math.max(0, (f - 6) / 28));
+      world.aim({
+        lon: -100 + 12 * t,
+        lat: 40 + 2 * t,
+        height: 2_600_000 + 100_000 * t,
+        heading: 0.26 * t,
+        pitch: -Math.PI / 2 + 0.26 * t,
+      });
+      if (f === 35) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 40, refreshFrames: 10 },
+  },
+
+  /**
+   * A pan that crosses 2.4 Mm down and up again: paints with a view, then
+   * paints that draw every glyph (and keep their collection), then a view
+   * again, all while the camera moves.
+   */
+  viewBand: {
+    camera: { lon: -30, lat: 45, height: 3_200_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 60,
+    dtMs: 40,
+    build(random) {
+      const flights = geoContacts(random, 260, 'vb', (i) =>
+        i < 200
+          ? [-40 + random() * 60, 30 + random() * 30, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      const tracked = flights[0];
+      Object.assign(tracked, {
+        _lon: -45,
+        _lat: 45,
+        _vlon: 0.4,
+        _vlat: 0,
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+      });
+      geoPlace(tracked);
+      const military = geoContacts(
+        random,
+        30,
+        'vbm',
+        () => [-35 + random() * 50, 35 + random() * 20, 9_000],
+        { tier: 'military' },
+      );
+      const satellites = geoContacts(
+        random,
+        30,
+        'vbs',
+        () => [-40 + random() * 60, 30 + random() * 30, 600_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'military', objects: military },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const t = Math.min(1, Math.max(0, (f - 4) / 46));
+      let height = 3_200_000;
+      if (f >= 4 && f < 24)
+        height = logLerp(3_200_000, 1_800_000, (f - 4) / 20);
+      else if (f >= 24 && f < 44)
+        height = logLerp(1_800_000, 3_000_000, (f - 24) / 20);
+      else if (f >= 44) height = 3_000_000;
+      world.aim({ lon: -30 + 40 * t, lat: 45, height });
+      if (f === 51 || f === 58) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 15, fadeBandFrames: 10 },
+  },
+
+  /** A camera cut far away and back, on paints with a view. */
+  viewTeleport: {
+    camera: { lon: -40, lat: 20, height: 6_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 300, 'vt', () => [
+        -180 + random() * 360,
+        -60 + random() * 120,
+        10_000,
+      ]);
+      const satellites = geoContacts(
+        random,
+        40,
+        'vts',
+        () => [-180 + random() * 360, -60 + random() * 120, 700_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const far = f >= 14 && f < 28;
+      world.aim({
+        lon: (far ? 120 : -40) + (f % 14) * 0.3,
+        lat: far ? -10 : 20,
+        height: 6_000_000,
+      });
+      if (f === 15 || f === 29) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 30 },
+  },
+
+  /**
+   * A sensor's lens, then lens and tube, then neither, on paints with a
+   * view: through a lens nothing is left out off the screen.
+   */
+  viewSensor: {
+    camera: { lon: 10, lat: 30, height: 5_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 260, 'vn', (i) =>
+        i < 180
+          ? [-20 + random() * 60, 5 + random() * 50, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      const satellites = geoContacts(
+        random,
+        30,
+        'vns',
+        () => [-20 + random() * 60, 5 + random() * 50, 800_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const stages = world.core.styleStages;
+      if (f === 0)
+        stages.registerStyleStages(world.viewer, {
+          retro: { enabled: true, uniforms: { intensity: 1 } },
+        });
+      if (f === 16)
+        stages.registerStyleStages(world.viewer, {
+          surveillance: { enabled: true, uniforms: { intensity: 1 } },
+        });
+      if (f === 32) stages.registerStyleStages(world.viewer, {});
+      world.aim({ lon: 10 + f * 0.2, lat: 30, height: 5_000_000 });
+    },
+    expect: { cullFrames: 30 },
+  },
+
+  /**
+   * A capped layer far past its cap (sampled), on paints with a view: fires
+   * by power, half placed by their cards, one selected.
+   */
+  viewCap: {
+    camera: { lon: 20, lat: 0, height: 2_800_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 32,
+    dtMs: 50,
+    build(random) {
+      const fires = geoContacts(
+        random,
+        5_400,
+        'vc',
+        (i) =>
+          i < 3_000
+            ? [5 + random() * 30, -15 + random() * 30, 5]
+            : [-180 + random() * 360, -60 + random() * 120, 5],
+        { type: 'FIRE', tier: 'fire', id: 'FIRE' },
+      );
+      for (const [i, fire] of fires.entries()) {
+        fire.frp = Math.round(Math.pow(10, random() * 3.5) * 10) / 10;
+        fire.metric = `${fire.frp} MW`;
+        fire._vlon = 0;
+        fire._vlat = 0;
+        if (i % 2 === 0) {
+          fire.cardSourceId = 'fire-cards';
+          fire.cardEntryId = `fire:${fire.sourceId}`;
+        }
+      }
+      fires[0].skipLabel = true;
+      return [{ id: 'firms', objects: fires }];
+    },
+    step(f, world) {
+      world.aim({ lon: 20 + f * 0.25, lat: 0, height: 2_800_000 });
+    },
+    expect: { cullFrames: 25 },
+  },
+
+  /**
+   * Brackets far wider than the least margin (50 to 160 px), crossing the
+   * screen's edges on paints with a view.
+   */
+  viewWide: {
+    camera: { lon: 0, lat: 45, height: 3_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 160, 'vw', () => [
+        -30 + random() * 60,
+        25 + random() * 40,
+        10_000,
+      ]);
+      for (const [i, obj] of flights.entries()) {
+        if (i % 3 === 2) continue;
+        obj.bracketHalfWidth = 50 + ((i * 37) % 110);
+        obj.bracketHalfHeight = 40 + ((i * 53) % 90);
+      }
+      return [{ id: 'flights', objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({
+        lon: Math.sin(f / 6) * 12,
+        lat: 45 + Math.cos(f / 7) * 6,
+        height: 3_000_000,
+      });
+      if (f === 36) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 30 },
+  },
+
+  /**
+   * Contacts anchored to overlay cards (half of those cards registered), on
+   * screen, off it and past the limb, beside contacts placed at their own
+   * points, on paints with a view; a tracked one among them.
+   */
+  viewCards: {
+    camera: { lon: 10, lat: 48, height: 3_500_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 80, 'vk', (i) =>
+        i < 60
+          ? [-50 + random() * 110, 15 + random() * 55, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      // Half placed by their cards, half at their own points.
+      for (const [i, obj] of flights.entries()) {
+        if (i % 2 === 1) continue;
+        obj.cardSourceId = 'view-cards';
+        obj.cardEntryId = `card-${obj.sourceId}`;
+      }
+      Object.assign(flights[0], {
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+      });
+      return [{ id: 'flights', objects: flights }];
+    },
+    cards(world) {
+      const anchored = world.layers[0].objects.filter((_, i) => i % 4 === 0);
+      return {
+        sourceId: 'view-cards',
+        entries: () =>
+          anchored.map((obj) => ({
+            id: obj.cardEntryId,
+            position: obj._truth,
+            variant: 'card',
+            title: obj.id,
+            placement: 'above',
+            collisionDomain: 'ambient-card',
+            edgeFade: 'none',
+          })),
+      };
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({ lon: 10 + f * 0.6, lat: 48, height: 3_500_000 });
+      if (f === 36) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 25, cardFrames: 25 },
+  },
+
+  /** A spotlight, then isolate, then none, on paints with a view. */
+  viewSpotlight: {
+    camera: { lon: -90, lat: 38, height: 4_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 240, 'vp', (i) =>
+        i < 180
+          ? [-120 + random() * 60, 20 + random() * 35, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      const military = geoContacts(
+        random,
+        30,
+        'vpm',
+        () => [-120 + random() * 60, 20 + random() * 35, 9_000],
+        { tier: 'military' },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'military', objects: military },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const spot = world.core.spotlight;
+      const predicate = (_layerId, record) =>
+        String(record?.sourceId ?? '').endsWith('7');
+      if (f === 8)
+        spot.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate,
+        });
+      if (f === 22)
+        spot.setSpotlight({ mode: 'isolate', layers: ['flights'], predicate });
+      if (f === 36) spot.clearSpotlight();
+      world.aim({ lon: -90 + f * 0.3, lat: 38, height: 4_000_000 });
+    },
+    expect: { cullFrames: 30 },
   },
 });
 
@@ -1886,7 +2349,17 @@ export const defaultProbe = {
         const listed = new Set();
         for (const obj of world.registry) {
           const s = obj._boxState;
-          if (!s || !s.active || listed.has(s)) continue;
+          // A contact's own box only: detection updates the box it caches on
+          // a contact when it reads the contact, so one it was not handed
+          // this paint can still point at a box since reused for another.
+          if (
+            !s ||
+            !s.active ||
+            listed.has(s) ||
+            s.layerId !== obj._sceneLayer ||
+            s.sourceId !== obj.sourceId
+          )
+            continue;
           listed.add(s);
           out.push({
             key: `${s.layerId}:${String(s.sourceId)}`,
@@ -2093,6 +2566,8 @@ function frameCoverage(core, world, diag, seen, overlay) {
       (diag?.groupedGlyphCount ?? 0) > 0 || diag?.bracketGroups?.length > 0,
     byId: seen.byId,
     tracked: seen.tracked,
+    viewGiven: seen.viewGiven,
+    viewLeft: seen.viewLeft,
     obstacles:
       (overlay?.probe?.uiRects?.length ?? 0) +
       (overlay?.probe?.annotations?.length ?? 0),
@@ -2164,7 +2639,7 @@ export async function runScene(
   const governor = installGovernor(core);
   const random = rng(hashSeed(name));
   const layers = scene.build(random, { width, height });
-  const seen = { queries: [], byId: 0, tracked: 0 };
+  const seen = { queries: [], byId: 0, tracked: 0, viewGiven: 0, viewLeft: 0 };
   const world = {
     core,
     viewer,
@@ -2240,6 +2715,8 @@ export async function runScene(
       seen.queries = [];
       seen.byId = 0;
       seen.tracked = 0;
+      seen.viewGiven = 0;
+      seen.viewLeft = 0;
       const timersFired = env.advance(scene.dtMs);
       env.postRender.raise();
       await hook(variant, 'afterFrame', ctx);
@@ -2354,6 +2831,8 @@ export function summarizeCoverage(coverage) {
     obstacleFrames: count((c) => c.obstacles > 0),
     dodgeFrames: count((c) => c.dodges > 0),
     cardFrames: count((c) => c.cards > 0),
+    viewFrames: count((c) => c.viewGiven > 0),
+    viewLeftFrames: count((c) => c.viewLeft > 0),
   };
 }
 
@@ -2367,6 +2846,9 @@ export function checkCoverage(name, coverage) {
   for (const [key, min] of Object.entries(SCENES[name].expect ?? {}))
     if (!(summary[key] >= min))
       misses.push(`${name}: ${key} ${summary[key]} < ${min}`);
+  for (const key of SCENES[name].expectNone ?? [])
+    if (summary[key] !== 0)
+      misses.push(`${name}: ${key} ${summary[key]}, none expected`);
   return misses;
 }
 
