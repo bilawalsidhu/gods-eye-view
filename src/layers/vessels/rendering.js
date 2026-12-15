@@ -1364,20 +1364,24 @@ export function createRendering({
   }
 
   const bracketFrame = new Float64Array(16);
-  /** Fit the drawn symbol or hull at its depth, including the smooth size handoff. */
-  function sizeDetectionBracket(
-    out,
-    record,
-    rangeM,
-    position,
-    pose,
-    viewportHeight,
-  ) {
-    const scale = iconNearFarScale(VESSEL_SCALE_BY_DISTANCE, rangeM);
-    const symbolPx = SHIP_ICON_PX * shipScale(record) * scale;
-    const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+  /**
+   * Fit the drawn symbol or hull at its depth, including the smooth size
+   * handoff, through the pass's sizer (`IconSizer`, its camera set): no
+   * number is passed to or returned from a call per vessel for its range,
+   * scale or size (each would be boxed).
+   */
+  function sizeDetectionBracket(out, record, position, pose, sizer) {
+    sizer.posX = position.x;
+    sizer.posY = position.y;
+    sizer.posZ = position.z;
+    sizer.measure(VESSEL_SCALE_BY_DISTANCE);
+    const symbolPx = SHIP_ICON_PX * shipScale(record) * sizer.nearFarScale;
+    const mpp = sizer.metersPerPixel;
     const trueSizeM = mpp > 0 ? vesselTrueSizeM(record) : 0;
-    const drawnPx = iconDrawnPx(symbolPx, trueSizeM, mpp);
+    sizer.symPx = symbolPx;
+    sizer.trueSizeM = trueSizeM;
+    sizer.drawn();
+    const drawnPx = sizer.drawnPx;
     const half = Math.ceil((drawnPx * VESSEL_SPRITE_HULL_FILL) / 2) + 2;
     out.bracketHalfWidth = out.bracketHalfHeight = half;
     if (!pose?.right || !pose.up || !(mpp > 0)) return;

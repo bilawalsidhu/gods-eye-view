@@ -175,17 +175,48 @@ export function createScreenAnnotationRenderer(
   const heightReserved = new Set(); // queued keys this pass serves first
   const heightRefused = new Set(); // keys refused during this pass
   let heightBudget = HEIGHT_SAMPLE_BUDGET; // unreserved slots left this pass
+  let heightRetryTimer = null;
+  let heightRetryAt = Infinity;
+  let earliestHeightRetry = Infinity;
   let projGen = 0; // bumped each projection frame; entries used this frame are "hot"
   // Times the ground in view has finished loading; a kept height is asked
   // again after the next. A viewer with no globe port cannot say: its
   // heights are kept once found.
   let surfaceLoads = 0;
   let surfaceWasLoaded = true;
+  let passSurfaceLoaded = true;
   const surfaceLoaded = () =>
     findGlobe(viewer)?.isSettled?.('surface') !== false;
   // Whether `cached` holds a height kept over the ground loaded now.
   const current = (cached) =>
     cached?.settled === true && cached.loads === surfaceLoads;
+
+  function clearHeightRetryTimer() {
+    if (heightRetryTimer !== null) {
+      clearTimeout(heightRetryTimer);
+      heightRetryTimer = null;
+      heightRetryAt = Infinity;
+    }
+  }
+
+  function scheduleHeightRetry(at) {
+    if (!Number.isFinite(at)) {
+      clearHeightRetryTimer();
+      return;
+    }
+    if (heightRetryTimer !== null && at === heightRetryAt) return;
+    clearHeightRetryTimer();
+    heightRetryAt = at;
+    heightRetryTimer = setTimeout(
+      () => {
+        heightRetryTimer = null;
+        heightRetryAt = Infinity;
+        if (!records.size) return;
+        findFrame(viewer)?.requestRender?.('annotations');
+      },
+      Math.max(0, at - Date.now()),
+    );
+  }
   function trimHeightCache() {
     if (heightCache.size <= HEIGHT_CACHE_SOFT) return;
     // Evict COLD keys first (not touched this frame), so the marks in view cannot
@@ -255,6 +286,7 @@ export function createScreenAnnotationRenderer(
   function clearHeights() {
     heightCache.clear();
     heightQueue.clear();
+    clearHeightRetryTimer();
   }
 
   function heightKey(lon, lat) {
@@ -274,8 +306,17 @@ export function createScreenAnnotationRenderer(
       return cached.h;
     }
     const now = Date.now();
-    if (cached && now < cached.nextAttempt) {
+    // Once the surface finishes loading, immediately resample any provisional
+    // height captured while loading instead of waiting out its 1 s cooldown.
+    if (
+      cached &&
+      now < cached.nextAttempt &&
+      !(passSurfaceLoaded && cached.loading)
+    ) {
       cached.gen = projGen;
+      if (cached.loading && cached.nextAttempt < earliestHeightRetry) {
+        earliestHeightRetry = cached.nextAttempt;
+      }
       return cached.h ?? null;
     }
     if (heightReserved.has(key)) {
@@ -299,17 +340,23 @@ export function createScreenAnnotationRenderer(
             h > MIN_SURFACE_HEIGHT &&
             h < MAX_SURFACE_HEIGHT
           ) {
+            const loadedNow = passSurfaceLoaded;
+            const retryAt = now + HEIGHT_RETRY_MS;
             heightCache.set(
               key,
-              surfaceLoaded()
+              loadedNow
                 ? { h, settled: true, loads: surfaceLoads, gen: projGen }
                 : {
                     h,
                     settled: false,
+                    loading: true,
                     gen: projGen,
-                    nextAttempt: now + HEIGHT_RETRY_MS,
+                    nextAttempt: retryAt,
                   },
             );
+            if (!loadedNow && retryAt < earliestHeightRetry) {
+              earliestHeightRetry = retryAt;
+            }
             return h;
           }
         }
@@ -319,12 +366,18 @@ export function createScreenAnnotationRenderer(
     }
     // A miss keeps the height found before, if any.
     const h = cached?.h ?? null;
+    const retryAt = now + HEIGHT_RETRY_MS;
+    const loadingNow = !passSurfaceLoaded;
     heightCache.set(key, {
       ...(h === null ? {} : { h }),
       settled: false,
+      loading: loadingNow,
       gen: projGen,
-      nextAttempt: now + HEIGHT_RETRY_MS,
+      nextAttempt: retryAt,
     });
+    if (loadingNow && retryAt < earliestHeightRetry) {
+      earliestHeightRetry = retryAt;
+    }
     return h;
   }
 
@@ -640,8 +693,10 @@ export function createScreenAnnotationRenderer(
     }
     heightBudget = HEIGHT_SAMPLE_BUDGET - heightReserved.size;
     heightRefused.clear();
+    earliestHeightRetry = Infinity;
     projGen += 1; // new frame: entries touched below are "hot" and survive trimming
     const loaded = surfaceLoaded();
+    passSurfaceLoaded = loaded;
     if (loaded && !surfaceWasLoaded) surfaceLoads += 1;
     surfaceWasLoaded = loaded;
     pose = findCamera(viewer)?.pose() ?? null;
@@ -767,6 +822,12 @@ export function createScreenAnnotationRenderer(
     // Trimmed once every anchor in view has been marked hot this pass, so
     // no anchor loses the height it was drawn at to one sampled before it.
     trimHeightCache();
+    // Remaining anchors that exceeded the per-frame height-clamping budget
+    // need one follow-up frame to drain their queue, then the scene can idle.
+    if (heightRefused.size > 0) {
+      findFrame(viewer)?.requestRender?.('annotations');
+    }
+    scheduleHeightRetry(earliestHeightRetry);
 
     // Keep clustered callouts readable.
     const placed = [];
@@ -851,6 +912,7 @@ export function createScreenAnnotationRenderer(
     const ease =
       1 - Math.pow(1 - TRACKED_FADE_EASE, stepMs / TRACKED_FADE_FRAME_MS);
     let changed = false;
+    let stillFading = false;
     for (const rec of records.values()) {
       const { anno, group } = rec;
       if (group.display === 'none') continue;
@@ -880,6 +942,7 @@ export function createScreenAnnotationRenderer(
       const target = overlapping ? 0 : 1;
       const next = cur + (target - cur) * ease;
       rec._trackedFade = Math.abs(next - target) < 0.02 ? target : next;
+      if (rec._trackedFade !== target) stillFading = true;
       // The base alpha applies unless faded. (The CSS `transition: opacity` was
       // removed from .gev-anno so this JS ease is the ONLY easing —
       // previously the two fought and produced an opacity oscillation.)
@@ -892,6 +955,7 @@ export function createScreenAnnotationRenderer(
       }
     }
     if (changed) publish();
+    if (stillFading) findFrame(viewer)?.requestRender?.('annotations');
   }
 
   /** The board as its view renders it: one entry per live or fading mark. */
@@ -949,8 +1013,10 @@ export function createScreenAnnotationRenderer(
     } else if (kind === 'text' && rec.parts.label) {
       rec.parts.label.element = element;
       // Size the card to its text once the text is in the document.
-      if (element && sizeCallout(rec.parts.label) && records.has(rec.anno.id))
+      if (element && sizeCallout(rec.parts.label) && records.has(rec.anno.id)) {
         projectAll();
+        findFrame(viewer)?.requestRender?.('annotations');
+      }
     }
   }
 

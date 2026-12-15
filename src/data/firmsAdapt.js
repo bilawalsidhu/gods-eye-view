@@ -9,7 +9,8 @@ import { acquisitionMsUtc } from './firmsCsv.js';
  * Map proxy fire records into internal fire records. Records with missing,
  * non-numeric or out-of-range (WGS84) coordinates are skipped; `index` is the post-skip position
  * (it keys pick ids and context-store ids, so it must stay sequential).
- * `contextEntity`/`position` start null and are lazily filled by the layer.
+ * `contextEntity`/`position` start null and are lazily filled by the layer,
+ * as are the fields declared unset after them.
  * @param {?Array<Object>} records - /api/firms `fires` array.
  * @returns {Array<Object>} Internal fire records.
  */
@@ -45,6 +46,18 @@ export function adaptFirmsRecords(records) {
       satellite: typeof record.satellite === 'string' ? record.satellite : '',
       contextEntity: null,
       position: null,
+      // The fields the layer fills as it draws and lists the fire, declared
+      // here in one order, unset: added as each was first needed, the fires
+      // came to differ in which they had and in what order, and a read of a
+      // number at code that meets fires of many shapes boxes it.
+      positionHeight: undefined,
+      cullPosition: undefined,
+      _anchorPoint: undefined,
+      _anchorPointOf: undefined,
+      _detKey: undefined,
+      _detMetric: undefined,
+      _detCardId: undefined,
+      _detSelCardId: undefined,
     });
   }
   return fires;

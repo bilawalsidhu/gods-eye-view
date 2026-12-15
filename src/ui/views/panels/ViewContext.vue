@@ -1,4 +1,8 @@
 <script setup>
+import { useAgeTick } from '../../useAgeTick.js';
+import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
+import { createWorldAgeWatch } from '../../worldAgeWatch.js';
+import { worldClock } from '../../../time/worldClock.js';
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
@@ -165,8 +169,25 @@ const tileIcon = (id) => TILE_ICONS[id] || entityKind(id).icon;
 // Every layer that is on, with its feed state, Space Missions' row included.
 // An observed product (radar, satellite) with no frame at the chosen time is
 // not Live (frameMissing).
-const layerRows = computed(() =>
-  inspectorLayerRows(store.inspectorRows).map((row) => {
+// A shown age ("Updated 3 min ago") advances on the shared age clock; one
+// counted to the scene time re-words as that time moves.
+const ageTick = useAgeTick();
+const worldAgeTick = shallowRef(0);
+const worldAges = createWorldAgeWatch(worldClock, () => {
+  worldAgeTick.value++;
+});
+onBeforeUnmount(() => worldAges.stop());
+const layerRows = computed(() => {
+  void ageTick.value;
+  void worldAgeTick.value;
+  const following = new Set(worldClock.getState().following);
+  return inspectorLayerRows(store.inspectorRows).map((sourceRow) => {
+    // A layer following the world clock is aged to the clock's time now,
+    // not the time its last stats were published at.
+    const row =
+      Number.isFinite(sourceRow.stats?.atMs) && following.has(sourceRow.id)
+        ? { ...sourceRow, stats: { ...sourceRow.stats, atMs: worldClock.timeFor(sourceRow.id)() } }
+        : sourceRow;
     const presentation = presentLayerRow(row);
     const { tone } = presentation;
     const noFrame = tone === 'nominal' && presentation.updatedAt === null && frameMissing(row.id, store.layerModule(row.id));
@@ -175,10 +196,23 @@ const layerRows = computed(() =>
     const coverage = typeof stats.coverage === 'string' ? stats.coverage.trim() : '';
     const status = translateStatusMessage(stats.statusMessage || stats.loadingLabel || coverage);
     const error = translateFeedError(stats.error || stats.lastError || stats.managerRefreshError);
-    const words = inspectorFeedLabel(tone);
+    // A wall-clock age re-words on the shared age clock; one counted to the
+    // scene time re-words as that time moves.
+    const world = presentation.atMs !== null;
+    const { result: words, showsAge, dueAt } = collectShownAges(() => inspectorFeedLabel(tone, presentation), {
+      worldClock: world,
+    });
+    if (showsAge && world) worldAges.watch(row.id, stats);
+    else worldAges.forget(row.id);
+    if (showsAge && !world) scheduleAgeTick(dueAt);
+    // Data that only stopped updating is no problem: its line says its age
+    // (once: no layer's own label repeats it) in the usual colour.
+    const ageOnly = tone === 'stale' && !error;
     return {
       ...presentation,
-      ...(noFrame ? { tone: 'stale' } : {}),
+      // No frame at the chosen time asks for attention; data that only
+      // stopped updating says its age in the usual colour.
+      ...(noFrame ? { tone: 'attention' } : {}),
       name: shownLayerName(row.name, row.id),
       icon: tileIcon(row.id),
       toneText: noFrame ? t('No imagery') : words,
@@ -186,12 +220,13 @@ const layerRows = computed(() =>
       problem: ['nominal', 'loading'].includes(tone)
         ? ''
         : [...new Set([source, words, status, error].filter(Boolean))].join(' · '),
+      problemQuiet: ageOnly,
       statusText: typeof stats.status === 'string' && stats.status !== 'ok' ? status : '',
       // A layer that counts the whole world itself gives its own count (ownWorldwideCount).
       stats: row.enabled ? row.stats : null,
     };
-  }),
-);
+  });
+});
 const missionsFeed = computed(() => layerRows.value.find(({ id }) => id === MISSIONS_LAYER));
 // The layers that get a tile or block of their own.
 const liveLayers = computed(() => layerRows.value.filter((layer) => {
@@ -488,7 +523,7 @@ function countState(tile) {
   if (tile.readFailed) return { text: inspectorFeedLabel('unavailable'), sentence: false };
   if (tile.loading) return { text: inspectorFeedLabel('loading'), sentence: false };
   if (tile.count) return null;
-  if (['unavailable', 'degraded', 'stale'].includes(tile.tone)) return { text: tile.toneText, sentence: false };
+  if (['unavailable', 'degraded', 'stale', 'attention'].includes(tile.tone)) return { text: tile.toneText, sentence: false };
   return tile.statusText ? { text: tile.statusText, sentence: true } : null;
 }
 const countStatus = (tile) => countState(tile)?.text ?? '';
@@ -1191,7 +1226,7 @@ function openSuggested() {
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
         </div>
       </template>
-      <p v-for="layer in problems" :key="layer.id" class="view-context__problem">{{ layer.name }} · {{ layer.problem }}</p>
+      <p v-for="layer in problems" :key="layer.id" class="view-context__problem" :class="{ 'view-context__problem--quiet': layer.problemQuiet }">{{ layer.name }} · {{ layer.problem }}</p>
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
     </template>

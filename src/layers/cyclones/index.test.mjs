@@ -915,12 +915,22 @@ test('empty successful coverage, unavailable source and stale advisory are diffe
   );
   next = { ...snapshot(), stale: true };
   await h.layer.update();
-  assert.match(h.layer.getRowControls().summary.status, /stale/);
-  assert.match(
-    h.layer.getRowControls().info,
-    /Track\/cone awaiting advisory 10/,
-  );
-  assert.match(h.layer.getRowControls().info, /Cached advisory · stale source/);
+  // A cached advisory says how old it is, on a fixed clock.
+  const realNow = Date.now;
+  Date.now = () => Date.parse(time) + 2 * 3_600_000;
+  try {
+    assert.equal(
+      h.layer.getRowControls().summary.status,
+      'Cached advisory · 2 h ago',
+    );
+    assert.match(
+      h.layer.getRowControls().info,
+      /Track\/cone awaiting advisory 10/,
+    );
+    assert.match(h.layer.getRowControls().info, /Cached advisory · 2 h ago/);
+  } finally {
+    Date.now = realNow;
+  }
   next = {
     ...snapshot([]),
     unavailable: true,

@@ -22,7 +22,7 @@ import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
-import { browserMemoryClass, isConstrainedMemoryClass } from './google3d.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';

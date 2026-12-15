@@ -299,7 +299,7 @@ test('consumer build includes only infrastructure code and resolves assets under
     build: {
       write: false,
       assetsInlineLimit: 0,
-      rollupOptions: {
+      rolldownOptions: {
         input: fileURLToPath(
           import.meta.resolve('gods-eye-view/infrastructure'),
         ),

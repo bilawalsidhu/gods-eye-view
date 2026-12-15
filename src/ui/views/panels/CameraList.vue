@@ -276,7 +276,7 @@ const liveText = computed(() =>
   replaying.value ? t('Replay', { context: 'camera feed' }) : playing.value ? t('Live') : t('Paused'),
 );
 const dotClass = computed(() =>
-  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--stale',
+  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--attention',
 );
 
 function openCamera(camera) {

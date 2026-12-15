@@ -236,16 +236,17 @@ test('Next pass of a satellite ticks the Satellites layer’s categories, Imagin
   assert.equal(started.resolvedInput.params.satellite, '');
 });
 
-test('Imaging passes asks for a lowest peak only when every pass overhead is shown', async (t) => {
+test('Imaging passes asks for a lowest peak only when Show all is ticked', async (t) => {
   mount(t);
   await choose('satellite_passes');
   const form = setup('satellite_passes');
   const peak = () => Boolean(form.querySelector('[data-param="minElevationDeg"]'));
-  const show = form.querySelector('[data-param="show"] select');
-  assert.equal(show.value, 'imaging');
+  assert.equal(form.querySelector('[data-param="show"]'), null, 'no Show dropdown');
+  const all = form.querySelector('[data-param="showAll"] input[type="checkbox"]');
+  assert.equal(all.checked, false);
   assert.equal(peak(), false, 'each sensor’s field decides what can image the place');
-  show.value = 'all';
-  show.dispatchEvent(new Event('change'));
+  all.checked = true;
+  all.dispatchEvent(new Event('change'));
   await nextTick();
   assert.equal(peak(), true);
 });

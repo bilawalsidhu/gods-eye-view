@@ -6,6 +6,7 @@
  * drew, or a drawn one) with a buffer. The run shows in Context ▸ Runs as
  * any other does; the camera stays where it is.
  */
+import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
 import { placeScope } from '../workflows/placeScope.js';
 import {
@@ -48,18 +49,50 @@ function foundPlace(place, said) {
   };
 }
 
+/** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
+const AREA_VERTICES = 4000;
+
+/**
+ * An area resolve_area drew, as a run's scope over every part it resolved,
+ * not over its drawing (at most 24 parts), simplified to AREA_VERTICES; the
+ * drawn scope when the area is no longer stored (the page reloaded since).
+ */
+function resolvedArea(scope, record) {
+  if (!scope.resolvedAreaId || !record?.geometry) return scope;
+  const { parts } = displayParts(record.geometry, {
+    maxVertices: AREA_VERTICES,
+    maxParts: Infinity,
+  });
+  if (!parts.length) return scope;
+  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
+  return {
+    ...scope,
+    geometry: 'polygon',
+    // A ring repeats its first point at the end.
+    positions: parts.flatMap(({ outer }) =>
+      outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    ),
+    outline:
+      polygons.length === 1
+        ? { type: 'Polygon', coordinates: polygons[0] }
+        : { type: 'MultiPolygon', coordinates: polygons },
+  };
+}
+
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
  * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number}} args
  *   A place may be coordinates as said; the place search reads them. An
  *   `areaId` names an area on the map and wins over place and where.
- * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat'}} options
+ * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
+ *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
+ *   the stored area resolve_area drew (src/data/areaStore.js).
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal, origin = 'voice' } = {},
+  { placeSearch, signal, origin = 'voice', areaOf = null } = {},
 ) {
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
@@ -90,6 +123,8 @@ export async function runWorkflowAction(
         'AREA_NOT_FOUND',
         'That area is not on the map: draw it first.',
       );
+    if (typeof areaOf === 'function')
+      scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
   } else if (String(args.place ?? '').trim()) {
     const said = String(args.place).trim();
     let place = null;

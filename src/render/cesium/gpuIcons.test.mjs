@@ -184,6 +184,166 @@ test('segments draw where the contract’s motion puts them, on the scene clock'
     }
 });
 
+test('a segment written far from the set’s epoch (a seek of days) is as exact as one near it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:far', motionClock: { kind: 'scene' } });
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  const near = Date.now();
+  set.set([{ ...icon('near'), pos: fix }]);
+  // Ten days and 20 ms on, at about 7.5 km/s: float32 seconds that far from
+  // the epoch would put it about 150 m off.
+  const t0 = near + 10 * 86400000 + 20;
+  const motion = { kind: 'lerp', from: fix, to, t0, t1: t0 + 1000 };
+  set.upsert([{ ...icon('far'), pos: fix, motion }]);
+  const { set: rowsOf, position } = rows(part, 'gpu:far');
+  // A frame drawn then moves the set's epoch to its render time.
+  assert.equal(rowsOf.rebase(julian(t0)), true);
+  for (const dt of [0, 400, 1000]) {
+    const off = distance(
+      position('far', t0 + dt),
+      motionPosition(motion, fix, t0 + dt),
+    );
+    assert.ok(off < 0.5, `${dt} ms: ${off.toFixed(1)} m off`);
+  }
+});
+
+test('a segment written far from the set’s epoch moves no other row, there or back', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:keep', motionClock: { kind: 'scene' } });
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  // A row moving about 7.5 km/s now.
+  const now = Date.now();
+  const fast = { kind: 'lerp', from: fix, to, t0: now + 20, t1: now + 1020 };
+  set.set([{ ...icon('now'), pos: fix, motion: fast }]);
+  const { set: rowsOf, position } = rows(part, 'gpu:keep');
+  const times = [0, 400, 1000].map((dt) => fast.t0 + dt);
+  const drawn = () => times.map((ms) => ({ ...position('now', ms) }));
+  const before = drawn();
+  for (const [k, ms] of times.entries())
+    assert.ok(distance(before[k], motionPosition(fast, fix, ms)) < 0.5);
+
+  // Another row's segment starts ten days earlier.
+  const t0 = now - 10 * 86400000;
+  set.upsert([
+    {
+      ...icon('past'),
+      pos: fix,
+      motion: { kind: 'lerp', from: fix, to, t0, t1: t0 + 1000 },
+    },
+  ]);
+  const same = (label) => {
+    for (const [k, at] of drawn().entries()) {
+      const off = distance(at, before[k]);
+      assert.ok(off < 0.01, `${label}, ${k}: ${off.toFixed(2)} m off`);
+    }
+  };
+  same('after the far write');
+  // A frame drawn at the far row's time, then one back at the clock.
+  assert.equal(rowsOf.rebase(julian(t0)), true);
+  assert.equal(rowsOf.rebase(julian(now)), true);
+  same('there and back');
+});
+
+test('every row a rebase writes again draws what it drew, whatever upserts, moves and column writes came first', () => {
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  // A fixed epoch, so how far rows' float32 times round does not hang on the
+  // wall clock: 864000.02 s rounds to a sixteenth of a second.
+  const now = Date.UTC(2026, 0, 1);
+  // About 7.5 km/s, ten days ahead.
+  const far = now + 10 * 86400000 + 20;
+  const lerpAt = (t0, end = to) => ({
+    kind: 'lerp',
+    from: fix,
+    to: end,
+    t0,
+    t1: t0 + 1000,
+  });
+  const ahead = lerpAt(far);
+  const other = lerpAt(
+    far + 5000,
+    ecef(Cesium.Cartesian3.fromDegrees(4.03, 51.95, 500000)),
+  );
+  const hide = (set) =>
+    set.setColumns({ ids: ['m'], shown: new Uint8Array([0]) });
+  const move = (motion) => (set) =>
+    assert.equal(
+      set.moveIcons(1, () => ({ id: 'm', pos: fix, motion })),
+      true,
+    );
+  const upsert = (motion) => (set) =>
+    set.upsert([{ ...icon('m'), pos: fix, motion }]);
+  const orders = {
+    'move, then a column write of visibility alone': [move(ahead), hide],
+    'a column write of visibility alone, then move': [hide, move(ahead)],
+    'move, column write, move again': [move(other), hide, move(ahead)],
+    'move, then the item handed over again': [move(other), upsert(ahead)],
+    'column write, then the item handed over again': [
+      move(other),
+      hide,
+      upsert(ahead),
+    ],
+  };
+  for (const [label, steps] of Object.entries(orders)) {
+    const { part, draw } = drawOver();
+    const set = draw.icons({ id: 'gpu:order', motionClock: { kind: 'scene' } });
+    set.set([{ ...icon('m'), pos: fix, motion: lerpAt(now) }]);
+    const { set: rowsOf, position } = rows(part, 'gpu:order');
+    assert.equal(rowsOf.rebase(julian(now)), true);
+    for (const step of steps) step(set);
+    // A frame at the moved row's time, then one back at the clock, where a
+    // segment ten days off is as coarse as float32 seconds that far out
+    // are, and one at its time again.
+    for (const at of [far, now, far]) {
+      assert.equal(rowsOf.rebase(julian(at)), true);
+      if (at !== far) continue;
+      for (const dt of [0, 400, 1000]) {
+        const off = distance(
+          position('m', far + dt),
+          motionPosition(ahead, fix, far + dt),
+        );
+        assert.ok(off < 0.5, `${label}, ${dt} ms: ${off.toFixed(1)} m off`);
+      }
+    }
+  }
+});
+
+test('a segment’s points changed in place by its caller draw as they did after an upsert, and after a rebase', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:inplace', motionClock: { kind: 'scene' } });
+  const now = Date.now();
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 2));
+  const motion = {
+    kind: 'lerp',
+    from: ecef(AT),
+    to,
+    t0: now,
+    t1: now + 3600000,
+  };
+  const item = icon('m', { motion });
+  set.set([item]);
+  const { set: rowsOf, position } = rows(part, 'gpu:inplace');
+  const times = [0.6, 0.75, 0.9].map((f) => now + f * 3600000);
+  const drawnAt = () => times.map((ms) => ({ ...position('m', ms) }));
+  const before = drawnAt();
+  const same = (label) => {
+    for (const [k, at] of drawnAt().entries()) {
+      const off = distance(at, before[k]);
+      assert.ok(off < 0.01, `${label}, ${k}: ${off.toFixed(2)} m off`);
+    }
+  };
+  // Changed in place and handed over again: the row keeps the segment it
+  // has, as it always did, for the item compares as the one written.
+  to.x += 200;
+  set.upsert([item]);
+  same('handed over again');
+  // The frame's rebase a half hour on writes it again from what it drew.
+  assert.equal(rowsOf.rebase(julian(now + 1900000)), true);
+  same('after a rebase');
+});
+
 test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {
   const now = Date.UTC(2024, 5, 1, 12);
   t.mock.timers.enable({ apis: ['Date'], now });
@@ -594,6 +754,109 @@ test('clamped rows stand on the ground sampled under their segment ends, after a
   set.upsert([icon('a', { motion: { kind: 'hold' } })]);
   assert.equal(s.groundMode(a), 0);
   assert.deepEqual(s.groundHeights(a), [0, 0]);
+});
+
+test('a clamped row’s ground is taken along its segment as a rebase writes it again', () => {
+  const { part, draw, scene } = drawOver();
+  // Terrain rising 10 m a hundredth of a degree east.
+  scene.globe = {
+    tilesLoaded: false,
+    getHeight: (carto) => Cesium.Math.toDegrees(carto.longitude) * 1000,
+  };
+  const set = draw.icons({ id: 'gpu:rebased-ground', clampTo: 'terrain' });
+  const from = Cesium.Cartesian3.fromDegrees(4, 52, 900);
+  const to = Cesium.Cartesian3.fromDegrees(5, 52, 900);
+  // A fixed epoch, and a segment 864000.02 s on: its float32 start rounds
+  // to a sixteenth of a second against that epoch.
+  const now = Date.UTC(2026, 0, 1);
+  const t0 = now + 10 * 86400000 + 20;
+  set.set([icon('h', { motion: { kind: 'hold' } })]);
+  const { set: s } = rows(part, 'gpu:rebased-ground');
+  assert.equal(s.rebase(julian(now)), true);
+  set.upsert([
+    icon('a', {
+      height: 'clampGround',
+      motion: { kind: 'lerp', from, to, t0, t1: t0 + 1000 },
+    }),
+  ]);
+  part.afterRender();
+  // A frame at its time: segment and ground both as written near it.
+  assert.equal(s.rebase(julian(t0)), true);
+  part.afterRender();
+  const a = s.row('a');
+  const [span0, span1] = s.groundSpan(a);
+  assert.ok(distance(span0, from) < 1, `${distance(span0, from)} m`);
+  assert.ok(distance(span1, to) < 1, `${distance(span1, to)} m`);
+  const [g0, g1] = s.groundHeights(a);
+  assert.ok(
+    Math.abs(g0 - 4000) < 0.1 && Math.abs(g1 - 5000) < 0.1,
+    `${g0} ${g1}`,
+  );
+});
+
+test('a clamped row’s moves write its ground from points kept for it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:kept-ground', clampTo: 'terrain' });
+  const t0 = Date.now();
+  const lerp = (lon) => ({
+    kind: 'lerp',
+    from: ecef(Cesium.Cartesian3.fromDegrees(lon, 52, 900)),
+    to: ecef(Cesium.Cartesian3.fromDegrees(lon + 0.01, 52, 900)),
+    t0,
+    t1: t0 + 1000,
+  });
+  set.set([icon('a', { height: 'clampGround', motion: lerp(4) })]);
+  const { set: s } = rows(part, 'gpu:kept-ground');
+  const given = [];
+  const setGround = s.setGround;
+  s.setGround = (row, mode, from, to) => {
+    given.push(from, to);
+    return setGround(row, mode, from, to);
+  };
+  const move = (lon) =>
+    assert.equal(
+      set.moveIcons(1, () => ({ id: 'a', motion: lerp(lon) })),
+      true,
+    );
+  move(4.1);
+  move(4.2);
+  assert.equal(given.length, 4, 'written for each new span');
+  assert.equal(given[0], given[2], 'the same start point');
+  assert.equal(given[1], given[3], 'the same end point');
+  // The same span again: nothing written.
+  move(4.2);
+  assert.equal(given.length, 4);
+});
+
+test('a removed row’s motion is let go', async () => {
+  const v8 = await import('node:v8');
+  const vm = await import('node:vm');
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const { draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:released', clampTo: 'terrain' });
+  let ref;
+  // Made in a function of their own, so nothing here holds them. The set
+  // draws from copies of its own; an object a point carries is copied by
+  // reference, so it lives as long as those copies.
+  (() => {
+    const t0 = Date.now();
+    const marker = {};
+    ref = new WeakRef(marker);
+    const motion = {
+      kind: 'lerp',
+      from: { ...ecef(Cesium.Cartesian3.fromDegrees(4, 52, 900)), marker },
+      to: ecef(Cesium.Cartesian3.fromDegrees(4.01, 52, 900)),
+      t0,
+      t1: t0 + 1000,
+    };
+    set.set([icon('a', { height: 'clampGround', motion: { kind: 'hold' } })]);
+    set.moveIcons(1, () => ({ id: 'a', motion }));
+  })();
+  set.remove(['a']);
+  await new Promise((resolve) => setImmediate(resolve));
+  gc();
+  assert.equal(ref.deref(), undefined);
 });
 
 test('ground samples are budgeted across frames, the drawn surface the fewest', (t) => {
@@ -1613,7 +1876,12 @@ test('view sheets and iconTrueSize are offered on WebGL 2, not on WebGL 1', () =
   const webgl1 = gpuIconCapabilities({ context: { webgl2: false } });
   assert.equal(webgl1.includes('viewSheets'), false);
   assert.equal(webgl1.includes('iconTrueSize'), false);
-  assert.deepEqual(webgl1, ['columns', 'motionSegments', 'courseGlide']);
+  assert.deepEqual(webgl1, [
+    'columns',
+    'motionSegments',
+    'courseGlide',
+    'iconMoves',
+  ]);
 });
 
 test('trueSizeM, dissolve, tintToModel and alignGroundPlane write to style4 and lift the set onto the GPU', () => {

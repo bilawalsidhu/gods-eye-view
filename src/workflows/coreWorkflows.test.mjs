@@ -100,6 +100,19 @@ test('the point and box of each scope kind', () => {
     north: 1,
   });
   assert.equal(scopePoint(across).lon, 180);
+  // A run placed by its fields (Directions) is boxed round its places.
+  assert.deepEqual(
+    scopeBox({
+      kind: 'global',
+      name: 'A → B',
+      positions: [
+        { lat: 39.5, lon: -119.8 },
+        { lat: 38.9, lon: -120 },
+      ],
+    }),
+    { west: -120, south: 38.9, east: -119.8, north: 39.5 },
+  );
+  assert.equal(scopeBox({ kind: 'global', name: 'Earth' }), null);
   const scene = {
     kind: 'scene',
     bounds: { west: -98, south: 30, east: -97, north: 31 },
@@ -1035,7 +1048,7 @@ test('satellites without sensor data, listed by how high they rise instead: the 
     /None of these satellites has sensor data/.test(item.text ?? item),
   );
   assert.ok(note, 'the note is there');
-  // It changes the answer, so the run shows it on top, not in About this run.
+  // It changes the answer, so the run shows it on top, not in its Steps row.
   assert.equal(note.tone, 'warning');
 });
 
@@ -1160,7 +1173,7 @@ test('a note that changes the answer is a warning; one that explains it is not',
   assert.deepEqual(tones(passes.fallbacks), [
     ['Orbits come from an older copy of the satellite catalog.', 'warning'],
     [
-      '{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.',
+      '{n} satellites have no sensor data and are left out; Show all lists them.',
       null,
     ],
   ]);
@@ -1582,5 +1595,152 @@ test('Next pass of a satellite with every category or none ticked searches all o
     name.placeholder,
     undefined,
     'no grey ISS: an empty name is the ticked categories',
+  );
+});
+
+test('Imaging passes: Show all is one tick, off at first, and a run saved with Every pass overhead keeps it', () => {
+  const list = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const tick = list.controls.find((control) => control.param === 'showAll');
+  assert.equal(tick?.kind, 'toggle');
+  assert.equal(tick.label, 'Show all');
+  assert.equal(tick.default, false);
+  assert.equal(
+    list.controls.some((control) => control.param === 'show'),
+    false,
+    'no Show dropdown',
+  );
+  assert.deepEqual(
+    list.controls.find((control) => control.param === 'minElevationDeg').when,
+    { param: 'showAll', value: true },
+  );
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50, lon: 30 },
+      { lat: 50, lon: 31 },
+      { lat: 51, lon: 31 },
+    ],
+  };
+  const show = (params) => list.toArgs(params, scope).show;
+  assert.equal(show({}), 'imaging');
+  assert.equal(show({ showAll: false }), 'imaging');
+  assert.equal(show({ showAll: true }), 'all');
+  assert.equal(show({ show: 'all' }), 'all', 'a run saved before the tick');
+  assert.equal(
+    show({ show: 'all', showAll: false }),
+    'imaging',
+    'the tick, once set, wins',
+  );
+  for (const note of [
+    '{n} satellites have no sensor data and are left out; Show all lists them.',
+    '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
+  ])
+    assert.ok(
+      list
+        .collect(
+          {
+            data: {
+              show: 'imaging',
+              without_sensor_data: 3,
+              edge_only: 2,
+              upcoming: { total: 0, rows: [] },
+              recent: { total: 0, rows: [] },
+            },
+          },
+          { params: {}, scope },
+        )
+        .fallbacks.some((fallback) => fallback.text === note),
+      note,
+    );
+});
+
+// Starlink element sets: the ISS's, renamed and renumbered, so they rise and set.
+function starlinkSet(count) {
+  const [, line1, line2] = `ISS (ZARYA)
+1 25544U 98067A   26346.50000000  .00016717  00000-0  10270-3 0  9005
+2 25544  51.6400 208.9163 0006317  69.9862  25.2906 15.49815361 12345`.split(
+    '\n',
+  );
+  let text = '';
+  for (let i = 0; i < count; i++) {
+    const id = String(44000 + i).padStart(5, '0');
+    text += `STARLINK-${1000 + i}\n1 ${id}${line1.slice(7)}\n2 ${id}${line2.slice(7)}\n`;
+  }
+  return text;
+}
+
+test('Next pass of a satellite: the slow-run card counts the satellites the run will check', async () => {
+  const pass = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const satellites = {
+    groups: [],
+    async readGroup(group) {
+      this.groups.push(group);
+      return {
+        ok: true,
+        status: 200,
+        text: group === 'starlink' ? starlinkSet(1234) : '',
+      };
+    },
+  };
+  const warning = pass.warning({ category: ['starlink'], satellite: '' });
+  assert.match(
+    warning.title,
+    /thousands of satellites/,
+    'at once, before the count',
+  );
+  assert.equal(typeof warning.exact, 'function');
+  const exact = await warning.exact(undefined, { satellites });
+  assert.equal(exact.title, 'This run checks 1,234 satellites');
+  assert.deepEqual(satellites.groups, ['starlink']);
+  // An unreadable catalog keeps the card as it was.
+  const failing = {
+    async readGroup() {
+      return { ok: false, status: 502, text: '' };
+    },
+  };
+  assert.equal(await warning.exact(undefined, { satellites: failing }), null);
+  // Starlink unreadable while another category answers: the run would skip
+  // Starlink, so a count would sit under "Starlink alone holds thousands".
+  const partly = {
+    async readGroup(group) {
+      return group === 'starlink'
+        ? { ok: false, status: 502, text: '' }
+        : {
+            ok: true,
+            status: 200,
+            text: starlinkSet(3)
+              .replaceAll('STARLINK', 'SENTINEL-2')
+              .replace(/^([12]) 44/gm, '$1 55'),
+          };
+    },
+  };
+  const both = pass.warning({
+    category: ['starlink', 'imaging'],
+    satellite: '',
+  });
+  const whole = {
+    async readGroup(group) {
+      return group === 'starlink'
+        ? { ok: true, status: 200, text: starlinkSet(1234) }
+        : partly.readGroup(group);
+    },
+  };
+  assert.equal(
+    (await both.exact(undefined, { satellites: whole })).title,
+    'This run checks 1,237 satellites',
+    'the imaging stub counts when Starlink reads too',
+  );
+  assert.equal(await both.exact(undefined, { satellites: partly }), null);
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.equal(
+    await warning.exact(aborted.signal, { satellites }),
+    null,
+    'a closed card counts nothing',
   );
 });
