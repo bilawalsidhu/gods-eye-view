@@ -717,6 +717,37 @@ export function createVoiceAreas({
   }
 
   /**
+   * A host answer that is only an extent, stored as its rectangle so
+   * resolve_area hands out the same box the analyst's region scope counts
+   * over. A box across 180° (or half the globe wide) has no honest planar
+   * ring, so it stays unstored and the ladder's answer stands.
+   */
+  function hostBoxRecord(hosted) {
+    const [west, south, east, north] = hosted?.prepared?.bboxOnly
+      ? hosted.bbox
+      : [];
+    if (!(west < east && east - west < 180 && south < north)) return null;
+    return store.put({
+      geometry: [
+        [
+          [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        ],
+      ],
+      name: hosted.name,
+      source: hosted.source,
+      level: 'natural',
+      approximate: hosted.approximate !== false,
+      meta: hosted.basis ? { basis: hosted.basis } : {},
+    });
+  }
+
+  /**
    * The host's silent scope resolver (`resolveNamedScope`), in the engine's
    * region shape, or null when there is none or it has nothing.
    */
@@ -952,12 +983,13 @@ export function createVoiceAreas({
           },
           { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
         );
-    // The same host-first order the analyst's region scope uses. A host
-    // answer without a stored shape (a bare bbox) leaves the ladder's.
+    // The same host-first order the analyst's region scope uses.
     const hosted = args.around
       ? null
       : await hostOutranks(result, String(args.query || ''), runOptions.signal);
-    const hostRecord = hosted?.areaId ? store.get(hosted.areaId) : null;
+    const hostRecord = hosted?.areaId
+      ? store.get(hosted.areaId)
+      : hostBoxRecord(hosted);
     if (hostRecord)
       result = {
         ok: true,

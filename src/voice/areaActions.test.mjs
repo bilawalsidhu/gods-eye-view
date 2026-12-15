@@ -1287,3 +1287,62 @@ test('resolve_area and analyst_query take the host gazetteer’s shape for the s
   });
   assert.deepEqual(hosted.bbox, [20.65, 40.9, 20.85, 41.15]);
 });
+
+test('a host answer with only an extent is the same rectangle in resolve_area and analyst_query', async () => {
+  const hostBox = (bbox) =>
+    makeAreas({
+      resolveNamedScope: async (name) =>
+        /hormuz/i.test(name)
+          ? {
+              name: 'Strait of Hormuz',
+              bbox,
+              source: 'approximate',
+              sourceLabel: 'Host gazetteer',
+              basis: 'Approximate extent of Strait of Hormuz',
+              approximate: true,
+            }
+          : null,
+    });
+  const { areas } = hostBox([55.2, 25.8, 57.3, 27.2]);
+  const shown = await areas.resolveAreaAction({ query: 'Strait of Hormuz' });
+  assert.equal(shown.ok, true, shown.error);
+  assert.deepEqual(shown.bbox, [55.2, 25.8, 57.3, 27.2]);
+  assert.equal(shown.approximate, true);
+  assert.equal(shown.display.source, 'Host gazetteer');
+  assert.equal(shown.display.basis, 'Approximate extent of Strait of Hormuz');
+  assert.match(shown.say, /^Rough area around Strait of Hormuz/);
+  const scope = await areas.resolveAreaScope({
+    kind: 'area',
+    areaId: shown.areaId,
+  });
+  // Inside the box, outside Core's 60 km circle.
+  assert.equal(pointInPreparedArea(scope.area.prepared, 25.9, 57.2), true);
+
+  const engine = createAnalystEngine({
+    getRecords: () => [{ id: 'EAST1', lat: 25.9, lon: 57.2, speedKts: 9 }],
+    resolveRegionRing: (name, options) => areas.resolveRegion(name, options),
+    resolveAreaScope: (s) => areas.resolveAreaScope(s),
+    getViewContext: () => ({ lat: 26.5, lon: 56.3, viewRadiusKm: 300 }),
+  });
+  for (const scopeArg of [
+    { kind: 'region', name: 'Strait of Hormuz' },
+    { kind: 'area', areaId: shown.areaId },
+  ]) {
+    const count = await engine.query({
+      layers: ['ais-live-vessels'],
+      scope: scopeArg,
+    });
+    assert.equal(count.ok, true, count.error);
+    assert.equal(count.count, 1, scopeArg.kind);
+    assert.match(count.scopeLabel, /\(approximate outline\)$/);
+  }
+
+  // A box across 180° stays as today: the ladder's own answer.
+  const across = hostBox([179, 25.8, -179, 27.2]);
+  const crossing = await across.areas.resolveAreaAction({
+    query: 'Strait of Hormuz',
+  });
+  assert.equal(crossing.ok, true);
+  assert.equal(crossing.display.source, 'approximate outline');
+  assert.notDeepEqual(crossing.bbox, [179, 25.8, -179, 27.2]);
+});
