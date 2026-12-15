@@ -99,7 +99,10 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   controls, such as a list of satellite passes to pick from. It gets `place`
   (the scope Runs on shows, or null), `params` (the values so far) and
   `setParam(name, value)`, and may set only the params it names, none of
-  them a control's; Run passes those on as they are. Text kept in a run
+  them a control's; Run passes those on as they are. What it sets belongs
+  to the place it was set for: another place starts without it, Edit brings
+  a run's back, and runs started without Setup never get it. A workflow
+  placed by its own fields shows no panel. Text kept in a run
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration

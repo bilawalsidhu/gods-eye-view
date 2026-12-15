@@ -810,6 +810,72 @@ test('Buffer resets when the place changes, and a given place brings its own', a
   assert.equal(bufferValue(), '+2 km', 'a given place brings its own buffer');
 });
 
+/** A Setup panel showing `pass_id` that sets it to `value` when pressed. */
+function passPanel(param, value) {
+  return {
+    component: markRaw(
+      defineComponent({
+        props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+        setup(props) {
+          return () =>
+            h('button', { type: 'button', class: 'pass-picker', onClick: () => props.setParam(param, value) }, `Pass ${props.params.pass_id ?? 'none'}`);
+        },
+      }),
+    ),
+    params: [param],
+  };
+}
+const passShown = () => text($('.run-setup__panel .pass-picker'));
+
+test('Edit of a run keeps what its Setup panel picked, and Update this run sends it', async (t) => {
+  const { store, runs } = mount(t, { setupPanel: passPanel('pass_id', 'P1') });
+  const run = store.start({ workflowId: 'dark_ships', params: { hours: 5, pass_id: 'P2' }, scope: VIEW.scope }).run;
+  await runs.done(run.runId);
+  await nextTick();
+  $('[data-run-action="edit"]').click();
+  await nextTick();
+  assert.equal(passShown(), 'Pass P2');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, 'P2');
+});
+
+test('a Setup panel’s pick belongs to its place: another place starts without it, and runs started outside Setup never get it', async (t) => {
+  const { store, runs, setPlaces } = mount(t, { setupPanel: passPanel('pass_id', 'P1') });
+  setPlaces([VIEW, AREA_A, AREA_B]);
+  store.publishScopes([VIEW, AREA_A, AREA_B]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  assert.equal(passShown(), 'Pass P1');
+  await pick(store, 'b');
+  assert.equal(passShown(), 'Pass none', 'a new place starts with no pick');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, undefined);
+  await runs.done(store.runs[0].runId);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  assert.equal(passShown(), 'Pass P1', 'back on its place, the pick is there');
+  const started = store.startOn('dark_ships', 'a');
+  assert.equal(started.run.resolvedInput.params.pass_id, undefined, 'startOn passes no pick');
+});
+
+test('an object a Setup panel sets reaches the run as a plain copyable value', async (t) => {
+  const pass = { id: 'P', when: { ms: 1 } };
+  const { store } = mount(t, { setupPanel: passPanel('pass', pass) });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  submit();
+  await nextTick();
+  const sent = store.runs[0].resolvedInput.params.pass;
+  assert.deepEqual(sent, pass);
+  assert.doesNotThrow(() => structuredClone(sent));
+});
+
 test('a typed half kilometre shows on the slider and runs as given', async (t) => {
   const { store } = mount(t);
   store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: LAKE.scope, bufferKm: 2.5 } });
