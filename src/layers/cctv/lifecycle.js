@@ -305,8 +305,8 @@ export function createLifecycle({
       // Cameras in use (a docked one playing) keep their records until the
       // new catalog's replace them.
       const inUse = heldCameraIds();
-      const held = [...layerState._recordById.values()].filter((record) =>
-        inUse.has(record.camera.id),
+      const held = [...(layerState._recordById?.values() ?? [])].filter(
+        (record) => inUse.has(record.camera.id),
       );
       clearRuntimeState();
       for (const record of held)
