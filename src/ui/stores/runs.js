@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
-import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
+import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue';
 import {
   defaultParams,
   scopeFits,
@@ -85,6 +85,36 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const setupScopeKey = ref('');
   /** Each workflow's settings as Setup last showed them, for the page's life. */
   const settings = reactive({});
+  /**
+   * What a workflow's own Setup panel picked, per place (a pass belongs to
+   * the place it was picked for), never in `settings`: runs started without
+   * Setup do not get it.
+   */
+  const panelPicks = reactive({});
+  // A pick as plain values all the way down (a panel's reactive rows too),
+  // so a run's frozen input can be copied.
+  const plainOf = (value, seen = new Map()) => {
+    const raw = toRaw(value);
+    if (!raw || typeof raw !== 'object') return raw;
+    if (seen.has(raw)) return seen.get(raw);
+    if (Array.isArray(raw)) {
+      const out = [];
+      seen.set(raw, out);
+      for (const each of raw) out.push(plainOf(each, seen));
+      return out;
+    }
+    const proto = Object.getPrototypeOf(raw);
+    if (proto !== Object.prototype && proto !== null) return raw;
+    const out = {};
+    seen.set(raw, out);
+    for (const [key, each] of Object.entries(raw))
+      out[key] = plainOf(each, seen);
+    return out;
+  };
+  const pickKey = (workflowId, place) =>
+    `${workflowId}
+${place?.key ?? ''}
+${place?.label ?? ''}`;
   /**
    * A place Setup was opened on that the app does not list (a shared area,
    * a site's outline, a run's own place): `{key, label, detail, scope}`,
@@ -219,6 +249,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return (settings[def.workflowId] ??= defaultParams(def));
   }
 
+  /** What `workflowId`'s Setup panel picked for `place` (`{key, label}`). */
+  function panelPicksOf(workflowId, place) {
+    return panelPicks[pickKey(workflowId, place)] ?? {};
+  }
+
+  /** Keep a Setup panel's pick for `place`, as a plain value. */
+  function setPanelPick(workflowId, place, name, value) {
+    (panelPicks[pickKey(workflowId, place)] ??= {})[name] = plainOf(value);
+  }
+
   /**
    * Show a workflow's Setup in Context ▸ Runs. `params` (a run's, to set it
    * up again) replace its settings; `scopeKey` picks where it runs, or
@@ -279,6 +319,20 @@ export const useRunsStore = defineStore('gev-runs', () => {
           scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    // A run's panel picks come back with its place.
+    const picked = (params && def.setupPanel?.params) || [];
+    if (picked.length) {
+      const option =
+        scopeOptions.value.find((item) => item.key === setupScopeKey.value) ??
+        scopeOptions.value[0];
+      panelPicks[pickKey(workflowId, option)] = Object.fromEntries(
+        picked
+          .filter(
+            (name) => Object.hasOwn(params, name) && params[name] !== undefined,
+          )
+          .map((name) => [name, plainOf(params[name])]),
+      );
+    }
     setupBuffer.value = null;
     editingRunId.value =
       typeof editRunId === 'string' && editRunId ? editRunId : null;
@@ -652,6 +706,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     startOn,
     openSetupOn,
     settingsOf,
+    panelPicksOf,
+    setPanelPick,
     openSetup,
     closeSetup,
     workflowsForMark,

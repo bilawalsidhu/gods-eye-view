@@ -372,7 +372,7 @@ function pick(index) {
         <dl class="mission-card__rows run-passes__facts">
           <div v-for="fact in facts" :key="fact.key" class="mission-card__row" :data-fact="fact.key">
             <dt>{{ fact.label }}</dt>
-            <dd dir="auto">{{ fact.value }}</dd>
+            <dd dir="auto" :title="fact.key === 'visible' ? fact.value : null">{{ fact.value }}</dd>
           </div>
         </dl>
         <div class="run-passes__actions">

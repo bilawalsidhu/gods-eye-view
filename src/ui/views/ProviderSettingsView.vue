@@ -66,7 +66,7 @@ const removeTitle = (title) =>
           <span v-if="!local(key)" class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
           <span v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</span>
           <span v-if="key.external && !local(key)" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</span>
-          <a v-if="!local(key)" class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+          <a v-if="key.getUrl && !local(key)" class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
         </div>
         <p v-if="!local(key)" class="key-setup-unlocks">{{ key.unlocks }}</p>
         <div v-if="!key.external && !local(key)" class="key-setup-fields">

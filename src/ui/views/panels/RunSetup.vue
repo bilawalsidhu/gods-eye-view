@@ -14,7 +14,7 @@
 // (Directions' From and To) has no Runs on: its first place waits for a pick
 // on the globe as Setup opens, the next one after it, and with `runWhenSet`
 // it runs once both are set, unless another field was changed first.
-import { computed, inject, markRaw, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, markRaw, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
@@ -309,6 +309,24 @@ async function focusRun(runId, from) {
   }
 }
 
+// The place Runs on shows, as Run takes it, for the workflow's own Setup panel.
+const panelPlace = computed(() => {
+  const shown = chosen.value;
+  return shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+});
+// What the workflow's own Setup panel picked for the place shown; another
+// place has its own picks.
+const panelPicks = computed(() => (def.value && chosen.value ? store.panelPicksOf(def.value.workflowId, chosen.value) : {}));
+const panelValues = computed(() => ({ ...values.value, ...panelPicks.value }));
+// Only the params it names, as plain values.
+function panelParams(workflow) {
+  const picks = panelPicks.value;
+  return Object.fromEntries((workflow.setupPanel?.params ?? []).filter((name) => Object.hasOwn(picks, name) && picks[name] !== undefined).map((name) => [name, toRaw(picks[name])]));
+}
+function setPanelParam(name, value) {
+  if (def.value?.setupPanel?.params.includes(name) && chosen.value) store.setPanelPick(def.value.workflowId, chosen.value, name, value);
+}
+
 function run() {
   const workflow = def.value;
   if (!workflow) return;
@@ -327,6 +345,7 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  Object.assign(clean, panelParams(workflow));
   const kind = bufferable(workflow, scope);
   const km = bufferKm.value;
   if (kind && km !== 0) {
@@ -364,6 +383,7 @@ async function runPlaced(workflow) {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  Object.assign(clean, panelParams(workflow));
   const name = places.map((control) => clean[control.param].label).join(' → ');
   // Its places' points box the run, for the camera to frame it.
   const positions = places.map((control) => ({ lat: clean[control.param].lat, lon: clean[control.param].lon }));
@@ -495,6 +515,9 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
             <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
+        <div v-if="def.setupPanel && !placed" class="run-setup__panel" data-setup-panel>
+          <component :is="def.setupPanel.component" :place="panelPlace" :params="panelValues" :set-param="setPanelParam" />
+        </div>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
         </template>
       </div>
