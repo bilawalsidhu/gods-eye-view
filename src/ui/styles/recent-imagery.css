@@ -167,9 +167,11 @@
   text-align: start;
 }
 /* A kept run's day is read-only, not a button. It takes the type a button
-   gets from the browser, so it reads as the live day does. Each engine
-   drops the keyword it does not know and keeps its own button font. */
+   gets from the browser, so it reads as the live day does: `caption` is the
+   standard font for controls, and each engine then keeps its own button
+   keyword and drops the one it does not know. */
 .recent-imagery-readout div.ri-card-open {
+  font: caption;
   font: -moz-button;
   font: -webkit-small-control;
   line-height: normal;
