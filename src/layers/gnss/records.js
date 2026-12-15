@@ -295,6 +295,48 @@ export function gnssIntegrityLevel(total, degraded) {
   };
 }
 
+/** Cells whose Context geometry is kept at once (`contextGeometryOf`). */
+const CONTEXT_GEOMETRY_KEPT = 4096;
+/** Each recently read cell's Context area and outline, oldest first. */
+const contextGeometry = new Map();
+
+/**
+ * A cell's Context area (its ring as `[lon, lat]` pairs, closed) and outline
+ * (`contextLine` of the ring), made from its `boundary` when first read and
+ * kept for the most recently read cells only: a window of tens of thousands
+ * of cells kept four copies of every hexagon for Context.
+ * @param {{boundary: {lat: number, lon: number}[]}} cell
+ */
+function contextGeometryOf(cell) {
+  let geometry = contextGeometry.get(cell);
+  if (geometry) {
+    contextGeometry.delete(cell);
+    contextGeometry.set(cell, geometry);
+    return geometry;
+  }
+  // Inspect intersects the drawn cell even when its centre is outside the view.
+  const ring = [...cell.boundary, cell.boundary[0]];
+  geometry = {
+    area: ring.map(({ lon, lat }) => [lon, lat]),
+    lines: [contextLine(ring)],
+  };
+  contextGeometry.set(cell, geometry);
+  if (contextGeometry.size > CONTEXT_GEOMETRY_KEPT)
+    contextGeometry.delete(contextGeometry.keys().next().value);
+  return geometry;
+}
+
+/** A cell record (`binGnssCells`): its Context geometry made when read. */
+class GnssCellRecord {
+  get [CONTEXT_AREA]() {
+    return contextGeometryOf(this).area;
+  }
+
+  get [CONTEXT_LINES]() {
+    return contextGeometryOf(this).lines;
+  }
+}
+
 /**
  * Aggregate the observation store into displayable cells, one per H3 cell
  * with at least one aircraft (gpsjam.org has no minimum count). Expects a
@@ -326,7 +368,9 @@ export function binGnssCells(store) {
       degraded,
     );
     const boundary = cellToBoundary(id).map(([lat, lon]) => ({ lat, lon }));
-    const cell = {
+    // Its Context area and outline are made from `boundary` when read
+    // (`GnssCellRecord`).
+    const cell = Object.assign(new GnssCellRecord(), {
       id,
       lat,
       lon,
@@ -338,12 +382,6 @@ export function binGnssCells(store) {
       level,
       state,
       interpretation,
-    };
-    // Inspect intersects the drawn cell even when its centre is outside the view.
-    const ring = [...boundary, boundary[0]];
-    Object.defineProperties(cell, {
-      [CONTEXT_AREA]: { value: ring.map(({ lon, lat }) => [lon, lat]) },
-      [CONTEXT_LINES]: { value: [contextLine(ring)] },
     });
     cells.push(cell);
   }
