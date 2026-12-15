@@ -18,6 +18,15 @@ export function drawMarkNaming(display, rowOf) {
     input.value = next;
     const saved = rowOf(row.id)?.name ?? row.name;
     if (next === saved) return;
+    // A cleared name: the board numbers the shape again ("Line 2") as it
+    // takes the rename, and the field shows that name, so the blur after
+    // Enter finds nothing to send.
+    if (!next) {
+      sent.delete(row.id);
+      display.act('renameDrawMark', row.id, '');
+      input.value = rowOf(row.id)?.name ?? saved ?? '';
+      return;
+    }
     const pending = sent.get(row.id);
     if (pending?.name === next && pending.before === saved) return;
     sent.set(row.id, { name: next, before: saved });

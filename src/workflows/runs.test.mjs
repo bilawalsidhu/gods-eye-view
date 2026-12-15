@@ -423,6 +423,42 @@ test('a catalog that fails to load fails the run, and the next run tries again',
   assert.equal((await h.runs.done(b.runId)).status, 'succeeded');
 });
 
+test('a path with its in-view points carries that stretch and its times for a host to mark', async () => {
+  const h = setup();
+  const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  const track = [
+    { lat: 30, lon: -98 },
+    { lat: 30.5, lon: -97.5 },
+    { lat: 31, lon: -97 },
+    { lat: 31.5, lon: -96.5 },
+  ];
+  const window = { from: '2026-12-12T21:30:00Z', to: '2026-12-12T21:41:00Z' };
+  h.calls[0].resolve({
+    ...answer,
+    data: {
+      ...answer.data,
+      evidence: [
+        { label: 'Pass A', track, trackView: [1, 2], window },
+        { label: 'Pass B', track, window },
+        { label: 'Pass C', track, trackView: [2, 9], window },
+      ],
+    },
+  });
+  await h.runs.done(run.runId);
+  const shownTrack = () => [...h.drawn].find((a) => a.kind === 'track');
+  h.runs.showPath(run.runId, 0);
+  assert.deepEqual(shownTrack().inView, {
+    positions: track.slice(1, 3),
+    from: window.from,
+    to: window.to,
+  });
+  h.runs.showPath(run.runId, 1);
+  assert.equal('inView' in shownTrack(), false, 'none without the points');
+  h.runs.showPath(run.runId, 2);
+  assert.equal('inView' in shownTrack(), false, 'none past the track’s end');
+});
+
 test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {
   const h = setup();
   const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
@@ -568,6 +604,11 @@ test('a live run calls start with its place and succeeds live', async () => {
   const { runs, starts, begin, loads } = liveSetup();
   const queued = begin();
   assert.equal(queued.live, true);
+  assert.equal(
+    queued.liveBadge,
+    true,
+    'reads LIVE unless its workflow says not',
+  );
   await tick();
   assert.equal(starts.length, 1);
   assert.equal(starts[0].place.kind, 'shape');

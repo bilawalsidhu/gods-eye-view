@@ -41,6 +41,7 @@ export const CAPABILITIES = Object.freeze([
   'meshes',
   'fields',
   'courseGlide',
+  'iconMoves',
   'viewSheets',
   'iconTrueSize',
   'lineAgeFade',
@@ -288,6 +289,7 @@ export const PORTS = deepFreeze({
       'dispose',
     ),
     ['setColumns', 'columns'],
+    ['moveIcons', 'iconMoves'],
   ]),
   imageryLayer: Object.fromEntries([
     ...required(

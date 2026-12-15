@@ -232,6 +232,8 @@ export function fakeRenderer() {
   return {
     calls,
     hosts,
+    /** The candidate each slot last drew, as given (an hour's carries its minute). */
+    drawn: { a: null, b: null },
     /** Every `exportImage` call: `{ candidate, box, options }`. */
     exports,
     /** What `exportImage` answers. */
@@ -252,6 +254,7 @@ export function fakeRenderer() {
         if (owned[slot]) owned[slot] = { ...owned[slot], kind: next.kind };
     },
     showSlot(slot, cand, box, look) {
+      this.drawn[slot] = cand;
       if (owned[slot]?.key !== cand.key) calls.push(['show', slot, cand.key]);
       owned[slot] = { key: cand.key, kind: host.kind, ...look };
       peak = Math.max(peak, this.ownedCount());
