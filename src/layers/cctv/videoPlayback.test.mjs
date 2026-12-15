@@ -8,6 +8,7 @@ import {
   nextVideoTime,
   playlistSegments,
   startPositionIn,
+  liveStartIn,
   startTimeOf,
   withStartTime,
 } from './videoPlayback.js';
@@ -345,15 +346,52 @@ test('a start time reads the variant once and starts loading where it falls', as
   }
 });
 
-test('a live source starts as before, without reading its variant', async () => {
-  const { playback, hls, fetches } = await attachRecorded('/api/cctv/media/a');
+test('a live window starts three typical segments before its end', () => {
+  // Nine-second segments with one of 30 s (a source declaring a 30 s target).
+  const live = [9, 9, 30, 9, 9, 9, 9, 9]
+    .map((d) => `#EXTINF:${d}.000,\nseg${d}.ts`)
+    .join('\n');
+  assert.equal(
+    liveStartIn(`#EXTM3U\n#EXT-X-TARGETDURATION:30\n${live}\n`),
+    93 - 27,
+  );
+  assert.equal(liveStartIn('#EXTM3U\n#EXTINF:2.0,\na.ts\n'), 0);
+  assert.equal(liveStartIn('#EXTM3U\n'), 0);
+});
+
+test('a live source reads its variant and starts three typical segments behind its end', async () => {
+  const text =
+    '#EXTM3U\n#EXT-X-TARGETDURATION:29\n' +
+    [9, 9, 9, 9, 9, 9].map((d, i) => `#EXTINF:${d}.0,\ns${i}.ts`).join('\n') +
+    '\n';
+  const { playback, hls, fetches } = await attachRecorded('/api/cctv/media/a', {
+    variant: response(200, text),
+  });
   try {
     hls.emit('manifestParsed');
     await flush();
-    assert.deepEqual(hls.calls.at(-1), ['startLoad', undefined]);
-    assert.equal(fetches.length, 0);
+    assert.deepEqual(hls.calls.at(-1), ['startLoad', 27]);
+    assert.equal(
+      fetches.filter(({ init }) => init.method !== 'DELETE').length,
+      1,
+    );
   } finally {
     playback.dispose();
+  }
+});
+
+test('a live source whose variant cannot be read starts as hls.js would', async () => {
+  for (const variant of [response(404, '{}'), undefined]) {
+    const { playback, hls } = await attachRecorded('/api/cctv/media/a', {
+      variant,
+    });
+    try {
+      hls.emit('manifestParsed');
+      await flush();
+      assert.deepEqual(hls.calls.at(-1), ['startLoad', undefined]);
+    } finally {
+      playback.dispose();
+    }
   }
 });
 
@@ -832,5 +870,42 @@ test('a media recovery held back by a pause starts loading again on resume', asy
     } finally {
       playback.dispose();
     }
+  }
+});
+
+test('a live window read while a pause holds it is read again on resume', async () => {
+  const windows = [];
+  const text = (n) =>
+    '#EXTM3U\n#EXT-X-TARGETDURATION:9\n' +
+    Array.from({ length: n }, (_, i) => `#EXTINF:9.0,\ns${i}.ts`).join('\n') +
+    '\n';
+  let answer;
+  const { playback, hls, element } = await attachRecorded('/api/cctv/media/a', {
+    variant: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+        windows.push(answer);
+      }),
+  });
+  try {
+    element.dispatchEvent(new Event('canplay'));
+    hls.emit('manifestParsed');
+    await flush();
+    playback.pause();
+    // The window read before the pause lands while paused: not used.
+    answer(response(200, text(4)));
+    await flush();
+    await flush();
+    assert.equal(hls.calls.filter(([name]) => name === 'startLoad').length, 0);
+    playback.resume();
+    await flush();
+    // Read again on resume: the newest window, ten segments by then.
+    assert.equal(windows.length, 2);
+    answer(response(200, text(10)));
+    await flush();
+    await flush();
+    assert.deepEqual(hls.calls.at(-1), ['startLoad', 90 - 27]);
+  } finally {
+    playback.dispose();
   }
 });

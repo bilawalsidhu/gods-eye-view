@@ -60,7 +60,10 @@ export async function createCesiumSceneRenderer({
     maximumRenderTimeChange: Infinity,
     msaaSamples: msaa,
     creditContainer: credits,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    scene3DOnly: true,
+    contextOptions: {
+      webgl: { preserveDrawingBuffer: true, antialias: false },
+    },
   });
   const scene = widget.scene;
   // A fixed time, so lighting is the same in every capture; `setTime`
@@ -89,6 +92,11 @@ export async function createCesiumSceneRenderer({
     !(ports.camera.controls && 'northLocked' in ports.camera.controls)
   )
     capabilities.delete('northLock');
+  if (
+    capabilities.has('zoomAnchor') &&
+    !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
+  )
+    capabilities.delete('zoomAnchor');
   const input = createCesiumInput(widget, {
     query: ports.query,
     report: ports.report,

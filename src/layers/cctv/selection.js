@@ -132,8 +132,27 @@ export function createSelection({
       )
     ) {
       // Picking the camera a settled move re-opened is still a pick: later
-      // settled moves must leave it alone.
+      // settled moves must leave it alone, and if the camera was previously
+      // provisional above the altitude gate, wake its projection runtime/loop.
+      const wasProvisional = layerState._openingCameraProvisional;
       if (!opening) layerState._openingCameraProvisional = false;
+      if (!opening && wasProvisional && layerState._enabled && record) {
+        if (
+          !parts.model.isBrowserOverlayCamera(record.camera) &&
+          (layerState._showProjection ||
+            parts.model.isVideoFeedCamera(record.camera))
+        ) {
+          const runtime = parts.projection.ensureProjectionRuntime(record);
+          if (layerState._showProjection && runtime) {
+            parts.projection.setPlaneVisible(runtime, true);
+          }
+          parts.projection.startProjectionLoop();
+          if (layerState._showProjection) {
+            parts.frames.refreshProjectionImage(record, true);
+          }
+        }
+        parts.presentation.notifyListeners();
+      }
       // Browser-only feeds have a separate player; a reselect retries it
       // without re-running activation or touching the projection geometry.
       if (parts.model.isBrowserOverlayCamera(record.camera)) {
@@ -175,11 +194,10 @@ export function createSelection({
     if (layerState._hoverCardId === cameraId) parts.hover.clearHoverCard();
     // If the record's geometry refinement is still queued, jump it to the front
     // so the newly active camera resolves before idle neighbors.
-    const queueIdx = layerState._geoQueue.indexOf(record);
-    if (queueIdx > 0) {
-      layerState._geoQueue.splice(queueIdx, 1);
-      layerState._geoQueue.unshift(record);
-    }
+    parts.geometryQueue.prioritizeActiveCctvGeometryRecord(
+      layerState._geoQueue,
+      record,
+    );
     // One obstruction probe per activation, cast before the geometry
     // pass; its range clamp lands a microtask later, before the next frame,
     // rewriting the geometry and asking again for the footprint ground. A
@@ -193,8 +211,13 @@ export function createSelection({
     // any idle neighbor. The following geometry rewrite welds these entities to
     // the current sampled positions.
     parts.geometry.ensureActiveCoverageEntities(record);
-    parts.projection.ensureProjectionRuntime(record);
-    parts.frames.refreshProjectionImage(record, true);
+    if (
+      parts.model.isExplicitActiveCamera?.(record.camera.id) ||
+      parts.model.isPrefetchAltitudeAllowed?.() !== false
+    ) {
+      parts.projection.ensureProjectionRuntime(record);
+      parts.frames.refreshProjectionImage(record, true);
+    }
     // An explicit user (re)select re-arms one real ground sample for the
     // newly-active camera, then freezes. Idle neighbors keep their resolved state.
     // If tiles are ready this real pass applies + re-resolves

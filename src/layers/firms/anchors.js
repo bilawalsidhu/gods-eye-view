@@ -28,10 +28,36 @@ export const FIRE_ANCHOR_LIFT_M = 5;
 export function createFireAnchors({
   cachedGroundFloor,
   resolveGroundFloorCells,
+  floorPoint = null,
+  readFloorPoint = null,
 }) {
   function fireAnchorHeight(lat, lon) {
     const floor = cachedGroundFloor(lat, lon);
     return floor != null ? floor + FIRE_ANCHOR_LIFT_M : 0;
+  }
+
+  /**
+   * A fire's point for {@link fireAnchorHeightAt}, made once and kept with the
+   * fire; null for a coordinate that is not finite, or a floor that keeps no
+   * points (then `fireAnchorHeight` it is).
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {object|null}
+   */
+  function fireAnchorPoint(lat, lon) {
+    return floorPoint && readFloorPoint ? floorPoint(lat, lon) : null;
+  }
+
+  /**
+   * `fireAnchorHeight(lat, lon)` of the point's coordinate, read the same
+   * way, written to `out[0]`: read for every fire on every frame, it hands
+   * back no number to be boxed.
+   * @param {object} point From {@link fireAnchorPoint}.
+   * @param {Float64Array} out
+   */
+  function fireAnchorHeightAt(point, out) {
+    if (readFloorPoint(point, out)) out[0] += FIRE_ANCHOR_LIFT_M;
+    else out[0] = 0;
   }
 
   /** @type {?Promise<boolean>} Tail of the batch chain — batches run strictly
@@ -88,5 +114,11 @@ export function createFireAnchors({
     _chain = null;
   }
 
-  return { fireAnchorHeight, warmFireAnchorFloors, _resetFireAnchorsForTest };
+  return {
+    fireAnchorHeight,
+    fireAnchorPoint,
+    fireAnchorHeightAt,
+    warmFireAnchorFloors,
+    _resetFireAnchorsForTest,
+  };
 }

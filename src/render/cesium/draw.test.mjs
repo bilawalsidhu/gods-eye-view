@@ -625,6 +625,81 @@ test('a set that never picks keeps its ground fills and draped lines out of pick
   assert.equal(scene.added.length, 0);
 });
 
+test('a set that never picks keeps its overlay fills and lines out of picks', () => {
+  // Cesium draws a primitive made with `allowPicking: false` in the pick
+  // pass in its own colour: drawn over the surface with no depth test, an
+  // overlay would cover everything under it from picks.
+  const { scene, draw } = drawOver();
+  const primitivesOf = (host) => {
+    const found = [];
+    for (let i = 0; i < host.length; i++) {
+      const kid = host.get(i);
+      if (kid instanceof Cesium.PrimitiveCollection)
+        found.push(...primitivesOf(kid));
+      else if (kid instanceof Cesium.Primitive) found.push(kid);
+    }
+    return found;
+  };
+  const passes = (primitive) => {
+    const seen = [];
+    const update = Cesium.Primitive.prototype.update;
+    Cesium.Primitive.prototype.update = function (frameState) {
+      seen.push(frameState.passes.pick ? 'pick' : 'render');
+    };
+    try {
+      primitive.update({ passes: { pick: true } });
+      primitive.update({ passes: { render: true } });
+    } finally {
+      Cesium.Primitive.prototype.update = update;
+    }
+    return seen;
+  };
+  const cell = {
+    id: 'a',
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    fill: [1, 0, 0, 0.3],
+    height: 'clampGround',
+  };
+  const edge = {
+    id: 'e',
+    positions: [
+      Cesium.Cartesian3.fromDegrees(0, 0),
+      Cesium.Cartesian3.fromDegrees(1, 0),
+    ],
+    widthPx: 2,
+    mode: 'draped',
+    style: { kind: 'solid', color: '#fff' },
+  };
+  for (const pickable of [false, true]) {
+    const fills = draw.shapes({ id: 'cells', clampTo: 'overlay', pickable });
+    fills.set([cell]);
+    const [fill] = primitivesOf(scene.added.at(-1));
+    assert.equal(fill.allowPicking, pickable);
+    assert.deepEqual(
+      passes(fill),
+      pickable ? ['pick', 'render'] : ['render'],
+      `overlay fill, pickable: ${pickable}`,
+    );
+    fills.dispose();
+
+    const lines = draw.lines({ id: 'edges', clampTo: 'overlay', pickable });
+    withImageClasses(() => lines.set([edge]));
+    const drawn = primitivesOf(scene.added.at(-1));
+    assert.ok(drawn.length > 0, 'the edge is drawn over the surface');
+    for (const line of drawn)
+      assert.deepEqual(
+        passes(line),
+        pickable ? ['pick', 'render'] : ['render'],
+        `overlay line, pickable: ${pickable}`,
+      );
+    lines.dispose();
+  }
+  assert.equal(scene.added.length, 0);
+});
+
 test('changing what a set clamps to rebuilds its items', () => {
   const { scene, draw } = drawOver();
   const set = draw.points({ id: 'reclamp', clampTo: 'terrain' });
@@ -2842,6 +2917,19 @@ test('the GNSS layer draws its cells as an overlay over the 3D tiles, out of the
   assert.equal(fills.length, 1, 'one overlay primitive for every cell');
   const [fill] = fills;
   assert.equal(fill.allowPicking, false);
+  // Not drawn in the pick pass at all: the aircraft under a cell stay
+  // pickable.
+  const update = Cesium.Primitive.prototype.update;
+  const passes = [];
+  Cesium.Primitive.prototype.update = (frameState) =>
+    passes.push(frameState.passes.pick ? 'pick' : 'render');
+  try {
+    fill.update({ passes: { pick: true } });
+    fill.update({ passes: { render: true } });
+  } finally {
+    Cesium.Primitive.prototype.update = update;
+  }
+  assert.deepEqual(passes, ['render']);
   const { renderState } = fill.appearance;
   assert.equal(renderState.depthTest.enabled, false, 'over the tiles');
   assert.equal(renderState.depthMask, false);
@@ -6223,6 +6311,8 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const state = {
       _viewer: {},
       _liveMode: true,
+      _showDots: true,
+      _dots: [{}],
       _presetDots: 'off',
       _heatJam: [],
       _heatLineCount: 0,
@@ -6246,7 +6336,11 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const grounds = [...Array(host.length).keys()]
       .map((i) => host.get(i))
       .filter((p) => p instanceof Cesium.GroundPolylinePrimitive);
-    assert.equal(grounds.length, 2, 'the jam lines glowing, the slow ones');
+    assert.equal(
+      grounds.length,
+      2,
+      'the jam lines glowing, the slow ones glowing',
+    );
     assert.ok(
       grounds.every(
         (p) =>
@@ -6254,22 +6348,22 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
       ),
       'draped on the tiles alone',
     );
+    const jamBaseAlpha = policy.GLOW_LINE_SPEC.normal.jam.color[3];
     const glow = grounds.find(
-      (p) => p.appearance?.material?.type === 'PolylineGlow',
+      (p) =>
+        p.appearance?.material?.type === 'PolylineGlow' &&
+        Math.abs(p.appearance.material.uniforms.color.alpha - jamBaseAlpha) <
+          1e-6,
     );
     assert.ok(glow, 'the jam line glows');
-    assert.equal(
-      glow.appearance.material.uniforms.color.alpha,
-      policy.HEAT_JAM_BASE_ALPHA,
-    );
     rendering.pulseHeatLines(260 * (Math.PI / 2));
     assert.equal(scene.added[0], host, 'pulsed where it is');
     assert.ok(!glow.isDestroyed());
+    const pulsedAlpha =
+      jamBaseAlpha * (policy.JAM_GLOW_PULSE_BASE + policy.JAM_GLOW_PULSE_AMP);
     assert.ok(
-      Math.abs(
-        glow.appearance.material.uniforms.color.alpha -
-          (policy.HEAT_JAM_BASE_ALPHA + policy.HEAT_JAM_PULSE_ALPHA),
-      ) < 1e-6,
+      Math.abs(glow.appearance.material.uniforms.color.alpha - pulsedAlpha) <
+        1e-6,
     );
     rendering.removeHeatLines();
     assert.equal(state._heatSet.size(), 0);
@@ -7418,6 +7512,28 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
     asked = 0;
     frame();
     assert.ok(asked > 0, 'it flows on in the frames that follow');
+    // Zero-speed flow (e.g. prefers-reduced-motion) must not spin frames.
+    set.upsert([
+      {
+        id: 'route',
+        positions: [
+          { lon: 0, lat: 0 },
+          { lon: 1, lat: 1 },
+        ],
+        widthPx: 9,
+        mode: 'draped',
+        style: {
+          kind: 'flow',
+          color: '#39d0ff',
+          repeat: 8,
+          duty: 0.5,
+          speed: 0,
+        },
+      },
+    ]);
+    asked = 0;
+    frame();
+    assert.equal(asked, 0, 'zero-speed flow stops requesting frames');
     set.dispose();
   }));
 
@@ -10390,4 +10506,143 @@ test('lines.upsert honours requestRender: false on both patched and rebuilt writ
   assert.equal(renderRequests, 2, 'default upsert still requests a frame');
 
   set.dispose();
+});
+
+test('beforeRender skips billboard dissolve scans for static icon sets and retires finished dissolves', (t) => {
+  const prevImage = globalThis.Image;
+  const hadImage = 'Image' in globalThis;
+  const prevCanvas = globalThis.OffscreenCanvas;
+  const hadCanvas = 'OffscreenCanvas' in globalThis;
+  globalThis.Image = class {
+    set src(url) {
+      this.url = url;
+    }
+  };
+  globalThis.OffscreenCanvas ??= class {};
+  t.after(() => {
+    if (hadImage) globalThis.Image = prevImage;
+    else delete globalThis.Image;
+    if (hadCanvas) globalThis.OffscreenCanvas = prevCanvas;
+    else delete globalThis.OffscreenCanvas;
+  });
+  const scene = fakeScene();
+  const { draw, frame } = drawOver(scene);
+  const staticSet = draw.icons({ id: 'static-globe-dots', pickable: true });
+  const items = [];
+  for (let i = 0; i < 64; i++) {
+    items.push({
+      id: `dot-${i}`,
+      pos: { lon: -120 + i * 0.5, lat: 35, height: 0 },
+      image: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+      },
+      size: [16, 16],
+      color: '#ffc83d',
+      show: true,
+    });
+  }
+  staticSet.set(items);
+  staticSet.show = false;
+  // Spy on billboard color writes: static sets with zero dissolves must do zero work in beforeRender.
+  const collection = scene.added.find(
+    (p) => p instanceof Cesium.BillboardCollection && p.length === 64,
+  );
+  assert.ok(collection, 'billboard collection created');
+  let colorWrites = 0;
+  for (let i = 0; i < collection.length; i++) {
+    const bb = collection.get(i);
+    let val = bb.color;
+    Object.defineProperty(bb, 'color', {
+      get: () => val,
+      set: (next) => {
+        colorWrites += 1;
+        val = next;
+      },
+      configurable: true,
+    });
+  }
+  frame();
+  frame();
+  assert.equal(
+    colorWrites,
+    0,
+    'static icon sets with no dissolves perform zero dissolve color writes in beforeRender',
+  );
+
+  // Adding a dissolve to an already-populated BillboardCollection while its
+  // image warms for GPU promotion animates only that billboard and retires once done.
+  const baseItem = {
+    id: 'c-0',
+    pos: { lon: -120, lat: 35, height: 0 },
+    image: {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    },
+    size: [16, 16],
+    color: '#ffc83d',
+    show: true,
+  };
+  const dissolveSet = draw.icons({
+    id: 'warm-dissolve',
+    pickable: true,
+  });
+  dissolveSet.set([baseItem]);
+  const dissolveCol = scene.added.find(
+    (p) =>
+      p instanceof Cesium.BillboardCollection &&
+      p !== collection &&
+      p.length === 1,
+  );
+  assert.ok(dissolveCol, 'billboard collection created before dissolve');
+  let dissolveWrites = 0;
+  const bb0 = dissolveCol.get(0);
+  let val0 = bb0.color;
+  Object.defineProperty(bb0, 'color', {
+    get: () => val0,
+    set: (next) => {
+      dissolveWrites += 1;
+      val0 = next;
+    },
+    configurable: true,
+  });
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 10,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'active dissolve updates the dissolving billboard',
+  );
+
+  // Once finished (started long ago), one final paint settles alpha and retires it.
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 5_000,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(dissolveWrites, 1, 'final frame paints settled alpha');
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'finished dissolve is retired and skipped on subsequent frames',
+  );
+
+  dissolveSet.dispose();
+  staticSet.dispose();
 });

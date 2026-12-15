@@ -13,14 +13,17 @@ import {
   LIGHT_FLOOR_MB,
   LONG_DWELL_MS,
   MAX_AUTO,
+  MAX_HEAVY_AUTO,
   PRIORITY,
   PROBE_TIMEOUT_MS,
   RETRY_BACKOFF_MS,
   retryCooldownMs,
+  SESSION_BUDGET_MB,
   SETTLE_MS,
   TIME_SETTLE_MS,
   bandFor,
   costMbOf,
+  mobileVolumeCapFor,
   nextBand,
   planSmartLayers,
   profileOf,
@@ -111,8 +114,9 @@ function orderByPriority(layerIds, bandIndex) {
  * @param {() => ('desktop'|'constrained')} [ports.profile]
  * @param {Iterable<string>} [ports.startLayerIds]
  * @param {() => boolean} [ports.hasShareState]
- * @param {object} [ports.host] Host policy hooks (`eligible`, `available`, `timeCapable`, `coverage`, `paused`, `onEvent`, `session`, `setLayerOpacity`).
+ * @param {object} [ports.host] Host policy hooks (`eligible`, `available`, `timeCapable`, `coverage`, `paused`, `onEvent`, `session`, `setLayerOpacity`, `releaseLayerMemory`).
  * @param {(layerId: string, alpha: number) => (boolean|void)} [ports.setLayerOpacity] Optional opacity hook overriding the default module/draw-port resolver.
+ * @param {(layerId: string) => (boolean|void|Promise<boolean|void>)} [ports.releaseLayerMemory] Optional memory-reclaim hook invoked when Smart Layers retires a layer on a constrained device.
  * @param {(cb: (ts: number) => void) => number} [ports.requestAnimationFrame]
  * @param {(handle: number) => void} [ports.cancelAnimationFrame]
  * @param {boolean|(() => boolean)} [ports.reducedMotion]
@@ -130,6 +134,7 @@ export function createSmartLayersController({
   hasShareState = () => false,
   host = {},
   setLayerOpacity = null,
+  releaseLayerMemory = null,
   requestAnimationFrame = null,
   cancelAnimationFrame = null,
   reducedMotion = null,
@@ -148,12 +153,20 @@ export function createSmartLayersController({
   const sessionLockedOff = new Set();
   // Confirmed hydrations (settled enabled) vs epoch-keyed in-flight reservations.
   const hydratedIds = new Set();
+  const hydrationEpochs = new Map();
+  let hydrationEpochSeq = 0;
+  const markHydrated = (id) => {
+    hydratedIds.add(id);
+    hydrationEpochSeq += 1;
+    hydrationEpochs.set(id, hydrationEpochSeq);
+  };
   const pendingHydrationEpochs = new Map();
   let localHydrationSeq = 0;
   const nextLocalHydrationToken = () => `local:${++localHydrationSeq}`;
   // Queued or loading Smart Layers enables, per-disable records
   // (including Undo and probe retirements), and recently aborted enables.
   const inFlightSmartEnables = new Map();
+  const latestEnableById = new Map();
   const inFlightDisables = new Set();
   const pendingClearRetryIds = new Set();
   const abortedEnableIds = new Set();
@@ -521,7 +534,12 @@ export function createSmartLayersController({
   };
 
   const startDisable = (id) => {
-    const rec = { id, superseded: false, clearPending: false };
+    const rec = {
+      id,
+      superseded: false,
+      clearPending: false,
+      hydrationEpoch: hydrationEpochs.get(id) ?? null,
+    };
     inFlightDisables.add(rec);
     return rec;
   };
@@ -642,6 +660,7 @@ export function createSmartLayersController({
   const autoManagedNotified = new Set();
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
+    const activeProfile = readProfile();
     const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
     for (const id of toCheck) {
       const next = !clearAll && autoActiveIds.has(id);
@@ -654,9 +673,106 @@ export function createSmartLayersController({
           // Isolate module hooks so Smart Layers never stalls.
         }
       }
+      if (typeof mod?.setVolumeCap === 'function') {
+        try {
+          mod.setVolumeCap(next ? mobileVolumeCapFor(id, activeProfile) : null);
+        } catch {
+          // Isolate volume-cap hooks so Smart Layers never stalls.
+        }
+      }
       if (next) autoManagedNotified.add(id);
       else autoManagedNotified.delete(id);
     }
+  };
+
+  /**
+   * On constrained/mobile devices, release cached GPU/JS memory for a layer
+   * that Smart Layers just retired and refund its budget slot in `hydratedIds`
+   * so zooming across bands recycles memory instead of ratcheting monotonically.
+   *
+   * Requires a confirmed release from at least one release hook (or a module
+   * declaring `releasesMemoryOnDisable: true`), and binds the refund to the
+   * hydration epoch present when retirement began so a delayed earlier release
+   * cannot wipe a newer hydration's budget charge.
+   */
+  const reclaimRetiredLayer = async (id, options = {}) => {
+    if (destroyed || readProfile() !== 'constrained') return false;
+    if (
+      isLayerEnabledOrEnabling(id) ||
+      inFlightSmartEnables.has(id) ||
+      sessionLockedOn.has(id)
+    ) {
+      return false;
+    }
+    const targetHydrationEpoch =
+      options.hydrationEpoch !== undefined
+        ? options.hydrationEpoch
+        : (hydrationEpochs.get(id) ?? null);
+    const pendingTokenAtStart = pendingHydrationEpochs.get(id);
+    const canStillReclaim = () =>
+      !destroyed &&
+      readProfile() === 'constrained' &&
+      !isLayerEnabledOrEnabling(id) &&
+      !inFlightSmartEnables.has(id) &&
+      !sessionLockedOn.has(id) &&
+      (hydrationEpochs.get(id) ?? null) === targetHydrationEpoch;
+
+    if (!canStillReclaim()) return false;
+
+    let hadHook = false;
+    let released = true;
+    if (typeof releaseLayerMemory === 'function') {
+      hadHook = true;
+      try {
+        if ((await releaseLayerMemory(id)) === false) released = false;
+      } catch {
+        released = false;
+      }
+    } else {
+      if (typeof manager?.releaseLayerMemory === 'function') {
+        hadHook = true;
+        try {
+          if ((await manager.releaseLayerMemory(id)) === false)
+            released = false;
+        } catch {
+          released = false;
+        }
+      } else {
+        const mod = manager?.layers?.get?.(id)?.module ?? null;
+        if (typeof mod?.releaseMemory === 'function') {
+          hadHook = true;
+          try {
+            if ((await mod.releaseMemory(manager?.viewer)) === false) {
+              released = false;
+            }
+          } catch {
+            released = false;
+          }
+        } else if (mod?.releasesMemoryOnDisable === true) {
+          hadHook = true;
+        }
+      }
+      if (typeof host?.releaseLayerMemory === 'function') {
+        if (!canStillReclaim()) return false;
+        hadHook = true;
+        try {
+          if ((await host.releaseLayerMemory(id)) === false) released = false;
+        } catch {
+          released = false;
+        }
+      }
+    }
+    if (hadHook && released && canStillReclaim()) {
+      hydratedIds.delete(id);
+      if (
+        pendingTokenAtStart !== undefined &&
+        pendingHydrationEpochs.get(id) === pendingTokenAtStart
+      ) {
+        pendingHydrationEpochs.delete(id);
+      }
+      return true;
+    }
+    return false;
   };
 
   const emitChange = () => {
@@ -798,7 +914,7 @@ export function createSmartLayersController({
     const activeSet = new Set();
     for (const row of rows) {
       if (row.enabled === true) {
-        hydratedIds.add(row.id);
+        if (!hydratedIds.has(row.id)) markHydrated(row.id);
         pendingHydrationEpochs.delete(row.id);
         abortedEnableIds.delete(row.id);
       }
@@ -826,7 +942,7 @@ export function createSmartLayersController({
       autoActiveIds.add(id);
       const row = readRows().find((entry) => entry.id === id);
       if (row ? row.enabled === true : manager?.isEnabled?.(id) === true) {
-        hydratedIds.add(id);
+        markHydrated(id);
         pendingHydrationEpochs.delete(id);
       } else if (!pendingHydrationEpochs.has(id)) {
         pendingHydrationEpochs.set(id, nextLocalHydrationToken());
@@ -1139,10 +1255,13 @@ export function createSmartLayersController({
         if (ok) {
           if (
             !inFlightSmartEnables.has('cctv') &&
-            !isLayerEnabledOrEnabling('cctv') &&
-            autoActiveIds.delete('cctv')
+            !isLayerEnabledOrEnabling('cctv')
           ) {
-            emitChange();
+            const removed = autoActiveIds.delete('cctv');
+            void reclaimRetiredLayer('cctv', {
+              hydrationEpoch: disableRec.hydrationEpoch,
+            });
+            if (removed) emitChange();
           }
           return;
         }
@@ -1220,6 +1339,12 @@ export function createSmartLayersController({
           finishDisable(disableRec);
           if (destroyed) return;
           const ok = result !== false;
+          if (ok) {
+            void reclaimRetiredLayer(id, {
+              hydrationEpoch: disableRec.hydrationEpoch,
+            });
+            return;
+          }
           if (!ok) {
             if (handleClearDisableFailure(disableRec, false)) return;
             if (disableRec.superseded) return;
@@ -1275,16 +1400,33 @@ export function createSmartLayersController({
     probe = null;
     if (finished.timer != null) timers.clearTimeout(finished.timer);
 
-    const maxAuto = MAX_AUTO[readProfile()] ?? MAX_AUTO.desktop;
+    const activeProfile = readProfile();
+    const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
+    const maxHeavyAuto =
+      MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
+    const activeHeavyIds = new Set();
+    for (const activeId of autoActiveIds) {
+      if (activeId !== 'cctv' && costMbOf(activeId) > LIGHT_FLOOR_MB) {
+        activeHeavyIds.add(activeId);
+      }
+    }
+    for (const rec of inFlightDisables) {
+      if (rec.id !== 'cctv' && costMbOf(rec.id) > LIGHT_FLOOR_MB) {
+        activeHeavyIds.add(rec.id);
+      }
+    }
+    const cctvIsHeavy = costMbOf('cctv') > LIGHT_FLOOR_MB;
     if (
       near === true &&
       !sessionLockedOn.has('cctv') &&
       !sessionLockedOff.has('cctv') &&
-      (autoActiveIds.has('cctv') || autoActiveIds.size < maxAuto)
+      (autoActiveIds.has('cctv') ||
+        (autoActiveIds.size < maxAuto &&
+          (!cctvIsHeavy || activeHeavyIds.size < maxHeavyAuto)))
     ) {
       probedCctvPendingReconcile = false;
       autoActiveIds.add('cctv');
-      hydratedIds.add('cctv');
+      markHydrated('cctv');
       pendingHydrationEpochs.delete('cctv');
       const mergeId = finished.stageRun?.transitionId ?? null;
       const emittedId = emitTransition({
@@ -1391,7 +1533,7 @@ export function createSmartLayersController({
       if (primedDissolve && dimmedLayerIds.has('cctv')) {
         applyLayerOpacity('cctv', 1);
       }
-      if (!ok && pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
+      if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
       }
       if (
@@ -1420,12 +1562,13 @@ export function createSmartLayersController({
     }
 
     currentProbe.enableSucceeded = true;
-    hydratedIds.add('cctv');
+    markHydrated('cctv');
     pendingHydrationEpochs.delete('cctv');
     finalizeProbe(currentProbe);
   };
 
   const loadLayer = async (id, enable) => {
+    latestEnableById.set(id, enable);
     cancelDissolve(id, { restoreFull: false });
     const primedDissolve =
       canDissolve() && applyLayerOpacity(id, 0, { forEnable: true });
@@ -1444,12 +1587,83 @@ export function createSmartLayersController({
     } catch {
       ok = false;
     }
-    if (enable.controller.signal.aborted) return false;
-    if (ok && autoActiveIds.has(id)) {
-      hydratedIds.add(id);
+    const stillLatestEnable = latestEnableById.get(id) === enable;
+    if (destroyed || !smartEnabled || enable.controller.signal.aborted) {
+      if (inFlightSmartEnables.get(id) === enable) {
+        inFlightSmartEnables.delete(id);
+      }
+      if (pendingHydrationEpochs.get(id) === enable.hydrationToken) {
+        pendingHydrationEpochs.delete(id);
+      }
+      if (!destroyed && stillLatestEnable && dimmedLayerIds.has(id)) {
+        applyLayerOpacity(id, 1);
+      }
+      // On constrained devices, clean up only when this aborted operation still
+      // owns cleanup (never let a stale completion disable or strip ownership
+      // from a newer enable that succeeded at the settled view):
+      // - If a slow/stub layer ignored the abort signal and finished enabling
+      //   anyway (`ok`), disable and reclaim it.
+      // - If production LayerLifecycle honoured the abort signal, ran its
+      //   cancellation disable, and returned `false` (`!ok` and layer is now
+      //   disabled), still invoke reclaim so partial allocations are freed.
+      if (
+        !destroyed &&
+        stillLatestEnable &&
+        enable.controller.signal.aborted &&
+        readProfile() === 'constrained' &&
+        !sessionLockedOn.has(id) &&
+        !sessionLockedOff.has(id) &&
+        !inFlightSmartEnables.has(id)
+      ) {
+        if (ok && isLayerEnabledOrEnabling(id)) {
+          abortedEnableIds.delete(id);
+          autoActiveIds.delete(id);
+          emitChange();
+          const disableRec = startDisable(id);
+          void Promise.resolve(
+            manager?.setEnabled?.(id, false, { origin: SMART_LAYER_ORIGIN }),
+          )
+            .then((res) => res !== false)
+            .catch(() => false)
+            .then((disabled) => {
+              finishDisable(disableRec);
+              if (destroyed || latestEnableById.get(id) !== enable) return;
+              if (disabled) {
+                void reclaimRetiredLayer(id, {
+                  hydrationEpoch: disableRec.hydrationEpoch,
+                });
+              } else if (
+                !handleClearDisableFailure(disableRec, false) &&
+                !disableRec.superseded &&
+                smartEnabled &&
+                !sessionLockedOn.has(id) &&
+                !sessionLockedOff.has(id) &&
+                isLayerEnabledOrEnabling(id)
+              ) {
+                if (isPaused()) {
+                  pausedAutoIds.add(id);
+                } else {
+                  autoActiveIds.add(id);
+                }
+                emitChange();
+              }
+            });
+        } else if (!ok && !isLayerEnabledOrEnabling(id)) {
+          void reclaimRetiredLayer(id);
+        }
+      }
+      return false;
+    }
+    if (ok && stillLatestEnable && autoActiveIds.has(id)) {
+      markHydrated(id);
       pendingHydrationEpochs.delete(id);
       abortedEnableIds.delete(id);
-      if (primedDissolve && canDissolve() && !hasInFlightDisable(id)) {
+      if (
+        primedDissolve &&
+        canDissolve() &&
+        !cameraMoving &&
+        !hasInFlightDisable(id)
+      ) {
         void runDissolve(id, 0, 1, ENABLE_DISSOLVE_MS, { mode: 'in' });
       } else if (dimmedLayerIds.has(id)) {
         applyLayerOpacity(id, 1);
@@ -1457,13 +1671,17 @@ export function createSmartLayersController({
       emitChange();
       return true;
     }
-    inFlightSmartEnables.delete(id);
-    if (dimmedLayerIds.has(id)) applyLayerOpacity(id, 1);
-    if (!isLayerEnabledOrEnabling(id)) autoActiveIds.delete(id);
+    if (inFlightSmartEnables.get(id) === enable) {
+      inFlightSmartEnables.delete(id);
+    }
+    if (stillLatestEnable && dimmedLayerIds.has(id)) applyLayerOpacity(id, 1);
+    if (stillLatestEnable && !isLayerEnabledOrEnabling(id)) {
+      autoActiveIds.delete(id);
+    }
     if (pendingHydrationEpochs.get(id) === enable.hydrationToken) {
       pendingHydrationEpochs.delete(id);
     }
-    if (!ok && !sessionLockedOn.has(id)) {
+    if (!ok && stillLatestEnable && !sessionLockedOn.has(id)) {
       startCooldown(id);
     }
     emitChange();
@@ -1583,8 +1801,18 @@ export function createSmartLayersController({
             !smartEnabled ||
             signal.aborted
           ) {
-            if (
-              !ok &&
+            if (ok) {
+              if (
+                !inFlightSmartEnables.has(id) &&
+                !isLayerEnabledOrEnabling(id)
+              ) {
+                autoActiveIds.delete(id);
+              }
+              await reclaimRetiredLayer(id, {
+                hydrationEpoch: disableRec.hydrationEpoch,
+              });
+              if (!destroyed) emitChange();
+            } else if (
               !handleClearDisableFailure(disableRec, false) &&
               !disableRec.superseded
             ) {
@@ -1609,6 +1837,9 @@ export function createSmartLayersController({
             ) {
               autoActiveIds.delete(id);
             }
+            await reclaimRetiredLayer(id, {
+              hydrationEpoch: disableRec.hydrationEpoch,
+            });
             retired.push(id);
             emitChange();
           } else if (
@@ -1662,8 +1893,33 @@ export function createSmartLayersController({
           : plan;
 
       if (freshPlan !== plan) cancelUnwantedEnables(freshPlan.retire);
-      const maxAuto = MAX_AUTO[readProfile()] ?? MAX_AUTO.desktop;
+      const activeProfile = readProfile();
+      const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
+      const maxHeavyAuto =
+        MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
+      const budgetMb =
+        SESSION_BUDGET_MB[activeProfile] ?? SESSION_BUDGET_MB.desktop;
       let availableSlots = Math.max(0, maxAuto - autoActiveIds.size);
+      const activeHeavyIds = new Set();
+      for (const activeId of autoActiveIds) {
+        if (costMbOf(activeId) > LIGHT_FLOOR_MB) activeHeavyIds.add(activeId);
+      }
+      for (const rec of inFlightDisables) {
+        if (costMbOf(rec.id) > LIGHT_FLOOR_MB) activeHeavyIds.add(rec.id);
+      }
+      let availableHeavySlots =
+        maxHeavyAuto === Infinity
+          ? Infinity
+          : Math.max(0, maxHeavyAuto - activeHeavyIds.size);
+      const measuredSpentMb = () => {
+        const charged = new Set([
+          ...hydratedIds,
+          ...pendingHydrationEpochs.keys(),
+        ]);
+        let sum = 0;
+        for (const chargedId of charged) sum += costMbOf(chargedId);
+        return sum;
+      };
 
       const readyEnableIds = new Set();
       const enablePromises = [];
@@ -1747,20 +2003,48 @@ export function createSmartLayersController({
         if (enable.run !== run) enables.push([id, enable]);
       }
       for (const id of freshPlan.enable) {
+        if (
+          destroyed ||
+          evalGen !== generation ||
+          !smartEnabled ||
+          isPaused() ||
+          isClearAllActive() ||
+          cameraMoving ||
+          camera?.flying === true ||
+          signal.aborted
+        ) {
+          break;
+        }
         if (availableSlots <= 0) break;
         if (sessionLockedOff.has(id) || sessionLockedOn.has(id)) continue;
         if (autoActiveIds.has(id) || isLayerEnabledOrEnabling(id)) continue;
+        const cost = costMbOf(id);
+        const isHeavy = cost > LIGHT_FLOOR_MB;
+        const warm = hydratedIds.has(id);
+        if (isHeavy && availableHeavySlots <= 0) continue;
+        if (
+          activeProfile === 'constrained' &&
+          !warm &&
+          isHeavy &&
+          measuredSpentMb() + cost > budgetMb
+        ) {
+          continue;
+        }
         availableSlots -= 1;
+        if (isHeavy && availableHeavySlots !== Infinity) {
+          availableHeavySlots -= 1;
+        }
         const enable = {
           controller: new AbortController(),
           hydrationToken: nextLocalHydrationToken(),
-          heavyCold: !hydratedIds.has(id) && costMbOf(id) > LIGHT_FLOOR_MB,
+          heavyCold: !warm && isHeavy,
           run: null,
           promise: null,
         };
         autoActiveIds.add(id);
         abortedEnableIds.delete(id);
         inFlightSmartEnables.set(id, enable);
+        latestEnableById.set(id, enable);
         pendingHydrationEpochs.set(id, enable.hydrationToken);
         enables.push([id, enable]);
         emitChange();
@@ -1849,8 +2133,17 @@ export function createSmartLayersController({
       }
 
       // 4. Cameras coverage probe (only on long-dwell or resuming stage, within cap).
+      const cctvCost = costMbOf('cctv');
+      const cctvHeavy = cctvCost > LIGHT_FLOOR_MB;
       if (
         availableSlots > 0 &&
+        (!cctvHeavy || availableHeavySlots > 0) &&
+        !(
+          activeProfile === 'constrained' &&
+          cctvHeavy &&
+          !hydratedIds.has('cctv') &&
+          measuredSpentMb() + cctvCost > budgetMb
+        ) &&
         freshPlan.probe.includes('cctv') &&
         !destroyed &&
         evalGen === generation &&
@@ -1935,7 +2228,7 @@ export function createSmartLayersController({
     const enabledIds = new Set();
     for (const row of rows) {
       if (row.enabled === true) {
-        hydratedIds.add(row.id);
+        if (!hydratedIds.has(row.id)) markHydrated(row.id);
         pendingHydrationEpochs.delete(row.id);
         abortedEnableIds.delete(row.id);
       }
@@ -1986,6 +2279,7 @@ export function createSmartLayersController({
       return;
     }
 
+    const evalGen = stageRun ? stageRun.evalGen : generation;
     const heightM = readHeightM();
     if (heightM == null) return;
 
@@ -2089,7 +2383,6 @@ export function createSmartLayersController({
     timeMode = currentTimeMode;
     reconcile();
 
-    const evalGen = stageRun ? stageRun.evalGen : generation;
     const lookAt = lookAtPoint(camera);
     const useResumeAutoIds =
       isSessionResume ||
@@ -2251,7 +2544,14 @@ export function createSmartLayersController({
       generation += 1;
       clearSettleTimers();
       invalidateProbe();
-      abortRun();
+      if (readProfile() === 'constrained') {
+        // On constrained/mobile devices, abort stale in-flight or queued
+        // admissions immediately on motion so pre-motion hydrations cannot
+        // allocate VRAM/ImageBitmaps for a view the camera already left.
+        abortActiveApply();
+      } else {
+        abortRun();
+      }
       return;
     }
     if (kind === 'moveEnd') {
@@ -2341,10 +2641,19 @@ export function createSmartLayersController({
             if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||
-              hasInFlightDisable(id) ||
-              inFlightSmartEnables.has(id)
+              hasInFlightDisable(id)
             ) {
               continue;
+            }
+            if (inFlightSmartEnables.has(id)) {
+              if (readProfile() !== 'constrained') continue;
+              cancelEnable(id);
+              const row = readRows().find((entry) => entry.id === id);
+              if (!isRowSettledEnabled(row)) {
+                abortedEnableIds.add(id);
+                if (autoActiveIds.delete(id)) emitChange();
+                continue;
+              }
             }
             const disableRec = startDisable(id);
             void Promise.resolve(
@@ -2363,6 +2672,9 @@ export function createSmartLayersController({
                     !isLayerEnabledOrEnabling(id)
                   ) {
                     autoActiveIds.delete(id);
+                    void reclaimRetiredLayer(id, {
+                      hydrationEpoch: disableRec.hydrationEpoch,
+                    });
                     emitChange();
                   }
                 } else if (
@@ -2533,7 +2845,7 @@ export function createSmartLayersController({
       sessionLockedOn.add(id);
     for (const id of host.session.sessionLockedOff || [])
       sessionLockedOff.add(id);
-    for (const id of host.session.hydratedIds || []) hydratedIds.add(id);
+    for (const id of host.session.hydratedIds || []) markHydrated(id);
     for (const id of host.session.startupOwnedIds || [])
       startupOwnedIds.add(id);
     if (typeof host.session.band === 'number') band = host.session.band;
@@ -2903,7 +3215,8 @@ export function createSmartLayersController({
         if (change.type === 'visibility') {
           if (isExplicitLayerStateOrigin(change.origin)) {
             if (change.enabled === true) {
-              hydratedIds.add(change.layerId);
+              latestEnableById.delete(change.layerId);
+              markHydrated(change.layerId);
               pendingHydrationEpochs.delete(change.layerId);
             }
             applyExplicitVisibility(
@@ -2953,10 +3266,13 @@ export function createSmartLayersController({
               pendingResumeAutoIds.delete(change.layerId);
               if (removed) emitChange();
             }
+            if (change.origin !== SMART_LAYER_ORIGIN) {
+              latestEnableById.delete(change.layerId);
+            }
             const wasAbortedSmart =
               change.origin === SMART_LAYER_ORIGIN &&
               abortedEnableIds.has(change.layerId);
-            hydratedIds.add(change.layerId);
+            markHydrated(change.layerId);
             pendingHydrationEpochs.delete(change.layerId);
             abortedEnableIds.delete(change.layerId);
             if (
@@ -3428,7 +3744,7 @@ export function createSmartLayersController({
             startupOwnedIds.delete(id);
             sessionLockedOff.delete(id);
             sessionLockedOn.add(id);
-            hydratedIds.add(id);
+            markHydrated(id);
           } else if (
             !superseded &&
             !sessionLockedOff.has(id) &&
@@ -3668,6 +3984,7 @@ export function createSmartLayersController({
             session.tourOwnedEnables.add(id);
             abortedEnableIds.delete(id);
             tourInFlightEnables.set(id, enable);
+            latestEnableById.set(id, enable);
             pendingHydrationEpochs.set(id, enable.hydrationToken);
             changed = true;
             const pending = Promise.resolve(
@@ -3684,7 +4001,7 @@ export function createSmartLayersController({
                 }
                 if (destroyed || enable.controller.signal.aborted) return;
                 if (ok && autoActiveIds.has(id)) {
-                  hydratedIds.add(id);
+                  markHydrated(id);
                   if (
                     pendingHydrationEpochs.get(id) === enable.hydrationToken
                   ) {
@@ -3732,8 +4049,16 @@ export function createSmartLayersController({
                   origin: SMART_LAYER_ORIGIN,
                 }),
               )
+                .then((res) => res !== false)
                 .catch(() => false)
-                .finally(() => finishDisable(disableRec));
+                .then((ok) => {
+                  finishDisable(disableRec);
+                  if (ok && !destroyed) {
+                    void reclaimRetiredLayer(id, {
+                      hydrationEpoch: disableRec.hydrationEpoch,
+                    });
+                  }
+                });
             }
           }
           if (changed) emitChange();
@@ -3805,8 +4130,16 @@ export function createSmartLayersController({
                 origin: SMART_LAYER_ORIGIN,
               }),
             )
+              .then((res) => res !== false)
               .catch(() => false)
-              .finally(() => finishDisable(disableRec));
+              .then((ok) => {
+                finishDisable(disableRec);
+                if (ok && !destroyed) {
+                  void reclaimRetiredLayer(id, {
+                    hydrationEpoch: disableRec.hydrationEpoch,
+                  });
+                }
+              });
           };
 
           const mustRestoreAll =

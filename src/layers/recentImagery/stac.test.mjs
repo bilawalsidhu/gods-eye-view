@@ -113,6 +113,18 @@ test('the reflectance bands are kept when their offset is already removed', () =
   assert.ok(assets.blue.endsWith('/B02.tif'));
 });
 
+test('an extra band a preset reads is kept on its own, with the offset removed', () => {
+  const raw = withBands();
+  raw.assets.swir16 = { href: `${COG}/${raw.id}/B11.tif` };
+  raw.assets.nir08 = { href: 'https://elsewhere.example/B8A.tif' };
+  const { assets } = parseStacItem(raw, 'S2');
+  assert.ok(assets.swir16.endsWith('/B11.tif'));
+  assert.equal(assets.nir08, undefined, 'another origin is dropped');
+  assert.ok(assets.red, 'true colour bands stay');
+  raw.properties['earthsearch:boa_offset_applied'] = false;
+  assert.equal(parseStacItem(raw, 'S2').assets.swir16, undefined);
+});
+
 test('the bands are dropped when the offset flag is not true', () => {
   for (const flag of [false, undefined, 'true']) {
     const raw = withBands();
@@ -130,6 +142,18 @@ test('one unusable band drops all three, and the TCI stays', () => {
   const missing = withBands();
   delete missing.assets.blue;
   assert.equal(parseStacItem(missing, 'S2').assets.red, undefined);
+});
+
+test('the cloud-mask file is kept under the visual checks', () => {
+  const raw = item('S2B_39RWH_20261129_0_L2A');
+  raw.assets.scl = { href: `${COG}/${raw.id}/SCL.tif` };
+  assert.ok(parseStacItem(raw, 'S2').assets.scl.endsWith('/SCL.tif'));
+  const elsewhere = item('S2B_39RWH_20261129_0_L2A');
+  elsewhere.assets.scl = { href: 'https://elsewhere.example/SCL.tif' };
+  assert.equal(parseStacItem(elsewhere, 'S2').assets.scl, undefined);
+  const otherFolder = item('S2B_39RWH_20261129_0_L2A');
+  otherFolder.assets.scl = { href: `${COG}/S2A_OTHER/SCL.tif` };
+  assert.equal(parseStacItem(otherFolder, 'S2').assets.scl, undefined);
 });
 
 test('proj:code is read when proj:epsg is absent, and cloud may be null', () => {
@@ -340,6 +364,7 @@ test('a search asks only for the fields a granule reads, on every page', async (
       'assets.red.href',
       'assets.green.href',
       'assets.blue.href',
+      'assets.scl.href',
     ]);
     // Earth Search keeps every asset an include names none of, so the
     // others are excluded by name.
@@ -348,7 +373,7 @@ test('a search asks only for the fields a granule reads, on every page', async (
     assert.ok(body.fields.exclude.includes('assets.nir'));
     assert.ok(
       !body.fields.exclude.some((f) =>
-        /^assets\.(visual|thumbnail|red|green|blue)$/.test(f),
+        /^assets\.(visual|thumbnail|red|green|blue|scl)$/.test(f),
       ),
     );
   }

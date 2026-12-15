@@ -1,5 +1,9 @@
 export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
-import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
+import {
+  CCTV_CARD_FETCH_BURST_SPACING_MS,
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+} from '../../data/cctvCards.js';
+export { CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M };
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
 import {
   ATLAS_ORB_RECIPES,
@@ -523,10 +527,10 @@ export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CLASSIC_STILL_HEX);
 /**
  * Baked WebGL luminous glow sprites for zero-numeral CCTV rendering, built
  * from the unified `atlasGlowStemSvg` generator and `ATLAS_ORB_RECIPES`:
- * - Video (Continental/Regional): #5cc8ff core (r=6.0, 0.95) + dark rim + halo + white pip
- * - Still (Continental/Regional): #5cc8ff core (r=6.0, 0.62) + dark rim + halo, no pip
- * - Unknown: #5cc8ff hollow ring (stroke=1.6, no fill) + dark rim
- * - Orbital (Band 0 >= 7,000 km): compact rimmed orb (r=4.0, halo r=10, no pip)
+ * - Video (Continental/Regional): #5cc8ff core (r=6.0, 0.95) + lush halo + white pip
+ * - Still (Continental/Regional): #5cc8ff core (r=6.0, 0.62) + lush halo, no pip
+ * - Unknown: #5cc8ff translucent filled core (0.56) + soft inner highlight + lush halo
+ * - Orbital (Band 0 >= 7,000 km): compact luminous orb (r=4.5, halo r=13.5, no pip)
  */
 const CONTINENTAL_ORB = ATLAS_ORB_RECIPES.continental;
 const ORBITAL_ORB = ATLAS_ORB_RECIPES.orbital;
@@ -536,8 +540,9 @@ export const CCTV_VIDEO_GLOW_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: CONTINENTAL_ORB.coreRadius,
   coreOpacity: CONTINENTAL_ORB.coreOpacity,
-  rim: true,
+  rim: CONTINENTAL_ORB.rim,
   rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
   haloRadius: CONTINENTAL_ORB.haloRadius,
   haloOpacity: CONTINENTAL_ORB.haloOpacity,
   haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
@@ -548,8 +553,9 @@ export const CCTV_STILL_GLOW_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: CONTINENTAL_ORB.coreRadius,
   coreOpacity: 0.62,
-  rim: true,
+  rim: CONTINENTAL_ORB.rim,
   rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
   haloRadius: CONTINENTAL_ORB.haloRadius,
   haloOpacity: CONTINENTAL_ORB.haloOpacity,
   haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
@@ -560,8 +566,9 @@ export const CCTV_UNKNOWN_RING_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: CONTINENTAL_ORB.coreRadius,
   coreOpacity: CONTINENTAL_ORB.coreOpacity,
-  rim: true,
+  rim: CONTINENTAL_ORB.rim,
   rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
   haloRadius: CONTINENTAL_ORB.haloRadius,
   haloOpacity: CONTINENTAL_ORB.haloOpacity,
   haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
@@ -573,8 +580,9 @@ export const CCTV_VIDEO_CRISP_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: ORBITAL_ORB.coreRadius,
   coreOpacity: ORBITAL_ORB.coreOpacity,
-  rim: true,
+  rim: ORBITAL_ORB.rim,
   rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
   haloRadius: ORBITAL_ORB.haloRadius,
   haloOpacity: ORBITAL_ORB.haloOpacity,
   haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
@@ -585,8 +593,9 @@ export const CCTV_STILL_CRISP_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: ORBITAL_ORB.coreRadius,
   coreOpacity: 0.62,
-  rim: true,
+  rim: ORBITAL_ORB.rim,
   rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
   haloRadius: ORBITAL_ORB.haloRadius,
   haloOpacity: ORBITAL_ORB.haloOpacity,
   haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
@@ -597,8 +606,9 @@ export const CCTV_UNKNOWN_CRISP_ICON = atlasGlowStemSvg({
   stemUnits: 0,
   coreRadius: ORBITAL_ORB.coreRadius,
   coreOpacity: ORBITAL_ORB.coreOpacity,
-  rim: true,
+  rim: ORBITAL_ORB.rim,
   rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
   haloRadius: ORBITAL_ORB.haloRadius,
   haloOpacity: ORBITAL_ORB.haloOpacity,
   haloMidOpacity: ORBITAL_ORB.haloMidOpacity,

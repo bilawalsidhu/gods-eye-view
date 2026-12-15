@@ -100,6 +100,7 @@ function vesselLayer(record) {
                   name: 'Far ferry',
                   distanceM: 20_000,
                   stale: true,
+                  fixAgeSec: 600,
                 },
               ]
             : [],
@@ -559,7 +560,7 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.equal(document.querySelectorAll('.cockpit-radar-contact').length, 1);
   assert.match(
     $('.cockpit-radar-beyond').textContent,
-    /Beyond radar range.*Far ferry.*Stale.*20\s*KM/s,
+    /Beyond radar range.*Far ferry.*10 min ago.*20\s*KM/s,
   );
   assert.equal(store.radar.beyond.length, 1);
 
@@ -2104,7 +2105,7 @@ test('a client clock minutes fast does not age the bridge into a stale feed', as
   assert.doesNotMatch($('#cockpit-aircraft-meta').textContent, /STALE/);
 });
 
-test('a fix the feed keeps re-serving goes on ageing into a stale feed', async (t) => {
+test('a fix the feed keeps re-serving goes on ageing, and the readout says how old it is', async (t) => {
   const clock = manualClock(t, START_MS);
   // The layer's own records, polled every 30 s with the same fix, as a feed
   // serving its cache does.
@@ -2143,7 +2144,7 @@ test('a fix the feed keeps re-serving goes on ageing into a stale feed', async (
   }
   frames(cockpit, clock, shots, 20);
   await settle();
-  assert.match($('#cockpit-aircraft-meta').textContent, /STALE FEED/);
+  assert.match($('#cockpit-aircraft-meta').textContent, /UPDATED 3M AGO/);
 });
 
 test('a followed aircraft keeps its own double-click hit area', async (t) => {

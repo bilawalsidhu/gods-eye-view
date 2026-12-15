@@ -116,8 +116,13 @@ export function createProjection({
   attachVideo = attachCctvVideo,
 }) {
   const videoConsumers = { card: null, dock: null };
+  const projectionAllowed = (id) =>
+    Boolean(parts.model.isExplicitActiveCamera?.(id)) ||
+    videoConsumers.card === id ||
+    videoConsumers.dock === id ||
+    parts.model.isPrefetchAltitudeAllowed?.() !== false;
   const videoNeeded = (id) =>
-    layerState._showProjection ||
+    (layerState._showProjection && projectionAllowed(id)) ||
     videoConsumers.card === id ||
     videoConsumers.dock === id;
   const { holdContinuousRender, releaseContinuousRender } = services.render;
@@ -150,6 +155,15 @@ export function createProjection({
       copyPosition(positions.label, runtime.labelPosition);
     setTitlePoints(runtime, positions);
     parts.drawSets.writePlane(plane);
+    if (
+      plane.show &&
+      layerState._projectionOverlayOwnerId === runtime.cameraId
+    ) {
+      layerState._cctvOverlayHost.setMaskQuad?.(
+        CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+        runtime.planeCorners,
+      );
+    }
   }
 
   /**
@@ -164,6 +178,12 @@ export function createProjection({
       positions.br,
       positions.bl,
     ];
+    runtime.planeCorners = {
+      tl: positions.tl,
+      tr: positions.tr,
+      br: positions.br,
+      bl: positions.bl,
+    };
   }
 
   /** Pose a plane handle on the frustum's far cap. */
@@ -193,6 +213,10 @@ export function createProjection({
    */
 
   function clearProjectionOverlay() {
+    layerState._cctvOverlayHost.setMaskQuad?.(
+      CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+      null,
+    );
     layerState._cctvOverlayHost.clearSource(CCTV_PROJECTION_OVERLAY_SOURCE_ID);
     layerState._cctvOverlayHost.setVisible(
       CCTV_PROJECTION_OVERLAY_SOURCE_ID,
@@ -290,6 +314,12 @@ export function createProjection({
         layerState._projectionOverlayOwnerId = runtime.cameraId;
         // Published above the plane; `syncTitleAnchor` moves it if needed.
         runtime.titleOnBadge = false;
+      }
+      if (runtime.planeCorners) {
+        layerState._cctvOverlayHost.setMaskQuad?.(
+          CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+          runtime.planeCorners,
+        );
       }
     } else if (layerState._projectionOverlayOwnerId === runtime.cameraId) {
       clearProjectionOverlay();
@@ -502,6 +532,13 @@ export function createProjection({
       if (runtime.disposed || !('mediaKey' in runtime)) continue;
       const record = layerState._recordById?.get(runtime.cameraId);
       if (!record || record.projection !== runtime) continue;
+      if (!projectionAllowed(record.camera.id)) {
+        if (runtime.video || runtime.mediaKey) {
+          stopVideo(runtime);
+          runtime.mediaKey = null;
+        }
+        continue;
+      }
       const url = parts.frames.mediaUrlFor(record.camera) ?? null;
       if (mediaUrlKey(url) === runtime.mediaKey) continue;
       stopVideo(runtime);
@@ -632,6 +669,7 @@ export function createProjection({
 
   function ensureProjectionRuntime(record) {
     if (!record) return null;
+    if (!projectionAllowed(record.camera.id)) return null;
     if (
       parts.model.isVideoFeedCamera(record.camera) &&
       !videoNeeded(record.camera.id)
@@ -677,6 +715,7 @@ export function createProjection({
     runtime.overlayEntry = null;
     runtime.badgeOverlayEntry = null;
     runtime.titlePoints = null;
+    runtime.planeCorners = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
   }

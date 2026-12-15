@@ -1,4 +1,5 @@
 import { createLocalGeoJsonLayer } from './localGeojsonCore.js';
+import { INFRA_FOOTPRINT_MIN_PX } from './localGeojsonLod.js';
 import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
 
 const farColor = (style, color) =>
@@ -45,11 +46,10 @@ export function createInfrastructureLayers(services, presentation = {}) {
       atlasTiers: dcStyle.atlasTiers ?? null,
       globeDotsLimit: dcStyle.globeDotsLimit ?? 0,
       globeDotColor: dcStyle.globeDotColor ?? null,
-      globeDotSizePx: dcStyle.globeDotSizePx ?? 3.5,
-      globeDotAlpha: dcStyle.globeDotAlpha ?? 0.85,
-      globeDotOutlineColor: dcStyle.globeDotOutlineColor ?? null,
-      globeDotOutlineWidth: dcStyle.globeDotOutlineWidth ?? 0,
+      globeDotSizePx: dcStyle.globeDotSizePx ?? 4.5,
+      globeDotAlpha: dcStyle.globeDotAlpha ?? 0.95,
       globeDotMinHeightM: dcStyle.globeDotMinHeightM ?? 1_500_000,
+      footprintMinPx: dcStyle.footprintMinPx ?? INFRA_FOOTPRINT_MIN_PX,
     },
     services,
   );
@@ -76,10 +76,8 @@ export function createInfrastructureLayers(services, presentation = {}) {
       atlasTiers: damStyle.atlasTiers ?? null,
       globeDotsLimit: damStyle.globeDotsLimit ?? 0,
       globeDotColor: damStyle.globeDotColor ?? null,
-      globeDotSizePx: damStyle.globeDotSizePx ?? 3.5,
-      globeDotAlpha: damStyle.globeDotAlpha ?? 0.85,
-      globeDotOutlineColor: damStyle.globeDotOutlineColor ?? null,
-      globeDotOutlineWidth: damStyle.globeDotOutlineWidth ?? 0,
+      globeDotSizePx: damStyle.globeDotSizePx ?? 4.5,
+      globeDotAlpha: damStyle.globeDotAlpha ?? 0.95,
       globeDotMinHeightM: damStyle.globeDotMinHeightM ?? 1_500_000,
     },
     services,

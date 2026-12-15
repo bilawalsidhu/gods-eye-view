@@ -1,17 +1,8 @@
-import { ERROR_BACKOFF_INTERVAL } from './recordPolicy.js';
+import { ERROR_BACKOFF_INTERVAL, isSimulated } from './recordPolicy.js';
 
 // Marks English the Layers panel translates when it shows the error. Kept
 // local: this module stays free of browser globals (package boundaries).
 const msg = (text) => text;
-
-/** A stale snapshot's age, or a note when its time is unknown; null when fresh. */
-function snapshotAgeError(snapshot) {
-  if (!(snapshot.stale || snapshot.freshness === 'unknown')) return null;
-  // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
-  return snapshot.ageMs == null
-    ? msg('Source snapshot time unavailable')
-    : `Source snapshot ${Math.max(2, Math.round(snapshot.ageMs / 60_000))} min old`;
-}
 
 /** A live poll that a later-started one, already applied, replaced. */
 const SUPERSEDED = Symbol('superseded');
@@ -26,7 +17,9 @@ export function createIngestion({
   followsClock = () => false,
   timedAnswer = () => true,
   label = 'Flights',
-  staleError = snapshotAgeError,
+  // Its earlier name, still taken.
+  staleError,
+  snapshotError = staleError ?? (() => null),
 }) {
   const methods = {
     async update(viewer, { signal = null } = {}) {
@@ -129,7 +122,10 @@ export function createIngestion({
       const sourceEpochMs = snapshot.observedAtMs;
       feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
       feed._retryAt = 0;
-      feed._lastError = staleError(snapshot);
+      // An old snapshot, or one of unknown time, is no failed refresh: the
+      // row says how old it is (or Cached). Only a reason the source gives
+      // (`snapshotError`) or a failed request is an error.
+      feed._lastError = snapshotError(snapshot);
       feed._lastSource = snapshot.source;
       feed._lastCoverage = snapshot.coverage;
       setSourceLabel(feed._lastSource);
@@ -153,12 +149,24 @@ export function createIngestion({
               lon: Math.round(Number(query.longitude.toFixed(4)) * 4) / 4,
               radiusKm: Number(regional[1]) * 1.852,
             }
-          : undefined;
+          : // A snapshot of every aircraft says so (null: contract.js).
+            snapshot.loadedCountArea === null
+            ? null
+            : undefined;
       if (!timed) feed._appliedSeq = Math.max(feed._appliedSeq, seq);
       feed._count = accepted.count;
+      // Every aircraft in a snapshot of the world, before any category or
+      // layer hides one: the world's count (layerCounts ownWorldwideCount).
+      feed._worldwideCount =
+        feed._loadedCountArea === null && Array.isArray(snapshot.records)
+          ? countReal(snapshot.records)
+          : null;
       // Freshness belongs to the source snapshot, not the moment this browser
       // received a cached 200 response.
-      feed._lastUpdate = sourceEpochMs;
+      // A snapshot of unknown time keeps the last known one; its own age
+      // is unknown (`_timeUnknown`), so the row reads Cached.
+      feed._timeUnknown = !Number.isFinite(sourceEpochMs);
+      if (!feed._timeUnknown) feed._lastUpdate = sourceEpochMs;
       feed._lastTrackingRefreshOutcome = {
         epoch: trackingRefreshEpoch,
         status: 'accepted',
@@ -222,6 +230,7 @@ export function createFlightFeed(source) {
   feed._lastStatus = null;
   feed._lastSource = source?.label || 'Aircraft';
   feed._lastCoverage = 'worldwide upstream snapshot';
+  feed._worldwideCount = null;
   feed._trackingRefreshEpoch = 0;
   // Live polls in the order they started, and the latest one applied.
   feed._acquireSeq = 0;
@@ -234,4 +243,11 @@ export function createFlightFeed(source) {
     coverage: null,
   };
   return feed;
+}
+
+/** Records that are real aircraft: a simulated one is never counted (isSimulated). */
+export function countReal(records) {
+  let count = 0;
+  for (const record of records) if (!isSimulated(record)) count++;
+  return count;
 }

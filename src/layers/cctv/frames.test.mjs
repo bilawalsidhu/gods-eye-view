@@ -7,6 +7,7 @@ import { bindRenderer } from '../../render/rendererOf.js';
 import { createFrames, fitToProjection } from './frames.js';
 import { bytesKey } from '../../data/bytesKey.js';
 import {
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
   FRAME_SIGNATURE_W,
   FRAME_SIGNATURE_H,
   PROJECTION_CANVAS_WIDTH,
@@ -425,4 +426,94 @@ test('a frame request cancelled in flight decodes nothing', async (t) => {
   assert.equal(request.signal.aborted, true);
   assert.equal(record.projection.frameRequest, null);
   assert.equal(record.projection.image.src, undefined);
+});
+
+test('orbital and continental altitude gates provisional projection fetches and resumes on descent', (t) => {
+  const { urls } = mockFrames(t);
+  let eyeHeightM = 3_000_000;
+  const host = {};
+  t.after(
+    bindRenderer(host, {
+      camera: {
+        visiblePoints: () => true,
+        pose: () => ({ height: eyeHeightM }),
+      },
+    }),
+  );
+  const state = {
+    _viewer: host,
+    _healthById: new Map(),
+    _activeCameraId: 'plane',
+    _openingCameraProvisional: true,
+  };
+  const frames = createFrames({
+    state,
+    services: {},
+    parts: {
+      model: {
+        safeNumber: (value, fallback) =>
+          Number.isFinite(Number(value)) ? Number(value) : fallback,
+      },
+    },
+    source: { getFrameUrl: () => '/api/cctv/frame?id=plane' },
+  });
+  const record = planeRecord();
+
+  // 3,000 km continental and 500 km regional views skip provisional fetches even when forced.
+  frames.refreshProjectionImage(record, true);
+  assert.equal(urls.length, 0);
+  assert.equal(record.projection.lastImageRefreshAt, 0);
+
+  eyeHeightM = 500_000;
+  frames.refreshProjectionImage(record, false);
+  assert.equal(urls.length, 0);
+  assert.equal(record.projection.lastImageRefreshAt, 0);
+
+  // Descending below the regional/metro threshold resumes fetching immediately.
+  eyeHeightM = CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M - 5_000;
+  frames.refreshProjectionImage(record, false);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /^\/api\/cctv\/frame\?id=plane&projTs=/);
+});
+
+test('explicitly user-selected active camera still fetches its projection frame when zoomed out', (t) => {
+  const { urls } = mockFrames(t);
+  const host = {};
+  t.after(
+    bindRenderer(host, {
+      camera: {
+        visiblePoints: () => true,
+        pose: () => ({ height: 3_000_000 }),
+      },
+    }),
+  );
+  const state = {
+    _viewer: host,
+    _healthById: new Map(),
+    _activeCameraId: 'plane',
+    _openingCameraProvisional: false,
+  };
+  const frames = createFrames({
+    state,
+    services: {},
+    parts: {
+      model: {
+        safeNumber: (value, fallback) =>
+          Number.isFinite(Number(value)) ? Number(value) : fallback,
+      },
+    },
+    source: { getFrameUrl: () => '/api/cctv/frame?id=plane' },
+  });
+  const selected = planeRecord();
+  const background = planeRecord();
+  background.camera.id = 'other-cam';
+
+  // Background non-active camera stays blocked at 3,000 km.
+  frames.refreshProjectionImage(background, true);
+  assert.equal(urls.length, 0);
+
+  // Explicitly user-selected active camera still loads its frame cleanly.
+  frames.refreshProjectionImage(selected, false);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /^\/api\/cctv\/frame\?id=plane&projTs=/);
 });

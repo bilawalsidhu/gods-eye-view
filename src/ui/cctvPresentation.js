@@ -33,14 +33,15 @@ export function _calBadgeLabel(badge) {
 }
 
 /**
- * The catalog size and active camera a CCTV layer state holds. Reads
- * `cameraIndex` first: `state.cameras` builds every camera's full state, which
- * a large catalog cannot afford on each notification.
+ * Use the published count, even when zero. Reading `state.cameras` builds
+ * every camera's full state on each geometry progress notification.
  */
 function readCctvState(state) {
-  const cameras = state?.cameraIndex || state?.cameras || [];
+  const catalogCount = Number.isFinite(state?.count)
+    ? state.count
+    : (state?.cameraIndex || state?.cameras || []).length;
   return {
-    catalogCount: Number.isFinite(state?.count) ? state.count : cameras.length,
+    catalogCount,
     activeId: state?.activeCameraId || '',
     activeCamera: state?.activeCamera || null,
   };
@@ -86,6 +87,8 @@ export function presentCctvPanel(state, enabled) {
     activeCameraId: state?.activeCameraId || '',
     // The map's stream for it waits for video (its plane shows stills).
     activeVideoWaiting: enabled && Boolean(activeCamera?.videoWaiting),
+    // The cameras show the past: a playing picture is a replay, not live.
+    showingPast: Boolean(state?.showingPast),
     activeCameraLabel: [activeCamera?.city, activeCamera?.name]
       .filter(Boolean)
       .join(' · '),

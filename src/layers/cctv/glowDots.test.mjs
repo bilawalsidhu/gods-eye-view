@@ -751,10 +751,11 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   const unknown = metro.find((item) => item.id === 'cam-u1');
   assert.ok(
     unknown.image.svg.includes(CCTV_VIDEO_HEX) &&
-      unknown.image.svg.includes('fill="none"') &&
-      unknown.image.svg.includes('stroke-width="1.6"') &&
-      !unknown.image.svg.includes('fill="#ffffff"'),
-    'unverified CCTV orb renders as a hollow ring in the layer accent with no pip',
+      unknown.image.svg.includes(`fill="${CCTV_VIDEO_HEX}" fill-opacity="0.56"`) &&
+      unknown.image.svg.includes('fill="#ffffff" fill-opacity="0.34"') &&
+      !unknown.image.svg.includes('fill-opacity="0.94"') &&
+      !unknown.image.svg.includes('fill="none"'),
+    'unverified CCTV orb renders as a translucent filled tinted core with soft inner highlight and no verified pip',
   );
 
   // A steady repeat writes nothing: every field set is reused.
@@ -762,10 +763,22 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   h.layer.refreshHorizonCulling();
   assert.equal(iconSet.writes, writes);
 
-  // Straight down, the metro heads drop their stems and their rotation.
+  // By 74° pitch (before entering the nadir singularity), metro heads drop
+  // their stems and switch back to screen-upright (no world-up axis rotation).
+  h.setPose({ pitch: (-74 * Math.PI) / 180 });
+  settle();
+  for (const item of shown()) {
+    assert.equal(item.rotationMode, undefined);
+    assert.equal(item.alignedAxis, undefined);
+  }
+
+  // Straight down, the metro heads remain stemless and screen-upright.
   h.setPose({ pitch: -Math.PI / 2 });
   settle();
-  for (const item of shown()) assert.equal(item.rotationMode, undefined);
+  for (const item of shown()) {
+    assert.equal(item.rotationMode, undefined);
+    assert.equal(item.alignedAxis, undefined);
+  }
 
   // Street level: dark circular badges with the feed's rim colour and a
   // camera glyph, flat on their ground points and never turned. The view

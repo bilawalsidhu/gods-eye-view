@@ -1,7 +1,7 @@
 import { isFollowing } from '../../data/followed.js';
 import { destinationPoint } from '../../geoDistance.js';
 import { fromDegrees, WGS84 } from '../../geo/ellipsoid.js';
-import { dot, magnitude, wrapLongitude } from '../../geo/vector.js';
+import { dot, hypot2, magnitude, wrapLongitude } from '../../geo/vector.js';
 import {
   HORIZON_CAMERA_MOVE_EPSILON_M,
   GLOBAL_RADIO_ALTITUDE_M,
@@ -111,7 +111,7 @@ export function createNavigation({
     ];
     if (!values.every(Number.isFinite) || geometry.earthRadius <= 0)
       return false;
-    const centerOffset = Math.hypot(
+    const centerOffset = hypot2(
       geometry.earthCenterX - geometry.keyholeCenterX,
       geometry.earthCenterY - geometry.keyholeCenterY,
     );

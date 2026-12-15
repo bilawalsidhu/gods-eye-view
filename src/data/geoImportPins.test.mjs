@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createImportedDrawing } from './geoImportPins.js';
+import { readGeoJsonFeatures } from './geoImportFeatures.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 import { toLonLatH } from '../geo/ellipsoid.js';
 
@@ -333,4 +334,69 @@ test('a KML file with more distinct icons than the GPU atlas holds and one heade
   );
   assert.equal(icons.length, 1, 'the headed pin keeps the set on billboards');
   assert.equal(icons[0].length, count);
+});
+
+test('a MultiPolygon feature is one entry with its whole geometry', () => {
+  const square = (x) => [
+    [
+      [x, 0],
+      [x + 1, 0],
+      [x + 1, 1],
+      [x, 0],
+    ],
+  ];
+  const { features } = readGeoJsonFeatures(
+    {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name: 'Twin' },
+          geometry: {
+            type: 'MultiPolygon',
+            coordinates: [square(0), square(5)],
+          },
+        },
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'Point', coordinates: [3, 4] },
+        },
+      ],
+    },
+    '#39d0ff',
+  );
+  const drawing = createImportedDrawing({}, features);
+  const list = drawing.features();
+  assert.equal(list.length, 2);
+  assert.equal(list[0].kind, 'polygon');
+  assert.equal(list[0].name, 'Twin');
+  assert.equal(list[0].geometry.type, 'MultiPolygon');
+  assert.equal(list[0].geometry.coordinates.length, 2);
+  assert.deepEqual(list[0].geometry.coordinates[1], square(5));
+  assert.equal(list[1].kind, 'point');
+  assert.equal(list[1].name, null);
+  assert.deepEqual(list[1].geometry, { type: 'Point', coordinates: [3, 4] });
+  assert.equal(drawing.featureOfItem('s0'), 0);
+  assert.equal(drawing.featureOfItem('s1'), 0);
+  assert.equal(drawing.featureOfItem('p2'), 1);
+  assert.equal(drawing.featureOfItem('s9'), null);
+});
+
+test('a KML placemark is one entry; overlays are not areas', () => {
+  const drawing = createImportedDrawing({}, [
+    { ...FEATURES[2], source: 0 },
+    { ...FEATURES[3], source: 1 },
+    { ...FEATURES[5], source: 2 },
+  ]);
+  const list = drawing.features();
+  assert.deepEqual(
+    list.map((f) => [f.index, f.kind, f.geometry.type]),
+    [
+      [0, 'line', 'LineString'],
+      [1, 'polygon', 'Polygon'],
+    ],
+  );
+  assert.deepEqual(list[1].geometry.coordinates[0][0], [0, 0]);
+  assert.equal(drawing.featureOfItem('s2'), null);
 });

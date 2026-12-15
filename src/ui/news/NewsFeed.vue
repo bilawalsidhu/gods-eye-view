@@ -235,7 +235,7 @@ const clear = () => props.onParams({ clear: true });
       id="news"
       :title="local ? t('Local') : t('Latest', { context: 'news list' })"
       icon="newspaper"
-      :tone="list.loading ? 'loading' : list.error ? 'stale' : 'nominal'"
+      :tone="list.loading ? 'loading' : list.error ? 'attention' : 'nominal'"
       :query="listKey"
       :items="list.items"
       :state="listState"

@@ -154,6 +154,14 @@ test('unified brackets paint a 3-pass Light-Casing stroke (feather, light dark c
     [path, 2.15, '#05080C', 0.8 * 0.27],
     [path, 1.3, '#22E0FF', 0.8],
   ]);
+
+  strokes.length = 0;
+  paintDetectionBracket(ctx, path, '#2ecc71', 0.9, 1.2, 0.56, 2.6);
+  assert.deepEqual(strokes, [
+    [path, 4, '#2ecc71', 0.9 * 0.09],
+    [path, 2.6, '#05080C', 0.9 * 0.56],
+    [path, 1.2, '#2ecc71', 0.9],
+  ]);
 });
 
 test('unified bracket passes force source-over under every inherited sensor theme', async () => {

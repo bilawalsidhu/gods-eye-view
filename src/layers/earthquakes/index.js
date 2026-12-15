@@ -935,6 +935,26 @@ export function createEarthquakesLayer({
       coverageChanged();
     },
 
+    /**
+     * Reclaim cached earthquake events and GPU draw-set buffers while the
+     * layer is disabled, keeping the draw-set handles alive for clean re-enable.
+     */
+    releaseMemory() {
+      if (_enabled) return false;
+      _discs?.clear?.();
+      _stems?.clear?.();
+      _markers?.clear?.();
+      _events = [];
+      _eventsByMag = [];
+      _detectResult.length = 0;
+      _detectPool.length = 0;
+      _eventById = new Map();
+      _marksKey = null;
+      _count = 0;
+      _lastUpdate = null;
+      return true;
+    },
+
     async update(viewer) {
       if (!_enabled || !_discs) return false;
       _request?.abort();

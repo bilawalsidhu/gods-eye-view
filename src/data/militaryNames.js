@@ -110,6 +110,222 @@ export function markSubordinateSites(records) {
 /** Load and index the separate data asset only when installation context needs it. */
 export const loadMilitaryNames = createMilitaryNamesLoader();
 
+const PLAIN_LETTERS = {
+  ł: 'l',
+  ø: 'o',
+  đ: 'd',
+  ð: 'd',
+  ı: 'i',
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  þ: 'th',
+};
+
+const GENERIC_INSTALLATION_WORDS = new Set([
+  'area',
+  'army',
+  'airfield',
+  'barracks',
+  'base',
+  'camp',
+  'center',
+  'centre',
+  'central',
+  'complex',
+  'compound',
+  'depot',
+  'facility',
+  'field',
+  'fort',
+  'garrison',
+  'gate',
+  'harbor',
+  'harbour',
+  'headquarters',
+  'hill',
+  'hq',
+  'installation',
+  'island',
+  'military',
+  'naval',
+  'navy',
+  'park',
+  'police',
+  'port',
+  'post',
+  'range',
+  'sector',
+  'site',
+  'station',
+  'tank',
+  'training',
+  'yard',
+  'zone',
+]);
+
+const DISTINCT_INSTALLATION_RE =
+  /\b(?:fort|camp|base|air\s+base|air\s+force\s+base|airfield|air\s+station|afb|nas|mcas|mcb|jb|joint\s+base|naval|navy|army|military|marine\s+corps|barracks|garrison|arsenal|proving\s+ground|training\s+(?:area|center|centre|ground|base)|firing\s+range|bombing\s+range|test\s+range|missile\s+range|coast\s+guard|pentagon|area\s+51|raf|cfb|hmnb|usag|usaf|usn|usmc|kaserne|fliegerhorst|caserne|caserna|base\s+aerienne|base\s+aerea|base\s+navale|base\s+naval|base\s+militar)\b/i;
+
+const SERVICE_PREFIX_RE = /^(?:marine corps (?:base|air station))\s+/;
+
+/**
+ * Normalize an installation name or search query for matching: lowercase,
+ * Latin diacritics stripped, common leading abbreviations expanded (`ft` ->
+ * `fort`, `st` -> `saint`, `mt` -> `mount`), punctuation collapsed to spaces.
+ * @param {string} value
+ * @returns {string}
+ */
+export function foldInstallationName(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
+    .toLocaleLowerCase('en')
+    .replace(/[łøđðıßæœþ]/g, (letter) => PLAIN_LETTERS[letter])
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\bft\b/g, 'fort')
+    .replace(/\bst\b/g, 'saint')
+    .replace(/\bmt\b/g, 'mount');
+}
+
+/**
+ * Whether a name clearly identifies a military installation (rather than a
+ * generic single word or a plain city name like "Buenos Aires" or "Gibraltar")
+ * so an exact match may take OmniBar Enter priority over a generic geocode.
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function isDistinctInstallationName(name) {
+  const folded = foldInstallationName(name);
+  if (!folded || GENERIC_INSTALLATION_WORDS.has(folded)) return false;
+  if (folded === 'pentagon' || folded === 'the pentagon') return true;
+  if (!folded.includes(' ')) return false;
+  return DISTINCT_INSTALLATION_RE.test(folded);
+}
+
+const searchIndexCache = new WeakMap();
+
+function getSearchIndex(names) {
+  const records = names?.records;
+  if (!Array.isArray(records)) return null;
+  let indexed = searchIndexCache.get(records);
+  if (indexed) return indexed;
+  const entries = [];
+  const byExact = new Map();
+  const addExact = (key, entry) => {
+    if (!key) return;
+    let list = byExact.get(key);
+    if (!list) byExact.set(key, (list = []));
+    list.push(entry);
+  };
+  for (const record of records) {
+    if (!record?.name) continue;
+    const folded = foldInstallationName(record.name);
+    if (!folded || GENERIC_INSTALLATION_WORDS.has(folded)) continue;
+    const distinct = isDistinctInstallationName(record.name);
+    const entry = { record, folded, distinct };
+    entries.push(entry);
+    addExact(folded, entry);
+    if (folded.startsWith('the ')) addExact(folded.slice(4), entry);
+    const strippedService = folded.replace(SERVICE_PREFIX_RE, '');
+    if (strippedService !== folded) addExact(strippedService, entry);
+  }
+  indexed = { entries, byExact };
+  searchIndexCache.set(records, indexed);
+  return indexed;
+}
+
+const sameSiteNear = (a, b) =>
+  Math.abs(a.latitude - b.latitude) < 0.25 &&
+  Math.abs(a.longitude - b.longitude) < 0.25;
+
+/**
+ * Search the bundled named mapped installations pack by name.
+ * Exact matches (including `"Pentagon"` -> `"The Pentagon"` and
+ * `"Camp Pendleton"` -> `"Marine Corps Base Camp Pendleton"`) rank first,
+ * followed by whole-word prefix matches (`"Ramstein"` -> `"Ramstein Air Base"`)
+ * and 4+ character prefix matches (`"Fort Camp"` -> `"Fort Campbell"`).
+ * Bare generic single words (`"base"`, `"camp"`, `"naval"`) return `[]`.
+ * @param {{records: object[]}|null} names Loaded names pack.
+ * @param {string} query Typed search text.
+ * @param {{limit?: number}} [options]
+ * @returns {Array<object>} Ranked records with `{exact, distinct}`.
+ */
+export function searchMilitaryNames(names, query, { limit = 5 } = {}) {
+  const needle = foldInstallationName(query);
+  if (needle.length < 3 || GENERIC_INSTALLATION_WORDS.has(needle)) return [];
+  const indexed = getSearchIndex(names);
+  if (!indexed) return [];
+  const hits = [];
+  const seenIds = new Set();
+  for (const entry of indexed.byExact.get(needle) || []) {
+    if (seenIds.has(entry.record.id)) continue;
+    seenIds.add(entry.record.id);
+    hits.push({ ...entry, tier: 3, exact: true });
+  }
+  const wordPrefix = `${needle} `;
+  const allowPartial = needle.length >= 4;
+  for (const entry of indexed.entries) {
+    if (seenIds.has(entry.record.id)) continue;
+    let tier = 0;
+    if (entry.folded.startsWith(wordPrefix)) tier = 2;
+    else if (allowPartial && entry.folded.startsWith(needle)) tier = 1;
+    if (!tier) continue;
+    seenIds.add(entry.record.id);
+    hits.push({ ...entry, tier, exact: false });
+  }
+  hits.sort(
+    (a, b) =>
+      b.tier - a.tier ||
+      Number(Boolean(b.distinct)) - Number(Boolean(a.distinct)) ||
+      Number(!b.record.within) - Number(!a.record.within) ||
+      (b.record.areaM2 || 0) - (a.record.areaM2 || 0),
+  );
+  // Deduplicate overlapping polygons with the same name (e.g. a base and its
+  // nested airfield sharing a name), keeping the highest-ranked primary site.
+  const out = [];
+  for (const hit of hits) {
+    if (
+      out.some(
+        (kept) =>
+          kept.folded === hit.folded && sameSiteNear(kept.record, hit.record),
+      )
+    )
+      continue;
+    out.push(hit);
+    if (out.length >= limit) break;
+  }
+  return out.map(({ record, exact, distinct }) => ({
+    ...record,
+    exact,
+    distinct,
+  }));
+}
+
+/**
+ * Search the bundled named installations pack asynchronously (loads once on
+ * first call; returns `[]` if the pack is unavailable).
+ * @param {string} query
+ * @param {{limit?: number, signal?: AbortSignal}} [options]
+ * @returns {Promise<Array<object>>}
+ */
+export async function findMilitaryNames(
+  query,
+  { limit = 5, signal = null } = {},
+) {
+  const needle = foldInstallationName(query);
+  if (needle.length < 3 || GENERIC_INSTALLATION_WORDS.has(needle)) return [];
+  try {
+    const names = await loadMilitaryNames();
+    if (signal?.aborted) return [];
+    return searchMilitaryNames(names, query, { limit });
+  } catch {
+    return [];
+  }
+}
+
 /** Join exact source identity before parcel merging; reject geographically inconsistent ids. */
 export function nameMilitaryFragment(fragment, names) {
   const osmKey = militaryOsmKey(fragment.featureKey);

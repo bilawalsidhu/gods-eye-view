@@ -365,6 +365,8 @@ export function createPresentation({
         hoverId: layerState._hoverCardId,
       },
       activeCameraId: activeId,
+      // The cameras show the past (`showPast`).
+      showingPast: layerState._showingPast,
       // Layer-owned opening, restored and timed steps leave Context on its
       // current card. A manual or voice step is a pick even with Auto-hop on.
       openingCamera: Boolean(

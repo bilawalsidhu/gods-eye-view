@@ -1,10 +1,21 @@
 import { waitForSignal } from '../../sources/requestDeadline.js';
 import {
   anchorMilitaryRecord,
+  findMilitaryNames,
+  foldInstallationName,
+  isDistinctInstallationName,
   loadMilitaryNames,
   militaryNamesInView,
   nameMilitaryFragment,
+  searchMilitaryNames,
 } from '../../data/militaryNames.js';
+export {
+  findMilitaryNames,
+  foldInstallationName,
+  isDistinctInstallationName,
+  loadMilitaryNames,
+  searchMilitaryNames,
+};
 import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
 import {
   mergeMilitaryFragments,
