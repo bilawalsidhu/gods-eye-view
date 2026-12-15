@@ -9773,6 +9773,7 @@ layer selection could not be restored` once the restore settles and the
 
 ### Live AIS Vessels
 
+- AISStream takes no new keys and shuts down on 31 Dec 2026 UTC; only an existing `AISSTREAM_API_KEY` connects until then.
 - Server-side `ws` websocket to `wss://stream.aisstream.io/v0/stream` maintained by Vite middleware; `AISSTREAM_API_KEY` never reaches the browser (AISStream has no browser CORS). The `ws` package is used rather than Node's built-in WebSocket because only it can hard-abort a wedged socket.
 - Browser polls same-origin `/api/vessels` cache every 60s.
 - The server cache (`server/providers/vessels/ais-store.js`) holds at most
