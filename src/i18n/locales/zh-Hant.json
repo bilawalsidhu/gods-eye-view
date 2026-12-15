@@ -5159,5 +5159,11 @@
   "Kept from your last visit · Run again for new passes": "保留自你上次訪問 · 再次運行以獲取新的過境",
   "Kept from your last visit · Run again for new cameras": "保留自你上次訪問 · 再次運行以獲取新的攝像頭",
   "Kept from your last visit · Run again for a new route": "保留自你上次訪問 · 再次運行以獲取新的路線",
-  "Kept from your last visit · Run again for a new result": "保留自你上次訪問 · 再次運行以獲取新的結果"
+  "Kept from your last visit · Run again for a new result": "保留自你上次訪問 · 再次運行以獲取新的結果",
+  "Yes, low": "是，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
+  "{from}–{to}, low": "{from}–{to}，低空"
 }

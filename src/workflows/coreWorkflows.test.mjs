@@ -306,6 +306,15 @@ test('the next passes over a drawn point: one row per pass with its window, path
     assert.match(item.pass.setDir, /^[NESW]{1,3}$/);
     assert.ok(Number.isFinite(item.pass.maxDeg));
     assert.equal(typeof item.pass.visible, 'boolean');
+    assert.equal(typeof item.pass.everDark, 'boolean');
+    for (const key of [
+      'visibleFrom',
+      'visibleTo',
+      'visibleFromDir',
+      'visibleToDir',
+      'visibleMaxDeg',
+    ])
+      assert.ok(key in item.pass, key);
     assert.equal(item.pass.before, false);
     assert.equal(item.pass.after, false);
   }

@@ -5558,5 +5558,11 @@
   "Kept from your last visit · Run again for new passes": "Сохранён с прошлого визита · Запустите снова, чтобы получить новые пролёты",
   "Kept from your last visit · Run again for new cameras": "Сохранён с прошлого визита · Запустите снова, чтобы получить новые камеры",
   "Kept from your last visit · Run again for a new route": "Сохранён с прошлого визита · Запустите снова, чтобы получить новый маршрут",
-  "Kept from your last visit · Run again for a new result": "Сохранён с прошлого визита · Запустите снова, чтобы получить новый результат"
+  "Kept from your last visit · Run again for a new result": "Сохранён с прошлого визита · Запустите снова, чтобы получить новый результат",
+  "Yes, low": "Да, низко",
+  "From {time} · {direction}": "С {time} · {direction}",
+  "From {time} · {direction}, low": "С {time} · {direction}, низко",
+  "Until {time} · {direction}": "До {time} · {direction}",
+  "Until {time} · {direction}, low": "До {time} · {direction}, низко",
+  "{from}–{to}, low": "{from}–{to}, низко"
 }

@@ -5824,5 +5824,11 @@
   "Kept from your last visit · Run again for new passes": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على مرورات جديدة",
   "Kept from your last visit · Run again for new cameras": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على كاميرات جديدة",
   "Kept from your last visit · Run again for a new route": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على مسار جديد",
-  "Kept from your last visit · Run again for a new result": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على نتيجة جديدة"
+  "Kept from your last visit · Run again for a new result": "محفوظ من زيارتك الأخيرة · شغّل مرة أخرى للحصول على نتيجة جديدة",
+  "Yes, low": "نعم، منخفض",
+  "From {time} · {direction}": "من {time} · {direction}",
+  "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
+  "{from}–{to}, low": "{from}–{to}، منخفض"
 }
