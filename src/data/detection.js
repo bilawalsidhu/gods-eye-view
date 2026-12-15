@@ -1501,6 +1501,11 @@ function _acquireBoxState(layerId, sourceId) {
     lastBracketShape: BRACKET_SHAPE_CORNER,
     lastAdmissionAlpha: 1,
     lastSonarFactor: 1,
+    lastSpotMatch: false,
+    lastBracketAlpha: 1,
+    lastCasing: false,
+    lastAlert: false,
+    lastSkipLabel: false,
     seenStamp: 0,
     selectedStamp: 0,
     paintedStamp: 0,
@@ -3220,6 +3225,33 @@ function _ambientBracketMapForType(type, orbitalOrMatched) {
 const _boxPaintArgs = new Float64Array(7);
 /** The echo `_paintAmbientBox` asks for, kept so a box's echo allocates nothing. */
 const _boxEcho = { band: 0, spreadPx: 0 };
+
+/**
+ * Keep on a box what its contact looked like when last seen, beyond its
+ * place and colour, so `_paintAmbientBox` paints the box of a lost contact
+ * by the same rules: whether the spotlight matched it, its own bracket
+ * alpha, its casing, whether it alerts (flight subordination spares it),
+ * and whether it withdrew its label.
+ */
+function _rememberLooks(state, obj, isSpotMatch) {
+  state.lastSpotMatch = isSpotMatch;
+  state.lastBracketAlpha = obj.bracketAlpha ?? 1;
+  state.lastCasing = Boolean(obj.bracketCasing);
+  state.lastAlert = Boolean(obj.alert);
+  state.lastSkipLabel = Boolean(obj.skipLabel);
+}
+
+/**
+ * The contact a lost box is painted for (`_paintAmbientBox`), one kept
+ * object written from the box (`_rememberLooks`) for each.
+ */
+const _lostBoxObj = {
+  type: '',
+  bracketAlpha: 1,
+  bracketCasing: false,
+  alert: false,
+  position: null,
+};
 const BOX_SX = 0;
 const BOX_SY = 1;
 const BOX_HW = 2;
@@ -6334,6 +6366,7 @@ function _drawOverlay(frame) {
           state.lastBracketShape = bracketShape;
           state.lastAdmissionAlpha = admissionAlpha;
           state.lastSonarFactor = sonarFactor;
+          _rememberLooks(state, obj, isSpotMatchNonSolve);
         }
 
         const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
@@ -6476,29 +6509,32 @@ function _drawOverlay(frame) {
       ) {
         continue;
       }
-      const alpha =
-        state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-      const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
-      if (
-        ((_bandArgs[0] = alpha),
-        (_bandArgs[1] = sx),
-        (_bandArgs[2] = sy),
-        (_bandArgs[3] = drawW),
-        (_bandArgs[4] = drawH),
-        appendBandedBracket(
-          lostBracketMap,
-          state.lastColor || _theme.line,
-          state.lastBracketShape,
-        ))
-      ) {
-        state.paintedStamp = _paintFrameStamp;
-        pass.visibleCount++;
-        pass.boxCount++;
-        _boxesByLayerCounts.set(
-          state.layerId,
-          (_boxesByLayerCounts.get(state.layerId) || 0) + 1,
-        );
-      }
+      // By the rules of the box while its contact was seen, with what the
+      // contact looked like then.
+      _lostBoxObj.type = state.lastType;
+      _lostBoxObj.bracketAlpha = state.lastBracketAlpha;
+      _lostBoxObj.bracketCasing = state.lastCasing;
+      _lostBoxObj.alert = state.lastAlert;
+      _lostBoxObj.position = _lostBoxPosition;
+      _boxPaintArgs[BOX_SX] = sx;
+      _boxPaintArgs[BOX_SY] = sy;
+      _boxPaintArgs[BOX_HW] = state.lastBaseHalfW;
+      _boxPaintArgs[BOX_HH] = state.lastBaseHalfH;
+      _boxPaintArgs[BOX_ADMISSION] = state.lastAdmissionAlpha;
+      _boxPaintArgs[BOX_SONAR] = state.lastSonarFactor;
+      _boxPaintArgs[BOX_TEMPORAL] = tempAlpha;
+      _paintAmbientBox(
+        pass,
+        _lostBoxObj,
+        state,
+        state.layerId,
+        state.lastColor || _theme.line,
+        state.lastBracketShape,
+        state.lastSpotMatch,
+        !state.lastSkipLabel &&
+          (_renderIdentities.get(state.layerId)?.has(state.sourceId) || false),
+      );
+      _lostBoxObj.position = null;
     }
   } finally {
     pass.releasePaint();
@@ -7620,6 +7656,7 @@ function _solveOverlay(pass) {
       state.lastBracketShape = bracketShape;
       state.lastAdmissionAlpha = admissionAlpha;
       state.lastSonarFactor = sonarFactor;
+      _rememberLooks(state, obj, isSpotMatch);
     }
 
     const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
@@ -8193,6 +8230,7 @@ function _solveOverlay(pass) {
     state.lastType = obj.type || '';
     state.lastBracketShape = _sweepBracketShape[idx];
     state.lastSonarFactor = _sweepSonarFactor[idx];
+    _rememberLooks(state, obj, _sweepSpotlight[idx] === 1);
   }
 
   // 4. Populate visible entity-icon obstacles for 4-corner fanning and build
