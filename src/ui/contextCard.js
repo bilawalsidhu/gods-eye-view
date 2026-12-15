@@ -14,6 +14,10 @@ let connected = null;
 
 const selectionListeners = new Set();
 
+/** Host sections on an item's card, in the order added. */
+let sections = [];
+const sectionListeners = new Set();
+
 /**
  * Connect the card (ui/entityContextBridge.js).
  * @param {{select: (item: object) => boolean, clear: () => void}|null} card
@@ -76,6 +80,51 @@ export function onMapSelectionChanged(cb) {
   if (typeof cb !== 'function') return () => {};
   selectionListeners.add(cb);
   return () => selectionListeners.delete(cb);
+}
+
+/**
+ * Add a section of the host's own under an item card's actions. Not shown on
+ * a drawn shape's card, a mission's card, a camera in the Cameras list, or
+ * under a search needle. The component gets `item`: `{layerId, id, label,
+ * lat, lon}` of the card's item; `lat`/`lon` are null while the card withholds
+ * or blurs the position.
+ * @param {object|Function} component A Vue component.
+ * @returns {() => void} Remove it again.
+ */
+export function addContextCardSection(component) {
+  if (!component || !['object', 'function'].includes(typeof component))
+    throw new TypeError('addContextCardSection needs a component');
+  const entry = { key: `section-${sectionKey++}`, component };
+  sections = [...sections, entry];
+  sectionsChanged();
+  return () => {
+    if (!sections.includes(entry)) return;
+    sections = sections.filter((each) => each !== entry);
+    sectionsChanged();
+  };
+}
+
+let sectionKey = 0;
+
+/** The host sections as `{key, component}`, in order (the card reads them). */
+export function _contextCardSections() {
+  return sections;
+}
+
+/** Hear the host sections change (the card). */
+export function _onContextCardSections(cb) {
+  sectionListeners.add(cb);
+  return () => sectionListeners.delete(cb);
+}
+
+function sectionsChanged() {
+  for (const cb of [...sectionListeners]) {
+    try {
+      cb(sections);
+    } catch (error) {
+      console.warn('[contextCard] a section listener failed', error);
+    }
+  }
 }
 
 function publicSelection(selection) {

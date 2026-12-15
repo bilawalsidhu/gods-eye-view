@@ -110,7 +110,10 @@ test('the floor read answers exactly as the string-keyed read did', async () => 
   const probes = [];
   for (const c of cells) {
     probes.push([c.lat, c.lon]);
-    probes.push([c.lat + (next() - 0.5) * 0.002, c.lon + (next() - 0.5) * 0.002]);
+    probes.push([
+      c.lat + (next() - 0.5) * 0.002,
+      c.lon + (next() - 0.5) * 0.002,
+    ]);
   }
   for (const a of edgeCoordinates())
     for (const b of [10, 10.0004, -0, 0.0005, -0.0005]) {
@@ -181,7 +184,10 @@ test('a floor reader shares DEM floors per cell and equals the per-coordinate re
     expected,
   );
   // 4000 points in a 0.01 degree square share about 121 cells.
-  assert.ok(terrain.reads < 600, `read the shared cache ${terrain.reads} times`);
+  assert.ok(
+    terrain.reads < 600,
+    `read the shared cache ${terrain.reads} times`,
+  );
 
   // A reader remembers a cold cell, even once it warms; a new reader reads it.
   let warm = false;
@@ -202,9 +208,247 @@ test('the mesh regime reads floors per point', () => {
     terrain: { cachedRealEllipsoidalGround: () => 50 },
   });
   ground.setMeshFloorPreferred(true);
-  assert.equal(ground.reportValidatedMeshFloorCell(40.7512, -73.9812, 55), true);
-  assert.equal(ground.reportValidatedMeshFloorCell(40.7514, -73.9814, 60), true);
+  assert.equal(
+    ground.reportValidatedMeshFloorCell(40.7512, -73.9812, 55),
+    true,
+  );
+  assert.equal(
+    ground.reportValidatedMeshFloorCell(40.7514, -73.9814, 60),
+    true,
+  );
   const at = ground.floorReader();
   assert.equal(at(40.7512, -73.9812), 55);
   assert.equal(at(40.7514, -73.9814), 60);
+});
+
+test('a copy of the floor reads, given their changes, reads as they do: terrain answers, evictions, mesh readings', async () => {
+  const next = random(5);
+  const points = Array.from({ length: 300 }, () => ({
+    lat: Number((30 + next()).toFixed(3)),
+    lon: Number((-100 + next()).toFixed(3)),
+    h: Math.round(next() * 500),
+  }));
+  const heights = new Map(points.map((p) => [`${p.lat},${p.lon}`, p.h]));
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map((item) => ({
+          ellipsoid: heights.get(`${item.lat},${item.lon}`),
+        }));
+      },
+    },
+    // Small enough that the second batch evicts some of the first.
+    maxCacheEntries: 200,
+  });
+  const floor = createGroundFloor({ terrain });
+  const copy = createGroundFloor({
+    terrain: createTerrainHeights({
+      source: {
+        async getHeights() {
+          throw new Error('a copy asks no service');
+        },
+      },
+      maxCacheEntries: Number.MAX_SAFE_INTEGER,
+    }),
+  });
+  const same = (label) => {
+    for (const p of points)
+      for (const [dLat, dLon] of [
+        [0, 0],
+        [0.0004, -0.0003],
+      ])
+        assert.equal(
+          copy.cachedGroundFloor(p.lat + dLat, p.lon + dLon),
+          floor.cachedGroundFloor(p.lat + dLat, p.lon + dLon),
+          `${label}: ${p.lat}, ${p.lon}`,
+        );
+  };
+  await terrain.resolveEllipsoidalGround(
+    points.slice(0, 150).map(({ lat, lon }) => ({ lat, lon })),
+  );
+  copy.importFloorChanges(floor.takeFloorChanges());
+  same('first batch');
+  await terrain.resolveEllipsoidalGround(
+    points.slice(150).map(({ lat, lon }) => ({ lat, lon })),
+  );
+  for (const p of points.slice(100, 200))
+    floor.reportValidatedMeshFloorCell(p.lat, p.lon, p.h + 2);
+  floor.reportMeshFloorCell(points[0].lat, points[0].lon, 7);
+  copy.importFloorChanges(floor.takeFloorChanges());
+  same('evicted and meshed');
+  floor.setMeshFloorPreferred(false);
+  copy.importFloorChanges(floor.takeFloorChanges());
+  same('mesh off');
+  // A new copy asks for everything and reads the same, though the first has
+  // taken the changes since.
+  const fresh = createGroundFloor({
+    terrain: createTerrainHeights({
+      source: {
+        async getHeights() {
+          throw new Error('a copy asks no service');
+        },
+      },
+      maxCacheEntries: Number.MAX_SAFE_INTEGER,
+    }),
+  });
+  fresh.importFloorChanges(floor.takeFloorChanges(true));
+  for (const p of points)
+    assert.equal(
+      fresh.cachedGroundFloor(p.lat, p.lon),
+      floor.cachedGroundFloor(p.lat, p.lon),
+      `new copy: ${p.lat}, ${p.lon}`,
+    );
+  // Evictions past the cache's size while no copy asks: the next take gives
+  // everything, and the copy still reads the same.
+  for (let round = 0; round < 3; round++)
+    await terrain.resolveEllipsoidalGround(
+      points.map(({ lat, lon }) => ({ lat: lat + 0.5 * (round + 1), lon })),
+    );
+  const changes = floor.takeFloorChanges();
+  assert.equal(changes.terrain.cleared, true);
+  assert.deepEqual(changes.terrain.drop, []);
+  copy.importFloorChanges(changes);
+  same('after a long pause');
+});
+
+test('a new copy’s first take is whole though the shared terrain cache was asked before', async () => {
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map(() => ({ ellipsoid: 42 }));
+      },
+    },
+  });
+  await terrain.resolveEllipsoidalGround([{ lat: 30.5, lon: -100.25 }]);
+  // Something else took the cache's changes first.
+  terrain.takeCacheChanges();
+  const floor = createGroundFloor({ terrain });
+  const copy = createGroundFloor({
+    terrain: createTerrainHeights({
+      source: {
+        async getHeights() {
+          throw new Error('a copy asks no service');
+        },
+      },
+    }),
+  });
+  copy.importFloorChanges(floor.takeFloorChanges());
+  assert.equal(floor.cachedGroundFloor(30.5, -100.25), 42);
+  assert.equal(copy.cachedGroundFloor(30.5, -100.25), 42);
+});
+
+test('a kept floor point reads as cachedGroundFloor does: the same answers, the cache left in the same order', async () => {
+  const next = random(11);
+  const warm = Array.from({ length: 120 }, () => ({
+    lat: Number((40 + next()).toFixed(3)),
+    lon: Number((-75 + next()).toFixed(3)),
+    h: Math.round(next() * 9000) / 10,
+  }));
+  const coords = [
+    ...warm.map(({ lat, lon }) => ({ lat: lat + 3e-4, lon: lon - 2e-4 })),
+    ...Array.from({ length: 60 }, () => ({
+      lat: 40 + next(),
+      lon: -75 + next(),
+    })),
+    ...edgeCoordinates().map((d) => ({ lat: d, lon: -d })),
+    // Out of the packed key range, and not finite.
+    { lat: 1e12, lon: 5 },
+    { lat: 5, lon: -1e13 },
+    { lat: Number.NaN, lon: 1 },
+  ];
+  // Every cell read warm too, edges and far-out keys included, so each is
+  // compared by value, not as null to null.
+  const { coarseFloorCoord } = createGroundFloor({
+    terrain: { cachedRealEllipsoidalGround: () => null },
+  });
+  const cells = coords
+    .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon))
+    .map(({ lat, lon }, i) => ({
+      ...coarseFloorCoord(lat, lon),
+      h: 50 + i / 4,
+    }));
+  const make = async () => {
+    // The warm heights last, so they stand where a cell is listed twice.
+    const terrain = await warmTerrain([...cells, ...warm]);
+    const floor = createGroundFloor({ terrain });
+    for (let i = 0; i < warm.length; i += 7)
+      floor.reportMeshFloorCell(warm[i].lat, warm[i].lon, warm[i].h + 2.25);
+    // Cells with several readings, each read at the one nearest the point.
+    for (let i = 3; i < warm.length; i += 7)
+      for (const [dLat, dLon, dh] of [
+        [-4e-4, -4e-4, 1.5],
+        [4e-4, 1e-4, 7.25],
+        [0, 4e-4, 3],
+      ])
+        assert.ok(
+          floor.reportValidatedMeshFloorCell(
+            warm[i].lat + dLat,
+            warm[i].lon + dLon,
+            warm[i].h + dh,
+          ),
+        );
+    return { terrain, floor };
+  };
+  const a = await make();
+  const b = await make();
+  const points = coords.map(({ lat, lon }) => b.floor.floorPoint(lat, lon));
+  const out = new Float64Array(1);
+  for (const preferred of [true, false, true]) {
+    a.floor.setMeshFloorPreferred(preferred);
+    b.floor.setMeshFloorPreferred(preferred);
+    for (let round = 0; round < 3; round++)
+      for (let k = 0; k < coords.length; k++) {
+        const i = (k * 37 + round * 11) % coords.length;
+        const want = a.floor.cachedGroundFloor(coords[i].lat, coords[i].lon);
+        const point = points[i];
+        if (point === null) {
+          assert.equal(want, null, `${coords[i].lat},${coords[i].lon}`);
+          continue;
+        }
+        const got = b.floor.readFloorPoint(point, out) ? out[0] : null;
+        assert.ok(Object.is(got, want), `${coords[i].lat},${coords[i].lon}`);
+      }
+    assert.deepEqual(
+      b.terrain.takeCacheChanges(true),
+      a.terrain.takeCacheChanges(true),
+      `every cell read, kept recent in the same order (mesh preferred ${preferred})`,
+    );
+  }
+});
+
+test('a kept floor point over a terrain without the keyed read reads as cachedGroundFloor does', async () => {
+  const warm = [{ lat: 10.123, lon: 20.456, h: 321.5 }];
+  const real = await warmTerrain(warm);
+  // Terrain doubles: the degree read alone, and the cell read without a key.
+  const doubles = {
+    degrees: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
+    cells: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      cachedRealEllipsoidalGroundAtCell: real.cachedRealEllipsoidalGroundAtCell,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
+  };
+  for (const [name, terrain] of Object.entries(doubles)) {
+    const floor = createGroundFloor({ terrain });
+    const out = new Float64Array(1);
+    for (const [lat, lon] of [
+      [10.1231, 20.4559],
+      [11, 21],
+    ]) {
+      const want = floor.cachedGroundFloor(lat, lon);
+      const got = floor.readFloorPoint(floor.floorPoint(lat, lon), out)
+        ? out[0]
+        : null;
+      assert.ok(Object.is(got, want), name);
+    }
+    assert.equal(
+      floor.readFloorPoint(floor.floorPoint(10.1231, 20.4559), out),
+      true,
+      name,
+    );
+    assert.equal(out[0], 321.5, name);
+  }
 });

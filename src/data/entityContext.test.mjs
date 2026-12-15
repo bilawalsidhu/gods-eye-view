@@ -29,6 +29,7 @@ import {
   layerRecordsNear,
   listTitle,
   nearbyByKind,
+  layerCountsInside,
   nearbyForLayer,
   nearbyEntities,
   recordKey,
@@ -2477,7 +2478,10 @@ test('an aircraft card keeps the height it is drawn at for the camera, not as a 
   const card = describeEntity(data, { layerId: 'flights', id: 'a00001' });
   assert.equal(card.altitudeM, null);
   assert.equal(card.renderAltitudeM, 10000);
-  assert.equal(card.facts.some((fact) => /render/i.test(fact.label)), false);
+  assert.equal(
+    card.facts.some((fact) => /render/i.test(fact.label)),
+    false,
+  );
 });
 
 test('a sky-only view counts an airborne aircraft with no reported altitude at the height it is drawn at', () => {
@@ -2514,4 +2518,53 @@ test('a sky-only view counts an airborne aircraft with no reported altitude at t
     { hemisphere: true, skyFrustum, includeEmpty: true },
   );
   assert.equal(result.count, 1);
+});
+
+test('what each layer has inside an outline: most first, none left out, off layers not read', () => {
+  const square = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [4, 51],
+        [4.1, 51],
+        [4.1, 51.1],
+        [4, 51.1],
+        [4, 51],
+      ],
+    ],
+  };
+  const layers = manager({
+    vessels: {
+      name: 'Vessels',
+      records: [
+        { mmsi: '1', lat: 51.05, lon: 4.05 },
+        { mmsi: '2', lat: 51.02, lon: 4.08 },
+        { mmsi: '3', lat: 52, lon: 4.05 },
+      ],
+    },
+    cameras: { name: 'Cameras', records: [{ id: 'c', lat: 51.01, lon: 4.01 }] },
+    rail: { name: 'Rail', records: [{ id: 'r', lat: 50, lon: 4 }] },
+    quakes: { name: 'Quakes', records: [{ id: 'q', lat: 51.05, lon: 4.05 }] },
+  });
+  layers.layers.get('quakes').enabled = false;
+  assert.deepEqual(layerCountsInside(layers, square), {
+    on: 3,
+    rows: [
+      { layerId: 'vessels', name: 'Vessels', count: 2 },
+      { layerId: 'cameras', name: 'Cameras', count: 1 },
+    ],
+  });
+  const multi = { type: 'MultiPolygon', coordinates: [square.coordinates] };
+  assert.equal(layerCountsInside(layers, multi).rows[0].count, 2);
+  assert.deepEqual(
+    layerCountsInside(layers, square, {
+      shownLayerName: (name) => `<${name}>`,
+    }).rows.map((row) => row.name),
+    ['<Vessels>', '<Cameras>'],
+  );
+  assert.deepEqual(
+    layerCountsInside(layers, { type: 'LineString', coordinates: [] }),
+    { on: 3, rows: [] },
+  );
+  assert.deepEqual(layerCountsInside(layers, null), { on: 3, rows: [] });
 });

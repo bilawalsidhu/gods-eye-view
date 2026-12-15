@@ -1,3 +1,4 @@
+import { declareDetectionFields } from '../../data/detectionFields.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { fireId } from './model.js';
@@ -65,6 +66,10 @@ class FireDetectable {
     // In the order `getDetectableObjects` first gave them (height, width).
     this.bracketHalfHeight = 0.5;
     this.bracketHalfWidth = 0.5;
+    // Detection's own fields, declared as the other layers' objects declare
+    // them: added as detection first wrote each, the pooled fires came to
+    // differ in shape, and each number written into them was boxed.
+    declareDetectionFields(this);
   }
 }
 
@@ -439,18 +444,12 @@ export function createQueries({
      * `error` (established qa-failstate pattern: a dead feed must never look
      * like a healthy empty layer) with a matching human `loadingLabel`:
      * 'LIVE · updated Xm ago' fresh, '24 h to MM-DD HH:MM UTC' for a
-     * snapshot that ends at a set time (`at`), 'STALE · cached Xh' when the
-     * proxy served past-TTL cache, 'KEY REQUIRED' keyless.
+     * snapshot that ends at a set time (`at`), 'KEY REQUIRED' keyless. Past-
+     * TTL cache the proxy served is no fault: `stale` with its age, 'Updated
+     * Xh ago', and no `error`.
      */
     getStats() {
       const now = Date.now();
-      const staleText = layerState._lastUpdate
-        ? t('STALE · cached {age}', {
-            age:
-              components.model.formatAgeLabel(now - layerState._lastUpdate) ||
-              t('<1h', { context: 'age' }),
-          })
-        : t('STALE');
       let loadingLabel = '';
       if (layerState._loading) {
         loadingLabel = layerState._fires.length
@@ -458,10 +457,12 @@ export function createQueries({
           : t('loading...');
       } else if (layerState._keyRequired) {
         loadingLabel = t('KEY REQUIRED');
-      } else if (layerState._stale) {
-        loadingLabel = staleText;
       } else if (layerState._error) {
+        // A refresh that failed says so, cached fires shown or not.
         loadingLabel = layerState._error;
+      } else if (layerState._stale) {
+        // Cached fires: the row says how old they are (or Cached), once.
+        loadingLabel = '';
       } else if (Number.isFinite(layerState._at)) {
         loadingLabel = firmsWindowLabel(layerState._at);
       } else if (layerState._lastUpdate) {
@@ -487,11 +488,11 @@ export function createQueries({
         // from a broken feed, and the row reads as a fault instead of a step
         // the operator can take.
         keyRequired: layerState._keyRequired,
+        // Cached fires alone are no error (the row shows their age); a
+        // refresh that failed is one, whatever is still shown.
         error: layerState._keyRequired
           ? t('KEY REQUIRED')
-          : layerState._stale
-            ? staleText
-            : layerState._error,
+          : layerState._error || null,
         loadingLabel,
       };
     },

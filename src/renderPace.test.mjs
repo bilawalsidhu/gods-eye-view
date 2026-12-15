@@ -317,3 +317,57 @@ test('scheduleCoalescedIdle invokes clearTimeout without a plain-object receiver
   assert.doesNotThrow(() => cancel());
   assert.equal(timers.size, 0);
 });
+
+test('screen speed: sees(to) is true exactly for the moves add counts', () => {
+  const pose = poseAt(1000);
+  const ends = [];
+  for (let x = -3000; x <= 3000; x += 250)
+    for (let z = -2000; z <= 2000; z += 250) ends.push({ x, y: 0, z });
+  ends.push(null);
+  for (const to of ends) {
+    const speed = createScreenSpeed();
+    speed.begin(pose, 1000);
+    const from = to && { x: to.x - 10, y: to.y, z: to.z };
+    const seen = speed.sees(to);
+    speed.add(from, to);
+    assert.equal(seen, speed.pxPerSec(1) > 0, JSON.stringify(to));
+  }
+  // Before begin, nothing is seen.
+  assert.equal(createScreenSpeed().sees({ x: 0, y: 0, z: 0 }), false);
+});
+
+test('screen speed: the kept move reads as sees and add read the same points', () => {
+  const pose = {
+    position: { x: 0, y: 0, z: 1_000_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    fovy: Math.PI / 3,
+  };
+  const byPoints = createScreenSpeed();
+  const byMove = createScreenSpeed();
+  for (const eyeMove of [null, { x: 3, y: -2, z: 0.5 }]) {
+    const move = byMove.move;
+    for (let x = -900_000; x <= 900_000; x += 150_000)
+      for (let y = -900_000; y <= 900_000; y += 150_000)
+        for (const z of [-5_000, 0, 400_000, 1_200_000]) {
+          // A fresh reading each move, so each is compared alone (not a
+          // running fastest).
+          byPoints.begin(pose, 900, eyeMove);
+          byMove.begin(pose, 900, eyeMove);
+          const to = { x, y, z };
+          const from = { x: x - 250.5, y: y + 75.25, z: z - 10 };
+          move.toX = to.x;
+          move.toY = to.y;
+          move.toZ = to.z;
+          assert.equal(byMove.seesMove(), byPoints.sees(to), `${x},${y},${z}`);
+          move.fromX = from.x;
+          move.fromY = from.y;
+          move.fromZ = from.z;
+          byMove.addMove();
+          byPoints.add(from, to);
+          assert.ok(
+            Object.is(byMove.pxPerSec(1), byPoints.pxPerSec(1)),
+            `${x},${y},${z}`,
+          );
+        }
+  }
+});

@@ -264,3 +264,11 @@ html[dir='rtl']
   :is(.data-toggle-slider-input, .data-toggle-slider-ticks) {
   direction: ltr;
 }
+
+/* A run's Steps chevron points the reading way, and down when open. */
+html[dir='rtl'] .run-detail__steps-open .ui-icon {
+  transform: scaleX(-1);
+}
+html[dir='rtl'] .run-detail__steps-row[open] .run-detail__steps-open {
+  transform: rotate(-90deg);
+}

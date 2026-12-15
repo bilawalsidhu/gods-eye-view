@@ -265,8 +265,8 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
   const rule = (selector) => css.match(new RegExp(`(^|\\n)${selector.replace(/[.[\]'()]/g, '\\$&')} \\{[^}]*\\}`))?.[0] ?? '';
-  assert.match(rule('.run-setup__colors'), /position: absolute;/, 'floats over what is below');
-  assert.match(rule('.run-setup__new-area-shapes'), /position: relative;/);
+  assert.ok(colors.classList.contains('color-bubble__colors'), 'the same bubble as Draw’s, floating over what is below');
+  assert.ok(colors.classList.contains('color-bubble__colors--end'), 'from the circle at the row’s end');
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
@@ -499,6 +499,67 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   assert.equal($('.run-setup__confirm'), null);
   assert.equal(store.runs.length, 1, 'Run anyway runs');
   assert.equal(store.runs[0].resolvedInput.params.hours, 60);
+});
+
+test('a slow run’s card takes the exact count when its workflow finds one, and stops counting when it closes', async (t) => {
+  const registry = createWorkflowRegistry();
+  const signals = [];
+  let finish;
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+    warning: () => ({
+      title: 'This run checks thousands of ships',
+      detail: 'It can take a minute or more.',
+      exact: (signal) => {
+        signals.push(signal);
+        return new Promise((resolve) => (finish = resolve));
+      },
+    }),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks thousands of ships', 'at once');
+  finish({ title: 'This run checks 1,234 ships' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks 1,234 ships');
+  assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.', 'the detail stays');
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  assert.equal(signals[0].aborted, true, 'Cancel stops the count');
+  // A count that comes after the card closed shows nowhere.
+  submit();
+  await nextTick();
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  finish({ title: 'Late' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(signals[1].aborted, true);
+  // Closing Setup with the card open takes Setup away before its watchers
+  // run; the count stops all the same.
+  submit();
+  await nextTick();
+  store.closeSetup();
+  await nextTick();
+  assert.equal(signals[2].aborted, true, 'closing Setup stops the count');
 });
 
 test('a run its workflow does not warn about starts at once', async (t) => {
@@ -866,4 +927,94 @@ test('tabbing out of an open Category list closes it; moving within it keeps it 
   await nextTick();
   assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), false, 'closed once focus leaves');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
+});
+
+test('with more than one area, Runs on offers Select area…, which picks one in Areas', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  const { useAreasStore } = await import('../../stores/areas.js');
+  const areas = useAreasStore();
+  store.openSetup('dark_ships');
+  await nextTick();
+  const labels = () => [...$('.workflow-scope__select').options].map((option) => option.textContent);
+  assert.equal(labels().includes('Select area…'), false, 'not with no area');
+  display.publishDraw({ active: false, marks: [{ id: 'a1', kind: 'area' }, { id: 'a2', kind: 'area' }] });
+  setPlaces([VIEW, drawnOption('a2', 'Area 2'), { ...drawnOption('a1', 'Area 1'), key: 'drawn:a1' }]);
+  store.publishScopes([VIEW, drawnOption('a2', 'Area 2'), { ...drawnOption('a1', 'Area 1'), key: 'drawn:a1' }]);
+  await nextTick();
+  assert.deepEqual(labels(), ['This view', 'Drawn: Area 2', 'Drawn: Area 1', 'Select area…', '+ New area…']);
+  const select = $('.workflow-scope__select');
+  select.value = '__select_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.deepEqual(areas.picking, { workflowId: 'dark_ships', editRunId: null, label: 'Dark ships' });
+  assert.equal(store.shown, false, 'Context goes to Areas');
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup waits for the pick');
+  assert.equal(store.setupScopeKey, 'view', 'Select area is not a place');
+});
+
+test('Select area… picked while New area draws ends that drawing', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  display.connect({ drawOnce: () => new Promise(() => {}) });
+  display.publishDraw({ active: false, marks: [{ id: 'a1', kind: 'area' }, { id: 'a2', kind: 'area' }] });
+  const places = [VIEW, drawnOption('a1', 'Area 1'), drawnOption('a2', 'Area 2')];
+  setPlaces(places);
+  store.publishScopes(places);
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.ok(store.drawing, 'New area draws a Box');
+  select.value = '__select_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(store.drawing, null, 'the drawing ends, so it cannot replace the area picked');
+});
+
+test('New area calls the marker shape a Point, in its name and while it draws', async (t) => {
+  const { store, display } = mount(t);
+  display.connect({ drawOnce: () => new Promise(() => {}), setDrawShape() {} });
+  store.openSetup('next_pass');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  const point = $('[data-new-area-shape="pin"]');
+  assert.ok(point, 'a place that is a point may be drawn as one');
+  assert.equal(point.getAttribute('aria-label'), 'Point');
+  point.click();
+  await nextTick();
+  assert.match(text($('[data-setup-drawing]')), /^Drawing a point: click where it goes\./);
+});
+
+test('a heading names a group of ticks, and goes with them when they hide', async (t) => {
+  const { store } = mount(t, {
+    controls: [
+      { param: 'drive', kind: 'toggle', label: 'Drive', default: true },
+      {
+        param: 'avoid_tolls',
+        kind: 'toggle',
+        label: 'Toll roads',
+        default: false,
+        heading: 'Avoid (Drive)',
+        when: { param: 'drive', value: true },
+      },
+      { param: 'avoid_ferries', kind: 'toggle', label: 'Ferries', default: false, when: { param: 'drive', value: true } },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const heading = $('.run-setup__heading');
+  assert.equal(text(heading), 'Avoid (Drive)');
+  // Above the first of its ticks, the ticks after it under it.
+  assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
+  assert.equal($$('.run-setup__heading').length, 1);
+  const drive = $('[data-param="drive"] input');
+  drive.checked = false;
+  drive.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal($('.run-setup__heading'), null);
+  assert.equal($('[data-param="avoid_tolls"]'), null);
 });

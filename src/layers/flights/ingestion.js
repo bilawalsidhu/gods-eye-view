@@ -4,15 +4,6 @@ import { ERROR_BACKOFF_INTERVAL, isSimulated } from './recordPolicy.js';
 // local: this module stays free of browser globals (package boundaries).
 const msg = (text) => text;
 
-/** A stale snapshot's age, or a note when its time is unknown; null when fresh. */
-function snapshotAgeError(snapshot) {
-  if (!(snapshot.stale || snapshot.freshness === 'unknown')) return null;
-  // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
-  return snapshot.ageMs == null
-    ? msg('Source snapshot time unavailable')
-    : `Source snapshot ${Math.max(2, Math.round(snapshot.ageMs / 60_000))} min old`;
-}
-
 /** A live poll that a later-started one, already applied, replaced. */
 const SUPERSEDED = Symbol('superseded');
 
@@ -26,7 +17,9 @@ export function createIngestion({
   followsClock = () => false,
   timedAnswer = () => true,
   label = 'Flights',
-  staleError = snapshotAgeError,
+  // Its earlier name, still taken.
+  staleError,
+  snapshotError = staleError ?? (() => null),
 }) {
   const methods = {
     async update(viewer, { signal = null } = {}) {
@@ -129,7 +122,10 @@ export function createIngestion({
       const sourceEpochMs = snapshot.observedAtMs;
       feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
       feed._retryAt = 0;
-      feed._lastError = staleError(snapshot);
+      // An old snapshot, or one of unknown time, is no failed refresh: the
+      // row says how old it is (or Cached). Only a reason the source gives
+      // (`snapshotError`) or a failed request is an error.
+      feed._lastError = snapshotError(snapshot);
       feed._lastSource = snapshot.source;
       feed._lastCoverage = snapshot.coverage;
       setSourceLabel(feed._lastSource);
@@ -167,7 +163,10 @@ export function createIngestion({
           : null;
       // Freshness belongs to the source snapshot, not the moment this browser
       // received a cached 200 response.
-      feed._lastUpdate = sourceEpochMs;
+      // A snapshot of unknown time keeps the last known one; its own age
+      // is unknown (`_timeUnknown`), so the row reads Cached.
+      feed._timeUnknown = !Number.isFinite(sourceEpochMs);
+      if (!feed._timeUnknown) feed._lastUpdate = sourceEpochMs;
       feed._lastTrackingRefreshOutcome = {
         epoch: trackingRefreshEpoch,
         status: 'accepted',
