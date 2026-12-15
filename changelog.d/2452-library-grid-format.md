@@ -7,4 +7,4 @@
   grid over its cell cap, or too sparse for its box, is refused rather than
   cut. Nothing downloads while the map source has nowhere to drape. The row
   counts the cells drawn, and `library:probe` fails a grid with nothing at or
-  above its threshold (Kaj Obst, @Kajjan7610, #0000).
+  above its threshold (Kaj Obst, @Kajjan7610, #2452).
