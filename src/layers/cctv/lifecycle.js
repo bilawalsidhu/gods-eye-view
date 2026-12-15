@@ -652,6 +652,43 @@ export function createLifecycle({
     },
 
     /**
+     * Frees what `init` made while the layer is off: the catalog and its
+     * records, icons, coverage and draw sets, click and view listeners. Its
+     * subscribers and panel stay; the layer manager runs `init` again before
+     * the next enable (`releaseMemoryNeedsInit`).
+     * @returns {boolean} False while the layer is on.
+     */
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      layerState._sourceAbort?.abort();
+      layerState._sourceAbort = null;
+      layerState._clickSubscription?.();
+      layerState._clickSubscription = null;
+      detachViewListeners();
+      layerState._viewResizeObserver?.disconnect();
+      layerState._viewResizeObserver = null;
+      layerState._viewResizeCanvas = null;
+      if (layerState._gizmo) {
+        layerState._gizmo.destroy();
+        layerState._gizmo = null;
+      }
+      parts.projection.stopProjectionLoop();
+      parts.cards.teardownAmbientCards();
+      parts.geometry.destroyCoverageEntities();
+      parts.rendering.resetAtlasSelection?.();
+      parts.rendering.destroyCameraIcons();
+      parts.drawSets.dispose();
+      clearRuntimeState();
+      layerState._activeCameraId = null;
+      layerState._autoHopSuspended = false;
+      layerState._openingCameraProvisional = false;
+      parts.presentation.notifyListeners();
+      return true;
+    },
+
+    releaseMemoryNeedsInit: true,
+
+    /**
      * Tears down the layer: destroys click handler, projection loop, coverage
      * entities, icons, and clears all runtime state and subscribers. It
      * releases what init attached, whichever viewer it is handed.

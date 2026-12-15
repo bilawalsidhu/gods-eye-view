@@ -16,6 +16,11 @@ function cloneLayerParams(value) {
 }
 
 const SUPERSEDED_VISIBILITY_INTENT = Symbol('superseded-visibility-intent');
+/**
+ * How long a layer stays off before its memory is freed (`releaseLayerMemory`),
+ * on every device: switching it back on sooner is instant, later it loads again.
+ */
+export const OFF_RELEASE_MS = 120_000;
 const VALID_LAYER_SERIALIZATION_DISPOSITIONS = new Set([
   'enabled-only',
   'enabled+options',
@@ -194,6 +199,9 @@ export class LayerLifecycle {
       }),
       enabled: false,
       initialized: false,
+      // The timer that frees the layer's memory once it has been off
+      // OFF_RELEASE_MS (`_armOffRelease`).
+      offReleaseTimer: null,
       intervalId: null,
       // Periodic data refreshes are manager-owned work, independent from the
       // authoritative enable/disable lifecycle above. Every registered layer
@@ -699,6 +707,72 @@ export class LayerLifecycle {
     ).promise;
   }
 
+  /** Free the layer's memory once it has stayed off OFF_RELEASE_MS. */
+  _armOffRelease(entry, layerId) {
+    this._cancelOffRelease(entry);
+    if (
+      !entry.initialized ||
+      (typeof entry.module.releaseMemory !== 'function' &&
+        entry.module.releasesMemoryOnDisable !== true)
+    )
+      return;
+    entry.offReleaseTimer = setTimeout(() => {
+      entry.offReleaseTimer = null;
+      void this.releaseLayerMemory(layerId);
+    }, OFF_RELEASE_MS);
+    // Never what keeps a Node process alive.
+    entry.offReleaseTimer.unref?.();
+  }
+
+  _cancelOffRelease(entry) {
+    if (entry.offReleaseTimer === null) return;
+    clearTimeout(entry.offReleaseTimer);
+    entry.offReleaseTimer = null;
+  }
+
+  /**
+   * Free a switched-off layer's memory: its module's `releaseMemory(viewer)`,
+   * in turn with its visibility changes, only while it is off and no request
+   * to switch it on is waiting. A module whose release undoes its `init`
+   * (`releaseMemoryNeedsInit`) is initialized again by its next enable.
+   * Resolves whether the memory was freed.
+   * @param {string} layerId
+   * @returns {Promise<boolean>}
+   */
+  releaseLayerMemory(layerId) {
+    const entry = this.layers.get(layerId);
+    if (!entry) return Promise.resolve(false);
+    this._cancelOffRelease(entry);
+    // Nothing to free: answered at once, behind no visibility change.
+    if (typeof entry.module.releaseMemory !== 'function')
+      return Promise.resolve(
+        entry.module.releasesMemoryOnDisable === true &&
+          !entry.enabled &&
+          !entry.visibilityIntentEnabled,
+      );
+    return this._enqueueToggle(entry, async () => {
+      if (
+        this.layers.get(layerId) !== entry ||
+        entry.destroying ||
+        entry.enabled ||
+        entry.visibilityIntentEnabled ||
+        entry.lifecycleState !== 'disabled' ||
+        !entry.initialized
+      )
+        return false;
+      const { module } = entry;
+      try {
+        const released = (await module.releaseMemory(this.viewer)) !== false;
+        if (released && module.releaseMemoryNeedsInit === true)
+          entry.initialized = false;
+        return released;
+      } catch (error) {
+        console.warn(`[Data] ${layerId} release-memory error:`, error);
+        return false;
+      }
+    });
+  }
+
   _enqueueToggle(entry, operation) {
     const next = entry.toggleChain.catch(() => {}).then(operation);
     entry.toggleChain = next;
@@ -1177,6 +1251,8 @@ export class LayerLifecycle {
       signal?.removeEventListener('abort', cancelEnable);
     }
 
+    if (entry.enabled) this._cancelOffRelease(entry);
+    else this._armOffRelease(entry, layerId);
     this._publishActivity({ type: 'status' });
     this._publishActivity({ type: 'visibility-settled', layerId });
 
@@ -1226,6 +1302,7 @@ export class LayerLifecycle {
     if (!entry) return { intentEpoch: null, promise: Promise.resolve() };
     const desiredState = Boolean(shouldEnable);
     if (!desiredState) cancelCameraArrival(this.viewer);
+    else this._cancelOffRelease(entry);
     if (entry.destroying) {
       return {
         intentEpoch: null,
@@ -2309,6 +2386,7 @@ export class LayerLifecycle {
     if (!entry || entry.destroying) return false;
     cancelCameraArrival(this.viewer);
     entry.destroying = true;
+    this._cancelOffRelease(entry);
     this._invalidateRefresh(layerId, entry, 'layer-destroyed');
     // Teardown becomes authoritative before the first await. Advancing the
     // intent epoch and aborting active work prevents a pending enable/update
