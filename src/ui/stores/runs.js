@@ -91,6 +91,25 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * Setup do not get it.
    */
   const panelPicks = reactive({});
+  // A pick as plain values all the way down (a panel's reactive rows too),
+  // so a run's frozen input can be copied.
+  const plainOf = (value, seen = new Map()) => {
+    const raw = toRaw(value);
+    if (!raw || typeof raw !== 'object') return raw;
+    if (seen.has(raw)) return seen.get(raw);
+    if (Array.isArray(raw)) {
+      const out = [];
+      seen.set(raw, out);
+      for (const each of raw) out.push(plainOf(each, seen));
+      return out;
+    }
+    const proto = Object.getPrototypeOf(raw);
+    if (proto !== Object.prototype && proto !== null) return raw;
+    const out = {};
+    seen.set(raw, out);
+    for (const [key, each] of Object.entries(raw)) out[key] = plainOf(each, seen);
+    return out;
+  };
   const pickKey = (workflowId, place) =>
     `${workflowId}
 ${place?.key ?? ''}
@@ -236,7 +255,7 @@ ${place?.label ?? ''}`;
 
   /** Keep a Setup panel's pick for `place`, as a plain value. */
   function setPanelPick(workflowId, place, name, value) {
-    (panelPicks[pickKey(workflowId, place)] ??= {})[name] = toRaw(value);
+    (panelPicks[pickKey(workflowId, place)] ??= {})[name] = plainOf(value);
   }
 
   /**
@@ -307,8 +326,8 @@ ${place?.label ?? ''}`;
         scopeOptions.value[0];
       panelPicks[pickKey(workflowId, option)] = Object.fromEntries(
         picked
-          .filter((name) => params[name] !== undefined)
-          .map((name) => [name, toRaw(params[name])]),
+          .filter((name) => Object.hasOwn(params, name) && params[name] !== undefined)
+          .map((name) => [name, plainOf(params[name])]),
       );
     }
     setupBuffer.value = null;

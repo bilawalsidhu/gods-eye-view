@@ -70,6 +70,11 @@ test('a workflow may add its own panel to Setup, with the params it sets', () =>
       ),
     /pass_id is both a control and a setupPanel param/,
   );
+  // Setup's own Buffer sends buffer_km; a panel never sets it.
+  assert.throws(
+    () => defineWorkflow(cctv({ setupPanel: { component: panel, params: ['buffer_km'] } })),
+    /buffer_km is Setup's own/,
+  );
 });
 
 test('a number default must be one the browser submits: in range and on the step grid from min', () => {

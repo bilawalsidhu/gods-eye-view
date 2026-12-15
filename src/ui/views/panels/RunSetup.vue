@@ -321,7 +321,7 @@ const panelValues = computed(() => ({ ...values.value, ...panelPicks.value }));
 // Only the params it names, as plain values.
 function panelParams(workflow) {
   const picks = panelPicks.value;
-  return Object.fromEntries((workflow.setupPanel?.params ?? []).filter((name) => picks[name] !== undefined).map((name) => [name, toRaw(picks[name])]));
+  return Object.fromEntries((workflow.setupPanel?.params ?? []).filter((name) => Object.hasOwn(picks, name) && picks[name] !== undefined).map((name) => [name, toRaw(picks[name])]));
 }
 function setPanelParam(name, value) {
   if (def.value?.setupPanel?.params.includes(name) && chosen.value) store.setPanelPick(def.value.workflowId, chosen.value, name, value);

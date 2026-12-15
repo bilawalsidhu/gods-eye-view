@@ -358,6 +358,8 @@ export function defineWorkflow({
     for (const param of setupPanel.params)
       if (params.has(param))
         fail(id, `${param} is both a control and a setupPanel param`);
+      else if (param === 'buffer_km')
+        fail(id, "buffer_km is Setup's own Buffer, not a setupPanel param");
   }
   for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
     if (fn !== undefined && typeof fn !== 'function')

@@ -5,7 +5,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, defineComponent, h, markRaw, nextTick } from 'vue';
+import { createApp, defineComponent, h, markRaw, nextTick, reactive } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -874,6 +874,30 @@ test('an object a Setup panel sets reaches the run as a plain copyable value', a
   const sent = store.runs[0].resolvedInput.params.pass;
   assert.deepEqual(sent, pass);
   assert.doesNotThrow(() => structuredClone(sent));
+});
+
+test('a reactive row a Setup panel sets, nested in an object, reaches the run as plain values', async (t) => {
+  const row = reactive({ id: 'P', when: { ms: 1 } });
+  const { store } = mount(t, { setupPanel: passPanel('pass', { selected: row, list: [row] }) });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  submit();
+  await nextTick();
+  const sent = store.runs[0]?.resolvedInput.params.pass;
+  assert.deepEqual(sent, { selected: { id: 'P', when: { ms: 1 } }, list: [{ id: 'P', when: { ms: 1 } }] });
+  assert.doesNotThrow(() => structuredClone(sent));
+});
+
+test('a Setup panel param named like an Object property is sent only once the panel sets it', async (t) => {
+  const { store } = mount(t, { setupPanel: passPanel('constructor', 'P1') });
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.ok(store.runs[0], 'the run starts');
+  assert.equal(Object.hasOwn(store.runs[0].resolvedInput.params, 'constructor'), false);
 });
 
 test('a typed half kilometre shows on the slider and runs as given', async (t) => {
