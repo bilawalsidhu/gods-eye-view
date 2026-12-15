@@ -169,7 +169,7 @@
     "other": "衛星による火災検知{count}件"
   },
   "{count} satellite fire hits within {km} km in the last 24 hours": {
-    "other": "過去24時間、半径{km} km以内で衛星が検知した火災{count}件"
+    "other": "過去24時間、半径{km} km以内での衛星による火災検知{count}件"
   },
   "{count} satellites in frame": {
     "other": "視野内の衛星 {count}基"
@@ -3832,7 +3832,7 @@
   "Select a scene and shot first": "先にシーンとショットを選択してください",
   "Select a scene first": "先にシーンを選択してください",
   "Select a shot first": "まずショットを選択してください",
-  "Select a storm on the map, or choose a storm in the list to select it and move the camera. Click empty map space to clear the selection. NOAA NHC/CPHC advisories and JTWC warnings. The NHC cone describes forecast center-track uncertainty, not storm size or the full hazard area. The JTWC 34-knot wind danger area is where 34-knot winds may reach, widened by forecast track error; it is not a cone. Forecast point labels are source lead hours, not times computed from advisory issuance. Geometry follows the surface; height is not weather altitude. Consult the official advisory or the regional warning centre.": "地図上のサイクロンを選ぶか、リストからサイクロンを選ぶと選択され、カメラが移動します。地図の何もない場所をクリックすると選択を解除します。NOAA NHC/CPHCの情報とJTWCの警報です。NHCの予報円は中心の予報進路の不確かさを表すもので、サイクロンの大きさや危険域全体ではありません。JTWCの風速34ノットの危険域は、34ノットの風が及ぶおそれのある範囲を進路予報の誤差分だけ広げたもので、予報円ではありません。予報点のラベルはソースの予報時間で、発表時刻から計算した時刻ではありません。形状は地表に沿って描かれ、高さは気象上の高度ではありません。公式の情報または地域の警報センターを確認してください。",
+  "Select a storm on the map, or choose a storm in the list to select it and move the camera. Click empty map space to clear the selection. NOAA NHC/CPHC advisories and JTWC warnings. The NHC cone describes forecast center-track uncertainty, not storm size or the full hazard area. The JTWC 34-knot wind danger area is where 34-knot winds may reach, widened by forecast track error; it is not a cone. Forecast point labels are source lead hours, not times computed from advisory issuance. Geometry follows the surface; height is not weather altitude. Consult the official advisory or the regional warning centre.": "地図上のサイクロンを選ぶか、リストからサイクロンを選ぶと選択され、カメラが移動します。地図の何もない場所をクリックすると選択を解除します。NOAA NHC/CPHCの情報とJTWCの警報です。NHCの予報円は中心の予報進路の不確かさを表すもので、サイクロンの大きさや危険域全体ではありません。JTWCの風速34 ktの危険域は、34 ktの風が及ぶおそれのある範囲を進路予報の誤差分だけ広げたもので、予報円ではありません。予報点のラベルはソースの予報時間で、発表時刻から計算した時刻ではありません。形状は地表に沿って描かれ、高さは気象上の高度ではありません。公式の情報または地域の警報センターを確認してください。",
   "SELECT BOX": "範囲を選択",
   "Select fire {name}": "火災{name}を選択",
   "Select flight {title}": "フライト{title}を選択",
@@ -4463,7 +4463,7 @@
   "Tracing outlines": "輪郭を描画中",
   "Track": "航跡",
   "TRACK ACQUIRED": "追跡開始",
-  "Track and 34-knot wind danger area match this warning": "進路と風速34ノットの危険域はこの警報と一致しています",
+  "Track and 34-knot wind danger area match this warning": "進路と風速34 ktの危険域はこの警報と一致しています",
   "Track and cone match this advisory": "進路と予報円はこの情報と一致しています",
   "Track contact": "コンタクトを追跡",
   "TRACK UP": "トラックアップ",

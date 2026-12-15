@@ -1,6 +1,6 @@
 // The Hebrew hints show the Omnibar command prefix ">" in RTL text. A bare
 // U+003E there is mirrored by the bidi algorithm and drawn as "<", so it must
-// be isolated as left-to-right text, as the Arabic catalog does (‎>‎).
+// be isolated with U+200E (LRM) on both sides, as the Arabic catalog does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from './index.js';

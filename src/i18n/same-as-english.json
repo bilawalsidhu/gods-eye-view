@@ -348,8 +348,7 @@
     "{time} UTC",
     "Phase",
     "{h} h {m} min",
-    "{n} min",
-    "Orbit"
+    "{n} min"
   ],
   "es": [
     "1 min/s",

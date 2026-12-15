@@ -423,7 +423,7 @@
     "one": "Acquisizioni esaminate: {n}",
     "other": "Acquisizioni esaminate: {n}"
   },
-  "{n} acres": "{n} ac",
+  "{n} acres": "{n} acri",
   "{n} air quality": {
     "one": "{n} stazione qualità dell'aria",
     "many": "{n} di stazioni qualità dell'aria",
@@ -599,7 +599,7 @@
   "{name}: on automatically. Click to keep it on.": "{name}: attivo automaticamente. Fai clic per mantenerlo attivo.",
   "{network} unavailable": "{network} non disponibile",
   "{network}: add a key in Provider Settings": "{network}: aggiungi una chiave in Impostazioni provider",
-  "{network}: key rejected — check Provider Settings": "{network} · chiave rifiutata: controlla Impostazioni provider",
+  "{network}: key rejected — check Provider Settings": "{network}: chiave rifiutata, controlla Impostazioni provider",
   "{network}: loading stations, {n} of {m}": "{network}: caricamento stazioni, {n} di {m}",
   "{network}: request budget reached; cached data will refresh later": "{network}: limite di richieste raggiunto; i dati in cache saranno aggiornati più tardi",
   "{network}: showing cached data": "{network}: dati in cache",
