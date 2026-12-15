@@ -4001,6 +4001,7 @@
   "Run a workflow": "Запустить рабочий процесс",
   "Run a workflow here": "Запустить рабочий процесс здесь",
   "Run again": "Запустить снова",
+  "Run again failed · {reason}": "Повторный запуск не удался · {reason}",
   "Area modified, Run again": "Область изменена, запустить снова",
   "RUN LOG": "ЖУРНАЛ ТАЙМИНГОВ",
   "running": "работает",

@@ -3896,6 +3896,7 @@
   "Run a workflow": "Lancer un flux de travail",
   "Run a workflow here": "Lancer un flux de travail ici",
   "Run again": "Relancer",
+  "Run again failed · {reason}": "Échec de la relance · {reason}",
   "Area modified, Run again": "Zone modifiée, relancer",
   "RUN LOG": "JOURNAL",
   "running": "actif",

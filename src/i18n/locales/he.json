@@ -3896,6 +3896,7 @@
   "Run a workflow": "הרצת תהליך עבודה",
   "Run a workflow here": "הרצת תהליך עבודה כאן",
   "Run again": "הרצה חוזרת",
+  "Run again failed · {reason}": "ההרצה החוזרת נכשלה · {reason}",
   "Area modified, Run again": "האזור השתנה, הרצה חוזרת",
   "RUN LOG": "יומן הריצה",
   "running": "רץ",

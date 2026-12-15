@@ -3686,6 +3686,7 @@
   "Run a workflow": "運行工作流",
   "Run a workflow here": "在此運行工作流",
   "Run again": "重新運行",
+  "Run again failed · {reason}": "重新運行失敗 · {reason}",
   "Area modified, Run again": "區域已修改，重新運行",
   "RUN LOG": "運行日誌",
   "running": "運行中",

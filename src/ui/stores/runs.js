@@ -500,7 +500,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
       !record.kept &&
       !record.liveOn &&
       !going(record) &&
-      record.error?.code !== 'refused'
+      record.error?.code !== 'refused' &&
+      record.rerunError?.code !== 'refused'
     ) {
       try {
         host.runs.reopen?.(runId);

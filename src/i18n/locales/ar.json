@@ -4211,6 +4211,7 @@
   "Run a workflow": "تشغيل مسار عمل",
   "Run a workflow here": "شغّل مسار عمل هنا",
   "Run again": "تشغيل مرة أخرى",
+  "Run again failed · {reason}": "فشل التشغيل مرة أخرى · {reason}",
   "Area modified, Run again": "تم تعديل المنطقة، تشغيل مرة أخرى",
   "RUN LOG": "سجل التشغيل",
   "running": "يعمل",

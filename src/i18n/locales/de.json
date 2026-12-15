@@ -3791,6 +3791,7 @@
   "Run a workflow": "Workflow ausführen",
   "Run a workflow here": "Hier einen Workflow ausführen",
   "Run again": "Erneut ausführen",
+  "Run again failed · {reason}": "Erneut ausführen fehlgeschlagen · {reason}",
   "Area modified, Run again": "Gebiet geändert, erneut ausführen",
   "RUN LOG": "PROTOKOLL",
   "running": "läuft",

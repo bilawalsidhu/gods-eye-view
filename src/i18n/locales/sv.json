@@ -3791,6 +3791,7 @@
   "Run a workflow": "Kör ett arbetsflöde",
   "Run a workflow here": "Kör ett arbetsflöde här",
   "Run again": "Kör igen",
+  "Run again failed · {reason}": "Kör igen misslyckades · {reason}",
   "Area modified, Run again": "Området ändrat, kör igen",
   "RUN LOG": "KÖRLOGG",
   "running": "körs",

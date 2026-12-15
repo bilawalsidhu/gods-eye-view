@@ -200,7 +200,7 @@ export function createRuns({
     if (busy.get(record.workflowId) === runId) busy.delete(record.workflowId);
     const before = beforeReopen.get(runId);
     beforeReopen.delete(runId);
-    if (before && patch.status !== 'succeeded') putBack(runId, before);
+    if (before && patch.status !== 'succeeded') putBack(runId, before, patch);
     else update(runId, { ...patch, endedAt: now() });
     const entry = live.get(runId);
     live.delete(runId);
@@ -232,11 +232,19 @@ export function createRuns({
   /**
    * A rerun that ended with no result of its own (refused, failed or
    * cancelled): the run is its earlier result again, with that result's
-   * time, and its overlays as they were. It no longer holds the map.
+   * time, and its overlays as they were. It no longer holds the map. Why a
+   * rerun failed stays beside it (`rerunError`); a cancel was the person's.
    */
-  const putBack = (runId, before) => {
+  const putBack = (runId, before, ended) => {
     artifacts?.clear(runId);
-    const record = update(runId, { ...before, liveOn: false });
+    const record = update(runId, {
+      ...before,
+      liveOn: false,
+      rerunError:
+        ended.status === 'failed' && ended.error
+          ? frozenCopy(ended.error)
+          : null,
+    });
     // A kept run's overlays are handed over again on Show, readout and all.
     if (record.kept) unstored.add(runId);
     else if (record.mapArtifacts.length)
@@ -700,6 +708,9 @@ export function createRuns({
           keptView: null,
           // Moves when a holding live run's readout changes (`readoutChanged`).
           readoutRev: 0,
+          // Why its last Run again failed, this visit; the run is still its
+          // earlier result (`reopen`). Never kept across a reload.
+          rerunError: null,
           // The buffered area it ran on, when it took a buffer; else null.
           runScope: null,
         }),
@@ -739,6 +750,7 @@ export function createRuns({
         // Searched anew, it is a live run again, not the kept result.
         kept: false,
         keptView: null,
+        rerunError: null,
         artifactsShown: false,
         status: 'running',
         startedAt: now(),
@@ -870,6 +882,7 @@ export function createRuns({
               artifactsShown: false,
               pathShown: false,
               liveOn: false,
+              rerunError: null,
               ...(record.live && { keptView }),
             }),
           );
@@ -902,6 +915,7 @@ export function createRuns({
             artifactsShown: false,
             pathShown: false,
             liveOn: false,
+            rerunError: null,
           });
         } catch {
           continue;

@@ -3686,6 +3686,7 @@
   "Run a workflow": "ワークフローを実行",
   "Run a workflow here": "ここでワークフローを実行",
   "Run again": "再実行",
+  "Run again failed · {reason}": "再実行に失敗しました · {reason}",
   "Area modified, Run again": "エリアが変更されました。再実行",
   "RUN LOG": "実行ログ",
   "running": "実行中",

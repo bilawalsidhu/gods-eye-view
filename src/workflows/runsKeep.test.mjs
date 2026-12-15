@@ -369,10 +369,14 @@ test('a refused Run again on a kept live run is its earlier result again, with t
     [1, 2],
     [3, 4],
   ]);
+  // Why the rerun failed shows this visit; it is not the kept result.
+  assert.equal(record.rerunError.code, 'refused');
+  assert.equal(record.rerunError.message, 'No route found');
   const [kept] = runs.keptRecords();
   assert.equal(kept.status, 'succeeded');
   assert.equal(kept.endedAt, 2);
   assert.deepEqual(kept.keptView.turns, ['old turn']);
+  assert.equal(kept.rerunError, null);
 });
 
 test('a cancelled Run again on a kept live run is its earlier result again, its overlay as it was', async () => {
@@ -404,6 +408,7 @@ test('a cancelled Run again on a kept live run is its earlier result again, its 
   assert.deepEqual(record.keptView.turns, ['old turn']);
   assert.equal(record.artifactsShown, true);
   assert.equal(drawn, 1, 'the kept route is drawn again');
+  assert.equal(record.rerunError, null, 'the person cancelled it');
   const [kept] = runs.keptRecords();
   assert.equal(kept.status, 'succeeded');
   assert.deepEqual(kept.keptView.turns, ['old turn']);
@@ -429,14 +434,22 @@ test('a live run reopened while on whose rerun is refused keeps the readout it h
   assert.equal(record.keptView.route, 'route-A');
 });
 
-test('a successful Run again replaces the kept readout and time', async () => {
+test('a successful Run again replaces the kept readout and time, and the last rerun error', async () => {
   let shown = 'route-B';
+  let refuse = true;
   const { runs } = setup({
+    start: async () =>
+      refuse ? { refused: 'No route found' } : { summary: '' },
     keep: () => ({ route: shown }),
   });
   runs.restore([keptRoute()]);
   runs.reopen('k1');
+  await runs.done('k1');
+  assert.equal(runs.get('k1').rerunError.code, 'refused');
+  refuse = false;
+  runs.reopen('k1');
   const record = await runs.done('k1');
+  assert.equal(record.rerunError, null);
   assert.equal(record.status, 'succeeded');
   assert.notEqual(record.endedAt, 2);
   assert.equal(record.kept, false);

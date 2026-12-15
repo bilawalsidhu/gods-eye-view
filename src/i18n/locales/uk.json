@@ -4001,6 +4001,7 @@
   "Run a workflow": "Запустити робочий процес",
   "Run a workflow here": "Запустити робочий процес тут",
   "Run again": "Запустити знову",
+  "Run again failed · {reason}": "Повторний запуск не вдався · {reason}",
   "Area modified, Run again": "Область змінено, запустити знову",
   "RUN LOG": "ЖУРНАЛ ВІДТВОРЕННЯ",
   "running": "працює",

@@ -22,7 +22,7 @@
 // calls the workflow again.
 import { computed, nextTick, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { formatRunTime, keptLineOf, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+import { formatRunTime, keptLineOf, nextPassOf, rerunFailureText, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
 import { RUN_TOWN_REACH, liveFresh, runHeadLine, scopeCentre } from '../../../workflows/runHead.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
@@ -41,10 +41,16 @@ const active = computed(() => props.run.status === 'queued' || props.run.status 
 const def = computed(() => store.workflows.find((item) => item.workflowId === props.run.workflowId) ?? null);
 const live = computed(() => (props.run.live ? def.value?.live ?? null : null));
 const place = computed(() => (live.value ? placeOf(props.run.resolvedInput.scope) : null));
+// A Run again that failed says why above the earlier result it left shown.
+const rerunFailure = computed(() => rerunFailureText(props.run));
+// The status line's tone: failed while a Run again failure shows.
+const tone = computed(() => (rerunFailure.value ? 'failed' : props.run.status));
 // A run that succeeded without a summary (Recent imagery: its head line
 // says where) shows no status line rather than "Done"; screen readers still
 // hear "Done" from the status region, which stays mounted.
-const status = computed(() => (props.run.status === 'succeeded' && !props.run.summary ? '' : runText(runStatusText(props.run))));
+const status = computed(() =>
+  rerunFailure.value || (props.run.status === 'succeeded' && !props.run.summary ? '' : runText(runStatusText(props.run))),
+);
 const spokenStatus = computed(() => status.value || (props.run.status === 'succeeded' ? t('Done') : ''));
 const hasOverlays = computed(() => props.run.mapArtifacts.length > 0);
 const busy = computed(() =>
@@ -218,7 +224,7 @@ const nextPass = computed(() =>
       </div>
     </div>
     <UiButton v-if="modified" class="run-detail__modified" data-run-action="again-area" :disabled="busy || active" @click="store.runAgain(run.runId)"><UiIcon name="warning" :size="14" />{{ t('Area modified, Run again') }}</UiButton>
-    <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="run.status">
+    <p class="run-detail__status" :class="{ 'run-detail__status--spoken': !status }" role="status" aria-live="polite" :data-status="tone">
       {{ spokenStatus }}
     </p>
     <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">

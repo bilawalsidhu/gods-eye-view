@@ -3896,6 +3896,7 @@
   "Run a workflow": "Ejecutar un flujo de trabajo",
   "Run a workflow here": "Ejecutar un flujo de trabajo aquí",
   "Run again": "Volver a ejecutar",
+  "Run again failed · {reason}": "No se pudo volver a ejecutar · {reason}",
   "Area modified, Run again": "Área modificada, volver a ejecutar",
   "RUN LOG": "REGISTRO DE EJECUCIÓN",
   "running": "activo",

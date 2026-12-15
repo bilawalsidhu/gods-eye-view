@@ -222,6 +222,18 @@ export function runStatusText(run) {
   }
 }
 
+const RERUN_FAILED = msg('Run again failed · {reason}');
+
+/**
+ * Why a run's last Run again failed, while the run shows its earlier result
+ * (runs.js `rerunError`); empty when it did not, or while it runs.
+ */
+export function rerunFailureText(run) {
+  if (!run?.rerunError || run.status === 'queued' || run.status === 'running')
+    return '';
+  return t(RERUN_FAILED, { reason: failureText(run.rerunError) });
+}
+
 // What Run again finds, by workflow, as the kept line says it. Each reads as
 // one message so a language can order the sentence its own way.
 const KEPT_LINES = {
