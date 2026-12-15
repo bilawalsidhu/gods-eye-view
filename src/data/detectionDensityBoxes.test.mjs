@@ -52,6 +52,7 @@ import {
   markDetectionSourcesChanged,
   registerDetectionLayers,
   setDetectionBrightBasemap,
+  setDetectionStyle,
   setDetectionTuning,
   setMode,
 } from './detection.js';
@@ -1088,7 +1089,17 @@ function spotlitGrid(env, { spotlight = true } = {}) {
         alpha = a;
     return alpha;
   };
-  return { flights, layer, draw, alphaOf };
+  // Every bracket stroke at a flight: style, width and alpha, in order.
+  const strokesAt = (from, flight) =>
+    draw(from)
+      .filter(([, , , points]) =>
+        points.some(
+          ([x, y]) =>
+            Math.abs(flight.sx - x) < 20 && Math.abs(flight.sy - y) < 20,
+        ),
+      )
+      .map(([style, width, alpha]) => [style, width, alpha]);
+  return { flights, layer, draw, alphaOf, strokesAt };
 }
 
 test('a solve frame strokes every box as the frame between solves after it, at the same moment, whatever the solve changed', () => {
@@ -1275,33 +1286,96 @@ test('a contact whose box state is retired while its label is held gets no box o
   }
 });
 
-test('a box dimmed by a spotlight does not brighten when its contact is lost', () => {
+/**
+ * Lose one flight of the spotlit grid (`pick` chooses it, `prepare` runs
+ * before), at the same moment as a frame that strokes its box, and give
+ * back its strokes on that frame and on the frame its contact is lost,
+ * then after `then` (run once it is lost) on the next frame.
+ */
+function loseFlight({ pick, prepare, then }) {
   const env = installHostEnv({ altitudeM: 3_448_000 });
   try {
-    const { flights, layer, alphaOf } = spotlitGrid(env);
+    const grid = spotlitGrid(env);
+    const { flights, layer, strokesAt } = grid;
+    prepare?.(grid);
+    for (let i = 0; i < 4; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
     const flight = flights.find(
-      (f) => f._boxState?.selected && alphaOf(0, f) !== undefined,
+      (f) => f._boxState?.selected && pick(f) && strokesAt(0, f).length,
     );
-    assert.ok(flight, 'a flight is boxed');
+    assert.ok(flight, 'a flight to lose is boxed');
     env.advance(20);
     let from = env.ctx.calls.length;
     env.postRender.raise();
-    const seen = alphaOf(from, flight);
-    assert.ok(seen > 0, 'its box is stroked');
-    // Gone from the layer, at the same moment: its box is the lost box's.
+    const seen = strokesAt(from, flight);
     layer.list = flights.filter((f) => f !== flight);
     from = env.ctx.calls.length;
     env.postRender.raise();
-    assert.equal(
-      getDetectionDiagnostics().didSolve,
-      false,
-      'a frame between solves',
-    );
+    assert.equal(getDetectionDiagnostics().didSolve, false);
     assert.ok(Number.isFinite(flight._boxState.lostAt), 'its box is lost');
-    assert.equal(alphaOf(from, flight), seen, 'it keeps its alpha');
+    const lost = strokesAt(from, flight);
+    let after = null;
+    if (then) {
+      then();
+      env.advance(20);
+      from = env.ctx.calls.length;
+      env.postRender.raise();
+      after = strokesAt(from, flight);
+    }
+    return { seen, lost, after };
   } finally {
     clearSpotlight();
+    setDetectionStyle('normal');
     env.cleanup();
+  }
+}
+
+test('a lost box keeps how it was stroked: dimmed by a spotlight, with its label showing, cased', () => {
+  const labelled = (f) =>
+    getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`);
+  const dimmed = loseFlight({
+    prepare: ({ flights }) => {
+      // No id, nothing to label: boxes without labels.
+      for (const f of flights) f.id = '';
+    },
+    pick: (f) => !labelled(f),
+  });
+  assert.ok(dimmed.seen.length > 0, 'a dimmed box is stroked');
+  assert.deepEqual(dimmed.lost, dimmed.seen, 'dimmed, it does not brighten');
+  const withLabel = loseFlight({ pick: labelled });
+  assert.ok(withLabel.seen.length > 0, 'a labelled box is stroked');
+  assert.deepEqual(
+    withLabel.lost,
+    withLabel.seen,
+    'with its label showing, at its full rung',
+  );
+  const cased = loseFlight({
+    prepare: ({ flights }) => {
+      for (const f of flights) f.bracketCasing = true;
+    },
+    pick: () => true,
+  });
+  assert.ok(cased.seen.length > 0, 'a cased box is stroked');
+  assert.deepEqual(cased.lost, cased.seen, 'cased');
+});
+
+test('a lost box is let go when the spotlight or the detection style changes', () => {
+  const changes = {
+    'the spotlight is cleared': () => clearSpotlight(),
+    'the spotlight is retargeted': () =>
+      setSpotlight({
+        mode: 'spotlight',
+        layers: ['flights'],
+        predicate: (_layerId, obj) => String(obj?.sourceId).endsWith('3'),
+      }),
+    'the style changes': () => setDetectionStyle('surveillance'),
+  };
+  for (const [what, then] of Object.entries(changes)) {
+    const { lost, after } = loseFlight({ pick: () => true, then });
+    assert.ok(lost.length > 0, `${what}: its lost box is stroked first`);
+    assert.deepEqual(after, [], `${what}: then it is not`);
   }
 });
 

@@ -60,7 +60,6 @@ import {
   isSpotlightActive,
   isSpotlightReconciledHidden,
   isSpotlightReconciledMatch,
-  layerMatchesSpotlightTarget,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -932,7 +931,8 @@ const _boxStatePool = [];
 const _boxActiveList = [];
 let _boxActiveDirty = true;
 let _paintFrameStamp = 0;
-let _lastLostSweepSpotlightRev = 0;
+/** Bumped by every detection style change (`setDetectionStyle`). */
+let _styleRevision = 0;
 let _boxSolveStamp = 0;
 /** Pooled scratch rect for paint-time callout occlusion & collision checks. */
 const _paintCheckRect = new Rect();
@@ -1506,6 +1506,8 @@ function _acquireBoxState(layerId, sourceId) {
     lastCasing: false,
     lastAlert: false,
     lastSkipLabel: false,
+    lastSpotRevision: 0,
+    lastStyleRevision: 0,
     seenStamp: 0,
     selectedStamp: 0,
     paintedStamp: 0,
@@ -2452,6 +2454,7 @@ function _publishDiagnostics() {
 export function setDetectionStyle(styleName) {
   _themeName = styleName || 'normal';
   _theme = THEME_MAP[_themeName] || THEME_MAP._default;
+  _styleRevision++;
   _primaryColorCache.clear();
   // Resolve the plate fills once per style change. The callout painter reads
   // these strings directly, so the hot path never builds a colour.
@@ -3258,6 +3261,8 @@ const _boxEcho = { band: 0, spreadPx: 0 };
  */
 function _rememberLooks(state, obj, isSpotMatch) {
   state.lastSpotMatch = isSpotMatch;
+  state.lastSpotRevision = getSpotlightRevision();
+  state.lastStyleRevision = _styleRevision;
   state.lastBracketAlpha = obj.bracketAlpha ?? 1;
   state.lastCasing = Boolean(obj.bracketCasing);
   state.lastAlert = Boolean(obj.alert);
@@ -6457,18 +6462,20 @@ function _drawOverlay(frame) {
     }
 
     // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
-    const spotRevNow = spotlightActive ? getSpotlightRevision() : 0;
-    const spotModeNow = spotlightActive ? getSpotlightMode() : null;
-    const spotHidingRevChanged =
-      spotlightActive &&
-      spotRevNow !== _lastLostSweepSpotlightRev &&
-      (spotModeNow === 'isolate' || spotModeNow === 'exclude');
-    _lastLostSweepSpotlightRev = spotRevNow;
+    // A box whose contact was last seen under another spotlight or another
+    // detection style is retired: whether the spotlight matched it, and so
+    // its colour, lane and exemptions, and its colour and casing under the
+    // style (a layer cases its brackets by the style and the camera), are
+    // its contact's to say, and the contact is gone.
+    const spotRevNow = getSpotlightRevision();
     const activeBoxesNow = _refreshBoxActiveList();
     for (let i = 0; i < activeBoxesNow.length; i++) {
       const state = activeBoxesNow[i];
       if (state.seenStamp === _paintFrameStamp) continue;
-      if (spotHidingRevChanged && layerMatchesSpotlightTarget(state.layerId)) {
+      if (
+        state.lastSpotRevision !== spotRevNow ||
+        state.lastStyleRevision !== _styleRevision
+      ) {
         _retireBoxState(state);
         continue;
       }
