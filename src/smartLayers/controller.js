@@ -2260,6 +2260,9 @@ export function createSmartLayersController({
           ? Boolean(host.timeCapable(id))
           : id === 'satellites',
       coverageOverrides: host?.coverage ?? null,
+      cityFlow:
+        nextBandValue === 5 &&
+        manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() === true,
       camerasNear: queryCamerasNear(lookAt),
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,

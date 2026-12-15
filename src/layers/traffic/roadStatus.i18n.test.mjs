@@ -31,7 +31,7 @@ test('en: road status notes keep their English wording', () => {
   setLocale('en');
   assert.equal(
     loadingLabel(DEGRADED),
-    ' · Roads: OpenStreetMap · TomTom roads need a TomTom key · Local surface still loading · Partial coverage · Reduced detail coverage',
+    'Roads: OpenStreetMap · TomTom roads need a TomTom key · Local surface still loading · Partial coverage · Reduced detail coverage',
   );
   assert.equal(
     loadingLabel({ _roadError: 'x', _roadSource: 'OpenStreetMap' }),

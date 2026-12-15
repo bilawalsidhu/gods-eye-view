@@ -16,6 +16,15 @@ const sourceSlot = createSourceSlot(
       stale: false,
       oldestTileAt: null,
     }),
+    fetchCityFlow: async (...args) =>
+      typeof sourceSlot.source.fetchFlowDetail === 'function'
+        ? sourceSlot.source.fetchFlowDetail(...args)
+        : {
+            segments: await sourceSlot.source.fetchFlowForBounds(...args),
+            stale: false,
+            oldestTileAt: null,
+          },
+    setFlowCacheLimits: () => {},
   },
 );
 export const configureTrafficSource = sourceSlot.configure;

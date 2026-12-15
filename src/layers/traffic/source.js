@@ -169,6 +169,29 @@ export function createTrafficSource({
   const flow = createFlowTileSource({ fetchImpl });
   const api = {
     ...flow,
+    /** Bounded z9-z10 arterial flow read (max 4 tiles, never z8 or z11+). */
+    async fetchCityFlow(bounds, { signal, zoom = 10, tiles } = {}) {
+      if (!Number.isInteger(zoom) || zoom < 9 || zoom > 10) {
+        throw new RangeError('City flow zoom must be 9 or 10');
+      }
+      if (tiles !== undefined) {
+        if (
+          !Array.isArray(tiles) ||
+          tiles.length === 0 ||
+          tiles.length > 4 ||
+          tiles.some(
+            (t) =>
+              !t ||
+              t.z !== zoom ||
+              !Number.isInteger(t.x) ||
+              !Number.isInteger(t.y),
+          )
+        ) {
+          throw new RangeError('City flow requires 1-4 tiles matching zoom');
+        }
+      }
+      return flow.fetchFlowDetail(bounds, { signal, zoom, tiles });
+    },
     roadModes: modes,
     ...(label === undefined ? {} : { label }),
     prefetch: () => mapTiles.getMetadata().catch(() => {}),

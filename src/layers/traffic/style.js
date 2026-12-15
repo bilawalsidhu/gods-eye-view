@@ -173,6 +173,9 @@ export function createStyle({ state: layerState, parts }) {
     if (next === layerState._qualityTier) return;
     layerState._qualityTier = next;
     parts.animation?.syncRenderDemand?.();
+    if (layerState._enabled && layerState._cityActive) {
+      parts.rendering.rerenderCityOverview?.();
+    }
     if (layerState._enabled && layerState._roads.length) {
       restyleDotsInPlace();
       parts.rendering.renderRoadsForAltitude(
@@ -194,6 +197,9 @@ export function createStyle({ state: layerState, parts }) {
     if (next === layerState._stylePreset) return;
     layerState._stylePreset = next;
     restyleDotsInPlace();
+    if (layerState._enabled && layerState._cityActive) {
+      parts.rendering.rerenderCityOverview?.();
+    }
   }
 
   /** @returns {boolean} Density/queue/creep prototype active. */

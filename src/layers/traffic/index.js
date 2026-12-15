@@ -8,6 +8,7 @@ import { createViewport } from './viewport.js';
 import { createFlow } from './flow.js';
 import { createRendering } from './rendering.js';
 import { createJamCallouts } from './jamCallouts.js';
+import { createCityPick } from './cityPick.js';
 import { createControls } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { createRetention } from './retention.js';
@@ -38,6 +39,7 @@ export function createTrafficLayer({ services, source }) {
   parts.retention = createRetention(context);
   parts.rendering = createRendering(context);
   parts.jamCallouts = createJamCallouts(context);
+  parts.cityPick = createCityPick(context);
   parts.controls = createControls(context);
   parts.lifecycle = createLifecycle(context);
   state._parseRoads = TRAFFIC_TIMING_ENABLED

@@ -347,7 +347,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     if (!pace || !layerState._renderHeld) return;
     const budget = trafficTierBudget(layerState._qualityTier);
     const maxHz = budget.paceMaxHz;
-    if (layerState._heightPending) {
+    if (layerState._heightPending || layerState._crossfadeRamping) {
       pace.set(maxHz);
       return;
     }
@@ -397,11 +397,13 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz.
+    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz,
+    // except briefly while an arrival or cold-ascent cross-fade ramp runs.
     const needed = Boolean(
       layerState._enabled &&
       ((layerState._showDots !== false && layerState._dots.length) ||
-        parts.rendering.heatPulsing?.()),
+        parts.rendering.heatPulsing?.() ||
+        layerState._crossfadeRamping === true),
     );
     if (!needed && layerState._heightPending) parts.retention.finishHeights();
     if (needed === Boolean(layerState._renderHeld)) {
@@ -694,6 +696,7 @@ export function createAnimation({ state: layerState, services, parts }) {
    * so 2D detection brackets stay pixel-locked between 125 ms label solves.
    */
   function animate() {
+    parts.lifecycle?.syncCrossfade?.();
     syncRenderDemand();
     if (!layerState._renderHeld) return;
     const now = Date.now();
@@ -788,9 +791,12 @@ export function createAnimation({ state: layerState, services, parts }) {
     parts.jamCallouts?.clear?.();
     layerState._dots = [];
     layerState._roads = [];
-    layerState._count = 0;
-    layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
-    layerState._closedRoads = 0;
+    layerState._detailReadyAt = 0;
+    if (!layerState._cityActive || !layerState._cityLineCount) {
+      layerState._count = 0;
+      layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
+      layerState._closedRoads = 0;
+    }
     syncRenderDemand();
   }
 

@@ -86,6 +86,39 @@ export function createState({ source }) {
   /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
   layerState._cockpitVision = false;
 
+  /** Whether the layer is currently auto-managed by Smart Layers. */
+  layerState._autoManaged = false;
+
+  /** Layer-wide opacity multiplier (0..1), composed with draw sets and pulses. */
+  layerState._layerOpacity = 1;
+
+  /** Whether the renderer supports multi-run `lineBreaks` batching. */
+  layerState._lineBreaks = false;
+
+  /** Whether the camera is currently moving (`moveStart` .. `moveEnd`). */
+  layerState._cameraMoving = false;
+
+  /** Whether the current camera footprint has been evaluated for flow coverage. */
+  layerState._flowViewChecked = false;
+  layerState._detailFlowViewChecked = false;
+  layerState._cityFlowViewChecked = false;
+  layerState._detailBoundsCommitted = false;
+
+  /** Current view band index on the shared zoom ladder (`viewBands.js`). */
+  layerState._band = null;
+
+  /** Whether an accepted flow snapshot exists at each scale. */
+  layerState._cityFlow = false;
+  layerState._detailFlow = false;
+
+  /** Per-scale summary counts so warm ascent never reports street counts for city geometry. */
+  layerState._cityCount = 0;
+  layerState._cityBucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
+  layerState._cityClosedRoads = 0;
+  layerState._cityFlowStale = false;
+  layerState._cityOldestTileAt = null;
+  layerState._windowListenersAbort = null;
+
   /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
   layerState._qualityTier = null;
 
@@ -128,7 +161,10 @@ export function createState({ source }) {
   /** @type {Function|null} Disposers of the camera port's changed and moveEnd listeners */
 
   layerState._cameraRemover = null;
+  layerState._moveStartRemover = null;
   layerState._arrivalRemover = null;
+  layerState._clickSubscription = null;
+  layerState._selectionYield = null;
 
   /** @type {ReturnType<typeof setTimeout>|null} Debounce timer for camera-change fetch */
 
@@ -173,6 +209,8 @@ export function createState({ source }) {
   /** @type {boolean} Live TomTom flow mode — true iff /api/tomtom/status reports a key */
 
   layerState._liveMode = false;
+  layerState._flowStatusKnown = false;
+  layerState._deferredPrefetch = false;
 
   /**
    * Short user-facing reason live flow is currently unavailable, or null while
@@ -267,6 +305,44 @@ export function createState({ source }) {
    */
 
   layerState._heatOverSet = null;
+  layerState._heatPulseFactor = 1;
+
+  /** @type {object|null} Single batched overlay line set for city-scale arterial flow. */
+  layerState._citySet = null;
+  /** @type {object|null} Dedicated 2-item overlay highlight set for a selected city segment. */
+  layerState._cityPickSet = null;
+  layerState._activityTier = null;
+  layerState._cityActive = false;
+  layerState._cityFetching = false;
+  layerState._citySegments = null;
+  /** Currently rendered simplified city segments for CPU click-claim & Context records. */
+  layerState._cityDrawnSegments = [];
+  /** O(1) lookup by canonical segment id into `_cityDrawnSegments`. */
+  layerState._cityDrawnById = new Map();
+  layerState._citySelectedId = null;
+  layerState._citySelectedSegment = null;
+  layerState._cityLastTileKey = null;
+  layerState._cityLastRequestAt = 0;
+  layerState._cityLastUpdatedAt = 0;
+  layerState._cityBounds = null;
+  layerState._cityCooldownTimer = null;
+  layerState._cityLineCount = 0;
+  layerState._cityPointCount = 0;
+  layerState._cityTileCount = 0;
+  layerState._cityZoom = null;
+  layerState._cityPartial = false;
+  layerState._cityAltitude = 0;
+
+  /** Dual-alpha cross-fade effective weights & arrival/ascent ramp clocks. */
+  layerState._cityEffAlpha = 0;
+  layerState._detailEffAlpha = 1;
+  layerState._cityReadyAt = 0;
+  layerState._detailReadyAt = 0;
+  layerState._ascentFadeStartedAt = 0;
+  layerState._crossfadeRamping = false;
+  layerState._lastAppliedCityAlpha = null;
+  layerState._lastAppliedDetailAlpha = null;
+  layerState._lastAppliedHeatOverAlpha = null;
 
   /** @type {Array} The jam heat-line items, recoloured as they pulse. */
 

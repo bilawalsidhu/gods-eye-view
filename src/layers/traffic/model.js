@@ -433,26 +433,38 @@ export function createModel({ state: layerState, services, parts }) {
   function trafficFeedPresentation({
     liveMode = false,
     fetching = false,
+    awaitingCoverage = false,
     flowError = null,
     stale = false,
     coveragePct = 0,
     statusUnavailable = false,
     roadSource = 'OpenStreetMap',
+    canSimulate = true,
+    statusKnown = true,
   } = {}) {
-    // `mode` is the CONFIGURED source (live key present vs keyless), not this
-    // instant's health — health rides on `error`. The qa-traffic harness pins
-    // that meaning.
-    const mode = liveMode ? 'live' : 'sim';
+    const mode = liveMode || !canSimulate ? 'live' : 'sim';
     if (liveMode && flowError) {
-      // One string for both fields. The manager's meta line renders `error` and
-      // drops `loadingLabel` in its error branch, so the owner's SIMULATED copy
-      // has to BE the error text or the steady state reverts to a bare
-      // "TomTom daily budget reached" that never says what is on screen.
-      // The reason is ours (flow.js marks it) or carries an HTTP code.
-      const degraded = t('SIMULATED — {reason}', {
-        reason: translateKnown(flowError),
-      });
+      const degraded = canSimulate
+        ? t('SIMULATED — {reason}', {
+            reason: translateKnown(flowError),
+          })
+        : translateKnown(flowError);
       return { mode, error: degraded, loadingLabel: degraded };
+    }
+    if (!liveMode && !canSimulate) {
+      if (fetching || !statusKnown) {
+        return {
+          mode,
+          error: null,
+          loadingLabel: t('Syncing flow · Roads: {source}', {
+            source: roadSource,
+          }),
+        };
+      }
+      const unavailable = statusUnavailable
+        ? t('TomTom roads unavailable while the traffic service is unreachable')
+        : t('TomTom roads need a TomTom key');
+      return { mode, error: unavailable, loadingLabel: unavailable };
     }
     // Cached proxy tiles (TomTom budget spent or upstream failing) are not
     // live: the label says so, and the row's age (by the oldest tile,
@@ -468,6 +480,10 @@ export function createModel({ state: layerState, services, parts }) {
     }
     // TomTom and Hybrid name their geometry; OpenStreetMap keeps its match copy.
     if (liveMode && roadSource === 'TomTom') {
+      // Withdrawal or cancellation between scales has no result to announce.
+      // A completed empty snapshot still carries a status.
+      if (awaitingCoverage && !fetching && !coveragePct)
+        return { mode, error: null, loadingLabel: '' };
       return {
         mode,
         error: null,
