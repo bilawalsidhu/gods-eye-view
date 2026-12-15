@@ -1034,7 +1034,7 @@ test('a box at a band edge paints the same band on a solve frame as between solv
  * them (so every box of the layer is dimmed). `draw(from)` is the brackets
  * stroked since call `from`: style, width, alpha and corners, in order.
  */
-function spotlitGrid(env) {
+function spotlitGrid(env, { spotlight = true } = {}) {
   const flights = [];
   for (let row = 0; row < 6; row++) {
     for (let col = 0; col < 10; col++) {
@@ -1059,11 +1059,12 @@ function spotlitGrid(env) {
   );
   setDetectionTuning({ densityPct: 100 });
   setMode('DENSE');
-  setSpotlight({
-    mode: 'spotlight',
-    layers: ['flights'],
-    predicate: () => false,
-  });
+  if (spotlight)
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      predicate: () => false,
+    });
   for (let i = 0; i < 12; i++) {
     env.advance(250);
     env.postRender.raise();
@@ -1151,6 +1152,126 @@ test('a solve frame strokes every box as the frame between solves after it, at t
   } finally {
     clearSpotlight();
     env.cleanup();
+  }
+});
+
+/**
+ * A labelled flight of the grid leaves, its lost box expires (120 ms) while
+ * its label still shows, and it comes back 150 ms later without a box: the
+ * solve frame and the frame between solves after it, at the same moment,
+ * must decide alike whether it has one (a density drop keeps the solve
+ * from boxing it again).
+ */
+function labelOutlivesBox() {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const { flights, layer, draw, alphaOf } = spotlitGrid(env, {
+      spotlight: false,
+    });
+    const labelled = () => getDetectionDiagnostics().labeledKeys;
+    const flight = flights.find((f) =>
+      labelled().includes(`flights:${f.sourceId}`),
+    );
+    assert.ok(flight, 'a flight is labelled');
+    const step = (ms) => {
+      env.advance(ms);
+      env.postRender.raise();
+    };
+    setDetectionTuning({ densityPct: 25 });
+    layer.list = flights.filter((f) => f !== flight);
+    for (let t = 0; t < 150; t += 30) step(30);
+    layer.list = flights;
+    env.advance(20);
+    markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, true);
+    const solved = draw(from);
+    const solvedAlpha = alphaOf(from, flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(!flight._boxState?.active, 'the flight has no box');
+    assert.equal(alphaOf(from, flight), solvedAlpha, 'its box, alike');
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    env.cleanup();
+  }
+}
+
+test('a contact back after its lost box expired, its label still fading, gets no box on either kind of frame', () =>
+  labelOutlivesBox());
+
+test('a contact whose box state is retired while its label is held gets no box on either kind of frame', async () => {
+  // A copy of detection.js whose solve retires one contact's box state as
+  // it lets expired ones go, while the label arbiter still holds its label
+  // (as when it holds every incumbent while the camera moves).
+  const tree = mutantTree([
+    [
+      '    if (state.selected) continue;\n    const fadeDone',
+      '    if (state.sourceId === globalThis.__retireBoxForTest) {\n      _retireBoxState(state);\n      continue;\n    }\n    if (state.selected) continue;\n    const fadeDone',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  try {
+    const flights = [];
+    for (let i = 0; i < 12; i++) {
+      const sx = 600 + (i % 6) * 60;
+      const sy = 400 + Math.floor(i / 6) * 80;
+      flights.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: `f-${i}`,
+        id: `F${i}`,
+        type: 'AIR',
+        sx,
+        sy,
+      });
+    }
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    const labelled = () => detection.getDetectionDiagnostics().labeledKeys;
+    const flight = flights.find((f) =>
+      labelled().includes(`flights:${f.sourceId}`),
+    );
+    assert.ok(flight, 'a flight is labelled');
+    const draw = (from) =>
+      env.ctx.calls
+        .slice(from)
+        .filter((call) => call[0] === 'stroke' && call[1]?.points)
+        .map((call) => [call[2], call[3], call[4], call[1].points]);
+    globalThis.__retireBoxForTest = flight.sourceId;
+    env.advance(20);
+    detection.markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, true);
+    delete globalThis.__retireBoxForTest;
+    const solved = draw(from);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, false);
+    assert.ok(!flight._boxState?.active, 'the flight has no box state');
+    assert.ok(
+      labelled().includes(`flights:${flight.sourceId}`),
+      'its label is held',
+    );
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    delete globalThis.__retireBoxForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
   }
 });
 
@@ -6608,7 +6729,7 @@ for (const keepMoving of [true, false]) {
         assert.equal(initial[0].side, initial[1].side);
         const width = initial[0].w;
         const pan = () => {
-          env.viewer.camera.viewMatrix[12] += 0.002;
+          env.viewer.camera.viewMatrix[12] += 0.03;
         };
         // Keep solving with moving-camera corner locks; alternate between a
         // 2 px overlap and 6 px of clearance for ten frames (400 ms at 25 fps).
@@ -6713,7 +6834,7 @@ test('four simultaneous moving collisions keep all four earlier visible plates',
     contacts.push(...arrivals);
     for (let i = 0; i < 4; i++) frame(250);
     const pan = () => {
-      env.viewer.camera.viewMatrix[12] += 0.002;
+      env.viewer.camera.viewMatrix[12] += 0.03;
       return frame(40);
     };
     for (let i = 0; i < 6; i++) pan();

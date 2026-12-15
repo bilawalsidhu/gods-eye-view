@@ -6392,7 +6392,10 @@ function _drawOverlay(frame) {
           _rememberLooks(state, obj, isSpotMatchNonSolve);
         }
 
-        const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
+        // A contact without a box has none to paint, as on a solve frame: a
+        // label still fading after its lost box expired does not bring one
+        // back.
+        const tempAlpha = state ? _boxTemporalAlpha(state, now) : 0;
         if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
           _boxPaintArgs[BOX_SX] = sx;
           _boxPaintArgs[BOX_SY] = sy;
@@ -8583,7 +8586,8 @@ function _solveOverlay(pass) {
     // it, so it has a state in the sweep.
     for (let i = 0; i < sweepCount; i++) {
       const state = _sweepBoxState[i];
-      if (state) _paintSolvedBox(pass, i, state);
+      // A state let go by this solve has no box to paint, as between solves.
+      if (state?.active) _paintSolvedBox(pass, i, state);
     }
   }
 }
