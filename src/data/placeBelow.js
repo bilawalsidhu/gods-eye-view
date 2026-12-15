@@ -277,7 +277,9 @@ const loadDivisions = createRetryableLoader(readDivisions);
  *   country: string|null, rank: number, label: [number, number]|null,
  *   parts: Array<Array<Array<[number, number]>>>}>>}
  */
-export async function divisionPolygons() {
+export function divisionPolygons() {
+  // Concurrent callers share one attempt, so one failure counts once.
+  if (divisionAttempt) return divisionAttempt;
   // A failed decode is replayed until a cooldown passes, doubling as the
   // retryable loader's does: a caller retrying each frame decodes again only
   // then. A success is returned and not kept.
@@ -286,19 +288,26 @@ export async function divisionPolygons() {
     RETRY_COOLDOWN_MAX_MS,
   );
   if (divisionFailures > 0 && Date.now() - divisionFailedAt < wait)
-    throw divisionFailure;
-  try {
-    const divisions = await readAllDivisions();
-    divisionFailures = 0;
-    divisionFailure = null;
-    return divisions;
-  } catch (error) {
-    divisionFailures += 1;
-    divisionFailure = error;
-    divisionFailedAt = Date.now();
-    throw error;
-  }
+    return Promise.reject(divisionFailure);
+  const attempt = (async () => {
+    try {
+      const divisions = await readAllDivisions();
+      divisionFailures = 0;
+      divisionFailure = null;
+      return divisions;
+    } catch (error) {
+      divisionFailures += 1;
+      divisionFailure = error;
+      divisionFailedAt = Date.now();
+      throw error;
+    } finally {
+      if (divisionAttempt === attempt) divisionAttempt = null;
+    }
+  })();
+  divisionAttempt = attempt;
+  return attempt;
 }
+let divisionAttempt = null;
 let divisionFailures = 0;
 let divisionFailure = null;
 let divisionFailedAt = 0;
