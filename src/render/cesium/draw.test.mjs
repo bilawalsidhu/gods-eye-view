@@ -7512,6 +7512,28 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
     asked = 0;
     frame();
     assert.ok(asked > 0, 'it flows on in the frames that follow');
+    // Zero-speed flow (e.g. prefers-reduced-motion) must not spin frames.
+    set.upsert([
+      {
+        id: 'route',
+        positions: [
+          { lon: 0, lat: 0 },
+          { lon: 1, lat: 1 },
+        ],
+        widthPx: 9,
+        mode: 'draped',
+        style: {
+          kind: 'flow',
+          color: '#39d0ff',
+          repeat: 8,
+          duty: 0.5,
+          speed: 0,
+        },
+      },
+    ]);
+    asked = 0;
+    frame();
+    assert.equal(asked, 0, 'zero-speed flow stops requesting frames');
     set.dispose();
   }));
 
