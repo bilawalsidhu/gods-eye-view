@@ -65,6 +65,7 @@ import {
 } from '../../data/coverageMarkers.js';
 import { TIMETABLE_RING } from '../../data/transitIcons.js';
 import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
+import { PACE_MAX_HZ, PACE_MIN_HZ } from '../../renderPace.js';
 import {
   CATALOG_RETRY_FIRST_MS,
   CATALOG_RETRY_MAX_MS,
@@ -3202,7 +3203,17 @@ for (const bounds of ['null', 'stale']) {
     parts.rendering.refreshVisibility();
     assert.equal(state._visible.size, loaded.count);
     assert.equal(state._moving.size, loaded.count);
-    assert.equal(app.viewer.scene.requestRenderMode, false);
+    assert.equal(
+      parts.rendering._paceStateForTest().running,
+      true,
+      'moving vehicles activate screen-speed pacing',
+    );
+    assert.equal(
+      parts.rendering._paceStateForTest().held,
+      false,
+      'slow distant 1 m/s fixtures pace on demand without a continuous hold',
+    );
+    assert.equal(app.viewer.scene.requestRenderMode, true);
     const entry = app.vehicles()[0],
       before = Cesium.Cartesian3.clone(entry.marker.position);
     app.run(1000, 16);
@@ -3349,7 +3360,18 @@ for (const count of [800, 3000]) {
       before = Cesium.Cartesian3.clone(entry.marker.position);
     app.run(1000, 16);
     assert.ok(Cesium.Cartesian3.distance(before, entry.marker.position) > 0.9);
-    assert.equal(app.viewer.scene.requestRenderMode, false);
+    assert.equal(
+      app.layer.testing._transitPartsForTest().rendering._paceStateForTest()
+        .running,
+      true,
+    );
+    assert.equal(
+      app.layer.testing._transitPartsForTest().rendering._paceStateForTest()
+        .held,
+      false,
+      'slow 1 m/s budget fixtures pace on demand without a continuous hold',
+    );
+    assert.equal(app.viewer.scene.requestRenderMode, true);
   });
 }
 
@@ -4976,4 +4998,134 @@ test('a marker belongs to the layer and its click flies straight down over its f
   });
   assert.equal(options.orientation.pitch, -Math.PI / 2);
   assert.equal(app.state()._selectedKey, null, 'nothing is selected');
+});
+
+test('transit paces moving vehicles by screen-pixel speed via createRenderPace', async (t) => {
+  const app = harness(t, { altitude: 30_000 });
+  app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 30_000);
+  const start = Date.now();
+  // ~15 m/s northbound bus over 15 s (~0.002 deg latitude).
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.advance(TRANSIT_POLL_MS);
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
+  await app.layer.update();
+
+  // Advance into the active glide while zoomed far out (30 km -> < 0.5 px/s).
+  const firstFixAt = start - AGE_MS;
+  app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 3 - Date.now(), 250);
+  const parts = app.layer.testing._transitPartsForTest();
+  assert.equal(app.state()._moving.size, 1, 'bus is actively gliding');
+  assert.equal(
+    parts.rendering._paceStateForTest().running,
+    true,
+    'render pace is active',
+  );
+  assert.equal(
+    parts.rendering._paceStateForTest().held,
+    false,
+    'distant moving bus does not hold continuous 30 FPS rendering',
+  );
+  assert.equal(app.holds().includes('transit'), false);
+  assert.equal(app.viewer.scene.requestRenderMode, true);
+
+  // Over additional frames at 30 km, the pace eases down to the 3 Hz floor.
+  for (let i = 0; i < 30; i += 1) app.frame();
+  assert.equal(parts.rendering._paceStateForTest().hz, PACE_MIN_HZ);
+  assert.equal(parts.rendering._paceStateForTest().held, false);
+
+  // Zoom in close (300 m -> ~39 px/s -> > 12 Hz): pace upgrades to a continuous hold.
+  app.viewer.camera.positionCartographic.height = 300;
+  app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 300);
+  app.frame();
+  assert.equal(
+    parts.rendering._paceStateForTest().held,
+    true,
+    'close fast-moving bus holds continuous rendering',
+  );
+  assert.ok(parts.rendering._paceStateForTest().heldFps <= PACE_MAX_HZ);
+  assert.equal(app.holds().includes('transit'), true);
+  assert.equal(app.viewer.scene.requestRenderMode, false);
+
+  // Zoom back out to 30 km: pace eases down and releases the continuous hold.
+  app.viewer.camera.positionCartographic.height = 30_000;
+  app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 30_000);
+  for (let i = 0; i < 20; i += 1) app.frame();
+  assert.equal(
+    parts.rendering._paceStateForTest().held,
+    false,
+    'zooming back out releases the continuous hold',
+  );
+  assert.equal(app.holds().includes('transit'), false);
+  assert.equal(app.viewer.scene.requestRenderMode, true);
+});
+
+test('maintainPresentation and maintenance timer gate on document.hidden and dirtiness', async (t) => {
+  const app = harness(t, { altitude: 4_000 });
+  app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 4_000);
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+  const parts = app.layer.testing._transitPartsForTest();
+  assert.notEqual(
+    app.state()._maintenanceTimer,
+    null,
+    'maintenance timer armed while visible',
+  );
+
+  // Idle & clean: maintainPresentation does not schedule visibility sweeps or
+  // rebuild the detect cache when nothing is moving, dirty or selected.
+  app.state()._visibilityDirty = false;
+  clearTimeout(app.state()._visibilityTimer);
+  app.state()._visibilityTimer = null;
+  const detectSpy = t.mock.method(parts.queries, 'refreshDetectCache');
+  parts.rendering.maintainPresentation();
+  assert.equal(app.state()._visibilityTimer, null, 'no idle visibility timer');
+  assert.equal(detectSpy.mock.callCount(), 0, 'no idle detect rebuild');
+
+  // With a detect cache present and revision bumped, dirtiness triggers one refresh.
+  app.layer.getDetectableObjects();
+  detectSpy.mock.resetCalls();
+  app.state()._detectRevision += 1;
+  app.advance(250);
+  parts.rendering.maintainPresentation();
+  assert.equal(detectSpy.mock.callCount(), 1, 'dirty detect cache refreshes');
+  detectSpy.mock.resetCalls();
+  app.advance(250);
+  parts.rendering.maintainPresentation();
+  assert.equal(detectSpy.mock.callCount(), 0, 'clean cache skips refresh');
+
+  // Hiding the document clears the 250 ms timer, stops pacing, and gates direct calls.
+  document.hidden = true;
+  document.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(
+    app.state()._maintenanceTimer,
+    null,
+    '250 ms maintenance timer stops while document is hidden',
+  );
+  assert.equal(parts.rendering._paceStateForTest().running, false);
+
+  app.state()._visibilityDirty = true;
+  app.state()._detectRevision += 1;
+  app.advance(250);
+  parts.rendering.maintainPresentation();
+  assert.equal(
+    app.state()._visibilityTimer,
+    null,
+    'maintainPresentation is a no-op while document.hidden',
+  );
+  assert.equal(detectSpy.mock.callCount(), 0);
+
+  // Becoming visible again re-arms the maintenance timer.
+  document.hidden = false;
+  document.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.notEqual(
+    app.state()._maintenanceTimer,
+    null,
+    'maintenance timer re-arms when document returns visible',
+  );
 });

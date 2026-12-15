@@ -16,8 +16,38 @@ import {
  */
 export function createLifecycle({ state, services, parts, timetable }) {
   const { registerPickOwner, unregisterPickOwner } = services.picking;
-  const { releaseContinuousRender } = services.render;
   const { setOverlaySourceVisible, clearOverlaySource } = services.overlays;
+
+  let visibilityDocument = null;
+  let hidden = false;
+  function isHidden(doc = visibilityDocument ?? globalThis.document) {
+    return Boolean(
+      doc && (doc.hidden === true || doc.visibilityState === 'hidden'),
+    );
+  }
+  function onVisibilityChange() {
+    if (isHidden(visibilityDocument)) {
+      hidden = true;
+      parts.rendering.stopPace();
+    } else if (hidden) {
+      hidden = false;
+      parts.rendering.syncRenderHold();
+    }
+  }
+  function bindVisibility() {
+    if (visibilityDocument || typeof document === 'undefined') return;
+    visibilityDocument = document;
+    hidden = isHidden(visibilityDocument);
+    visibilityDocument.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  function unbindVisibility() {
+    visibilityDocument?.removeEventListener(
+      'visibilitychange',
+      onVisibilityChange,
+    );
+    visibilityDocument = null;
+    hidden = false;
+  }
 
   function dropAllTrains() {
     for (const entry of state._trains.values()) {
@@ -70,6 +100,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
     /** Show trains, watch the camera, and poll every feed in range. */
     enable(viewer) {
       state._enabled = true;
+      bindVisibility();
       state._generation += 1;
       state._error = null;
       parts.rendering.showMarkers(true);
@@ -95,6 +126,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
     /** Hide everything, stop polling, drop all trains. */
     disable(viewer) {
       state._enabled = false;
+      unbindVisibility();
       state._generation += 1;
       clearTimeout(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
@@ -122,10 +154,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
       parts.rendering.showMarkers(false);
       state._coverage?.show(false);
       state._altitudeGateOpen = false;
-      if (state._renderHeld) {
-        releaseContinuousRender('rail');
-        state._renderHeld = false;
-      }
+      parts.rendering.stopPace();
     },
 
     /** Set or clear constrained-device train volume cap (null = desktop default). */

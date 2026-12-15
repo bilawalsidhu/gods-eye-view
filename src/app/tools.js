@@ -494,21 +494,29 @@ export function createApplicationTools({
     else releaseContinuousRender('tracked-entity');
   });
 
-  // Hidden-state suspension: when the window/tab is hidden, stop the default
-  // render loop outright — a hidden canvas repaints for nobody, and browser
-  // rAF throttling still lets throttled frames burn GPU. Holder/data state is
-  // untouched, so return is seamless: restore the loop, refresh the one DOM
-  // surface we gated, render a frame.
+  // Hidden-state suspension: when the window/tab is hidden (or paused for
+  // Safari/browser bfcache via `pagehide` with `event.persisted === true`),
+  // stop the default render loop outright — a hidden canvas repaints for
+  // nobody, and browser rAF throttling still lets throttled frames burn GPU.
+  // Holder/data state is untouched, so return is seamless: restore the loop,
+  // refresh the one DOM surface we gated, render a frame.
+  let pageSuspended = false;
   const syncVisibilitySuspension = () => {
     // A panel's host may report it hidden while it is on screen; the panel
     // keeps drawing itself (see keepPanelRendering in app/panelRendering.js).
-    const hidden = document.hidden && !isEmbeddedInline();
+    const hidden = pageSuspended || (document.hidden && !isEmbeddedInline());
     renderer.frame.suspend(hidden);
     cockpitCloudEffects?.setSuspended?.(hidden);
     if (!hidden) {
       data.presentation.flushVisible();
       governorRequestRender('visibility-restore');
     }
+  };
+  const setPageSuspended = (paused) => {
+    const next = Boolean(paused);
+    if (next === pageSuspended) return;
+    pageSuspended = next;
+    syncVisibilitySuspension();
   };
   document.addEventListener('visibilitychange', syncVisibilitySuspension);
   defer(() =>
@@ -602,6 +610,7 @@ export function createApplicationTools({
     workflows,
     smartLayers: smartLayersController,
     areas: areaHost.api,
+    setPageSuspended,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

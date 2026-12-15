@@ -140,6 +140,36 @@ export function createApplication({
       publish('destroying');
       return destroyPromise;
     },
+    /**
+     * Synchronously abort startup, stop owned layer loops/workers, and run all
+     * registered phase cleanups in reverse order. Intended for non-persisted
+     * `pagehide` teardown where async awaits may never complete.
+     */
+    destroySync() {
+      controller.abort();
+      try {
+        components.data?.dataManager?.destroyAllSync?.();
+      } catch {
+        // Best-effort during synchronous page exit.
+      }
+      if (!destroyPromise) {
+        publish('destroying');
+        destroyPromise = Promise.resolve();
+      }
+      for (const phase of STOP_ORDER) {
+        while (cleanups[phase].length) {
+          try {
+            const result = cleanups[phase].pop()();
+            if (typeof result?.catch === 'function') result.catch(() => {});
+          } catch {
+            // Continue tearing down remaining resources during page exit.
+          }
+        }
+        delete components[phase];
+      }
+      if (state.status !== 'destroyed') publish('destroyed');
+      listeners.clear();
+    },
     getState: () => state,
     getComponents: () => Object.freeze({ ...components }),
     subscribe(listener) {

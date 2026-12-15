@@ -2391,6 +2391,43 @@ export class LayerLifecycle {
     }
   }
 
+  /**
+   * Synchronously stop every layer's timers, workers and scene registrations
+   * during non-persisted page exit (`pagehide` with `!event.persisted`), where
+   * awaited microtasks may not finish before the browser tears down the page.
+   */
+  destroyAllSync() {
+    this._publishActivity({ type: 'destroy-all' });
+    for (const [layerId, entry] of [...this.layers]) {
+      entry.destroying = true;
+      entry.lifecycleToken += 1;
+      entry.visibilityIntentEnabled = false;
+      entry.pendingRequest = null;
+      this._stopUpdateLoop(entry);
+      if (entry.enabled) {
+        try {
+          const disabled = entry.module.disable?.(this.viewer);
+          if (typeof disabled?.catch === 'function') disabled.catch(() => {});
+        } catch {
+          // Continue tearing down remaining layers during synchronous exit.
+        }
+        entry.enabled = false;
+        setStaticLayerEnabled(layerId, false);
+      }
+      if (typeof entry.module.destroy === 'function') {
+        try {
+          const destroyed = entry.module.destroy(this.viewer);
+          if (typeof destroyed?.catch === 'function') destroyed.catch(() => {});
+        } catch {
+          // Continue tearing down remaining layers during synchronous exit.
+        }
+      }
+      this.layers.delete(layerId);
+      this._qaLayerIds.delete(layerId);
+      this._libraryLayerIds.delete(layerId);
+    }
+  }
+
   isEnabled(layerId) {
     const entry = this.layers.get(layerId);
     return entry ? entry.enabled : false;

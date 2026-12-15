@@ -11,7 +11,6 @@ import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
  */
 export function createLifecycle({ state, services, parts }) {
   const { registerPickOwner, unregisterPickOwner } = services.picking;
-  const { releaseContinuousRender } = services.render;
 
   /**
    * Follow the active post-FX style so the sprites can be restyled for it.
@@ -54,10 +53,33 @@ export function createLifecycle({ state, services, parts }) {
 
   let visibilityDocument = null,
     hidden = false;
+  function isHidden(doc = visibilityDocument ?? globalThis.document) {
+    return Boolean(
+      doc && (doc.hidden === true || doc.visibilityState === 'hidden'),
+    );
+  }
+  function startMaintenance() {
+    if (state._maintenanceTimer !== null || !state._enabled || isHidden())
+      return;
+    state._maintenanceTimer = setInterval(
+      parts.rendering.maintainPresentation,
+      250,
+    );
+  }
+  function stopMaintenance() {
+    if (state._maintenanceTimer !== null) {
+      clearInterval(state._maintenanceTimer);
+      state._maintenanceTimer = null;
+    }
+  }
   function onVisibilityChange() {
-    if (visibilityDocument.visibilityState === 'hidden') hidden = true;
-    else if (hidden) {
+    if (isHidden(visibilityDocument)) {
+      hidden = true;
+      stopMaintenance();
+      parts.rendering.stopPace();
+    } else if (hidden) {
       hidden = false;
+      startMaintenance();
       parts.rendering.resumePlayback();
       parts.viewport.runProximityCheck();
     }
@@ -65,7 +87,7 @@ export function createLifecycle({ state, services, parts }) {
   function bindVisibility() {
     if (visibilityDocument || typeof document === 'undefined') return;
     visibilityDocument = document;
-    hidden = document.visibilityState === 'hidden';
+    hidden = isHidden(visibilityDocument);
     visibilityDocument.addEventListener('visibilitychange', onVisibilityChange);
   }
   function unbindVisibility() {
@@ -120,10 +142,7 @@ export function createLifecycle({ state, services, parts }) {
       state._generation += 1;
       state._error = null;
       parts.rendering.showMarkers();
-      state._maintenanceTimer = setInterval(
-        parts.rendering.maintainPresentation,
-        250,
-      );
+      startMaintenance();
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
       registerPickOwner(
@@ -151,8 +170,7 @@ export function createLifecycle({ state, services, parts }) {
       parts.testing._stopTransitProbeForTest();
       state._qaFixtureFloors?.clear();
       state._generation += 1;
-      clearInterval(state._maintenanceTimer);
-      state._maintenanceTimer = null;
+      stopMaintenance();
       clearTimeout(state._visibilityTimer);
       state._visibilityTimer = null;
       state._detectCache = null;
@@ -189,10 +207,7 @@ export function createLifecycle({ state, services, parts }) {
       state._heightDirty.clear();
       state._rotationPose = null;
       state._rotationDirty = false;
-      if (state._renderHeld) {
-        releaseContinuousRender('transit');
-        state._renderHeld = false;
-      }
+      parts.rendering.stopPace();
     },
 
     /** Set or clear constrained-device vehicle volume cap (null = desktop default). */

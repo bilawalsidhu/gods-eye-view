@@ -18,6 +18,7 @@ import {
   cesiumViewerOf,
   createCesiumRendererPlugin,
 } from './appRenderer.js';
+import { createCesiumSceneRenderer } from './sceneRenderer.js';
 
 /** A document with just a body, recording what is attached. */
 function fakeDocument() {
@@ -402,4 +403,126 @@ test('the plugin makes its viewer with the creation options, and sets the sky, t
     })
     .then((r) => r.destroy());
   assert.equal(given.msaa, undefined);
+});
+
+test('destroying the application renderer stops its default loop and releases the retired WebGL context once', async (t) => {
+  const doc = fakeDocument();
+  withDocument(t, doc);
+  let lost = 0;
+  let contextLost = false;
+  const gl = {
+    isContextLost: () => contextLost,
+    getExtension(name) {
+      if (name !== 'WEBGL_lose_context') return null;
+      return {
+        loseContext() {
+          lost += 1;
+          contextLost = true;
+        },
+      };
+    },
+  };
+  let viewer;
+  const plugin = createCesiumRendererPlugin({
+    createViewer() {
+      viewer = fakeViewer([]);
+      viewer.useDefaultRenderLoop = true;
+      viewer.scene.context = { _gl: gl };
+      return viewer;
+    },
+  });
+  const renderer = await plugin.create({
+    container: { tag: 'container' },
+    signal: new AbortController().signal,
+  });
+  renderer.destroy();
+  assert.equal(viewer.useDefaultRenderLoop, false);
+  assert.equal(
+    lost,
+    1,
+    'WEBGL_lose_context.loseContext() called on retirement',
+  );
+  renderer.destroy();
+  assert.equal(lost, 1, 'second destroy is idempotent');
+});
+
+test('destroying the scene renderer releases the retired WebGL context and keeps preserveDrawingBuffer enabled', async (t) => {
+  const doc = fakeDocument();
+  withDocument(t, doc);
+  let capturedOptions = null;
+  let lost = 0;
+  let destroyed = false;
+  const listeners = new Set();
+  const gl = {
+    isContextLost: () => lost > 0,
+    getExtension(name) {
+      return name === 'WEBGL_lose_context'
+        ? {
+            loseContext() {
+              lost += 1;
+            },
+          }
+        : null;
+    },
+  };
+  const widget = {
+    useDefaultRenderLoop: true,
+    clock: {
+      shouldAnimate: true,
+      currentTime: Cesium.JulianDate.now(),
+    },
+    scene: {
+      canvas: {
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      context: { _gl: gl },
+      globe: {
+        baseColor: null,
+        showGroundAtmosphere: true,
+        enableLighting: true,
+      },
+      fog: { enabled: true },
+      sun: { show: true },
+      moon: { show: true },
+      backgroundColor: null,
+      camera: {
+        moveStart: fakeEvent(listeners),
+        moveEnd: fakeEvent(listeners),
+      },
+      primitives: { add() {}, remove() {} },
+      requestRender() {},
+      preUpdate: fakeEvent(listeners),
+      postUpdate: fakeEvent(listeners),
+      preRender: fakeEvent(listeners),
+      postRender: fakeEvent(listeners),
+    },
+    resize() {},
+    isDestroyed: () => destroyed,
+    destroy() {
+      destroyed = true;
+    },
+  };
+  const renderer = await createCesiumSceneRenderer({
+    container: { tag: 'container' },
+    createWidget(_host, options) {
+      capturedOptions = options;
+      return widget;
+    },
+  });
+  assert.equal(
+    capturedOptions.contextOptions.webgl.preserveDrawingBuffer,
+    true,
+    'preserveDrawingBuffer guard stays intact',
+  );
+  renderer.destroy();
+  assert.equal(widget.useDefaultRenderLoop, false);
+  assert.equal(destroyed, true);
+  assert.equal(
+    lost,
+    1,
+    'WEBGL_lose_context.loseContext() called on retirement',
+  );
+  renderer.destroy();
+  assert.equal(lost, 1, 'second destroy is idempotent');
 });

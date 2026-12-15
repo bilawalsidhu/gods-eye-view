@@ -430,12 +430,41 @@ export function createCesiumScreenModulation(scene, { frame, onChange }) {
       stats.programs = 0;
     };
 
+    let offUpdate = null;
+    let offShade = null;
+    let offRendered = null;
+
+    const attachListeners = () => {
+      if (offUpdate) return;
+      offUpdate = scene.postUpdate.addEventListener(() => {
+        offShade?.();
+        offShade = scene.preRender.addEventListener(shadeModels);
+      });
+      offRendered = scene.postRender.addEventListener(() => {
+        lastVisible =
+          draws() && (stats.visibleCommands > 0 || stats.models > 0);
+      });
+    };
+
+    const detachListeners = () => {
+      offUpdate?.();
+      offUpdate = null;
+      offShade?.();
+      offShade = null;
+      offRendered?.();
+      offRendered = null;
+    };
+
     function fail(error) {
       stats.supported = false;
       stats.commands = 0;
       stats.visibleCommands = 0;
+      stats.models = 0;
       stats.error = String(error?.message || error);
+      lastVisible = false;
+      detachListeners();
       release();
+      models.restoreAll();
       // The frame drawing now has shaded models; the next one gives them back.
       frame.requestRender('effects-modulation');
       onChange();
@@ -604,23 +633,26 @@ export function createCesiumScreenModulation(scene, { frame, onChange }) {
     };
 
     // Owners write model colours in preRender (some after this was
-    // installed): shade after all of them and before the draw uploads,
-    // by taking the last preRender place again at every postUpdate.
-    let offShade = null;
-    const offUpdate = scene.postUpdate.addEventListener(() => {
-      offShade?.();
-      offShade = scene.preRender.addEventListener(shadeModels);
-    });
-    const offRendered = scene.postRender.addEventListener(() => {
-      lastVisible = draws() && (stats.visibleCommands > 0 || stats.models > 0);
-    });
-
+    // installed): while active, shade after all of them and before the draw
+    // uploads, by taking the last preRender place again at every postUpdate.
+    // Listeners are detached whenever modulation becomes inactive so idle
+    // frames incur zero postUpdate/preRender churn.
     return {
       models,
+      setActive(active) {
+        if (active) {
+          attachListeners();
+        } else {
+          detachListeners();
+          release();
+          models.restoreAll();
+          stats.commands = 0;
+          stats.visibleCommands = 0;
+          stats.models = 0;
+        }
+      },
       dispose() {
-        offUpdate();
-        offShade?.();
-        offRendered();
+        detachListeners();
         if (root.update === wrapped && !root.isDestroyed?.())
           root.update = original;
         release();
@@ -641,10 +673,13 @@ export function createCesiumScreenModulation(scene, { frame, onChange }) {
       const previous = sector;
       sector = next ? normalizeSector(next) : null;
       sampler = sector ? sectorSampler(sector) : null;
-      if (sector && !installed && stats.supported) installed = install();
+      if (sector && stats.supported) {
+        if (!installed) installed = install();
+        installed.setActive(true);
+      }
       if (!sector) {
         lastVisible = false;
-        installed?.models.restoreAll();
+        installed?.setActive(false);
         stats.models = 0;
         if (previous) frame.requestRender('effects-modulation');
         return;

@@ -9391,6 +9391,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
+      "src/renderPace.js",
       "src/sources/adsbFields.js",
       "src/sources/transitHistory.js",
       "src/styles/sensorWarp.js",
