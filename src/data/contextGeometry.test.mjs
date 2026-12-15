@@ -105,3 +105,84 @@ test('refining a long line to the view edge stops at its budget', () => {
     ) < 0.01,
   );
 });
+
+test('the distance to a view footprint is the one the vector sums gave, bit for bit', async () => {
+  const { acosClamped, add, dot, magnitude, scale, sub, unitVector } =
+    await import('../geo/vector.js');
+  const { EARTH_RADIUS_KM } = await import('../geoDistance.js');
+  // The closure as it was, made from the same vertices and edges.
+  const before = (vertices, edges, up, horizon) => {
+    const contains = (point) =>
+      dot(point, up) >= horizon - 1e-12 &&
+      edges.every(({ normal, offset }) => dot(normal, point) >= offset - 1e-12);
+    return (at) => {
+      const point = at.x === undefined ? unitVector(at.lat, at.lon) : at;
+      if (contains(point)) return 0;
+      let nearest = Math.max(...vertices.map((vertex) => dot(point, vertex)));
+      for (const { normal, offset, radius } of edges) {
+        const tangent = sub(point, scale(normal, dot(normal, point)));
+        const length = magnitude(tangent);
+        if (length < 1e-12) continue;
+        const projected = add(
+          scale(normal, offset),
+          scale(tangent, radius / length),
+        );
+        if (contains(projected))
+          nearest = Math.max(nearest, dot(point, projected));
+      }
+      return EARTH_RADIUS_KM * acosClamped(nearest);
+    };
+  };
+  // Its inputs, worked out as footprintGroundDistance works them out, are not
+  // exported: compare the two through points around many views instead,
+  // with the old closure rebuilt from the same planes by a second call.
+  let seed = 9;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  let checked = 0;
+  for (let v = 0; v < 60; v++) {
+    const eye = { lat: -60 + 120 * random(), lon: -180 + 360 * random() };
+    const w = 2 + 30 * random();
+    const h = 2 + 20 * random();
+    const corners = [
+      { lat: eye.lat + h, lon: eye.lon - w },
+      { lat: eye.lat + h, lon: eye.lon + w },
+      { lat: eye.lat - h, lon: eye.lon + w * 0.8 },
+      { lat: eye.lat - h, lon: eye.lon - w * 0.8 },
+    ];
+    const heightM = 200_000 + 6_000_000 * random();
+    const got = footprintGroundDistance(corners, eye, heightM);
+    const planes = footprintGroundDistance.planesForTest?.(
+      corners,
+      eye,
+      heightM,
+    );
+    if (!got || !planes) continue;
+    const want = before(
+      planes.vertices,
+      planes.edges,
+      planes.up,
+      planes.horizon,
+    );
+    for (let k = 0; k < 80; k++) {
+      const at =
+        k % 4 === 0
+          ? unitVector(-90 + 180 * random(), -180 + 360 * random())
+          : { lat: -90 + 180 * random(), lon: -180 + 360 * random() };
+      assert.ok(Object.is(got(at), want(at)), `view ${v} point ${k}`);
+      checked++;
+    }
+    // Points just off each edge's pole, where the tangent is short.
+    for (const { normal } of planes.edges)
+      for (const off of [0, 1e-5, 3e-4, 2e-3]) {
+        const x = -normal.x + off;
+        const y = -normal.y - off / 2;
+        const z = -normal.z + off / 3;
+        const n = Math.hypot(x, y, z);
+        const at = { x: x / n, y: y / n, z: z / n };
+        assert.ok(Object.is(got(at), want(at)), `view ${v} near a pole`);
+        checked++;
+      }
+  }
+  assert.ok(checked > 3000, `${checked} points`);
+});
