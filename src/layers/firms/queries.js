@@ -1,4 +1,11 @@
 import { declareDetectionFields } from '../../data/detectionFields.js';
+import {
+  DetectionSource,
+  FLAG_SKIP_LABEL,
+  FLAG_TRACKED,
+  NUM_FRP,
+  NUM_SALIENCE,
+} from '../../data/detectionSource.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { fireId } from './model.js';
@@ -524,6 +531,51 @@ export function createQueries({
      * @param {{maxCount?: number}} [options]
      * @returns {Array<Object>}
      */
+    /**
+     * The FRP walk as a detection source: the same fires, in the same order
+     * (the selected fire first, then by power up to `maxCount`), each at its
+     * anchor, made again only when the fires, the selected fire, the cap or
+     * the anchor heights change (`fireAnchorRevision`). The floor cells its
+     * fires read are pinned (`pinFireAnchor`) while they are listed, so they
+     * stay however long nothing reads them. Null (objects instead,
+     * `getDetectableObjects`) at orbital heights and for `drawnOnly` asks;
+     * an ask with no query reads the last walk.
+     */
+    getDetectionSource(query) {
+      if (!query) return detect.used ? detect.source : null;
+      detect.used = false;
+      if (!layerState._enabled || !layerState._firesByFrp.length) {
+        forgetWalk();
+        return null;
+      }
+      if (query.drawnOnly) return null;
+      const camHeightM = components.viewport?.cameraHeight?.();
+      const wasQuiet = layerState._orbitalQuiet === true;
+      const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
+      if (orbitalQuiet !== wasQuiet) {
+        layerState._orbitalQuiet = orbitalQuiet;
+        components.cards?.rebuildAmbientLabels?.();
+      }
+      if (orbitalQuiet) return null;
+      const maxCount = Number.isFinite(query.maxCount)
+        ? Math.max(1, Math.floor(query.maxCount))
+        : 400;
+      const fires = layerState._firesByFrp;
+      const selectedFire = layerState._selectedFire;
+      const revision = services.anchors?.fireAnchorRevision?.() ?? null;
+      if (
+        revision === null ||
+        detect.fires !== fires ||
+        detect.selected !== selectedFire ||
+        detect.maxCount !== maxCount ||
+        detect.revision !== revision
+      )
+        walkInto(fires, selectedFire, maxCount);
+      detect.revision = revision;
+      detect.used = true;
+      return detect.source;
+    },
+
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       // Filled in place and cut to `count` however it ends
@@ -731,7 +783,127 @@ export function createQueries({
     },
   };
 
+  // The walk's source (`getDetectionSource`): what it was made from, and
+  // the fires it lists, each pinned by its anchor's point.
+  const detect = {
+    source: new DetectionSource(),
+    fires: null,
+    selected: undefined,
+    maxCount: 0,
+    revision: null,
+    used: false,
+    listed: new Set(),
+    next: new Set(),
+    slots: [],
+    // Each slot's fire, for the spotlight's tests (`describe`).
+    bySlot: [],
+  };
+  detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
+
+  /** A listed fire's anchor point is pinned while it is listed. */
+  function pinListed(fire) {
+    const point = fire._anchorPoint;
+    if (point && services.anchors?.pinFireAnchor?.(point))
+      fire._pinnedPoint = point;
+  }
+
+  function unpinListed(fire) {
+    if (fire._pinnedPoint) {
+      services.anchors?.unpinFireAnchor?.(fire._pinnedPoint);
+      fire._pinnedPoint = undefined;
+    }
+  }
+
+  /** Make the walk's source again: `getDetectableObjects`'s FRP walk. */
+  function walkInto(fires, selectedFire, maxCount) {
+    const src = detect.source;
+    const next = detect.next;
+    next.clear();
+    let count = 0;
+    const list = (fire) => {
+      const key = (fire._detKey ??= fireDetectionKey(fire));
+      const slot = src.slotFor(key);
+      const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
+      const metric =
+        fire._detMetric !== undefined
+          ? fire._detMetric
+          : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
+      const isSelected = fire === selectedFire;
+      const cardEntryId = isSelected
+        ? (fire._detSelCardId ??= `selected-fire:${key}`)
+        : (fire._detCardId ??= `fire:${key}`);
+      // Its anchor, read here (and its point made) before it is pinned.
+      const position = components.model.firePosition(fire);
+      if (fire._pinnedPoint !== fire._anchorPoint) {
+        unpinListed(fire);
+        pinListed(fire);
+      } else if (!detect.listed.has(fire)) pinListed(fire);
+      src.setPoint(slot, position);
+      src.setType(slot, 'FIRE');
+      src.setTier(slot, 'fire');
+      src.setLabel(slot, 'FIRE');
+      src.setMetric(slot, metric);
+      src.setCard(slot, FIRMS_OVERLAY_SOURCE_ID, cardEntryId);
+      src.setNumber(slot, NUM_FRP, frp);
+      src.setNumber(
+        slot,
+        NUM_SALIENCE,
+        frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0,
+      );
+      // The selected fire is protected (no label, and not `tracked:
+      // false`), as its object is.
+      src.setFlags(slot, isSelected ? FLAG_SKIP_LABEL | FLAG_TRACKED : 0);
+      src.setNoSize(slot);
+      detect.bySlot[slot] = fire;
+      detect.slots[count++] = slot;
+      next.add(fire);
+    };
+    // Always reserve slot 0 for the selected visible fire so a low-FRP
+    // selection beyond maxCount is never truncated.
+    let emittedSelected = false;
+    if (selectedFire && fires.includes(selectedFire)) {
+      list(selectedFire);
+      emittedSelected = true;
+    }
+    for (let i = 0; i < fires.length && count < maxCount; i++) {
+      const fire = fires[i];
+      if (emittedSelected && fire === selectedFire) continue;
+      list(fire);
+    }
+    // Those no longer listed are let go, and their points unpinned.
+    for (const fire of detect.listed) {
+      if (next.has(fire)) continue;
+      unpinListed(fire);
+      detect.bySlot[src.slotOf(fire._detKey)] = undefined;
+      src.release(fire._detKey);
+    }
+    detect.next = detect.listed;
+    detect.listed = next;
+    detect.slots.length = count;
+    src.setOrder(detect.slots, count);
+    detect.fires = fires;
+    detect.selected = selectedFire;
+    detect.maxCount = maxCount;
+  }
+
+  /** Let go of the walk: its fires, their pins and its source's slots. */
+  function forgetWalk() {
+    for (const fire of detect.listed) {
+      unpinListed(fire);
+      detect.source.release(fire._detKey);
+    }
+    detect.listed.clear();
+    detect.bySlot.length = 0;
+    detect.slots.length = 0;
+    detect.source.setOrder(detect.slots, 0);
+    detect.fires = null;
+    detect.selected = undefined;
+    detect.revision = null;
+    detect.used = false;
+  }
+
   function resetCaches() {
+    forgetWalk();
     seenMemo.of = null;
     seenMemo.records = [];
     outMemo.of = null;
