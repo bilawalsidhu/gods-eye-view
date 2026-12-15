@@ -185,6 +185,23 @@ const emptyInView = () => ({
 });
 
 /**
+ * A report's named place for a host: its name, precision and point, or null
+ * without a whole point on the globe (a host feed may skip normalizeGeo).
+ */
+function reportPlace(geo) {
+  const lat = geo?.lat;
+  const lon = geo?.lon;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return {
+    name: geo.place || '',
+    precision: geo.precision || 'city',
+    lat,
+    lon,
+  };
+}
+
+/**
  * News from the hotspots a news server names, real time only (the last 24
  * hours). Zoomed out: one beacon per hotspot with its daily count and trend,
  * and a breathing beacon per developing situation. Close up or with a hotspot
@@ -207,6 +224,7 @@ const emptyInView = () => ({
  * only the selected report's marker (the host draws the reports it is handed,
  * for example as counts).
  */
+
 export function createNewsLayer({
   source,
   overlayHost,
@@ -1847,6 +1865,11 @@ export function createNewsLayer({
       if (!report || !withinNewsWindow(report, at, windowMs)) return null;
       const card = feedCardView(report, at);
       return {
+        id: report.id,
+        // The exact time and the named place, for what an application runs
+        // on the report (its own card section).
+        publishedAt: report.publishedAt,
+        place: reportPlace(report.geo),
         title: card.title,
         publisher: card.publisher,
         published: card.published,

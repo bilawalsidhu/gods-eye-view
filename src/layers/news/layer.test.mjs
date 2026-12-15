@@ -1908,6 +1908,14 @@ test("the selected report answers with its publication time and the card's other
   assert.equal(layer.getSelectedFeedCard(), null);
   layer.setParams({ reportId: 'lead' });
   const card = layer.getSelectedFeedCard();
+  assert.equal(card.id, 'lead');
+  assert.equal(card.publishedAt, '2026-10-28T09:00:00.000Z');
+  assert.deepEqual(card.place, {
+    name: 'Kharkiv',
+    precision: 'city',
+    lat: 50,
+    lon: 36,
+  });
   assert.match(card.published, /^Published .*UTC$/);
   assert.equal(card.sources, '6 sources');
   assert.deepEqual(
@@ -1917,4 +1925,27 @@ test("the selected report answers with its publication time and the card's other
   // The selected report has left the window.
   at = NOW + 3 * 86_400_000;
   assert.equal(layer.getSelectedFeedCard(), null);
+});
+
+test('the selected report gives no place without a whole point', async (t) => {
+  const reports = [
+    report('half', { geo: { place: 'Kharkiv', lat: 50 } }),
+    report('origin', { geo: { place: 'Null Island', lat: 0, lon: 0 } }),
+  ];
+  const { layer } = fixture(t, {
+    now: () => NOW,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ reportId: 'half' });
+  assert.equal(layer.getSelectedFeedCard().place, null);
+  layer.setParams({ reportId: 'origin' });
+  assert.deepEqual(layer.getSelectedFeedCard().place, {
+    name: 'Null Island',
+    precision: 'city',
+    lat: 0,
+    lon: 0,
+  });
 });
