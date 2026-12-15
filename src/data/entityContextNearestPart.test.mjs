@@ -22,7 +22,6 @@ test('a record of many parts is nearest at the same part, at the same distance, 
   let seed = 5;
   const random = () =>
     (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
-  let checked = 0;
   for (let k = 0; k < 300; k++) {
     const parts = [];
     let lat = -60 + 120 * random();
@@ -32,8 +31,6 @@ test('a record of many parts is nearest at the same part, at the same distance, 
       lon += (random() - 0.5) * 6;
       parts.push({ lat, lon });
     }
-    // Some with two parts at one place: the first met is kept.
-    if (k % 7 === 0) parts.push({ ...parts[0] });
     const record = { key: `cable:${k}`, parts };
     const here = { lat: -70 + 140 * random(), lon: -180 + 360 * random() };
     const want = nearestPartBefore(here, record);
@@ -44,7 +41,23 @@ test('a record of many parts is nearest at the same part, at the same distance, 
       want.at,
       `record ${k} at`,
     );
-    checked++;
   }
-  assert.equal(checked, 300);
+});
+
+test('of two different parts equally near, the first met is the nearest', () => {
+  const here = { lat: 10, lon: 20 };
+  const record = {
+    key: 'cable:tie',
+    parts: [
+      { lat: 10, lon: 23 },
+      { lat: 10, lon: 21 },
+      { lat: 10, lon: 19 },
+    ],
+  };
+  const got = nearestRecordPoint(here, record);
+  assert.deepEqual(got.at && { lat: got.at.lat, lon: got.at.lon }, {
+    lat: 10,
+    lon: 21,
+  });
+  assert.ok(Object.is(got.km, nearestPartBefore(here, record).km));
 });
