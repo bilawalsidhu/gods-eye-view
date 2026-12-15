@@ -69,6 +69,7 @@ function specOf(mark) {
       ...(parts ? { origin: 'area', polygons: parts } : {}),
       ...common,
       ...(mark.drawnAs ? { drawnAs: mark.drawnAs } : {}),
+      ...(mark.synthesized ? { approximate: true } : {}),
       ...(typeof mark.areaId === 'string' ? { areaId: mark.areaId } : {}),
     };
   }
@@ -106,9 +107,14 @@ function readable(snapshot) {
   );
 }
 
+/** A file the import tool reads, from a File, Blob, ArrayBuffer or typed array. */
 const asFile = (bytes, name) => {
   if (typeof File === 'function' && bytes instanceof File) return bytes;
-  if (typeof Blob === 'function' && bytes instanceof Blob)
+  if (
+    (typeof Blob === 'function' && bytes instanceof Blob) ||
+    bytes instanceof ArrayBuffer ||
+    ArrayBuffer.isView(bytes)
+  )
     return new File([bytes], name);
   return bytes ?? null;
 };
@@ -152,10 +158,15 @@ export function installKeepHost({
 
   const files = () => display.geoImport?.files ?? [];
   // The marks Context ▸ Areas lists (the ones the person drew), less any
-  // that are fading out. Marks a search placed are not the person's work.
+  // that are fading out. Marks a search placed are not the person's work,
+  // nor is a search outline until the person keeps it (`keep(id)`).
   const marks = () =>
     (annotations?.list?.() ?? []).filter(
-      (mark) => isDrawnMark(mark) && !mark.expiring && mark.ttlMs == null,
+      (mark) =>
+        isDrawnMark(mark) &&
+        !mark.expiring &&
+        mark.ttlMs == null &&
+        !mark.transient,
     );
   const ended = () =>
     (runs?.list?.() ?? []).filter((run) => ENDED.has(run.status));
@@ -232,6 +243,15 @@ export function installKeepHost({
    * file's id is already taken, the kept one comes back under a new id and
    * the snapshot's runs and groups follow it (`remapSnapshotIds`); what is
    * already on the page is never touched. `onChange` fires once, after.
+   * Restoring never moves the camera.
+   * @param {object} saved A snapshot from `snapshot()`.
+   * @param {{fileBytes?: (id: string) => any}} [options] `fileBytes(id)`
+   *   gives a kept file's bytes as a File, Blob, ArrayBuffer or typed array,
+   *   or a promise of one; a file without bytes (or whose promise fails) is
+   *   skipped.
+   * @returns {Promise<{shapes: number, files: number, runs: number,
+   *   skipped: string[]}>} How many of each came back, and `kind:id` for each
+   *   item that did not.
    */
   async function restore(saved, { fileBytes = () => null } = {}) {
     const result = { shapes: 0, files: 0, runs: 0, skipped: [] };
@@ -266,7 +286,13 @@ export function installKeepHost({
       let outcome = null;
       try {
         outcome = await annotations.annotate(
-          specs.map((shape) => ({ ...shape.spec, manual: true, id: shape.id })),
+          // Hidden from the first frame, so a hidden shape never shows.
+          specs.map((shape) => ({
+            ...shape.spec,
+            manual: true,
+            id: shape.id,
+            hidden: shape.hidden === true,
+          })),
           { restore: true, persist: true, flyTo: false },
         );
       } catch {
@@ -285,7 +311,6 @@ export function installKeepHost({
           return;
         }
         result.shapes += 1;
-        if (shape.hidden === true) annotations.setHidden(made.id, true);
       });
     }
 
@@ -297,7 +322,7 @@ export function installKeepHost({
       }
       let bytes = null;
       try {
-        bytes = asFile(fileBytes(file.id), String(file.name ?? file.id));
+        bytes = asFile(await fileBytes(file.id), String(file.name ?? file.id));
       } catch {
         bytes = null;
       }

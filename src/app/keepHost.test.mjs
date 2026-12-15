@@ -2,6 +2,7 @@
 // files, groups and ended runs, and how it hears of changes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 import { createPinia } from 'pinia';
 import { createAnnotationEngine } from '../annotations/annotationEngine.js';
 import { _resetRenderGovernorForTest } from '../renderGovernor.js';
@@ -15,6 +16,9 @@ import { createRuns } from '../workflows/runs.js';
 import { useAreasStore } from '../ui/stores/areas.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { useRunsStore } from '../ui/stores/runs.js';
+import { createAreaStore } from '../data/areaStore.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { horizonFrom } from '../geo/horizon.js';
 import { installKeepHost } from './keepHost.js';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -38,8 +42,29 @@ const GEOJSON = {
   })),
 };
 
-/** A fresh page: engine, import tool, runs and stores, with a keep host. */
-function page(t) {
+const fakeLoad = async (f, opts) => {
+  const v = {};
+  bindFakeGroundRenderer(v);
+  const drawing = createImportedDrawing(
+    v,
+    readGeoJsonFeatures(GEOJSON, opts.color).features,
+  );
+  return {
+    drawing,
+    name: f.name,
+    format: 'geojson',
+    entityCount: 2,
+    removed: 0,
+    revoke() {},
+    mount: () => drawing.mount(),
+  };
+};
+
+/**
+ * A fresh page: engine, import tool, runs and stores, with a keep host.
+ * `viewer` gives the engine a camera; `load` replaces the file loader.
+ */
+function page(t, { viewer = {}, load = fakeLoad } = {}) {
   // Two pages live at once in a round trip, so the frame stubs stay for the
   // file (the test process ends with it).
   globalThis.requestAnimationFrame = () => 1;
@@ -50,7 +75,7 @@ function page(t) {
   const areas = useAreasStore(pinia);
   const runsStore = useRunsStore(pinia);
   const annotations = createAnnotationEngine({
-    viewer: {},
+    viewer,
     renderer: { add() {}, update() {}, remove() {}, sync() {}, destroy() {} },
   });
   const button = { addEventListener() {}, removeEventListener() {} };
@@ -62,23 +87,7 @@ function page(t) {
       addEventListener() {},
       removeEventListener() {},
     },
-    load: async (f, opts) => {
-      const v = {};
-      bindFakeGroundRenderer(v);
-      const drawing = createImportedDrawing(
-        v,
-        readGeoJsonFeatures(GEOJSON, opts.color).features,
-      );
-      return {
-        drawing,
-        name: f.name,
-        format: 'geojson',
-        entityCount: 2,
-        removed: 0,
-        revoke() {},
-        mount: () => drawing.mount(),
-      };
-    },
+    load,
     flyToSource: () => {},
     publish: (view) => display.publishGeoImport(view),
   });
@@ -514,4 +523,202 @@ test('a shape annotate throws on is skipped and the rest restores', async (t) =>
   assert.equal(result.files, 1);
   assert.equal(result.runs, 1);
   assert.deepEqual(result.skipped, [`shape:${snap.shapes[0].id}`]);
+});
+
+/** An engine viewer looking straight down from above a place; flights are recorded. */
+function viewerOver(lon, lat, height) {
+  const position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+  const direction = Cesium.Cartesian3.negate(
+    Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const right = Cesium.Cartesian3.normalize(
+    Cesium.Cartesian3.cross(
+      direction,
+      Cesium.Cartesian3.UNIT_Z,
+      new Cesium.Cartesian3(),
+    ),
+    new Cesium.Cartesian3(),
+  );
+  const up = Cesium.Cartesian3.cross(right, direction, new Cesium.Cartesian3());
+  const view = Cesium.Matrix4.computeView(
+    position,
+    direction,
+    up,
+    right,
+    new Cesium.Matrix4(),
+  );
+  const frustum = new Cesium.PerspectiveFrustum({
+    fov: Cesium.Math.toRadians(60),
+    aspectRatio: 16 / 9,
+    near: 1,
+    far: 5e7,
+  });
+  const flights = [];
+  const viewer = {};
+  const horizon = horizonFrom(position);
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      matrices: () => ({
+        view: Float64Array.from(Cesium.Matrix4.toArray(view)),
+        projection: Float64Array.from(
+          Cesium.Matrix4.toArray(frustum.projectionMatrix),
+        ),
+      }),
+      flyTo: (...args) => flights.push(['flyTo', ...args]),
+      flyToBounds: (...args) => flights.push(['flyToBounds', ...args]),
+    },
+    query: { isOccluded: (p) => !horizon.isPointVisible(p) },
+  });
+  return { viewer, flights };
+}
+
+const snapOf = (over = {}) => ({
+  version: 1,
+  savedAt: 1,
+  shapes: [],
+  files: [],
+  unkept: [],
+  groups: { folders: [], members: {} },
+  runs: [],
+  ...over,
+});
+
+test('restoring shapes off-screen leaves the camera where it is, shown or hidden', async (t) => {
+  for (const hidden of [false, true]) {
+    // Over Austin, with the kept pin in Paris.
+    const camera = viewerOver(-97.74, 30.27, 9000);
+    const p = page(t, { viewer: camera.viewer });
+    // What the board holds each time it changes: a hidden shape is hidden
+    // from the first change on, never drawn and then taken off.
+    const seen = [];
+    p.annotations.onChange(() =>
+      seen.push(p.annotations.list().map((mark) => mark.hidden)),
+    );
+    const result = await p.keep.restore(
+      snapOf({
+        shapes: [
+          {
+            id: 'anno-1',
+            spec: {
+              type: 'pin',
+              latitude: 48.85,
+              longitude: 2.35,
+              manual: true,
+            },
+            hidden,
+          },
+        ],
+      }),
+    );
+    assert.equal(result.shapes, 1);
+    assert.deepEqual(seen[0], [hidden]);
+    assert.equal(p.annotations.list()[0].hidden, hidden);
+    assert.deepEqual(camera.flights, [], `hidden: ${hidden}`);
+  }
+});
+
+test('a search outline the person has not kept is left out until they keep it', async (t) => {
+  const a = page(t);
+  await a.annotations.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        ring: ring(-97.75),
+        polygons: [[ring(-97.75)]],
+        label: 'Search result',
+        transient: true,
+      },
+    ],
+    { persist: true },
+  );
+  const [mark] = a.annotations.list();
+  assert.equal(mark.transient, true);
+  assert.deepEqual(a.keep.snapshot().shapes, []);
+  let calls = 0;
+  a.keep.onChange(() => (calls += 1));
+  a.annotations.keep(mark.id);
+  await tick();
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    a.keep.snapshot().shapes.map((shape) => shape.id),
+    [mark.id],
+  );
+});
+
+test("a restored outline's area handle never names a place found after the reload", async (t) => {
+  const before = createAreaStore();
+  const handle = before.put({
+    geometry: [[ring(-97.75)]],
+    name: 'A',
+    source: 'approximate',
+  }).areaId;
+  const { b } = await roundTrip(t, [
+    {
+      type: 'area',
+      manual: true,
+      origin: 'area',
+      areaId: handle,
+      ring: ring(-97.75),
+      polygons: [[ring(-97.75)]],
+      label: 'A',
+    },
+  ]);
+  const [back] = b.annotations.list();
+  // The next page's store: its first place must not take the old handle,
+  // so a count on the old outline is refused as expired, not answered for B.
+  const after = createAreaStore();
+  const other = after.put({
+    geometry: [[ring(10)]],
+    name: 'B',
+    source: 'approximate',
+  });
+  assert.equal(back.areaId, handle);
+  assert.notEqual(other.areaId, handle);
+  assert.equal(after.get(back.areaId), null);
+});
+
+test('fileBytes may answer with a promise, an ArrayBuffer or a typed array', async (t) => {
+  for (const [label, provider] of [
+    ['a Blob', () => new Blob(['{}'])],
+    ['a promised Blob', async () => new Blob(['{}'])],
+    ['an ArrayBuffer', () => new ArrayBuffer(2)],
+    ['a promised typed array', async () => new Uint8Array([123, 125])],
+  ]) {
+    let given = null;
+    // The real loader's own check: a finite size and arrayBuffer().
+    const p = page(t, {
+      load: async (f, opts) => {
+        if (!Number.isFinite(f?.size) || typeof f?.arrayBuffer !== 'function')
+          throw new Error('Nothing to import.');
+        given = f;
+        return fakeLoad(f, opts);
+      },
+    });
+    const result = await p.keep.restore(
+      snapOf({ files: [{ id: 'import-1', name: 'a.geojson', visible: true }] }),
+      { fileBytes: provider },
+    );
+    assert.equal(result.files, 1, label);
+    assert.equal(given.name, 'a.geojson', label);
+  }
+});
+
+test('an approximate area comes back dashed', async (t) => {
+  const { a, b } = await roundTrip(t, [
+    {
+      type: 'area',
+      manual: true,
+      origin: 'area',
+      ring: ring(-97.75),
+      polygons: [[ring(-97.75)]],
+      label: 'Around X',
+      approximate: true,
+    },
+  ]);
+  assert.equal(a.annotations.list()[0].synthesized, true);
+  assert.equal(b.annotations.list()[0].synthesized, true);
 });
