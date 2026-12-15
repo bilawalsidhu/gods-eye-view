@@ -1,6 +1,17 @@
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
 
 const descriptions = {
+  show_street_level: 'Show street-level imagery at a place.',
+  set_voice_inactivity_timeout: 'Set the voice inactivity timeout.',
+  open_stories: 'Open the stories view.',
+  control_time: 'Change the map time or playback.',
+  filter_flights: 'Filter flights on the map.',
+  resolve_area: 'Resolve a named geographic area.',
+  find_imagery: 'Find imagery for an area.',
+  osm_query: 'Query OpenStreetMap features.',
+  spotlight_entities: 'Highlight entities on the map.',
+  clear_spotlight: 'Clear highlighted entities.',
+  run_workflow: 'Run a requested application workflow.',
   fly_to_location:
     'Move to the exact place requested by the user, passing its name in query. The app geocodes it and waits for arrival. Never invent a destination, coordinates or camera parameters. Relative zoom uses adjust_camera_zoom.',
   adjust_camera_zoom: 'Zoom the map in or out.',
@@ -88,6 +99,7 @@ const toolGroups = {
     'zoom_to_globe',
     'move_camera',
     'fly_route',
+    'show_street_level',
   ],
   tracking: [
     'track_entity',
@@ -96,6 +108,7 @@ const toolGroups = {
     'set_layer_visibility',
     'control_cockpit',
     'frame_overhead',
+    'filter_flights',
   ],
   layers: ['set_layer_visibility', 'show_data_layers_menu'],
   display: [
@@ -108,10 +121,26 @@ const toolGroups = {
     'set_panel_open',
     'set_context_mode',
     'control_scene',
+    'control_time',
+    'open_stories',
+    'set_voice_inactivity_timeout',
   ],
   media: ['control_cctv', 'control_radio'],
-  analysis: ['analyst_query', 'next_iss_pass', 'next_satellite_pass'],
-  annotations: ['annotate_map', 'clear_annotations'],
+  analysis: [
+    'resolve_area',
+    'find_imagery',
+    'osm_query',
+    'run_workflow',
+    'analyst_query',
+    'next_iss_pass',
+    'next_satellite_pass',
+  ],
+  annotations: [
+    'spotlight_entities',
+    'clear_spotlight',
+    'annotate_map',
+    'clear_annotations',
+  ],
 };
 export const LOCAL_TOOL_DISCOVERY = {
   type: 'function',

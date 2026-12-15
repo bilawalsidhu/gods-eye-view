@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  decodeCoverageTile,
   decodeCoverageTileSliced,
   decodePictures,
   simplifyLine,
 } from './decode.js';
-import { OVERVIEW_BINS_PER_AXIS } from './policy.js';
 import { encodePanoramaxTile } from '../../../../testSupport/panoramaxFixtures.mjs';
 import { tileCentre } from '../../../../testSupport/streetLevelFakes.mjs';
 
 const near = (a, b, eps = 1e-4) => Math.abs(a - b) < eps;
 
-test('sequence lines keep their parts apart, with their day and camera type', () => {
+test('sequence lines keep their parts apart, with their day and camera type', async () => {
   const { tile, lon, lat } = tileCentre(2.35, 48.85);
   const bytes = encodePanoramaxTile(tile, {
     sequences: [
@@ -42,8 +40,7 @@ test('sequence lines keep their parts apart, with their day and camera type', ()
       },
     ],
   });
-  const { sequences, overview } = decodeCoverageTile(bytes, tile);
-  assert.equal(overview.length, 0);
+  const { sequences } = await decodeCoverageTileSliced(bytes, tile);
   assert.equal(sequences.length, 2);
   const pano = sequences.find((s) => s.id === 'pano-seq');
   const flat = sequences.find((s) => s.id === 'flat-seq');
@@ -52,56 +49,38 @@ test('sequence lines keep their parts apart, with their day and camera type', ()
   assert.equal(pano.parts.length, 2, 'the gap is not bridged');
   assert.ok(near(pano.parts[1][1][0], lon + 0.001));
   assert.equal(flat.isPano, false);
-  const untyped = decodeCoverageTile(
-    encodePanoramaxTile(tile, {
-      sequences: [
-        {
-          id: 'u',
-          type: '',
-          parts: [
-            [
-              [lon, lat],
-              [lon + 0.001, lat],
+  const untyped = (
+    await decodeCoverageTileSliced(
+      encodePanoramaxTile(tile, {
+        sequences: [
+          {
+            id: 'u',
+            type: '',
+            parts: [
+              [
+                [lon, lat],
+                [lon + 0.001, lat],
+              ],
             ],
-          ],
-        },
-      ],
-    }),
-    tile,
+          },
+        ],
+      }),
+      tile,
+    )
   ).sequences[0];
   assert.equal(untyped.isPano, null, 'no camera type: neither');
 });
 
-test('density cells bin to a bounded number of points that keep the counts and kinds', () => {
+test('the density grid is not read: nothing is drawn from orbit', async () => {
   const tile = { x: 0, y: 0, z: 0 };
-  // Two cells in one bin (3.75° wide at z0) far enough apart to tell
-  // which it sits on, one far away, one empty.
-  const grid = [
-    { lon: 0.3, lat: 48.85, pano: 0, flat: 5 },
-    { lon: 3.4, lat: 48.85, pano: 30, flat: 0 },
-    { lon: -73.9, lat: 40.7, pano: 1, flat: 0 },
-    { lon: 10, lat: 10, pano: 0, flat: 0 },
-  ];
-  const { overview } = decodeCoverageTile(
-    encodePanoramaxTile(tile, { grid }),
-    tile,
+  const grid = [{ lon: 2.35, lat: 48.85, pano: 3, flat: 5 }];
+  assert.deepEqual(
+    await decodeCoverageTileSliced(encodePanoramaxTile(tile, { grid }), tile),
+    { sequences: [] },
   );
-  assert.equal(overview.length, 2, 'Paris cells share a bin; empty cells go');
-  const paris = overview.find((p) => p.lon > 0);
-  assert.equal(paris.weight, 35);
-  assert.equal(paris.hasPano, true);
-  assert.equal(paris.hasFlat, true);
-  assert.equal(paris.isPano, true, 'mostly 360°');
-  assert.equal(paris.capturedAt, null, 'cells are undated');
-  assert.ok(
-    near(paris.lon, 3.4, 0.2),
-    `sits on the busiest cell: ${paris.lon}`,
-  );
-  const nyc = overview.find((p) => p.lon < 0);
-  assert.deepEqual([nyc.hasPano, nyc.hasFlat, nyc.weight], [true, false, 1]);
 });
 
-test('lines come longest first, so a cap on lines drawn drops the shortest', () => {
+test('lines come longest first, so a cap on lines drawn drops the shortest', async () => {
   const { tile, lon, lat } = tileCentre(2.35, 48.85);
   const span = (id, metres) => ({
     id,
@@ -112,7 +91,7 @@ test('lines come longest first, so a cap on lines drawn drops the shortest', () 
       ],
     ],
   });
-  const { sequences } = decodeCoverageTile(
+  const { sequences } = await decodeCoverageTileSliced(
     encodePanoramaxTile(tile, {
       sequences: [span('short', 20), span('long', 900), span('mid', 300)],
     }),
@@ -121,25 +100,6 @@ test('lines come longest first, so a cap on lines drawn drops the shortest', () 
   assert.deepEqual(
     sequences.map((s) => s.id),
     ['long', 'mid', 'short'],
-  );
-});
-
-test('a dense grid tile never draws more than the bins allow', () => {
-  const tile = { x: 0, y: 0, z: 0 };
-  const grid = [];
-  for (let i = 0; i < 300; i++)
-    for (let j = 0; j < 60; j++)
-      grid.push({ lon: -170 + i * 1.1, lat: -60 + j * 2 });
-  const { overview } = decodeCoverageTile(
-    encodePanoramaxTile(tile, { grid }),
-    tile,
-  );
-  assert.ok(overview.length <= OVERVIEW_BINS_PER_AXIS ** 2);
-  assert.ok(overview.length > 1000);
-  assert.equal(
-    overview.reduce((sum, p) => sum + p.weight, 0),
-    grid.length,
-    'every picture is still counted',
   );
 });
 
@@ -175,7 +135,10 @@ test('a sliced decode gives the page turns and decodes the same as one in one go
     },
   });
   assert.ok(pauses > 20, `${pauses} turns`);
-  assert.deepEqual(sliced, decodeCoverageTile(bytes, tile));
+  assert.deepEqual(
+    sliced,
+    await decodeCoverageTileSliced(bytes, tile, { sliceMs: Infinity }),
+  );
 });
 
 test('a sliced decode stops at the next turn once aborted', async () => {
@@ -208,12 +171,14 @@ test('a fast sliced decode takes no turns', async () => {
   assert.equal(pauses, 0);
 });
 
-test('an empty tile decodes to nothing', () => {
+test('an empty tile decodes to nothing', async () => {
   for (const bytes of [new Uint8Array(0), null, undefined])
-    assert.deepEqual(decodeCoverageTile(bytes, { x: 0, y: 0, z: 0 }), {
-      sequences: [],
-      overview: [],
-    });
+    assert.deepEqual(
+      await decodeCoverageTileSliced(bytes, { x: 0, y: 0, z: 0 }),
+      {
+        sequences: [],
+      },
+    );
   assert.deepEqual(
     decodePictures(new Uint8Array(0), { x: 0, y: 0, z: 15 }, 's'),
     [],
@@ -299,15 +264,17 @@ test('lines are simplified within a few tile units, ends and corners kept', () =
   assert.deepEqual(simplifyLine(deadEnd, 4), deadEnd);
 });
 
-test('a decoded GPS track keeps a fraction of its points', () => {
+test('a decoded GPS track keeps a fraction of its points', async () => {
   const { tile, lon, lat } = tileCentre(2.35, 48.85);
   const track = Array.from({ length: 500 }, (_, i) => [
     lon - 0.004 + i * 0.000016,
     lat + Math.sin(i / 40) * 0.0004,
   ]);
-  const [sequence] = decodeCoverageTile(
-    encodePanoramaxTile(tile, { sequences: [{ id: 'gps', parts: [track] }] }),
-    tile,
+  const [sequence] = (
+    await decodeCoverageTileSliced(
+      encodePanoramaxTile(tile, { sequences: [{ id: 'gps', parts: [track] }] }),
+      tile,
+    )
   ).sequences;
   assert.ok(
     sequence.parts[0].length < 100,

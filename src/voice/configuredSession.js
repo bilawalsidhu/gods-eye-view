@@ -1,4 +1,3 @@
-import { createRealtimeSession } from './realtimeSession.js';
 import { createLocalSession } from './localSession.js';
 
 /** Select once per page lifetime; settings saves reload the page. Never fall back from Local to cloud. */
@@ -10,29 +9,19 @@ export function createConfiguredSession(options) {
     signal: options.signal,
     cache: 'no-store',
   }).then(async (response) => {
-    if (!response.ok && response.status !== 404)
-      throw new Error('Could not load AI provider settings');
-    const config =
-      response.status === 404 ? { provider: 'openai' } : await response.json();
+    if (!response.ok) throw new Error('Could not load AI provider settings');
+    const config = await response.json();
     options.signal?.throwIfAborted();
-    if (!['local', 'openai'].includes(config.provider))
-      throw new Error('Invalid AI provider');
-    adapter =
-      config.provider === 'local'
-        ? createLocalSession({ ...options, config })
-        : createRealtimeSession(options);
-    if (options.ui.tierButton)
-      options.ui.tierButton.hidden = config.provider === 'local';
-    if (options.ui.costValue)
-      options.ui.costValue.hidden = config.provider === 'local';
+    if (config.provider !== 'local') throw new Error('Invalid AI provider');
+    adapter = createLocalSession({ ...options, config });
     if (bound) adapter.bindControls?.();
     return adapter;
   });
   // Report initialization failures on activation; prevent unhandled rejections while idle.
   ready.catch(() => {});
   return {
-    capabilities: { costControls: true, pushToTalk: true },
-    getController: () => adapter?.controller,
+    capabilities: { costControls: false, pushToTalk: true },
+    getStartOptions: () => adapter?.getStartOptions() ?? {},
     async start(settings) {
       const attempt = ++generation;
       const selected = await ready;

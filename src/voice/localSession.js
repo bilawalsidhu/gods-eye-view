@@ -9,6 +9,7 @@ import { localJson, runLocalTurn } from './localConversation.js';
 import { localSpeechChunks } from './localCommands.js';
 import {
   isInteractiveSpaceTarget,
+  isStoriesOpen,
   isPushToTalkKey,
 } from './realtimeInputPolicy.js';
 
@@ -35,12 +36,13 @@ export function createLocalSession({
   let history = [],
     processing = false,
     held = false,
+    textOnly = false,
     manual = false,
     bound = false;
   const state = (value, detail) =>
     emit({ type: 'state', state: value, detail });
   const detail = (text) => {
-    if (ui.detail) ui.detail.textContent = text;
+    ui.update('detail', { text: () => text });
   };
   const current = (session) => active === session && !session.signal.aborted;
   const combined = (session) =>
@@ -62,7 +64,7 @@ export function createLocalSession({
       URL.revokeObjectURL(audioUrl);
       audioUrl = null;
     }
-    ui.root.dataset.speaker = 'idle';
+    ui.update('root', { speaker: 'idle' });
   };
   function stop({ removeUi = false, preserveStatus = false } = {}) {
     active?.abort();
@@ -108,7 +110,7 @@ export function createLocalSession({
       if (!current(session)) return;
       audioUrl = URL.createObjectURL(blob);
       audio = new Audio(audioUrl);
-      ui.root.dataset.speaker = 'ai';
+      ui.update('root', { speaker: 'ai' });
       await new Promise((resolve, reject) => {
         const done = () => {
           turnSignal.removeEventListener('abort', done);
@@ -151,10 +153,14 @@ export function createLocalSession({
     if (!current(session)) return;
     history = result.history;
     detail(result.text);
-    await speak(result.text, session);
+    if (!textOnly) await speak(result.text, session);
     if (current(session)) emit({ type: 'completion', status: 'completed' });
   }
   function listen(session) {
+    if (textOnly) {
+      state('listening', 'LOCAL');
+      return;
+    }
     // Space can be pressed again while models or microphone permission are pending.
     if (!stream || !meter || !recorder || recorder.state !== 'inactive') return;
     if (!current(session) || processing || (manual && !held)) {
@@ -215,17 +221,23 @@ export function createLocalSession({
         voiced = true;
         lastVoice = now;
       }
-      ui.root.dataset.speaker = level > 0.018 ? 'user' : 'idle';
+      ui.update('root', { speaker: level > 0.018 ? 'user' : 'idle' });
       if ((!manual && voiced && now - lastVoice > 1000) || now - began > 20000)
         recorder.stop();
     }, 100);
   }
-  async function start({ pushToTalk = false } = {}) {
+  async function start({ pushToTalk = false, textOnly: typed = false } = {}) {
     if (active) return;
     const session = new AbortController();
     active = session;
     processing = true;
+    textOnly = typed;
     manual = pushToTalk;
+    if (textOnly) {
+      processing = false;
+      listen(session);
+      return;
+    }
     state('connecting', t('Checking local models…'));
     try {
       await runtime.prepare(combined(session), (message) => {
@@ -268,6 +280,8 @@ export function createLocalSession({
   }
   function keyDown(event) {
     if (
+      isStoriesOpen() ||
+      (active && textOnly) ||
       !isPushToTalkKey(event) ||
       event.repeat ||
       event.defaultPrevented ||
@@ -304,6 +318,7 @@ export function createLocalSession({
   const abort = () => stop({ removeUi: true });
   signal?.addEventListener('abort', abort, { once: true });
   return {
+    getStartOptions: () => ({ textOnly, pushToTalk: manual }),
     capabilities: { costControls: false, pushToTalk: true },
     start,
     stop,
@@ -344,10 +359,10 @@ export function createLocalSession({
     bindControls() {
       if (bound) return;
       bound = true;
-      if (ui.helpDetail)
-        ui.helpDetail.textContent = t(
-          'Local · click to talk hands-free, or hold Space to speak',
-        );
+      ui.update('help', {
+        text: () =>
+          t('Local · click to talk hands-free, or hold Space to speak'),
+      });
       detail(`LOCAL ${config.profile.toUpperCase()} · ${config.model}`);
       window.addEventListener('keydown', keyDown);
       window.addEventListener('keyup', keyUp);

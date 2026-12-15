@@ -22,63 +22,68 @@ registerHooks({
     const source = url.includes('/library?')
       ? 'const lib = await globalThis.__gevMapillaryLibrary();\n' +
         'export const Viewer = lib.Viewer;\n' +
-        'export const RenderMode = lib.RenderMode;\n'
+        'export const RenderMode = lib.RenderMode;\n' +
+        'export const GraphDataProvider = lib.GraphDataProvider;\n'
       : 'export default {};\n';
     return { format: 'module', shortCircuit: true, source };
   },
 });
-const { createMapillaryViewer } =
+const { createMapillaryViewer, graphEndpointUrl } =
   await import('./providers/mapillary/viewer.js');
+const { createMapillarySource } =
+  await import('./providers/mapillary/source.js');
 
 /**
  * A viewer host over `adapter`. `marker` records where the position marker
- * was put (null once cleared), `followed` counts camera-follow updates and
- * `selected` every sequence the provider was asked to select.
+ * was put (null once cleared), `framing` counts framing calls and
+ * `selected` every sequence the layer was asked to select.
  */
 function harness(adapter) {
+  const selected = [];
   const state = {
     enabled: true,
     notify() {},
-    providers: new Map(),
-    street: { host: {}, renderMode: 'letterbox', follow: false },
+    street: { host: {}, renderMode: 'letterbox' },
+    sequence: { selectedId: null },
+    providers: new Map([
+      [
+        'mapillary',
+        {
+          def: { id: 'mapillary', name: 'Mapillary', label: 'MAPILLARY' },
+          instance: {
+            viewer: adapter,
+            selectSequence(id) {
+              selected.push(id);
+              state.sequence.selectedId = id;
+            },
+            sequenceStats: () => ({ selectedId: state.sequence.selectedId }),
+          },
+        },
+      ],
+    ]),
   };
-  const def = { id: 'mapillary', name: 'Mapillary', label: 'MAPILLARY' };
-  const selected = [];
-  let selectedId = null;
-  const instance = {
-    viewer: adapter,
-    selectSequence(id) {
-      selected.push(id);
-      selectedId = id;
-    },
-    sequenceStats: () => ({ selectedId }),
-  };
-  state.providers.set('mapillary', { def, instance });
   const framing = { begun: 0, started: 0, cancelled: 0 };
   const marker = [];
-  const followed = { count: 0 };
   const parts = {
     marker: {
       set: (position, bearing) =>
         marker.push(position && { position, bearing }),
       clear: () => marker.push(null),
     },
-    follow: {
-      followCamera: () => followed.count++,
-      beginFraming: () => ({ generation: ++framing.begun }),
-      lookAtPosition: (ticket) => ticket && framing.started++,
-      cancelFraming: () => framing.cancelled++,
+    framing: {
+      begin: () => ({ generation: ++framing.begun }),
+      frame: (ticket) => ticket && framing.started++,
+      cancel: () => framing.cancelled++,
     },
   };
   return {
     state,
     framing,
     marker,
-    followed,
     selected,
-    /** Esc on the map: the provider drops its selected sequence. */
+    /** Esc on the map: the selected sequence is dropped. */
     clearSequence() {
-      selectedId = null;
+      state.sequence.selectedId = null;
     },
     host: createViewerHost({ state, parts }),
   };
@@ -105,7 +110,6 @@ function fakeAdapter({ failMounts = 0, gate = null, openGate = null } = {}) {
     /** A pose event from the library, as MapillaryJS fires them. */
     emitPose(id, overrides = {}) {
       emit?.({
-        providerId: 'mapillary',
         imageId: id,
         sequenceId: `seq-${id}`,
         position: { lon: 1, lat: 2 },
@@ -139,6 +143,20 @@ function fakeAdapter({ failMounts = 0, gate = null, openGate = null } = {}) {
   };
 }
 
+test('a billed provider needs a visibility surface even with an attached host', async () => {
+  const adapter = fakeAdapter();
+  const { state, host } = harness(adapter);
+  state.providers.get('mapillary').def.billedPerImage = true;
+  host.attach({});
+  assert.equal(await host.open('mapillary', 'a'), false);
+  assert.equal(state.street.error, 'Open Context to view street-level imagery');
+  assert.equal(adapter.calls.mount, 0);
+  assert.deepEqual(adapter.calls.open, []);
+  host.attach({}, { prepare: () => true, isVisible: () => true });
+  assert.equal(await host.open('mapillary', 'a'), true);
+  assert.deepEqual(adapter.calls.open, ['a']);
+});
+
 test('a failed mount is retried on the next open instead of being cached', async () => {
   const adapter = fakeAdapter({ failMounts: 1 });
   const { state, host } = harness(adapter);
@@ -168,52 +186,12 @@ test('unmounting while a mount is in flight does not leave it active', async () 
   host.unmount();
   await opening;
   assert.equal(adapter.calls.listeners, 0);
-  assert.equal(adapter.calls.unmount, 1);
+  assert.equal(adapter.calls.unmount, 2, 'layer off, then the late mount');
   assert.equal(state.street.open, false);
   // Not left active: the next open mounts again.
   await host.open('mapillary', 'b');
   assert.equal(adapter.calls.mount, 2);
   assert.equal(state.street.imageId, 'b');
-});
-
-test('a prewarmed viewer is released when the layer goes off, or at once if it went off mid-load', async () => {
-  const adapter = fakeAdapter();
-  let release = null;
-  adapter.prewarm = () =>
-    new Promise((resolve) => {
-      release = resolve;
-    });
-  const { state, host } = harness(adapter);
-  const entry = state.providers.get('mapillary');
-  entry.on = true;
-
-  // Warmed, then the layer is switched off: unmount releases the warm viewer.
-  const warming = host.prewarm([entry]);
-  release();
-  await warming;
-  assert.equal(adapter.calls.unmount, 0);
-  host.unmount();
-  assert.equal(adapter.calls.unmount, 1, 'the WebGL viewer is destroyed');
-
-  // Switched off while the library was still loading: released on arrival.
-  const late = host.prewarm([entry]);
-  state.enabled = false;
-  release();
-  await late;
-  assert.equal(adapter.calls.unmount, 2);
-});
-
-test('switching one provider off releases only its viewer', async () => {
-  const adapter = fakeAdapter();
-  adapter.prewarm = async () => {};
-  const { state, host } = harness(adapter);
-  const entry = state.providers.get('mapillary');
-  entry.on = true;
-  await host.prewarm([entry]);
-  host.unmount('panoramax');
-  assert.equal(adapter.calls.unmount, 0, 'another provider leaves it alone');
-  host.unmount('mapillary');
-  assert.equal(adapter.calls.unmount, 1);
 });
 
 test('a pose that arrives after the photo was closed does not bring it back', async () => {
@@ -238,44 +216,23 @@ function deferred() {
   return { promise, resolve };
 }
 
-test('switching the layer off and on during a cold first open keeps the shared viewer', async () => {
-  const gate = deferred();
-  const adapter = fakeAdapter({ gate });
-  const { state, host } = harness(adapter);
-  const first = host.open('mapillary', 'a'); // the library is still loading
-  host.unmount(); // layer off …
-  const second = host.open('mapillary', 'b'); // … on again, and a new click
-  gate.resolve();
-  await Promise.all([first, second]);
-  assert.equal(adapter.calls.unmount, 0, 'the outdated mount left it alone');
-  assert.equal(adapter.calls.listeners, 1);
-  assert.equal(state.street.error, null);
-  assert.equal(state.street.imageId, 'b');
-  await host.open('mapillary', 'c');
-  assert.equal(state.street.error, null, 'later opens are not stuck');
-  assert.equal(state.street.imageId, 'c');
-});
-
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('every pose the viewer reports moves the marker and the followed camera', async () => {
+test('every pose the viewer reports moves the marker; only the open frames the camera', async () => {
   const adapter = fakeAdapter();
-  const { state, host, marker, followed } = harness(adapter);
+  const { host, marker, framing } = harness(adapter);
   await host.open('mapillary', 'a');
   assert.deepEqual(marker, [{ position: { lon: 1, lat: 2 }, bearing: 90 }]);
-  assert.equal(followed.count, 1);
-  // The user walks on, with FOLLOW on: the globe camera goes along.
-  state.street.follow = true;
+  // The user walks on: the marker goes along, the globe camera stays.
   adapter.emitPose('b', { position: { lon: 3, lat: 4 }, bearing: 180 });
   assert.deepEqual(marker.at(-1), {
     position: { lon: 3, lat: 4 },
     bearing: 180,
   });
-  assert.equal(followed.count, 2);
   // Looking around in place is a pose too.
   adapter.emitPose('b', { position: { lon: 3, lat: 4 }, bearing: 270 });
   assert.equal(marker.at(-1).bearing, 270);
-  assert.equal(followed.count, 3);
+  assert.deepEqual([framing.begun, framing.started], [1, 1]);
 });
 
 test('a pose on another sequence selects it, but not while the image still loads', async () => {
@@ -285,7 +242,11 @@ test('a pose on another sequence selects it, but not while the image still loads
   const opening = host.open('mapillary', 'a');
   await settle();
   assert.equal(state.street.loading, true, 'the image is downloading');
-  assert.equal(state.street.sequenceId, 'seq-a', 'its pose is in');
+  assert.equal(
+    state.street.sequenceId,
+    undefined,
+    'its pose waits for acceptance',
+  );
   assert.deepEqual(selected, [], 'no sequence lookup competes with it');
   openGate.resolve();
   assert.equal(await opening, true);
@@ -352,8 +313,8 @@ test('an image still opening when the photo is closed is neither framed nor sele
 
 /**
  * MapillaryJS, counting live viewers (each holds a WebGL context). A test can
- * hold `moveTo(id)` on `viewers.moveGates.get(id)` and every position read on
- * `viewers.positionGate`, and fire a viewer's events through `handlers`.
+ * Hold the move response or the current image separately, as MapillaryJS
+ * reports those on separate paths. The POV read can also be delayed.
  */
 function fakeLibrary() {
   const gate = deferred();
@@ -363,7 +324,8 @@ function fakeLibrary() {
     instances: [],
     moveGates: new Map(),
     moves: [],
-    positionGate: null,
+    paintGates: new Map(),
+    poseGate: null,
   };
   class Viewer {
     constructor(options) {
@@ -374,6 +336,7 @@ function fakeLibrary() {
       this.removed = false;
       this.playback = { stops: 0 };
       this.handlers = {};
+      this.image = null;
     }
     /** The sequence component's play/stop API, as MapillaryJS 4 exposes it. */
     getComponent(name) {
@@ -383,17 +346,34 @@ function fakeLibrary() {
     on(type, handler) {
       this.handlers[type] = handler;
     }
+    async getImage() {
+      return this.image;
+    }
     async getPosition() {
-      await viewers.positionGate?.promise;
+      await viewers.poseGate?.promise;
       return { lng: 1, lat: 2 };
     }
     async getPointOfView() {
+      await viewers.poseGate?.promise;
       return { bearing: 10, tilt: 0 };
+    }
+    showImage(image) {
+      this.image = image;
+      this.handlers.image?.({ image });
     }
     async moveTo(id) {
       viewers.moves.push(id);
       await viewers.moveGates.get(id)?.promise;
-      return { id, cameraType: 'perspective', sequenceId: `seq-${id}` };
+      const image = {
+        id,
+        cameraType: 'perspective',
+        sequenceId: `seq-${id}`,
+        lngLat: { lng: 3, lat: 4 },
+      };
+      const gate = viewers.paintGates.get(id);
+      if (gate) void gate.promise.then(() => this.showImage(image));
+      else this.showImage(image);
+      return image;
     }
     remove() {
       if (this.removed) return;
@@ -405,7 +385,7 @@ function fakeLibrary() {
   }
   globalThis.__gevMapillaryLibrary = async () => {
     await gate.promise;
-    return { Viewer, RenderMode: {} };
+    return { Viewer, RenderMode: {}, GraphDataProvider: FakeGraphDataProvider };
   };
   return { gate, viewers };
 }
@@ -445,27 +425,17 @@ test('a Mapillary viewer unmounted mid-download is never built; the next mount b
   assert.equal(viewers.live, 0, 'nothing left holding a WebGL context');
 });
 
-test('a prewarm that gave up when the layer went off and on mid-download is followed by one that builds', async () => {
+test('two mounts on one host during the first download build one Mapillary viewer', async () => {
   const { gate, viewers } = fakeLibrary();
   const adapter = createMapillaryViewer({ source: { token: 't' } });
   const element = {};
-  const first = adapter.prewarm(element);
-  adapter.unmount(); // layer off while MapillaryJS downloads
-  const second = adapter.prewarm(element); // layer on again
+  const first = adapter.mount(element);
+  const second = adapter.mount(element);
   gate.resolve();
   await Promise.all([first, second]);
-  assert.equal(viewers.created, 1, 'the second prewarm built the viewer');
-  assert.equal(viewers.live, 1);
+  assert.equal(viewers.created, 1);
   adapter.unmount();
-});
-
-test('the Mapillary viewer leaves resizing to the panel, so a hidden one never asks for z=NaN', async () => {
-  const { gate, viewers } = fakeLibrary();
-  gate.resolve();
-  const adapter = createMapillaryViewer({ source: { token: 't' } });
-  await adapter.mount({});
-  assert.equal(viewers.instances[0].options.trackResize, false);
-  adapter.unmount();
+  assert.equal(viewers.live, 0, 'nothing left holding a WebGL context');
 });
 
 test('closing the photo stops sequence playback in the hidden viewer', async () => {
@@ -479,20 +449,6 @@ test('closing the photo stops sequence playback in the hidden viewer', async () 
   host.close();
   assert.equal(viewer.playback.stops, 1, 'playback stopped with the photo');
   assert.equal(viewers.live, 1, 'the viewer itself stays warm');
-});
-
-test('closing the photo or switching the layer off stops its framing flight', async () => {
-  const adapter = fakeAdapter();
-  const { framing, host } = harness(adapter);
-  await host.open('mapillary', 'a');
-  assert.equal(framing.started, 1, 'the open framed the photo');
-  host.close();
-  assert.equal(framing.cancelled, 1, 'closed: the globe stops flying to it');
-  await host.open('mapillary', 'b');
-  host.unmount('panoramax');
-  assert.equal(framing.cancelled, 1, 'another provider leaves it alone');
-  host.unmount();
-  assert.equal(framing.cancelled, 2, 'layer off: likewise');
 });
 
 /** The real Mapillary adapter, mounted on a ready library, and its poses. */
@@ -513,14 +469,18 @@ test('a Mapillary pose still being read when the photo closes is never emitted (
     poses.map((pose) => pose.imageId),
     ['a'],
   );
-  // The library steps to the next image; its position is still being read.
+  // The library steps to the next image; its POV is still being read.
   const [viewer] = viewers.instances;
-  viewers.positionGate = deferred();
-  viewer.handlers.image({
-    image: { id: 'b', cameraType: 'perspective', sequenceId: 'seq-b' },
+  viewers.poseGate = deferred();
+  viewer.showImage({
+    id: 'b',
+    cameraType: 'perspective',
+    sequenceId: 'seq-b',
+    lngLat: { lng: 5, lat: 6 },
   });
+  await Promise.resolve();
   adapter.close();
-  viewers.positionGate.resolve();
+  viewers.poseGate.resolve();
   await settle();
   assert.deepEqual(
     poses.map((pose) => pose.imageId),
@@ -559,10 +519,112 @@ test('back-to-back Mapillary opens download only the newer image', async () => {
   );
 });
 
+test('Mapillary waits for the current image and uses its coordinates, not the render camera', async () => {
+  const { viewers, adapter, poses } = await mountedMapillary();
+  const paint = deferred();
+  viewers.paintGates.set('a', paint);
+  let resolved = false;
+  const opening = adapter.open('a').then((id) => {
+    resolved = true;
+    return id;
+  });
+  await settle();
+  const beforePaint = { resolved, poses: poses.slice() };
+  paint.resolve();
+  const displayed = await opening;
+  assert.deepEqual(beforePaint, { resolved: false, poses: [] });
+  assert.equal(displayed, 'a');
+  assert.deepEqual(poses.at(-1).position, { lat: 4, lon: 3 });
+});
+
+test('a Mapillary step ignores a stale image event and a stale POV sample', async () => {
+  const { viewers, adapter, poses } = await mountedMapillary();
+  await adapter.open('a');
+  const [viewer] = viewers.instances;
+  const stalePov = deferred();
+  const readPov = viewer.getPointOfView.bind(viewer);
+  const imageB = { id: 'b', lngLat: { lng: 5, lat: 6 } };
+  const imageC = { id: 'c', lngLat: { lng: 7, lat: 8 } };
+  viewer.getPointOfView = () => {
+    viewer.getPointOfView = readPov;
+    return stalePov.promise;
+  };
+  viewer.showImage(imageB);
+  await settle();
+  viewer.showImage(imageC);
+  await settle();
+  viewer.handlers.image({ image: imageB });
+  stalePov.resolve({ bearing: 40 });
+  await settle();
+  assert.equal(poses.at(-1).imageId, 'c');
+  assert.deepEqual(poses.at(-1).position, { lat: 8, lon: 7 });
+});
+
+test('a failed Mapillary replacement retains only a confirmed prior image', async () => {
+  const { viewers, adapter, poses } = await mountedMapillary();
+  await adapter.open('a');
+  const [viewer] = viewers.instances;
+  viewer.moveTo = async () => {
+    throw new Error('offline');
+  };
+  await assert.rejects(adapter.open('b'), /offline/);
+  assert.deepEqual(
+    poses.map((pose) => pose?.imageId),
+    ['a'],
+  );
+
+  viewer.moveTo = async () => {
+    viewer.image = null;
+    throw new Error('viewer lost its image');
+  };
+  await assert.rejects(adapter.open('b'), /viewer lost its image/);
+  assert.equal(poses.at(-1), null);
+  viewer.showImage({ id: 'b', lngLat: { lng: 5, lat: 6 } });
+  await settle();
+  assert.deepEqual(
+    poses.map((pose) => pose?.imageId),
+    ['a', undefined],
+  );
+});
+
+test('a timed-out Mapillary replacement cannot publish its late paint', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { viewers, adapter, poses } = await mountedMapillary();
+  await adapter.open('a');
+  const paint = deferred();
+  viewers.paintGates.set('b', paint);
+  const rejected = assert.rejects(
+    adapter.open('b'),
+    /Image could not be opened/,
+  );
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  t.mock.timers.tick(12_000);
+  await rejected;
+  paint.resolve();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.ok(poses.every((pose) => pose?.imageId === 'a'));
+  assert.equal(viewers.instances[0].image.id, 'a');
+});
+
+test('a Mapillary move with no matching current image times out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { viewers, adapter, poses } = await mountedMapillary();
+  const paint = deferred();
+  viewers.paintGates.set('a', paint);
+  const opening = adapter.open('a');
+  const rejected = assert.rejects(opening, /Image could not be opened/);
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  t.mock.timers.tick(12_000);
+  await rejected;
+  paint.resolve();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.deepEqual(poses, []);
+});
+
 test('a photo asks for the camera when it starts opening and frames with that ticket once loaded', async () => {
   const openGate = deferred();
   const adapter = fakeAdapter({ openGate });
-  const { state, host, framing } = harness(adapter);
+  const { host, framing } = harness(adapter);
   const opening = host.open('mapillary', 'a');
   assert.equal(framing.begun, 1, 'claimed before the download');
   await settle();
@@ -570,11 +632,6 @@ test('a photo asks for the camera when it starts opening and frames with that ti
   openGate.resolve();
   assert.equal(await opening, true);
   assert.equal(framing.started, 1);
-
-  // FOLLOW owns the camera already: an open neither claims nor frames.
-  state.street.follow = true;
-  assert.equal(await host.open('mapillary', 'b'), true);
-  assert.deepEqual([framing.begun, framing.started], [1, 1]);
 });
 
 /** The harness with a second provider, `google`, whose adapter has no render modes. */
@@ -593,20 +650,6 @@ function twoProviders() {
   h.state.providers.get('mapillary').on = true;
   return { ...h, mapillary, google };
 }
-
-test("opening one provider's image releases another's prewarmed viewer in the shared host", async () => {
-  const { state, host, mapillary, google } = twoProviders();
-  await host.prewarm([state.providers.get('mapillary')]);
-  assert.equal(mapillary.calls.unmount, 0, 'warm');
-  await host.open('google', 'g-1');
-  assert.equal(mapillary.calls.unmount, 1, 'not left under the panorama');
-  assert.equal(google.calls.unmount, 0);
-  // While Google shows, Mapillary is not built again under it.
-  let built = 0;
-  mapillary.prewarm = async () => built++;
-  await host.prewarm([...state.providers.values()]);
-  assert.equal(built, 0);
-});
 
 test('the render modes follow the viewer that is open', async () => {
   const { state, host } = twoProviders();
@@ -634,23 +677,6 @@ test('a pose can date its image by month and name its place', async () => {
   );
 });
 
-test('a prewarm that lands after another provider took the host is released, not built under it', async () => {
-  const { state, host, mapillary } = twoProviders();
-  let release;
-  mapillary.prewarm = () =>
-    new Promise((resolve) => {
-      release = resolve;
-    });
-  const warming = host.prewarm([state.providers.get('mapillary')]);
-  await host.open('google', 'g-1'); // the user opens Street View meanwhile
-  release();
-  await warming;
-  assert.equal(mapillary.calls.unmount, 1, 'released at once');
-  // Not kept warm: the next Mapillary open mounts afresh.
-  await host.open('mapillary', 'm-1');
-  assert.equal(state.street.providerId, 'mapillary');
-});
-
 test('FIT/FILL stays hidden for a second Street View panorama after a close', async () => {
   const { state, host } = twoProviders();
   await host.open('google', 'g-1');
@@ -674,6 +700,51 @@ test('an adapter that can frame but says this image has no frame offers no FIT /
   assert.equal(state.street.renderModes, true, 'a flat image can be framed');
 });
 
+test('a caller that withdraws while the viewer is still mounting gets no photo', async () => {
+  const gate = deferred();
+  const adapter = fakeAdapter({ gate });
+  const { state, host } = harness(adapter);
+  const controller = new AbortController();
+  const pending = host.open('mapillary', 'a', { signal: controller.signal });
+  assert.equal(state.street.open, true, 'opening');
+  controller.abort(); // the library is still loading
+  gate.resolve();
+  assert.equal(await pending, false);
+  assert.deepEqual(adapter.calls.open, [], 'the image was never opened');
+  assert.equal(state.street.open, false, 'the photo is closed');
+  assert.equal(state.street.loading, false, 'no stuck spinner');
+  assert.equal(state.street.imageId, null);
+});
+
+test('a caller that withdraws while the photo is loading gets it closed', async () => {
+  const openGate = deferred();
+  const adapter = fakeAdapter({ openGate });
+  const { state, host } = harness(adapter);
+  const controller = new AbortController();
+  const pending = host.open('mapillary', 'a', { signal: controller.signal });
+  await settle();
+  assert.deepEqual(adapter.calls.open, ['a'], 'loading');
+  controller.abort();
+  openGate.resolve();
+  assert.equal(await pending, false);
+  assert.equal(state.street.open, false, 'the withdrawn photo is closed');
+  assert.equal(state.street.imageId, null);
+  // An already-withdrawn request asks nothing at all.
+  const done = new AbortController();
+  done.abort();
+  assert.equal(
+    await host.open('mapillary', 'b', { signal: done.signal }),
+    false,
+  );
+  assert.deepEqual(adapter.calls.open, ['a']);
+  // A signal that never fires changes nothing.
+  assert.equal(
+    await host.open('mapillary', 'c', { signal: new AbortController().signal }),
+    true,
+  );
+  assert.equal(state.street.imageId, 'c');
+});
+
 test('a pose’s licence reaches the caption state, and a closed viewer forgets it', async () => {
   const { state, host, google } = twoProviders();
   await host.open('google', 'g-1');
@@ -684,4 +755,53 @@ test('a pose’s licence reaches the caption state, and a closed viewer forgets 
   google.emitPose('g-1', { providerId: 'google', license: 'CC0' });
   host.close();
   assert.equal(state.street.license, null);
+});
+
+/** MapillaryJS 4's Graph provider, recording what it was built with. */
+class FakeGraphDataProvider {
+  constructor(options = {}) {
+    this.options = options;
+  }
+}
+
+test('without a Graph endpoint the viewer gets the client token, as before', async () => {
+  const library = fakeLibrary();
+  library.gate.resolve();
+  const adapter = createMapillaryViewer({ source: { token: 't' } });
+  await adapter.mount({});
+  const [viewer] = library.viewers.instances;
+  assert.equal(viewer.options.accessToken, 't');
+  assert.equal(viewer.options.dataProvider, undefined);
+});
+
+test("with a Graph endpoint the viewer uses MapillaryJS's Graph provider there, without a token", async () => {
+  const library = fakeLibrary();
+  library.gate.resolve();
+  const source = createMapillarySource({
+    graphEndpoint: 'https://app.example/api/mapillary/graph',
+    fetchImpl: async () => {
+      throw new Error('the viewer does not use the source transport');
+    },
+  });
+  const adapter = createMapillaryViewer({ source });
+  await adapter.mount({});
+  const [viewer] = library.viewers.instances;
+  assert.equal(viewer.options.accessToken, undefined);
+  const provider = viewer.options.dataProvider;
+  assert.ok(provider instanceof FakeGraphDataProvider);
+  assert.deepEqual(provider.options, {
+    endpoint: 'https://app.example/api/mapillary/graph/',
+  });
+});
+
+test('a relative Graph endpoint resolves against the page, with one trailing slash', () => {
+  assert.equal(
+    graphEndpointUrl({ graphEndpoint: '/api/mapillary/graph' }),
+    'http://localhost/api/mapillary/graph/',
+  );
+  assert.equal(
+    graphEndpointUrl({ graphEndpoint: '/api/mapillary/graph//' }),
+    'http://localhost/api/mapillary/graph/',
+  );
+  assert.equal(graphEndpointUrl({ token: 't' }), '');
 });

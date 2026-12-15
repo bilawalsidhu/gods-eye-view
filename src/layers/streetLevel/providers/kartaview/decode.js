@@ -1,4 +1,5 @@
 import { MASK_KEEP_SHARE, MASK_SAMPLE_PX } from './policy.js';
+import { hypot2 } from '../../../../geo/vector.js';
 
 /** More than any real tile holds (a dense z13 tile has ~4,700 segments). */
 export const MAX_TILE_SEGMENTS = 20_000;
@@ -40,7 +41,7 @@ export function tileSegments(payload) {
  * fourfold.
  * @param {Array<Array<[number, number]>>} segments
  * @param {{x: number, y: number, z: number}} address
- * @returns {{sequences: Array<{id: string, parts: Array<Array<[number, number]>>, capturedAt: number, isPano: boolean}>, overview: Array<never>}}
+ * @returns {{sequences: Array<{id: string, parts: Array<Array<[number, number]>>, capturedAt: number, isPano: boolean}>}}
  */
 export function chainSegments(segments, { x, y, z }) {
   const key = ([lon, lat]) => `${lon},${lat}`;
@@ -84,12 +85,7 @@ export function chainSegments(segments, { x, y, z }) {
       isPano: false,
     });
   });
-  return { sequences, overview: [] };
-}
-
-/** Decode a KartaView coverage tile into the shared coverage's line records. */
-export function decodeCoverageTile(payload, address) {
-  return chainSegments(tileSegments(payload), address);
+  return { sequences };
 }
 
 /**
@@ -131,7 +127,7 @@ export function maskedSegments(segments, mask, { x, y, z }) {
       const [bx, by] = toPixel(segment[i]);
       const steps = Math.max(
         1,
-        Math.ceil(Math.hypot(bx - ax, by - ay) / MASK_SAMPLE_PX),
+        Math.ceil(hypot2(bx - ax, by - ay) / MASK_SAMPLE_PX),
       );
       // Each point once: a segment's next stretch starts where this one ends.
       for (let j = i === 1 ? 0 : 1; j <= steps; j++) {

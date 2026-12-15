@@ -44,7 +44,7 @@ CCTV_NSW_ENABLED="${CCTV_NSW_ENABLED:-1}"
 CCTV_NSW_MAX_SOURCES="${CCTV_NSW_MAX_SOURCES:-250}"
 CCTV_CALGARY_ENABLED="${CCTV_CALGARY_ENABLED:-1}"
 CCTV_CALGARY_MAX_SOURCES="${CCTV_CALGARY_MAX_SOURCES:-220}"
-CCTV_MAX_SOURCES="${CCTV_MAX_SOURCES:-4000}"
+CCTV_MAX_SOURCES="${CCTV_MAX_SOURCES:-7350}"
 
 # Capture which provider credentials genuinely came from the parent shell
 # before this launcher resolves dotenv and Keychain fallbacks. Only names are
@@ -67,6 +67,7 @@ KEY_SETUP_EXTERNAL_KEYS=()
 [[ -n "${LOCAL_AI_LANGUAGE:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(LOCAL_AI_LANGUAGE)
 [[ -n "${LOCAL_AI_MCP_URL:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(LOCAL_AI_MCP_URL)
 [[ -n "${LOCAL_AI_MCP_TOOL:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(LOCAL_AI_MCP_TOOL)
+[[ -n "${OPENAQ_API_KEY:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(OPENAQ_API_KEY)
 KEY_SETUP_EXTERNAL_KEYS_CSV="$(IFS=,; printf '%s' "${KEY_SETUP_EXTERNAL_KEYS[*]:-}")"
 
 if command -v npm >/dev/null 2>&1; then
@@ -314,8 +315,8 @@ case "${HOST}" in
 esac
 echo "Google Maps key source: ${GOOGLE_MAPS_API_KEY_SOURCE}"
 echo "Tip: after server starts, hard refresh browser (Cmd+Shift+R)."
-echo "The CCTV panel starts collapsed; open it from its header, or in browser console:"
-echo "localStorage.setItem('godsEyeView.v6.panelCollapsed.cctv-panel', '0'); location.reload();"
+echo "The Context panel opens by default; to start with it shut, in browser console:"
+echo "localStorage.setItem('godsEyeView.v6.panelCollapsed.global-context-panel', '1'); location.reload();"
 echo "OpenSky auth mode: ${OPENSKY_AUTH_MODE}"
 if [[ -n "${OPENSKY_CREDENTIALS_FILE}" ]]; then
   if [[ -f "${OPENSKY_CREDENTIALS_FILE}" ]]; then

@@ -320,6 +320,7 @@ test('integer map-tool arguments allow whole values but reject fractions and ran
   const valid = [
     ['set_cyber_sonar', { enabled: true, rings: 4, rangePct: 100 }],
     ['get_entity_context', { scope: 'selected', referent: 1 }],
+    ['track_entity', { referent: 1 }],
     ['track_entity', { referent: -1 }],
   ];
   const calls = [];
@@ -336,6 +337,10 @@ test('integer map-tool arguments allow whole values but reject fractions and ran
   for (const [name, args] of [
     ['set_cyber_sonar', { rings: 3.5 }],
     ['set_cyber_sonar', { rings: 13 }],
+    ['set_cyber_sonar', { rings: 2 }],
+    ['set_cyber_sonar', { rings: '4' }],
+    ['set_cyber_sonar', { rings: NaN }],
+    ['set_cyber_sonar', { rings: Infinity }],
     ['track_entity', { referent: 1.5 }],
   ])
     await assert.rejects(

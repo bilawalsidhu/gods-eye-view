@@ -17,7 +17,10 @@ function linePart(points) {
   return out;
 }
 
-/** A minimal mly1_public-shaped tile: one sequence line and one overview point. */
+/**
+ * A minimal mly1_public-shaped tile: one sequence line, plus one point in the
+ * z14 `image` layer the decoder skips.
+ */
 function sampleTile({ geometry = null } = {}) {
   const writer = new PbfWriter();
   writer.writeMessage(
@@ -70,7 +73,7 @@ function sampleTile({ geometry = null } = {}) {
     3,
     (_, layer) => {
       layer.writeVarintField(15, 2);
-      layer.writeStringField(1, 'overview');
+      layer.writeStringField(1, 'image');
       layer.writeVarintField(5, 4096);
       layer.writeStringField(3, 'is_pano');
       layer.writeMessage(
@@ -94,7 +97,7 @@ function sampleTile({ geometry = null } = {}) {
   return new Uint8Array(writer.finish());
 }
 
-test('sequences and overview points decode into lon/lat records', () => {
+test('sequences decode into lon/lat records; image points are skipped', () => {
   const decoded = decodeCoverageTile(sampleTile(), { x: 0, y: 0, z: 1 });
   assert.equal(decoded.sequences.length, 1);
   const [sequence] = decoded.sequences;
@@ -109,19 +112,13 @@ test('sequences and overview points decode into lon/lat records', () => {
     'west half of tile 0/0 at z1',
   );
   assert.ok(lat0 > 0 && lat1 < lat0, 'northern hemisphere, moving south');
-  assert.equal(decoded.overview.length, 1);
-  assert.equal(decoded.overview[0].id, '3');
-  assert.equal(decoded.overview[0].isPano, false);
-  assert.ok(Math.abs(decoded.overview[0].lon - -90) < 1e-6, 'tile centre');
+  assert.deepEqual(Object.keys(decoded), ['sequences']);
 });
 
 test('an empty tile decodes to empty lists', () => {
   assert.deepEqual(
     decodeCoverageTile(new Uint8Array(0), { x: 0, y: 0, z: 0 }),
-    {
-      sequences: [],
-      overview: [],
-    },
+    { sequences: [] },
   );
 });
 
@@ -155,4 +152,16 @@ test('a sequence with a capture gap keeps its parts as separate lines', () => {
   assert.equal(sequence.parts[1].length, 2);
   // No part ends where the next begins: the gap is not bridged.
   assert.notDeepEqual(sequence.parts[0].at(-1), sequence.parts[1][0]);
+});
+
+test('the decoder bounds retained coverage vertices per tile', () => {
+  const geometry = linePart(
+    Array.from({ length: 66_000 }, (_, i) => [i % 2048, 100]),
+  );
+  const { sequences } = decodeCoverageTile(sampleTile({ geometry }), {
+    x: 0,
+    y: 0,
+    z: 1,
+  });
+  assert.equal(sequences[0].parts[0].length, 65_536);
 });

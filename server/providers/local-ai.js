@@ -94,6 +94,13 @@ export function localAiProxy({ env = process.env, fetchImpl = fetch } = {}) {
   }
   return {
     name: 'gev-local-ai',
+    config: () => ({
+      define: {
+        'import.meta.env.GEV_LOCAL_AI': JSON.stringify(
+          env.GEV_AI_PROVIDER === 'local',
+        ),
+      },
+    }),
     configureServer: (server) => install(server.middlewares),
     configurePreviewServer: (server) => install(server.middlewares),
   };

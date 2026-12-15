@@ -1,7 +1,18 @@
-import { formatNumber, msg, t, tn, translateKnown } from '../i18n/index.js';
+import { streetPhotoAttribution } from './streetPhotoCredit.js';
+import {
+  formatNumber,
+  isolate,
+  msg,
+  t,
+  tn,
+  translateKnown,
+} from '../i18n/index.js';
 import { keyGuidanceText, keyRequirementText } from './keyGuidance.js';
-
-// Street Level UI state to panel strings and flags. Pure, so it is testable.
+import { roundHeadingDegrees } from '../data/headingDegrees.js';
+import {
+  externalMediaProviderName,
+  externalMediaRemembers,
+} from '../privacy/externalMedia.js';
 
 const DAY_MS = 86_400_000;
 
@@ -76,27 +87,6 @@ function keyGuidance(state) {
   );
 }
 
-function presentStatus(state) {
-  const pressed = state.enabled === true;
-  const title = pressed
-    ? t('Turn Street Level off')
-    : t('Turn Street Level on');
-  if (state.keyRejected)
-    return { text: t('KEY REJECTED'), tone: 'warn', pressed, title };
-  if (state.keyRequired)
-    return {
-      text: t('KEY REQUIRED'),
-      tone: 'warn',
-      pressed,
-      title: keyGuidance(state) || title,
-    };
-  if (state.coverage.loading)
-    return { text: t('LOADING'), tone: 'busy', pressed, title };
-  return pressed
-    ? { text: t('ON'), tone: 'on', pressed, title }
-    : { text: t('OFF'), tone: '', pressed, title };
-}
-
 // Provider refusals with a number stay English data (kartaview and panoramax
 // source.js); they go back onto a placeholder here.
 const ERROR_PATTERNS = [
@@ -151,6 +141,7 @@ function presentProviders(state) {
       color: provider.color || null,
       title,
       active: on,
+      ...(provider.billed === true && { billed: true }),
       disabled: false,
       state: keyRequired
         ? 'error'
@@ -169,37 +160,55 @@ function presentViewer(state) {
   const right = [];
   if (street.isPano) right.push('360°');
   if (Number.isFinite(street.bearing))
-    right.push(`${Math.round(street.bearing)}°`);
-  if (street.capturedAt)
-    right.push(formatDate(street.capturedAt, street.capturedAtPrecision));
+    right.push(`${roundHeadingDegrees(street.bearing)}°`);
+  // The photo card has its own date. Expanded and embedded viewers use this one.
+  const date = street.capturedAt
+    ? formatDate(street.capturedAt, street.capturedAtPrecision)
+    : '';
   const left = [];
-  if (street.title) left.push(street.title);
-  if (street.creator)
-    left.push(t('Image by {creator}', { creator: street.creator }));
-  if (street.license) left.push(street.license);
+  // A provider address mixes Latin and the page language ("602 Congress Ave,
+  // أوستن"); each part is isolated so a house number stays with its street
+  // in right-to-left text. A no-op in left-to-right languages.
+  if (street.title) left.push(street.title.split(', ').map(isolate).join(', '));
+  left.push(...streetPhotoAttribution(street));
+  const photo = state.acceptedPhoto ?? null;
   return {
     open: street.open === true,
-    loading: street.loading === true && !street.imageId,
+    photo,
+    loading: street.loading === true && !photo,
+    openingPaidPhoto: street.opening === true && state.billedPhoto === true,
     renderMode: street.renderMode === 'fill' ? 'fill' : 'letterbox',
     renderModes: street.renderModes !== false,
     captionLeft: left.join(' · '),
     captionRight: right.join(' · '),
+    captionDate: date,
     link: street.externalUrl || null,
     linkLabel: street.providerLabel
       ? `${translateKnown(street.providerLabel)} ↗`
       : '',
-    follow: {
-      pressed: street.follow === true,
-      disabled: street.open !== true || street.followAvailable !== true,
-      title:
-        street.followAvailable === true
-          ? t(
-              'Camera follows view: move the globe camera wherever the street-level view looks',
-            )
-          : t(
-              'Camera follow needs the Google 3D map: choose Google 3D under MAP SOURCE',
-            ),
-    },
+  };
+}
+
+/**
+ * A switched-on provider whose media waits for the viewer's permission
+ * (src/privacy/externalMedia.js): the row shows its notice with Load, and
+ * Always allow when the host can remember it. Null when none waits.
+ */
+function presentConsent(state) {
+  if (state.enabled !== true) return null;
+  const waiting = (state.providers || []).some(
+    (provider) => provider.on && provider.consentRequired === true,
+  );
+  if (!waiting) return null;
+  // Google Street View is the one provider whose media comes from a third
+  // party's script.
+  return {
+    provider: 'google',
+    text: t(
+      'Street View is from {provider}. Loading it lets {provider} set cookies.',
+      { provider: externalMediaProviderName('google') },
+    ),
+    always: externalMediaRemembers(),
   };
 }
 
@@ -207,7 +216,10 @@ function presentViewer(state) {
 function presentNearest(state) {
   const targets = (state.providers || []).filter(
     (provider) =>
-      provider.on && provider.groundClick && provider.keyRequired !== true,
+      provider.on &&
+      provider.groundClick &&
+      provider.keyRequired !== true &&
+      provider.consentRequired !== true,
   );
   if (state.enabled !== true || !targets.length)
     return {
@@ -241,8 +253,16 @@ function translateHint(hint) {
 }
 
 function presentMeta(state) {
-  if (state.providers.length === 0) return translateHint(state.coverage.hint);
-  if (!state.enabled) return t('Switch a provider on to draw its coverage.');
+  const providers = state.providers || [];
+  if (providers.length === 0) return translateHint(state.coverage.hint);
+  if (!state.enabled) return t('Switch Street Level on to draw its coverage.');
+  // A lit source that cannot run on this map is not listed: the core's hint
+  // says which map it needs.
+  if (!providers.some((p) => p.on))
+    return (
+      translateHint(state.coverage.hint) ||
+      t('Every provider is switched off: light a chip to draw its coverage.')
+    );
   // Key-gated with another source ready: say how to use it.
   if (state.keyRequired && state.keyAlternatives?.length)
     return keyGuidance(state);
@@ -260,7 +280,14 @@ function presentMeta(state) {
     const countLine = coverageCountLine(state.coverage);
     return [countLine, hint].filter(Boolean).join(' · ');
   }
-  return hint;
+  if (hint) return hint;
+  // Still loading, or the error line already says why.
+  if (state.coverage.loading || state.keyRequired || state.coverage.error)
+    return '';
+  const filter = state.filter || {};
+  return (filter.pano || 'all') !== 'all' || Number(filter.sinceDays) > 0
+    ? t('No sequences in view match the filter')
+    : t('No coverage in view');
 }
 
 /**
@@ -297,35 +324,40 @@ function coverageCountLine(coverage) {
 }
 
 /** @param {{now?: number}} [options] Clock for the SINCE readout. */
-export function presentStreetLevelPanel(state, { now = Date.now() } = {}) {
-  const enabled = state.enabled === true;
+export function presentStreetLevel(state, { now = Date.now() } = {}) {
   const keyRequired = state.keyRequired === true;
   const filter = state.filter || { pano: 'all', sinceDays: 0 };
-  // A missing key is already shown by the status and chip tooltip; only a
-  // rejected key keeps its error line, since that message names the fix.
+  // A missing key says how to add it; a rejected key's own error names the fix.
   const keyMissing = keyRequired && state.keyRejected !== true;
+  const error =
+    state.street.error || state.sequence.error || state.coverage.error || '';
+  const refusal = state.street.nearestRefusal;
   return {
-    enabled,
-    keyRequired,
-    status: presentStatus(state),
-    controlsDisabled: keyRequired || state.providers.length === 0,
+    enabled: state.enabled === true,
+    controlsDisabled: keyRequired || (state.providers || []).length === 0,
     providers: presentProviders(state),
-    error: keyMissing
-      ? null
-      : translateStreetLevelError(
-          state.street.error || state.coverage.error || '',
-        ) || null,
-    filter: { pano: filter.pano, sinceDays: Number(filter.sinceDays) || 0 },
+    // A photo card can keep this snapshot while the language changes.
+    get error() {
+      if (keyMissing) return keyGuidance(state) || null;
+      if (refusal && refusal.text === state.street.error)
+        return t(refusal.key, { radius: refusal.radius });
+      return translateStreetLevelError(error) || null;
+    },
+    filter: { pano: filter.pano },
     filterControls: {
       pano: state.filterControls?.pano !== false,
       since: state.filterControls?.since !== false,
     },
     since: presentSince(filter.sinceDays, now),
     sinceNote: state.sinceNote || null,
-    legend: state.legend || [],
+    dockPhotoLoading: state.dockPhotoLoading === true,
+    dockPhotoUnavailable: state.dockPhotoUnavailable === true,
+    dockPhotoRestoring: state.dockPhotoRestoring === true,
+    // 'failed' or 'restoring': a replacement the dock could not show.
+    dockPhotoNotice: state.dockPhotoNotice || null,
     viewer: presentViewer(state),
     meta: presentMeta(state),
     nearest: presentNearest(state),
-    wantsOpen: state.street.open === true,
+    consent: presentConsent(state),
   };
 }

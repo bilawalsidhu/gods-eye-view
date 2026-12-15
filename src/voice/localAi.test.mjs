@@ -46,18 +46,21 @@ test('profiles choose real Bonsai models and settings reject invalid modes and r
 });
 
 test('panel saves changed settings, removes a cleared MCP URL and leaves externally managed fields alone', () => {
-  const field = (name, value, initial, disabled = false) => ({
-    value,
-    disabled,
-    dataset: { aiSetting: name, initialValue: initial },
-  });
   assert.deepEqual(
-    collectAiSettings([
-      field('GEV_AI_PROVIDER', 'local', 'openai'),
-      field('LOCAL_AI_PROFILE', 'balance', 'balance'),
-      field('LOCAL_AI_MCP_URL', '', 'http://localhost:8000/mcp'),
-      field('LOCAL_AI_LANGUAGE', 'en', 'ru', true),
-    ]),
+    collectAiSettings(
+      {
+        GEV_AI_PROVIDER: { value: 'openai' },
+        LOCAL_AI_PROFILE: { value: 'balance' },
+        LOCAL_AI_MCP_URL: { value: 'http://localhost:8000/mcp' },
+        LOCAL_AI_LANGUAGE: { value: 'ru', external: true },
+      },
+      {
+        GEV_AI_PROVIDER: 'local',
+        LOCAL_AI_PROFILE: 'balance',
+        LOCAL_AI_MCP_URL: '',
+        LOCAL_AI_LANGUAGE: 'en',
+      },
+    ),
     { GEV_AI_PROVIDER: 'local', LOCAL_AI_MCP_URL: null },
   );
 });

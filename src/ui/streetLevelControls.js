@@ -1,94 +1,104 @@
-import { syncChipGroup } from './chipGroup.js';
-import { isExplicitLayerStateOrigin } from '../data/layerState.js';
+import { nextTick } from 'vue';
+import { presentStreetLevel } from './streetLevelPresentation.js';
+import { streetLevelRowControls } from './streetLevelRowControls.js';
+import { useStreetLevelStore } from './stores/streetLevel.js';
+import { placeStreetLevelViewer } from './streetLevelViewerPlacement.js';
+import { createSurfaceKeyboard } from './surfaceKeyboard.js';
+import { applicationPinia } from './vueRuntime.js';
 import {
-  presentStreetLevelPanel,
-  SINCE_STOPS,
-} from './streetLevelPresentation.js';
+  isContextRailCovered,
+  isContextSurfaceVisible,
+} from './mobileSheets.js';
+import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { allowExternalMedia } from '../privacy/externalMedia.js';
 
-import { t, translateKnown } from '../i18n/index.js';
 const RENDER_MODE_KEY = 'gev:street-level:render-mode';
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const RADIO_STEPS = Object.freeze({
-  ArrowRight: 1,
-  ArrowDown: 1,
-  ArrowLeft: -1,
-  ArrowUp: -1,
-});
+/** <body> classes of the modes that hide every panel; an expanded photo leaves with them. */
+const PANEL_HIDING_MODES = ['ui-clean-view', 'recording-mode', 'cockpit-mode'];
 
-// Renders run on every layer notification, and the rail's MutationObserver
-// relays out on each attribute write: write only what changed.
-const setProp = (node, key, value) => {
-  if (node && node[key] !== value) node[key] = value;
-};
-const setAttr = (node, key, value) => {
-  if (node && node.getAttribute(key) !== value) node.setAttribute(key, value);
-};
+/** True on an embedded page (`?embed=1` or the inline panel). */
+function isEmbedPage() {
+  return globalThis.document?.body?.classList?.contains('ui-embed') === true;
+}
+
+/** Stops a pointer or key event here: the expanded photo's outside press closes it and goes no further. */
+function swallow(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation?.();
+}
 
 /**
- * Fills the Street Level panel body: provider chips, filters, legend and
- * viewer. The panel chrome itself belongs to the application shell.
+ * Drives Street Level's UI: the photo viewer on its card in Context
+ * (StreetLevelViewer.vue, `gev-street-level` store) and the provider chips
+ * and filters on its Data Layers row (streetLevelRowControls.js). An open
+ * photo, and each image the viewer moves on to, is announced through
+ * `actions.showPhoto`, so Context can show its card.
  */
 export class StreetLevelControls {
-  constructor({ root, layer, actions }) {
+  constructor({
+    root,
+    layer,
+    actions,
+    store = useStreetLevelStore(applicationPinia()),
+  }) {
     this.root = root;
     this.layer = layer;
     this.actions = actions;
+    this.store = store;
+    this._storeToken = store.attach({
+      setRenderMode: (mode) => {
+        this.layer.setViewerRenderMode?.(mode);
+        try {
+          localStorage.setItem(RENDER_MODE_KEY, mode);
+        } catch {
+          /* storage unavailable */
+        }
+      },
+      cancelDockedPhoto: () => this.layer.cancelDockedPhoto?.(),
+      /** Close the photo whose card went away, unless another took over. */
+      closePhoto: (id, options) => this.layer.closePhoto?.(id, options),
+      closeViewer: () => this.layer.closeViewer?.(),
+      /** Close any photo, loading or not: something else was picked. */
+      withdrawPhoto: () => this.layer.withdrawPhoto?.(),
+      /** Stop a playing sequence: the photo is out of sight. */
+      stopPlayback: () => this.layer.stopPlayback?.(),
+      /** Open a remembered photo again (its card was picked from a list). */
+      openPhoto: (id) => this.layer.openPhoto?.(id, { frame: false }),
+    });
     this.destroyed = false;
     this.listeners = new AbortController();
     this._unsubscribe = null;
     this._state = null;
     this._view = null;
-    this._wasEnabled = null;
-    this._wasStreetOpen = false;
-    // Until the user first touches the app, an off → on is the saved layer
-    // state being restored, not a user switching the layer on.
-    this._restoreWindow = true;
-    // Whether the last switch-on was explicit (user, voice, tool) rather than
-    // a restore; null when the shell does not report request origins.
-    this._explicitEnable = null;
-    this._unsubscribeEnableRequests = null;
+    this._wasOpen = false;
+    this._photoRequests = 0;
+    this._photoCover = null;
+    this._publishedPhotoRevision = 0;
+    this._rowOpen = null;
+    this._consentShown = false;
+    this._revealingPaidPhoto = false;
     this._resizeQueued = false;
-    this._wrapHome = null;
-    this._expandReturnFocus = null;
-    // Only the <body> children this class made inert are released again.
-    this._inerted = new Set();
-    this._modalObserver = null;
     this._elements = this._collect();
     this._bind();
+    // The presentation holds translated text; present it again in a new locale.
+    this._offLocale = onLocaleChange(() => {
+      if (this._state) this.render(this._state);
+    });
   }
 
   _collect() {
-    const byId = (id) => this.root?.querySelector(`#${id}`) || null;
-    const all = (selector) => [
-      ...(this.root?.querySelectorAll(selector) || []),
-    ];
+    // Context moves the viewer out of this root onto a photo's card
+    // (streetLevelViewerPlacement.js), possibly before the controls start,
+    // so an element missing from the root is looked up on the page.
+    const byId = (id) =>
+      this.root?.querySelector(`#${id}`) ||
+      this.root?.ownerDocument?.getElementById(id) ||
+      null;
     return {
-      status: byId('sl-status'),
-      controls: byId('sl-controls'),
-      providerChips: byId('sl-provider-chips'),
-      nearestBtn: byId('sl-nearest-btn'),
-      error: byId('sl-error'),
-      errorText: byId('sl-error-text'),
-      panoRow: byId('sl-pano-row'),
-      sinceRow: byId('sl-since-row'),
-      sinceRange: byId('sl-since'),
-      sinceLabel: byId('sl-since-label'),
-      sinceNote: byId('sl-since-note'),
-      legend: byId('sl-legend'),
-      followBtn: byId('sl-follow-btn'),
       viewerWrap: byId('sl-viewer-wrap'),
       viewerExpand: byId('sl-viewer-expand'),
-      viewerClose: byId('sl-viewer-close'),
-      viewerPlaceholder: byId('sl-viewer-placeholder'),
       viewer: byId('sl-viewer'),
-      imageBy: byId('sl-image-by'),
-      imageWhen: byId('sl-image-when'),
-      imageLink: byId('sl-image-link'),
-      coverageMeta: byId('sl-coverage-meta'),
-      panoButtons: all('[data-sl-pano]'),
-      // Held, not re-queried: EXPAND moves them to <body> with the viewer.
-      renderButtons: all('[data-sl-render]'),
     };
   }
 
@@ -101,68 +111,129 @@ export class StreetLevelControls {
 
   _bind() {
     const el = this._elements;
-    if (!this.root) return;
-    this.layer.attachViewerHost?.(el.viewer);
-
-    this.listen(el.status, 'click', () => this._toggleEnabled());
-    this.listen(el.providerChips, 'click', (event) => {
-      const button = event.target?.closest?.('.data-toggle-chip');
-      if (!button || button.disabled) return;
-      // A keyless chip shows its tooltip instead of switching; others switch.
-      const chip = this._view?.providers.find(
-        (entry) => entry.id === button.dataset.chipId,
-      );
-      if (chip?.state === 'error') {
-        if (button.title) this.actions.showToast?.(button.title);
-        return;
+    // A photo card repeats the imagery filters and coverage status from this row.
+    this.layer.presentRowControls?.(() =>
+      streetLevelRowControls(this._view, {
+        toggleProvider: (id) => this._toggleProvider(id),
+        openNearest: el.viewer ? () => this._openNearest() : null,
+        allowExternalMedia: (provider, always) =>
+          void allowExternalMedia(provider, { always }),
+      }),
+    );
+    if (!el.viewer) return;
+    this.layer.attachViewerHost?.(el.viewer, {
+      prepare: (requestId) => this._preparePaidPhoto(requestId),
+      isVisible: () => this._paidPhotoVisible(),
+    });
+    // EXPAND opens the photo in a popup over the page, as a camera's bigger
+    // view does (a top-layer popover); without popovers it is the browser's
+    // fullscreen, and with neither there is no button.
+    this._expandMode =
+      typeof el.viewerWrap?.showPopover === 'function'
+        ? 'popover'
+        : typeof el.viewerWrap?.requestFullscreen === 'function'
+          ? 'fullscreen'
+          : null;
+    this._popoverOpen = false;
+    this._expandedShown = false;
+    if (this._expandMode) {
+      this.listen(el.viewerExpand, 'click', () => this._toggleExpanded());
+      if (this._expandMode === 'fullscreen')
+        this.listen(document, 'fullscreenchange', () => this._syncExpanded());
+      else {
+        this.listen(el.viewerWrap, 'toggle', (event) =>
+          this._onPopoverToggle(event),
+        );
+        // A press outside the popup closes it and goes no further: the map
+        // under it must not take the click and drop the selection.
+        const outside = (event) => {
+          if (!this._popoverOpen || el.viewerWrap.contains(event.target))
+            return false;
+          swallow(event);
+          return true;
+        };
+        const samePointer = (event) =>
+          !Number.isFinite(event.pointerId) ||
+          !Number.isFinite(this._dismissing?.pointerId) ||
+          event.pointerId === this._dismissing.pointerId;
+        this.listen(
+          window,
+          'pointercancel',
+          (event) => {
+            if (samePointer(event)) this._dismissing = null;
+          },
+          { capture: true },
+        );
+        this.listen(
+          window,
+          'pointerdown',
+          (event) => {
+            if (outside(event)) {
+              this._dismissing = { pointerId: event.pointerId };
+              this._exitExpanded();
+            } else if (this._dismissing && samePointer(event))
+              // A new press of the same pointer ends the guard; another
+              // pointer pressing while the dismissing one is still down
+              // keeps it.
+              this._dismissing = null;
+          },
+          { capture: true },
+        );
+        for (const type of ['pointerup', 'mousedown', 'mouseup', 'click'])
+          this.listen(
+            window,
+            type,
+            (event) => {
+              if (
+                !this._dismissing ||
+                !samePointer(event) ||
+                el.viewerWrap.contains(event.target)
+              )
+                return;
+              swallow(event);
+              if (type === 'pointerup') {
+                // The press's own mouseup and click follow in this task; a
+                // drag gives none.
+                const guard = this._dismissing;
+                setTimeout(() => {
+                  if (this._dismissing === guard) this._dismissing = null;
+                }, 0);
+              }
+              if (type === 'click') this._dismissing = null;
+            },
+            { capture: true },
+          );
       }
-      this._toggleProvider(button.dataset.chipId);
-    });
-    for (const button of el.panoButtons) {
-      this.listen(button, 'click', () =>
-        this._setParams({ pano: button.dataset.slPano }),
+      // Esc shrinks the photo before Context's own Esc can close its card,
+      // in a browser that hands the key to the page while full screen too;
+      // Tab cycles through the photo's own controls.
+      this._expandKeyboard = createSurfaceKeyboard({
+        root: el.viewerWrap,
+        isActive: () => this.isViewerExpanded(),
+        onEscape: () => this._exitExpanded(),
+      });
+      // Focus leaving the expanded photo (a click or a screen reader moving
+      // it to the dimmed page) comes back to it.
+      this.listen(
+        document,
+        'focusin',
+        (event) => {
+          if (this.isViewerExpanded() && !el.viewerWrap.contains(event.target))
+            el.viewerExpand?.focus({ preventScroll: true });
+        },
+        { capture: true },
       );
     }
-    this._bindRadioGroup(el.panoButtons);
-    this._bindRadioGroup(el.renderButtons);
-    // The readout follows the thumb; coverage is rebuilt once, on release.
-    const sinceDays = () =>
-      SINCE_STOPS[Number(el.sinceRange?.value) || 0]?.days ?? 0;
-    this.listen(el.sinceRange, 'input', () => {
-      const label = t(SINCE_STOPS[Number(el.sinceRange.value) || 0].label);
-      if (el.sinceLabel) el.sinceLabel.textContent = label;
-      el.sinceRange.setAttribute('aria-valuetext', label);
+    this.store.setExpandAvailable(Boolean(this._expandMode));
+    // Embed mode: Esc closes an open photo, since the rail it would go back to
+    // is hidden. Full screen keeps its own Esc (above), which leaves it first.
+    this.listen(document, 'keydown', (event) => {
+      if (event.key !== 'Escape' || !this._embedHome || this.isViewerExpanded())
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.layer.closeViewer?.();
     });
-    this.listen(el.sinceRange, 'change', () =>
-      this._setParams({ sinceDays: sinceDays() }),
-    );
-    this.listen(el.nearestBtn, 'click', () => {
-      const nearest = this._view?.nearest;
-      if (!nearest?.visible || nearest.disabled) return;
-      this.layer.openNearest?.(undefined, {
-        providerIds: nearest.providerIds,
-        frame: false,
-        aim: 'screen-centre',
-      });
-    });
-    this.listen(el.followBtn, 'click', () => {
-      this.layer.setFollow?.(!(this._state?.street?.follow === true));
-    });
-    this.listen(el.viewerClose, 'click', () => this.layer.closeViewer?.());
-    this.listen(el.viewerExpand, 'click', () =>
-      this.setViewerExpanded(!this.isViewerExpanded(), { dock: true }),
-    );
-    for (const button of el.renderButtons) {
-      this.listen(button, 'click', () => {
-        const mode = button.dataset.slRender;
-        this.layer.setViewerRenderMode?.(mode);
-        try {
-          localStorage.setItem(RENDER_MODE_KEY, mode);
-        } catch {
-          /* storage unavailable */
-        }
-      });
-    }
     try {
       const stored = localStorage.getItem(RENDER_MODE_KEY);
       if (stored === 'fill' || stored === 'letterbox')
@@ -170,41 +241,11 @@ export class StreetLevelControls {
     } catch {
       /* storage unavailable */
     }
-    // The expanded viewer is a dialog: Esc shrinks it, Tab stays inside.
-    // Listen on the document, ahead of everything else, so both still hold
-    // once focus has left it (a click on the globe) and Esc never reaches
-    // the map's own handler, which would clear the selected sequence.
-    this.listen(document, 'keydown', (event) => this._onDialogKey(event), {
-      capture: true,
-    });
-    const endRestoreWindow = () => {
-      this._restoreWindow = false;
-    };
-    for (const type of ['pointerdown', 'keydown'])
-      this.listen(document, type, endRestoreWindow, { capture: true });
-    // MapillaryJS only tracks window resizes; the panel resizes on its own.
+    // MapillaryJS only tracks window resizes; the card resizes on its own.
     if (typeof ResizeObserver === 'function' && el.viewer) {
       this._resizeObserver = new ResizeObserver(() => this._requestResize());
       this._resizeObserver.observe(el.viewer);
     }
-  }
-
-  /** ARIA radio keys. Selecting clicks the radio, so keys and pointer share a path. */
-  _bindRadioGroup(buttons) {
-    buttons.forEach((button, index) => {
-      this.listen(button, 'keydown', (event) => {
-        let next = null;
-        if (event.key in RADIO_STEPS) {
-          const count = buttons.length;
-          next = buttons[(index + RADIO_STEPS[event.key] + count) % count];
-        } else if (event.key === 'Home') next = buttons[0];
-        else if (event.key === 'End') next = buttons[buttons.length - 1];
-        if (!next) return;
-        event.preventDefault();
-        next.focus();
-        if (next !== button) next.click();
-      });
-    });
   }
 
   /**
@@ -224,6 +265,167 @@ export class StreetLevelControls {
     });
   }
 
+  /**
+   * OPEN on the Data Layers row: the nearest image under the screen centre,
+   * for keyboard users. Its photo reveals Context with the photo's card (on
+   * a phone, the Context sheet), unless the person moved Context or the
+   * sheet while it loaded, or a mode hides the panels.
+   */
+  async _openNearest() {
+    const nearest = this._view?.nearest;
+    if (!this._elements.viewer || !nearest?.visible || nearest.disabled) return;
+    const options = {
+      providerIds: nearest.providerIds,
+      frame: false,
+      aim: 'screen-centre',
+    };
+    this._endRowOpen();
+    if (isEmbedPage()) return this.layer.openNearest?.(undefined, options);
+    const body = this.root.ownerDocument.body;
+    const request = {
+      count:
+        (this.layer.getUIState?.()?.photoRequests ?? this._photoRequests) + 1,
+      surfaceChanged: false,
+    };
+    const billed = this._state?.providers?.some(
+      (provider) =>
+        provider.billed && nearest.providerIds.includes(provider.id),
+    );
+    if (billed) {
+      request.controller = new AbortController();
+      options.signal = request.controller.signal;
+    }
+    this._rowOpen = request;
+    try {
+      request.stopWatching = this.actions.watchContextSurface?.(() => {
+        if (this._revealingPaidPhoto) return;
+        request.surfaceChanged = true;
+        request.controller?.abort();
+      });
+      const opened = await this.layer.openNearest?.(undefined, options);
+      const state = this.layer.getUIState?.() ?? this._state;
+      const photo = state?.acceptedPhoto;
+      if (
+        opened !== true ||
+        this.destroyed ||
+        this._rowOpen !== request ||
+        state?.photoRequests !== request.count ||
+        state.enabled !== true ||
+        photo?.requestId !== request.count
+      )
+        return opened;
+      this._publishedPhotoRevision = photo.revision;
+      // A selection switches the current Context tab to Inspect.
+      if (!request.surfaceChanged || this.actions.isInspectorTab?.() !== false)
+        this.actions.showPhoto?.(photo, {
+          revealFromOpen:
+            !request.surfaceChanged && !body.classList.contains('cockpit-mode'),
+        });
+      return opened;
+    } finally {
+      this._endRowOpen(request, false);
+    }
+  }
+
+  async _preparePaidPhoto(requestId) {
+    const body = this.root.ownerDocument.body;
+    if (!isEmbedPage()) {
+      if (requestId != null && requestId !== this._photoRequests) return false;
+      if (
+        this._rowOpen?.surfaceChanged ||
+        (isContextRailCovered(body) && !this.actions.revealPaidPhoto) ||
+        body.classList.contains('cockpit-mode')
+      )
+        return false;
+      this._revealingPaidPhoto = true;
+      try {
+        if (this.actions.revealPaidPhoto?.(this._photoCover) === false)
+          return false;
+      } finally {
+        this._revealingPaidPhoto = false;
+      }
+    }
+    // The layer queues its opening snapshot before Vue mounts the loading slot.
+    await Promise.resolve();
+    await nextTick();
+    placeStreetLevelViewer();
+    return this._paidPhotoVisible(false, true);
+  }
+
+  _paidPhotoVisible(allowDock = true, scrollToViewer = false) {
+    const wrap = this._elements.viewerWrap;
+    const { ownerDocument: doc } = this.root;
+    if (
+      this.destroyed ||
+      doc.visibilityState === 'hidden' ||
+      !wrap?.isConnected
+    )
+      return false;
+    for (let node = wrap; node; node = node.parentElement)
+      if (
+        node.hidden ||
+        node.hasAttribute('inert') ||
+        node.style.display === 'none'
+      )
+        return false;
+    const body = doc.body;
+    const embedded = isEmbedPage();
+    if (
+      PANEL_HIDING_MODES.some(
+        (mode) =>
+          body.classList.contains(mode) &&
+          !(embedded && mode === 'ui-clean-view'),
+      )
+    )
+      return false;
+    // A settled panorama can report user navigation from its visible dock.
+    // Starting a paid open still requires the explicit Inspector or embed path.
+    if (
+      allowDock &&
+      !embedded &&
+      this._view?.viewer?.openingPaidPhoto === false &&
+      wrap.closest('#sl-docked-slot')
+    )
+      return true;
+    if (embedded)
+      return (
+        wrap.parentElement === body &&
+        wrap.classList.contains('sl-viewer-wrap-embed') &&
+        !body.classList.contains('scene-playback-mode')
+      );
+    if (
+      this._rowOpen?.surfaceChanged ||
+      this.actions.isInspectorTab?.() === false ||
+      this.actions.isContextExpanded?.() === false ||
+      !isContextSurfaceVisible(body) ||
+      !wrap.closest('#context-tab-view')
+    )
+      return false;
+    const scroller =
+      wrap.closest('body.mobile-shell #right-context-rail') ??
+      wrap.closest('.global-context-panel-inner');
+    if (!scroller) return true;
+    if (scrollToViewer)
+      wrap.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+      });
+    const photo = wrap.getBoundingClientRect();
+    const rail = scroller.getBoundingClientRect();
+    return (
+      Math.max(photo.top, rail.top) < Math.min(photo.bottom, rail.bottom) &&
+      Math.max(photo.left, rail.left) < Math.min(photo.right, rail.right)
+    );
+  }
+
+  _endRowOpen(request = this._rowOpen, abort = true) {
+    if (!request || this._rowOpen !== request) return;
+    this._rowOpen = null;
+    request.stopWatching?.();
+    if (abort) request.controller?.abort();
+  }
+
   async _ensureEnabled() {
     if (this.actions.isEnabled?.()) return true;
     try {
@@ -238,31 +440,18 @@ export class StreetLevelControls {
     return this.actions.isEnabled?.() === true;
   }
 
-  async _toggleEnabled() {
-    const enabled = this.actions.isEnabled?.() === true;
-    try {
-      await this.actions.setEnabled?.(!enabled);
-    } catch (error) {
-      this.actions.showToast?.(
-        translateKnown(error?.message || '') || t('Street Level toggle failed'),
-      );
-    }
-  }
-
-  /** Through the data manager, so saved state and share links record it. */
-  _setParams(params) {
-    if (this.actions.setParams)
-      this.actions.setParams(params, { origin: 'user' });
-    else this.layer.setParams?.(params);
-  }
-
   /**
    * Lighting a chip turns the layer on and darkens the others (one source at
    * a time); darkening the lit one turns the layer off, keeping the provider.
+   * A chip whose source lacks its key says how to add it instead.
    */
   async _toggleProvider(providerId) {
     const chip = this._view?.providers.find((entry) => entry.id === providerId);
     if (!chip) return;
+    if (chip.state === 'error') {
+      if (chip.title) this.actions.showToast?.(chip.title);
+      return;
+    }
     if (!chip.active) {
       // Every registered provider in one update (those hidden on this map
       // too), so the share link records the swap.
@@ -283,398 +472,241 @@ export class StreetLevelControls {
     }
   }
 
+  /** Through the data manager, so saved state and share links record it. */
+  _setParams(params) {
+    this.actions.setParams(params, { origin: 'user' });
+  }
+
+  /** Whether EXPAND has the viewer full screen (or, on iPhone, open over the page). */
+  isViewerExpanded() {
+    const wrap = this._elements.viewerWrap;
+    if (!wrap) return false;
+    return this._expandMode === 'popover'
+      ? this._popoverOpen
+      : document.fullscreenElement === wrap;
+  }
+
+  async _toggleExpanded() {
+    const wrap = this._elements.viewerWrap;
+    try {
+      if (this.isViewerExpanded()) this._exitExpanded();
+      else if (this._view?.viewer.openingPaidPhoto) return;
+      else if (this._expandMode === 'fullscreen')
+        await wrap.requestFullscreen();
+      else {
+        // Only while open: a closed popover is hidden even inside the card.
+        wrap.popover = 'auto';
+        wrap.showPopover();
+      }
+    } catch {
+      /* refused (no user gesture, policy): the card view stays */
+    }
+  }
+
+  _exitExpanded() {
+    if (!this.isViewerExpanded()) return;
+    if (this._expandMode === 'popover') this._elements.viewerWrap.hidePopover();
+    else document.exitFullscreen().catch(() => {});
+  }
+
+  _onPopoverToggle(event) {
+    this._popoverOpen = event.newState === 'open';
+    if (!this._popoverOpen) {
+      this._elements.viewerWrap.removeAttribute('popover');
+      // A sequence playing in the popup pauses as it closes.
+      this.layer.stopPlayback?.();
+    }
+    this._syncExpanded();
+  }
+
+  /** Clean View, recording and the cockpit hide every panel, so they end EXPAND too. */
+  _watchPanelHidingModes(on) {
+    const body = document.body;
+    if (!on || !body) {
+      this._modesObserver?.disconnect();
+      this._modesObserver = null;
+      return;
+    }
+    // Embed mode keeps Clean View on for its globe while the photo is lifted
+    // over it: there only recording and the cockpit end EXPAND.
+    const leaveIfHiding = () => {
+      if (
+        PANEL_HIDING_MODES.some(
+          (mode) =>
+            body.classList.contains(mode) &&
+            !(mode === 'ui-clean-view' && isEmbedPage()),
+        )
+      )
+        this._exitExpanded();
+    };
+    if (!this._modesObserver && typeof MutationObserver === 'function') {
+      this._modesObserver = new MutationObserver(leaveIfHiding);
+      this._modesObserver.observe(body, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+    leaveIfHiding();
+  }
+
+  /** Mirror the expanded state on EXPAND, watch the panel-hiding modes, refit. */
+  _syncExpanded() {
+    const on = this.isViewerExpanded();
+    this._watchPanelHidingModes(on);
+    this.store.setExpanded(on);
+    if (on && !this._expandedShown) this._expandKeyboard?.activate();
+    else if (!on && this._expandedShown) this._expandKeyboard?.deactivate();
+    // Closing hands focus back to EXPAND unless it already went elsewhere.
+    const active = document.activeElement;
+    if (
+      this._expandedShown &&
+      !on &&
+      (active === document.body || this._elements.viewerWrap?.contains(active))
+    )
+      this._elements.viewerExpand?.focus({ preventScroll: true });
+    this._expandedShown = on;
+    this._requestResize();
+  }
+
+  /**
+   * Embed mode hides the row's Load and OPEN: a request that waited for
+   * the viewer's permission (`armNearest` with `waitsForConsent`) opens
+   * once its notice goes because the source was allowed.
+   */
+  _openAllowedRequest(view, state) {
+    const waited = this._consentShown;
+    this._consentShown = Boolean(view.consent);
+    const armed = state.street?.armed;
+    if (
+      !waited ||
+      view.consent ||
+      !isEmbedPage() ||
+      armed?.waitsForConsent !== true ||
+      !view.nearest.visible
+    )
+      return;
+    void this.layer.openNearest?.(undefined, {
+      providerIds: armed.providerIds ?? view.nearest.providerIds,
+      frame: false,
+      aim: 'screen-centre',
+    });
+  }
+
+  /**
+   * Embed mode hides the right rail: an open photo moves to <body> as an
+   * overlay on the globe (`sl-viewer-wrap-embed`, embed.css) and goes back
+   * when it closes. Vue keeps patching the wrap there: its siblings are static.
+   */
+  _syncEmbedOverlay(open) {
+    const wrap = this._elements.viewerWrap;
+    if (!wrap || !document.body) return;
+    const lift = open === true && isEmbedPage();
+    this.store.setEmbedOverlay(lift);
+    if (lift && !this._embedHome) {
+      this._embedHome = { parent: wrap.parentNode, next: wrap.nextSibling };
+      document.body.appendChild(wrap);
+      wrap.classList.add('sl-viewer-wrap-embed');
+      this._requestResize();
+    } else if (!lift && this._embedHome) {
+      wrap.classList.remove('sl-viewer-wrap-embed');
+      const { parent, next } = this._embedHome;
+      this._embedHome = null;
+      if (parent?.isConnected)
+        parent.insertBefore(wrap, next?.parentNode === parent ? next : null);
+      // Then wherever it belongs now: a photo's card, the dock or home.
+      placeStreetLevelViewer();
+      this._requestResize();
+    }
+  }
+
   connect() {
     this._unsubscribe?.();
     this._unsubscribe = null;
-    if (this.destroyed || !this.root) return;
-    this._unsubscribeEnableRequests?.();
-    this._unsubscribeEnableRequests =
-      this.actions.subscribeEnableRequests?.((origin) => {
-        this._explicitEnable = isExplicitLayerStateOrigin(origin);
-      }) || null;
+    if (this.destroyed) return;
+    if (this.actions.dockedPhoto)
+      this.layer.attachDockedPhoto?.(
+        this.actions.dockedPhoto,
+        this.actions.dockedPhotoCanPresent,
+      );
     this._unsubscribe = this.layer.subscribe?.((state) => this.render(state));
     if (this.layer.getUIState) this.render(this.layer.getUIState());
   }
 
-  onPanelResized() {
-    this._requestResize();
-  }
-
-  setCollapsed(collapsed, options = {}) {
-    this.actions.setPanelCollapsed?.(collapsed, options);
-    if (!collapsed) this._requestResize();
-  }
-
-  isViewerExpanded() {
-    return (
-      this._elements.viewerWrap?.classList.contains(
-        'sl-viewer-wrap-expanded',
-      ) === true
-    );
-  }
-
-  /**
-   * A user's shrink (`dock`) also returns a floating panel to its rail, so the
-   * viewer does not land in a window over the globe.
-   */
-  setViewerExpanded(expanded, { dock = false } = {}) {
-    const wrap = this._elements.viewerWrap;
-    if (!wrap) return;
-    const on = expanded === true;
-    if (on === this.isViewerExpanded()) return;
-    if (on) {
-      // Lift the viewer out of the panel: the panel's backdrop-filter would
-      // otherwise pin a fixed-position child inside it.
-      this._wrapHome = { parent: wrap.parentNode, next: wrap.nextSibling };
-      this._expandReturnFocus = document.activeElement;
-      document.body.appendChild(wrap);
-      wrap.classList.add('sl-viewer-wrap-expanded');
-      wrap.setAttribute('role', 'dialog');
-      wrap.setAttribute('aria-modal', 'true');
-      wrap.setAttribute('aria-label', t('Street-level image'));
-      wrap.tabIndex = -1;
-      wrap.focus({ preventScroll: true });
-      this._watchModal(true);
-    } else {
-      // Release the application first: the focus returned below may be in it.
-      this._watchModal(false);
-      wrap.classList.remove('sl-viewer-wrap-expanded');
-      wrap.removeAttribute('role');
-      wrap.removeAttribute('aria-modal');
-      wrap.removeAttribute('aria-label');
-      wrap.removeAttribute('tabindex');
-      if (this._wrapHome?.parent)
-        this._wrapHome.parent.insertBefore(wrap, this._wrapHome.next);
-      this._wrapHome = null;
-      const target = this._expandReturnFocus;
-      this._expandReturnFocus = null;
-      // A closed image hides the wrap: focus inside it would drop to <body>.
-      const reachable = (node) =>
-        node?.isConnected &&
-        typeof node.focus === 'function' &&
-        !(wrap.hidden && wrap.contains(node));
-      if (reachable(target)) target.focus({ preventScroll: true });
-      else if (reachable(this._elements.viewerExpand))
-        this._elements.viewerExpand.focus({ preventScroll: true });
-      else this._focusPanelControl();
-    }
-    const button = this._elements.viewerExpand;
-    if (button) {
-      const icon = button.querySelector('.sl-btn-icon');
-      const text = button.querySelector('.sl-btn-text');
-      if (icon) icon.textContent = on ? '⤡' : '⤢';
-      if (text) text.textContent = on ? t('SHRINK') : t('EXPAND');
-      button.setAttribute('aria-pressed', String(on));
-      button.setAttribute('aria-label', on ? t('Shrink') : t('Expand'));
-    }
-    if (!on && dock) this.actions.dockPanel?.();
-    this._requestResize();
-  }
-
-  /** Park focus on a control that stays on screen while the viewer is hidden. */
-  _focusPanelControl() {
-    const el = this._elements;
-    const target =
-      el.status || el.providerChips?.querySelector('.data-toggle-chip');
-    target?.focus?.({ preventScroll: true });
-  }
-
-  /** Clean View, recording and the cockpit hide the expanded viewer with CSS. */
-  _isDialogShown() {
-    if (!this.isViewerExpanded()) return false;
-    const wrap = this._elements.viewerWrap;
-    return (
-      typeof wrap.checkVisibility !== 'function' ||
-      // `checkVisibilityCSS` is the option's name before Chrome 121.
-      wrap.checkVisibility({
-        visibilityProperty: true,
-        checkVisibilityCSS: true,
-      })
-    );
-  }
-
-  /**
-   * Make every other <body> child inert while the expanded viewer is shown.
-   * A CSS-hidden viewer releases them so a hidden modal never leaves the app
-   * dead. Returns whether the dialog is shown.
-   */
-  _syncModal() {
-    if (this.destroyed || !this._isDialogShown()) {
-      this._releaseModal();
-      return false;
-    }
-    const wrap = this._elements.viewerWrap;
-    for (const node of [...(document.body?.children || [])]) {
-      if (node === wrap || node.inert) continue;
-      node.inert = true;
-      this._inerted.add(node);
-    }
-    return true;
-  }
-
-  _releaseModal() {
-    for (const node of this._inerted) node.inert = false;
-    this._inerted.clear();
-  }
-
-  /** Re-check the modal when <body> changes class or gains a child. */
-  _watchModal(on) {
-    this._modalObserver?.disconnect();
-    this._modalObserver = null;
-    if (!on) return this._releaseModal();
-    if (typeof MutationObserver === 'function' && document.body) {
-      this._modalObserver = new MutationObserver(() => this._syncModal());
-      this._modalObserver.observe(document.body, {
-        attributes: true,
-        attributeFilter: ['class'],
-        childList: true,
-      });
-    }
-    this._syncModal();
-  }
-
-  _onDialogKey(event) {
-    if (event.key !== 'Escape' && event.key !== 'Tab') return;
-    if (!this._syncModal()) return;
-    // Only keys meant for the viewer: from inside it, from nowhere (<body>)
-    // or from the globe. A field elsewhere (search) keeps its Esc and Tab.
-    const target = event.target;
-    const wrap = this._elements.viewerWrap;
-    if (
-      !wrap.contains(target) &&
-      target !== document.body &&
-      target !== document.documentElement &&
-      !target?.closest?.('#cesiumContainer')
-    )
-      return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      this.setViewerExpanded(false, { dock: true });
-      return;
-    }
-    // A radio off the roving tab stop (tabindex -1) is not a stop either.
-    const focusable = [...wrap.querySelectorAll(FOCUSABLE)].filter(
-      (node) =>
-        node.getAttribute('tabindex') !== '-1' &&
-        (node.offsetParent !== null || node === document.activeElement),
-    );
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    } else if (!wrap.contains(document.activeElement)) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
   render(state) {
-    if (this.destroyed || !state || !this.root) return;
+    if (this.destroyed || !state) return;
     this._state = state;
-    const view = presentStreetLevelPanel(state);
+    const view = presentStreetLevel(state);
     this._view = view;
-    this._renderHeader(view);
-    this._renderGate(view);
-    this._renderProviders(view);
-    this._renderError(view);
-    this._renderFilters(view);
-    this._renderViewer(view);
-    this._renderMeta(view);
-    this._renderNearest(view);
+    if (!this._elements.viewer) return;
+    this._leaveClosedViewer(view);
+    this.store.publish(view);
+    this._openAllowedRequest(view, state);
     this._reactToTransitions(view, state);
   }
 
-  _renderHeader(view) {
-    const el = this._elements;
-    setProp(this.root.dataset, 'slEnabled', String(view.enabled));
-    if (el.status) {
-      setProp(el.status, 'textContent', view.status.text);
-      setProp(
-        el.status,
-        'className',
-        `sl-status${view.status.tone ? ` is-${view.status.tone}` : ''}`,
-      );
-      setAttr(el.status, 'aria-pressed', String(view.status.pressed));
-      setProp(el.status, 'title', view.status.title);
-    }
+  /** A closed image leaves EXPAND, and focus stays in Context. */
+  _leaveClosedViewer(view) {
+    if (view.viewer.open) return;
+    this._exitExpanded();
+    // A closing image hides the wrap: move focus out first, or it drops to
+    // <body>.
+    const wrap = this._elements.viewerWrap;
+    if (wrap && !wrap.hidden && wrap.contains(document.activeElement))
+      this.actions.focusContext?.();
   }
 
-  _renderGate(view) {
-    setProp(this._elements.controls, 'disabled', view.controlsDisabled);
-  }
-
-  _renderProviders(view) {
-    syncChipGroup(this._elements.providerChips, view.providers);
-  }
-
-  _renderError(view) {
-    const el = this._elements;
-    if (!el.error) return;
-    setProp(el.error, 'hidden', !view.error);
-    setProp(el.errorText, 'textContent', view.error || '');
-  }
-
-  _renderRadios(buttons, isChecked) {
-    for (const button of buttons) {
-      const checked = isChecked(button);
-      button.classList.toggle('is-active', checked);
-      setAttr(button, 'aria-checked', String(checked));
-      setAttr(button, 'tabindex', checked ? '0' : '-1');
-    }
-  }
-
-  _renderFilters(view) {
-    const el = this._elements;
-    const shows = view.filterControls || { pano: true, since: true };
-    setProp(el.panoRow, 'hidden', !shows.pano);
-    setProp(el.sinceRow, 'hidden', !shows.since);
-    // A lit source that dates by upload says so under the slider.
-    setProp(el.sinceNote, 'textContent', view.sinceNote || '');
-    setProp(el.sinceNote, 'hidden', !view.sinceNote);
-    setProp(el.controls, 'hidden', !shows.pano && !shows.since);
-    setProp(el.legend, 'hidden', view.legend.length === 0);
-    this._renderRadios(
-      el.panoButtons,
-      (button) => button.dataset.slPano === view.filter.pano,
-    );
-    if (el.sinceRange) {
-      // Never move the thumb under the user's hand; once the committed value
-      // matches the thumb, show the full readout with its cut-off date.
-      const index = String(view.since.index);
-      if (
-        document.activeElement !== el.sinceRange &&
-        el.sinceRange.value !== index
-      )
-        el.sinceRange.value = index;
-      if (el.sinceRange.value === index) {
-        setProp(el.sinceLabel, 'textContent', view.since.label);
-        setAttr(el.sinceRange, 'aria-valuetext', view.since.label);
-      }
-    }
-    // Rebuild when the swatches change, not only their count: one provider
-    // can replace another with the same number of entries.
-    const legendKey = view.legend
-      .map((entry) => `${entry.key}:${entry.color}:${entry.label}`)
-      .join('|');
-    if (el.legend && this._legendKey !== legendKey) {
-      this._legendKey = legendKey;
-      el.legend.replaceChildren(
-        ...view.legend.map((entry) => {
-          const item = document.createElement('li');
-          const swatch = document.createElement('i');
-          swatch.className = 'sl-legend-swatch';
-          swatch.style.background = entry.color;
-          const label = document.createElement('span');
-          label.textContent = entry.label;
-          item.append(swatch, label);
-          return item;
-        }),
-      );
-    }
-  }
-
-  _renderViewer(view) {
-    const el = this._elements;
-    const { viewer } = view;
-    const wrap = el.viewerWrap;
-    if (wrap) {
-      // Closing the image (its × button) hides the wrap: move focus out
-      // first, or it drops to <body>. A shrink below returns it itself.
-      if (
-        !viewer.open &&
-        !wrap.hidden &&
-        !this.isViewerExpanded() &&
-        wrap.contains(document.activeElement)
-      )
-        this._focusPanelControl();
-      setProp(wrap, 'hidden', !viewer.open);
-    }
-    if (!viewer.open && this.isViewerExpanded()) this.setViewerExpanded(false);
-    setProp(el.viewerPlaceholder, 'hidden', !viewer.loading);
-    if (el.followBtn) {
-      setAttr(el.followBtn, 'aria-pressed', String(viewer.follow.pressed));
-      setProp(el.followBtn, 'disabled', viewer.follow.disabled);
-      setProp(el.followBtn, 'title', viewer.follow.title);
-    }
-    this._renderRadios(
-      el.renderButtons,
-      (button) => button.dataset.slRender === viewer.renderMode,
-    );
-    // Google's viewer always fills its frame: no FIT/FILL to offer.
-    const renderGroup = el.renderButtons[0]?.parentElement;
-    if (renderGroup) setProp(renderGroup, 'hidden', !viewer.renderModes);
-    if (!viewer.open) return;
-    setProp(el.imageBy, 'textContent', viewer.captionLeft);
-    setProp(el.imageWhen, 'textContent', viewer.captionRight);
-    if (el.imageLink) {
-      setProp(el.imageLink, 'hidden', !viewer.link);
-      if (viewer.link) setAttr(el.imageLink, 'href', viewer.link);
-      if (viewer.linkLabel)
-        setProp(el.imageLink, 'textContent', viewer.linkLabel);
-    }
-  }
-
-  _renderMeta(view) {
-    setProp(this._elements.coverageMeta, 'textContent', view.meta);
-  }
-
-  _renderNearest(view) {
-    const button = this._elements.nearestBtn;
-    if (!button) return;
-    const { nearest } = view;
-    setProp(button, 'hidden', !nearest.visible);
-    if (!nearest.visible) return;
-    setProp(button, 'textContent', nearest.label);
-    setProp(button, 'title', nearest.title);
-    setProp(button, 'disabled', nearest.disabled);
-  }
-
-  /**
-   * Open the panel on a switch-on or when an image opens. Never persisted:
-   * the stored collapse state stays the user's own choice.
-   */
+  /** Report the request and its settled photo to the current surface owner. */
   _reactToTransitions(view, state) {
-    const enabled = view.enabled;
-    if (enabled && this._wasEnabled === false) {
-      // A restore must not reopen a panel the user or a share link kept
-      // collapsed. Without request origins, the restore window decides.
-      const preference = this.root.dataset?.collapsedPreference;
-      const restoring =
-        this._explicitEnable === null
-          ? this._restoreWindow &&
-            (preference === 'stored' || preference === 'share')
-          : !this._explicitEnable;
-      if (!restoring) this.setCollapsed(false, { persist: false });
-      this._restoreWindow = false;
-      this._explicitEnable = this._explicitEnable === null ? null : false;
-    }
-    this._wasEnabled = enabled;
     // Other size changes reach the viewer through the ResizeObserver; opening
     // asks for one resize because the element may not have a size yet.
-    const open = state.street.open === true;
-    if (open && !this._wasStreetOpen)
-      this.setCollapsed(false, { persist: false });
-    this._wasStreetOpen = open;
+    const open = view.viewer.open;
+    if (open && !this._wasOpen) this._requestResize();
+    this._wasOpen = open;
+    // A new request first, so a card picked after it can keep its place.
+    const requests = state.photoRequests ?? 0;
+    if (this._rowOpen && requests > this._rowOpen.count) this._endRowOpen();
+    if (requests !== this._photoRequests) {
+      this._photoRequests = requests;
+      this._photoCover = this.actions.contextSelectionCover?.() ?? null;
+      if (requests > 0)
+        this.actions.photoRequested?.(requests, this._photoCover);
+    }
+    const photo = state.acceptedPhoto;
+    // The row OPEN reports its own accepted photo with the reveal intent.
+    const awaitingRowOpen =
+      this._rowOpen && photo?.requestId === this._rowOpen.count;
+    if (
+      photo &&
+      photo.revision !== this._publishedPhotoRevision &&
+      !awaitingRowOpen
+    ) {
+      this._publishedPhotoRevision = photo.revision;
+      this.actions.showPhoto?.(photo);
+    }
+    this._syncEmbedOverlay(open);
   }
 
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.setViewerExpanded(false);
-    this._watchModal(false);
+    this._endRowOpen();
+    this._offLocale();
+    this._exitExpanded();
+    // Its `toggle` is not heard once destroyed: a popover left on the wrap
+    // would hide the viewer even inside the card.
+    if (this._expandMode === 'popover')
+      this._elements.viewerWrap?.removeAttribute('popover');
+    this._watchPanelHidingModes(false);
+    this._syncEmbedOverlay(false);
+    this._expandKeyboard?.destroy();
     this.listeners.abort();
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this._unsubscribe?.();
     this._unsubscribe = null;
-    this._unsubscribeEnableRequests?.();
-    this._unsubscribeEnableRequests = null;
-    this.layer.attachViewerHost?.(null);
+    if (this.actions.dockedPhoto) this.layer.attachDockedPhoto?.(null);
+    this.layer.presentRowControls?.(null);
+    if (this._elements.viewer) this.layer.attachViewerHost?.(null);
+    this.store.detach(this._storeToken);
   }
 }

@@ -17,9 +17,12 @@ import {
   isFiniteCoordinate,
   closeRing,
   unwrapLongitudes,
-  wrapLongitude,
+  rewrapLongitude,
+  rectangleRing,
+  freehandRing,
+  isDragShape,
   MAX_VERTICES,
-  MIN_VERTICES,
+  MAX_FREEHAND_SAMPLES,
 } from './drawMode.js';
 
 test('shapes normalize to area, line or pin, and unknown words fall back to area', () => {
@@ -36,8 +39,6 @@ test('an area needs three vertices, a line two, a pin one', () => {
   assert.equal(canFinish(area), false);
   addVertex(area, { lon: -97.73, lat: 30.28 });
   assert.equal(canFinish(area), true);
-  assert.equal(MIN_VERTICES.line, 2);
-  assert.equal(MIN_VERTICES.pin, 1);
 });
 
 test('a second click within half a metre is the tail of a double-click, not a vertex', () => {
@@ -91,6 +92,7 @@ test('finishSpec yields the engine spec shapes with manual geometry, or null whe
     ],
     label: 'Zilker',
     color: 'amber',
+    drawnAs: 'area',
   });
   const line = createDrawSession('line');
   addVertex(line, { lon: 0, lat: 0 });
@@ -145,7 +147,9 @@ test('the measure and the hint follow the shape and the vertex count', () => {
   assert.match(formatMeasure(area), /ha$|km²$|m²$/);
   assert.match(drawHint(area), /double-click or Enter to finish/);
   const pin = createDrawSession('pin');
-  assert.equal(drawHint(pin), 'Click where the pin goes.');
+  assert.equal(drawHint(pin), 'Click where the point goes.');
+  addVertex(pin, { lon: 0, lat: 0 });
+  assert.equal(drawHint(pin), 'Enter to place the point, Esc to cancel.');
   assert.equal(drawHint(null), 'Pick a shape, then click the map.');
 });
 
@@ -324,9 +328,153 @@ test('longitude unwrapping is continuous and re-wraps to one canonical range', (
     Math.abs(unwrapped[1].lon - 180.1) < 1e-9,
     `continuous neighbour, got ${unwrapped[1].lon}`,
   );
-  assert.equal(wrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
-  assert.equal(wrapLongitude(-190), 170);
-  assert.equal(wrapLongitude(10), 10);
-  assert.equal(wrapLongitude(180), -180);
+  assert.equal(rewrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
+  assert.equal(rewrapLongitude(-190), 170);
+  assert.equal(rewrapLongitude(10), 10);
+  assert.equal(rewrapLongitude(180), -180);
   assert.equal(unwrapLongitudes([]).length, 0);
+});
+
+test('a line that rounds up to a kilometre reads 1.0 km, not 1000 m', () => {
+  const metresPerDegree = (6371.0088 * 1000 * Math.PI) / 180;
+  const lat = 999.6 / metresPerDegree;
+  const line = createDrawSession('line');
+  addVertex(line, { lon: 0, lat: 0 });
+  addVertex(line, { lon: 0, lat });
+  const metres = pathLengthM(line.vertices);
+  assert.ok(
+    metres >= 999.5 && metres < 1000,
+    `length should round to 1000 m, got ${metres}`,
+  );
+  assert.equal(formatMeasure(line), '1.0 km');
+  assert.match(drawHint(line), /^1\.0 km · /);
+});
+
+test('a line that rounds to 10.0 km reads in whole kilometres', () => {
+  const metresPerDegree = (6371.0088 * 1000 * Math.PI) / 180;
+  const line = createDrawSession('line');
+  addVertex(line, { lon: 0, lat: 0 });
+  addVertex(line, { lon: 0, lat: 9960 / metresPerDegree });
+  assert.equal(formatMeasure(line), '10 km');
+});
+
+test('an area that rounds up to the next unit reads in that unit', () => {
+  // A square on the equator whose shoelace area is about `m2`.
+  const square = (m2) => {
+    const side = Math.sqrt(m2) / 111320;
+    const area = createDrawSession('area');
+    for (const [lon, lat] of [
+      [0, 0],
+      [side, 0],
+      [side, side],
+      [0, side],
+    ])
+      addVertex(area, { lon, lat });
+    return area;
+  };
+  const almostHectare = square(9999.6);
+  const metres = ringAreaM2(almostHectare.vertices);
+  assert.ok(
+    metres >= 9999.5 && metres < 1e4,
+    `area should round to 10000 m², got ${metres}`,
+  );
+  assert.equal(formatMeasure(almostHectare), '1.0 ha');
+  assert.match(drawHint(almostHectare), /^1\.0 ha · /);
+  assert.equal(formatMeasure(square(9999.4)), '9999 m²');
+  // Pin the shoelace area too, so a geodesy change fails here and not as a unit.
+  const almostKm2 = square(999_960);
+  const nearKm2 = ringAreaM2(almostKm2.vertices);
+  assert.ok(
+    nearKm2 >= 999_500 && nearKm2 < 1e6,
+    `area should round to 100.0 ha, got ${nearKm2}`,
+  );
+  assert.equal(formatMeasure(almostKm2), '1.00 km²');
+  const under = square(999_400);
+  const underM2 = ringAreaM2(under.vertices);
+  assert.ok(
+    underM2 >= 998_500 && underM2 < 999_500,
+    `area should round to 99.9 ha, got ${underM2}`,
+  );
+  assert.equal(formatMeasure(under), '99.9 ha');
+});
+
+test('a rectangle and a freehand outline are drag shapes that finish as areas', () => {
+  assert.equal(normalizeShape('rectangle'), 'rect');
+  assert.equal(normalizeShape('box'), 'rect');
+  assert.equal(normalizeShape('freehand'), 'free');
+  assert.equal(isDragShape('rect'), true);
+  assert.equal(isDragShape('free'), true);
+  assert.equal(isDragShape('area'), false);
+});
+
+test('a rectangle is its two opposite corners, the second moving as it is dragged', () => {
+  const session = createDrawSession('rect');
+  addVertex(session, { lon: 27.8, lat: 43.2 });
+  assert.equal(canFinish(session), false);
+  addVertex(session, { lon: 27.9, lat: 43.1 });
+  addVertex(session, { lon: 28.0, lat: 43.0 });
+  assert.equal(session.vertices.length, 2, 'the corner moves, no third point');
+  const spec = finishSpec(session);
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.manual, true);
+  assert.equal(
+    spec.drawnAs,
+    'rect',
+    'the spec says it was drawn as a rectangle',
+  );
+  assert.deepEqual(spec.ring, [
+    [27.8, 43.2],
+    [28.0, 43.2],
+    [28.0, 43.0],
+    [27.8, 43.0],
+    [27.8, 43.2],
+  ]);
+  assert.match(formatMeasure(session), /km²/);
+  // A rectangle with no height encloses nothing.
+  const flat = createDrawSession('rect');
+  addVertex(flat, { lon: 27.8, lat: 43.2 });
+  addVertex(flat, { lon: 28.0, lat: 43.2 });
+  assert.equal(finishReason(flat), 'degenerate');
+  assert.match(drawHint(flat), /no area/);
+  // Across the antimeridian, the short way.
+  assert.deepEqual(
+    rectangleRing({ lon: 179.9, lat: 1 }, { lon: -179.9, lat: 0 }).map(
+      (corner) => corner.lon,
+    ),
+    [179.9, -179.9, -179.9, 179.9],
+  );
+});
+
+test('a freehand stroke becomes a smooth closed outline of at most MAX_VERTICES points', () => {
+  // A wobbly circle of 1,500 samples, about 2 km across.
+  const samples = Array.from({ length: 1500 }, (_, i) => {
+    const angle = (i / 1500) * 2 * Math.PI;
+    const wobble = 1 + 0.02 * Math.sin(angle * 40);
+    return {
+      lon: 27.9 + 0.012 * wobble * Math.cos(angle),
+      lat: 43.2 + 0.009 * wobble * Math.sin(angle),
+    };
+  });
+  const session = createDrawSession('free');
+  for (const sample of samples) addVertex(session, sample);
+  assert.equal(canFinish(session), true);
+  const ring = freehandRing(session.vertices);
+  assert.ok(ring.length >= 12 && ring.length <= MAX_VERTICES, `${ring.length}`);
+  // Smoothing keeps the size: within 5% of the stroke's own area.
+  const drawn = ringAreaM2(samples);
+  assert.ok(Math.abs(ringAreaM2(ring) - drawn) / drawn < 0.05);
+  const spec = finishSpec(session);
+  assert.equal(spec.type, 'area');
+  assert.deepEqual(spec.ring[0], spec.ring[spec.ring.length - 1]);
+  assert.match(drawHint(session), /let go to finish/);
+  // A stroke is held to MAX_FREEHAND_SAMPLES.
+  const long = createDrawSession('free');
+  for (let i = 0; i < MAX_FREEHAND_SAMPLES + 5; i += 1)
+    addVertex(long, { lon: 27 + i * 1e-4, lat: 43 + (i % 2) * 1e-4 });
+  assert.equal(long.vertices.length, MAX_FREEHAND_SAMPLES);
+  // Too short a stroke is no shape.
+  const dot = createDrawSession('free');
+  addVertex(dot, { lon: 27.9, lat: 43.2 });
+  addVertex(dot, { lon: 27.90001, lat: 43.2 });
+  assert.equal(finishReason(dot), 'too-few');
 });

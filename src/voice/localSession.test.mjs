@@ -4,14 +4,30 @@ import { createLocalSession } from './localSession.js';
 import { createConfiguredSession } from './configuredSession.js';
 
 function ui() {
-  return {
-    root: { dataset: {} },
-    detail: {},
-    tierButton: {},
-    costValue: {},
-    helpDetail: {},
-  };
+  return { update() {} };
 }
+
+test('typed local map commands run without microphone, speech or model startup', async () => {
+  const calls = [];
+  const events = [];
+  const session = createLocalSession({
+    ui: ui(),
+    emit: (event) => events.push(event),
+    config: { profile: 'low', language: 'en' },
+    runAction: async (name) => {
+      calls.push(name);
+      return { ok: true };
+    },
+    runtime: { stop() {} },
+  });
+  await session.start({ textOnly: true });
+  assert.equal(session.getStartOptions().textOnly, true);
+  assert.equal(await session.sendText('Zoom in'), true);
+  assert.deepEqual(calls, ['adjust_camera_zoom']);
+  assert.ok(events.some((event) => event.type === 'completion'));
+  assert.equal(events.at(-1).state, 'listening');
+  session.stop();
+});
 
 test('stopping while microphone permission is pending closes the late stream', async (t) => {
   const originals = Object.fromEntries(
@@ -140,7 +156,7 @@ test('stopping during provider resolution prevents a late Local startup and clou
   );
   await starting;
   assert.deepEqual(requests, ['/api/ai/config']);
-  assert.equal(adapter.getController(), undefined);
+  assert.equal(adapter.getStartOptions().textOnly, false);
 });
 
 test('a provider configuration failure does not activate OpenAI', async (t) => {

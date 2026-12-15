@@ -1,16 +1,16 @@
 /**
  * Adapter from /api/firms proxy records (src/data/firmsCsv.js shape) to the
- * internal fire-record shape rendered by firmsHeatmap.js. Pure — no Cesium,
- * so the mapping is unit-testable. The normalization helpers previously
- * lived module-private in firmsHeatmap.js and moved here with the live-data
- * swap (2026-07-16).
+ * internal fire-record shape the Active Fires layer (src/layers/firms/)
+ * renders. Pure — no Cesium.
  */
+import { acquisitionMsUtc } from './firmsCsv.js';
 
 /**
  * Map proxy fire records into internal fire records. Records with missing,
  * non-numeric or out-of-range (WGS84) coordinates are skipped; `index` is the post-skip position
  * (it keys pick ids and context-store ids, so it must stay sequential).
- * `contextEntity`/`position` start null and are lazily filled by the layer.
+ * `contextEntity`/`position` start null and are lazily filled by the layer,
+ * as are the fields declared unset after them.
  * @param {?Array<Object>} records - /api/firms `fires` array.
  * @returns {Array<Object>} Internal fire records.
  */
@@ -36,6 +36,9 @@ export function adaptFirmsRecords(records) {
       lon,
       frp: finiteNumber(record.frp),
       confidence: normalizeConfidence(record.confidence),
+      confidenceIsNumeric:
+        hasCoordinateValue(record.confidence) &&
+        Number.isFinite(Number(record.confidence)),
       brightness: finiteNumber(record.brightness),
       night: record.daynight === 'N',
       acqMs: parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),
@@ -43,6 +46,18 @@ export function adaptFirmsRecords(records) {
       satellite: typeof record.satellite === 'string' ? record.satellite : '',
       contextEntity: null,
       position: null,
+      // The fields the layer fills as it draws and lists the fire, declared
+      // here in one order, unset: added as each was first needed, the fires
+      // came to differ in which they had and in what order, and a read of a
+      // number at code that meets fires of many shapes boxes it.
+      positionHeight: undefined,
+      cullPosition: undefined,
+      _anchorPoint: undefined,
+      _anchorPointOf: undefined,
+      _detKey: undefined,
+      _detMetric: undefined,
+      _detCardId: undefined,
+      _detSelCardId: undefined,
     });
   }
   return fires;
@@ -76,25 +91,12 @@ export function normalizeConfidence(value) {
  * @returns {number} Epoch milliseconds, or 0 when unparseable.
  */
 export function parseAcquisitionMs(date, time, cache = new Map()) {
-  if (typeof date !== 'string' || date.length < 10) return 0;
   const key = `${date}:${time ?? ''}`;
-  const cached = cache.get(key);
-  if (cached !== undefined) return cached;
-
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
-  const day = Number(date.slice(8, 10));
-  const hhmm = String(time ?? '0000').padStart(4, '0');
-  const hours = Number(hhmm.slice(0, 2));
-  const minutes = Number(hhmm.slice(2, 4));
-  const valid =
-    Number.isFinite(year) &&
-    Number.isFinite(month) &&
-    Number.isFinite(day) &&
-    Number.isFinite(hours) &&
-    Number.isFinite(minutes);
-  const ms = valid ? Date.UTC(year, month - 1, day, hours, minutes) : 0;
-  cache.set(key, ms);
+  let ms = cache.get(key);
+  if (ms === undefined) {
+    ms = acquisitionMsUtc(date, time) || 0;
+    cache.set(key, ms);
+  }
   return ms;
 }
 

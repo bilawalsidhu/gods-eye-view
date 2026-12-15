@@ -1,35 +1,32 @@
-import { createLineCoverage, sequenceIdFromPick } from '../../lineCoverage.js';
+import {
+  LINE_CLICK_HINT,
+  createLineCoverage,
+  freshCoverage,
+  sequenceIdFromPick,
+} from '../../lineCoverage.js';
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
 import { passesImageryFilter } from '../../filter.js';
-import {
-  lonToTileX,
-  latToTileY,
-  overviewZoomForHeight,
-  tileBounds,
-} from '../../tileMath.js';
-import { metresBetween } from '../../view.js';
-import { createLru, createTileCache } from '../../tileCache.js';
+import { lonToTileX, latToTileY, tileBounds } from '../../tileMath.js';
+import { approxDistanceM } from '../../../../data/approxDistance.js';
+import { findCamera } from '../../../../render/rendererOf.js';
+import { createTileCache } from '../../tileCache.js';
+import { createLru } from '../../../../data/lru.js';
 import { decodeCoverageTileSliced, decodePictures } from './decode.js';
 import { createPanoramaxSource } from './source.js';
 import { createPanoramaxViewer } from './viewer.js';
 import { msg } from '../../../../i18n/index.js';
 import {
   COLORS,
-  COVERAGE_LINES_BELOW_M,
+  CITY_PROBE_RADIUS_M,
   COVERAGE_TUNING,
-  COVERAGE_Z11_BELOW_M,
-  COVERAGE_Z12_BELOW_M,
-  COVERAGE_Z13_BELOW_M,
-  COVERAGE_Z14_BELOW_M,
+  COVERAGE_ZOOMS,
   GONE_MESSAGE,
-  LINE_CLICK_HINT,
   LINE_CLICK_RADIUS_MAX_M,
   LINE_CLICK_RADIUS_PER_HEIGHT,
   NEAREST_LIMIT,
   NEAREST_RADIUS_M,
   FILTERED_HINT,
   NO_COVERAGE_HINT,
-  OVERVIEW_HINT,
   PANORAMAX_CREDIT_HTML,
   PANORAMAX_LABEL,
   PANORAMAX_NAME,
@@ -39,10 +36,9 @@ import {
   PICTURE_TILE_ZOOM,
   RATE_LIMITED_MESSAGE,
   UNREADABLE_TILE_MESSAGE,
+  ZOOM_IN_HINT,
   normalizeItem,
 } from './policy.js';
-
-export { PANORAMAX_PROVIDER_ID } from './policy.js';
 
 /**
  * A tile's bytes decoded by `decode`; a body that is not a vector tile
@@ -59,15 +55,6 @@ async function readable(decode) {
   }
 }
 
-/**
- * A density dot's size: busier places draw bigger (2.5 px for one picture,
- * 8 px from a few hundred thousand), so a city does not read like farmland.
- */
-export function overviewPointSize(point) {
-  const weight = Math.max(1, Number(point?.weight) || 1);
-  return Math.min(8, 2.5 + Math.log10(weight));
-}
-
 /** Pictures kept in memory by id (lookups and ‹ › fill it). */
 const PHOTO_CACHE_SIZE = 2000;
 /** Sequences whose cone centre is remembered. */
@@ -78,44 +65,13 @@ const COVERAGE_TILE_CACHE_SIZE = 16;
 const PICTURE_LIST_CACHE_SIZE = 32;
 
 /**
- * Sequence lines at z10–14 below 60 km; above, the density grid at z5 and
- * coarser.
- */
-export function panoramaxZoomFor(heightM) {
-  if (!Number.isFinite(heightM)) return null;
-  if (heightM <= COVERAGE_LINES_BELOW_M) {
-    const zoom =
-      heightM <= COVERAGE_Z14_BELOW_M
-        ? 14
-        : heightM <= COVERAGE_Z13_BELOW_M
-          ? 13
-          : heightM <= COVERAGE_Z12_BELOW_M
-            ? 12
-            : heightM <= COVERAGE_Z11_BELOW_M
-              ? 11
-              : 10;
-    return { zoom, kind: 'sequence' };
-  }
-  return {
-    zoom: Math.min(5, overviewZoomForHeight(heightM) ?? 5),
-    kind: 'overview',
-  };
-}
-
-/**
- * The imagery filter for lines and grid cells. A cell (undated, with 360°
- * and flat counts) stays while it holds pictures of the kind asked for. A
- * line is dated by its sequence's first day, so a sequence still growing
- * may hide under "since" while its newer pictures can be opened; a line
- * with no camera type or no day is kept (a click finds out).
+ * The imagery filter for lines. A line is dated by its sequence's first
+ * day, so a sequence still growing may hide under "since" while its newer
+ * pictures can be opened; a line with no camera type or no day is kept (a
+ * click finds out).
  */
 export function passesCoverage(record, filter) {
   if (!filter) return true;
-  if ('hasPano' in record) {
-    if (filter.pano === 'pano') return record.hasPano;
-    if (filter.pano === 'flat') return record.hasFlat;
-    return true;
-  }
   return passesImageryFilter(record, {
     pano: typeof record.isPano === 'boolean' ? filter.pano : 'all',
     sinceMs: record.capturedAt ? filter.sinceMs : null,
@@ -136,7 +92,7 @@ export function pictureTilesAround(point) {
   const home = pictureTileOf(point);
   const box = tileBounds(home.x, home.y, home.z);
   const near = (lon, lat) =>
-    metresBetween(point, { lon, lat }) <= PICTURE_TILE_EDGE_M;
+    approxDistanceM(point, { lon, lat }) <= PICTURE_TILE_EDGE_M;
   // Near both edges at once where tiles are narrow (high latitudes).
   const dxs = [0];
   if (near(box.west, point.lat)) dxs.push(-1);
@@ -159,8 +115,8 @@ const tileKey = ({ x, y, z }) => `${z}/${x}/${y}`;
 
 /**
  * Panoramax Street Level provider: the federated, keyless, open
- * street-level commons. Coverage from its vector tiles (density points
- * from orbit, sequence lines near the ground); a click on a line opens that
+ * street-level commons. Coverage from its vector tiles (sequence lines
+ * near the ground, nothing from orbit); a click on a line opens that
  * sequence's picture nearest the click, with cones along the sequence
  * around it and ‹ › to step through it. Flat pictures show as photos, 360°
  * ones on the shared WebGL panorama.
@@ -190,30 +146,14 @@ export function createPanoramaxProvider({
         context,
         services: context.services,
         viewer: null,
-        keyRequired: false,
-        keyRejected: false,
-        statusKnown: true,
-        coverage: {
-          zoom: null,
-          tiles: new Map(),
-          stale: new Map(),
-          staleTimer: null,
-          pending: new Map(),
-          lastError: null,
-          holdUntil: 0,
-          holdTimer: null,
-          debounceTimer: null,
-          removeCameraListener: null,
-          terrainReady: null,
-          hint: '',
-          kind: null,
-        },
+        coverage: freshCoverage({ keyless: true }),
         sequence: {
           selectedId: null,
           images: [],
-          cache: new Map(),
-          collection: null,
+          ground: null,
+          set: null,
           loading: false,
+          error: null,
           abort: null,
         },
       };
@@ -298,7 +238,9 @@ export function createPanoramaxProvider({
        * from high up the click may land tens of metres off the line.
        */
       function lineClickRadius() {
-        const height = state.viewer?.camera?.positionCartographic?.height;
+        const height = state.viewer
+          ? findCamera(state.viewer)?.pose().height
+          : undefined;
         if (!Number.isFinite(height)) return NEAREST_RADIUS_M;
         return Math.min(
           LINE_CLICK_RADIUS_MAX_M,
@@ -349,14 +291,13 @@ export function createPanoramaxProvider({
       const coverage = createLineCoverage({
         state,
         fetchTile: (tile, options) => coverageTiles.get(tile, options),
-        zoomFor: panoramaxZoomFor,
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'panoramax-coverage',
         tuning: COVERAGE_TUNING,
-        messages: { rateLimited: RATE_LIMITED_MESSAGE },
+        messages: { rateLimited: RATE_LIMITED_MESSAGE, tooHigh: ZOOM_IN_HINT },
         passes: passesCoverage,
-        overviewPointSize,
       });
 
       const cones = createSequenceCones({
@@ -406,8 +347,7 @@ export function createPanoramaxProvider({
         pickPrefix: PICK_PREFIX.image,
         spriteId: 'street-level:panoramax-cones',
         renderKey: 'panoramax-sequence',
-        onHighlight: (sequenceId, selected) =>
-          coverage.recolorSequence(sequenceId, selected),
+        onHighlight: (sequenceId) => coverage.highlight(sequenceId),
       });
 
       /**
@@ -450,11 +390,12 @@ export function createPanoramaxProvider({
               context.actions.reportError(
                 error?.message ||
                   msg('The Panoramax photo could not be loaded'),
+                photoId,
               ),
             ),
         step,
         onStep: (photoId) =>
-          context.actions.openImage(photoId, { frame: false }),
+          context.actions.openImage(photoId, { frame: false, request: false }),
         onShown: recentreCones,
         // Esc in the viewer clears the selected sequence, as the panel says.
         onEscape: () => {
@@ -473,7 +414,7 @@ export function createPanoramaxProvider({
         for (const item of items) {
           const photo = remember(item);
           if (!photo) continue;
-          const metres = metresBetween(point, photo);
+          const metres = approxDistanceM(point, photo);
           if (metres > radius) continue;
           if (!best || metres < best.metres) best = { photo, metres };
         }
@@ -483,6 +424,26 @@ export function createPanoramaxProvider({
       return {
         async status() {
           return { configured: true };
+        },
+
+        /** Whether the provider returns a picture in the search box around the point: the position of a picture that confirms it, or false. */
+        async hasImageryNear({ lat, lon }, { signal } = {}) {
+          const filter = context.getFilter();
+          const items = await source.nearestItems(
+            {
+              lat,
+              lon,
+              radius: CITY_PROBE_RADIUS_M,
+              limit: 1,
+              pano: filter.pano,
+              sinceMs: filter.sinceMs,
+            },
+            { signal },
+          );
+          if (!items.length) return false;
+          // Not remembered: background probes do not fill the photo cache.
+          const photo = normalizeItem(items[0]);
+          return photo ? { lat: photo.lat, lon: photo.lon } : true;
         },
 
         init(cesiumViewer) {
@@ -500,7 +461,7 @@ export function createPanoramaxProvider({
         deactivate() {
           coverage.detach();
           coverage.clear();
-          coverage.resetErrors();
+          coverage.unblock();
           cones.clearSelection();
           cones.setVisible(false);
           drawn = null;
@@ -510,14 +471,12 @@ export function createPanoramaxProvider({
           pictureLists.clear();
         },
 
-        destroy(cesiumViewer) {
+        destroy() {
           coverage.detach();
           coverage.clear();
-          coverage.resetErrors();
-          cones.destroy(cesiumViewer);
+          coverage.unblock();
+          cones.destroy();
         },
-
-        refreshCoverage: () => coverage.refresh(),
 
         /** The filter changed: redraw. Each draw reads it from the context. */
         setFilter() {
@@ -525,43 +484,23 @@ export function createPanoramaxProvider({
           cones.rerender();
         },
 
-        setSurface() {
-          coverage.setSurface();
-          cones.rerender();
-        },
+        coverageNear: (point, radiusKm, rect, clip) =>
+          coverage.linesNear(point, radiusKm, rect, clip),
 
         coverageStats() {
-          const { kind } = state.coverage;
-          const lines = kind === 'sequence';
-          const shown = coverage.sequenceCount();
-          // Density dots are not sequences: they are not counted as such.
-          const count = lines ? shown : 0;
-          const loading = state.coverage.pending.size > 0;
-          const settled = !loading && !state.coverage.lastError;
+          const stats = coverage.stats();
           let fallback = '';
-          // Tiles that held something the filter hid all of.
-          const filteredOut = [...state.coverage.tiles.values()].some(
-            (tile) => tile.total > 0,
-          );
-          if (kind === 'overview')
-            fallback =
-              shown > 0 || !settled
-                ? OVERVIEW_HINT
-                : filteredOut
-                  ? FILTERED_HINT
-                  : NO_COVERAGE_HINT;
-          else if (lines && settled && count === 0)
+          // Lines drawn for the camera (a zoom), all settled, none shown.
+          const settled =
+            state.coverage.zoom != null && !stats.loading && !stats.error;
+          if (settled && stats.count === 0) {
+            // Tiles that held lines the filter hid all of.
+            const filteredOut = [...state.coverage.tiles.values()].some(
+              (tile) => tile.total > 0,
+            );
             fallback = filteredOut ? FILTERED_HINT : NO_COVERAGE_HINT;
-          return {
-            count,
-            zoom: state.coverage.zoom,
-            kind: state.coverage.kind,
-            loading,
-            hint: state.coverage.hint || fallback,
-            error: state.coverage.lastError,
-            keyRequired: false,
-            keyRejected: false,
-          };
+          }
+          return { ...stats, hint: stats.hint || fallback };
         },
 
         /**
@@ -599,6 +538,7 @@ export function createPanoramaxProvider({
           selectedId: state.sequence.selectedId,
           images: state.sequence.images.length,
           loading: state.sequence.loading,
+          error: state.sequence.error,
         }),
 
         /**
@@ -606,15 +546,20 @@ export function createPanoramaxProvider({
          * imagery filter, or null. After a click on a line, that line's
          * sequence is asked first.
          */
-        async nearestImage({ lat, lon }, { signal } = {}) {
+        async nearestImage({ lat, lon }, { signal, sequenceId = null } = {}) {
           const point = { lat, lon };
           const filter = context.getFilter();
-          // Only the lookup the click itself asked for (the same point).
-          const wanted =
-            preferred && metresBetween(preferred, point) < 1 ? preferred : null;
+          // Only the lookup the click itself asked for (the same point), or
+          // a Nearby line row naming its sequence.
+          const wanted = sequenceId
+            ? { sequenceId, radius: lineClickRadius() }
+            : preferred && approxDistanceM(preferred, point) < 1
+              ? preferred
+              : null;
           preferred = null;
-          const ask = (collections, radius = NEAREST_RADIUS_M) =>
-            source.nearestItems(
+          const ask = async (collections, radius = NEAREST_RADIUS_M) => {
+            let searchError;
+            const items = await source.nearestItems(
               {
                 lat,
                 lon,
@@ -624,17 +569,33 @@ export function createPanoramaxProvider({
                 pano: filter.pano,
                 sinceMs: filter.sinceMs,
               },
-              { signal },
+              { signal, onSearchError: (error) => (searchError = error) },
             );
+            const hit = nearestOf(items, point, radius);
+            if (!hit && searchError) throw searchError;
+            return hit;
+          };
+          let sequenceError = null;
           if (wanted) {
-            const hit = nearestOf(
-              await ask(wanted.sequenceId, wanted.radius),
-              point,
-              wanted.radius,
-            );
-            if (hit) return hit.id;
+            try {
+              const hit = await ask(wanted.sequenceId, wanted.radius);
+              if (hit) return hit.id;
+            } catch (error) {
+              // Only an HTTP failure leaves the ordinary nearby search worth trying.
+              if (
+                signal?.aborted ||
+                !(Number(error?.status) >= 400) ||
+                error?.status === 429 ||
+                Number(error?.retryAfterSec) > 0
+              )
+                throw error;
+              sequenceError = error;
+            }
           }
-          return nearestOf(await ask(null), point)?.id ?? null;
+          const found = (await ask(null))?.id ?? null;
+          // An empty, narrower search cannot rule out imagery on the clicked sequence.
+          if (found === null && sequenceError) throw sequenceError;
+          return found;
         },
 
         viewer,
