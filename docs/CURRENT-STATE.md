@@ -10795,11 +10795,18 @@ at the view center as unknown.
   `#recent-imagery-panel-body`, which Inspect displays while the layer is on.
   Each day names the satellites it came from (Sentinel-2A, 2B, 2C, Landsat 8,
   9 from the archives' platform field, `archiveSatellite` in
-  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and with
-  two or more listed a Satellite chip row (`CityFilterChips`, as in the
-  camera list) shows one satellite's days, a shared day included. Pinned days
-  stay listed, START HERE picks from the days shown, and an empty list says
-  the satellite hid them. Share links keep the choice (share-only `k`).
+  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and a
+  Satellites dropdown above the days (`SetupPicks.vue` with mission groups and
+  Clear and Done) lists the satellites the days came from under their
+  missions ("Sentinel-2 · 10 m", the finest resolution of their days;
+  `mission` in the satellite table, registered satellites may name one).
+  Ticks show the days any ticked satellite took, a shared day included; a
+  mission's tick ticks or unticks all of it. The field reads Any, the one
+  satellite's name, or "Selected: N", and with a single satellite its name,
+  which is how an hour card's satellite is named. Pinned days stay listed,
+  START HERE picks from the days shown, and an empty list names the ticked
+  satellites. Share links keep the ticks (share-only `k`, codes joined by
+  `-`, `2c-l9`; an older single code still reads).
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews
