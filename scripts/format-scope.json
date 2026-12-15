@@ -1953,5 +1953,8 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "scripts/build-argentina-dams.mjs",
+  "src/data/argentinaDams.test.mjs",
+  "src/data/infrastructureSupplements.test.mjs"
 ]

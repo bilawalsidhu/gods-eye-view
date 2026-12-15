@@ -81,7 +81,7 @@ test('infrastructure factory preserves identity and creates independent state wi
       {
         id: 'local-dams',
         name: 'Dams',
-        source: 'OpenStreetMap / OpenInfraMap',
+        source: 'OpenStreetMap / OpenInfraMap · IGN Argentina',
       },
     ],
   );

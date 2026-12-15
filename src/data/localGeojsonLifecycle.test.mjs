@@ -37,7 +37,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-function harness(t) {
+function harness(t,url='/dams.geojsonl') {
   const previousWindow = globalThis.window;
   globalThis.window = { dispatchEvent() {} };
   t.after(() => {
@@ -69,7 +69,7 @@ function harness(t) {
       id: 'local-dams',
       name: 'Dams',
       color: '#0088ff',
-      url: '/dams.geojsonl',
+      url,
       overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
       inputFor: () => ({
         onClick() {
@@ -284,4 +284,64 @@ test('destroy while a pin icon loads cancels it and leaves no late objects', asy
   assert.equal(env.listeners.size, 0);
   assert.equal(env.handlers(), 0);
   assert.equal(getContextStore().entities.size, 0);
+});
+
+test('a failed supplement preserves the main layer and is retried after a toggle', async t => {
+  const env = harness(t, ['/dams.geojsonl', '/ign.geojsonl']);
+  let fail = true;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === '/dams.geojsonl') return response();
+    return { ok: !fail, status: 404, text: async () => dataset.replace('"id":"dam"', '"id":"ign"') };
+  });
+  await env.layer.enable(env.viewer);
+  assert.equal(env.layer.getStats().count, 1);
+  assert.ok(env.layer.getStats().error);
+  assert.equal(env.sources.size, 1);
+  fail = false;
+  env.layer.disable(env.viewer);
+  await env.layer.enable(env.viewer);
+  assert.equal(env.layer.getStats().count, 2);
+  assert.equal(env.layer.getStats().error, null);
+  assert.equal(env.sources.size, 1);
+});
+
+for (const failed of ['/nve.geojsonl', '/ign.geojsonl']) {
+  test(`three-source renderer preserves the healthy sibling when ${failed} fails and recovers on toggle`, async t => {
+    const urls = ['/dams.geojsonl', '/nve.geojsonl', '/ign.geojsonl'];
+    const env = harness(t, urls);
+    let fail = true;
+    t.mock.method(globalThis, 'fetch', async url => ({
+      ok: !(fail && url === failed), status: 404,
+      text: async () => dataset.replace('"id":"dam"', `"id":"${url}"`),
+    }));
+    await env.layer.enable(env.viewer);
+    assert.equal(env.layer.getStats().count, 2);
+    assert.ok(env.layer.getStats().error);
+    assert.equal(env.sources.size, 1);
+    fail = false;
+    env.layer.disable(env.viewer);
+    await env.layer.enable(env.viewer);
+    assert.equal(env.layer.getStats().count, 3);
+    assert.equal(env.layer.getStats().error, null);
+    assert.equal(env.sources.size, 1, 'recovery replaces, rather than duplicates, the rendered data source');
+  });
+}
+
+test('renderer analyst records and selected contexts preserve each provider', async t => {
+  const urls = ['/osm', '/nve', '/ign'];
+  const env = harness(t, urls);
+  const rows = [
+    { id: 42, properties: { osm_id: 42, name: 'Same name' } },
+    { id: 'nve-dam-42', properties: { source: 'nve', name: 'Same name', nve: { damNumber: 42 } } },
+    { id: 'ign-ar-dique-42', properties: { data_source: 'IGN Argentina · Dique', source_feature_id: 'dique.42', name: 'Same name' } },
+  ];
+  t.mock.method(globalThis, 'fetch', async url => ({
+    ok: true, text: async () => JSON.stringify({ ...JSON.parse(dataset), ...rows[urls.indexOf(url)] }),
+  }));
+  await env.layer.enable(env.viewer);
+  const records = env.layer.getAnalystRecords();
+  const sources = ['OpenStreetMap / OpenInfraMap', 'NVE', 'IGN Argentina · Dique'];
+  assert.deepEqual(records.map(r => r.source), sources);
+  assert.deepEqual(records.map(r => r.sourceFeatureId), ['42', 'nve-dam-42', 'dique.42']);
+  assert.deepEqual([...getContextStore().entities.values()].map(r => r.source), sources);
 });
