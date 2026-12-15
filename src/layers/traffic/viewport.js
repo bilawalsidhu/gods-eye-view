@@ -355,6 +355,8 @@ export function createViewport({ state: layerState, parts }) {
   }
   return {
     getCameraAltitude,
+    getViewBounds,
+    getFetchCenter,
     getBoundsCenter,
     boundsOverlap,
     clampBounds,

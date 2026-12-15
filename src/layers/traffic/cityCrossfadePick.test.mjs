@@ -864,12 +864,12 @@ test('vectorTiles setCacheLimits trims cached tiles in place', async () => {
   assert.equal(source.getStats().cacheEntries, 1);
 });
 
-test('oblique city view stays visible when camera eye stands 25 km south of look-at target, and hides on teleport', async (t) => {
+test('oblique city view stays visible when camera eye stands 35 km south of look-at target, and hides on teleport', async (t) => {
   const h = makeHarness({
-    altitude: 17_300,
+    altitude: 20_000,
     lat: 37.7749,
     lon: -122.4194,
-    eyeLat: 37.554, // ~24.5 km south of San Francisco look-at target
+    eyeLat: 37.45, // ~36 km south of San Francisco look-at target (strictly outside padded bounds)
     eyeLon: -122.4194,
   });
   t.after(() => h.layer.destroy(h.viewer));
@@ -881,7 +881,7 @@ test('oblique city view stays visible when camera eye stands 25 km south of look
   assert.equal(h.layer.getStats().cityEffAlpha, 1);
 
   // Teleporting across the globe immediately hides retained SF city geometry.
-  h.setTarget(35.6762, 139.6503, 35.45, 139.6503);
+  h.setTarget(35.6762, 139.6503, 35.35, 139.6503);
   h.emitFrame('preRender');
   assert.equal(h.citySet().show, false);
   assert.equal(h.layer.getStats().cityEffAlpha, 0);
