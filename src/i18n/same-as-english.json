@@ -1760,6 +1760,7 @@
     "Polygon",
     "{name} + {km} km",
     "{name} − {km} km",
+    "Max {height} m",
     "polygon",
     "{time} UTC"
   ],

@@ -26,6 +26,7 @@
   ["s2-ghostmaps", "5"],
   ["satellites", "s"],
   ["sea-marks", "6"],
+  ["sea-state", "03"],
   ["shipwrecks", "01"],
   ["ski-pistes", "7"],
   ["street-level", "0"],

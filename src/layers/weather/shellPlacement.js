@@ -17,10 +17,11 @@ export function globeImageryHost(viewer) {
 
 /**
  * Metres above the ellipsoid. Lower shells draw first, so lightning draws
- * last; an air-quality model field (its Europe inset over it) draws under
- * wind.
+ * last; the sea state field draws lowest, and an air-quality model field
+ * (its Europe inset over it) under wind.
  */
 export const WEATHER_SHELL_HEIGHTS = Object.freeze({
+  'sea-state': 4_500,
   'air-quality': 4_700,
   'air-quality-inset': 4_850,
   wind: 5_000,

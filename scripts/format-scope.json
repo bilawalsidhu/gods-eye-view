@@ -1952,5 +1952,14 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "server/providers/seaState.js",
+  "server/providers/seaState.test.mjs",
+  "src/layers/seaState/model.js",
+  "src/layers/seaState/source.js",
+  "src/layers/seaState/index.js",
+  "src/layers/seaState/model.test.mjs",
+  "src/layers/seaState/source.test.mjs",
+  "src/layers/seaState/layer.test.mjs",
+  "src/app/layers/seaState.js"
 ]

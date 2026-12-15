@@ -18,6 +18,7 @@ test('data providers have both hooks; credential editing stays development-only'
   assert.ok(plugins.some(({ name }) => name === 'drone-airspace'));
   assert.ok(plugins.some(({ name }) => name === 'inaturalist'));
   assert.ok(plugins.some(({ name }) => name === 'acartia'));
+  assert.ok(plugins.some(({ name }) => name === 'sea-state'));
   for (const plugin of plugins) {
     if (plugin.name === 'gev-key-setup') {
       assert.equal(plugin.configurePreviewServer, undefined);
@@ -120,6 +121,7 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
         ['/api/ghostmaps/unknown', 404],
         ['/api/inaturalist/unknown', 404],
         ['/api/acartia/unknown', 404],
+        ['/api/sea-state/grid/unknown.bin', 404],
         ['/api/terrain/heights?points=invalid', 400],
         ['/api/overpass', 405],
         ['/api/overpass/status', 200],
@@ -158,6 +160,8 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
           assert.ok(Array.isArray(body.counts), route);
           assert.equal(response.headers.get('cache-control'), 'no-store');
         }
+        if (route.startsWith('/api/sea-state'))
+          assert.deepEqual(body, { error: 'unknown_grid' }, route);
         if (route === '/api/mapillary/status')
           assert.deepEqual(body, { configured: false }, route);
         if (route.startsWith('/api/mapillary/tiles'))
