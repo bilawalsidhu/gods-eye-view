@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- Street Level's Mapillary layer shows its photos as dots at street zoom:
+  click a dot to draw its sequence and open that photo, or the map for the
+  nearest photo within about 50 m (from the dots drawn, else a lookup); line
+  clicks work as before. Each dot stands on its own cell of the shared ground
+  floor, as fires do (drawn once that cell is warm, moved when it changes),
+  rather than being clamped. The tile proxy keeps the z14 `image`
+  layer, thinned to the newest photo and newest 360° photo per ~20 m cell with
+  only the fields drawn (a dense city tile ~1.2 MB instead of ~10 MB),
+  walking the layer in place; a tile it cannot read is a 502, never served
+  whole. Its
+  lines no longer blank on a zoom across bands (the band drawn before stays
+  until the new one has loaded, only that one, and only where the camera
+  still looks) nor load again on a pan back (decoded tiles are kept 10
+  minutes), and a tile always keeps the same newest whole lines within its
+  vertex budget, never a line cut short (Sameh Khamis, @samehkhamis).
 - No more "an image is a URL, SVG, blob, canvas or atlas slot" in the console
   while transit vehicles turn into views of their models: a vehicle draws its
   flat glyph until the icons have moved to the GPU (Sameh Khamis,
