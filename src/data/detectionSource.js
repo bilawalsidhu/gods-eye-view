@@ -175,7 +175,13 @@ export const PARAM_HORIZON_CULLS = 10;
 /** An icon's bracket half extent kept within these (px). */
 export const PARAM_HALF_MIN = 11;
 export const PARAM_HALF_MAX = 12;
-export const PARAM_COUNT = 13;
+/**
+ * 1 when a paint's cap takes the first rows of the order (those not
+ * hidden), as a layer that walks its whole list until the cap does; 0 (the
+ * default) when it takes every `ceil(count / cap)`-th from the seed.
+ */
+export const PARAM_TAKE_FIRST = 13;
+export const PARAM_COUNT = 14;
 
 /** A reader's outputs (`DetectionRowReader.out`). */
 export const OUT_HALF_WIDTH = 0;
@@ -636,6 +642,27 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
+   * At a point given as numbers (`xyz[0..2]`, ECEF m): for a layer that
+   * keeps its points so, read with nothing boxed where points of many
+   * classes would be.
+   */
+  setPointAt(slot, xyz) {
+    const st = this._stage;
+    st[0] = xyz[0];
+    st[1] = xyz[1];
+    st[2] = xyz[2];
+    st.fill(0, 3, MOTION_STRIDE);
+    this._commit(
+      slot,
+      this.motion,
+      slot * MOTION_STRIDE,
+      MOTION_STRIDE,
+      this.kind,
+      MOTION_POINT,
+    );
+  }
+
+  /**
    * Moving as `segment` says (a contract `MotionSegment`), from `pos` (its
    * own position, `{x, y, z}`) for a hold or none. Absent numbers are NaN.
    * A hold's `courseDeg` goes to `setCourse`.
@@ -831,6 +858,14 @@ export class DetectionSource extends DetectionColumns {
     p[PARAM_ORIENT_MIN_PX] = spec.orientMinPx ?? Number.POSITIVE_INFINITY;
     p[PARAM_HALF_MIN] = spec.halfMin ?? Number.NEGATIVE_INFINITY;
     p[PARAM_HALF_MAX] = spec.halfMax ?? Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Whether a paint's cap takes the first rows in order (`PARAM_TAKE_FIRST`)
+   * rather than a stride through them.
+   */
+  setTakeFirst(first) {
+    this.params[PARAM_TAKE_FIRST] = first ? 1 : 0;
   }
 
   /** Whether the layer leaves out contacts past the horizon. */

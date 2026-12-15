@@ -1419,6 +1419,8 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
     source.setHorizonCulls(byId);
     source.setRecede(layer.recede ?? null, layer.recedeParams ?? null);
     source.setBracket(layer.bracket ?? PORT_HALF);
+    // A ranked layer walks to its cap (`rankedWalk`): its first rows.
+    source.setTakeFirst(layer.ranked === true);
     source.beginFrame(t);
     let n = 0;
     for (const obj of layer.objects) {
@@ -3420,6 +3422,45 @@ export const SCENES = Object.freeze({
       if (f === 30) world.moveEnd.raise();
     },
     expect: { sourceFrames: 44, satOnscreenFrames: 40 },
+  },
+
+  /**
+   * A source past its paint's cap (2,600) taking its first rows, as a
+   * ranked layer walks to its cap: fires, a few hidden by the view, the
+   * first rows out of view and the last in it.
+   */
+  portCap: {
+    camera: { lon: 20, lat: 0, height: 2_800_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 16,
+    dtMs: 50,
+    build(random) {
+      // The first 2,700 out of view, the rest in it: the first rows to the
+      // cap show none of those in view, a stride some.
+      const fires = portContacts(
+        random,
+        3_000,
+        'pc',
+        (i) =>
+          i < 2_700
+            ? [-170 + random() * 40, -40 + random() * 80, 5]
+            : [10 + random() * 20, -8 + random() * 16, 5],
+        null,
+        { type: 'FIRE', tier: 'fire', id: 'FIRE' },
+      );
+      fires.forEach((fire, i) => {
+        fire.frp = 10 + (i % 300);
+        fire.metric = `${fire.frp} MW`;
+        if (i % 97 === 3) fire._hiddenByView = true;
+      });
+      return [{ id: 'firms', port: true, ranked: true, objects: fires }];
+    },
+    step(f, world) {
+      world.aim({ lon: 20 + f * 0.2, lat: 0, height: 2_800_000 });
+    },
+    expect: { sourceFrames: 16 },
   },
 
   /**

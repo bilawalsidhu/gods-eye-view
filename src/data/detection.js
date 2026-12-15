@@ -66,6 +66,7 @@ import {
   OUT_HALF_HEIGHT,
   OUT_HALF_WIDTH,
   PARAM_HORIZON_CULLS,
+  PARAM_TAKE_FIRST,
   PackedDetectionColumns,
   SIZE_FIXED,
   SIZE_STRIDE,
@@ -1107,7 +1108,10 @@ function _pushSourceRows(source, layerId, query) {
   // paint's cap is mostly none, or past the count): each other is boxed.
   const max = query.maxCount;
   const cap = !(max < n) ? n : Math.max(1, Math.floor(max));
-  const stride = cap === n ? 1 : Math.max(1, Math.ceil(n / cap));
+  const stride =
+    cap === n || source.params[PARAM_TAKE_FIRST] === 1
+      ? 1
+      : Math.max(1, Math.ceil(n / cap));
   const seed = query.seed;
   const start =
     seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;

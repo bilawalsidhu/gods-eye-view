@@ -447,6 +447,7 @@ const PORT_SCENES = [
   'portLimb',
   'portVessels',
   'portSatellites',
+  'portCap',
 ];
 
 test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {
@@ -502,4 +503,20 @@ test('a row the layer hands whatever the horizon is not left out past it: caught
     variant: `tree:${mutant.root}`,
   });
   assert.notEqual(compareWithGolden(readGolden('portLimb'), frames), null);
+});
+
+test('a source taking its first rows to the cap is caught taking a stride (portCap)', async (t) => {
+  const mutant = mutantTree([
+    [
+      'cap === n || source.params[PARAM_TAKE_FIRST] === 1',
+      'cap === n',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portCap',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portCap'), frames), null);
 });
