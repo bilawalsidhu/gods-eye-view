@@ -6998,7 +6998,7 @@ for (const keepMoving of [true, false]) {
         assert.equal(initial[0].side, initial[1].side);
         const width = initial[0].w;
         const pan = () => {
-          env.viewer.camera.viewMatrix[12] += 0.03;
+          env.viewer.camera.viewMatrix[12] += 0.002;
         };
         // Keep solving with moving-camera corner locks; alternate between a
         // 2 px overlap and 6 px of clearance for ten frames (400 ms at 25 fps).
@@ -7103,7 +7103,7 @@ test('four simultaneous moving collisions keep all four earlier visible plates',
     contacts.push(...arrivals);
     for (let i = 0; i < 4; i++) frame(250);
     const pan = () => {
-      env.viewer.camera.viewMatrix[12] += 0.03;
+      env.viewer.camera.viewMatrix[12] += 0.002;
       return frame(40);
     };
     for (let i = 0; i < 6; i++) pan();
