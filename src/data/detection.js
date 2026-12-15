@@ -4295,7 +4295,23 @@ function _sampleCandidate(frame, type) {
   return _bracketGroups.sampleAtXYZ(frame, _candXYZ, _sampleBox, type);
 }
 
-function _readCandidate(position) {
+/**
+ * Read a candidate's position into `_candXYZ`: from its `positionXYZ` when it
+ * carries one (a `Float64Array` of x, y and z that its layer keeps equal to
+ * `position`), else from `position`. A typed array is read here with nothing
+ * boxed, where `position` stored as a class has its numbers boxed: this line
+ * reads the points of every layer.
+ */
+function _readCandidate(obj) {
+  const xyz = obj.positionXYZ;
+  // An array shorter than a point is not one: `position` it is.
+  if (xyz !== undefined && xyz !== null && xyz.length >= 3) {
+    _candXYZ[0] = xyz[0];
+    _candXYZ[1] = xyz[1];
+    _candXYZ[2] = xyz[2];
+    return;
+  }
+  const position = obj.position;
   _candXYZ[0] = position.x;
   _candXYZ[1] = position.y;
   _candXYZ[2] = position.z;
@@ -5936,7 +5952,7 @@ function _drawOverlay(frame) {
       }
 
       // Its position read once into numbers for the tests below.
-      _readCandidate(obj.position);
+      _readCandidate(obj);
       if (!_contactAboveHorizonAt(occluder, obj, state)) continue;
       const screen = _projectGlyphAt(obj, viewProjection, width, height);
       if (!screen) {
@@ -7153,7 +7169,7 @@ function _solveOverlay(pass) {
     const state = layerBoxStates?.get(sourceId);
     if (obj._boxState !== state) obj._boxState = state;
     // Its position read once into numbers for the tests below.
-    _readCandidate(obj.position);
+    _readCandidate(obj);
     if (!_contactAboveHorizonAt(pass.occluder, obj, state)) continue;
 
     const screen = _projectGlyphAt(
