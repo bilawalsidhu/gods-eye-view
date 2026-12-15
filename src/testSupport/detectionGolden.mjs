@@ -1406,6 +1406,7 @@ export const SCENES = Object.freeze({
         world.viewer.camera.positionWC.z = POLE + 2_500_000;
       }
     },
+    expect: { viewLeftFrames: 40 },
   },
 
   /** Fires by radiative power, beside an emergency and military traffic. */
@@ -1527,7 +1528,7 @@ export const SCENES = Object.freeze({
       });
       if (f === 41) world.moveEnd.raise();
     },
-    expect: { cullFrames: 40, behindCamera: 20 },
+    expect: { viewLeftFrames: 40, cullFrames: 40, behindCamera: 20 },
   },
 
   /**
@@ -1592,6 +1593,7 @@ export const SCENES = Object.freeze({
       if (f === 20 || f === 40 || f === 58) world.moveEnd.raise();
     },
     expect: {
+      viewLeftFrames: 4,
       cullFrames: 10,
       fadeBandFrames: 15,
       refreshFrames: 20,
@@ -1978,7 +1980,7 @@ export const SCENES = Object.freeze({
       });
       if (f === 35) world.moveEnd.raise();
     },
-    expect: { cullFrames: 40, refreshFrames: 10 },
+    expect: { viewLeftFrames: 40, cullFrames: 40, refreshFrames: 10 },
   },
 
   /**
@@ -2041,7 +2043,7 @@ export const SCENES = Object.freeze({
       world.aim({ lon: -30 + 40 * t, lat: 45, height });
       if (f === 51 || f === 58) world.moveEnd.raise();
     },
-    expect: { cullFrames: 15, fadeBandFrames: 10 },
+    expect: { viewLeftFrames: 30, cullFrames: 15, fadeBandFrames: 10 },
   },
 
   /** A camera cut far away and back, on paints with a view. */
@@ -2079,7 +2081,7 @@ export const SCENES = Object.freeze({
       });
       if (f === 15 || f === 29) world.moveEnd.raise();
     },
-    expect: { cullFrames: 30 },
+    expect: { viewLeftFrames: 40, cullFrames: 30 },
   },
 
   /**
@@ -2124,7 +2126,7 @@ export const SCENES = Object.freeze({
       if (f === 32) stages.registerStyleStages(world.viewer, {});
       world.aim({ lon: 10 + f * 0.2, lat: 30, height: 5_000_000 });
     },
-    expect: { cullFrames: 30 },
+    expect: { viewLeftFrames: 20, cullFrames: 30 },
   },
 
   /**
@@ -2164,7 +2166,7 @@ export const SCENES = Object.freeze({
     step(f, world) {
       world.aim({ lon: 20 + f * 0.25, lat: 0, height: 2_800_000 });
     },
-    expect: { cullFrames: 25 },
+    expect: { viewLeftFrames: 30, cullFrames: 25 },
   },
 
   /**
@@ -2199,7 +2201,7 @@ export const SCENES = Object.freeze({
       });
       if (f === 36) world.moveEnd.raise();
     },
-    expect: { cullFrames: 30 },
+    expect: { viewLeftFrames: 15, cullFrames: 30 },
   },
 
   /**
@@ -2253,7 +2255,7 @@ export const SCENES = Object.freeze({
       world.aim({ lon: 10 + f * 0.6, lat: 48, height: 3_500_000 });
       if (f === 36) world.moveEnd.raise();
     },
-    expect: { cullFrames: 25, cardFrames: 25 },
+    expect: { viewLeftFrames: 15, cullFrames: 25, cardFrames: 25 },
   },
 
   /** A spotlight, then isolate, then none, on paints with a view. */
@@ -2297,7 +2299,7 @@ export const SCENES = Object.freeze({
       if (f === 36) spot.clearSpotlight();
       world.aim({ lon: -90 + f * 0.3, lat: 38, height: 4_000_000 });
     },
-    expect: { cullFrames: 30 },
+    expect: { viewLeftFrames: 20, cullFrames: 30 },
   },
 });
 

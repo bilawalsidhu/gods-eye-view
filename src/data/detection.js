@@ -98,6 +98,7 @@ import {
 } from './staticLayerPresence.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import { DetectableView } from './detectableView.js';
 import {
   TUBE_ANCHOR_CULL_RADIUS,
   TUBE_OVERLAY_CLIP_RADIUS,
@@ -904,19 +905,44 @@ let _collectedAllGlyphs = false;
 const _collectedRanges = [];
 let _hasMovingGlyphs = false;
 /** What each paint asks the layers for, kept rather than made per layer. */
-const _cappedQuery = { mode: '', maxCount: LAYER_CANDIDATE_CAP, seed: 0 };
+// `view`: what a layer may leave out this paint (`detectableView.js`), or
+// null when it returns every candidate.
+const _cappedQuery = {
+  mode: '',
+  maxCount: LAYER_CANDIDATE_CAP,
+  seed: 0,
+  view: null,
+};
 const _uncappedQuery = {
   mode: '',
   maxCount: Number.POSITIVE_INFINITY,
   seed: 0,
+  view: null,
 };
-// Some layer APIs use their default cap for non-finite limits.
+// Some layer APIs use their default cap for non-finite limits. Never a view:
+// this collection is kept for the paints until the next solve, and its
+// bracket groups count candidates off the screen.
 const _allGlyphQuery = {
   mode: '',
   maxCount: Number.MAX_SAFE_INTEGER,
   seed: 0,
   drawnOnly: true,
+  view: null,
 };
+/**
+ * The view handed to the layers on paints that test every candidate against
+ * their own camera only, and how many candidates they left out by it: with
+ * the candidates collected, they make the count detection reads to tell an
+ * empty field from one it does not see.
+ */
+const _detectableView = new DetectableView();
+let _collectedCulled = 0;
+/**
+ * Whether the last collection handed the layers a view. Such a collection is
+ * never read again on a later paint (`reuseCollected`): what a layer made for
+ * a view (and left out by it) holds for the paint it was made for only.
+ */
+let _collectedViewed = false;
 /** Per-paint containers, emptied and refilled rather than made per paint. */
 const _selectedIdentities = new Map();
 const _renderIdentities = new Map();
@@ -1942,6 +1968,8 @@ export function registerDetectionLayers(layers) {
 function _releaseKeptPaintState() {
   _bracketGroups.clear();
   _collected.length = 0;
+  _collectedCulled = 0;
+  _collectedViewed = false;
   _collectedAllGlyphs = false;
   _collectedRanges.length = 0;
   _hasMovingGlyphs = false;
@@ -2695,9 +2723,12 @@ const _nonSolveSeenIds = new Set();
  * active/fading box handles, live label identities, and tracked target instead
  * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
  */
-function _collectNonSolveDetectableObjects(renderIdentities) {
+function _collectNonSolveDetectableObjects(renderIdentities, frame) {
   _detectionPass += 1;
   _collectedAllGlyphs = false;
+  _collectedViewed = true;
+  const view = _detectableView;
+  view.begin(frame, _boxStatesByLayer, renderIdentities, !_sensor.warp);
   const label = MODE_LABELS[_mode];
   // Filled in place and cut to `count` on return: emptying it first
   // (`length = 0`) drops its storage, and refilling grows it again each frame.
@@ -2763,10 +2794,15 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       continue;
     }
     if (typeof layer.getDetectableObjects !== 'function') continue;
+    const query = UNCAPPED_CANDIDATE_LAYERS.has(layerId)
+      ? _uncappedQuery
+      : _cappedQuery;
+    const culledBefore = view.culled;
+    const movingBefore = view.culledMoving;
+    view.forLayer(layerId);
+    query.view = view;
     try {
-      const items = layer.getDetectableObjects(
-        UNCAPPED_CANDIDATE_LAYERS.has(layerId) ? _uncappedQuery : _cappedQuery,
-      );
+      const items = layer.getDetectableObjects(query);
       if (items && items.length > 0) {
         for (let j = 0; j < items.length; j++) {
           const item = items[j];
@@ -2775,15 +2811,30 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         }
       }
     } catch {
-      // layer skipped
+      // layer skipped, with what it left out
+      view.culled = culledBefore;
+      view.culledMoving = movingBefore;
+    } finally {
+      query.view = null;
     }
   }
+  _collectedCulled = view.culled;
+  view.end();
   objects.length = count;
   return objects;
 }
 
-function _collectDetectableObjects(allGlyphs = false) {
+function _collectDetectableObjects(
+  allGlyphs = false,
+  frame = null,
+  renderIdentities = null,
+) {
   const label = MODE_LABELS[_mode];
+  // A view only where nothing reads a candidate past this paint's own tests.
+  const view = !allGlyphs && frame !== null ? _detectableView : null;
+  _collectedViewed = view !== null;
+  if (view !== null)
+    view.begin(frame, _boxStatesByLayer, renderIdentities, !_sensor.warp);
   _allGlyphQuery.mode = label;
   // One array and one options object per cap, reused for each collection. The
   // layers hand back their own kept objects, so a paint's collection makes no
@@ -2803,14 +2854,19 @@ function _collectDetectableObjects(allGlyphs = false) {
     if (layer._record && layer._record.enabled === false) continue;
     if (typeof layer.getDetectableObjects !== 'function') continue;
     const start = count;
+    const query = allGlyphs
+      ? _allGlyphQuery
+      : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
+        ? _uncappedQuery
+        : _cappedQuery;
+    const culledBefore = view !== null ? view.culled : 0;
+    const movingBefore = view !== null && view.culledMoving;
+    if (view !== null) {
+      view.forLayer(layer.id);
+      query.view = view;
+    }
     try {
-      const items = layer.getDetectableObjects(
-        allGlyphs
-          ? _allGlyphQuery
-          : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
-            ? _uncappedQuery
-            : _cappedQuery,
-      );
+      const items = layer.getDetectableObjects(query);
       if (items && items.length > 0) {
         const layerId = layer.id;
         for (let j = 0; j < items.length; j++) {
@@ -2830,7 +2886,14 @@ function _collectDetectableObjects(allGlyphs = false) {
         }
       }
     } catch {
-      // A layer can be unavailable during teardown.
+      // A layer can be unavailable during teardown: what it left out goes
+      // with it.
+      if (view !== null) {
+        view.culled = culledBefore;
+        view.culledMoving = movingBefore;
+      }
+    } finally {
+      query.view = null;
     }
     if (allGlyphs && count > start) {
       const range = (_collectedRanges[rangeCount] ??= {});
@@ -2841,6 +2904,13 @@ function _collectDetectableObjects(allGlyphs = false) {
   }
 
   _collectedRanges.length = rangeCount;
+  _collectedCulled = 0;
+  if (view !== null) {
+    _collectedCulled = view.culled;
+    // A moving candidate left out still moves: as if it had been collected.
+    if (view.culledMoving) _hasMovingGlyphs = true;
+    view.end();
+  }
   objects.length = count;
   return objects;
 }
@@ -5473,23 +5543,27 @@ function _drawOverlay(frame) {
     { includeFading: true, now },
     _renderIdentities,
   );
-  const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
+  const reuseCollected =
+    allGlyphs && !shouldSolve && _collectedAllGlyphs && !_collectedViewed;
   const objects = reuseCollected
     ? _collected
     : allGlyphs ||
         shouldSolve ||
         (_boxStatesByLayer.size === 0 && _labelArbiter.states.size === 0)
-      ? _collectDetectableObjects(allGlyphs)
-      : _collectNonSolveDetectableObjects(renderIdentities);
+      ? _collectDetectableObjects(allGlyphs, frame, renderIdentities)
+      : _collectNonSolveDetectableObjects(renderIdentities, frame);
+  // The candidates the layers had, with those they left out by the view:
+  // whether there were any is read as if every one had been collected.
+  const collectedCount = objects.length + _collectedCulled;
   const sampledCount =
     shouldSolve || allGlyphs
-      ? objects.length
-      : (_lastDiagnostics?.observationCount ?? objects.length);
+      ? collectedCount
+      : (_lastDiagnostics?.observationCount ?? collectedCount);
 
   // When all contacts disappear while detection is still enabled, preserve any
   // active/fading BoxStates so the final contact completes its 120 ms lost fade.
   if (
-    objects.length === 0 &&
+    collectedCount === 0 &&
     _boxStatesByLayer.size === 0 &&
     _labelArbiter.states.size === 0
   ) {
@@ -5549,7 +5623,7 @@ function _drawOverlay(frame) {
       solvePending: false,
     };
   }
-  if (objects.length === 0 && _labelArbiter.selectedKeys.size > 0) {
+  if (collectedCount === 0 && _labelArbiter.selectedKeys.size > 0) {
     shouldSolve = true;
   }
   const selectedIdentities = shouldSolve
@@ -6585,7 +6659,7 @@ function _drawOverlay(frame) {
   // Drop the callout replay buffer immediately when the detectable field is
   // empty (even while the last disappearing bracket completes its 120 ms lost
   // fade), so no callsign ever paints after the last data layer goes empty.
-  if (objects.length > 0) {
+  if (collectedCount > 0) {
     for (let i = 0; i < renderEntries.length; i++) {
       const entry = renderEntries[i];
       const cand = entry.candidate;
@@ -6791,7 +6865,7 @@ function _drawOverlay(frame) {
       row.exitAlpha = 0;
       continue;
     }
-    if (!objects.length || box?.paintedStamp !== _paintFrameStamp) {
+    if (!collectedCount || box?.paintedStamp !== _paintFrameStamp) {
       row.exitAlpha = 0;
       continue;
     }

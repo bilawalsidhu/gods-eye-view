@@ -2447,10 +2447,16 @@ test('budgeted globe paints reuse the query and refresh layers without a by-id l
     }
     // One query object, kept: nothing is made per layer per paint.
     assert.ok(queries.every((query) => query === queries[0]));
-    // Flights is uncapped; every other layer is asked for at most 2600.
+    // Flights is uncapped; every other layer is asked for at most 2600. The
+    // view is lent for the call only, and taken back after it.
     assert.deepEqual(
       { ...queries[0] },
-      { mode: 'DENSE', maxCount: Number.POSITIVE_INFINITY, seed: 0 },
+      {
+        mode: 'DENSE',
+        maxCount: Number.POSITIVE_INFINITY,
+        seed: 0,
+        view: null,
+      },
     );
     // The layer's own objects are what detection paints: no copies.
     assert.equal(objects[0]._layerId, 'flights');
