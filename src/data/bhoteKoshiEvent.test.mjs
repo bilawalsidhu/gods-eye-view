@@ -38,6 +38,7 @@ import { createBhoteKoshiEmbeddedMedia } from './bhoteKoshiEmbeddedMedia.js';
 import { SceneDirector } from '../scenes/director.js';
 import { configureExternalMedia } from '../privacy/externalMedia.js';
 import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
+import { turns } from '../testSupport/until.mjs';
 
 const eventUrl = new URL('../../public/events/bhote-koshi-2026/event.json', import.meta.url);
 const event = JSON.parse(await readFile(eventUrl, 'utf8'));
@@ -3380,7 +3381,7 @@ test('a refused YouTube gets no evidence poster requests until it is allowed', a
     urls.filter((url) => new URL(url).hostname === 'i.ytimg.com');
   try {
     await layer.enable(viewer);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await turns();
     assert.equal(fromYouTube().length, 0, 'nothing is asked of YouTube');
 
     host.change('youtube', true);

@@ -221,6 +221,22 @@ export function createMotion({
   }
 
   /**
+   * When the plane's newest position report was made, ms; without a report
+   * in its history, when it was last heard from; null without either.
+   * @param {string} icao24
+   * @returns {number|null}
+   */
+  function _lastReportEpochMs(icao24) {
+    const newest = flightState._positionHistory.get(icao24)?.at(-1);
+    if (newest)
+      return Number.isFinite(newest.reportEpochMs)
+        ? newest.reportEpochMs
+        : fixEpochMs(newest);
+    const contactMs = flightState.records.data.get(icao24)?.lastContactEpochMs;
+    return Number.isFinite(contactMs) ? contactMs : null;
+  }
+
+  /**
    * Whether a contact has stopped where its coast ended (or held at its last
    * report) with no newer report, and since when it has had none.
    * @param {string} icao24
@@ -762,6 +778,7 @@ export function createMotion({
     _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
+    _lastReportEpochMs,
     _extrapolateFix,
     _isTrackWarmingUp,
     _trackedFocusSizePx,

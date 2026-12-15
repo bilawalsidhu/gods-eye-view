@@ -2,7 +2,8 @@
 // TOOLS ▸ Workflows: the registered analysis workflows, one row each. A
 // press shows the workflow's Setup in Context ▸ Runs (where it runs, its
 // options and Run) and keeps the row pressed while it shows, as Draw's row
-// stays pressed while drawing. A host without workflows shows nothing here.
+// stays pressed while drawing; its › says it opens something. A host without
+// workflows shows nothing here.
 // With `section` (a TOOLS section such as Imagery) it lists only the
 // workflows that name that section, under that section's own heading.
 import { computed } from 'vue';
@@ -44,6 +45,7 @@ const running = (def) => runs.value.some((run) => run.workflowId === def.workflo
         <UiIcon class="pp-icon" :name="def.icon ?? 'play_circle'" :size="null" />
         <span class="pp-label">{{ translateKnown(def.title) }}</span>
         <span v-if="running(def)" class="workflow-row__state">{{ t('Running') }}</span>
+        <UiIcon class="workflow-row__open" name="chevron_right" :size="null" />
       </UiButton>
     </div>
   </component>

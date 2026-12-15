@@ -2,9 +2,12 @@
  * `run_workflow`: start an analysis workflow (src/workflows/) by voice or
  * typed chat on a named place, a spot, or here (the selected item, the newest
  * drawn shape or the view, as TOOLS ▸ Workflows offers them), and answer with
- * the run's summary once it ends. The run shows in Context ▸ Runs as any
- * other does; the camera stays where it is.
+ * the run's summary once it ends, or on an area by id (one resolve_area
+ * drew, or a drawn one) with a buffer. The run shows in Context ▸ Runs as
+ * any other does; the camera stays where it is.
  */
+import { displayParts } from '../data/areaGeometry.js';
+import { bufferable } from '../workflows/bufferRules.js';
 import { placeScope } from '../workflows/placeScope.js';
 import {
   defaultParams,
@@ -46,17 +49,50 @@ function foundPlace(place, said) {
   };
 }
 
+/** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
+const AREA_VERTICES = 4000;
+
+/**
+ * An area resolve_area drew, as a run's scope over every part it resolved,
+ * not over its drawing (at most 24 parts), simplified to AREA_VERTICES; the
+ * drawn scope when the area is no longer stored (the page reloaded since).
+ */
+function resolvedArea(scope, record) {
+  if (!scope.resolvedAreaId || !record?.geometry) return scope;
+  const { parts } = displayParts(record.geometry, {
+    maxVertices: AREA_VERTICES,
+    maxParts: Infinity,
+  });
+  if (!parts.length) return scope;
+  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
+  return {
+    ...scope,
+    geometry: 'polygon',
+    // A ring repeats its first point at the end.
+    positions: parts.flatMap(({ outer }) =>
+      outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    ),
+    outline:
+      polygons.length === 1
+        ? { type: 'Polygon', coordinates: polygons[0] }
+        : { type: 'MultiPolygon', coordinates: polygons },
+  };
+}
+
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, where?: string}} args A place
- *   may be coordinates as said; the place search reads them.
- * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal}} options
+ * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number}} args
+ *   A place may be coordinates as said; the place search reads them. An
+ *   `areaId` names an area on the map and wins over place and where.
+ * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
+ *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
+ *   the stored area resolve_area drew (src/data/areaStore.js).
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal } = {},
+  { placeSearch, signal, origin = 'voice', areaOf = null } = {},
 ) {
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
@@ -73,7 +109,23 @@ export async function runWorkflowAction(
       },
     );
   let scope;
-  if (String(args.place ?? '').trim()) {
+  const areaId = String(args.areaId ?? '').trim();
+  if (areaId) {
+    scope = workflows
+      .scopes()
+      .find(
+        ({ scope: each }) =>
+          each &&
+          [each.resolvedAreaId, each.areaId, each.markId].includes(areaId),
+      )?.scope;
+    if (!scope)
+      return refusal(
+        'AREA_NOT_FOUND',
+        'That area is not on the map: draw it first.',
+      );
+    if (typeof areaOf === 'function')
+      scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
+  } else if (String(args.place ?? '').trim()) {
     const said = String(args.place).trim();
     let place = null;
     try {
@@ -109,16 +161,27 @@ export async function runWorkflowAction(
           'There is nowhere to run it yet: name a place, select something or draw a shape.',
       );
   }
+  const params = defaultParams(def, args.workflow);
+  // A buffer only where it applies: an area, line or pin, on a workflow that
+  // takes one; the run checks its limits.
+  if (
+    typeof args.buffer_km === 'number' &&
+    args.buffer_km !== 0 &&
+    bufferable(def, scope)
+  )
+    params.buffer_km = args.buffer_km;
   const { run, error } = workflows.start({
     workflowId: def.workflowId,
-    params: defaultParams(def),
+    params,
     scope,
-    origin: 'voice',
+    origin,
   });
-  if (error)
-    return error.code === 'busy'
-      ? refusal('BUSY', `${def.title} is already running.`)
-      : refusal('NOT_STARTED', `${def.title} could not start.`);
+  if (error?.code === 'busy')
+    return refusal('BUSY', `${def.title} is already running.`);
+  // The run's own reason (its limits, its step), for the model to say.
+  if (error?.code === 'invalid_request' && 'buffer_km' in params)
+    return refusal('INVALID_BUFFER', `${error.message}.`);
+  if (error) return refusal('NOT_STARTED', `${def.title} could not start.`);
   // A superseded turn stops waiting; the run carries on in Context.
   let stopWaiting = () => {};
   const aborted = new Promise((resolve) => {

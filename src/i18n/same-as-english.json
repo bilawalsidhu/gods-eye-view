@@ -64,6 +64,7 @@
     "{n}°",
     "{source} HTTP {status}",
     "{speed} {direction}",
+    "{time} UTC",
     "{utc} UTC",
     "▲ {frp} MW"
   ],
@@ -244,6 +245,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -340,7 +342,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Polygon",
-    "Name"
+    "Name",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "es": [
     "1 min/s",
@@ -561,7 +566,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "fr": [
     "1 min/s",
@@ -598,6 +606,7 @@
     "CCTV",
     "CHAT",
     "COMMERCIAL",
+    "Constellation",
     "CONTACT",
     "CONTACTS · 250 KM",
     "CRS {value}°",
@@ -643,6 +652,7 @@
     "HDG {value}°",
     "Hip-Hop",
     "House",
+    "Hyperspectral",
     "ICAO24",
     "IMAGE",
     "Image",
@@ -674,6 +684,7 @@
     "Minutes",
     "Mode",
     "Monorail",
+    "Multispectral",
     "NAV",
     "NE",
     "NNE",
@@ -718,6 +729,7 @@
     "RADAR · {units}",
     "RADIO",
     "REC",
+    "rectangle",
     "REPTILE · {name}",
     "ROUTE",
     "Radio",
@@ -858,7 +870,11 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Point"
+    "Point",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "point",
+    "{time} UTC"
   ],
   "it": [
     "1 min/s",
@@ -1076,6 +1092,7 @@
     "voice area|Area",
     "voice|OFF",
     "{count} MSGS",
+    "{count} areas",
     "{count} datasets",
     "{count} feeds live",
     "{count} scenes",
@@ -1126,7 +1143,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Zoom",
-    "{count} files ({features})"
+    "{count} files ({features})",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ja": [
     "1090 MHz",
@@ -1228,7 +1248,10 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "pt": [
     "1 min/s",
@@ -1452,7 +1475,10 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
-    "Zoom"
+    "Zoom",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "ru": [
     "1900–1945",
@@ -1508,6 +1534,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC"
   ],
   "sv": [
@@ -1651,6 +1678,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -1729,7 +1757,11 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Polygon"
+    "Polygon",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "polygon",
+    "{time} UTC"
   ],
   "uk": [
     "1900–1945",
@@ -1779,6 +1811,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC"
   ],
   "zh-CN": [
@@ -1875,7 +1908,10 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1971,7 +2007,10 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC"
   ],
   "he": [
     "1090 MHz",
@@ -2088,6 +2127,7 @@
     "{range} NM",
     "{source} HTTP {status}",
     "{speed} kn",
+    "{time} UTC",
     "{type}  SPD: {speed}  HDG: {heading}",
     "{utc} UTC",
     "{value} KM",

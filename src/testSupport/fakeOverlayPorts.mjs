@@ -4,9 +4,8 @@
  * live from the double (`viewer.camera.positionWC`, `positionCartographic`,
  * `viewMatrix`, `frustum.projectionMatrix`, `moveEnd`; `viewer.scene`'s
  * `postRender` and `requestRender`), so a test moves the camera by editing
- * the double. The horizon test is the Cesium query port's own; the rest
- * allocates nothing per call once warm, so the overlay's allocation probe
- * measures the overlay and the occlusion test it runs in the app.
+ * the double. The horizon test is the Cesium query port's own, so the
+ * overlay's tests run the occlusion test the app runs.
  */
 import * as Cesium from 'cesium';
 import { createCesiumQuery } from '../render/cesium/query.js';
@@ -53,8 +52,7 @@ export function bindOverlayPorts(viewer) {
     },
   };
   const frame = fakeSceneFrame(viewer);
-  // The Cesium query port's own horizon test, so the allocation probe
-  // measures what the app runs.
+  // The Cesium query port's own horizon test, as the app runs it.
   const cesiumQuery = createCesiumQuery({
     scene: viewer.scene ?? {},
     camera: {

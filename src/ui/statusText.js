@@ -6,11 +6,20 @@
  * loading chip, layer cards and the voice card show them translated through
  * here, by their shape.
  *
- * Pure: imports only i18n and layer names, no DOM.
+ * Pure: imports only i18n, layer names and age wording, no DOM.
  * @module ui/statusText
  */
 import { sourceLabel } from './layerNames.js';
 import { formatNumber, msg, t, tn, translateKnown } from '../i18n/index.js';
+import { dataAgeText } from './dataAge.js';
+
+// The units an English status line's age counts in ("4 min ago"), ms.
+const AGE_UNIT_MS = Object.freeze({
+  s: 1000,
+  min: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+});
 
 const STATUS_SEPARATOR = ' · ';
 
@@ -27,14 +36,6 @@ const FEED_ERRORS = new Set([
   msg('OpenSky auth invalid'),
   msg('OpenSky auth failed'),
 ]);
-/** A FIRMS cache age ("<1h", "3h", "2d") in the UI language. */
-function firmsCacheAge(age, count, unit) {
-  if (age === '<1h') return t('<1h', { context: 'age' });
-  return unit === 'h'
-    ? t('{count}h', { context: 'age', count })
-    : t('{count}d', { context: 'age', count });
-}
-
 const FEED_ERROR_PATTERNS = [
   // Street Level provider errors (providers/{kartaview,panoramax}/source.js),
   // ahead of the generic "<source> HTTP <status>".
@@ -88,13 +89,6 @@ const FEED_ERROR_PATTERNS = [
     ([, reason]) =>
       t('SIMULATED — {reason}', { reason: translateKnown(reason) }),
   ],
-  // NASA FIRMS served from past-TTL cache (firms/queries.js getStats), with
-  // the cache age as "<1h", "3h" or "2d".
-  [
-    /^STALE · cached (<1h|(\d+)([hd]))$/,
-    ([, age, count, unit]) =>
-      t('STALE · cached {age}', { age: firmsCacheAge(age, count, unit) }),
-  ],
   // AIS feed states with a number or the server's detail in them
   // (vessels/queries.js deriveAisFeedError); the fixed ones are catalog keys.
   [
@@ -118,10 +112,6 @@ const FEED_ERROR_PATTERNS = [
   [
     /^(.+) feed unavailable$/,
     ([, feed]) => t('{feed} feed unavailable', { feed: translateKnown(feed) }),
-  ],
-  [
-    /^Source snapshot (\d+) min old$/,
-    ([, minutes]) => t('Source snapshot {minutes} min old', { minutes }),
   ],
   [
     /^(.+) rate limited \(anonymous\)$/,
@@ -226,10 +216,14 @@ function shownFeedName(name) {
   return entry ? t('entry {n}', { n: entry[1] }) : name;
 }
 
-// Feed states named in a Local ADS-B feed problem ("feeds 1090, 978 stale").
+// Feed states named in a Local ADS-B feed problem ("feeds 1090, 978
+// unreachable"); a feed that stopped updating gives its age instead
+// ("feed 1090 updated 240s ago", below).
 const FEED_PROBLEM_FORMS = Object.freeze({
-  stale: (count, names) =>
-    tn(count, 'feed {names} stale', 'feeds {names} stale', { names }),
+  'not updating': (count, names) =>
+    tn(count, 'feed {names} not updating', 'feeds {names} not updating', {
+      names,
+    }),
   unreachable: (count, names) =>
     tn(count, 'feed {names} unreachable', 'feeds {names} unreachable', {
       names,
@@ -266,7 +260,15 @@ const STATUS_PIECE_PATTERNS = [
       }),
   ],
   [
-    /^feeds? (.+) (stale|unreachable|invalid)$/,
+    /^feed (.+) updated (\d+) (s|min|h|d) ago$/,
+    ([, name, count, unit]) =>
+      t('feed {name} updated {age}', {
+        name: shownFeedName(name),
+        age: dataAgeText(Number(count) * AGE_UNIT_MS[unit]),
+      }),
+  ],
+  [
+    /^feeds? (.+) (not updating|unreachable|invalid)$/,
     ([, names, status]) => {
       const list = names.split(', ');
       return FEED_PROBLEM_FORMS[status](

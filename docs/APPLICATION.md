@@ -51,7 +51,10 @@ overwritten. The viewer helper preserves the standalone viewer's render settings
 it neither selects map sources nor reads keys. Supply a visible credit container
 and retain all attribution required by the chosen sources. Cesium is external to
 this export: the consuming build must provide the same instance used elsewhere
-in its application.
+in its application. On a touch-only device or one reporting 4 GB of memory or
+less, the first `createApplicationViewer` caps that instance's primitive
+geometry at 2 workers for the rest of the page, for every viewer on it, and
+destroying the viewer does not lift the cap.
 
 ## Lifecycle and ownership
 
@@ -285,7 +288,7 @@ interfaces. `createStandaloneApplication({ geospatial })` accepts `endpoints`
 and `providers`. Default forward search tries decimal coordinates and bundled
 place names (`presets`) first, without a network request, then Google when a key
 is configured, Photon, and the local `/api/geocode` Nominatim route. The
-defaults also keep Google place context and the local OSRM route proxy.
+defaults also keep Google place context and the local Valhalla route proxy.
 Location, annotations, HUD labels and voice use the composed service.
 Provider-specific credentials belong in the selected transport; server secrets
 never belong in browser configuration.
@@ -323,8 +326,8 @@ invalidate late response bodies.
 
 Node middleware is configured separately. `googlePlacesContextProxy` accepts
 `endpoints: { nearby, textSearch }`, `resolveApiKey` and `fetchImpl`.
-`overpassProxy({ routing: { endpoints: { foot, car, bike }, fetchImpl } })`
-selects compatible OSRM base URLs while preserving coordinate/span limits.
+`overpassProxy({ routing: { endpoint, fetchImpl } })` points every route at
+another Valhalla server while preserving coordinate/span limits.
 `regionalBriefProxy({ placeProvider })` accepts the regional lookup function;
 `createRegionalPlaceProvider({ endpoint, requestJson })` supplies the existing
 serialized Nominatim implementation. Configuration is per instance, including

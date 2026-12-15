@@ -1,3 +1,4 @@
+import { declareDetectionFields } from '../../data/detectionFields.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { fireId } from './model.js';
@@ -39,6 +40,38 @@ const SLIDER_STEPS = 1000;
  * spotlights visibly highlighted without flooding orbital view.
  */
 const ORBITAL_SPOTLIGHT_MAX_FIRES = 24;
+
+/**
+ * One pooled fire of `getDetectableObjects`, refilled each call. A class
+ * rather than an object literal: literals that start with the same property
+ * names share V8's shape, and other code storing a non-number in `lat`, `lon`
+ * or `frp` of such a literal makes every double written to those fields a new
+ * heap number. With a shape of its own, writes go in place.
+ */
+class FireDetectable {
+  constructor() {
+    this.sourceId = '';
+    this.position = null;
+    this.lat = 0.5;
+    this.lon = 0.5;
+    this.id = 'FIRE';
+    this.metric = '';
+    this.type = 'FIRE';
+    this.tier = 'fire';
+    this.frp = 0.5;
+    this.salience = 0;
+    this.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
+    this.cardEntryId = '';
+    this.skipLabel = false;
+    // In the order `getDetectableObjects` first gave them (height, width).
+    this.bracketHalfHeight = 0.5;
+    this.bracketHalfWidth = 0.5;
+    // Detection's own fields, declared as the other layers' objects declare
+    // them: added as detection first wrote each, the pooled fires came to
+    // differ in shape, and each number written into them was boxed.
+    declareDetectionFields(this);
+  }
+}
 
 export function createQueries({
   layerState,
@@ -411,26 +444,12 @@ export function createQueries({
      * `error` (established qa-failstate pattern: a dead feed must never look
      * like a healthy empty layer) with a matching human `loadingLabel`:
      * 'LIVE · updated Xm ago' fresh, '24 h to MM-DD HH:MM UTC' for a
-     * snapshot that ends at a set time (`at`), 'STALE · cached Xh' when the
-     * proxy served past-TTL cache, 'KEY REQUIRED' keyless.
+     * snapshot that ends at a set time (`at`), 'KEY REQUIRED' keyless. Past-
+     * TTL cache the proxy served is no fault: `stale` with its age, 'Updated
+     * Xh ago', and no `error`.
      */
     getStats() {
       const now = Date.now();
-      const staleText = layerState._lastUpdate
-        ? t('STALE · cached {age}', {
-            age:
-              components.model.formatAgeLabel(now - layerState._lastUpdate) ||
-              t('<1h', { context: 'age' }),
-          })
-        : t('STALE');
-      // The same states as English data for `error`, which voice, the analyst
-      // and the HUD summary read; the Layers panel translates it back
-      // (translateFeedError, ui/statusText.js).
-      const staleError = layerState._lastUpdate
-        ? `STALE · cached ${
-            components.model.formatAge(now - layerState._lastUpdate) || '<1h'
-          }`
-        : msg('STALE');
       let loadingLabel = '';
       if (layerState._loading) {
         loadingLabel = layerState._fires.length
@@ -438,10 +457,12 @@ export function createQueries({
           : t('loading...');
       } else if (layerState._keyRequired) {
         loadingLabel = t('KEY REQUIRED');
-      } else if (layerState._stale) {
-        loadingLabel = staleText;
       } else if (layerState._error) {
+        // A refresh that failed says so, cached fires shown or not.
         loadingLabel = layerState._error;
+      } else if (layerState._stale) {
+        // Cached fires: the row says how old they are (or Cached), once.
+        loadingLabel = '';
       } else if (Number.isFinite(layerState._at)) {
         loadingLabel = firmsWindowLabel(layerState._at);
       } else if (layerState._lastUpdate) {
@@ -467,11 +488,11 @@ export function createQueries({
         // from a broken feed, and the row reads as a fault instead of a step
         // the operator can take.
         keyRequired: layerState._keyRequired,
+        // Cached fires alone are no error (the row shows their age); a
+        // refresh that failed is one, whatever is still shown.
         error: layerState._keyRequired
           ? msg('KEY REQUIRED')
-          : layerState._stale
-            ? staleError
-            : layerState._error,
+          : layerState._error || null,
         loadingLabel,
       };
     },
@@ -505,156 +526,152 @@ export function createQueries({
      */
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
-      result.length = 0;
-      if (!layerState._enabled || !layerState._firesByFrp.length) return result;
-      const maxCount = Number.isFinite(options.maxCount)
-        ? Math.max(1, Math.floor(options.maxCount))
-        : 400;
-      const pool = (layerState._detectPool ??= []);
-      const fires = layerState._firesByFrp;
-      const selectedFire = layerState._selectedFire;
-      // Suppress floating ambient `FIRE ... MW` text labels AND red detection
-      // brackets at orbital/Globe scale (> 3,000 km with ±5% hysteresis) where
-      // volumetric glow dots already carry fires cleanly without carpeting
-      // Africa/Siberia. Keep ambient cards synchronized when crossing the band.
-      const camHeightM = components.viewport?.cameraHeight?.();
-      const wasQuiet = layerState._orbitalQuiet === true;
-      const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
-      if (orbitalQuiet !== wasQuiet) {
-        layerState._orbitalQuiet = orbitalQuiet;
-        components.cards?.rebuildAmbientLabels?.();
-      }
-      const pushFire = (
-        fire,
-        position,
-        halfExtent = 0,
-        allowOrbitalLabel = false,
-      ) => {
-        const slot = result.length;
-        const key = (fire._detKey ??= fireDetectionKey(fire));
-        const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
-        const metric =
-          fire._detMetric !== undefined
-            ? fire._detMetric
-            : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
-        const isSelected = fire === selectedFire;
-        const cardEntryId = isSelected
-          ? (fire._detSelCardId ??= `selected-fire:${key}`)
-          : (fire._detCardId ??= `fire:${key}`);
-        let entry = pool[slot];
-        if (!entry) {
-          entry = {
-            sourceId: '',
-            position: null,
-            lat: 0,
-            lon: 0,
-            id: 'FIRE',
-            metric: '',
-            type: 'FIRE',
-            tier: 'fire',
-            frp: 0,
-            salience: 0,
-            cardSourceId: FIRMS_OVERLAY_SOURCE_ID,
-            cardEntryId: '',
-            skipLabel: false,
-          };
-          pool[slot] = entry;
+      // Filled in place and cut to `count` however it ends
+      // (a visitor that throws included): emptying it first (`length = 0`)
+      // drops its storage, and refilling grows it again on every call.
+      let count = 0;
+      try {
+        if (!layerState._enabled || !layerState._firesByFrp.length) {
+          return result;
         }
-        entry.sourceId = key;
-        entry.position = position ?? components.model.firePosition(fire);
-        entry.lat = fire.lat;
-        entry.lon = fire.lon;
-        entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
-        entry.id = 'FIRE';
-        entry.metric = metric;
-        entry.type = 'FIRE';
-        entry.tier = 'fire';
-        entry.frp = frp;
-        entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
-        entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
-        entry.cardEntryId = cardEntryId;
-        entry.skipLabel = isSelected || (orbitalQuiet && !allowOrbitalLabel);
-        result.push(entry);
-      };
-      if (orbitalQuiet) {
+        const maxCount = Number.isFinite(options.maxCount)
+          ? Math.max(1, Math.floor(options.maxCount))
+          : 400;
+        const pool = (layerState._detectPool ??= []);
+        const fires = layerState._firesByFrp;
+        const selectedFire = layerState._selectedFire;
+        // Suppress floating ambient `FIRE ... MW` text labels AND red detection
+        // brackets at orbital/Globe scale (> 3,000 km with ±5% hysteresis) where
+        // volumetric glow dots already carry fires cleanly without carpeting
+        // Africa/Siberia. Keep ambient cards synchronized when crossing the band.
+        const camHeightM = components.viewport?.cameraHeight?.();
+        const wasQuiet = layerState._orbitalQuiet === true;
+        const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
+        if (orbitalQuiet !== wasQuiet) {
+          layerState._orbitalQuiet = orbitalQuiet;
+          components.cards?.rebuildAmbientLabels?.();
+        }
+        const pushFire = (
+          fire,
+          position,
+          halfExtent = 0,
+          allowOrbitalLabel = false,
+        ) => {
+          const slot = count;
+          const key = (fire._detKey ??= fireDetectionKey(fire));
+          const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
+          const metric =
+            fire._detMetric !== undefined
+              ? fire._detMetric
+              : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
+          const isSelected = fire === selectedFire;
+          const cardEntryId = isSelected
+            ? (fire._detSelCardId ??= `selected-fire:${key}`)
+            : (fire._detCardId ??= `fire:${key}`);
+          let entry = pool[slot];
+          if (!entry) {
+            entry = new FireDetectable();
+            pool[slot] = entry;
+          }
+          entry.sourceId = key;
+          entry.position = position ?? components.model.firePosition(fire);
+          entry.lat = fire.lat;
+          entry.lon = fire.lon;
+          entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
+          entry.id = 'FIRE';
+          entry.metric = metric;
+          entry.type = 'FIRE';
+          entry.tier = 'fire';
+          entry.frp = frp;
+          entry.salience =
+            frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
+          entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
+          entry.cardEntryId = cardEntryId;
+          entry.skipLabel = isSelected || (orbitalQuiet && !allowOrbitalLabel);
+          result[count++] = entry;
+        };
+        if (orbitalQuiet) {
+          let emittedSelected = false;
+          if (selectedFire && fires.includes(selectedFire)) {
+            pushFire(selectedFire);
+            emittedSelected = true;
+          }
+          // Admit only bounded visible Spotlight matches in spotlight/isolate
+          // mode so highlighted fires remain visibly badged from globe altitude
+          // without surfacing ambient fires, flooding exclude mode, or spending
+          // the cap on far-side fires that horizon-culling discards.
+          if (
+            layerMatchesSpotlightTarget(id) &&
+            getSpotlightMode() !== 'exclude'
+          ) {
+            const { query } = components.rendering?.scenePorts?.() ?? {};
+            const canvas = layerState._viewer
+              ? canvasOf(layerState._viewer)
+              : null;
+            const vpW = Number(canvas?.clientWidth) || 0;
+            const vpH = Number(canvas?.clientHeight) || 0;
+            const project =
+              typeof query?.project === 'function' && vpW > 0 && vpH > 0
+                ? query.project
+                : null;
+            const matches = orbitalSpotlightMatches();
+            let admitted = 0;
+            for (
+              let i = 0;
+              i < matches.length &&
+              admitted < ORBITAL_SPOTLIGHT_MAX_FIRES &&
+              count < maxCount;
+              i++
+            ) {
+              const fire = matches[i];
+              if (emittedSelected && fire === selectedFire) continue;
+              const pos = components.model.firePosition(fire);
+              const cullPos = components.model.fireCullPosition?.(fire) ?? pos;
+              if (query?.isOccluded?.(cullPos)) continue;
+              if (project) {
+                const screen = project(pos);
+                if (
+                  !screen ||
+                  !Number.isFinite(screen.x) ||
+                  !Number.isFinite(screen.y) ||
+                  screen.x < 0 ||
+                  screen.x > vpW ||
+                  screen.y < 0 ||
+                  screen.y > vpH
+                ) {
+                  continue;
+                }
+              }
+              const spotId = fire?.id ?? fireId(fire);
+              if (!isSpotlightMatch(id, spotId, fire)) continue;
+              pushFire(fire, pos, 0, true);
+              admitted += 1;
+            }
+          } else if (Array.isArray(fires)) {
+            orbitalSpotlightCache.delete(fires);
+          }
+          return result;
+        }
+        if (options.drawnOnly) {
+          components.rendering.visitDrawnGlows(pushFire);
+          return result;
+        }
+        // Always reserve slot 0 for the selected visible fire so a low-FRP
+        // selection beyond maxCount is never truncated.
         let emittedSelected = false;
         if (selectedFire && fires.includes(selectedFire)) {
           pushFire(selectedFire);
           emittedSelected = true;
         }
-        // Admit only bounded visible Spotlight matches in spotlight/isolate
-        // mode so highlighted fires remain visibly badged from globe altitude
-        // without surfacing ambient fires, flooding exclude mode, or spending
-        // the cap on far-side fires that horizon-culling discards.
-        if (
-          layerMatchesSpotlightTarget(id) &&
-          getSpotlightMode() !== 'exclude'
-        ) {
-          const { query } = components.rendering?.scenePorts?.() ?? {};
-          const canvas = layerState._viewer
-            ? canvasOf(layerState._viewer)
-            : null;
-          const vpW = Number(canvas?.clientWidth) || 0;
-          const vpH = Number(canvas?.clientHeight) || 0;
-          const project =
-            typeof query?.project === 'function' && vpW > 0 && vpH > 0
-              ? query.project
-              : null;
-          const matches = orbitalSpotlightMatches();
-          let admitted = 0;
-          for (
-            let i = 0;
-            i < matches.length &&
-            admitted < ORBITAL_SPOTLIGHT_MAX_FIRES &&
-            result.length < maxCount;
-            i++
-          ) {
-            const fire = matches[i];
-            if (emittedSelected && fire === selectedFire) continue;
-            const pos = components.model.firePosition(fire);
-            const cullPos = components.model.fireCullPosition?.(fire) ?? pos;
-            if (query?.isOccluded?.(cullPos)) continue;
-            if (project) {
-              const screen = project(pos);
-              if (
-                !screen ||
-                !Number.isFinite(screen.x) ||
-                !Number.isFinite(screen.y) ||
-                screen.x < 0 ||
-                screen.x > vpW ||
-                screen.y < 0 ||
-                screen.y > vpH
-              ) {
-                continue;
-              }
-            }
-            const spotId = fire?.id ?? fireId(fire);
-            if (!isSpotlightMatch(id, spotId, fire)) continue;
-            pushFire(fire, pos, 0, true);
-            admitted += 1;
-          }
-        } else if (Array.isArray(fires)) {
-          orbitalSpotlightCache.delete(fires);
+        for (let i = 0; i < fires.length && count < maxCount; i++) {
+          const fire = fires[i];
+          if (emittedSelected && fire === selectedFire) continue;
+          pushFire(fire);
         }
         return result;
+      } finally {
+        result.length = count;
       }
-      if (options.drawnOnly) {
-        components.rendering.visitDrawnGlows(pushFire);
-        return result;
-      }
-      // Always reserve slot 0 for the selected visible fire so a low-FRP
-      // selection beyond maxCount is never truncated.
-      let emittedSelected = false;
-      if (selectedFire && fires.includes(selectedFire)) {
-        pushFire(selectedFire);
-        emittedSelected = true;
-      }
-      for (let i = 0; i < fires.length && result.length < maxCount; i++) {
-        const fire = fires[i];
-        if (emittedSelected && fire === selectedFire) continue;
-        pushFire(fire);
-      }
-      return result;
     },
 
     /**

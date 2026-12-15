@@ -1,5 +1,5 @@
 import { rangeForBoundingSphere } from './data/cameraFraming.js';
-import { wrapLongitude } from './geo/vector.js';
+import { hypot2, hypot3, wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
@@ -622,7 +622,7 @@ function viewportMetrics(viewport) {
     lonSpanDeg,
     latSpanKm,
     lonSpanKm,
-    spanKm: Math.hypot(latSpanKm, lonSpanKm),
+    spanKm: hypot2(latSpanKm, lonSpanKm),
     centerLat,
     centerLng,
   };
@@ -1017,7 +1017,7 @@ function buildingBoundingRadius(bounds) {
   const halfHeight = bounds.height / 2;
   const halfWidth = bounds.width / 2;
   const halfDepth = bounds.depth / 2;
-  return Math.hypot(halfHeight, halfWidth, halfDepth) * 1.18;
+  return hypot3(halfHeight, halfWidth, halfDepth) * 1.18;
 }
 
 function buildingPitch(bounds) {

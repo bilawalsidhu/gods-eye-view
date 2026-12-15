@@ -8,6 +8,13 @@ import UiButton from '../kit/UiButton.vue';
 // listener.
 defineProps({
   card: { type: Object, required: true },
+  /** Days as a list: a row has room for full names and for '· on the map'. */
+  list: Boolean,
+  /**
+   * Nothing to do on the day (a kept run): a plain element with the same
+   * words, so no tab stop leads to a button that does nothing.
+   */
+  readOnly: Boolean,
 });
 </script>
 
@@ -22,9 +29,11 @@ defineProps({
       },
     ]"
     :data-key="card.key"
-    ><UiButton
+    ><component
+      :is="readOnly ? 'div' : UiButton"
       class="ri-card-open"
-      data-list-primary
+      :role="readOnly ? 'group' : undefined"
+      :data-list-primary="readOnly ? undefined : ''"
       :aria-label="card.ariaLabel"
       ><span class="ri-thumb" :data-status="card.status"
         ><img
@@ -45,8 +54,17 @@ defineProps({
           :title="card.start || undefined"
           >{{ t('START HERE') }}</span
         ></span
-      ><span class="ri-card-date">{{ card.date }}</span
-      ><span class="ri-card-sensor">{{ card.sensor }}</span
+      ><span class="ri-card-date">{{
+        list && card.onMap
+          ? t('{day} · on the map', { day: card.date })
+          : list && card.shownLastVisit
+            ? t('{day} · shown last visit', { day: card.date })
+            : card.date
+      }}</span
+      ><span
+        class="ri-card-sensor"
+        :title="list ? undefined : card.sensorFull"
+        >{{ list ? card.sensorFull : card.sensor }}</span
       ><span class="ri-card-cloud">{{ card.cloud }}</span
       ><span
         class="ri-card-cloudpct"
@@ -60,7 +78,7 @@ defineProps({
         ><span
           class="ri-card-cloudbar-fill"
           :style="{ width: `${card.cloudPct ?? 0}%` }"
-        ></span></span></UiButton
+        ></span></span></component
     ><span class="ri-card-chips"
       ><UiButton
         v-for="chip in card.chips"

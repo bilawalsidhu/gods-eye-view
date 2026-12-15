@@ -421,7 +421,10 @@ test('live and connecting polls do not restart the first-connect deadline', () =
     parts.lifecycle.beginAisSession();
     const initial = _getVesselFeedStateForTest();
     clock.advance(12000);
-    parts.ingestion.applyAisFeedSnapshot({}, { status: 'connecting', rows: [] });
+    parts.ingestion.applyAisFeedSnapshot(
+      {},
+      { status: 'connecting', rows: [] },
+    );
     parts.ingestion.applyAisFeedSnapshot(
       {},
       { status: 'live', lastMessageAt: 9, rows: [] },
@@ -1705,7 +1708,7 @@ test('vessel real layer lifecycle publishes protected selection and leaves no st
   }
 });
 
-test('buildSelectedVesselCard: destination line + STALE marker; placeholders for missing data', () => {
+test('buildSelectedVesselCard: destination line + fix age marker; placeholders for missing data', () => {
   const card = buildSelectedVesselCard(
     makeRecord({
       type: 'Tanker',
@@ -1719,7 +1722,8 @@ test('buildSelectedVesselCard: destination line + STALE marker; placeholders for
   assert.deepEqual(card.details, [
     'TANKER · --KT · --°',
     '→ ROTTERDAM',
-    'MMSI 353136000 · POS: LIVE · STALE',
+    'MMSI 353136000 · POS: LIVE',
+    'Cached',
   ]);
 });
 
@@ -2459,10 +2463,19 @@ test('ais analyst record: the key is the source id; the MMSI rides along when kn
   const shared = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-a' });
   assert.equal(shared.vesselId, 'provider-a');
   assert.equal(shared.mmsi, '353136000');
-  const noMmsi = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-b', mmsi: '', name: '' });
+  const noMmsi = mapAnalystRecord({
+    ...FULL_RECORD,
+    id: 'provider-b',
+    mmsi: '',
+    name: '',
+  });
   assert.equal(noMmsi.vesselId, 'provider-b');
   assert.equal(noMmsi.mmsi, null);
-  assert.equal(noMmsi.id, 'provider-b', 'a nameless vessel with no MMSI is labelled by its id');
+  assert.equal(
+    noMmsi.id,
+    'provider-b',
+    'a nameless vessel with no MMSI is labelled by its id',
+  );
 });
 
 test('ais analyst record: empty strings and NaN become null, never undefined', () => {
@@ -2483,13 +2496,19 @@ test('ais analyst record: empty strings and NaN become null, never undefined', (
   assert.equal(r.destination, null);
   for (const [key, value] of Object.entries(r)) {
     assert.notEqual(value, undefined, `${key} must not be undefined`);
-    if (typeof value === 'number') assert.ok(Number.isFinite(value), `${key} must not be NaN`);
+    if (typeof value === 'number')
+      assert.ok(Number.isFinite(value), `${key} must not be NaN`);
   }
 });
 
 test('ais analyst record: output is JSON-safe (extra record fields do not leak)', () => {
   // Extra fields on a record never reach the analyst output.
-  const r = mapAnalystRecord({ ...FULL_RECORD, position: { x: 1 }, billboard: {}, normal: {} });
+  const r = mapAnalystRecord({
+    ...FULL_RECORD,
+    position: { x: 1 },
+    billboard: {},
+    normal: {},
+  });
   assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
   assert.equal('position' in r, false);
 });

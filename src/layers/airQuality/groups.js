@@ -10,6 +10,7 @@
  * Group colours use the rated members’ mean, or the neutral colour when every station is unrated.
  */
 import { toLonLatH } from '../../geo/ellipsoid.js';
+import { hypot2 } from '../../geo/vector.js';
 
 /** Stations closer on screen than about this many pixels draw as one. */
 const CLUSTER_PX = 46;
@@ -62,7 +63,7 @@ export function cellDegAt(camera, px = CLUSTER_PX) {
     if (a && b)
       return Math.max(
         1e-4,
-        Math.hypot(wrap(b.lon - a.lon) * cosAt(a.lat), b.lat - a.lat),
+        hypot2(wrap(b.lon - a.lon) * cosAt(a.lat), b.lat - a.lat),
       );
   }
   return FALLBACK_CELL_DEG;
@@ -138,7 +139,7 @@ export function groupStations(stations, cellDeg, { selectedId = null } = {}) {
       const m = other.members.length;
       // The other cell's centre, moved next to this group's.
       const otherLon = near(other.lon / m, lon);
-      const apart = Math.hypot((otherLon - lon) * cos, other.lat / m - lat);
+      const apart = hypot2((otherLon - lon) * cos, other.lat / m - lat);
       if (apart > cell * JOIN_CELLS) continue;
       other.gone = true;
       for (const member of other.members) group.members.push(member);
@@ -243,7 +244,7 @@ const widthOf = (rect) => {
 export function groupTarget(members, view) {
   const box = bounds(members);
   const lat = (box.south + box.north) / 2;
-  const spanM = Math.hypot(
+  const spanM = hypot2(
     (box.east - box.west) * METRES_PER_DEGREE * Math.cos(lat * RADIANS),
     (box.north - box.south) * METRES_PER_DEGREE,
   );
@@ -276,12 +277,12 @@ export function nearestItem(items, at, side) {
   // Degrees in 10 px at the click.
   const reach = Math.max(
     1e-9,
-    Math.hypot(wrap(side.lon - at.lon) * cos, side.lat - at.lat),
+    hypot2(wrap(side.lon - at.lon) * cos, side.lat - at.lat),
   );
   let best = null;
   let bestScore = 1;
   for (const item of items) {
-    const apart = Math.hypot(wrap(item.lon - at.lon) * cos, item.lat - at.lat);
+    const apart = hypot2(wrap(item.lon - at.lon) * cos, item.lat - at.lat);
     const score = apart / ((reach * (item.px / 2 + HIT_SLACK_PX)) / 10);
     if (score < bestScore) {
       best = item;

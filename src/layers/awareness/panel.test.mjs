@@ -11,7 +11,12 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
     label: id,
     source,
     sourceStatus,
-    summary: { relationship: 'OBSERVED', count: 1, nearest: [], reason: 'observed' },
+    summary: {
+      relationship: 'OBSERVED',
+      count: 1,
+      nearest: [],
+      reason: 'observed',
+    },
   });
   const state = {
     enabled: true,
@@ -20,8 +25,13 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
       cohorts: [
         cohort('flights', 'adsb.lol', 'fallback'),
         cohort('military', 'adsb.lol', null),
-        cohort('ais-live-vessels', 'Datalastic', 'stale'),
+        {
+          ...cohort('ais-live-vessels', 'Datalastic', 'stale'),
+          sourceDataAt: 1_000_000,
+          sourceAtMs: 1_000_000 + 4 * 60_000,
+        },
       ],
+      evaluatedAt: 1_000_000 + 4 * 60_000,
     },
     cohortPages: new Map(),
     panelListeners: new Set(),
@@ -35,7 +45,11 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
   createPanel({ state, parts }).renderResults();
   assert.deepEqual(
     state.panelView.rows.map((row) => row.detail),
-    ['adsb.lol · FALLBACK · observed', 'adsb.lol · observed', 'Datalastic · STALE · observed'],
+    [
+      'adsb.lol · FALLBACK · observed',
+      'adsb.lol · observed',
+      'Datalastic · 4 min ago · observed',
+    ],
   );
   state.offPanelLocale?.();
 });
@@ -119,7 +133,10 @@ test('the Contacts heading names a mapped site in the UI language', () => {
     label: site.name,
     latitude: site.latitude,
     longitude: site.longitude,
-    properties: { localNames: site.localNames, originalName: site.originalName },
+    properties: {
+      localNames: site.localNames,
+      originalName: site.originalName,
+    },
   });
   // The subject's label stays the data name.
   assert.equal(subject.label, 'Balad Air Base');

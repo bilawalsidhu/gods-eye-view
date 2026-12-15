@@ -308,6 +308,38 @@ test('a name several satellites share, a constellation or a category gives the o
   assert.equal(imaging.data.norad, Object.values(each).sort(byRise)[0].norad);
 });
 
+test('several categories are searched together, each as it would be alone', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const { satelliteCandidates } = await import('../index.js');
+  const both = await satelliteCandidates(
+    { categories: ['imaging', 'stations'] },
+    services,
+  );
+  const alone = async (category) =>
+    (await satelliteCandidates({ category }, services)).entries.map(
+      (entry) => entry.norad,
+    );
+  assert.deepEqual(
+    both.entries.map((entry) => entry.norad).sort(),
+    [...(await alone('stations')), ...(await alone('imaging'))].sort(),
+  );
+  assert.ok(both.entries.some((entry) => entry.norad === 25544));
+  assert.equal(both.where, 'the stations and imaging categories');
+  const one = await satelliteCandidates({ categories: ['imaging'] }, services);
+  assert.equal(one.where, 'the imaging category', 'one is the category alone');
+  const pass = await passOf(services, { categories: ['stations', 'imaging'] });
+  assert.equal(pass.data.searched, both.entries.length);
+  await assert.rejects(
+    passOf(services, { categories: ['probes', 'telecom'] }),
+    /No satellite in the telecom and probes categories passes over a place/,
+  );
+  const passes = await passesOf(services, {
+    categories: ['imaging', 'stations'],
+    show: 'all',
+  });
+  assert.match(passes.summary, /in the stations and imaging categories/);
+});
+
 test('a satellite in a high orbit is never the first of a category to rise', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const nav = await passOf(services, { category: 'nav' });
@@ -541,12 +573,19 @@ test('satellite passes lists each imaging satellite once each side: its next pas
         ([lon, lat]) => Number.isFinite(lon) && Math.abs(lat) <= 90,
       ),
   );
+  assert.ok(
+    row.track_view[0] > 0 && row.track_view[1] < row.track.length - 1,
+    'its rise-to-set points sit inside the track',
+  );
   assert.match(summary, /of 3 satellites in the imaging category can image/);
   for (const each of [...data.upcoming.rows, ...data.recent.rows]) {
     assert.ok(['swath', 'reach'].includes(each.coverage), each.coverage);
     assert.ok(each.sun_elevation_deg >= 5, 'optical passes in daylight only');
     assert.match(each.sensor, /Sentinel-2|Landsat/);
     assert.match(each.constellation, /^(Sentinel-2|Landsat)$/);
+    // Group by's other keys, from the same sensor entry.
+    assert.match(each.operator, /ESA|NASA/);
+    assert.match(each.sensor_type, /multispectral/);
     assert.ok(Number.isFinite(each.off_nadir_deg));
     assert.ok(Date.parse(each.rise) <= Date.parse(each.closest));
     assert.ok(Date.parse(each.closest) <= Date.parse(each.set) + 1000);
@@ -1040,6 +1079,14 @@ test('one satellite: every pass in the window, soonest first, each with a track'
     assert.match(pass.set_direction, /^[NESW]{1,3}$/);
     assert.equal(pass.up_now, false);
     assert.ok(pass.track.length > 1);
+    // The points from rise to set: the track runs two minutes either side.
+    const [enters, leaves] = pass.track_view;
+    assert.ok(enters > 0 && leaves < pass.track.length - 1, pass.track_view);
+    const stepS = Math.max(20, (set - rise) / 1000 / 120);
+    assert.ok(
+      Math.abs((leaves - enters) * stepS - (set - rise) / 1000) <= stepS,
+      `${leaves - enters} steps for ${(set - rise) / 1000} s`,
+    );
   }
 });
 
@@ -1250,5 +1297,51 @@ test('a geostationary satellite is in view the whole window, its track thinned',
   assert.ok(
     pass.track.length > 100 && pass.track.length <= 125,
     `${pass.track.length} points`,
+  );
+});
+
+test('satellite passes decides the no-sensor fallback per category: stations keep their rows beside imaging', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const norads = (result) =>
+    [...result.data.upcoming.rows, ...result.data.recent.rows].map(
+      (row) => row.norad,
+    );
+  const alone = await passesOf(services, { categories: ['stations'] });
+  assert.ok(norads(alone).includes(25544), 'the ISS alone is listed');
+  const both = await passesOf(services, {
+    categories: ['stations', 'imaging'],
+  });
+  assert.ok(norads(both).includes(25544), 'and beside imaging');
+  assert.ok(
+    norads(both).some((norad) => [40697, 42063, 49260].includes(norad)),
+    'with the imaging satellites',
+  );
+});
+
+test('one category whose catalog is down leaves the others searched; all down is unavailable', async () => {
+  const { satelliteCandidates } = await import('../index.js');
+  const services = { satellites: grouped(['stations']), clock: CLOCK };
+  const both = await satelliteCandidates(
+    { categories: ['imaging', 'stations'] },
+    services,
+  );
+  assert.ok(both.entries.length > 0);
+  assert.equal(
+    both.entries.some((entry) => entry.norad === 25544),
+    false,
+  );
+  const pass = await passOf(services, { categories: ['stations', 'imaging'] });
+  assert.equal(pass.data.searched, both.entries.length);
+  const down = {
+    satellites: {
+      async readGroup() {
+        return { ok: false, status: 503, text: '' };
+      },
+    },
+    clock: CLOCK,
+  };
+  await assert.rejects(
+    passOf(down, { categories: ['stations', 'imaging'] }),
+    (error) => error.code === 'unavailable',
   );
 });

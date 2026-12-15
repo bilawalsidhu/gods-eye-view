@@ -12,6 +12,7 @@ import { createRuns } from '../workflows/runs.js';
 import {
   RECENT_IMAGERY_WORKFLOW,
   installRecentImageryWorkflow,
+  keepImageryView,
 } from './recentImageryWorkflow.js';
 
 const LAYER = 'recent-imagery';
@@ -33,7 +34,10 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
+    stashes: {},
   };
   const take = (name, next) => {
     if (refuse) {
@@ -87,13 +91,26 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       calls.push(['setShowClouds', on]);
       state.showClouds = on;
     },
+    getKindStashes: () => structuredClone(state.stashes),
+    restoreKindStashes: (stashes) => {
+      calls.push(['restoreKindStashes', stashes]);
+      state.stashes = structuredClone(stashes ?? {});
+    },
     getParams: () => ({ ...quantized(), ...state.params, viirs: false }),
     getSnapshot: () => ({
       box: state.box,
       boxError: state.boxError,
       alpha: state.alpha,
       showClouds: state.showClouds,
+      candidates: state.candidates ?? [],
+      shown: state.shown ?? { a: null, b: null },
+      kind: state.params.kind,
+      show: state.params.show,
+      satellite: state.satellite ?? null,
+      maxCloud: state.maxCloud ?? null,
     }),
+    // Every day, whatever the satellite and Max cloud filters let through.
+    unfilteredCandidates: () => state.all ?? state.candidates ?? [],
     flyToBox: async () => (calls.push(['flyToBox']), 1000),
     subscribe: (listener) => {
       listeners.add(listener);
@@ -189,7 +206,7 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', done.error?.message);
   assert.equal(done.liveOn, true);
-  assert.match(done.summary, /Area 3/);
+  assert.equal(done.summary, '', 'no summary: the run head says where');
   const [name, box] = layer.calls.find(([call]) => call === 'setBox');
   assert.equal(name, 'setBox');
   assert.ok(box.west < 4.0 && box.east > 4.3, 'padded on the sides');
@@ -271,6 +288,250 @@ test('share restore adopts one run and keeps the pins', async (t) => {
   assert.equal(layer.state.params.a, 'S2:2026-12-01');
 });
 
+/** A kept Recent imagery run, as `keptRecords` hands it back after a reload. */
+const keptRecord = (runId, box, createdAt = 1000) => ({
+  runId,
+  workflowId: RECENT_IMAGERY_WORKFLOW,
+  title: 'Recent imagery',
+  name: null,
+  placeName: 'Area 3',
+  origin: 'ui',
+  resolvedInput: {
+    params: { detail: 'auto', maxCloud: 'any' },
+    scope: { kind: 'scene', bounds: { ...box }, name: 'Area 3' },
+    at: createdAt,
+  },
+  status: 'succeeded',
+  createdAt,
+  startedAt: createdAt,
+  endedAt: createdAt + 1,
+  steps: [],
+  fallbacks: [],
+  evidence: [],
+  mapArtifacts: [],
+  live: true,
+  liveBadge: true,
+  viewState: null,
+  keptView: { scene: { ...box } },
+});
+
+/** Two days the catalog found, as the layer lists them. */
+const CANDIDATES = [
+  {
+    key: 's2:2026-12-10',
+    day: '2026-12-10',
+    product: 'S2',
+    granules: [],
+    cloud: { min: 1, max: 2 },
+  },
+  {
+    key: 's2:2026-12-08',
+    day: '2026-12-08',
+    product: 'S2',
+    granules: [],
+    cloud: { min: 1, max: 2 },
+  },
+];
+
+test('a run whose box another action moved keeps its own box and days', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  const boxA = { ...layer.state.box };
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  // find_imagery or the panel's box tool: a new box, the catalog cleared,
+  // then the layer's listeners hear of it.
+  layer.state.box = { west: 10, south: 10, east: 10.5, north: 10.5 };
+  layer.state.candidates = [];
+  layer.change({});
+  assert.equal(runs.get(run.runId).liveOn, false);
+  const kept = runs.keptRecords().find((record) => record.runId === run.runId);
+  assert.deepEqual(kept.keptView.scene, boxA);
+  assert.equal(kept.keptView.days.length, 2);
+});
+
+test('a run whose layer was turned off elsewhere keeps its days', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  // The real layer's disable() clears its catalog before the manager says so.
+  layer.state.candidates = [];
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.equal(runs.get(run.runId).keptView.days.length, 2);
+});
+
+test('a site run is reused on the padded box it kept, not its outline bounds', async (t) => {
+  // The layer pads a site's outline box (boxForSite); the link keeps the padded box.
+  const padded = { west: 3.9, south: 51.4, east: 4.7, north: 52.1 };
+  const { dataManager, runs } = setup(t, { box: padded });
+  const record = keptRecord('site', padded, 1000);
+  record.resolvedInput.scope = {
+    kind: 'entity',
+    layer: 'airports',
+    id: 'x',
+    position: { lat: 51.75, lon: 4.3 },
+    name: 'Site',
+    bounds: { west: 4, south: 51.5, east: 4.6, north: 52 },
+  };
+  runs.restore([record]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'site');
+  assert.equal(runs.list().length, 1, 'no second Saved area run');
+});
+
+test('a reopened run never keeps the days from before it took the map again', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.candidates = CANDIDATES;
+  layer.change({});
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.equal(runs.get(run.runId).keptView.days.length, 2);
+  // Opened again; the catalog has not answered when the layer goes off.
+  layer.state.candidates = [];
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  await dataManager.setEnabled(LAYER, false, { origin: 'programmatic' });
+  assert.notEqual(runs.get(run.runId).keptView?.days?.length, 2);
+});
+
+test('days arriving after a run succeeded move its readout on; a picture loading does not', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.keptRecords();
+  const rev = () => runs.get(run.runId).readoutRev;
+  const before = rev();
+  layer.state.candidates = CANDIDATES.map((day) => ({
+    ...day,
+    thumbnail: null,
+  }));
+  layer.change({});
+  assert.notEqual(rev(), before, 'days arrived');
+  const after = rev();
+  layer.state.candidates = CANDIDATES.map((day) => ({
+    ...day,
+    thumbnail: { status: 'present', objectUrl: 'blob:http://x/1' },
+  }));
+  layer.change({});
+  assert.equal(rev(), after, 'only pictures changed');
+  layer.state.shown = { a: CANDIDATES[1].key, b: null };
+  layer.change({});
+  assert.notEqual(rev(), after, 'another day shown');
+});
+
+test('a layer restored after a reload reuses the kept run with the same box', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([
+    keptRecord('old', { ...VIEW_BOX, west: VIEW_BOX.west + 1e-7 }, 1000),
+    keptRecord('new', VIEW_BOX, 2000),
+    keptRecord('elsewhere', { ...VIEW_BOX, west: 9, east: 10 }, 3000),
+  ]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.list().length, 3);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'new');
+  const done = await runs.done('new');
+  assert.equal(done.liveOn, true);
+  assert.equal(done.kept, false);
+  assert.equal(
+    runs.list().some((record) => record.placeName === 'Saved area'),
+    false,
+  );
+});
+
+test('a kept box off by link rounding (4e-6) is reused, early; 3e-5 off is not', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([
+    keptRecord('rounded', { ...VIEW_BOX, south: VIEW_BOX.south + 4e-6 }),
+    keptRecord('far', { ...VIEW_BOX, north: VIEW_BOX.north + 3e-5 }, 5000),
+  ]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'share-restore' });
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'rounded');
+});
+
+test('a kept box off by link rounding (4e-6) is reused, late; 3e-5 off is not', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'share-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.restore([
+    keptRecord('far', { ...VIEW_BOX, north: VIEW_BOX.north + 3e-5 }, 5000),
+  ]);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+  runs.restore([
+    keptRecord('rounded', { ...VIEW_BOX, south: VIEW_BOX.south + 4e-6 }),
+  ]);
+  assert.equal(runs.get(adopted.runId), null);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'rounded');
+});
+
+test('a late kept run whose reopen fails leaves the adopted run live', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  // A kept run the workflow cannot reopen: not live as far as runs know.
+  runs.restore([{ ...keptRecord('kept', VIEW_BOX), live: false }]);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, adopted.runId);
+  assert.ok(runs.get(adopted.runId));
+});
+
+test("a layer restored with no matching kept run adopts 'Saved area' as today", async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([keptRecord('elsewhere', { ...VIEW_BOX, west: 9, east: 10 })]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  assert.equal(runs.list().length, 2);
+  const live = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  assert.equal(live.resolvedInput.scope.name, 'Saved area');
+});
+
+test('an on-screen toggle never takes a kept run', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  await dataManager.setEnabled(LAYER, true, { origin: 'user' });
+  assert.equal(runs.list().length, 2);
+  assert.notEqual(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, 'kept');
+});
+
+test('kept runs that arrive after the layer is adopted replace the untouched adopted run', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.get(adopted.runId), null);
+  assert.equal(runs.list().length, 1);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW)?.runId, 'kept');
+  assert.equal((await runs.done('kept')).liveOn, true);
+});
+
+test('kept runs that arrive late leave an adopted run the person renamed', async (t) => {
+  const { dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  runs.rename(adopted.runId, 'Mine');
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+});
+
+test('kept runs that arrive late leave an adopted run whose view changed', async (t) => {
+  const { layer, dataManager, runs } = setup(t, { box: VIEW_BOX });
+  await dataManager.setEnabled(LAYER, true, { origin: 'local-restore' });
+  const adopted = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  await runs.done(adopted.runId);
+  layer.change({ kind: 'radar' });
+  layer.change({ kind: 'optical', mode: 1 });
+  runs.restore([keptRecord('kept', VIEW_BOX)]);
+  assert.equal(runs.list().length, 2);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW).runId, adopted.runId);
+});
+
 test('enable without a box uses the view', async (t) => {
   const { layer, dataManager, runs } = setup(t);
   await dataManager.setEnabled(LAYER, true, { origin: 'user' });
@@ -325,10 +586,45 @@ test('the view state follows the layer', async (t) => {
     mode: 2,
     split: 40,
     satellite: 'any',
+    kind: 'optical',
+    show: '',
+    byKind: {},
     alpha: 1,
     clouds: false,
   });
   assert.deepEqual(runs.get(run.runId).viewState, saved.at(-1));
+});
+
+test('a run keeps every kind and reopening puts the other kinds back after the kind on screen', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  const optical = {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 1,
+    split: 50,
+    satellite: 'any',
+    show: '',
+  };
+  layer.state.stashes = { optical };
+  layer.change({ kind: 'radar', show: 'vh', a: 'R1:2026-12-10' });
+  assert.equal(saved.at(-1).kind, 'radar');
+  assert.equal(saved.at(-1).show, 'vh');
+  assert.deepEqual(saved.at(-1).byKind, { optical });
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.state.stashes = {};
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  const order = layer.calls
+    .map(([call]) => call)
+    .filter((call) => call === 'setParams' || call === 'restoreKindStashes');
+  assert.deepEqual(order.slice(0, 2), ['setParams', 'restoreKindStashes']);
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.kind, 'radar');
+  assert.equal('byKind' in params, false);
+  assert.deepEqual(layer.state.stashes, { optical });
 });
 
 test('a run keeps Show clouds and reopening it restores them', async (t) => {
@@ -537,4 +833,247 @@ test("a pass's Image that starts a run keeps Context on that run", async (t) => 
   assert.equal(await store.showImagery(imaged.runId, 0), true);
   assert.equal(store.shown, true, 'Context stays open');
   assert.equal(store.selectedRunId, started.run.runId);
+});
+
+test('a buffered run sets the buffered box, with no padding on top', async (t) => {
+  const { layer, runs } = setup(t);
+  const done = await runs.done(start(runs, { buffer_km: 2 }).runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  const [, box] = layer.calls.find(([call]) => call === 'setBox');
+  const dLat = 2 / 111.32;
+  const dLon = 2 / (111.32 * Math.cos((51.95 * Math.PI) / 180));
+  const close = (a, b, what) =>
+    assert.ok(Math.abs(a - b) < 0.002, `${what}: ${a} vs ${b}`);
+  close(box.west, 4.0 - dLon, 'west');
+  close(box.east, 4.3 + dLon, 'east');
+  close(box.south, 51.9 - dLat, 'south');
+  close(box.north, 52.0 + dLat, 'north');
+});
+
+test('a pin buffered by less than its own 15 km box keeps the pin box; a wider buffer takes the disc', async (t) => {
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 51.95, lon: 4.1 }],
+    outline: { type: 'Point', coordinates: [4.1, 51.95] },
+    name: 'Pin 1',
+    drawn: true,
+  };
+  const { layer, runs } = setup(t);
+  const small = await runs.done(start(runs, { buffer_km: 1 }, pin).runId);
+  assert.equal(small.status, 'succeeded', small.error?.message);
+  assert.deepEqual(
+    layer.calls.find(([call]) => call === 'boxFromPinAt' || call === 'setBox'),
+    ['boxFromPinAt', 4.1, 51.95],
+  );
+  layer.calls.length = 0;
+  const wide = await runs.done(start(runs, { buffer_km: 10 }, pin).runId);
+  assert.equal(wide.status, 'succeeded', wide.error?.message);
+  const [call, box] = layer.calls.find(
+    ([name]) => name === 'boxFromPinAt' || name === 'setBox',
+  );
+  assert.equal(call, 'setBox');
+  assert.ok(
+    Math.abs((box.north - box.south) * 111.32 - 20) < 0.2,
+    'the 20 km disc',
+  );
+});
+
+test('imagery moved to another box while a buffered run is live lets that run and its outline go; the new box gets its own run', async (t) => {
+  const layer = fakeLayer();
+  const dataManager = fakeManager(layer);
+  const registry = createWorkflowRegistry();
+  const shown = new Set();
+  const artifacts = {
+    set: () => {},
+    show: (id) => shown.add(id),
+    hide: (id) => shown.delete(id),
+    shown: (id) => shown.has(id),
+    clear: (id) => shown.delete(id),
+    remove: (id) => shown.delete(id),
+  };
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts,
+  });
+  const remove = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager,
+    layer,
+    presentation: {},
+  });
+  t.after(() => remove());
+  const first = await runs.done(start(runs, { buffer_km: 2 }).runId);
+  assert.equal(first.status, 'succeeded');
+  assert.ok(shown.has(first.runId), 'the buffer drawn dashed');
+  layer.change({ a: '2026-01-01' });
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    true,
+    'the same box: the run stays',
+  );
+  // As find_imagery does with the layer on: a new box, no switch.
+  layer.setBox({ west: 10, south: 45, east: 10.3, north: 45.2 });
+  layer.change({ a: '2026-01-02' });
+  assert.equal(shown.has(first.runId), false, 'its outline is gone');
+  assert.equal(
+    runs.get(first.runId).liveOn,
+    false,
+    'it no longer holds the imagery',
+  );
+  const next = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+  assert.ok(next && next.runId !== first.runId, 'the new box has a run');
+  assert.deepEqual(next.resolvedInput.scope.bounds, {
+    west: 10,
+    south: 45,
+    east: 10.3,
+    north: 45.2,
+  });
+});
+
+// What the shared layer holds after an earlier run left it on another kind.
+const LEFT_OVER = {
+  optical: {
+    a: 'S2:2026-12-04',
+    b: null,
+    mode: 2,
+    split: 50,
+    satellite: 'L9',
+    show: '',
+  },
+};
+
+test('a fresh run starts optical, on the default preset, with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  // What the shared layer holds after an earlier run left it on another kind.
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
+
+test('a run saved before kinds existed reopens optical with no other kinds kept', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  // The record as an older build saved it: no kind, show or byKind.
+  runs.saveViewState(run.runId, {
+    a: 'S30:2026-12-01',
+    b: null,
+    mode: 0,
+    split: 50,
+    satellite: 'any',
+    alpha: 1,
+    clouds: false,
+  });
+  Object.assign(layer.state.params, { kind: 'radar', show: 'vh' });
+  layer.state.stashes = structuredClone(LEFT_OVER);
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.equal(layer.state.params.kind, 'optical');
+  assert.equal(layer.state.params.show, '');
+  assert.deepEqual(layer.state.stashes, {});
+});
+
+test('keep returns plain data: the days, the shown day, the kind and the outline', () => {
+  const layer = fakeLayer({ box: VIEW_BOX });
+  layer.state.candidates = [
+    {
+      key: 's2:2026-12-10',
+      day: '2026-12-10',
+      product: 'S2',
+      granules: [{ id: 'g1' }],
+      satellites: ['S2B'],
+      cloud: { min: 4, max: 12 },
+      thumbnail: { status: 'present', objectUrl: 'blob:http://x/1' },
+    },
+    { key: 's2:2026-12-08', day: '2026-12-08', cloud: null, thumbnail: null },
+  ];
+  layer.state.shown = { a: 's2:2026-12-10', b: null };
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+  });
+  const off = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(layer),
+    layer,
+  });
+  const live = registry.get(RECENT_IMAGERY_WORKFLOW).live;
+  const view = structuredClone(live.keep({}));
+  // Each day keeps what the thumbnail request needs, not a blob address.
+  assert.deepEqual(view.days[0], {
+    id: 's2:2026-12-10',
+    date: '2026-12-10',
+    cloud: 12,
+    candidate: {
+      key: 's2:2026-12-10',
+      product: 'S2',
+      day: '2026-12-10',
+      granules: [{ id: 'g1' }],
+      cloud: { min: 4, max: 12 },
+      satellites: ['S2B'],
+    },
+  });
+  assert.equal(view.days[1].cloud, null);
+  assert.equal(JSON.stringify(view).includes('blob:'), false);
+  assert.equal(view.shownDayId, 's2:2026-12-10');
+  assert.equal(view.kind, 'optical');
+  assert.equal(view.preset, '');
+  const [outline] = live.artifacts(view);
+  assert.equal(outline.kind, 'outline');
+  assert.equal(outline.positions.length, 4);
+  off();
+});
+
+test('a kept view keeps every day, with the satellite and Max cloud the list was filtered by', () => {
+  const layer = fakeLayer({ box: VIEW_BOX });
+  const b = { ...CANDIDATES[0], satellites: ['S2B'] };
+  const a = {
+    ...CANDIDATES[1],
+    satellites: ['S2A'],
+    cloud: { min: 40, max: 60 },
+  };
+  // The list shows only Sentinel-2B's days under 20 % cloud.
+  layer.state.candidates = [b];
+  layer.state.all = [b, a];
+  layer.state.satellite = 'S2B';
+  layer.state.maxCloud = 20;
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+  });
+  const off = installRecentImageryWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(layer),
+    layer,
+  });
+  const view = registry.get(RECENT_IMAGERY_WORKFLOW).live.keep({});
+  assert.deepEqual(
+    view.days.map((day) => day.id),
+    [b.key, a.key],
+  );
+  assert.equal(view.satellite, 'S2B');
+  assert.equal(view.maxCloud, 20);
+  off();
+});
+
+test('a kept view falls back to the day shown in slot B', () => {
+  const box = { west: 4, south: 51.5, east: 4.6, north: 52 };
+  const days = [
+    { key: 'day-a', day: '2026-12-10', product: 'S2', granules: [] },
+    { key: 'day-b', day: '2026-12-08', product: 'S2', granules: [] },
+  ];
+  const view = (shown) => keepImageryView({ box, candidates: days, shown });
+  assert.equal(view({ a: null, b: 'day-b' }).shownDayId, 'day-b');
+  assert.equal(view({ a: 'day-a', b: 'day-b' }).shownDayId, 'day-a');
+  assert.equal(view({ a: null, b: null }).shownDayId, null);
 });
