@@ -3,6 +3,7 @@ import test from 'node:test';
 import { composeCatalog } from '../tools/catalog.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRuns, RUN_LIMIT } from './runs.js';
+import { createRunArtifacts } from './artifacts.js';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -18,7 +19,7 @@ const AREA = {
 };
 
 /** A live workflow whose `keep` the test chooses, and a tool workflow. */
-function setup({ keep } = {}) {
+function setup({ keep, start, artifacts, liveArtifacts } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'recent_imagery',
@@ -26,10 +27,11 @@ function setup({ keep } = {}) {
     group: 'monitor',
     appliesTo: { scopes: ['aoi'] },
     live: {
-      start: async () => ({ summary: 'on the map' }),
+      start: start ?? (async () => ({ summary: 'on the map' })),
       stop: () => {},
       panel: { name: 'ImageryPanel' },
       ...(keep ? { keep } : {}),
+      ...(liveArtifacts ? { artifacts: liveArtifacts } : {}),
     },
   });
   registry.register({
@@ -50,8 +52,16 @@ function setup({ keep } = {}) {
       }),
     now: () => (clock += 10),
     newId: () => `run-${(id += 1)}`,
+    artifacts,
   });
   return { runs };
+}
+
+/** A promise the test settles. */
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => (resolve = done));
+  return { promise, resolve };
 }
 
 const startLive = async (runs, scope = AREA) => {
@@ -80,6 +90,66 @@ test('keptRecords leaves out runs still running', async () => {
   const { runs } = setup();
   runs.start({ workflowId: 'slow_tool', params: {}, scope: AREA });
   assert.deepEqual(runs.keptRecords(), []);
+});
+
+test('keptRecords leaves out a live run still starting', async () => {
+  const gate = deferred();
+  const { runs } = setup({
+    start: async () => {
+      await gate.promise;
+      return { summary: '' };
+    },
+    keep: () => ({ days: [] }),
+  });
+  const run = runs.start({
+    workflowId: 'recent_imagery',
+    params: {},
+    scope: AREA,
+  });
+  assert.deepEqual(runs.keptRecords(), [], 'queued');
+  await tick();
+  assert.equal(runs.get(run.runId).status, 'running');
+  assert.deepEqual(runs.keptRecords(), [], 'running');
+  gate.resolve();
+  await runs.done(run.runId);
+  assert.equal(runs.keptRecords().length, 1);
+});
+
+test("a live run taking the map over never keeps the last run's readout", async () => {
+  let shown = null;
+  let gate = null;
+  const { runs } = setup({
+    start: async ({ params }) => {
+      if (gate) await gate.promise;
+      shown = `route-${params.n}`;
+      return { summary: '' };
+    },
+    keep: () => (shown ? { route: shown } : null),
+  });
+  const a = runs.start({
+    workflowId: 'recent_imagery',
+    params: { n: 'A' },
+    scope: AREA,
+  });
+  await runs.done(a.runId);
+  gate = deferred();
+  const b = runs.start({
+    workflowId: 'recent_imagery',
+    params: { n: 'B' },
+    scope: { ...AREA, name: 'B' },
+  });
+  await tick();
+  const kept = runs.keptRecords();
+  assert.equal(
+    kept.some((record) => record.runId === b.runId),
+    false,
+  );
+  assert.equal(
+    kept.find((record) => record.runId === a.runId).keptView.route,
+    'route-A',
+  );
+  gate.resolve();
+  await runs.done(b.runId);
 });
 
 test('keptRecords writes a map-holding live run as ended with its readout', async () => {
@@ -224,4 +294,94 @@ test('Show on a restored live run draws what the workflow draws from its readout
   assert.deepEqual(stored, [
     ['k1', [{ kind: 'outline', positions: [{ lat: 1, lon: 2 }] }]],
   ]);
+});
+
+/** A kept live run as restore hands it back, with a route it drew. */
+const keptRoute = () => ({
+  runId: 'k1',
+  workflowId: 'recent_imagery',
+  title: 'Recent imagery',
+  resolvedInput: { params: {}, scope: AREA, at: 1 },
+  status: 'succeeded',
+  createdAt: 1,
+  endedAt: 2,
+  live: true,
+  evidence: [],
+  fallbacks: [],
+  mapArtifacts: [],
+  keptView: {
+    route: [
+      [1, 2],
+      [3, 4],
+    ],
+    turns: ['old turn'],
+  },
+});
+
+test('Run again on a shown kept live run takes its kept overlay off the map', async () => {
+  let drawn = 0;
+  const artifacts = createRunArtifacts({
+    apply: () => {
+      drawn += 1;
+      return () => (drawn -= 1);
+    },
+  });
+  const gate = deferred();
+  const { runs } = setup({
+    artifacts,
+    start: async () => {
+      await gate.promise;
+      return { summary: '' };
+    },
+    keep: () => null,
+    liveArtifacts: (view) =>
+      Array.isArray(view?.route)
+        ? [{ kind: 'track', positions: view.route }]
+        : [],
+  });
+  runs.restore([keptRoute()]);
+  runs.showArtifacts('k1');
+  assert.equal(drawn, 1);
+  runs.reopen('k1');
+  assert.equal(drawn, 0, 'the kept route goes as the run starts again');
+  assert.equal(runs.get('k1').artifactsShown, false);
+  gate.resolve();
+  await runs.done('k1');
+  assert.equal(drawn, 0, 'and does not come back');
+  runs.showArtifacts('k1');
+  assert.equal(drawn, 0, 'nor on a later Show');
+});
+
+test('a refused Run again on a kept live run keeps no readout from before', async () => {
+  const { runs } = setup({
+    start: async () => ({ refused: 'No route found' }),
+    keep: () => null,
+  });
+  runs.restore([keptRoute()]);
+  runs.reopen('k1');
+  await runs.done('k1');
+  assert.equal(runs.get('k1').status, 'failed');
+  const [kept] = runs.keptRecords();
+  assert.equal(kept.keptView, null);
+});
+
+test('readoutChanged moves the holding run on when its readout changes, not when it reads the same', async () => {
+  let days = [];
+  const { runs } = setup({ keep: () => ({ days: [...days] }) });
+  const done = await startLive(runs);
+  runs.keptRecords();
+  const rev = () => runs.get(done.runId).readoutRev;
+  const before = rev();
+  runs.readoutChanged(done.runId);
+  assert.equal(rev(), before, 'the readout the host last read');
+  days = ['d1', 'd2'];
+  runs.readoutChanged(done.runId);
+  assert.notEqual(rev(), before, 'days arrived');
+  const after = rev();
+  runs.readoutChanged(done.runId);
+  assert.equal(rev(), after, 'nothing new');
+  runs.stopLive(done.runId);
+  days = ['d3'];
+  runs.readoutChanged(done.runId);
+  assert.equal(rev(), after, 'a run off the map reads nothing');
 });

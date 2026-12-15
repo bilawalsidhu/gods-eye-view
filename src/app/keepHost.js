@@ -181,6 +181,7 @@ export function installKeepHost({
     files: () =>
       JSON.stringify(files().map((f) => [f.id, f.name, f.color, f.visible])),
     groups: () => JSON.stringify([areas.folders, areas.members]),
+    // A live run's readout moves its `readoutRev` (runs.js readoutChanged).
     runs: () =>
       JSON.stringify(
         ended().map((r) => [
@@ -188,6 +189,7 @@ export function installKeepHost({
           r.status,
           r.name ?? null,
           r.title ?? null,
+          r.readoutRev ?? 0,
         ]),
       ),
   };

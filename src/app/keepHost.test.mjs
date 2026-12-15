@@ -757,3 +757,63 @@ test("a host that listens keeps the groups, so the browser's copy stops", async 
   p.areas.renameFolder(id, 'Still mine');
   assert.equal(data.get('gev.areaGroups'), saved);
 });
+
+test("onChange hears of a live run's readout changing after it succeeded, not of a picture loading", async (t) => {
+  // The layer's readout: days arrive after the run has succeeded, then the
+  // person picks another day; a picture loading changes nothing it keeps.
+  const layer = { days: [], shownDayId: null };
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ({ summary: '' }),
+      stop: () => {},
+      keep: () => ({ days: [...layer.days], shownDayId: layer.shownDayId }),
+      panel: { name: 'P' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: () => composeCatalog({ tools: [] }),
+  });
+  const pinia = createPinia();
+  const host = installKeepHost({
+    annotations: null,
+    runs,
+    areas: useAreasStore(pinia),
+    display: useDisplayStore(pinia),
+    runsStore: useRunsStore(pinia),
+  });
+  t.after(() => host.destroy());
+  let saved = null;
+  let calls = 0;
+  host.api.onChange(() => {
+    calls += 1;
+    saved = JSON.parse(JSON.stringify(host.api.snapshot()));
+  });
+  const run = runs.start({
+    workflowId: 'recent_imagery',
+    params: {},
+    scope: AOI,
+  });
+  await runs.done(run.runId);
+  await tick();
+  assert.deepEqual(saved.runs[0].keptView.days, []);
+  const before = calls;
+  // The workflow tells runs whenever its layer changes (readoutChanged).
+  runs.readoutChanged(run.runId);
+  await tick();
+  assert.equal(calls, before, 'a picture loading: nothing to save');
+  layer.days = ['d1', 'd2'];
+  layer.shownDayId = 'd2';
+  runs.readoutChanged(run.runId);
+  await tick();
+  assert.equal(calls, before + 1);
+  assert.deepEqual(saved.runs[0].keptView, {
+    days: ['d1', 'd2'],
+    shownDayId: 'd2',
+  });
+});

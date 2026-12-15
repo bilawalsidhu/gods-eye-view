@@ -206,12 +206,15 @@ export function createRuns({
 
   /** Restored runs whose overlays the registry does not hold yet. */
   const unstored = new Set();
+  /** Holding live runs → their readout as last read, as JSON (`readoutChanged`). */
+  const readoutSeen = new Map();
 
   const forget = (runId) => {
     const record = records.get(runId);
     if (!record) return;
     artifacts?.clear(runId);
     unstored.delete(runId);
+    readoutSeen.delete(runId);
     records.delete(runId);
     if (record.requestId) byRequest.delete(record.requestId);
   };
@@ -248,6 +251,7 @@ export function createRuns({
       patch.liveOn = false;
       // The readout is taken as the map lets go, while the run still has it.
       if (record.live) patch.keptView = readout(record);
+      readoutSeen.delete(runId);
     }
     if (record.artifactsShown) {
       artifacts?.hide(runId);
@@ -631,6 +635,8 @@ export function createRuns({
           kept: false,
           // A live run's readout once it let go of the map (`live.keep`).
           keptView: null,
+          // Moves when a holding live run's readout changes (`readoutChanged`).
+          readoutRev: 0,
           // The buffered area it ran on, when it took a buffer; else null.
           runScope: null,
         }),
@@ -659,9 +665,15 @@ export function createRuns({
         });
       const controller = track(runId, record.workflowId);
       hold(record.workflowId, runId);
+      // What it kept goes from the map and the record: a new run of it draws
+      // and keeps its own, and a refused one keeps nothing from before.
+      artifacts?.clear(runId);
+      unstored.delete(runId);
       update(runId, {
         // Searched anew, it is a live run again, not the kept result.
         kept: false,
+        keptView: null,
+        artifactsShown: false,
         status: 'running',
         startedAt: now(),
         endedAt: null,
@@ -693,6 +705,26 @@ export function createRuns({
       // Its outline goes too, shown since the run it restarts.
       offMap(runId);
       return true;
+    },
+    /**
+     * The workflow of live run `runId` saw its readout change (days arrived,
+     * another day shown): while the run holds the map, its `readoutRev` moves
+     * if `live.keep` now reads differently, so a keep hook hears of it. A
+     * change `keep` leaves out (a picture loading) moves nothing.
+     */
+    readoutChanged(runId) {
+      const record = records.get(runId);
+      if (
+        !record?.live ||
+        !record.liveOn ||
+        !ENDED.has(record.status) ||
+        holders.get(record.workflowId) !== runId
+      )
+        return;
+      const seen = stableJson(readout(record));
+      if (seen === readoutSeen.get(runId)) return;
+      readoutSeen.set(runId, seen);
+      update(runId, { readoutRev: (record.readoutRev ?? 0) + 1 });
     },
     /** Keep a live run's view of its results (plain data), to reopen it so. */
     saveViewState(runId, state) {
@@ -745,28 +777,34 @@ export function createRuns({
     },
     /**
      * The runs worth keeping across a reload, newest first, as plain data:
-     * ended runs, and live runs that hold the map (written as ended, with
-     * their readout). Runs still going are left out. Nothing is drawn.
+     * ended runs only, a live run that holds the map with its readout as it
+     * is now. Runs still going, a live run still starting included, are left
+     * out. Nothing is drawn.
      */
     keptRecords() {
       const out = [];
       for (const record of [...records.values()].reverse()) {
+        if (!ENDED.has(record.status)) continue;
         const holding =
-          record.live && holders.get(record.workflowId) === record.runId;
-        if (!ENDED.has(record.status) && !holding) continue;
+          record.live &&
+          record.liveOn &&
+          holders.get(record.workflowId) === record.runId;
+        let keptView = record.keptView ?? null;
+        if (holding) {
+          keptView = readout(record);
+          // What a keep hook saves: `readoutChanged` compares with it.
+          readoutSeen.set(record.runId, stableJson(keptView));
+        }
         try {
           out.push(
             frozenCopy({
               ...record,
-              status: ENDED.has(record.status) ? record.status : 'succeeded',
               kept: true,
               requestId: null,
               artifactsShown: false,
               pathShown: false,
               liveOn: false,
-              ...(record.live && {
-                keptView: holding ? readout(record) : (record.keptView ?? null),
-              }),
+              ...(record.live && { keptView }),
             }),
           );
         } catch {
