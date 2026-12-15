@@ -99,7 +99,8 @@ test('a slot reads where iconMotion places its segment, bit for bit, and the cou
 
 test('an icon is bracketed as IconSizer sizes it, turned above its threshold as sizeOrientedBracket turns it', () => {
   const source = new DetectionSource();
-  source.setSizing(RECEDE, RECEDE_PARAMS, 20, 23, 2, 16);
+  source.setRecede(RECEDE, RECEDE_PARAMS);
+  source.setBracket({ num: 20, den: 23, pad: 2, orientMinPx: 16 });
   const reader = new DetectionRowReader();
   const sizer = new IconSizer();
   const pose = {
@@ -334,7 +335,8 @@ test('packed columns read an object as detection reads it', () => {
 
 test('a source made current, read and sized each frame allocates nothing once optimized', async () => {
   const source = new DetectionSource();
-  source.setSizing(RECEDE, RECEDE_PARAMS, 20, 23, 2, 0);
+  source.setRecede(RECEDE, RECEDE_PARAMS);
+  source.setBracket({ num: 20, den: 23, pad: 2, orientMinPx: 0 });
   const list = segments(120);
   const points = [];
   for (let i = 0; i < list.length; i++) {
@@ -393,7 +395,8 @@ test('a source made current, read and sized each frame allocates nothing once op
 
 test("an icon's bracket is kept within the source's least and greatest half extent", () => {
   const source = new DetectionSource();
-  source.setSizing(null, null, 0.46, 1, 2, Number.POSITIVE_INFINITY, 6, 44);
+  source.setRecede(null, null);
+  source.setBracket({ num: 0.46, den: 1, pad: 2, halfMin: 6, halfMax: 44 });
   const reader = new DetectionRowReader();
   const xyz = new Float64Array([1, 2, 3]);
   const half = (symPx) => {

@@ -27,6 +27,43 @@ import {
   solveDetection,
 } from './detectionSolve.js';
 import { VIEW_BAND_IDS } from './viewBands.js';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// Allocations are sampled in a V8 that runs nothing on other threads
+// (`--predictable`): compiles and collections done elsewhere land whenever
+// those threads get to them, later on a loaded machine (as under the full
+// suite), so code not yet optimized, or let go, could be sampled depending
+// on time. Run otherwise, this file runs itself so, and passes as it does.
+const PREDICTABLE = process.execArgv.includes('--predictable');
+
+/** This process's environment, but the test runner's context for a child. */
+function withoutTestContext() {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+const allocationTest = PREDICTABLE ? test : () => {};
+if (!PREDICTABLE)
+  test('the allocation tests pass in a predictable V8', () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--predictable',
+        '--test',
+        '--test-reporter=spec',
+        fileURLToPath(import.meta.url),
+      ],
+      {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        // A run of its own, not a part of this one's (whose reports go to
+        // the runner, leaving the exit status 0).
+        env: withoutTestContext(),
+      },
+    );
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  });
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived. A function that
@@ -114,22 +151,27 @@ function solveScene(count) {
   return input;
 }
 
-test('a steady solve allocates nothing in detectionSolve.js', async () => {
-  const input = solveScene(600);
-  const output = new DetectionSolveOutput();
-  // Its columns, tables and maps grow to the scene first.
-  for (let i = 0; i < 3000; i++) solveDetection(input, output);
-  const profile = await sampleAllocations(() => {
-    for (let i = 0; i < 200; i++) {
-      input.params[P_NOW] += 16;
-      solveDetection(input, output);
-    }
-  });
-  assert.deepEqual(
-    sampledBytes(profile, (frame) => frame.url.endsWith('/detectionSolve.js')),
-    [],
-  );
-});
+allocationTest(
+  'a steady solve allocates nothing in detectionSolve.js',
+  async () => {
+    const input = solveScene(600);
+    const output = new DetectionSolveOutput();
+    // Its columns, tables and maps grow to the scene first.
+    for (let i = 0; i < 3000; i++) solveDetection(input, output);
+    const profile = await sampleAllocations(() => {
+      for (let i = 0; i < 200; i++) {
+        input.params[P_NOW] += 16;
+        solveDetection(input, output);
+      }
+    });
+    assert.deepEqual(
+      sampledBytes(profile, (frame) =>
+        frame.url.endsWith('/detectionSolve.js'),
+      ),
+      [],
+    );
+  },
+);
 
 // The paint rows' arrays keep their backing stores between frames.
 const PAINT_ROW_FUNCTIONS = new Set([
@@ -141,42 +183,45 @@ const PAINT_ROW_FUNCTIONS = new Set([
   '_releasePaintRows',
 ]);
 
-test('steady frames grow none of the paint rows’ arrays', async () => {
-  // `still` (48 frames): its contacts and camera hold, so after a few
-  // frames every row array has grown to the scene.
-  const warmFrames = 12;
-  let session = null;
-  let started = null;
-  let profile = null;
-  await runScene('still', {
-    variant: {
-      async afterFrame({ frame }) {
-        if (frame === warmFrames - 1) {
-          session = new Session();
-          session.connect();
-          await session.post('HeapProfiler.enable');
-          await session.post('HeapProfiler.startSampling', {
-            samplingInterval: SAMPLING_INTERVAL_BYTES,
-            includeObjectsCollectedByMajorGC: true,
-            includeObjectsCollectedByMinorGC: true,
-          });
-          started = frame;
-        } else if (frame === 47) {
-          ({ profile } = await session.post('HeapProfiler.stopSampling'));
-          session.disconnect();
-        }
+allocationTest(
+  'steady frames grow none of the paint rows’ arrays',
+  async () => {
+    // `still` (48 frames): its contacts and camera hold, so after a few
+    // frames every row array has grown to the scene.
+    const warmFrames = 12;
+    let session = null;
+    let started = null;
+    let profile = null;
+    await runScene('still', {
+      variant: {
+        async afterFrame({ frame }) {
+          if (frame === warmFrames - 1) {
+            session = new Session();
+            session.connect();
+            await session.post('HeapProfiler.enable');
+            await session.post('HeapProfiler.startSampling', {
+              samplingInterval: SAMPLING_INTERVAL_BYTES,
+              includeObjectsCollectedByMajorGC: true,
+              includeObjectsCollectedByMinorGC: true,
+            });
+            started = frame;
+          } else if (frame === 47) {
+            ({ profile } = await session.post('HeapProfiler.stopSampling'));
+            session.disconnect();
+          }
+        },
       },
-    },
-  });
-  assert.equal(started, warmFrames - 1);
-  assert.ok(profile, 'the scene ran to its last frame');
-  assert.deepEqual(
-    sampledBytes(
-      profile,
-      (frame) =>
-        frame.url.endsWith('/detection.js') &&
-        PAINT_ROW_FUNCTIONS.has(frame.functionName),
-    ),
-    [],
-  );
-});
+    });
+    assert.equal(started, warmFrames - 1);
+    assert.ok(profile, 'the scene ran to its last frame');
+    assert.deepEqual(
+      sampledBytes(
+        profile,
+        (frame) =>
+          frame.url.endsWith('/detection.js') &&
+          PAINT_ROW_FUNCTIONS.has(frame.functionName),
+      ),
+      [],
+    );
+  },
+);

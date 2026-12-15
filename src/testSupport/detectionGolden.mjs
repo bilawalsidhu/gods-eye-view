@@ -1192,7 +1192,9 @@ function fakeLayer(layer, seen, world) {
   };
   const hand = (obj, horizon) => {
     const isTracked = obj._trackedSubject === true;
-    if (byId && !isTracked) {
+    // One a model draws (`_modelDrawn`) is handed whatever the horizon, as
+    // the flights layer hands it.
+    if (byId && !isTracked && obj._modelDrawn !== true) {
       if (obj._drawn === false) return null;
       if (!horizon.isPointVisible(obj._truth)) return null;
     }
@@ -1360,7 +1362,8 @@ function placePortLayer(layer, world) {
  * numbers; a contact moved on the CPU (`_cpu`) is given its place and
  * bracket for the frame (an override). A by-id layer leaves out contacts
  * past the horizon (`setHorizonCulls`) and hidden ones (`_drawn === false`),
- * but for the tracked one; another hides those only on `drawnOnly` asks.
+ * but for the tracked one and one a model draws (`_modelDrawn`, given
+ * `FLAG_UNCULLED`); another hides those only on `drawnOnly` asks.
  * A query is noted as `getDetectableObjects` notes it; a paint that asks
  * for none (a source read by its slots) is not noted.
  *
@@ -1407,14 +1410,8 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
       return source;
     }
     source.setHorizonCulls(byId);
-    source.setSizing(
-      layer.recede ?? null,
-      layer.recedeParams ?? null,
-      PORT_HALF.num,
-      PORT_HALF.den,
-      PORT_HALF.pad,
-      PORT_HALF.orientMinPx,
-    );
+    source.setRecede(layer.recede ?? null, layer.recedeParams ?? null);
+    source.setBracket(PORT_HALF);
     source.beginFrame(t);
     let n = 0;
     for (const obj of layer.objects) {
@@ -1439,6 +1436,7 @@ function portAdapter(adapter, layer, seen, world, byId, isFlights) {
       if (obj.metricDim === true) flags |= D.FLAG_METRIC_DIM;
       if (obj.bracketCasing) flags |= D.FLAG_CASING;
       if (obj.bracketShape === 'half') flags |= D.FLAG_HALF_SHAPE;
+      if (obj._modelDrawn === true) flags |= D.FLAG_UNCULLED;
       const tracked = isFlights ? obj._trackedSubject === true : isTracked;
       if (obj._drawn === false && (byId ? !tracked : drawnOnly))
         flags |= D.FLAG_HIDDEN;
@@ -3208,6 +3206,71 @@ export const SCENES = Object.freeze({
       if (f === 20 || f === 40) world.moveEnd.raise();
     },
     expect: { sourceFrames: 48, slotFrames: 20, overrideFrames: 48 },
+  },
+
+  /**
+   * By the limb from a continental height, aircraft handing a source (by
+   * id) whose layer leaves out those past the horizon, but for two a model
+   * draws (`_modelDrawn`, carried on the CPU), one just past the limb and
+   * one crossing it, and the tracked one past it: the layer hands those
+   * whatever the horizon, as before sources.
+   */
+  portLimb: {
+    camera: { lon: 0, lat: 0, height: 3_000_000, pitch: -0.6 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        120,
+        'pl',
+        () => [-25 + random() * 50, 5 + random() * 40, 10_000],
+        (obj, i, r) => portArc(obj, 4_000 + r() * 4_000, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      // The limb from 3,000 km is about 49 degrees of arc away: past it.
+      Object.assign(flights[0], {
+        _modelDrawn: true,
+        _cpu: true,
+        _lon: 0,
+        _lat: 49.6,
+        _vlon: 0,
+        _vlat: 0,
+        bracketHalfWidth: 18,
+        bracketHalfHeight: 12,
+      });
+      Object.assign(flights[1], {
+        _modelDrawn: true,
+        _cpu: true,
+        _lon: 3,
+        _lat: 47.5,
+        _vlon: 0,
+        _vlat: 0.08,
+        bracketHalfWidth: 16,
+        bracketHalfHeight: 16,
+      });
+      Object.assign(flights[2], {
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+        _cpu: true,
+        _lon: -3,
+        _lat: 50,
+        _vlon: 0,
+        _vlat: 0,
+      });
+      for (const obj of flights.slice(0, 3)) geoPlace(obj);
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({ lon: 0, lat: 0, height: 3_000_000, pitch: -0.6 });
+      if (f === 20) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, overrideFrames: 40, cullFrames: 40 },
   },
 
   /**

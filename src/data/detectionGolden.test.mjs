@@ -440,7 +440,12 @@ test('emergencyLane draws its emergency brackets over the other flights', async 
   );
 });
 
-const PORT_SCENES = ['portTraffic', 'portRegional', 'portSpotlight'];
+const PORT_SCENES = [
+  'portTraffic',
+  'portRegional',
+  'portSpotlight',
+  'portLimb',
+];
 
 test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {
   const variant = fileURLToPath(
@@ -479,4 +484,20 @@ test('sources sent through a transport that copies them as postMessage does, at 
     });
     assert.equal(compareWithGolden(readGolden(scene), frames), null, scene);
   }
+});
+
+test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
+  const mutant = mutantTree([
+    [
+      '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
+      '(source.flags[slot] & FLAG_TRACKED) === 0 &&',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portLimb',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portLimb'), frames), null);
 });

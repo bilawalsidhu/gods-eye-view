@@ -74,7 +74,7 @@ const GROUPS = {
   // Evaluating segments: the layer's (objects) or detection's (a source).
   motionEval: (k) => /^motionPositionAt /.test(k),
   sourceUpkeep: (k) =>
-    /^(slotFor|setFlags|setType|setTier|setLabel|setMetric|setCard|setNumber|_commit|setMotion|setCourse|setIconSize|setFixedSize|setNoSize|setPoint|setOverride|setOrder|setSizing|setHorizonCulls|beginFrame|_string|_code|_setString|touch) detectionSource\.js$/.test(
+    /^(slotFor|setFlags|setType|setTier|setLabel|setMetric|setCard|setNumber|_commit|setMotion|setCourse|setIconSize|setFixedSize|setNoSize|setPoint|setOverride|setOrder|setRecede|setBracket|setHorizonCulls|beginFrame|_string|_code|_setString|touch) detectionSource\.js$/.test(
       k,
     ),
 };

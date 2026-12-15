@@ -85,6 +85,13 @@ export const FLAG_HIDDEN = 256;
 export const FLAG_NOT_TRACKED = 512;
 /** Placed by an overlay card: set by detection from `cardEntry`. */
 export const FLAG_HAS_CARD = 1024;
+/**
+ * Handed whatever the horizon: a source that leaves out contacts past the
+ * horizon (`setHorizonCulls`) does not leave this one out, as a layer that
+ * tests most of its contacts against the horizon but not this one (one a
+ * model draws, say) does.
+ */
+export const FLAG_UNCULLED = 2048;
 
 /** Salience, 0 to 3. */
 export const NUM_SALIENCE = 0;
@@ -135,7 +142,7 @@ export const PARAM_ORIENT_MIN_PX = 9;
 /**
  * 1 when the layer leaves out a contact past the horizon, as a layer that
  * hands objects and tests each against the horizon does: such a contact is
- * not collected (the tracked one always is).
+ * not collected (the tracked one and those `FLAG_UNCULLED` always are).
  */
 export const PARAM_HORIZON_CULLS = 10;
 /** An icon's bracket half extent kept within these (px). */
@@ -766,21 +773,11 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
-   * How its icons are sized: the recession frame and its tuning (as
-   * `IconSizer.recedeBy` takes them; none for icons that do not recede),
-   * and a bracket half extent of `ceil(drawnPx * num / den) + pad`, kept
-   * within `halfMin` and `halfMax`, turned from `orientMinPx` drawn px.
+   * How its icons recede this frame: the recession frame and its tuning,
+   * as `IconSizer.recedeBy` takes them (none: they do not recede). Objects,
+   * not numbers: a number passed to a call is boxed.
    */
-  setSizing(
-    recede,
-    recedeParams,
-    num,
-    den,
-    pad,
-    orientMinPx = Number.POSITIVE_INFINITY,
-    halfMin = Number.NEGATIVE_INFINITY,
-    halfMax = Number.POSITIVE_INFINITY,
-  ) {
+  setRecede(recede, recedeParams) {
     const p = this.params;
     p[PARAM_RECEDES] = recede?.active ? 1 : 0;
     p[PARAM_LIMB_M] = recede ? recede.limbM : 1;
@@ -788,12 +785,22 @@ export class DetectionSource extends DetectionColumns {
     p[PARAM_SHRINK] = recede?.shrink ?? 1;
     p[PARAM_START_LIMB_RATIO] = recedeParams ? recedeParams.startLimbRatio : 0;
     p[PARAM_SCALE_FLOOR] = recedeParams ? recedeParams.scaleFloor : 1;
-    p[PARAM_HALF_NUM] = num;
-    p[PARAM_HALF_DEN] = den;
-    p[PARAM_HALF_PAD] = pad;
-    p[PARAM_ORIENT_MIN_PX] = orientMinPx;
-    p[PARAM_HALF_MIN] = halfMin;
-    p[PARAM_HALF_MAX] = halfMax;
+  }
+
+  /**
+   * How its icons' brackets are sized: `{num, den, pad}` for a half extent
+   * of `ceil(drawnPx * num / den) + pad`, kept within `halfMin` and
+   * `halfMax` (none: no bound), turned from `orientMinPx` drawn px (none:
+   * never).
+   */
+  setBracket(spec) {
+    const p = this.params;
+    p[PARAM_HALF_NUM] = spec.num;
+    p[PARAM_HALF_DEN] = spec.den;
+    p[PARAM_HALF_PAD] = spec.pad;
+    p[PARAM_ORIENT_MIN_PX] = spec.orientMinPx ?? Number.POSITIVE_INFINITY;
+    p[PARAM_HALF_MIN] = spec.halfMin ?? Number.NEGATIVE_INFINITY;
+    p[PARAM_HALF_MAX] = spec.halfMax ?? Number.POSITIVE_INFINITY;
   }
 
   /** Whether the layer leaves out contacts past the horizon. */
@@ -802,11 +809,13 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
-   * Start a frame: its motion clock (epoch ms); overrides of the last
-   * frame no longer hold.
+   * Start a frame: its motion clock (epoch ms; or none, to keep the one
+   * written to `clock`); overrides of the last frame no longer hold.
    */
   beginFrame(clockMs) {
-    this.clock = +clockMs;
+    // None given: the clock written to `clock` before (a number passed to a
+    // call is boxed).
+    if (clockMs !== undefined) this.clock = +clockMs;
     this.frame++;
     if (this.frame > 0xfffffff0) {
       this.frame = 1;

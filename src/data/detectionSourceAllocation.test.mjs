@@ -6,16 +6,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
-import v8 from 'node:v8';
 import { runScene } from '../testSupport/detectionGolden.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-// What is sampled runs optimized, and optimized at the same point every run:
-// functions go from the interpreter to the optimizing compiler, which keeps
-// doubles unboxed, compiling on this thread (a mid tier that boxes some,
-// and a compile that lands whenever another thread finishes, would make
-// what is sampled depend on time).
-v8.setFlagsFromString('--no-maglev');
-v8.setFlagsFromString('--no-concurrent-recompilation');
+// Allocations are sampled in a V8 that runs nothing on other threads
+// (`--predictable`): compiles and collections done elsewhere land whenever
+// those threads get to them, later on a loaded machine (as under the full
+// suite), so code not yet optimized, or let go, could be sampled depending
+// on time. Run otherwise, this file runs itself so, and passes as it does.
+const PREDICTABLE = process.execArgv.includes('--predictable');
+
+/** This process's environment, but the test runner's context for a child. */
+function withoutTestContext() {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+const allocationTest = PREDICTABLE ? test : () => {};
+if (!PREDICTABLE)
+  test('the allocation tests pass in a predictable V8', () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--predictable',
+        '--test',
+        '--test-reporter=spec',
+        fileURLToPath(import.meta.url),
+      ],
+      {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        // A run of its own, not a part of this one's (whose reports go to
+        // the runner, leaving the exit status 0).
+        env: withoutTestContext(),
+      },
+    );
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  });
+
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived.
@@ -112,7 +141,7 @@ async function sourceAllocations(scene, from, last, leaveOut = null) {
   );
 }
 
-test('steady frames read detection sources allocating nothing', async () => {
+allocationTest('steady frames read detection sources allocating nothing', async () => {
   // `portTraffic` (52 frames): sources on lerps and arcs, read by slot
   // between solves and whole at each; icons sized by the camera, some
   // turned; the tracked aircraft and another moved on the CPU. Sampled
@@ -128,7 +157,7 @@ test('steady frames read detection sources allocating nothing', async () => {
   );
 });
 
-test('steady frames read sources again between solves allocating nothing', async () => {
+allocationTest('steady frames read sources again between solves allocating nothing', async () => {
   // `portRegional` (48 frames): every glyph drawn, the collection read
   // again between solves, military moved on the CPU.
   assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);

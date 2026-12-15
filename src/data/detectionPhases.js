@@ -1,16 +1,18 @@
 /**
  * @module data/detectionPhases
  * @description The detection overlay's phases as `performance.measure`
- * entries, so a performance trace shows each: `detection:collect` (asking
- * the layers for their candidates), `detection:sweep` (reading, testing and
- * projecting every row), `detection:solve` (choosing boxes and the label
- * cohort), `detection:labels` (placing the cohort's labels) and
+ * entries, so a performance trace shows each by name: `detection:collect`
+ * (asking the layers for their candidates), `detection:sweep` (reading,
+ * testing and projecting every row), `detection:solve` (choosing boxes and
+ * the label cohort), `detection:labels` (placing the cohort's labels) and
  * `detection:paint` (painting what was chosen).
  *
- * Off unless asked for (`setDetectionPhaseMeasures(true)`, or a page opened
- * with `?detectPhases=1`): each measure is an entry made, and a trace is
- * where they are read. Each is cleared once made, so none piles up in the
- * page's timeline; an observer (`PerformanceObserver`) still sees them.
+ * Always on: a phase costs two `performance.now()` and one
+ * `performance.measure`, and allocates nothing of ours (the names, each
+ * phase's measure options and where it started are made once, here). Our
+ * measures are cleared by name every `PHASE_CLEAR_MS`, so the timeline
+ * buffer stays small; a trace records each measure as it is taken, cleared
+ * or not. A timeline without `measure` (a test's) measures nothing.
  */
 
 /** @constant {number} Asking the layers for their candidates. */
@@ -33,50 +35,70 @@ export const PHASE_NAMES = Object.freeze([
   'detection:paint',
 ]);
 
-let _on = false;
-const _starts = new Float64Array(PHASE_NAMES.length);
-// The measure's options, kept and written: one object for every measure.
-const _options = { start: 0, end: 0 };
+/** How long our measures stay in the timeline buffer before they are cleared. */
+export const PHASE_CLEAR_MS = 10_000;
 
-/**
- * Whether a page's query asks for the phases (`detectPhases=1`).
- * @param {string} search A `location.search` string.
- * @returns {boolean}
- */
-export function detectionPhasesRequested(search) {
-  try {
-    return (
-      new URLSearchParams(String(search ?? '')).get('detectPhases') === '1'
-    );
-  } catch {
-    return false;
+/** Each phase's measure options, reused: numbers from the start. */
+class MeasureOptions {
+  constructor() {
+    this.start = 0.5;
+    this.end = 0.5;
   }
 }
 
-/** Measure the phases from now on, or stop. */
-export function setDetectionPhaseMeasures(on) {
-  _on =
-    on === true &&
-    typeof globalThis.performance?.measure === 'function' &&
-    typeof globalThis.performance?.now === 'function';
-}
+const _options = PHASE_NAMES.map(() => new MeasureOptions());
+const _starts = new Float64Array(PHASE_NAMES.length);
+const _used = new Uint8Array(PHASE_NAMES.length);
+/** When our measures were last cleared, unboxed. */
+const _clearedAt = new Float64Array(1);
+let _timeline = null;
+let _on = false;
+useDetectionPhaseTimeline(globalThis.performance ?? null);
 
-/** Whether the phases are measured. */
-export function detectionPhaseMeasures() {
-  return _on;
+/**
+ * Measure into `next` (a page's or worker's `performance`; tests: a
+ * stand-in, null measures nothing); returns the one used before.
+ * @param {Performance|null} next
+ */
+export function useDetectionPhaseTimeline(next) {
+  const before = _timeline;
+  _timeline = next;
+  _on =
+    typeof next?.measure === 'function' &&
+    typeof next?.now === 'function' &&
+    typeof next?.clearMeasures === 'function';
+  _clearedAt[0] = _on ? next.now() : 0;
+  _used.fill(0);
+  return before;
 }
 
 /** A phase starts. */
 export function phaseBegin(phase) {
-  if (_on) _starts[phase] = performance.now();
+  if (_on) _starts[phase] = _timeline.now();
 }
 
 /** A phase ends: measured from its start. */
 export function phaseEnd(phase) {
   if (!_on) return;
-  _options.start = _starts[phase];
-  _options.end = performance.now();
-  const name = PHASE_NAMES[phase];
-  performance.measure(name, _options);
-  performance.clearMeasures(name);
+  const options = _options[phase];
+  options.end = _timeline.now();
+  options.start = _starts[phase];
+  if (options.end - _clearedAt[0] >= PHASE_CLEAR_MS) clearPhases();
+  _used[phase] = 1;
+  try {
+    _timeline.measure(PHASE_NAMES[phase], options);
+  } catch {
+    // A timeline that refuses a measure (a start before its origin) only
+    // loses that one.
+  }
+}
+
+/** Clear the measures of every phase taken since the last clear. */
+function clearPhases() {
+  _clearedAt[0] = _timeline.now();
+  for (let i = 0; i < PHASE_NAMES.length; i++) {
+    if (_used[i] === 0) continue;
+    _used[i] = 0;
+    _timeline.clearMeasures(PHASE_NAMES[i]);
+  }
 }

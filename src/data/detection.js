@@ -54,6 +54,7 @@ import {
   FLAG_PIP_LOD,
   FLAG_SKIP_LABEL,
   FLAG_TRACKED,
+  FLAG_UNCULLED,
   MOTION_STRIDE,
   NUM_BRACKET_ALPHA,
   NUM_FRP,
@@ -75,10 +76,8 @@ import {
   PHASE_PAINT,
   PHASE_SOLVE,
   PHASE_SWEEP,
-  detectionPhasesRequested,
   phaseBegin,
   phaseEnd,
-  setDetectionPhaseMeasures,
 } from './detectionPhases.js';
 import {
   SPOTLIGHT_MATCH_COLOR_CSS,
@@ -1073,7 +1072,7 @@ function _collectSourceSlot(source, slot, layerId) {
   if (
     _collectOccluder !== null &&
     source.params[PARAM_HORIZON_CULLS] === 1 &&
-    (source.flags[slot] & FLAG_TRACKED) === 0 &&
+    (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&
     !_visibleAt(_collectOccluder)
   ) {
     _rowCount = r;
@@ -1768,11 +1767,6 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   for (const reason in _evictionCounts) _evictionCounts[reason] = 0;
   for (const reason in _releaseCounts) _releaseCounts[reason] = 0;
   _useOcclusionProbe(viewer);
-  setDetectionPhaseMeasures(
-    detectionPhasesRequested(
-      typeof window !== 'undefined' ? window.location?.search : '',
-    ),
-  );
   _debugBanner = detectionDebugRequested(
     typeof window !== 'undefined' ? window.location?.search : '',
   );
