@@ -7,12 +7,17 @@ import {
   clampBoundsAroundCenter,
 } from '../../data/trafficBounds.js';
 import {
-  MAX_LOOKAT_PULL_KM,
   ACTIVATION_ALTITUDE,
-  OVERLAP_THRESHOLD,
-  MIN_CENTER_SHIFT_KM,
-  TRAFFIC_TIMING_ENABLED,
+  CITY_ASCENT_HOLD_MAX_M,
+  CITY_OVERVIEW_DEBOUNCE_MS,
+  CITY_OVERVIEW_MAX_ALTITUDE,
+  CITY_OVERVIEW_RETAIN_MS,
+  CITY_XFADE_FLOOR_M,
   FETCH_DEBOUNCE,
+  MAX_LOOKAT_PULL_KM,
+  MIN_CENTER_SHIFT_KM,
+  OVERLAP_THRESHOLD,
+  TRAFFIC_TIMING_ENABLED,
 } from './policy.js';
 
 export function createViewport({ state: layerState, parts }) {
@@ -70,7 +75,7 @@ export function createViewport({ state: layerState, parts }) {
    *   degrees, or null when the camera position is unavailable.
    */
 
-  function getFetchCenter() {
+  function getFetchCenter(maxPullKm = MAX_LOOKAT_PULL_KM) {
     const pose = cameraPort()?.pose();
     if (!pose || !Number.isFinite(pose.lat) || !Number.isFinite(pose.lon))
       return null;
@@ -83,7 +88,7 @@ export function createViewport({ state: layerState, parts }) {
       nadirLon,
       hitLat: hit?.lat,
       hitLon: hit?.lon,
-      maxPullKm: MAX_LOOKAT_PULL_KM,
+      maxPullKm,
     });
   }
 
@@ -149,37 +154,151 @@ export function createViewport({ state: layerState, parts }) {
       : clampBoundsAroundCenter(bounds, getBoundsCenter(bounds));
   }
 
+  /** Note the start of a camera motion so city overview waits until settled. */
+  function onCameraMoveStart() {
+    if (!layerState._enabled) return;
+    layerState._cameraMoving = true;
+    const alt = getCameraAltitude();
+    if (alt > ACTIVATION_ALTITUDE) {
+      clearTimeout(layerState._fetchTimeout);
+      parts.flow.cancelCityRequest();
+    }
+  }
+
+  /** Clear all rendered traffic state and pending work across both scales. */
+  function clearTrafficForViewChange() {
+    clearTimeout(layerState._retryTimer);
+    layerState._retryTimer = null;
+    parts.ingestion.cancelActiveFetch();
+    layerState._loadGeneration++;
+    layerState._fetching = false;
+    layerState._cityFetching = false;
+    layerState._flowPending = 0;
+    layerState._roadError = null;
+    layerState._roadPartial = false;
+    layerState._flowError = null;
+    layerState._flowStale = false;
+    layerState._flowOldestTileAt = null;
+    layerState._cityFlowStale = false;
+    layerState._cityOldestTileAt = null;
+    layerState._detailFlow = false;
+    layerState._detailBoundsCommitted = false;
+    layerState._detailFlowViewChecked = false;
+    layerState._cityFlowViewChecked = false;
+    layerState._ascentFadeStartedAt = 0;
+    layerState._crossfadeRamping = false;
+    parts.animation.clearDots();
+    parts.rendering?.clearCityOverview?.({ resetCooldown: true });
+    layerState._lastBounds = null;
+    layerState._lastViewCenter = null;
+  }
+
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
+    // A retained snapshot may belong to the previous view during debounce or
+    // cooldown. Only confirm empty coverage after checking the footprint.
+    layerState._flowViewChecked = false;
     clearTimeout(layerState._fetchTimeout);
-    if (getCameraAltitude() > ACTIVATION_ALTITUDE) {
-      clearTimeout(layerState._retryTimer);
-      layerState._retryTimer = null;
-      parts.ingestion.cancelActiveFetch();
-      layerState._loadGeneration++;
-      layerState._fetching = false;
-      layerState._flowPending = 0;
-      layerState._roadError = null;
-      // Nothing is drawn up here, cached or not.
-      layerState._flowStale = false;
-      layerState._flowOldestTileAt = null;
-      parts.animation.clearDots();
-      layerState._lastBounds = null;
-      layerState._lastViewCenter = null;
+    const alt = getCameraAltitude();
+    parts.lifecycle?.syncCrossfade?.(alt);
+
+    if (alt > CITY_OVERVIEW_MAX_ALTITUDE) {
+      clearTrafficForViewChange();
       return;
     }
+
+    if (alt > ACTIVATION_ALTITUDE) {
+      layerState._cityFlowViewChecked = false;
+      if (!parts.flow?.isCityOverviewEligible?.(alt)) {
+        clearTrafficForViewChange();
+        return;
+      }
+      // Cancel any in-flight District fetch and roll back uncommitted bounds
+      // so a rapid 16 km -> 4 km -> 16 km -> 4 km reversal never skips loading.
+      if (layerState._fetching && !layerState._cityFetching) {
+        clearTimeout(layerState._retryTimer);
+        layerState._retryTimer = null;
+        parts.ingestion.cancelActiveFetch();
+        layerState._loadGeneration++;
+        layerState._fetching = false;
+        layerState._flowPending = 0;
+        if (!layerState._detailBoundsCommitted) {
+          layerState._lastBounds = null;
+          layerState._lastViewCenter = null;
+        }
+      }
+      if (
+        alt > CITY_ASCENT_HOLD_MAX_M &&
+        !layerState._crossfadeRamping &&
+        (layerState._dots.length ||
+          layerState._roads.length ||
+          layerState._heatLineCount)
+      ) {
+        layerState._detailFlow = false;
+        layerState._detailBoundsCommitted = false;
+        parts.animation.clearDots();
+        layerState._lastBounds = null;
+        layerState._lastViewCenter = null;
+      }
+      // Never issue sustained city-overview requests while the camera is moving.
+      parts.flow.cancelCityRequest();
+      if (layerState._cameraMoving) return;
+      layerState._fetchTimeout = setTimeout(
+        () => {
+          if (!layerState._enabled || layerState._cameraMoving) return;
+          const settledAlt = getCameraAltitude();
+          if (settledAlt <= ACTIVATION_ALTITUDE)
+            return onCameraChanged(options);
+          if (!parts.flow?.isCityOverviewEligible?.(settledAlt))
+            return onCameraChanged(options);
+          const viewBounds = getViewBounds();
+          const maxPullKm = Math.max(
+            MAX_LOOKAT_PULL_KM,
+            Math.min(40, (settledAlt / 1000) * 0.8),
+          );
+          const center = getFetchCenter(maxPullKm);
+          return parts.flow.loadCityOverviewForView({
+            viewBounds,
+            center,
+            altitude: settledAlt,
+          });
+        },
+        options?.immediate === true ? 0 : CITY_OVERVIEW_DEBOUNCE_MS,
+      );
+      return;
+    }
+
+    // Descending into / panning inside District (<= 8.96 km):
+    // Cancel any in-flight city fetch, but RETAIN rendered city strokes so
+    // dual-alpha cross-fade stays smooth (and instant on re-ascent within TTL).
+    layerState._detailFlowViewChecked = false;
+    if (layerState._cityFetching || layerState._cityCooldownTimer) {
+      parts.flow.cancelCityRequest();
+    }
+    if (
+      layerState._cityActive &&
+      alt < CITY_XFADE_FLOOR_M &&
+      Date.now() - layerState._cityLastUpdatedAt >= CITY_OVERVIEW_RETAIN_MS
+    ) {
+      parts.rendering?.clearCityOverview?.({ resetCooldown: false });
+    }
+    if (layerState._deferredPrefetch) {
+      layerState._deferredPrefetch = false;
+      parts.lifecycle?.prefetchDetailMetadata?.();
+    }
+
     const interactionAnchor = TRAFFIC_TIMING_ENABLED
       ? parts.timing.markTrafficTimingCameraChange()
       : null;
     layerState._fetchTimeout = setTimeout(
       () => {
         if (!layerState._enabled) return;
-        const alt = getCameraAltitude();
-        if (alt > ACTIVATION_ALTITUDE) return onCameraChanged();
+        const currentAlt = getCameraAltitude();
+        if (currentAlt > ACTIVATION_ALTITUDE) return onCameraChanged(options);
         const footprint = reticleFootprint(
           { camera: cameraPort(), query: queryPort(), ...canvasSize() },
-          alt,
+          currentAlt,
         );
         const bounds = footprint || getViewBounds();
         if (!bounds) return;
@@ -189,20 +308,25 @@ export function createViewport({ state: layerState, parts }) {
           (center
             ? clampBoundsAroundCenter(bounds, center)
             : clampBounds(bounds));
+        layerState._flowViewChecked = true;
+        layerState._detailFlowViewChecked = true;
         const previous = layerState._lastBounds;
         const shown = getBoundsCenter(clamped);
-        const sameCoverage = clamped.coverage
-          ? previous?.coverage?.key === clamped.coverage.key &&
-            previous.coverage.viewKey === clamped.coverage.viewKey
-          : previous &&
-            layerState._lastViewCenter &&
-            boundsOverlap(clamped, previous, OVERLAP_THRESHOLD) &&
-            approxDistanceKm(
-              shown.lat,
-              shown.lon,
-              layerState._lastViewCenter.lat,
-              layerState._lastViewCenter.lon,
-            ) < MIN_CENTER_SHIFT_KM;
+        const sameCoverage =
+          (layerState._detailBoundsCommitted === true ||
+            (layerState._fetching && !layerState._cityFetching)) &&
+          (clamped.coverage
+            ? previous?.coverage?.key === clamped.coverage.key &&
+              previous.coverage.viewKey === clamped.coverage.viewKey
+            : previous &&
+              layerState._lastViewCenter &&
+              boundsOverlap(clamped, previous, OVERLAP_THRESHOLD) &&
+              approxDistanceKm(
+                shown.lat,
+                shown.lon,
+                layerState._lastViewCenter.lat,
+                layerState._lastViewCenter.lon,
+              ) < MIN_CENTER_SHIFT_KM);
         if (
           sameCoverage &&
           !layerState._roadPartial &&
@@ -210,24 +334,33 @@ export function createViewport({ state: layerState, parts }) {
           !layerState._roadError
         ) {
           if (
-            Math.abs(alt - layerState._lastRenderAltitude) > 100 &&
+            Math.abs(currentAlt - layerState._lastRenderAltitude) > 100 &&
             layerState._roads.length
           )
             parts.rendering.renderRoadsForAltitude(
               layerState._roads,
-              alt,
+              currentAlt,
               'Cached zoom',
             );
           return;
         }
-        return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
+        return layerState._loadRoadsForBounds(
+          clamped,
+          currentAlt,
+          interactionAnchor,
+        );
       },
       options?.immediate === true ? 0 : FETCH_DEBOUNCE,
     );
   }
   return {
+    getCameraAltitude,
+    getViewBounds,
+    getFetchCenter,
     getBoundsCenter,
+    boundsOverlap,
     clampBounds,
+    onCameraMoveStart,
     onCameraChanged,
   };
 }

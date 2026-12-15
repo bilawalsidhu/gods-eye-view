@@ -1,6 +1,10 @@
 import { flowBucket } from '../../data/trafficFlowStyle.js';
 import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
+import { fromDegreesInto } from '../../geo/ellipsoid.js';
 import {
+  CITY_OVERVIEW_LINE_SPEC,
+  CITY_OVERVIEW_MAX_POINTS_PER_SEGMENT,
+  CITY_PICK_CASING_COLOR,
   DARK_CASING_ALPHA,
   DARK_CASING_PAD_PX,
   FLOW_LINE_CAP,
@@ -10,9 +14,17 @@ import {
   JAM_GLOW_PULSE_BASE,
   LOW_TIER_LINE_SPEC,
   TRAFFIC_TIMING_ENABLED,
+  cityOverviewBudget,
   laneScaleForAltitude,
   trafficTierBudget,
 } from './policy.js';
+import {
+  DIRECT_FLOW_MODE,
+  FLOW_ROAD_TYPES,
+  ROAD_SOURCE_LABELS,
+  isDrivableFlowSegment,
+} from './roadModes.js';
+import { roadIdentity } from './retention.js';
 import { distance } from '../../geo/vector.js';
 import { findCamera } from '../../render/rendererOf.js';
 
@@ -22,6 +34,313 @@ const DARK_CASING_STYLE = Object.freeze({
 });
 
 const BUCKET_RANK = Object.freeze({ jam: 0, slow: 1, free: 2 });
+const CITY_BUCKET_ORDER = Object.freeze(['free', 'slow', 'jam']);
+const CITY_ROAD_CLASS_PRIORITY = Object.freeze({
+  Motorway: 0,
+  'International road': 1,
+  'Major road': 2,
+  'Secondary road': 3,
+  'Connecting road': 4,
+  'Major local road': 5,
+  'Local road': 6,
+  'Minor local road': 7,
+});
+export const UPPER_CITY_ALTITUDE_M = 22_000;
+const UPPER_CITY_OMIT_CLASSES = new Set(['Local road', 'Minor local road']);
+
+/**
+ * Thin a polyline's degree coordinates for overview legibility and strict
+ * per-segment vertex budgets, always preserving start and end vertices.
+ * @param {number[][]} coords
+ * @param {number} [maxPoints]
+ * @param {number} [minStepDeg]
+ * @returns {number[][]}
+ */
+export function simplifyCityCoords(
+  coords,
+  maxPoints = CITY_OVERVIEW_MAX_POINTS_PER_SEGMENT,
+  minStepDeg = 0.0006,
+) {
+  if (!Array.isArray(coords) || coords.length < 2) return [];
+  const cap = Math.max(2, Math.floor(maxPoints));
+  const minStepSq = minStepDeg * minStepDeg;
+  const filtered = [];
+  for (let i = 0; i < coords.length; i++) {
+    const pt = coords[i];
+    if (
+      !Array.isArray(pt) ||
+      !Number.isFinite(pt[0]) ||
+      !Number.isFinite(pt[1])
+    )
+      continue;
+    if (!filtered.length || i === coords.length - 1) {
+      const prev = filtered[filtered.length - 1];
+      if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) filtered.push(pt);
+      continue;
+    }
+    const prev = filtered[filtered.length - 1];
+    const dx = pt[0] - prev[0];
+    const dy = pt[1] - prev[1];
+    if (dx * dx + dy * dy >= minStepSq) filtered.push(pt);
+  }
+  if (filtered.length < 2) return [];
+  if (filtered.length <= cap) return filtered;
+  const out = new Array(cap);
+  const last = filtered.length - 1;
+  out[0] = filtered[0];
+  out[cap - 1] = filtered[last];
+  for (let i = 1; i < cap - 1; i++) {
+    const idx = Math.round((i * last) / (cap - 1));
+    out[i] = filtered[idx];
+  }
+  return out;
+}
+
+function segmentLengthDeg(coords) {
+  let len = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const dx = coords[i][0] - coords[i - 1][0];
+    const dy = coords[i][1] - coords[i - 1][1];
+    len += Math.hypot(dx, dy);
+  }
+  return len;
+}
+
+function canonicalCitySegmentId(coords, osmType) {
+  const neutral = { directFlow: true, type: osmType || 'road', oneway: 0 };
+  const reversed = coords.slice().reverse();
+  const forward = roadIdentity({ ...neutral, coords });
+  const reverse = roadIdentity({ ...neutral, coords: reversed });
+  return forward <= reverse ? forward : reverse;
+}
+
+function coordsBBox(coords) {
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const lon = coords[i][0];
+    const lat = coords[i][1];
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  return { west, south, east, north };
+}
+
+/**
+ * Rank once when the response arrives. Keep at most one full tier's worth
+ * of roads for each of the two views, sharing their common entries, along with
+ * canonical pick metadata (`id`, `roadType`, `osmType`, `trafficLevel`, `fetchedAt`).
+ */
+export function prepareCityOverview(segments) {
+  const candidates = [];
+  let closedCount = 0;
+  for (const segment of segments || []) {
+    if (!Array.isArray(segment?.coords) || segment.coords.length < 2) continue;
+    if (!isDrivableFlowSegment(segment)) continue;
+    if (segment.closure === true) {
+      closedCount += 1;
+      continue;
+    }
+    if (!Number.isFinite(segment.trafficLevel)) continue;
+    const bucket = flowBucket(segment.trafficLevel);
+    const classRank = CITY_ROAD_CLASS_PRIORITY[segment.roadType] ?? 8;
+    const length = segmentLengthDeg(segment.coords);
+    if (!(length > 0)) continue;
+    candidates.push({
+      coords: segment.coords,
+      local: UPPER_CITY_OMIT_CLASSES.has(segment.roadType),
+      bucket,
+      bucketRank: BUCKET_RANK[bucket] ?? 2,
+      classRank,
+      length,
+      roadType: segment.roadType || '',
+      osmType: FLOW_ROAD_TYPES[segment.roadType] || null,
+      trafficLevel: segment.trafficLevel,
+      fetchedAt: Number.isFinite(segment.fetchedAt) ? segment.fetchedAt : null,
+      stale: segment.stale === true,
+    });
+  }
+
+  candidates.sort(
+    (a, b) =>
+      a.bucketRank - b.bucketRank ||
+      a.trafficLevel - b.trafficLevel ||
+      a.classRank - b.classRank ||
+      b.length - a.length,
+  );
+
+  const limit = cityOverviewBudget('ultra').maxSegments;
+  const kept = [];
+  const seenIds = new Set();
+  let throughRoads = 0;
+  for (const item of candidates) {
+    if (kept.length >= limit && item.local) continue;
+    if (throughRoads >= limit) break;
+    const coords = simplifyCityCoords(
+      item.coords,
+      CITY_OVERVIEW_MAX_POINTS_PER_SEGMENT,
+      0,
+    );
+    if (coords.length < 2) continue;
+    // Canonical undirected ID merges two-way opposite lines (worst bucket wins
+    // because candidates are sorted jam -> slow -> free).
+    const id = canonicalCitySegmentId(coords, item.osmType);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    kept.push({
+      id,
+      coords,
+      local: item.local,
+      bucket: item.bucket,
+      roadType: item.roadType,
+      osmType: item.osmType,
+      trafficLevel: item.trafficLevel,
+      closure: false,
+      fetchedAt: item.fetchedAt,
+      stale: item.stale,
+    });
+    if (!item.local) throughRoads++;
+  }
+  return { candidates: kept, closedCount };
+}
+
+/**
+ * Build single-batched solid overlay `LineItem`s from live flow segments under
+ * strict segment and total-point caps, with no terrain or vehicle work.
+ * Also returns `drawnSegments` (simplified geometry + bbox + metadata) for
+ * zero-pick-pass CPU click-claim hit-testing and Context card lookup.
+ */
+export function buildCityOverviewLines(
+  segments,
+  {
+    altitude = 20_000,
+    budget = cityOverviewBudget(null),
+    styleProfile = 'normal',
+    lineBreaks = true,
+  } = {},
+) {
+  const maxSegments = Math.max(1, Math.floor(budget.maxSegments || 1));
+  const maxPoints = Math.max(2, Math.floor(budget.maxPoints || 2));
+  const omitLocal = altitude > UPPER_CITY_ALTITUDE_M;
+  const minStepDeg =
+    altitude > 32_000 ? 0.0018 : altitude > 18_000 ? 0.001 : 0.0006;
+
+  const { candidates, closedCount } = Array.isArray(segments)
+    ? prepareCityOverview(segments)
+    : segments;
+
+  const specTable =
+    CITY_OVERVIEW_LINE_SPEC[styleProfile] || CITY_OVERVIEW_LINE_SPEC.normal;
+
+  const byBucket = { free: [], slow: [], jam: [] };
+  const bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
+  const drawnSegments = [];
+  let segmentCount = 0;
+  let pointCount = 0;
+
+  for (const candidate of candidates) {
+    if (omitLocal && candidate.local) continue;
+    if (segmentCount >= maxSegments) break;
+    const remaining = maxPoints - pointCount;
+    if (remaining < 2) break;
+    const perSegCap = Math.min(CITY_OVERVIEW_MAX_POINTS_PER_SEGMENT, remaining);
+    const pts = simplifyCityCoords(candidate.coords, perSegCap, minStepDeg);
+    if (pts.length < 2) continue;
+    byBucket[candidate.bucket].push(pts);
+    bucketCounts[candidate.bucket] += 1;
+    segmentCount += 1;
+    pointCount += pts.length;
+
+    const mid = pts[Math.floor((pts.length - 1) / 2)];
+    drawnSegments.push({
+      id: candidate.id,
+      coords: pts,
+      bbox: coordsBBox(pts),
+      lat: mid[1],
+      lon: mid[0],
+      bucket: candidate.bucket,
+      roadType: candidate.roadType,
+      osmType: candidate.osmType,
+      trafficLevel: candidate.trafficLevel,
+      closure: candidate.closure === true,
+      fetchedAt: candidate.fetchedAt,
+      stale: candidate.stale === true,
+      widthPx: specTable[candidate.bucket]?.widthPx ?? 3,
+    });
+  }
+
+  const items = [];
+  const tmp = { x: 0, y: 0, z: 0 };
+
+  // Emit free -> slow -> jam so congested corridors draw on top.
+  for (const bucket of CITY_BUCKET_ORDER) {
+    const runs = byBucket[bucket];
+    if (!runs.length) continue;
+    const spec = specTable[bucket];
+    const style = { kind: 'solid', color: spec.color };
+    if (lineBreaks) {
+      let totalPts = 0;
+      for (const run of runs) totalPts += run.length;
+      const positions = new Float64Array(totalPts * 3);
+      const breaks = runs.length > 1 ? new Uint32Array(runs.length - 1) : null;
+      let cursor = 0;
+      for (let r = 0; r < runs.length; r++) {
+        if (r > 0) breaks[r - 1] = cursor;
+        const run = runs[r];
+        for (let i = 0; i < run.length; i++) {
+          fromDegreesInto(run[i][0], run[i][1], 0, tmp);
+          const off = cursor * 3;
+          positions[off] = tmp.x;
+          positions[off + 1] = tmp.y;
+          positions[off + 2] = tmp.z;
+          cursor += 1;
+        }
+      }
+      items.push({
+        id: `city:${bucket}`,
+        positions,
+        ...(breaks ? { breaks } : {}),
+        widthPx: spec.widthPx,
+        mode: 'draped',
+        clampTo: 'overlay',
+        style,
+      });
+    } else {
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        const positions = new Float64Array(run.length * 3);
+        for (let i = 0; i < run.length; i++) {
+          fromDegreesInto(run[i][0], run[i][1], 0, tmp);
+          positions[i * 3] = tmp.x;
+          positions[i * 3 + 1] = tmp.y;
+          positions[i * 3 + 2] = tmp.z;
+        }
+        items.push({
+          id: `city:${bucket}:${r}`,
+          positions,
+          widthPx: spec.widthPx,
+          mode: 'draped',
+          clampTo: 'overlay',
+          style,
+        });
+      }
+    }
+  }
+
+  return {
+    items,
+    drawnSegments,
+    segmentCount,
+    pointCount,
+    bucketCounts,
+    closedCount,
+    droppedCount: Math.max(0, candidates.length - segmentCount),
+  };
+}
 
 export function createRendering({ state: layerState, parts }) {
   /**
@@ -48,9 +367,16 @@ export function createRendering({ state: layerState, parts }) {
       layerState._heatSet?.clear();
       layerState._heatOverSet?.clear();
       if (layerState._heatAlphaModulated) {
-        layerState._heatOverSet?.setOptions?.({ alpha: 1 });
-        layerState._heatSet?.setOptions?.({ alpha: 1 });
         layerState._heatAlphaModulated = false;
+        layerState._heatPulseFactor = 1;
+        if (typeof parts.lifecycle?.applyLayerOpacity === 'function') {
+          parts.lifecycle.applyLayerOpacity({ force: true });
+        } else {
+          const base =
+            (layerState._layerOpacity ?? 1) * (layerState._detailEffAlpha ?? 1);
+          layerState._heatOverSet?.setOptions?.({ alpha: base });
+          layerState._heatSet?.setOptions?.({ alpha: base });
+        }
       }
     }
     layerState._heatJam = [];
@@ -188,9 +514,16 @@ export function createRendering({ state: layerState, parts }) {
       ...underByBucket.jam,
     ];
     if (layerState._heatAlphaModulated) {
-      layerState._heatOverSet?.setOptions?.({ alpha: 1 });
-      layerState._heatSet.setOptions?.({ alpha: 1 });
       layerState._heatAlphaModulated = false;
+      layerState._heatPulseFactor = 1;
+      if (typeof parts.lifecycle?.applyLayerOpacity === 'function') {
+        parts.lifecycle.applyLayerOpacity({ force: true });
+      } else {
+        const base =
+          (layerState._layerOpacity ?? 1) * (layerState._detailEffAlpha ?? 1);
+        layerState._heatOverSet?.setOptions?.({ alpha: base });
+        layerState._heatSet.setOptions?.({ alpha: base });
+      }
     }
     if (underItems.length || layerState._heatLineCount)
       layerState._heatSet.set(underItems);
@@ -239,8 +572,18 @@ export function createRendering({ state: layerState, parts }) {
       layerState._heatOverSet &&
       typeof layerState._heatOverSet.setOptions === 'function'
     ) {
-      layerState._heatOverSet.setOptions({ alpha: factor });
+      layerState._heatPulseFactor = factor;
       layerState._heatAlphaModulated = true;
+      if (typeof parts.lifecycle?.applyLayerOpacity === 'function') {
+        parts.lifecycle.applyLayerOpacity();
+      } else {
+        layerState._heatOverSet.setOptions({
+          alpha:
+            factor *
+            (layerState._layerOpacity ?? 1) *
+            (layerState._detailEffAlpha ?? 1),
+        });
+      }
       return;
     }
     const base = layerState._heatJamStyle;
@@ -328,6 +671,8 @@ export function createRendering({ state: layerState, parts }) {
           visibleRoadCount: filteredRoads.length,
         })
       : null;
+    const hadDetail =
+      layerState._dots.length > 0 || layerState._heatLineCount > 0;
     parts.retention.reconcile(filteredRoads, altitude, replace);
     if (laneScaleChanged && layerState._dots.length) {
       for (const dot of layerState._dots) dot.dirty = true;
@@ -399,6 +744,18 @@ export function createRendering({ state: layerState, parts }) {
 
     parts.retention.refreshCounts();
     layerState._lastUpdate = Date.now();
+    const hasDetailNow =
+      layerState._dots.length > 0 || layerState._heatLineCount > 0;
+    if (layerState._liveMode) {
+      layerState._detailFlow = true;
+    }
+    if (!hadDetail && hasDetailNow) {
+      layerState._detailReadyAt =
+        layerState._cityActive && layerState._cityLineCount > 0
+          ? Date.now()
+          : 0;
+    }
+    parts.lifecycle?.syncCrossfade?.();
     console.log(
       `[Data:Traffic] ${label}: ${layerState._count} dots (roads=${roads.length}, alt=${Math.round(altitude)}m)`,
     );
@@ -416,6 +773,197 @@ export function createRendering({ state: layerState, parts }) {
       );
     }
   }
+
+  /** Paint a selected city arterial segment in the dedicated 2-item highlight set. */
+  function paintCitySelection(segment) {
+    const pickSet = layerState._cityPickSet;
+    if (!pickSet) return;
+    if (
+      !segment ||
+      !Array.isArray(segment.coords) ||
+      segment.coords.length < 2
+    ) {
+      if (pickSet.size?.() > 0) pickSet.clear();
+      pickSet.show = false;
+      return;
+    }
+    const profile =
+      layerState._presetDots === 'on'
+        ? trafficStyleProfile(layerState._stylePreset)
+        : 'normal';
+    const specTable =
+      CITY_OVERVIEW_LINE_SPEC[profile] || CITY_OVERVIEW_LINE_SPEC.normal;
+    const spec = specTable[segment.bucket] || specTable.slow;
+    const baseWidth = segment.widthPx ?? spec.widthPx ?? 3;
+    const positions = new Float64Array(segment.coords.length * 3);
+    const tmp = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < segment.coords.length; i++) {
+      fromDegreesInto(segment.coords[i][0], segment.coords[i][1], 0, tmp);
+      positions[i * 3] = tmp.x;
+      positions[i * 3 + 1] = tmp.y;
+      positions[i * 3 + 2] = tmp.z;
+    }
+    const altM =
+      parts.viewport?.getCameraAltitude?.() ?? layerState._cityAltitude ?? 0;
+    const highCity = Number.isFinite(altM) && altM > 12_000;
+    const coreColor = [spec.color[0], spec.color[1], spec.color[2], 1];
+    pickSet.set([
+      {
+        id: 'city:pick:casing',
+        positions,
+        widthPx: baseWidth + (highCity ? 5.5 : 4),
+        mode: 'draped',
+        clampTo: 'overlay',
+        style: { kind: 'solid', color: CITY_PICK_CASING_COLOR },
+      },
+      {
+        id: 'city:pick:core',
+        positions,
+        widthPx: baseWidth + (highCity ? 2 : 1.5),
+        mode: 'draped',
+        clampTo: 'overlay',
+        style: { kind: 'solid', color: coreColor },
+      },
+    ]);
+    const effAlpha =
+      (layerState._layerOpacity ?? 1) * (layerState._cityEffAlpha ?? 1);
+    pickSet.setOptions?.({ alpha: effAlpha });
+    pickSet.show = effAlpha > 0.02;
+  }
+
+  /** Paint cached city overview segments into the single batched overlay set. */
+  function paintCityOverview(segments, altitude) {
+    const hadCity =
+      layerState._cityActive === true && layerState._cityLineCount > 0;
+    const budget = cityOverviewBudget(
+      layerState._activityTier ?? layerState._qualityTier,
+      layerState._volumeCap,
+    );
+    const styleProfile =
+      layerState._presetDots === 'on'
+        ? trafficStyleProfile(layerState._stylePreset)
+        : 'normal';
+    const built = buildCityOverviewLines(segments, {
+      altitude,
+      budget,
+      styleProfile,
+      lineBreaks: Boolean(layerState._lineBreaks),
+    });
+    if (layerState._citySet) {
+      if (built.items.length) {
+        layerState._citySet.set(built.items);
+      } else {
+        if (layerState._cityLineCount || layerState._citySet.size?.() > 0)
+          layerState._citySet.clear();
+        layerState._citySet.show = false;
+      }
+    }
+    layerState._cityActive = true;
+    layerState._cityFlow = true;
+    layerState._cityAltitude = altitude;
+    layerState._cityLineCount = built.segmentCount;
+    layerState._cityPointCount = built.pointCount;
+    layerState._cityDrawnSegments = built.drawnSegments;
+    const byId = layerState._cityDrawnById;
+    byId.clear();
+    for (let i = 0; i < built.drawnSegments.length; i++) {
+      byId.set(built.drawnSegments[i].id, built.drawnSegments[i]);
+    }
+    const detailPresent =
+      layerState._dots.length > 0 || layerState._heatLineCount > 0;
+    if (!hadCity && built.segmentCount > 0) {
+      // Always ease city arterials in over CITY_XFADE_EASE_MS so they never
+      // hard-pop in a single frame on cold enable or cold ascent.
+      layerState._cityReadyAt = Date.now();
+    }
+    layerState._cityCount = built.segmentCount;
+    layerState._cityBucketCounts = built.bucketCounts;
+    layerState._cityClosedRoads = built.closedCount;
+    if (!detailPresent) {
+      layerState._count = built.segmentCount;
+      layerState._bucketCounts = built.bucketCounts;
+      layerState._closedRoads = built.closedCount;
+    }
+    layerState._roadSource = ROAD_SOURCE_LABELS[DIRECT_FLOW_MODE];
+    layerState._flowRevision += 1;
+    parts.cityPick?.reconcileSelection?.();
+    // Always sync against the live camera altitude (never cached build altitude).
+    parts.lifecycle?.syncCrossfade?.();
+    parts.animation?.syncRenderDemand?.();
+    return built;
+  }
+
+  /** Re-render already-fetched city overview segments after a quality/style/cap change. */
+  function rerenderCityOverview() {
+    if (
+      !layerState._enabled ||
+      !layerState._cityActive ||
+      !layerState._citySegments
+    )
+      return false;
+    paintCityOverview(
+      layerState._citySegments,
+      layerState._cityAltitude || parts.viewport.getCameraAltitude(),
+    );
+    return true;
+  }
+
+  /** Remove rendered city overview lines and reset city-scale state. */
+  function clearCityOverview({
+    keepError = false,
+    resetCooldown = false,
+  } = {}) {
+    clearTimeout(layerState._cityCooldownTimer);
+    layerState._cityCooldownTimer = null;
+    if (resetCooldown) layerState._cityLastRequestAt = 0;
+    const wasActive = layerState._cityActive;
+    const hadLines = layerState._cityLineCount > 0;
+    parts.cityPick?.clearSelection?.(null, { closeCard: true });
+    if (layerState._citySet) {
+      if (hadLines || layerState._citySet.size?.() > 0)
+        layerState._citySet.clear();
+      layerState._citySet.show = false;
+    }
+    layerState._cityActive = false;
+    layerState._cityFlow = false;
+    layerState._citySegments = null;
+    layerState._cityDrawnSegments = [];
+    layerState._cityDrawnById.clear();
+    layerState._cityLastTileKey = null;
+    layerState._cityLastUpdatedAt = 0;
+    layerState._cityBounds = null;
+    layerState._cityLineCount = 0;
+    layerState._cityPointCount = 0;
+    layerState._cityTileCount = 0;
+    layerState._cityZoom = null;
+    layerState._cityPartial = false;
+    layerState._cityAltitude = 0;
+    layerState._cityReadyAt = 0;
+    layerState._cityCount = 0;
+    layerState._cityBucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
+    layerState._cityClosedRoads = 0;
+    layerState._cityFlowStale = false;
+    layerState._cityOldestTileAt = null;
+    layerState._cityFlowViewChecked = false;
+    if (wasActive || hadLines) {
+      const detailPresent =
+        layerState._dots.length > 0 || layerState._heatLineCount > 0;
+      if (!detailPresent) {
+        layerState._count = 0;
+        layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
+        layerState._closedRoads = 0;
+      }
+      layerState._flowRevision += 1;
+      if (!keepError && !detailPresent) {
+        layerState._flowError = null;
+        layerState._flowStale = false;
+        layerState._flowOldestTileAt = null;
+      }
+      parts.lifecycle?.syncCrossfade?.();
+      parts.animation?.syncRenderDemand?.();
+    }
+  }
+
   return {
     heatPulsing,
     pulseHeatLines,
@@ -423,5 +971,9 @@ export function createRendering({ state: layerState, parts }) {
     removeHeatLines,
     rebuildHeatLines,
     renderRoadsForAltitude,
+    paintCitySelection,
+    paintCityOverview,
+    rerenderCityOverview,
+    clearCityOverview,
   };
 }

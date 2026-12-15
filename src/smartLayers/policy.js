@@ -354,6 +354,7 @@ export const PRIORITY = Object.freeze([
     'military',
     'ais-live-vessels',
     'transit',
+    'traffic',
     'rail',
     'cctv',
     'air-quality',
@@ -396,8 +397,9 @@ const LOCAL_FIRST = Object.freeze(
       'weather-radar',
     ],
     [
-      'cctv',
+      'traffic',
       'transit',
+      'cctv',
       'rail',
       'air-quality',
       'military-installations',
@@ -515,6 +517,7 @@ function toSet(value) {
  * @param {(id: string) => boolean} [input.eligible] Host eligibility check (`false` blocks).
  * @param {(id: string) => boolean} [input.timeCapable] Replay capability check.
  * @param {Record<string, object[]>|null} [input.coverageOverrides] Host coverage extent overrides.
+ * @param {boolean} [input.cityFlow=false] Whether the traffic source can render coarse city-scale arterial flow.
  * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear(lat, lon, 25)`.
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed.
@@ -545,6 +548,7 @@ export function planSmartLayers({
   coverageOverrides = null,
   transitFeeds,
   tier,
+  cityFlow = false,
   camerasNear = undefined,
   allowCctvProbe = true,
   includeLongDwell = false,
@@ -611,9 +615,25 @@ export function planSmartLayers({
     });
   };
 
+  const roleOf = (id) => {
+    if (cityFlow && band === 5 && id === 'traffic') return 'on';
+    // On Balanced/High/Ultra tiers, direct descent to District activates
+    // Metro/City infrastructure and regional descent activates transit.
+    if (
+      tier &&
+      tier !== 'low' &&
+      ((id === 'transit' && band === 3) ||
+        ((id === 'local-datacenters' || id === 'military-installations') &&
+          band === 6))
+    ) {
+      return 'on';
+    }
+    return LAYER_POLICY[id]?.roles?.[band];
+  };
+
   const canKeepOwned = (otherId) => {
     const otherPolicy = LAYER_POLICY[otherId];
-    if (!otherPolicy?.roles?.[band]) return false;
+    if (!otherPolicy || !roleOf(otherId)) return false;
     if (registered && !registered.has(otherId)) return false;
     if (profile === 'constrained' && !otherPolicy.constrained) return false;
     if (timeMode === 'replay' && !timeCapable(otherId)) return false;
@@ -656,16 +676,7 @@ export function planSmartLayers({
   for (const id of priority) {
     const policy = LAYER_POLICY[id];
     if (!policy) continue;
-    // On Balanced/High/Ultra tiers, direct descent to District activates
-    // Metro/City infrastructure and regional descent activates transit.
-    const role =
-      tier &&
-      tier !== 'low' &&
-      ((id === 'transit' && band === 3) ||
-        ((id === 'local-datacenters' || id === 'military-installations') &&
-          band === 6))
-        ? 'on'
-        : policy.roles[band];
+    const role = roleOf(id);
     if (!role) continue;
 
     const isOwned = auto.has(id);

@@ -1,6 +1,7 @@
 import { toCartographicRadians } from '../../geo/ellipsoid.js';
 import { toDegrees } from '../../geo/vector.js';
 import { tilesForBounds, tileToBBox } from '../../data/tomtomTiles.js';
+export { tilesForBounds, tileToBBox };
 
 const RETICLE_RANGE_KM = 10;
 const RETICLE_TILE_CAP = 16;

@@ -1,4 +1,8 @@
 import { hexColor } from '../../render/color.js';
+import {
+  VIEW_BAND_BOUNDS_M,
+  VIEW_BAND_HYSTERESIS,
+} from '../../data/viewBands.js';
 
 /**
  * @file Street Traffic selects TomTom, OpenMapTiles or Hybrid motor roads,
@@ -6,9 +10,88 @@ import { hexColor } from '../../render/color.js';
  * bounded and camera-driven; animation lerps precomputed ECEF waypoints.
  */
 
-/** @const {number} Meters — hide all traffic dots above this camera altitude */
+/**
+ * @const {number} Meters — upper ceiling for street-level traffic detail:
+ * the height a climbing view leaves District (8.96 km), so street dots and
+ * lines draw throughout District and cross-fade with city arterial strokes.
+ */
 
-export const ACTIVATION_ALTITUDE = 8000;
+export const ACTIVATION_ALTITUDE = Math.round(
+  VIEW_BAND_BOUNDS_M[5] * (1 + VIEW_BAND_HYSTERESIS),
+);
+
+/**
+ * @const {number} Meters — upper ceiling for city-scale arterial road flow:
+ * the height a climbing view leaves City (50.4 km).
+ */
+
+export const CITY_OVERVIEW_MAX_ALTITUDE = Math.round(
+  VIEW_BAND_BOUNDS_M[4] * (1 + VIEW_BAND_HYSTERESIS),
+);
+
+/** @const {number} Meters — lower edge of the dual-alpha city↔street cross-fade band. */
+export const CITY_XFADE_FLOOR_M = 5_500;
+
+/** @const {number} Meters — upper edge of the dual-alpha city↔street cross-fade band. */
+export const CITY_XFADE_TOP_M = ACTIVATION_ALTITUDE;
+
+/** @const {number} Meters — max altitude where cold District→City ascent holds detail awaiting city tiles. */
+export const CITY_ASCENT_HOLD_MAX_M = 18_000;
+
+/** @const {number} Milliseconds — arrival ease-in duration when an incoming scale lands. */
+export const CITY_XFADE_EASE_MS = 200;
+
+/** @const {number} Milliseconds — fade-out duration when climbing past CITY_ASCENT_HOLD_MAX_M without city tiles. */
+export const CITY_ASCENT_FADE_MS = 250;
+
+/** @const {number} CSS px — CPU click-claim radius for thin arterial strokes. */
+export const CITY_PICK_RADIUS_PX = 9;
+
+/** @const {number} Minimum effective city alpha (0..1) required for city segments to claim clicks. */
+export const CITY_PICK_MIN_ALPHA = 0.5;
+
+/**
+ * Compute smoothstep dual-alpha cross-fade weights across the log-altitude
+ * transition band `[CITY_XFADE_FLOOR_M, CITY_XFADE_TOP_M]` (midpoint ~7.02 km).
+ * Identical on descent and ascent so reversing mid-band never pops.
+ *
+ * @param {number} altitude Camera height in metres.
+ * @returns {{ cityAlpha: number, detailAlpha: number }}
+ */
+export function cityCrossfadeAlphas(altitude) {
+  if (!Number.isFinite(altitude) || altitude <= CITY_XFADE_FLOOR_M) {
+    return { cityAlpha: 0, detailAlpha: 1 };
+  }
+  if (altitude >= CITY_XFADE_TOP_M) {
+    return { cityAlpha: 1, detailAlpha: 0 };
+  }
+  const t =
+    Math.log(altitude / CITY_XFADE_FLOOR_M) /
+    Math.log(CITY_XFADE_TOP_M / CITY_XFADE_FLOOR_M);
+  const s = t * t * (3 - 2 * t);
+  return { cityAlpha: s, detailAlpha: 1 - s };
+}
+
+/** @const {number} Lowest coarse tile zoom supported by shared live-data (`GEV_FLOW_ZOOMS = 9..=12`). */
+export const CITY_OVERVIEW_MIN_ZOOM = 9;
+
+/** @const {number} Highest coarse tile zoom used for city-scale arterial flow lines. */
+export const CITY_OVERVIEW_MAX_ZOOM = 10;
+
+/** @const {number} Hard cap on coarse flow tiles fetched per city overview view. */
+export const CITY_OVERVIEW_MAX_TILES = 4;
+
+/** A parked overview refreshes on settle once its two-minute tile TTL ages out. */
+export const CITY_OVERVIEW_FRESH_MS = 120_000;
+
+/** Retained hidden city overview survives street-level browsing so ascent cross-fades cleanly without a void. */
+export const CITY_OVERVIEW_RETAIN_MS = 600_000;
+
+/** @const {number} Milliseconds — settle wait before city overview fetches on camera.changed. */
+export const CITY_OVERVIEW_DEBOUNCE_MS = 600;
+
+/** @const {number} Max simplified vertices kept per city overview polyline. */
+export const CITY_OVERVIEW_MAX_POINTS_PER_SEGMENT = 16;
 
 /**
  * How far the view moves before the camera tells the layer (the camera's
@@ -53,6 +136,11 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     paceMaxHz: 15,
     depthPickAttempts: 2,
     revalidateSurface: false,
+    cityMaxTiles: 2,
+    cityMaxSegments: 180,
+    cityMaxPoints: 900,
+    cityMinRequestIntervalMs: 2500,
+    cityMaxZoom: 9,
   }),
   balanced: Object.freeze({
     maxDots: 2500,
@@ -63,6 +151,11 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     paceMaxHz: 20,
     depthPickAttempts: 2,
     revalidateSurface: true,
+    cityMaxTiles: 4,
+    cityMaxSegments: 360,
+    cityMaxPoints: 2000,
+    cityMinRequestIntervalMs: 1500,
+    cityMaxZoom: 10,
   }),
   high: Object.freeze({
     maxDots: 4500,
@@ -73,6 +166,11 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     paceMaxHz: 30,
     depthPickAttempts: 3,
     revalidateSurface: true,
+    cityMaxTiles: 4,
+    cityMaxSegments: 550,
+    cityMaxPoints: 3200,
+    cityMinRequestIntervalMs: 1000,
+    cityMaxZoom: 10,
   }),
   ultra: Object.freeze({
     maxDots: MAX_DOTS,
@@ -83,12 +181,82 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     paceMaxHz: 30,
     depthPickAttempts: 4,
     revalidateSurface: true,
+    cityMaxTiles: 4,
+    cityMaxSegments: 750,
+    cityMaxPoints: 4500,
+    cityMinRequestIntervalMs: 800,
+    cityMaxZoom: 10,
   }),
 });
 
 /** Resolve the traffic budget for a quality tier name (defaults to ultra). */
 export function trafficTierBudget(tier) {
   return TRAFFIC_TIER_BUDGETS[tier] || TRAFFIC_TIER_BUDGETS.ultra;
+}
+
+/**
+ * Resolve strict city-overview tile, segment, vertex, zoom, and cadence caps
+ * combining the active quality tier with any constrained-device volume cap.
+ */
+export function cityOverviewBudget(tier, volumeCap = null) {
+  const b = trafficTierBudget(tier);
+  const posInt = (value, fallback) =>
+    Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+  const constrained = Boolean(volumeCap && typeof volumeCap === 'object');
+  const maxTiles = Math.max(
+    1,
+    Math.min(
+      CITY_OVERVIEW_MAX_TILES,
+      b.cityMaxTiles,
+      constrained
+        ? posInt(volumeCap.cityMaxTiles, TRAFFIC_TIER_BUDGETS.low.cityMaxTiles)
+        : CITY_OVERVIEW_MAX_TILES,
+    ),
+  );
+  const maxSegments = Math.max(
+    1,
+    Math.min(
+      b.cityMaxSegments,
+      constrained
+        ? posInt(
+            volumeCap.cityMaxSegments ?? volumeCap.flowLineCap,
+            TRAFFIC_TIER_BUDGETS.low.cityMaxSegments,
+          )
+        : b.cityMaxSegments,
+    ),
+  );
+  const maxPoints = Math.max(
+    2,
+    Math.min(
+      b.cityMaxPoints,
+      constrained
+        ? posInt(
+            volumeCap.cityMaxPoints,
+            TRAFFIC_TIER_BUDGETS.low.cityMaxPoints,
+          )
+        : b.cityMaxPoints,
+    ),
+  );
+  const minRequestIntervalMs = Math.max(
+    b.cityMinRequestIntervalMs,
+    constrained
+      ? posInt(
+          volumeCap.cityMinRequestIntervalMs,
+          TRAFFIC_TIER_BUDGETS.low.cityMinRequestIntervalMs,
+        )
+      : 0,
+  );
+  const maxZoom = Math.max(
+    CITY_OVERVIEW_MIN_ZOOM,
+    Math.min(
+      CITY_OVERVIEW_MAX_ZOOM,
+      b.cityMaxZoom,
+      constrained
+        ? posInt(volumeCap.cityMaxZoom, TRAFFIC_TIER_BUDGETS.low.cityMaxZoom)
+        : CITY_OVERVIEW_MAX_ZOOM,
+    ),
+  );
+  return { maxTiles, maxSegments, maxPoints, minRequestIntervalMs, maxZoom };
 }
 
 /**
@@ -404,6 +572,55 @@ export const LOW_TIER_LINE_SPEC = Object.freeze({
     }),
   }),
 });
+
+/** City-scale single-batched solid overlay line styling per post-FX profile. */
+export const CITY_OVERVIEW_LINE_SPEC = Object.freeze({
+  normal: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze(hexColor('#2ecc71', 0.52)),
+      widthPx: 2.5,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze(hexColor('#f0b23e', 0.78)),
+      widthPx: 3.2,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze(hexColor('#e05252', 0.92)),
+      widthPx: 4,
+    }),
+  }),
+  mono: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([0.65, 0.65, 0.65, 0.48]),
+      widthPx: 2.5,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([0.88, 0.88, 0.88, 0.76]),
+      widthPx: 3.2,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze([1, 1, 1, 0.95]),
+      widthPx: 4.2,
+    }),
+  }),
+  crt: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([0, 1, 0.4, 0.58]),
+      widthPx: 3,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([1, 179 / 255, 0, 0.84]),
+      widthPx: 3.8,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze([1, 59 / 255, 48 / 255, 0.95]),
+      widthPx: 4.6,
+    }),
+  }),
+});
+
+/** High-contrast highlight casing colour under a selected city arterial segment. */
+export const CITY_PICK_CASING_COLOR = Object.freeze([1, 1, 1, 0.92]);
 
 /** Jam glow set-level alpha modulation: 0.89 + 0.11 * sin(now / 260). */
 export const JAM_GLOW_PULSE_BASE = 0.89;

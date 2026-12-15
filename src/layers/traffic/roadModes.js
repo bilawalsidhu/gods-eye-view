@@ -15,6 +15,9 @@ import { createFlowSegmentIndex } from '../../data/flowMatch.js';
 
 export const TRAFFIC_ROAD_MODES = Object.freeze(['tomtom', 'osm', 'hybrid']);
 
+/** Mode key whose geometry comes directly from flow tiles. */
+export const DIRECT_FLOW_MODE = TRAFFIC_ROAD_MODES[0];
+
 /** Status-line names for the geometry each mode draws. */
 export const ROAD_SOURCE_LABELS = Object.freeze({
   tomtom: 'TomTom',
@@ -124,7 +127,7 @@ export function resolveRoadMode(value, hasKey, modes = TRAFFIC_ROAD_MODES) {
   return chosen || (modes.includes('hybrid') ? 'hybrid' : modes[0]);
 }
 
-const FLOW_ROAD_TYPES = Object.freeze({
+export const FLOW_ROAD_TYPES = Object.freeze({
   Motorway: 'motorway',
   'International road': 'trunk',
   'Major road': 'primary',
@@ -225,7 +228,14 @@ export function flowSegmentsToRoads(segments) {
       oneway: segment.coverage === 'full' ? 0 : 1,
       paired: segment.coverage === 'full',
       leftHandTraffic: Boolean(segment.leftHandTraffic),
-      flow: { level: segment.trafficLevel, closure: segment.closure === true },
+      flow: {
+        level: segment.trafficLevel,
+        closure: segment.closure === true,
+        ...(Number.isFinite(segment.fetchedAt)
+          ? { fetchedAt: segment.fetchedAt }
+          : {}),
+        ...(segment.stale === true ? { stale: true } : {}),
+      },
       directFlow: true,
     };
     if (

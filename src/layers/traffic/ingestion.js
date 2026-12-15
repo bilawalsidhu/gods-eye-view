@@ -349,8 +349,10 @@ export function createIngestion({
     // prospective values and roll back if nothing rendered.
     const prevBounds = layerState._lastBounds;
     const prevViewCenter = layerState._lastViewCenter;
+    const prevCommitted = layerState._detailBoundsCommitted;
     layerState._lastBounds = clamped;
     layerState._lastViewCenter = parts.viewport.getBoundsCenter(clamped);
+    layerState._detailBoundsCommitted = false;
     let renderedSomething = false;
     layerState._detailError = null;
     layerState._detailLimited = false;
@@ -658,6 +660,15 @@ export function createIngestion({
         if (!renderedSomething) {
           layerState._lastBounds = prevBounds;
           layerState._lastViewCenter = prevViewCenter;
+          layerState._detailBoundsCommitted = prevCommitted;
+          if (!layerState._roadError && !requestSignal.aborted) {
+            layerState._detailFlow = true;
+            layerState._detailFlowViewChecked = true;
+          }
+        } else {
+          layerState._detailBoundsCommitted = true;
+          layerState._detailFlow = true;
+          layerState._detailFlowViewChecked = true;
         }
         if (!renderedSomething || layerState._roadPartial) {
           if (

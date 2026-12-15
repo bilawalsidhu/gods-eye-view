@@ -2409,39 +2409,77 @@ export function createCesiumDraw({
     }
     if (record.kind === 'lines' && record.lineParts) {
       paintOverlayBatch(record);
+      const updatedMaterials = new Set();
       for (const [id, part] of record.lineParts) {
         const item = record.items.get(id);
         if (!item) continue;
-        if (part.polyline?.material && item.style?.kind !== 'pattern')
+        if (
+          part.polyline?.material &&
+          item.style?.kind !== 'pattern' &&
+          !updatedMaterials.has(part.polyline.material)
+        ) {
+          updatedMaterials.add(part.polyline.material);
           paintLine(part.polyline.material, item.style, setAlpha);
-        if (part.material && item.style?.kind !== 'pattern')
+        }
+        if (
+          part.material &&
+          item.style?.kind !== 'pattern' &&
+          !updatedMaterials.has(part.material)
+        ) {
+          updatedMaterials.add(part.material);
           paintLine(part.material, item.style, setAlpha);
+        }
+        if (
+          !part.material &&
+          part.ground &&
+          !part.ground.isDestroyed?.() &&
+          item.style?.kind === 'solid' &&
+          part.ground.ready
+        ) {
+          colourOn(part.ground, part.id, toColor(item.style.color, setAlpha));
+        }
         if (part.deep && !part.deep.isDestroyed?.()) {
-          if (part.deep.appearance?.material && item.style?.kind !== 'pattern')
+          if (
+            part.deep.appearance?.material &&
+            item.style?.kind !== 'pattern' &&
+            !updatedMaterials.has(part.deep.appearance.material)
+          ) {
+            updatedMaterials.add(part.deep.appearance.material);
             paintLine(part.deep.appearance.material, item.style, setAlpha);
+          }
           const depthStyle =
             item.depthFail ?? (part.overlaid ? item.style : null);
           if (
             part.deep.depthFailAppearance?.material &&
             depthStyle &&
-            depthStyle.kind !== 'pattern'
-          )
+            depthStyle.kind !== 'pattern' &&
+            !updatedMaterials.has(part.deep.depthFailAppearance.material)
+          ) {
+            updatedMaterials.add(part.deep.depthFailAppearance.material);
             paintLine(
               part.deep.depthFailAppearance.material,
               depthStyle,
               setAlpha,
             );
+          }
         }
         if (
           part.batched &&
           !part.batched.isDestroyed?.() &&
           part.batched.appearance?.material &&
-          item.style?.kind !== 'pattern'
+          item.style?.kind !== 'pattern' &&
+          !updatedMaterials.has(part.batched.appearance.material)
         ) {
+          updatedMaterials.add(part.batched.appearance.material);
           paintLine(part.batched.appearance.material, item.style, setAlpha);
         }
         for (const piece of part.pieces ?? []) {
-          if (piece?.material && item.style?.kind !== 'pattern') {
+          if (
+            piece?.material &&
+            item.style?.kind !== 'pattern' &&
+            !updatedMaterials.has(piece.material)
+          ) {
+            updatedMaterials.add(piece.material);
             paintLine(
               piece.material,
               pieceStyle(item, piece.j ?? 0, piece.last ?? true),

@@ -2416,6 +2416,9 @@ export function createSmartLayersController({
           : CORE_REPLAY_LAYERS.has(id),
       coverageOverrides: host?.coverage ?? null,
       tier: quality.tier(),
+      cityFlow:
+        nextBandValue === 5 &&
+        manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() === true,
       camerasNear: queryCamerasNear(lookAt),
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,
