@@ -101,6 +101,23 @@ const GPU_ICON_CAPABILITIES = Object.freeze([
  * display range, fade and offset.
  * @param {object} [scene] A Cesium scene; none (a test's) is taken as WebGL 2.
  */
+
+/**
+ * A draw-set item's pick id: `{set, id, meta}` with `meta` as the item now
+ * is. A class, so `meta` is one shared getter, not one made per row.
+ */
+class ItemPickId {
+  constructor(set, id, record) {
+    this.set = set;
+    this.id = id;
+    this._record = record;
+  }
+
+  get meta() {
+    return this._record.items.get(this.id)?.meta;
+  }
+}
+
 export function gpuIconCapabilities(scene) {
   return scene?.context?.webgl2 === false
     ? [...GPU_ICON_CAPABILITIES]
@@ -699,13 +716,7 @@ export function createGpuIcons({
       // the item now is, hidden row by row for drill picks.
       pickObject: (id, _set, primitive) => ({
         primitive,
-        id: {
-          set: spec.id,
-          id,
-          get meta() {
-            return record.items.get(id)?.meta;
-          },
-        },
+        id: new ItemPickId(spec.id, id, record),
       }),
     });
     record.atlases ??= new Set();
