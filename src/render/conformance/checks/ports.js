@@ -15,6 +15,7 @@ import { deepEqual, equal, near, nearVec, ok, throws } from '../expect.js';
 import { iconPosition } from '../../motion/iconMotion.js';
 import { encodeVectorTile } from '../vectorTileFixture.js';
 import { partsModelGlb } from '../partsModel.js';
+import { pointVisibleByNumbers } from '../../../geo/horizon.js';
 
 /** 1 × 1 PNGs (red, green, blue), so imagery checks load nothing from the network. */
 const PIXEL_PNGS = [
@@ -5200,6 +5201,40 @@ export function portChecks() {
           z: -ray.direction.z,
         };
         equal(r.query.pickGlobe(up), null, 'a ray away from the globe misses');
+      },
+    ),
+    check(
+      'query.horizonNumbers',
+      'the horizon in numbers hides what isOccluded hides, from every eye',
+      async (h, r) => {
+        const numbers = new Float64Array(7);
+        for (const height of [5000, 2e6, 3e7]) {
+          await overAustin(h, r, height);
+          equal(r.query.horizonNumbers(numbers), numbers, 'writes into out');
+          ok(
+            numbers.every((v) => Number.isFinite(v)),
+            `finite numbers at ${height} m`,
+          );
+          for (const [dLon, dLat] of [
+            [0, 0],
+            [40, 0],
+            [80, 10],
+            [120, -30],
+            [180, 0],
+            [-60, 50],
+          ]) {
+            const p = h.toEcef({
+              lon: AUSTIN.lon + dLon,
+              lat: Math.max(-89, Math.min(89, AUSTIN.lat + dLat)),
+              height: 10_000,
+            });
+            equal(
+              pointVisibleByNumbers(numbers, p.x, p.y, p.z),
+              !r.query.isOccluded(p),
+              `${height} m eye, a point ${dLon} by ${dLat} degrees away`,
+            );
+          }
+        }
       },
     ),
     check(

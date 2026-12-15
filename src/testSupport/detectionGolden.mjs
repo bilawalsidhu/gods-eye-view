@@ -44,7 +44,9 @@
  * Renderers: detection's horizon test goes through the renderer's query
  * port, `isOccludedAt` (numbers) where the port has it, as Cesium's does,
  * else `isOccluded` (a point), as the stub renderer's: a run takes either
- * (`RENDERERS`), and both give the same frames.
+ * (`RENDERERS`), and both give the same frames. Each gives its horizon in
+ * numbers too (`horizonNumbers`), as its renderer does, which the sweep of
+ * the sources' rows tests against (`detectionSweep.js`).
  *
  * Code paths: a run takes a variant, an object (a module's default export)
  * with any of `root` (a Core checkout whose `src/` modules the run loads, in
@@ -111,9 +113,15 @@ export async function loadCore(root = CORE_ROOT) {
 
 /** The renderers whose horizon test detection is run against. */
 export const RENDERERS = Object.freeze({
-  /** Cesium's query port: `isOccluded` and the numeric `isOccludedAt`. */
+  /**
+   * Cesium's query port: `isOccluded`, the numeric `isOccludedAt` and
+   * `horizonNumbers`.
+   */
   cesium: 'cesium',
-  /** A query port with `isOccluded` only (the stub renderer's test). */
+  /**
+   * A query port with `isOccluded` and `horizonNumbers` only (the stub
+   * renderer's test).
+   */
   isOccluded: 'isOccluded',
 });
 
@@ -825,7 +833,7 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
     requestRender: () => viewer.scene.requestRender(),
     time: () => EPOCH_UNIX_MS + now(),
   };
-  const calls = { isOccluded: 0, isOccludedAt: 0 };
+  const calls = { isOccluded: 0, isOccludedAt: 0, horizonNumbers: 0 };
   let query;
   if (renderer === RENDERERS.cesium) {
     const cesium = core.cesiumQuery.createCesiumQuery({
@@ -849,14 +857,26 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
         calls.isOccludedAt++;
         return cesium.isOccludedAt(xyz);
       };
+    // The horizon in numbers, where the checkout's port has it.
+    if (typeof cesium.horizonNumbers === 'function')
+      query.horizonNumbers = (out) => {
+        calls.horizonNumbers++;
+        return cesium.horizonNumbers(out);
+      };
   } else if (renderer === RENDERERS.isOccluded) {
-    const { horizonFrom } = core.horizon;
+    const { horizonFrom, horizonNumbersInto } = core.horizon;
     query = {
       isOccluded(position) {
         calls.isOccluded++;
         return !horizonFrom(viewer.camera.positionWC).isPointVisible(position);
       },
     };
+    // As the stub renderer gives it, where the checkout has it.
+    if (typeof horizonNumbersInto === 'function')
+      query.horizonNumbers = (out) => {
+        calls.horizonNumbers++;
+        return horizonNumbersInto(viewer.camera.positionWC, out);
+      };
   } else {
     throw new Error(`Unknown renderer ${renderer}`);
   }
@@ -1649,6 +1669,48 @@ export function portBenchScene(count, frames = 60) {
         lon: -95 + f * 0.05,
         lat: 38,
         height: 3_000_000,
+        heading: f * 0.002,
+      });
+    },
+  };
+}
+
+/**
+ * A scene for measuring the overlay at a regional view (every glyph drawn),
+ * not a golden: `count` aircraft on arcs, `nearShare` of them (a quarter
+ * unless given) within about 1,000 km of the view's centre and the rest over
+ * the globe, the camera 1,500 km over (-74, 41) panning and turning, for
+ * `frames` frames.
+ */
+export function portRegionBenchScene(count, frames = 60, nearShare = 0.25) {
+  const near = Math.floor(count * nearShare);
+  return {
+    camera: { lon: -74, lat: 41, height: 1_500_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames,
+    dtMs: 16,
+    build(random) {
+      const flights = portContacts(
+        random,
+        count,
+        'b',
+        (i) =>
+          i < near
+            ? [-74 + (random() - 0.5) * 24, 41 + (random() - 0.5) * 16, 10_000]
+            : [-180 + random() * 360, -60 + random() * 120, 10_000],
+        (obj, i, r) =>
+          portArc(obj, 200 + r() * 300, r() * 360, (r() - 0.5) * 2),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      world.aim({
+        lon: -74 + f * 0.02,
+        lat: 41,
+        height: 1_500_000,
         heading: f * 0.002,
       });
     },
@@ -3431,6 +3493,55 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * Bracket groups over aircraft handing a source, the camera panning:
+   * clusters in view, one across the screen's edge and one off it that the
+   * pan brings in, more aircraft off the screen but this side of the horizon
+   * (the groups count them as they are off it) and more past the horizon.
+   */
+  portGroups: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 50,
+    build(random) {
+      const cluster = (prefix, n, lon, lat, spread) =>
+        portContacts(
+          random,
+          n,
+          prefix,
+          () => [
+            lon + (random() - 0.5) * spread,
+            lat + (random() - 0.5) * spread * 0.6,
+            10_000,
+          ],
+          (obj, i, r) => portArc(obj, 150 + r() * 100, r() * 360, 0),
+        );
+      const flights = [
+        ...cluster('qa', 12, 8.5, 50.5, 0.08),
+        ...cluster('qe', 10, 13.55, 50.0, 0.1),
+        ...cluster('qo', 14, 15.2, 50.1, 0.1),
+        ...cluster('qf', 16, 18.5, 49.5, 0.2),
+        ...portContacts(
+          random,
+          60,
+          'qx',
+          () => [-20 + random() * 60, 35 + random() * 30, 10_000],
+          (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+        ),
+      ];
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      world.aim({ lon: 10 + f * 0.08, lat: 50, height: 250_000 });
+      if (f === 24 || f === 47) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 48, groupFrames: 20 },
+  },
+
+  /**
    * A source past its paint's cap (2,600) taking its first rows, as a
    * ranked layer walks to its cap: fires, a few hidden by the view, the
    * first rows out of view and the last in it.
@@ -3844,7 +3955,7 @@ async function hook(variant, name, ctx) {
  * process's.
  * @param {string} name
  * @param {{renderer?: string, variant?: object}} [options]
- * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number}}>}
+ * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number, horizonNumbers: number}}>}
  */
 export async function runScene(
   name,
@@ -4291,19 +4402,27 @@ export const LAG_SETTLE_FRAMES = 8;
  * - Selection decisions are events: a box starting or ending, a label
  *   starting or ending on a corner with an admission, a release
  *   (`selectionEvents`). Each event of one run must be matched by the same
- *   event of the other at most k frames away, each event used once (but
- *   for one in the last k frames, whose match may come after the last).
+ *   event of the other at most k frames away, or later but no later than
+ *   that run's first solve from k frames after (selection is decided at
+ *   solves: what a run learns k frames late, it decides at its next solve),
+ *   each event used once (but for one in the last k frames, whose match
+ *   may come after the last).
  * - A contact whose events matched at an offset is shifted: its box and
  *   label state is excused from the frame of the earlier event to
  *   `settle` frames after the later one (its fades run that long), and on
- *   those frames the draw and the overlay, which are not told apart by
- *   contact, are excused too, as are label ranks and release counts.
+ *   those frames the draw, the overlay and the diagnostics, which are not
+ *   told apart by contact, are excused too, as are label ranks and release
+ *   counts.
  * - Everything else is compared on every frame: the boxes and labels of
  *   every other contact, positions wherever both runs have the contact
  *   (a box's world position, a callout's rectangle on the same corner),
- *   the protected path, tracking lookups, layer queries, requests and
- *   diagnostics; and the draw and overlay on every frame with no shifted
- *   contact.
+ *   the protected path, tracking lookups, layer queries and requests; and
+ *   the draw, the overlay and the diagnostics on every frame with no
+ *   shifted contact: the draw with each path's subpaths in any order (a
+ *   path is stroked at once, and boxes admitted at solves a frame apart
+ *   are added to it in another order, `subpathsSorted`), the diagnostics
+ *   but for the count of rows the collection took (`observationCount`,
+ *   see `diagnosticsDiffer`).
  *
  * Returns null when they match, else the first frame that does not:
  * `{frame, parts, path, expected, actual, text}`, `text` a readable account
@@ -4337,13 +4456,10 @@ export function compareRuns(
     const a = expected[f];
     const b = actual[f];
     const skip = excused[f];
-    const parts = [
-      'protected',
-      'tracking',
-      'queries',
-      'requests',
-      'diagnostics',
-    ].filter((p) => !same(a[p], b[p]));
+    const parts = ['protected', 'tracking', 'queries', 'requests'].filter(
+      (p) => !same(a[p], b[p]),
+    );
+    if (skip.size === 0 && diagnosticsDiffer(a, b)) parts.push('diagnostics');
     const pos = positionDifference(a, b);
     if (pos)
       return {
@@ -4362,13 +4478,30 @@ export function compareRuns(
         text: `frame ${f}: ${state.text}`,
       };
     if (skip.size === 0) {
-      const rest = ['draw', 'overlay', 'releases'].filter(
-        (p) => !same(a[p], b[p]),
-      );
+      const rest = ['overlay', 'releases'].filter((p) => !same(a[p], b[p]));
+      if (!same(subpathsSorted(a.draw), subpathsSorted(b.draw)))
+        rest.unshift('draw');
       if (rest.length) return describe(f, rest, a, b);
     }
   }
   return miss;
+}
+
+/**
+ * Whether two records' diagnostics differ, compared with a lag: every
+ * field but the count of rows the collection took (`observationCount`).
+ * Between solves one run gives the count its last solve's collection took
+ * and the other one taken frames later, so the two are not the same count
+ * on a frame; it is compared on every frame with no lag.
+ */
+function diagnosticsDiffer(a, b) {
+  const da = a.diagnostics;
+  const db = b.diagnostics;
+  if (same(da, db)) return false;
+  if (!da || !db) return true;
+  const { observationCount: _countA, ...restA } = da;
+  const { observationCount: _countB, ...restB } = db;
+  return !same(restA, restB);
 }
 
 /**
@@ -4415,6 +4548,14 @@ function matchSelection(expected, actual, lag, settle) {
   const excused = Array.from({ length: n }, () => new Set());
   const ea = selectionEvents(expected);
   const eb = selectionEvents(actual);
+  // Selection is decided at solves: what a run learns `lag` frames late it
+  // decides at its first solve from then on, which may be later still.
+  const solvesA = solveFrames(expected);
+  const solvesB = solveFrames(actual);
+  const inReach = (x, y) =>
+    Math.abs(x - y) <= lag ||
+    (y > x && y <= nextSolve(solvesB, x + lag)) ||
+    (x > y && x <= nextSolve(solvesA, y + lag));
   let miss = null;
   const note = (frame, event, run) => {
     // Within `lag` frames of the end, the other run's match may come after
@@ -4435,7 +4576,7 @@ function matchSelection(expected, actual, lag, settle) {
     let i = 0;
     let j = 0;
     while (i < fa.length && j < fb.length) {
-      if (Math.abs(fa[i] - fb[j]) <= lag) {
+      if (inReach(fa[i], fb[j])) {
         if (fa[i] !== fb[j]) {
           const from = Math.min(fa[i], fb[j]);
           const to = Math.min(n - 1, Math.max(fa[i], fb[j]) + settle);
@@ -4450,6 +4591,37 @@ function matchSelection(expected, actual, lag, settle) {
     while (j < fb.length) note(fb[j++], event, 'actual');
   }
   return { miss, excused };
+}
+
+/**
+ * A frame's draw with each path's subpaths (from each `moveTo`) in sorted
+ * order: a path stroked or filled at once draws the same pixels whatever
+ * order its subpaths were added in, and boxes held since solves a frame
+ * apart are added in the order they were admitted. Paths holding another
+ * path (`addPath`) are kept as they are.
+ */
+function subpathsSorted(draw) {
+  if (!Array.isArray(draw)) return draw;
+  return draw.map((call) =>
+    typeof call === 'string' && !call.includes('addPath(')
+      ? call.replace(/path\[([^\]]*)\]/g, (_, ops) => {
+          const subpaths = ops.split(/ (?=moveTo\()/);
+          return `path[${subpaths.sort().join(' ')}]`;
+        })
+      : call,
+  );
+}
+
+/** Whether each frame of a run solved (`diagnostics.didSolve`). */
+function solveFrames(frames) {
+  return frames.map((record) => record.diagnostics?.didSolve === true);
+}
+
+/** The first frame at or after `from` that solved, or -1 for none. */
+function nextSolve(solves, from) {
+  let f = Math.max(0, from);
+  while (f < solves.length && !solves[f]) f++;
+  return f < solves.length ? f : -1;
 }
 
 /**

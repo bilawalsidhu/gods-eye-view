@@ -36,6 +36,48 @@ export function horizonFrom(eye, ellipsoid) {
   };
 }
 
+/** How many numbers a horizon is told in (`horizonNumbersInto`). */
+export const HORIZON_NUMBERS = 7;
+
+/**
+ * `horizonFrom(eye, ellipsoid)` as numbers written into `out[0..6]`: the
+ * ellipsoid's inverse radii, the eye scaled by them, and that scaled eye's
+ * squared length less one (the limb). `pointVisibleByNumbers` tests a point
+ * against them with the same sums in the same order, so a test made where
+ * there is no renderer (a worker) agrees with the renderer's.
+ * @param {{x: number, y: number, z: number}} eye ECEF.
+ * @param {Float64Array} out
+ * @param {object} [ellipsoid]
+ * @returns {Float64Array} `out`.
+ */
+export function horizonNumbersInto(eye, out, ellipsoid) {
+  const o = (ellipsoid?.oneOverRadii ? ellipsoid : WGS84).oneOverRadii;
+  out[0] = o.x;
+  out[1] = o.y;
+  out[2] = o.z;
+  out[3] = eye.x * o.x;
+  out[4] = eye.y * o.y;
+  out[5] = eye.z * o.z;
+  out[6] = out[3] * out[3] + out[4] * out[4] + out[5] * out[5] - 1;
+  return out;
+}
+
+/**
+ * Whether the point `(x, y, z)` (ECEF) is on this side of the horizon told
+ * by `h` (`horizonNumbersInto`, or a query port's `horizonNumbers`).
+ * @param {Float64Array} h
+ */
+export function pointVisibleByNumbers(h, x, y, z) {
+  const tx = x * h[0] - h[3];
+  const ty = y * h[1] - h[4];
+  const tz = z * h[2] - h[5];
+  const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+  const limb = h[6];
+  return !(limb < 0
+    ? dot > 0
+    : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb);
+}
+
 /**
  * How high above the ellipsoid a point near sea level is judged, at least,
  * by a horizon test that lifts it: sea level sits at the geoid, below the

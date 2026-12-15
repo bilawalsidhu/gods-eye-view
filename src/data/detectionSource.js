@@ -1132,6 +1132,27 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
+   * The slots changed since the last message (`writeMessage`): written,
+   * made for a new id or let go, appended to `out` (a slot may be there
+   * more than once). Whether the order changed since is
+   * `orderChangedSinceMessage()`.
+   * @param {number[]} out
+   * @returns {number[]} `out`.
+   */
+  changedSinceMessage(out) {
+    for (let i = 0; i < this._dirtyCount; i++) out.push(this._dirty[i]);
+    for (let i = 0; i < this._newIdSlots.length; i++)
+      out.push(this._newIdSlots[i]);
+    for (let i = 0; i < this._freed.length; i++) out.push(this._freed[i]);
+    return out;
+  }
+
+  /** Whether the order changed since the last message (`writeMessage`). */
+  orderChangedSinceMessage() {
+    return this._orderChanged;
+  }
+
+  /**
    * A message handed back by its receiver, to be written again: the one
    * sent, or a copy of it that crossed back from another thread.
    */

@@ -226,6 +226,7 @@ export const PORTS = deepFreeze({
       'project',
       'projectMany',
       'isOccluded',
+      'horizonNumbers',
       'sampleHeightNow',
       'sampleHeight',
       'clampToSurface',

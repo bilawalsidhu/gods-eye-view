@@ -12,11 +12,15 @@
  *   that writes into one it sent fails: `send` refuses a message any of
  *   whose typed arrays views a detached buffer, and writing through such an
  *   array is lost, which the goldens show.
+ * - `roundTripTransport(lag, makeHost)`: a transport to a host in this
+ *   thread, as a page reaches a worker (`detectionSweepClient.js`): each
+ *   message copied as `postMessage` copies one, the host's answer delivered
+ *   `lag` frames later (0: at once).
  *
- * Each has two ends: `send(message, transfer)` on the sending side and
- * `receive(fn)` the receiver's handler, and the way back, `sendBack` and
- * `receiveBack`, for a receiver to hand a message's buffers back to be
- * written again.
+ * The first two have two ends: `send(message, transfer)` on the sending
+ * side and `receive(fn)` the receiver's handler, and the way back,
+ * `sendBack` and `receiveBack`, for a receiver to hand a message's buffers
+ * back to be written again.
  */
 
 import { detectionMessageTransfer } from '../data/detectionSource.js';
@@ -145,5 +149,60 @@ export function linkSource(source, mirror, transport) {
       const message = source.writeMessage();
       transport.send(message, message.transferList(transfer));
     },
+  };
+}
+
+/** `message` copied as `postMessage` copies it, its `transfer` list moved. */
+function copyMessage(message, transfer) {
+  const detached = detachedArrays(message);
+  if (detached.length > 0)
+    throw new Error(
+      `transport: a message sent again views buffers it gave away (${detached.join(', ')})`,
+    );
+  return structuredClone(message, { transfer });
+}
+
+/**
+ * A transport to a host in this thread, as a page reaches a worker: what
+ * the page posts (`post(message, transfer)`) is copied as `postMessage`
+ * copies it and handed to the host at once; the host's answers (the `post`
+ * `makeHost` is given) are copied the same way and delivered to the page's
+ * handler (`onMessage`) `lag` frames later, at `tick()` (once a frame,
+ * before the paint), or at once with lag 0. `makeHost(post)` returns the
+ * host: `{receive(message)}`.
+ * @param {number} lag Frames, 0 or more.
+ * @param {(post: (message: object, transfer: ArrayBuffer[]) => void) => {receive: (message: object) => void}} makeHost
+ */
+export function roundTripTransport(lag, makeHost) {
+  if (!(Number.isInteger(lag) && lag >= 0))
+    throw new Error(`transport: lag ${lag} is not a whole number of frames`);
+  let frame = 0;
+  let handler = null;
+  const replies = [];
+  const host = makeHost((message, transfer = []) => {
+    const copy = copyMessage(message, transfer);
+    if (lag === 0) {
+      if (!handler) throw new Error('transport: nothing receives');
+      handler(copy);
+    } else replies.push({ due: frame + lag, message: copy });
+  });
+  return {
+    lag,
+    failed: false,
+    post(message, transfer = []) {
+      host.receive(copyMessage(message, transfer));
+    },
+    onMessage(fn) {
+      handler = fn;
+    },
+    /** A frame passes: the answers due are delivered. */
+    tick() {
+      frame++;
+      while (replies.length > 0 && replies[0].due <= frame)
+        handler(replies.shift().message);
+    },
+    close() {},
+    pending: () => replies.length,
+    host,
   };
 }

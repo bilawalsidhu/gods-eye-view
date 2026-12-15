@@ -4,6 +4,8 @@ import test from 'node:test';
 import { fromDegrees, offsetEllipsoid } from './ellipsoid.js';
 import {
   horizonFrom,
+  horizonNumbersInto,
+  pointVisibleByNumbers,
   liftedForHorizon,
   liftedForHorizonInto,
 } from './horizon.js';
@@ -98,4 +100,27 @@ test('liftedForHorizonInto writes liftedForHorizon’s point into the given vect
   const copy = { ...p };
   liftedForHorizonInto(p, out);
   assert.deepEqual({ ...p }, copy);
+});
+
+test('the horizon in numbers hides what the horizon hides, inside the ellipsoid too', () => {
+  let seed = 5;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const h = new Float64Array(7);
+  for (let i = 0; i < 30; i++) {
+    const eye = fromDegrees(
+      random() * 360 - 180,
+      random() * 170 - 85,
+      i === 0 ? -100 : random() * 2e7,
+    );
+    const horizon = horizonFrom(eye);
+    assert.equal(horizonNumbersInto(eye, h), h);
+    for (let k = 0; k < 50; k++) {
+      const p = fromDegrees(
+        random() * 360 - 180,
+        random() * 180 - 90,
+        random() * 1e5,
+      );
+      assert.equal(pointVisibleByNumbers(h, p.x, p.y, p.z), horizon.isPointVisible(p));
+    }
+  }
 });

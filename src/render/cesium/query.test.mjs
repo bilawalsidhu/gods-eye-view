@@ -3,6 +3,7 @@ import * as Cesium from 'cesium';
 import test from 'node:test';
 import { bindRenderer, drawOf, findQuery, queryOf } from '../rendererOf.js';
 import './query.js';
+import { pointVisibleByNumbers } from '../../geo/horizon.js';
 
 /**
  * A viewer's scene with what the draw and query ports touch: primitives,
@@ -106,7 +107,19 @@ test('a viewer of its own, with no renderer bound, is queried through a built po
   assert.equal(query.isOccludedAt(Float64Array.of(-6378137, 0, 0)), false);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), true);
   assert.equal(query.isOccluded({ x: -6378137, y: 0, z: 0 }), false);
-  Cesium.Cartesian3.fromElements(2e7, 0, 0, scene.camera.positionWC);
+  // The horizon in numbers answers as isOccluded, for this eye and the next.
+  const h = new Float64Array(7);
+  for (const eyeX of [-2e7, 2e7]) {
+    Cesium.Cartesian3.fromElements(eyeX, 0, 0, scene.camera.positionWC);
+    assert.equal(query.horizonNumbers(h), h);
+    for (const p of [
+      { x: 6378137, y: 0, z: 0 },
+      { x: -6378137, y: 0, z: 0 },
+      { x: 0, y: 6378137, z: 1000 },
+      { x: 1e7, y: -3e6, z: 2e6 },
+    ])
+      assert.equal(pointVisibleByNumbers(h, p.x, p.y, p.z), !query.isOccluded(p));
+  }
 
   // A renderer bound later answers new callers.
   const unbind = bindRenderer(viewer, { query: { id: 'renderer' } });

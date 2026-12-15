@@ -61,10 +61,13 @@ test('each scene reproduces its golden on every renderer', async (t) => {
         const isOccludedDiff = compareWithGolden(golden, isOccluded.frames);
         assert.equal(isOccludedDiff, null, `${isOccludedDiff?.text}; ${hint}`);
         // Each run took its renderer's horizon test: Cesium's numeric one
-        // where the query port has it, `isOccluded` where it has nothing else.
-        assert.ok(cesium.horizonCalls.isOccludedAt > 0);
-        assert.equal(isOccluded.horizonCalls.isOccludedAt, 0);
-        assert.ok(isOccluded.horizonCalls.isOccluded > 0);
+        // where the query port has it, `isOccluded` where it has nothing
+        // else, or the horizon in numbers the sweep of the sources' rows
+        // tests against (a scene whose rows it leaves out takes no other).
+        const h = (run) => run.horizonCalls;
+        assert.ok(h(cesium).isOccludedAt + h(cesium).horizonNumbers > 0);
+        assert.equal(h(isOccluded).isOccludedAt, 0);
+        assert.ok(h(isOccluded).isOccluded + h(isOccluded).horizonNumbers > 0);
         // And it still exercises what the scene is there for.
         assert.deepEqual(checkCoverage(scene, cesium.coverage), []);
       });
@@ -353,6 +356,67 @@ test('with a lag, one event cannot answer two', () => {
   assert.match(d.text, /exit box k|enter box k/);
 });
 
+test('with a lag, an event may land at the first solve from k frames after, no later; the diagnostics count only on frames no shift excuses, the collection’s count not at all', () => {
+  const box = (key) => ({ key, selected: true, at: [0, 0, 0] });
+  const frame = (f, keys, solved) => ({
+    frame: f,
+    draw: ['detection.save()'],
+    boxes: keys.map(box),
+    labels: [],
+    protected: [],
+    tracking: {},
+    releases: { byReason: {}, evictions: [] },
+    overlay: {},
+    queries: {},
+    diagnostics: { didSolve: solved, boxCount: keys.length, observationCount: 7 },
+    requests: {},
+  });
+  // Solves at frames 0, 3 and 6. Expected: k from frame 1 on.
+  const solves = (f) => f % 3 === 0;
+  const runOf = (from) =>
+    Array.from({ length: 12 }, (_, f) =>
+      frame(f, f >= from ? ['k'] : [], solves(f)),
+    );
+  const a = runOf(1);
+  // Learnt a frame late (at 2), decided at the next solve (3): in reach.
+  assert.equal(compareRuns(a, runOf(3), { lag: 1 }), null);
+  // Past that solve (6): out of reach.
+  assert.match(compareRuns(a, runOf(6), { lag: 1 })?.text, /enter box k/);
+  // With no solves recorded, k frames and no more.
+  const unsolved = (run) =>
+    run.map((r) => ({ ...r, diagnostics: { ...r.diagnostics, didSolve: false } }));
+  assert.notEqual(compareRuns(unsolved(a), unsolved(runOf(3)), { lag: 1 }), null);
+  // The diagnostics: excused where a contact's shift is, compared elsewhere.
+  const shifted = runOf(3);
+  assert.equal(compareRuns(a, shifted, { lag: 1 }), null);
+  const counted = structuredClone(shifted);
+  counted[2].diagnostics.boxCount = 9;
+  assert.equal(compareRuns(a, counted, { lag: 1, settle: 0 }), null);
+  counted[10].diagnostics.boxCount = 9;
+  assert.deepEqual(compareRuns(a, counted, { lag: 1, settle: 0 })?.parts, [
+    'diagnostics',
+  ]);
+  // The collection's count: not compared with a lag, compared without.
+  const taken = structuredClone(a);
+  taken[11].diagnostics.observationCount = 8;
+  assert.equal(compareRuns(a, taken, { lag: 1 }), null);
+  assert.notEqual(compareRuns(a, taken), null);
+  // A path's subpaths in another order draw the same: equal with a lag,
+  // not without; another subpath is not.
+  const pathOf = (...subpaths) => `overlay.stroke(path[${subpaths.join(' ')}])`;
+  const one = 'moveTo(1,1) lineTo(1,2)';
+  const two = 'moveTo(5,5) lineTo(5,6)';
+  const drawnA = structuredClone(a);
+  drawnA[10].draw = [pathOf(one, two)];
+  const swapped = structuredClone(a);
+  swapped[10].draw = [pathOf(two, one)];
+  assert.equal(compareRuns(drawnA, swapped, { lag: 1 }), null);
+  assert.deepEqual(compareRuns(drawnA, swapped)?.parts, ['draw']);
+  const other = structuredClone(a);
+  other[10].draw = [pathOf(one, 'moveTo(5,5) lineTo(5,7)')];
+  assert.deepEqual(compareRuns(drawnA, other, { lag: 1 })?.parts, ['draw']);
+});
+
 test('a stale detection pass is caught: the layers keep their view by pass', async (t) => {
   const mutant = mutantTree([['_detectionPass += 1;', '_detectionPass = 1;']]);
   t.after(() => mutant.dispose());
@@ -489,12 +553,30 @@ test('sources sent through a transport that copies them as postMessage does, at 
   }
 });
 
+/**
+ * An edit that leaves the sweep's client as it is, copied into a mutant
+ * tree so it imports the tree's (edited) sweep.
+ */
+const SWEEP_CLIENT_COPY = Object.freeze([
+  "from './detectionSweep.js';",
+  "from './detectionSweep.js';",
+  'data/detectionSweepClient.js',
+]);
+
 test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
+  // In the page's walk and in the sweep's (`detectionSweep.js`, read
+  // through a copy of its client so the copy is the one it reads).
   const mutant = mutantTree([
     [
       '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
       '(source.flags[slot] & FLAG_TRACKED) === 0 &&',
     ],
+    [
+      '(flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
+      '(flags[slot] & FLAG_TRACKED) === 0 &&',
+      'data/detectionSweep.js',
+    ],
+    SWEEP_CLIENT_COPY,
   ]);
   t.after(() => mutant.dispose());
   const { frames } = await runInChild({
@@ -511,6 +593,12 @@ test('a source taking its first rows to the cap is caught taking a stride (portC
       'cap === n || source.params[PARAM_TAKE_FIRST] === 1',
       'cap === n',
     ],
+    [
+      'cap === n || cols.params[PARAM_TAKE_FIRST] === 1',
+      'cap === n',
+      'data/detectionSweep.js',
+    ],
+    SWEEP_CLIENT_COPY,
   ]);
   t.after(() => mutant.dispose());
   const { frames } = await runInChild({

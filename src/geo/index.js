@@ -13,4 +13,9 @@ export * from './celestial.js';
 export * from './julian.js';
 export * from './quaternion.js';
 export { geodesicAt } from './geodesic.js';
-export { horizonFrom } from './horizon.js';
+export {
+  horizonFrom,
+  horizonNumbersInto,
+  pointVisibleByNumbers,
+  HORIZON_NUMBERS,
+} from './horizon.js';

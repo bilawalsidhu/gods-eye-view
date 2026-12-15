@@ -9,7 +9,7 @@
  * Nothing runs on its own: `testing.tick()` and `testing.advance()` drive the
  * loop on a virtual clock, one frame at a time, in the contract's order.
  */
-import { horizonFrom } from '../../geo/horizon.js';
+import { horizonFrom, horizonNumbersInto } from '../../geo/horizon.js';
 import { headingPitchRollFrame } from '../../geo/quaternion.js';
 import { alongLength } from '../../geo/polyline.js';
 import { clusterScreenPoints } from '../../geo/screenCluster.js';
@@ -1641,6 +1641,7 @@ export function createStubRenderer(options = {}) {
       }
     },
     isOccluded,
+    horizonNumbers: (out) => horizonNumbersInto(eye().position, out),
     sampleHeightNow(point, opts = {}) {
       if (!capabilities.has('sampleHeight')) return null;
       const key = cacheKey(point, opts.against);

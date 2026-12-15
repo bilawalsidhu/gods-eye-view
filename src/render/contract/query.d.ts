@@ -98,6 +98,15 @@ export interface QueryPort {
   /** Hidden by the ellipsoid's horizon from the current eye. */
   isOccluded(position: Ecef): boolean;
   /**
+   * The horizon `isOccluded` tests against, as seven numbers written into
+   * `out` and `out` returned: the ellipsoid's inverse radii, the current eye
+   * scaled by them, and the scaled eye's squared length less one. A test of
+   * a point against them (`pointVisibleByNumbers` in `geo/horizon.js`) is
+   * `isOccluded`'s, sum for sum, so code with no renderer at hand (a
+   * worker) tests as the renderer does.
+   */
+  horizonNumbers(out: Float64Array): Float64Array;
+  /**
    * `occlusionTest`: a test of many points against the depth of the frames
    * drawn, for overlays that leave out what something stands in front of.
    * Each call makes a new one; its owner destroys it.

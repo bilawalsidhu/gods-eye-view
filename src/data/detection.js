@@ -123,6 +123,45 @@ import {
   hasActiveStaticLayer,
 } from './staticLayerPresence.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
+import {
+  AIR_FALLBACK_CURVE,
+  ENTRY_SAMPLE,
+  IN_BEHIND_M,
+  IN_CAMERA,
+  IN_EYE,
+  IN_FLAGS,
+  IN_FOVY,
+  IN_HAS_EYE,
+  IN_HEIGHT,
+  IN_HORIZON,
+  IN_LIFT_M,
+  IN_MARGIN_PX,
+  IN_POSE,
+  IN_POSE_AXES,
+  IN_POSED,
+  IN_VIEW_HEIGHT,
+  IN_VIEW_PROJECTION,
+  IN_WIDTH,
+  MODE_COLLECT,
+  MODE_REUSE,
+  RJOB_AT,
+  RJOB_COLLECTED,
+  RJOB_COUNT,
+  RJOB_MOVES,
+  RJOB_STRIDE,
+  SAMPLE_HH,
+  SAMPLE_HW,
+  SAMPLE_STRIDE,
+  SAMPLE_SX,
+  SAMPLE_SY,
+  SAMPLE_X,
+  SWEEP_ENTRY_MARGIN,
+  SWEEP_LENS,
+  SWEEP_SAMPLES,
+  rowHalfExtents,
+  sourceRowMoves,
+} from './detectionSweep.js';
+import { createDetectionSweepClient } from './detectionSweepClient.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
 import {
   DetectionSolveInput,
@@ -189,7 +228,7 @@ import {
   clickCard,
 } from './pickRegistry.js';
 import { isTrackingSelectionGesture } from './trackingClickGesture.js';
-import { findCamera, rendererOf } from '../render/rendererOf.js';
+import { findCamera, findQuery, rendererOf } from '../render/rendererOf.js';
 import {
   cyberSonarFrameDelay,
   readCyberSonarSettings,
@@ -285,6 +324,18 @@ const THEME_MAP = DETECTION_THEME_MAP;
 
 /** Solve cadence at rest; accepted identities still reproject every frame. */
 const LABEL_SOLVE_INTERVAL_MS = 125;
+/**
+ * How much looser the sweep's tests are than the paint's (`_beginSweep`),
+ * so a result from a worker a paint or two behind still holds every row
+ * the paint keeps: CSS px off the screen, then the camera's screen flow over
+ * this many seconds; metres the horizon is raised and behind the eye a row
+ * is kept, then the eye's last step this many times.
+ */
+const SWEEP_MARGIN_PX = 64;
+const SWEEP_SLACK_S = 0.08;
+const SWEEP_LIFT_M = 4000;
+const SWEEP_BEHIND_M = 1000;
+const SWEEP_SLACK_STEPS = 4;
 /** Calm moving solve cadence (~15 Hz) so incoming brackets lock without 20 Hz label thrash. */
 const MOVING_SOLVE_INTERVAL_MS = 65;
 /** Quantized alpha steps for ambient brackets (matches BRACKET_ALPHA_STEPS = 16 with pooled band arrays). */
@@ -335,16 +386,6 @@ const CARDINAL_TIE_PENALTY = [0, 0.06, 0.12, 0.16];
 const GLASS_WIDE_LOG_MPP = Math.log10(100);
 const GLASS_CLOSE_LOG_MPP = Math.log10(20);
 const GLASS_MPP_LOG_SPAN = GLASS_WIDE_LOG_MPP - GLASS_CLOSE_LOG_MPP;
-/** Fallback AIR icon curve (matches airliner class curve when a source omits bracketHalfWidth). */
-const AIR_FALLBACK_CURVE = Object.freeze({
-  near: 1000,
-  nearValue: 1.7,
-  far: 8_000_000,
-  farValue: 0.5,
-});
-/** Its near and far distances, as numbers of their own. */
-const AIR_FALLBACK_NEAR = AIR_FALLBACK_CURVE.near;
-const AIR_FALLBACK_FAR = AIR_FALLBACK_CURVE.far;
 /** 4-bit reversal table for centre-out angular spreading (0°, 180°, 90°, 270°, …). */
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
@@ -1044,6 +1085,7 @@ function _releaseRows() {
     _rowLayer[i] = undefined;
   }
   _rowCount = 0;
+  _sweptAway = 0;
   for (const packed of _packedByLayer.values()) {
     packed.begin();
     packed.trim();
@@ -1147,21 +1189,345 @@ function _pushSourceRows(source, layerId, query) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The sweep's rows (`detectionSweep.js`)
+// ---------------------------------------------------------------------------
+
+/** The sweep: in a module worker where there is one, else in place. */
+let _sweep = null;
+/**
+ * A transport to a sweep host a host or a test gives in place of a module
+ * worker (`useDetectionSweepTransport`); undefined for the platform's own.
+ */
+let _sweepTransport;
+/** Whether this paint reads its sources' rows from the sweep. */
+let _sweepOn = false;
+/**
+ * Rows this paint's collection took that the sweep left out: the rows the
+ * collection took are `_rowCount` plus these.
+ */
+let _sweptAway = 0;
+/** The horizon in numbers, read from the query port each paint. */
+const _horizonNumbers = new Float64Array(7);
+let _sweepWidth = -1;
+let _sweepHeight = -1;
+/** The eye of the last paint, for how far the camera moved since. */
+const _sweepLastEye = new Float64Array(3);
+let _sweepHasLastEye = false;
+/**
+ * The result this paint read its sources' rows from: a worker's answer
+ * arriving later in the paint does not change the rows it read.
+ */
+let _sweepResult = null;
+/** The layer and source whose rows with a box `_addForcedSlots` adds. */
+let _forcedLayerId = '';
+let _forcedSource = null;
+
+/** Add the slots of `_forcedSource` holding a box to the sweep's job. */
+function _addForcedSlots(input) {
+  const states = _boxStatesByLayer.get(_forcedLayerId);
+  if (states === undefined) return;
+  for (const sourceId of states.keys())
+    input.addForced(_forcedSource.slotOf(sourceId));
+}
+
+/**
+ * Give the sweep a transport to a sweep host (`createDetectionSweepHost`
+ * on its other end) in place of the platform's module worker, from the next
+ * paint; null sweeps in place, undefined gives the platform's own back. For
+ * hosts that run workers their own way, and tests.
+ * @param {object|null|undefined} transport
+ */
+export function useDetectionSweepTransport(transport) {
+  _sweepTransport = transport;
+  if (_sweep) {
+    _sweep.destroy();
+    _sweep = _makeSweep();
+  }
+}
+
+function _makeSweep() {
+  return createDetectionSweepClient(
+    _sweepTransport === undefined ? {} : { transport: _sweepTransport },
+  );
+}
+
+/** Whether the sweep runs in a worker (diagnostics). */
+export function isDetectionSweepInWorker() {
+  return Boolean(_sweep?.inWorker);
+}
+
+/**
+ * Start a paint's sweep: its camera, horizon, viewport and what it keeps.
+ * The sweep is off this paint where the renderer gives no horizon in
+ * numbers: every source is collected as it always was.
+ */
+function _beginSweep(frame, width, height, flags, teleported) {
+  _sweepOn = false;
+  if (_sweep === null) return;
+  _sweep.beginFrame();
+  const query = _viewer ? findQuery(_viewer) : null;
+  const vp = frame.viewProjectionMatrix;
+  if (typeof query?.horizonNumbers !== 'function' || !vp) return;
+  query.horizonNumbers(_horizonNumbers);
+  if (teleported || width !== _sweepWidth || height !== _sweepHeight) {
+    _sweepWidth = width;
+    _sweepHeight = height;
+    _sweep.advance();
+    _sweep.beginFrame();
+  }
+  const p = _sweep.params;
+  p[IN_WIDTH] = width;
+  p[IN_HEIGHT] = height;
+  p[IN_FLAGS] = flags;
+  const cam = frame.cameraPosition;
+  if (cam) {
+    p[IN_CAMERA] = cam.x;
+    p[IN_CAMERA + 1] = cam.y;
+    p[IN_CAMERA + 2] = cam.z;
+  } else {
+    p[IN_CAMERA] = Number.NaN;
+    p[IN_CAMERA + 1] = Number.NaN;
+    p[IN_CAMERA + 2] = Number.NaN;
+  }
+  if (_sweep.inWorker) _sweepSlack(p, cam);
+  else {
+    // In place, the rows are this paint's: the page's own tests.
+    p[IN_MARGIN_PX] = 0;
+    p[IN_LIFT_M] = 0;
+    p[IN_BEHIND_M] = 0;
+  }
+  for (let i = 0; i < 16; i++) p[IN_VIEW_PROJECTION + i] = vp[i];
+  for (let i = 0; i < 7; i++) p[IN_HORIZON + i] = _horizonNumbers[i];
+  const camera = findCamera(_viewer);
+  const pose = camera?.pose?.() ?? null;
+  const eye = pose?.position ?? camera?.position ?? null;
+  if (pose?.position && pose?.direction) {
+    p[IN_POSED] = 1;
+    const o = IN_POSE;
+    p[o] = pose.position.x;
+    p[o + 1] = pose.position.y;
+    p[o + 2] = pose.position.z;
+    p[o + 3] = pose.direction.x;
+    p[o + 4] = pose.direction.y;
+    p[o + 5] = pose.direction.z;
+    const axes = Boolean(pose.right && pose.up);
+    p[IN_POSE_AXES] = axes ? 1 : 0;
+    if (axes) {
+      p[o + 6] = pose.right.x;
+      p[o + 7] = pose.right.y;
+      p[o + 8] = pose.right.z;
+      p[o + 9] = pose.up.x;
+      p[o + 10] = pose.up.y;
+      p[o + 11] = pose.up.z;
+    }
+    p[IN_FOVY] = pose.fovy;
+  } else {
+    p[IN_POSED] = 0;
+    p[IN_POSE_AXES] = 0;
+  }
+  p[IN_HAS_EYE] = eye ? 1 : 0;
+  if (eye) {
+    p[IN_EYE] = eye.x;
+    p[IN_EYE + 1] = eye.y;
+    p[IN_EYE + 2] = eye.z;
+  }
+  p[IN_VIEW_HEIGHT] = height;
+  _sweepOn = true;
+}
+
+/**
+ * The worker's slack (`params`): loose enough that an answer a few paints
+ * old still holds every row the page's sweep keeps while the camera moves,
+ * the flow over SWEEP_SLACK_S on the screen, the eye's last step over
+ * SWEEP_SLACK_STEPS at the horizon.
+ */
+function _sweepSlack(p, cam) {
+  let moved = 0;
+  if (cam) {
+    if (_sweepHasLastEye) {
+      const dx = cam.x - _sweepLastEye[0];
+      const dy = cam.y - _sweepLastEye[1];
+      const dz = cam.z - _sweepLastEye[2];
+      moved = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    _sweepLastEye[0] = cam.x;
+    _sweepLastEye[1] = cam.y;
+    _sweepLastEye[2] = cam.z;
+    _sweepHasLastEye = true;
+  }
+  p[IN_MARGIN_PX] = SWEEP_MARGIN_PX + _flowEma * SWEEP_SLACK_S;
+  p[IN_LIFT_M] = SWEEP_LIFT_M + moved * SWEEP_SLACK_STEPS;
+  p[IN_BEHIND_M] = SWEEP_BEHIND_M + moved * SWEEP_SLACK_STEPS;
+}
+
+/**
+ * A source's rows for a collection (`mode` `MODE_COLLECT`) or for a paint
+ * that reads it again (`MODE_REUSE`), from the sweep: whether it gave them
+ * (else the paint collects the source itself).
+ */
+function _sweptRows(source, layerId, query, mode) {
+  if (!_sweepOn) return false;
+  _forcedLayerId = layerId;
+  _forcedSource = source;
+  const r = _sweep.rows(source, mode, query, _addForcedSlots);
+  _forcedSource = null;
+  if (r < 0) return false;
+  const result = _sweep.result;
+  _sweepResult = result;
+  const jobs = result.jobs;
+  const o = r * RJOB_STRIDE;
+  const before = _rowCount;
+  const collect = mode === MODE_COLLECT;
+  // A worker's answer is to an older input: its entries, with the rows
+  // that changed since added, in the source's order now (`_mergeSwept`).
+  const merged = _sweep.inWorker;
+  const at = merged ? 0 : jobs[o + RJOB_AT];
+  const end = merged
+    ? _mergeSwept(source, result, r, query)
+    : at + jobs[o + RJOB_COUNT];
+  for (let k = at; k < end; k++) {
+    const e = merged ? _mergedEntry[k] : k;
+    const slot = merged ? _mergedSlot[k] : result.slots[e];
+    // A row hidden or let go since (a result some paints old) is passed over.
+    if (
+      (source.flags[slot] & FLAG_HIDDEN) !== 0 ||
+      source.ids[slot] === undefined
+    )
+      continue;
+    if (e >= 0 && result.kinds[e] === ENTRY_SAMPLE) {
+      // A sample: its slot as -1 - slot, its entry in place of its gen.
+      _pushRow(source, slot, layerId);
+      _rowSlot[_rowCount - 1] = -1 - slot;
+      _rowGen[_rowCount - 1] = e;
+      continue;
+    }
+    if (collect) {
+      _collectSourceSlot(source, slot, layerId);
+      continue;
+    }
+    const i = _rowCount;
+    _pushRow(source, slot, layerId);
+    _rowReader.position(source, slot, _candXYZ);
+    _rowXYZ[i * 3] = _candXYZ[0];
+    _rowXYZ[i * 3 + 1] = _candXYZ[1];
+    _rowXYZ[i * 3 + 2] = _candXYZ[2];
+  }
+  _sweptAway += Math.max(0, jobs[o + RJOB_COLLECTED] - (_rowCount - before));
+  if (collect && jobs[o + RJOB_MOVES] === 1) _hasMovingGlyphs = true;
+  return true;
+}
+
+/** `_mergeSwept`'s rows: each one's slot and its entry (-1: added). */
+let _mergedSlot = new Int32Array(256);
+let _mergedEntry = new Int32Array(256);
+/** Each slot's entry while merging (-2: none yet), by slot. */
+let _mergeMark = new Int32Array(256).fill(-2);
+/** The order places of the rows merged, sorted. */
+let _mergeOrder = new Int32Array(256);
+
+/**
+ * The rows of a worker's answer (job `r` of `result`) as the source is
+ * now: its entries, the slots that changed since its input (`changed` of
+ * the sweep) added as rows where the collection takes them (an entry of
+ * theirs a row, not a sample), each in the source's order now. Into
+ * `_mergedSlot` and `_mergedEntry`; returns how many.
+ */
+function _mergeSwept(source, result, r, query) {
+  const maxCount = query.maxCount;
+  const seed = query.seed;
+  const jobs = result.jobs;
+  const o = r * RJOB_STRIDE;
+  const at = jobs[o + RJOB_AT];
+  const end = at + jobs[o + RJOB_COUNT];
+  const changed = _sweep.changed;
+  const changedCount = _sweep.changedCount;
+  const orderIndex = _sweep.orderIndexOf(source);
+  const n = source.count;
+  const cap = !(maxCount < n) ? n : Math.max(1, Math.floor(maxCount));
+  const stride =
+    cap === n || source.params[PARAM_TAKE_FIRST] === 1
+      ? 1
+      : Math.max(1, Math.ceil(n / cap));
+  const start =
+    seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
+  const most = end - at + changedCount;
+  if (_mergeOrder.length < most) {
+    let size = _mergeOrder.length;
+    while (size < most) size *= 2;
+    _mergeOrder = new Int32Array(size);
+    _mergedSlot = new Int32Array(size);
+    _mergedEntry = new Int32Array(size);
+  }
+  if (_mergeMark.length < source.high) {
+    let size = _mergeMark.length;
+    while (size < source.high) size *= 2;
+    _mergeMark = new Int32Array(size);
+    _mergeMark.fill(-2);
+  }
+  let count = 0;
+  for (let e = at; e < end; e++) {
+    const slot = result.slots[e];
+    const place = orderIndex[slot];
+    if (place < 0 || _mergeMark[slot] !== -2) continue;
+    _mergeMark[slot] = e;
+    _mergeOrder[count++] = place;
+  }
+  for (let i = 0; i < changedCount; i++) {
+    const slot = changed[i];
+    if (slot >= source.high) continue;
+    const place = orderIndex[slot];
+    if (_mergeMark[slot] !== -2) {
+      // Changed since: swept here, where it is now.
+      _mergeMark[slot] = -1;
+      continue;
+    }
+    if (
+      place < 0 ||
+      (place - start) % stride !== 0 ||
+      source.ids[slot] === undefined ||
+      (source.flags[slot] & FLAG_HIDDEN) !== 0
+    )
+      continue;
+    _mergeMark[slot] = -1;
+    _mergeOrder[count++] = place;
+  }
+  const places = _mergeOrder.subarray(0, count);
+  places.sort();
+  for (let k = 0; k < count; k++) {
+    const slot = source.order[places[k]];
+    _mergedSlot[k] = slot;
+    _mergedEntry[k] = _mergeMark[slot];
+    _mergeMark[slot] = -2;
+  }
+  return count;
+}
+
+/**
+ * A sweep's sample row `i` (its slot `-1 - _rowSlot[i]`): pushed as the
+ * bracket groups' count of an off-screen contact, as the sweep took it.
+ */
+function _pushSweptSample(i) {
+  const cols = _rowCols[i];
+  const slot = -1 - _rowSlot[i];
+  const nums = _sweepResult.nums;
+  const o = _rowGen[i] * SAMPLE_STRIDE;
+  const base = _pushSampleRow(cols.types[cols.type[slot]]) * PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = nums[o + SAMPLE_SX];
+  _paintRowNum[base + ROW_SY] = nums[o + SAMPLE_SY];
+  _paintRowNum[base + ROW_HW] = nums[o + SAMPLE_HW];
+  _paintRowNum[base + ROW_HH] = nums[o + SAMPLE_HH];
+  _paintRowNum[base + ROW_A] = nums[o + SAMPLE_X];
+  _paintRowNum[base + ROW_B] = nums[o + SAMPLE_X + 1];
+  _paintRowNum[base + ROW_C] = nums[o + SAMPLE_X + 2];
+}
+
 /** A source's slot as a row, unless hidden, gone, seen or left out. */
 function _pushSourceSlot(source, slot, layerId) {
   if (slot < 0 || (source.flags[slot] & FLAG_HIDDEN) !== 0) return;
   const id = source.ids[slot];
   if (id === undefined || _nonSolveSeenIds.has(id)) return;
   if (_collectSourceSlot(source, slot, layerId)) _nonSolveSeenIds.add(id);
-}
-
-/** Whether a source row's contact moves (as `_collectDetectableObjects` asks). */
-function _sourceRowMoves(source, slot) {
-  const type = source.types[source.type[slot]];
-  if (type === 'AIR' || type === 'SAT' || type === 'SEA' || type === 'VEH')
-    return true;
-  const tier = source.tiers[source.tier[slot]];
-  return tier !== undefined && tier.startsWith('transit_');
 }
 
 /**
@@ -1777,6 +2143,11 @@ function _recycleExpiredBoxStates(now) {
  */
 export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _viewer = viewer;
+  _sweep?.destroy();
+  _sweep = _makeSweep();
+  _sweepHasLastEye = false;
+  _sweepWidth = -1;
+  _sweepHeight = -1;
   bindGroupClicks(viewer, runNavigation);
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
@@ -1895,6 +2266,8 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
  * replacement, unregistration) stays authoritative.
  */
 function _rebuildActiveLayers() {
+  // The sweep's results of the layers before are not read.
+  _sweep?.advance();
   const managedIds = new Set();
   const managedMods = new Set();
   for (let i = 0; i < _managedLayers.length; i++) {
@@ -2234,6 +2607,9 @@ function _overlapsLiveContact(rect) {
 /** Release the host lane and all retained detection runtime state. */
 export function destroyDetection() {
   _viewer = null;
+  _sweep?.destroy();
+  _sweep = null;
+  _sweepOn = false;
   stopGroupClicks();
   _clearCyberSonarRenderTimer();
   setProtectedBracketLookup(null);
@@ -2537,6 +2913,7 @@ export function getDetectionTuning() {
 export function markDetectionSourcesChanged(reason = 'sources-changed') {
   if (_mode === MODE_OFF) return;
   _labelSolveDirty = true;
+  _sweep?.advance();
   if (_lastDiagnostics) _lastDiagnostics.lastSourceChangeReason = reason;
 }
 
@@ -2699,6 +3076,7 @@ function _normalizeModeLabel(label) {
  */
 function _applyModeState() {
   const label = MODE_LABELS[_mode];
+  _sweep?.advance();
   if (_mode === MODE_OFF) {
     _syncSurfaceVisibility();
     _setLanesActive(false);
@@ -2915,7 +3293,8 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     if (source !== null) {
       if (!byId) {
-        _pushSourceRows(source, layerId, query);
+        if (!_sweptRows(source, layerId, query, MODE_COLLECT))
+          _pushSourceRows(source, layerId, query);
         continue;
       }
       if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
@@ -3021,6 +3400,7 @@ function _collectDetectableObjects(allGlyphs = false) {
         ? _uncappedQuery
         : _cappedQuery;
     const start = _rowCount;
+    const awayBefore = _sweptAway;
     let source = null;
     try {
       source = _sourceOf(layer, query);
@@ -3029,14 +3409,18 @@ function _collectDetectableObjects(allGlyphs = false) {
       continue;
     }
     let cols = source;
+    let swept = false;
     if (source !== null) {
-      _pushSourceRows(source, layer.id, query);
-      if (!_hasMovingGlyphs)
-        for (let r = start; r < _rowCount; r++)
-          if (_sourceRowMoves(source, _rowSlot[r])) {
-            _hasMovingGlyphs = true;
-            break;
-          }
+      swept = _sweptRows(source, layer.id, query, MODE_COLLECT);
+      if (!swept) {
+        _pushSourceRows(source, layer.id, query);
+        if (!_hasMovingGlyphs)
+          for (let r = start; r < _rowCount; r++)
+            if (sourceRowMoves(source, _rowSlot[r])) {
+              _hasMovingGlyphs = true;
+              break;
+            }
+      }
     } else {
       if (typeof layer.getDetectableObjects !== 'function') continue;
       const packed = _packedFor(layer.id);
@@ -3066,13 +3450,23 @@ function _collectDetectableObjects(allGlyphs = false) {
       }
       packed.trim();
     }
-    if (allGlyphs && _rowCount > start) {
-      const range = (_collectedRanges[rangeCount] ??= {});
+    // A layer the sweep thinned keeps its range while it took rows, none
+    // of them in the list: a paint reading the collection again asks the
+    // sweep for them again.
+    if (allGlyphs && _rowCount - start + _sweptAway - awayBefore > 0) {
+      const range = (_collectedRanges[rangeCount] ??= {
+        layer: null,
+        cols: null,
+        query: null,
+        end: 0,
+        swept: false,
+      });
       rangeCount++;
       range.layer = layer;
       range.cols = cols;
       range.query = query;
       range.end = _rowCount;
+      range.swept = swept;
     }
   }
 
@@ -3080,28 +3474,96 @@ function _collectDetectableObjects(allGlyphs = false) {
   return _rowCount;
 }
 
+/** The rows as the last paint left them, while `_refreshSources` rebuilds them. */
+const _prevRowCols = [];
+const _prevRowLayer = [];
+let _prevRowSlot = new Int32Array(256);
+let _prevRowGen = new Uint32Array(256);
+let _prevRowXYZ = new Float64Array(256 * 3);
+
+/** Copy rows [from, to) of `_prevRow*` onto the end of the rows. */
+function _keepPrevRows(from, to) {
+  for (let k = from; k < to; k++) {
+    const i = _rowCount;
+    _pushRow(_prevRowCols[k], 0, _prevRowLayer[k]);
+    _rowSlot[i] = _prevRowSlot[k];
+    _rowGen[i] = _prevRowGen[k];
+    _rowXYZ[i * 3] = _prevRowXYZ[k * 3];
+    _rowXYZ[i * 3 + 1] = _prevRowXYZ[k * 3 + 1];
+    _rowXYZ[i * 3 + 2] = _prevRowXYZ[k * 3 + 2];
+  }
+}
+
 /**
  * On a paint that reads the last collection again, have each layer that
  * gave a source make it current (its clock, its overrides): its rows read it
- * where they are. A layer handing objects is read again by its rows.
+ * where they are. A source the sweep thinned at its collection has its rows
+ * from the sweep again, where they are now; one it did not has the rows it
+ * was collected with. A layer handing objects is read again by its rows.
  */
 function _refreshSources() {
+  // The rows as they are, set aside: they are written again range by range.
+  const count = _rowCount;
+  if (_prevRowSlot.length < count) {
+    let cap = _prevRowSlot.length;
+    while (cap < count) cap *= 2;
+    _prevRowSlot = new Int32Array(cap);
+    _prevRowGen = new Uint32Array(cap);
+    _prevRowXYZ = new Float64Array(cap * 3);
+  }
+  for (let k = 0; k < count; k++) {
+    _prevRowCols[k] = _rowCols[k];
+    _prevRowLayer[k] = _rowLayer[k];
+    _rowCols[k] = undefined;
+    _rowLayer[k] = undefined;
+  }
+  _prevRowSlot.set(_rowSlot.subarray(0, count));
+  _prevRowGen.set(_rowGen.subarray(0, count));
+  _prevRowXYZ.set(_rowXYZ.subarray(0, count * 3));
+  _rowCount = 0;
+  _sweptAway = 0;
   let start = 0;
   for (let r = 0; r < _collectedRanges.length; r++) {
     const range = _collectedRanges[r];
     const from = start;
     start = range.end;
-    if (range.cols.packed) continue;
+    if (range.cols.packed || range.layer._record?.enabled === false) {
+      _keepPrevRows(from, range.end);
+      range.end = _rowCount;
+      continue;
+    }
     const layer = range.layer;
-    if (layer._record?.enabled === false) continue;
     try {
       layer.getDetectionSource(null);
     } catch {
       // A layer can be unavailable during teardown.
+      _keepPrevRows(from, range.end);
+      range.end = _rowCount;
       continue;
     }
     const source = range.cols;
-    for (let i = from; i < range.end; i++) {
+    if (range.swept) {
+      if (!_sweptRows(source, layer.id, range.query, MODE_REUSE)) {
+        // No rows from the sweep this paint (a worker's answer too old,
+        // say): the source walked here, as its collection walked it, and
+        // read again from its rows until the next collection.
+        _pushSourceRows(source, layer.id, range.query);
+        range.swept = false;
+      }
+      range.end = _rowCount;
+      continue;
+    }
+    // A worker hears of the source still, to have its rows at the next
+    // collection.
+    if (_sweepOn && _sweep.inWorker) {
+      _forcedLayerId = layer.id;
+      _forcedSource = source;
+      _sweep.rows(source, MODE_REUSE, range.query, _addForcedSlots);
+      _forcedSource = null;
+    }
+    const at = _rowCount;
+    _keepPrevRows(from, range.end);
+    for (let i = at; i < _rowCount; i++) {
       const slot = _rowSlot[i];
       if (source.ids[slot] === undefined || source.gen[slot] !== _rowGen[i])
         continue;
@@ -3111,6 +3573,11 @@ function _refreshSources() {
       _rowXYZ[o + 1] = _candXYZ[1];
       _rowXYZ[o + 2] = _candXYZ[2];
     }
+    range.end = _rowCount;
+  }
+  for (let k = 0; k < count; k++) {
+    _prevRowCols[k] = undefined;
+    _prevRowLayer[k] = undefined;
   }
 }
 
@@ -4992,6 +5459,8 @@ function _projectRowAt(cols, slot, vp, width, height) {
  * variable is boxed).
  */
 const _rowBracket = new Float64Array(2);
+/** The eye a row is sized against, in numbers (`rowHalfExtents`). */
+const _camXYZ = new Float64Array(3);
 
 /**
  * `_baseHalfExtents` of a row read into `_candXYZ`, of type `type`: its
@@ -5014,87 +5483,19 @@ function _rowBaseHalfExtents(cols, slot, type, camPos, isProtected, out) {
   }
   _rowBracket[0] = bw;
   _rowBracket[1] = bh;
-  if (bw > 0 && bh > 0) {
-    if (type === 'AIR' || type === 'SEA') {
-      out.halfW = bw;
-      out.halfH = bh;
-      return;
-    }
-    const pad = isProtected ? 3 : 0;
-    const minH = type === 'SAT' ? (isProtected ? 11 : 8) : 6;
-    out.halfW = Math.max(minH, bw + pad);
-    out.halfH = Math.max(minH, bh + pad);
-    return;
-  }
-  // The sums of `iconNearFarScale` and `_clamp` written out: a number
-  // passed to a call is boxed, and this runs for every row in view.
-  if (type === 'AIR') {
-    const dx = camPos.x - _candXYZ[0];
-    const dy = camPos.y - _candXYZ[1];
-    const dz = camPos.z - _candXYZ[2];
-    const distanceM = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    let s = 1;
-    if (Number.isFinite(distanceM)) {
-      const nearSq = AIR_FALLBACK_NEAR * AIR_FALLBACK_NEAR;
-      const farSq = AIR_FALLBACK_FAR * AIR_FALLBACK_FAR;
-      const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
-      const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
-      s =
-        AIR_FALLBACK_CURVE.nearValue +
-        (AIR_FALLBACK_CURVE.farValue - AIR_FALLBACK_CURVE.nearValue) * t;
-    }
-    const half = Math.max(
-      6,
-      Math.min(36, Math.ceil(20 * s * 0.46) + (isProtected ? 5 : 2)),
-    );
-    out.halfW = half;
-    out.halfH = half;
-  } else if (type === 'SAT') {
-    const half = isProtected ? 11 : 8;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (type === 'FIRE') {
-    const frp = cols.num[slot * NUM_STRIDE + NUM_FRP];
-    const base = Math.max(
-      6,
-      Math.min(18, 6 + 2.5 * Math.log10(1 + Math.max(0, frp || 0))),
-    );
-    const half = isProtected ? base + 3 : base;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (type === 'QUAKE') {
-    const magnitude = cols.num[slot * NUM_STRIDE + NUM_MAGNITUDE];
-    const base = Math.max(
-      6,
-      Math.min(18, 6 + 2.5 * Math.max(0, (magnitude || 3) - 3)),
-    );
-    const half = isProtected ? base + 3 : base;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (type === 'LAUNCH') {
-    const half = isProtected ? 15 : 12;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (
-    type === 'AQI' ||
-    type === 'CAM' ||
-    type === 'ALPR' ||
-    type === 'BIKE'
-  ) {
-    const half = isProtected ? 10 : 7;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (type === 'SITE') {
-    const half = isProtected ? 13 : 10;
-    out.halfW = half;
-    out.halfH = half;
-  } else if (isProtected) {
-    out.halfW = 14;
-    out.halfH = 12;
-  } else {
-    out.halfW = 11;
-    out.halfH = 7;
-  }
+  _camXYZ[0] = camPos ? camPos.x : Number.NaN;
+  _camXYZ[1] = camPos ? camPos.y : Number.NaN;
+  _camXYZ[2] = camPos ? camPos.z : Number.NaN;
+  rowHalfExtents(
+    _rowBracket,
+    type,
+    cols,
+    slot,
+    _candXYZ,
+    _camXYZ,
+    isProtected,
+    out,
+  );
 }
 
 /** A row's object for what reads one past the bracket: placed and sized. */
@@ -6566,6 +6967,19 @@ function _drawOverlay(frame) {
   _rowsViewed = false;
   _rowsHeight = height;
   _collectOccluder = frame.occluder ?? null;
+  _beginSweep(
+    frame,
+    width,
+    height,
+    (groupBrackets && !spotlightActive && surfaceFactor >= 0.999
+      ? SWEEP_SAMPLES
+      : 0) |
+      (_sensor.warp || _sensor.tube ? SWEEP_LENS : 0) |
+      (_orbitalActive || viewRegime === 'globe' || viewRegime === 'continental'
+        ? SWEEP_ENTRY_MARGIN
+        : 0),
+    cameraTeleported,
+  );
   if (reuseCollected) _refreshSources();
   else if (
     allGlyphs ||
@@ -6574,9 +6988,12 @@ function _drawOverlay(frame) {
   )
     _collectDetectableObjects(allGlyphs);
   else _collectNonSolveDetectableObjects(renderIdentities);
+  _sweep?.endFrame();
   phaseEnd(PHASE_COLLECT);
   _collectOccluder = null;
-  const rowCount = _rowCount;
+  // The rows the collection took, those the sweep left out included; the
+  // sweeps below read the `_rowCount` rows it kept.
+  const rowCount = _rowCount + _sweptAway;
   const sampledCount =
     shouldSolve || allGlyphs
       ? rowCount
@@ -6783,7 +7200,7 @@ function _drawOverlay(frame) {
   pass.keyhole = keyhole;
   pass.altitude = altitude;
   pass.metersPerPx = metersPerPx;
-  pass.rowCount = rowCount;
+  pass.rowCount = _rowCount;
   pass.groupBrackets = groupBrackets;
   pass.frame = frame;
   pass.occluder = occluder;
@@ -6821,11 +7238,22 @@ function _drawOverlay(frame) {
       let cachedBoxMap = null;
       let cachedRenderSet = null;
       let rangeIndex = 0;
-      for (let i = 0; i < rowCount; i++) {
+      for (let i = 0; i < _rowCount; i++) {
         const cols = _rowCols[i];
         const slot = _rowSlot[i];
         const layerId = _rowLayer[i];
         let sourceId;
+        if (slot < 0) {
+          // A sweep's sample of an off-screen row (its layer's range is
+          // read again only while the layer is on).
+          if (reuseCollected) {
+            while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
+            if (_collectedRanges[rangeIndex].layer._record?.enabled === false)
+              continue;
+          }
+          _pushSweptSample(i);
+          continue;
+        }
         if (cols.packed) {
           let packedObj = cols.records[slot];
           if (!packedObj.position) continue;
@@ -8173,6 +8601,11 @@ function _solveOverlay(pass) {
   for (let i = 0; i < rowCount; i++) {
     const cols = _rowCols[i];
     const slot = _rowSlot[i];
+    if (slot < 0) {
+      // A sweep's sample of an off-screen row.
+      _pushSweptSample(i);
+      continue;
+    }
     // Its position read once into numbers for the tests below.
     if (!_readRow(cols, slot, i)) continue;
     const layerId = _rowLayer[i];

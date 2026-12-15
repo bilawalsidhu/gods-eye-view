@@ -354,6 +354,35 @@ export function createCesiumQuery({
    */
   const occluderNumbers = new Float64Array(7);
   let occluderAt = null;
+  /** The occluder for the current eye, and its horizon in numbers. */
+  const horizonNow = () => {
+    const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    const eye = camera.positionWC;
+    if (
+      !occluder ||
+      occluderEllipsoid !== ellipsoid ||
+      !Cesium.Cartesian3.equals(occluderEye, eye)
+    ) {
+      occluder = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
+      occluderEllipsoid = ellipsoid;
+      Cesium.Cartesian3.clone(eye, occluderEye);
+    }
+    const h = occluderNumbers;
+    if (occluderAt !== occluder) {
+      // As the occluder's `cameraPosition` does: the eye's components
+      // times the inverse radii, and that point's squared length less one.
+      const inverse = ellipsoid.oneOverRadii;
+      h[0] = inverse.x;
+      h[1] = inverse.y;
+      h[2] = inverse.z;
+      h[3] = occluderEye.x * h[0];
+      h[4] = occluderEye.y * h[1];
+      h[5] = occluderEye.z * h[2];
+      h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
+      occluderAt = occluder;
+    }
+    return h;
+  };
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
@@ -528,31 +557,7 @@ export function createCesiumQuery({
      * @param {Float64Array} xyz
      */
     isOccludedAt(xyz) {
-      const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
-      const eye = camera.positionWC;
-      if (
-        !occluder ||
-        occluderEllipsoid !== ellipsoid ||
-        !Cesium.Cartesian3.equals(occluderEye, eye)
-      ) {
-        occluder = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
-        occluderEllipsoid = ellipsoid;
-        Cesium.Cartesian3.clone(eye, occluderEye);
-      }
-      const h = occluderNumbers;
-      if (occluderAt !== occluder) {
-        // As the occluder's `cameraPosition` does: the eye's components
-        // times the inverse radii, and that point's squared length less one.
-        const inverse = ellipsoid.oneOverRadii;
-        h[0] = inverse.x;
-        h[1] = inverse.y;
-        h[2] = inverse.z;
-        h[3] = occluderEye.x * h[0];
-        h[4] = occluderEye.y * h[1];
-        h[5] = occluderEye.z * h[2];
-        h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
-        occluderAt = occluder;
-      }
+      const h = horizonNow();
       // `occluder.isPointVisible` of the point, the same sums in the same
       // order on numbers: Cesium's vector functions, shared by every caller
       // in the app, box each number they read from a point.
@@ -564,6 +569,11 @@ export function createCesiumQuery({
       return limb < 0
         ? dot > 0
         : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+    },
+    horizonNumbers(out) {
+      const h = horizonNow();
+      for (let i = 0; i < 7; i++) out[i] = h[i];
+      return out;
     },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.

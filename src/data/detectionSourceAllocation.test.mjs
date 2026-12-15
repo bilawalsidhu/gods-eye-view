@@ -106,6 +106,11 @@ const SOURCE_ROW_FUNCTIONS = new Set([
   '_rowObject',
   '_rowAmbientSurface',
   '_recordAirCacheRow',
+  '_beginSweep',
+  '_addForcedSlots',
+  '_sweptRows',
+  '_pushSweptSample',
+  '_keepPrevRows',
 ]);
 
 // What reads a source's slots in detectionSource.js (`DetectionRowReader`),
@@ -188,7 +193,12 @@ async function sampleScene(scene, from, last, leaveOut) {
         SOURCE_READER_FUNCTIONS.has(frame.functionName) &&
         !leaveOut?.has(frame.functionName)) ||
       (frame.url.endsWith('/detectionPhases.js') &&
-        PHASE_FUNCTIONS.has(frame.functionName)),
+        PHASE_FUNCTIONS.has(frame.functionName)) ||
+      // The sweep of the sources' rows (`detectionSweep.js`), in place
+      // here, and its client: every function of theirs.
+      ((frame.url.endsWith('/detectionSweep.js') ||
+        frame.url.endsWith('/detectionSweepClient.js')) &&
+        !leaveOut?.has(frame.functionName)),
   );
 }
 
@@ -264,5 +274,21 @@ allocationTest(
     // `portRegional` (48 frames): every glyph drawn, the collection read
     // again between solves, military moved on the CPU.
     assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
+  },
+);
+
+allocationTest(
+  'steady frames sweep sources, off-screen rows counted for their groups, allocating nothing',
+  async () => {
+    // `portGroups` (48 frames): every glyph drawn, bracket groups counting
+    // aircraft off the screen from the sweep's samples, the collection
+    // swept again between solves while the camera pans; sampled after the
+    // move end at frame 24, which takes its own paths once. The pan brings
+    // aircraft onto the screen, whose records are made as they first are
+    // (`_rowRecord`), as before the sweep: left out here.
+    assert.deepEqual(
+      await sourceAllocations('portGroups', 36, 47, new Set(['_rowRecord'])),
+      [],
+    );
   },
 );
