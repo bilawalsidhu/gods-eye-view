@@ -391,6 +391,10 @@ export function initGeoFileImport({
       // counter moves past it so a later import never reuses it.
       const keepId = saved && typeof saved.id === 'string' && !find(saved.id);
       if (!saved) colorAt += 1;
+      // A restored palette colour moves the palette past it, so the next
+      // import takes the colour it would have had without the reload.
+      else if (COLORS.includes(color))
+        colorAt = Math.max(colorAt, COLORS.indexOf(color) + 1);
       if (keepId) reserveIds([saved.id]);
       else {
         do seq += 1;

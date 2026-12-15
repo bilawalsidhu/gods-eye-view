@@ -128,3 +128,21 @@ test('reserveIds accepts feature ids', async () => {
   const [out] = await t.tool.importFiles([file('a.geojson')]);
   assert.ok(Number(out.id.replace('import-', '')) > 9);
 });
+
+test('a file imported after a restore takes the next colour, not the restored one', async () => {
+  const before = setup();
+  const [first] = await before.tool.importFiles([file('a.geojson')]);
+  await before.tool.importFiles([file('b.geojson')]);
+  const colors = before.published().files.map((f) => f.color);
+  assert.notEqual(colors[0], colors[1]);
+  // After a reload the first file comes back with its colour, then b again.
+  const after = setup();
+  await after.tool.importFiles([file('a.geojson')], {
+    restore: [{ id: first.id, color: colors[0], visible: true }],
+  });
+  await after.tool.importFiles([file('b.geojson')]);
+  assert.deepEqual(
+    after.published().files.map((f) => f.color),
+    colors,
+  );
+});
