@@ -50,6 +50,32 @@ export const CITY_PICK_RADIUS_PX = 9;
 /** @const {number} Minimum effective city alpha (0..1) required for city segments to claim clicks. */
 export const CITY_PICK_MIN_ALPHA = 0.5;
 
+/** @const {number} Minimum street dots required to fade out city arterials while a progressive load is still fetching. */
+export const CITY_DETAIL_HANDOFF_MIN_DOTS = 40;
+
+/** @const {number} Minimum street heat lines required to fade out city arterials while a progressive load is still fetching. */
+export const CITY_DETAIL_HANDOFF_MIN_HEAT_LINES = 20;
+
+/**
+ * Whether loaded street-level traffic is populated enough to hand off from
+ * active city arterials. While a progressive detail load is still fetching,
+ * keeps city arterials visible until a meaningful batch of street geometry has
+ * landed so the first trickle chunk never leaves an empty visual gap.
+ *
+ * @param {object} state Traffic layer state.
+ * @returns {boolean}
+ */
+export function isDetailReadyForCityHandoff(state) {
+  const dots = state?._dots?.length ?? 0;
+  const heat = state?._heatLineCount ?? 0;
+  if (dots === 0 && heat === 0) return false;
+  if (!state._fetching) return true;
+  return (
+    dots >= CITY_DETAIL_HANDOFF_MIN_DOTS ||
+    heat >= CITY_DETAIL_HANDOFF_MIN_HEAT_LINES
+  );
+}
+
 /**
  * Compute smoothstep dual-alpha cross-fade weights across the log-altitude
  * transition band `[CITY_XFADE_FLOOR_M, CITY_XFADE_TOP_M]` (midpoint ~7.02 km).

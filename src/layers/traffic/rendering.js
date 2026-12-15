@@ -15,6 +15,7 @@ import {
   LOW_TIER_LINE_SPEC,
   TRAFFIC_TIMING_ENABLED,
   cityOverviewBudget,
+  isDetailReadyForCityHandoff,
   laneScaleForAltitude,
   trafficTierBudget,
 } from './policy.js';
@@ -671,8 +672,7 @@ export function createRendering({ state: layerState, parts }) {
           visibleRoadCount: filteredRoads.length,
         })
       : null;
-    const hadDetail =
-      layerState._dots.length > 0 || layerState._heatLineCount > 0;
+    const hadDetail = isDetailReadyForCityHandoff(layerState);
     parts.retention.reconcile(filteredRoads, altitude, replace);
     if (laneScaleChanged && layerState._dots.length) {
       for (const dot of layerState._dots) dot.dirty = true;
@@ -744,8 +744,7 @@ export function createRendering({ state: layerState, parts }) {
 
     parts.retention.refreshCounts();
     layerState._lastUpdate = Date.now();
-    const hasDetailNow =
-      layerState._dots.length > 0 || layerState._heatLineCount > 0;
+    const hasDetailNow = isDetailReadyForCityHandoff(layerState);
     if (layerState._liveMode) {
       layerState._detailFlow = true;
     }

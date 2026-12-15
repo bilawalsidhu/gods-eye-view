@@ -5,6 +5,8 @@ import {
   ACTIVATION_ALTITUDE,
   CITY_ASCENT_FADE_MS,
   CITY_ASCENT_HOLD_MAX_M,
+  CITY_DETAIL_HANDOFF_MIN_DOTS,
+  CITY_DETAIL_HANDOFF_MIN_HEAT_LINES,
   CITY_OVERVIEW_MAX_ALTITUDE,
   CITY_OVERVIEW_MIN_ZOOM,
   CITY_PICK_MIN_ALPHA,
@@ -12,6 +14,7 @@ import {
   CITY_XFADE_FLOOR_M,
   cityCrossfadeAlphas,
   cityOverviewBudget,
+  isDetailReadyForCityHandoff,
 } from './policy.js';
 import { planCityOverviewRequest } from './flow.js';
 import { buildCityOverviewLines, prepareCityOverview } from './rendering.js';
@@ -897,5 +900,100 @@ test('oblique city view stays visible when camera eye stands 35 km south of look
   h.setTarget(35.6762, 139.6503, 35.35, 139.6503);
   h.emitFrame('preRender');
   assert.equal(h.citySet().show, false);
+  assert.equal(h.layer.getStats().cityEffAlpha, 0);
+});
+
+test('progressive street-traffic trickle does not drop city arterials before detail is populated or fetch finishes', async (t) => {
+  assert.equal(
+    isDetailReadyForCityHandoff({
+      _fetching: true,
+      _dots: new Array(5),
+      _heatLineCount: 2,
+    }),
+    false,
+    'small mid-fetch trickle must hold city arterials',
+  );
+  assert.equal(
+    isDetailReadyForCityHandoff({
+      _fetching: true,
+      _dots: new Array(CITY_DETAIL_HANDOFF_MIN_DOTS),
+      _heatLineCount: 2,
+    }),
+    true,
+    'populated mid-fetch detail enables handoff',
+  );
+  assert.equal(
+    isDetailReadyForCityHandoff({
+      _fetching: true,
+      _dots: new Array(5),
+      _heatLineCount: CITY_DETAIL_HANDOFF_MIN_HEAT_LINES,
+    }),
+    true,
+    'populated mid-fetch heat lines enable handoff',
+  );
+  assert.equal(
+    isDetailReadyForCityHandoff({
+      _fetching: false,
+      _dots: new Array(5),
+      _heatLineCount: 2,
+    }),
+    true,
+    'completed fetch hands off even in sparse towns',
+  );
+
+  let finishStreetFetch = null;
+  const trickleRoad = {
+    coordinates: [
+      [-122.4194, 37.7749],
+      [-122.4184, 37.7755],
+    ],
+    type: 'secondary',
+    oneway: 1,
+    directFlow: true,
+    trafficLevel: 0.7,
+    closure: false,
+  };
+  const h = makeHarness({
+    altitude: 18_000,
+    requestRoads: (_bounds, opts = {}) =>
+      new Promise((resolve) => {
+        // First streamed tile lands via onTile with only 1 short road (few dots)
+        // while the remaining street tiles are still in flight.
+        opts.onTile?.({ roads: [trickleRoad] });
+        finishStreetFetch = () =>
+          resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ roads: [trickleRoad] }),
+          });
+      }),
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+
+  h.layer.enable(h.viewer);
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 40));
+  h.emitFrame('preRender');
+  assert.equal(h.layer.getStats().cityEffAlpha, 1);
+
+  // Descend into street altitude: the first 1-road streamed tile lands while
+  // _fetching is still true. City arterials must stay at full opacity with zero gap.
+  h.setAltitude(4_000);
+  h.emitCamera('changed');
+  await new Promise((r) => setTimeout(r, 420));
+  h.emitFrame('preRender');
+  assert.equal(h.layer.getStats().loading, true);
+  assert.equal(
+    h.layer.getStats().cityEffAlpha,
+    1,
+    'city arterials stay held at alpha=1 during partial trickle fetch',
+  );
+  assert.equal(h.layer.getStats().detailEffAlpha, 0);
+
+  // Once the remaining tiles complete, the smooth handoff cross-fades to street.
+  finishStreetFetch?.();
+  await new Promise((r) => setTimeout(r, CITY_XFADE_EASE_MS + 80));
+  h.emitFrame('preRender');
+  assert.equal(h.layer.getStats().loading, false);
+  assert.equal(h.layer.getStats().detailEffAlpha, 1);
   assert.equal(h.layer.getStats().cityEffAlpha, 0);
 });

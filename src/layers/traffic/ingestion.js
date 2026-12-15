@@ -670,6 +670,19 @@ export function createIngestion({
           layerState._detailFlow = true;
           layerState._detailFlowViewChecked = true;
         }
+        const hasRawDetail =
+          (layerState._dots?.length ?? 0) > 0 ||
+          (layerState._heatLineCount ?? 0) > 0;
+        if (
+          hasRawDetail &&
+          layerState._cityActive &&
+          layerState._cityLineCount > 0 &&
+          layerState._detailEffAlpha === 0 &&
+          !layerState._detailReadyAt
+        ) {
+          layerState._detailReadyAt = Date.now();
+        }
+        parts.lifecycle?.syncCrossfade?.();
         if (!renderedSomething || layerState._roadPartial) {
           if (
             layerState._enabled &&

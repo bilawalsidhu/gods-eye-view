@@ -684,6 +684,7 @@ export function createControls({ state: layerState, parts, source }) {
       const showingCitySummary = Boolean(
         layerState._cityActive &&
         (!layerState._roads.length ||
+          layerState._cityEffAlpha > layerState._detailEffAlpha ||
           (layerState._band != null && layerState._band <= 5)),
       );
       const activeCount = showingCitySummary

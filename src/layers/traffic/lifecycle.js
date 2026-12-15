@@ -10,6 +10,7 @@ import {
   MAX_LOOKAT_PULL_KM,
   TRAFFIC_TIMING_ENABLED,
   cityCrossfadeAlphas,
+  isDetailReadyForCityHandoff,
 } from './policy.js';
 import { DIRECT_FLOW_MODE, resolveRoadMode } from './roadModes.js';
 import { nextBand } from '../../data/viewBands.js';
@@ -226,8 +227,13 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._cityLineCount > 0 &&
       cityCoversCurrentView(alt),
     );
-    const hasDetail =
+    const hasRawDetail =
       layerState._dots.length > 0 || layerState._heatLineCount > 0;
+    const hasDetail = hasCity
+      ? layerState._detailEffAlpha > 0
+        ? hasRawDetail
+        : isDetailReadyForCityHandoff(layerState)
+      : hasRawDetail;
 
     let gCity = 0;
     if (hasCity) {

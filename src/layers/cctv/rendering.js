@@ -1184,9 +1184,14 @@ export function createRendering({
         if (shown.length >= maxMarks) break;
       }
     } else {
-      // Band 3 (< 20 km): street-level camera glyphs + coverage cone + shared mounts.
+      // Band 3 (< 20 km, or < 10 km when auto-managed): street-level camera
+      // glyphs + coverage cone + shared mounts. Under Auto Layers, keep one
+      // camera per world-anchored cell above close-up intersection range so
+      // dense metro cores never blanket buildings or queue hundreds of frames.
       layerState._glowClusters = EMPTY_GLOW_CLUSTERS;
       layerState._glowCellLevel = -1;
+      const autoStreetCells = layerState._autoManaged ? new Map() : null;
+      const candidates = [];
       for (const record of layerState._records) {
         const position = record.position;
         if (!position) continue;
@@ -1212,6 +1217,40 @@ export function createRendering({
           screen.y > maxY
         )
           continue;
+        const isActive = record.camera.id === activeId;
+        if (autoStreetCells && !isActive) {
+          const range = distance(position, viewer);
+          const cellM =
+            AUTO_METRO_VIEW_CELL_PX * metresPerPixelPerMetre * range;
+          if (cellM >= VIEW_MIN_CELL_M) {
+            const key = worldCellKey(record, cellM);
+            const prev = autoStreetCells.get(key);
+            const rank = feedKindPriority(kind);
+            if (
+              !prev ||
+              rank > prev.rank ||
+              (rank === prev.rank && record.camera.id < prev.record.camera.id)
+            ) {
+              autoStreetCells.set(key, { record, kind, screen, rank });
+            }
+            continue;
+          }
+        }
+        candidates.push({ record, kind, screen, isActive });
+      }
+      if (autoStreetCells) {
+        for (const entry of autoStreetCells.values()) {
+          candidates.push({
+            record: entry.record,
+            kind: entry.kind,
+            screen: entry.screen,
+            isActive: false,
+          });
+        }
+      }
+      for (let i = 0; i < candidates.length; i++) {
+        const { record, kind, screen, isActive } = candidates[i];
+        const position = record.position;
         if (groundReads > 0 && !record.regroundPending) {
           const range = distance(position, viewer);
           const prior = record.groundPrior;
@@ -1253,7 +1292,6 @@ export function createRendering({
         }
         record.viewPass = pass;
         shown.push(record);
-        const isActive = record.camera.id === activeId;
         const streetStyle = atlas
           ? atlas.streetFields(record, kind, isActive)
           : isActive

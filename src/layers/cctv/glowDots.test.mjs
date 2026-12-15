@@ -1014,3 +1014,68 @@ test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)'
   for (const item of winners)
     assert.ok(!refusedOnWebgl1(item), JSON.stringify(item.id));
 });
+
+test('auto-managed Band 3 thins dense metro street cameras into world cells while preserving close-up intersections and manual mode', async (t) => {
+  // 12 densely packed downtown cameras inside a ~120 m square (~0.001 deg).
+  const denseCams = Array.from({ length: 12 }, (_, idx) => ({
+    id: `cam-atx-${String(idx).padStart(2, '0')}`,
+    name: `Austin Cam ${idx}`,
+    lat: 30.2672 + (idx % 4) * 0.00025,
+    lon: -97.7431 + Math.floor(idx / 4) * 0.00025,
+    feedType: 'image',
+    feedKind: idx === 5 ? 'video' : 'still',
+    groundHeights: { mount: 0 },
+  }));
+  const h = createGlowTestHarness(denseCams, {
+    eyeHeightM: 2_000,
+    lon: -97.7431,
+    lat: 30.2672,
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+
+  // Under Auto Layers at 2 km (Band 3), dense cameras thin into world-anchored
+  // cells so downtown cores stay readable instead of overlapping 12 icons.
+  h.layer.setAutoManaged(true);
+  await h.layer.enable(h.viewer);
+  h.layer.refreshHorizonCulling();
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shownAuto2km = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.ok(
+    shownAuto2km.length >= 1 && shownAuto2km.length <= 4,
+    `expected auto-managed 2 km thinning to 1-4 cells, got ${shownAuto2km.length}`,
+  );
+  assert.ok(
+    shownAuto2km.some((item) => item.id === 'cam-atx-05'),
+    'video feed wins its cell over still feeds deterministically',
+  );
+
+  // Zooming close to a single intersection (400 m) drops below VIEW_MIN_CELL_M
+  // and reveals every individual camera.
+  h.setPose({ height: 400 });
+  h.layer.refreshHorizonCulling();
+  const shownAuto400m = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(
+    shownAuto400m.length,
+    12,
+    'close-up intersection (< VIEW_MIN_CELL_M) reveals every camera',
+  );
+
+  // Back at 2 km under manual ownership, every individual camera still draws.
+  h.setPose({ height: 2_000 });
+  h.layer.setAutoManaged(false);
+  h.layer.refreshHorizonCulling();
+  const shownManual2km = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(
+    shownManual2km.length,
+    12,
+    'manual Cameras preserves full unthinned Band 3 coverage',
+  );
+});
