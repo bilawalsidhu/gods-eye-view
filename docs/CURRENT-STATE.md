@@ -10855,6 +10855,7 @@ at the view center as unknown.
 ### Panoptic Detection + Tracked Readout
 
 - `src/data/detection.js` samples enabled layers through each layer's `getDetectableObjects()` contract (Live Flights, Military Flights and vessels uncapped, `UNCAPPED_CANDIDATE_LAYERS`; other layers at most 2,600 candidates, `LAYER_CANDIDATE_CAP`) and renders bounding boxes/labels from the shared host's sole Cesium post-render callback so boxes align with the final camera frame.
+- A detectable object may carry `positionXYZ`, a `Float64Array` of its position's x, y and z that its layer keeps equal to `position`. The label pass reads it once a pass in place of `position` (`_readCandidate`): read from a typed array, the numbers are not boxed, where a `position` stored as a class is boxed at that line, which reads the points of every layer.
 - Regional and Metro group dense brackets in globe-fixed cells. A cell merges
   above 25% estimated footprint coverage and splits below 18%. Its count
   includes all its contacts. Labeled contacts keep individual brackets.
