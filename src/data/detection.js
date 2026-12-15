@@ -6584,16 +6584,17 @@ function _drawOverlay(frame) {
       const sx = _glyphScreen.x;
       const sy = _glyphScreen.y;
       if (!_insideSensorAperture(sx, sy, width, height)) continue;
-      const drawW = _t2HalfW(
-        state.lastType,
-        state.lastBaseHalfW,
-        state.lastBracketShape,
-      );
-      const drawH = _t2HalfH(
-        state.lastType,
-        state.lastBaseHalfH,
-        state.lastBracketShape,
-      );
+      const liveForRender =
+        !state.lastSkipLabel &&
+        (_renderIdentities.get(state.layerId)?.has(state.sourceId) || false);
+      // Culled at the size it is painted at (`_paintAmbientBox`): its full
+      // size while its label shows, else the unlabelled one.
+      const drawW = liveForRender
+        ? state.lastBaseHalfW
+        : _t2HalfW(state.lastType, state.lastBaseHalfW, state.lastBracketShape);
+      const drawH = liveForRender
+        ? state.lastBaseHalfH
+        : _t2HalfH(state.lastType, state.lastBaseHalfH, state.lastBracketShape);
       if (
         sx < -drawW ||
         sx > width + drawW ||
@@ -6624,8 +6625,7 @@ function _drawOverlay(frame) {
         state.lastColor || _theme.line,
         state.lastBracketShape,
         state.lastSpotMatch,
-        !state.lastSkipLabel &&
-          (_renderIdentities.get(state.layerId)?.has(state.sourceId) || false),
+        liveForRender,
       );
       _lostBoxObj.position = null;
     }
