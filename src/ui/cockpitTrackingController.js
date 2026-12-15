@@ -1,35 +1,144 @@
 /** Tracking identity, entry, exit and contact navigation for the Cockpit controller. */
 import { t } from '../i18n/index.js';
+import { aircraftCallsign } from './cockpitPresentation.js';
+import { replaceTrackSignal } from './cockpitSignals.js';
+import { cockpitBriefPages } from './cockpitBriefPages.js';
+import { flushAllPanelContent } from './rail/panelContent.js';
+import { cameraOf } from '../render/rendererOf.js';
 import {
   formatHeadingReadout,
   normalizeHeading,
   resolveTrackedAircraftInfo,
 } from '../cockpitMath.js';
 import {
+  followedOf,
+  resumeFollowing,
+  stopFollowing,
+} from '../data/followed.js';
+import { inputFor } from '../input/dispatcher.js';
+import {
   cockpitSubjectCandidate,
   cockpitSubjectFrame,
 } from '../cockpitSubjectProviders.js';
 
-/** The camera's own heading in degrees, or 0 when it has none. */
-function cameraHeadingDeg(camera) {
-  const heading = camera?.heading;
+/**
+ * Whether the aircraft entity Cockpit holds still draws, as its services
+ * say; true when they cannot say.
+ */
+export function trackedEntityDrawn(entity) {
+  const drawn = this.services.trackedEntityDrawn;
+  return typeof drawn === 'function' ? drawn(entity) !== false : true;
+}
+
+/** A camera pose's heading in degrees, or 0 when it has none. */
+function cameraHeadingDeg(pose) {
+  const heading = pose?.heading;
   return Number.isFinite(heading) ? (heading * 180) / Math.PI : 0;
 }
 
 export function readAircraftInfo() {
-  // In cockpit mode the controller takes the entity off `viewer.trackedEntity`
-  // (see update()), so the cockpit's own handle is the tracked identity there.
-  const trackedEntity = this.viewer?.trackedEntity || this.trackedEntity;
+  // In cockpit mode the controller stops the camera following (see enter()),
+  // so the cockpit's own handle is the tracked identity there.
+  const followed = followedOf(this.viewer) || this.trackedFollow;
   return resolveTrackedAircraftInfo({
     civilian: this.services.flightsLayer.getTrackedInfo?.() || null,
     military: this.services.militaryFlightsLayer.getTrackedInfo?.() || null,
-    trackedId: trackedEntity?.gevTrackedId || '',
+    trackedId: followed?.key || '',
   });
 }
 
 /** The selected vessel the bridge view would ride, or rides; null without one. */
 export function readVesselInfo() {
   return this.services.aisLiveVesselsLayer?.getCockpitSubject?.() || null;
+}
+
+/**
+ * A bridge's TRACK ACQUIRED detail. A ship with no true heading is held on
+ * its course over ground; one with neither is named without a direction. A
+ * ship's course has a word of its own: pt «RUMO», where an aircraft's is
+ * «CURSO».
+ */
+function bridgeTrackSignal(info) {
+  const heading = formatHeadingReadout(info.track ?? 0);
+  return info.trackSource === 'course'
+    ? t('{label} · COURSE {heading}°', {
+        context: 'vessel',
+        label: info.name,
+        heading,
+      })
+    : info.trackSource === 'heading'
+      ? t('{label} · HEADING {heading}°', { label: info.name, heading })
+      : t('{label} · NO HEADING', { label: info.name });
+}
+
+/** An aircraft's TRACK ACQUIRED detail: its callsign, else registration or hex, and course. */
+function aircraftTrackSignal(info) {
+  return t('{label} · COURSE {heading}°', {
+    label: aircraftCallsign(info),
+    heading: formatHeadingReadout(info.track ?? 0),
+  });
+}
+
+/** Start a new subject's clocks, surface wait and anchor afresh. */
+function resetSubjectClocks(nowMs) {
+  this.lastCameraUpdateMs = 0;
+  this.lastHudUpdateMs = 0;
+  this.lastContextUpdateMs = 0;
+  this.contextNavigationDeadlineMs = 0;
+  this.lastGroundProbeMs = 0;
+  this.surfaceWaitStartedMs = nowMs;
+  this.surfaceAcquiring = false;
+  this.surfaceFallback = false;
+  this.cockpitAnchorValid = false;
+}
+
+/**
+ * Ride a vessel: hold it on the layer and start its water, anchor, heading,
+ * clocks, surface wait and look afresh. Shared by entry and bridge
+ * navigation. A ship reporting neither heading nor course keeps
+ * `fallbackHeading`.
+ */
+function adoptVesselSubject(info, fallbackHeading) {
+  this.subjectId = info.id;
+  this.services.aisLiveVesselsLayer?.setCockpitSubject?.(info.id);
+  this.vesselFix = null;
+  this.vesselWaterline = null;
+  this.heading = normalizeHeading(
+    Number.isFinite(info.track) ? info.track : fallbackHeading,
+  );
+  resetSubjectClocks.call(this, performance.now());
+  this.resetLook({ immediate: true });
+}
+
+/** Move within the civilian vessel catalogue while the bridge owns the camera. */
+export function navigateBridge(direction) {
+  if (!this.active || this.destroyed || this.subjectKind !== 'vessel')
+    return false;
+  const backwards = direction < 0;
+  const select = (id) =>
+    Boolean(this.services.aisLiveVesselsLayer?.selectBridgeVessel?.(id));
+  let id = backwards ? this.bridgeVisits.at(-1) : this.bridgeNextId;
+  if (!id) return false;
+  let at = -1;
+  if (backwards) {
+    // Going back skips visits the bridge cannot select now.
+    at = this.bridgeVisits.findLastIndex(select);
+    id = at < 0 ? null : this.bridgeVisits[at];
+  } else if (!select(id)) id = null;
+  if (!id) {
+    this.updateRadar(this.lastSubjectInfo);
+    return false;
+  }
+  const info = this.readVesselInfo();
+  if (!info || info.id !== id) return false;
+  // The visits passed over go too, so none comes back out of order.
+  if (backwards) this.bridgeVisits.splice(at);
+  else this.bridgeVisits = [...this.bridgeVisits, this.subjectId];
+  adoptVesselSubject.call(this, info, this.heading);
+  this.updateHud(info, performance.now(), true);
+  this.dispatchCockpitModeChanged(true, info);
+  replaceTrackSignal.call(this, bridgeTrackSignal(info));
+  return true;
 }
 
 /** The tracked satellite the orbital view would ride, or rides; null without one. */
@@ -139,15 +248,11 @@ export function entryCandidates(nowMs = performance.now()) {
     list.push({ kind, id, seenAtMs: seen.get(kind).atMs, ...entry });
   };
   const aircraft = this.readAircraftInfo();
-  if (aircraft && this.viewer.trackedEntity?.position)
+  const followed = aircraft ? followedOf(this.viewer) : null;
+  if (aircraft && followed?.entity?.position)
     note(
       'aircraft',
-      String(
-        this.viewer.trackedEntity.gevTrackedId ||
-          aircraft.icao24 ||
-          aircraft.id ||
-          'aircraft',
-      ),
+      String(followed.key || aircraft.icao24 || aircraft.id || 'aircraft'),
       {
         order: BUILT_IN_ENTRY_ORDER.aircraft,
         allowed: () => this.isEntryAllowed(),
@@ -211,8 +316,8 @@ export function resolveEntry(nowMs = performance.now()) {
 /**
  * The layer the active view rides: Live AIS Vessels on a bridge, Satellites
  * in orbit, a provider's own layer, else the aircraft's own layer. It is read
- * from the tracked entity's id once the layer has dropped its tracking, so a
- * layer turned off still names itself.
+ * from the followed aircraft's key once the layer has dropped its tracking,
+ * so a layer turned off still names itself.
  * @returns {string|null}
  */
 export function readSubjectLayerId() {
@@ -222,13 +327,13 @@ export function readSubjectLayerId() {
   if (this.subjectKind === 'satellite') return 'satellites';
   const layerId = this.readAircraftInfo()?.layerId;
   if (layerId) return layerId;
-  const [prefix] = String(this.trackedEntity?.gevTrackedId || '').split(':');
+  const [prefix] = String(this.trackedFollow?.key || '').split(':');
   return ['flights', 'military'].includes(prefix) ? prefix : null;
 }
 
 /**
  * The kind entry would take, the first in entry order's (resolveEntry): a
- * Cesium-tracked aircraft, the tracked satellite, the selected vessel or a
+ * followed aircraft, the tracked satellite, the selected vessel or a
  * provider's candidate.
  * @returns {string|null}
  */
@@ -258,6 +363,9 @@ export function dispatchCockpitModeChanged(active, info = null) {
         )))
       ? info.layerId
       : null;
+  // Entering or leaving Cockpit shows panels by a class on the page: repaint
+  // what they owe before the layout passes this event starts measure them.
+  flushAllPanelContent();
   window.dispatchEvent(
     new CustomEvent('gev:cockpit-mode-changed', {
       detail: { active: active === true, subjectId, layerId },
@@ -318,6 +426,12 @@ export function refreshSubjectWords() {
   this.publishPresenceView();
 }
 
+/** The layer each built-in entry rides an item of (an aircraft's card tracks it first). */
+const BUILT_IN_ENTRY_LAYERS = Object.freeze({
+  satellite: 'satellites',
+  vessel: 'ais-live-vessels',
+});
+
 export function syncEntry() {
   if (this.destroyed) return false;
   if (this.active) return;
@@ -332,33 +446,103 @@ export function syncEntry() {
       ? (chosen.candidate.face ?? chosen.provider.entryFace)
       : null;
   const available = entryKind !== null;
+  const entryId = available ? chosen.id : null;
+  // The layer of the item entry would ride, for the card of that item.
+  const entryLayerId = available
+    ? (chosen.provider?.layerId ?? BUILT_IN_ENTRY_LAYERS[entryKind] ?? null)
+    : null;
   // Change-only publishes: this runs on a preUpdate cadence, and a fresh
   // presence every frame would re-render the views even when nothing
   // changed. (perf item 9)
   if (
     this.presence.entryAvailable === available &&
     this.presence.entryKind === entryKind &&
+    this.presence.entryLayerId === entryLayerId &&
+    this.presence.entryId === entryId &&
     this.presence.entryFace?.icon === face?.icon &&
     this.presence.entryFace?.label === face?.label
   )
     return;
   this.presence.entryAvailable = available;
   this.presence.entryKind = entryKind;
+  this.presence.entryLayerId = entryLayerId;
+  this.presence.entryId = entryId;
   this.presence.entryFace = face && { icon: face.icon, label: face.label };
   this.publishPresenceView();
 }
 
+const LOCAL_BRIEF_INDEX = cockpitBriefPages(false).findIndex(
+  ({ id }) => id === 'local',
+);
+
+function navigateAirline(direction, flightId, origin) {
+  const sample = this.civilianContext;
+  const info = this.readAircraftInfo();
+  if (!sample || sample.id !== (info?.icao24 || info?.id)) return false;
+  // Previous returns to the newest other visit still loaded and eligible.
+  const previousAt =
+    direction < 0
+      ? sample.history.findLastIndex(
+          (visit) => visit !== sample.id && sample.eligible?.has(visit),
+        )
+      : -1;
+  const id =
+    direction < 0
+      ? sample.history[previousAt]
+      : flightId
+        ? sample.rows.find(({ icao24 }) => icao24 === flightId)?.icao24
+        : sample.nextId;
+  if (!id || !sample.eligible?.has(id)) return false;
+  this.contextNavigationDeadlineMs = performance.now() + 1500;
+  if (!this.services.flightsLayer.trackById?.(id, { origin })) {
+    this.contextNavigationDeadlineMs = 0;
+    return false;
+  }
+  const history =
+    direction < 0
+      ? sample.history.slice(0, previousAt)
+      : [...sample.history, sample.id];
+  this.civilianContext = {
+    id,
+    rows: [],
+    nextId: null,
+    history,
+    eligible: sample.eligible,
+    checkedAt: -Infinity,
+  };
+  this._adoptTrackedEntity(performance.now());
+  return true;
+}
+
 export function navigateContext(direction, options = {}) {
   if (this.destroyed) return false;
-  // Contact navigation moves between aircraft; a bridge does not jump ship,
-  // an orbital view stays with its satellite and a provider's view with its
-  // subject.
+  // Contact navigation moves between aircraft. A bridge moves between
+  // vessels (navigateBridge), an orbital view between satellites, and a
+  // provider's view stays with its subject.
   if (
     this.subjectKind === 'vessel' ||
     this.subjectKind === 'satellite' ||
     this.subjectProvider
   )
     return false;
+  // The buttons and unfiltered voice step through airline flights; voice
+  // asking for an aircraft class or another layer keeps its own filters.
+  const airlineStep =
+    options.origin === 'user' ||
+    (options.origin === 'voice' &&
+      !options.aircraftClass &&
+      (!options.targetLayer || options.targetLayer === 'flights'));
+  if (this.active && this.contextView?.state === 'civilian') {
+    if (airlineStep)
+      return navigateAirline.call(
+        this,
+        direction,
+        options.flightId,
+        options.origin,
+      );
+    if (options.origin !== 'voice') return false;
+  }
+  if (options.flightId) return false;
   const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';
   const wasActive = this.active;
   if (wasActive) this.contextNavigationDeadlineMs = performance.now() + 1500;
@@ -377,8 +561,8 @@ export function navigateContext(direction, options = {}) {
 }
 
 export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
-  // An aircraft tracked from the bridge, from orbit or from a provider's view
-  // ends that view (see the camera updates); it is never adopted as its
+  // An aircraft followed from the bridge, from orbit or from a provider's
+  // view ends that view (see the camera updates); it is never adopted as its
   // subject.
   if (
     this.subjectKind === 'vessel' ||
@@ -386,7 +570,8 @@ export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
     this.subjectProvider
   )
     return false;
-  const nextEntity = this.viewer.trackedEntity;
+  const nextFollowed = followedOf(this.viewer);
+  const nextEntity = nextFollowed?.entity;
   if (
     !this.active ||
     !nextEntity?.position ||
@@ -395,21 +580,19 @@ export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
     return false;
   const info = suppliedInfo || this.readAircraftInfo();
   if (!info) return false;
-  if (this.trackedEntity && this.viewer.entities.contains(this.trackedEntity)) {
+  if (this.trackedEntity && trackedEntityDrawn.call(this, this.trackedEntity)) {
     this.trackedEntity.show = this.trackedEntityWasShown;
   }
   this.trackedEntity = nextEntity;
+  this.trackedFollow = nextFollowed;
   this.trackedEntityWasShown = nextEntity.show;
   nextEntity.show = false;
-  this.viewer.trackedEntity = undefined;
-  this.cockpitAnchorValid = false;
+  stopFollowing(this.viewer);
+  resetSubjectClocks.call(this, nowMs);
   this.heading = normalizeHeading(info.track ?? 0);
   this.lastFrameMs = nowMs;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.lastCameraUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
   this.onRide?.(info.layerId);
+  replaceTrackSignal.call(this, aircraftTrackSignal(info));
   this.dispatchCockpitModeChanged(true, info);
   return true;
 }
@@ -479,7 +662,7 @@ function enterSubject(provider) {
       ? document.activeElement
       : null;
   this.onCameraTakeover?.();
-  this.viewer.camera.cancelFlight();
+  cameraOf(this.viewer).cancelFlight();
   this.subjectKind = provider.kind;
   this.subjectProvider = provider;
   this.subjectId = candidate.id;
@@ -490,31 +673,29 @@ function enterSubject(provider) {
   this.vesselFix = null;
   this.trackedEntity = null;
   this.heading = normalizeHeading(
-    frame.headingDeg ?? cameraHeadingDeg(this.viewer.camera),
+    frame.headingDeg ?? cameraHeadingDeg(cameraOf(this.viewer).pose()),
   );
   this.lastFrameMs = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.cockpitAnchorValid = false;
-  this.subjectHeightM = null;
+  resetSubjectClocks.call(this, 0);
+  // The entry frame's height, if any, stands in for a cold floor
+  // (updateSubject).
+  this.subjectHeightM = frame.heightM;
+  this.subjectHeightFromEntry = true;
   this.lookRestPitchDeg = provider.look?.restPitchDeg ?? null;
   this.resetLook({ immediate: true });
   this.active = true;
   this.services.holdContinuousRender('cockpit');
-  this.viewer.trackedEntity = undefined;
-  this.viewer.scene.screenSpaceCameraController.enableInputs = false;
+  stopFollowing(this.viewer);
+  this.releaseCameraInput?.();
+  this.releaseCameraInput = inputFor(this.viewer).suspendCamera('cockpit');
   document.body.classList.add('cockpit-mode', 'cockpit-subject');
   this._tr3bSignature = null;
   Object.assign(this.presence, {
     active: true,
     entryAvailable: false,
     entryKind: null,
+    entryLayerId: null,
+    entryId: null,
     entryFace: null,
     subjectKind: provider.kind,
     subjectGeneric: true,
@@ -526,9 +707,10 @@ function enterSubject(provider) {
   });
   this.publishPresenceView();
   this.publishRadar(null);
+  this.endRadarChart();
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
   this.pushCockpitSignal('track', 'track', t('TRACK ACQUIRED'), frame.name);
   const info = this.subjectInfo(frame);
@@ -549,13 +731,36 @@ function enterSubject(provider) {
  * Enter first person on the first subject in entry order (resolveEntry): a
  * tracked aircraft, the tracked satellite's orbital view, the selected
  * vessel's bridge or an application provider's subject.
- * @param {{kind?: string|null}} [options] Restrict entry to one subject kind;
+ * @param {{kind?: string|null, subject?: {layerId: string, id: string}|null}} [options] Restrict entry to one subject kind or card identity;
  *   voice entry is aircraft-only.
  * @returns {boolean} True when the view was entered.
  */
-export function enter({ kind = null } = {}) {
+export function enter({ kind = null, subject = null } = {}) {
   if (this.destroyed) return false;
   if (this.active) return false;
+  // A card requests its own item. Recheck at the action boundary: presence
+  // may still describe the previous frame's selection.
+  if (subject?.layerId === 'flights' || subject?.layerId === 'military') {
+    // An aircraft card just tracked its item. A generic entry could instead
+    // adopt a different selection. Check the camera's current follow key.
+    if (
+      (kind !== null && kind !== 'aircraft') ||
+      followedOf(this.viewer)?.key !== `${subject.layerId}:${subject.id}`
+    )
+      return false;
+    kind = 'aircraft';
+  } else if (subject) {
+    const entry = this.resolveEntry();
+    const layerId =
+      entry?.provider?.layerId ?? BUILT_IN_ENTRY_LAYERS[entry?.kind];
+    if (
+      layerId !== subject.layerId ||
+      entry?.id !== String(subject.id) ||
+      (kind !== null && kind !== entry.kind)
+    )
+      return false;
+    kind = entry.kind;
+  }
   const subjectKind = kind ?? this.resolveEntryKind() ?? 'aircraft';
   const provider = this.subjectProviders.find(
     (entry) => entry.kind === subjectKind,
@@ -575,8 +780,9 @@ export function enter({ kind = null } = {}) {
     : satellite
       ? this.readSatelliteInfo()
       : this.readAircraftInfo();
-  // Only an aircraft is ridden through its Cesium entity.
-  const entity = vessel || satellite ? null : this.viewer.trackedEntity;
+  // Only an aircraft is ridden through the followed entity.
+  const followed = vessel || satellite ? null : followedOf(this.viewer);
+  const entity = followed?.entity ?? null;
   if (!info || (!vessel && !satellite && !entity?.position)) return false;
   this.entryFocusOrigin =
     document.activeElement instanceof HTMLElement
@@ -584,13 +790,16 @@ export function enter({ kind = null } = {}) {
       : null;
   // Retire deferred navigation before cancelFlight can run its callbacks.
   this.onCameraTakeover?.();
-  this.viewer.camera.cancelFlight();
+  cameraOf(this.viewer).cancelFlight();
   this.subjectKind = subjectKind;
   // Each session reads its own water: never a height left from the last.
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = vessel ? info.id : satellite ? info.noradId : null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.trackedEntity = entity;
+  this.trackedFollow = followed;
   if (entity) {
     this.trackedEntityWasShown = entity.show;
     entity.show = false;
@@ -598,38 +807,31 @@ export function enter({ kind = null } = {}) {
     // The layer hides the satellite's own marks and dims the other orbits.
     this.services.satellitesLayer?.setCockpitSubject?.(info.noradId);
     this.beginOrbital();
-  } else {
-    this.services.aisLiveVesselsLayer?.setCockpitSubject?.(info.id);
   }
-  // A ship reporting neither heading nor course keeps the camera's own
-  // heading: no direction is made up for it.
-  this.heading = normalizeHeading(
-    Number.isFinite(info.track)
-      ? info.track
-      : vessel
-        ? cameraHeadingDeg(this.viewer.camera)
-        : 0,
-  );
   this.lastFrameMs = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.surfaceWaitStartedMs = performance.now();
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.cockpitAnchorValid = false;
-  this.lastCameraUpdateMs = 0;
-  // Every bridge opens looking over the bow.
-  this.resetLook({ immediate: true });
+  if (vessel) {
+    // A ship reporting neither heading nor course keeps the camera's own
+    // heading: no direction is made up for it. Every bridge opens looking
+    // over the bow.
+    adoptVesselSubject.call(
+      this,
+      info,
+      cameraHeadingDeg(cameraOf(this.viewer).pose()),
+    );
+  } else {
+    this.heading = normalizeHeading(
+      Number.isFinite(info.track) ? info.track : 0,
+    );
+    resetSubjectClocks.call(this, this.lastFrameMs);
+    this.resetLook({ immediate: true });
+  }
   this.active = true;
   // Cockpit animates the camera from preUpdate every frame — preUpdate only
   // runs on rendered frames, so idle mode would freeze the cockpit solid.
-  // (perf wave 2)
   this.services.holdContinuousRender('cockpit');
-  this.viewer.trackedEntity = undefined;
-  this.viewer.scene.screenSpaceCameraController.enableInputs = false;
+  stopFollowing(this.viewer);
+  this.releaseCameraInput?.();
+  this.releaseCameraInput = inputFor(this.viewer).suspendCamera('cockpit');
   document.body.classList.add('cockpit-mode');
   // Bridge styling reaches surfaces outside the HUD (exit row, side panels).
   if (vessel) document.body.classList.add('cockpit-bridge');
@@ -641,56 +843,29 @@ export function enter({ kind = null } = {}) {
     active: true,
     entryAvailable: false,
     entryKind: null,
+    entryLayerId: null,
+    entryId: null,
     subjectKind,
     tr3b: null,
   });
   this.publishPresenceView();
   // Only a bridge has a radar.
-  if (!vessel) this.publishRadar(null);
+  if (!vessel) {
+    this.publishRadar(null);
+    this.endRadarChart();
+  }
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
-  const trackHeading = formatHeadingReadout(info.track ?? 0);
-  if (satellite) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      t('{label} · NADIR VIEW', { label: info.name }),
-    );
-  } else if (vessel) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      // A ship with no true heading is held on its course over ground; one
-      // with neither is named without a direction.
-      info.trackSource === 'course'
-        ? t('{label} · COURSE {heading}°', {
-            label: info.name,
-            heading: trackHeading,
-          })
-        : info.trackSource === 'heading'
-          ? t('{label} · HEADING {heading}°', {
-              label: info.name,
-              heading: trackHeading,
-            })
-          : t('{label} · NO HEADING', { label: info.name }),
-    );
-  } else {
-    const trackLabel =
-      info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      t('{label} · COURSE {heading}°', {
-        label: trackLabel,
-        heading: trackHeading,
-      }),
-    );
-  }
+  replaceTrackSignal.call(
+    this,
+    satellite
+      ? this.orbitalViewSignal(info)
+      : vessel
+        ? bridgeTrackSignal(info)
+        : aircraftTrackSignal(info),
+  );
   this.updateHud(info, performance.now(), true);
   // Orbit always opens in the plain optical picture; the vision styles stay
   // one click away.
@@ -710,11 +885,20 @@ export function enter({ kind = null } = {}) {
 export function exit({ restoreTracking = true } = {}) {
   if (!this.active) return false;
   const entity = this.trackedEntity;
+  const followed = this.trackedFollow;
   const provider = this.subjectProvider;
   const providerSubject = provider ? this.subjectId : null;
   const vesselSubject = this.subjectKind === 'vessel' ? this.subjectId : null;
   const satelliteSubject =
     this.subjectKind === 'satellite' ? this.subjectId : null;
+  // Leaving a view from a station selects the station's home entry (the
+  // ISS's Nauka, Tiangong's Tianhe), whichever view or entry it ended on:
+  // the station's first view, and the one it opens on.
+  const station = this.orbital;
+  const stationHome =
+    satelliteSubject !== null && station && station.mount != null
+      ? (station.mountViews?.[0]?.noradId ?? null)
+      : null;
   this.active = false;
   this.subjectKind = null;
   this.subjectProvider = null;
@@ -724,17 +908,14 @@ export function exit({ restoreTracking = true } = {}) {
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.services.releaseContinuousRender('cockpit');
   this.trackedEntity = null;
+  this.trackedFollow = null;
   this.heading = null;
   this.resetLook({ immediate: true });
-  this.cockpitAnchorValid = false;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
+  resetSubjectClocks.call(this, 0);
   this.stopBriefRotation();
   this.regionalBriefAbort?.abort();
   this.regionalBriefAbort = null;
@@ -751,6 +932,8 @@ export function exit({ restoreTracking = true } = {}) {
   this.onExited?.();
   this.publishUtilityLayout(null);
   this.presence.active = false;
+  this.presence.context = false;
+  this.civilianContext = null;
   this.presence.subjectKind = null;
   this.presence.subjectGeneric = false;
   this.presence.subjectLabels = null;
@@ -759,10 +942,13 @@ export function exit({ restoreTracking = true } = {}) {
   this.routeView.visible = false;
   this.clearPredictiveRoute();
   this.publishRadar(null);
+  this.endRadarChart();
   this.setVisionMode('optical');
-  this.viewer.scene.screenSpaceCameraController.enableInputs = true;
-  if (entity && this.viewer.entities.contains(entity))
-    entity.show = this.trackedEntityWasShown;
+  this.releaseCameraInput?.();
+  this.releaseCameraInput = null;
+  const present = () =>
+    Boolean(entity) && trackedEntityDrawn.call(this, entity);
+  if (present()) entity.show = this.trackedEntityWasShown;
   this.trackedEntityWasShown = true;
   if (vesselSubject)
     this.services.aisLiveVesselsLayer?.setCockpitSubject?.(null);
@@ -776,34 +962,53 @@ export function exit({ restoreTracking = true } = {}) {
       { restore: restoreTracking === true },
     ]);
   this.dispatchCockpitModeChanged(false);
-  if (restoreTracking && entity && this.viewer.entities.contains(entity)) {
-    this.viewer.trackedEntity = entity;
+  if (restoreTracking && present()) {
+    resumeFollowing(this.viewer, followed);
     this.restoreTrackingFrame(entity);
   } else if (restoreTracking && vesselSubject) {
-    // Back to the selected vessel's map view, through the layer's own focus.
-    this.services.aisLiveVesselsLayer?.focusSelectedVessel?.();
+    // Back to the vessel's follow camera at its own range, as an aircraft
+    // returns to its tracking view: the bridge eye's range would leave the
+    // camera inside the hull. The layer's plain map focus is the fallback.
+    const layer = this.services.aisLiveVesselsLayer;
+    if (layer?.trackById?.(vesselSubject) !== true)
+      layer?.focusSelectedVessel?.();
   } else if (restoreTracking && satelliteSubject !== null) {
-    // Back to the satellite's follow camera, through the layer's own refocus.
-    this.services.satellitesLayer?.refocusTrackedById?.(satelliteSubject);
+    // Back to the satellite's follow camera, through the layer's own refocus;
+    // from a station, on its home entry.
+    const layer = this.services.satellitesLayer;
+    let subject = satelliteSubject;
+    if (stationHome !== null && String(stationHome) !== String(subject)) {
+      let tracked = false;
+      try {
+        tracked = Boolean(layer?.trackById?.(stationHome, { origin: 'user' }));
+      } catch {
+        tracked = false;
+      }
+      if (tracked) subject = stationHome;
+    }
+    layer?.refocusTrackedById?.(subject);
   }
   this.syncEntry();
-  // Back to whichever entry was used: the Contacts button or the readout's.
-  const readoutEntry = document.getElementById('cockpit-entry-readout');
-  const restoreTarget =
-    this.entryFocusOrigin === this.entry ||
-    (readoutEntry && this.entryFocusOrigin === readoutEntry)
-      ? this.entryFocusOrigin
-      : this.entry || this.entryFocusOrigin;
+  // Return to the control that opened Cockpit, such as the card's entry.
+  const restoreTarget = this.entryFocusOrigin;
   this.entryFocusOrigin = null;
   // The entry shows when Vue flushes the presence; read it after.
   Promise.resolve().then(() => {
-    if (
-      !this.destroyed &&
-      !this.active &&
-      restoreTarget?.isConnected &&
-      !restoreTarget.hidden
-    )
-      restoreTarget.focus({ preventScroll: true });
+    if (this.destroyed || this.active) return;
+    let target = restoreTarget;
+    if (!target?.isConnected && target?.dataset.entityCockpitEntry) {
+      target = Array.from(
+        document.querySelectorAll('[data-entity-cockpit-entry]'),
+      ).find(
+        (entry) =>
+          entry instanceof HTMLElement &&
+          entry.dataset.entityCockpitEntry ===
+            restoreTarget.dataset.entityCockpitEntry &&
+          !entry.closest('[hidden]'),
+      );
+    }
+    if (target?.isConnected && !target.closest('[hidden]'))
+      target.focus({ preventScroll: true });
   });
   return true;
 }
