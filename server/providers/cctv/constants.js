@@ -156,6 +156,19 @@ export const ONTARIO_ANCHORS = [
   { lat: 42.9849, lon: -81.2453 }, // London, Ontario
   { lat: 42.3149, lon: -83.0364 }, // Windsor
 ];
+/** Wisconsin 511 (511WI, WisDOT): the same CARS/511 platform as Ontario 511. The camera catalog needs a free developer key (WISCONSIN_511_API_KEY); frame URLs are still images. */
+export const WISCONSIN_511_CAMERAS_URL =
+  'https://511wi.gov/api/v2/get/cameras?format=json&lang=en';
+export const WISCONSIN_511_IMAGE_ORIGIN = 'https://511wi.gov/map/Cctv/';
+export const DEFAULT_WISCONSIN_MAX_SOURCES = 1000;
+export const WISCONSIN_ANCHORS = [
+  { lat: 43.0389, lon: -87.9065 }, // Milwaukee
+  { lat: 43.0731, lon: -89.4012 }, // Madison
+  { lat: 44.5192, lon: -88.0198 }, // Green Bay
+  { lat: 44.8113, lon: -91.4985 }, // Eau Claire
+  { lat: 43.8014, lon: -91.2396 }, // La Crosse
+  { lat: 44.2619, lon: -88.4154 }, // Appleton
+];
 /** Fintraffic road weather cameras (Digitraffic): one keyless GeoJSON list
  * covering all of Finland. Each STATION carries N presets (fixed camera views)
  * that share the station position; one preset is one camera here. */
