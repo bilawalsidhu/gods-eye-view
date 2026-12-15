@@ -65,12 +65,18 @@ function makeHarness({
   altitude = 18_000,
   lat = 37.7749,
   lon = -122.4194,
+  eyeLat = lat,
+  eyeLon = lon,
   fetchCityFlow,
   requestRoads,
   hasKey = true,
   roadModes = ['tomtom'],
 } = {}) {
   let currentAlt = altitude;
+  let curLat = lat;
+  let curLon = lon;
+  let curEyeLat = eyeLat;
+  let curEyeLon = eyeLon;
   const sets = new Map();
   const cameraListeners = new Map();
   const frameListeners = new Map();
@@ -118,18 +124,18 @@ function makeHarness({
     },
     camera: {
       pose: () => ({
-        lat,
-        lon,
+        lat: curEyeLat,
+        lon: curEyeLon,
         height: currentAlt,
         heading: 0,
-        pitch: -Math.PI / 2,
-        position: fromDegrees(lon, lat, currentAlt),
+        pitch: curEyeLat === curLat ? -Math.PI / 2 : -0.61,
+        position: fromDegrees(curEyeLon, curEyeLat, currentAlt),
       }),
       viewRectangle: () => ({
-        west: lon - 0.2,
-        east: lon + 0.2,
-        south: lat - 0.15,
-        north: lat + 0.15,
+        west: curLon - 0.2,
+        east: curLon + 0.2,
+        south: curLat - 0.15,
+        north: curLat + 0.15,
       }),
       on(event, cb) {
         if (!cameraListeners.has(event)) cameraListeners.set(event, new Set());
@@ -151,7 +157,7 @@ function makeHarness({
         // Simple linear screen-to-lon/lat projection around (600, 400): 1 px ≈ 0.0001°
         const dLon = (x - 600) * 0.0001;
         const dLat = (400 - y) * 0.0001;
-        return fromDegrees(lon + dLon, lat + dLat, 0);
+        return fromDegrees(curLon + dLon, curLat + dLat, 0);
       },
       pickRay: () => ({ direction: { x: 0, y: 0, z: -1 } }),
       project: () => ({ x: 600, y: 400 }),
@@ -214,7 +220,11 @@ function makeHarness({
               type: 'motorway',
               oneway: 1,
               directFlow: true,
-              flow: { level: 0.4, closure: false, fetchedAt: 1_700_000_000_000 },
+              flow: {
+                level: 0.4,
+                closure: false,
+                fetchedAt: 1_700_000_000_000,
+              },
             },
           ],
           roadSource: 'TomTom',
@@ -309,6 +319,12 @@ function makeHarness({
     },
     setAltitude(next) {
       currentAlt = next;
+    },
+    setTarget(nextLat, nextLon, nextEyeLat = nextLat, nextEyeLon = nextLon) {
+      curLat = nextLat;
+      curLon = nextLon;
+      curEyeLat = nextEyeLat;
+      curEyeLon = nextEyeLon;
     },
     emitCamera,
     emitFrame,
@@ -512,7 +528,10 @@ test('hitTestCitySegments prefers jam over free on overlapping corridors', () =>
   const hit = hitTestCitySegments(segs, { lat: 37.77001, lon: -122.41 }, 80);
   assert.equal(hit.bucket, 'jam');
   assert.equal(hit.osmType, 'motorway');
-  assert.equal(hitTestCitySegments(segs, { lat: 37.78, lon: -122.41 }, 80), null);
+  assert.equal(
+    hitTestCitySegments(segs, { lat: 37.78, lon: -122.41 }, 80),
+    null,
+  );
 });
 
 test('closed city segment omits flowPct (null) and formats as closed', () => {
@@ -843,4 +862,27 @@ test('vectorTiles setCacheLimits trims cached tiles in place', async () => {
   );
   source.setCacheLimits({ maxEntries: 1 });
   assert.equal(source.getStats().cacheEntries, 1);
+});
+
+test('oblique city view stays visible when camera eye stands 25 km south of look-at target, and hides on teleport', async (t) => {
+  const h = makeHarness({
+    altitude: 17_300,
+    lat: 37.7749,
+    lon: -122.4194,
+    eyeLat: 37.554, // ~24.5 km south of San Francisco look-at target
+    eyeLon: -122.4194,
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+
+  h.layer.enable(h.viewer);
+  await new Promise((r) => setTimeout(r, 30));
+  h.emitFrame('preRender');
+  assert.equal(h.citySet().show, true);
+  assert.equal(h.layer.getStats().cityEffAlpha, 1);
+
+  // Teleporting across the globe immediately hides retained SF city geometry.
+  h.setTarget(35.6762, 139.6503, 35.45, 139.6503);
+  h.emitFrame('preRender');
+  assert.equal(h.citySet().show, false);
+  assert.equal(h.layer.getStats().cityEffAlpha, 0);
 });

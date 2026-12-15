@@ -7,6 +7,7 @@ import {
   CITY_ASCENT_HOLD_MAX_M,
   CITY_PICK_MIN_ALPHA,
   CITY_XFADE_EASE_MS,
+  MAX_LOOKAT_PULL_KM,
   TRAFFIC_TIMING_ENABLED,
   cityCrossfadeAlphas,
 } from './policy.js';
@@ -111,21 +112,88 @@ export function createLifecycle({ state: layerState, parts, source }) {
     }
   }
 
-  /** Whether retained city geometry still covers the current camera view. */
-  function cityCoversCurrentView() {
+  let cachedCoverBounds = null;
+  let cachedCoverLat = NaN;
+  let cachedCoverLon = NaN;
+  let cachedCoverHeight = NaN;
+  let cachedCoverHeading = NaN;
+  let cachedCoverPitch = NaN;
+  let cachedCoverResult = true;
+
+  function pointInPaddedBounds(lat, lon, bounds, padLat, padLon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    if (lat < bounds.south - padLat || lat > bounds.north + padLat)
+      return false;
+    const midLon = (bounds.west + bounds.east) / 2;
+    const halfLon = (bounds.east - bounds.west) / 2 + padLon;
+    const dLon = Math.abs(((((lon - midLon + 540) % 360) + 360) % 360) - 180);
+    return dLon <= halfLon;
+  }
+
+  /**
+   * Whether retained city geometry still covers the current camera view.
+   * Checks the ground look-at target (matching `viewport.js`) and viewport
+   * rectangle so oblique views whose camera eye sits 15-35 km behind the city
+   * remain visible, while caching per pose to avoid per-frame raycasts.
+   */
+  function cityCoversCurrentView(alt) {
     const bounds = layerState._cityBounds;
     if (!bounds) return true;
     const pose = cameraOf(layerState._viewer)?.pose?.();
     if (!pose || !Number.isFinite(pose.lat) || !Number.isFinite(pose.lon))
       return true;
-    const padLat = Math.max(0.05, (bounds.north - bounds.south) * 0.25);
-    const padLon = Math.max(0.05, (bounds.east - bounds.west) * 0.25);
-    return (
-      pose.lat >= bounds.south - padLat &&
-      pose.lat <= bounds.north + padLat &&
-      pose.lon >= bounds.west - padLon &&
-      pose.lon <= bounds.east + padLon
+    if (
+      cachedCoverBounds === bounds &&
+      cachedCoverLat === pose.lat &&
+      cachedCoverLon === pose.lon &&
+      cachedCoverHeight === pose.height &&
+      cachedCoverHeading === pose.heading &&
+      cachedCoverPitch === pose.pitch
+    ) {
+      return cachedCoverResult;
+    }
+
+    const padLat = Math.max(0.08, (bounds.north - bounds.south) * 0.35);
+    const padLon = Math.max(0.08, (bounds.east - bounds.west) * 0.35);
+    const altM = Number.isFinite(alt) ? alt : pose.height;
+    const maxPullKm = Math.max(
+      MAX_LOOKAT_PULL_KM,
+      Math.min(40, ((Number.isFinite(altM) ? altM : 0) / 1000) * 0.8),
     );
+    const focus = parts.viewport?.getFetchCenter?.(maxPullKm);
+    let covers =
+      (focus &&
+        pointInPaddedBounds(focus.lat, focus.lon, bounds, padLat, padLon)) ||
+      pointInPaddedBounds(pose.lat, pose.lon, bounds, padLat, padLon);
+
+    if (!covers) {
+      const view = parts.viewport?.getViewBounds?.();
+      if (
+        view &&
+        Number.isFinite(view.south) &&
+        Number.isFinite(view.north) &&
+        Number.isFinite(view.west) &&
+        Number.isFinite(view.east) &&
+        view.north >= bounds.south - padLat &&
+        view.south <= bounds.north + padLat
+      ) {
+        covers =
+          view.east >= view.west
+            ? view.east >= bounds.west - padLon &&
+              view.west <= bounds.east + padLon
+            : bounds.east + padLon >= view.west ||
+              bounds.west - padLon <= view.east;
+      }
+    }
+
+    cachedCoverBounds = bounds;
+    cachedCoverLat = pose.lat;
+    cachedCoverLon = pose.lon;
+    cachedCoverHeight = pose.height;
+    cachedCoverHeading = pose.heading;
+    cachedCoverPitch = pose.pitch;
+    cachedCoverResult = covers;
+    return covers;
   }
 
   /**
@@ -156,7 +224,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
     const hasCity = Boolean(
       layerState._cityActive &&
       layerState._cityLineCount > 0 &&
-      cityCoversCurrentView(),
+      cityCoversCurrentView(alt),
     );
     const hasDetail =
       layerState._dots.length > 0 || layerState._heatLineCount > 0;
