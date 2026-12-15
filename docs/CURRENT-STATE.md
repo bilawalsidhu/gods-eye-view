@@ -7523,8 +7523,8 @@ parallelism and nothing else.
 ## Interface localization
 
 Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, **he**,
-**it**, **ja**, **pt** (Brazilian Portuguese), **ru**, **sv**, **uk**, **zh-CN** and
-**zh-Hant**. The code lives in
+**it**, **ja**, **pt** (Brazilian Portuguese), **ru**, **sv**, **tr**, **uk**, **zh-CN**
+and **zh-Hant**. The code lives in
 `src/i18n/`. How to mark UI text: [`docs/I18N.md`](./I18N.md); translator workflow:
 [`docs/TRANSLATORS.md`](./TRANSLATORS.md).
 
