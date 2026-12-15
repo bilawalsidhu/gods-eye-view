@@ -1160,7 +1160,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   padding: 4px 4px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
-.run-setup__picks-foot .ui-button {
+.run-setup__picks-foot .run-setup__picks-clear,
+.run-setup__picks-foot .run-setup__picks-done {
   padding: 2px 4px;
   border: 0;
   background: none;
