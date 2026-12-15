@@ -96,6 +96,7 @@
       "src/annotations/drawMarks.js",
       "src/app/application.js",
       "src/bloom.js",
+      "src/browserStorage.js",
       "src/cityPois.js",
       "src/cockpitMath.js",
       "src/cockpitProgress.js",
