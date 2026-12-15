@@ -70,6 +70,8 @@ export function createTerrainHeights({
   // What changed in `cache` since `takeCacheChanges`, for a copy kept
   // elsewhere; kept only once a copy asks.
   let tracking = false;
+  /** Bumped on every store, eviction or import: what `cacheRevision` reads. */
+  let revision = 0;
   let cleared = false;
   const changed = new Set();
   const dropped = new Set();
@@ -138,6 +140,7 @@ export function createTerrainHeights({
    * @param {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}} entry
    */
   function cacheStore(key, entry) {
+    revision++;
     let node = cache.get(key);
     if (node) unlink(node);
     else {
@@ -209,6 +212,7 @@ export function createTerrainHeights({
    * `takeCacheChanges`.
    */
   function importCacheChanges({ cleared: wasCleared, set, drop }) {
+    revision++;
     if (wasCleared) {
       cache.clear();
       oldest = newest = null;
@@ -565,7 +569,16 @@ export function createTerrainHeights({
     },
     { once: true },
   );
+  /**
+   * A number that changes whenever a cached ground answer does (stored,
+   * evicted or imported): a reader that kept heights rereads them only then.
+   */
+  function cacheRevision() {
+    return revision;
+  }
+
   return {
+    cacheRevision,
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
     cachedRealEllipsoidalGroundAtCell,

@@ -434,6 +434,8 @@ export function createGroundFloor({
   // kept only once a copy asks.
   let _trackingMesh = false;
   let _meshCleared = false;
+  /** Bumped whenever a mesh cell, or whether mesh cells apply, changes. */
+  let _meshRevision = 0;
   const _meshChanged = new Set();
   /** @constant {number} Readings closer than this (degrees, about 5 m) are
    *  one spot: the lower one is kept there. */
@@ -452,6 +454,7 @@ export function createGroundFloor({
 
   /** @param {boolean} preferred - google-3d regime active. */
   function setMeshFloorPreferred(preferred) {
+    if (_meshPreferred !== !!preferred) _meshRevision++;
     _meshPreferred = !!preferred;
   }
 
@@ -476,6 +479,7 @@ export function createGroundFloor({
     const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
     if (!_meshCells.has(key)) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
+      _meshRevision++;
       if (_trackingMesh) _meshChanged.add(key);
     }
   }
@@ -508,6 +512,7 @@ export function createGroundFloor({
     const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (_trackingMesh) _meshChanged.add(key);
+    _meshRevision++;
     if (!readings) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       return true;
@@ -599,6 +604,7 @@ export function createGroundFloor({
   }
 
   function _clearMeshFloorCellsForTest() {
+    _meshRevision++;
     _meshCells.clear();
     _meshCleared = true;
     _meshChanged.clear();
@@ -634,6 +640,7 @@ export function createGroundFloor({
 
   /** Take what another copy's `takeFloorChanges` gave. */
   function importFloorChanges(changes) {
+    _meshRevision++;
     if (changes.meshCleared) _meshCells.clear();
     for (const [key, readings] of changes.mesh) _meshCells.set(key, readings);
     _meshPreferred = changes.meshPreferred;
@@ -870,6 +877,7 @@ export function createGroundFloor({
   signal?.addEventListener(
     'abort',
     () => {
+      _meshRevision++;
       _meshCells.clear();
       _meshCleared = true;
       _meshChanged.clear();
@@ -877,7 +885,17 @@ export function createGroundFloor({
     },
     { once: true },
   );
+  /**
+   * A number that changes whenever a floor read could answer differently: a
+   * mesh cell kept, whether mesh cells apply, or the terrain cache. A reader
+   * that kept floor heights rereads them only when it moved.
+   */
+  function floorRevision() {
+    return _meshRevision + (terrain.cacheRevision?.() ?? 0);
+  }
+
   return {
+    floorRevision,
     GROUND_FLOOR_LIFT_M,
     MESH_FLOOR_BELOW_PRIOR_M,
     MESH_FLOOR_ABOVE_PRIOR_M,

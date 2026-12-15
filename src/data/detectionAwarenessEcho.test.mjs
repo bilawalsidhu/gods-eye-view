@@ -105,3 +105,41 @@ test('echoes take the detection style colour except on the default style', (t) =
     assert.equal(awarenessEchoColor(line, false), line, style);
   }
 });
+
+test('detection asks for every echo into a kept result, so an echo allocates nothing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(
+    new URL('./detection.js', import.meta.url),
+    'utf8',
+  );
+  const calls = [];
+  for (let at = source.indexOf('awarenessEchoBracket('); at >= 0;) {
+    // The call's arguments, split at the commas at its own depth.
+    let depth = 0;
+    let args = 1;
+    let empty = true;
+    let i = at + 'awarenessEchoBracket('.length;
+    for (; i < source.length; i++) {
+      const c = source[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') {
+        if (depth === 0) break;
+        depth--;
+      } else if (c === ',' && depth === 0) {
+        // A trailing comma before the closing parenthesis adds none.
+        if (/^\s*\)/.test(source.slice(i + 1, i + 40))) continue;
+        args++;
+      } else if (!/\s/.test(c)) empty = false;
+    }
+    calls.push(empty ? 0 : args);
+    at = source.indexOf('awarenessEchoBracket(', i);
+  }
+  // The import names it once without calling it.
+  const made = calls.filter((n) => n > 0);
+  assert.ok(made.length >= 4, `the echo calls are found (${made.length})`);
+  assert.deepEqual(
+    made.filter((n) => n !== 6),
+    [],
+    'each passes the result object it fills',
+  );
+});
