@@ -264,35 +264,50 @@ export async function goldenRecords(scene, renderer, ref) {
 }
 
 /**
- * A Core tree that is this checkout with `detection.js` edited: a
- * directory of its own whose `src/` links every entry to this checkout's,
- * but for a copy of `src/data/detection.js` with each `[find, replace]` of
- * `edits` made wherever `find` is (it must be there at least once). Every module but that one is
- * this checkout's own (links resolve to their real files). For tests that
- * prove a change to detection is caught. `dispose()` takes it away.
- * @param {Array<[string, string]>} edits
+ * A Core tree that is this checkout with detection edited: a directory of
+ * its own whose `src/` links every entry to this checkout's, but for copies
+ * of `src/data/detection.js` and of each file an edit names, with each
+ * `[find, replace, file]` of `edits` made wherever `find` is in `file` (a
+ * path under `src/`, `data/detection.js` when none is named; `find` must be
+ * there at least once). Every other module is this checkout's own (links
+ * resolve to their real files): a copied module a linked one imports is
+ * not the one it reads, so an edited module must be imported by
+ * `detection.js` itself. For tests that prove a change to detection is
+ * caught. `dispose()` takes it away.
+ * @param {Array<[string, string, string?]>} edits
  */
 export function mutantTree(edits) {
   const dir = mkdtempSync(path.join(tmpdir(), 'detection-golden-mutant-'));
   try {
     const src = path.join(root, 'src');
-    mkdirSync(path.join(dir, 'src', 'data'), { recursive: true });
-    for (const entry of readdirSync(src))
-      if (entry !== 'data')
-        symlinkSync(path.join(src, entry), path.join(dir, 'src', entry));
-    for (const entry of readdirSync(path.join(src, 'data')))
-      if (entry !== 'detection.js')
-        symlinkSync(
-          path.join(src, 'data', entry),
-          path.join(dir, 'src', 'data', entry),
-        );
-    let text = readFileSync(path.join(src, 'data', 'detection.js'), 'utf8');
-    for (const [find, replace] of edits) {
+    // The files edited, by their path under `src/` (detection.js unless an
+    // edit names another), each with its text as edited.
+    const texts = new Map();
+    texts.set(
+      'data/detection.js',
+      readFileSync(path.join(src, 'data', 'detection.js'), 'utf8'),
+    );
+    for (const [find, replace, file = 'data/detection.js'] of edits) {
+      let text = texts.get(file);
+      if (text === undefined)
+        text = readFileSync(path.join(src, ...file.split('/')), 'utf8');
       if (!text.includes(find))
-        throw new Error(`detection.js no longer has ${JSON.stringify(find)}`);
-      text = text.split(find).join(replace);
+        throw new Error(`${file} no longer has ${JSON.stringify(find)}`);
+      texts.set(file, text.split(find).join(replace));
     }
-    writeFileSync(path.join(dir, 'src', 'data', 'detection.js'), text);
+    // Every directory on the way to an edited file is made; everything else
+    // is linked to this checkout's.
+    const mirror = (from, to, relative) => {
+      mkdirSync(to, { recursive: true });
+      for (const entry of readdirSync(from)) {
+        const rel = relative ? `${relative}/${entry}` : entry;
+        if (texts.has(rel)) writeFileSync(path.join(to, entry), texts.get(rel));
+        else if ([...texts.keys()].some((f) => f.startsWith(`${rel}/`)))
+          mirror(path.join(from, entry), path.join(to, entry), rel);
+        else symlinkSync(path.join(from, entry), path.join(to, entry));
+      }
+    };
+    mirror(src, path.join(dir, 'src'), '');
     const modules = modulesDir(root);
     if (modules) symlinkSync(modules, path.join(dir, 'node_modules'));
   } catch (error) {

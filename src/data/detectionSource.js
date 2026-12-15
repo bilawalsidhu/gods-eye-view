@@ -1,0 +1,1552 @@
+/**
+ * @module data/detectionSource
+ * @description A layer's detectable contacts as typed columns, the port a
+ * layer may give detection instead of objects (`getDetectionSource()`).
+ *
+ * A layer keeps one `DetectionSource`: a slot per contact, by its id, and
+ * what detection reads of it in columns, written when it changes. Detection
+ * reads the columns where it would have read objects, and works out each
+ * contact's place at its paint's time from its motion: the contract's
+ * `MotionSegment` (`render/contract/draw.d.ts`), evaluated with
+ * `render/motion/iconMotion.js`, the evaluator the renderers draw with, so
+ * the place is the drawn one bit for bit. A contact the layer moves on the
+ * CPU (one that rides something else) is given a place and bracket for the
+ * frame instead (`override`).
+ *
+ * What changed since the last message is sent as one (`DetectionSource`
+ * `writeMessage`), every slot the first time; a `DetectionSourceMirror`
+ * applies it to columns of its own. In the page the columns are read where
+ * they are; a reader elsewhere (a worker) keeps a mirror.
+ *
+ * The columns, by slot (`DetectionColumns`):
+ * - `ids`: the contact's id, a string; `slots` the slot of each id, `free`
+ *   the slots let go, to be used again;
+ * - `kind` and `motion`: how it moves (`MOTION_POINT` at a point, a
+ *   `MOTION_LERP` or `MOTION_ARC` segment's numbers, `MOTION_STRIDE` a slot);
+ * - `course` and `glide`: its own course (degrees, NaN for none) and course
+ *   glide (from, t0, rate; NaN from for none), for a bracket turned with it;
+ * - `type` and `tier`: codes into the source's `types` and `tiers`
+ *   dictionaries (tier 0 is none);
+ * - `flags`: `FLAG_*` bits;
+ * - `num`: numbers (`NUM_*`, `NUM_STRIDE` a slot), NaN for none;
+ * - `sizeKind` and `size`: how its bracket is sized (`SIZE_*`, `SIZE_STRIDE`
+ *   numbers a slot);
+ * - `label`, `metric`, `cardSource`, `cardEntry`: indexes into the
+ *   append-only `strings` (-1 for none);
+ * - `rev`: bumped on each change to the slot.
+ * Then `order` (the slots, in the order the layer would list them) and
+ * `count`; `params` (how its icons are sized this frame, `PARAM_*`); the
+ * motion clock `clock` (epoch ms) its segments are read at; and the frame's
+ * overrides (`overrideFrame` equal to `frame`, with `override` numbers).
+ */
+import {
+  LERP_STEP_MS,
+  MotionClock,
+  STRAIGHT_BELOW_RAD_PER_S,
+  motionPositionAt,
+} from '../render/motion/iconMotion.js';
+import { IconSizer } from './iconTrueSize.js';
+import { WGS84 } from '../geo/ellipsoid.js';
+import { EPSILON14, Vec3 } from '../geo/vector.js';
+
+const DEG = Math.PI / 180;
+
+/** A contact at a point (`motion` holds x, y, z). */
+export const MOTION_POINT = 0;
+/** A lerp: from x, y, z, to x, y, z, t0, t1, course0Deg, courseSlopeDeg. */
+export const MOTION_LERP = 1;
+/**
+ * An arc: fix x, y, z, t0, minDtS, maxDtS, speedMps, trackDeg, turnRateDps,
+ * climbMps.
+ */
+export const MOTION_ARC = 2;
+/** Numbers a slot in `motion`. */
+export const MOTION_STRIDE = 10;
+
+/** The tracked contact: protected, never labelled. */
+export const FLAG_TRACKED = 1;
+/** No label (`skipLabel`). */
+export const FLAG_SKIP_LABEL = 2;
+/** Drawn by a picture-in-picture level only (`pipLod`). */
+export const FLAG_PIP_LOD = 4;
+/** Tested against the scene's depth (`depthTested`). */
+export const FLAG_DEPTH_TESTED = 8;
+/** An alert (`alert`). */
+export const FLAG_ALERT = 16;
+/** Its metric is old (`metricDim`). */
+export const FLAG_METRIC_DIM = 32;
+/** Its bracket is cased (`bracketCasing`). */
+export const FLAG_CASING = 64;
+/** A half bracket (`bracketShape: 'half'`). */
+export const FLAG_HALF_SHAPE = 128;
+/** Not detectable now: listed in `order`, passed over. */
+export const FLAG_HIDDEN = 256;
+/** `tracked: false` said outright (a contact that is not followed). */
+export const FLAG_NOT_TRACKED = 512;
+/** Placed by an overlay card: set by detection from `cardEntry`. */
+export const FLAG_HAS_CARD = 1024;
+
+/** Salience, 0 to 3. */
+export const NUM_SALIENCE = 0;
+/** Interest, 0 to 15. */
+export const NUM_INTEREST = 1;
+/** Heading, degrees. */
+export const NUM_HEADING = 2;
+/** Radiative power, MW. */
+export const NUM_FRP = 3;
+/** Magnitude. */
+export const NUM_MAGNITUDE = 4;
+/** Bracket alpha, 0 to 1. */
+export const NUM_BRACKET_ALPHA = 5;
+/** Numbers a slot in `num`. */
+export const NUM_STRIDE = 6;
+
+/** No size: detection sizes the bracket by its type. */
+export const SIZE_NONE = 0;
+/** A bracket of half width and half height (`size` 0, 1), CSS px. */
+export const SIZE_FIXED = 1;
+/**
+ * An icon sized as the renderer sizes it: symbolic px (`size` 0, its size
+ * times its scale), true size m (1), its `scaleByDistance` near, near value,
+ * far and far value (2 to 5, NaN near for none), and, for a bracket turned
+ * with the contact above `PARAM_ORIENT_MIN_PX`, the beam, length and height
+ * (m) of what it draws and the metres its quad spans (6 to 9, NaN beam for
+ * none). Its bracket's half extent is `ceil(drawnPx * PARAM_HALF_NUM /
+ * PARAM_HALF_DEN) + PARAM_HALF_PAD`; it recedes toward the limb unless
+ * `FLAG_TRACKED`.
+ */
+export const SIZE_ICON = 2;
+/** Numbers a slot in `size`. */
+export const SIZE_STRIDE = 10;
+
+/** Whether icons recede toward the limb (0 or 1), then its limb distance. */
+export const PARAM_RECEDES = 0;
+export const PARAM_LIMB_M = 1;
+export const PARAM_STRENGTH = 2;
+export const PARAM_SHRINK = 3;
+export const PARAM_START_LIMB_RATIO = 4;
+export const PARAM_SCALE_FLOOR = 5;
+/** An icon's bracket half extent: `ceil(drawnPx * NUM / DEN) + PAD`. */
+export const PARAM_HALF_NUM = 6;
+export const PARAM_HALF_DEN = 7;
+export const PARAM_HALF_PAD = 8;
+/** Drawn px from which an icon with a beam is bracketed turned. */
+export const PARAM_ORIENT_MIN_PX = 9;
+/**
+ * 1 when the layer leaves out a contact past the horizon, as a layer that
+ * hands objects and tests each against the horizon does: such a contact is
+ * not collected (the tracked one always is).
+ */
+export const PARAM_HORIZON_CULLS = 10;
+export const PARAM_COUNT = 11;
+
+/** A reader's outputs (`DetectionRowReader.out`). */
+export const OUT_HALF_WIDTH = 0;
+export const OUT_HALF_HEIGHT = 1;
+export const OUT_DRAWN_PX = 2;
+export const OUT_COURSE = 3;
+
+/** Numbers an override has: x, y, z, bracket half width and half height. */
+export const OVERRIDE_STRIDE = 5;
+
+function grownF64(a, size, per) {
+  const b = new Float64Array(size * per);
+  b.set(a);
+  return b;
+}
+function grownU8(a, size) {
+  const b = new Uint8Array(size);
+  b.set(a);
+  return b;
+}
+function grownU16(a, size) {
+  const b = new Uint16Array(size);
+  b.set(a);
+  return b;
+}
+function grownI32(a, size, fill = 0) {
+  const b = new Int32Array(size);
+  if (fill !== 0) b.fill(fill);
+  b.set(a);
+  return b;
+}
+function grownU32(a, size) {
+  const b = new Uint32Array(size);
+  b.set(a);
+  return b;
+}
+
+/**
+ * The columns: what a `DetectionSource` writes and a `DetectionSourceMirror`
+ * keeps, read by detection alike.
+ */
+export class DetectionColumns {
+  constructor() {
+    this.capacity = 0;
+    /** Slots ever used: `ids` and every column hold at least this many. */
+    this.high = 0;
+    /** @type {Array<string|undefined>} */
+    this.ids = [];
+    /** @type {Map<string, number>} */
+    this.slots = new Map();
+    /** @type {number[]} */
+    this.free = [];
+    this.kind = new Uint8Array(0);
+    this.motion = new Float64Array(0);
+    this.course = new Float64Array(0);
+    this.glide = new Float64Array(0);
+    this.type = new Uint8Array(0);
+    this.tier = new Uint8Array(0);
+    this.flags = new Uint16Array(0);
+    this.num = new Float64Array(0);
+    this.sizeKind = new Uint8Array(0);
+    this.size = new Float64Array(0);
+    this.label = new Int32Array(0);
+    this.metric = new Int32Array(0);
+    this.cardSource = new Int32Array(0);
+    this.cardEntry = new Int32Array(0);
+    this.rev = new Int32Array(0);
+    /** The slots in the layer's order, `count` of them. */
+    this.order = new Int32Array(0);
+    this.count = 0;
+    /** Type names by code. */
+    this.types = [];
+    /** Tier names by code; 0 is none. */
+    this.tiers = [''];
+    /** Label, metric and card strings, appended to only. */
+    this.strings = [];
+    this.params = new Float64Array(PARAM_COUNT);
+    this.params[PARAM_HALF_NUM] = 1;
+    this.params[PARAM_HALF_DEN] = 1;
+    this.params[PARAM_SHRINK] = 1;
+    this.params[PARAM_LIMB_M] = 1;
+    this.params[PARAM_SCALE_FLOOR] = 1;
+    this.params[PARAM_ORIENT_MIN_PX] = Number.POSITIVE_INFINITY;
+    /** The motion clock: epoch ms the segments are read at. */
+    this.clock = 0;
+    /** The frame the overrides of `overrideFrame` hold for. */
+    this.frame = 0;
+    this.overrideFrame = new Uint32Array(0);
+    this.override = new Float64Array(0);
+    /** Bumped whenever `order` changes. */
+    this.orderRevision = 0;
+    /** Bumped whenever the dictionaries change. */
+    this.dictionaryRevision = 0;
+    /** The slots with `FLAG_TRACKED`. */
+    this.trackedSlots = new Set();
+    /**
+     * The layer's own record of a slot's contact, for the spotlight's live
+     * tests (`isSpotlightReconciledMatch`): a function of the slot, or null.
+     * Read in the page only, never sent.
+     * @type {((slot: number) => object|null|undefined)|null}
+     */
+    this.describe = null;
+    /** Not packed from objects (`PackedDetectionColumns`). */
+    this.packed = false;
+    /**
+     * Detection's own: what it keeps by slot (never sent).
+     * @type {Array<object|undefined>}
+     */
+    this.records = [];
+  }
+
+  /** Grow every column to at least `n` slots. */
+  ensureSlots(n) {
+    if (n <= this.capacity) return;
+    const size = Math.max(n, this.capacity * 2, 64);
+    this.kind = grownU8(this.kind, size);
+    this.motion = grownF64(this.motion, size, MOTION_STRIDE);
+    this.course = grownF64(this.course, size, 1);
+    this.glide = grownF64(this.glide, size, 3);
+    this.type = grownU8(this.type, size);
+    this.tier = grownU8(this.tier, size);
+    this.flags = grownU16(this.flags, size);
+    this.num = grownF64(this.num, size, NUM_STRIDE);
+    this.sizeKind = grownU8(this.sizeKind, size);
+    this.size = grownF64(this.size, size, SIZE_STRIDE);
+    this.label = grownI32(this.label, size, -1);
+    this.metric = grownI32(this.metric, size, -1);
+    this.cardSource = grownI32(this.cardSource, size, -1);
+    this.cardEntry = grownI32(this.cardEntry, size, -1);
+    this.rev = grownI32(this.rev, size);
+    this.overrideFrame = grownU32(this.overrideFrame, size);
+    this.override = grownF64(this.override, size, OVERRIDE_STRIDE);
+    this.order = grownI32(this.order, size);
+    this.capacity = size;
+  }
+
+  /** Put a slot's columns back to a new contact's. */
+  clearSlot(slot) {
+    this.kind[slot] = MOTION_POINT;
+    this.motion.fill(0, slot * MOTION_STRIDE, (slot + 1) * MOTION_STRIDE);
+    this.course[slot] = Number.NaN;
+    this.glide.fill(Number.NaN, slot * 3, slot * 3 + 3);
+    this.type[slot] = 0;
+    this.tier[slot] = 0;
+    this.flags[slot] = 0;
+    this.num.fill(Number.NaN, slot * NUM_STRIDE, (slot + 1) * NUM_STRIDE);
+    this.sizeKind[slot] = SIZE_NONE;
+    this.size.fill(Number.NaN, slot * SIZE_STRIDE, (slot + 1) * SIZE_STRIDE);
+    this.label[slot] = -1;
+    this.metric[slot] = -1;
+    this.cardSource[slot] = -1;
+    this.cardEntry[slot] = -1;
+    this.overrideFrame[slot] = 0;
+    this.rev[slot]++;
+  }
+
+  /** The slot of `id`, or -1. */
+  slotOf(id) {
+    const slot = this.slots.get(id);
+    return slot === undefined ? -1 : slot;
+  }
+
+  /** A slot's string (label, metric, card) by its index, or undefined. */
+  stringAt(index) {
+    return index >= 0 ? this.strings[index] : undefined;
+  }
+
+  /** Whether the slot has an override for this frame. */
+  overridden(slot) {
+    return this.overrideFrame[slot] === this.frame && this.frame !== 0;
+  }
+}
+
+/** A message's columns for its changed slots, grown as needed and kept. */
+class MessageColumns {
+  constructor() {
+    this.slots = new Int32Array(0);
+    this.kind = new Uint8Array(0);
+    this.motion = new Float64Array(0);
+    this.course = new Float64Array(0);
+    this.glide = new Float64Array(0);
+    this.type = new Uint8Array(0);
+    this.tier = new Uint8Array(0);
+    this.flags = new Uint16Array(0);
+    this.num = new Float64Array(0);
+    this.sizeKind = new Uint8Array(0);
+    this.size = new Float64Array(0);
+    this.label = new Int32Array(0);
+    this.metric = new Int32Array(0);
+    this.cardSource = new Int32Array(0);
+    this.cardEntry = new Int32Array(0);
+  }
+}
+
+/**
+ * One message of a source: what changed since the last one it sent (every
+ * slot in the first, `full`). Its typed arrays are its own, sent (and
+ * transferred) with it; a receiver hands it back once applied
+ * (`DetectionSource.recycle`) to be written again.
+ */
+export class DetectionSourceMessage {
+  constructor() {
+    this.full = false;
+    this.high = 0;
+    /** New and let go ids: `idSlots` with `ids`, then `freed` slots. */
+    this.idCount = 0;
+    this.idSlots = new Int32Array(0);
+    this.ids = [];
+    this.freedCount = 0;
+    this.freed = new Int32Array(0);
+    /** Strings from `stringStart` on. */
+    this.stringStart = 0;
+    this.strings = [];
+    this.stringCount = 0;
+    /** The dictionaries, when they changed (null when not). */
+    this.types = null;
+    this.tiers = null;
+    /** Changed slots and their columns. */
+    this.dirtyCount = 0;
+    this.columns = new MessageColumns();
+    /** The order, when it changed (`orderCount` slots, -1 when not). */
+    this.orderCount = -1;
+    this.order = new Int32Array(0);
+    this.count = 0;
+    this.params = new Float64Array(PARAM_COUNT);
+    this.clock = 0;
+    this.frame = 0;
+    /** This frame's overrides: slots and their numbers. */
+    this.overrideCount = 0;
+    this.overrideSlots = new Int32Array(0);
+    this.override = new Float64Array(0);
+  }
+
+  /** The buffers to transfer with it (`detectionMessageTransfer`). */
+  transferList(out = []) {
+    return detectionMessageTransfer(this, out);
+  }
+}
+
+/**
+ * The buffers of a message (a `DetectionSourceMessage`, or a copy of one
+ * that crossed to another thread) to transfer with it, into `out`.
+ * @param {DetectionSourceMessage} message
+ * @param {ArrayBuffer[]} [out]
+ * @returns {ArrayBuffer[]}
+ */
+export function detectionMessageTransfer(message, out = []) {
+  out.length = 0;
+  const c = message.columns;
+  const add = (a) => {
+    if (a.buffer.byteLength > 0 && !out.includes(a.buffer)) out.push(a.buffer);
+  };
+  add(message.idSlots);
+  add(message.freed);
+  add(message.order);
+  add(message.params);
+  add(message.overrideSlots);
+  add(message.override);
+  add(c.slots);
+  add(c.kind);
+  add(c.motion);
+  add(c.course);
+  add(c.glide);
+  add(c.type);
+  add(c.tier);
+  add(c.flags);
+  add(c.num);
+  add(c.sizeKind);
+  add(c.size);
+  add(c.label);
+  add(c.metric);
+  add(c.cardSource);
+  add(c.cardEntry);
+  return out;
+}
+
+function fit(array, n, per = 1) {
+  if (array.length >= n * per) return array;
+  const size = Math.max(n, 16, (array.length / per) * 2) * per;
+  return new array.constructor(size);
+}
+
+/**
+ * A layer's source: the columns, written through its methods, each of which
+ * marks the slot changed only when a value changes.
+ */
+export class DetectionSource extends DetectionColumns {
+  constructor() {
+    super();
+    // Changed since the last message: slots (a flag a slot, and the list).
+    this._dirtyFlag = new Uint8Array(0);
+    this._dirty = new Int32Array(0);
+    this._dirtyCount = 0;
+    this._newIds = [];
+    this._newIdSlots = [];
+    this._freed = [];
+    this._orderChanged = false;
+    this._dictionariesChanged = false;
+    this._stringsSent = 0;
+    this._sentFirst = false;
+    this._stringIndex = new Map();
+    this._typeIndex = new Map();
+    this._tierIndex = new Map([['', 0]]);
+    /** @type {DetectionSourceMessage[]} */
+    this._pool = [];
+    /** Numbers a setter stages before committing them (`_commit`). */
+    this._stage = new Float64Array(MOTION_STRIDE);
+  }
+
+  ensureSlots(n) {
+    if (n <= this.capacity) return;
+    super.ensureSlots(n);
+    this._dirtyFlag = grownU8(this._dirtyFlag, this.capacity);
+    this._dirty = grownI32(this._dirty, this.capacity);
+  }
+
+  /** Mark a slot changed. */
+  touch(slot) {
+    this.rev[slot]++;
+    if (this._dirtyFlag[slot] === 0) {
+      this._dirtyFlag[slot] = 1;
+      this._dirty[this._dirtyCount++] = slot;
+    }
+  }
+
+  /** The slot of `id`, made (cleared, at a point at the origin) if new. */
+  slotFor(id) {
+    const held = this.slots.get(id);
+    if (held !== undefined) return held;
+    let slot = this.free.pop();
+    if (slot === undefined) {
+      slot = this.high++;
+      this.ensureSlots(this.high);
+    }
+    this.slots.set(id, slot);
+    this.ids[slot] = id;
+    this.clearSlot(slot);
+    this.records[slot] = undefined;
+    this._newIds.push(id);
+    this._newIdSlots.push(slot);
+    this.touch(slot);
+    return slot;
+  }
+
+  /** Let `id` go; its slot is used again. Take it out of `order` first. */
+  release(id) {
+    const slot = this.slots.get(id);
+    if (slot === undefined) return;
+    this.slots.delete(id);
+    this.ids[slot] = undefined;
+    this.records[slot] = undefined;
+    this.trackedSlots.delete(slot);
+    this.clearSlot(slot);
+    this.free.push(slot);
+    this._freed.push(slot);
+  }
+
+  _string(text) {
+    if (text === undefined || text === null || text === '') return -1;
+    const value = typeof text === 'string' ? text : String(text);
+    let index = this._stringIndex.get(value);
+    if (index === undefined) {
+      index = this.strings.length;
+      this.strings.push(value);
+      this._stringIndex.set(value, index);
+    }
+    return index;
+  }
+
+  _code(map, names, name) {
+    let code = map.get(name);
+    if (code === undefined) {
+      code = names.length;
+      if (code > 255) throw new Error('detection source: over 255 codes');
+      names.push(name);
+      map.set(name, code);
+      this.dictionaryRevision++;
+      this._dictionariesChanged = true;
+    }
+    return code;
+  }
+
+  /** Its type ('AIR', 'SAT', ...). */
+  setType(slot, type) {
+    const code = this._code(this._typeIndex, this.types, String(type || 'UNK'));
+    if (this.type[slot] !== code) {
+      this.type[slot] = code;
+      this.touch(slot);
+    }
+  }
+
+  /** Its tier (a theme's colour key), or none. */
+  setTier(slot, tier) {
+    const code = tier ? this._code(this._tierIndex, this.tiers, tier) : 0;
+    if (this.tier[slot] !== code) {
+      this.tier[slot] = code;
+      this.touch(slot);
+    }
+  }
+
+  /** Its `FLAG_*` bits. */
+  setFlags(slot, flags) {
+    if (this.flags[slot] !== flags) {
+      if ((flags & FLAG_TRACKED) !== 0) this.trackedSlots.add(slot);
+      else this.trackedSlots.delete(slot);
+      this.flags[slot] = flags;
+      this.touch(slot);
+    }
+  }
+
+  /** One of its numbers (`NUM_*`): a number, or NaN for none. */
+  setNumber(slot, field, value) {
+    this._stage[0] = typeof value === 'number' ? value : Number.NaN;
+    this._commit(slot, this.num, slot * NUM_STRIDE + field, 1);
+  }
+
+  /**
+   * Commit the `count` numbers staged in `_stage` to `column` from `at`
+   * (and `kind` to `kinds[slot]` when given): the slot changed only when one
+   * differs as `Object.is` has it. Numbers are staged, not passed: each
+   * number passed to a call is boxed.
+   */
+  _commit(slot, column, at, count, kinds = null, kind = 0) {
+    const st = this._stage;
+    let changed = kinds !== null && kinds[slot] !== kind;
+    for (let i = 0; i < count && !changed; i++) {
+      const a = column[at + i];
+      const b = st[i];
+      if (a === b ? a === 0 && 1 / a !== 1 / b : a === a || b === b)
+        changed = true;
+    }
+    if (!changed) return;
+    if (kinds !== null) kinds[slot] = kind;
+    for (let i = 0; i < count; i++) column[at + i] = st[i];
+    this.touch(slot);
+  }
+
+  /** At a point (ECEF m, `{x, y, z}`). */
+  setPoint(slot, point) {
+    const st = this._stage;
+    st[0] = point.x;
+    st[1] = point.y;
+    st[2] = point.z;
+    st.fill(0, 3, MOTION_STRIDE);
+    this._commit(
+      slot,
+      this.motion,
+      slot * MOTION_STRIDE,
+      MOTION_STRIDE,
+      this.kind,
+      MOTION_POINT,
+    );
+  }
+
+  /**
+   * Moving as `segment` says (a contract `MotionSegment`), from `pos` (its
+   * own position, `{x, y, z}`) for a hold or none. Absent numbers are NaN.
+   * A hold's `courseDeg` goes to `setCourse`.
+   */
+  setMotion(slot, segment, pos) {
+    const st = this._stage;
+    const kind = segment?.kind;
+    if (kind === 'lerp') {
+      const from = segment.from;
+      const to = segment.to;
+      st[0] = from.x;
+      st[1] = from.y;
+      st[2] = from.z;
+      st[3] = to.x;
+      st[4] = to.y;
+      st[5] = to.z;
+      st[6] = typeof segment.t0 === 'number' ? segment.t0 : Number.NaN;
+      st[7] = typeof segment.t1 === 'number' ? segment.t1 : Number.NaN;
+      st[8] =
+        typeof segment.course0Deg === 'number'
+          ? segment.course0Deg
+          : Number.NaN;
+      st[9] =
+        typeof segment.courseSlopeDeg === 'number'
+          ? segment.courseSlopeDeg
+          : Number.NaN;
+    } else if (kind === 'arc') {
+      const fix = segment.fix;
+      st[0] = fix.x;
+      st[1] = fix.y;
+      st[2] = fix.z;
+      st[3] = typeof segment.t0 === 'number' ? segment.t0 : Number.NaN;
+      st[4] = typeof segment.minDtS === 'number' ? segment.minDtS : Number.NaN;
+      st[5] = typeof segment.maxDtS === 'number' ? segment.maxDtS : Number.NaN;
+      st[6] =
+        typeof segment.speedMps === 'number' ? segment.speedMps : Number.NaN;
+      st[7] =
+        typeof segment.trackDeg === 'number' ? segment.trackDeg : Number.NaN;
+      st[8] =
+        typeof segment.turnRateDps === 'number'
+          ? segment.turnRateDps
+          : Number.NaN;
+      st[9] =
+        typeof segment.climbMps === 'number' ? segment.climbMps : Number.NaN;
+    } else {
+      this.setPoint(slot, pos);
+      return;
+    }
+    this._commit(
+      slot,
+      this.motion,
+      slot * MOTION_STRIDE,
+      MOTION_STRIDE,
+      this.kind,
+      kind === 'lerp' ? MOTION_LERP : MOTION_ARC,
+    );
+  }
+
+  /**
+   * Its own course (degrees, a number or none) and course glide (or none),
+   * for a turned bracket.
+   */
+  setCourse(slot, courseDeg, glide = null) {
+    const st = this._stage;
+    st[0] = typeof courseDeg === 'number' ? courseDeg : Number.NaN;
+    this._commit(slot, this.course, slot, 1);
+    st[0] = glide ? glide.fromCourseDeg : Number.NaN;
+    st[1] = glide ? glide.t0 : Number.NaN;
+    st[2] = glide ? glide.rateDps : Number.NaN;
+    this._commit(slot, this.glide, slot * 3, 3);
+  }
+
+  /** No size: bracketed by its type. */
+  setNoSize(slot) {
+    if (this.sizeKind[slot] !== SIZE_NONE) {
+      this.sizeKind[slot] = SIZE_NONE;
+      this.touch(slot);
+    }
+  }
+
+  /** A bracket of a given half width and height, CSS px. */
+  setFixedSize(slot, halfW, halfH) {
+    const st = this._stage;
+    st[0] = halfW;
+    st[1] = halfH;
+    st.fill(Number.NaN, 2, SIZE_STRIDE);
+    this._commit(
+      slot,
+      this.size,
+      slot * SIZE_STRIDE,
+      SIZE_STRIDE,
+      this.sizeKind,
+      SIZE_FIXED,
+    );
+  }
+
+  /**
+   * An icon (`SIZE_ICON`): its symbolic px (size times scale), true size
+   * (m, 0 for none), `scaleByDistance` (or none) and, for a turned bracket,
+   * `oriented` `{beam, length, height, quadM}` (or none).
+   */
+  setIconSize(slot, symPx, trueSizeM, curve = null, oriented = null) {
+    const st = this._stage;
+    st[0] = symPx;
+    st[1] = trueSizeM;
+    st[2] = curve ? curve.near : Number.NaN;
+    st[3] = curve ? curve.nearValue : Number.NaN;
+    st[4] = curve ? curve.far : Number.NaN;
+    st[5] = curve ? curve.farValue : Number.NaN;
+    st[6] = oriented ? oriented.beam : Number.NaN;
+    st[7] = oriented ? oriented.length : Number.NaN;
+    st[8] = oriented ? oriented.height : Number.NaN;
+    st[9] = oriented ? oriented.quadM : Number.NaN;
+    this._commit(
+      slot,
+      this.size,
+      slot * SIZE_STRIDE,
+      SIZE_STRIDE,
+      this.sizeKind,
+      SIZE_ICON,
+    );
+  }
+
+  _setString(slot, column, text) {
+    const index = this._string(text);
+    if (column[slot] !== index) {
+      column[slot] = index;
+      this.touch(slot);
+    }
+  }
+
+  /** Its label text (`id`), or none. */
+  setLabel(slot, text) {
+    this._setString(slot, this.label, text);
+  }
+
+  /** Its metric (the dim text after the label), or none. */
+  setMetric(slot, text) {
+    this._setString(slot, this.metric, text);
+  }
+
+  /** The overlay card it is placed by, or none. */
+  setCard(slot, sourceId, entryId) {
+    this._setString(slot, this.cardSource, sourceId);
+    this._setString(slot, this.cardEntry, entryId);
+  }
+
+  /**
+   * The order it lists its contacts in: `count` slots of `slots`. Unchanged
+   * slots in an unchanged order are not sent again.
+   */
+  setOrder(slots, count) {
+    this.ensureSlots(count);
+    let changed = count !== this.count;
+    for (let i = 0; i < count; i++) {
+      const slot = slots[i];
+      if (!changed && this.order[i] !== slot) changed = true;
+      this.order[i] = slot;
+    }
+    if (changed) {
+      this.count = count;
+      this.orderRevision++;
+      this._orderChanged = true;
+    }
+  }
+
+  /**
+   * How its icons are sized: the recession frame and its tuning (as
+   * `IconSizer.recedeBy` takes them), and a bracket half extent of
+   * `ceil(drawnPx * num / den) + pad`, turned from `orientMinPx` drawn px.
+   */
+  setSizing(
+    recede,
+    recedeParams,
+    num,
+    den,
+    pad,
+    orientMinPx = Number.POSITIVE_INFINITY,
+  ) {
+    const p = this.params;
+    p[PARAM_RECEDES] = recede?.active ? 1 : 0;
+    p[PARAM_LIMB_M] = recede ? recede.limbM : 1;
+    p[PARAM_STRENGTH] = recede ? recede.strength : 0;
+    p[PARAM_SHRINK] = recede?.shrink ?? 1;
+    p[PARAM_START_LIMB_RATIO] = recedeParams ? recedeParams.startLimbRatio : 0;
+    p[PARAM_SCALE_FLOOR] = recedeParams ? recedeParams.scaleFloor : 1;
+    p[PARAM_HALF_NUM] = num;
+    p[PARAM_HALF_DEN] = den;
+    p[PARAM_HALF_PAD] = pad;
+    p[PARAM_ORIENT_MIN_PX] = orientMinPx;
+  }
+
+  /** Whether the layer leaves out contacts past the horizon. */
+  setHorizonCulls(culls) {
+    this.params[PARAM_HORIZON_CULLS] = culls ? 1 : 0;
+  }
+
+  /**
+   * Start a frame: its motion clock (epoch ms); overrides of the last
+   * frame no longer hold.
+   */
+  beginFrame(clockMs) {
+    this.clock = +clockMs;
+    this.frame++;
+    if (this.frame > 0xfffffff0) {
+      this.frame = 1;
+      this.overrideFrame.fill(0);
+    }
+  }
+
+  /**
+   * Where a contact moved on the CPU is this frame (`{x, y, z}`), and its
+   * bracket's half width and height (CSS px; 0 for one sized by its type).
+   */
+  setOverride(slot, point, halfW, halfH) {
+    this.overrideFrame[slot] = this.frame;
+    const o = slot * OVERRIDE_STRIDE;
+    this.override[o] = point.x;
+    this.override[o + 1] = point.y;
+    this.override[o + 2] = point.z;
+    this.override[o + 3] = halfW;
+    this.override[o + 4] = halfH;
+  }
+
+  /**
+   * What changed since the last message, written into one (from the pool,
+   * else new); every slot in the first. Send it with its `transferList()`
+   * and have it handed back (`recycle`).
+   * @returns {DetectionSourceMessage}
+   */
+  writeMessage() {
+    const msg = this._pool.pop() ?? new DetectionSourceMessage();
+    const full = !this._sentFirst;
+    this._sentFirst = true;
+    msg.full = full;
+    msg.high = this.high;
+    // Ids: every live one in a full message, else those new since.
+    if (full) {
+      this._newIds.length = 0;
+      this._newIdSlots.length = 0;
+      this._freed.length = 0;
+      for (let s = 0; s < this.high; s++) {
+        if (this.ids[s] === undefined) continue;
+        this._newIds.push(this.ids[s]);
+        this._newIdSlots.push(s);
+      }
+      for (let s = 0; s < this.high; s++)
+        if (this.ids[s] === undefined) this._freed.push(s);
+    }
+    const idCount = this._newIds.length;
+    msg.idSlots = fit(msg.idSlots, idCount);
+    msg.ids.length = idCount;
+    for (let i = 0; i < idCount; i++) {
+      msg.idSlots[i] = this._newIdSlots[i];
+      msg.ids[i] = this._newIds[i];
+    }
+    msg.idCount = idCount;
+    this._newIds.length = 0;
+    this._newIdSlots.length = 0;
+    const freedCount = this._freed.length;
+    msg.freed = fit(msg.freed, freedCount);
+    for (let i = 0; i < freedCount; i++) msg.freed[i] = this._freed[i];
+    msg.freedCount = freedCount;
+    this._freed.length = 0;
+    // Strings since the last.
+    const from = full ? 0 : this._stringsSent;
+    const stringCount = this.strings.length - from;
+    msg.stringStart = from;
+    msg.strings.length = stringCount;
+    for (let i = 0; i < stringCount; i++)
+      msg.strings[i] = this.strings[from + i];
+    msg.stringCount = stringCount;
+    this._stringsSent = this.strings.length;
+    // Dictionaries when they changed.
+    if (full || this._dictionariesChanged) {
+      msg.types = this.types.slice();
+      msg.tiers = this.tiers.slice();
+    } else {
+      msg.types = null;
+      msg.tiers = null;
+    }
+    this._dictionariesChanged = false;
+    // Changed slots.
+    if (full) {
+      for (let s = 0; s < this.high; s++)
+        if (this.ids[s] !== undefined && this._dirtyFlag[s] === 0) {
+          this._dirtyFlag[s] = 1;
+          this._dirty[this._dirtyCount++] = s;
+        }
+    }
+    const n = this._dirtyCount;
+    const c = msg.columns;
+    c.slots = fit(c.slots, n);
+    c.kind = fit(c.kind, n);
+    c.motion = fit(c.motion, n, MOTION_STRIDE);
+    c.course = fit(c.course, n);
+    c.glide = fit(c.glide, n, 3);
+    c.type = fit(c.type, n);
+    c.tier = fit(c.tier, n);
+    c.flags = fit(c.flags, n);
+    c.num = fit(c.num, n, NUM_STRIDE);
+    c.sizeKind = fit(c.sizeKind, n);
+    c.size = fit(c.size, n, SIZE_STRIDE);
+    c.label = fit(c.label, n);
+    c.metric = fit(c.metric, n);
+    c.cardSource = fit(c.cardSource, n);
+    c.cardEntry = fit(c.cardEntry, n);
+    for (let i = 0; i < n; i++) {
+      const s = this._dirty[i];
+      this._dirtyFlag[s] = 0;
+      c.slots[i] = s;
+      c.kind[i] = this.kind[s];
+      c.motion.set(
+        this.motion.subarray(s * MOTION_STRIDE, (s + 1) * MOTION_STRIDE),
+        i * MOTION_STRIDE,
+      );
+      c.course[i] = this.course[s];
+      c.glide[i * 3] = this.glide[s * 3];
+      c.glide[i * 3 + 1] = this.glide[s * 3 + 1];
+      c.glide[i * 3 + 2] = this.glide[s * 3 + 2];
+      c.type[i] = this.type[s];
+      c.tier[i] = this.tier[s];
+      c.flags[i] = this.flags[s];
+      c.num.set(
+        this.num.subarray(s * NUM_STRIDE, (s + 1) * NUM_STRIDE),
+        i * NUM_STRIDE,
+      );
+      c.sizeKind[i] = this.sizeKind[s];
+      c.size.set(
+        this.size.subarray(s * SIZE_STRIDE, (s + 1) * SIZE_STRIDE),
+        i * SIZE_STRIDE,
+      );
+      c.label[i] = this.label[s];
+      c.metric[i] = this.metric[s];
+      c.cardSource[i] = this.cardSource[s];
+      c.cardEntry[i] = this.cardEntry[s];
+    }
+    msg.dirtyCount = n;
+    this._dirtyCount = 0;
+    // The order when it changed.
+    if (full || this._orderChanged) {
+      msg.order = fit(msg.order, this.count);
+      msg.order.set(this.order.subarray(0, this.count));
+      msg.orderCount = this.count;
+    } else msg.orderCount = -1;
+    this._orderChanged = false;
+    msg.count = this.count;
+    msg.params.set(this.params);
+    msg.clock = this.clock;
+    msg.frame = this.frame;
+    // This frame's overrides.
+    let overrides = 0;
+    for (let i = 0; i < this.count; i++)
+      if (this.overridden(this.order[i])) overrides++;
+    msg.overrideSlots = fit(msg.overrideSlots, overrides);
+    msg.override = fit(msg.override, overrides, OVERRIDE_STRIDE);
+    let k = 0;
+    for (let i = 0; i < this.count; i++) {
+      const s = this.order[i];
+      if (!this.overridden(s)) continue;
+      msg.overrideSlots[k] = s;
+      for (let f = 0; f < OVERRIDE_STRIDE; f++)
+        msg.override[k * OVERRIDE_STRIDE + f] =
+          this.override[s * OVERRIDE_STRIDE + f];
+      k++;
+    }
+    msg.overrideCount = overrides;
+    return msg;
+  }
+
+  /**
+   * A message handed back by its receiver, to be written again: the one
+   * sent, or a copy of it that crossed back from another thread.
+   */
+  recycle(message) {
+    if (this._pool.length >= 4) return;
+    if (!(message instanceof DetectionSourceMessage)) {
+      Object.setPrototypeOf(message, DetectionSourceMessage.prototype);
+      Object.setPrototypeOf(message.columns, MessageColumns.prototype);
+    }
+    this._pool.push(message);
+  }
+}
+
+/** A receiver's copy of a source's columns, kept by its messages. */
+export class DetectionSourceMirror extends DetectionColumns {
+  /** Apply a message (`DetectionSource.writeMessage`). */
+  apply(msg) {
+    if (msg.full) {
+      this.slots.clear();
+      this.free.length = 0;
+      for (let s = 0; s < this.high; s++) {
+        this.ids[s] = undefined;
+        this.records[s] = undefined;
+      }
+      this.strings.length = 0;
+    }
+    this.ensureSlots(msg.high);
+    for (let i = 0; i < msg.freedCount; i++) {
+      const slot = msg.freed[i];
+      const id = this.ids[slot];
+      if (id !== undefined && this.slots.get(id) === slot)
+        this.slots.delete(id);
+      this.ids[slot] = undefined;
+      this.records[slot] = undefined;
+      this.clearSlot(slot);
+    }
+    for (let i = 0; i < msg.idCount; i++) {
+      const slot = msg.idSlots[i];
+      const id = msg.ids[i];
+      const was = this.ids[slot];
+      if (was !== undefined && this.slots.get(was) === slot)
+        this.slots.delete(was);
+      this.ids[slot] = id;
+      this.slots.set(id, slot);
+      this.records[slot] = undefined;
+    }
+    this.high = msg.high;
+    this.free.length = 0;
+    for (let s = 0; s < this.high; s++)
+      if (this.ids[s] === undefined) this.free.push(s);
+    for (let i = 0; i < msg.stringCount; i++)
+      this.strings[msg.stringStart + i] = msg.strings[i];
+    if (msg.types) {
+      this.types = msg.types.slice();
+      this.tiers = msg.tiers.slice();
+      this.dictionaryRevision++;
+    }
+    const c = msg.columns;
+    for (let i = 0; i < msg.dirtyCount; i++) {
+      const s = c.slots[i];
+      this.kind[s] = c.kind[i];
+      this.motion.set(
+        c.motion.subarray(i * MOTION_STRIDE, (i + 1) * MOTION_STRIDE),
+        s * MOTION_STRIDE,
+      );
+      this.course[s] = c.course[i];
+      this.glide[s * 3] = c.glide[i * 3];
+      this.glide[s * 3 + 1] = c.glide[i * 3 + 1];
+      this.glide[s * 3 + 2] = c.glide[i * 3 + 2];
+      this.type[s] = c.type[i];
+      this.tier[s] = c.tier[i];
+      this.flags[s] = c.flags[i];
+      this.num.set(
+        c.num.subarray(i * NUM_STRIDE, (i + 1) * NUM_STRIDE),
+        s * NUM_STRIDE,
+      );
+      this.sizeKind[s] = c.sizeKind[i];
+      this.size.set(
+        c.size.subarray(i * SIZE_STRIDE, (i + 1) * SIZE_STRIDE),
+        s * SIZE_STRIDE,
+      );
+      this.label[s] = c.label[i];
+      this.metric[s] = c.metric[i];
+      this.cardSource[s] = c.cardSource[i];
+      this.cardEntry[s] = c.cardEntry[i];
+      this.rev[s]++;
+    }
+    this.trackedSlots.clear();
+    for (let s = 0; s < this.high; s++)
+      if (this.ids[s] !== undefined && (this.flags[s] & FLAG_TRACKED) !== 0)
+        this.trackedSlots.add(s);
+    if (msg.orderCount >= 0) {
+      this.order.set(msg.order.subarray(0, msg.orderCount));
+      this.orderRevision++;
+    }
+    this.count = msg.count;
+    this.params.set(msg.params);
+    this.clock = msg.clock;
+    this.frame = msg.frame;
+    for (let i = 0; i < msg.overrideCount; i++) {
+      const s = msg.overrideSlots[i];
+      this.overrideFrame[s] = msg.frame;
+      for (let f = 0; f < OVERRIDE_STRIDE; f++)
+        this.override[s * OVERRIDE_STRIDE + f] =
+          msg.override[i * OVERRIDE_STRIDE + f];
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reading a slot
+// ---------------------------------------------------------------------------
+
+/**
+ * A segment of each kind, filled from a slot's numbers to be placed by
+ * (`motionPositionAt` reads no course).
+ */
+class LerpSegment {
+  constructor() {
+    this.kind = 'lerp';
+    this.from = new Vec3();
+    this.to = new Vec3();
+    this.t0 = 0;
+    this.t1 = 0;
+  }
+}
+class ArcSegment {
+  constructor() {
+    this.kind = 'arc';
+    this.fix = new Vec3();
+    this.t0 = 0;
+    this.minDtS = 0;
+    this.maxDtS = 0;
+    this.speedMps = 0;
+    this.trackDeg = 0;
+    this.turnRateDps = 0;
+    this.climbMps = 0;
+  }
+}
+
+/**
+ * Reads slots as detection reads them, allocating nothing: where a contact
+ * is at its source's clock (`position`) and its bracket's half width and
+ * height before detection's own padding (`bracket`).
+ */
+export class DetectionRowReader {
+  constructor() {
+    this._lerp = new LerpSegment();
+    this._arc = new ArcSegment();
+    this._clock = new MotionClock();
+    this._point = new Vec3();
+    /**
+     * Out of `bracket` (`OUT_HALF_WIDTH`, `OUT_HALF_HEIGHT`, `OUT_DRAWN_PX`)
+     * and `course` (`OUT_COURSE`): numbers written here, not to fields,
+     * each of whose writes would box the number once a field holds more
+     * than one kind of value.
+     */
+    this.out = new Float64Array(4);
+    /** The camera, for icons (`view`). */
+    this.sizer = new IconSizer();
+    this._pose = null;
+  }
+
+  /**
+   * The camera icons are sized against this pass (as `IconSizer.view`),
+   * with the pose's `right` and `up` for turned brackets.
+   */
+  view(pose, eye, viewportHeightCssPx) {
+    this.sizer.view(pose, eye, viewportHeightCssPx);
+    this._pose = pose ?? null;
+  }
+
+  _fill(cols, slot) {
+    const m = cols.motion;
+    const o = slot * MOTION_STRIDE;
+    switch (cols.kind[slot]) {
+      case MOTION_LERP: {
+        const seg = this._lerp;
+        seg.from.x = m[o];
+        seg.from.y = m[o + 1];
+        seg.from.z = m[o + 2];
+        seg.to.x = m[o + 3];
+        seg.to.y = m[o + 4];
+        seg.to.z = m[o + 5];
+        seg.t0 = m[o + 6];
+        seg.t1 = m[o + 7];
+        return seg;
+      }
+      case MOTION_ARC: {
+        const seg = this._arc;
+        seg.fix.x = m[o];
+        seg.fix.y = m[o + 1];
+        seg.fix.z = m[o + 2];
+        seg.t0 = m[o + 3];
+        seg.minDtS = m[o + 4];
+        seg.maxDtS = m[o + 5];
+        seg.speedMps = m[o + 6];
+        seg.trackDeg = m[o + 7];
+        seg.turnRateDps = m[o + 8];
+        seg.climbMps = m[o + 9];
+        return seg;
+      }
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Where the slot's contact is at its source's clock (its override this
+   * frame, else its motion), into `out[0..2]`.
+   * @param {DetectionColumns} cols
+   * @param {number} slot
+   * @param {Float64Array} out
+   */
+  position(cols, slot, out) {
+    if (cols.overrideFrame[slot] === cols.frame && cols.frame !== 0) {
+      const o = slot * OVERRIDE_STRIDE;
+      out[0] = cols.override[o];
+      out[1] = cols.override[o + 1];
+      out[2] = cols.override[o + 2];
+      return;
+    }
+    const kind = cols.kind[slot];
+    const o = slot * MOTION_STRIDE;
+    if (kind === MOTION_POINT) {
+      out[0] = cols.motion[o];
+      out[1] = cols.motion[o + 1];
+      out[2] = cols.motion[o + 2];
+      return;
+    }
+    const seg = this._fill(cols, slot);
+    this._clock.t = cols.clock;
+    const p = motionPositionAt(seg, this._point, this._clock, this._point);
+    out[0] = p.x;
+    out[1] = p.y;
+    out[2] = p.z;
+  }
+
+  /**
+   * The course the slot's contact is drawn with at its source's clock, into
+   * `courseDeg`: `motionCourse` (`iconMotion.js`) of its segment, own
+   * course and glide, step for step, with no number passed to or returned
+   * from a call (each would be boxed).
+   */
+  course(cols, slot) {
+    const m = cols.motion;
+    const o = slot * MOTION_STRIDE;
+    const kind = cols.kind[slot];
+    const own = cols.course[slot];
+    const t = cols.clock;
+    // The segment's course at `t` (`segmentCourseAt`), then at the glide's
+    // start.
+    // Numbers from the start: a variable that starts undefined holds its
+    // numbers boxed.
+    let target = 0;
+    let start = 0;
+    const g = slot * 3;
+    const glided = cols.glide[g] === cols.glide[g];
+    for (let pass = 0; pass < (glided ? 2 : 1); pass++) {
+      const at = pass === 0 ? t : cols.glide[g + 1];
+      let deg;
+      if (kind === MOTION_LERP) {
+        const c0 = m[o + 8] === m[o + 8] ? m[o + 8] : own === own ? own : 0;
+        const t0 = m[o + 6];
+        const span = Math.max(m[o + 7] - t0, LERP_STEP_MS);
+        const f = Math.min(1, Math.max(0, (at - t0) / span));
+        const slope = m[o + 9] || 0;
+        deg = (((c0 % 360) + 360) % 360) + slope * f;
+      } else if (kind === MOTION_ARC) {
+        let omega = (m[o + 8] || 0) * DEG;
+        if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
+        const dt = Math.min(
+          m[o + 5],
+          Math.max(m[o + 4], (at - m[o + 3]) / 1000),
+        );
+        const track = m[o + 7] || 0;
+        deg = (((track % 360) + 360) % 360) + (omega / DEG) * dt;
+      } else {
+        const c = own === own ? own : 0;
+        deg = ((c % 360) + 360) % 360;
+      }
+      if (pass === 0) target = deg;
+      else start = deg;
+    }
+    if (!glided) {
+      this.out[OUT_COURSE] = ((target % 360) + 360) % 360;
+      return;
+    }
+    const from = cols.glide[g];
+    const glideT0 = cols.glide[g + 1];
+    const rate = cols.glide[g + 2];
+    // `glideOffset`: norm180 of the glide's start against the segment's.
+    let offset = (((from - start) % 360) + 360) % 360;
+    if (offset > 180) offset -= 360;
+    let deg;
+    if (!(rate > 0)) deg = start + offset;
+    else if (offset === 0) deg = target;
+    else {
+      const toward = -Math.sign(offset);
+      const turned = rate * (Math.max(0, t - glideT0) / 1000);
+      const gap = toward * (target - start - offset);
+      deg = turned < gap ? start + offset + toward * turned : target;
+    }
+    this.out[OUT_COURSE] = ((deg % 360) + 360) % 360;
+  }
+
+  /**
+   * The bracket's half width and height (`bracketHalfWidth`,
+   * `bracketHalfHeight`, 0 for one sized by its type) of the slot's contact
+   * at `xyz` (where `position` put it).
+   * @param {DetectionColumns} cols
+   * @param {number} slot
+   * @param {Float64Array} xyz
+   */
+  bracket(cols, slot, xyz) {
+    if (cols.overrideFrame[slot] === cols.frame && cols.frame !== 0) {
+      const o = slot * OVERRIDE_STRIDE;
+      this.out[OUT_HALF_WIDTH] = cols.override[o + 3];
+      this.out[OUT_HALF_HEIGHT] = cols.override[o + 4];
+      return;
+    }
+    const o = slot * SIZE_STRIDE;
+    const s = cols.size;
+    switch (cols.sizeKind[slot]) {
+      case SIZE_FIXED:
+        this.out[OUT_HALF_WIDTH] = s[o];
+        this.out[OUT_HALF_HEIGHT] = s[o + 1];
+        return;
+      case SIZE_ICON: {
+        const sizer = this.sizer;
+        const p = cols.params;
+        sizer.recedes = p[PARAM_RECEDES] === 1;
+        sizer.limbM = p[PARAM_LIMB_M];
+        sizer.strength = p[PARAM_STRENGTH];
+        sizer.shrink = p[PARAM_SHRINK];
+        sizer.startLimbRatio = p[PARAM_START_LIMB_RATIO];
+        sizer.scaleFloor = p[PARAM_SCALE_FLOOR];
+        sizer.posX = xyz[0];
+        sizer.posY = xyz[1];
+        sizer.posZ = xyz[2];
+        this._measure(s, o);
+        let limbScale = 1;
+        if ((cols.flags[slot] & FLAG_TRACKED) === 0) {
+          sizer.measureRecede();
+          limbScale = sizer.recedeScale;
+        }
+        sizer.symPx = s[o] * sizer.nearFarScale * limbScale;
+        sizer.trueSizeM = s[o + 1] > 0 ? s[o + 1] : 0;
+        sizer.drawn();
+        const drawnPx = sizer.drawnPx;
+        this.out[OUT_DRAWN_PX] = drawnPx;
+        const half =
+          Math.ceil((drawnPx * p[PARAM_HALF_NUM]) / p[PARAM_HALF_DEN]) +
+          p[PARAM_HALF_PAD];
+        this.out[OUT_HALF_WIDTH] = half;
+        this.out[OUT_HALF_HEIGHT] = half;
+        const pose = this._pose;
+        if (
+          drawnPx >= p[PARAM_ORIENT_MIN_PX] &&
+          s[o + 6] === s[o + 6] &&
+          pose?.right &&
+          pose.up
+        ) {
+          this.course(cols, slot);
+          this._turned(xyz, pose, s, o);
+        }
+        return;
+      }
+      default:
+        this.out[OUT_HALF_WIDTH] = 0;
+        this.out[OUT_HALF_HEIGHT] = 0;
+    }
+  }
+
+  /**
+   * The bracket of a contact turned with its course (`courseDeg`), at
+   * `xyz`: `sizeOrientedBracket` (`iconTrueSize.js`) of `headingFrame`
+   * (`modelRecord.js`) at its point, by the beam, length and height in
+   * `s` from `o + 6` and units per pixel its quad's metres over its drawn
+   * px (`OUT_DRAWN_PX`),
+   * step for step, allocating nothing.
+   */
+  _turned(xyz, pose, s, o) {
+    const drawnPx = this.out[OUT_DRAWN_PX];
+    const ox = xyz[0];
+    const oy = xyz[1];
+    const oz = xyz[2];
+    // `eastNorthUpInto` on WGS84, then the turn (`headingFrame`).
+    let ex, ey, nx, ny, nz, ux, uy, uz;
+    const ez = 0;
+    if (Math.abs(ox - 0) <= EPSILON14 && Math.abs(oy - 0) <= EPSILON14) {
+      const sign = Math.sign(oz) || 1;
+      ex = ny = nz = ux = uy = 0;
+      ey = 1;
+      nx = -sign;
+      uz = sign;
+    } else {
+      const r = WGS84.oneOverRadiiSquared;
+      const x = ox * r.x;
+      const y = oy * r.y;
+      const z = oz * r.z;
+      const length = Math.sqrt(x * x + y * y + z * z);
+      ux = x / length;
+      uy = y / length;
+      uz = z / length;
+      const horizontal = Math.sqrt(oy * oy + ox * ox);
+      ex = -oy / horizontal;
+      ey = ox / horizontal;
+      nx = -uz * ey;
+      ny = uz * ex;
+      nz = ux * ey - uy * ex;
+    }
+    const heading = ((this.out[OUT_COURSE] || 0) * Math.PI) / 180;
+    const c = Math.cos(heading);
+    const sn = Math.sin(heading);
+    const f0 = ex * c - nx * sn;
+    const f1 = ey * c - ny * sn;
+    const f2 = ez * c - nz * sn;
+    const f4 = ex * sn + nx * c;
+    const f5 = ey * sn + ny * c;
+    const f6 = ez * sn + nz * c;
+    const beam = s[o + 6];
+    const length = s[o + 7];
+    const vertical = s[o + 8];
+    const mpp = s[o + 9] / drawnPx;
+    // `modelBracketHalfExtent` along the camera's right, then its up.
+    for (let axis = 0; axis < 2; axis++) {
+      const a = axis === 0 ? pose.right : pose.up;
+      const halfSpan =
+        (Math.abs(a.x * f0 + a.y * f1 + a.z * f2) * beam) / 2 +
+        (Math.abs(a.x * f4 + a.y * f5 + a.z * f6) * length) / 2 +
+        Math.abs(a.x * ux + a.y * uy + a.z * uz) * vertical;
+      const half = Math.ceil(halfSpan / mpp) + 2;
+      if (axis === 0) this.out[OUT_HALF_WIDTH] = half;
+      else this.out[OUT_HALF_HEIGHT] = half;
+    }
+  }
+
+  /** `IconSizer.measure` with the slot's curve, kept in `size` (no object). */
+  _measure(s, o) {
+    const sizer = this.sizer;
+    const px = sizer.posX;
+    const py = sizer.posY;
+    const pz = sizer.posZ;
+    if (sizer.hasEye) {
+      const x = sizer.eyeX - px;
+      const y = sizer.eyeY - py;
+      const z = sizer.eyeZ - pz;
+      sizer.rangeM = Math.sqrt(x * x + y * y + z * z);
+    } else sizer.rangeM = Number.NaN;
+    sizer.metersPerPixel = Number.NaN;
+    if (sizer.posed) {
+      const dx = px - sizer.poseX;
+      const dy = py - sizer.poseY;
+      const dz = pz - sizer.poseZ;
+      const depth = dx * sizer.dirX + dy * sizer.dirY + dz * sizer.dirZ;
+      if (depth > 0)
+        sizer.metersPerPixel =
+          (2 * depth * sizer.tanHalfFovy) / sizer.viewportHeight;
+    }
+    const distanceM = sizer.rangeM;
+    sizer.nearFarScale = 1;
+    // No curve (NaN near): a scale of 1, as `measure(null)`.
+    if (!(s[o + 2] === s[o + 2]) || !Number.isFinite(distanceM)) return;
+    const near = s[o + 2];
+    const far = s[o + 4];
+    const nearSq = near * near;
+    const farSq = far * far;
+    if (!Number.isFinite(nearSq) || !Number.isFinite(farSq) || farSq <= nearSq)
+      return;
+    const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+    const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+    sizer.nearFarScale = s[o + 3] + (s[o + 5] - s[o + 3]) * t;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Packing objects
+// ---------------------------------------------------------------------------
+
+/**
+ * The columns of a layer that hands detection objects
+ * (`getDetectableObjects`), packed by detection from them: a slot a call's
+ * object, in the order given (`add`), each packed (`pack`) from its object
+ * as detection reads it, where it reads it. The object stays the slot's
+ * record.
+ */
+export class PackedDetectionColumns extends DetectionColumns {
+  constructor() {
+    super();
+    this.packed = true;
+    /** Each slot's source id, as detection names it. */
+    this.sourceIds = [];
+    this._lastType = undefined;
+    this._lastTypeCode = 0;
+    this._typeIndex = new Map();
+  }
+
+  /** Start a call's objects again. */
+  begin() {
+    this.count = 0;
+  }
+
+  /** Add an object; its slot. */
+  add(obj) {
+    const slot = this.count++;
+    if (slot >= this.capacity) this.ensureSlots(slot + 1);
+    if (slot >= this.high) this.high = slot + 1;
+    this.records[slot] = obj;
+    this.order[slot] = slot;
+    return slot;
+  }
+
+  /** Let go of the objects past the first `count`. */
+  trim() {
+    for (let s = this.count; s < this.high; s++) {
+      this.records[s] = undefined;
+      this.sourceIds[s] = undefined;
+    }
+    this.high = this.count;
+  }
+
+  _typeCode(type) {
+    if (type === this._lastType && this.types.length > 0)
+      return this._lastTypeCode;
+    let code = this._typeIndex.get(type);
+    if (code === undefined) {
+      code = this.types.length;
+      this.types.push(type);
+      this._typeIndex.set(type, code);
+      this.dictionaryRevision++;
+    }
+    this._lastType = type;
+    this._lastTypeCode = code;
+    return code;
+  }
+
+  /**
+   * Pack a slot from its object as it is now (`rowIndex`, the row it was
+   * collected as, names one with no id): false for one with no position.
+   * Its position is read as detection reads it (`positionXYZ` when it is a
+   * point, else `position`).
+   * @param {number} slot
+   * @param {number} rowIndex
+   * @returns {boolean}
+   */
+  pack(slot, rowIndex) {
+    const obj = this.records[slot];
+    const position = obj.position;
+    if (!position) return false;
+    const o = slot * MOTION_STRIDE;
+    const xyz = obj.positionXYZ;
+    // An array shorter than a point is not one: `position` it is.
+    if (xyz !== undefined && xyz !== null && xyz.length >= 3) {
+      this.motion[o] = xyz[0];
+      this.motion[o + 1] = xyz[1];
+      this.motion[o + 2] = xyz[2];
+    } else {
+      this.motion[o] = position.x;
+      this.motion[o + 1] = position.y;
+      this.motion[o + 2] = position.z;
+    }
+    this.kind[slot] = MOTION_POINT;
+    this.type[slot] = this._typeCode(obj.type);
+    let flags = 0;
+    const skipLabel = obj.skipLabel;
+    if (skipLabel) flags |= FLAG_SKIP_LABEL;
+    if (skipLabel === true && obj.tracked !== false) flags |= FLAG_TRACKED;
+    if (obj.pipLod === true) flags |= FLAG_PIP_LOD;
+    if (obj.depthTested === true) flags |= FLAG_DEPTH_TESTED;
+    if (obj.cardEntryId) flags |= FLAG_HAS_CARD;
+    this.flags[slot] = flags;
+    const so = slot * SIZE_STRIDE;
+    if (obj.bracketHalfWidth > 0 && obj.bracketHalfHeight > 0) {
+      this.sizeKind[slot] = SIZE_FIXED;
+      this.size[so] = obj.bracketHalfWidth;
+      this.size[so + 1] = obj.bracketHalfHeight;
+    } else this.sizeKind[slot] = SIZE_NONE;
+    const no = slot * NUM_STRIDE;
+    this.num[no + NUM_FRP] = Number(obj.frp);
+    this.num[no + NUM_MAGNITUDE] = Number(obj.magnitude);
+    this.sourceIds[slot] = obj.sourceId ?? obj.id ?? rowIndex;
+    return true;
+  }
+}

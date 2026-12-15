@@ -40,6 +40,46 @@ import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
+import { declareDetectionFields } from './detectionFields.js';
+import {
+  DetectionRowReader,
+  FLAG_ALERT,
+  FLAG_CASING,
+  FLAG_DEPTH_TESTED,
+  FLAG_HALF_SHAPE,
+  FLAG_HAS_CARD,
+  FLAG_HIDDEN,
+  FLAG_METRIC_DIM,
+  FLAG_NOT_TRACKED,
+  FLAG_PIP_LOD,
+  FLAG_SKIP_LABEL,
+  FLAG_TRACKED,
+  MOTION_STRIDE,
+  NUM_BRACKET_ALPHA,
+  NUM_FRP,
+  NUM_HEADING,
+  NUM_INTEREST,
+  NUM_MAGNITUDE,
+  NUM_SALIENCE,
+  NUM_STRIDE,
+  OUT_HALF_HEIGHT,
+  OUT_HALF_WIDTH,
+  PARAM_HORIZON_CULLS,
+  PackedDetectionColumns,
+  SIZE_FIXED,
+  SIZE_STRIDE,
+} from './detectionSource.js';
+import {
+  PHASE_COLLECT,
+  PHASE_LABELS,
+  PHASE_PAINT,
+  PHASE_SOLVE,
+  PHASE_SWEEP,
+  detectionPhasesRequested,
+  phaseBegin,
+  phaseEnd,
+  setDetectionPhaseMeasures,
+} from './detectionPhases.js';
 import {
   SPOTLIGHT_MATCH_COLOR_CSS,
   getSpotlightMode,
@@ -302,6 +342,9 @@ const AIR_FALLBACK_CURVE = Object.freeze({
   far: 8_000_000,
   farValue: 0.5,
 });
+/** Its near and far distances, as numbers of their own. */
+const AIR_FALLBACK_NEAR = AIR_FALLBACK_CURVE.near;
+const AIR_FALLBACK_FAR = AIR_FALLBACK_CURVE.far;
 /** 4-bit reversal table for centre-out angular spreading (0°, 180°, 90°, 270°, …). */
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
@@ -619,6 +662,12 @@ const _airCheckObj = { position: null };
 const _airCacheLayerIds = [];
 const _airCacheSourceIds = [];
 const _airCachePositions = [];
+// A source row's columns and slot, read where the row is when the cache is.
+const _airCacheCols = [];
+const _airCacheSlots = [];
+/** Where a cached source row is, read. */
+const _airCacheXYZ = new Float64Array(3);
+const _airCachePos = new Vec3();
 let _airCacheRadii = new Float32Array(128);
 let _airCacheCount = 0;
 
@@ -664,6 +713,17 @@ function _recordAirScreen() {
 // passed as a number it would be boxed.
 const _airCacheArgs = new Float64Array(1);
 
+/** `_recordAirCache` of a row: a packed object's position, or its slot. */
+function _recordAirCacheRow(layerId, sourceId, cols, slot) {
+  if (cols.packed) {
+    _recordAirCache(layerId, sourceId, cols.records[slot].position);
+    return;
+  }
+  _recordAirCache(layerId, sourceId, null);
+  _airCacheCols[_airCacheCount - 1] = cols;
+  _airCacheSlots[_airCacheCount - 1] = slot;
+}
+
 function _recordAirCache(layerId, sourceId, pos) {
   const r = _airCacheArgs[0];
   const idx = _airCacheCount++;
@@ -677,6 +737,7 @@ function _recordAirCache(layerId, sourceId, pos) {
   _airCacheLayerIds[idx] = layerId;
   _airCacheSourceIds[idx] = sourceId;
   _airCachePositions[idx] = pos;
+  _airCacheCols[idx] = null;
   _airCacheRadii[idx] = r;
 }
 
@@ -918,8 +979,318 @@ function _useOcclusionProbe(viewer) {
  * place just because its contact has since left the view.
  */
 const _surfaceSuppressedKeys = new Set();
-/** The paint's candidates, refilled by `_collectDetectableObjects`. */
-const _collected = [];
+// ---------------------------------------------------------------------------
+// Rows
+// ---------------------------------------------------------------------------
+// A paint's candidates, collected as rows: each the columns it is read from
+// (a layer's detection source, `getDetectionSource()`, or the columns
+// detection packs a layer's objects into, `PackedDetectionColumns`), its
+// slot there, and its layer, in collection order. Refilled by
+// `_collectDetectableObjects` and `_collectNonSolveDetectableObjects`.
+const _rowCols = [];
+const _rowLayer = [];
+let _rowSlot = new Int32Array(256);
+/** A source row's position, read where it was collected (x, y, z a row). */
+let _rowXYZ = new Float64Array(256 * 3);
+let _rowCount = 0;
+/** The horizon a paint's collection leaves contacts out past, or null. */
+let _collectOccluder = null;
+const _collectPos = new Vec3();
+/** Each layer's packed columns, kept between paints. */
+const _packedByLayer = new Map();
+/** Reads a source's slots: where each is, and its bracket. */
+const _rowReader = new DetectionRowReader();
+/** The viewer detection paints over (the camera icons are sized against). */
+let _viewer = null;
+/** A row's point as an object, where a test takes one. */
+const _candPos = new Vec3();
+
+function _pushRow(cols, slot, layerId) {
+  if (_rowCount >= _rowSlot.length) {
+    const next = new Int32Array(_rowSlot.length * 2);
+    next.set(_rowSlot);
+    _rowSlot = next;
+    const xyz = new Float64Array(_rowSlot.length * 3);
+    xyz.set(_rowXYZ);
+    _rowXYZ = xyz;
+  }
+  _rowCols[_rowCount] = cols;
+  _rowLayer[_rowCount] = layerId;
+  _rowSlot[_rowCount] = slot;
+  _rowCount++;
+}
+
+/** Let go of the rows' columns and objects (the slots emptied, not cut). */
+function _releaseRows() {
+  for (let i = 0; i < _rowCount; i++) {
+    _rowCols[i] = undefined;
+    _rowLayer[i] = undefined;
+  }
+  _rowCount = 0;
+  for (const packed of _packedByLayer.values()) {
+    packed.begin();
+    packed.trim();
+  }
+}
+
+/** A layer's packed columns, started afresh for a collection. */
+function _packedFor(layerId) {
+  let packed = _packedByLayer.get(layerId);
+  if (packed === undefined) {
+    packed = new PackedDetectionColumns();
+    _packedByLayer.set(layerId, packed);
+  }
+  packed.begin();
+  return packed;
+}
+
+/**
+ * A layer's detection source for a paint (`getDetectionSource(query)`), or
+ * null when it hands objects (`getDetectableObjects`) this paint.
+ */
+function _sourceOf(layer, query) {
+  if (typeof layer.getDetectionSource !== 'function') return null;
+  const source = layer.getDetectionSource(query);
+  return source && typeof source === 'object' && source.packed === false
+    ? source
+    : null;
+}
+
+/**
+ * Collect a source's slot as a row unless the layer leaves it out: where it
+ * is is read now (into the row's place in `_rowXYZ`), and a layer that
+ * leaves out contacts past the horizon (`PARAM_HORIZON_CULLS`) leaves it
+ * out there, but for its tracked contact. Whether it was collected.
+ */
+function _collectSourceSlot(source, slot, layerId) {
+  const r = _rowCount;
+  _pushRow(source, slot, layerId);
+  const o = r * 3;
+  _rowReader.position(source, slot, _candXYZ);
+  _rowXYZ[o] = _candXYZ[0];
+  _rowXYZ[o + 1] = _candXYZ[1];
+  _rowXYZ[o + 2] = _candXYZ[2];
+  if (
+    _collectOccluder !== null &&
+    source.params[PARAM_HORIZON_CULLS] === 1 &&
+    (source.flags[slot] & FLAG_TRACKED) === 0 &&
+    !_visibleAt(_collectOccluder)
+  ) {
+    _rowCount = r;
+    _rowCols[r] = undefined;
+    _rowLayer[r] = undefined;
+    return false;
+  }
+  return true;
+}
+
+/** Whether the point in `_candXYZ` is on this side of the horizon. */
+function _visibleAt(occluder) {
+  if (typeof occluder.isPointVisibleAt === 'function')
+    return occluder.isPointVisibleAt(_candXYZ);
+  _collectPos.x = _candXYZ[0];
+  _collectPos.y = _candXYZ[1];
+  _collectPos.z = _candXYZ[2];
+  return occluder.isPointVisible(_collectPos);
+}
+
+/**
+ * A source's rows, as the layers sample objects: `maxCount` at most, every
+ * `ceil(count / maxCount)`-th of its order from `seed` modulo that stride,
+ * passing over those hidden and those the layer leaves out.
+ */
+function _pushSourceRows(source, layerId, query) {
+  const n = source.count;
+  const order = source.order;
+  const flags = source.flags;
+  const ids = source.ids;
+  // Worked out with no number but a small integer where none is needed (a
+  // paint's cap is mostly none, or past the count): each other is boxed.
+  const max = query.maxCount;
+  const cap = !(max < n) ? n : Math.max(1, Math.floor(max));
+  const stride = cap === n ? 1 : Math.max(1, Math.ceil(n / cap));
+  const seed = query.seed;
+  const start =
+    seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
+  let taken = 0;
+  for (let i = start; i < n && taken < cap; i += stride) {
+    const slot = order[i];
+    if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+    if (_collectSourceSlot(source, slot, layerId)) taken++;
+  }
+}
+
+/** A source's slot as a row, unless hidden, gone, seen or left out. */
+function _pushSourceSlot(source, slot, layerId) {
+  if (slot < 0 || (source.flags[slot] & FLAG_HIDDEN) !== 0) return;
+  const id = source.ids[slot];
+  if (id === undefined || _nonSolveSeenIds.has(id)) return;
+  if (_collectSourceSlot(source, slot, layerId)) _nonSolveSeenIds.add(id);
+}
+
+/** Whether a source row's contact moves (as `_collectDetectableObjects` asks). */
+function _sourceRowMoves(source, slot) {
+  const type = source.types[source.type[slot]];
+  if (type === 'AIR' || type === 'SAT' || type === 'SEA' || type === 'VEH')
+    return true;
+  const tier = source.tiers[source.tier[slot]];
+  return tier !== undefined && tier.startsWith('transit_');
+}
+
+/**
+ * A source row's contact as an object, for what reads one past the tests
+ * every row takes: kept with the slot and filled again when the slot
+ * changes, its position the row's as read (`_readRow`, into `_candXYZ`).
+ */
+/**
+ * A source record's point: its own class, holding numbers only, so each is
+ * written in place (a class shared with code that writes other values into
+ * it would box each number written).
+ */
+class RecordPoint {
+  constructor() {
+    this.x = 0.5;
+    this.y = 0.5;
+    this.z = 0.5;
+  }
+}
+
+class SourceRecord {
+  constructor() {
+    this.sourceId = undefined;
+    this.id = undefined;
+    this.metric = undefined;
+    this.metricDim = false;
+    this.type = undefined;
+    this.tier = undefined;
+    this.position = new RecordPoint();
+    this.positionXYZ = new Float64Array(3);
+    this.skipLabel = false;
+    this.tracked = undefined;
+    this.pipLod = false;
+    this.depthTested = false;
+    this.alert = false;
+    this.salience = Number.NaN;
+    this.interest = Number.NaN;
+    this.headingDeg = Number.NaN;
+    this.frp = Number.NaN;
+    this.magnitude = Number.NaN;
+    // Numbers from the start (a field made with a small integer takes a
+    // fraction written later boxed).
+    this.bracketHalfWidth = 0.5;
+    this.bracketHalfHeight = 0.5;
+    this.bracketShape = undefined;
+    this.bracketCasing = false;
+    this.bracketAlpha = Number.NaN;
+    this.cardSourceId = undefined;
+    this.cardEntryId = undefined;
+    // The slot's revision and the source's dictionaries it was filled from.
+    this._rev = -1;
+    this._dict = -1;
+    this._of = null;
+    declareDetectionFields(this);
+  }
+}
+
+function _fillRecord(rec, cols, slot) {
+  const flags = cols.flags[slot];
+  const num = cols.num;
+  const o = slot * NUM_STRIDE;
+  rec.sourceId = cols.ids[slot];
+  rec.id = cols.stringAt(cols.label[slot]);
+  rec.metric = cols.stringAt(cols.metric[slot]);
+  rec.metricDim = (flags & FLAG_METRIC_DIM) !== 0;
+  rec.type = cols.types[cols.type[slot]];
+  const tier = cols.tier[slot];
+  rec.tier = tier === 0 ? undefined : cols.tiers[tier];
+  rec.skipLabel = (flags & (FLAG_SKIP_LABEL | FLAG_TRACKED)) !== 0;
+  rec.tracked =
+    (flags & FLAG_TRACKED) !== 0
+      ? true
+      : (flags & FLAG_NOT_TRACKED) !== 0
+        ? false
+        : undefined;
+  rec.pipLod = (flags & FLAG_PIP_LOD) !== 0;
+  rec.depthTested = (flags & FLAG_DEPTH_TESTED) !== 0;
+  rec.alert = (flags & FLAG_ALERT) !== 0;
+  rec.salience = num[o + NUM_SALIENCE];
+  rec.interest = num[o + NUM_INTEREST];
+  rec.headingDeg = num[o + NUM_HEADING];
+  rec.frp = num[o + NUM_FRP];
+  rec.magnitude = num[o + NUM_MAGNITUDE];
+  rec.bracketAlpha = num[o + NUM_BRACKET_ALPHA];
+  rec.bracketShape = (flags & FLAG_HALF_SHAPE) !== 0 ? 'half' : undefined;
+  rec.bracketCasing = (flags & FLAG_CASING) !== 0;
+  rec.cardSourceId = cols.stringAt(cols.cardSource[slot]);
+  rec.cardEntryId = cols.stringAt(cols.cardEntry[slot]);
+  rec._rev = cols.rev[slot];
+  rec._dict = cols.dictionaryRevision;
+  rec._of = cols;
+}
+
+/** Write the row read (`_candXYZ`) into a record's point and numbers. */
+function _placeRecord(point, xyz) {
+  xyz.set(_candXYZ);
+  point.x = xyz[0];
+  point.y = xyz[1];
+  point.z = xyz[2];
+}
+
+/**
+ * A row's object: a packed layer's own, or a source slot's record placed
+ * where the row was read (`_candXYZ`).
+ */
+function _rowRecord(cols, slot) {
+  if (cols.packed) return cols.records[slot];
+  let rec = cols.records[slot];
+  if (rec === undefined) {
+    rec = new SourceRecord();
+    cols.records[slot] = rec;
+  }
+  if (
+    rec._rev !== cols.rev[slot] ||
+    rec._dict !== cols.dictionaryRevision ||
+    rec._of !== cols
+  )
+    _fillRecord(rec, cols, slot);
+  _placeRecord(rec.position, rec.positionXYZ);
+  return rec;
+}
+
+/** The record a row's spotlight tests read: the layer's own where it has one. */
+function _spotRecord(cols, slot) {
+  if (cols.packed) return cols.records[slot];
+  const own = cols.describe !== null ? cols.describe(slot) : null;
+  return own ?? _rowRecord(cols, slot);
+}
+
+/**
+ * Read a row: a packed one packed from its object (false when it has no
+ * position), then its position into `_candXYZ` (`_readCandidate`'s).
+ */
+function _readRow(cols, slot, rowIndex) {
+  if (cols.packed) {
+    if (!cols.pack(slot, rowIndex)) return false;
+    const o = slot * MOTION_STRIDE;
+    _candXYZ[0] = cols.motion[o];
+    _candXYZ[1] = cols.motion[o + 1];
+    _candXYZ[2] = cols.motion[o + 2];
+    return true;
+  }
+  if (cols.ids[slot] === undefined) return false;
+  const o = rowIndex * 3;
+  _candXYZ[0] = _rowXYZ[o];
+  _candXYZ[1] = _rowXYZ[o + 1];
+  _candXYZ[2] = _rowXYZ[o + 2];
+  return true;
+}
+
+/** A row's source id: a packed object's as detection names it, a slot's id. */
+function _rowSourceId(cols, slot, rowIndex) {
+  if (!cols.packed) return cols.ids[slot];
+  const obj = cols.records[slot];
+  return obj.sourceId ?? obj.id ?? rowIndex;
+}
 /**
  * The detection pass, counted: handed to every `getDetectableObjectById` and
  * `getTrackedDetectableObject` a pass makes, so a layer reads the camera once
@@ -1175,6 +1546,7 @@ function _clearBoxStates() {
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
   _airCachePositions.length = 0;
+  _airCacheCols.length = 0;
   _airCheckObj.position = null;
   _paintedCallouts.clear();
   _calloutPool.length = 0;
@@ -1377,6 +1749,7 @@ function _recycleExpiredBoxStates(now) {
  * @param {Function} [runNavigation] - Shell navigation handoff for a group click.
  */
 export function initDetection(viewer, layers, onModeChange, runNavigation) {
+  _viewer = viewer;
   bindGroupClicks(viewer, runNavigation);
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
@@ -1395,6 +1768,11 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   for (const reason in _evictionCounts) _evictionCounts[reason] = 0;
   for (const reason in _releaseCounts) _releaseCounts[reason] = 0;
   _useOcclusionProbe(viewer);
+  setDetectionPhaseMeasures(
+    detectionPhasesRequested(
+      typeof window !== 'undefined' ? window.location?.search : '',
+    ),
+  );
   _debugBanner = detectionDebugRequested(
     typeof window !== 'undefined' ? window.location?.search : '',
   );
@@ -1713,7 +2091,7 @@ export function registerDetectionLayers(layers) {
  */
 function _releaseKeptPaintState() {
   _bracketGroups.clear();
-  _collected.length = 0;
+  _releaseRows();
   _collectedAllGlyphs = false;
   _collectedRanges.length = 0;
   _hasMovingGlyphs = false;
@@ -1730,6 +2108,7 @@ function _releaseKeptPaintState() {
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
   _airCachePositions.length = 0;
+  _airCacheCols.length = 0;
   _airCheckObj.position = null;
   _iconRectCount = 0;
   _protectedIconCount = 0;
@@ -1811,6 +2190,7 @@ function _overlapsLiveContact(rect) {
 
 /** Release the host lane and all retained detection runtime state. */
 export function destroyDetection() {
+  _viewer = null;
   stopGroupClicks();
   _clearCyberSonarRenderTimer();
   setProtectedBracketLookup(null);
@@ -2459,16 +2839,14 @@ const _nonSolveSeenIds = new Set();
  * Compact O(B + L) non-solve object collector: for dense layers that expose
  * `getDetectableObjectById` (flights, military, vessels), refreshes ONLY the
  * active/fading box handles, live label identities, and tracked target instead
- * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
+ * of scanning 4,000–50,000 rows on every 60 fps non-solve frame. A layer with
+ * a detection source is read so by its slots.
  */
 function _collectNonSolveDetectableObjects(renderIdentities) {
   _detectionPass += 1;
   _collectedAllGlyphs = false;
   const label = MODE_LABELS[_mode];
-  // Filled in place and cut to `count` on return: emptying it first
-  // (`length = 0`) drops its storage, and refilling grows it again each frame.
-  const objects = _collected;
-  let count = 0;
+  _releaseRows();
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2476,12 +2854,42 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     const layer = _layers[i];
     if (layer._record && layer._record.enabled === false) continue;
     const layerId = layer.id;
+    const query = UNCAPPED_CANDIDATE_LAYERS.has(layerId)
+      ? _uncappedQuery
+      : _cappedQuery;
     // Satellites keep full collection on non-solve frames too (usually <= 840)
     // so every passing orbital satellite updates the 3D fly-over cutout buffer.
-    if (
+    const byId =
       layerId !== 'satellites' &&
-      typeof layer.getDetectableObjectById === 'function'
-    ) {
+      typeof layer.getDetectableObjectById === 'function';
+    let source = null;
+    try {
+      // Read by its slots: asked to be current, not for a sample.
+      source = _sourceOf(layer, byId ? null : query);
+    } catch {
+      // layer skipped
+      continue;
+    }
+    if (source !== null) {
+      if (!byId) {
+        _pushSourceRows(source, layerId, query);
+        continue;
+      }
+      if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
+      for (const slot of source.trackedSlots)
+        _pushSourceSlot(source, slot, layerId);
+      const bySource = _boxStatesByLayer.get(layerId);
+      if (bySource)
+        for (const sourceId of bySource.keys())
+          _pushSourceSlot(source, source.slotOf(sourceId), layerId);
+      const renderSet = renderIdentities?.get(layerId);
+      if (renderSet)
+        for (const sourceId of renderSet)
+          _pushSourceSlot(source, source.slotOf(sourceId), layerId);
+      continue;
+    }
+    if (byId) {
+      const packed = _packedFor(layerId);
       // clear() allocates a new table even when the set is empty.
       if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
       try {
@@ -2490,7 +2898,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
-            objects[count++] = tracked;
+            _pushRow(packed, packed.add(tracked), layerId);
           }
         }
         const bySource = _boxStatesByLayer.get(layerId);
@@ -2504,7 +2912,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects[count++] = item;
+              _pushRow(packed, packed.add(item), layerId);
             }
           }
         }
@@ -2519,45 +2927,42 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects[count++] = item;
+              _pushRow(packed, packed.add(item), layerId);
             }
           }
         }
       } catch {
         // layer skipped
       }
+      packed.trim();
       continue;
     }
     if (typeof layer.getDetectableObjects !== 'function') continue;
+    const packed = _packedFor(layerId);
     try {
-      const items = layer.getDetectableObjects(
-        UNCAPPED_CANDIDATE_LAYERS.has(layerId) ? _uncappedQuery : _cappedQuery,
-      );
+      const items = layer.getDetectableObjects(query);
       if (items && items.length > 0) {
         for (let j = 0; j < items.length; j++) {
           const item = items[j];
           item._layerId = layerId;
-          objects[count++] = item;
+          _pushRow(packed, packed.add(item), layerId);
         }
       }
     } catch {
       // layer skipped
     }
+    packed.trim();
   }
-  objects.length = count;
-  return objects;
+  return _rowCount;
 }
 
 function _collectDetectableObjects(allGlyphs = false) {
   const label = MODE_LABELS[_mode];
   _allGlyphQuery.mode = label;
-  // One array and one options object per cap, reused for each collection. The
-  // layers hand back their own kept objects, so a paint's collection makes no
-  // garbage of its own.
-  // Filled in place and cut to `count` on return: emptying it first
-  // (`length = 0`) drops its storage, and refilling grows it again each frame.
-  const objects = _collected;
-  let count = 0;
+  // One options object per cap, reused for each collection. The layers hand
+  // back their own kept objects (or sources), so a paint's collection makes
+  // no garbage of its own.
+  _releaseRows();
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2567,48 +2972,117 @@ function _collectDetectableObjects(allGlyphs = false) {
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
     if (layer._record && layer._record.enabled === false) continue;
-    if (typeof layer.getDetectableObjects !== 'function') continue;
-    const start = count;
+    const query = allGlyphs
+      ? _allGlyphQuery
+      : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
+        ? _uncappedQuery
+        : _cappedQuery;
+    const start = _rowCount;
+    let source = null;
     try {
-      const items = layer.getDetectableObjects(
-        allGlyphs
-          ? _allGlyphQuery
-          : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
-            ? _uncappedQuery
-            : _cappedQuery,
-      );
-      if (items && items.length > 0) {
-        const layerId = layer.id;
-        for (let j = 0; j < items.length; j++) {
-          const item = items[j];
-          if (!item) continue;
-          item._layerId = layerId;
-          if (
-            !_hasMovingGlyphs &&
-            (item.type === 'AIR' ||
-              item.type === 'SAT' ||
-              item.type === 'SEA' ||
-              item.type === 'VEH' ||
-              item.tier?.startsWith('transit_'))
-          )
-            _hasMovingGlyphs = true;
-          objects[count++] = item;
-        }
-      }
+      source = _sourceOf(layer, query);
     } catch {
       // A layer can be unavailable during teardown.
+      continue;
     }
-    if (allGlyphs && count > start) {
+    let cols = source;
+    if (source !== null) {
+      _pushSourceRows(source, layer.id, query);
+      if (!_hasMovingGlyphs)
+        for (let r = start; r < _rowCount; r++)
+          if (_sourceRowMoves(source, _rowSlot[r])) {
+            _hasMovingGlyphs = true;
+            break;
+          }
+    } else {
+      if (typeof layer.getDetectableObjects !== 'function') continue;
+      const packed = _packedFor(layer.id);
+      cols = packed;
+      try {
+        const items = layer.getDetectableObjects(query);
+        if (items && items.length > 0) {
+          const layerId = layer.id;
+          for (let j = 0; j < items.length; j++) {
+            const item = items[j];
+            if (!item) continue;
+            item._layerId = layerId;
+            if (
+              !_hasMovingGlyphs &&
+              (item.type === 'AIR' ||
+                item.type === 'SAT' ||
+                item.type === 'SEA' ||
+                item.type === 'VEH' ||
+                item.tier?.startsWith('transit_'))
+            )
+              _hasMovingGlyphs = true;
+            _pushRow(packed, packed.add(item), layerId);
+          }
+        }
+      } catch {
+        // A layer can be unavailable during teardown.
+      }
+      packed.trim();
+    }
+    if (allGlyphs && _rowCount > start) {
       const range = (_collectedRanges[rangeCount] ??= {});
       rangeCount++;
       range.layer = layer;
-      range.end = count;
+      range.cols = cols;
+      range.query = query;
+      range.end = _rowCount;
     }
   }
 
   _collectedRanges.length = rangeCount;
-  objects.length = count;
-  return objects;
+  return _rowCount;
+}
+
+/**
+ * On a paint that reads the last collection again, have each layer that
+ * gave a source make it current (its clock, its overrides): its rows read it
+ * where they are. A layer handing objects is read again by its rows.
+ */
+function _refreshSources() {
+  let start = 0;
+  for (let r = 0; r < _collectedRanges.length; r++) {
+    const range = _collectedRanges[r];
+    const from = start;
+    start = range.end;
+    if (range.cols.packed) continue;
+    const layer = range.layer;
+    if (layer._record?.enabled === false) continue;
+    try {
+      layer.getDetectionSource(null);
+    } catch {
+      // A layer can be unavailable during teardown.
+      continue;
+    }
+    const source = range.cols;
+    for (let i = from; i < range.end; i++) {
+      const slot = _rowSlot[i];
+      if (source.ids[slot] === undefined) continue;
+      _rowReader.position(source, slot, _candXYZ);
+      const o = i * 3;
+      _rowXYZ[o] = _candXYZ[0];
+      _rowXYZ[o + 1] = _candXYZ[1];
+      _rowXYZ[o + 2] = _candXYZ[2];
+    }
+  }
+}
+
+/** Whether `_viewRows` ran this paint. */
+let _rowsViewed = false;
+
+/** The camera the rows' icons are sized against this paint (`_rowReader`). */
+function _viewRows() {
+  _rowsViewed = true;
+  const camera = _viewer ? findCamera(_viewer) : null;
+  const pose = camera?.pose?.() ?? null;
+  const eye = pose?.position ?? camera?.position ?? null;
+  const height = _viewer
+    ? Number(rendererOf(_viewer)?.canvas?.clientHeight) || 0
+    : 0;
+  _rowReader.view(pose, eye, height);
 }
 
 /**
@@ -4226,7 +4700,19 @@ function _baseHalfExtents(obj, camPos, isProtected, out) {
     out.halfH = 7;
   }
 }
-const _extentScratch = { halfW: 11, halfH: 7 };
+/**
+ * The half extents `_baseHalfExtents` writes, a class of its own holding
+ * numbers from the start: an object literal shares its shape with every
+ * literal of the same fields, and one of those holding anything else would
+ * box each number written here.
+ */
+class Extents {
+  constructor() {
+    this.halfW = 11.5;
+    this.halfH = 7.5;
+  }
+}
+const _extentScratch = new Extents();
 const _lostBoxPosition = new Vec3();
 
 // At orbital scale, acquire a bracket only when its anchor clears the limb by
@@ -4334,6 +4820,274 @@ function _contactAboveHorizonAt(occluder, obj, state) {
 function _contactAboveHorizon(occluder, obj, state) {
   if (_aboveDetectionHorizon(occluder, obj.position, state, obj)) return true;
   return _releaseBelowHorizon(obj, state);
+}
+
+/**
+ * `_aboveDetectionHorizon` of a contact of `type`, protected on the paint
+ * frame `protectedStamp`, at `position`.
+ */
+function _aboveDetectionHorizonOf(
+  occluder,
+  position,
+  state,
+  type,
+  protectedStamp,
+) {
+  if (!occluder.isPointVisible(position)) return false;
+  if (
+    type === 'SAT' ||
+    (!_orbitalActive &&
+      _currentViewRegime !== 'globe' &&
+      _currentViewRegime !== 'continental')
+  )
+    return true;
+  const previous = _paintFrameStamp - 1;
+  if (state?.paintedStamp === previous || protectedStamp === previous)
+    return true;
+  const { x, y, z } = position;
+  const scale = 1 - HORIZON_ENTRY_MARGIN_M / Math.sqrt(x * x + y * y + z * z);
+  _horizonEntryPoint.x = x * scale;
+  _horizonEntryPoint.y = y * scale;
+  _horizonEntryPoint.z = z * scale;
+  return occluder.isPointVisible(_horizonEntryPoint);
+}
+
+/**
+ * `_contactAboveHorizonAt` of a row read into `_candXYZ` (`_readRow`), of
+ * type `type`: the same tests in the same order, its box let go below.
+ */
+function _rowAboveHorizon(occluder, cols, slot, type, state) {
+  // A packed object, or a source slot's record where one was made.
+  const rec = cols.records[slot];
+  const protectedStamp =
+    rec === undefined ? undefined : rec._protectedPaintStamp;
+  let above;
+  if (typeof occluder.isPointVisibleAt !== 'function') {
+    let position = _candPos;
+    if (cols.packed) position = rec.position;
+    else {
+      _candPos.x = _candXYZ[0];
+      _candPos.y = _candXYZ[1];
+      _candPos.z = _candXYZ[2];
+    }
+    above = _aboveDetectionHorizonOf(
+      occluder,
+      position,
+      state,
+      type,
+      protectedStamp,
+    );
+  } else if (!occluder.isPointVisibleAt(_candXYZ)) above = false;
+  else if (
+    type === 'SAT' ||
+    (!_orbitalActive &&
+      _currentViewRegime !== 'globe' &&
+      _currentViewRegime !== 'continental')
+  )
+    above = true;
+  else {
+    const previous = _paintFrameStamp - 1;
+    if (state?.paintedStamp === previous || protectedStamp === previous)
+      above = true;
+    else {
+      const x = _candXYZ[0];
+      const y = _candXYZ[1];
+      const z = _candXYZ[2];
+      const scale =
+        1 - HORIZON_ENTRY_MARGIN_M / Math.sqrt(x * x + y * y + z * z);
+      _entryXYZ[0] = x * scale;
+      _entryXYZ[1] = y * scale;
+      _entryXYZ[2] = z * scale;
+      above = occluder.isPointVisibleAt(_entryXYZ);
+    }
+  }
+  if (above) return true;
+  return _releaseBelowHorizon(state ? _rowRecord(cols, slot) : null, state);
+}
+
+/** `_projectGlyphAt` of a row read into `_candXYZ`: the same sums. */
+function _projectRowAt(cols, slot, vp, width, height) {
+  const hasCard = cols.packed
+    ? (cols.flags[slot] & FLAG_HAS_CARD) !== 0
+    : cols.cardEntry[slot] >= 0;
+  if (hasCard) {
+    const rec = _rowRecord(cols, slot);
+    const screen = getOverlayProjectedAnchor(
+      rec.cardSourceId,
+      rec.cardEntryId,
+      rec.position,
+    );
+    if (screen) return screen;
+  }
+  const x = _candXYZ[0];
+  const y = _candXYZ[1];
+  const z = _candXYZ[2];
+  const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+  if (w <= 0) return null;
+  const invW = 1 / w;
+  _glyphScreen.x =
+    ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) * invW * 0.5 + 0.5) * width;
+  _glyphScreen.y =
+    (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * height;
+  if (_sensor.warp) {
+    if (
+      _glyphScreen.x < 0 ||
+      _glyphScreen.x > width ||
+      _glyphScreen.y < 0 ||
+      _glyphScreen.y > height
+    )
+      return null;
+    warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+  }
+  return _glyphScreen;
+}
+
+/**
+ * The bracket a row's columns gave (`_rowBaseHalfExtents`), before padding:
+ * its half width and height (in an array: each number written to a module
+ * variable is boxed).
+ */
+const _rowBracket = new Float64Array(2);
+
+/**
+ * `_baseHalfExtents` of a row read into `_candXYZ`, of type `type`: its
+ * bracket from its columns (a packed object's own, a source slot's sized by
+ * `_rowReader`), the rest as there.
+ */
+function _rowBaseHalfExtents(cols, slot, type, camPos, isProtected, out) {
+  let bw = 0;
+  let bh = 0;
+  if (cols.packed) {
+    if (cols.sizeKind[slot] === SIZE_FIXED) {
+      bw = cols.size[slot * SIZE_STRIDE];
+      bh = cols.size[slot * SIZE_STRIDE + 1];
+    }
+  } else {
+    if (!_rowsViewed) _viewRows();
+    _rowReader.bracket(cols, slot, _candXYZ);
+    bw = _rowReader.out[OUT_HALF_WIDTH];
+    bh = _rowReader.out[OUT_HALF_HEIGHT];
+  }
+  _rowBracket[0] = bw;
+  _rowBracket[1] = bh;
+  if (bw > 0 && bh > 0) {
+    if (type === 'AIR' || type === 'SEA') {
+      out.halfW = bw;
+      out.halfH = bh;
+      return;
+    }
+    const pad = isProtected ? 3 : 0;
+    const minH = type === 'SAT' ? (isProtected ? 11 : 8) : 6;
+    out.halfW = Math.max(minH, bw + pad);
+    out.halfH = Math.max(minH, bh + pad);
+    return;
+  }
+  // The sums of `iconNearFarScale` and `_clamp` written out: a number
+  // passed to a call is boxed, and this runs for every row in view.
+  if (type === 'AIR') {
+    const dx = camPos.x - _candXYZ[0];
+    const dy = camPos.y - _candXYZ[1];
+    const dz = camPos.z - _candXYZ[2];
+    const distanceM = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    let s = 1;
+    if (Number.isFinite(distanceM)) {
+      const nearSq = AIR_FALLBACK_NEAR * AIR_FALLBACK_NEAR;
+      const farSq = AIR_FALLBACK_FAR * AIR_FALLBACK_FAR;
+      const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+      const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+      s =
+        AIR_FALLBACK_CURVE.nearValue +
+        (AIR_FALLBACK_CURVE.farValue - AIR_FALLBACK_CURVE.nearValue) * t;
+    }
+    const half = Math.max(
+      6,
+      Math.min(36, Math.ceil(20 * s * 0.46) + (isProtected ? 5 : 2)),
+    );
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'SAT') {
+    const half = isProtected ? 11 : 8;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'FIRE') {
+    const frp = cols.num[slot * NUM_STRIDE + NUM_FRP];
+    const base = Math.max(
+      6,
+      Math.min(18, 6 + 2.5 * Math.log10(1 + Math.max(0, frp || 0))),
+    );
+    const half = isProtected ? base + 3 : base;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'QUAKE') {
+    const magnitude = cols.num[slot * NUM_STRIDE + NUM_MAGNITUDE];
+    const base = Math.max(
+      6,
+      Math.min(18, 6 + 2.5 * Math.max(0, (magnitude || 3) - 3)),
+    );
+    const half = isProtected ? base + 3 : base;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'LAUNCH') {
+    const half = isProtected ? 15 : 12;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (
+    type === 'AQI' ||
+    type === 'CAM' ||
+    type === 'ALPR' ||
+    type === 'BIKE'
+  ) {
+    const half = isProtected ? 10 : 7;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'SITE') {
+    const half = isProtected ? 13 : 10;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (isProtected) {
+    out.halfW = 14;
+    out.halfH = 12;
+  } else {
+    out.halfW = 11;
+    out.halfH = 7;
+  }
+}
+
+/** A row's object for what reads one past the bracket: placed and sized. */
+function _rowObject(cols, slot) {
+  const rec = _rowRecord(cols, slot);
+  if (!cols.packed) {
+    rec.bracketHalfWidth = _rowBracket[0];
+    rec.bracketHalfHeight = _rowBracket[1];
+  }
+  return rec;
+}
+
+/**
+ * Whether a contact is an ambient surface one in deep space
+ * (`isAmbientSurfaceInDeepSpace`), its spotlight record read only when the
+ * spotlight is on.
+ */
+function _rowAmbientSurface(
+  spotlightActive,
+  type,
+  isTracked,
+  layerId,
+  sourceId,
+  cols,
+  slot,
+) {
+  return (
+    type !== 'SAT' &&
+    !isTracked &&
+    !_detectionSpotlightMatched(
+      spotlightActive,
+      hasLayerSpotlight(layerId),
+      layerId,
+      sourceId,
+      spotlightActive ? _spotRecord(cols, slot) : null,
+    )
+  );
 }
 
 /** A candidate below the horizon: its box let go, as `_contactAboveHorizon` does. */
@@ -5005,6 +5759,8 @@ const _paintRowLayerId = [];
 const _paintRowSourceId = [];
 const _paintRowState = [];
 const _paintRowColor = [];
+/** A sample row's type. */
+const _paintRowType = [];
 let _paintRowCount = 0;
 
 /**
@@ -5048,11 +5804,14 @@ function _pushPaintRow(
   return r;
 }
 
-/** An off-screen contact's sample, its position as `_readCandidate` read it. */
-function _pushSampleRow(obj, sx, sy, halfW, halfH) {
-  const base =
-    _pushPaintRow(PAINT_ROW_SAMPLE, obj, null, '', null, '', 0, 0) *
-    PAINT_ROW_STRIDE;
+/**
+ * An off-screen contact's sample, of type `type`, its position as
+ * `_readRow` read it.
+ */
+function _pushSampleRow(type, sx, sy, halfW, halfH) {
+  const r = _pushPaintRow(PAINT_ROW_SAMPLE, null, null, '', null, '', 0, 0);
+  _paintRowType[r] = type;
+  const base = r * PAINT_ROW_STRIDE;
   _paintRowNum[base + ROW_SX] = sx;
   _paintRowNum[base + ROW_SY] = sy;
   _paintRowNum[base + ROW_HW] = halfW;
@@ -5180,6 +5939,7 @@ function _releasePaintRows() {
     _paintRowLayerId[r] = undefined;
     _paintRowSourceId[r] = undefined;
     _paintRowColor[r] = undefined;
+    _paintRowType[r] = undefined;
   }
   _paintRowCount = 0;
 }
@@ -5217,7 +5977,7 @@ function _paintDetectionRows(pass) {
         _candXYZ[0] = _paintRowNum[base + ROW_A];
         _candXYZ[1] = _paintRowNum[base + ROW_B];
         _candXYZ[2] = _paintRowNum[base + ROW_C];
-        _sampleCandidate(pass.frame, _paintRowObj[r].type);
+        _sampleCandidate(pass.frame, _paintRowType[r]);
         break;
       }
       case PAINT_ROW_PROTECTED:
@@ -5545,7 +6305,7 @@ class OverlayPass {
     this.keyhole = undefined;
     this.altitude = undefined;
     this.metersPerPx = undefined;
-    this.objects = undefined;
+    this.rowCount = 0;
     this.groupBrackets = undefined;
     this.frame = undefined;
     this.occluder = undefined;
@@ -5591,7 +6351,7 @@ class OverlayPass {
     this.keyhole = undefined;
     this.altitude = undefined;
     this.metersPerPx = undefined;
-    this.objects = undefined;
+    this.rowCount = 0;
     this.groupBrackets = undefined;
     this.frame = undefined;
     this.occluder = undefined;
@@ -5808,22 +6568,29 @@ function _drawOverlay(frame) {
     _renderIdentities,
   );
   const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
-  const objects = reuseCollected
-    ? _collected
-    : allGlyphs ||
-        shouldSolve ||
-        (_boxStatesByLayer.size === 0 && _labelArbiter.states.size === 0)
-      ? _collectDetectableObjects(allGlyphs)
-      : _collectNonSolveDetectableObjects(renderIdentities);
+  phaseBegin(PHASE_COLLECT);
+  _rowsViewed = false;
+  _collectOccluder = frame.occluder ?? null;
+  if (reuseCollected) _refreshSources();
+  else if (
+    allGlyphs ||
+    shouldSolve ||
+    (_boxStatesByLayer.size === 0 && _labelArbiter.states.size === 0)
+  )
+    _collectDetectableObjects(allGlyphs);
+  else _collectNonSolveDetectableObjects(renderIdentities);
+  phaseEnd(PHASE_COLLECT);
+  _collectOccluder = null;
+  const rowCount = _rowCount;
   const sampledCount =
     shouldSolve || allGlyphs
-      ? objects.length
-      : (_lastDiagnostics?.observationCount ?? objects.length);
+      ? rowCount
+      : (_lastDiagnostics?.observationCount ?? rowCount);
 
   // When all contacts disappear while detection is still enabled, preserve any
   // active/fading BoxStates so the final contact completes its 120 ms lost fade.
   if (
-    objects.length === 0 &&
+    rowCount === 0 &&
     _boxStatesByLayer.size === 0 &&
     _labelArbiter.states.size === 0
   ) {
@@ -5883,7 +6650,7 @@ function _drawOverlay(frame) {
       solvePending: false,
     };
   }
-  if (objects.length === 0 && _labelArbiter.selectedKeys.size > 0) {
+  if (rowCount === 0 && _labelArbiter.selectedKeys.size > 0) {
     shouldSolve = true;
   }
   const selectedIdentities = shouldSolve
@@ -6021,7 +6788,7 @@ function _drawOverlay(frame) {
   pass.keyhole = keyhole;
   pass.altitude = altitude;
   pass.metersPerPx = metersPerPx;
-  pass.objects = objects;
+  pass.rowCount = rowCount;
   pass.groupBrackets = groupBrackets;
   pass.frame = frame;
   pass.occluder = occluder;
@@ -6054,38 +6821,61 @@ function _drawOverlay(frame) {
       _solveOverlay(pass);
     } else {
       // Above Regional, only refresh the bounded cohort between text solves.
+      phaseBegin(PHASE_SWEEP);
       let cachedLayerId = '';
       let cachedBoxMap = null;
       let cachedRenderSet = null;
       let rangeIndex = 0;
-      for (let i = 0; i < objects.length; i++) {
-        let obj = objects[i];
-        if (!obj.position) continue;
-        const layerId = obj._layerId || 'unknown';
-        const sourceId = obj.sourceId ?? obj.id ?? i;
-        if (reuseCollected) {
-          while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
-          const layer = _collectedRanges[rangeIndex].layer;
-          if (layer._record?.enabled === false) continue;
-          // Most regional candidates are outside the viewport. Only refresh
-          // snapshot-backed anchors near it. Live position references (e.g.
-          // satellite dots) already hold this paint's world position.
-          if (
-            layer.getDetectableObjectById &&
-            (_isTracked(obj) || nearViewport(obj.position, viewProjection))
-          ) {
-            try {
-              obj = layer.getDetectableObjectById(sourceId, _detectionPass);
-            } catch {
-              continue;
+      for (let i = 0; i < rowCount; i++) {
+        const cols = _rowCols[i];
+        const slot = _rowSlot[i];
+        const layerId = _rowLayer[i];
+        let sourceId;
+        if (cols.packed) {
+          let packedObj = cols.records[slot];
+          if (!packedObj.position) continue;
+          sourceId = packedObj.sourceId ?? packedObj.id ?? i;
+          if (reuseCollected) {
+            while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
+            const layer = _collectedRanges[rangeIndex].layer;
+            if (layer._record?.enabled === false) continue;
+            // Most regional candidates are outside the viewport. Only refresh
+            // snapshot-backed anchors near it. Live position references (e.g.
+            // satellite dots) already hold this paint's world position.
+            if (
+              layer.getDetectableObjectById &&
+              (_isTracked(packedObj) ||
+                nearViewport(packedObj.position, viewProjection))
+            ) {
+              try {
+                packedObj = layer.getDetectableObjectById(
+                  sourceId,
+                  _detectionPass,
+                );
+              } catch {
+                continue;
+              }
+              if (!packedObj?.position) continue;
+              packedObj._layerId = layerId;
+              cols.records[slot] = packedObj;
             }
-            if (!obj?.position) continue;
-            obj._layerId = layerId;
-            objects[i] = obj;
           }
+        } else {
+          if (reuseCollected) {
+            while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
+            if (_collectedRanges[rangeIndex].layer._record?.enabled === false)
+              continue;
+          }
+          // A slot let go or hidden since it was collected is passed over.
+          if ((cols.flags[slot] & FLAG_HIDDEN) !== 0) continue;
+          sourceId = cols.ids[slot];
         }
-        const isTracked = _isTracked(obj);
-        if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
+        // Its position read once into numbers for the tests below.
+        if (!_readRow(cols, slot, i)) continue;
+        const flags = cols.flags[slot];
+        const type = cols.types[cols.type[slot]];
+        const isTracked = (flags & FLAG_TRACKED) !== 0;
+        if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) continue;
         let state = null;
         let liveForRender = false;
         if (!isTracked) {
@@ -6094,7 +6884,8 @@ function _drawOverlay(frame) {
             cachedBoxMap = _boxStatesByLayer.get(layerId) || null;
             cachedRenderSet = renderIdentities.get(layerId) || null;
           }
-          const cached = obj._boxState;
+          const held = cols.records[slot];
+          const cached = held === undefined ? undefined : held._boxState;
           if (
             cached &&
             cached.active &&
@@ -6104,22 +6895,22 @@ function _drawOverlay(frame) {
           ) {
             state = cached;
           } else {
-            if (cached) obj._boxState = null;
+            if (cached) held._boxState = null;
             if (cachedBoxMap) {
               state = cachedBoxMap.get(sourceId) || null;
-              if (state) obj._boxState = state;
+              if (state && held !== undefined) held._boxState = state;
             }
           }
           liveForRender =
-            !obj.skipLabel &&
+            (flags & (FLAG_SKIP_LABEL | FLAG_TRACKED)) === 0 &&
             cachedRenderSet !== null &&
             cachedRenderSet.has(sourceId);
           // Satellites still project on non-solve frames so passing orbital icons
           // update the 3D fly-over aperture smoothly at 60 fps.
-          if (!allGlyphs && !state && !liveForRender && obj.type !== 'SAT')
+          if (!allGlyphs && !state && !liveForRender && type !== 'SAT')
             continue;
         } else {
-          state = _lookupBoxState(obj, layerId, sourceId);
+          state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
         }
 
         // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
@@ -6131,21 +6922,19 @@ function _drawOverlay(frame) {
             isTracked,
             layerId,
             sourceId,
-            obj,
+            spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
           )
         ) {
           if (state) _retireBoxState(state);
           continue;
         }
 
-        // Its position read once into numbers for the tests below.
-        _readCandidate(obj);
-        if (!_contactAboveHorizonAt(occluder, obj, state)) continue;
-        const screen = _projectGlyphAt(obj, viewProjection, width, height);
+        if (!_rowAboveHorizon(occluder, cols, slot, type, state)) continue;
+        const screen = _projectRowAt(cols, slot, viewProjection, width, height);
         if (!screen) {
           if (state)
             markRelease(
-              _detectionKeyForObj(obj, layerId, sourceId),
+              _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
               'edge',
               'behind-camera',
             );
@@ -6156,7 +6945,7 @@ function _drawOverlay(frame) {
         if (!_insideSensorAperture(sx, sy, width, height)) {
           if (state)
             markRelease(
-              _detectionKeyForObj(obj, layerId, sourceId),
+              _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
               'edge',
               'aperture',
               sx,
@@ -6166,14 +6955,29 @@ function _drawOverlay(frame) {
         }
         const isSurfaceInDeepSpace =
           surfaceFactor < 0.999 &&
-          isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
+          _rowAmbientSurface(
+            spotlightActive,
+            type,
+            isTracked,
+            layerId,
+            sourceId,
+            cols,
+            slot,
+          );
         const surfaceAtten = isSurfaceInDeepSpace ? surfaceFactor : 1;
         if (suppressAmbientSurface && isSurfaceInDeepSpace) {
           if (state) _retireBoxState(state);
           continue;
         }
 
-        _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
+        _rowBaseHalfExtents(
+          cols,
+          slot,
+          type,
+          camPos,
+          isTracked,
+          _extentScratch,
+        );
         const halfW = _extentScratch.halfW;
         const halfH = _extentScratch.halfH;
         if (
@@ -6183,10 +6987,10 @@ function _drawOverlay(frame) {
           sy > height + halfH
         ) {
           if (groupBrackets && !isTracked)
-            _pushSampleRow(obj, sx, sy, halfW, halfH);
+            _pushSampleRow(type, sx, sy, halfW, halfH);
           if (state)
             markRelease(
-              _detectionKeyForObj(obj, layerId, sourceId),
+              _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
               'edge',
               'viewport',
               sx,
@@ -6194,7 +6998,7 @@ function _drawOverlay(frame) {
             );
           continue;
         }
-        if (obj.type === 'SAT') {
+        if (type === 'SAT') {
           _recordOrbitalScreen(
             sx,
             sy,
@@ -6202,6 +7006,8 @@ function _drawOverlay(frame) {
           );
           if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
         }
+        // On the screen: read as an object from here.
+        const obj = _rowObject(cols, slot);
 
         let depthAlpha = 1;
         if (obj.depthTested === true || _orbitalActive) {
@@ -6333,7 +7139,7 @@ function _drawOverlay(frame) {
           hasLayerSpotlight(layerId),
           layerId,
           sourceId,
-          obj,
+          spotlightActive ? _spotRecord(cols, slot) : obj,
         );
         const nonSolveColor = _detectionSpotlightColor(
           isSpotMatchNonSolve,
@@ -6411,10 +7217,12 @@ function _drawOverlay(frame) {
         }
       }
       _occlusionProbe.endFrame();
+      phaseEnd(PHASE_SWEEP);
     }
 
     // Every frame paints what its collection handed over, and a solve frame
     // the glyphs and boxes its solve left; the solve itself paints nothing.
+    phaseBegin(PHASE_PAINT);
     _paintDetectionRows(pass);
 
     // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
@@ -6533,7 +7341,7 @@ function _drawOverlay(frame) {
     pass.release();
     pass.releasePaint();
   }
-
+  phaseEnd(PHASE_PAINT);
   const fade = acquireAlpha(_enableTime, now, FADE_MS);
   _bracketPresentationAlpha = fade * bracketPresentationOpacity;
   for (let i = 0; i < 16; i++) _lastPaintedVP[i] = viewProjection[i];
@@ -6682,7 +7490,7 @@ function _drawOverlay(frame) {
   // Drop the callout replay buffer immediately when the detectable field is
   // empty (even while the last disappearing bracket completes its 120 ms lost
   // fade), so no callsign ever paints after the last data layer goes empty.
-  if (objects.length > 0) {
+  if (rowCount > 0) {
     for (let i = 0; i < renderEntries.length; i++) {
       const entry = renderEntries[i];
       const cand = entry.candidate;
@@ -6888,7 +7696,7 @@ function _drawOverlay(frame) {
       row.exitAlpha = 0;
       continue;
     }
-    if (!objects.length || box?.paintedStamp !== _paintFrameStamp) {
+    if (!rowCount || box?.paintedStamp !== _paintFrameStamp) {
       row.exitAlpha = 0;
       continue;
     }
@@ -7000,7 +7808,17 @@ function _drawOverlay(frame) {
         }
       }
       if (!cachedLayerEnabled) continue;
-      const pos = _airCachePositions[i];
+      let pos = _airCachePositions[i];
+      const cachedCols = _airCacheCols[i];
+      if (cachedCols) {
+        const cachedSlot = _airCacheSlots[i];
+        if (cachedCols.ids[cachedSlot] !== _airCacheSourceIds[i]) continue;
+        _rowReader.position(cachedCols, cachedSlot, _airCacheXYZ);
+        _airCachePos.x = _airCacheXYZ[0];
+        _airCachePos.y = _airCacheXYZ[1];
+        _airCachePos.z = _airCacheXYZ[2];
+        pos = _airCachePos;
+      }
       if (!pos) continue;
       if (occluder && !occluder.isPointVisible(pos)) continue;
       _airCheckObj.position = pos;
@@ -7312,7 +8130,7 @@ function _solveOverlay(pass) {
   _layerWeightsMap.clear();
   _boxLayerIds.length = 0;
   _boxLayerIdxById.clear();
-  _ensureSweepCapacity(pass.objects.length);
+  _ensureSweepCapacity(pass.rowCount);
 
   // Every contact the sweep keeps, and those of them up for admission.
   let sweepCount = 0;
@@ -7331,12 +8149,20 @@ function _solveOverlay(pass) {
 
   // 1. O(N) sweep: project, filter, and collect each contact that may hold a
   // box into the sweep's columns; protected contacts and glyphs into paint
-  // rows.
-  for (let i = 0; i < pass.objects.length; i++) {
-    const obj = pass.objects[i];
-    if (!obj.position) continue;
-    const layerId = obj._layerId || 'unknown';
-    const sourceId = obj.sourceId ?? obj.id ?? i;
+  // rows. Each row is read from its columns; its object (a packed layer's
+  // own, a source slot's record) only once it is on the screen, or where a
+  // test it takes before needs one.
+  const rowCount = pass.rowCount;
+  phaseBegin(PHASE_SWEEP);
+  for (let i = 0; i < rowCount; i++) {
+    const cols = _rowCols[i];
+    const slot = _rowSlot[i];
+    // Its position read once into numbers for the tests below.
+    if (!_readRow(cols, slot, i)) continue;
+    const layerId = _rowLayer[i];
+    const sourceId = _rowSourceId(cols, slot, i);
+    const flags = cols.flags[slot];
+    const type = cols.types[cols.type[slot]];
     // Rows are collected in layer order. Reuse the source map for the sweep;
     // admission creates any new states after the sweep has finished.
     if (layerId !== boxStateLayerId) {
@@ -7344,13 +8170,13 @@ function _solveOverlay(pass) {
       layerBoxStates = _boxStatesByLayer.get(layerId);
     }
     const state = layerBoxStates?.get(sourceId);
-    if (obj._boxState !== state) obj._boxState = state;
-    // Its position read once into numbers for the tests below.
-    _readCandidate(obj);
-    if (!_contactAboveHorizonAt(pass.occluder, obj, state)) continue;
+    const held = cols.records[slot];
+    if (held !== undefined && held._boxState !== state) held._boxState = state;
+    if (!_rowAboveHorizon(pass.occluder, cols, slot, type, state)) continue;
 
-    const screen = _projectGlyphAt(
-      obj,
+    const screen = _projectRowAt(
+      cols,
+      slot,
       pass.viewProjection,
       pass.width,
       pass.height,
@@ -7358,7 +8184,7 @@ function _solveOverlay(pass) {
     if (!screen) {
       if (state)
         markRelease(
-          _detectionKeyForObj(obj, layerId, sourceId),
+          _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
           'edge',
           'behind-camera',
         );
@@ -7369,7 +8195,7 @@ function _solveOverlay(pass) {
     if (!_insideSensorAperture(sx, sy, pass.width, pass.height)) {
       if (state)
         markRelease(
-          _detectionKeyForObj(obj, layerId, sourceId),
+          _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
           'edge',
           'aperture',
           sx,
@@ -7378,7 +8204,7 @@ function _solveOverlay(pass) {
       continue;
     }
 
-    const isTracked = _isTracked(obj);
+    const isTracked = (flags & FLAG_TRACKED) !== 0;
     // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
     // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
     if (
@@ -7387,15 +8213,22 @@ function _solveOverlay(pass) {
         isTracked,
         layerId,
         sourceId,
-        obj,
+        pass.spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
       )
     ) {
       if (state) _retireBoxState(state);
       continue;
     }
-    if (!pass.allGlyphs && obj.pipLod === true && !isTracked) {
-      if (trackAirAperture && obj.type === 'AIR') {
-        _baseHalfExtents(obj, pass.camPos, false, _extentScratch);
+    if (!pass.allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
+      if (trackAirAperture && type === 'AIR') {
+        _rowBaseHalfExtents(
+          cols,
+          slot,
+          type,
+          pass.camPos,
+          false,
+          _extentScratch,
+        );
         const pw = _extentScratch.halfW;
         const ph = _extentScratch.halfH;
         if (
@@ -7410,12 +8243,19 @@ function _solveOverlay(pass) {
           _airArgs[2] = airR;
           _recordAirScreen();
           _airCacheArgs[0] = airR;
-          _recordAirCache(layerId, sourceId, obj.position);
+          _recordAirCacheRow(layerId, sourceId, cols, slot);
         }
       }
       continue;
     }
-    _baseHalfExtents(obj, pass.camPos, isTracked, _extentScratch);
+    _rowBaseHalfExtents(
+      cols,
+      slot,
+      type,
+      pass.camPos,
+      isTracked,
+      _extentScratch,
+    );
     const halfW = _extentScratch.halfW;
     const halfH = _extentScratch.halfH;
     if (
@@ -7425,10 +8265,10 @@ function _solveOverlay(pass) {
       sy > pass.height + halfH
     ) {
       if (pass.groupBrackets && !isTracked)
-        _pushSampleRow(obj, sx, sy, halfW, halfH);
+        _pushSampleRow(type, sx, sy, halfW, halfH);
       if (state)
         markRelease(
-          _detectionKeyForObj(obj, layerId, sourceId),
+          _detectionKeyForObj(_rowRecord(cols, slot), layerId, sourceId),
           'edge',
           'viewport',
           sx,
@@ -7436,14 +8276,16 @@ function _solveOverlay(pass) {
         );
       continue;
     }
-    if (trackAirAperture && obj.type === 'AIR') {
+    // On the screen: read as an object from here.
+    const obj = _rowObject(cols, slot);
+    if (trackAirAperture && type === 'AIR') {
       const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
       _airArgs[0] = sx;
       _airArgs[1] = sy;
       _airArgs[2] = airR;
       _recordAirScreen();
       _airCacheArgs[0] = airR;
-      _recordAirCache(layerId, sourceId, obj.position);
+      _recordAirCacheRow(layerId, sourceId, cols, slot);
     }
 
     let depthAlpha = 1;
@@ -7570,7 +8412,15 @@ function _solveOverlay(pass) {
     // contacts yield smoothly to satellites so GEO space views stay clean.
     const isSurfaceInDeepSpace =
       pass.surfaceFactor < 0.999 &&
-      pass.isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
+      _rowAmbientSurface(
+        pass.spotlightActive,
+        type,
+        isTracked,
+        layerId,
+        sourceId,
+        cols,
+        slot,
+      );
     const surfaceAtten = isSurfaceInDeepSpace ? pass.surfaceFactor : 1;
     if (pass.suppressAmbientSurface && isSurfaceInDeepSpace) {
       if (state) _retireBoxState(state);
@@ -7672,7 +8522,7 @@ function _solveOverlay(pass) {
       layerHasSpot,
       layerId,
       sourceId,
-      obj,
+      pass.spotlightActive ? _spotRecord(cols, slot) : obj,
     );
     const sweepColor = _detectionSpotlightColor(isSpotMatch, obj, color);
     if (state) {
@@ -7724,8 +8574,10 @@ function _solveOverlay(pass) {
   }
 
   pass.contactCount = candidateCount;
+  phaseEnd(PHASE_SWEEP);
 
   const solveStarted = performance.now();
+  phaseBegin(PHASE_SOLVE);
 
   // 2. Box selection and the label cohort (`solveDetection`), over the sweep
   // packed into columns: it decides, and what it writes is applied here.
@@ -7864,6 +8716,8 @@ function _solveOverlay(pass) {
       _addIconObstacle(GROUP_CLICK_SOURCE, b);
     }
   }
+  phaseEnd(PHASE_SOLVE);
+  phaseBegin(PHASE_LABELS);
   // The cohort the solve chose, built into label candidates in its order:
   // every incumbent label, then each label cell's winner.
   _solveCandidates.length = 0;
@@ -7971,6 +8825,7 @@ function _solveOverlay(pass) {
   ) {
     pass.nextCooldownRetryAt = _labelArbiter.nextCooldownRetryAt;
   }
+  phaseEnd(PHASE_LABELS);
   pass.solveMs = performance.now() - solveStarted;
   _lastLabelSolveAt = pass.now;
   _labelSolveDirty = false;
