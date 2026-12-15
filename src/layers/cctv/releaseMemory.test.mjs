@@ -42,6 +42,8 @@ test('a released camera layer still answers whether a place has cameras, without
   assert.equal(lifecycle.hasCamerasNear(40.71, -74.01), true);
   assert.equal(lifecycle.hasCamerasNear(51.5, -0.12), true);
   assert.equal(lifecycle.hasCamerasNear(35.7, 139.7), false);
+  assert.equal(lifecycle.methods.releaseMemory(), true, 'again');
+  assert.equal(lifecycle.hasCamerasNear(40.71, -74.01), true);
 });
 
 test('a layer released before its catalog loaded does not know', () => {

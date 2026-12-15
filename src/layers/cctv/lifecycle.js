@@ -702,9 +702,9 @@ export function createLifecycle({
         if (record) held.push(record);
       }
       clearRuntimeState();
-      layerState._releasedPositions = catalogKnown
-        ? positions.subarray(0, count * 2)
-        : null;
+      // Released again before a new catalog: the positions known stay.
+      if (catalogKnown)
+        layerState._releasedPositions = positions.subarray(0, count * 2);
       for (const record of held)
         layerState._recordById.set(record.camera.id, record);
       layerState._activeCameraId = null;
