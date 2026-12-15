@@ -69,12 +69,13 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
  * `layerFactories`: a host's own constructors for the Flights, Military,
- * Vessels, Transit, Rail and Satellites layers (`flights`, `military`,
- * `vessels`, `transit`, `rail`, `satellites`), each called with the arguments
- * this catalog's own constructor (`createApplicationFlights`,
- * `createApplicationMilitary`, `createApplicationVessels`,
- * `createApplicationTransit`, `createApplicationRail`,
- * `createApplicationSatellites`) takes, and with `placementProvider`, the
+ * Vessels, Transit, Rail, Satellites and Bikeshare layers (`flights`,
+ * `military`, `vessels`, `transit`, `rail`, `satellites`, `bikeshare`), each
+ * called with the arguments this catalog's own constructor
+ * (`createApplicationFlights`, `createApplicationMilitary`,
+ * `createApplicationVessels`, `createApplicationTransit`,
+ * `createApplicationRail`, `createApplicationSatellites`,
+ * `createApplicationBikeshare`) takes, and with `placementProvider`, the
  * provider the layer's guarded `placement` was made from (`placement` here),
  * for a host that guards it itself; each returns a layer of the same shape.
  * A layer without one is built by this catalog's own.
@@ -249,7 +250,10 @@ export function createApplicationCatalog({
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationBikeshare({ surface, source: sources.bikeshare }),
+        hostOr('bikeshare', createApplicationBikeshare, {
+          surface,
+          source: sources.bikeshare,
+        }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
         createOsmPlacesLayer({ overlayHost }),
