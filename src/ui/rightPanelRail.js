@@ -188,6 +188,18 @@ export function layoutRightPanelRail({
   ]
     .map((node) => [node, node.scrollTop || 0])
     .filter(([, top]) => top > 0);
+  // The column's own styles are read here, while they are current: read once
+  // the measuring attribute below has come off, they would make the browser
+  // work out the whole column's styles again in the middle of this pass.
+  const gap = parseFloat(getComputedStyle(stack).rowGap) || 0;
+  // One panel alone in this column (its rail hidden while it is open): its
+  // lane includes the rail's gutter it moves over.
+  const soleOpen = Boolean(stack.querySelector?.('.ui-rail--sole-open'));
+  const gutter = soleOpen
+    ? parseFloat(
+        getComputedStyle(stack).getPropertyValue('--panel-rail-clearance'),
+      ) || 48
+    : 0;
   const naturalHeights = new Map();
   // Remove live height allocations through a synchronous CSS override. Keeping
   // the stored properties intact avoids REMOVE/SET churn on unchanged panels.
@@ -215,7 +227,6 @@ export function layoutRightPanelRail({
     for (const [node, top] of scrollers)
       if (node.scrollTop !== top) node.scrollTop = top;
   }
-  const gap = parseFloat(getComputedStyle(stack).rowGap) || 0;
   const naturalHeight =
     measuredPanels.reduce(
       (total, panel) => total + naturalHeights.get(panel),
@@ -232,14 +243,6 @@ export function layoutRightPanelRail({
   // Every panel starts level with the left rail, open or not, so the two
   // rails line up in every HUD layout (Minimal has no top-right readout to
   // push this column down). Context is the only panel that stretches to the bottom.
-  // One panel alone in this column (its rail hidden while it is open): its
-  // lane includes the rail's gutter it moves over.
-  const soleOpen = Boolean(stack.querySelector?.('.ui-rail--sole-open'));
-  const gutter = soleOpen
-    ? parseFloat(
-        getComputedStyle(stack).getPropertyValue('--panel-rail-clearance'),
-      ) || 48
-    : 0;
   const rtl = documentRef?.documentElement?.dir === 'rtl';
   const reserve = Number(stack.dataset.cornerReserve) || 0;
   const layoutFrom = (baseTop) =>

@@ -29,6 +29,103 @@ const SHARED_STACK_OBSTACLES = [
   '#world-timeline',
 ];
 /**
+ * Whether a mutation can move a rail by itself: an element added or removed,
+ * or an observed attribute. Text alone (a childList that adds and removes
+ * only text or comments) cannot: whatever size it changes reaches the rail
+ * through the ResizeObserver on the elements railSizeTargets lists, so a
+ * layer count or an "N s ago" in a panel lays nothing out.
+ * @param {MutationRecord} record Observed mutation.
+ */
+export function isStructuralRailMutation(record) {
+  if (record.type !== 'childList') return record.type === 'attributes';
+  for (const nodes of [record.addedNodes, record.removedNodes])
+    for (const node of nodes) if (node.nodeType === 1) return true;
+  return false;
+}
+/**
+ * The elements in a stack whose sizes a rail layout reads: each panel, its
+ * content wrappers (all but the glow), their children and those children's
+ * children (measurePanelNaturalHeight reads the children's heights and scroll
+ * heights), and the children of every scroller the measurement opens up
+ * (data-rail-scroller). A panel held at its allocated height keeps its own
+ * size while its content grows, so the content is observed as well.
+ * @param {HTMLElement} stack A side stack.
+ * @returns {Set<Element>} The elements to observe.
+ */
+export function railSizeTargets(stack) {
+  const targets = new Set();
+  const add = (nodes) => {
+    for (const node of nodes ?? []) targets.add(node);
+  };
+  for (const panel of stack.children ?? []) {
+    if (!panel.matches?.('[data-panel-id]')) continue;
+    targets.add(panel);
+    for (const inner of panel.children ?? []) {
+      if (inner.classList.contains('panel-glow')) continue;
+      targets.add(inner);
+      for (const child of inner.children ?? []) {
+        targets.add(child);
+        add(child.children);
+      }
+    }
+  }
+  for (const scroller of stack.querySelectorAll?.('[data-rail-scroller]') ?? [])
+    add(scroller.children);
+  return targets;
+}
+/**
+ * Keep a stack's ResizeObserver on the elements railSizeTargets lists as
+ * panels and their content come and go. `fixed` are observed for other
+ * reasons (obstacles, panels observed by name) and are never touched here.
+ * @param {ResizeObserver} observer The stack's observer.
+ * @param {HTMLElement} stack A side stack.
+ * @param {Set<Element>} observed What this function has observed so far.
+ * @param {Set<Element>} fixed Elements observed for other reasons.
+ */
+function observeRailSizeTargets(observer, stack, observed, fixed, heights) {
+  const targets = railSizeTargets(stack);
+  for (const element of observed) {
+    if (targets.has(element)) continue;
+    observed.delete(element);
+    heights.delete(element);
+    if (!fixed.has(element)) observer.unobserve(element);
+  }
+  for (const element of targets) {
+    if (observed.has(element)) continue;
+    observed.add(element);
+    if (!fixed.has(element)) observer.observe(element);
+  }
+}
+/**
+ * Whether a ResizeObserver report can move a rail. Panel content (what
+ * railSizeTargets adds below the panels) moves it only by its height: the
+ * layout reads no content width, and a width that animates (Authoring's
+ * progress fill) would otherwise lay the rails out on every frame. Anything
+ * else (a stack, a panel, whose rectangles the lanes are measured from, and
+ * the obstacles) moves it by any change, as before.
+ * @param {ResizeObserverEntry[]} entries The observer's report.
+ * @param {Set<Element>} observed The stack's content and panel targets.
+ * @param {Set<Element>} fixed Elements observed for other reasons.
+ * @param {WeakMap<Element, number>} heights Each content target's last height.
+ */
+export function resizeMovesRail(entries, observed, fixed, heights) {
+  let moves = false;
+  for (const { target, contentRect } of entries) {
+    if (
+      !observed.has(target) ||
+      fixed.has(target) ||
+      target.matches?.('[data-panel-id]')
+    ) {
+      moves = true;
+      continue;
+    }
+    const height = contentRect.height;
+    if (heights.get(target) !== height) moves = true;
+    heights.set(target, height);
+  }
+  return moves;
+}
+/**
  * Fixed UI regions that can occupy the left accordion's vertical lane.
  * Rectangles are filtered at runtime for visibility and horizontal overlap,
  * so right-side/center controls do not reduce the lane unless they actually
@@ -77,12 +174,18 @@ export class PanelLayoutController {
     this._leftStackPreferredPanelId = null;
     this._leftStackReconsiderAutoCollapse = false;
     this._leftStackResizeObserver = null;
+    this._leftStackSizeTargets = new Set();
+    this._leftStackFixedTargets = new Set();
+    this._leftStackContentHeights = new WeakMap();
     this._rightStackHudTransitionHandler = null;
     this._rightStackLayoutFrame = null;
     this._rightStackMutationObserver = null;
     this._rightStackPreferredPanelId = null;
     this._rightStackReconsiderAutoCollapse = false;
     this._rightStackResizeObserver = null;
+    this._rightStackSizeTargets = new Set();
+    this._rightStackFixedTargets = new Set();
+    this._rightStackContentHeights = new WeakMap();
     this._cockpitLayoutFrame = null;
     this._cockpitLayoutTimer = null;
     this._leftPanelStack = document.getElementById('left-panel-stack');
@@ -120,25 +223,42 @@ export class PanelLayoutController {
     // with list tabs for Weather, News and Recent Imagery. Missions uses Inspect.
     if (globalContextPanel) stack.prepend(globalContextPanel);
     if (typeof ResizeObserver !== 'undefined') {
-      this._rightStackResizeObserver = new ResizeObserver(() => {
-        this._scheduleRightPanelLayout();
+      this._rightStackResizeObserver = new ResizeObserver((entries) => {
+        if (
+          resizeMovesRail(
+            entries,
+            this._rightStackSizeTargets,
+            this._rightStackFixedTargets,
+            this._rightStackContentHeights,
+          )
+        )
+          this._scheduleRightPanelLayout();
       });
-      this._rightStackResizeObserver.observe(stack);
-      for (const panel of [this._ppToggles, globalContextPanel]) {
-        if (panel) this._rightStackResizeObserver.observe(panel);
+      const fixed = this._rightStackFixedTargets;
+      for (const element of [
+        stack,
+        this._ppToggles,
+        globalContextPanel,
+        ...document.querySelectorAll(RIGHT_STACK_OBSTACLE_SELECTOR),
+      ]) {
+        if (!element || fixed.has(element)) continue;
+        fixed.add(element);
+        this._rightStackResizeObserver.observe(element);
       }
-      document
-        .querySelectorAll(RIGHT_STACK_OBSTACLE_SELECTOR)
-        .forEach((element) => {
-          this._rightStackResizeObserver.observe(element);
-        });
+      this._observeRightStackSizeTargets();
     }
 
     if (typeof MutationObserver !== 'undefined') {
       this._rightStackMutationObserver = new MutationObserver((records) => {
-        if (records.every(isPanelRailMutation)) return;
+        const relevant = records.filter(
+          (record) =>
+            !isPanelRailMutation(record) && isStructuralRailMutation(record),
+        );
+        if (!relevant.length) return;
+        if (relevant.some(({ type }) => type === 'childList'))
+          this._observeRightStackSizeTargets();
         this._scheduleRightPanelLayout({
-          reconsiderAutoCollapse: records.some(
+          reconsiderAutoCollapse: relevant.some(
             (record) =>
               record.target === stack &&
               record.attributeName === 'data-corner-reserve',
@@ -148,7 +268,6 @@ export class PanelLayoutController {
       this._rightStackMutationObserver.observe(stack, {
         subtree: true,
         childList: true,
-        characterData: true,
         attributes: true,
         attributeFilter: [
           'class',
@@ -185,6 +304,17 @@ export class PanelLayoutController {
     }
 
     this._scheduleRightPanelLayout();
+  }
+
+  _observeRightStackSizeTargets() {
+    if (!this._rightStackResizeObserver) return;
+    observeRailSizeTargets(
+      this._rightStackResizeObserver,
+      this._rightPanelStack,
+      this._rightStackSizeTargets,
+      this._rightStackFixedTargets,
+      this._rightStackContentHeights,
+    );
   }
 
   _scheduleRightPanelLayout({ reconsiderAutoCollapse = false } = {}) {
@@ -231,33 +361,47 @@ export class PanelLayoutController {
     if (!stack) return;
 
     if (typeof ResizeObserver !== 'undefined') {
-      this._leftStackResizeObserver = new ResizeObserver(() => {
-        this._scheduleLeftPanelLayout();
+      this._leftStackResizeObserver = new ResizeObserver((entries) => {
+        if (
+          resizeMovesRail(
+            entries,
+            this._leftStackSizeTargets,
+            this._leftStackFixedTargets,
+            this._leftStackContentHeights,
+          )
+        )
+          this._scheduleLeftPanelLayout();
       });
-      this._leftStackResizeObserver.observe(stack);
-      stack.querySelectorAll(':scope > [data-panel-id]').forEach((panel) => {
-        this._leftStackResizeObserver.observe(panel);
-        const inner = [...panel.children].find(
-          (child) => !child.classList.contains('panel-glow'),
-        );
-        if (inner) this._leftStackResizeObserver.observe(inner);
-      });
-      document
-        .querySelectorAll(LEFT_STACK_OBSTACLE_SELECTOR)
-        .forEach((element) => {
-          this._leftStackResizeObserver.observe(element);
-        });
+      const fixed = this._leftStackFixedTargets;
+      for (const element of [
+        stack,
+        ...document.querySelectorAll(LEFT_STACK_OBSTACLE_SELECTOR),
+      ]) {
+        if (fixed.has(element)) continue;
+        fixed.add(element);
+        this._leftStackResizeObserver.observe(element);
+      }
+      this._observeLeftStackSizeTargets();
     }
 
     if (typeof MutationObserver !== 'undefined') {
       this._leftStackMutationObserver = new MutationObserver((records) => {
-        if (records.every(isPanelRailMutation)) return;
+        // The credits are observed for their lines coming and going, text
+        // included: only the stack's own text is left to the ResizeObserver.
+        const relevant = records.filter(
+          (record) =>
+            !isPanelRailMutation(record) &&
+            (isStructuralRailMutation(record) ||
+              !stack.contains(record.target)),
+        );
+        if (!relevant.length) return;
+        if (relevant.some(({ type }) => type === 'childList'))
+          this._observeLeftStackSizeTargets();
         this._scheduleLeftPanelLayout();
       });
       this._leftStackMutationObserver.observe(stack, {
         subtree: true,
         childList: true,
-        characterData: true,
         attributes: true,
         attributeFilter: ['class'],
       });
@@ -323,6 +467,17 @@ export class PanelLayoutController {
     );
 
     this._scheduleLeftPanelLayout();
+  }
+
+  _observeLeftStackSizeTargets() {
+    if (!this._leftStackResizeObserver) return;
+    observeRailSizeTargets(
+      this._leftStackResizeObserver,
+      this._leftPanelStack,
+      this._leftStackSizeTargets,
+      this._leftStackFixedTargets,
+      this._leftStackContentHeights,
+    );
   }
 
   _scheduleLeftPanelLayout({ reconsiderAutoCollapse = false } = {}) {
@@ -394,6 +549,13 @@ export class PanelLayoutController {
       this[field]?.disconnect();
       this[field] = null;
     }
+    for (const field of [
+      '_leftStackSizeTargets',
+      '_leftStackFixedTargets',
+      '_rightStackSizeTargets',
+      '_rightStackFixedTargets',
+    ])
+      this[field].clear();
     for (const field of [
       '_leftStackHudTransitionHandler',
       '_rightStackHudTransitionHandler',
