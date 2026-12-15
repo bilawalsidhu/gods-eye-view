@@ -248,8 +248,8 @@ function fixture(
   const host = document.body.appendChild(document.createElement('div'));
   if (finderControls) t.after(useLayerFinderStore(pinia).attachControls());
   let app = createApp(ContextView).use(pinia);
-  const cards = useEntityCardStore(pinia);
-  const chrome = usePanelChromeStore(pinia);
+  let cards = useEntityCardStore(pinia);
+  let chrome = usePanelChromeStore(pinia);
   const radius = contextRadiusKm.value;
   const overhead = overheadRangeKm.value;
   let owner = null;
@@ -281,6 +281,13 @@ function fixture(
     // `createApp(...).use(pinia)`.
     app = null;
     pinia._a = null;
+    // The stores' action wrappers close over their own state, and the app's
+    // store map keeps them for the whole run. Drop both so the state, the
+    // cards and the chrome can go with the app.
+    cards = null;
+    chrome = null;
+    pinia._s.clear();
+    pinia = null;
     // The buffer only exists while pinia registers its devtools plugin, so an
     // unguarded access would throw in every teardown when it is absent.
     globalThis.__VUE_DEVTOOLS_PLUGINS__?.splice(0);
