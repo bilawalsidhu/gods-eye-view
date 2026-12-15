@@ -289,6 +289,33 @@ test('the layer switched off elsewhere lets the run go', async (t) => {
   assert.equal(f.runs.get(run.runId).liveOn, false);
 });
 
+test('the layer switched off elsewhere keeps the run its route, cleared as the layer goes off', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  // The manager's switch-off clears the route before it reports (disable()).
+  await f.dataManager.setEnabled(LAYER, false, { origin: 'voice' });
+  const { keptView } = f.runs.get(run.runId);
+  assert.deepEqual(keptView?.route, ROUTE.geometry);
+  assert.equal(keptView.turns.length, 1);
+});
+
+test('a route changed after the run succeeded moves its readout on', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  f.runs.keptRecords();
+  const before = f.runs.get(run.runId).readoutRev;
+  // Travel changed on the layer: it routes again.
+  f.layer.state.route = { ...ROUTE, durationS: 6000 };
+  f.layer.setParams({});
+  assert.notEqual(f.runs.get(run.runId).readoutRev, before);
+});
+
 test('a newer run takes the map: the earlier one lets go', async (t) => {
   const f = setup(t);
   const first = f.start();

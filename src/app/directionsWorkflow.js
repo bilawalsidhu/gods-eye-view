@@ -79,9 +79,13 @@ export function installDirectionsWorkflow({
   if (!workflows || typeof layer?.subscribe !== 'function') return null;
   const { registry, runs } = workflows;
 
+  // The holding run's route as the layer last showed it: switched off
+  // elsewhere, the layer clears it before the manager says so.
+  let lastRoute = null;
   // Turning the layer off for `stop` or a refusal is not "off elsewhere".
   let ownOff = 0;
   const turnOff = async () => {
+    lastRoute = null;
     layer.setParams({ clear: true });
     if (!dataManager.isEnabled?.(DIRECTIONS_LAYER)) return;
     ownOff += 1;
@@ -134,6 +138,7 @@ export function installDirectionsWorkflow({
             .filter(([param]) => params[param] === true)
             .map(([, kind]) => kind)
         : [];
+    lastRoute = null;
     layer.setParams({ clear: true, mode, avoid });
     layer.placeEndpoint('a', { lat: from.lat, lon: from.lon });
     layer.placeEndpoint('b', { lat: to.lat, lon: to.lon });
@@ -230,7 +235,7 @@ export function installDirectionsWorkflow({
     live: {
       start,
       stop: () => turnOff(),
-      keep: () => keepRouteView(layer.getSnapshot()),
+      keep: () => keepRouteView(layer.getSnapshot()) ?? lastRoute,
       artifacts: routeArtifacts,
       panel: DirectionsRunPanel,
     },
@@ -250,7 +255,14 @@ export function installDirectionsWorkflow({
   });
 
   const present = () => publish(directionsRunView(layer.getSnapshot()));
-  const stopLayer = layer.subscribe(present);
+  const onLayer = () => {
+    lastRoute = keepRouteView(layer.getSnapshot()) ?? lastRoute;
+    // A route changed after the run succeeded: a keep hook hears of it.
+    const holder = runs.liveRun(DIRECTIONS_WORKFLOW);
+    if (holder) runs.readoutChanged?.(holder.runId);
+    present();
+  };
+  const stopLayer = layer.subscribe(onLayer);
   const stopLocale = onLocaleChange(present);
   // The panel's turns and FLY come back as the layer's params.
   const disconnect = connect({
