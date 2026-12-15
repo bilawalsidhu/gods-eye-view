@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CORE_ROOT,
   RENDERERS,
@@ -263,6 +264,11 @@ test('a relative tree is resolved where it is typed, and one checkout is not com
       'return obj.skipLabel === true && obj.tracked !== false;',
       'return obj.skipLabel === true;',
     ],
+    [
+      'if (skipLabel === true && obj.tracked !== false) flags |= FLAG_TRACKED;',
+      'if (skipLabel === true) flags |= FLAG_TRACKED;',
+      'data/detectionSource.js',
+    ],
   ]);
   t.after(() => mutant.dispose());
   assert.doesNotThrow(() => assertDistinctCodePaths({}, { root: mutant.root }));
@@ -359,12 +365,24 @@ test('a stale detection pass is caught: the layers keep their view by pass', asy
 });
 
 test('which contacts are tracked is caught: flights say tracked as the real layer does', async (t) => {
-  for (const replace of [
-    'return obj.skipLabel === true;',
-    'return obj.skipLabel === true && obj.tracked === false;',
+  // The rule as detection reads it of an object, and as it packs one.
+  for (const [replace, packed] of [
+    [
+      'return obj.skipLabel === true;',
+      'if (skipLabel === true) flags |= FLAG_TRACKED;',
+    ],
+    [
+      'return obj.skipLabel === true && obj.tracked === false;',
+      'if (skipLabel === true && obj.tracked === false) flags |= FLAG_TRACKED;',
+    ],
   ]) {
     const mutant = mutantTree([
       ['return obj.skipLabel === true && obj.tracked !== false;', replace],
+      [
+        'if (skipLabel === true && obj.tracked !== false) flags |= FLAG_TRACKED;',
+        packed,
+        'data/detectionSource.js',
+      ],
     ]);
     t.after(() => mutant.dispose());
     const { frames } = await runInChild({
@@ -420,4 +438,85 @@ test('emergencyLane draws its emergency brackets over the other flights', async 
     frames.length,
     'every frame draws an emergency bracket',
   );
+});
+
+const PORT_SCENES = [
+  'portTraffic',
+  'portRegional',
+  'portSpotlight',
+  'portLimb',
+  'portVessels',
+  'portSatellites',
+  'portCap',
+];
+
+test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {
+  const variant = fileURLToPath(
+    new URL('../testSupport/detectionGoldenObjects.mjs', import.meta.url),
+  );
+  await t.test('scenes', { concurrency: 3 }, async (s) => {
+    for (const scene of PORT_SCENES)
+      s.test(scene, async () => {
+        const { frames, coverage } = await runInChild({
+          scene,
+          renderer: RENDERERS.cesium,
+          variant,
+        });
+        // Objects only: no source was read.
+        assert.ok(coverage.every((c) => c.sourced === 0));
+        assert.equal(compareWithGolden(readGolden(scene), frames), null);
+      });
+  });
+});
+
+test('sources sent through a transport that copies them as postMessage does, at once, are the same frames', async (t) => {
+  const variant = fileURLToPath(
+    new URL('../testSupport/detectionGoldenLoopback.mjs', import.meta.url),
+  );
+  const lag = process.env.DETECTION_GOLDEN_LAG;
+  process.env.DETECTION_GOLDEN_LAG = '0';
+  t.after(() => {
+    if (lag === undefined) delete process.env.DETECTION_GOLDEN_LAG;
+    else process.env.DETECTION_GOLDEN_LAG = lag;
+  });
+  for (const scene of PORT_SCENES) {
+    const { frames } = await runInChild({
+      scene,
+      renderer: RENDERERS.cesium,
+      variant,
+    });
+    assert.equal(compareWithGolden(readGolden(scene), frames), null, scene);
+  }
+});
+
+test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
+  const mutant = mutantTree([
+    [
+      '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
+      '(source.flags[slot] & FLAG_TRACKED) === 0 &&',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portLimb',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portLimb'), frames), null);
+});
+
+test('a source taking its first rows to the cap is caught taking a stride (portCap)', async (t) => {
+  const mutant = mutantTree([
+    [
+      'cap === n || source.params[PARAM_TAKE_FIRST] === 1',
+      'cap === n',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portCap',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portCap'), frames), null);
 });
