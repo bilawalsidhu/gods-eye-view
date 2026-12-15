@@ -38,6 +38,13 @@ test('a FIRMS snapshot that ends at a set time names it instead of LIVE', (conte
     setLocale('en');
     assert.equal(methods.getStats().loadingLabel, 'LIVE · updated 2m ago');
     assert.equal(methods.getStats().at, null);
+    assert.equal(
+      methods.getStats().source,
+      'NASA FIRMS',
+      'the live label says LIVE, so the row does not repeat it',
+    );
+    // Without a live label the row keeps the catalog's "NASA FIRMS · LIVE".
+    layerState._loading = true;
     assert.equal(methods.getStats().source, undefined);
   } finally {
     setLocale(previousLocale);
