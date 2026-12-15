@@ -1,7 +1,10 @@
 import * as Cesium from 'cesium';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { MESSAGE_SIGN_THUMBNAIL_STYLE as STYLE } from '../../overlays/worldOverlayTokens.js';
 import { createHorizonCull } from '../../render/horizonCull.js';
+import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { buildSignCard } from './cards.js';
 import {
   FACE_BUDGET,
@@ -50,23 +53,30 @@ function defaultCanvas(width, height) {
   return canvas;
 }
 
-/** An amber sign rectangle, distinct from the CCTV camera icon. */
-function markerImage(createCanvas) {
-  try {
-    const canvas = createCanvas(24, 16);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
-    ctx.fillRect(0, 0, 24, 16);
-    ctx.strokeStyle = STYLE.accent;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, 22, 14);
-    ctx.fillStyle = STYLE.accent;
-    ctx.fillRect(5, 5, 14, 2);
-    ctx.fillRect(5, 9, 10, 2);
-    return canvas.toDataURL();
-  } catch {
-    return undefined;
-  }
+/** Marker size in CSS pixels. */
+const MARKER_SIZE = Object.freeze([24, 16]);
+/** Markers hold full size to 2 km, then shrink to three quarters by 200 km. */
+const MARKER_SCALE = Object.freeze({
+  near: 2e3,
+  nearValue: 1,
+  far: 2e5,
+  farValue: 0.75,
+});
+
+/**
+ * An amber sign rectangle, distinct from the CCTV camera icon: an SVG, so it
+ * needs no canvas (drawn at twice its size for dense screens).
+ * @returns {string}
+ */
+function markerImage() {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 24 16">` +
+    `<rect width="24" height="16" fill="#000" fill-opacity="0.9"/>` +
+    `<rect x="1" y="1" width="22" height="14" fill="none" stroke="${STYLE.accent}" stroke-width="2"/>` +
+    `<rect x="5" y="5" width="14" height="2" fill="${STYLE.accent}"/>` +
+    `<rect x="5" y="9" width="10" height="2" fill="${STYLE.accent}"/>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 function reducedMotion() {
@@ -114,24 +124,40 @@ export function createMessageSignsLayer({
   let _status = null;
   let _lastError = null;
   let _selectedId = null;
+  /** The icon set every marker is drawn in, from init to destroy. */
   let _markers = null;
-  let _markerImage;
+  const _markerImage = markerImage();
   let _clickHandler = null;
   let _removeMoveEnd = null;
   let _clockTimer = null;
   let _statusNode = null;
   /** `id|message|stale` last announced, so a poll is not re-read aloud. */
   let _announcedKey = null;
-  /** sign id -> billboard */
-  const _markerById = new Map();
+  /** sign id -> { position, item, show }: the marker as the set draws it. */
+  const _pins = new Map();
+  /** Pins whose marker changed since the set was last written. */
+  const _changedPins = new Set();
   /** sign id -> { message, pending, slot, gif, frameIndex, frameCount, nextFlipAt, css } */
   const _faces = new Map();
 
-  const render = () =>
-    requestRender ? requestRender() : _viewer?.scene?.requestRender?.();
+  /** Send the markers the horizon cull changed to the set. */
+  function flushPins() {
+    if (!_changedPins.size) return;
+    const items = [..._changedPins].map((pin) => pin.item);
+    _changedPins.clear();
+    _markers?.upsert(items);
+  }
+
+  const render = () => {
+    flushPins();
+    if (requestRender) requestRender();
+    else if (_viewer) findFrame(_viewer)?.requestRender('message-signs');
+  };
+  // Markers skip the depth test so terrain does not swallow them; the
+  // horizon cull hides the far side of the planet instead.
   const _horizon = createHorizonCull({
     getViewer: () => _viewer,
-    items: () => _markerById.values(),
+    items: () => _pins.values(),
     onChange: render,
   });
 
@@ -145,11 +171,7 @@ export function createMessageSignsLayer({
   function positionOf(sign) {
     const floor = floorOf(sign);
     if (floor === null) return null;
-    return Cesium.Cartesian3.fromDegrees(
-      sign.lon,
-      sign.lat,
-      floor + SIGN_LIFT_M,
-    );
+    return fromDegrees(sign.lon, sign.lat, floor + SIGN_LIFT_M);
   }
 
   async function prepareFloors(signs, signal) {
@@ -182,54 +204,67 @@ export function createMessageSignsLayer({
   }
 
   // ---- markers -----------------------------------------------------------
+  /** A marker the horizon cull can hide: its `show` is the item's. */
+  function createPin(sign, position) {
+    return {
+      position,
+      item: {
+        id: `${PICK_PREFIX}${sign.id}`,
+        pos: position,
+        image: _markerImage,
+        size: MARKER_SIZE,
+        scaleByDistance: MARKER_SCALE,
+        // The horizon cull hides far-side markers (see `_horizon`).
+        disableDepthTest: Number.POSITIVE_INFINITY,
+        show: true,
+      },
+      get show() {
+        return this.item.show;
+      },
+      set show(value) {
+        if (this.item.show === value) return;
+        this.item = { ...this.item, show: value };
+        _changedPins.add(this);
+      },
+    };
+  }
+
   function syncMarkers() {
-    if (!_viewer) return;
-    if (!_markers) {
-      _markers = _viewer.scene.primitives.add(new Cesium.BillboardCollection());
-      _markerImage ??= markerImage(createCanvas);
-    }
-    for (const [id, billboard] of _markerById) {
+    if (!_markers) return;
+    const gone = [];
+    for (const [id, pin] of _pins) {
       if (_byId.has(id)) continue;
-      _markers.remove(billboard);
-      _markerById.delete(id);
+      gone.push(pin.item.id);
+      _changedPins.delete(pin);
+      _pins.delete(id);
     }
+    if (gone.length) _markers.remove(gone);
+    const added = [];
     for (const sign of _signs) {
-      if (_markerById.has(sign.id)) continue;
+      if (_pins.has(sign.id)) continue;
       const position = positionOf(sign);
       if (!position) continue;
-      _markerById.set(
-        sign.id,
-        _markers.add({
-          id: `${PICK_PREFIX}${sign.id}`,
-          position,
-          image: _markerImage,
-          scaleByDistance: new Cesium.NearFarScalar(2e3, 1, 2e5, 0.75),
-          verticalOrigin: Cesium.VerticalOrigin.CENTER,
-          // The horizon cull hides far-side markers (see `_horizon`).
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        }),
-      );
+      const pin = createPin(sign, position);
+      _pins.set(sign.id, pin);
+      added.push(pin.item);
     }
-    _horizon.update(_markerById.values());
+    if (added.length) _markers.upsert(added);
+    _horizon.update(_pins.values());
   }
 
   function removeMarkers() {
     _horizon.stop();
-    _markerById.clear();
-    if (_markers && _viewer && !_viewer.isDestroyed?.())
-      _viewer.scene.primitives.remove(_markers);
-    _markers = null;
+    _changedPins.clear();
+    if (!_pins.size) return;
+    _pins.clear();
+    _markers?.clear();
   }
 
   // ---- faces -------------------------------------------------------------
   function cameraView() {
-    const carto = _viewer?.camera?.positionCartographic;
-    if (!carto) return null;
-    return {
-      lat: Cesium.Math.toDegrees(carto.latitude),
-      lon: Cesium.Math.toDegrees(carto.longitude),
-      heightM: carto.height,
-    };
+    const pose = _viewer ? findCamera(_viewer)?.pose() : null;
+    if (!pose) return null;
+    return { lat: pose.lat, lon: pose.lon, heightM: pose.height };
   }
 
   function releaseFace(id) {
@@ -647,17 +682,27 @@ export function createMessageSignsLayer({
       if (_viewer)
         throw new Error('Message signs layer is already initialized');
       _viewer = viewer;
+      // One set for every marker, above the listed sprite layers
+      // (`SPRITE_LAYER_ORDER`), blended as its billboards were.
+      _markers = drawOf(viewer).icons({
+        id: 'message-signs:markers',
+        drawOrder: spriteDrawOrder(MESSAGE_SIGNS_LAYER_ID),
+        show: false,
+      });
     },
 
     enable() {
       _enabled = true;
       _lifetime = new AbortController();
+      if (_markers) _markers.show = true;
       installClickHandler();
       _removeMoveEnd ??=
-        _viewer?.camera?.moveEnd?.addEventListener?.(() => {
-          refreshFaces();
-          render();
-        }) ?? null;
+        (_viewer &&
+          findCamera(_viewer)?.on('moveEnd', () => {
+            refreshFaces();
+            render();
+          })) ||
+        null;
       documentRef?.addEventListener?.('visibilitychange', onVisibility);
       documentRef?.addEventListener?.('keydown', onKeyDown);
       if (documentRef?.createElement && !_statusNode) {
@@ -680,6 +725,7 @@ export function createMessageSignsLayer({
       documentRef?.removeEventListener?.('visibilitychange', onVisibility);
       documentRef?.removeEventListener?.('keydown', onKeyDown);
       clearSigns();
+      if (_markers) _markers.show = false;
       _statusNode?.remove?.();
       _statusNode = null;
       _ageMs = null;
@@ -722,6 +768,8 @@ export function createMessageSignsLayer({
 
     destroy() {
       layer.disable();
+      _markers?.dispose();
+      _markers = null;
       _viewer = null;
     },
 

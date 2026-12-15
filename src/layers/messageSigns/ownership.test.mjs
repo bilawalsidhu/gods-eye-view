@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as Cesium from 'cesium';
 import { layerFeedState } from '../../data/feedState.js';
 import { createMessageSignsLayer } from './index.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { FACE_BUDGET, FACE_FADE_END_M, FACE_MAX_DISTANCE_KM } from './faces.js';
 
 const FLOOR_M = 250;
 const STALE_DIM = 'rgba(0, 0, 0, 0.5)';
+const MARKER_SET_ID = 'message-signs:markers';
+/** A camera pose over a point, with the eye position the horizon cull reads. */
+const poseAt = (lon, lat, height) => ({
+  lon,
+  lat,
+  height,
+  position: fromDegrees(lon, lat, height),
+});
 const settle = async () => {
   for (let i = 0; i < 12; i++) await new Promise((done) => setImmediate(done));
 };
@@ -122,8 +132,6 @@ function harness({
     hitTest: () => null,
   };
 
-  const primitives = [];
-  const moveEnd = new Set();
   const listeners = new Map();
   const statusNodes = [];
   let renders = 0;
@@ -131,30 +139,24 @@ function harness({
   let click;
   const viewer = {
     isDestroyed: () => false,
-    scene: {
-      primitives: {
-        add(value) {
-          primitives.push(value);
-          return value;
-        },
-        remove(value) {
-          primitives.splice(primitives.indexOf(value), 1);
-        },
-      },
-      pick: () => picked,
-      preRender: { addEventListener: () => () => {} },
-    },
-    camera: {
-      positionCartographic: Cesium.Cartographic.fromDegrees(-93.2, 44.95, 1500),
-      positionWC: Cesium.Cartesian3.fromDegrees(-93.2, 44.95, 1500),
-      moveEnd: {
-        addEventListener(fn) {
-          moveEnd.add(fn);
-          return () => moveEnd.delete(fn);
-        },
-      },
-    },
+    scene: { pick: () => picked },
   };
+  const camera = fakeCameraPort({ pose: poseAt(-93.2, 44.95, 1500) });
+  // The frame's pre-render listeners: the horizon cull re-culls from one.
+  const preRender = new Set();
+  const { draw } = bindFakeDraw(viewer, {
+    camera: camera.port,
+    frame: {
+      on(phase, listener) {
+        if (phase !== 'preRender') return () => {};
+        preRender.add(listener);
+        return () => preRender.delete(listener);
+      },
+      requestRender() {},
+    },
+  });
+  /** The marker set's record, or undefined once it is disposed. */
+  const markerSet = () => draw.set(MARKER_SET_ID);
   const documentRef = {
     visibilityState: 'visible',
     addEventListener(type, fn) {
@@ -312,14 +314,27 @@ function harness({
     entries,
     faces: () => entries.get('message-signs') ?? [],
     cards: () => entries.get('message-signs-card') ?? [],
-    markers: () => primitives[0] ?? null,
-    primitives,
+    markerSet,
+    /** The markers drawn: none when the set is empty or disposed. */
+    markers: () => [...(markerSet()?.items.values() ?? [])],
+    /** Put the camera over a point and tell the layer it has stopped. */
+    moveCamera(lon, lat, height) {
+      camera.setPose(poseAt(lon, lat, height));
+      camera.emit('moveEnd');
+    },
+    cameraListeners: () => camera.listenerCount('moveEnd'),
+    /** Put the camera over a point without it stopping there. */
+    setCamera: (lon, lat, height) => camera.setPose(poseAt(lon, lat, height)),
+    /** Run what the renderer runs before it draws a frame. */
+    drawFrame() {
+      for (const listener of [...preRender]) listener();
+    },
+    frameListeners: () => preRender.size,
     requests,
     drawn,
     decoders,
     listeners,
     statusNodes,
-    moveEnd,
     renders: () => renders,
     publishes: () => publishes,
     setSnapshot(value) {
@@ -369,9 +384,19 @@ test('lit signs publish markers and GIF faces with stable labels (AE1)', async (
   await settle();
 
   assert.equal(h.markers().length, 2);
-  const height = Cesium.Cartographic.fromCartesian(
-    h.markers().get(0).position,
-  ).height;
+  assert.equal(h.markerSet().show, true);
+  for (const marker of h.markers()) {
+    assert.match(marker.id, /^message-sign:V[12]$/);
+    assert.deepEqual([...marker.size], [24, 16]);
+    assert.deepEqual(
+      { ...marker.scaleByDistance },
+      { near: 2e3, nearValue: 1, far: 2e5, farValue: 0.75 },
+    );
+    assert.equal(marker.disableDepthTest, Number.POSITIVE_INFINITY);
+    assert.equal(marker.show, true);
+    assert.match(marker.image, /^data:image\/svg\+xml/);
+  }
+  const { height } = toLonLatH(h.markers()[0].pos);
   assert.ok(Math.abs(height - (FLOOR_M + 6)) < 0.01);
 
   const faces = h.faces();
@@ -412,24 +437,14 @@ test('every lit sign gets a marker; only the nearest get faces', async () => {
   assert.ok(h.faces().some((face) => face.id === 'V00'));
 
   // Fly east: moveEnd re-selects faces without refetching the list.
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    -92.61,
-    44.95,
-    1500,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(-92.61, 44.95, 1500);
   await settle();
   assert.equal(h.requests.list, 1);
   assert.ok(h.faces().some((face) => face.id === 'V59'));
   assert.ok(!h.faces().some((face) => face.id === 'V00'));
 
   // Statewide: markers stay, faces go.
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    -93.2,
-    44.95,
-    400_000,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(-93.2, 44.95, 400_000);
   await settle();
   assert.equal(h.faces().length, 0);
   assert.equal(h.markers().length, 60);
@@ -453,12 +468,7 @@ test('selected sign keeps its card but no face outside the face bounds', async (
   assert.ok(h.pendingTimers.size > 0);
 
   // Above 5 km, the selected face must release its decoder and flip timer.
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    -93.2,
-    44.95,
-    5_001,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(-93.2, 44.95, 5_001);
   await settle();
   assert.equal(h.faces().length, 0);
   assert.equal(h.cards().length, 1);
@@ -466,12 +476,7 @@ test('selected sign keeps its card but no face outside the face bounds', async (
 
   // Below 5 km but beyond the 40 km radius, selection cannot refetch it.
   const calls = h.requests.faces.length;
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    -91.9,
-    44.95,
-    1500,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(-91.9, 44.95, 1500);
   await settle();
   assert.equal(h.faces().length, 0);
   assert.equal(h.requests.faces.length, calls);
@@ -481,12 +486,7 @@ test('selected sign keeps its card but no face outside the face bounds', async (
 
 /** Move the camera at the harness latitude and let moveEnd settle. */
 async function moveCamera(h, lon, heightM) {
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    lon,
-    44.95,
-    heightM,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(lon, 44.95, heightM);
   await settle();
 }
 
@@ -636,7 +636,7 @@ test('signs on cold ground floors appear once a floor resolve warms them', async
   let h = harness({ snapshot, groundFloor: floors.service });
   let pending = h.layer.update(h.viewer);
   await settle();
-  assert.equal(h.markers(), null);
+  assert.equal(h.markers().length, 0);
   assert.equal(h.faces().length, 0);
   floors.warm(floors.bounded[0].cells);
   floors.bounded[0].gate.resolve();
@@ -719,7 +719,7 @@ test('disabling mid floor resolve publishes nothing afterwards', async () => {
     await settle();
     assert.equal(h.publishes(), published, stage);
     assert.equal(h.renders(), rendered, stage);
-    assert.equal(h.primitives.length, 0, stage);
+    assert.equal(h.markers().length, 0, stage);
     assert.equal(h.faces().length, 0, stage);
     h.layer.destroy();
   }
@@ -1076,7 +1076,7 @@ test('late, superseded and post-destroy results change nothing', async () => {
     assert.equal(await pending, false);
     assert.equal(h.layer.getStats().count, 0);
     assert.equal(h.faces().length, 0);
-    assert.equal(h.primitives.length, 0);
+    assert.equal(h.markers().length, 0);
   }
 
   const h = harness();
@@ -1147,12 +1147,7 @@ test('released and replaced faces close every decoder they opened', async () => 
   let decoding = h.parkDecode('msg_00000002', 0);
   await h.layer.update(h.viewer);
   await settle();
-  h.viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
-    -93.2,
-    44.95,
-    400_000,
-  );
-  for (const fn of h.moveEnd) fn();
+  h.moveCamera(-93.2, 44.95, 400_000);
   decoding.resolve();
   await settle();
   assert.equal(h.faces().length, 0);
@@ -1311,7 +1306,7 @@ test('stale data dims faces; an error clears them; success recovers', async () =
   h.setSnapshot(new Error('MnDOT HTTP 502'));
   await h.layer.update(h.viewer);
   assert.equal(h.faces().length, 0);
-  assert.equal(h.markers(), null);
+  assert.equal(h.markers().length, 0);
   assert.equal(h.cards().length, 0);
   assert.equal(layerFeedState(h.layer.getStats()), 'unavailable');
 
@@ -1371,12 +1366,126 @@ test('disable releases markers, faces, the card, timers and the status node', as
   h.faces()[0].activate();
   assert.equal(h.statusNodes.length, 1);
   h.layer.disable();
-  assert.equal(h.primitives.length, 0);
+  assert.equal(h.markers().length, 0);
+  assert.equal(h.markerSet().show, false);
   assert.equal(h.faces().length, 0);
   assert.equal(h.cards().length, 0);
   assert.equal(h.pendingTimers.size, 0);
   assert.equal(h.statusNodes.length, 0);
-  assert.equal(h.moveEnd.size, 0);
+  assert.equal(h.cameraListeners(), 0);
+  assert.equal(h.frameListeners(), 0);
   assert.equal(h.listeners.size, 0);
+  h.layer.destroy();
+});
+
+test('one marker set lasts from init to destroy; a sign that stays keeps its marker', async () => {
+  const h = harness({
+    snapshot: {
+      signs: [sign('V1', 'msg_00000001'), sign('V2', 'msg_00000002')],
+      ageMs: 0,
+      stale: false,
+    },
+  });
+  const set = h.markerSet();
+  await h.layer.update(h.viewer);
+  await settle();
+  const kept = h.markers().find(({ id }) => id === 'message-sign:V1');
+
+  // V2 goes dark: its marker leaves and V1's is not written again.
+  h.setSnapshot({
+    signs: [sign('V1', 'msg_00000001')],
+    ageMs: 0,
+    stale: false,
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  assert.deepEqual(
+    h.markers().map(({ id }) => id),
+    ['message-sign:V1'],
+  );
+  assert.equal(h.markers()[0], kept);
+
+  h.layer.disable();
+  assert.equal(set.show, false);
+  assert.equal(set.items.size, 0);
+  h.layer.enable(h.viewer);
+  assert.equal(h.markerSet(), set);
+  assert.equal(set.show, true);
+  await h.layer.update(h.viewer);
+  await settle();
+  assert.equal(h.markers().length, 1);
+
+  h.layer.destroy();
+  assert.equal(set.disposed, true);
+  assert.equal(h.markerSet(), undefined);
+});
+
+test('a marker behind the planet is hidden until the camera comes round', async () => {
+  const h = harness({
+    snapshot: {
+      signs: [
+        sign('V1', 'msg_00000001'),
+        // The far side of the planet from the harness camera.
+        sign('FAR', 'msg_00000009', { lat: -44.95, lon: 86.8 }),
+      ],
+      ageMs: 0,
+      stale: false,
+    },
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  const shown = () =>
+    Object.fromEntries(h.markers().map(({ id, show }) => [id, show]));
+  assert.deepEqual(shown(), {
+    'message-sign:V1': true,
+    'message-sign:FAR': false,
+  });
+
+  // A frame with the camera where it was changes nothing.
+  let writes = h.markerSet().writes;
+  let renders = h.renders();
+  h.drawFrame();
+  assert.equal(h.markerSet().writes, writes);
+  assert.equal(h.renders(), renders);
+
+  // Over the far sign: one write swaps the two, and one render is asked for.
+  h.setCamera(86.8, -44.95, 1500);
+  h.drawFrame();
+  assert.deepEqual(shown(), {
+    'message-sign:V1': false,
+    'message-sign:FAR': true,
+  });
+  assert.equal(h.markerSet().writes, writes + 1);
+  assert.equal(h.renders(), renders + 1);
+
+  // A sign that leaves while hidden takes its marker with it.
+  h.setSnapshot({
+    signs: [sign('FAR', 'msg_00000009', { lat: -44.95, lon: 86.8 })],
+    ageMs: 0,
+    stale: false,
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  assert.deepEqual(shown(), { 'message-sign:FAR': true });
+  h.layer.destroy();
+  assert.equal(h.frameListeners(), 0);
+});
+
+test('a camera with no height keeps every marker and shows no face', async () => {
+  const h = harness({
+    snapshot: {
+      signs: [sign('V1', 'msg_00000001'), sign('V2', 'msg_00000002')],
+      ageMs: 0,
+      stale: false,
+    },
+  });
+  await h.layer.update(h.viewer);
+  await settle();
+  assert.equal(h.faces().length, 2);
+  h.moveCamera(-93.2, 44.95, Number.NaN);
+  await settle();
+  assert.equal(h.faces().length, 0);
+  assert.equal(h.markers().length, 2);
+  assert.ok(h.markers().every(({ show }) => show));
   h.layer.destroy();
 });
