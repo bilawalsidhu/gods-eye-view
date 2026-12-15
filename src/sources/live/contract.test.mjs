@@ -4,11 +4,15 @@ import {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
+  normalizeOpenSkyAircraft,
   normalizeReadsbAircraft,
   normalizeVesselObservation,
   openSkySnapshot,
   readsbSnapshot,
+  readSnapshotTimeline,
+  vesselSnapshot,
 } from './index.js';
+import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
 const aircraft = [
@@ -73,6 +77,8 @@ test('position-less OpenSky rows are seen, not missing; malformed rows stay inco
   const unpositioned = ['DEF456', ...aircraft.slice(1)];
   unpositioned[5] = null;
   unpositioned[6] = null;
+  assert.equal(normalizeOpenSkyAircraft(aircraft)?.id, 'abc123');
+  assert.equal(normalizeOpenSkyAircraft(unpositioned), null);
   const snapshot = openSkySnapshot({ states: [aircraft, unpositioned] });
   assert.equal(snapshot.records.length, 1);
   assert.equal(snapshot.complete, true);
@@ -166,6 +172,22 @@ test('readsb units and position/contact ages are normalized once against the sou
   );
 });
 
+test('a readsb aircraft with no track takes its true heading, never its magnetic one', () => {
+  const course = (extra) =>
+    normalizeReadsbAircraft(
+      { hex: 'a4418c', lat: 37.6, lon: -122.38, alt_baro: 'ground', ...extra },
+      now,
+    ).courseDeg;
+  assert.equal(
+    course({ track: 56.25, true_heading: 40 }),
+    56.25,
+    'track first',
+  );
+  assert.equal(course({ true_heading: 185.62 }), 185.62, 'true heading');
+  assert.equal(course({ mag_heading: 278.44 }), null, 'not magnetic');
+  assert.equal(course({}), null, 'none');
+});
+
 test('readsb vertical rate falls back to the GNSS rate when no baro rate is sent', () => {
   // readsb reports the rate under geom_rate when the aircraft's source is
   // GNSS; 26 of 157 positioned rows in a live /v2/mil fetch had only that.
@@ -195,13 +217,26 @@ test('vessel identity, opaque reference and heading/course remain distinct, unkn
     'opaque-reference',
   );
   assert.equal(row.id, '123456789');
+  assert.equal(row.mmsi, '123456789');
   assert.equal(row.reference, 'opaque-reference');
   assert.equal(row.headingDeg, 45);
   assert.equal(row.courseDeg, 60);
-  assert.equal(row.speedMps, 10 * 0.514444);
+  assert.equal(row.speedMps, 10 * KNOT_MPS);
   assert.equal(row.altitudeDatum, 'sea-surface');
   assert.equal(row.observedAtMs, now);
   assert.equal('extra' in row, false);
+  // Only a source's own true marks a virtual aid to navigation.
+  assert.equal(row.virtual, false);
+  const base = { mmsi: '993672001', lat: 30, lon: -97 };
+  assert.equal(
+    normalizeVesselObservation({ ...base, virtual: true }).virtual,
+    true,
+  );
+  for (const virtual of ['true', 1, false, null])
+    assert.equal(
+      normalizeVesselObservation({ ...base, virtual }).virtual,
+      false,
+    );
   assert.equal(
     normalizeVesselObservation({ mmsi: 'x', lat: null, lon: null }),
     null,
@@ -326,6 +361,29 @@ test('AIS reports limited received coverage and keeps connection state separate 
   );
 });
 
+test('vessel count coverage respects the returned subscription over the requested area', async () => {
+  const area = { lat: 30, lon: -97, radiusKm: 30 };
+  let countScope;
+  const source = createVesselSource({
+    fetchImpl: async () => response({ countScope, status: 'live', rows: [] }),
+  });
+  for (const unknown of [
+    undefined,
+    'configured-region',
+    'truncated',
+    'requested-area',
+    'unexpected',
+  ]) {
+    countScope = unknown;
+    assert.equal(
+      (await source.getSnapshot({ area })).loadedCountArea,
+      undefined,
+    );
+  }
+  countScope = 'worldwide';
+  assert.equal((await source.getSnapshot({ area })).loadedCountArea, null);
+});
+
 test('a malformed vessel row cannot prevent admission of valid positions', async () => {
   const source = createVesselSource({
     fetchImpl: async () =>
@@ -411,4 +469,257 @@ test('squawks are validated and omitted OpenSky status differs from an explicit 
   );
   assert.equal(quiet.squawk, null);
   assert.equal(quiet.emergency, null);
+});
+
+test('a photo enrichment asks Planespotters directly and returns the checked photo', async () => {
+  const requests = [];
+  const source = createFlightSource({
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init });
+      return response({
+        photos: [
+          {
+            thumbnail_large: {
+              src: 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg',
+              size: { width: 420, height: 280 },
+            },
+            link: 'https://www.planespotters.net/photo/1745410/x?utm_source=api',
+            photographer: 'Jan Seler',
+          },
+        ],
+      });
+    },
+  });
+  const signal = new AbortController().signal;
+  const photo = await source.getEnrichment(
+    { kind: 'photo', id: 'a0f1bb' },
+    { signal },
+  );
+  assert.equal(
+    requests[0].url,
+    'https://api.planespotters.net/pub/photos/hex/a0f1bb',
+  );
+  assert.ok(requests[0].init.signal, 'the request is cancellable');
+  assert.equal(requests[0].init.credentials, 'omit');
+  assert.deepEqual(photo, {
+    found: true,
+    src: 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg',
+    width: 420,
+    height: 280,
+    photographer: 'Jan Seler',
+    link: 'https://www.planespotters.net/photo/1745410/x?utm_source=api',
+  });
+});
+
+test('a photo enrichment reads an empty answer as no photo and refuses a bad hex', async () => {
+  let calls = 0;
+  const source = createFlightSource({
+    fetchImpl: async (_url, _init) => {
+      calls++;
+      return response({ photos: [] });
+    },
+  });
+  assert.deepEqual(
+    await source.getEnrichment({ kind: 'photo', id: 'a0f1bb' }),
+    { found: false },
+  );
+  await assert.rejects(source.getEnrichment({ kind: 'photo', id: '../x' }), {
+    code: 'unsupported',
+  });
+  assert.equal(calls, 1);
+});
+
+test('a photo enrichment outage rejects without echoing the body', async () => {
+  for (const status of [403, 429, 502]) {
+    const source = createFlightSource({
+      fetchImpl: async () => response({ error: 'sensitive' }, {}, status),
+    });
+    await assert.rejects(
+      source.getEnrichment({ kind: 'photo', id: 'a0f1bb' }),
+      (error) => {
+        assert.equal(error.status, status);
+        assert.equal(error.message.includes('sensitive'), false);
+        return true;
+      },
+    );
+  }
+});
+
+test('a source declares a timeline only with a coverage reader and a positive step', () => {
+  assert.equal(readSnapshotTimeline(null), null);
+  assert.equal(readSnapshotTimeline({ getSnapshot() {} }), null);
+  assert.equal(readSnapshotTimeline({ timeline: { stepMs: 10_000 } }), null);
+  assert.equal(
+    readSnapshotTimeline({ timeline: { coverage: () => null, stepMs: 0 } }),
+    null,
+  );
+  assert.equal(
+    readSnapshotTimeline({
+      timeline: { coverage: () => null, stepMs: 10_000, subscribe: 'no' },
+    }),
+    null,
+  );
+  const span = { start: 1000, end: 5000 };
+  const plain = readSnapshotTimeline({
+    timeline: { coverage: () => span, stepMs: 10_000 },
+  });
+  assert.equal(plain.stepMs, 10_000);
+  assert.deepEqual(plain.coverage(), span);
+  assert.equal(plain.subscribe, null);
+  const listeners = [];
+  const told = readSnapshotTimeline({
+    timeline: {
+      coverage: () => null,
+      stepMs: 5_000,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => listeners.splice(listeners.indexOf(listener), 1);
+      },
+    },
+  });
+  const stop = told.subscribe(() => {});
+  assert.equal(listeners.length, 1);
+  stop();
+  assert.equal(listeners.length, 0);
+});
+
+test('vessel snapshots key rows by the id idFor gives; the MMSI is an attribute', () => {
+  const at = { lat: 30, lon: -97 };
+  const rows = [
+    { uuid: 'hull-a', mmsi: '123456789', ...at },
+    { uuid: 'hull-b', mmsi: '123456789', ...at },
+    { uuid: 'hull-c', mmsi: 'not-an-mmsi', ...at },
+    { uuid: 'hull-a', mmsi: '123456789', ...at },
+  ];
+  const keyed = vesselSnapshot(
+    { rows },
+    { idFor: (row) => row.uuid || row.mmsi },
+  );
+  assert.deepEqual(
+    keyed.records.map(({ id, mmsi, reference }) => [id, mmsi, reference]),
+    [
+      ['hull-a', '123456789', 'hull-a'],
+      ['hull-b', '123456789', 'hull-b'],
+      ['hull-c', '', 'hull-c'],
+    ],
+  );
+  assert.equal(keyed.rejectedCount, 1, 'a repeated id is one vessel');
+
+  // AISStream rows have only MMSIs: one MMSI is one vessel, as before.
+  const ais = vesselSnapshot({ rows });
+  assert.deepEqual(
+    ais.records.map(({ id, mmsi, reference }) => [id, mmsi, reference]),
+    [
+      ['123456789', '123456789', '123456789'],
+      ['not-an-mmsi', '', 'not-an-mmsi'],
+    ],
+  );
+  const referenced = vesselSnapshot(
+    { rows: rows.slice(0, 1) },
+    { idFor: (row) => row.uuid, referenceFor: (row) => `track:${row.uuid}` },
+  );
+  assert.equal(referenced.records[0].reference, 'track:hull-a');
+});
+
+test('a vessel with no name is not named by its id; a ten-digit MMSI is an MMSI', () => {
+  const at = { lat: 30, lon: -97 };
+  const [unnamed, longMmsi, named] = vesselSnapshot(
+    {
+      rows: [
+        { uuid: 'f00dcafe-0000-0000-0000-000000000001', ...at },
+        { uuid: 'hull-x', mmsi: '1234567890', ...at },
+        { uuid: 'hull-y', mmsi: '244123456', name: 'EVER GIVEN', ...at },
+      ],
+    },
+    { idFor: (row) => row.uuid },
+  ).records;
+  assert.equal(unnamed.name, '');
+  assert.equal(unnamed.mmsi, '');
+  assert.deepEqual(
+    [longMmsi.mmsi, longMmsi.name],
+    ['1234567890', '1234567890'],
+  );
+  assert.equal(named.name, 'EVER GIVEN');
+});
+
+test('aircraft a feed names as estimated are marked estimated, and only those', () => {
+  const row = (id) => [id, 'TEST1', 'US', 1, 1, -77, 39, 1000, false, 100, 90];
+  const vectors = openSkySnapshot({
+    time: 1,
+    states: [row('abc123'), row('def456')],
+    estimatedByIcao: ['ABC123', 'zzz999'],
+  }).records;
+  assert.equal(vectors[0].estimated, true);
+  assert.equal('estimated' in vectors[1], false);
+  assert.equal(
+    'estimated' in openSkySnapshot({ states: [row('abc123')] }).records[0],
+    false,
+  );
+  const rows = readsbSnapshot(
+    {
+      ac: [
+        { hex: 'abc123', lat: 39, lon: -77, estimated: true },
+        { hex: 'def456', lat: 39, lon: -77 },
+      ],
+    },
+    { observedAtMs: null },
+  ).records;
+  assert.equal(rows[0].estimated, true);
+  assert.equal('estimated' in rows[1], false);
+});
+
+test('a type sent alongside the state vectors becomes the record type code', () => {
+  const row = (id) => [id, 'TEST1', 'US', 1, 1, -77, 39, 1000, false, 100, 90];
+  const snapshot = openSkySnapshot({
+    time: 1,
+    states: [row('abc123'), row('def456')],
+    typeByIcao: { abc123: ' ec45 ', zzz999: 'B738' },
+  });
+  assert.equal(snapshot.records[0].typeCode, 'EC45');
+  assert.equal(snapshot.records[1].typeCode, null);
+  assert.equal(
+    openSkySnapshot({ states: [row('abc123')] }).records[0].typeCode,
+    null,
+  );
+});
+
+test('a feed ground transmitter reaches the observation in both shapes', () => {
+  const vector = (id) => [
+    id,
+    'TXLU03',
+    null,
+    now / 1000,
+    now / 1000,
+    11.78,
+    48.35,
+    null,
+    true,
+  ];
+  const snapshot = openSkySnapshot(
+    {
+      time: now / 1000,
+      states: [vector('342351'), vector('3c41c2')],
+      transmitterByIcao: ['342351'],
+    },
+    { now },
+  );
+  const byId = new Map(snapshot.records.map((row) => [row.id, row]));
+  assert.equal(byId.get('342351').transmitter, true);
+  assert.equal(Object.hasOwn(byId.get('3c41c2'), 'transmitter'), false);
+  const row = {
+    hex: '342351',
+    lat: 48.35,
+    lon: 11.78,
+    alt_baro: 'ground',
+    category: 'C0',
+    type: 'adsb_icao_nt',
+  };
+  assert.equal(normalizeReadsbAircraft(row, now).transmitter, true);
+  assert.equal(
+    Object.hasOwn(
+      normalizeReadsbAircraft({ ...row, type: 'adsb_icao' }, now),
+      'transmitter',
+    ),
+    false,
+  );
 });

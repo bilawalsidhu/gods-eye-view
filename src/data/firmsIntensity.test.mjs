@@ -219,3 +219,9 @@ test('filterFires returns the same array for the default filter and preserves or
   );
   assert.deepEqual(filterFires(null, { minFrp: 1, confidence: 'all' }), []);
 });
+
+test('the ./layers/firms entry re-exports the filter its markers use', async () => {
+  const entry = await import('../layers/firms/index.js');
+  assert.equal(entry.filterFires, filterFires);
+  assert.equal(entry.DEFAULT_FIRE_FILTER, DEFAULT_FIRE_FILTER);
+});

@@ -130,14 +130,15 @@ test('opening focuses the list on the current language; keys move and choose', a
   assert.equal(document.activeElement === button, true);
 });
 
-test('choosing the active language closes without a choice; Escape and outside presses close', async (t) => {
+test('choosing the active language closes and leaves it to the shell; Escape and outside presses close', async (t) => {
   const { $, chosen, key, outside, settle } = fixture(t);
   const button = $('.locale-picker-button');
   button.click();
   await settle();
   $('[data-locale="en"]').click();
   await settle();
-  assert.deepEqual(chosen, []);
+  // The shell keeps it, or, while another language loads, goes back to it.
+  assert.deepEqual(chosen, ['en']);
   assert.equal($('#locale-picker-popup').hidden, true);
 
   button.click();
@@ -340,12 +341,12 @@ test('the provider settings corner shows the picker only while the shell publish
   app.mount(host);
   t.after(() => app.unmount());
   const store = useLocaleStore(pinia);
-  assert.equal(document.getElementById('locale-picker'), null);
+  assert.equal(document.getElementById('locale-picker') === null, true);
   store.publishPicker({ current: 'de', onSelect() {} });
   await nextTick();
   const code = document.querySelector('#corner-actions .locale-picker-code');
   assert.equal(code?.textContent, 'DE');
   store.publishPicker(null);
   await nextTick();
-  assert.equal(document.getElementById('locale-picker'), null);
+  assert.equal(document.getElementById('locale-picker') === null, true);
 });

@@ -1,29 +1,32 @@
-import * as Cesium from 'cesium';
 import { flowBucket } from '../../data/trafficFlowStyle.js';
 import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
 import {
-  FLOW_BUCKET_COLORS,
-  FLOW_LINE_ALPHA,
+  DARK_CASING_ALPHA,
+  DARK_CASING_PAD_PX,
   FLOW_LINE_CAP,
-  FLOW_LINE_WIDTH,
+  GLOW_LINE_SPEC,
   HEAT_LINE_CAP,
-  HEAT_JAM_COLOR,
-  HEAT_SLOW_COLOR,
-  HEAT_LINE_JAM_WIDTH,
-  HEAT_JAM_BASE_ALPHA,
-  HEAT_LINE_SLOW_WIDTH,
+  JAM_GLOW_PULSE_AMP,
+  JAM_GLOW_PULSE_BASE,
+  LOW_TIER_LINE_SPEC,
   TRAFFIC_TIMING_ENABLED,
+  laneScaleForAltitude,
+  trafficTierBudget,
 } from './policy.js';
+import { distance } from '../../geo/vector.js';
+import { findCamera } from '../../render/rendererOf.js';
 
-export function createRendering({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+const DARK_CASING_STYLE = Object.freeze({
+  kind: 'solid',
+  color: Object.freeze([0, 0, 0, DARK_CASING_ALPHA]),
+});
+
+const BUCKET_RANK = Object.freeze({ jam: 0, slow: 1, free: 2 });
+
+export function createRendering({ state: layerState, parts }) {
   /**
    * At high altitude only major roads render — shared by the render pass and
-   * the late-flow heat-line rebuild so lines never mark roads without dots.
+   * the late-flow glow-line rebuild so lines never mark roads without dots.
    * @param {Array} roads    - Parsed road objects.
    * @param {number} altitude - Camera altitude in meters.
    * @returns {Array} The roads visible at this altitude.
@@ -38,191 +41,222 @@ export function createRendering({
       : roads;
   }
 
-  const LINE_KEYS = ['_heatJamPrim', '_heatSlowPrim', '_heatFreePrim'];
-
-  /** Detach the current line primitives, leaving them in the scene. */
-  function takeHeatLines() {
-    const taken = [];
-    for (const key of LINE_KEYS) {
-      if (layerState[key]) taken.push(layerState[key]);
-      layerState[key] = null;
-    }
-    layerState._heatLineCount = 0;
-    return taken;
-  }
-
-  function removePrimitives(primitives) {
-    for (const primitive of primitives)
-      layerState._viewer?.scene.groundPrimitives.remove(primitive);
-  }
-
-  /** Remove the heat-line / flow-line ground primitives from the scene. */
+  /** Take every road line down and reset any alpha modulation. */
 
   function removeHeatLines() {
-    removePrimitives(takeHeatLines());
-    removePrimitives(layerState._heatRetired || []);
-    layerState._heatRetired = [];
+    if (layerState._heatLineCount) {
+      layerState._heatSet?.clear();
+      layerState._heatOverSet?.clear();
+      if (layerState._heatAlphaModulated) {
+        layerState._heatOverSet?.setOptions?.({ alpha: 1 });
+        layerState._heatSet?.setOptions?.({ alpha: 1 });
+        layerState._heatAlphaModulated = false;
+      }
+    }
+    layerState._heatJam = [];
+    layerState._heatJamStyle = null;
+    layerState._heatLineCount = 0;
     parts.animation.syncRenderDemand?.();
   }
 
   /**
-   * Replaced lines stay drawn until their successors finish building
-   * (GroundPolylinePrimitive geometry is asynchronous), so a rebuild never
-   * blinks. Called every held frame.
-   */
-
-  function retireHeatLines() {
-    if (!layerState._heatRetired?.length) return;
-    if (LINE_KEYS.some((key) => layerState[key] && !layerState[key].ready))
-      return;
-    removePrimitives(layerState._heatRetired);
-    layerState._heatRetired = [];
-  }
-
-  /**
-   * Rebuild the road-line underlay drawn from live flow, in one of two looks:
+   * Rebuild the unified draped road-line underlay from live flow:
    *
-   * - Flow lines (the `lines` row toggle): every road with flow drapes a
-   *   steady line in its bucket color — green free-flow, amber slow, red jam.
-   *   Capped at FLOW_LINE_CAP.
-   * - Heat-lines (jam-viz `heatline` prototype): only slow/jam roads, a
-   *   glowing pulsing red for jam and a faint flat amber for slow. Capped at
-   *   HEAT_LINE_CAP.
-   *
-   * One batched GroundPolylinePrimitive per bucket, so the heat-line jam batch
-   * pulses through one shared material. Kept roads are jam first, then slow,
-   * then free, longest first; overflow is logged. Lines drape on 3D tiles when
-   * the globe is hidden (photoreal) and on terrain or tiles otherwise. No-op in
-   * sim mode, when both looks are off, or without ground-primitive support.
+   * - Deduplicates two-way roads sharing the same `waypoints` array, keeping
+   *   the worst congestion bucket (`jam` > `slow` > `free`) to halve draped
+   *   GroundPolyline instances on two-way streets.
+   * - On Balanced/High/Ultra: batched `PolylineGlow` (`kind: 'glow'`) per
+   *   bucket (normal alpha blending, never additive), with a batched dark
+   *   `kind: 'solid'` casing underneath in mono (NVG/FLIR/noir) and CRT modes.
+   *   Casing + free + slow draw in `_heatSet`; jam draws on top in
+   *   `_heatOverSet` and pulses O(1) via set alpha while dots hold the loop.
+   * - On Low tier: single-primitive `kind: 'solid'` lines (no glow shader, no
+   *   casing, no pulse), capped at `low.flowLineCap`.
    *
    * @param {Array} roads - Road objects visible in the current render.
    */
 
   function rebuildHeatLines(roads) {
-    const previous = takeHeatLines();
-    const finish = () => {
-      // Nothing new to wait for: the old lines go now.
-      if (LINE_KEYS.some((key) => layerState[key]))
-        (layerState._heatRetired ||= []).push(...previous);
-      else removePrimitives(previous);
-      parts.animation.syncRenderDemand?.();
-    };
     if (
       !layerState._viewer ||
+      !layerState._heatSet ||
       !layerState._liveMode ||
       !parts.style.heatlineOn()
-    )
-      return finish();
-    if (layerState._heatSupported === null) {
-      layerState._heatSupported = Cesium.GroundPolylinePrimitive.isSupported(
-        layerState._viewer.scene,
-      );
-      if (!layerState._heatSupported)
-        console.warn(
-          '[Data:Traffic] GroundPolylinePrimitive unsupported — heat-lines disabled',
-        );
+    ) {
+      removeHeatLines();
+      return;
     }
-    if (!layerState._heatSupported) return finish();
+    const showAllBuckets = Boolean(layerState._showLines);
+    const lowTier = layerState._qualityTier === 'low';
+    const budget = trafficTierBudget(layerState._qualityTier);
+    const volumeLineCap = showAllBuckets
+      ? layerState._volumeCap?.flowLineCap
+      : layerState._volumeCap?.heatLineCap;
+    const cap = Math.min(
+      showAllBuckets
+        ? Math.min(FLOW_LINE_CAP, budget.flowLineCap)
+        : Math.min(HEAT_LINE_CAP, budget.heatLineCap),
+      Number.isFinite(volumeLineCap) && volumeLineCap > 0
+        ? volumeLineCap
+        : Infinity,
+    );
 
-    const flowLines = layerState._showLines;
-    const cap = flowLines ? FLOW_LINE_CAP : HEAT_LINE_CAP;
-    const rank = { jam: 0, slow: 1, free: 2 };
-    const candidates = [];
+    // Deduplicate two-way roads sharing one waypoints array (keep worst bucket).
+    const byWaypoints = new Map();
     for (const road of roads) {
       const flow = road.flow;
       if (!flow || flow.closure) continue;
       const bucket = flowBucket(flow.level);
-      if (bucket === 'free' && !flowLines) continue;
+      if (bucket === 'free' && !showAllBuckets) continue;
+      const existing = byWaypoints.get(road.waypoints);
+      if (existing) {
+        if (BUCKET_RANK[bucket] < BUCKET_RANK[existing.bucket]) {
+          existing.bucket = bucket;
+          existing.road = road;
+        }
+        continue;
+      }
       let len = 0;
       for (const d of road.segmentDist) len += d;
-      candidates.push({ road, bucket, len });
+      byWaypoints.set(road.waypoints, { road, bucket, len });
     }
+    const candidates = [...byWaypoints.values()];
     candidates.sort((a, b) =>
-      a.bucket === b.bucket ? b.len - a.len : rank[a.bucket] - rank[b.bucket],
+      a.bucket === b.bucket
+        ? b.len - a.len
+        : BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket],
     );
     const kept = candidates.slice(0, cap);
 
-    const instancesFor = (bucket, width) =>
-      kept
-        .filter((c) => c.bucket === bucket)
-        .map(
-          (c) =>
-            new Cesium.GeometryInstance({
-              geometry: new Cesium.GroundPolylineGeometry({
-                positions: c.road.waypoints,
-                width,
-              }),
-            }),
-        );
+    const profile =
+      layerState._presetDots === 'on'
+        ? trafficStyleProfile(layerState._stylePreset)
+        : 'normal';
+    const specTable = lowTier
+      ? LOW_TIER_LINE_SPEC[profile] || LOW_TIER_LINE_SPEC.normal
+      : GLOW_LINE_SPEC[profile] || GLOW_LINE_SPEC.normal;
 
-    // Mono presets (NVG/FLIR/noir) discard hue — lines re-encode in
-    // luminance like the dots: jam = white, slow = gray, free = dim gray.
-    const mono =
-      layerState._presetDots === 'on' &&
-      trafficStyleProfile(layerState._stylePreset) === 'mono';
-    const gray = (level, alpha) => new Cesium.Color(level, level, level, alpha);
-    const classificationType =
-      layerState._viewer.scene.globe?.show === false
-        ? Cesium.ClassificationType.CESIUM_3D_TILE
-        : flowLines
-          ? Cesium.ClassificationType.BOTH
-          : Cesium.ClassificationType.CESIUM_3D_TILE;
-    const add = (instances, material) =>
-      instances.length
-        ? layerState._viewer.scene.groundPrimitives.add(
-            new Cesium.GroundPolylinePrimitive({
-              geometryInstances: instances,
-              classificationType,
-              appearance: new Cesium.PolylineMaterialAppearance({ material }),
-            }),
-          )
-        : null;
-
-    // Lines take the dots' active (preset-aware) colors.
-    const dotColor = (bucket) =>
-      layerState._activeBucketColors?.[bucket] || FLOW_BUCKET_COLORS[bucket];
-    if (flowLines) {
-      const lineColor = {
-        jam: mono ? gray(1, FLOW_LINE_ALPHA) : dotColor('jam'),
-        slow: mono ? gray(0.7, FLOW_LINE_ALPHA) : dotColor('slow'),
-        free: mono ? gray(0.45, FLOW_LINE_ALPHA) : dotColor('free'),
-      };
-      for (const [bucket, key] of [
-        ['free', '_heatFreePrim'],
-        ['slow', '_heatSlowPrim'],
-        ['jam', '_heatJamPrim'],
-      ])
-        layerState[key] = add(
-          instancesFor(bucket, FLOW_LINE_WIDTH),
-          Cesium.Material.fromType('Color', {
-            color: lineColor[bucket].withAlpha(FLOW_LINE_ALPHA),
-          }),
-        );
-    } else {
-      const jamLineColor = mono ? Cesium.Color.WHITE : HEAT_JAM_COLOR;
-      const slowLineColor = mono
-        ? gray(0.7, HEAT_SLOW_COLOR.alpha)
-        : HEAT_SLOW_COLOR;
-      layerState._heatJamPrim = add(
-        instancesFor('jam', HEAT_LINE_JAM_WIDTH),
-        Cesium.Material.fromType('PolylineGlow', {
-          color: jamLineColor.withAlpha(HEAT_JAM_BASE_ALPHA),
-          glowPower: 0.25,
-        }),
-      );
-      layerState._heatSlowPrim = add(
-        instancesFor('slow', HEAT_LINE_SLOW_WIDTH),
-        Cesium.Material.fromType('Color', { color: slowLineColor }),
-      );
+    const styles = {};
+    for (const bucket of ['free', 'slow', 'jam']) {
+      const spec = specTable[bucket];
+      styles[bucket] = lowTier
+        ? { kind: 'solid', color: spec.color }
+        : { kind: 'glow', color: spec.color, power: spec.power };
     }
 
+    const casings = [];
+    const underByBucket = { free: [], slow: [], jam: [] };
+    const overJam = [];
+    const jamItems = [];
+    const hasOverSet = Boolean(layerState._heatOverSet);
+    const clampTo = showAllBuckets ? 'both' : 'tiles';
+
+    for (let i = 0; i < kept.length; i++) {
+      const { road, bucket } = kept[i];
+      const spec = specTable[bucket];
+      const positions = road.waypoints.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      if (!lowTier && spec.casing) {
+        casings.push({
+          id: `heat:c:${i}`,
+          positions,
+          widthPx: spec.widthPx + DARK_CASING_PAD_PX,
+          mode: 'draped',
+          clampTo,
+          style: DARK_CASING_STYLE,
+        });
+      }
+      const item = {
+        id: `heat:${i}`,
+        positions,
+        widthPx: spec.widthPx,
+        mode: 'draped',
+        clampTo,
+        style: styles[bucket],
+      };
+      if (bucket === 'jam' && hasOverSet) {
+        overJam.push(item);
+      } else {
+        underByBucket[bucket].push(item);
+      }
+      if (bucket === 'jam' && !lowTier) jamItems.push(item);
+    }
+
+    const underItems = [
+      ...casings,
+      ...underByBucket.free,
+      ...underByBucket.slow,
+      ...underByBucket.jam,
+    ];
+    if (layerState._heatAlphaModulated) {
+      layerState._heatOverSet?.setOptions?.({ alpha: 1 });
+      layerState._heatSet.setOptions?.({ alpha: 1 });
+      layerState._heatAlphaModulated = false;
+    }
+    if (underItems.length || layerState._heatLineCount)
+      layerState._heatSet.set(underItems);
+    if (hasOverSet && (overJam.length || layerState._heatOverSet.size?.()))
+      layerState._heatOverSet.set(overJam);
+
+    layerState._heatJam = jamItems;
+    layerState._heatJamStyle = styles.jam;
     layerState._heatLineCount = kept.length;
-    finish();
+    parts.animation.syncRenderDemand?.();
     if (candidates.length > kept.length) {
       console.log(
-        `[Data:Traffic] ${flowLines ? 'Flow lines' : 'Heat-lines'} capped at ${cap} (${candidates.length} roads in view)`,
+        `[Data:Traffic] Glow lines capped at ${cap} (${candidates.length} roads in view)`,
       );
     }
+  }
+
+  /**
+   * Lines-only views idle at 0 Hz (no extra render loop demand). Jam glow
+   * pulses smoothly in O(1) whenever moving dots already hold the render loop.
+   */
+  const heatPulsing = () => false;
+
+  /**
+   * Subtle O(1) pulse on jam glow lines (`0.89 + 0.11 * sin(now / 260)`)
+   * whenever moving dots already hold the render loop.
+   * @param {number} now - Epoch ms.
+   */
+  function pulseHeatLines(now) {
+    const jam = layerState._heatJam;
+    if (
+      !jam?.length ||
+      layerState._qualityTier === 'low' ||
+      layerState._showDots === false ||
+      !layerState._dots?.length
+    )
+      return;
+    const factor = Math.max(
+      0,
+      Math.min(
+        1,
+        JAM_GLOW_PULSE_BASE + JAM_GLOW_PULSE_AMP * Math.sin(now / 260),
+      ),
+    );
+    if (
+      layerState._heatOverSet &&
+      typeof layerState._heatOverSet.setOptions === 'function'
+    ) {
+      layerState._heatOverSet.setOptions({ alpha: factor });
+      layerState._heatAlphaModulated = true;
+      return;
+    }
+    const base = layerState._heatJamStyle;
+    if (!base || !layerState._heatSet) return;
+    const style = {
+      kind: base.kind,
+      power: base.power,
+      color: [
+        base.color[0],
+        base.color[1],
+        base.color[2],
+        base.color[3] * factor,
+      ],
+    };
+    for (const item of jam) item.style = style;
+    layerState._heatSet.upsert(jam);
   }
 
   /**
@@ -252,6 +286,9 @@ export function createRendering({
 
     layerState._lastPaintStage = label;
     layerState._lastRenderAltitude = altitude;
+    const nextLaneScale = laneScaleForAltitude(altitude);
+    const laneScaleChanged = nextLaneScale !== layerState._laneScale;
+    layerState._laneScale = nextLaneScale;
 
     // At high altitude, drop minor roads to reduce visual noise
     const filteredRoads = visibleRoadsForAltitude(roads, altitude);
@@ -266,7 +303,10 @@ export function createRendering({
     // nadir view: oblique pitches put the loaded roads many km away even at
     // low altitude. Probe three roads and stretch the curves accordingly.
     let areaDist = altitude;
-    if (layerState._viewer && filteredRoads.length) {
+    const eye = filteredRoads.length
+      ? findCamera(layerState._viewer)?.pose()?.position
+      : null;
+    if (eye) {
       const probes = [
         filteredRoads[0],
         filteredRoads[Math.floor(filteredRoads.length / 2)],
@@ -274,14 +314,7 @@ export function createRendering({
       ];
       for (const probe of probes) {
         const wp = probe?.waypoints?.[0];
-        if (wp)
-          areaDist = Math.max(
-            areaDist,
-            Cesium.Cartesian3.distance(
-              layerState._viewer.camera.positionWC,
-              wp,
-            ),
-          );
+        if (wp) areaDist = Math.max(areaDist, distance(eye, wp));
       }
     }
     layerState._fadeScaleFar = Math.max(8000, areaDist * 1.5);
@@ -296,11 +329,10 @@ export function createRendering({
         })
       : null;
     parts.retention.reconcile(filteredRoads, altitude, replace);
-    if (layerState._dots.length && filteredRoads.some((r) => !r.directFlow))
-      services.credits?.showOsmCredit?.(layerState._viewer, 'traffic', {
-        openMapTiles: true,
-      });
-    else services.credits?.hideOsmCredit?.(layerState._viewer, 'traffic');
+    if (laneScaleChanged && layerState._dots.length) {
+      for (const dot of layerState._dots) dot.dirty = true;
+      parts.animation?.flushDirtyDots?.();
+    }
     parts.model.recolorDotsInPlace(label);
 
     const renderMetrics = state
@@ -334,13 +366,16 @@ export function createRendering({
           renderMetrics,
         )
       : null;
-    // The flow recolor above already rebuilt the lines from every retained
-    // road; without dots to recolor, rebuild them here.
+    // The flow recolor above already rebuilt the lines and JAM callouts from
+    // retained roads; without dots to recolor, rebuild them here.
     if (
       !label.includes('tile') &&
       !(layerState._liveMode && layerState._dots.length)
-    )
-      rebuildHeatLines(visibleRoadsForAltitude(layerState._roads, altitude));
+    ) {
+      const visible = visibleRoadsForAltitude(layerState._roads, altitude);
+      rebuildHeatLines(visible);
+      parts.jamCallouts?.update?.(visible, altitude);
+    }
     if (state) {
       const heatEnd = parts.timing.trafficTimingMark(
         state,
@@ -382,9 +417,10 @@ export function createRendering({
     }
   }
   return {
+    heatPulsing,
+    pulseHeatLines,
     visibleRoadsForAltitude,
     removeHeatLines,
-    retireHeatLines,
     rebuildHeatLines,
     renderRoadsForAltitude,
   };
