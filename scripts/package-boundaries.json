@@ -10223,6 +10223,9 @@
       "src/render/applicationHooks.js",
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
+      "src/time/ageUnit.js",
+      "src/ui/ageTick.js",
+      "src/ui/dataAge.js",
       "src/ui/layerNames.js",
       "src/ui/statusText.js"
     ],
