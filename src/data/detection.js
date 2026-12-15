@@ -19,11 +19,8 @@ import {
   nearFarScale,
   rectIntersectsAny,
 } from './detectionDraw.js';
-import {
-  getKeyholeFadeTuning,
-  keyholeLabelAlphaAt,
-  keyholeLabelAlphaFromGeometry,
-} from '../celestialRing.js';
+import { getKeyholeFadeTuning } from '../celestialRing.js';
+import { keyholeFadeAlpha, keyholeFadeAlphaAt } from '../keyholeFade.js';
 import {
   getOverlayProjectedAnchor,
   getQueuedOverlayEntryAlpha,
@@ -40,18 +37,9 @@ import {
 import { skyBackdropFactor } from './iconOrientation.js';
 import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
-import {
-  allocateLayerQuotasInto,
-  LabelArbiter,
-  SpatialHash,
-} from './labelArbiter.js';
+import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
-import {
-  worldCellKeyOf,
-  worldLevelForResolution,
-  WorldCellTable,
-} from './worldHierarchy.js';
 import {
   SPOTLIGHT_MATCH_COLOR_CSS,
   getSpotlightMode,
@@ -82,7 +70,6 @@ import {
   labelBudgetFor,
   layerWeightFor,
   normalizeAllocationStrategy,
-  outsideKeyholeBoxCap,
   profileForDensity,
   unbudgetedGlyphAlphaFor,
   viewRegimeFor,
@@ -97,6 +84,55 @@ import {
 } from './staticLayerPresence.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import {
+  DetectionSolveInput,
+  DetectionSolveOutput,
+  MOTION_FAST,
+  MOTION_MOVING,
+  MOTION_REST,
+  OP_KEEP,
+  P_ALL_GLYPHS,
+  P_ALLOCATION,
+  P_ALTITUDE,
+  P_BOX_BUDGET,
+  P_DENSITY,
+  P_FLOW,
+  P_HEIGHT,
+  P_KEYHOLE_RADIUS,
+  P_KEYHOLE_X,
+  P_KEYHOLE_Y,
+  P_LABEL_BUDGET,
+  P_LABEL_OUTSIDE_FLOOR,
+  P_LABELS_HELD,
+  P_LAST_BOX_BUDGET,
+  P_LAST_LABEL_BUDGET,
+  P_LAST_SOLVE_ALTITUDE,
+  P_LAST_SOLVE_AT,
+  P_METERS_PER_PX,
+  P_MOTION,
+  P_NOW,
+  P_ORBITAL,
+  P_OUTSIDE_OPACITY,
+  P_PROTECTED,
+  P_SENSOR_TUBE,
+  P_SETTLE_RAMP,
+  P_TELEPORTED,
+  P_VIEW_REGIME,
+  P_WIDTH,
+  P_WORLD_LEVEL,
+  P_ZOOMING,
+  RELEASE_REASONS,
+  ROW_CELL_HELD,
+  ROW_HOLDS_LABEL,
+  ROW_LABEL_ELIGIBLE,
+  ROW_OUT_OF_ADMISSION,
+  ROW_RENDER_LABEL,
+  ROW_SELECTED_LABEL,
+  allocationCode,
+  packBoxState,
+  solveDetection,
+} from './detectionSolve.js';
+import { VIEW_BAND_IDS } from './viewBands.js';
 import {
   TUBE_ANCHOR_CULL_RADIUS,
   TUBE_OVERLAY_CLIP_RADIUS,
@@ -115,11 +151,17 @@ import {
 import { isTrackingSelectionGesture } from './trackingClickGesture.js';
 import { findCamera, rendererOf } from '../render/rendererOf.js';
 import {
-  createCyberSonarSampler,
   cyberSonarFrameDelay,
+  readCyberSonarSettings,
   isCyberContactSonarActive as isCyberSonarActive,
   isCyberContactThemeActive as isCyberMapThemeActive,
 } from '../cyberSonar.js';
+import {
+  CyberSonarSample,
+  cyberSonarAt,
+  cyberSonarLabel,
+  cyberSonarSampleInto,
+} from '../cyberSonarSample.js';
 import {
   awarenessEchoActive,
   awarenessEchoBracket,
@@ -225,7 +267,6 @@ const STRATUM_HERO = 4;
 const BOX_FADE_IN_MS = 90;
 const BOX_FADE_OUT_MS = 220;
 const BOX_LOST_FADE_MS = 120;
-const BOX_MIN_LIFETIME_MS = 2000;
 const BOX_COOLDOWN_MS = 1200;
 /** Continuous clearance required before fading a released plate back in. */
 const CALLOUT_CLEAR_DWELL_MS = 180;
@@ -242,7 +283,6 @@ const MOTION_MOVING_EXIT_PX_S = 4;
 const MOTION_REST_SETTLE_MS = 220;
 const MOTION_FAST_ENTER_PX_S = 750;
 const MOTION_FAST_EXIT_PX_S = 450;
-const MOTION_TWIRL_FREEZE_PX_S = 180;
 const MOTION_SETTLE_STAGGER_STEP_MS = 8;
 const MOTION_SETTLE_STAGGER_CAP_MS = 220;
 const MOTION_SETTLE_RAMP_MS = 160;
@@ -262,18 +302,7 @@ const AIR_FALLBACK_CURVE = Object.freeze({
   far: 8_000_000,
   farValue: 0.5,
 });
-const MOTION_SHRINK_FACTOR = 0.88;
-const STOP_ADMISSION_MULT = Object.freeze({
-  0: 0.5,
-  25: 0.5,
-  50: 0.75,
-  75: 1,
-  100: 1.5,
-});
 /** 4-bit reversal table for centre-out angular spreading (0°, 180°, 90°, 270°, …). */
-const BITREV4 = Object.freeze([
-  0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15,
-]);
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
 /**
@@ -997,17 +1026,11 @@ let _sweepApertureAlpha = new Float64Array(256);
 let _sweepSonarFactor = new Float64Array(256);
 let _sweepSonarLabelFactor = new Float64Array(256);
 let _sweepBand = new Uint8Array(256);
-let _sweepOutside = new Uint8Array(256);
 let _sweepPriority = new Int16Array(256);
 let _sweepHash = new Uint32Array(256);
 let _sweepLayerIdx = new Int16Array(256);
-let _sweepZoomRing = new Int32Array(256);
 let _sweepBracketShape = new Uint8Array(256);
 let _sweepSpotlight = new Uint8Array(256);
-let _sweepRankStamp = new Int32Array(256);
-let _sweepNextInLayer = new Int32Array(256);
-let _boxLayerHead = new Int32Array(16);
-let _rankListStamp = 0;
 let _unsubscribeSpotlight = null;
 let _unsubscribeOpening = null;
 let _spotlightChanged = false;
@@ -1020,50 +1043,13 @@ const _layerWeightsMap = new Map();
 const _layerLimitsMap = new Map();
 let _lastFlightSubordination = -1;
 const _demandByLayer = new Map();
-const _boxQuotas = new Map();
-const _boxQuotaWeighted = [];
-const _boxQuotaPriority = [];
-const _boxQuotaRemainders = [];
 const _boxLayerIds = [];
 const _boxLayerIdxById = new Map();
-const _boxLayerWorldTables = [];
-const _boxLayerRankOrder = [];
 /** Pooled flat 2D spatial grid for physical bracket-rect clearance (zero Map lookups / GC). */
-const BOX_CLR_CELL_PX = 48;
-let _boxClrCellGen = new Int32Array(1024);
-let _boxClrCellHead = new Int32Array(1024);
-let _boxClrStamp = 0;
-let _boxClrMinX = new Float64Array(512);
-let _boxClrMaxX = new Float64Array(512);
-let _boxClrMinY = new Float64Array(512);
-let _boxClrMaxY = new Float64Array(512);
-let _boxClrCount = 0;
-let _boxClrNodeBox = new Int32Array(2048);
-let _boxClrNodeNext = new Int32Array(2048);
-let _boxClrNodeCount = 0;
-let _boxClrCols = 1;
-let _boxClrRows = 1;
-let _boxLayerDemand = new Int32Array(16);
-let _incumbentKeyFlags = new Uint8Array(512);
-const _boxLayerGrids = [];
-let _boxLayerTargets = new Int32Array(16);
-let _boxLayerAccepted = new Int32Array(16);
-let _boxLayerCursors = new Int32Array(16);
-let _boxLayerWeights = new Float64Array(16);
-let _boxLayerExhausted = new Uint8Array(16);
-let _boxOccGen = new Int32Array(2048);
-let _boxOccX = new Float32Array(2048);
-let _boxOccY = new Float32Array(2048);
-let _boxOccStamp = 0;
-let _boxIncumbents = new Int32Array(512);
-let _boxOverQuotaIncumbents = new Int32Array(512);
 let _boxSelectedIndices = new Int32Array(512);
 let _boxStateGeneration = 1;
 let _cooldownRetryTimer = null;
 let _cooldownRetryAt = Number.POSITIVE_INFINITY;
-let _labelCellGen = new Int32Array(2048);
-let _labelCellWinner = new Int32Array(2048);
-let _labelCellUsed = new Int32Array(2048);
 let _labelCellStamp = 0;
 const _solveCandidates = [];
 const _boxesByLayerCounts = new Map();
@@ -1122,11 +1108,6 @@ function _ensureSweepCapacity(needed) {
     next.set(old);
     return next;
   };
-  const growI32 = (old) => {
-    const next = new Int32Array(cap);
-    next.set(old);
-    return next;
-  };
   const growU32 = (old) => {
     const next = new Uint32Array(cap);
     next.set(old);
@@ -1141,14 +1122,10 @@ function _ensureSweepCapacity(needed) {
   _sweepSonarFactor = growF64(_sweepSonarFactor);
   _sweepSonarLabelFactor = growF64(_sweepSonarLabelFactor);
   _sweepBand = growU8(_sweepBand);
-  _sweepOutside = growU8(_sweepOutside);
   _sweepBracketShape = growU8(_sweepBracketShape);
   _sweepSpotlight = growU8(_sweepSpotlight);
   _sweepPriority = growI16(_sweepPriority);
   _sweepLayerIdx = growI16(_sweepLayerIdx);
-  _sweepZoomRing = growI32(_sweepZoomRing);
-  _sweepRankStamp = growI32(_sweepRankStamp);
-  _sweepNextInLayer = growI32(_sweepNextInLayer);
   _sweepHash = growU32(_sweepHash);
 }
 
@@ -1159,223 +1136,6 @@ function _ensureInt32(arr, needed) {
   const next = new Int32Array(cap);
   next.set(arr);
   return next;
-}
-
-function _ensureGridCapacity(cellCount) {
-  if (_boxOccGen.length < cellCount) {
-    let cap = Math.max(2048, _boxOccGen.length);
-    while (cap < cellCount) cap *= 2;
-    _boxOccGen = new Int32Array(cap);
-    _boxOccX = new Float32Array(cap);
-    _boxOccY = new Float32Array(cap);
-  }
-}
-
-function _ensureLabelCellCapacity(cellCount) {
-  if (_labelCellGen.length < cellCount) {
-    let cap = Math.max(2048, _labelCellGen.length);
-    while (cap < cellCount) cap *= 2;
-    _labelCellGen = new Int32Array(cap);
-    _labelCellWinner = new Int32Array(cap);
-    _labelCellUsed = new Int32Array(cap);
-  }
-}
-
-function _ensureBoxLayerBuffers(count) {
-  if (_boxLayerTargets.length < count) {
-    let cap = Math.max(16, _boxLayerTargets.length);
-    while (cap < count) cap *= 2;
-    _boxLayerTargets = new Int32Array(cap);
-    _boxLayerAccepted = new Int32Array(cap);
-    _boxLayerCursors = new Int32Array(cap);
-    _boxLayerWeights = new Float64Array(cap);
-    _boxLayerExhausted = new Uint8Array(cap);
-    _boxLayerHead = new Int32Array(cap);
-    _boxLayerDemand = new Int32Array(cap);
-  }
-}
-
-function _resetBoxClearanceGrid(width, height) {
-  _boxClrCols = Math.max(1, Math.ceil(width / BOX_CLR_CELL_PX));
-  _boxClrRows = Math.max(1, Math.ceil(height / BOX_CLR_CELL_PX));
-  const cells = _boxClrCols * _boxClrRows;
-  if (_boxClrCellGen.length < cells) {
-    let cap = Math.max(1024, _boxClrCellGen.length);
-    while (cap < cells) cap *= 2;
-    _boxClrCellGen = new Int32Array(cap);
-    _boxClrCellHead = new Int32Array(cap);
-    _boxClrStamp = 0;
-  }
-  _boxClrStamp++;
-  if (_boxClrStamp >= 0x7ffffff0) {
-    _boxClrCellGen.fill(0);
-    _boxClrStamp = 1;
-  }
-  _boxClrCount = 0;
-  _boxClrNodeCount = 0;
-}
-
-function _boxClrIsClear(idx, pad) {
-  const sx = _sweepX[idx];
-  const sy = _sweepY[idx];
-  const hw = _sweepBaseHalfW[idx];
-  const hh = _sweepBaseHalfH[idx];
-  const minX = sx - hw - pad;
-  const maxX = sx + hw + pad;
-  const minY = sy - hh - pad;
-  const maxY = sy + hh + pad;
-  const cols = _boxClrCols;
-  const rows = _boxClrRows;
-  let c0 = Math.floor(minX / BOX_CLR_CELL_PX);
-  let c1 = Math.floor(maxX / BOX_CLR_CELL_PX);
-  let r0 = Math.floor(minY / BOX_CLR_CELL_PX);
-  let r1 = Math.floor(maxY / BOX_CLR_CELL_PX);
-  if (c0 < 0) c0 = 0;
-  else if (c0 >= cols) c0 = cols - 1;
-  if (c1 < 0) c1 = 0;
-  else if (c1 >= cols) c1 = cols - 1;
-  if (r0 < 0) r0 = 0;
-  else if (r0 >= rows) r0 = rows - 1;
-  if (r1 < 0) r1 = 0;
-  else if (r1 >= rows) r1 = rows - 1;
-  const stamp = _boxClrStamp;
-  for (let r = r0; r <= r1; r++) {
-    const rowBase = r * cols;
-    for (let c = c0; c <= c1; c++) {
-      const cell = rowBase + c;
-      if (_boxClrCellGen[cell] !== stamp) continue;
-      for (
-        let node = _boxClrCellHead[cell];
-        node >= 0;
-        node = _boxClrNodeNext[node]
-      ) {
-        const b = _boxClrNodeBox[node];
-        if (
-          minX < _boxClrMaxX[b] &&
-          maxX > _boxClrMinX[b] &&
-          minY < _boxClrMaxY[b] &&
-          maxY > _boxClrMinY[b]
-        ) {
-          return false;
-        }
-      }
-    }
-  }
-  return true;
-}
-
-function _boxClrAdd(idx) {
-  const b = _boxClrCount++;
-  if (_boxClrMinX.length < _boxClrCount) {
-    const cap = _boxClrMinX.length * 2;
-    const grow = (old) => {
-      const next = new Float64Array(cap);
-      next.set(old);
-      return next;
-    };
-    _boxClrMinX = grow(_boxClrMinX);
-    _boxClrMaxX = grow(_boxClrMaxX);
-    _boxClrMinY = grow(_boxClrMinY);
-    _boxClrMaxY = grow(_boxClrMaxY);
-  }
-  const sx = _sweepX[idx];
-  const sy = _sweepY[idx];
-  const hw = _sweepBaseHalfW[idx];
-  const hh = _sweepBaseHalfH[idx];
-  const minX = sx - hw;
-  const maxX = sx + hw;
-  const minY = sy - hh;
-  const maxY = sy + hh;
-  _boxClrMinX[b] = minX;
-  _boxClrMaxX[b] = maxX;
-  _boxClrMinY[b] = minY;
-  _boxClrMaxY[b] = maxY;
-  const cols = _boxClrCols;
-  const rows = _boxClrRows;
-  let c0 = Math.floor(minX / BOX_CLR_CELL_PX);
-  let c1 = Math.floor(maxX / BOX_CLR_CELL_PX);
-  let r0 = Math.floor(minY / BOX_CLR_CELL_PX);
-  let r1 = Math.floor(maxY / BOX_CLR_CELL_PX);
-  if (c0 < 0) c0 = 0;
-  else if (c0 >= cols) c0 = cols - 1;
-  if (c1 < 0) c1 = 0;
-  else if (c1 >= cols) c1 = cols - 1;
-  if (r0 < 0) r0 = 0;
-  else if (r0 >= rows) r0 = rows - 1;
-  if (r1 < 0) r1 = 0;
-  else if (r1 >= rows) r1 = rows - 1;
-  const stamp = _boxClrStamp;
-  for (let r = r0; r <= r1; r++) {
-    const rowBase = r * cols;
-    for (let c = c0; c <= c1; c++) {
-      const cell = rowBase + c;
-      const node = _boxClrNodeCount++;
-      if (_boxClrNodeBox.length < _boxClrNodeCount) {
-        const cap = _boxClrNodeBox.length * 2;
-        const nb = new Int32Array(cap);
-        const nn = new Int32Array(cap);
-        nb.set(_boxClrNodeBox);
-        nn.set(_boxClrNodeNext);
-        _boxClrNodeBox = nb;
-        _boxClrNodeNext = nn;
-      }
-      _boxClrNodeBox[node] = b;
-      if (_boxClrCellGen[cell] !== stamp) {
-        _boxClrCellGen[cell] = stamp;
-        _boxClrNodeNext[node] = -1;
-      } else {
-        _boxClrNodeNext[node] = _boxClrCellHead[cell];
-      }
-      _boxClrCellHead[cell] = node;
-    }
-  }
-}
-
-function _getOrCreateLayerGrid(index, cellCount) {
-  let grid = _boxLayerGrids[index];
-  if (!grid) {
-    const cap = Math.max(2048, cellCount);
-    grid = {
-      gen: 0,
-      cellGen: new Int32Array(cap),
-      cellWinner: new Int32Array(cap),
-      usedCells: new Int32Array(cap),
-      usedCount: 0,
-    };
-    _boxLayerGrids[index] = grid;
-  } else if (grid.cellGen.length < cellCount) {
-    let cap = grid.cellGen.length;
-    while (cap < cellCount) cap *= 2;
-    grid.cellGen = new Int32Array(cap);
-    grid.cellWinner = new Int32Array(cap);
-    grid.usedCells = new Int32Array(cap);
-    grid.gen = 0;
-  }
-  grid.gen++;
-  grid.usedCount = 0;
-  return grid;
-}
-
-function _getOrCreateLayerWorldTable(index) {
-  let table = _boxLayerWorldTables[index];
-  if (!table) {
-    table = new WorldCellTable(256);
-    _boxLayerWorldTables[index] = table;
-  } else {
-    table.reset();
-  }
-  return table;
-}
-
-function _getOrCreateLayerRankList(index) {
-  let list = _boxLayerRankOrder[index];
-  if (!list) {
-    list = { indices: new Int32Array(256), count: 0 };
-    _boxLayerRankOrder[index] = list;
-  } else {
-    list.count = 0;
-  }
-  return list;
 }
 
 function _resetMotionState() {
@@ -2013,7 +1773,7 @@ const _glyphArgs = new Float64Array(4);
 // `_bracketGroups.sampleAt`.
 const _sampleBox = new Float64Array(4);
 // A contact's label (x, y) in, its keyhole alpha out, then the bracket
-// alpha (keyholeLabelAlphaAt, detectionBracketAlphaAt): numbers passed or
+// alpha (keyholeFadeAlphaAt, detectionBracketAlphaAt): numbers passed or
 // returned per contact would be boxed.
 const _alphaSlots = new Float64Array(5);
 
@@ -3916,23 +3676,6 @@ function _stampCohortHash(obj, layerId, sourceId) {
   obj._cohortHashSource = sourceId;
 }
 
-/** Area of a centered keyhole disc clipped to the W×H viewport (px²). */
-function _clippedDiscArea(width, height, radius) {
-  if (!(radius > 0)) return Math.max(1, width * height);
-  let area = Math.PI * radius * radius;
-  const hh = height * 0.5;
-  const hw = width * 0.5;
-  if (radius > hh) {
-    const theta = 2 * Math.acos(hh / radius);
-    area -= radius * radius * (theta - Math.sin(theta));
-  }
-  if (radius > hw) {
-    const theta = 2 * Math.acos(hw / radius);
-    area -= radius * radius * (theta - Math.sin(theta));
-  }
-  return Math.max(1, Math.min(width * height, area));
-}
-
 /**
  * Update camera motion state from screen flow (px/s) using two projections of
  * the previous ground point plus a zoom term, smoothed by a 120 ms EMA.
@@ -4647,230 +4390,10 @@ function _anchorBehindUi(rects, state, position) {
   return false;
 }
 
-/** Compare two sweep indices for box challenger ranking (pan-direction invariant). */
-function _compareSweepChallengers(a, b) {
-  const prioDelta = _sweepPriority[b] - _sweepPriority[a];
-  if (prioDelta !== 0) return prioDelta;
-  const bandDelta = _sweepBand[b] - _sweepBand[a];
-  if (bandDelta !== 0) return bandDelta;
-  const ringDelta = _sweepZoomRing[a] - _sweepZoomRing[b];
-  if (ringDelta) return ringDelta;
-  const hashA = _sweepHash[a];
-  const hashB = _sweepHash[b];
-  if (hashA !== hashB) return hashA < hashB ? -1 : 1;
-  return a - b;
-}
-
 /** Zero-allocation in-place introsort/quicksort over an Int32Array cell list. */
-const _sortStackL = new Int32Array(64);
-const _sortStackR = new Int32Array(64);
-function _sortLayerUsedCells(usedCells, cellWinner, count) {
-  if (count <= 1) return;
-  let sp = 0;
-  _sortStackL[sp] = 0;
-  _sortStackR[sp] = count - 1;
-  sp++;
-  while (sp > 0) {
-    sp--;
-    let lo = _sortStackL[sp];
-    let hi = _sortStackR[sp];
-    if (hi - lo <= 16) {
-      for (let i = lo + 1; i <= hi; i++) {
-        const cell = usedCells[i];
-        const idx = cellWinner[cell];
-        let j = i - 1;
-        while (
-          j >= lo &&
-          _compareSweepChallengers(cellWinner[usedCells[j]], idx) > 0
-        ) {
-          usedCells[j + 1] = usedCells[j];
-          j--;
-        }
-        usedCells[j + 1] = cell;
-      }
-      continue;
-    }
-    const mid = (lo + hi) >> 1;
-    const pivotIdx = cellWinner[usedCells[mid]];
-    let i = lo;
-    let j = hi;
-    while (i <= j) {
-      while (_compareSweepChallengers(cellWinner[usedCells[i]], pivotIdx) < 0)
-        i++;
-      while (_compareSweepChallengers(cellWinner[usedCells[j]], pivotIdx) > 0)
-        j--;
-      if (i <= j) {
-        const tmp = usedCells[i];
-        usedCells[i] = usedCells[j];
-        usedCells[j] = tmp;
-        i++;
-        j--;
-      }
-    }
-    if (lo < j) {
-      _sortStackL[sp] = lo;
-      _sortStackR[sp] = j;
-      sp++;
-    }
-    if (i < hi) {
-      _sortStackL[sp] = i;
-      _sortStackR[sp] = hi;
-      sp++;
-    }
-  }
-}
-
-/** Zero-allocation in-place quicksort over sweep indices by challenger rank. */
-function _sortInt32BySweepRank(arr, count) {
-  if (count <= 1) return;
-  let sp = 0;
-  _sortStackL[sp] = 0;
-  _sortStackR[sp] = count - 1;
-  sp++;
-  while (sp > 0) {
-    sp--;
-    const lo = _sortStackL[sp];
-    const hi = _sortStackR[sp];
-    if (hi - lo <= 16) {
-      for (let i = lo + 1; i <= hi; i++) {
-        const idx = arr[i];
-        let j = i - 1;
-        while (j >= lo && _compareSweepChallengers(arr[j], idx) > 0) {
-          arr[j + 1] = arr[j];
-          j--;
-        }
-        arr[j + 1] = idx;
-      }
-      continue;
-    }
-    const mid = (lo + hi) >> 1;
-    const pivotIdx = arr[mid];
-    let i = lo;
-    let j = hi;
-    while (i <= j) {
-      while (_compareSweepChallengers(arr[i], pivotIdx) < 0) i++;
-      while (_compareSweepChallengers(arr[j], pivotIdx) > 0) j--;
-      if (i <= j) {
-        const tmp = arr[i];
-        arr[i] = arr[j];
-        arr[j] = tmp;
-        i++;
-        j--;
-      }
-    }
-    if (lo < j) {
-      _sortStackL[sp] = lo;
-      _sortStackR[sp] = j;
-      sp++;
-    }
-    if (i < hi) {
-      _sortStackL[sp] = i;
-      _sortStackR[sp] = hi;
-      sp++;
-    }
-  }
-}
-
-/** Sort box incumbents in-place: live-label first, then pinned, priority, band, hash. */
-function _sortBoxIncumbents(incumbents, count, now, renderIdentities) {
-  if (count <= 1) return;
-  if (_incumbentKeyFlags.length < _sweepX.length) {
-    _incumbentKeyFlags = new Uint8Array(_sweepX.length);
-  }
-  let cachedL = -1;
-  let cachedRenderSet = null;
-  for (let i = 0; i < count; i++) {
-    const idx = incumbents[i];
-    const l = _sweepLayerIdx[idx];
-    if (l !== cachedL) {
-      cachedL = l;
-      cachedRenderSet = renderIdentities.get(_boxLayerIds[l]) || null;
-    }
-    const lbl =
-      cachedRenderSet !== null && cachedRenderSet.has(_sweepSourceId[idx])
-        ? 2
-        : 0;
-    const st = _sweepBoxState[idx];
-    const pin = st && now - st.selectedAt < BOX_MIN_LIFETIME_MS ? 1 : 0;
-    _incumbentKeyFlags[idx] = lbl | pin;
-  }
-  const cmpInc = (a, b) => {
-    const fDelta = _incumbentKeyFlags[b] - _incumbentKeyFlags[a];
-    if (fDelta !== 0) return fDelta;
-    const pDelta = _sweepPriority[b] - _sweepPriority[a];
-    if (pDelta !== 0) return pDelta;
-    const bDelta = _sweepBand[b] - _sweepBand[a];
-    if (bDelta !== 0) return bDelta;
-    const ha = _sweepHash[a];
-    const hb = _sweepHash[b];
-    if (ha !== hb) return ha < hb ? -1 : 1;
-    return a - b;
-  };
-  let sp = 0;
-  _sortStackL[sp] = 0;
-  _sortStackR[sp] = count - 1;
-  sp++;
-  while (sp > 0) {
-    sp--;
-    const lo = _sortStackL[sp];
-    const hi = _sortStackR[sp];
-    if (hi - lo <= 16) {
-      for (let i = lo + 1; i <= hi; i++) {
-        const idx = incumbents[i];
-        let j = i - 1;
-        while (j >= lo && cmpInc(incumbents[j], idx) > 0) {
-          incumbents[j + 1] = incumbents[j];
-          j--;
-        }
-        incumbents[j + 1] = idx;
-      }
-      continue;
-    }
-    const mid = (lo + hi) >> 1;
-    const pivotIdx = incumbents[mid];
-    let i = lo;
-    let j = hi;
-    while (i <= j) {
-      while (cmpInc(incumbents[i], pivotIdx) < 0) i++;
-      while (cmpInc(incumbents[j], pivotIdx) > 0) j--;
-      if (i <= j) {
-        const tmp = incumbents[i];
-        incumbents[i] = incumbents[j];
-        incumbents[j] = tmp;
-        i++;
-        j--;
-      }
-    }
-    if (lo < j) {
-      _sortStackL[sp] = lo;
-      _sortStackR[sp] = j;
-      sp++;
-    }
-    if (i < hi) {
-      _sortStackL[sp] = i;
-      _sortStackR[sp] = hi;
-      sp++;
-    }
-  }
-}
 
 // `_computeSpreadRank`'s numbers (x, y, cell size), written by its caller just
 // before the call: passed as numbers they would be boxed.
-const _spreadArgs = new Float64Array(3);
-
-function _computeSpreadRank(keyhole) {
-  const sx = _spreadArgs[0];
-  const sy = _spreadArgs[1];
-  const cellSize = _spreadArgs[2];
-  const dx = sx - keyhole.centerX;
-  const dy = sy - keyhole.centerY;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  const ring = Math.floor(dist / Math.max(1, cellSize));
-  let angle = Math.atan2(dy, dx);
-  if (angle < 0) angle += Math.PI * 2;
-  const sector16 = Math.floor((angle / (Math.PI * 2)) * 16) & 15;
-  return (ring << 4) | BITREV4[sector16];
-}
 
 function _detectionKeyForObj(obj, layerId, sourceId) {
   if (obj._detKeyLayer === layerId && obj._detKeySource === sourceId) {
@@ -5176,7 +4699,7 @@ function _buildLabelPlacementsInto(
     const centerX = cardX + cardW * 0.5;
     const centerY = cardY + cardH * 0.5;
     const radialAlpha = Math.max(
-      keyholeLabelAlphaFromGeometry(centerX, centerY, keyhole),
+      keyholeFadeAlpha(centerX, centerY, keyhole, _keyholeOutsideOpacity),
       _currentLabelOutsideFloor,
     );
     // The aperture guides acquisition. It has no say in retaining a label.
@@ -5237,6 +4760,10 @@ function _buildLabelPlacementsInto(
 }
 
 let _frameAnnotationRects = null;
+/** The keyhole's tuned outside opacity, read once a pass. */
+let _keyholeOutsideOpacity = 0;
+/** The Cyber sweep's sample, written once a pass. */
+const _sonarSample = new CyberSonarSample();
 
 function _rectIntersectsAnnotationCallouts(rect, list) {
   if (!list || !(list.count > 0)) return false;
@@ -6025,7 +5552,7 @@ class OverlayPass {
     this.renderIdentities = undefined;
     this.colorFor = undefined;
     this.sonarActive = undefined;
-    this.sonarSampler = undefined;
+    this.sonarSample = undefined;
     this.floorsSuspended = undefined;
     this.selectedIdentities = undefined;
     this.heldBoxFloor = undefined;
@@ -6041,7 +5568,6 @@ class OverlayPass {
     this.calloutOcclusionRects = undefined;
     this.calloutsOnly = undefined;
     this.flightSub = undefined;
-    this.keyholeRadiusSq = undefined;
     this.collectiveLabelBudget = undefined;
     this.viewRegime = undefined;
     this.inSettleRamp = undefined;
@@ -6071,7 +5597,7 @@ class OverlayPass {
     this.renderIdentities = undefined;
     this.colorFor = undefined;
     this.sonarActive = undefined;
-    this.sonarSampler = undefined;
+    this.sonarSample = undefined;
     this.floorsSuspended = undefined;
     this.selectedIdentities = undefined;
     this.heldBoxFloor = undefined;
@@ -6082,7 +5608,6 @@ class OverlayPass {
     this.calloutOcclusionRects = undefined;
     this.calloutsOnly = undefined;
     this.flightSub = undefined;
-    this.keyholeRadiusSq = undefined;
     this.collectiveLabelBudget = undefined;
     this.viewRegime = undefined;
     this.inSettleRamp = undefined;
@@ -6265,7 +5790,13 @@ function _drawOverlay(frame) {
     );
   const sonarActive = isCyberSonarActive();
   const cyberMapActive = isCyberMapThemeActive();
-  const sonarSampler = createCyberSonarSampler(width, height, now);
+  const sonarSample = cyberSonarSampleInto(
+    _sonarSample,
+    readCyberSonarSettings(),
+    width,
+    height,
+    now,
+  );
   const bracketPresentationOpacity = detectionBracketOpacity(_cockpitActive);
   const occupied = frame.occupied || null;
   const renderIdentities = _labelArbiter.liveIdentities(
@@ -6371,6 +5902,7 @@ function _drawOverlay(frame) {
   _occlusionProbe.beginFrame(_surfaceOcclusion.now);
   const keyhole = frame.keyhole;
   const keyholeOutsideOpacity = getKeyholeFadeTuning().outsideOpacity;
+  _keyholeOutsideOpacity = keyholeOutsideOpacity;
   // The Cyber map and an NVG / FLIR tube lift nothing outside the aperture.
   const floorsSuspended = apertureFloorsSuspended({
     cyberMap: cyberMapActive,
@@ -6384,7 +5916,6 @@ function _drawOverlay(frame) {
   const heldBoxFloor = floorsSuspended
     ? 0
     : aircraftBracketAlphaFloor(keyholeOutsideOpacity);
-  const keyholeRadiusSq = keyhole.radius * keyhole.radius;
   const viewProjection = frame.viewProjectionMatrix;
   const vp0 = viewProjection[0];
   const vp1 = viewProjection[1];
@@ -6496,7 +6027,7 @@ function _drawOverlay(frame) {
   pass.renderIdentities = renderIdentities;
   pass.colorFor = colorFor;
   pass.sonarActive = sonarActive;
-  pass.sonarSampler = sonarSampler;
+  pass.sonarSample = sonarSample;
   pass.floorsSuspended = floorsSuspended;
   pass.selectedIdentities = selectedIdentities;
   pass.heldBoxFloor = heldBoxFloor;
@@ -6506,7 +6037,6 @@ function _drawOverlay(frame) {
   pass.calloutOcclusionRects = calloutOcclusionRects;
   pass.calloutsOnly = calloutsOnly;
   pass.flightSub = flightSub;
-  pass.keyholeRadiusSq = keyholeRadiusSq;
   pass.collectiveLabelBudget = collectiveLabelBudget;
   pass.viewRegime = viewRegime;
   pass.inSettleRamp = inSettleRamp;
@@ -6702,11 +6232,12 @@ function _drawOverlay(frame) {
         const color = colorFor(resolveTier(obj));
         _alphaSlots[0] = sx;
         _alphaSlots[1] = sy;
-        keyholeLabelAlphaAt(keyhole, _alphaSlots);
+        keyholeFadeAlphaAt(keyhole, _alphaSlots, keyholeOutsideOpacity);
         const keyholeAlpha = _alphaSlots[2];
-        const sonar = sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
+        const sonar =
+          sonarActive && !isTracked ? cyberSonarAt(sonarSample, sx, sy) : 1;
         const sonarFactor = sonar * depthAlpha;
-        const sonarLabelFactor = sonarSampler.label(sonar) * depthAlpha;
+        const sonarLabelFactor = cyberSonarLabel(sonar) * depthAlpha;
         _alphaSlots[4] = Number(keyholeOutsideOpacity);
         detectionBracketAlphaAt(obj.type, _alphaSlots, floorsSuspended);
         const apertureAlpha = _alphaSlots[3];
@@ -7651,75 +7182,149 @@ function _drawOverlay(frame) {
   };
 }
 
+/** The solve's columns, packed from each solve's sweep (`_packSolveInput`). */
+const _solveInput = new DetectionSolveInput();
+/** What each solve writes, read back by `_solveOverlay`. */
+const _solveOutput = new DetectionSolveOutput();
+
+/**
+ * Pack the sweep's `rowCount` rows, their layers, their box states and the
+ * pass's parameters into `_solveInput`: typed columns only, the layer ids
+ * the one string table. A row's key id is its sweep index.
+ * @param {OverlayPass} pass
+ * @param {number} rowCount
+ * @param {number} protectedPainted
+ */
+function _packSolveInput(pass, rowCount, protectedPainted) {
+  const input = _solveInput;
+  input.ensureRows(rowCount);
+  const layerCount = _boxLayerIds.length;
+  input.ensureLayers(layerCount);
+  input.rowCount = rowCount;
+  input.layerCount = layerCount;
+  input.layerIds.length = layerCount;
+  for (let l = 0; l < layerCount; l++) {
+    const layerId = _boxLayerIds[l];
+    input.layerIds[l] = layerId;
+    input.layerWeight[l] = _layerWeightsMap.get(layerId);
+    const quota = _prevBoxQuotas.get(layerId);
+    input.layerPrevQuota[l] = quota === undefined ? Number.NaN : quota;
+  }
+  const selectedIds = pass.selectedIdentities;
+  const renderIds = pass.renderIdentities;
+  const heldCellStamp = _labelCellStamp;
+  let cachedLayer = -1;
+  let selectedSet = null;
+  let renderSet = null;
+  for (let idx = 0; idx < rowCount; idx++) {
+    const layer = _sweepLayerIdx[idx];
+    if (layer < 0) {
+      // Out of admission, kept in the sweep for its box (see the sweep).
+      input.flags[idx] = ROW_OUT_OF_ADMISSION;
+      continue;
+    }
+    const obj = _sweepObj[idx];
+    if (layer !== cachedLayer) {
+      cachedLayer = layer;
+      const layerId = _boxLayerIds[layer];
+      selectedSet = selectedIds.get(layerId) || null;
+      renderSet = renderIds.get(layerId) || null;
+    }
+    const sourceId = _sweepSourceId[idx];
+    const position = obj.position;
+    input.x[idx] = _sweepX[idx];
+    input.y[idx] = _sweepY[idx];
+    input.halfW[idx] = _sweepBaseHalfW[idx];
+    input.halfH[idx] = _sweepBaseHalfH[idx];
+    input.wx[idx] = position.x;
+    input.wy[idx] = position.y;
+    input.wz[idx] = position.z;
+    input.keyholeAlpha[idx] = _sweepKeyholeAlpha[idx];
+    input.band[idx] = _sweepBand[idx];
+    input.priority[idx] = _sweepPriority[idx];
+    input.hash[idx] = _sweepHash[idx];
+    input.layer[idx] = layer;
+    const selectedLabel = selectedSet !== null && selectedSet.has(sourceId);
+    let flags = selectedLabel ? ROW_SELECTED_LABEL : 0;
+    if (selectedLabel && !obj.skipLabel) flags |= ROW_HOLDS_LABEL;
+    if (renderSet !== null && renderSet.has(sourceId))
+      flags |= ROW_RENDER_LABEL;
+    if (!obj.skipLabel && (obj.id || obj.metric)) flags |= ROW_LABEL_ELIGIBLE;
+    if (obj._labelCellStamp === heldCellStamp) {
+      flags |= ROW_CELL_HELD;
+      input.labelCellX[idx] = obj._labelCellX;
+      input.labelCellY[idx] = obj._labelCellY;
+    }
+    input.flags[idx] = flags;
+    packBoxState(input, idx, _sweepBoxState[idx]);
+  }
+  const p = input.params;
+  p[P_WIDTH] = pass.width;
+  p[P_HEIGHT] = pass.height;
+  p[P_KEYHOLE_X] = pass.keyhole.centerX;
+  p[P_KEYHOLE_Y] = pass.keyhole.centerY;
+  p[P_KEYHOLE_RADIUS] = pass.keyhole.radius;
+  p[P_OUTSIDE_OPACITY] = pass.keyholeOutsideOpacity;
+  p[P_LABEL_OUTSIDE_FLOOR] = _currentLabelOutsideFloor;
+  p[P_ALTITUDE] = pass.altitude;
+  p[P_METERS_PER_PX] = pass.metersPerPx;
+  p[P_BOX_BUDGET] = pass.collectiveBoxBudget;
+  p[P_LABEL_BUDGET] = pass.collectiveLabelBudget;
+  p[P_PROTECTED] = protectedPainted;
+  p[P_NOW] = pass.now;
+  p[P_LAST_SOLVE_AT] = _lastLabelSolveAt;
+  p[P_LAST_SOLVE_ALTITUDE] = _lastSolveSnapshot.altitude;
+  p[P_MOTION] =
+    _motionState === 'MOVING'
+      ? MOTION_MOVING
+      : _motionState === 'FAST'
+        ? MOTION_FAST
+        : MOTION_REST;
+  p[P_ZOOMING] = _isZooming ? 1 : 0;
+  p[P_FLOW] = _flowEma;
+  p[P_DENSITY] = _densityPct;
+  p[P_ALLOCATION] = allocationCode(_allocationStrategy);
+  p[P_ORBITAL] = _orbitalActive ? 1 : 0;
+  p[P_SENSOR_TUBE] = _sensor.tube ? 1 : 0;
+  p[P_VIEW_REGIME] = VIEW_BAND_IDS.indexOf(pass.viewRegime);
+  p[P_SETTLE_RAMP] = pass.inSettleRamp ? 1 : 0;
+  p[P_TELEPORTED] = pass.cameraTeleported ? 1 : 0;
+  p[P_LABELS_HELD] = _labelArbiter.selectedKeys.size;
+  p[P_LAST_BOX_BUDGET] = _effectiveBoxBudget;
+  p[P_LAST_LABEL_BUDGET] = _effectiveLabelBudget;
+  p[P_WORLD_LEVEL] = _worldBoxLevel;
+  p[P_ALL_GLYPHS] = pass.allGlyphs ? 1 : 0;
+}
+
 /**
  * The solve of a `_drawOverlay` pass, moved out of it whole: what it shares
  * with the pass is on `pass` (see OverlayPass).
  * @param {OverlayPass} pass
  */
 function _solveOverlay(pass) {
-  // Motion shrink clamp (<= 12% per solve while MOVING); REST applies target in full.
-  if (_motionState === 'MOVING' && _effectiveBoxBudget > 0) {
-    pass.effectiveBoxBudget =
-      pass.collectiveBoxBudget < _effectiveBoxBudget
-        ? Math.max(
-            pass.collectiveBoxBudget,
-            Math.floor(_effectiveBoxBudget * MOTION_SHRINK_FACTOR),
-          )
-        : pass.collectiveBoxBudget;
-  } else {
-    pass.effectiveBoxBudget = pass.collectiveBoxBudget;
-  }
-  const budgetDropped = pass.effectiveBoxBudget < _effectiveBoxBudget;
-  _effectiveBoxBudget = pass.effectiveBoxBudget;
-
-  const aEff =
-    _currentLabelOutsideFloor < 0.2 &&
-    pass.keyholeOutsideOpacity < 1 / (2 * BRACKET_ALPHA_STEPS)
-      ? _clippedDiscArea(pass.width, pass.height, pass.keyhole.radius)
-      : pass.width * pass.height;
-  const boxCellSize = _clamp(
-    Math.sqrt(aEff / Math.max(1, pass.effectiveBoxBudget)),
-    28,
-    220,
-  );
-  // Break ties between new contacts from the center out on approach.
-  // Ignore height jitter smaller than one viewport pixel between solves.
-  const zoomingIn =
-    (!_orbitalActive || _isZooming) &&
-    _lastSolveSnapshot.altitude > pass.altitude * (1 + 1 / pass.height);
-  _worldBoxLevel = worldLevelForResolution(
-    pass.metersPerPx,
-    boxCellSize,
-    _worldBoxLevel,
-  );
-
-  _demandByLayer.clear();
   _layerWeightsMap.clear();
   _boxLayerIds.length = 0;
   _boxLayerIdxById.clear();
   _ensureSweepCapacity(pass.objects.length);
-  _ensureBoxLayerBuffers(_layers.length);
 
   // Every contact the sweep keeps, and those of them up for admission.
   let sweepCount = 0;
   let candidateCount = 0;
-  let incumbentCount = 0;
   let protectedPainted = 0;
   _protectedIconCount = 0;
   _airCacheCount = 0;
   const trackAirAperture =
     pass.groupBrackets || Boolean(pass.frame.hasSurfaceMarkers);
-  let earliestInsideCooldown = Number.POSITIVE_INFINITY;
-  let earliestOutsideCooldown = Number.POSITIVE_INFINITY;
   let boxStateLayerId;
   let layerBoxStates;
   let prevSweepLayerId = '';
   let prevSweepLayerIdx = -1;
   let prevSweepLayerWeight = 1;
   let prevSweepHasSpot = false;
-  let prevSweepWorldTable = null;
 
-  // 1. O(N) sweep: project, filter, paint protected contacts, populate per-layer cell winners.
+  // 1. O(N) sweep: project, filter, and collect each contact that may hold a
+  // box into the sweep's columns; protected contacts and glyphs into paint
+  // rows.
   for (let i = 0; i < pass.objects.length; i++) {
     const obj = pass.objects[i];
     if (!obj.position) continue;
@@ -7872,17 +7477,17 @@ function _solveOverlay(pass) {
     const color = pass.colorFor(resolveTier(obj));
     _alphaSlots[0] = sx;
     _alphaSlots[1] = sy;
-    keyholeLabelAlphaAt(pass.keyhole, _alphaSlots);
+    keyholeFadeAlphaAt(pass.keyhole, _alphaSlots, pass.keyholeOutsideOpacity);
     const keyholeAlpha = _alphaSlots[2];
     const sonar =
-      pass.sonarActive && !isTracked ? pass.sonarSampler.at(sx, sy) : 1;
+      pass.sonarActive && !isTracked
+        ? cyberSonarAt(pass.sonarSample, sx, sy)
+        : 1;
     const sonarFactor = sonar * depthAlpha;
-    const sonarLabelFactor = pass.sonarSampler.label(sonar) * depthAlpha;
+    const sonarLabelFactor = cyberSonarLabel(sonar) * depthAlpha;
     _alphaSlots[4] = Number(pass.keyholeOutsideOpacity);
     detectionBracketAlphaAt(obj.type, _alphaSlots, pass.floorsSuspended);
     const apertureAlpha = _alphaSlots[3];
-    const holdsLabel =
-      !obj.skipLabel && pass.selectedIdentities.get(layerId)?.has(sourceId);
     const admissionAlpha = Math.max(
       apertureAlpha,
       pass.floorsSuspended
@@ -8026,7 +7631,6 @@ function _solveOverlay(pass) {
     let layerIdx = -1;
     let layerWeight = 1;
     let layerHasSpot = false;
-    let worldTable = null;
     if (!candidate) {
       // Out of admission: no layer entry, demand or cohort.
       layerHasSpot = pass.spotlightActive && hasLayerSpotlight(layerId);
@@ -8034,7 +7638,6 @@ function _solveOverlay(pass) {
       layerIdx = prevSweepLayerIdx;
       layerWeight = prevSweepLayerWeight;
       layerHasSpot = prevSweepHasSpot;
-      worldTable = prevSweepWorldTable;
     } else {
       layerIdx = _boxLayerIdxById.get(layerId);
       if (layerIdx === undefined) {
@@ -8043,25 +7646,18 @@ function _solveOverlay(pass) {
         _boxLayerIdxById.set(layerId, layerIdx);
         layerWeight = layerWeightFor(layerId, pass.altitude, pass.flightSub);
         _layerWeightsMap.set(layerId, layerWeight);
-        worldTable = _getOrCreateLayerWorldTable(layerIdx);
-        _getOrCreateLayerRankList(layerIdx);
-        _boxLayerHead[layerIdx] = -1;
-        _boxLayerDemand[layerIdx] = 0;
       } else {
         layerWeight = _layerWeightsMap.get(layerId);
-        worldTable = _boxLayerWorldTables[layerIdx];
       }
       layerHasSpot = pass.spotlightActive && hasLayerSpotlight(layerId);
       prevSweepLayerId = layerId;
       prevSweepLayerIdx = layerIdx;
       prevSweepLayerWeight = layerWeight;
       prevSweepHasSpot = layerHasSpot;
-      prevSweepWorldTable = worldTable;
     }
     if (candidate) {
       obj._cohortBand =
         admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
-      _boxLayerDemand[layerIdx]++;
       _stampCohortHash(obj, layerId, sourceId);
     }
     const isSpotMatch = _detectionSpotlightMatched(
@@ -8104,49 +7700,12 @@ function _solveOverlay(pass) {
     _sweepSourceId[idx] = sourceId;
     _sweepLayerId[idx] = layerId;
     _sweepBoxState[idx] = state;
+    // -1 out of admission (`_packSolveInput`).
+    _sweepLayerIdx[idx] = layerIdx;
     if (!candidate) continue;
     candidateCount++;
-
-    const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
-    const wCellKey = worldCellKeyOf(obj.position, _worldBoxLevel);
-    const dxK = sx - pass.keyhole.centerX;
-    const dyK = sy - pass.keyhole.centerY;
-    const isOutside =
-      pass.keyholeOutsideOpacity < 0.99 &&
-      dxK * dxK + dyK * dyK > pass.keyholeRadiusSq
-        ? 1
-        : 0;
-
-    // Charge a retained label to the side where it acquired its box. A pan
-    // across the rim cannot evict it by exhausting the outside allowance.
-    _sweepOutside[idx] =
-      holdsLabel && state?.selected && !budgetDropped
-        ? state.outside
-        : isOutside;
-    _sweepPriority[idx] = priority;
+    _sweepPriority[idx] = _semanticPriority(obj, layerWeight, isSpotMatch);
     _sweepHash[idx] = obj._cohortHash;
-    _sweepLayerIdx[idx] = layerIdx;
-    _sweepZoomRing[idx] = zoomingIn
-      ? Math.floor(Math.sqrt(dxK * dxK + dyK * dyK) / boxCellSize)
-      : 0;
-    _sweepNextInLayer[idx] = _boxLayerHead[layerIdx];
-    _boxLayerHead[layerIdx] = idx;
-
-    if (state && state.selected) {
-      _boxIncumbents = _ensureInt32(_boxIncumbents, incumbentCount + 1);
-      _boxIncumbents[incumbentCount++] = idx;
-    } else if (!state || state.cooldownUntil <= pass.now) {
-      worldTable.offer(wCellKey, idx, _compareSweepChallengers);
-    } else {
-      // Visible eligible contact temporarily held in box cooldown.
-      if (isOutside === 0) {
-        if (state.cooldownUntil < earliestInsideCooldown) {
-          earliestInsideCooldown = state.cooldownUntil;
-        }
-      } else if (state.cooldownUntil < earliestOutsideCooldown) {
-        earliestOutsideCooldown = state.cooldownUntil;
-      }
-    }
   }
   _occlusionProbe.endFrame();
   _surfaceOcclusion.prune();
@@ -8158,471 +7717,60 @@ function _solveOverlay(pass) {
   }
 
   pass.contactCount = candidateCount;
-  pass.ambientLabelBudget = Math.max(
-    0,
-    pass.collectiveLabelBudget -
-      Math.min(pass.collectiveLabelBudget, protectedPainted),
-  );
-  if (_motionState === 'MOVING' && _effectiveLabelBudget > 0) {
-    pass.effectiveLabelBudget =
-      pass.ambientLabelBudget < _effectiveLabelBudget
-        ? Math.max(
-            pass.ambientLabelBudget,
-            Math.floor(_effectiveLabelBudget * MOTION_SHRINK_FACTOR),
-          )
-        : pass.ambientLabelBudget;
-  } else {
-    pass.effectiveLabelBudget = pass.ambientLabelBudget;
-  }
-  _effectiveLabelBudget = pass.effectiveLabelBudget;
 
   const solveStarted = performance.now();
 
-  // 2. World-space hierarchical selection + physical bracket-rect clearance
-  // (zero screen-grid seams on pan/twirl, monotonic zoom reveal, quota dead-band).
-  const activeLayerCount = _boxLayerIds.length;
-  for (let l = 0; l < activeLayerCount; l++) {
-    _demandByLayer.set(_boxLayerIds[l], _boxLayerDemand[l]);
-  }
-  const boxCapacity = Math.min(pass.effectiveBoxBudget, sweepCount);
-  allocateLayerQuotasInto(
-    _demandByLayer,
-    boxCapacity,
-    _allocationStrategy,
-    _layerWeightsMap,
-    _boxLayerIds,
-    activeLayerCount,
-    _boxQuotas,
-    _boxQuotaWeighted,
-    _boxQuotaPriority,
-    _boxQuotaRemainders,
-  );
-  const rStamp = ++_rankListStamp;
-  for (let l = 0; l < activeLayerCount; l++) {
+  // 2. Box selection and the label cohort (`solveDetection`), over the sweep
+  // packed into columns: it decides, and what it writes is applied here.
+  _packSolveInput(pass, sweepCount, protectedPainted);
+  const out = solveDetection(_solveInput, _solveOutput);
+  pass.effectiveBoxBudget = out.effectiveBoxBudget;
+  _effectiveBoxBudget = out.effectiveBoxBudget;
+  pass.ambientLabelBudget = out.ambientLabelBudget;
+  pass.effectiveLabelBudget = out.effectiveLabelBudget;
+  _effectiveLabelBudget = out.effectiveLabelBudget;
+  _worldBoxLevel = out.worldLevel;
+  _demandByLayer.clear();
+  for (let l = 0; l < _boxLayerIds.length; l++) {
     const layerId = _boxLayerIds[l];
-    const rawQuota = _boxQuotas.get(layerId) || 0;
-    const prevQuota = _prevBoxQuotas.get(layerId);
-    // Quota dead band: small fluctuations (<= max(2, 12%)) never churn settled boxes.
-    const deadBand =
-      prevQuota !== undefined ? Math.max(2, Math.round(prevQuota * 0.12)) : 0;
-    const retainedTarget =
-      prevQuota !== undefined &&
-      rawQuota < prevQuota &&
-      prevQuota - rawQuota <= deadBand
-        ? prevQuota
-        : rawQuota;
-    _boxLayerTargets[l] = rawQuota;
-    _boxLayerAccepted[l] = 0;
-    _boxLayerCursors[l] = 0;
-    _boxLayerWeights[l] = _layerWeightsMap.get(layerId) || 1;
-    if (
-      prevQuota === undefined ||
-      Math.abs(rawQuota - prevQuota) > deadBand ||
-      _motionState === 'REST'
-    ) {
-      _prevBoxQuotas.set(layerId, retainedTarget);
-    }
-    const table = _boxLayerWorldTables[l];
-    const list = _boxLayerRankOrder[l];
-    list.count = 0;
-    const usedSlots = table.usedSlots;
-    for (let u = 0; u < table.usedCount; u++) {
-      const slot = usedSlots[u];
-      const b = table.bestAt(slot);
-      if (_sweepRankStamp[b] !== rStamp) {
-        _sweepRankStamp[b] = rStamp;
-        if (list.count >= list.indices.length) {
-          list.indices = _ensureInt32(list.indices, list.count + 1);
-        }
-        list.indices[list.count++] = b;
-      }
-      const sec = table.secondAt(slot);
-      if (sec >= 0 && _sweepRankStamp[sec] !== rStamp) {
-        _sweepRankStamp[sec] = rStamp;
-        if (list.count >= list.indices.length) {
-          list.indices = _ensureInt32(list.indices, list.count + 1);
-        }
-        list.indices[list.count++] = sec;
-      }
-    }
-    // Sub-cell cluster fallback via O(layerCount) per-layer linked list (never O(L * N)):
-    // if many contacts collapse into <= 4 world cells (tight airport or synthetic
-    // test patch), expose bounded overflow challengers so physical clearance decides.
-    const wantMore = Math.min(Math.max(rawQuota * 2, 32), _boxLayerDemand[l]);
-    if (list.count < wantMore && table.usedCount <= 4) {
-      const limit = wantMore * 2;
-      for (let s = _boxLayerHead[l]; s >= 0; s = _sweepNextInLayer[s]) {
-        if (_sweepRankStamp[s] === rStamp) continue;
-        const st = _sweepBoxState[s];
-        if ((st && st.selected) || (st && st.cooldownUntil > pass.now))
-          continue;
-        _sweepRankStamp[s] = rStamp;
-        if (list.count >= list.indices.length) {
-          list.indices = _ensureInt32(list.indices, list.count + 1);
-        }
-        list.indices[list.count++] = s;
-        if (list.count >= limit) break;
-      }
-    }
-    if (list.count > 1) _sortInt32BySweepRank(list.indices, list.count);
-    _boxLayerExhausted[l] = list.count > 0 ? 0 : 1;
+    _demandByLayer.set(layerId, out.layerDemand[l]);
+    if (out.layerQuotaSet[l]) _prevBoxQuotas.set(layerId, out.layerQuota[l]);
   }
-
-  // Reserve the globe and continental overviews for the aperture. At Country
-  // and closer scales the regular box budget and physical spacing apply across
-  // the full wide viewport.
-  const outsideBoxCap = outsideKeyholeBoxCap({
-    outsideOpacity: pass.keyholeOutsideOpacity,
-    viewRegime: pass.viewRegime,
-    boxBudget: pass.effectiveBoxBudget,
-    sensorTube: _sensor.tube,
-  });
-  // Physical bracket clearance with enter/exit hysteresis (no screen-grid seams!).
-  const enterPad = _clamp(boxCellSize * 0.22, 3, 18);
-  const exitPad = 0;
-  _resetBoxClearanceGrid(pass.width, pass.height);
-  const stopMult = STOP_ADMISSION_MULT[_densityPct] ?? 1;
-  const solveDtSec =
-    _lastLabelSolveAt > 0
-      ? _clamp((pass.now - _lastLabelSolveAt) / 1000, 0.05, 1)
-      : 0.25;
-  // Calm motion & zoom admission policy:
-  //  - Brackets stay live at every pan/zoom speed (zero VIS:0 blackouts).
-  //  - Pure fast lateral whip-pans / globe twirls freeze new text callouts so
-  //    incumbents never fight.
-  //  - During continuous zooming, incumbents rapidly exit the viewport edges;
-  //    allow calm open-space deficit refill whenever surviving incumbents drop
-  //    below 65% of label budget so telescopic zoom never starves to 1 label.
-  //  - Gentle slow drags (<180 px/s) allow calm open-space reveals without
-  //    ever evicting incumbents.
-  let survivingLabeledCount = 0;
-  if (
-    _motionState !== 'REST' &&
-    pass.selectedIdentities &&
-    incumbentCount > 0
-  ) {
-    for (let k = 0; k < incumbentCount; k++) {
-      const idx = _boxIncumbents[k];
-      if (
-        pass.selectedIdentities
-          .get(_boxLayerIds[_sweepLayerIdx[idx]])
-          ?.has(_sweepSourceId[idx])
-      ) {
-        survivingLabeledCount++;
-      }
-    }
-  }
-  const maxNewBoxes = Number.POSITIVE_INFINITY;
-  const zoomDeficitFloor = Math.ceil(pass.effectiveLabelBudget * 0.65);
-  const zoomRefill =
-    _isZooming && survivingLabeledCount < zoomDeficitFloor
-      ? Math.max(
-          2,
-          Math.min(
-            5,
-            Math.ceil(
-              (pass.effectiveLabelBudget * 0.72 - survivingLabeledCount) * 0.45,
-            ),
-          ),
-        )
-      : 0;
-  // Never-empty-sky guard for long continent-spanning fast twirls: stay
-  // strictly frozen (`0`) while incumbents remain on screen; only trickle in
-  // calm anchor labels if a rapid sweep carries almost all incumbents off-edge.
-  const emptySkyFloor = Math.min(
-    4,
-    Math.floor(pass.effectiveLabelBudget * 0.25),
-  );
-  const fastTwirlRefill =
-    !_isZooming &&
-    survivingLabeledCount < emptySkyFloor &&
-    pass.effectiveLabelBudget >= 8
-      ? Math.min(3, emptySkyFloor + 2 - survivingLabeledCount)
-      : 0;
-  const maxNewLabels = _isZooming
-    ? zoomRefill
-    : _motionState === 'FAST'
-      ? fastTwirlRefill
-      : _motionState === 'MOVING'
-        ? _flowEma >= MOTION_TWIRL_FREEZE_PX_S
-          ? fastTwirlRefill
-          : Math.max(1, Math.round(6 * stopMult * solveDtSec))
-        : pass.inSettleRamp
-          ? Math.max(4, Math.round(24 * stopMult * solveDtSec))
-          : Number.POSITIVE_INFINITY;
-
-  let selectedBoxCount = 0;
-  let acceptedOutsideBoxes = 0;
-  let newBoxesAdmitted = 0;
-  let overQuotaCount = 0;
-
-  const boxRectClear = _boxClrIsClear;
-
-  const ALERT_BOX_PRIORITY = 125;
-
-  const pickNextBoxLayer = (spillover, alertsOnly) => {
-    let bestL = -1;
-    let bestAlertPrio = -1;
-    let bestFrac = Number.NEGATIVE_INFINITY;
-    let bestWeight = Number.NEGATIVE_INFINITY;
-    for (let l = 0; l < activeLayerCount; l++) {
-      if (_boxLayerExhausted[l]) continue;
-      const list = _boxLayerRankOrder[l];
-      const cursor = _boxLayerCursors[l];
-      if (cursor >= list.count) {
-        _boxLayerExhausted[l] = 1;
-        continue;
-      }
-      const headPrio = _sweepPriority[list.indices[cursor]];
-      if (alertsOnly && headPrio < ALERT_BOX_PRIORITY) continue;
-      const target = _boxLayerTargets[l];
-      const accepted = _boxLayerAccepted[l];
-      if (!spillover) {
-        if (alertsOnly) {
-          if (target > 0 ? accepted >= target : accepted >= 1) continue;
-        } else if (target <= 0 || accepted >= target) {
-          continue;
-        }
-      }
-      const frac = (target - accepted) / (target > 0 ? target : 1);
-      const weight = _boxLayerWeights[l];
-      if (alertsOnly) {
-        if (
-          bestL < 0 ||
-          headPrio > bestAlertPrio ||
-          (headPrio === bestAlertPrio &&
-            (frac > bestFrac ||
-              (frac === bestFrac &&
-                (weight > bestWeight ||
-                  (weight === bestWeight &&
-                    _boxLayerIds[l] < _boxLayerIds[bestL])))))
-        ) {
-          bestL = l;
-          bestAlertPrio = headPrio;
-          bestFrac = frac;
-          bestWeight = weight;
-        }
-      } else if (
-        bestL < 0 ||
-        frac > bestFrac ||
-        (frac === bestFrac &&
-          (weight > bestWeight ||
-            (weight === bestWeight && _boxLayerIds[l] < _boxLayerIds[bestL])))
-      ) {
-        bestL = l;
-        bestFrac = frac;
-        bestWeight = weight;
-      }
-    }
-    return bestL;
-  };
-
-  const acceptBoxIdx = (idx, isNew) => {
-    if (_releasePaths.size && !isNew) {
-      const key = _sweepObj[idx]._detKey;
-      _releasePaths.delete(key);
-    }
-    _boxClrAdd(idx);
-    _boxSelectedIndices = _ensureInt32(
-      _boxSelectedIndices,
-      selectedBoxCount + 1,
-    );
-    _boxSelectedIndices[selectedBoxCount++] = idx;
-    _boxLayerAccepted[_sweepLayerIdx[idx]]++;
-    if (_sweepOutside[idx] === 1) acceptedOutsideBoxes++;
-    if (isNew) newBoxesAdmitted++;
-  };
-
-  if (incumbentCount > 1) {
-    _sortBoxIncumbents(
-      _boxIncumbents,
-      incumbentCount,
-      pass.now,
-      pass.renderIdentities,
-    );
-  }
-  // Never evict incumbents mid-pan/zoom/tilt; converging brackets resolve
-  // cleanly at REST using actual bracket overlap (0 px exit pad, never grid seams).
-  const checkIncumbentSpacing = _motionState === 'REST';
-
-  const canAdmitNew =
-    boxCapacity > 0 && newBoxesAdmitted < maxNewBoxes && activeLayerCount > 0;
-
-  const runNewBoxPhase = (spillover, alertsOnly = false) => {
-    if (!canAdmitNew) return;
-    while (selectedBoxCount < boxCapacity && newBoxesAdmitted < maxNewBoxes) {
-      const l = pickNextBoxLayer(spillover, alertsOnly);
-      if (l < 0) break;
-      const list = _boxLayerRankOrder[l];
-      let placed = false;
-      while (_boxLayerCursors[l] < list.count) {
-        const idx = list.indices[_boxLayerCursors[l]];
-        if (alertsOnly && _sweepPriority[idx] < ALERT_BOX_PRIORITY) break;
-        _boxLayerCursors[l]++;
-        const outside = _sweepOutside[idx] === 1;
-        if (outside && acceptedOutsideBoxes >= outsideBoxCap) continue;
-        if (!boxRectClear(idx, enterPad)) continue;
-        acceptBoxIdx(idx, true);
-        placed = true;
-        break;
-      }
-      if (!placed && _boxLayerCursors[l] >= list.count) {
-        _boxLayerExhausted[l] = 1;
-      }
-    }
-  };
-
-  const markBoxRelease = (idx, reason) => {
-    const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
-    const sourceId = _sweepSourceId[idx];
-    if (pass.selectedIdentities.get(layerId)?.has(sourceId))
+  // Its releases, in the order it made them: a kept incumbent's clears one
+  // made earlier in the solve.
+  for (let r = 0; r < out.releaseCount; r++) {
+    const idx = out.releaseRow[r];
+    const obj = _sweepObj[idx];
+    if (out.releaseOp[r] === OP_KEEP) {
+      if (_releasePaths.size) _releasePaths.delete(obj._detKey);
+    } else {
       markRelease(
-        _detectionKeyForObj(_sweepObj[idx], layerId, sourceId),
-        reason,
+        _detectionKeyForObj(
+          obj,
+          _boxLayerIds[_sweepLayerIdx[idx]],
+          _sweepSourceId[idx],
+        ),
+        RELEASE_REASONS[out.releaseReason[r]],
       );
-  };
-
-  // Box Pass 0A: retain alert/emergency incumbents (>= 130) FIRST.
-  for (let k = 0; k < incumbentCount; k++) {
-    const idx = _boxIncumbents[k];
-    if (_sweepPriority[idx] < ALERT_BOX_PRIORITY) continue;
-    const l = _sweepLayerIdx[idx];
-    const outside = _sweepOutside[idx] === 1;
-    if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
-      markBoxRelease(idx, 'budget');
-      continue;
-    }
-    if (_motionState === 'REST') {
-      if (selectedBoxCount >= boxCapacity) {
-        markBoxRelease(idx, 'budget');
-        continue;
-      }
-      const alertFloor = _boxLayerTargets[l] > 0 ? _boxLayerTargets[l] : 1;
-      if (_boxLayerAccepted[l] >= alertFloor) {
-        _boxOverQuotaIncumbents = _ensureInt32(
-          _boxOverQuotaIncumbents,
-          overQuotaCount + 1,
-        );
-        _boxOverQuotaIncumbents[overQuotaCount++] = idx;
-        markBoxRelease(idx, 'layerQuota');
-        continue;
-      }
-    }
-    if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
-      markBoxRelease(idx, 'collision');
-      continue;
-    }
-    acceptBoxIdx(idx, false);
-  }
-
-  // Box Pass 0B: admit newly arrived emergencies/alerts (>= 130).
-  runNewBoxPhase(false, true);
-
-  // Test held labels against alert footprints before adding ordinary icons.
-  // A Regional glyph already has its bracket. Two touching ordinary icons
-  // can retain both labels when their actual plates have clear placements.
-  if (pass.allGlyphs) {
-    let retained = 0;
-    for (let k = 0; k < incumbentCount; k++) {
-      const idx = _boxIncumbents[k];
-      if (_sweepPriority[idx] >= ALERT_BOX_PRIORITY) continue;
-      if (!selectedBoxCount || boxRectClear(idx, exitPad)) {
-        _boxIncumbents[retained++] = idx;
-      } else {
-        markBoxRelease(idx, 'outranked');
-      }
-    }
-    let ordinary = 0;
-    for (let k = 0; k < retained; k++) {
-      const idx = _boxIncumbents[k];
-      if (
-        pass.selectedIdentities
-          .get(_boxLayerIds[_sweepLayerIdx[idx]])
-          ?.has(_sweepSourceId[idx])
-      ) {
-        acceptBoxIdx(idx, false);
-      } else {
-        _boxIncumbents[ordinary++] = idx;
-      }
-    }
-    incumbentCount = ordinary;
-  }
-
-  // Box Pass 1A: retain within-quota ordinary incumbents (respecting real
-  // minimum-lifetime hold & quota dead-band!).
-  for (let k = 0; k < incumbentCount; k++) {
-    const idx = _boxIncumbents[k];
-    if (_sweepPriority[idx] >= ALERT_BOX_PRIORITY) continue;
-    const l = _sweepLayerIdx[idx];
-    const outside = _sweepOutside[idx] === 1;
-    if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
-      markBoxRelease(idx, 'budget');
-      continue;
-    }
-    const st = _sweepBoxState[idx];
-    const pinned = st && pass.now - st.selectedAt < BOX_MIN_LIFETIME_MS;
-    const layerRetentionCap =
-      _prevBoxQuotas.get(_boxLayerIds[l]) ?? _boxLayerTargets[l];
-    if (_motionState === 'REST') {
-      if (selectedBoxCount >= boxCapacity && !pinned) {
-        markBoxRelease(idx, 'budget');
-        continue;
-      }
-      if (_boxLayerAccepted[l] >= layerRetentionCap && !pinned) {
-        _boxOverQuotaIncumbents = _ensureInt32(
-          _boxOverQuotaIncumbents,
-          overQuotaCount + 1,
-        );
-        _boxOverQuotaIncumbents[overQuotaCount++] = idx;
-        markBoxRelease(idx, 'layerQuota');
-        continue;
-      }
-    }
-    if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
-      markBoxRelease(idx, 'collision');
-      continue;
-    }
-    acceptBoxIdx(idx, false);
-  }
-
-  // Box Pass 2A: fill under-quota layers up to their entitlement first.
-  runNewBoxPhase(false, false);
-
-  // Box Pass 1B: retain over-quota incumbents using leftover capacity before
-  // spillover admits replacements.
-  if (overQuotaCount > 0 && selectedBoxCount < boxCapacity) {
-    for (let k = 0; k < overQuotaCount && selectedBoxCount < boxCapacity; k++) {
-      const idx = _boxOverQuotaIncumbents[k];
-      const outside = _sweepOutside[idx] === 1;
-      if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
-        markBoxRelease(idx, 'budget');
-        continue;
-      }
-      if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
-        markBoxRelease(idx, 'collision');
-        continue;
-      }
-      acceptBoxIdx(idx, false);
     }
   }
-
-  // Box Pass 2B: spillover remaining capacity across non-exhausted layers.
-  runNewBoxPhase(true, true);
-  runNewBoxPhase(true, false);
-
-  // Only schedule a cooldown retry when box fill is meaningfully below
-  // capacity (< 90%), preventing endless post-stop timer storms.
-  if (selectedBoxCount < Math.floor(pass.effectiveBoxBudget * 0.9)) {
-    if (Number.isFinite(earliestInsideCooldown)) {
-      pass.nextCooldownRetryAt = earliestInsideCooldown;
-    }
-    if (
-      acceptedOutsideBoxes < outsideBoxCap &&
-      Number.isFinite(earliestOutsideCooldown) &&
-      earliestOutsideCooldown < pass.nextCooldownRetryAt
-    ) {
-      pass.nextCooldownRetryAt = earliestOutsideCooldown;
-    }
+  pass.nextCooldownRetryAt = out.nextCooldownRetryAt;
+  const selectedBoxCount = out.selectedCount;
+  _boxSelectedIndices = _ensureInt32(_boxSelectedIndices, selectedBoxCount);
+  for (let k = 0; k < selectedBoxCount; k++)
+    _boxSelectedIndices[k] = out.selected[k];
+  const newBoxesAdmitted = out.newBoxesAdmitted;
+  const maxNewBoxes = Number.POSITIVE_INFINITY;
+  const maxNewLabels = out.maxNewLabels;
+  // The label cells it wrote, kept on the contacts for the next solve.
+  const lblStamp = ++_labelCellStamp;
+  for (let k = 0; k < selectedBoxCount; k++) {
+    const idx = out.selected[k];
+    if (!out.cellWritten[idx]) continue;
+    const obj = _sweepObj[idx];
+    obj._labelCellX = out.cellX[idx];
+    obj._labelCellY = out.cellY[idx];
+    obj._labelCellStamp = lblStamp;
   }
 
   // 3a. Commit selected BoxStates with interruptible fade start alpha.
@@ -8650,7 +7798,7 @@ function _solveOverlay(pass) {
     }
     state.seenStamp = _paintFrameStamp;
     state.selectedStamp = solveStamp;
-    state.outside = _sweepOutside[idx];
+    state.outside = out.outside[idx];
     state.lastX = obj.position.x;
     state.lastY = obj.position.y;
     state.lastZ = obj.position.z;
@@ -8709,134 +7857,18 @@ function _solveOverlay(pass) {
       _addIconObstacle(GROUP_CLICK_SOURCE, b);
     }
   }
-  const useRadialSpread =
-    pass.cameraTeleported || _labelArbiter.selectedKeys.size === 0 || zoomingIn;
-
-  const labelCellSize =
-    selectedBoxCount <= 16
-      ? 24
-      : _densityPct >= 100
-        ? Math.max(
-            24,
-            0.8 * Math.sqrt(aEff / Math.max(1, pass.effectiveLabelBudget)),
-          )
-        : _clamp(
-            0.72 * Math.sqrt(aEff / Math.max(1, pass.effectiveLabelBudget)),
-            24,
-            64,
-          );
-  const invLabelCell = 1 / labelCellSize;
-  const lblCols = Math.max(1, Math.ceil(pass.width * invLabelCell));
-  const lblRows = Math.max(1, Math.ceil(pass.height * invLabelCell));
-  _ensureLabelCellCapacity(lblCols * lblRows);
-  const lblStamp = ++_labelCellStamp;
-  let lblUsedCount = 0;
-
+  // The cohort the solve chose, built into label candidates in its order:
+  // every incumbent label, then each label cell's winner.
   _solveCandidates.length = 0;
   _cohortByLayerCounts.clear();
   let solveCandCount = 0;
-
-  for (let k = 0; k < selectedBoxCount; k++) {
-    const idx = _boxSelectedIndices[k];
-    const obj = _sweepObj[idx];
-    if (obj.skipLabel || (!obj.id && !obj.metric)) continue;
-    const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
-    const srcId = _sweepSourceId[idx];
-    const isLabelIncumbent =
-      pass.selectedIdentities?.get(layerId)?.has(srcId) || false;
-    // New labels enter at a readable placement inside the aperture (or anywhere
-    // across wide desktop maps at Country and below via _currentLabelOutsideFloor).
-    const khAlpha = Math.max(
-      _sweepKeyholeAlpha[idx],
-      _currentLabelOutsideFloor,
-    );
-    if (khAlpha <= 0 && !isLabelIncumbent) continue;
-    pass.totalLabelEligibleDemand++;
-
-    if (isLabelIncumbent) {
-      pass.placementBuildCount++;
-      let spreadRank = _sweepHash[idx] >>> 8;
-      if (useRadialSpread) {
-        _spreadArgs[0] = _sweepX[idx];
-        _spreadArgs[1] = _sweepY[idx];
-        _spreadArgs[2] = labelCellSize;
-        spreadRank = _computeSpreadRank(pass.keyhole);
-      }
-      _matArgs[MAT_SX] = _sweepX[idx];
-      _matArgs[MAT_SY] = _sweepY[idx];
-      _matArgs[MAT_HALF_W] = _sweepBaseHalfW[idx];
-      _matArgs[MAT_HALF_H] = _sweepBaseHalfH[idx];
-      _matArgs[MAT_SONAR] = _sweepSonarLabelFactor[idx];
-      _matArgs[MAT_PRIORITY] = _sweepPriority[idx];
-      _matArgs[MAT_WIDTH] = pass.width;
-      _matArgs[MAT_HEIGHT] = pass.height;
-      _matArgs[MAT_SPREAD_RANK] = spreadRank;
-      _matArgs[MAT_HEADING] = pass.cameraHeadingRad;
-      _matArgs[MAT_NOW] = pass.now;
-      const cand = _materializeCandidate(
-        obj,
-        _sweepColor[idx],
-        layerId,
-        srcId,
-        pass.keyhole,
-        pass.calloutOcclusionRects,
-        pass.occupied,
-        pass.camPos,
-        true,
-        _iconObstacleHash,
-        _sweepSpotlight[idx] === 1,
-      );
-      if (cand && !pass.candidateMap.has(cand.key)) {
-        pass.candidateMap.set(cand.key, cand);
-        _solveCandidates[solveCandCount++] = cand;
-        _cohortByLayerCounts.set(
-          layerId,
-          (_cohortByLayerCounts.get(layerId) || 0) + 1,
-        );
-      }
-      continue;
-    }
-
-    const cellX = _sweepX[idx] * invLabelCell;
-    const cellY = _sweepY[idx] * invLabelCell;
-    let lcx = _clamp(Math.floor(cellX), 0, lblCols - 1);
-    let lcy = _clamp(Math.floor(cellY), 0, lblRows - 1);
-    if (_orbitalActive) {
-      // A challenger may drift across a grid seam and back between solves.
-      // Keep its previous cell through an eighth-cell band on either side.
-      if (!pass.cameraTeleported && obj._labelCellStamp === lblStamp - 1) {
-        const x = obj._labelCellX,
-          y = obj._labelCellY;
-        if (x < lblCols && cellX >= x - 0.125 && cellX < x + 1.125) lcx = x;
-        if (y < lblRows && cellY >= y - 0.125 && cellY < y + 1.125) lcy = y;
-      }
-      obj._labelCellX = lcx;
-      obj._labelCellY = lcy;
-      obj._labelCellStamp = lblStamp;
-    }
-    const lCellId = lcy * lblCols + lcx;
-    if (_labelCellGen[lCellId] !== lblStamp) {
-      _labelCellGen[lCellId] = lblStamp;
-      _labelCellWinner[lCellId] = idx;
-      _labelCellUsed[lblUsedCount++] = lCellId;
-    } else if (_compareSweepChallengers(idx, _labelCellWinner[lCellId]) < 0) {
-      _labelCellWinner[lCellId] = idx;
-    }
-  }
-
-  for (let u = 0; u < lblUsedCount; u++) {
-    const idx = _labelCellWinner[_labelCellUsed[u]];
+  pass.totalLabelEligibleDemand = out.totalLabelEligibleDemand;
+  for (let c = 0; c < out.cohortCount; c++) {
+    const idx = out.cohortRow[c];
     const obj = _sweepObj[idx];
     const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
     const srcId = _sweepSourceId[idx];
     pass.placementBuildCount++;
-    let spreadRank = _sweepHash[idx] >>> 8;
-    if (useRadialSpread) {
-      _spreadArgs[0] = _sweepX[idx];
-      _spreadArgs[1] = _sweepY[idx];
-      _spreadArgs[2] = labelCellSize;
-      spreadRank = _computeSpreadRank(pass.keyhole);
-    }
     _matArgs[MAT_SX] = _sweepX[idx];
     _matArgs[MAT_SY] = _sweepY[idx];
     _matArgs[MAT_HALF_W] = _sweepBaseHalfW[idx];
@@ -8845,7 +7877,7 @@ function _solveOverlay(pass) {
     _matArgs[MAT_PRIORITY] = _sweepPriority[idx];
     _matArgs[MAT_WIDTH] = pass.width;
     _matArgs[MAT_HEIGHT] = pass.height;
-    _matArgs[MAT_SPREAD_RANK] = spreadRank;
+    _matArgs[MAT_SPREAD_RANK] = out.cohortSpreadRank[c];
     _matArgs[MAT_HEADING] = pass.cameraHeadingRad;
     _matArgs[MAT_NOW] = pass.now;
     const cand = _materializeCandidate(
@@ -8857,7 +7889,7 @@ function _solveOverlay(pass) {
       pass.calloutOcclusionRects,
       pass.occupied,
       pass.camPos,
-      false,
+      c < out.cohortIncumbentCount,
       _iconObstacleHash,
       _sweepSpotlight[idx] === 1,
     );
@@ -8974,7 +8006,7 @@ function _solveOverlay(pass) {
   _recycleExpiredBoxStates(pass.now);
 
   // Every box's admission alpha as the frames between solves work it out
-  // from what this solve left, kept whether or not step 6 paints (it does
+  // from what this solve left, kept whether or not its box is painted (it is
   // not when every glyph is drawn): a box lost later is replayed with it.
   for (let i = 0; i < sweepCount; i++) {
     const state = _sweepBoxState[i];
