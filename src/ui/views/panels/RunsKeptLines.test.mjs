@@ -155,6 +155,19 @@ test('the host note shows its text and runs its action', async (t) => {
   assert.equal($('[data-runs-note-action]'), null);
 });
 
+test('the host note shows when no run came back, with no run count or Remove', async (t) => {
+  const h = await mount(t);
+  assert.equal(h.runs.list().length, 0);
+  let ran = 0;
+  h.store.hostNote = { text: 'Your saved runs could not be restored. ', action: { label: 'Try again', run: () => ran++ } };
+  await nextTick();
+  assert.match(text($('[data-runs-note]')), /^Your saved runs could not be restored\. Try again$/);
+  assert.equal($('[data-runs-summary]'), null);
+  assert.equal($('[data-runs-action="remove"]'), null);
+  $('[data-runs-note] [data-runs-note-action]').click();
+  assert.equal(ran, 1);
+});
+
 test('opening a hidden kept tool run draws its artifacts, as Show does', async (t) => {
   const h = await mount(t);
   const id = h.keep('satellite_passes');

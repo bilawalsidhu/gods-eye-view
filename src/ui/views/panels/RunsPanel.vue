@@ -199,19 +199,23 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
           </li>
         </ul>
       </section>
-      <div v-if="runs.length" class="workflow-runs__tools">
-        <div v-if="!removing" class="workflow-runs__summary">
-          <span data-runs-summary>{{ tn(runs.length, '{n} run', '{n} runs', { n: formatNumber(runs.length) }) }}</span>
-          <UiButton variant="action" class="workflow-runs__icon-button" data-runs-action="remove" :label="t('Remove')" @click="startRemoving"><UiIcon name="delete" :size="null" /></UiButton>
-        </div>
-        <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
-          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
-          <template v-if="!asking">
-            <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
-            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
-            <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
-          </template>
-        </div>
+      <!-- The host's note shows with no run too: every saved run may have
+           failed to come back. -->
+      <div v-if="runs.length || hostNote" class="workflow-runs__tools">
+        <template v-if="runs.length">
+          <div v-if="!removing" class="workflow-runs__summary">
+            <span data-runs-summary>{{ tn(runs.length, '{n} run', '{n} runs', { n: formatNumber(runs.length) }) }}</span>
+            <UiButton variant="action" class="workflow-runs__icon-button" data-runs-action="remove" :label="t('Remove')" @click="startRemoving"><UiIcon name="delete" :size="null" /></UiButton>
+          </div>
+          <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
+            <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
+            <template v-if="!asking">
+              <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
+              <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
+              <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
+            </template>
+          </div>
+        </template>
         <p v-if="anyKeptHidden" class="workflow-runs__note" data-runs-kept>{{ t('From your last visit · hidden until you open one') }}</p>
         <p v-if="hostNote" class="workflow-runs__note" data-runs-note>{{ noteParts.before }}<UiButton v-if="hostNote.action" class="workflow-runs__note-action" data-runs-note-action @click="hostNote.action.run()">{{ hostNote.action.label }}</UiButton>{{ noteParts.after }}</p>
         <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Remove')">
