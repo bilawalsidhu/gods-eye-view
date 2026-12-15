@@ -215,7 +215,14 @@ function reportPlace(geo) {
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * publishedAt, severity, color, image, video, credit }`), and the selected
  * report's id or null, whose own card the layer still draws at its marker; it
- * is called with no cards when the layer is turned off.
+ * is called with no cards when the layer is turned off. Its second argument
+ * also says whether the layer shows its close-up view (`detail`: below
+ * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
+ *
+ * `hostFarView: true`, with `pictureCards`, leaves the zoomed-out view to the
+ * host: there the layer draws no beacons, report markers or country badges,
+ * only the selected report's marker (the host draws the reports it is handed,
+ * for example as counts).
  */
 
 export function createNewsLayer({
@@ -229,6 +236,7 @@ export function createNewsLayer({
   showReportList = () => {},
   registerCredit = registerDynamicCredit,
   pictureCards: drawPictureCards = null,
+  hostFarView = false,
 } = {}) {
   if (
     typeof source?.getHotspots !== 'function' ||
@@ -892,25 +900,38 @@ export function createNewsLayer({
     const labels = [];
     const detail = detailMode();
     shownDetail = detail;
+    // Zoomed out, a host that draws the far view gets the reports; the layer
+    // keeps only the selection's marker.
+    const hostFar = !detail && hostFarView && drawPictureCards !== null;
     if (detail) renderHotspotOutlines(list, labels);
-    else renderBeacons(list, labels);
+    else if (!hostFar) renderBeacons(list, labels);
     // A report picked in the feed or In view still gets its marker.
     const current = selected();
     const elsewhere = catchAllIds();
     // Local: what is near the view centre instead of the hotspots' news.
-    const shown = localMode()
-      ? localReports(NEWS_MAP_LIMIT)
-      : detail
-        ? mapReports
-        : mapReports.filter((r) => elsewhere.has(r.hotspotId));
+    const shown = hostFar
+      ? []
+      : localMode()
+        ? localReports(NEWS_MAP_LIMIT)
+        : detail
+          ? mapReports
+          : mapReports.filter((r) => elsewhere.has(r.hotspotId));
     const drawn =
       current && !shown.some((r) => r.id === current.id)
         ? [...shown, current]
         : shown;
     renderMarkers(list, drawn);
     renderCountryBadges(list, drawn, labels);
-    if (enabled) creditReports(drawn.filter((r) => r.pins.length && onMap(r)));
-    showOutlines(detail);
+    // Zoomed out, the host's cards come from more reports than are drawn.
+    const carded = drawPictureCards ? (detail ? drawn : cardable()) : [];
+    const cards = enabled && drawPictureCards ? hostCards(carded) : [];
+    const cardIds = new Set(cards.map((card) => card.id));
+    if (enabled)
+      creditReports([
+        ...drawn.filter((r) => r.pins.length && onMap(r)),
+        ...carded.filter((r) => cardIds.has(r.id)),
+      ]);
+    showOutlines(detail, hostFar);
     // Culled before they are written: the far side never draws a frame.
     cullTargets = list.targets;
     horizon.update(cullTargets, { quiet: true });
@@ -920,8 +941,9 @@ export function createNewsLayer({
     if (drawPictureCards)
       // At every height: zoomed out, a hotspot's reports give way to its
       // beacon, but their pictures still stand (the host keeps them apart).
-      drawPictureCards(enabled ? hostCards(detail ? drawn : cardable()) : [], {
+      drawPictureCards(cards, {
         selectedId: enabled ? selectedId : null,
+        detail,
       });
     else pictureCards(drawn, current, labels);
     selectedCard(current, labels);
@@ -1116,14 +1138,18 @@ export function createNewsLayer({
         );
     }
   }
-  function showOutlines(detail) {
+  // A host that draws the far view gets no outlines there either.
+  function showOutlines(detail, hostFar = false) {
     const developing = new Set(
       hotspots.flatMap((h) => (h.developing || []).map((d) => d.key)),
     );
     const localKey =
       localMode() && inView.area ? `local:${inView.area.key}` : null;
     // The built-in server's area outlines are Natural Earth's.
-    credit(NATURAL_EARTH_CREDIT, enabled && outlineParts.has(localKey));
+    credit(
+      NATURAL_EARTH_CREDIT,
+      enabled && !hostFar && outlineParts.has(localKey),
+    );
     const changedFills = [];
     const changedBorders = [];
     for (const [key, parts] of outlineParts) {
@@ -1131,6 +1157,7 @@ export function createNewsLayer({
       const isLocal = key.startsWith('local:');
       const visible =
         enabled &&
+        !hostFar &&
         (isLocal
           ? key === localKey
           : country
@@ -1707,7 +1734,7 @@ export function createNewsLayer({
         }
       overlayHost.clearSource(NEWS_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(NEWS_OVERLAY_SOURCE_ID, false);
-      drawPictureCards?.([], { selectedId: null });
+      drawPictureCards?.([], { selectedId: null, detail: false });
       requestRender();
       notify();
     },
