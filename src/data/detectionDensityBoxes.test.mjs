@@ -57,6 +57,10 @@ import {
   setMode,
 } from './detection.js';
 import { DETECTION_THEME_MAP } from '../overlays/worldOverlayTokens.js';
+import {
+  clearAwarenessEchoField,
+  setAwarenessEchoField,
+} from '../awarenessEcho.js';
 import { mutantTree } from '../testSupport/detectionGoldenRun.mjs';
 import {
   destroyWorldOverlay,
@@ -954,6 +958,82 @@ test('box hysteresis fades out lost contacts over 120ms and stops demanding fram
   }
 });
 
+test('a frame between solves that throws lets go of what its box paint was copied', async () => {
+  // A copy of detection.js that shows its pass; a contact whose bracket
+  // alpha throws while the test asks it to.
+  const tree = mutantTree([
+    [
+      'const _overlayPass = new OverlayPass();',
+      'const _overlayPass = new OverlayPass();\nglobalThis.__overlayPassForTest = _overlayPass;',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'c-1',
+      id: 'C1',
+      type: 'AIR',
+      get bracketAlpha() {
+        if (globalThis.__throwForTest) throw new Error('bracket alpha');
+        return 1;
+      },
+    };
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'contacts', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 4; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    // A frame between solves, then another 10 ms on, which throws.
+    env.advance(20);
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, false);
+    env.advance(10);
+    globalThis.__throwForTest = true;
+    let threw = false;
+    const log = console.error;
+    console.error = (...args) => {
+      if (String(args.join(' ')).includes('bracket alpha')) threw = true;
+      else log(...args);
+    };
+    try {
+      env.postRender.raise();
+    } catch (error) {
+      if (String(error?.message).includes('bracket alpha')) threw = true;
+    } finally {
+      console.error = log;
+    }
+    globalThis.__throwForTest = false;
+    assert.ok(threw, 'the paint threw');
+    const pass = globalThis.__overlayPassForTest;
+    for (const field of [
+      'spotlightActive',
+      'surfaceFactor',
+      'flightBracketMult',
+      'echoPaths',
+      'now',
+      'width',
+      'aircraftBracketSectors',
+      'bracketOpacityCounts',
+    ])
+      assert.equal(pass[field], undefined, `${field} is let go`);
+  } finally {
+    delete globalThis.__throwForTest;
+    delete globalThis.__overlayPassForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
+  }
+});
+
 test('a box at a band edge paints the same band on a solve frame as between solves', async () => {
   // A copy of detection.js whose aperture alpha and sonar factor are given,
   // on both kinds of frame: 0.758928572 x 0.70 is 0.53125, the edge between
@@ -1035,7 +1115,10 @@ test('a box at a band edge paints the same band on a solve frame as between solv
  * them (so every box of the layer is dimmed). `draw(from)` is the brackets
  * stroked since call `from`: style, width, alpha and corners, in order.
  */
-function spotlitGrid(env, { spotlight = true } = {}) {
+function spotlitGrid(
+  env,
+  { spotlight = true, matches = () => false, prepare } = {},
+) {
   const flights = [];
   for (let row = 0; row < 6; row++) {
     for (let col = 0; col < 10; col++) {
@@ -1051,6 +1134,7 @@ function spotlitGrid(env, { spotlight = true } = {}) {
       });
     }
   }
+  prepare?.(flights);
   const layer = { list: flights };
   initWorldOverlay(env.viewer);
   initDetection(
@@ -1064,7 +1148,7 @@ function spotlitGrid(env, { spotlight = true } = {}) {
     setSpotlight({
       mode: 'spotlight',
       layers: ['flights'],
-      predicate: () => false,
+      predicate: (_layerId, obj) => matches(obj),
     });
   for (let i = 0; i < 12; i++) {
     env.advance(250);
@@ -1104,18 +1188,51 @@ function spotlitGrid(env, { spotlight = true } = {}) {
 
 test('a solve frame strokes every box as the frame between solves after it, at the same moment, whatever the solve changed', () => {
   const env = installHostEnv({ altitudeM: 3_448_000 });
+  // Echoes pulse over the grid all the while.
+  const center = Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(
+    worldAtScreen(800, 450),
+  );
+  setAwarenessEchoField({
+    center,
+    radiusM: 2_000_000,
+    pulse: { count: 12, periodMs: 1200, startFraction: 0 },
+    echo: { fadeMs: 1200, layerIds: ['flights'], spreadPx: 8 },
+  });
   try {
-    const { flights, draw } = spotlitGrid(env);
+    // Emergency, military and civil flights, some cased; the spotlight
+    // matches the flights of column 7.
+    const { flights, layer } = spotlitGrid(env, {
+      matches: (obj) => String(obj?.sourceId).endsWith('7'),
+      prepare: (list) =>
+        list.forEach((f, i) => {
+          if (i % 9 === 0) f.tier = 'emergency';
+          else if (i % 9 === 4) f.tier = 'military';
+          if (i % 7 === 2) f.bracketCasing = true;
+        }),
+    });
+    // Every stroke of both canvases, in order: brackets on the shared
+    // canvas, echoes on the detection surface.
+    const strokes = (ctx, from) =>
+      ctx.calls
+        .slice(from)
+        .filter((call) => call[0] === 'stroke' && call[1]?.points)
+        .map((call) => [call[2], call[3], call[4], call[1].points]);
     const held = () => new Set(flights.filter((f) => f._boxState?.selected));
+    const labelled = (f) =>
+      getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`);
+    const seen = { colours: new Set(), echoes: 0 };
     // A solve at one moment, then a frame between solves at the same moment:
-    // their brackets, in order, must be the same, both ways.
+    // all they stroke, in order, must be the same.
     const solveThenBetween = (what) => {
       markDetectionSourcesChanged('test');
       let from = env.ctx.calls.length;
+      let fromSurface = env.detectionCtx.calls.length;
       env.postRender.raise();
       assert.equal(getDetectionDiagnostics().didSolve, true, `${what}: solves`);
-      const solved = draw(from);
+      const solved = strokes(env.ctx, from);
+      const solvedSurface = strokes(env.detectionCtx, fromSurface);
       from = env.ctx.calls.length;
+      fromSurface = env.detectionCtx.calls.length;
       env.postRender.raise();
       assert.equal(
         getDetectionDiagnostics().didSolve,
@@ -1123,29 +1240,62 @@ test('a solve frame strokes every box as the frame between solves after it, at t
         `${what}: the next frame is between solves`,
       );
       assert.deepEqual(
+        strokes(env.ctx, from),
         solved,
-        draw(from),
-        `${what}: the solve frame strokes as the frame after it`,
+        `${what}: the solve frame strokes its brackets as the frame after it`,
       );
+      assert.deepEqual(
+        strokes(env.detectionCtx, fromSurface),
+        solvedSurface,
+        `${what}: and its echoes`,
+      );
+      for (const [colour] of solved) seen.colours.add(colour);
+      seen.echoes += solvedSurface.length;
     };
     assert.ok(held().size > 40, 'every flight is boxed first');
 
-    // Boxes released on the solve frame fade while their flights stay.
+    // Boxes released on the solve frame fade while their flights stay; a
+    // labelled flight leaves at the same moment.
     let before = held();
+    const back = flights.find(
+      (f) => labelled(f) && !f.tier && !f.sourceId.endsWith('7'),
+    );
+    assert.ok(back, 'a flight is labelled');
+    layer.list = flights.filter((f) => f !== back);
     env.advance(20);
     setDetectionTuning({ densityPct: 25 });
     solveThenBetween('released');
-    const released = [...before].filter((f) => !f._boxState.selected);
-    assert.ok(released.length > 0, 'the solve releases boxes');
+    assert.ok(
+      [...before].some((f) => f !== back && !f._boxState.selected),
+      'the solve releases boxes',
+    );
+
+    // Its lost box expires while its label still fades, and it comes back
+    // without a box.
+    for (let t = 0; t < 120; t += 30) {
+      env.advance(30);
+      env.postRender.raise();
+    }
+    layer.list = flights;
+    env.advance(20);
+    solveThenBetween('back without a box');
+    assert.ok(!back._boxState?.active, 'it has no box state');
 
     // A labelled flight withdraws its label.
-    const labelled = flights.find((f) =>
-      getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`),
-    );
-    assert.ok(labelled, 'a flight is labelled');
+    const withdrawn = flights.find((f) => labelled(f) && f !== back);
+    assert.ok(withdrawn, 'a flight is labelled');
     env.advance(20);
-    labelled.skipLabel = true;
+    withdrawn.skipLabel = true;
     solveThenBetween('skipLabel');
+
+    // A boxed flight leaves just before a solve: its box is lost.
+    const lost = flights.find(
+      (f) => f._boxState?.selected && f !== withdrawn && f !== back,
+    );
+    layer.list = flights.filter((f) => f !== lost);
+    env.advance(20);
+    solveThenBetween('lost');
+    assert.ok(Number.isFinite(lost._boxState?.lostAt), 'its box is lost');
 
     // Past the released boxes' cooldown, more boxes: the solve admits them.
     for (let i = 0; i < 8; i++) {
@@ -1160,7 +1310,18 @@ test('a solve frame strokes every box as the frame between solves after it, at t
       flights.some((f) => f._boxState?.selected && !before.has(f)),
       'the solve admits boxes',
     );
+
+    const { tiers } = DETECTION_THEME_MAP._default;
+    for (const [colour, name] of [
+      [tiers.emergency, 'emergency'],
+      [tiers.military, 'military'],
+      [tiers.civil, 'civil'],
+      [SPOTLIGHT_MATCH_COLOR_CSS, 'spotlight match'],
+    ])
+      assert.ok(seen.colours.has(colour), `${name} brackets are compared`);
+    assert.ok(seen.echoes > 0, 'echoes are compared');
   } finally {
+    clearAwarenessEchoField();
     clearSpotlight();
     env.cleanup();
   }
