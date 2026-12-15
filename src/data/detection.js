@@ -931,6 +931,9 @@ const _boxStatePool = [];
 const _boxActiveList = [];
 let _boxActiveDirty = true;
 let _paintFrameStamp = 0;
+/** The echo paths of a paint, one a band (see `_drawOverlay`). */
+const _echoPaths = new Array(ECHO_ALPHA_STEPS + 1);
+
 /** Bumped by every detection style change (`setDetectionStyle`). */
 let _styleRevision = 0;
 let _boxSolveStamp = 0;
@@ -3204,6 +3207,17 @@ function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
 // bracket of each frame would box them.
 const _bandArgs = new Float64Array(5);
 
+/** A cased colour's path map key, made once a colour. */
+const _casedKeys = new Map();
+function _casedKey(color) {
+  let key = _casedKeys.get(color);
+  if (key === undefined) {
+    key = `${color}|hi`;
+    _casedKeys.set(color, key);
+  }
+  return key;
+}
+
 function appendBandedBracket(
   map,
   color,
@@ -3218,7 +3232,7 @@ function appendBandedBracket(
   const halfH = _bandArgs[4];
   const band = bracketAlphaBand(alpha, steps);
   if (band === 0) return false;
-  const mapKey = strongCasing ? `${color}|hi` : color;
+  const mapKey = strongCasing ? _casedKey(color) : color;
   let bands = map.get(mapKey);
   if (!bands) {
     bands = _bandArrayPool.pop() || new Array(BRACKET_ALPHA_STEPS + 1);
@@ -3249,7 +3263,10 @@ function _ambientBracketMapForType(type, orbitalOrMatched) {
  * factor (with depth) and the box's temporal alpha.
  */
 const _boxPaintArgs = new Float64Array(7);
-/** The echo `_paintAmbientBox` asks for, kept so a box's echo allocates nothing. */
+/**
+ * The echo a box or a protected bracket asks for, kept so an echo allocates
+ * nothing; each is read at once.
+ */
 const _boxEcho = { band: 0, spreadPx: 0 };
 
 /**
@@ -5793,7 +5810,8 @@ function _drawOverlay(frame) {
   const ambientOrbitalPaths = _ambientOrbitalPaths;
   const protectedPaths = _protectedBracketPaths;
   const echoField = awarenessEchoActive(now) ? getAwarenessEchoField() : null;
-  const echoPaths = echoField ? new Array(ECHO_ALPHA_STEPS + 1) : null;
+  // Kept between paints, its bands emptied for this one.
+  const echoPaths = echoField ? _echoPaths.fill(undefined) : null;
 
   pass.visibleCount = 0;
   pass.boxCount = 0;
@@ -6336,6 +6354,7 @@ function _drawOverlay(frame) {
                 now,
                 alpha,
                 ECHO_ALPHA_STEPS,
+                _boxEcho,
               );
               if (echo)
                 appendCornerBracket(
@@ -7546,6 +7565,7 @@ function _solveOverlay(pass) {
             pass.now,
             bracketAlpha,
             ECHO_ALPHA_STEPS,
+            _boxEcho,
           );
           if (echo)
             appendCornerBracket(
