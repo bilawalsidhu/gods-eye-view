@@ -952,6 +952,113 @@ test('box hysteresis fades out lost contacts over 120ms and stops demanding fram
   }
 });
 
+test('a fading box under a spotlight paints the same alpha on a solve frame as between solves', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    // Sixty flights on a 50 px grid at the centre, so each box is told apart
+    // by where it is drawn; the spotlight matches none of them, so every box
+    // of the layer is dimmed.
+    const flights = [];
+    for (let row = 0; row < 6; row++) {
+      for (let col = 0; col < 10; col++) {
+        const sx = 575 + col * 50;
+        const sy = 325 + row * 50;
+        flights.push({
+          position: worldAtScreen(sx, sy),
+          sourceId: `f-${row}-${col}`,
+          id: `F${row}${col}`,
+          type: 'AIR',
+          sx,
+          sy,
+        });
+      }
+    }
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      predicate: () => false,
+    });
+    // Past the boxes' minimum lifetime, so a solve may release them.
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    const held = flights.filter((f) => f._boxState?.selected).length;
+    assert.ok(held > 40, `every flight is boxed first (got ${held})`);
+
+    // Fewer boxes: the solve releases most of them, which fade while their
+    // flights stay on the screen.
+    setDetectionTuning({ densityPct: 25 });
+    env.advance(20);
+    env.postRender.raise();
+
+    // The alpha each box is stroked at, by the grid cell its corners are in.
+    const alphas = (from) => {
+      const out = new Map();
+      for (const call of [...env.ctx.calls.slice(from)]) {
+        if (call[0] !== 'stroke' || !call[1]?.points) continue;
+        for (const [x, y] of call[1].points) {
+          const f = flights.find(
+            (o) => Math.abs(o.sx - x) < 20 && Math.abs(o.sy - y) < 20,
+          );
+          if (f) out.set(f.sourceId, call[4]);
+        }
+      }
+      return out;
+    };
+
+    // A frame between solves, then a solve at the same moment.
+    env.advance(40);
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    const between = alphas(from);
+    assert.equal(
+      getDetectionDiagnostics().didSolve,
+      false,
+      'the first frame is between solves',
+    );
+    markDetectionSourcesChanged('test');
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    const solved = alphas(from);
+    assert.equal(
+      getDetectionDiagnostics().didSolve,
+      true,
+      'the second frame solves',
+    );
+
+    const fading = flights.filter(
+      (f) =>
+        f._boxState &&
+        !f._boxState.selected &&
+        Number.isFinite(f._boxState.exitStartedAt),
+    );
+    assert.ok(fading.length > 0, 'some boxes are fading');
+    let compared = 0;
+    for (const f of fading) {
+      if (!between.has(f.sourceId)) continue;
+      compared++;
+      assert.equal(
+        solved.get(f.sourceId),
+        between.get(f.sourceId),
+        `${f.sourceId} paints at the alpha it had between solves`,
+      );
+    }
+    assert.ok(compared > 0, 'a fading box was painted between solves');
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
 test('camera motion damping enters MOVING/FAST, keeps brackets live, and freezes new text labels in FAST until settle', () => {
   const env = installHostEnv({
     width: 1600,
