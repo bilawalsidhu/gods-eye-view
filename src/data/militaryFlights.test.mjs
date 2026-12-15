@@ -20,6 +20,8 @@ import {
   initTrackedReadout,
 } from './trackedReadout.js';
 import { readEntityRecord, withEntityRecord } from './entityRecords.js';
+import { aircraftTypeCardModel } from '../layers/flights/typeCard.js';
+import { aircraftTypeEntry } from './aircraftTypes/index.js';
 
 test('share-Follow absence requires an accepted adsb.lol snapshot', async () => {
   _setMilitaryTrackingRefreshOutcomeForTest({ status: 'source-unavailable' });
@@ -951,6 +953,67 @@ test('the military tracked descriptor publishes the reported vertical rate', () 
       `vertical rate ${String(missing)} must publish as null`,
     );
   }
+});
+
+// Track one military contact whose record carries `fields` on top of a fixed
+// position, so a test reads the descriptor `getTrackedInfo()` publishes.
+function trackMilitaryContact(fields) {
+  _setTrackedMilitaryRefreshStateForTest({
+    icao24: 'ae7f01',
+    entity: withEntityRecord(
+      {},
+      { labelModel: { title: 'TEST', details: [] } },
+    ),
+    icon: {
+      position: Cesium.Cartesian3.fromDegrees(-97.0, 31.0, 8_000),
+      color: Cesium.Color.WHITE,
+      show: true,
+    },
+    iconLayer: { show: true, remove() {} },
+    viewer: { camera: { positionCartographic: null }, scene: {} },
+    meta: {
+      callsign: 'RCH512',
+      rawLat: 31,
+      rawLon: -97,
+      altitudeFt: 26_000,
+      speedMps: 220,
+      track: 95,
+      onGround: false,
+      ...fields,
+    },
+  });
+}
+
+test('the military tracked descriptor publishes the operator its feed lists', () => {
+  // The selected-aircraft card reads the operator off the descriptor, as it
+  // reads the civil descriptor's `airline`.
+  trackMilitaryContact({ operator: ' Air Mobility Command ' });
+  assert.equal(
+    militaryFlightsLayer.getTrackedInfo()?.operator,
+    'Air Mobility Command',
+  );
+  for (const missing of [undefined, null, '   ']) {
+    trackMilitaryContact({ operator: missing });
+    assert.equal(
+      militaryFlightsLayer.getTrackedInfo()?.operator,
+      null,
+      `operator ${JSON.stringify(missing)} must publish as null`,
+    );
+  }
+});
+
+// The shell hands the type card exactly what `getTrackedInfo()` returns, so
+// every field the card reads has to be on that descriptor.
+test('the type card reads a military selection as military, with its type and operator', () => {
+  trackMilitaryContact({ type: 'C17', operator: 'Air Mobility Command' });
+  const info = militaryFlightsLayer.getTrackedInfo();
+  const model = aircraftTypeCardModel(info, {
+    isMilitary: info.military === true,
+  });
+  assert.equal(model.faction, 'military');
+  assert.equal(model.identity.typeCode, 'C17');
+  assert.equal(model.type?.name, aircraftTypeEntry('C17').name);
+  assert.equal(model.operator, 'Air Mobility Command');
 });
 
 test('military analyst record: a position in doubt is marked, and only then', () => {

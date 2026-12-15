@@ -275,7 +275,7 @@ function describeRecord(
         tr3bAircraftClass: () => null,
       },
       labels: { formatFlightLevel: String },
-      militaryRegistry: {},
+      militaryRegistry: { isMilitaryIcao: () => false },
       focus: {},
       recession: {},
     },
@@ -572,4 +572,23 @@ test('the trail head reads the tracked position only from the frame it is drawn 
     flightState._cachedDRFrame = -2;
     assert.equal(motion._trackedTrailCached(), null, 'a frame before');
   }
+});
+
+// The type card reads the tracked descriptor: its type code joins the type
+// library and `military` picks the civil or the military card.
+test('each kind of descriptor names its type and whether it is military', () => {
+  const civil = describeRecord(createQueries, {
+    velocity: 100,
+    true_track: 90,
+    typeCode: 'B738',
+  });
+  assert.equal(civil.typeCode, 'B738');
+  assert.equal(civil.military, false);
+  const military = describeRecord(createMilitaryQueries, {
+    speedMps: 100,
+    track: 90,
+    type: ' C17 ',
+  });
+  assert.equal(military.typeCode, 'C17');
+  assert.equal(military.military, true);
 });

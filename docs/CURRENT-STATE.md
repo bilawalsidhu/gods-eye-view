@@ -126,6 +126,27 @@ fixes reuse their local coordinate frame until their coordinates change, includi
 in-place ground-height corrections. Cached frames are weakly keyed by each
 position fix and do not retain retired history.
 
+## Aircraft type card
+
+Selecting an aircraft in the flights or military layer shows its type card at
+the top right: a photo of the aircraft's type, its name, manufacturer, class,
+length, wingspan, engines and first flight, and live callsign, type code,
+altitude, speed, heading, position and route. Under the type name it shows the
+operator, when the record carries one, and the country of registry with its
+flag. Both come from the data the Context card reads, so the two never
+disagree: the operator is the record's airline (a route lookup's answer, else
+the feed's own operator), and the country is `aircraftCountryCode`'s. The card
+looks up neither itself, and a contact with neither shows no line. The type
+data and photos are bundled (`src/data/aircraftTypes/`,
+`public/aircraft-types/`; see [AIRCRAFT-TYPE-LIBRARY.md](AIRCRAFT-TYPE-LIBRARY.md)),
+so the card needs no network. The photo shows the type, not the tracked
+airframe, with its author, licence and a link to the source beside it. A type
+the library lacks shows the live telemetry and says the type is not in the
+library yet. The card is cyan for a civil aircraft and amber for a military
+one, and hides when tracking clears. On a narrow screen it keeps clear of the
+right-hand panels without leaving the screen: its left edge stops at the side
+margin.
+
 ## Zoom limits and free look
 
 Touch-first devices use three times the default Cesium zoom sensitivity, so
