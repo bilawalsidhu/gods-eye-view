@@ -3,7 +3,7 @@ import { STREET_LEVEL_SET_PREFIX } from './policy.js';
 import { groundUnderCamera, viewFocus, visibleBbox } from './view.js';
 import { tilesForBbox, wrapLon, zoomForHeight } from './tileMath.js';
 import { msg } from '../../i18n/index.js';
-import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import { Vec3 } from '../../geo/vector.js';
 import { nearestOnSegment } from '../../geoDistance.js';
 import { approxDistanceM } from '../../data/approxDistance.js';
@@ -67,6 +67,11 @@ export function freshCoverage({ keyless = false } = {}) {
     tooHigh: false,
     /** Current zoom's tiles by `z/x/y` key. */
     tiles: new Map(),
+    /**
+     * Earlier zooms' tiles by key, still drawn after a zoom change until the
+     * current zoom's tiles have loaded, so the lines never blank in between.
+     */
+    outgoing: new Map(),
     /**
      * The selected sequence drawn over the coverage: `{set, sequenceId}`,
      * the tiles drawing that sequence's lines hidden; or null.
@@ -169,6 +174,7 @@ function pointsOf(sequence) {
  * @property {number} viewRangeMinM       Coverage reaches at least this far…
  * @property {number} viewRangePerHeight  …or camera height times this.
  * @property {boolean} [keepOrder]        Cap a tile's lines in the order decoded (default: newest first).
+ * @property {number} [maxPhotos]         Photo dots drawn at once, over every tile (with `photos`).
  */
 
 /**
@@ -210,7 +216,10 @@ export function coverageZoom(level) {
  * @param {string} options.renderKey    Render-governor reason.
  * @param {LineCoverageTuning} options.tuning
  * @param {{keyRejected?: string, rateLimited: string, tooHigh?: string}} options.messages
- * @param {(sequence: object, filter: object) => boolean} [options.passes]  Whether the imagery filter keeps a line.
+ * @param {(sequence: object, filter: object) => boolean} [options.passes]  Whether the imagery filter keeps a line (or a photo).
+ * @param {{pickPrefix: string, pixelSize: number}} [options.photos]
+ *   Draw a decoded tile's `images` (`{id, lon, lat, capturedAt, isPano}`)
+ *   as dots in the coverage colour, each picking `<pickPrefix><id>`.
  */
 export function createLineCoverage({
   state,
@@ -223,9 +232,13 @@ export function createLineCoverage({
   tuning,
   messages,
   passes = passesImageryFilter,
+  photos = null,
 }) {
   const { render } = state.services;
   const perTileSequenceCap = Math.floor(tuning.maxSequences / tuning.maxTiles);
+  const perTilePhotoCap = Math.floor(
+    (tuning.maxPhotos ?? Infinity) / tuning.maxTiles,
+  );
   const perTilePointCap = tuning.maxPoints
     ? Math.floor(tuning.maxPoints / tuning.maxTiles)
     : Infinity;
@@ -301,6 +314,25 @@ export function createLineCoverage({
           id: `${STREET_LEVEL_SET_PREFIX}${renderKey}:${++lineSets}`,
         })
       : null;
+  }
+
+  /** A new dot set; null without a renderer to draw on. */
+  function newPointSet() {
+    const draw = state.viewer ? findDraw(state.viewer) : null;
+    return draw
+      ? draw.points({
+          id: `${STREET_LEVEL_SET_PREFIX}${renderKey}:photos:${++lineSets}`,
+          clampTo: 'both',
+        })
+      : null;
+  }
+
+  /** Every tile drawn: the current zoom's, then any earlier zoom's still shown. */
+  function drawnEntries() {
+    return [
+      ...state.coverage.tiles.values(),
+      ...state.coverage.outgoing.values(),
+    ];
   }
 
   function tileKey({ x, y, z }) {
@@ -388,7 +420,7 @@ export function createLineCoverage({
     const was = highlighted();
     if (was === sequenceId) return;
     if (highlight) highlight.sequenceId = sequenceId;
-    for (const entry of state.coverage.tiles.values()) {
+    for (const entry of drawnEntries()) {
       showParts(entry, was, true);
       showParts(entry, sequenceId, false);
     }
@@ -415,7 +447,7 @@ export function createLineCoverage({
     const current = filter();
     const parts = [];
     const selected = new Map();
-    for (const entry of state.coverage.tiles.values()) {
+    for (const entry of drawnEntries()) {
       const sequence = sequencesById(
         entry.sequenceList.filter(
           (item) => item.id === sequenceId && passes(item, current),
@@ -481,20 +513,62 @@ export function createLineCoverage({
       }
     });
     entry.sets = entry.sets.filter(Boolean);
+    drawPhotos(entry);
+  }
+
+  /**
+   * A tile's photos as dots, newest first, those the imagery filter keeps,
+   * at most the per-tile share of `maxPhotos`; one set per tile, redrawn in
+   * place.
+   */
+  function drawPhotos(entry) {
+    if (!photos || !entry.images?.length) return;
+    const current = filter();
+    const items = [];
+    for (const image of entry.images) {
+      if (items.length >= perTilePhotoCap) break;
+      if (!passes(image, current)) continue;
+      const pick = `${photos.pickPrefix}${image.id}`;
+      items.push({
+        id: pick,
+        pos: fromDegrees(image.lon, image.lat),
+        height: 'clampGround',
+        pixelSize: photos.pixelSize,
+        color: colors.coverage,
+        meta: { pick },
+      });
+    }
+    entry.photoSet ??= newPointSet();
+    entry.photoSet?.set(items);
   }
 
   function undrawTile(entry) {
     for (const set of entry.sets) set.dispose();
     entry.sets = [];
     entry.parts = new Map();
+    entry.photoSet?.dispose();
+    entry.photoSet = null;
   }
 
-  function removeTile(key) {
-    const entry = state.coverage.tiles.get(key);
+  function removeTile(key, from = state.coverage.tiles) {
+    const entry = from.get(key);
     if (!entry) return;
     undrawTile(entry);
-    state.coverage.tiles.delete(key);
+    from.delete(key);
     drawnVersion++;
+  }
+
+  /**
+   * Once nothing of the current zoom is loading (each wanted tile loaded or
+   * failed), the earlier zoom's lines go. A rate limit keeps them, as it
+   * keeps what is drawn, until its wait is over.
+   */
+  function settleOutgoing() {
+    if (state.coverage.pending.size || state.coverage.blocked) return;
+    if (!state.coverage.outgoing.size) return;
+    for (const key of [...state.coverage.outgoing.keys()])
+      removeTile(key, state.coverage.outgoing);
+    requestRender();
   }
 
   async function loadTile(tile) {
@@ -516,7 +590,13 @@ export function createLineCoverage({
       )
         return;
       const sequences = decoded?.sequences || [];
-      const entry = { sets: [], parts: new Map(), sequences: new Map() };
+      const entry = {
+        sets: [],
+        parts: new Map(),
+        sequences: new Map(),
+        images: decoded?.images || [],
+        photoSet: null,
+      };
       // Newest first, unless the provider ordered them itself; the per-tile
       // cap applies to what passes the filter.
       entry.sequenceList = tuning.keepOrder
@@ -554,6 +634,7 @@ export function createLineCoverage({
       // must not drop a newer request's entry (which is what counts as loading).
       if (state.coverage.pending.get(key) === controller)
         state.coverage.pending.delete(key);
+      settleOutgoing();
       notify();
     }
   }
@@ -657,10 +738,25 @@ export function createLineCoverage({
       notify();
       return;
     }
+    const previousZoom = state.coverage.zoom;
     state.coverage.zoom = zoom;
     const wanted = new Set(tiles.map(tileKey));
-    for (const key of [...state.coverage.tiles.keys()])
-      if (!wanted.has(key)) removeTile(key);
+    const { outgoing } = state.coverage;
+    // A new zoom: the old zoom's lines stay drawn until the new zoom's have
+    // loaded (settleOutgoing); panning at one zoom lets unwanted tiles go.
+    for (const [key, entry] of [...state.coverage.tiles])
+      if (!wanted.has(key)) {
+        if (previousZoom !== null && previousZoom !== zoom) {
+          state.coverage.tiles.delete(key);
+          outgoing.set(key, entry);
+        } else removeTile(key);
+      }
+    // Back to a zoom whose tiles are still drawn: they are the current ones again.
+    for (const key of wanted)
+      if (outgoing.has(key) && !state.coverage.tiles.has(key)) {
+        state.coverage.tiles.set(key, outgoing.get(key));
+        outgoing.delete(key);
+      }
     for (const [key, controller] of [...state.coverage.pending])
       if (!wanted.has(key)) {
         // The aborted request no longer owns its key, so its `finally` will
@@ -672,6 +768,7 @@ export function createLineCoverage({
       if (!wanted.has(key)) state.coverage.failed.delete(key);
     state.coverage.lastError = firstFailure();
     for (const tile of tiles) loadTile(tile);
+    settleOutgoing();
     notify();
   }
 
@@ -704,6 +801,8 @@ export function createLineCoverage({
       controller.abort();
     state.coverage.pending.clear();
     for (const key of [...state.coverage.tiles.keys()]) removeTile(key);
+    for (const key of [...state.coverage.outgoing.keys()])
+      removeTile(key, state.coverage.outgoing);
     highlight(null);
     state.coverage.zoom = null;
     // No tile wanted, no tile failure, no read of this view either.
@@ -715,7 +814,7 @@ export function createLineCoverage({
 
   /** Rebuild every loaded tile from its decoded lines (after a filter change). */
   function rebuild() {
-    for (const entry of state.coverage.tiles.values()) drawTile(entry);
+    for (const entry of drawnEntries()) drawTile(entry);
     highlight();
     requestRender();
     notify();
@@ -733,7 +832,7 @@ export function createLineCoverage({
    */
   function sequenceCount() {
     const ids = new Set();
-    for (const entry of state.coverage.tiles.values())
+    for (const entry of drawnEntries())
       for (const id of entry.sequences.keys()) ids.add(id);
     if (highlighted() !== null) ids.add(highlighted());
     return ids.size;
@@ -763,7 +862,7 @@ export function createLineCoverage({
     const radiusM = radiusKm * 1000;
     const xScale = 111320 * Math.cos((point.lat * Math.PI) / 180);
     const best = new Map();
-    for (const entry of state.coverage.tiles.values()) {
+    for (const entry of drawnEntries()) {
       const extra = state.coverage.highlight?.sequences.get(entry);
       const sequences =
         extra && !entry.sequences.has(extra.id)

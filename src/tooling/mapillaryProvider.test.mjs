@@ -193,19 +193,19 @@ test('a tile is trimmed, served with browser caching, then from memory', async (
   await withUpstream(
     () => ok(UNTRIMMED),
     async ({ calls, inits, call }) => {
-      const res = await call('/api/mapillary/tiles', '/coverage/14/9/9');
+      const res = await call('/api/mapillary/tiles', '/coverage/13/9/9');
       assert.equal(res.statusCode, 200);
       assert.equal(res.headers['content-type'], 'application/x-protobuf');
       assert.equal(res.headers['cache-control'], 'private, max-age=3600');
       assert.equal(res.headers['x-gev-cache'], 'upstream');
-      assert.deepEqual(res.body, SEQUENCE, 'the image layer is dropped');
+      assert.deepEqual(res.body, SEQUENCE, 'below z14 the image layer is dropped (z14 thins it: trim.test.mjs)');
       assert.doesNotMatch(leakText(res), /MLY\|/);
       assert.equal(
         calls[0],
-        'https://tiles.mapillary.com/maps/vtp/mly1_public/2/14/9/9?access_token=MLY%7Ctest%7Ctoken',
+        'https://tiles.mapillary.com/maps/vtp/mly1_public/2/13/9/9?access_token=MLY%7Ctest%7Ctoken',
       );
       assert.equal(inits[0].redirect, 'manual');
-      const again = await call('/api/mapillary/tiles', '/coverage/14/9/9?v=2');
+      const again = await call('/api/mapillary/tiles', '/coverage/13/9/9?v=2');
       assert.equal(again.headers['x-gev-cache'], 'memory');
       assert.deepEqual(again.body, SEQUENCE);
       assert.equal(calls.length, 1);

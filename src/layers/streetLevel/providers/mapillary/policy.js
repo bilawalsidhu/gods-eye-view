@@ -54,6 +54,8 @@ export const COVERAGE_TUNING = Object.freeze({
   maxTiles: 9,
   maxSequences: 6000,
   lineWidthPx: 2.5,
+  /** Photo dots at z14: a dense city tile, thinned on the server, holds ~12k. */
+  maxPhotos: 108_000,
   moveDebounceMs: 320,
   /**
    * Street-zoom coverage reaches this far from the camera: camera height
@@ -63,6 +65,9 @@ export const COVERAGE_TUNING = Object.freeze({
   viewRangeMinM: 2_500,
   viewRangePerHeight: 10,
 });
+
+/** A street-zoom photo dot's size, CSS pixels. */
+export const PHOTO_PIXEL_SIZE = 4;
 
 /** Per-sequence image cones after a sequence is selected. */
 export const SEQUENCE_IMAGES_LIMIT = 2000;

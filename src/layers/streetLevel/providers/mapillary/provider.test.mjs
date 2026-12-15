@@ -55,6 +55,24 @@ test('the definition satisfies the Street Level provider contract', () => {
   assert.throws(() => createMapillaryProvider({ source: {} }), /source/);
 });
 
+test('a click on the map at street zoom opens the nearest Mapillary photo', async () => {
+  const def = createMapillaryProvider({
+    source: fakeMapillarySource({
+      nearestImages: async () => [
+        { id: 'far', geometry: { coordinates: [10.0004, 50] }, captured_at: 1 },
+        {
+          id: 'near',
+          geometry: { coordinates: [10.0001, 50] },
+          captured_at: 1,
+        },
+      ],
+    }),
+  });
+  assert.equal(def.groundClick, true);
+  const instance = def.create(fakeContext());
+  assert.equal(await instance.nearestImage({ lat: 50, lon: 10 }), 'near');
+});
+
 test('image deep links match the mapillary.com share format', () => {
   assert.equal(
     mapillaryImageUrl(1814275685699406),

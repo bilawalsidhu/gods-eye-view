@@ -1025,7 +1025,7 @@ test('a tile that lands with the selected sequence is highlighted, its own line 
   coverage.clear();
 });
 
-test("a zoom change drops the old zoom's lines", async () => {
+test("a zoom change keeps the old zoom's lines until the new zoom's have loaded", async () => {
   const { viewer, source, state, coverage, bytes } = setup();
   coverage.refresh();
   source.calls[0].resolve(bytes);
@@ -1035,9 +1035,94 @@ test("a zoom change drops the old zoom's lines", async () => {
   viewer.view.height = 3000; // zoom out to z13
   coverage.refresh();
   assert.equal(state.coverage.zoom, 13);
-  assert.equal(old.disposed, true);
   assert.ok(state.coverage.pending.size > 0, 'the new zoom is loading');
+  assert.equal(old.disposed, false, 'the z14 lines stay meanwhile');
+  assert.equal(coverage.stats().count, 1, 'and still count');
+  const z13 = source.calls.filter((call) => call.z === 13);
+  assert.ok(z13.length > 0);
+  // All but the last z13 tile in: the old lines still show.
+  for (const call of z13.slice(0, -1)) call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(old.disposed, false);
+  // A failure settles the zoom too: once nothing is loading, the old lines go.
+  z13.at(-1).reject(new Error('down'));
+  await settle();
+  assert.equal(old.disposed, true);
+  assert.equal(state.coverage.outgoing.size, 0);
   coverage.clear();
+});
+
+test('back to a zoom whose lines still show, they are the current ones again', async () => {
+  const { viewer, source, state, coverage, bytes, tileKey } = setup();
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  const [z14] = drawnLineSets(viewer, { empty: true });
+  viewer.view.height = 3000; // z13, still loading
+  coverage.refresh();
+  viewer.view.height = 900; // back to z14 before z13 lands
+  coverage.refresh();
+  assert.equal(state.coverage.tiles.has(tileKey), true);
+  assert.equal(z14.disposed, false, 'drawn, not read again');
+  assert.equal(source.calls.filter((call) => call.key === tileKey).length, 1);
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+  assert.equal(z14.disposed, true);
+});
+
+test('z14 photos are drawn as dots in the coverage colour, each picking its photo', async () => {
+  const { viewer, source, state, centre } = setup();
+  const coverage = createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: COVERAGE_TUNING,
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+    photos: { pickPrefix: PICK_PREFIX.image, pixelSize: 4 },
+  });
+  const bytes = encodeCoverageTile(centre.tile, {
+    images: [
+      { id: 1, lon: centre.lon, lat: centre.lat, capturedAt: 100 },
+      {
+        id: 2,
+        lon: centre.lon + 0.0005,
+        lat: centre.lat,
+        capturedAt: 200,
+        isPano: true,
+      },
+    ],
+  });
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  const dots = [...viewer.draw.sets.values()].filter(
+    (set) => set.kind === 'points' && !set.disposed,
+  );
+  assert.equal(dots.length, 1);
+  const [set] = dots;
+  assert.ok(
+    set.spec.id.startsWith('street-level:'),
+    'a Street Level set: its picks are ours',
+  );
+  assert.equal(set.spec.clampTo, 'both');
+  assert.deepEqual([...set.items.keys()], ['mly:img:2', 'mly:img:1']);
+  const item = set.items.get('mly:img:1');
+  assert.equal(item.meta.pick, 'mly:img:1');
+  assert.equal(item.color, COLORS.coverage);
+  assert.equal(item.height, 'clampGround');
+  // The imagery filter thins the dots as it thins the lines.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.deepEqual([...set.items.keys()], ['mly:img:2']);
+  coverage.clear();
+  assert.equal(set.disposed, true);
 });
 
 test('a rate limit holds every refresh inside its wait, not only the first', async (t) => {
