@@ -72,7 +72,10 @@ test('a workflow may add its own panel to Setup, with the params it sets', () =>
   );
   // Setup's own Buffer sends buffer_km; a panel never sets it.
   assert.throws(
-    () => defineWorkflow(cctv({ setupPanel: { component: panel, params: ['buffer_km'] } })),
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: panel, params: ['buffer_km'] } }),
+      ),
     /buffer_km is Setup's own/,
   );
 });

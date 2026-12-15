@@ -107,7 +107,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     if (proto !== Object.prototype && proto !== null) return raw;
     const out = {};
     seen.set(raw, out);
-    for (const [key, each] of Object.entries(raw)) out[key] = plainOf(each, seen);
+    for (const [key, each] of Object.entries(raw))
+      out[key] = plainOf(each, seen);
     return out;
   };
   const pickKey = (workflowId, place) =>
@@ -326,7 +327,9 @@ ${place?.label ?? ''}`;
         scopeOptions.value[0];
       panelPicks[pickKey(workflowId, option)] = Object.fromEntries(
         picked
-          .filter((name) => Object.hasOwn(params, name) && params[name] !== undefined)
+          .filter(
+            (name) => Object.hasOwn(params, name) && params[name] !== undefined,
+          )
           .map((name) => [name, plainOf(params[name])]),
       );
     }
