@@ -31,6 +31,7 @@ import {
   response,
   settle,
 } from '../layers/recentImagery/testDoubles.mjs';
+import { setDayView } from './recentImagery/dayView.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
 
@@ -1993,8 +1994,13 @@ test('each day shows its cloud figure and a bar that long', async (t) => {
 
 test("in the list the day on the map reads '· on the map' and names its satellites in full", async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   f.layer.setVisibleRange(0, 3);
@@ -2021,8 +2027,13 @@ test("in the list the day on the map reads '· on the map' and names its satelli
 
 test('the days show as pictures or as a list, and the choice is remembered', async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   assert.equal(f.root.dataset.dayView, 'pictures');
@@ -2479,8 +2490,13 @@ test('START HERE drops the scene-cloud warning for a day measured at the site', 
 
 test('a retained B pin in Image mode is not labelled on the map', async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   f.layer.setVisibleRange(0, 3);

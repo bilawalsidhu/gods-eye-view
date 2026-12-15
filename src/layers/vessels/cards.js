@@ -8,6 +8,8 @@ import { nonVesselKind, typeTextFitsMark } from '../../data/vesselTypes.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { markLabel, vesselFacts } from '../../data/vesselFacts.js';
+import { vesselRecordFixAgeSec } from './cockpitSubject.js';
+import { dataAgeText, updatedAgoText } from '../../ui/dataAge.js';
 
 /**
  * Whether a vessel has a name of its own: not the placeholder, nor the MMSI
@@ -29,14 +31,41 @@ export function vesselIdFromEntry(entryId) {
   return text.startsWith('vessel:') ? text.slice('vessel:'.length) : '';
 }
 
-export function createCards({ services, parts: components }) {
+/**
+ * How a vessel missing from recent refreshes says how old its fix is: "3 min
+ * ago", Cached when not known.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function vesselFixAgeText(record, nowMs = Date.now()) {
+  const ageSec = vesselRecordFixAgeSec(record, nowMs);
+  return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+}
+
+/**
+ * A vessel's fix age as a card line of its own: "Updated 3 min ago", Cached
+ * when not known.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function vesselFixAgeLine(record, nowMs = Date.now()) {
+  const ageSec = vesselRecordFixAgeSec(record, nowMs);
+  return ageSec === null ? t('Cached') : updatedAgoText(ageSec * 1000);
+}
+
+export function createCards({ services, vesselState, parts: components }) {
+  /** The time a fix's age counts to: the world's while following the clock. */
+  const fixAgeNow = () => vesselState?.recordsNow?.() ?? Date.now();
+
   /** A map callout points along the heading when known, else the course over ground. */
   function calloutDirection(record) {
     return roundHeadingDegrees(record.heading ?? record.course);
   }
 
   function updateSelectedVesselHud(record) {
-    // Pinned vessels missing from recent refreshes get a stale marker
+    // Pinned vessels missing from recent refreshes say how old their fix is
     const stale = (record.missedRefreshes || 0) > 0;
     // A fixed mark (an aid, station, platform or beacon) has no speed or
     // heading to show; a search-and-rescue aircraft has both.
@@ -59,7 +88,7 @@ export function createCards({ services, parts: components }) {
               speed: formatSpeed(record.speed),
               heading: formatHeading(calloutDirection(record)),
             }),
-        `MMSI: ${record.mmsi || '--'}  ${formatPositionTime(vesselFacts(record).positionTime)}${stale ? `  · ${t('STALE')}` : ''}`,
+        `MMSI: ${record.mmsi || '--'}  ${formatPositionTime(vesselFacts(record).positionTime)}${stale ? `  · ${vesselFixAgeText(record, fixAgeNow())}` : ''}`,
       ].join('\n'),
     });
   }
@@ -145,8 +174,10 @@ export function createCards({ services, parts: components }) {
       details.push(`→ ${trimHudValue(facts.destination, 24)}`);
     const stale = (record.missedRefreshes || 0) > 0;
     details.push(
-      `MMSI ${facts.mmsi || '--'} · ${formatPositionTime(facts.positionTime)}${stale ? ` · ${t('STALE')}` : ''}`,
+      `MMSI ${facts.mmsi || '--'} · ${formatPositionTime(facts.positionTime)}`,
     );
+    // The fix's age on a line of its own, so the card's width never cuts it.
+    if (stale) details.push(vesselFixAgeLine(record, fixAgeNow()));
     return {
       id: vesselOverlayEntryId(record),
       actionable: Boolean(record?.id),

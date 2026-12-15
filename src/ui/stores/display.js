@@ -83,13 +83,13 @@ export const useDisplayStore = defineStore('gev-display', () => {
   }
 
   /**
-   * The Directions card (directionsCardView in src/ui/directionsCard.js);
-   * null while Directions is off, undefined where no Directions tool is
-   * installed (then TOOLS shows no switch for it).
+   * A Directions run's turns and FLY (directionsRunView in
+   * src/ui/directionsRunView.js); null while Directions is off, undefined
+   * where the Directions workflow is not installed.
    */
   const directions = shallowRef(undefined);
 
-  /** @param {?object|undefined} next A fresh presentation of the card. */
+  /** @param {?object|undefined} next A fresh presentation of the run's view. */
   function publishDirections(next) {
     directions.value = next ? markRaw(next) : next;
   }

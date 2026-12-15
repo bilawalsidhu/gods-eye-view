@@ -501,6 +501,67 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   assert.equal(store.runs[0].resolvedInput.params.hours, 60);
 });
 
+test('a slow run’s card takes the exact count when its workflow finds one, and stops counting when it closes', async (t) => {
+  const registry = createWorkflowRegistry();
+  const signals = [];
+  let finish;
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+    warning: () => ({
+      title: 'This run checks thousands of ships',
+      detail: 'It can take a minute or more.',
+      exact: (signal) => {
+        signals.push(signal);
+        return new Promise((resolve) => (finish = resolve));
+      },
+    }),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks thousands of ships', 'at once');
+  finish({ title: 'This run checks 1,234 ships' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks 1,234 ships');
+  assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.', 'the detail stays');
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  assert.equal(signals[0].aborted, true, 'Cancel stops the count');
+  // A count that comes after the card closed shows nowhere.
+  submit();
+  await nextTick();
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  finish({ title: 'Late' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(signals[1].aborted, true);
+  // Closing Setup with the card open takes Setup away before its watchers
+  // run; the count stops all the same.
+  submit();
+  await nextTick();
+  store.closeSetup();
+  await nextTick();
+  assert.equal(signals[2].aborted, true, 'closing Setup stops the count');
+});
+
 test('a run its workflow does not warn about starts at once', async (t) => {
   const { store } = mount(t);
   store.openSetup('dark_ships');
@@ -926,4 +987,34 @@ test('New area calls the marker shape a Point, in its name and while it draws', 
   point.click();
   await nextTick();
   assert.match(text($('[data-setup-drawing]')), /^Drawing a point: click where it goes\./);
+});
+
+test('a heading names a group of ticks, and goes with them when they hide', async (t) => {
+  const { store } = mount(t, {
+    controls: [
+      { param: 'drive', kind: 'toggle', label: 'Drive', default: true },
+      {
+        param: 'avoid_tolls',
+        kind: 'toggle',
+        label: 'Toll roads',
+        default: false,
+        heading: 'Avoid (Drive)',
+        when: { param: 'drive', value: true },
+      },
+      { param: 'avoid_ferries', kind: 'toggle', label: 'Ferries', default: false, when: { param: 'drive', value: true } },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const heading = $('.run-setup__heading');
+  assert.equal(text(heading), 'Avoid (Drive)');
+  // Above the first of its ticks, the ticks after it under it.
+  assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
+  assert.equal($$('.run-setup__heading').length, 1);
+  const drive = $('[data-param="drive"] input');
+  drive.checked = false;
+  drive.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal($('.run-setup__heading'), null);
+  assert.equal($('[data-param="avoid_tolls"]'), null);
 });

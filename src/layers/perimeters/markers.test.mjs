@@ -185,14 +185,33 @@ test('each fire has a compact FIRMS-style ember marker at its card anchor, sized
       'fire-perimeter:unsized:marker',
     ],
   );
-  h.layer.disable();
-  const id = h.renderer.testing.sets().find((set) => set.endsWith(':markers'));
-  assert.equal(h.renderer.testing.setRecord(id).show, false);
   h.layer.destroy();
   assert.deepEqual(
     h.renderer.testing.sets().filter((set) => set.startsWith('fire')),
     [],
   );
+});
+
+test('turned off and on again, the next read draws the same markers', async () => {
+  const fires = [
+    { ...fireAt('drawn', -120, 38), acres: 1_000_000 },
+    { ...fireAt('bare', -119, 39), acres: 1_000_000 },
+  ];
+  const h = harness(() => snapshot(fires, [piece('drawn', 'd1', AT - HOUR)]));
+  await h.layer.update();
+  const before = [...markersOf(h)];
+  assert.equal(before.length, 2);
+  assert.notDeepEqual(
+    before[0][1].displayRange,
+    before[1][1].displayRange,
+    'a fire with geometry and one without',
+  );
+  h.layer.disable();
+  assert.equal(markersOf(h).size, 0, 'disable disposes the markers');
+  h.layer.enable(h.viewer);
+  await h.layer.update();
+  assert.deepEqual([...markersOf(h)], before);
+  h.layer.destroy();
 });
 
 test('a large fire without geometry keeps the floor handoff until its outline arrives', async () => {
