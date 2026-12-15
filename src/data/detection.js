@@ -8514,18 +8514,15 @@ function _solveOverlay(pass) {
   }
 
   if (!pass.allGlyphs) {
-    // 6. Paint ambient brackets, held then fading, by the rules of the frames
-    // between solves (`_paintAmbientBox`).
-    for (let k = 0; k < selectedBoxCount; k++) {
-      const idx = _boxSelectedIndices[k];
-      _paintSolvedBox(pass, idx, _sweepBoxState[idx]);
-    }
-
-    // Also paint fading-out boxes that are still present in the sweep.
+    // 6. Paint ambient brackets, held and fading, by the rules of the frames
+    // between solves (`_paintAmbientBox`), in the sweep's order, which is
+    // the contacts' order they paint in: a path map draws its colours in
+    // the order they were first added, so overlapping boxes stack alike on
+    // both kinds of frame. Every box held after this solve was admitted by
+    // it, so it has a state in the sweep.
     for (let i = 0; i < sweepCount; i++) {
       const state = _sweepBoxState[i];
-      if (!state || state.selected) continue;
-      _paintSolvedBox(pass, i, state);
+      if (state) _paintSolvedBox(pass, i, state);
     }
   }
 }
