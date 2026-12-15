@@ -273,36 +273,43 @@ const loadDivisions = createRetryableLoader(readDivisions);
  *   country: string|null, rank: number, label: [number, number]|null,
  *   parts: Array<Array<Array<[number, number]>>>}>>}
  */
-export const divisionPolygons = createRetryableLoader(
-  async function readAllDivisions() {
-    const pack = await loadDivisionsPack();
-    const decimals = pack.meta?.decimals ?? 3;
-    const out = [];
-    for (const feature of pack.features || []) {
-      if (!feature.name) continue;
-      const featureDecimals = feature.d ?? decimals;
-      const parts = (feature.polygons || []).map((part) =>
-        part.map((ring) => decodeRing(ring, featureDecimals)),
-      );
-      if (!parts.length) continue;
-      out.push({
-        name: feature.name,
-        nameEn: feature.nameEn ?? null,
-        iso2: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
-        country: feature.country ?? null,
-        rank: Number.isFinite(feature.rank) ? feature.rank : 10,
-        label:
-          Array.isArray(feature.label) &&
-          Number.isFinite(feature.label[0]) &&
-          Number.isFinite(feature.label[1])
-            ? [feature.label[0], feature.label[1]]
-            : null,
-        parts,
-      });
-    }
-    return out;
-  },
-);
+export async function divisionPolygons() {
+  return readAllDivisions();
+}
+
+/**
+ * The decoded divisions, made anew for each caller and not kept: its one
+ * caller builds labels from them once, and 4,590 decoded divisions held for
+ * the session were 18.5 MiB. The compact pack they decode from is kept.
+ */
+async function readAllDivisions() {
+  const pack = await loadDivisionsPack();
+  const decimals = pack.meta?.decimals ?? 3;
+  const out = [];
+  for (const feature of pack.features || []) {
+    if (!feature.name) continue;
+    const featureDecimals = feature.d ?? decimals;
+    const parts = (feature.polygons || []).map((part) =>
+      part.map((ring) => decodeRing(ring, featureDecimals)),
+    );
+    if (!parts.length) continue;
+    out.push({
+      name: feature.name,
+      nameEn: feature.nameEn ?? null,
+      iso2: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
+      country: feature.country ?? null,
+      rank: Number.isFinite(feature.rank) ? feature.rank : 10,
+      label:
+        Array.isArray(feature.label) &&
+        Number.isFinite(feature.label[0]) &&
+        Number.isFinite(feature.label[1])
+          ? [feature.label[0], feature.label[1]]
+          : null,
+      parts,
+    });
+  }
+  return out;
+}
 
 /** The first-level division holding a point inside country `code`, or null. */
 async function divisionAt(code, lat, lon) {
