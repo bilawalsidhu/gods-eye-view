@@ -148,6 +148,7 @@ let _overlayHitTest = null;
 /** @type {WeakMap<object, {sourceId: string, entryId: string}|null>} */
 const clickCards = new WeakMap();
 const _clickClaims = new Map();
+const _fallbackClickClaims = new Map();
 /** @type {Map<string, (card: object, click: object) => boolean>} */
 const _passThroughs = new Map();
 
@@ -165,18 +166,24 @@ export function setClickCardPassThrough(sourceId, passes) {
 /**
  * Register a target drawn outside the world overlay's entries, such as a CCTV
  * count. A claim runs once per click where no card or label is painted above
- * it and must not call `clickCard`.
+ * it and must not call `clickCard`. Set `{ fallback: true }` for broad surface
+ * geometry (such as arterial road strokes) that should yield to label and
+ * station proximity claims regardless of registration order.
  * @param {string} layerId
  * @param {(click: object) => ({sourceId: string, entryId: string}|null)} claim
+ * @param {{fallback?: boolean}} [options]
  */
-export function registerClickClaim(layerId, claim) {
+export function registerClickClaim(layerId, claim, { fallback = false } = {}) {
   if (!layerId || typeof claim !== 'function') return;
-  _clickClaims.set(layerId, claim);
+  _clickClaims.delete(layerId);
+  _fallbackClickClaims.delete(layerId);
+  (fallback ? _fallbackClickClaims : _clickClaims).set(layerId, claim);
 }
 
 /** Remove a layer's claim when it is disabled or destroyed. */
 export function unregisterClickClaim(layerId) {
   _clickClaims.delete(layerId);
+  _fallbackClickClaims.delete(layerId);
 }
 
 /**
@@ -217,6 +224,16 @@ export function clickCard(click) {
         card = null;
       }
       if (card) break;
+    }
+    if (!card) {
+      for (const claim of _fallbackClickClaims.values()) {
+        try {
+          card = claim(click) ?? null;
+        } catch {
+          card = null;
+        }
+        if (card) break;
+      }
     }
   }
   clickCards.set(click, card);

@@ -399,10 +399,17 @@ export function createControls({ state: layerState, parts, source }) {
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       result.length = 0;
+      const detailOpacity =
+        (Number.isFinite(layerState._layerOpacity)
+          ? layerState._layerOpacity
+          : 1) *
+        (Number.isFinite(layerState._detailEffAlpha)
+          ? layerState._detailEffAlpha
+          : 1);
       if (
         !layerState._enabled ||
         (layerState._band != null && layerState._band <= 5) ||
-        layerState._detailEffAlpha < 0.5
+        detailOpacity < 0.5
       )
         return result;
       const liveMode = layerState._liveMode === true;
@@ -522,7 +529,7 @@ export function createControls({ state: layerState, parts, source }) {
           entry.depthTested = true;
           entry.bracketHalfWidth = halfW;
           entry.bracketHalfHeight = halfH;
-          entry.bracketAlpha = bracketAlpha;
+          entry.bracketAlpha = bracketAlpha * detailOpacity;
           entry.bracketCasing = bracketCasing;
           result.push(entry);
           if (result.length >= dotMax) break;
@@ -530,8 +537,25 @@ export function createControls({ state: layerState, parts, source }) {
       }
 
       // Append corridor-anchored JAM callouts last so they are never sampled out.
+      const jamPool = (layerState._jamDetectPool ??= []);
       for (let i = 0; i < jamCallouts.length && result.length < maxCount; i++) {
-        result.push(jamCallouts[i]);
+        const callout = jamCallouts[i];
+        if (detailOpacity >= 0.999) {
+          result.push(callout);
+        } else {
+          let entry = jamPool[i];
+          if (!entry) {
+            entry = { ...callout };
+            jamPool[i] = entry;
+          } else {
+            Object.assign(entry, callout);
+          }
+          entry.bracketAlpha =
+            (Number.isFinite(callout.bracketAlpha)
+              ? callout.bracketAlpha
+              : 0.92) * detailOpacity;
+          result.push(entry);
+        }
       }
       return result;
     },

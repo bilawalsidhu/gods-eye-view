@@ -64,8 +64,19 @@ export function openContextCard(item) {
   }
 }
 
-/** Close the Context card. */
-export function closeContextCard() {
+/**
+ * Close the Context card. When `match` (`{ layerId, id?, ifMatchOnly? }`) is
+ * passed, closes only if the active card matches that identity.
+ */
+export function closeContextCard(match = null) {
+  if (match && typeof match === 'object') {
+    if (typeof connected?.clearIfMatch === 'function') {
+      connected.clearIfMatch(match);
+    } else if (!match.ifMatchOnly) {
+      connected?.clear();
+    }
+    return;
+  }
   connected?.clear();
 }
 

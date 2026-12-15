@@ -259,6 +259,19 @@ export function createCityPick({ state: layerState, services = {}, parts }) {
     return seg ? { sourceId: TRAFFIC_LAYER_ID, entryId: seg.id } : null;
   }
 
+  function scheduleCloseIfUnreplaced(prevId) {
+    if (!prevId || typeof services.closeContextCard !== 'function') return;
+    Promise.resolve().then(() => {
+      if (layerState._citySelectedId !== prevId) {
+        services.closeContextCard({
+          layerId: TRAFFIC_LAYER_ID,
+          id: prevId,
+          ifMatchOnly: true,
+        });
+      }
+    });
+  }
+
   function clearSelection(id = null, { closeCard = false } = {}) {
     if (
       id !== null &&
@@ -278,7 +291,10 @@ export function createCityPick({ state: layerState, services = {}, parts }) {
       if (ownsSelection) {
         releaseSelection(TRAFFIC_LAYER_ID);
         if (closeCard) {
-          services.closeContextCard?.();
+          services.closeContextCard?.({
+            layerId: TRAFFIC_LAYER_ID,
+            id: prevId,
+          });
         }
       }
     }
@@ -338,7 +354,11 @@ export function createCityPick({ state: layerState, services = {}, parts }) {
     if (!isTrackingSelectionGesture(event?.gesture)) return;
     const card = services.picking?.clickCard?.(event) ?? null;
     if (card && card.sourceId !== TRAFFIC_LAYER_ID) {
-      if (layerState._citySelectedId) clearSelection();
+      const prevId = layerState._citySelectedId;
+      if (prevId) {
+        clearSelection(null, { closeCard: false });
+        scheduleCloseIfUnreplaced(prevId);
+      }
       return;
     }
     if (card && card.sourceId === TRAFFIC_LAYER_ID) {
@@ -373,7 +393,9 @@ export function createCityPick({ state: layerState, services = {}, parts }) {
 
   function beginInteraction(viewer) {
     if (!viewer) return;
-    services.picking?.registerClickClaim?.(TRAFFIC_LAYER_ID, claimCitySegment);
+    services.picking?.registerClickClaim?.(TRAFFIC_LAYER_ID, claimCitySegment, {
+      fallback: true,
+    });
     if (
       !layerState._clickSubscription &&
       typeof services.inputFor === 'function'
@@ -389,7 +411,11 @@ export function createCityPick({ state: layerState, services = {}, parts }) {
     layerState._selectionYield ??= yieldSelectionToOthers(
       TRAFFIC_LAYER_ID,
       () => Boolean(layerState._citySelectedId),
-      () => clearSelection(),
+      () => {
+        const prevId = layerState._citySelectedId;
+        clearSelection(null, { closeCard: false });
+        scheduleCloseIfUnreplaced(prevId);
+      },
     );
   }
 

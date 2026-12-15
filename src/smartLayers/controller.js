@@ -716,6 +716,7 @@ export function createSmartLayersController({
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const activeProfile = readProfile();
+    const activeTier = quality.tier() ?? null;
     // A layer Smart Layers is switching on, or probing, is told before its
     // enable runs: what it draws on arrival must already be the automatic
     // presentation, not the one a person's own toggle gets.
@@ -750,6 +751,13 @@ export function createSmartLayersController({
           mod.setVolumeCap(next ? mobileVolumeCapFor(id, activeProfile) : null);
         } catch {
           // Isolate volume-cap hooks so Smart Layers never stalls.
+        }
+      }
+      if (typeof mod?.setActivityTier === 'function') {
+        try {
+          mod.setActivityTier(next ? activeTier : null);
+        } catch {
+          // Isolate activity-tier hooks so Smart Layers never stalls.
         }
       }
       if (next) autoManagedNotified.add(id);
@@ -2601,6 +2609,10 @@ export function createSmartLayersController({
       }, waitMs);
     }
 
+    // Sync active auto-managed modules (including adaptive activity tier) even
+    // when the settled plan leaves layer ownership unchanged.
+    syncAutoManagedModules();
+
     await applyPlan({
       plan,
       run,
@@ -2799,13 +2811,25 @@ export function createSmartLayersController({
             // firstActiveBand === 4) once climbing past Regional into Country
             // (curBand <= 2); keep regional layers (transit/rail/air-quality)
             // retiring at Globe (curBand <= 0).
-            const retireAtOrBelow =
-              firstActiveBand >= 5
-                ? 4
-                : firstActiveBand === 4
-                  ? 2
-                  : firstActiveBand - 3;
-            if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
+            const isCityFlowTraffic =
+              id === 'traffic' &&
+              manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() ===
+                true;
+            if (isCityFlowTraffic) {
+              // City-capable traffic is active through G5 (45 km nominal, 50.4 km
+              // hysteretic exit). Respect the hysteretic G5 boundary during
+              // motion so climbs into 45–50.4 km do not drop and re-hydrate it,
+              // while genuine fast climbs above 50.4 km still retire immediately.
+              if (nextBand(5, heightM) >= 5) continue;
+            } else {
+              const retireAtOrBelow =
+                firstActiveBand >= 5
+                  ? 4
+                  : firstActiveBand === 4
+                    ? 2
+                    : firstActiveBand - 3;
+              if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
+            }
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||
               hasInFlightDisable(id)
