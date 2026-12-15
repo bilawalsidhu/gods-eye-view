@@ -1148,6 +1148,11 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__picks-list .run-setup__picks-group:first-child {
   margin-top: 0;
 }
+/* The head's note ("10 m") keeps its case: an upper-case M reads as megametres. */
+.run-setup__picks-list .run-setup__picks-note {
+  text-transform: none;
+  letter-spacing: 0;
+}
 .run-setup__picks-foot {
   display: flex;
   justify-content: space-between;

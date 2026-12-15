@@ -144,3 +144,22 @@ test('each satellite comes with the finest resolution of its days, whatever is t
     N21: 250,
   });
 });
+
+test('ticks set through setSatellites reach the link; Clear publishes Any', async () => {
+  const { layer } = await fixture();
+  const adopted = [];
+  layer.attachDataManager({
+    adoptLayerParams: (id, params) => {
+      adopted.push(params);
+      return true;
+    },
+  });
+  assert.equal(layer.setSatellites(['S2C', 'L9']), true);
+  const ticked = layer.getParams().satellite;
+  assert.notEqual(ticked, 'any');
+  assert.deepEqual(adopted, [{ satellite: ticked }]);
+  assert.equal(layer.setSatellites(['L9', 'S2C']), false, 'the same ticks');
+  assert.equal(adopted.length, 1, 'nothing new to publish');
+  assert.equal(layer.setSatellites([]), true);
+  assert.deepEqual(adopted.at(-1), { satellite: 'any' });
+});

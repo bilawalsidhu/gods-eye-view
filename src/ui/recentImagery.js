@@ -444,8 +444,7 @@ export function createRecentImageryPanel({
         onSetShow: (id) => layer.setShow(id),
         onSetFrame: (key, minute) => layer.setFrame(key, minute),
         onSetPlaying: (on) => layer.setPlaying(on),
-        onSetSatellites: (ids) =>
-          layer.setParams({ satellite: ids.length ? ids : 'any' }),
+        onSetSatellites: (ids) => layer.setSatellites(ids),
       }),
       container,
     );
@@ -735,13 +734,18 @@ export function createRecentImageryPanel({
       const metres = snapshot.satelliteMetres?.[id];
       if (Number.isFinite(metres)) group.metres.push(metres);
     }
+    // Satellites with no mission have no head: first, so they never read as
+    // part of the group above them.
+    groups.sort(
+      (a, b) => Number(Boolean(a.mission)) - Number(Boolean(b.mission)),
+    );
     return {
       options: ids.map((id) => ({ value: id, label: satelliteName(id) })),
       groups: groups.map(({ mission, metres, values }) => ({
-        label:
-          mission && metres.length
-            ? `${mission} · ${displayMetres(Math.min(...metres))}`
-            : mission,
+        key: mission,
+        label: mission,
+        note:
+          mission && metres.length ? displayMetres(Math.min(...metres)) : '',
         values,
       })),
       picked,

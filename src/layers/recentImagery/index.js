@@ -2760,6 +2760,19 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Tick satellites from the dropdown and keep them in the link.
+     * @param {string[]} ids Satellite ids; none is Any.
+     * @returns {boolean} Whether the ticks changed.
+     */
+    setSatellites(ids) {
+      const before = layer.getParams().satellite;
+      layer.setParams({ satellite: ids });
+      if (layer.getParams().satellite === before) return false;
+      publish(['satellite']);
+      return true;
+    },
+
+    /**
      * Switch the mode: `image`, `basemap` (the pinned day against the
      * basemap) or `ab` (two pinned days). Pins survive a mode switch; the
      * B pin only drapes in `ab`.
