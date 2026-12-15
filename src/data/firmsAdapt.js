@@ -54,6 +54,8 @@ export function adaptFirmsRecords(records) {
       cullPosition: undefined,
       _anchorPoint: undefined,
       _anchorPointOf: undefined,
+      // The anchor point pinned while the detection walk lists it.
+      _pinnedPoint: undefined,
       _detKey: undefined,
       _detMetric: undefined,
       _detCardId: undefined,

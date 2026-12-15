@@ -2943,6 +2943,15 @@ export function preparedContextArea(coordinates) {
   return preparedAreas.get(coordinates);
 }
 
+/**
+ * Whether `at` may lie in a record's geometry, by the latitudes of the bounds
+ * it was indexed under (none known: it may). Its area lies within them, so a
+ * point outside them is not in its area, and the area is not read.
+ */
+function insideBoxLatitude(box, at) {
+  return !box || !at || (at.lat >= box.south && at.lat <= box.north);
+}
+
 function areaContains(coordinates, at) {
   return pointInPreparedArea(preparedContextArea(coordinates), at.lat, at.lon);
 }
@@ -3259,7 +3268,10 @@ export function viewSummaryForLayer(
             score =
               radiusVector.x * x + radiusVector.y * y + radiusVector.z * z;
           }
-        } else if (areaContains(point?.[CONTEXT_AREA], dual.anchor)) {
+        } else if (
+          insideBoxLatitude(inspector?.index?.boxOf?.(point), dual.anchor) &&
+          areaContains(point?.[CONTEXT_AREA], dual.anchor)
+        ) {
           at = { ...dual.anchor, lineAnchor: true };
           score = 1;
         } else {
@@ -3295,8 +3307,14 @@ export function viewSummaryForLayer(
           }
         }
       }
-      const paths = point?.[CONTEXT_LINES];
-      const geojson = paths && isGeoJsonKey(point.key);
+      // Read only where a line is looked for: a record's outline may be
+      // made when read.
+      const geojsonKey = isGeoJsonKey(point?.key);
+      const paths =
+        (geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect)
+          ? point?.[CONTEXT_LINES]
+          : null;
+      const geojson = paths && geojsonKey;
       const line = !paths
         ? null
         : geojson && hemisphere
@@ -3326,7 +3344,11 @@ export function viewSummaryForLayer(
           score = lineScore;
         }
       }
-      if (score === -Infinity && areaContains(point?.[CONTEXT_AREA], center)) {
+      if (
+        score === -Infinity &&
+        insideBoxLatitude(inspector?.index?.boxOf?.(point), center) &&
+        areaContains(point?.[CONTEXT_AREA], center)
+      ) {
         at = { lat: center.lat, lon: center.lon, lineAnchor: true };
         score = scoreInView(at);
       }

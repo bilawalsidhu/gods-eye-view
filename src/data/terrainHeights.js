@@ -4,6 +4,7 @@ const terrainHeights = createTerrainHeights({
   source: applicationServices.terrain,
 });
 export const {
+  cacheRevision,
   cachedEllipsoidalGround,
   cachedRealEllipsoidalGround,
   cachedRealEllipsoidalGroundAtCell,
@@ -13,4 +14,6 @@ export const {
   resolveEllipsoidalGround,
   takeCacheChanges,
   importCacheChanges,
+  pinKey,
+  unpinKey,
 } = terrainHeights;

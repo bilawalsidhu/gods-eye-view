@@ -378,6 +378,7 @@
     "./layers/wildlife-sightings/source": "./src/layers/wildlifeSightings/source.js",
     "./data/trail-renderer": "./src/data/trailRenderer.js",
     "./data/detection-draw": "./src/data/detectionDraw.js",
+    "./data/detection-source": "./src/data/detectionSource.js",
     "./data/pick-registry": "./src/data/pickRegistry.js",
     "./overlays/world-overlay": "./src/overlays/worldOverlay.js",
     "./data/geoid": "./src/data/geoid.js",

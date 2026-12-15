@@ -5,7 +5,7 @@ import {
   mapillaryProxy,
   TILE_ROUTE_MAX_PER_MIN,
 } from 'gods-eye-view/server/providers/mapillary';
-import { stripTileLayers } from '../../server/providers/mapillary/trim.js';
+import { trimCoverageTile } from '../../server/providers/mapillary/trim.js';
 import { until } from '../testSupport/until.mjs';
 import {
   MAX_RETRY_AFTER_SEC,
@@ -193,19 +193,23 @@ test('a tile is trimmed, served with browser caching, then from memory', async (
   await withUpstream(
     () => ok(UNTRIMMED),
     async ({ calls, inits, call }) => {
-      const res = await call('/api/mapillary/tiles', '/coverage/14/9/9');
+      const res = await call('/api/mapillary/tiles', '/coverage/13/9/9');
       assert.equal(res.statusCode, 200);
       assert.equal(res.headers['content-type'], 'application/x-protobuf');
       assert.equal(res.headers['cache-control'], 'private, max-age=3600');
       assert.equal(res.headers['x-gev-cache'], 'upstream');
-      assert.deepEqual(res.body, SEQUENCE, 'the image layer is dropped');
+      assert.deepEqual(
+        res.body,
+        SEQUENCE,
+        'below z14 the image layer is dropped (z14 thins it: trim.test.mjs)',
+      );
       assert.doesNotMatch(leakText(res), /MLY\|/);
       assert.equal(
         calls[0],
-        'https://tiles.mapillary.com/maps/vtp/mly1_public/2/14/9/9?access_token=MLY%7Ctest%7Ctoken',
+        'https://tiles.mapillary.com/maps/vtp/mly1_public/2/13/9/9?access_token=MLY%7Ctest%7Ctoken',
       );
       assert.equal(inits[0].redirect, 'manual');
-      const again = await call('/api/mapillary/tiles', '/coverage/14/9/9?v=2');
+      const again = await call('/api/mapillary/tiles', '/coverage/13/9/9?v=2');
       assert.equal(again.headers['x-gev-cache'], 'memory');
       assert.deepEqual(again.body, SEQUENCE);
       assert.equal(calls.length, 1);
@@ -649,35 +653,54 @@ test('an HTTP-date Retry-After is passed on as the seconds left; garbage means a
   );
 });
 
-test('a body too big to be a trimmed tile is served but not kept in memory', async () => {
-  const huge = Buffer.alloc(TILE_MEMORY_MAX_TILE_BYTES + 1, 0xff);
+test('a trimmed tile too big to keep is served but not kept in memory', async () => {
+  const huge = tile([
+    {
+      name: 'sequence',
+      payload: Buffer.alloc(TILE_MEMORY_MAX_TILE_BYTES + 1, 1),
+    },
+  ]);
   await withUpstream(
     () => ok(huge),
     async ({ calls, call }) => {
-      const first = await call('/api/mapillary/tiles', '/coverage/14/5/5');
+      const first = await call('/api/mapillary/tiles', '/coverage/13/5/5');
       assert.equal(first.statusCode, 200);
-      assert.equal(first.body.length, huge.length, 'served as it came');
-      const second = await call('/api/mapillary/tiles', '/coverage/14/5/5');
+      assert.equal(first.body.length, huge.length);
+      const second = await call('/api/mapillary/tiles', '/coverage/13/5/5');
       assert.equal(second.headers['x-gev-cache'], 'upstream', 'not cached');
       assert.equal(calls.length, 2);
     },
   );
 });
 
+test('a body that is no vector tile is a 502, never served or kept whole', async () => {
+  const junk = Buffer.alloc(64, 0xff);
+  await withUpstream(
+    () => ok(junk),
+    async ({ calls, call }) => {
+      for (const _ of [1, 2]) {
+        const res = await call('/api/mapillary/tiles', '/coverage/14/6/6');
+        assert.equal(res.statusCode, 502);
+      }
+      assert.equal(calls.length, 2, 'nothing kept');
+    },
+  );
+});
+
 // ── Tile trimming ──
 
-test('dropping a layer keeps the others byte-for-byte', () => {
+test('below z14 the image layer goes and the others stay byte-for-byte', () => {
   const bytes = tile([
     { name: 'sequence' },
     { name: 'image', payload: Buffer.alloc(50_000, 7) },
     { name: 'overview' },
   ]);
-  const trimmed = stripTileLayers(bytes, ['image']);
+  const trimmed = trimCoverageTile(bytes, 13);
   assert.deepEqual(trimmed, tile([{ name: 'sequence' }, { name: 'overview' }]));
 });
 
-test('a tile without the layer is returned untouched', () => {
-  assert.equal(stripTileLayers(SEQUENCE, ['image']), SEQUENCE);
-  assert.equal(stripTileLayers(SEQUENCE, []), SEQUENCE);
-  assert.equal(stripTileLayers(Buffer.alloc(0), ['image']).length, 0);
+test('a tile without the layer keeps its bytes', () => {
+  assert.deepEqual(trimCoverageTile(SEQUENCE, 13), SEQUENCE);
+  assert.deepEqual(trimCoverageTile(SEQUENCE, 14), SEQUENCE);
+  assert.equal(trimCoverageTile(Buffer.alloc(0), 13).length, 0);
 });
