@@ -10678,12 +10678,16 @@ test('hidden lines of no length are kept out of the collection, and settle once 
       ['a', 'c'],
       'the lines with length settle; the flush one stays parked',
     );
-    // Flush and hidden again: parked, out of the collection.
+    // Flush and hidden while that batch builds: parked, and the batch,
+    // which would draw it as it was, is dropped.
     set.upsert([flush('c')]);
-    assert.equal(
-      s.batches().length >= 1,
-      true,
-      'the batch stays while it builds',
+    assert.equal(polylines.length, 1, 'parked');
+    assert.equal(s.batches().length, 0, 'the building batch is dropped');
+    // The others settle again without it.
+    s.settle();
+    assert.deepEqual(
+      s.batches()[0].geometryInstances.map((one) => one.id.id),
+      ['a'],
     );
     set.dispose();
   }));

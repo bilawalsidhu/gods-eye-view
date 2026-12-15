@@ -5007,7 +5007,7 @@ export function createCesiumDraw({
    * colours: it takes the new ones in place.
    */
   const recolourableSolid = (was, item, looks) =>
-    (Boolean((was.polyline || was.batched) && was.shape) &&
+    (Boolean((was.polyline || was.batched || was.parked) && was.shape) &&
       was.shape === looks.shape(item)) ||
     (Boolean(was.polyline && was.outlined) &&
       !revealed(item) &&
@@ -5373,6 +5373,11 @@ export function createCesiumDraw({
         was.home.remove(was.polyline);
         was.polyline = null;
         was.reveal = null;
+        // A batch building with it would draw it as it was.
+        if (was.shape) {
+          was.positions = flatPositions(item.positions);
+          unsettle(record);
+        }
         if (shouldRequest) requestRender();
       }
       was.parked = true;
