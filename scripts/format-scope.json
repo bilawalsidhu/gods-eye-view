@@ -1952,5 +1952,10 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "scripts/build-atc-frequencies.mjs",
+  "src/data/ourAirportsAtc.js",
+  "src/data/ourAirportsAtc.test.mjs",
+  "src/data/audioOwnership.js",
+  "src/data/audioOwnership.test.mjs"
 ]

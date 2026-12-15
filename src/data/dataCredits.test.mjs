@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DATA_CREDITS,
   LIVEUAMAP_CREDIT,
+  OURAIRPORTS_CREDIT,
   NYC_DOT_DISCLAIMER,
   transitFeedCredit,
 } from './dataCredits.js';
@@ -132,6 +133,23 @@ test('the Data attribution list holds the OpenStreetMap and OpenMapTiles credits
   assert.match(
     DATA_CREDITS.find((credit) => credit.key === 'openfreemap').html,
     /openmaptiles\.org/,
+  );
+});
+
+test('OurAirports is credited even though its license does not require it', () => {
+  // Public domain: "no need to credit us, though we appreciate it". The
+  // courtesy credit is also the only place a reader can see WHICH database a
+  // frequency came from, so it is not optional in practice.
+  assert.ok(OURAIRPORTS_CREDIT.key);
+  assert.match(OURAIRPORTS_CREDIT.html, /OurAirports/);
+  assert.match(OURAIRPORTS_CREDIT.html, /public domain/);
+  assert.match(
+    OURAIRPORTS_CREDIT.html,
+    /href="https:\/\/ourairports\.com\/data\/"/,
+  );
+  assert.ok(
+    !DATA_CREDITS.some((entry) => entry.key === OURAIRPORTS_CREDIT.key),
+    'a lazily registered credit must not also sit in the always-on list',
   );
 });
 
