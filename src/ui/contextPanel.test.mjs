@@ -32,6 +32,7 @@ import LayerPanelsView from './views/LayerPanelsView.vue';
 import PhoneTabBar from './views/panels/PhoneTabBar.vue';
 import EntityPreview from './views/panels/EntityPreview.vue';
 import { LayerPanel } from './layerPanel.js';
+import { worldClock as pageWorldClock } from '../time/worldClock.js';
 import { createLayerFinder } from './layerFinderFilter.js';
 import { layerGuide, layerSettingsGuide } from './omnibarGuide.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
@@ -2183,7 +2184,66 @@ test('a weather feed problem keeps its registered or verbatim provider', async (
   assert.doesNotMatch(problem(), /RainViewer/);
 });
 
-test('stale GNSS shows its source and state without printing regional coverage metadata', async (t) => {
+test('data that only stopped updating reads in the usual colour; a failed refresh is a warning', async (t) => {
+  const layer = {
+    id: 'weather-radar',
+    name: 'Weather Radar',
+    enabled: true,
+    source: 'RainViewer',
+    stats: { stale: true, lastUpdate: Date.now() - 3 * 3_600_000 },
+  };
+  const { $, cards, notifyLayers } = fixture(t, [layer]);
+  cards.setView(localView());
+  await nextTick();
+  const line = () => $('.view-context__problem');
+  assert.match(line().textContent, /Updated 3 h ago/);
+  assert.equal(line().textContent.match(/Updated/g).length, 1);
+  assert.ok(line().classList.contains('view-context__problem--quiet'));
+  layer.stats = { ...layer.stats, error: 'RainViewer HTTP 503' };
+  notifyLayers();
+  await nextTick();
+  assert.ok(!line().classList.contains('view-context__problem--quiet'));
+});
+
+test('playback re-words an age counted to the scene time at once, following the clock once', async (t) => {
+  const T = Date.UTC(2026, 5, 1, 12);
+  pageWorldClock.follow('weather-radar');
+  pageWorldClock.seek(T);
+  t.after(() => {
+    pageWorldClock.follow('weather-radar', false);
+    pageWorldClock.goLive();
+  });
+  let subscribed = 0;
+  const subscribe = pageWorldClock.subscribe;
+  t.mock.method(pageWorldClock, 'subscribe', (listener) => {
+    subscribed++;
+    return subscribe(listener);
+  });
+  // Its stats as last published: at T, never re-published here.
+  const layer = {
+    id: 'weather-radar',
+    name: 'Weather Radar',
+    enabled: true,
+    source: 'RainViewer',
+    stats: { stale: true, lastUpdate: T - 3 * 60_000, atMs: T },
+  };
+  const { $, cards } = fixture(t, [layer]);
+  cards.setView(localView());
+  await nextTick();
+  const line = () => $('.view-context__problem').textContent;
+  assert.match(line(), /Updated 3 min ago/);
+  pageWorldClock.seek(T + 2 * 60_000);
+  await nextTick();
+  assert.match(line(), /Updated 5 min ago/);
+  for (let step = 1; step <= 5; step++) {
+    pageWorldClock.seek(T + 2 * 60_000 + step * 1_000);
+    await nextTick();
+  }
+  assert.match(line(), /Updated 5 min ago/);
+  assert.equal(subscribed, 1);
+});
+
+test('cached GNSS shows its source and age without printing regional coverage metadata', async (t) => {
   const { $, cards } = fixture(t, [
     {
       id: 'gnss-integrity',
@@ -2207,7 +2267,7 @@ test('stale GNSS shows its source and state without printing regional coverage m
   await nextTick();
   const problem = $('.view-context__problem').textContent;
   assert.match(problem, /adsb\.lol/);
-  assert.match(problem, /Stale/);
+  assert.match(problem, /Cached/);
   assert.doesNotMatch(problem, /\[object Object\]/);
 });
 
@@ -9141,7 +9201,7 @@ test('the selected broadcaster does not use one of four nearby alert slots', asy
   );
 });
 
-test('a cached field retains its band and names the stale feed', async (t) => {
+test('a cached field retains its band and says it is cached', async (t) => {
   await selectedFlightWith(t, [
     fieldLayer(
       'air-quality',
@@ -9156,7 +9216,7 @@ test('a cached field retains its band and names the stale feed', async (t) => {
   ]);
   const row = conditionRow('air-quality');
   assert.equal(row.dataset.level, 'high');
-  assert.match(row.textContent, /Stale/);
+  assert.match(row.textContent, /Cached/);
   assert.match(row.textContent, /AQHI 7/);
 });
 
@@ -9174,7 +9234,7 @@ test('Conditions here says No reading here for an empty reading, and the feed st
   assert.equal(gnss.dataset.level, undefined);
   assert.equal(gnss.querySelector('.spot-conditions__field-swatch'), null);
   const wind = conditionRow('wind');
-  assert.match(wind.textContent, /Stale/);
+  assert.match(wind.textContent, /Updated \d+ s ago/);
   assert.doesNotMatch(wind.textContent, /No reading here|—/);
   assert.ok(wind.classList.contains('spot-conditions__field--failed'));
   // The feed state's dot, as the Inspector shows it, beside its words.
@@ -9550,7 +9610,7 @@ test('Within: a weather layer with items and a reading here keeps its reading in
     $('.view-context__weather-layers [data-layer="air-quality"]');
   assert.equal(
     row().querySelector('.view-context__dot').getAttribute('aria-label'),
-    'Stale',
+    'Updated 3 h ago',
   );
   assert.equal(
     row().querySelector('.view-context__weather-layer-value').textContent,
@@ -12694,7 +12754,7 @@ test('a radar with no frame at the chosen time does not read Live', async (t) =>
   assert.ok(
     row()
       .querySelector('.view-context__dot')
-      .classList.contains('view-context__dot--stale'),
+      .classList.contains('view-context__dot--attention'),
   );
   cards.setView({ center: HERE, heightM: 18_000_000 });
   await nextTick();
@@ -12831,7 +12891,7 @@ test('Space Missions alone is a layer that is on, and its roster carries the mis
   );
 });
 
-test('a stale mission index marks the roster stale, keeping its count', async (t) => {
+test('a stale mission index shows the age of the roster, keeping its count', async (t) => {
   const index = {
     id: 'rocket-launches',
     name: 'Space Missions (30d)',
@@ -12858,7 +12918,7 @@ test('a stale mission index marks the roster stale, keeping its count', async (t
   assert.equal(heading.querySelector('strong').textContent, '23');
   assert.equal(
     heading.querySelector('.view-context__dot').getAttribute('aria-label'),
-    'Stale',
+    'Updated 3 h ago',
   );
   assert.ok(
     document.querySelector('.view-context__problem'),

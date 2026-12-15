@@ -36,6 +36,7 @@ import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
 import { localizePlaceName } from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 /** Split "a; b" caveat text into separate notes. */
 function notesOf(...values) {
@@ -446,7 +447,7 @@ function shownNote(text) {
   }
   // A layer's empty note can be its coverage note ("Fly below 2,850 km to a
   // covered region") or its status line, English pieces joined by " · "
-  // ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
+  // ("feed 1090 updated 4 min ago · 0 heard", "TTC 0 (95s old)").
   return translateStatusMessage(text);
 }
 
@@ -454,13 +455,20 @@ function shownNote(text) {
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function shownFeedState(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows how old the oldest of it is ("3 min ago"), Cached when not known.
+ */
+function shownFeedState(state, provenance) {
+  if (state === 'stale') {
+    const ageSec = staleProvenanceAgeSec(provenance);
+    return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+  }
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
@@ -501,7 +509,7 @@ function analystCard(result, args = {}) {
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState) }]
+          ? [{ label: shownFeedState(result.feedState, provenance) }]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'

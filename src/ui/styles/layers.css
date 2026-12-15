@@ -886,6 +886,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
+/* A heading over a group of fields (Directions' Avoid), a step above their
+   labels, as the agreed Setup draws it. */
+.run-setup__heading {
+  margin: 4px 0 -2px;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
 .run-setup__new-area-shapes {
   position: relative;
   display: flex;
@@ -972,6 +981,53 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 9px;
   letter-spacing: 1.2px;
   text-transform: uppercase;
+}
+/* A place field (Directions' From and To): the text box and, beside it, the
+   pick-on-globe button; the place search's suggestions open under the box. */
+.run-setup__place-row {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.run-setup .run-setup__place-pick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 18px;
+}
+.run-setup__place-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 28px;
+  z-index: 5;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__place-list > li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
+  background: rgba(0, 212, 255, 0.12);
+}
+.run-setup__place-name {
+  color: var(--text-primary);
+}
+.run-setup__place-where {
+  font-size: 0.62rem;
+  color: var(--text-secondary);
 }
 /* Chips, segmented and slider options: the Data Layers rows' controls, set
    flush with the card's other fields. */

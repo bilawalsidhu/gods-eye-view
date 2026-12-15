@@ -381,7 +381,15 @@ export function createAnimation({ state: layerState, services, parts }) {
       sampleEnd.x = pos.x + dx;
       sampleEnd.y = pos.y + dy;
       sampleEnd.z = pos.z + dz;
-      screenSpeed.add(pos, sampleEnd, 1);
+      // Read from the speed's kept move (`ScreenMove`), one shape.
+      const move = screenSpeed.move;
+      move.fromX = pos.x;
+      move.fromY = pos.y;
+      move.fromZ = pos.z;
+      move.toX = sampleEnd.x;
+      move.toY = sampleEnd.y;
+      move.toZ = sampleEnd.z;
+      screenSpeed.addMove();
     }
     const pxPerSec = screenSpeed.pxPerSec(1);
     const desired = Math.max(TRAFFIC_MIN_ANIM_HZ, paceHzForSpeed(pxPerSec));

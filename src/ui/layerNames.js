@@ -172,16 +172,19 @@ export function sourceLabel(source) {
 }
 
 /**
- * A provider name with the feed state it answered in, so a fallback or stale
- * snapshot does not read as the live primary feed.
+ * A provider name with the feed state it answered in, so a fallback or a
+ * snapshot that stopped updating does not read as the live primary feed:
+ * "adsb.lol · FALLBACK", "OpenSky · 3 min ago".
  * @param {string} source English source name.
  * @param {'fallback'|'stale'|null} status Feed state from `layerFeedState`.
+ * @param {string} [ageText] How old a stale snapshot is, as shown ("3 min
+ *   ago"); without it the snapshot reads Cached.
  * @returns {string}
  */
-export function sourceStatusLabel(source, status) {
+export function sourceStatusLabel(source, status, ageText = '') {
   const name = sourceLabel(source);
   if (status === 'fallback') return `${name} · ${t('FALLBACK')}`;
-  if (status === 'stale') return `${name} · ${t('STALE')}`;
+  if (status === 'stale') return `${name} · ${ageText || t('Cached')}`;
   return name;
 }
 

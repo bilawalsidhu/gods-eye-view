@@ -306,12 +306,12 @@ try {
     const html = document.body.innerHTML;
     const open = /Data provided by/i.test(text);
     const entry = [...document.querySelectorAll('li')].find((node) =>
-      /OSRM on the FOSSGIS servers/i.test(node.textContent),
+      /Valhalla on the FOSSGIS server/i.test(node.textContent),
     );
     entry?.scrollIntoView({ block: 'center' });
     return {
       open,
-      routing: /OSRM on the FOSSGIS servers/i.test(text),
+      routing: /Valhalla on the FOSSGIS server/i.test(text),
       osm: /OpenStreetMap contributors/i.test(text),
       fixTheMap: /openstreetmap\.org\/fixthemap/.test(html),
     };

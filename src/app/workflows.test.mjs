@@ -854,6 +854,30 @@ test('a dashed outline becomes an approximate area with no size', async () => {
   assert.deepEqual(board.removed, ['m1']);
 });
 
+test('an outline resolve_area drew is listed after the view, never as the drawn shape or here', () => {
+  const view = { rect: { west: -98, south: 30, east: -97, north: 31 } };
+  const mine = area({ id: 'a1', name: 'Depot' });
+  const paris = area({
+    id: 'a2',
+    name: 'Paris',
+    origin: 'area',
+    areaId: 'osm:r7444',
+  });
+  const scopes = runScopes({ view, marks: [mine, paris] });
+  assert.deepEqual(
+    scopes.map((s) => s.key),
+    ['drawn', 'view', 'area:a2'],
+    'the hand-drawn shape stays `drawn`; the resolved outline comes last',
+  );
+  assert.equal(scopes[0].scope.name, 'Depot');
+  assert.equal(scopes[2].scope.resolvedAreaId, 'osm:r7444');
+  assert.deepEqual(
+    runScopes({ view, marks: [paris] }).map((s) => s.key),
+    ['view', 'area:a2'],
+    'alone, it still does not come before the view',
+  );
+});
+
 test('a resolved area’s scope keeps its board id', () => {
   const square = [
     [0, 0],

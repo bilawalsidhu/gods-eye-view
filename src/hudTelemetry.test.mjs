@@ -21,6 +21,7 @@ import {
   layerProtocolCode,
   regionLabelFor,
   sanitizeTargetLabel,
+  staleAgeToken,
 } from './hudTelemetry.js';
 
 const NOW = 1_760_000_000_000;
@@ -444,7 +445,9 @@ test('Multi-INT Fusion Bus handles 0 layers, 1-3 layers, overflow +N, static ove
     { now: NOW },
   );
   assert.ok(stale.length <= HUD_MAX_LINE_CHARS, stale);
-  assert.match(stale, /AIS STALE$/);
+  // A feed that stopped updating says how old its data is.
+  assert.match(stale, /AIS 10M AGO$/);
+  assert.doesNotMatch(stale, /STALE/);
   assert.doesNotMatch(stale, /Δ \d+S/);
 
   // Unavailable feed
@@ -489,4 +492,33 @@ test('ingest delta, protocol codes, and honest viewport ground scale format clea
   );
   assert.equal(formatViewportScale(null, 72.4), 'ONA: 72.4°');
   assert.equal(formatViewportScale(null, NaN), 'VIEW: ---');
+});
+
+test('a feed that stopped updating reads as its age, within the 44-character line', () => {
+  assert.deepEqual(staleAgeToken(45), { full: '45S AGO', short: '45S' });
+  assert.deepEqual(staleAgeToken(180), { full: '3M AGO', short: '3M' });
+  assert.deepEqual(staleAgeToken(47 * 3600), { full: '47H AGO', short: '47H' });
+  assert.deepEqual(staleAgeToken(999 * 86_400), {
+    full: '999D AGO',
+    short: '999D',
+  });
+  assert.deepEqual(staleAgeToken(null), { full: 'CACHED', short: 'CACHED' });
+
+  const NOW = 1_700_000_000_000;
+  const ids = ['flights', 'military', 'ais-live-vessels', 'satellites', 'cctv'];
+  for (const ageMs of [59_000, 59 * 60_000, 47 * 3_600_000, 999 * 86_400_000]) {
+    const line = formatHudFusionBusLine(
+      ids.map((id, i) => ({
+        id,
+        enabled: true,
+        stats:
+          i === 0
+            ? { count: 9, stale: true, lastUpdate: NOW - ageMs }
+            : { count: 9, lastUpdate: NOW - 1_000 },
+      })),
+      { now: NOW },
+    );
+    assert.ok(line.length <= HUD_MAX_LINE_CHARS, line);
+    assert.match(line, / AGO$/, line);
+  }
 });
