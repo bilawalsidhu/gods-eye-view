@@ -998,29 +998,68 @@ function queryText(query) {
 }
 
 /**
- * A fake of a real layer's detection interface over `layer.objects`:
+ * A fake of a real layer's detection interface over `layer.objects`.
  *
- * - `getDetectableObjects(query)` hands over the contacts the layer draws
- *   (`drawnOnly` leaves out those with `_drawn === false`), sampled as the
- *   flights layer samples them: a stride of `ceil(n / maxCount)` from
- *   `seed % stride`, at most `maxCount`, into one kept array;
- * - for the flights, military and vessel layers, `getDetectableObjectById`
- *   (a drawn contact by its `sourceId`) and `getTrackedDetectableObject`
- *   (the contact marked `_trackedSubject`).
+ * For the flights, military and vessel layers (`BY_ID_LAYERS`), as the
+ * flights layer does:
+ *
+ * - a contact is handed over (`hand`) only if its layer draws it
+ *   (`_drawn !== false`) and it is above the horizon from the camera, or
+ *   it is the tracked contact; its position is written then, and for
+ *   flights `tracked` (true for the tracked contact, false for the rest);
+ * - `getDetectableObjects(query)` reads the camera once a call and strides
+ *   over every contact: `ceil(n / maxCount)` from `seed % stride`, skipping
+ *   those not handed over, at most `maxCount`, into one kept array;
+ * - `getDetectableObjectById(sourceId, pass)` and
+ *   `getTrackedDetectableObject(pass)` (the contact marked
+ *   `_trackedSubject`) read the camera once a detection pass, kept by
+ *   `pass` as the flights layer keeps it: a pass number that does not
+ *   change keeps the horizon of the camera it was first asked with.
+ *
+ * Other layers hand over every contact (`drawnOnly` leaves out those with
+ * `_drawn === false`, as the fires layer does), positions live.
  *
  * Every query is noted in `seen.queries`, each id lookup and tracked lookup
  * counted in `seen.byId` and `seen.tracked`.
  */
-function fakeLayer(layer, seen) {
+function fakeLayer(layer, seen, world) {
   const result = [];
+  const byId = BY_ID_LAYERS.has(layer.id);
+  const isFlights = layer.id === 'flights';
+  const horizonNow = () =>
+    world.core.horizon.horizonFrom(
+      Cesium.Cartesian3.clone(world.viewer.camera.positionWC),
+    );
+  // The flights layer's per-pass view (`_passView`): the camera read once a
+  // pass, kept while the pass number stays the same.
+  const passView = { pass: Number.NaN, horizon: null };
+  const viewFor = (pass) => {
+    if (!Number.isInteger(pass) || passView.pass !== pass) {
+      passView.horizon = horizonNow();
+      passView.pass = Number.isInteger(pass) ? pass : Number.NaN;
+    }
+    return passView.horizon;
+  };
+  const hand = (obj, horizon) => {
+    const isTracked = obj._trackedSubject === true;
+    if (byId && !isTracked) {
+      if (obj._drawn === false) return null;
+      if (!horizon.isPointVisible(obj._truth)) return null;
+    }
+    sync(obj);
+    if (isFlights) obj.tracked = isTracked;
+    return obj;
+  };
   const adapter = {
     id: layer.id,
     getDetectableObjects(query = {}) {
       seen.queries.push(`${layer.id} ${queryText(query)}`);
-      const drawnOnly = query?.drawnOnly === true;
-      const list = layer.objects.filter(
-        (o) => !drawnOnly || o._drawn !== false,
-      );
+      const list = byId
+        ? layer.objects
+        : layer.objects.filter(
+            (o) => query?.drawnOnly !== true || o._drawn !== false,
+          );
+      const horizon = byId ? horizonNow() : null;
       const maxCount = Number.isFinite(query?.maxCount)
         ? Math.max(1, Math.floor(query.maxCount))
         : list.length;
@@ -1028,28 +1067,25 @@ function fakeLayer(layer, seen) {
       const stride = Math.max(1, Math.ceil(list.length / maxCount));
       let count = 0;
       for (let i = seed % stride; i < list.length; i += stride) {
-        sync(list[i]);
-        result[count++] = list[i];
+        const obj = hand(list[i], horizon);
+        if (!obj) continue;
+        result[count++] = obj;
         if (count >= maxCount) break;
       }
       result.length = count;
       return result;
     },
   };
-  if (BY_ID_LAYERS.has(layer.id)) {
-    adapter.getDetectableObjectById = (sourceId) => {
+  if (byId) {
+    adapter.getDetectableObjectById = (sourceId, pass) => {
       seen.byId++;
       const obj = layer.objects.find((o) => o.sourceId === sourceId);
-      if (!obj || obj._drawn === false) return null;
-      sync(obj);
-      return obj;
+      return obj ? hand(obj, viewFor(pass)) : null;
     };
-    adapter.getTrackedDetectableObject = () => {
+    adapter.getTrackedDetectableObject = (pass) => {
       seen.tracked++;
       const obj = layer.objects.find((o) => o._trackedSubject === true);
-      if (!obj) return null;
-      sync(obj);
-      return obj;
+      return obj ? hand(obj, viewFor(pass)) : null;
     };
   }
   return adapter;
@@ -1631,6 +1667,7 @@ export const SCENES = Object.freeze({
       ]);
       const anchored = open[0];
       anchored.skipLabel = true;
+      anchored._trackedSubject = true;
       anchored.selected = true;
       anchored.cardSourceId = 'scene-cards';
       anchored.cardEntryId = 'card-sel';
@@ -2176,7 +2213,7 @@ export async function runScene(
     worldOverlay.initWorldOverlay(viewer);
     detection.initDetection(
       viewer,
-      layers.map((layer) => fakeLayer(layer, seen)),
+      layers.map((layer) => fakeLayer(layer, seen, world)),
       (label) => modeChanges.push(label),
     );
     detection.setDetectionTuning({ densityPct: scene.density });
@@ -2475,27 +2512,44 @@ function showPair(expected, actual) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Frames a contact's state is excused for after its selection shifted. */
+export const LAG_SETTLE_FRAMES = 8;
+
 /**
  * Compare two runs' frames, the expected first.
  *
  * With `lag` 0 (the default) every part of every frame must be equal.
  *
  * With `lag` k > 0, for a change that may make selection decisions late or
- * early (a solve in a worker): box membership, each label's corner and
- * admission, and each release (`selectionOf`) may each happen up to k
- * frames apart in the two runs, but must happen in both; positions must
- * match exactly wherever both runs have the contact in the same frame (a
- * box's world position, a callout's rectangle on the same corner); the
- * protected path, tracking lookups and layer queries must match on every
- * frame; and the rest (the draw, diagnostics, requests, overlay) on every
- * frame where the two runs' selections are the same.
+ * early (a solve in a worker):
+ *
+ * - Selection decisions are events: a box starting or ending, a label
+ *   starting or ending on a corner with an admission, a release
+ *   (`selectionEvents`). Each event of one run must be matched by the same
+ *   event of the other at most k frames away, each event used once (but
+ *   for one in the last k frames, whose match may come after the last).
+ * - A contact whose events matched at an offset is shifted: its box and
+ *   label state is excused from the frame of the earlier event to
+ *   `settle` frames after the later one (its fades run that long), and on
+ *   those frames the draw and the overlay, which are not told apart by
+ *   contact, are excused too, as are label ranks and release counts.
+ * - Everything else is compared on every frame: the boxes and labels of
+ *   every other contact, positions wherever both runs have the contact
+ *   (a box's world position, a callout's rectangle on the same corner),
+ *   the protected path, tracking lookups, layer queries, requests and
+ *   diagnostics; and the draw and overlay on every frame with no shifted
+ *   contact.
  *
  * Returns null when they match, else the first frame that does not:
  * `{frame, parts, path, expected, actual, text}`, `text` a readable account
  * of the first field that differs, with the draw calls around the first
  * that differs when the draw does.
  */
-export function compareRuns(expected, actual, { lag = 0 } = {}) {
+export function compareRuns(
+  expected,
+  actual,
+  { lag = 0, settle = LAG_SETTLE_FRAMES } = {},
+) {
   const n = Math.max(expected.length, actual.length);
   if (expected.length !== actual.length) {
     const f = Math.min(expected.length, actual.length);
@@ -2512,54 +2566,161 @@ export function compareRuns(expected, actual, { lag = 0 } = {}) {
     }
     return null;
   }
-  const selA = expected.map(selectionOf);
-  const selB = actual.map(selectionOf);
-  const missing = (from, to, label) => {
-    for (let f = 0; f < n; f++) {
-      for (const item of from[f]) {
-        let found = false;
-        for (let g = Math.max(0, f - lag); g <= Math.min(n - 1, f + lag); g++)
-          if (to[g].has(item)) {
-            found = true;
-            break;
-          }
-        if (!found)
-          return {
-            frame: f,
-            parts: ['selection'],
-            path: item,
-            text: `frame ${f}: ${item} is in the ${label} run's selection but not within ${lag} frames in the other's`,
-          };
-      }
-    }
-    return null;
-  };
-  const sel = missing(selA, selB, 'expected') ?? missing(selB, selA, 'actual');
-  const strict = ['protected', 'tracking', 'queries'];
-  const whenSame = ['draw', 'diagnostics', 'requests', 'overlay'];
+  const { miss, excused } = matchSelection(expected, actual, lag, settle);
   for (let f = 0; f < n; f++) {
-    if (sel && sel.frame <= f) return sel;
+    if (miss && miss.frame <= f) return miss;
     const a = expected[f];
     const b = actual[f];
-    const parts = strict.filter((p) => !same(a[p], b[p]));
+    const skip = excused[f];
+    const parts = [
+      'protected',
+      'tracking',
+      'queries',
+      'requests',
+      'diagnostics',
+    ].filter((p) => !same(a[p], b[p]));
     const pos = positionDifference(a, b);
-    if (pos) parts.push('positions');
-    const selectionSame = setsEqual(selA[f], selB[f]);
-    if (selectionSame)
-      for (const p of [...whenSame, 'boxes', 'labels', 'releases'])
-        if (!same(a[p], b[p])) parts.push(p);
-    if (parts.length) {
-      if (pos && parts[0] === 'positions')
-        return { frame: f, parts, ...pos, text: `frame ${f}: ${pos.text}` };
-      return describe(
-        f,
-        parts.filter((p) => p !== 'positions'),
-        a,
-        b,
+    if (pos)
+      return {
+        frame: f,
+        parts: ['positions', ...parts],
+        ...pos,
+        text: `frame ${f}: ${pos.text}`,
+      };
+    if (parts.length) return describe(f, parts, a, b);
+    const state = stateDifference(a, b, skip);
+    if (state)
+      return {
+        frame: f,
+        parts: [state.part],
+        ...state,
+        text: `frame ${f}: ${state.text}`,
+      };
+    if (skip.size === 0) {
+      const rest = ['draw', 'overlay', 'releases'].filter(
+        (p) => !same(a[p], b[p]),
       );
+      if (rest.length) return describe(f, rest, a, b);
     }
   }
-  return sel;
+  return miss;
+}
+
+/**
+ * Each run's selection events, by event: `enter`/`exit` of a box or of a
+ * label on a corner with an admission, between one frame and the next (the
+ * frame before the first having none), and each release; each with the
+ * frames it happens at and the contact it is of.
+ */
+export function selectionEvents(frames) {
+  const events = new Map();
+  const add = (event, contact, f) => {
+    if (!events.has(event)) events.set(event, { contact, frames: [] });
+    events.get(event).frames.push(f);
+  };
+  let prev = new Map();
+  frames.forEach((record, f) => {
+    const now = new Map();
+    for (const box of record.boxes ?? []) now.set(`box ${box.key}`, box.key);
+    for (const call of record.labels ?? [])
+      for (const label of call)
+        now.set(
+          `label ${label.key} ${label.corner} ${label.admitted}`,
+          label.key,
+        );
+    for (const [item, contact] of now)
+      if (!prev.has(item)) add(`enter ${item}`, contact, f);
+    for (const [item, contact] of prev)
+      if (!now.has(item)) add(`exit ${item}`, contact, f);
+    for (const e of record.releases?.evictions ?? [])
+      add(`release ${e.key} ${e.reason} ${e.stage}`, e.key, f);
+    prev = now;
+  });
+  return events;
+}
+
+/**
+ * Match the two runs' selection events, each used once, at most `lag`
+ * frames apart (in frame order, each event takes the earliest unused one
+ * in reach). Returns the first event left unmatched (`miss`) and, per
+ * frame, the contacts excused there (`excused`) for having shifted.
+ */
+function matchSelection(expected, actual, lag, settle) {
+  const n = expected.length;
+  const excused = Array.from({ length: n }, () => new Set());
+  const ea = selectionEvents(expected);
+  const eb = selectionEvents(actual);
+  let miss = null;
+  const note = (frame, event, run) => {
+    // Within `lag` frames of the end, the other run's match may come after
+    // the last frame recorded.
+    if (frame > n - 1 - lag) return;
+    if (!miss || frame < miss.frame)
+      miss = {
+        frame,
+        parts: ['selection'],
+        path: event,
+        text: `frame ${frame}: ${event} happens in the ${run} run with no match within ${lag} frames in the other`,
+      };
+  };
+  for (const event of new Set([...ea.keys(), ...eb.keys()])) {
+    const fa = ea.get(event)?.frames ?? [];
+    const fb = eb.get(event)?.frames ?? [];
+    const contact = (ea.get(event) ?? eb.get(event)).contact;
+    let i = 0;
+    let j = 0;
+    while (i < fa.length && j < fb.length) {
+      if (Math.abs(fa[i] - fb[j]) <= lag) {
+        if (fa[i] !== fb[j]) {
+          const from = Math.min(fa[i], fb[j]);
+          const to = Math.min(n - 1, Math.max(fa[i], fb[j]) + settle);
+          for (let f = from; f <= to; f++) excused[f].add(contact);
+        }
+        i++;
+        j++;
+      } else if (fa[i] < fb[j]) note(fa[i++], event, 'expected');
+      else note(fb[j++], event, 'actual');
+    }
+    while (i < fa.length) note(fa[i++], event, 'expected');
+    while (j < fb.length) note(fb[j++], event, 'actual');
+  }
+  return { miss, excused };
+}
+
+/**
+ * The first box or label state that differs between two records of a
+ * frame, among contacts not excused: a box's whole record, and each label
+ * call's entries in order (ranks too, unless a contact is excused, as one
+ * shifted label renumbers the rest).
+ */
+function stateDifference(a, b, skip) {
+  const kept = (list) => (list ?? []).filter((x) => !skip.has(x.key));
+  const boxA = kept(a.boxes);
+  const boxB = kept(b.boxes);
+  const d = keyDifference('boxes', boxA, boxB);
+  if (d)
+    return {
+      part: 'boxes',
+      ...d,
+      text: `${d.path}: ${JSON.stringify(d.expected)} expected, ${JSON.stringify(d.actual)} actual`,
+    };
+  const calls = Math.max(a.labels?.length ?? 0, b.labels?.length ?? 0);
+  const unranked = (x) => {
+    const { rank, ...rest } = x;
+    return skip.size ? rest : x;
+  };
+  for (let c = 0; c < calls; c++) {
+    const la = kept(a.labels?.[c]).map(unranked);
+    const lb = kept(b.labels?.[c]).map(unranked);
+    const l = firstDifference(la, lb, `labels[${c}]`);
+    if (l)
+      return {
+        part: 'labels',
+        ...l,
+        text: `${l.path}: ${JSON.stringify(l.expected)} expected, ${JSON.stringify(l.actual)} actual`,
+      };
+  }
+  return null;
 }
 
 /**
@@ -2575,12 +2736,6 @@ export function selectionOf(record) {
   for (const e of record.releases?.evictions ?? [])
     out.add(`release ${e.key} ${e.reason} ${e.stage}`);
   return out;
-}
-
-function setsEqual(a, b) {
-  if (a.size !== b.size) return false;
-  for (const x of a) if (!b.has(x)) return false;
-  return true;
 }
 
 /** Positions that differ between two records of a frame, for keys in both. */
