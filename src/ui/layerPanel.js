@@ -192,7 +192,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Audio'),
-    ids: ['radio'],
+    ids: ['radio', 'live-tv'],
   },
 ];
 const PANEL_ORDER = PANEL_GROUPS.flatMap(({ label, ids, containerId }) =>

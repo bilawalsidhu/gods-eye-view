@@ -20,6 +20,7 @@ import { airQualityModelProxy } from './regional/air-quality-model.js';
 import { cctvProxy } from './cctv.js';
 import { defaultSourceRoot } from './common/source-root.js';
 import { radioBrowserProxy } from './radio.js';
+import { liveTvCatalogProxy } from './liveTv.js';
 import { gbfsProxy } from './gbfs.js';
 import { localReceiversProxy } from './local-receivers.js';
 import { transitProxy } from './transit.js';
@@ -82,6 +83,7 @@ function localProviderPlugins({
     weatherEffectsProxy(),
     withCount('cctv', cctvProxy({ sourceRoot: defaultSourceRoot })),
     radioBrowserProxy(),
+    liveTvCatalogProxy(),
     gbfsProxy(),
     localReceiversProxy(),
     transitProxy(),

@@ -400,6 +400,12 @@ const layers = [
     noQuery: 'use control_radio',
   },
   {
+    id: 'live-tv',
+    aliases: ['live tv', 'television', 'live television', 'tv broadcasts'],
+    context: false,
+    noQuery: 'use control_live_tv',
+  },
+  {
     id: 'street-level',
     aliases: [
       'street level',

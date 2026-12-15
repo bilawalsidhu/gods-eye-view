@@ -21,6 +21,7 @@
 @import './src/ui/styles/overlays.css';
 @import './src/ui/styles/layers.css';
 @import './src/ui/styles/radio.css';
+@import './src/ui/styles/live-tv.css';
 @import './src/ui/styles/cctv.css';
 @import './src/ui/styles/quebecCctvOverlay.css';
 @import './src/ui/styles/live.css';

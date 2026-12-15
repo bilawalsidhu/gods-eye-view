@@ -439,6 +439,36 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  control_live_tv: {
+    description:
+      'Live TV. enable opens the keyless country/channel browser and globe markers; disable closes it. play selects a named channel or the first working channel matching country/category (for example country=France, category=news), flies to that country, opens the player and waits for playback to start. Also pause, resume, stop playback, next/previous/next_working, mute/unmute, volume and status. Broadcaster streams play directly in the browser and may be offline, CORS-blocked or geo-restricted.',
+    $position: 1,
+    parameters: {
+      properties: {
+        action: {
+          description:
+            'Use play with channelQuery for a named channel or with country/category to select a matching broadcast; enable and disable toggle the layer and floating player.',
+          $position: 1,
+        },
+        country: {
+          description: 'Country name or ISO-2 code, such as France or FR.',
+          $position: 2,
+        },
+        category: {
+          description: 'Optional channel category such as News or Documentary.',
+          $position: 2,
+        },
+        channelQuery: {
+          description: 'Channel name to search, for example France 24.',
+          $position: 2,
+        },
+        volumePct: {
+          description: 'Required for volume; integer or decimal from 0 to 100.',
+          $position: 2,
+        },
+      },
+    },
+  },
   track_entity: {
     description:
       'Find and follow a specific aircraft (callsign/ICAO hex), ship (name/MMSI), or satellite (name/NORAD id) on enabled layers. Camera follows the entity.',

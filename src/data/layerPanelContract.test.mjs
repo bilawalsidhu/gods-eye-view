@@ -43,6 +43,8 @@ const settle = async (frames = 4) => {
 /** Offline answers: every feed is up and empty. */
 function offlineFetch(url) {
   const text = String(url);
+  if (/\/api\/live-tv\/catalog/.test(text))
+    return Response.json({ countries: [], updatedAt: '' });
   if (/\/api\/(shipwrecks|drone-airspace|fire-perimeters)/.test(text))
     return Response.json({ rows: [], records: [], fetchedAt: Date.now() });
   if (/usgs/.test(text))
