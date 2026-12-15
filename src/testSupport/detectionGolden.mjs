@@ -1,56 +1,94 @@
 /**
  * Goldens of the detection overlay: seeded scenes run through the real
- * `detection.js` and `worldOverlay.js`, frame by frame, on a fake clock, with
- * everything each frame produced recorded in one plain record:
+ * `detection.js` and `worldOverlay.js`, frame by frame, on a fake clock and
+ * fake timers, each frame's output recorded in one plain record (`PARTS`):
  *
- * - `draw`: every call made on the overlay's 2D contexts (method names and
- *   arguments, numbers rounded to hundredths; property writes such as
- *   `fillStyle` as `name=value`; a `Path2D` by its own commands);
- * - `boxes`: the contacts holding a box, in the scenes' candidate order, each
- *   with whether it is selected, its admission alpha, its fade and whether it
- *   painted on the pass that last saw it;
- * - `labels`: the label arbiter's render entries of the frame, in paint
- *   order: key, corner, solve rank, admitted (selected) or leaving, alpha;
+ * - `draw`: every call made on the overlay's canvases and their 2D contexts:
+ *   method names and arguments (coordinates to hundredths), property writes
+ *   as `name=value` (numbers to millionths, so an opacity is exact), a
+ *   `Path2D` by its own commands, a canvas's width or height write followed
+ *   by `name.reset()` (the clear and context reset the platform does) and
+ *   its style writes;
+ * - `boxes`: every live box state, those still fading after their contact
+ *   left included, in the order the scene first gave their contacts: key,
+ *   selected, admission alpha, fade, lost, outside, painted, world position;
+ * - `labels`: the label arbiter's render entries of each call in the frame,
+ *   in paint order: key, corner, solve rank, admitted (selected), alpha;
+ * - `protected`: the tracked and selected contacts painted on the protected
+ *   path this frame;
+ * - `tracking`: `lookupDetectionBracketForEntity` for each tracked, selected
+ *   or card-anchored contact and for the tracked readout (`'tracked'`);
  * - `releases`: the frame's label releases by reason and its new evictions;
- * - `diagnostics`: `getDetectionDiagnostics()`, less the measured durations;
- * - `requests`: the renders the frame asked for, the timers it fired and
- *   the mode changes it announced.
+ * - `overlay`: the scene's overlay cards' paint rectangles and anchors and, in scenes
+ *   with a probe lane, what a paint lane is handed: the live-contact test
+ *   (`overlapsLiveContact`, the lookup detection registers) over a grid,
+ *   the hard-chrome test, and the chrome and annotation rectangles;
+ * - `queries`: what detection asked each layer for (`getDetectableObjects`'
+ *   query, every field of it);
+ * - `diagnostics`: `getDetectionDiagnostics()`, less measured durations,
+ *   with `labeledKeys` and `calloutRects` sorted;
+ * - `requests`: the scene's render requests, the render governor's requests
+ *   with their reasons, its holds and frame rates, the timers fired and the
+ *   mode changes.
  *
- * A scene runs alone in its own process (`detectionGoldenRun.mjs`), so the
- * module state a run leaves behind (counters, pools) never reaches another.
- * `compareRuns` finds the first frame two runs differ at and says how.
+ * Values are encoded so that `NaN`, `null`, `undefined` and the infinities
+ * stay distinct (`'$NaN'`, `null`, `'$undefined'`, `'$Infinity'`).
+ *
+ * Layers are fakes of the real ones' interface: `getDetectableObjects(query)`
+ * honours `maxCount`, `seed` and `drawnOnly` as the flights layer does, and
+ * the flights, military and vessel layers have `getDetectableObjectById` and
+ * `getTrackedDetectableObject`. A contact's position there is a snapshot,
+ * written when the layer hands the contact over, as theirs is; other layers'
+ * positions are live, as satellites' are.
  *
  * Renderers: detection's horizon test goes through the renderer's query
  * port, `isOccludedAt` (numbers) where the port has it, as Cesium's does,
  * else `isOccluded` (a point), as the stub renderer's: a run takes either
  * (`RENDERERS`), and both give the same frames.
  *
- * Code paths: a run takes a variant, a module whose default export may have
- * `beforeInit(ctx)`, `afterInit(ctx)` and `afterFrame(ctx)` (each may return
- * a promise, awaited) and `probe` (in place of `defaultProbe`, to read boxes
- * and labels where the variant keeps them). `ctx` is
- * `{viewer, env, scene, renderer, frame}`.
+ * Code paths: a run takes a variant, an object (a module's default export)
+ * with any of `root` (a Core checkout whose `src/` modules the run loads, in
+ * place of this one's), `beforeInit(ctx)`, `afterInit(ctx)` and
+ * `afterFrame(ctx)` (each may return a promise, awaited) and `probe` (in
+ * place of `defaultProbe`, to read boxes, labels and protected contacts
+ * where the variant keeps them, in the same format). `ctx` is
+ * `{core, viewer, env, world, scene, renderer, frame}`.
  */
 import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as Cesium from 'cesium';
-import { createCesiumQuery } from '../render/cesium/query.js';
-import { bindRenderer } from '../render/rendererOf.js';
-import { horizonFrom } from '../geo/horizon.js';
-import { fakeSceneFrame } from './fakeCesiumScene.mjs';
 import { rng } from './rng.mjs';
-import { LabelArbiter } from '../data/labelArbiter.js';
-import {
-  destroyDetection,
-  getDetectionDiagnostics,
-  initDetection,
-  setDetectionTuning,
-  setMode,
-} from '../data/detection.js';
-import {
-  destroyWorldOverlay,
-  initWorldOverlay,
-} from '../overlays/worldOverlay.js';
-import { setKeyholeFadeTuning } from '../celestialRing.js';
+
+/** This checkout's root: where a run loads `src/` from by default. */
+export const CORE_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../..',
+);
+
+/** The modules a run drives, by name, under a checkout's `src/`. */
+const CORE_MODULES = Object.freeze({
+  detection: 'data/detection.js',
+  labelArbiter: 'data/labelArbiter.js',
+  detectionPolicy: 'data/detectionPolicy.js',
+  worldOverlay: 'overlays/worldOverlay.js',
+  celestialRing: 'celestialRing.js',
+  cesiumQuery: 'render/cesium/query.js',
+  rendererOf: 'render/rendererOf.js',
+  renderGovernor: 'renderGovernor.js',
+  horizon: 'geo/horizon.js',
+});
+
+/**
+ * Load the modules a run drives from the Core checkout at `root`.
+ * @param {string} [root]
+ */
+export async function loadCore(root = CORE_ROOT) {
+  const core = { root };
+  for (const [name, file] of Object.entries(CORE_MODULES))
+    core[name] = await import(pathToFileURL(path.join(root, 'src', file)).href);
+  return core;
+}
 
 /** The renderers whose horizon test detection is run against. */
 export const RENDERERS = Object.freeze({
@@ -66,9 +104,10 @@ const POLE = 6_356_752;
 const CLOCK_START_MS = 10_000;
 /** The scene clock's epoch (`viewer.clock.currentTime` at `CLOCK_START_MS`). */
 const EPOCH = Cesium.JulianDate.fromIso8601('2026-01-01T00:00:00Z');
+const EPOCH_UNIX_MS = Cesium.JulianDate.toDate(EPOCH).getTime();
 
 // ---------------------------------------------------------------------------
-// Recording contexts
+// Values
 // ---------------------------------------------------------------------------
 
 /** A number to hundredths, with `-0` as `0`; other values as they are. */
@@ -77,6 +116,45 @@ function round(value) {
   if (!Number.isFinite(value)) return String(value);
   const r = Math.round(value * 100) / 100;
   return r === 0 ? 0 : r;
+}
+
+/** A number to millionths, with `-0` as `0`. */
+function round6(value) {
+  const r = Math.round(value * 1e6) / 1e6;
+  return r === 0 ? 0 : r;
+}
+
+/**
+ * A value as recorded: numbers to millionths, `NaN`, the infinities and
+ * `undefined` as strings of their own (`'$NaN'`, `'$Infinity'`,
+ * `'$-Infinity'`, `'$undefined'`), objects with their keys sorted.
+ */
+export function encode(value) {
+  if (value === undefined) return '$undefined';
+  if (value === null) return null;
+  if (typeof value === 'number') {
+    if (Number.isNaN(value)) return '$NaN';
+    if (!Number.isFinite(value)) return value > 0 ? '$Infinity' : '$-Infinity';
+    return round6(value);
+  }
+  if (typeof value === 'function') return '$function';
+  if (ArrayBuffer.isView(value)) return Array.from(value, encode);
+  if (Array.isArray(value)) return value.map(encode);
+  if (typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) out[key] = encode(value[key]);
+    return out;
+  }
+  return value;
+}
+
+/** A context property's value in text: numbers to millionths. */
+function propertyText(value) {
+  if (typeof value === 'number') {
+    if (Number.isNaN(value)) return 'NaN';
+    return Number.isFinite(value) ? String(round6(value)) : String(value);
+  }
+  return argText(value);
 }
 
 /** A canvas argument in text: numbers rounded, paths by their commands. */
@@ -91,6 +169,10 @@ function argText(value) {
   }
   return String(round(value));
 }
+
+// ---------------------------------------------------------------------------
+// Recording contexts
+// ---------------------------------------------------------------------------
 
 /** `Path2D` that keeps its commands, so a stroked path is recorded whole. */
 export class RecordingPath2D {
@@ -114,46 +196,68 @@ for (const name of [
     this.ops.push(`${name}(${args.map(argText).join(',')})`);
   };
 }
-RecordingPath2D.prototype.addPath = function (path) {
-  this.ops.push(`addPath(${argText(path)})`);
+RecordingPath2D.prototype.addPath = function (other) {
+  this.ops.push(`addPath(${argText(other)})`);
 };
+
+/** A 2D context's properties as a new context (or a reset one) has them. */
+const CONTEXT_DEFAULTS = Object.freeze({
+  font: '10px sans-serif',
+  fillStyle: '#000000',
+  strokeStyle: '#000000',
+  lineWidth: 1,
+  globalAlpha: 1,
+  globalCompositeOperation: 'source-over',
+  textAlign: 'start',
+  textBaseline: 'alphabetic',
+  direction: 'inherit',
+  lineCap: 'butt',
+  lineJoin: 'miter',
+  shadowBlur: 0,
+  shadowColor: 'rgba(0, 0, 0, 0)',
+  filter: 'none',
+});
+
+/**
+ * A character's advance in `font`: 0.6 of its pixel size, plus a part of a
+ * pixel that follows the whole font string, so text measured in another
+ * font (another weight or family as well as size) measures differently.
+ */
+export function charAdvance(font) {
+  const text = String(font);
+  const px = Number(/(\d+(?:\.\d+)?)px/.exec(text)?.[1] ?? 10);
+  let h = 0;
+  for (let i = 0; i < text.length; i++)
+    h = (Math.imul(h, 31) + text.charCodeAt(i)) >>> 0;
+  return px * 0.6 + (h % 97) / 1000;
+}
 
 /**
  * A 2D context that draws nothing and writes each call and property write,
- * as text, to `log` under `name`. `measureText` measures 6 px a character.
+ * as text, to `log` under `name`. `measureText` measures `charAdvance` of
+ * the current font a character. `reset()` puts its properties back as a
+ * canvas's width or height write does.
+ * @returns {{ctx: CanvasRenderingContext2D, reset: () => void}}
  */
 function recordingContext(name, log, counter) {
-  const props = {
-    font: '10px monospace',
-    fillStyle: '#000',
-    strokeStyle: '#000',
-    lineWidth: 1,
-    globalAlpha: 1,
-    globalCompositeOperation: 'source-over',
-    textAlign: 'left',
-    textBaseline: 'alphabetic',
-    lineCap: 'butt',
-    lineJoin: 'miter',
-    shadowBlur: 0,
-    shadowColor: 'transparent',
-    filter: 'none',
-  };
+  const props = { ...CONTEXT_DEFAULTS };
   const gradient = (kind, args) => {
     const id = `${kind}#${counter.gradients++}(${args.map(argText).join(',')})`;
     log.push(`${name}.${id}`);
     return {
       __gradient: id,
       addColorStop(offset, color) {
-        log.push(`${name}.${id}.stop(${argText(offset)},${color})`);
+        log.push(`${name}.${id}.stop(${propertyText(offset)},${color})`);
       },
     };
   };
   const methods = {
     measureText(text) {
+      const size = Number(/(\d+(?:\.\d+)?)px/.exec(props.font)?.[1] ?? 10);
       return {
-        width: String(text).length * 6,
-        actualBoundingBoxAscent: 8,
-        actualBoundingBoxDescent: 2,
+        width: String(text).length * charAdvance(props.font),
+        actualBoundingBoxAscent: size * 0.8,
+        actualBoundingBoxDescent: size * 0.2,
       };
     },
     createLinearGradient: (...args) => gradient('linear', args),
@@ -164,7 +268,7 @@ function recordingContext(name, log, counter) {
     getTransform: () => new Cesium.Matrix3(),
     isPointInPath: () => false,
   };
-  return new Proxy(props, {
+  const ctx = new Proxy(props, {
     get(target, key) {
       if (typeof key !== 'string') return undefined;
       if (key in methods) return methods[key];
@@ -176,21 +280,77 @@ function recordingContext(name, log, counter) {
     },
     set(target, key, value) {
       target[key] = value;
-      log.push(`${name}.${String(key)}=${argText(value)}`);
+      log.push(`${name}.${String(key)}=${propertyText(value)}`);
       return true;
     },
   });
+  return {
+    ctx,
+    reset() {
+      for (const key of Object.keys(props)) delete props[key];
+      Object.assign(props, CONTEXT_DEFAULTS);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Host
 // ---------------------------------------------------------------------------
 
+/** A minimal event target: listeners by type, called in the order added. */
+function eventTarget(target = {}) {
+  const listeners = new Map();
+  target.addEventListener = (type, fn) => {
+    if (typeof fn !== 'function') return;
+    if (!listeners.has(type)) listeners.set(type, []);
+    const list = listeners.get(type);
+    if (!list.includes(fn)) list.push(fn);
+  };
+  target.removeEventListener = (type, fn) => {
+    const list = listeners.get(type);
+    const i = list ? list.indexOf(fn) : -1;
+    if (i >= 0) list.splice(i, 1);
+  };
+  target.dispatchEvent = (event) => {
+    for (const fn of [...(listeners.get(event.type) ?? [])]) fn(event);
+    return true;
+  };
+  return target;
+}
+
+/**
+ * A page element of the chrome (`hud`): `selector` it is found by and its
+ * client rectangle.
+ */
+function chromeElement({ selector, rect }) {
+  const selectors = selector.split(',').map((s) => s.trim());
+  return {
+    id: selector.startsWith('#') ? selector.slice(1) : '',
+    hidden: false,
+    parentElement: null,
+    getBoundingClientRect: () => ({
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+    }),
+    matches: (query) =>
+      query
+        .split(',')
+        .map((s) => s.trim())
+        .some((s) => selectors.includes(s)),
+    closest: () => null,
+  };
+}
+
 /**
  * Install the page the overlay paints into, a Cesium-shaped viewer double,
  * the fake clock and fake timers. Process-wide: one host a process.
+ * `hud`: chrome elements (`{selector, rect}`) the page shows.
  */
-export function installHost({ width, height, altitudeM }) {
+export function installHost({ width, height, altitudeM, hud = [] }) {
   const prev = {
     window: globalThis.window,
     document: globalThis.document,
@@ -205,29 +365,59 @@ export function installHost({ width, height, altitudeM }) {
   let now = CLOCK_START_MS;
   const log = [];
   const counter = { gradients: 0, canvases: 0 };
+  // The viewport, resizable (`resize`); every size the page reports reads it.
+  const view = { width, height };
+  const rect = () => ({
+    left: 0,
+    top: 0,
+    width: view.width,
+    height: view.height,
+    right: view.width,
+    bottom: view.height,
+  });
+  /**
+   * A canvas whose writes are recorded: its width and height (each a clear
+   * of the canvas and a reset of its context, as the platform does, recorded
+   * as `name.width=…` then `name.reset()`) and its style.
+   */
   const makeCanvas = (ctxName) => {
-    const ctx = recordingContext(ctxName, log, counter);
-    return {
-      width,
-      height,
-      clientWidth: width,
-      clientHeight: height,
-      style: {},
+    const { ctx, reset } = recordingContext(ctxName, log, counter);
+    const backing = { width: view.width, height: view.height };
+    const style = new Proxy(
+      {},
+      {
+        set(target, key, value) {
+          target[key] = value;
+          log.push(`${ctxName}.style.${String(key)}=${propertyText(value)}`);
+          return true;
+        },
+      },
+    );
+    const canvas = {
+      style,
       dataset: {},
       getContext: () => ctx,
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width,
-        height,
-        right: width,
-        bottom: height,
-      }),
+      getBoundingClientRect: rect,
       remove() {},
       setAttribute() {},
       addEventListener() {},
       removeEventListener() {},
     };
+    for (const key of ['width', 'height']) {
+      Object.defineProperty(canvas, key, {
+        enumerable: true,
+        get: () => backing[key],
+        set(value) {
+          backing[key] = value;
+          log.push(`${ctxName}.${key}=${propertyText(value)}`);
+          log.push(`${ctxName}.reset()`);
+          reset();
+        },
+      });
+    }
+    Object.defineProperty(canvas, 'clientWidth', { get: () => view.width });
+    Object.defineProperty(canvas, 'clientHeight', { get: () => view.height });
+    return canvas;
   };
   const sharedCanvas = makeCanvas('overlay');
   const detectionSurface = makeCanvas('detection');
@@ -252,14 +442,7 @@ export function installHost({ width, height, altitudeM }) {
     },
     querySelector: (sel) =>
       sel === '#world-overlay-detection-surface' ? detectionSurface : null,
-    getBoundingClientRect: () => ({
-      left: 0,
-      top: 0,
-      width,
-      height,
-      right: width,
-      bottom: height,
-    }),
+    getBoundingClientRect: rect,
   };
   const event = () => {
     const listeners = new Set();
@@ -283,16 +466,13 @@ export function installHost({ width, height, altitudeM }) {
     container,
     clock: { currentTime: Cesium.JulianDate.clone(EPOCH) },
     canvas: {
-      clientWidth: width,
-      clientHeight: height,
-      getBoundingClientRect: () => ({
-        left: 0,
-        top: 0,
-        width,
-        height,
-        right: width,
-        bottom: height,
-      }),
+      get clientWidth() {
+        return view.width;
+      },
+      get clientHeight() {
+        return view.height;
+      },
+      getBoundingClientRect: rect,
     },
     scene: {
       postRender,
@@ -329,30 +509,41 @@ export function installHost({ width, height, altitudeM }) {
   globalThis.clearTimeout = (id) => {
     timers.delete(id);
   };
-  const random = rng(0x5eed);
-  Math.random = random;
+  Math.random = rng(0x5eed);
   Date.now = () => EPOCH_UNIX_MS + now;
+
+  const chrome = new Map();
+  for (const item of hud) {
+    if (!chrome.has(item.selector)) chrome.set(item.selector, []);
+    chrome.get(item.selector).push(chromeElement(item));
+  }
 
   globalThis.Path2D = RecordingPath2D;
   globalThis.performance = { now: () => now };
-  globalThis.window = {
+  globalThis.window = eventTarget({
     devicePixelRatio: 1,
-    innerWidth: width,
-    innerHeight: height,
+    get innerWidth() {
+      return view.width;
+    },
+    get innerHeight() {
+      return view.height;
+    },
     location: { search: '' },
-    addEventListener() {},
-    removeEventListener() {},
     matchMedia: () => ({
       matches: false,
       addEventListener() {},
       removeEventListener() {},
     }),
-  };
-  globalThis.getComputedStyle = () => ({
-    display: 'block',
-    visibility: 'visible',
-    opacity: '1',
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      opacity: '1',
+      position: 'static',
+      zIndex: 'auto',
+      pointerEvents: 'auto',
+    }),
   });
+  globalThis.getComputedStyle = globalThis.window.getComputedStyle;
   globalThis.document = {
     body: {
       appendChild(c) {
@@ -366,7 +557,7 @@ export function installHost({ width, height, altitudeM }) {
       if (id === 'world-overlay-root') return root;
       if (id === 'world-overlay-canvas') return sharedCanvas;
       if (id === 'world-overlay-detection-surface') return detectionSurface;
-      return null;
+      return chrome.get(`#${id}`)?.[0] ?? null;
     },
     createElement(tag) {
       if (tag === 'canvas') return makeCanvas(`canvas${counter.canvases++}`);
@@ -379,17 +570,25 @@ export function installHost({ width, height, altitudeM }) {
         remove() {},
       };
     },
-    querySelectorAll: () => [],
+    querySelector: (selector) => chrome.get(selector)?.[0] ?? null,
+    querySelectorAll: (selector) => chrome.get(selector) ?? [],
   };
-  setKeyholeFadeTuning({ fadeRatio: 0.07, outsideOpacity: 0.01 });
 
   return {
     viewer,
     postRender,
     moveEnd,
     log,
-    width,
-    height,
+    view,
+    /**
+     * Resize the viewport (the page's size, not the canvases' own) and tell
+     * the page, as a browser does (`resize` on the window).
+     */
+    resize(w, h) {
+      view.width = w;
+      view.height = h;
+      globalThis.window.dispatchEvent({ type: 'resize' });
+    },
     now: () => now,
     /** Step the clock by `ms`, firing the timers due by then; their count. */
     advance(ms) {
@@ -436,14 +635,18 @@ export function installHost({ width, height, altitudeM }) {
     },
   };
 }
-const EPOCH_UNIX_MS = Cesium.JulianDate.toDate(EPOCH).getTime();
 
 /**
- * Bind camera, frame and query ports over the double. `renderer` picks the
- * query port's horizon test (see `RENDERERS`); `calls` counts its use.
+ * Bind camera, frame and query ports over the double, with `core`'s
+ * `bindRenderer`. `renderer` picks the query port's horizon test (see
+ * `RENDERERS`); `calls` counts its use.
  */
-export function bindPorts(viewer, renderer) {
-  const pose = { position: { x: 0, y: 0, z: 0 }, height: Number.NaN };
+export function bindPorts(core, viewer, renderer, now) {
+  const pose = {
+    position: { x: 0, y: 0, z: 0 },
+    height: Number.NaN,
+    heading: 0,
+  };
   const matrices = {
     view: new Float64Array(16),
     projection: new Float64Array(16),
@@ -455,6 +658,7 @@ export function bindPorts(viewer, renderer) {
       pose.position.y = c.positionWC.y;
       pose.position.z = c.positionWC.z;
       pose.height = c.positionCartographic?.height ?? Number.NaN;
+      pose.heading = c.heading ?? 0;
       return pose;
     },
     matrices() {
@@ -473,10 +677,21 @@ export function bindPorts(viewer, renderer) {
         : () => source?.removeEventListener?.(cb);
     },
   };
+  const frame = {
+    on(phase, cb) {
+      const source = viewer.scene?.[phase];
+      const off = source?.addEventListener?.(cb);
+      return typeof off === 'function'
+        ? off
+        : () => source?.removeEventListener?.(cb);
+    },
+    requestRender: () => viewer.scene.requestRender(),
+    time: () => EPOCH_UNIX_MS + now(),
+  };
   const calls = { isOccluded: 0, isOccludedAt: 0 };
   let query;
   if (renderer === RENDERERS.cesium) {
-    const cesium = createCesiumQuery({
+    const cesium = core.cesiumQuery.createCesiumQuery({
       scene: viewer.scene,
       camera: {
         get positionWC() {
@@ -491,12 +706,14 @@ export function bindPorts(viewer, renderer) {
         calls.isOccluded++;
         return cesium.isOccluded(position);
       },
-      isOccludedAt(xyz) {
+    };
+    if (typeof cesium.isOccludedAt === 'function')
+      query.isOccludedAt = (xyz) => {
         calls.isOccludedAt++;
         return cesium.isOccludedAt(xyz);
-      },
-    };
+      };
   } else if (renderer === RENDERERS.isOccluded) {
+    const { horizonFrom } = core.horizon;
     query = {
       isOccluded(position) {
         calls.isOccluded++;
@@ -506,76 +723,61 @@ export function bindPorts(viewer, renderer) {
   } else {
     throw new Error(`Unknown renderer ${renderer}`);
   }
-  const unbind = bindRenderer(viewer, {
+  const unbind = core.rendererOf.bindRenderer(viewer, {
     camera,
-    frame: fakeSceneFrame(viewer),
+    frame,
     query,
   });
   return { calls, unbind };
 }
 
+/**
+ * Install `core`'s render governor over a frame port that records what it is
+ * asked: each request with its reason, each hold taken and released and each
+ * target frame rate set (`loop`).
+ */
+function installGovernor(core) {
+  const governor = core.renderGovernor;
+  const seen = { requests: [], loop: [] };
+  if (typeof governor?.installRenderGovernor !== 'function')
+    return { take: () => ({ requests: [], loop: [] }), uninstall() {} };
+  const holds = new Set();
+  const port = {
+    holdContinuous(owner) {
+      holds.add(owner);
+      seen.loop.push(`hold ${owner}`);
+      return () => {
+        holds.delete(owner);
+        seen.loop.push(`release ${owner}`);
+      };
+    },
+    onHeldChange: () => () => {},
+    onHoldsChange: () => () => {},
+    diagnostics: () => ({ holds: [...holds] }),
+    setTargetFps(fps) {
+      seen.loop.push(`fps ${fps}`);
+    },
+    requestRender(reason) {
+      seen.requests.push(String(reason));
+    },
+  };
+  governor.installRenderGovernor(port, { camera: null });
+  return {
+    take() {
+      const out = { requests: seen.requests, loop: seen.loop };
+      seen.requests = [];
+      seen.loop = [];
+      return out;
+    },
+    uninstall() {
+      governor.uninstallRenderGovernor?.(port);
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
-// Scenes
+// Cameras
 // ---------------------------------------------------------------------------
-
-/** A world point drawn at CSS pixel (sx, sy) under the identity camera. */
-function screenPoint(sx, sy, width, height, z = POLE) {
-  return new Cesium.Cartesian3((sx / width) * 2 - 1, 1 - (sy / height) * 2, z);
-}
-
-/** Move a contact to (sx, sy), in place, keeping its `positionXYZ` equal. */
-function moveTo(obj, sx, sy, width, height, z = obj.position.z) {
-  obj.position.x = (sx / width) * 2 - 1;
-  obj.position.y = 1 - (sy / height) * 2;
-  obj.position.z = z;
-  if (obj.positionXYZ) {
-    obj.positionXYZ[0] = obj.position.x;
-    obj.positionXYZ[1] = obj.position.y;
-    obj.positionXYZ[2] = obj.position.z;
-  }
-}
-
-/** Callsigns and metrics of seeded aircraft. */
-function aircraft(random, count, prefix, place, { xyzEvery = 3 } = {}) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const [sx, sy, z] = place(i, random);
-    const obj = {
-      position: null,
-      sourceId: `${prefix}-${i}`,
-      id: `${prefix.toUpperCase()}${100 + i}`,
-      metric: `FL${200 + Math.floor(random() * 200)}`,
-      type: 'AIR',
-      headingDeg: Math.floor(random() * 360),
-      altitudeM: 6_000 + Math.floor(random() * 6_000),
-      _sx: sx,
-      _sy: sy,
-      _vx: (random() - 0.5) * 6,
-      _vy: (random() - 0.5) * 6,
-    };
-    obj.position = new Cesium.Cartesian3(0, 0, 0);
-    if (xyzEvery > 0 && i % xyzEvery === 0)
-      obj.positionXYZ = new Float64Array(3);
-    out.push(obj);
-    obj._z = z ?? POLE;
-  }
-  return out;
-}
-
-/** Place every contact at its own `_sx, _sy, _z`. */
-function placeAll(objects, width, height) {
-  for (const obj of objects)
-    moveTo(obj, obj._sx, obj._sy, width, height, obj._z);
-}
-
-/** Drift every contact by its velocity. */
-function drift(objects, width, height) {
-  for (const obj of objects) {
-    obj._sx += obj._vx;
-    obj._sy += obj._vy;
-    moveTo(obj, obj._sx, obj._sy, width, height, obj._z);
-  }
-}
 
 /** Set the identity camera's 2D rotation (radians), zoom and pan (clip units). */
 function setView(viewer, { angle = 0, zoom = 1, panX = 0, panY = 0 } = {}) {
@@ -591,12 +793,298 @@ function setView(viewer, { angle = 0, zoom = 1, panX = 0, panY = 0 } = {}) {
   viewer.camera.heading = angle;
 }
 
+const _enu = new Cesium.Matrix4();
+/** `(x, y, z)` in the east-north-up frame of `_enu`, in the world frame. */
+function enuVector(x, y, z) {
+  const v = Cesium.Matrix4.multiplyByPointAsVector(
+    _enu,
+    new Cesium.Cartesian3(x, y, z),
+    new Cesium.Cartesian3(),
+  );
+  return Cesium.Cartesian3.normalize(v, v);
+}
+
 /**
- * The scenes, on a 1600 × 900 view. Each: the camera's `altitudeM`, the
- * `density` and `mode` to start in, `frames` and `dtMs` per frame,
- * `build(random, size)` its layers (`{id, objects}`, plain candidates of its
- * own rather than layer modules'), `after(world)` once they are placed, and
- * `step(f, world)` the changes before frame `f`.
+ * Aim the camera as a real perspective camera: at `lon`, `lat` (degrees) and
+ * `height` (m), looking along `heading` (radians clockwise from north) and
+ * `pitch` (radians, -π/2 straight down), with vertical field of view `fovy`
+ * on a `view` of its width and height.
+ */
+function aimCamera(
+  viewer,
+  view,
+  { lon, lat, height, heading = 0, pitch = -Math.PI / 2, fovy = Math.PI / 3 },
+) {
+  const cam = viewer.camera;
+  const position = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+  Cesium.Transforms.eastNorthUpToFixedFrame(
+    position,
+    Cesium.Ellipsoid.WGS84,
+    _enu,
+  );
+  const ch = Math.cos(heading);
+  const sh = Math.sin(heading);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const direction = enuVector(sh * cp, ch * cp, sp);
+  const right = enuVector(ch, -sh, 0);
+  const up = Cesium.Cartesian3.normalize(
+    Cesium.Cartesian3.cross(right, direction, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  cam.positionWC = position;
+  cam.positionCartographic = {
+    longitude: Cesium.Math.toRadians(lon),
+    latitude: Cesium.Math.toRadians(lat),
+    height,
+  };
+  cam.heading = heading;
+  cam.viewMatrix = Cesium.Matrix4.computeView(
+    position,
+    direction,
+    up,
+    right,
+    new Cesium.Matrix4(),
+  );
+  cam.frustum.projectionMatrix = Cesium.Matrix4.computePerspectiveFieldOfView(
+    fovy,
+    view.width / view.height,
+    1,
+    1e9,
+    new Cesium.Matrix4(),
+  );
+}
+
+/** `a` to `b` at `t` in 0..1, along a log scale (heights). */
+function logLerp(a, b, t) {
+  const k = Math.min(1, Math.max(0, t));
+  return Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
+}
+
+// ---------------------------------------------------------------------------
+// Contacts
+// ---------------------------------------------------------------------------
+
+/**
+ * Write a contact's handed-over position from its true one (`_truth`): what
+ * a layer does when it hands the contact to detection.
+ */
+function sync(obj) {
+  const t = obj._truth;
+  obj.position.x = t.x;
+  obj.position.y = t.y;
+  obj.position.z = t.z;
+  if (obj.positionXYZ) {
+    obj.positionXYZ[0] = t.x;
+    obj.positionXYZ[1] = t.y;
+    obj.positionXYZ[2] = t.z;
+  }
+}
+
+/** A world point drawn at CSS pixel (sx, sy) under the identity camera. */
+function screenPoint(sx, sy, width, height, z = POLE) {
+  return new Cesium.Cartesian3((sx / width) * 2 - 1, 1 - (sy / height) * 2, z);
+}
+
+/**
+ * Move a contact to (sx, sy) under the identity camera: its true position,
+ * and the one detection holds too where that one is live.
+ */
+function moveTo(obj, sx, sy, width, height, z = obj._truth.z) {
+  obj._truth.x = (sx / width) * 2 - 1;
+  obj._truth.y = 1 - (sy / height) * 2;
+  obj._truth.z = z;
+  if (obj._live) sync(obj);
+}
+
+/** Callsigns and metrics of seeded aircraft. */
+function aircraft(random, count, prefix, place, { xyzEvery = 3 } = {}) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const [sx, sy, z] = place(i, random);
+    const obj = {
+      position: new Cesium.Cartesian3(0, 0, 0),
+      sourceId: `${prefix}-${i}`,
+      id: `${prefix.toUpperCase()}${100 + i}`,
+      metric: `FL${200 + Math.floor(random() * 200)}`,
+      type: 'AIR',
+      headingDeg: Math.floor(random() * 360),
+      altitudeM: 6_000 + Math.floor(random() * 6_000),
+      _sx: sx,
+      _sy: sy,
+      _z: z ?? POLE,
+      _vx: (random() - 0.5) * 6,
+      _vy: (random() - 0.5) * 6,
+      _truth: new Cesium.Cartesian3(0, 0, 0),
+    };
+    if (xyzEvery > 0 && i % xyzEvery === 0)
+      obj.positionXYZ = new Float64Array(3);
+    out.push(obj);
+  }
+  return out;
+}
+
+/** Drift every contact by its velocity. */
+function drift(objects, width, height) {
+  for (const obj of objects) {
+    obj._sx += obj._vx;
+    obj._sy += obj._vy;
+    moveTo(obj, obj._sx, obj._sy, width, height, obj._z);
+  }
+}
+
+/**
+ * Seeded contacts on the globe: `place(i)` gives `[lon, lat, height]`.
+ * Each drifts by `_vlon`, `_vlat` degrees a frame (`geoDrift`).
+ */
+function geoContacts(random, count, prefix, place, fields = {}) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const [lon, lat, h] = place(i, random);
+    const obj = {
+      position: new Cesium.Cartesian3(0, 0, 0),
+      sourceId: `${prefix}-${i}`,
+      id: `${prefix.toUpperCase()}${100 + i}`,
+      metric: `FL${200 + Math.floor(random() * 200)}`,
+      type: 'AIR',
+      headingDeg: Math.floor(random() * 360),
+      altitudeM: h,
+      _lon: lon,
+      _lat: lat,
+      _h: h,
+      _vlon: (random() - 0.5) * 0.04,
+      _vlat: (random() - 0.5) * 0.04,
+      _truth: new Cesium.Cartesian3(0, 0, 0),
+      ...fields,
+    };
+    if (i % 3 === 0) obj.positionXYZ = new Float64Array(3);
+    geoPlace(obj);
+    out.push(obj);
+  }
+  return out;
+}
+
+/** Write a globe contact's true position from its `_lon`, `_lat`, `_h`. */
+function geoPlace(obj) {
+  Cesium.Cartesian3.fromDegrees(
+    obj._lon,
+    obj._lat,
+    obj._h,
+    Cesium.Ellipsoid.WGS84,
+    obj._truth,
+  );
+  if (obj._live) sync(obj);
+}
+
+/** Drift globe contacts by their velocities. */
+function geoDrift(objects) {
+  for (const obj of objects) {
+    obj._lon += obj._vlon;
+    obj._lat += obj._vlat;
+    geoPlace(obj);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Layers
+// ---------------------------------------------------------------------------
+
+/** Layers whose real ones look contacts up by id between solves. */
+const BY_ID_LAYERS = new Set(['flights', 'military', 'ais-live-vessels']);
+
+/** A query as recorded: every field, sorted, values encoded. */
+function queryText(query) {
+  return JSON.stringify(encode(query ?? null));
+}
+
+/**
+ * A fake of a real layer's detection interface over `layer.objects`:
+ *
+ * - `getDetectableObjects(query)` hands over the contacts the layer draws
+ *   (`drawnOnly` leaves out those with `_drawn === false`), sampled as the
+ *   flights layer samples them: a stride of `ceil(n / maxCount)` from
+ *   `seed % stride`, at most `maxCount`, into one kept array;
+ * - for the flights, military and vessel layers, `getDetectableObjectById`
+ *   (a drawn contact by its `sourceId`) and `getTrackedDetectableObject`
+ *   (the contact marked `_trackedSubject`).
+ *
+ * Every query is noted in `seen.queries`, each id lookup and tracked lookup
+ * counted in `seen.byId` and `seen.tracked`.
+ */
+function fakeLayer(layer, seen) {
+  const result = [];
+  const adapter = {
+    id: layer.id,
+    getDetectableObjects(query = {}) {
+      seen.queries.push(`${layer.id} ${queryText(query)}`);
+      const drawnOnly = query?.drawnOnly === true;
+      const list = layer.objects.filter(
+        (o) => !drawnOnly || o._drawn !== false,
+      );
+      const maxCount = Number.isFinite(query?.maxCount)
+        ? Math.max(1, Math.floor(query.maxCount))
+        : list.length;
+      const seed = Number.isFinite(query?.seed) ? Math.floor(query.seed) : 0;
+      const stride = Math.max(1, Math.ceil(list.length / maxCount));
+      let count = 0;
+      for (let i = seed % stride; i < list.length; i += stride) {
+        sync(list[i]);
+        result[count++] = list[i];
+        if (count >= maxCount) break;
+      }
+      result.length = count;
+      return result;
+    },
+  };
+  if (BY_ID_LAYERS.has(layer.id)) {
+    adapter.getDetectableObjectById = (sourceId) => {
+      seen.byId++;
+      const obj = layer.objects.find((o) => o.sourceId === sourceId);
+      if (!obj || obj._drawn === false) return null;
+      sync(obj);
+      return obj;
+    };
+    adapter.getTrackedDetectableObject = () => {
+      seen.tracked++;
+      const obj = layer.objects.find((o) => o._trackedSubject === true);
+      if (!obj) return null;
+      sync(obj);
+      return obj;
+    };
+  }
+  return adapter;
+}
+
+// ---------------------------------------------------------------------------
+// Scenes
+// ---------------------------------------------------------------------------
+
+/** Chrome of the `cards` scene: the title bar, a rail and the timeline. */
+const CARDS_HUD = Object.freeze([
+  {
+    selector: '#title-bar',
+    rect: { left: 520, top: 0, width: 560, height: 44 },
+  },
+  {
+    selector: '.gev-panel-rail--left',
+    rect: { left: 0, top: 90, width: 64, height: 700 },
+  },
+  {
+    selector: '#world-timeline',
+    rect: { left: 300, top: 846, width: 1000, height: 40 },
+  },
+]);
+
+/**
+ * The scenes, on a 1600 × 900 view. Each: the camera's `altitudeM` (an
+ * identity camera, screen x and y from world x and y, unless `camera` aims a
+ * perspective one: `{lon, lat, height, heading, pitch}`), the `density` and
+ * `mode` to start in, `frames` and `dtMs` per frame, `build(random, size)`
+ * its layers (`{id, objects}`, plain contacts of its own rather than layer
+ * modules'), `after(world)` once they are placed, `step(f, world)` the
+ * changes before frame `f`, `hud` chrome on the page, `cards` overlay
+ * entries (`{sourceId, entries}`), `probeLane` to record what a paint lane
+ * is handed, and `expect` the coverage it must reach (`checkCoverage`).
  */
 export const SCENES = Object.freeze({
   /** A parked camera over drifting traffic, many solves at rest. */
@@ -615,7 +1103,10 @@ export const SCENES = Object.freeze({
         150 + random() * (width - 300),
         120 + random() * (height - 240),
       ]).map((o) => ({ ...o, type: 'SEA', metric: '12 kn' }));
-      for (const v of vessels) v.position = new Cesium.Cartesian3(0, 0, 0);
+      for (const v of vessels) {
+        v.position = new Cesium.Cartesian3(0, 0, 0);
+        v._truth = new Cesium.Cartesian3(0, 0, 0);
+      }
       return [
         { id: 'flights', objects: flights },
         { id: 'ais-live-vessels', objects: vessels },
@@ -633,7 +1124,7 @@ export const SCENES = Object.freeze({
     mode: 'BALANCED',
     frames: 56,
     dtMs: 33,
-    build(random, { width, height }) {
+    build(random) {
       const flights = aircraft(random, 36, 'mv', (i) => [
         500 + (i % 6) * 90 + random() * 20,
         200 + Math.floor(i / 6) * 80 + random() * 20,
@@ -658,14 +1149,14 @@ export const SCENES = Object.freeze({
     },
   },
 
-  /** Rest, then a cut to the far side of the world and back. */
+  /** Rest, a source dropping most contacts, a cut far away and back. */
   teleport: {
     altitudeM: 60_000,
     density: 75,
     mode: 'DENSE',
     frames: 40,
     dtMs: 40,
-    build(random, { width, height }) {
+    build(random) {
       const flights = aircraft(random, 24, 'tp', (i) => [
         300 + (i % 6) * 170,
         200 + Math.floor(i / 6) * 140,
@@ -709,7 +1200,8 @@ export const SCENES = Object.freeze({
       flights[2].metric = '';
       return [{ id: 'flights', objects: flights }];
     },
-    step(f) {
+    step(f, world) {
+      const { setDetectionTuning, setMode } = world.core.detection;
       const plan = {
         6: () => setDetectionTuning({ densityPct: 50 }),
         12: () => setDetectionTuning({ densityPct: 0 }),
@@ -738,6 +1230,7 @@ export const SCENES = Object.freeze({
       ]);
       const tracked = aircraft(random, 1, 'trk', () => [width + 120, 300]);
       tracked[0].skipLabel = true;
+      tracked[0]._trackedSubject = true;
       tracked[0]._vx = -12;
       tracked[0]._vy = 0;
       const selected = aircraft(random, 2, 'sel', (i) => [
@@ -820,6 +1313,7 @@ export const SCENES = Object.freeze({
       }));
       for (const s of satellites) {
         s.position = new Cesium.Cartesian3(0, 0, 0);
+        s._truth = new Cesium.Cartesian3(0, 0, 0);
         if (s.positionXYZ) s.positionXYZ = new Float64Array(3);
       }
       const flights = aircraft(random, 30, 'orb', (i) => [
@@ -874,6 +1368,7 @@ export const SCENES = Object.freeze({
           _z: POLE,
           _vx: 0,
           _vy: 0,
+          _truth: new Cesium.Cartesian3(0, 0, 0),
         });
       }
       const flights = aircraft(random, 16, 'fx', () => [
@@ -893,21 +1388,443 @@ export const SCENES = Object.freeze({
       if (f === 20) world.layers[0].objects.splice(0, 6);
     },
   },
+
+  /**
+   * A perspective globe view from 9,000 km, above where every glyph is drawn
+   * (2.4 Mm): contacts all over the world, most off the screen, past the
+   * limb or (high satellites) behind the camera, some not drawn by their
+   * layer; a tracked aircraft past the limb. The camera turns and tilts.
+   */
+  globeCull: {
+    camera: { lon: -40, lat: 20, height: 9_000_000, pitch: -1.4 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 300, 'gc', () => [
+        -180 + random() * 360,
+        -70 + random() * 140,
+        10_000,
+      ]);
+      for (let i = 0; i < flights.length; i += 10) flights[i]._drawn = false;
+      const tracked = flights[1];
+      tracked._lon = 140;
+      tracked._lat = 5;
+      tracked.skipLabel = true;
+      tracked._trackedSubject = true;
+      geoPlace(tracked);
+      const military = geoContacts(
+        random,
+        40,
+        'gm',
+        () => [-180 + random() * 360, -60 + random() * 120, 9_000],
+        { tier: 'military' },
+      );
+      const satellites = geoContacts(
+        random,
+        60,
+        'gs',
+        (i) =>
+          i < 40
+            ? [
+                -180 + random() * 360,
+                -60 + random() * 120,
+                500_000 + i * 20_000,
+              ]
+            : [
+                -60 + random() * 40,
+                10 + random() * 20,
+                20_000_000 + i * 200_000,
+              ],
+        { type: 'SAT', _live: true },
+      );
+      satellites[0].salience = 3;
+      satellites[0].id = 'ISS';
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'military', objects: military },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const t = Math.min(1, Math.max(0, (f - 8) / 22));
+      const tilt = Math.min(1, Math.max(0, (f - 30) / 10));
+      world.aim({
+        lon: -40 + t * 20,
+        lat: 20,
+        height: 9_000_000,
+        heading: t * 1.0,
+        pitch: -1.4 + tilt * 0.6,
+      });
+      if (f === 41) world.moveEnd.raise();
+    },
+    expect: { cullFrames: 40, behindCamera: 20 },
+  },
+
+  /**
+   * Descend from 4,000 km through 2.4 Mm, rest in the fade band (1.1 to
+   * 2.4 Mm) where glyphs dissolve, go on to 600 km, resize the page and
+   * tilt so that contacts fall behind the camera. A tracked aircraft stays
+   * off the screen and must keep refreshing between solves.
+   */
+  descentFade: {
+    camera: { lon: -100, lat: 35, height: 4_000_000 },
+    density: 75,
+    mode: 'DENSE',
+    frames: 60,
+    dtMs: 50,
+    build(random) {
+      const flights = geoContacts(random, 260, 'df', (i) =>
+        i < 200
+          ? [-130 + random() * 60, 17 + random() * 36, 10_000]
+          : [-180 + random() * 360, -60 + random() * 120, 10_000],
+      );
+      const tracked = flights[0];
+      tracked._lon = -76;
+      tracked._lat = 40;
+      tracked._vlon = 0.05;
+      tracked._vlat = 0;
+      tracked.skipLabel = true;
+      tracked._trackedSubject = true;
+      geoPlace(tracked);
+      const military = geoContacts(
+        random,
+        30,
+        'dm',
+        () => [-120 + random() * 40, 25 + random() * 20, 9_000],
+        { tier: 'military' },
+      );
+      const satellites = geoContacts(
+        random,
+        20,
+        'ds',
+        () => [-104 + random() * 8, 32 + random() * 6, 2_000_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'military', objects: military },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      let height = 4_000_000;
+      if (f >= 10 && f < 20)
+        height = logLerp(4_000_000, 1_700_000, (f - 9) / 10);
+      else if (f >= 20 && f < 40) height = 1_700_000;
+      else if (f >= 40 && f < 50)
+        height = logLerp(1_700_000, 600_000, (f - 39) / 10);
+      else if (f >= 50) height = 600_000;
+      if (f === 30) world.resize(1280, 800);
+      const pitch =
+        f >= 52 ? -Math.PI / 2 + Math.min(1, (f - 51) / 6) * 1.0 : -Math.PI / 2;
+      world.aim({ lon: -100, lat: 35, height, pitch });
+      if (f === 20 || f === 40 || f === 58) world.moveEnd.raise();
+    },
+    expect: {
+      cullFrames: 10,
+      fadeBandFrames: 15,
+      refreshFrames: 20,
+      trackedRefresh: 8,
+      behindCamera: 10,
+    },
+  },
+
+  /**
+   * Bracket groups at a regional height (all glyphs drawn, groups on):
+   * tight clusters of aircraft, one across the screen's edge, one coming
+   * apart and one coming together, then a zoom and a pan.
+   */
+  groups: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 56,
+    dtMs: 50,
+    build(random) {
+      const cluster = (prefix, n, lon, lat, spread) =>
+        geoContacts(random, n, prefix, () => [
+          lon + (random() - 0.5) * spread,
+          lat + (random() - 0.5) * spread * 0.6,
+          10_000,
+        ]).map((o) => Object.assign(o, { _vlon: 0, _vlat: 0 }));
+      const a = cluster('ga', 12, 8.5, 50.5, 0.08);
+      const b = cluster('gb', 8, 11.0, 49.6, 0.06);
+      const edge = cluster('ge', 10, 13.55, 50.0, 0.1);
+      const apart = cluster('gp', 9, 9.5, 49.2, 0.05);
+      for (const o of apart) {
+        o._vlon = (o._lon - 9.5) * 0.12;
+        o._vlat = (o._lat - 49.2) * 0.12;
+        o._moveFrom = 15;
+      }
+      const together = cluster('gt', 9, 12.0, 50.7, 0.7);
+      for (const o of together) {
+        o._vlon = (12.0 - o._lon) / 20;
+        o._vlat = (50.7 - o._lat) / 20;
+        o._moveFrom = 10;
+        o._moveUntil = 30;
+      }
+      const background = geoContacts(random, 40, 'gx', () => [
+        6 + random() * 8,
+        48.6 + random() * 2.8,
+        10_000,
+      ]);
+      return [
+        {
+          id: 'flights',
+          objects: [...a, ...b, ...edge, ...apart, ...together, ...background],
+        },
+      ];
+    },
+    step(f, world) {
+      for (const o of world.all) {
+        if (o._moveFrom !== undefined) {
+          if (f < o._moveFrom || f >= (o._moveUntil ?? Infinity)) continue;
+          o._lon += o._vlon;
+          o._lat += o._vlat;
+          geoPlace(o);
+        } else if (f > 0) {
+          o._lon += o._vlon * 0.2;
+          o._lat += o._vlat * 0.2;
+          geoPlace(o);
+        }
+      }
+      let height = 250_000;
+      let lon = 10;
+      if (f >= 36 && f < 46) height = logLerp(250_000, 120_000, (f - 35) / 10);
+      if (f >= 46) height = 120_000;
+      if (f >= 46) lon = 10 + ((f - 45) / 10) * 1.5;
+      world.aim({ lon, lat: 50, height });
+      if (f === 46 || f === 55) world.moveEnd.raise();
+    },
+    expect: { groupFrames: 20 },
+  },
+
+  /**
+   * Callouts around page chrome (the title bar, a rail, the timeline),
+   * overlay cards that come and go (an ambient card, a selected card a
+   * contact is anchored to) and annotation callouts; a probe lane records
+   * the live-contact test detection hands the overlay.
+   */
+  cards: {
+    altitudeM: 60_000,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    hud: CARDS_HUD,
+    probeLane: true,
+    build(random, { width, height }) {
+      const nearChrome = aircraft(random, 18, 'cc', (i) =>
+        i < 6
+          ? [560 + i * 90, 60 + random() * 20]
+          : i < 12
+            ? [80 + random() * 20, 150 + (i - 6) * 100]
+            : [340 + (i - 12) * 150, 820 + random() * 10],
+      );
+      const open = aircraft(random, 20, 'co', () => [
+        300 + random() * (width - 600),
+        200 + random() * (height - 400),
+      ]);
+      const anchored = open[0];
+      anchored.skipLabel = true;
+      anchored.selected = true;
+      anchored.cardSourceId = 'scene-cards';
+      anchored.cardEntryId = 'card-sel';
+      return [{ id: 'flights', objects: [...nearChrome, ...open] }];
+    },
+    cards(world) {
+      const anchored = world.layers[0].objects.find(
+        (o) => o.cardEntryId === 'card-sel',
+      );
+      return {
+        sourceId: 'scene-cards',
+        entries: (f) => [
+          {
+            id: 'card-sel',
+            position: anchored._truth,
+            variant: 'selected',
+            title: 'SELECTED',
+            selected: true,
+            placement: 'above',
+            collisionDomain: 'selected-dom',
+            horizonCull: false,
+            edgeFade: 'none',
+          },
+          ...(f >= 10 && f < 30
+            ? [
+                {
+                  id: 'card-amb',
+                  position: screenPoint(820, 430, world.width, world.height),
+                  variant: 'card',
+                  title: 'AMBIENT CARD',
+                  placement: 'above',
+                  verticalOnly: true,
+                  collisionDomain: 'ambient-card',
+                  horizonCull: false,
+                  edgeFade: 'none',
+                },
+              ]
+            : []),
+        ],
+      };
+    },
+    step(f, world) {
+      if (f > 0)
+        drift(world.layers[0].objects.slice(18), world.width, world.height);
+      const rects =
+        f >= 16 && f < 36
+          ? [
+              { x: 700, y: 380, w: 220, h: 90 },
+              { x: 1100, y: 520, w: 180, h: 70 },
+            ]
+          : [];
+      world.core.worldOverlay.setAnnotationCalloutRects?.(
+        world.viewer,
+        rects,
+        rects.length,
+      );
+    },
+    expect: { cardFrames: 20, obstacleFrames: 30, dodgeFrames: 20 },
+  },
+
+  /**
+   * Cockpit: the camera rides behind a tracked aircraft, Cockpit opens on
+   * it, hops to a satellite subject and closes again
+   * (`gev:cockpit-mode-changed`, dispatched on the page).
+   */
+  cockpit: {
+    camera: { lon: -0.2, lat: 51.4, height: 10_300, pitch: -0.08 },
+    density: 75,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 50,
+    build(random) {
+      const subject = geoContacts(
+        random,
+        1,
+        'ck',
+        () => [-0.2, 51.42, 10_000],
+        {
+          skipLabel: true,
+          _trackedSubject: true,
+        },
+      );
+      subject[0]._vlon = 0;
+      subject[0]._vlat = 0.002;
+      const traffic = geoContacts(random, 40, 'ct', () => [
+        -0.6 + random() * 0.8,
+        51.0 + random() * 1.2,
+        6_000 + random() * 6_000,
+      ]);
+      const satellites = geoContacts(
+        random,
+        6,
+        'cs',
+        () => [-0.4 + random() * 0.4, 51.6 + random() * 0.6, 420_000],
+        { type: 'SAT', _live: true },
+      );
+      return [
+        { id: 'flights', objects: [...subject, ...traffic] },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      const subject = world.layers[0].objects[0];
+      world.aim({
+        lon: subject._lon,
+        lat: subject._lat - 0.02,
+        height: 10_300,
+        heading: Math.min(0.3, f * 0.01),
+        pitch: -0.08,
+      });
+      const cockpit = (detail) =>
+        world.window.dispatchEvent(
+          new CustomEvent('gev:cockpit-mode-changed', { detail }),
+        );
+      if (f === 6)
+        cockpit({ active: true, subjectId: 'ck-0', layerId: 'flights' });
+      if (f === 24)
+        cockpit({ active: true, subjectId: 'cs-0', layerId: 'satellites' });
+      if (f === 38) cockpit({ active: false, subjectId: null, layerId: null });
+    },
+    expect: { behindCamera: 20 },
+  },
+
+  /**
+   * Satellites crossing the screen's right edge and coming back, from
+   * 1,000 km (where every glyph is drawn, so each satellite has a box).
+   */
+  satEdge: {
+    camera: { lon: 20, lat: 0, height: 1_000_000 },
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const satellites = geoContacts(
+        random,
+        8,
+        'se',
+        (i) => [23.6 + i * 0.1, -1.5 + i * 0.4, 500_000],
+        { type: 'SAT', _live: true },
+      );
+      for (const s of satellites) {
+        s._vlon = 0.08;
+        s._vlat = 0;
+      }
+      const flights = geoContacts(random, 30, 'sf', () => [
+        15 + random() * 10,
+        -3 + random() * 6,
+        10_000,
+      ]);
+      return [
+        { id: 'flights', objects: flights },
+        { id: 'satellites', objects: satellites },
+      ];
+    },
+    step(f, world) {
+      for (const s of world.layers[1].objects) {
+        if (f === 20) s._vlon = -s._vlon;
+        if (f > 0) {
+          s._lon += s._vlon;
+          geoPlace(s);
+        }
+      }
+      world.aim({ lon: 20, lat: 0, height: 1_000_000 });
+    },
+    expect: { satOffscreenFrames: 10, satOnscreenFrames: 10 },
+  },
 });
 
 // ---------------------------------------------------------------------------
-// Probe: boxes and labels
+// Probe: boxes, labels and protected contacts
 // ---------------------------------------------------------------------------
 
-const round3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v);
-
 /**
- * Read boxes and labels where `detection.js` keeps them today: the box state
- * it caches on each candidate (`obj._boxState`) and its label arbiter's
- * render entries (`LabelArbiter#renderEntries`, wrapped while a run lasts).
+ * Read boxes, labels and protected contacts where `detection.js` keeps them
+ * today: the box state it caches on each contact (`obj._boxState`, every
+ * contact the scene ever gave, so a fading box whose contact has left is
+ * still listed), its label arbiter's render entries
+ * (`LabelArbiter#renderEntries`, wrapped while a run lasts) and the paint
+ * stamp it writes on a contact painted on the protected path
+ * (`_protectedPaintStamp`).
+ *
+ * A probe is `install(core, world)` returning `{boxes(), labels(),
+ * protected(), uninstall()}`, each read once a frame after the frame:
+ * `boxes()` a list of `{key, selected, admission, fading, lost, outside,
+ * painted, at}`, `labels()` a list per render-entries call of `{key,
+ * corner, rank, admitted, alpha, slide}`, `protected()` a list of `{key,
+ * painted}`. A variant that keeps these elsewhere brings a probe that reads
+ * them there in this format, so its runs compare with these goldens.
  */
 export const defaultProbe = {
-  install() {
+  install(core, world) {
+    const { LabelArbiter } = core.labelArbiter;
     const original = LabelArbiter.prototype.renderEntries;
     const seen = [];
     LabelArbiter.prototype.renderEntries = function (...args) {
@@ -915,49 +1832,58 @@ export const defaultProbe = {
       seen.push(
         out.map((entry) => ({
           key: entry.candidate?.key,
-          corner: entry.placement?.corner ?? null,
+          corner: entry.placement?.corner,
           rank: entry.solveRank,
           admitted: entry.selected === true,
-          alpha: round3(entry.temporalAlpha),
-          slide: round3(entry.slideT),
+          alpha: entry.temporalAlpha,
+          slide: entry.slideT,
         })),
       );
       return out;
     };
+    const stamps = new Map();
     return {
-      labels() {
-        const frame = seen.splice(0);
-        return frame;
+      labels: () => seen.splice(0),
+      boxes() {
+        const out = [];
+        const listed = new Set();
+        for (const obj of world.registry) {
+          const s = obj._boxState;
+          if (!s || !s.active || listed.has(s)) continue;
+          listed.add(s);
+          out.push({
+            key: `${s.layerId}:${String(s.sourceId)}`,
+            selected: s.selected === true,
+            admission: s.lastAdmissionAlpha,
+            fading: Number.isFinite(s.exitStartedAt),
+            lost: Number.isFinite(s.lostAt),
+            outside: s.outside,
+            painted: s.paintedStamp !== 0 && s.paintedStamp === s.seenStamp,
+            at: [s.lastX, s.lastY, s.lastZ].map(
+              (v) => Math.round(v * 1000) / 1000,
+            ),
+          });
+        }
+        return out;
+      },
+      protected() {
+        const out = [];
+        for (const obj of world.registry) {
+          if (!obj.skipLabel) continue;
+          const stamp = obj._protectedPaintStamp;
+          const key = `${obj._layerId ?? obj._sceneLayer}:${obj.sourceId}`;
+          out.push({
+            key,
+            painted: stamp !== undefined && stamp !== stamps.get(obj),
+          });
+          stamps.set(obj, stamp);
+        }
+        return out;
       },
       uninstall() {
         LabelArbiter.prototype.renderEntries = original;
       },
     };
-  },
-  boxes(layers) {
-    const out = [];
-    for (const layer of layers) {
-      for (const obj of layer.objects) {
-        const s = obj._boxState;
-        if (
-          !s ||
-          !s.active ||
-          s.layerId !== layer.id ||
-          s.sourceId !== obj.sourceId
-        )
-          continue;
-        out.push({
-          key: `${layer.id}:${obj.sourceId}`,
-          selected: s.selected === true,
-          admission: round3(s.lastAdmissionAlpha),
-          fading: Number.isFinite(s.exitStartedAt),
-          lost: Number.isFinite(s.lostAt),
-          outside: round3(s.outside),
-          painted: s.paintedStamp !== 0 && s.paintedStamp === s.seenStamp,
-        });
-      }
-    }
-    return out;
   },
 };
 
@@ -974,86 +1900,314 @@ const DURATIONS = new Set([
   'renderMs',
 ]);
 
-/** Diagnostics as recorded: durations dropped, numbers to 1/10,000. */
-function cleanDiagnostics(value) {
-  if (Array.isArray(value)) return value.map(cleanDiagnostics);
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const key of Object.keys(value).sort()) {
-      if (DURATIONS.has(key)) continue;
-      out[key] = cleanDiagnostics(value[key]);
-    }
-    return out;
-  }
-  if (typeof value === 'number')
-    return Number.isFinite(value)
-      ? Math.round(value * 10_000) / 10_000 || 0
-      : String(value);
-  return value;
+/**
+ * Diagnostics as recorded: durations dropped, `labeledKeys` and
+ * `calloutRects` sorted (their order is not what they say), encoded.
+ */
+function cleanDiagnostics(diag) {
+  if (!diag) return encode(diag);
+  const out = {};
+  for (const key of Object.keys(diag))
+    if (!DURATIONS.has(key)) out[key] = diag[key];
+  if (Array.isArray(out.labeledKeys))
+    out.labeledKeys = [...out.labeledKeys].sort();
+  if (Array.isArray(out.calloutRects))
+    out.calloutRects = [...out.calloutRects].sort((a, b) =>
+      calloutKey(a) < calloutKey(b)
+        ? -1
+        : calloutKey(a) > calloutKey(b)
+          ? 1
+          : 0,
+    );
+  return encode(out);
+}
+
+const calloutKey = (r) =>
+  `${r.layerId}|${r.sourceId}|${r.side}|${r.x}|${r.y}|${r.w}|${r.h}`;
+
+/** An overlay card's paint rectangle and anchor; `null` when unpainted. */
+function paintRect(rect) {
+  if (!rect) return null;
+  const { x, y, w, h, anchorX, anchorY } = rect;
+  return encode({ x, y, w, h, anchorX, anchorY });
+}
+
+/** Every lookup result field, encoded; `false` when there is none. */
+function lookupBracket(core, sourceId, entryId) {
+  const out = { rect: { x: 0, y: 0, w: 0, h: 0 } };
+  const found = core.detection.lookupDetectionBracketForEntity(
+    sourceId,
+    entryId,
+    out,
+  );
+  return found ? encode(out) : false;
+}
+
+/** The grid a probe lane asks the live-contact test over: 100 × 100 px. */
+const PROBE_CELL_PX = 100;
+
+/**
+ * A paint lane that paints nothing and notes what a lane is handed: the
+ * live-contact test detection registers (`frame.overlapsLiveContact`) and
+ * the hard-chrome test over a grid of cells, as bit strings, and the chrome
+ * and annotation rectangles.
+ */
+function installProbeLane(core, env) {
+  let last = null;
+  const handle = core.worldOverlay.registerWorldOverlayPaintLane(
+    'tracked',
+    (frame) => {
+      const cols = Math.ceil(env.view.width / PROBE_CELL_PX);
+      const rows = Math.ceil(env.view.height / PROBE_CELL_PX);
+      let live = '';
+      let hard = '';
+      const rect = { x: 0, y: 0, w: PROBE_CELL_PX, h: PROBE_CELL_PX };
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          rect.x = c * PROBE_CELL_PX;
+          rect.y = r * PROBE_CELL_PX;
+          live += frame.overlapsLiveContact?.(rect) ? '1' : '0';
+          hard += frame.overlapsHardUi?.(rect) ? '1' : '0';
+        }
+        live += '/';
+        hard += '/';
+      }
+      const annotations = frame.annotationCalloutRects;
+      last = encode({
+        live,
+        hard,
+        uiRects: (frame.uiRects ?? []).map(({ x, y, w, h, hard: isHard }) => ({
+          x,
+          y,
+          w,
+          h,
+          hard: isHard,
+        })),
+        annotations: (annotations?.rects ?? [])
+          .slice(0, annotations?.count ?? 0)
+          .map(({ x, y, w, h }) => ({ x, y, w, h })),
+      });
+    },
+    { id: 'golden-probe', active: true, target: 'shared' },
+  );
+  return {
+    take() {
+      const out = last;
+      last = null;
+      return out;
+    },
+    unregister: () => handle.unregister(),
+  };
 }
 
 /**
- * Run scene `name` on `renderer` and return its frames' records. One run a
- * process: detection's module state is the process's.
+ * Coverage of one frame (not recorded in the goldens): candidates off the
+ * screen, past the limb and behind the camera; whether every glyph is
+ * drawn (`allGlyphs`, as detection decides it); bracket groups; id and
+ * tracked lookups; chrome, annotation and card obstacles; card paint rects.
+ */
+function frameCoverage(core, world, diag, seen, overlay) {
+  const cam = world.viewer.camera;
+  const vp = Cesium.Matrix4.multiply(
+    cam.frustum.projectionMatrix,
+    cam.viewMatrix,
+    new Cesium.Matrix4(),
+  );
+  const horizon = core.horizon.horizonFrom(cam.positionWC);
+  let offscreen = 0;
+  let behindCamera = 0;
+  let pastLimb = 0;
+  let satOffscreen = 0;
+  let satOnscreen = 0;
+  for (const layer of world.layers) {
+    for (const obj of layer.objects) {
+      const p = obj._truth;
+      const w = vp[3] * p.x + vp[7] * p.y + vp[11] * p.z + vp[15];
+      if (w <= 0) {
+        behindCamera++;
+        continue;
+      }
+      if (!horizon.isPointVisible(p)) pastLimb++;
+      const x = (vp[0] * p.x + vp[4] * p.y + vp[8] * p.z + vp[12]) / w;
+      const y = (vp[1] * p.x + vp[5] * p.y + vp[9] * p.z + vp[13]) / w;
+      const out = Math.abs(x) > 1 || Math.abs(y) > 1;
+      if (out) offscreen++;
+      if (obj.type === 'SAT') {
+        if (out) satOffscreen++;
+        else satOnscreen++;
+      }
+    }
+  }
+  const height = cam.positionCartographic?.height;
+  const regime = diag?.viewRegime;
+  const fade = core.detectionPolicy.unbudgetedGlyphAlphaFor?.(height) ?? 0;
+  const allGlyphs =
+    (regime !== 'globe' && regime !== 'continental') || fade > 0.001;
+  return {
+    height,
+    allGlyphs,
+    fadeBand: height > 1_100_000 && height < 2_400_000,
+    offscreen,
+    pastLimb,
+    behindCamera,
+    satOffscreen,
+    satOnscreen,
+    grouped:
+      (diag?.groupedGlyphCount ?? 0) > 0 || diag?.bracketGroups?.length > 0,
+    byId: seen.byId,
+    tracked: seen.tracked,
+    obstacles:
+      (overlay?.probe?.uiRects?.length ?? 0) +
+      (overlay?.probe?.annotations?.length ?? 0),
+    dodges: dodgeCount(diag, overlay),
+    cards: Object.values(overlay?.cards ?? {}).filter(Boolean).length,
+  };
+}
+
+/**
+ * Callouts painted next to an obstacle (within `DODGE_GAP_PX` of chrome, an
+ * annotation or an overlay card) without overlapping it: placements that
+ * had the obstacle to get around.
+ */
+function dodgeCount(diag, overlay) {
+  const obstacles = [
+    ...(overlay?.probe?.uiRects ?? []),
+    ...(overlay?.probe?.annotations ?? []),
+    ...Object.values(overlay?.cards ?? {}).filter(Boolean),
+  ];
+  const overlaps = (a, b, pad) =>
+    a.x - pad < b.x + b.w &&
+    b.x - pad < a.x + a.w &&
+    a.y - pad < b.y + b.h &&
+    b.y - pad < a.y + a.h;
+  let count = 0;
+  for (const r of diag?.calloutRects ?? []) {
+    if (obstacles.some((o) => overlaps(r, o, 0))) continue;
+    if (obstacles.some((o) => overlaps(r, o, DODGE_GAP_PX))) count++;
+  }
+  return count;
+}
+const DODGE_GAP_PX = 16;
+
+/** Wait for a variant hook, if it has it. */
+async function hook(variant, name, ctx) {
+  if (typeof variant[name] === 'function') await variant[name](ctx);
+}
+
+/**
+ * Run scene `name` on `renderer` and return its frames' records and each
+ * frame's coverage. One run a process: detection's module state is the
+ * process's.
  * @param {string} name
- * @param {{renderer?: string, variant?: object, size?: {width: number, height: number}}} [options]
- * @returns {Promise<{frames: object[], horizonCalls: {isOccluded: number, isOccludedAt: number}}>}
+ * @param {{renderer?: string, variant?: object}} [options]
+ * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number}}>}
  */
 export async function runScene(
   name,
-  { renderer = RENDERERS.cesium, variant = {}, size } = {},
+  { renderer = RENDERERS.cesium, variant = {} } = {},
 ) {
   const scene = SCENES[name];
   if (!scene) throw new Error(`Unknown scene ${name}`);
-  const width = size?.width ?? 1600;
-  const height = size?.height ?? 900;
-  const env = installHost({ width, height, altitudeM: scene.altitudeM });
+  const core = await loadCore(variant.root ?? CORE_ROOT);
+  const { detection, worldOverlay, celestialRing } = core;
+  const width = 1600;
+  const height = 900;
+  const env = installHost({
+    width,
+    height,
+    altitudeM: scene.altitudeM ?? scene.camera?.height ?? 0,
+    hud: scene.hud,
+  });
   const { viewer } = env;
-  const ports = bindPorts(viewer, renderer);
-  const probe = variant.probe ?? defaultProbe;
-  const probeRun = probe.install();
+  celestialRing.setKeyholeFadeTuning?.({
+    fadeRatio: 0.07,
+    outsideOpacity: 0.01,
+  });
+  const ports = bindPorts(core, viewer, renderer, env.now);
+  const governor = installGovernor(core);
   const random = rng(hashSeed(name));
   const layers = scene.build(random, { width, height });
+  const seen = { queries: [], byId: 0, tracked: 0 };
   const world = {
+    core,
     viewer,
+    window: globalThis.window,
     width,
     height,
     layers,
+    registry: [],
     moveEnd: env.moveEnd,
+    resize(w, h) {
+      env.resize(w, h);
+    },
+    aim(spec) {
+      aimCamera(viewer, env.view, spec);
+    },
     get all() {
       return layers.flatMap((l) => l.objects);
     },
   };
-  for (const layer of layers) placeAll(layer.objects, width, height);
+  for (const layer of layers) {
+    for (const obj of layer.objects) {
+      obj._sceneLayer = layer.id;
+      if (!obj._truth) obj._truth = Cesium.Cartesian3.clone(obj.position);
+      if (!BY_ID_LAYERS.has(layer.id)) obj._live = true;
+      if (obj._sx !== undefined) {
+        obj._truth.x = (obj._sx / width) * 2 - 1;
+        obj._truth.y = 1 - (obj._sy / height) * 2;
+        obj._truth.z = obj._z;
+      }
+      sync(obj);
+      world.registry.push(obj);
+    }
+  }
+  if (scene.camera) world.aim(scene.camera);
   scene.after?.(world);
+  const probe = variant.probe ?? defaultProbe;
+  const probeRun = probe.install(core, world);
+  const cards = scene.cards?.(world) ?? null;
   const modeChanges = [];
-  const ctx = { viewer, env, scene: name, renderer, frame: -1 };
+  const ctx = { core, viewer, env, world, scene: name, renderer, frame: -1 };
   const frames = [];
+  const coverage = [];
+  let probeLane = null;
   try {
-    await variant.beforeInit?.(ctx);
-    initWorldOverlay(viewer);
-    initDetection(
+    await hook(variant, 'beforeInit', ctx);
+    worldOverlay.initWorldOverlay(viewer);
+    detection.initDetection(
       viewer,
-      layers.map((layer) => ({
-        id: layer.id,
-        getDetectableObjects: () => layer.objects,
-      })),
+      layers.map((layer) => fakeLayer(layer, seen)),
       (label) => modeChanges.push(label),
     );
-    setDetectionTuning({ densityPct: scene.density });
-    setMode(scene.mode);
-    await variant.afterInit?.(ctx);
-    env.log.length = 0;
+    detection.setDetectionTuning({ densityPct: scene.density });
+    detection.setMode(scene.mode);
+    if (scene.probeLane) probeLane = installProbeLane(core, env);
+    await hook(variant, 'afterInit', ctx);
     probeRun.labels();
     let lastEvictionFrame = -Infinity;
+    const watched = () => {
+      const out = [];
+      for (const obj of world.registry) {
+        if (obj.skipLabel || obj.selected)
+          out.push([obj._sceneLayer, obj.sourceId]);
+        if (obj.cardSourceId) out.push([obj.cardSourceId, obj.cardEntryId]);
+      }
+      out.push(['tracked', '']);
+      return out;
+    };
     for (let f = 0; f < scene.frames; f++) {
       ctx.frame = f;
       scene.step?.(f, world);
+      if (cards)
+        worldOverlay.setOverlayEntries(cards.sourceId, cards.entries(f));
+      seen.queries = [];
+      seen.byId = 0;
+      seen.tracked = 0;
       const timersFired = env.advance(scene.dtMs);
       env.postRender.raise();
-      await variant.afterFrame?.(ctx);
+      await hook(variant, 'afterFrame', ctx);
       const draw = env.log.splice(0);
-      const diag = getDetectionDiagnostics();
+      const diag = detection.getDetectionDiagnostics();
       const evictions = (diag?.evictions?.recent ?? []).filter(
         (e) => e.frame > lastEvictionFrame,
       );
@@ -1064,36 +2218,64 @@ export async function runScene(
         diag?.labelReleasesByReason ?? {},
       ))
         if (n) releasesByReason[reason] = n;
+      const tracking = {};
+      for (const [sourceId, entryId] of watched())
+        tracking[`${sourceId}:${entryId}`] = lookupBracket(
+          core,
+          sourceId,
+          entryId,
+        );
+      const overlay = {};
+      if (cards) {
+        overlay.cards = {};
+        for (const entry of cards.entries(f))
+          overlay.cards[entry.id] = paintRect(
+            worldOverlay.getOverlayPaintRect(cards.sourceId, entry.id),
+          );
+      }
+      if (probeLane) overlay.probe = probeLane.take();
+      const queries = {};
+      for (const q of seen.queries) queries[q] = (queries[q] ?? 0) + 1;
+      const governed = governor.take();
       frames.push({
         frame: f,
         draw,
-        boxes: probe.boxes(layers),
-        labels: probeRun.labels(),
-        releases: {
+        boxes: encode(probeRun.boxes()),
+        labels: encode(probeRun.labels()),
+        protected: encode(probeRun.protected()),
+        tracking,
+        releases: encode({
           byReason: releasesByReason,
-          evictions: evictions.map(({ key, stage, reason, path }) => ({
+          evictions: evictions.map(({ key, stage, reason, path: p }) => ({
             key,
             stage,
             reason,
-            path,
+            path: p,
           })),
-        },
+        }),
+        overlay,
+        queries,
         diagnostics: cleanDiagnostics(diag),
-        requests: {
+        requests: encode({
           renders: env.takeRenderRequests(),
+          governor: governed.requests,
+          loop: governed.loop,
           timersFired,
           modeChanges: modeChanges.splice(0),
-        },
+        }),
       });
+      coverage.push(frameCoverage(core, world, diag, seen, overlay));
     }
   } finally {
-    destroyDetection();
-    destroyWorldOverlay();
+    probeLane?.unregister();
+    detection.destroyDetection();
+    worldOverlay.destroyWorldOverlay();
+    governor.uninstall();
     probeRun.uninstall();
     ports.unbind();
     env.restore();
   }
-  return { frames, horizonCalls: { ...ports.calls } };
+  return { frames, coverage, horizonCalls: { ...ports.calls } };
 }
 
 /** A scene's seed from its name. */
@@ -1102,21 +2284,64 @@ function hashSeed(name) {
 }
 
 // ---------------------------------------------------------------------------
-// Goldens and comparison
+// Coverage
 // ---------------------------------------------------------------------------
 
-/** The parts of a record, each hashed on its own. */
-export const PARTS = Object.freeze([
-  'draw',
-  'boxes',
-  'labels',
-  'releases',
-  'diagnostics',
-  'requests',
-]);
+/**
+ * A run's coverage, in frames: with every glyph drawn off (`allGlyphs`
+ * false) and candidates off the screen, past the limb or behind the camera
+ * (`cullFrames`); in the fade band (`fadeBandFrames`); with bracket groups
+ * (`groupFrames`); with candidates behind the camera (`behindCamera`); with
+ * a satellite off and on the screen (`satOffscreenFrames`,
+ * `satOnscreenFrames`); with
+ * id lookups between solves (`refreshFrames`) and tracked lookups
+ * (`trackedRefresh`); with chrome or annotation obstacles
+ * (`obstacleFrames`); with a callout painted within 16 px of such an
+ * obstacle or a card without overlapping it (`dodgeFrames`); with an
+ * overlay card painted (`cardFrames`).
+ */
+export function summarizeCoverage(coverage) {
+  const count = (fn) => coverage.filter(fn).length;
+  return {
+    frames: coverage.length,
+    cullFrames: count(
+      (c) => !c.allGlyphs && c.offscreen + c.pastLimb + c.behindCamera > 0,
+    ),
+    fadeBandFrames: count((c) => c.fadeBand),
+    groupFrames: count((c) => c.grouped),
+    behindCamera: count((c) => c.behindCamera > 0),
+    satOffscreenFrames: count((c) => c.satOffscreen > 0),
+    satOnscreenFrames: count((c) => c.satOnscreen > 0),
+    refreshFrames: count((c) => c.byId > 0),
+    trackedRefresh: count((c) => c.tracked > 0),
+    obstacleFrames: count((c) => c.obstacles > 0),
+    dodgeFrames: count((c) => c.dodges > 0),
+    cardFrames: count((c) => c.cards > 0),
+  };
+}
+
+/**
+ * The coverage a scene's `expect` asks for that its run did not reach, as
+ * text; empty when it reached all of it.
+ */
+export function checkCoverage(name, coverage) {
+  const summary = summarizeCoverage(coverage);
+  const misses = [];
+  for (const [key, min] of Object.entries(SCENES[name].expect ?? {}))
+    if (!(summary[key] >= min))
+      misses.push(`${name}: ${key} ${summary[key]} < ${min}`);
+  return misses;
+}
+
+// ---------------------------------------------------------------------------
+// Comparison
+// ---------------------------------------------------------------------------
+
+/** How many leading frames a golden keeps whole. */
+export const FULL_FRAMES_KEPT = 1;
 
 const digest = (value) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12);
+  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
 /**
  * A frame's hash line: the whole record's hash, then each part's in `PARTS`
@@ -1126,20 +2351,81 @@ export function frameHash(record) {
   return [digest(record), ...PARTS.map((p) => digest(record[p]))].join(':');
 }
 
-/** How many leading frames a golden keeps whole. */
-export const FULL_FRAMES = 1;
-
-/** A run's golden: every frame's hash line, the first frames whole. */
+/**
+ * A run's golden as committed: every frame's hash line and the first frame
+ * whole. Full records of the rest are made on demand (`--check` runs the
+ * golden's own code again to show a difference field by field).
+ */
 export function goldenOf(frames) {
   return {
+    version: 3,
     frames: frames.length,
     hashes: frames.map(frameHash),
-    first: frames.slice(0, FULL_FRAMES),
+    first: frames.slice(0, FULL_FRAMES_KEPT),
   };
 }
 
+/**
+ * Compare a run with its golden. Returns null on a match, else the first
+ * frame that differs: field by field on the first frame, by which parts'
+ * hashes differ after it (`byHash: true`).
+ */
+export function compareWithGolden(golden, frames) {
+  const whole = compareRuns(golden.first, frames.slice(0, golden.first.length));
+  if (whole) return whole;
+  if (golden.hashes.length !== frames.length)
+    return {
+      frame: Math.min(golden.hashes.length, frames.length),
+      parts: PARTS,
+      byHash: true,
+      text: `${golden.hashes.length} golden frames, ${frames.length} in this run`,
+    };
+  for (let f = 0; f < frames.length; f++) {
+    const got = frameHash(frames[f]);
+    if (got === golden.hashes[f]) continue;
+    const want = golden.hashes[f].split(':').slice(1);
+    const have = got.split(':').slice(1);
+    const parts = PARTS.filter((_, i) => want[i] !== have[i]);
+    return {
+      frame: f,
+      parts,
+      byHash: true,
+      text: `first difference at frame ${f}, in ${parts.join(', ')} (by hash)`,
+    };
+  }
+  return null;
+}
+
+/** The parts of a record. */
+export const PARTS = Object.freeze([
+  'draw',
+  'boxes',
+  'labels',
+  'protected',
+  'tracking',
+  'releases',
+  'overlay',
+  'queries',
+  'diagnostics',
+  'requests',
+]);
+
+/** The order a difference is told in: what was decided, then how it drew. */
+const TELL_ORDER = Object.freeze([
+  'boxes',
+  'labels',
+  'protected',
+  'tracking',
+  'releases',
+  'queries',
+  'requests',
+  'overlay',
+  'diagnostics',
+  'draw',
+]);
+
 /** The first path in `a` and `b` that differs, with both values; else null. */
-function firstDifference(a, b, path = '') {
+function firstDifference(a, b, at = '') {
   if (Object.is(a, b)) return null;
   if (
     a &&
@@ -1152,7 +2438,7 @@ function firstDifference(a, b, path = '') {
       ? Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i)
       : [...new Set([...Object.keys(a), ...Object.keys(b)])];
     for (const key of keys) {
-      const next = Array.isArray(a) ? `${path}[${key}]` : `${path}.${key}`;
+      const next = Array.isArray(a) ? `${at}[${key}]` : `${at}.${key}`;
       if (!(key in a))
         return { path: next, expected: undefined, actual: b[key] };
       if (!(key in b))
@@ -1162,7 +2448,7 @@ function firstDifference(a, b, path = '') {
     }
     return null;
   }
-  return { path, expected: a, actual: b };
+  return { path: at, expected: a, actual: b };
 }
 
 /** At most `max` characters of `text`, around character `at`. */
@@ -1187,47 +2473,182 @@ function showPair(expected, actual) {
   return [clip(a, at), clip(b, at)];
 }
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 /**
- * Compare two runs' frames, the expected first. Returns null when every
- * frame matches, else the first frame that differs: `{frame, parts, path,
- * expected, actual, text}`, `parts` the parts that differ there and `text` a
- * readable account of the first field that differs (of boxes, labels,
- * releases and requests before diagnostics and the draw), with the draw
- * calls around the first that differs when the draw does.
+ * Compare two runs' frames, the expected first.
+ *
+ * With `lag` 0 (the default) every part of every frame must be equal.
+ *
+ * With `lag` k > 0, for a change that may make selection decisions late or
+ * early (a solve in a worker): box membership, each label's corner and
+ * admission, and each release (`selectionOf`) may each happen up to k
+ * frames apart in the two runs, but must happen in both; positions must
+ * match exactly wherever both runs have the contact in the same frame (a
+ * box's world position, a callout's rectangle on the same corner); the
+ * protected path, tracking lookups and layer queries must match on every
+ * frame; and the rest (the draw, diagnostics, requests, overlay) on every
+ * frame where the two runs' selections are the same.
+ *
+ * Returns null when they match, else the first frame that does not:
+ * `{frame, parts, path, expected, actual, text}`, `text` a readable account
+ * of the first field that differs, with the draw calls around the first
+ * that differs when the draw does.
  */
-export function compareRuns(expected, actual) {
+export function compareRuns(expected, actual, { lag = 0 } = {}) {
   const n = Math.max(expected.length, actual.length);
+  if (expected.length !== actual.length) {
+    const f = Math.min(expected.length, actual.length);
+    return {
+      frame: f,
+      parts: PARTS,
+      text: `frame ${f}: only the ${expected.length > f ? 'expected' : 'actual'} run has it (${expected.length} expected frames, ${actual.length} actual)`,
+    };
+  }
+  if (!lag) {
+    for (let f = 0; f < n; f++) {
+      const parts = PARTS.filter((p) => !same(expected[f][p], actual[f][p]));
+      if (parts.length) return describe(f, parts, expected[f], actual[f]);
+    }
+    return null;
+  }
+  const selA = expected.map(selectionOf);
+  const selB = actual.map(selectionOf);
+  const missing = (from, to, label) => {
+    for (let f = 0; f < n; f++) {
+      for (const item of from[f]) {
+        let found = false;
+        for (let g = Math.max(0, f - lag); g <= Math.min(n - 1, f + lag); g++)
+          if (to[g].has(item)) {
+            found = true;
+            break;
+          }
+        if (!found)
+          return {
+            frame: f,
+            parts: ['selection'],
+            path: item,
+            text: `frame ${f}: ${item} is in the ${label} run's selection but not within ${lag} frames in the other's`,
+          };
+      }
+    }
+    return null;
+  };
+  const sel = missing(selA, selB, 'expected') ?? missing(selB, selA, 'actual');
+  const strict = ['protected', 'tracking', 'queries'];
+  const whenSame = ['draw', 'diagnostics', 'requests', 'overlay'];
   for (let f = 0; f < n; f++) {
+    if (sel && sel.frame <= f) return sel;
     const a = expected[f];
     const b = actual[f];
-    if (!a || !b)
+    const parts = strict.filter((p) => !same(a[p], b[p]));
+    const pos = positionDifference(a, b);
+    if (pos) parts.push('positions');
+    const selectionSame = setsEqual(selA[f], selB[f]);
+    if (selectionSame)
+      for (const p of [...whenSame, 'boxes', 'labels', 'releases'])
+        if (!same(a[p], b[p])) parts.push(p);
+    if (parts.length) {
+      if (pos && parts[0] === 'positions')
+        return { frame: f, parts, ...pos, text: `frame ${f}: ${pos.text}` };
+      return describe(
+        f,
+        parts.filter((p) => p !== 'positions'),
+        a,
+        b,
+      );
+    }
+  }
+  return sel;
+}
+
+/**
+ * A frame's selection decisions, as strings: each box's membership, each
+ * label's corner and admission, each release.
+ */
+export function selectionOf(record) {
+  const out = new Set();
+  for (const box of record.boxes ?? []) out.add(`box ${box.key}`);
+  for (const call of record.labels ?? [])
+    for (const label of call)
+      out.add(`label ${label.key} ${label.corner} ${label.admitted}`);
+  for (const e of record.releases?.evictions ?? [])
+    out.add(`release ${e.key} ${e.reason} ${e.stage}`);
+  return out;
+}
+
+function setsEqual(a, b) {
+  if (a.size !== b.size) return false;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
+/** Positions that differ between two records of a frame, for keys in both. */
+function positionDifference(a, b) {
+  const boxesB = new Map((b.boxes ?? []).map((x) => [x.key, x]));
+  for (const box of a.boxes ?? []) {
+    const other = boxesB.get(box.key);
+    if (other && !same(box.at, other.at))
       return {
-        frame: f,
-        parts: PARTS,
-        text: `frame ${f}: only the ${a ? 'expected' : 'actual'} run has it (${expected.length} expected frames, ${actual.length} actual)`,
+        path: `boxes ${box.key}.at`,
+        expected: box.at,
+        actual: other.at,
+        text: `box ${box.key} at ${JSON.stringify(box.at)} expected, ${JSON.stringify(other.at)} actual`,
       };
-    const parts = PARTS.filter(
-      (p) => JSON.stringify(a[p]) !== JSON.stringify(b[p]),
-    );
-    if (!parts.length) continue;
-    return describe(f, parts, a, b);
+  }
+  const rect = (r) => `${r.layerId}:${r.sourceId} ${r.side}`;
+  const rectsB = new Map(
+    (b.diagnostics?.calloutRects ?? []).map((r) => [rect(r), r]),
+  );
+  for (const r of a.diagnostics?.calloutRects ?? []) {
+    const other = rectsB.get(rect(r));
+    if (!other) continue;
+    const pick = ({ x, y, w, h }) => [x, y, w, h];
+    if (!same(pick(r), pick(other)))
+      return {
+        path: `callout ${rect(r)}`,
+        expected: pick(r),
+        actual: pick(other),
+        text: `callout ${rect(r)} at ${JSON.stringify(pick(r))} expected, ${JSON.stringify(pick(other))} actual`,
+      };
   }
   return null;
 }
 
-/** The order a difference is told in: what was decided, then how it drew. */
-const TELL_ORDER = [
-  'boxes',
-  'labels',
-  'releases',
-  'requests',
-  'diagnostics',
-  'draw',
-];
+/**
+ * For lists of keyed items (boxes), the first key in one run and not the
+ * other, so a box gained or lost reads as such rather than as every later
+ * index shifted.
+ */
+function keyDifference(part, a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return null;
+  if (!a.every((x) => x?.key !== undefined)) return null;
+  if (!b.every((x) => x?.key !== undefined)) return null;
+  const inB = new Set(b.map((x) => x.key));
+  const inA = new Set(a.map((x) => x.key));
+  const lost = a.find((x) => !inB.has(x.key));
+  if (lost)
+    return { path: `${part} ${lost.key}`, expected: lost, actual: undefined };
+  const gained = b.find((x) => !inA.has(x.key));
+  if (gained)
+    return {
+      path: `${part} ${gained.key}`,
+      expected: undefined,
+      actual: gained,
+    };
+  const byKey = new Map(b.map((x) => [x.key, x]));
+  for (const x of a) {
+    const d = firstDifference(x, byKey.get(x.key), `${part} ${x.key}`);
+    if (d) return d;
+  }
+  return null;
+}
 
 function describe(f, parts, a, b) {
   const part = TELL_ORDER.find((p) => parts.includes(p));
-  const d = firstDifference(a[part], b[part], part);
+  const d =
+    keyDifference(part, a[part], b[part]) ??
+    firstDifference(a[part], b[part], part);
   const [expectedText, actualText] = showPair(d.expected, d.actual);
   const lines = [
     `first difference at frame ${f}, in ${parts.join(', ')}`,
@@ -1258,42 +2679,4 @@ function describe(f, parts, a, b) {
     actual: d.actual,
     text: lines.join('\n'),
   };
-}
-
-/**
- * Compare a run with its golden. Returns null on a match, else the first
- * frame that differs, as `compareRuns` does: in full where the golden kept
- * the frame whole, else by which parts' hashes differ.
- */
-export function compareWithGolden(golden, frames) {
-  const whole = compareRuns(golden.first, frames.slice(0, golden.first.length));
-  if (whole) return whole;
-  const n = Math.max(golden.hashes.length, frames.length);
-  for (let f = 0; f < n; f++) {
-    const want = golden.hashes[f];
-    const record = frames[f];
-    if (!want || !record)
-      return {
-        frame: f,
-        parts: PARTS,
-        text: `frame ${f}: only the ${want ? 'golden' : 'run'} has it (${golden.hashes.length} golden frames, ${frames.length} run)`,
-      };
-    const got = frameHash(record);
-    if (got === want) continue;
-    const w = want.split(':').slice(1);
-    const g = got.split(':').slice(1);
-    const parts = PARTS.filter((_, i) => w[i] !== g[i]);
-    const part = TELL_ORDER.find((p) => parts.includes(p));
-    return {
-      frame: f,
-      parts,
-      text: [
-        `first difference at frame ${f}, in ${parts.join(', ')} (by hash; the golden keeps frames ${FULL_FRAMES} and on as hashes)`,
-        `  this run's frame ${f}, ${part}: ${clip(JSON.stringify(record[part]) ?? 'undefined', 0, 400)}`,
-        '  For a field-by-field diff, run both code paths with',
-        '  `node src/testSupport/detectionGoldenRun.mjs --compare <variantA> <variantB>`.',
-      ].join('\n'),
-    };
-  }
-  return null;
 }
