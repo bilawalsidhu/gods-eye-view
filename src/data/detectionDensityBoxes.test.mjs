@@ -1028,107 +1028,156 @@ test('a box at a band edge paints the same band on a solve frame as between solv
   }
 });
 
-test('a fading box under a spotlight paints the same alpha on a solve frame as between solves', () => {
+/**
+ * Sixty flights on a 50 px grid at the centre, boxed at density 100 past
+ * their boxes' minimum lifetime, under a spotlight that matches none of
+ * them (so every box of the layer is dimmed). `draw(from)` is the brackets
+ * stroked since call `from`: style, width, alpha and corners, in order.
+ */
+function spotlitGrid(env) {
+  const flights = [];
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 10; col++) {
+      const sx = 575 + col * 50;
+      const sy = 325 + row * 50;
+      flights.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: `f-${row}-${col}`,
+        id: `F${row}${col}`,
+        type: 'AIR',
+        sx,
+        sy,
+      });
+    }
+  }
+  const layer = { list: flights };
+  initWorldOverlay(env.viewer);
+  initDetection(
+    env.viewer,
+    [{ id: 'flights', getDetectableObjects: () => layer.list }],
+    () => {},
+  );
+  setDetectionTuning({ densityPct: 100 });
+  setMode('DENSE');
+  setSpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    predicate: () => false,
+  });
+  for (let i = 0; i < 12; i++) {
+    env.advance(250);
+    env.postRender.raise();
+  }
+  const draw = (from) =>
+    env.ctx.calls
+      .slice(from)
+      .filter((call) => call[0] === 'stroke' && call[1]?.points)
+      .map((call) => [call[2], call[3], call[4], call[1].points]);
+  // The alpha of each flight's box line, by the grid cell it is drawn in.
+  const alphaOf = (from, flight) => {
+    let alpha;
+    for (const [, , a, points] of draw(from))
+      if (
+        points.length % 12 === 0 &&
+        points.some(
+          ([x, y]) =>
+            Math.abs(flight.sx - x) < 20 && Math.abs(flight.sy - y) < 20,
+        )
+      )
+        alpha = a;
+    return alpha;
+  };
+  return { flights, layer, draw, alphaOf };
+}
+
+test('a solve frame strokes every box as the frame between solves after it, at the same moment, whatever the solve changed', () => {
   const env = installHostEnv({ altitudeM: 3_448_000 });
   try {
-    // Sixty flights on a 50 px grid at the centre, so each box is told apart
-    // by where it is drawn; the spotlight matches none of them, so every box
-    // of the layer is dimmed.
-    const flights = [];
-    for (let row = 0; row < 6; row++) {
-      for (let col = 0; col < 10; col++) {
-        const sx = 575 + col * 50;
-        const sy = 325 + row * 50;
-        flights.push({
-          position: worldAtScreen(sx, sy),
-          sourceId: `f-${row}-${col}`,
-          id: `F${row}${col}`,
-          type: 'AIR',
-          sx,
-          sy,
-        });
-      }
-    }
-    initWorldOverlay(env.viewer);
-    initDetection(
-      env.viewer,
-      [{ id: 'flights', getDetectableObjects: () => flights }],
-      () => {},
+    const { flights, draw } = spotlitGrid(env);
+    const held = () => new Set(flights.filter((f) => f._boxState?.selected));
+    // A solve at one moment, then a frame between solves at the same moment:
+    // their brackets, in order, must be the same, both ways.
+    const solveThenBetween = (what) => {
+      markDetectionSourcesChanged('test');
+      let from = env.ctx.calls.length;
+      env.postRender.raise();
+      assert.equal(getDetectionDiagnostics().didSolve, true, `${what}: solves`);
+      const solved = draw(from);
+      from = env.ctx.calls.length;
+      env.postRender.raise();
+      assert.equal(
+        getDetectionDiagnostics().didSolve,
+        false,
+        `${what}: the next frame is between solves`,
+      );
+      assert.deepEqual(
+        solved,
+        draw(from),
+        `${what}: the solve frame strokes as the frame after it`,
+      );
+    };
+    assert.ok(held().size > 40, 'every flight is boxed first');
+
+    // Boxes released on the solve frame fade while their flights stay.
+    let before = held();
+    env.advance(20);
+    setDetectionTuning({ densityPct: 25 });
+    solveThenBetween('released');
+    const released = [...before].filter((f) => !f._boxState.selected);
+    assert.ok(released.length > 0, 'the solve releases boxes');
+
+    // A labelled flight withdraws its label.
+    const labelled = flights.find((f) =>
+      getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`),
     );
-    setDetectionTuning({ densityPct: 100 });
-    setMode('DENSE');
-    setSpotlight({
-      mode: 'spotlight',
-      layers: ['flights'],
-      predicate: () => false,
-    });
-    // Past the boxes' minimum lifetime, so a solve may release them.
-    for (let i = 0; i < 12; i++) {
+    assert.ok(labelled, 'a flight is labelled');
+    env.advance(20);
+    labelled.skipLabel = true;
+    solveThenBetween('skipLabel');
+
+    // Past the released boxes' cooldown, more boxes: the solve admits them.
+    for (let i = 0; i < 8; i++) {
       env.advance(250);
       env.postRender.raise();
     }
-    const held = flights.filter((f) => f._boxState?.selected).length;
-    assert.ok(held > 40, `every flight is boxed first (got ${held})`);
-
-    // Fewer boxes: the solve releases most of them, which fade while their
-    // flights stay on the screen.
-    setDetectionTuning({ densityPct: 25 });
+    before = held();
     env.advance(20);
-    env.postRender.raise();
+    setDetectionTuning({ densityPct: 100 });
+    solveThenBetween('admitted');
+    assert.ok(
+      flights.some((f) => f._boxState?.selected && !before.has(f)),
+      'the solve admits boxes',
+    );
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
 
-    // The alpha each box is stroked at, by the grid cell its corners are in.
-    const alphas = (from) => {
-      const out = new Map();
-      for (const call of [...env.ctx.calls.slice(from)]) {
-        if (call[0] !== 'stroke' || !call[1]?.points) continue;
-        for (const [x, y] of call[1].points) {
-          const f = flights.find(
-            (o) => Math.abs(o.sx - x) < 20 && Math.abs(o.sy - y) < 20,
-          );
-          if (f) out.set(f.sourceId, call[4]);
-        }
-      }
-      return out;
-    };
-
-    // A frame between solves, then a solve at the same moment.
-    env.advance(40);
+test('a box dimmed by a spotlight does not brighten when its contact is lost', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const { flights, layer, alphaOf } = spotlitGrid(env);
+    const flight = flights.find(
+      (f) => f._boxState?.selected && alphaOf(0, f) !== undefined,
+    );
+    assert.ok(flight, 'a flight is boxed');
+    env.advance(20);
     let from = env.ctx.calls.length;
     env.postRender.raise();
-    const between = alphas(from);
+    const seen = alphaOf(from, flight);
+    assert.ok(seen > 0, 'its box is stroked');
+    // Gone from the layer, at the same moment: its box is the lost box's.
+    layer.list = flights.filter((f) => f !== flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
     assert.equal(
       getDetectionDiagnostics().didSolve,
       false,
-      'the first frame is between solves',
+      'a frame between solves',
     );
-    markDetectionSourcesChanged('test');
-    from = env.ctx.calls.length;
-    env.postRender.raise();
-    const solved = alphas(from);
-    assert.equal(
-      getDetectionDiagnostics().didSolve,
-      true,
-      'the second frame solves',
-    );
-
-    const fading = flights.filter(
-      (f) =>
-        f._boxState &&
-        !f._boxState.selected &&
-        Number.isFinite(f._boxState.exitStartedAt),
-    );
-    assert.ok(fading.length > 0, 'some boxes are fading');
-    let compared = 0;
-    for (const f of fading) {
-      if (!between.has(f.sourceId)) continue;
-      compared++;
-      assert.equal(
-        solved.get(f.sourceId),
-        between.get(f.sourceId),
-        `${f.sourceId} paints at the alpha it had between solves`,
-      );
-    }
-    assert.ok(compared > 0, 'a fading box was painted between solves');
+    assert.ok(Number.isFinite(flight._boxState.lostAt), 'its box is lost');
+    assert.equal(alphaOf(from, flight), seen, 'it keeps its alpha');
   } finally {
     clearSpotlight();
     env.cleanup();
