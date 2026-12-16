@@ -34,7 +34,8 @@ function run(mode, how) {
 const HOW = {
   off: 'switched off',
   removed: 'taken away',
-  shrink: 'its aircraft cut from 30 to 1 and painted, then switched off',
+  shrink: 'its aircraft made anew, 1 of them, and painted, then switched off',
+  cut: 'its aircraft cut from 30 to 3 and painted, then switched off',
   replaced: 'replaced by another module under its id',
 };
 
@@ -42,8 +43,8 @@ for (const mode of ['sources', 'objects'])
   for (const [how, what] of Object.entries(HOW))
     test(`a layer handing ${mode}, ${what}: detection keeps none of what it made, with no paint after`, () => {
       const got = run(mode, how);
-      // Painted: 30 aircraft seen (1 once cut).
-      assert.equal(got.seen, how === 'shrink' ? 1 : 30);
+      // Painted: 30 aircraft seen (1 or 3 once cut).
+      assert.equal(got.seen, { shrink: 1, cut: 3 }[how] ?? 30);
       assert.equal(got.alive, 0, `${got.alive} of ${got.made} alive`);
       assert.deepEqual(got.asked, { source: 0, objects: 0 });
     });

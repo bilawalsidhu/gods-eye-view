@@ -790,6 +790,11 @@ const _airCacheCols = [];
 const _airCacheSlots = [];
 // And the layer module it was collected from (`_rowMod`).
 const _airCacheMods = [];
+// The cache's runs of one layer module, as the rows' (`_spanIds`).
+const _airSpanIds = [];
+const _airSpanMods = [];
+let _airSpanEnds = new Int32Array(32);
+let _airSpanCount = 0;
 // And its slot's generation then (`DetectionColumns.gen`): a slot let go and
 // taken again since, by any id, is passed over until the next solve.
 let _airCacheGens = new Uint32Array(128);
@@ -845,16 +850,31 @@ const _airCacheArgs = new Float64Array(1);
  * `_recordAirCache` of row `row`: a packed object's position, or its slot.
  */
 function _recordAirCacheRow(layerId, sourceId, cols, slot, row) {
-  if (cols.packed) {
+  if (cols.packed)
     _recordAirCache(layerId, sourceId, cols.records[slot].position);
-    _airCacheMods[_airCacheCount - 1] = _rowMod[row];
-    return;
+  else {
+    _recordAirCache(layerId, sourceId, null);
+    _airCacheCols[_airCacheCount - 1] = cols;
+    _airCacheSlots[_airCacheCount - 1] = slot;
+    _airCacheGens[_airCacheCount - 1] = cols.gen[slot];
   }
-  _recordAirCache(layerId, sourceId, null);
-  _airCacheMods[_airCacheCount - 1] = _rowMod[row];
-  _airCacheCols[_airCacheCount - 1] = cols;
-  _airCacheSlots[_airCacheCount - 1] = slot;
-  _airCacheGens[_airCacheCount - 1] = cols.gen[slot];
+  const mod = _rowMod[row];
+  _airCacheMods[_airCacheCount - 1] = mod;
+  if (
+    _airSpanCount === 0 ||
+    _airSpanIds[_airSpanCount - 1] !== layerId ||
+    _airSpanMods[_airSpanCount - 1] !== mod
+  ) {
+    if (_airSpanCount >= _airSpanEnds.length) {
+      const ends = new Int32Array(_airSpanEnds.length * 2);
+      ends.set(_airSpanEnds);
+      _airSpanEnds = ends;
+    }
+    _airSpanIds[_airSpanCount] = layerId;
+    _airSpanMods[_airSpanCount] = mod;
+    _airSpanCount++;
+  }
+  _airSpanEnds[_airSpanCount - 1] = _airCacheCount;
 }
 
 function _recordAirCache(layerId, sourceId, pos) {
@@ -1133,6 +1153,15 @@ const _rowLayer = [];
 const _rowMod = [];
 /** The module of the layer a collection is collecting (`_rowMod`). */
 let _collectingMod = null;
+/**
+ * The rows' runs, one a layer collected (rows are collected a layer at a
+ * time): its id, its module and the row after its last, so a layer
+ * switched off is found by its run, not row by row.
+ */
+const _spanIds = [];
+const _spanMods = [];
+let _spanEnds = new Int32Array(32);
+let _spanCount = 0;
 let _rowSlot = new Int32Array(256);
 /**
  * Each row's slot generation when it was collected (`DetectionColumns.gen`):
@@ -1170,6 +1199,21 @@ function _pushRow(cols, slot, layerId) {
   _rowCols[_rowCount] = cols;
   _rowLayer[_rowCount] = layerId;
   _rowMod[_rowCount] = _collectingMod;
+  if (
+    _spanCount === 0 ||
+    _spanIds[_spanCount - 1] !== layerId ||
+    _spanMods[_spanCount - 1] !== _collectingMod
+  ) {
+    if (_spanCount >= _spanEnds.length) {
+      const ends = new Int32Array(_spanEnds.length * 2);
+      ends.set(_spanEnds);
+      _spanEnds = ends;
+    }
+    _spanIds[_spanCount] = layerId;
+    _spanMods[_spanCount] = _collectingMod;
+    _spanCount++;
+  }
+  _spanEnds[_spanCount - 1] = _rowCount + 1;
   _rowSlot[_rowCount] = slot;
   _rowGen[_rowCount] = cols.gen[slot];
   _rowCount++;
@@ -1183,6 +1227,11 @@ function _releaseRows() {
     _rowMod[i] = undefined;
   }
   _rowCount = 0;
+  for (let s = 0; s < _spanCount; s++) {
+    _spanIds[s] = undefined;
+    _spanMods[s] = undefined;
+  }
+  _spanCount = 0;
   // The ranges of the last collection too: a collection that makes none
   // (`_collectNonSolveDetectableObjects`) would leave them holding the
   // layers and columns of the one before.
@@ -1235,6 +1284,11 @@ function _clearAirCache() {
     _airCacheMods[i] = null;
   }
   _airCacheCount = 0;
+  for (let s = 0; s < _airSpanCount; s++) {
+    _airSpanIds[s] = undefined;
+    _airSpanMods[s] = undefined;
+  }
+  _airSpanCount = 0;
 }
 
 /**
@@ -1246,27 +1300,29 @@ function _clearAirCache() {
  * collection leaves it out (or collects its new module).
  */
 function _dropOffLayers() {
-  let lastId = null;
-  let lastMod = null;
-  let lastOn = true;
-  for (let i = 0; i < _rowCount; i++) {
-    const layerId = _rowLayer[i];
-    const mod = _rowMod[i];
-    if (i === 0 || layerId !== lastId || mod !== lastMod) {
-      lastId = layerId;
-      lastMod = mod;
-      lastOn = _layerOn(layerId, mod ?? undefined);
+  // The rows, a run (a layer's) at a time: a layer still on costs one
+  // lookup, whatever its rows.
+  let start = 0;
+  for (let s = 0; s < _spanCount; s++) {
+    const end = _spanEnds[s];
+    const mod = _spanMods[s];
+    if (mod === undefined || _layerOn(_spanIds[s], mod ?? undefined)) {
+      start = end;
+      continue;
     }
-    if (lastOn) continue;
-    const cols = _rowCols[i];
-    // A replaced layer's packed objects (its id's columns, refilled by the
-    // next collection) let go with its rows.
-    if (cols.packed) {
-      cols.begin();
-      cols.trim();
+    for (let i = start; i < end; i++) {
+      const cols = _rowCols[i];
+      // A replaced layer's packed objects (its id's columns, refilled by the
+      // next collection) let go with its rows.
+      if (cols.packed) {
+        cols.begin();
+        cols.trim();
+      }
+      _rowCols[i] = _OFF_COLUMNS;
+      _rowMod[i] = undefined;
     }
-    _rowCols[i] = _OFF_COLUMNS;
-    _rowMod[i] = undefined;
+    _spanMods[s] = undefined;
+    start = end;
   }
   for (let r = 0; r < _collectedRanges.length; r++) {
     const range = _collectedRanges[r];
@@ -1275,19 +1331,23 @@ function _dropOffLayers() {
     range.layer = _OFF_LAYER;
     range.cols = _OFF_COLUMNS;
   }
-  // Every entry, past the count too (none should hold anything there).
-  for (let i = 0; i < _airCacheCols.length; i++) {
-    if (
-      i < _airCacheCount &&
-      _layerOn(_airCacheLayerIds[i], _airCacheMods[i] ?? undefined)
-    )
+  // The cached aircraft, likewise a run at a time.
+  start = 0;
+  for (let s = 0; s < _airSpanCount; s++) {
+    const end = _airSpanEnds[s];
+    const mod = _airSpanMods[s];
+    if (mod === undefined || _layerOn(_airSpanIds[s], mod ?? undefined)) {
+      start = end;
       continue;
-    _airCachePositions[i] = null;
-    _airCacheCols[i] = null;
-    _airCacheMods[i] = null;
+    }
+    for (let i = start; i < end; i++) {
+      _airCachePositions[i] = null;
+      _airCacheCols[i] = null;
+      _airCacheMods[i] = null;
+    }
+    _airSpanMods[s] = undefined;
+    start = end;
   }
-  for (let i = _airCacheCols.length; i < _airCachePositions.length; i++)
-    _airCachePositions[i] = null;
   for (const [layerId, packed] of _packedByLayer) {
     if (_layerOn(layerId)) continue;
     packed.begin();
@@ -1343,6 +1403,7 @@ function _collectSourceSlot(source, slot, layerId) {
     _rowCols[r] = undefined;
     _rowLayer[r] = undefined;
     _rowMod[r] = undefined;
+    _spanEnds[_spanCount - 1] = r;
     return false;
   }
   return true;
@@ -2014,6 +2075,9 @@ function _clearBoxStates() {
   _airCachePositions.length = 0;
   _airCacheCols.length = 0;
   _airCacheMods.length = 0;
+  _airSpanIds.length = 0;
+  _airSpanMods.length = 0;
+  _airSpanCount = 0;
   _airCheckObj.position = null;
   _paintedCallouts.clear();
   _calloutPool.length = 0;
@@ -2607,6 +2671,9 @@ function _releaseKeptPaintState() {
   _airCachePositions.length = 0;
   _airCacheCols.length = 0;
   _airCacheMods.length = 0;
+  _airSpanIds.length = 0;
+  _airSpanMods.length = 0;
+  _airSpanCount = 0;
   _airCheckObj.position = null;
   _iconRectCount = 0;
   _protectedIconCount = 0;

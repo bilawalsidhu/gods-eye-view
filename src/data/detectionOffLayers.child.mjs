@@ -7,6 +7,8 @@
 // - `removed`: no longer registered;
 // - `shrink`: its aircraft made anew, one of them only, painted a while
 //   (the aircraft cached for the paint shrink from 30 to 1), then off;
+// - `cut`: the same aircraft (and source), 3 of the 30 listed, painted a
+//   while (the cache shrinks from 30 to 3), then off;
 // - `replaced`: another module registered under its id, on.
 // Nothing is painted after. The layer lets go of what it made; prints how
 // many of what the first module made (its aircraft, their positions, its
@@ -20,7 +22,8 @@ import { Vec3 } from '../geo/vector.js';
 const [mode, how] = process.argv.slice(2);
 const ON_FRAMES = 6;
 const SHRUNK_FRAMES = 8;
-const FRAMES = how === 'shrink' ? ON_FRAMES + SHRUNK_FRAMES : ON_FRAMES;
+const SHRINKS = how === 'shrink' || how === 'cut';
+const FRAMES = SHRINKS ? ON_FRAMES + SHRUNK_FRAMES : ON_FRAMES;
 const COUNT = 30;
 
 const refs = [];
@@ -71,7 +74,7 @@ function made(count, watch) {
     order.push(slot);
   }
   source.setOrder(order, order.length);
-  return { objects, source };
+  return { objects, source, order };
 }
 
 /** A layer module handing what `held.now` holds. */
@@ -105,7 +108,8 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
     density: 100,
     mode: 'DENSE',
     frames: FRAMES,
-    dtMs: 50,
+    // Far enough apart that every paint solves (and caches its aircraft).
+    dtMs: SHRINKS ? 400 : 50,
     build: () => [],
   },
   variant: {
@@ -117,6 +121,14 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
       if (how === 'shrink' && frame === ON_FRAMES - 1) {
         // Made anew, one aircraft, the first ones let go by the layer.
         held.now = made(1, false);
+        detection.markDetectionSourcesChanged('contacts');
+        return;
+      }
+      if (how === 'cut' && frame === ON_FRAMES - 1) {
+        // The same aircraft (and source), 3 of them listed.
+        const now = held.now;
+        if (now.source) now.source.setOrder(now.order, 3);
+        now.objects = now.objects.slice(0, 3);
         detection.markDetectionSourcesChanged('contacts');
         return;
       }
