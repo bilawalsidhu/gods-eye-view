@@ -1,7 +1,7 @@
 /**
  * A detection source's test fixtures, shared by its tests
  * (detectionSource.test.mjs) and its allocation test
- * (detectionSourceAllocation.test.mjs).
+ * (detectionSourceReadAllocation.test.mjs).
  */
 
 export const CURVE = Object.freeze({
