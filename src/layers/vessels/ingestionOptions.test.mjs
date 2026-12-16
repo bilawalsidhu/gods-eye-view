@@ -102,7 +102,7 @@ test('displayRows turns a snapshot into the rows when given', async () => {
   assert.equal(probe.applied[0][0], rows);
 });
 
-test('without the options, a timed snapshot calls applying before it is classified, and is applied in the turn it lands', async () => {
+test('without the options, a timed snapshot calls applying once it is classified, and is applied in the turn it lands', async () => {
   const probe = setup();
   const poll = probe.loadAt(1700000000000, {
     replace: true,
@@ -112,13 +112,60 @@ test('without the options, a timed snapshot calls applying before it is classifi
   probe.answers[0].resolve({ records: [RECORD], source: 'Fixture' });
   // One turn: the load resumes and applies, no later.
   await Promise.resolve();
-  assert.deepEqual(probe.events, ['applying', 'classify', 'applyRows']);
+  assert.deepEqual(probe.events, ['classify', 'applying', 'applyRows']);
   const [[rows, how]] = probe.applied;
   // One row per record, in the layer's units.
   assert.equal(rows[0].id, '111');
   assert.equal(rows[0].last_position_epoch, 1700000000);
   assert.deepEqual(how, { complete: true, replace: true });
   assert.equal(await poll, true);
+});
+
+test('without the options, a timed snapshot whose records cannot be read never calls applying', async () => {
+  const probe = setup();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const poll = probe.loadAt(1700000000000, {
+      replace: true,
+      applying: () => probe.events.push('applying'),
+    });
+    await settle();
+    probe.answers[0].resolve({ records: [null], source: 'Fixture' });
+    assert.equal(await poll, false);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(probe.events, []);
+  assert.deepEqual(probe.applied, []);
+  assert.equal(probe.feed.loading, false);
+  assert.equal(typeof probe.feed.error, 'string');
+});
+
+test('without the options, a timed snapshot that cannot be classified never calls applying', async () => {
+  const probe = setup({
+    classifySnapshot: () => {
+      probe.events.push('classify');
+      throw new TypeError('Unreadable row');
+    },
+  });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const poll = probe.loadAt(1700000000000, {
+      replace: true,
+      applying: () => probe.events.push('applying'),
+    });
+    await settle();
+    probe.answers[0].resolve({ records: [RECORD], source: 'Fixture' });
+    assert.equal(await poll, false);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(probe.events, ['classify']);
+  assert.deepEqual(probe.applied, []);
+  assert.equal(probe.feed.loading, false);
+  assert.equal(probe.feed.error, 'Unreadable row');
 });
 
 test('prepareRows works out the accepted rows, and applyRows gets what it resolves', async () => {
