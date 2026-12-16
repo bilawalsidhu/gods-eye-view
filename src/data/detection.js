@@ -300,12 +300,6 @@ const BRACKET_SHAPE_CORNER = 0;
 const BRACKET_SHAPE_TRANSIT = 1;
 const BRACKET_SHAPE_HALF = 2;
 const BRACKET_SHAPE_FRAME = 3;
-/** Luminous frame colours for default/normal theme traffic vehicle frames only. */
-const NORMAL_FRAME_TIER_COLORS = Object.freeze({
-  veh_jam: '#FF5A4D',
-  veh_slow: '#FFC24A',
-  veh_free: '#3DF08A',
-});
 /** Explicit 3D altitude strata for back-to-front Z-layering & orbital fly-over compositing. */
 const STRATUM_SURFACE = 0;
 const STRATUM_MARITIME = 1;
@@ -3766,18 +3760,11 @@ function _bracketKeyRank(key) {
   )
     return 1;
   if (key.endsWith('|frame')) {
-    const isDefault = _theme === THEME_MAP._default;
-    const jam = isDefault
-      ? NORMAL_FRAME_TIER_COLORS.veh_jam
-      : _theme.tiers?.veh_jam;
+    const jam = _theme.tiers?.veh_jam;
     if (jam && key === _frameKey(jam)) return -1;
-    const slow = isDefault
-      ? NORMAL_FRAME_TIER_COLORS.veh_slow
-      : _theme.tiers?.veh_slow;
+    const slow = _theme.tiers?.veh_slow;
     if (slow && key === _frameKey(slow)) return -2;
-    const free = isDefault
-      ? NORMAL_FRAME_TIER_COLORS.veh_free
-      : _theme.tiers?.veh_free;
+    const free = _theme.tiers?.veh_free;
     if (free && key === _frameKey(free)) return -3;
     return -4;
   }
@@ -3840,6 +3827,8 @@ function _paintBracketMap(ctx, map, coreWidth) {
             entry.path,
             entry.color,
             entry.alpha * _bracketPresentationAlpha,
+            entry.cornerPath,
+            coreWidth,
           );
         } else if (entry.strongCasing) {
           paintDetectionBracket(
@@ -3949,11 +3938,12 @@ function appendBandedBracket(
       strongCasing: isFrame ? false : strongCasing,
       isFrame,
       path: new Path2D(),
+      cornerPath: isFrame ? new Path2D() : null,
     };
     bands[band] = entry;
   }
   if (isFrame) {
-    appendDetectionFrame(entry.path, sx, sy, halfW, halfH);
+    appendDetectionFrame(entry.path, sx, sy, halfW, halfH, entry.cornerPath);
   } else if (bracketShape === BRACKET_SHAPE_HALF) {
     appendSnappedHalfBracket(entry.path, sx, sy, halfW, halfH);
   } else {
@@ -6956,11 +6946,6 @@ function _colorForTier(key) {
   return (_passTiers && _passTiers[key]) || _theme.line;
 }
 
-function _frameColorFor(obj) {
-  if (_theme !== THEME_MAP._default) return '';
-  return NORMAL_FRAME_TIER_COLORS[resolveTier(obj)] || '';
-}
-
 function _hasEnabledVesselLayer() {
   for (let l = 0; l < _layers.length; l++) {
     const layer = _layers[l];
@@ -7668,9 +7653,7 @@ function _drawOverlay(frame) {
         }
 
         const bracketShape = _bracketShapeFor(obj);
-        const color =
-          (bracketShape === BRACKET_SHAPE_FRAME && _frameColorFor(obj)) ||
-          colorFor(resolveTier(obj));
+        const color = colorFor(resolveTier(obj));
         _alphaSlots[0] = sx;
         _alphaSlots[1] = sy;
         keyholeFadeAlphaAt(keyhole, _alphaSlots, keyholeOutsideOpacity);
@@ -9002,9 +8985,7 @@ function _solveOverlay(pass) {
     }
 
     const bracketShape = _bracketShapeFor(obj);
-    const color =
-      (bracketShape === BRACKET_SHAPE_FRAME && _frameColorFor(obj)) ||
-      pass.colorFor(resolveTier(obj));
+    const color = pass.colorFor(resolveTier(obj));
     _alphaSlots[0] = sx;
     _alphaSlots[1] = sy;
     keyholeFadeAlphaAt(pass.keyhole, _alphaSlots, pass.keyholeOutsideOpacity);

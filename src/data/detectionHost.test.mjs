@@ -4118,7 +4118,7 @@ test('3D monitor plane clip rejects fully near-clipped monitors, clips partially
   }
 });
 
-test('traffic frame shape paints 2-pass luminous rects (zero dark casing, min half-size 3) in free->slow->jam order without recoloring JAM callouts', () => {
+test('traffic frame shape paints thin hairline rect + strong additive corners using unified theme colors in free->slow->jam order with zero dark casing', () => {
   const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
   // Set street altitude (200 m) so allGlyphs is active and groupBrackets is false.
   env.viewer.camera.positionCartographic.height = 200;
@@ -4168,7 +4168,7 @@ test('traffic frame shape paints 2-pass luminous rects (zero dark casing, min ha
         bracketAlpha: 0.75,
         bracketCasing: false,
       },
-      // Corridor JAM callout uses half-bracket and must keep default theme #e05252 (not #FF5A4D).
+      // Corridor JAM callout uses half-bracket and keeps default theme #e05252.
       {
         sourceId: 'jam:1',
         id: 'JAM',
@@ -4197,48 +4197,44 @@ test('traffic frame shape paints 2-pass luminous rects (zero dark casing, min ha
     env.postRender.raise();
 
     const strokeCalls = env.ctx.calls.filter((c) => c[0] === 'stroke');
-    const frameStrokes = strokeCalls.filter(
+    const rectStrokes = strokeCalls.filter(
       ([, path]) => path?.rects?.length > 0,
     );
-    const nonFrameStrokes = strokeCalls.filter(
-      ([, path]) => path?.rects?.length === 0 && path?.points?.length > 0,
+    assert.equal(
+      rectStrokes.length,
+      3,
+      `expected 3 thin-rect frame passes (free/slow/jam), got ${rectStrokes.length}`,
     );
 
-    // 3 distinct frame colors × exactly 2 strokes each = 6 strokes, zero dark casing.
-    assert.equal(
-      frameStrokes.length,
-      6,
-      `expected 3 frame colors × 2 strokes = 6, got ${frameStrokes.length}`,
-    );
-    assert.equal(
-      frameStrokes.some(([, , color]) => color === '#05080C'),
-      false,
-      'frame strokes must have zero #05080C dark shadow casing',
-    );
-
-    // Verify draw order is strictly free (#3DF08A) -> slow (#FFC24A) -> jam (#FF5A4D).
+    // Every frame color emits 3 consecutive strokes: thin rect (0.8) + corner bloom (2.4) + strong corners (1.2), zero #05080C.
     const frameColorOrder = [];
-    for (let i = 0; i < frameStrokes.length; i += 2) {
-      const [glow, core] = [frameStrokes[i], frameStrokes[i + 1]];
-      assert.equal(glow[2], core[2]);
-      assert.equal(glow[3], 3.5, 'pass 1 glow width is 3.5');
-      assert.equal(core[3], 1.15, 'pass 2 core width is 1.15');
-      frameColorOrder.push(glow[2]);
-      // Closed rect height = 2 * 4 = 8 px (not clamped up to 2 * 6 = 12 px!).
-      const [, , rw, rh] = glow[1].rects[0];
+    for (const rectStroke of rectStrokes) {
+      const idx = strokeCalls.indexOf(rectStroke);
+      const [thin, bloom, strong] = [
+        strokeCalls[idx],
+        strokeCalls[idx + 1],
+        strokeCalls[idx + 2],
+      ];
+      assert.equal(thin[2], bloom[2]);
+      assert.equal(thin[2], strong[2]);
+      assert.notEqual(thin[2], '#05080C');
+      assert.equal(thin[3], 0.8, 'pass 1 thin hairline rect width is 0.8');
+      assert.equal(bloom[3], 2.4, 'pass 2 additive corner glow width is 2.4');
+      assert.equal(strong[3], 1.2, 'pass 3 strong corner core width is 1.2');
+      assert.equal(bloom[1], strong[1], 'passes 2 and 3 share the corner path');
+      assert.ok(bloom[1].points.length === 12, 'corner path holds 4 L-corners');
+      const [, , rw, rh] = thin[1].rects[0];
       assert.equal(rw, 20, 'frame rect width matches 2 * halfW');
       assert.equal(rh, 8, 'frame rect height respects min half-size 3 (not 6)');
-      assert.equal(glow[1].points.length, 0, 'frame uses closed rect only');
+      frameColorOrder.push(thin[2]);
     }
-    assert.deepEqual(frameColorOrder, ['#3DF08A', '#FFC24A', '#FF5A4D']);
+    assert.deepEqual(frameColorOrder, [
+      DETECTION_THEME_MAP._default.tiers.veh_free,
+      DETECTION_THEME_MAP._default.tiers.veh_slow,
+      DETECTION_THEME_MAP._default.tiers.veh_jam,
+    ]);
 
-    // Corridor JAM half-bracket retains stock _default veh_jam color (#e05252) and 3-pass casing.
-    assert.ok(
-      nonFrameStrokes.some(([, , color]) => color === '#e05252'),
-      'JAM corridor half-bracket keeps default #e05252 color',
-    );
-
-    // Under non-default presets (e.g. surveillance), frames keep the preset palette (not #FF5A4D).
+    // Under non-default presets (e.g. surveillance), frames use the preset palette.
     setDetectionStyle('surveillance');
     env.ctx.calls.length = 0;
     env.advance(150);

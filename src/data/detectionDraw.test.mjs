@@ -267,7 +267,7 @@ test('resolveTier maps new hazard, launch, air quality, and fixture types withou
   assert.equal(resolveTier({ type: 'AIR', tier: 'emergency' }), 'emergency');
 });
 
-test('paintDetectionFrame paints exactly 2 luminous strokes with zero #05080C dark casing', () => {
+test('paintDetectionFrame paints thin hairline rect + additive corner glow + strong corners with zero #05080C dark casing', () => {
   const strokes = [];
   const ctx = {
     globalCompositeOperation: 'screen',
@@ -302,9 +302,10 @@ test('paintDetectionFrame paints exactly 2 luminous strokes with zero #05080C da
       });
     },
   };
-  const path = {};
-  paintDetectionFrame(ctx, path, '#FF5A4D', 0.75);
-  assert.equal(strokes.length, 2, 'frame painter executes exactly 2 strokes');
+  const rectPath = { kind: 'rect' };
+  const cornerPath = { kind: 'corners' };
+  paintDetectionFrame(ctx, rectPath, '#2ecc71', 0.75, cornerPath, 1.05);
+  assert.equal(strokes.length, 3, 'frame painter executes 3 batched strokes');
   assert.equal(
     strokes.some((s) => s.color === '#05080C'),
     false,
@@ -312,36 +313,54 @@ test('paintDetectionFrame paints exactly 2 luminous strokes with zero #05080C da
   );
   assert.deepEqual(strokes, [
     {
-      path,
+      path: rectPath,
       op: 'source-over',
       cap: 'butt',
       join: 'miter',
-      width: 3.5,
-      color: '#FF5A4D',
-      alpha: 0.75 * 0.22,
+      width: 0.8,
+      color: '#2ecc71',
+      alpha: 0.75 * 0.34,
     },
     {
-      path,
+      path: cornerPath,
+      op: 'lighter',
+      cap: 'butt',
+      join: 'miter',
+      width: 2.4,
+      color: '#2ecc71',
+      alpha: 0.75 * 0.16,
+    },
+    {
+      path: cornerPath,
       op: 'source-over',
       cap: 'butt',
       join: 'miter',
-      width: 1.15,
-      color: '#FF5A4D',
-      alpha: 0.75 * 0.95,
+      width: 1.2,
+      color: '#2ecc71',
+      alpha: 0.75 * 0.96,
     },
   ]);
   assert.equal(ctx.globalCompositeOperation, 'screen');
 });
 
-test('appendDetectionFrame emits a single pixel-snapped closed rect subpath', () => {
+test('appendDetectionFrame emits a pixel-snapped closed rect and exact-aligned L-corners', () => {
   const rects = [];
-  const other = [];
+  const moves = [];
+  const lines = [];
   const sink = {
     rect: (x, y, w, h) => rects.push([x, y, w, h]),
-    moveTo: (...a) => other.push(['moveTo', ...a]),
-    lineTo: (...a) => other.push(['lineTo', ...a]),
   };
-  appendDetectionFrame(sink, 100, 200, 14, 5);
-  assert.equal(other.length, 0, 'no corner ticks or moveTo/lineTo gaps');
+  const cornerSink = {
+    moveTo: (x, y) => moves.push([x, y]),
+    lineTo: (x, y) => lines.push([x, y]),
+  };
+  appendDetectionFrame(sink, 100, 200, 14, 5, cornerSink);
   assert.deepEqual(rects, [[86.5, 195.5, 28, 10]]);
+  // 4 L-shaped corners = 4 moveTo + 8 lineTo anchored on the exact same snapped edges
+  assert.equal(moves.length, 4);
+  assert.equal(lines.length, 8);
+  assert.deepEqual(lines[0], [86.5, 195.5]);
+  assert.deepEqual(lines[2], [114.5, 195.5]);
+  assert.deepEqual(lines[4], [114.5, 205.5]);
+  assert.deepEqual(lines[6], [86.5, 205.5]);
 });

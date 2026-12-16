@@ -19,151 +19,55 @@ import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
-import {
-  dot as dot3,
-  finiteVector,
-  hypot3,
-  RADIANS_PER_DEGREE,
-  smoothstep,
-  Vec3,
-} from '../../geo/vector.js';
-import { eastNorthUpInto } from '../../geo/frames.js';
+import { hypot3 } from '../../geo/vector.js';
 
-/** Street-level ambient frame tier opacity (close zoom <= 350 m AGL). */
-const BRACKET_ALPHA_TIER = Object.freeze({
-  veh_jam: 1.0,
-  veh_slow: 0.92,
-  veh_free: 0.8,
-  veh_nodata: 0.6,
-  vehicle: 0.6,
-});
-/** Dot-mode ambient bracket alpha multiplier (close zoom <= 350 m). */
-const BRACKET_ALPHA_DOT_NEAR = Object.freeze({
+/** Street-level ambient frame/bracket alpha (close zoom <= 600 m AGL). */
+const BRACKET_ALPHA_NEAR = Object.freeze({
   veh_jam: 1.0,
   veh_slow: 0.96,
   veh_free: 0.92,
-  veh_nodata: 0.72,
+  veh_nodata: 0.78,
   vehicle: 0.88,
 });
-/** Dot-mode ambient bracket alpha floor (>= 1200 m) to prevent freeway hash. */
-const BRACKET_ALPHA_DOT_FAR = Object.freeze({
-  veh_jam: 0.85,
-  veh_slow: 0.58,
-  veh_free: 0.36,
-  veh_nodata: 0.28,
-  vehicle: 0.38,
+/** Mid-street/city ambient floor (>= 2400 m AGL) so boxes appear immediately on zoom-in. */
+const BRACKET_ALPHA_FAR = Object.freeze({
+  veh_jam: 0.88,
+  veh_slow: 0.72,
+  veh_free: 0.58,
+  veh_nodata: 0.48,
+  vehicle: 0.56,
 });
-const BRACKET_TAPER_NEAR_M = 350;
-const BRACKET_TAPER_FAR_M = 1100;
-const DOT_BRACKET_TAPER_FAR_M = 1200;
-const BRACKET_DAYLIGHT_CASING_MAX_M = 450;
+const BRACKET_TAPER_NEAR_M = 600;
+const BRACKET_TAPER_FAR_M = 2400;
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
-const VEHICLE_BRACKET_MIN_HALF_PX = 3;
-const VEHICLE_BRACKET_MAX_HALF_PX = 48;
-/** Vehicle model true half-extents (m) and reference quad span (m). */
-const VEHICLE_HALF_ACROSS_M = 1.075;
-const VEHICLE_HALF_ALONG_M = 2.31;
-const VEHICLE_HALF_UP_M = 0.911;
-const VEHICLE_REF_SPAN_M = 5.872;
-
-/** Module-level scratch vectors for zero-allocation per-vehicle projection. */
-const _enuScratch = {
-  x: new Vec3(),
-  y: new Vec3(),
-  z: new Vec3(),
-  origin: new Vec3(),
-};
-const _rayScratch = new Vec3();
-const _rightScratch = new Vec3();
-const _upScratch = new Vec3();
-const _acrossScratch = new Vec3();
-const _alongScratch = new Vec3();
+const VEHICLE_BRACKET_MIN_HALF_H_PX = 5;
+const VEHICLE_BRACKET_MIN_HALF_W_PX = 7;
+const VEHICLE_BRACKET_MAX_HALF_PX = 44;
+/** Consistent landscape rectangle proportion matching vehicle icons without heading wobble. */
+const VEHICLE_FRAME_ASPECT = 1.32;
 
 /**
- * Smoothly fade vehicle frame opacity with camera altitude (AGL) so close-up
- * street frames stay crisp (<= 350 m) and fade cleanly to 0 by 1,100 m AGL.
+ * Smoothly taper vehicle reticle opacity with camera altitude (AGL) while
+ * retaining a crisp visible floor across the full traffic activation band
+ * (0–8 km) so street bounding boxes appear immediately on zoom-in.
  * @param {string|undefined} tier
  * @param {number|undefined} camHeight Camera altitude above ground (m).
  * @returns {number}
  */
 export function trafficBracketAlphaForAltitude(tier, camHeight) {
   const key = tier || 'vehicle';
-  const tierAlpha = BRACKET_ALPHA_TIER[key] ?? BRACKET_ALPHA_TIER.vehicle;
-  if (!Number.isFinite(camHeight)) return tierAlpha;
-  return (
-    tierAlpha *
-    (1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camHeight))
-  );
-}
-
-/** Dot-mode altitude taper retaining a non-zero overview floor above 1,200 m. */
-function dotBracketAlphaForAltitude(tier, camHeight) {
-  const key = tier || 'vehicle';
-  const nearAlpha =
-    BRACKET_ALPHA_DOT_NEAR[key] ?? BRACKET_ALPHA_DOT_NEAR.vehicle;
+  const nearAlpha = BRACKET_ALPHA_NEAR[key] ?? BRACKET_ALPHA_NEAR.vehicle;
   if (!Number.isFinite(camHeight) || camHeight <= BRACKET_TAPER_NEAR_M) {
     return nearAlpha;
   }
-  const farAlpha = BRACKET_ALPHA_DOT_FAR[key] ?? BRACKET_ALPHA_DOT_FAR.vehicle;
-  if (camHeight >= DOT_BRACKET_TAPER_FAR_M) return farAlpha;
+  const farAlpha = BRACKET_ALPHA_FAR[key] ?? BRACKET_ALPHA_FAR.vehicle;
+  if (camHeight >= BRACKET_TAPER_FAR_M) return farAlpha;
   const u =
     (camHeight - BRACKET_TAPER_NEAR_M) /
-    (DOT_BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
+    (BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
   return nearAlpha + (farAlpha - nearAlpha) * u;
 }
-
-/** Resolve a traffic dot's heading (degrees clockwise from north), or NaN. */
-function dotCourseDeg(dot) {
-  if (Number.isFinite(dot.course)) return dot.course;
-  if (Number.isFinite(dot.icon?.course)) return dot.icon.course;
-  const courses = dot.road?.segmentCourse;
-  if (courses && dot.segIdx >= 0 && dot.segIdx < courses.length) {
-    const raw = courses[dot.segIdx];
-    if (Number.isFinite(raw)) {
-      return dot.direction < 0 ? (raw + 180) % 360 : raw;
-    }
-  }
-  return Number.NaN;
-}
-
-/**
- * Orthogonalize camera `right` and `up` to the unit view `ray` pointing from
- * camera to vehicle, writing into module scratch vectors with zero allocations.
- */
-function computeVehicleCameraBasis(camPose, ray, enu, rightOut, upOut) {
-  const refUp = finiteVector(camPose.up) ? camPose.up : enu.y;
-  let rx = ray.y * refUp.z - ray.z * refUp.y;
-  let ry = ray.z * refUp.x - ray.x * refUp.z;
-  let rz = ray.x * refUp.y - ray.y * refUp.x;
-  let rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
-  if (rLen <= 1e-6) {
-    const refRight = finiteVector(camPose.right) ? camPose.right : enu.x;
-    const d = dot3(refRight, ray);
-    rx = refRight.x - ray.x * d;
-    ry = refRight.y - ray.y * d;
-    rz = refRight.z - ray.z * d;
-    rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
-    if (rLen <= 1e-6) {
-      const fb = Math.abs(ray.x) < 0.9 ? _fallbackAxisX : _fallbackAxisY;
-      const fd = dot3(fb, ray);
-      rx = fb.x - ray.x * fd;
-      ry = fb.y - ray.y * fd;
-      rz = fb.z - ray.z * fd;
-      rLen = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1;
-    }
-  }
-  rightOut.x = rx / rLen;
-  rightOut.y = ry / rLen;
-  rightOut.z = rz / rLen;
-  // up = right × ray (unit length since right ⊥ ray)
-  upOut.x = rightOut.y * ray.z - rightOut.z * ray.y;
-  upOut.y = rightOut.z * ray.x - rightOut.x * ray.z;
-  upOut.z = rightOut.x * ray.y - rightOut.y * ray.x;
-}
-
-const _fallbackAxisX = Object.freeze({ x: 1, y: 0, z: 0 });
-const _fallbackAxisY = Object.freeze({ x: 0, y: 1, z: 0 });
 
 function vehicleDistanceScale(camPos, pos) {
   if (!camPos || !pos) return VEHICLE_SCALE_BY_DISTANCE.nearValue;
@@ -526,186 +430,92 @@ export function createControls({ state: layerState, parts, source }) {
             ? canvasOf(layerState._viewer)?.clientHeight || 0
             : 0;
         const camPos = camPose?.position || null;
-        const altAlpha = isVehicles
-          ? Number.isFinite(camAgl)
-            ? 1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camAgl)
-            : 1
-          : 1;
-        const dotDaylightCasing = Boolean(
-          !isVehicles &&
-          layerState._stylePreset === 'normal' &&
-          Number.isFinite(camAgl) &&
-          camAgl < BRACKET_DAYLIGHT_CASING_MAX_M,
-        );
 
-        if (altAlpha > 0) {
-          for (let i = 0; i < total; i++) {
-            const dot = layerState._dots[i];
-            if (dot.point?.show === false) continue;
-            const hash = stableSampleHash('traffic', dot.id);
-            if (threshold < 0x100000000 && hash >= threshold) continue;
-            const tier = liveMode
-              ? trafficBucketTier(dot.bucket || 'sim')
-              : undefined;
-            const tierAlpha = isVehicles
-              ? (BRACKET_ALPHA_TIER[tier || 'vehicle'] ??
-                BRACKET_ALPHA_TIER.vehicle)
-              : dotBracketAlphaForAltitude(tier, camAgl);
+        for (let i = 0; i < total; i++) {
+          const dot = layerState._dots[i];
+          if (dot.point?.show === false) continue;
+          const hash = stableSampleHash('traffic', dot.id);
+          if (threshold < 0x100000000 && hash >= threshold) continue;
+          const tier = liveMode
+            ? trafficBucketTier(dot.bucket || 'sim')
+            : undefined;
+          const bracketAlpha = trafficBracketAlphaForAltitude(tier, camAgl);
 
-            const pos = layerState._gpuDots
-              ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
-              : dot.point.pos;
-            if (!pos) continue;
+          const pos = layerState._gpuDots
+            ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
+            : dot.point.pos;
+          if (!pos) continue;
 
-            let halfW = DOT_BRACKET_HALF_W_PX;
-            let halfH = DOT_BRACKET_HALF_H_PX;
-            let sizeAlpha = 1;
-            let grazingAlpha = 1;
-            let liftM = 0;
-            let hasVertical = false;
-            if (isVehicles && camPose && camPos && viewportH > 0) {
-              const courseDeg = dotCourseDeg(dot);
-              const mpp = cssMetersPerPixel(camPose, pos, viewportH);
-              if (Number.isFinite(courseDeg) && mpp > 0) {
-                const basePx = Math.max(
-                  dot.icon?.size?.[0] || 20,
-                  dot.icon?.size?.[1] || 20,
-                );
-                const scale =
-                  dot.icon?.scale ||
-                  spriteScaleForPixelSize('vehicles', dot.nominalSize);
-                const symPx =
-                  basePx * scale * vehicleDistanceScale(camPos, pos);
-                const trueSizeM = layerState._iconTrueSize
-                  ? dot.icon?.trueSizeM || VEHICLE_TRUE_SIZE_M
-                  : 0;
-                const drawnPx =
-                  trueSizeM > 0 ? iconDrawnPx(symPx, trueSizeM, mpp) : symPx;
-                const rx = pos.x - camPos.x;
-                const ry = pos.y - camPos.y;
-                const rz = pos.z - camPos.z;
-                const rayLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
-                if (drawnPx > 0 && rayLen > 1e-6) {
-                  _rayScratch.x = rx / rayLen;
-                  _rayScratch.y = ry / rayLen;
-                  _rayScratch.z = rz / rayLen;
-                  eastNorthUpInto(pos, _enuScratch);
-                  const east = _enuScratch.x;
-                  const north = _enuScratch.y;
-                  const vertical = _enuScratch.z;
-                  const headingRad = courseDeg * RADIANS_PER_DEGREE;
-                  const sinH = Math.sin(headingRad);
-                  const cosH = Math.cos(headingRad);
-                  _alongScratch.x = east.x * sinH + north.x * cosH;
-                  _alongScratch.y = east.y * sinH + north.y * cosH;
-                  _alongScratch.z = east.z * sinH + north.z * cosH;
-                  _acrossScratch.x = east.x * cosH - north.x * sinH;
-                  _acrossScratch.y = east.y * cosH - north.y * sinH;
-                  _acrossScratch.z = east.z * cosH - north.z * sinH;
-                  computeVehicleCameraBasis(
-                    camPose,
-                    _rayScratch,
-                    _enuScratch,
-                    _rightScratch,
-                    _upScratch,
-                  );
-                  const unit = VEHICLE_REF_SPAN_M / drawnPx;
-                  const extUp =
-                    (VEHICLE_HALF_ACROSS_M *
-                      Math.abs(dot3(_upScratch, _acrossScratch)) +
-                      VEHICLE_HALF_ALONG_M *
-                        Math.abs(dot3(_upScratch, _alongScratch)) +
-                      VEHICLE_HALF_UP_M *
-                        Math.abs(dot3(_upScratch, vertical))) /
-                    unit;
-                  const extRight =
-                    (VEHICLE_HALF_ACROSS_M *
-                      Math.abs(dot3(_rightScratch, _acrossScratch)) +
-                      VEHICLE_HALF_ALONG_M *
-                        Math.abs(dot3(_rightScratch, _alongScratch)) +
-                      VEHICLE_HALF_UP_M *
-                        Math.abs(dot3(_rightScratch, vertical))) /
-                    unit;
-                  halfH = Math.max(
-                    VEHICLE_BRACKET_MIN_HALF_PX,
-                    Math.min(VEHICLE_BRACKET_MAX_HALF_PX, extUp + 2),
-                  );
-                  const look = Math.max(0, -dot3(_rayScratch, vertical));
-                  const floor = 1 - smoothstep(0.423, 0.707, look);
-                  halfW = Math.max(
-                    VEHICLE_BRACKET_MIN_HALF_PX,
-                    Math.min(
-                      VEHICLE_BRACKET_MAX_HALF_PX,
-                      Math.max(extRight + 3, halfH * floor),
-                    ),
-                  );
-                  sizeAlpha = smoothstep(12, 20, 2 * halfW);
-                  grazingAlpha = smoothstep(0.08, 0.2, look);
-                  liftM = (VEHICLE_HALF_UP_M * mpp) / unit;
-                  hasVertical = true;
-                }
-              }
-            }
-
-            const rawAlpha = tierAlpha * altAlpha * sizeAlpha * grazingAlpha;
-            const alpha = isVehicles
-              ? Math.round(Math.max(0, Math.min(1, rawAlpha)) * 4) / 4
-              : tierAlpha;
-            if (alpha <= 0) continue;
-
-            const slot = result.length;
-            let entry = pool[slot];
-            if (!entry) {
-              entry = {
-                position: null,
-                sourceId: 0,
-                id: '',
-                metric: '',
-                type: 'VEH',
-                tier: undefined,
-                salience: 0,
-                depthTested: true,
-                bracketHalfWidth: halfW,
-                bracketHalfHeight: halfH,
-                bracketAlpha: 1,
-                bracketShape: undefined,
-                bracketCasing: false,
-              };
-              pool[slot] = entry;
-            }
-            if (hasVertical && liftM > 0) {
-              const vertical = _enuScratch.z;
-              const liftX = vertical.x * liftM;
-              const liftY = vertical.y * liftM;
-              const liftZ = vertical.z * liftM;
-              const lp = (dot._framePos ??= new Vec3());
-              dot._frameLiftX = liftX;
-              dot._frameLiftY = liftY;
-              dot._frameLiftZ = liftZ;
-              lp.x = pos.x + liftX;
-              lp.y = pos.y + liftY;
-              lp.z = pos.z + liftZ;
-              entry.position = lp;
-            } else {
-              dot._framePos = null;
-              entry.position = pos;
-            }
-            entry.sourceId = dot.id;
-            // Individual dots are bracket-only (corridor callouts carry JAM text).
-            entry.id = '';
-            entry.metric = '';
-            entry.type = 'VEH';
-            entry.tier = tier;
-            entry.salience = 0;
-            entry.depthTested = true;
-            entry.bracketHalfWidth = halfW;
-            entry.bracketHalfHeight = halfH;
-            entry.bracketAlpha = alpha;
-            entry.bracketShape = isVehicles ? 'frame' : undefined;
-            entry.bracketCasing = dotDaylightCasing;
-            result.push(entry);
-            if (result.length >= dotMax) break;
+          let halfW = DOT_BRACKET_HALF_W_PX;
+          let halfH = DOT_BRACKET_HALF_H_PX;
+          if (isVehicles && camPose && viewportH > 0) {
+            const basePx = Math.max(
+              dot.icon?.size?.[0] || 20,
+              dot.icon?.size?.[1] || 20,
+            );
+            const scale =
+              dot.icon?.scale ||
+              spriteScaleForPixelSize('vehicles', dot.nominalSize);
+            const symPx = basePx * scale * vehicleDistanceScale(camPos, pos);
+            const trueSizeM = layerState._iconTrueSize
+              ? dot.icon?.trueSizeM || VEHICLE_TRUE_SIZE_M
+              : 0;
+            const mpp =
+              trueSizeM > 0 ? cssMetersPerPixel(camPose, pos, viewportH) : 0;
+            const drawnPx =
+              mpp > 0 ? iconDrawnPx(symPx, trueSizeM, mpp) : symPx;
+            halfH = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_H_PX,
+              Math.min(
+                VEHICLE_BRACKET_MAX_HALF_PX,
+                Math.round(drawnPx * 0.38) + 2,
+              ),
+            );
+            halfW = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_W_PX,
+              Math.min(
+                VEHICLE_BRACKET_MAX_HALF_PX,
+                Math.round(halfH * VEHICLE_FRAME_ASPECT),
+              ),
+            );
           }
+
+          const slot = result.length;
+          let entry = pool[slot];
+          if (!entry) {
+            entry = {
+              position: null,
+              sourceId: 0,
+              id: '',
+              metric: '',
+              type: 'VEH',
+              tier: undefined,
+              salience: 0,
+              depthTested: true,
+              bracketHalfWidth: halfW,
+              bracketHalfHeight: halfH,
+              bracketAlpha: 1,
+              bracketShape: undefined,
+              bracketCasing: false,
+            };
+            pool[slot] = entry;
+          }
+          entry.position = pos;
+          entry.sourceId = dot.id;
+          // Individual dots are bracket-only (corridor callouts carry JAM text).
+          entry.id = '';
+          entry.metric = '';
+          entry.type = 'VEH';
+          entry.tier = tier;
+          entry.salience = 0;
+          entry.depthTested = true;
+          entry.bracketHalfWidth = halfW;
+          entry.bracketHalfHeight = halfH;
+          entry.bracketAlpha = bracketAlpha;
+          entry.bracketShape = isVehicles ? 'frame' : undefined;
+          entry.bracketCasing = false;
+          result.push(entry);
+          if (result.length >= dotMax) break;
         }
       }
 
