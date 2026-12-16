@@ -49,6 +49,12 @@ function key(id) {
  * @returns {boolean}
  */
 export function isTr3b(id) {
+  // Asked for every contact every frame: with none converted (nearly
+  // always), and for a key already as kept, no key is made (a new string,
+  // trimmed and lower-cased, on each call). The set holds only keys as
+  // `key` makes them, so one found as given is its own key.
+  if (_converted.size === 0) return false;
+  if (typeof id === 'string' && _converted.has(id)) return true;
   const k = key(id);
   return k ? _converted.has(k) : false;
 }
