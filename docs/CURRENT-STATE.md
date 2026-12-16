@@ -12223,6 +12223,19 @@ OSM data keeps a short inline OpenStreetMap credit, plus OpenMapTiles while
 OpenFreeMap tiles are used; its display follows the map-credit rules. Routing, Warendorf cameras,
 datacenters, dams and the Nepal locator keep that shared credit while displayed.
 
+Gamepad navigation binds standard gamepads to Cesium camera translation, orientation,
+and zoom via `src/ui/gamepadNavigation.js`. Stick input samples during `scene.preUpdate`
+with a configurable deadzone and asserts continuous render holds so interaction remains
+smooth under request-render mode when the globe would otherwise idle. Face buttons
+provide edge-triggered triggers for HUD, orbit, clean view / flight cancel, style cycling.
+Zero altitude uses the same 10-meter speed floor for movement and zoom as other
+low-altitude positions, rather than the missing-height fallback.
+Wikipedia spatial intelligence (`src/services/wikipedia.js`) provides coordinate-based
+nearby article lookups, page summary extracts, and search with client-side TTL caching,
+in-flight request deduplication, request concurrency limiting (maximum 4 in flight),
+Api-User-Agent identification, HUD AI summary context enrichment, and in-app CC BY-SA
+attribution via `DATA_CREDITS`.
+
 ## Air quality
 
 Weather → Air quality draws every observation provider together, de-duplicated,

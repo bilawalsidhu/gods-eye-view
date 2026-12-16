@@ -195,6 +195,42 @@ test('a caller cancelled while the probe is pending stops waiting at once', asyn
   assert.deepEqual(seen, ['GET /api/overpass/status']);
 });
 
+test('a failed probe is retried after its backoff, not on every query', async () => {
+  let failures = 1;
+  const { seen, fetchImpl } = probeTransport(async () => {
+    if (failures-- > 0) throw new TypeError('network');
+    return Response.json({ configured: false });
+  });
+  const services = createApplicationRequestServices({ fetchImpl, boundaryProbe: { timeoutMs: 1000, retryMs: 30 } });
+  assert.deepEqual(await services.boundaries.query('fixture'), []);
+  assert.deepEqual(await services.boundaries.query('fixture'), []);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((await services.boundaries.query('fixture')).code, 'OVERPASS_NOT_CONFIGURED');
+  assert.equal((await services.boundaries.query('fixture')).code, 'OVERPASS_NOT_CONFIGURED');
+  assert.deepEqual(seen, [
+    'GET /api/overpass/status',
+    'POST /api/overpass',
+    'POST /api/overpass',
+    'GET /api/overpass/status',
+  ]);
+});
+
+test('requests services expose the integrated wikipedia spatial service', async () => {
+  const seen = [];
+  const fetchImpl = async (url) => {
+    seen.push(url);
+    return Response.json({
+      query: { geosearch: [{ pageid: 42, title: 'Sample Landmark', lat: 30, lon: -97, dist: 120 }] },
+    });
+  };
+  const services = createApplicationRequestServices({ fetchImpl });
+  assert.ok(services.wikipedia);
+  const nearby = await services.wikipedia.fetchNearby({ latitude: 30, longitude: -97 });
+  assert.equal(nearby.length, 1);
+  assert.equal(nearby[0].title, 'Sample Landmark');
+  assert.ok(seen[0].includes('list=geosearch'));
+});
+
 test('a failed terrain request carries the real heights the server had', async () => {
   const partial = [{ ellipsoid: 412.5 }, null];
   const services = createApplicationRequestServices({

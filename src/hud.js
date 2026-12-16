@@ -206,6 +206,11 @@ export class IntelHUD {
   constructor(
     viewer,
     {
+      placeSearch,
+      summaryPolicy = {},
+      basemapContext = {},
+      summaryService = applicationServices.summary,
+      wikipediaService = applicationServices.wikipedia,
       publish = () => {},
       camera = findCamera(viewer),
       hudStyle,
@@ -218,6 +223,11 @@ export class IntelHUD {
     if (!camera) throw new Error('IntelHUD needs a camera port');
     this._camera = camera;
     this._publish = publish;
+    this.summaryService = summaryService;
+    this.wikipediaService = wikipediaService;
+    this.summaryPolicy = summaryPolicy;
+    this.basemapContext = basemapContext;
+    this.placeSearch = placeSearch;
     this._monotonicNow = monotonicNow;
     this._cityLookup = cityLookup;
     this.viewer = viewer;
@@ -849,6 +859,385 @@ export class IntelHUD {
     const widthKm = Math.max(0, lonSpan * 111 * Math.cos(toRadians(latDeg)));
     const heightKm = Math.max(0, latSpan * 111);
     return { widthKm, heightKm };
+  }
+
+  /**
+   * Compute the great-circle distance between two geographic points
+   * using the Haversine formula.
+   * @param {number} lat1 - Start latitude (decimal degrees).
+   * @param {number} lon1 - Start longitude (decimal degrees).
+   * @param {number} lat2 - End latitude (decimal degrees).
+   * @param {number} lon2 - End longitude (decimal degrees).
+   * @returns {number} Distance in kilometers.
+   */
+  _haversineKm(lat1, lon1, lat2, lon2) {
+    return greatCircleKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
+  }
+
+  /**
+   * Find the closest known POI to the given coordinates.
+   * @param {number} latDeg - Latitude in decimal degrees.
+   * @param {number} lonDeg - Longitude in decimal degrees.
+   * @returns {{ city: string, poi: string, lat: number, lon: number, distKm: number }|null}
+   *   Nearest point with distance, or null if no POIs are loaded.
+   */
+  _nearestKnownPoint(latDeg, lonDeg) {
+    let best = null;
+    for (const point of NEARBY_POINTS) {
+      const distKm = this._haversineKm(latDeg, lonDeg, point.lat, point.lon);
+      if (!best || distKm < best.distKm) {
+        best = { ...point, distKm };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Build the one-line semantic summary string from the latest camera metrics.
+   * Includes mode, observation band, nearest POI or lat/lon sector, region,
+   * altitude, view window dimensions, sun elevation, ONA, and local timezone.
+   * @returns {string} Formatted summary line for the HUD summary readout.
+   */
+  _composeSummary() {
+    const m = this._latestMetrics;
+    if (!m) return t('Awaiting telemetry...');
+
+    const modeLabel = this._view.mode || t(MODE_LABELS.normal);
+    const region = this._regionLabel(m.latDeg, m.lonDeg);
+    const nearest = this._nearestKnownPoint(m.latDeg, m.lonDeg);
+    const band = this._viewBand(m.altM);
+    const window = this._viewWindowKm(m.latDeg);
+    // Rough local timezone from longitude (15 deg per hour)
+    const utcOffset = Math.round(m.lonDeg / 15);
+    const localTag = `UTC${utcOffset >= 0 ? '+' : ''}${utcOffset}`;
+    // Same MSL datum as the corner ALT readout — the two are on screen
+    // together, so they must never disagree. The view band above deliberately
+    // keeps the ellipsoidal height: its thresholds were tuned against it.
+    const altDisplayM = Number.isFinite(m.altMslM) ? m.altMslM : m.altM;
+    // Display only: the AI summary request carries its own context, so this
+    // line is built in the active language.
+    const altTag = hudAltitude(altDisplayM);
+    const winTag = window
+      ? `${hudQuantity(Math.max(1, Math.round(window.widthKm)), '')}x${hudQuantity(Math.max(1, Math.round(window.heightKm)), 'km')}`
+      : t('N/A');
+    // NEAR the nearest catalogued POI at metro range; otherwise the lat/lon sector.
+    const localityTag = composeLocalityTag(
+      nearest,
+      m.latDeg,
+      m.lonDeg,
+      LOCALIZED_LOCALITY,
+    );
+
+    const provenance = hudTelemetryProvenance(
+      this._dataManager?.getAll?.() || [],
+    );
+    // ALT, SUN and ONA are sensor codes, as in the corner readouts.
+    const line = t(
+      '{mode} {band} {locality} | {region} | ALT {alt} | WINDOW {window} | SUN {sun}° | ONA {ona}° | {zone}',
+      {
+        mode: modeLabel,
+        band: viewBandLabel(band),
+        locality: localityTag,
+        region: REGION_LABELS[region] ? t(REGION_LABELS[region]) : region,
+        alt: altTag,
+        window: winTag,
+        sun: formatNumber(Math.round(m.sunEl) + 0), // + 0: never "-0"
+        ona: formatNumber(Math.round(m.ona)),
+        zone: localTag,
+      },
+    );
+    return withProvenance(line, provenance);
+  }
+
+  /** Stop a summary still typing out, leaving what it has typed so far. */
+  _stopSummaryTyping() {
+    clearInterval(this._summaryTypingInterval);
+    this._summaryTypingInterval = null;
+    this._summaryTypingText = null;
+  }
+
+  /**
+   * Animate the summary text into the DOM using a typewriter effect
+   * (2 characters every 24ms).
+   * @param {string} text - Full summary string to type out.
+   */
+  _typeSummary(text) {
+    clearInterval(this._summaryTypingInterval);
+    this._summaryTypingText = text;
+    let index = 0;
+    this._present({ summary: '' });
+    this._summaryTypingInterval = setInterval(() => {
+      index += 2;
+      if (index >= text.length) {
+        this._present({ summary: text });
+        clearInterval(this._summaryTypingInterval);
+        this._summaryTypingInterval = null;
+        this._summaryTypingText = null;
+        return;
+      }
+      this._present({ summary: text.slice(0, index) });
+    }, 24);
+  }
+
+  /**
+   * Refresh the summary readout. Optionally animates the text via typewriter.
+   * @param {boolean} [animate=false] - If true, types the summary character
+   *   by character; otherwise sets it instantly.
+   */
+  async _updateSummary(animate = false, force = false) {
+    this._summaryRuns += 1;
+    try {
+      await this._runSummaryUpdate(animate, force);
+    } finally {
+      this._summaryRuns -= 1;
+    }
+  }
+
+  /** {@link _updateSummary}'s work. */
+  async _runSummaryUpdate(animate, force) {
+    const fallbackText = this._composeSummary();
+    if (!this._latestMetrics) {
+      this._setSummaryText(fallbackText, animate);
+      return;
+    }
+    if (!force && !this._summaryDirty) return;
+    if (this.summaryPolicy.canRequest?.() === false) return;
+
+    const revision = this._summaryRevision;
+    // The place lookups below are paid Google requests made only to feed the
+    // AI summary, so a server without one must not be asked to make them.
+    if (!(await this._summaryAvailable())) {
+      if (revision !== this._summaryRevision) return;
+      this._summaryDirty = false;
+      this._setSummaryText(fallbackText, animate);
+      return;
+    }
+    if (revision !== this._summaryRevision) return;
+    // Every caller invokes this as `void this._updateSummary(...)`, so nothing
+    // owns the returned promise — a rejection escaping from here lands as an
+    // unhandled rejection in the console. Building the context walks the live
+    // scene (the view-target pick, the layer roster), so it belongs INSIDE a
+    // guard rather than in front of one. A summary we cannot build is a
+    // fallback line, not a crash.
+    let context;
+    try {
+      context = await this._summaryContext();
+    } catch (error) {
+      console.warn('[HUD] summary context unavailable:', error);
+      // Left dirty on purpose: the next periodic tick retries instead of
+      // sticking on the fallback line for the rest of the session. The
+      // fallback was composed for this view; a moved camera keeps its own.
+      if (revision === this._summaryRevision)
+        this._setSummaryText(fallbackText, animate);
+      return;
+    }
+    if (revision !== this._summaryRevision) return;
+    // Without a place label the model invents a place: show the plain line.
+    const described = [
+      context.placeLabels,
+      context.streetLabels,
+      context.nearbyPlaceLabels,
+    ].some((list) => list?.length);
+    if (!described) {
+      this._summaryDirty = false;
+      this._setSummaryText(fallbackText, false);
+      return;
+    }
+    const signature = JSON.stringify(context);
+    if (!force && signature === this._lastSummarySignature) {
+      this._summaryDirty = false;
+      // A settle painted the fallback line over the reply this context
+      // already has; reused place labels make that common, so restore it.
+      // The warning is the current one: layer states are not in a
+      // non-English signature.
+      if (this._lastSummaryReply)
+        this._setSummaryText(
+          aiSummaryLine(this._lastSummaryReply, context.warning),
+        );
+      return;
+    }
+    if (this._summaryRequest) return;
+
+    if (force) this._setSummaryText(fallbackText, false);
+    this._summaryDirty = false;
+    this._lastSummarySignature = signature;
+    this._lastSummaryReply = null;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 5000);
+    this._summaryRequest = controller;
+    try {
+      this.summaryPolicy.onRequest?.();
+      const response = await this.summaryService.summarize(context, {
+        signal: controller.signal,
+      });
+      const data = response.data;
+      if (revision !== this._summaryRevision) return;
+      if (isHudSummaryUnconfigured(response.status, data)) {
+        this._summaryUnconfigured = true;
+        this._setSummaryText(fallbackText, animate);
+        return;
+      }
+      if (!response.ok || !data?.summary) {
+        throw new Error(data?.error || `HTTP ${response.status}`);
+      }
+      if (
+        hudSummaryMatchesProvenance(data, context.feedProvenance) &&
+        !hudSummaryHasEnglish(
+          data.summary,
+          context.locale,
+          summaryForbiddenWords(context),
+        )
+      ) {
+        this._lastSummaryReply = data.summary;
+      }
+      // The warning is the HUD's own translated state, not the model's words.
+      this._setSummaryText(
+        this._lastSummaryReply
+          ? aiSummaryLine(this._lastSummaryReply, context.warning)
+          : fallbackText,
+        animate,
+      );
+    } catch (error) {
+      // The 5 s timeout is a failure like any other; a move's abort (or
+      // destroy's) is not.
+      const moved = revision !== this._summaryRevision;
+      if (error?.name !== 'AbortError' || timedOut) {
+        console.warn('[HUD] AI summary unavailable:', error);
+        // Invalidate the committed signature so the next periodic tick
+        // retries instead of sticking on the fallback line forever.
+        this._lastSummarySignature = null;
+        this._summaryDirty = true;
+      }
+      if (!moved) this._setSummaryText(fallbackText, animate);
+    } finally {
+      window.clearTimeout(timeout);
+      if (this._summaryRequest === controller) this._summaryRequest = null;
+      // A request whose answer was dropped (aborted by a move, or a reply
+      // that came back after one) committed a signature it never painted;
+      // forget it, or the next tick over the same place would skip asking.
+      if (revision !== this._summaryRevision) this._lastSummarySignature = null;
+    }
+  }
+
+  _setSummaryText(text, animate) {
+    // Nothing types out off screen: the text is there when the view is back.
+    if (animate && this._displayed) {
+      this._typeSummary(text);
+      return;
+    }
+    // A plain paint replaces any reply still typing.
+    this._stopSummaryTyping();
+    this._present({ summary: text });
+  }
+
+  /**
+   * False once the summary service reports no AI summary: by its capability
+   * probe, when it has one, or by a deliberate unconfigured reply. Unknown
+   * stays available, as before.
+   */
+  async _summaryAvailable() {
+    if (this._summaryUnconfigured) return false;
+    try {
+      if ((await this.summaryService?.configured?.()) === false)
+        this._summaryUnconfigured = true;
+    } catch {
+      /* an unanswered probe leaves the summary as it was */
+    }
+    return !this._summaryUnconfigured;
+  }
+
+  async _summaryContext() {
+    const revision = this._summaryRevision;
+    const labels = await getBasemapLabelContext(this.viewer, this.placeSearch, {
+      ...this.basemapContext,
+      previous: this._placeLabels,
+      camera: this._camera,
+    });
+    // A slower build for a view the camera has left must not replace the
+    // newer view's lookup.
+    if (revision === this._summaryRevision) this._placeLabels = labels;
+    const locale = getLocale();
+    const layerContext = hudSummaryLayerContext(
+      this._dataManager?.getAll?.() || [],
+    );
+    let wikipediaArticles = [];
+    if (
+      !this._summaryUnconfigured &&
+      this._latestMetrics &&
+      this.wikipediaService?.fetchNearby
+    ) {
+      let timeoutSignal;
+      let timeoutId;
+      if (typeof AbortSignal?.timeout === 'function') {
+        timeoutSignal = AbortSignal.timeout(3000);
+      } else {
+        const timeoutController = new AbortController();
+        timeoutId = setTimeout(() => timeoutController.abort(), 3000);
+        timeoutSignal = timeoutController.signal;
+      }
+      try {
+        const hits = await this.wikipediaService.fetchNearby({
+          latitude: this._latestMetrics.latDeg,
+          longitude: this._latestMetrics.lonDeg,
+          radius: 10000,
+          limit: 3,
+          signal: timeoutSignal,
+        });
+        if (Array.isArray(hits)) {
+          wikipediaArticles = hits.map((entry) => entry.title).filter(Boolean);
+        }
+      } catch {
+        // Non-fatal fallback (timeout, network, or geosearch unavailable)
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    }
+    // Outside English a layer's state id is left out: the model echoes it,
+    // and `overall` already carries the state.
+    const named = ({ feedState, ...layer }) => ({
+      ...layer,
+      name: localizeLayerName(layer.name),
+      ...(locale === 'en' && { feedState }),
+    });
+    const { feedProvenance } = layerContext;
+    const context = {
+      locale,
+      placeLabels: labels.placeLabels,
+      streetLabels: labels.streetLabels,
+      nearbyPlaceLabels: labels.nearbyPlaceLabels,
+      wikipediaArticles,
+      // The model sees only the layer names the user sees. The English note
+      // goes too: a small model copies its words. `overall` stays the id.
+      enabledLayerLabels:
+        layerContext.enabledLayerLabels.map(localizeLayerName),
+      enabledLayers: layerContext.enabledLayers.map(named),
+      feedProvenance: {
+        ...feedProvenance,
+        layers: feedProvenance.layers.map(named),
+        note: locale === 'en' ? feedProvenance.note : undefined,
+      },
+    };
+    // Not sent and not part of the signature: the line's own warning, taken
+    // before the layer states are left out, and the English names and ids of
+    // translated layers, which a reply in another language must not echo.
+    Object.defineProperties(context, {
+      warning: { value: provenanceTag(feedProvenance) },
+      englishLayerWords: {
+        value: layerContext.enabledLayers
+          .filter(({ name }) => localizeLayerName(name) !== name)
+          .flatMap(({ name, id }) => [name, id].filter(Boolean)),
+      },
+    });
+    return context;
+  }
+
+  _markSummaryDirty() {
+    this._summaryDirty = true;
+    this._summaryRevision++;
   }
 
   // ── Public API ──────────────────────────
