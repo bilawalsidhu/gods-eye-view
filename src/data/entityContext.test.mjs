@@ -2568,3 +2568,58 @@ test('what each layer has inside an outline: most first, none left out, off laye
   );
   assert.deepEqual(layerCountsInside(layers, null), { on: 3, rows: [] });
 });
+
+test('area records count inside an outline, once per record when any of its places is', () => {
+  const square = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [30, 50],
+        [31, 50],
+        [31, 51],
+        [30, 51],
+        [30, 50],
+      ],
+    ],
+  };
+  const layers = manager({
+    news: {
+      name: 'News',
+      records: [
+        // Its own place is outside; another of its places is inside.
+        {
+          id: 'roundup',
+          lat: 46.5,
+          lon: 30.7,
+          positions: [
+            { lat: 46.5, lon: 30.7 },
+            { lat: 50.4, lon: 30.5 },
+          ],
+        },
+        // Both places inside: still one report.
+        {
+          id: 'twice',
+          lat: 50.2,
+          lon: 30.2,
+          positions: [
+            { lat: 50.2, lon: 30.2 },
+            { lat: 50.6, lon: 30.8 },
+          ],
+        },
+        {
+          id: 'away',
+          lat: 46.5,
+          lon: 30.7,
+          positions: [{ lat: 46.5, lon: 30.7 }],
+        },
+      ],
+    },
+  });
+  // News gives area records and no analyst records, as the layer does.
+  const news = layers.layers.get('news');
+  const records = news.module.getAnalystRecords();
+  news.module = { getAnalystRecords: () => [], getAreaRecords: () => records };
+  assert.deepEqual(layerCountsInside(layers, square).rows, [
+    { layerId: 'news', name: 'News', count: 2 },
+  ]);
+});

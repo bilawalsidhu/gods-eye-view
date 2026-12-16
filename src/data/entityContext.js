@@ -2297,6 +2297,22 @@ export function nearbyEntities(
 }
 
 /**
+ * The records a layer counts inside an area: its own `getAreaRecords` where
+ * it has one (News, whose headlines are no analyst records), else its analyst
+ * records.
+ */
+function areaRecords(dataManager, layerId) {
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  if (typeof module?.getAreaRecords !== 'function')
+    return layerRecords(dataManager, layerId);
+  try {
+    return (module.getAreaRecords() || []).filter(recordPosition);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * How many loaded items of each enabled layer lie inside an outline now (an
  * area page's What's inside now), most first; a layer with none is left out.
  * `on` is how many layers are on.
@@ -2322,9 +2338,15 @@ export function layerCountsInside(
   const rows = [];
   for (const layer of prepared ? layers : []) {
     let count = 0;
-    for (const record of layerRecords(dataManager, layer.id)) {
-      const at = recordPosition(record);
-      if (pointInPreparedArea(prepared, at.lat, at.lon)) count += 1;
+    for (const record of areaRecords(dataManager, layer.id)) {
+      // A record pinned at several places (a news roundup) counts once.
+      const places = Array.isArray(record.positions)
+        ? record.positions.map(recordPosition)
+        : [recordPosition(record)];
+      if (
+        places.some((at) => at && pointInPreparedArea(prepared, at.lat, at.lon))
+      )
+        count += 1;
     }
     if (!count) continue;
     const name = layerName(dataManager, layer.id);

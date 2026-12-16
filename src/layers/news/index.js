@@ -2027,6 +2027,36 @@ export function createNewsLayer({
         feed: feedView(),
       };
     },
+    /**
+     * The reports the map shows, as the filters and a chosen time range keep
+     * them, newest first, for an area's What's inside now. Not analyst
+     * records: headlines stay out of Nearby and chat. A record sits at the
+     * report's own place; `positions` holds every place it is pinned at (a
+     * roundup names several), so an area counts it once when any of them is
+     * inside.
+     * @returns {Array<object>}
+     */
+    getAreaRecords() {
+      if (!enabled || destroyed) return [];
+      return reportsOnMap()
+        .filter((report) => inTimeRange(report, filters.range))
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+        .map((report) => {
+          const [first] = report.pins;
+          return {
+            id: `news-report:${report.id}`,
+            lat: first.lat,
+            lon: first.lon,
+            title: report.titleEn || report.title, // i18n-ignore: publisher headline (data)
+            place: first.place || null,
+            category: report.category,
+            newsSeverity: reportSeverity(report),
+            publisher: report.publisher,
+            publishedAt: report.publishedAt,
+            positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
+          };
+        });
+    },
     getStats() {
       return {
         count: reportsOnMap().length,
