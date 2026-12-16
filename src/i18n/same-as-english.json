@@ -66,7 +66,9 @@
     "{speed} {direction}",
     "{time} UTC",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} MW",
+    "HUD"
   ],
   "de": [
     "1 min/s",
@@ -138,7 +140,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Latin",
@@ -283,7 +284,6 @@
     "Workflows",
     "ZOOM {zoom}×",
     "acartia.io ↗",
-    "aircraft category|Regional",
     "dB",
     "feed status|live",
     "fire behavior|Minimal",
@@ -344,7 +344,10 @@
     "Name",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Phase",
+    "{h} h {m} min",
+    "{n} min"
   ],
   "es": [
     "1 min/s",
@@ -415,7 +418,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Local",
@@ -569,7 +571,8 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "{time} UTC",
-    "Visible"
+    "Visible",
+    "Visual"
   ],
   "fr": [
     "1 min/s",
@@ -660,7 +663,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -875,7 +877,11 @@
     "{name} − {km} km",
     "point",
     "{time} UTC",
-    "Visible"
+    "Visible",
+    "Cockpit",
+    "HUD",
+    "Guide",
+    "Style"
   ],
   "it": [
     "1 min/s",
@@ -1146,7 +1152,19 @@
     "{count} files ({features})",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "On",
+    "Off",
+    "Camera",
+    "Cockpit",
+    "Feed",
+    "Provider",
+    "Payload",
+    "Snapshot",
+    "Viewshed",
+    "camera feed|Replay",
+    "REPLAY",
+    "HUD"
   ],
   "ja": [
     "1090 MHz",
@@ -1251,7 +1269,10 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Wikidata",
+    "Wikipedia",
+    "HUD"
   ],
   "pt": [
     "1 min/s",
@@ -1478,7 +1499,12 @@
     "Zoom",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Visual",
+    "Snapshot",
+    "{fps} fps",
+    "Status",
+    "HUD"
   ],
   "ru": [
     "1900–1945",
@@ -1535,7 +1561,8 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "KEYHOLE"
   ],
   "sv": [
     "1 min/s",
@@ -1597,7 +1624,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -1910,7 +1936,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2009,7 +2039,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm"
   ],
   "he": [
     "1090 MHz",
