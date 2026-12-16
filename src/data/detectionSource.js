@@ -42,6 +42,7 @@
 import {
   LERP_STEP_MS,
   MotionClock,
+  MotionPath,
   STRAIGHT_BELOW_RAD_PER_S,
   motionPositionAt,
 } from '../render/motion/iconMotion.js';
@@ -1310,6 +1311,7 @@ export class DetectionRowReader {
     this._lerp = new LerpSegment();
     this._arc = new ArcSegment();
     this._clock = new MotionClock();
+    this._path = new MotionPath();
     this._point = new Vec3();
     /**
      * Out of `bracket` (`OUT_HALF_WIDTH`, `OUT_HALF_HEIGHT`, `OUT_DRAWN_PX`)
@@ -1420,9 +1422,29 @@ export class DetectionRowReader {
       out[2] = cols.motion[o + 2];
       return;
     }
-    const seg = this._fill(cols, slot);
     this._clock.t = cols.clock;
-    const p = motionPositionAt(seg, this._point, this._clock, this._point);
+    // Lerps and arcs are read through a path of the reader's own, filled
+    // from the columns' numbers and written into `out`: motionPositionAt is
+    // shared with every layer's segment and result shapes, and a megamorphic
+    // read or write of a number allocates one.
+    const m = cols.motion;
+    const path = this._path;
+    if (kind === MOTION_LERP) {
+      path.fillLerpFrom(m, o);
+      path.atInto(this._clock, out, 0);
+      return;
+    }
+    if (kind === MOTION_ARC) {
+      path.fillArcFrom(m, o);
+      path.atInto(this._clock, out, 0);
+      return;
+    }
+    const p = motionPositionAt(
+      this._fill(cols, slot),
+      this._point,
+      this._clock,
+      this._point,
+    );
     out[0] = p.x;
     out[1] = p.y;
     out[2] = p.z;
