@@ -505,6 +505,7 @@
     "./layers/flights/enrichment": "./src/layers/flights/enrichment.js",
     "./layers/flights/enrichment-queue": "./src/layers/flights/enrichmentQueue.js",
     "./layers/flights/evidence": "./src/layers/flights/evidence.js",
+    "./layers/flights/history-writes": "./src/layers/flights/historyWrites.js",
     "./layers/flights/icons": "./src/layers/flights/icons.js",
     "./layers/flights/lifecycle": "./src/layers/flights/lifecycle.js",
     "./layers/flights/motion": "./src/layers/flights/motion.js",

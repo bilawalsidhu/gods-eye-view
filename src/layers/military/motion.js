@@ -1,6 +1,6 @@
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
-import { liftGroundedHistory } from '../../data/timelineHistory.js';
+import * as ownHistoryWrites from '../flights/historyWrites.js';
 import {
   motionCourse,
   motionPosition,
@@ -36,7 +36,7 @@ import {
   recoveryMs,
   limitCourseStep,
 } from '../../data/motionModel.js';
-import { placeLiveAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 import {
   modelVisualAnchor,
   modelAnchorWorld,
@@ -71,13 +71,27 @@ const RECORD_FIELDS = { speed: 'speedMps', track: 'track' };
 /** Whether two ECEF points are the same point, component for component. */
 const samePoint = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
 
+/**
+ * The layer's motion: where each contact is drawn each frame.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (../flights/historyWrites.js's, by default), for a
+ *   caller that keeps a copy of the histories.
+ */
 export function createMotion({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { placeLiveAircraft } = placed;
+  const { lift: liftHistory } = historyWrites;
   const {
     nearFarScalarValueAtDistance,
     clearFocusTarget,
@@ -736,8 +750,9 @@ export function createMotion({
         continue;
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
-      liftGroundedHistory(
-        flightState._positionHistory.get(icao24),
+      liftHistory(
+        flightState._positionHistory,
+        icao24,
         fromDegrees(info.rawLon, info.rawLat, lifted),
         drawnM,
         lifted,

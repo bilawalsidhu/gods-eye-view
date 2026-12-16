@@ -1,5 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
-import { selectedGroundPoints } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -101,13 +101,22 @@ function aircraftPickId(hit) {
   return isOtherTrackedIconSet(hit.set, 'military') ? undefined : hit.id;
 }
 
+/**
+ * The layer's tracking: the selected contact, its trail and its camera.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ */
 export function createTracking({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { selectedGroundPoints } = placed;
   const {
     selectTrackedSubjectContext,
     refreshTrackedSubjectContext,

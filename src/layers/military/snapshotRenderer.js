@@ -20,7 +20,7 @@ import {
 import { POSITION_HISTORY_LIMIT } from '../flights/recordPolicy.js';
 import { followsClock, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
-import { askTrackedGround, observeLiveAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 
 /**
  * Note how late each report in a live snapshot is, and aim the display delay
@@ -45,10 +45,18 @@ function noteDelivery(flightState, snapshot) {
   delay.settle(receiptMs, { jump: !flightState._icons.count });
 }
 
-/** Apply military record changes to the layer's drawing and existing follow operations. */
+/**
+ * Apply military record changes to the layer's drawing and existing follow
+ * operations.
+ * @param {object} options
+ * @param {object} [options.placed] Where the layer's aircraft are placed: the
+ *   module whose functions this renderer calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ */
 export function createMilitarySnapshotRenderer({
   flightState,
   placement = null,
+  placed = ownPlaced,
   records,
   groundFloor,
   militaryRegistry,
@@ -59,6 +67,7 @@ export function createMilitarySnapshotRenderer({
   queries,
   timelineRecords = null,
 }) {
+  const { askTrackedGround, observeLiveAircraft } = placed;
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
   const { registerMilitaryIcaos } = militaryRegistry;
   /**
