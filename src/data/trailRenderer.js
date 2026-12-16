@@ -171,8 +171,8 @@ function sameCoordinate(points, k, v) {
  * that moves nothing then writes nothing, without building any text.
  */
 function samePoints(points, positions) {
-  const length = points ? points.length : 0;
-  if (length !== positions.length * 3) return false;
+  if (!points) return positions.length === 0;
+  if (points.length !== positions.length * 3) return false;
   const { values, kinds } = points;
   for (let i = 0; i < positions.length; i++) {
     const position = positions[i];

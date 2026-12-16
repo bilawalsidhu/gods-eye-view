@@ -295,3 +295,15 @@ test('a head is redrawn exactly when its coordinates’ text would differ', (t) 
   step('0', false, '-0 → "0": unchanged, as their text');
   step(1, true, '"0" → 1: changed');
 });
+
+test('a line never drawn and given no points draws nothing', (t) => {
+  const { viewer, draw } = viewerWithDraw(t);
+  const trail = createTrail(viewer, { color: '#ffb800' });
+  // No head yet, and a history with no newest line: nothing to draw, and
+  // nothing written.
+  trail.setHead([]);
+  trail.setHead(null);
+  trail.setSegments([]);
+  const set = draw.find('trail:');
+  assert.equal(set?.writes ?? 0, 0);
+});
