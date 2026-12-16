@@ -1,6 +1,6 @@
 /**
- * A layer's detection source written, read and sized each frame allocates
- * nothing once optimized: sampled in a process of its own, so no other
+ * A layer's detection source written, read and sized each frame, and a
+ * mirror applying its messages, allocate nothing once optimized: sampled in a process of its own, so no other
  * test's shapes reach the source's code first, in a V8 that runs nothing on
  * other threads (`--predictable`), so the code sampled is the code
  * optimized, whatever the machine's load.
@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import {
   DetectionRowReader,
   DetectionSource,
+  DetectionSourceMirror,
+  FLAG_TRACKED,
   NUM_HEADING,
 } from './detectionSource.js';
 import {
@@ -20,6 +22,7 @@ import {
   ORIENTED,
   RECEDE,
   RECEDE_PARAMS,
+  placed,
   segments,
 } from '../testSupport/detectionSourceFixtures.mjs';
 
@@ -122,6 +125,46 @@ if (!PREDICTABLE)
       )
         under(node);
       else for (const child of node.children ?? []) visit(child);
+    };
+    visit(profile.head);
+    assert.deepEqual(found, []);
+  },
+);
+
+(PREDICTABLE ? test : () => {})(
+  'a mirror applying messages where no id changed allocates nothing',
+  async () => {
+    const source = placed(Array.from({ length: 60 }, (_, i) => `c${i}`));
+    source.setFlags(3, FLAG_TRACKED);
+    const mirror = new DetectionSourceMirror();
+    const send = (f) => {
+      source.beginFrame(1_000_000 + f * 16);
+      source.setNumber(f % 60, NUM_HEADING, f % 360);
+      const msg = source.writeMessage();
+      mirror.apply(msg);
+      source.recycle(msg);
+    };
+    for (let f = 0; f < 4000; f++) send(f);
+    const session = new Session();
+    session.connect();
+    await session.post('HeapProfiler.enable');
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: 16,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    for (let f = 0; f < 300; f++) send(f);
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    session.disconnect();
+    const found = [];
+    const visit = (node) => {
+      if (
+        node.selfSize > 0 &&
+        node.callFrame.url.endsWith('/detectionSource.js') &&
+        node.callFrame.functionName === 'apply'
+      )
+        found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
+      for (const child of node.children ?? []) visit(child);
     };
     visit(profile.head);
     assert.deepEqual(found, []);

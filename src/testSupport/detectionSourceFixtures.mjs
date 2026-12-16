@@ -3,6 +3,7 @@
  * (detectionSource.test.mjs) and its allocation test
  * (detectionSourceReadAllocation.test.mjs).
  */
+import { DetectionSource } from '../data/detectionSource.js';
 
 export const CURVE = Object.freeze({
   near: 100_000,
@@ -59,4 +60,17 @@ export function segments(count) {
     else out.push({ kind: 'hold', courseDeg: i * 11 });
   }
   return out;
+}
+
+/** A source with `ids` placed in order, at distinct points. */
+export function placed(ids) {
+  const source = new DetectionSource();
+  const slots = ids.map((id, i) => {
+    const slot = source.slotFor(id);
+    source.setPoint(slot, { x: 6_371_000 + i, y: i * 10, z: 0 });
+    source.setType(slot, 'AIR');
+    return slot;
+  });
+  source.setOrder(slots, slots.length);
+  return source;
 }

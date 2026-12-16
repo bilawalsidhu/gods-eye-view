@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session } from 'node:inspector/promises';
 import {
   DetectionRowReader,
   DetectionSource,
@@ -28,6 +27,7 @@ import {
   ORIENTED,
   RECEDE,
   RECEDE_PARAMS,
+  placed,
   segments,
 } from '../testSupport/detectionSourceFixtures.mjs';
 
@@ -399,19 +399,6 @@ test('a hull is turned by its own heading once its true size reaches its symbol,
   assert.ok(turned > 10 && kept > 10, `${turned} turned, ${kept} kept`);
 });
 
-/** A source with `ids` placed in order, at distinct points. */
-function placed(ids) {
-  const source = new DetectionSource();
-  const slots = ids.map((id, i) => {
-    const slot = source.slotFor(id);
-    source.setPoint(slot, { x: 6_371_000 + i, y: i * 10, z: 0 });
-    source.setType(slot, 'AIR');
-    return slot;
-  });
-  source.setOrder(slots, slots.length);
-  return source;
-}
-
 test('an id made and let go between two messages is not alive in the mirror', () => {
   const source = placed(['a', 'b']);
   const mirror = new DetectionSourceMirror();
@@ -510,7 +497,7 @@ test('a hull turned by a heading that is not a number is turned as one of 0', ()
   assert.deepEqual(none, sized(0));
 });
 
-test('a mirror applying messages where no id changed allocates nothing', async () => {
+test('a mirror keeps its tracked slot as flags change, and lets it go with its id', () => {
   const source = placed(Array.from({ length: 60 }, (_, i) => `c${i}`));
   source.setFlags(3, FLAG_TRACKED);
   const mirror = new DetectionSourceMirror();
@@ -521,31 +508,8 @@ test('a mirror applying messages where no id changed allocates nothing', async (
     mirror.apply(msg);
     source.recycle(msg);
   };
-  for (let f = 0; f < 4000; f++) send(f);
+  for (let f = 0; f < 3; f++) send(f);
   assert.ok(mirror.trackedSlots.has(3));
-  const session = new Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
-  await session.post('HeapProfiler.startSampling', {
-    samplingInterval: 16,
-    includeObjectsCollectedByMajorGC: true,
-    includeObjectsCollectedByMinorGC: true,
-  });
-  for (let f = 0; f < 300; f++) send(f);
-  const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
-  const found = [];
-  const visit = (node) => {
-    if (
-      node.selfSize > 0 &&
-      node.callFrame.url.endsWith('/detectionSource.js') &&
-      node.callFrame.functionName === 'apply'
-    )
-      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(profile.head);
-  assert.deepEqual(found, []);
   // The tracked slot is kept as its flags change, and let go with its id.
   source.setFlags(3, 0);
   source.setFlags(4, FLAG_TRACKED);
