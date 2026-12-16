@@ -50,28 +50,18 @@ function loadingFlags() {
   return flags;
 }
 
-/** This process's environment, but the test runner's context for a child. */
-function withoutTestContext() {
+/**
+ * This process's environment for a child of its own: without the test
+ * runner's context, and without NODE_OPTIONS, whose test flags (filters,
+ * reruns, shards, isolation) would choose what the child runs. The flags
+ * that load modules come from this process's command line.
+ */
+function childEnv() {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  // Only the named tests run: a filter of the parent's would add tests.
-  if (env.NODE_OPTIONS) {
-    const kept = [];
-    const flags = env.NODE_OPTIONS.split(/\s+/);
-    for (let i = 0; i < flags.length; i++) {
-      const match = TEST_FILTERS.exec(flags[i]);
-      if (!match) kept.push(flags[i]);
-      // A pattern given apart from its flag goes with it.
-      else if (match[1] !== 'test-only' && !flags[i].includes('=')) i++;
-    }
-    env.NODE_OPTIONS = kept.join(' ');
-  }
+  delete env.NODE_OPTIONS;
   return env;
 }
-
-/** The test runner's flags that choose which tests run. */
-const TEST_FILTERS =
-  /^--(test-name-pattern|test-skip-pattern|test-only)(?:=|$)/;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -121,8 +111,8 @@ export function predictableTests(
           '--predictable',
           ...loadingFlags(),
           '--test',
-          // Each file in a process of its own whatever NODE_OPTIONS says,
-          // so a test's output reaches the reporter only as events.
+          // The file in a process of its own, so a test's output reaches
+          // the reporter only as events.
           '--test-isolation=process',
           `--test-reporter=${REPORTER}`,
           // A file only the reporter writes: what the child prints, a
@@ -136,26 +126,30 @@ export function predictableTests(
           maxBuffer: 64 * 1024 * 1024,
           // A run of its own, not a part of this one's (whose reports go to
           // the runner, leaving the exit status 0).
-          env: withoutTestContext(),
+          env: childEnv(),
         },
       );
       const report = `${run.stdout}\n${run.stderr}`;
       assert.equal(run.status, 0, report);
-      // Every one ran once and passed (a name the pattern missed would not
-      // run). Only tests this module registered count: Node reports a file
-      // none of whose tests ran as one passing result of its own.
+      // The child ran the named tests, each once, and nothing else: a name
+      // the pattern missed would not run, and any other result (Node's for
+      // a file none of whose tests ran, say) is another file's.
       let written = '';
       try {
         written = readFileSync(resultsFile, 'utf8');
       } catch {
         // No results written: the names will not match.
       }
-      const results = topLevelResults(written).filter(
-        (result) => result.file === HELPER,
-      );
+      const results = topLevelResults(written);
       const detail = `${report}\n${written}`;
       assert.deepEqual(
-        results.map((result) => result.name).sort(),
+        results
+          .map((result) =>
+            result.file === HELPER
+              ? result.name
+              : `${result.file}: ${result.name}`,
+          )
+          .sort(),
         [...names].sort(),
         detail,
       );
@@ -166,7 +160,7 @@ export function predictableTests(
     });
   return (name, fn) => {
     // Without a function, Node would pass the test without running anything;
-    // A generator's body would not run either.
+    // a generator's body would not run either.
     const kind = Object.prototype.toString.call(fn);
     if (kind !== '[object Function]' && kind !== '[object AsyncFunction]')
       throw new TypeError(`allocation test without a function: ${name}`);
