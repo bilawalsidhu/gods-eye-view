@@ -5433,5 +5433,8 @@
   "{from}–{to}, low": "{from}–{to}, bajo",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Ninguna noticia de este intervalo coincide con estos filtros",
-  "Show {count} more": "Mostrar {count} más"
+  "Show {count} more": "Mostrar {count} más",
+  "news list|The area": "La zona",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostrar noticias de todas partes"
 }

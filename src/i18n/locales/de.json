@@ -5300,5 +5300,8 @@
   "{from}–{to}, low": "{from}–{to}, tief",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Keine Nachrichten in diesem Zeitraum passen zu diesen Filtern",
-  "Show {count} more": "{count} weitere anzeigen"
+  "Show {count} more": "{count} weitere anzeigen",
+  "news list|The area": "Das Gebiet",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Nachrichten von überall zeigen"
 }

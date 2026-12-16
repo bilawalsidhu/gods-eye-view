@@ -5566,5 +5566,8 @@
   "{from}–{to}, low": "{from}–{to}, низко",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "За этот промежуток нет новостей по этим фильтрам",
-  "Show {count} more": "Показать ещё {count}"
+  "Show {count} more": "Показать ещё {count}",
+  "news list|The area": "Область",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Показать новости отовсюду"
 }

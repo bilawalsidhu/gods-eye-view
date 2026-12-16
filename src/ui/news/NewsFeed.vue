@@ -64,8 +64,20 @@ const rangeTitle = computed(() => {
     to: formatDate(range.to, options),
   });
 });
+// The outline an application keeps the list to, by its name.
+const areaTitle = computed(() => {
+  const area = filters.value.area;
+  if (!area) return '';
+  return area.name || t('The area', { context: 'news list' });
+});
 const listTitle = computed(() => {
-  if (rangeTitle.value) return rangeTitle.value;
+  if (areaTitle.value && rangeTitle.value)
+    return t('{area} · {span}', {
+      area: areaTitle.value,
+      span: rangeTitle.value,
+    });
+  if (areaTitle.value || rangeTitle.value)
+    return areaTitle.value || rangeTitle.value;
   return local.value ? t('Local') : t('Latest', { context: 'news list' });
 });
 // A span in the past is not the live feed: its dot goes grey.
@@ -301,6 +313,13 @@ const clear = () => props.onParams({ clear: true });
       @order="onParams({ listOrder: $event })"
     >
       <template #filter>
+        <UiButton
+          v-if="areaTitle"
+          class="data-toggle-chip news-readout__everywhere"
+          type="button"
+          @click="setFilter('area', null)"
+          >{{ t('Show news from everywhere') }}</UiButton
+        >
         <p
           v-if="local && areaHead"
           class="news-readout__head news-readout__area ui-mono"
