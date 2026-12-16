@@ -596,6 +596,7 @@ export function createLineCoverage({
   /** A tile's lines are on screen: outgoing tiles they cover can go. */
   function nowShown(entry) {
     entry.shown = true;
+    entry.onScreen = true;
     if (!rebuilding) pruneOutgoing();
   }
 
@@ -615,6 +616,9 @@ export function createLineCoverage({
     for (const set of waiting)
       entry.drawnOffs.push(
         set.on('drawn', () => {
+          // Some of its lines are drawn: it draws something, whatever it
+          // rebuilds later (the tile cap keeps it).
+          entry.onScreen = true;
           waiting.delete(set);
           if (waiting.size) return;
           stopWatching(entry);
@@ -884,17 +888,17 @@ export function createLineCoverage({
         dropped = true;
       }
     }
-    // Past twice `maxTiles`, outgoing tiles not on screen yet go first, the
-    // newest first: they draw nothing. Those on screen stay (they may be all
-    // the view shows) up to three times `maxTiles`; only past that do the
-    // oldest go.
+    // Past twice `maxTiles`, outgoing tiles that have drawn nothing yet
+    // (`onScreen`) go first, the newest first. Those that draw something stay
+    // (they may be all the view shows), even rebuilding (`shown` false), up to
+    // three times `maxTiles`; only past that do the oldest go.
     const drawn = () => tiles.size + outgoing.size;
     if (drawn() > 2 * tuning.maxTiles)
       for (const [key, entry] of [...outgoing].sort(
         (a, b) => b[1].epoch - a[1].epoch,
       )) {
         if (drawn() <= 2 * tuning.maxTiles) break;
-        if (entry.shown) continue;
+        if (entry.onScreen) continue;
         removeTile(key, outgoing);
         dropped = true;
       }
@@ -948,8 +952,10 @@ export function createLineCoverage({
         sequences: new Map(),
         images: decoded?.images || [],
         photoSet: null,
-        // Its lines are on screen (`watchShown`).
+        // Its latest lines are all on screen (`watchShown`): it covers.
         shown: false,
+        // Some lines of it were ever drawn: it draws something (the cap).
+        onScreen: false,
         drawnOffs: [],
         epoch: zoomEpoch,
       };

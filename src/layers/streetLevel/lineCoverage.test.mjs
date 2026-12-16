@@ -1666,6 +1666,11 @@ function screen(viewer) {
       live()
         .filter((set) => drawn.has(set.spec.id))
         .reduce((count, set) => count + set.items.size, 0),
+    /** Draw one set, as the renderer does when its build ends first. */
+    drawOne(id) {
+      drawn.add(id);
+      viewer.draw.drawn(id);
+    },
     drawNow() {
       for (const set of live())
         if (!drawn.has(set.spec.id)) {
@@ -2040,5 +2045,143 @@ test('past the tile cap, quick zooms down to z11 never leave the screen without 
   shown.drawNow();
   look('z11 drawn');
   for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
+  coverage.clear();
+});
+
+/** One tile's coverage, one tile wanted a zoom, over `setup()`'s source. */
+function oneTileCoverage(state, source) {
+  return createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: { ...COVERAGE_TUNING, maxTiles: 1, maxSequences: 1000 },
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+  });
+}
+
+/** `count` short lines across tile `key`'s centre: past 120, two line sets. */
+function linesTile(key, count) {
+  const [z, x, y] = key.split('/').map(Number);
+  const b = tileBounds(x, y, z);
+  const lon = (b.west + b.east) / 2;
+  const lat = (b.south + b.north) / 2;
+  const sequences = [];
+  for (let i = 0; i < count; i++)
+    sequences.push({
+      id: `s-${key}-${i}`,
+      parts: [
+        [
+          [lon - 0.0005, lat + i * 1e-5],
+          [lon + 0.0005, lat + i * 1e-5],
+        ],
+      ],
+    });
+  return encodeCoverageTile({ x, y, z }, { sequences });
+}
+
+/** The line sets live now, in the order they were made. */
+const liveLineSets = (viewer) =>
+  [...viewer.draw.sets.values()].filter(
+    (set) => set.kind === 'lines' && !set.disposed,
+  );
+
+/**
+ * Up to z12 on one tile a zoom (twice the cap is 2): z14 loads (drawn when
+ * `drawZ14`), z13 loads 121 lines in two sets of which only the first is
+ * drawn, z12 loads. Returns the lines on screen at each step.
+ */
+async function partlyDrawnZooms({
+  viewer,
+  source,
+  state,
+  coverage,
+  shown,
+  drawZ14,
+}) {
+  const answer = (z, count) => {
+    for (const call of source.calls.filter((c) => c.z === z && !c.answered)) {
+      call.answered = true;
+      call.resolve(linesTile(call.key, count));
+    }
+  };
+  const counts = [];
+  coverage.refresh();
+  answer(14, 1);
+  await settle();
+  if (drawZ14) shown.drawNow();
+  counts.push(['z14', shown.lines()]);
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const before = new Set(liveLineSets(viewer));
+  answer(13, 121);
+  await settle();
+  const z13 = liveLineSets(viewer).filter((set) => !before.has(set));
+  assert.equal(z13.length, 2, 'two sets');
+  shown.drawOne(z13[0].spec.id);
+  counts.push(['z13 half drawn', shown.lines()]);
+  viewer.view.height = 8000;
+  coverage.refresh();
+  answer(12, 1);
+  await settle();
+  counts.push(['z12 loaded, building', shown.lines()]);
+  return counts;
+}
+
+test('past the tile cap, a tile with some of its lines drawn stays; one that drew nothing goes first', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const coverage = oneTileCoverage(state, source);
+  const shown = screen(viewer);
+  const counts = await partlyDrawnZooms({
+    viewer,
+    source,
+    state,
+    coverage,
+    shown,
+    drawZ14: false,
+  });
+  assert.deepEqual(
+    [...state.coverage.outgoing.values()].map((entry) => entry.tile.z),
+    [13],
+    'the z14 tile, never drawn, went',
+  );
+  for (const [what, lines] of counts.slice(1))
+    assert.ok(lines >= 120, `${what}: ${lines}`);
+  coverage.clear();
+});
+
+test('a filter change past the tile cap keeps the tiles still drawing their old lines', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const coverage = oneTileCoverage(state, source);
+  const shown = screen(viewer);
+  const counts = await partlyDrawnZooms({
+    viewer,
+    source,
+    state,
+    coverage,
+    shown,
+    drawZ14: true,
+  });
+  const total = () => state.coverage.tiles.size + state.coverage.outgoing.size;
+  assert.equal(total(), 3, 'between twice and three times the cap');
+  // A filter change writes every tile's lines again, none drawn yet: the
+  // outgoing tiles still draw their old lines, and stay.
+  coverage.rebuild();
+  assert.equal(state.coverage.outgoing.size, 2, 'none still drawing goes');
+  counts.push(['rebuilt', shown.lines()]);
+  shown.drawNow();
+  counts.push(['z12 drawn', shown.lines()]);
+  for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
+  assert.equal(state.coverage.outgoing.size, 0, 'then they go');
   coverage.clear();
 });
