@@ -854,7 +854,8 @@ export function createLineCoverage({
    * current tiles or of outgoing tiles let go after it. A tile whose wanted
    * tile failed or is still loading or building stays, so no area that had
    * lines blanks. Past twice `maxTiles` drawn (zooms switched faster than
-   * they load), the outgoing tiles let go first go first.
+   * they load), outgoing tiles not on screen yet go, newest first; those on
+   * screen stay up to three times `maxTiles`, the oldest going past that.
    */
   function pruneOutgoing() {
     const { outgoing, tiles, wanted } = state.coverage;
@@ -883,12 +884,25 @@ export function createLineCoverage({
         dropped = true;
       }
     }
-    const cap = 2 * tuning.maxTiles;
-    if (tiles.size + outgoing.size > cap)
+    // Past twice `maxTiles`, outgoing tiles not on screen yet go first, the
+    // newest first: they draw nothing. Those on screen stay (they may be all
+    // the view shows) up to three times `maxTiles`; only past that do the
+    // oldest go.
+    const drawn = () => tiles.size + outgoing.size;
+    if (drawn() > 2 * tuning.maxTiles)
+      for (const [key, entry] of [...outgoing].sort(
+        (a, b) => b[1].epoch - a[1].epoch,
+      )) {
+        if (drawn() <= 2 * tuning.maxTiles) break;
+        if (entry.shown) continue;
+        removeTile(key, outgoing);
+        dropped = true;
+      }
+    if (drawn() > 3 * tuning.maxTiles)
       for (const [key] of [...outgoing].sort(
         (a, b) => a[1].epoch - b[1].epoch,
       )) {
-        if (tiles.size + outgoing.size <= cap) break;
+        if (drawn() <= 3 * tuning.maxTiles) break;
         removeTile(key, outgoing);
         dropped = true;
       }

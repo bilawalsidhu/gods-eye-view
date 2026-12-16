@@ -1289,7 +1289,7 @@ test('panning at one zoom off the highlighted line draws the highlight again fro
   coverage.clear();
 });
 
-test('zooms switched faster than they load never draw more than twice the tile budget', async () => {
+test('zooms switched faster than they load never draw more than three times the tile budget', async () => {
   const { viewer, source, state, coverage, bytes } = setup();
   // From a tile corner, so each zoom wants several tiles.
   const { tile } = tileCentre(viewer.view.lon, viewer.view.lat);
@@ -1315,7 +1315,7 @@ test('zooms switched faster than they load never draw more than twice the tile b
     await settle();
     assert.ok(
       state.coverage.tiles.size + state.coverage.outgoing.size <=
-        2 * COVERAGE_TUNING.maxTiles,
+        3 * COVERAGE_TUNING.maxTiles,
     );
   }
   coverage.clear();
@@ -1970,5 +1970,75 @@ test('a warm that finds the cell still waiting never puts the retry later', asyn
   t.mock.timers.tick(32_000);
   await flush();
   assert.equal(floor.asked, asked + revisits + 1, 'retried on time');
+  coverage.clear();
+});
+
+test('past the tile cap, quick zooms down to z11 never leave the screen without lines', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  // Two tiles a zoom, so every switch passes twice the cap.
+  const coverage = createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: { ...COVERAGE_TUNING, maxTiles: 2 },
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+  });
+  // A z11 tile corner (a corner at every finer zoom): each zoom wants several.
+  const x11 = lonToTileX(viewer.view.lon, 11);
+  const y11 = latToTileY(viewer.view.lat, 11);
+  const corner = tileBounds(x11, y11, 11);
+  viewer.view.lon = corner.west;
+  viewer.view.lat = corner.north;
+  const shown = screen(viewer);
+  // Every tile holds a line at its centre.
+  const answer = (z) => {
+    for (const call of source.calls.filter(
+      (c) => c.z === z && !c.answered && !c.signal?.aborted,
+    )) {
+      call.answered = true;
+      const [, x, y] = call.key.split('/').map(Number);
+      const b = tileBounds(x, y, z);
+      call.resolve(
+        lineTile(
+          { x, y, z },
+          { lon: (b.west + b.east) / 2, lat: (b.south + b.north) / 2 },
+          `s-${call.key}`,
+        ),
+      );
+    }
+  };
+  const counts = [];
+  const look = (what) => counts.push([what, shown.lines()]);
+  coverage.refresh();
+  answer(14);
+  await settle();
+  shown.drawNow();
+  look('z14 drawn');
+  for (const [height, z] of [
+    [3000, 13],
+    [8000, 12],
+    [30_000, 11],
+  ]) {
+    viewer.view.height = height;
+    coverage.refresh();
+    assert.equal(state.coverage.zoom, z);
+    look(`z${z} asked`);
+    answer(z);
+    await settle();
+    look(`z${z} loaded, building`);
+    assert.ok(state.coverage.tiles.size + state.coverage.outgoing.size <= 6);
+  }
+  shown.drawNow();
+  look('z11 drawn');
+  for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
   coverage.clear();
 });
