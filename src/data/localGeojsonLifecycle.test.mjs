@@ -252,6 +252,27 @@ test('a layer off a while lets its dataset go, and loads it again when turned on
   assert.equal(getContextStore().entities.size, 1);
 });
 
+test('features only handed in, with nothing to load them again, are kept', async (t) => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  const viewer = {};
+  const fake = bindFakeGroundRenderer(viewer);
+  const layer = createLocalGeoJsonLayer({
+    id: 'local-handed',
+    name: 'Handed',
+    color: '#0088ff',
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  await layer.replaceFeatures(viewer, [JSON.parse(dataset)]);
+  assert.equal(layer.releaseMemory(), false);
+});
+
 test('destroy while a pin icon loads cancels it and leaves no late objects', async (t) => {
   const saved = {
     document: globalThis.document,

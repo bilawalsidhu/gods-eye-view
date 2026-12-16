@@ -2941,10 +2941,14 @@ export function createLocalGeoJsonLayer(
      * raw text), its pin images and anonymous groups. The layer manager calls
      * this once it has been off a while (OFF_RELEASE_MS); the next enable()
      * loads them again. Its drawn sets already went at disable().
-     * @returns {boolean} False while the layer is on.
+     * @returns {boolean} False while the layer is on, while a load runs, or
+     *   when it has no url or loader to load them again.
      */
     releaseMemory: () => {
-      if (_enabled || _destroyed) return false;
+      // Kept: features only handed in (no url or loader could load them
+      // again), and a load still running (it would fill them back).
+      if (_enabled || _destroyed || _loadPromise || (!url && !loadFeatures))
+        return false;
       _cachedFeatures = null;
       _cachedText = null;
       anonymousGroups = undefined;
