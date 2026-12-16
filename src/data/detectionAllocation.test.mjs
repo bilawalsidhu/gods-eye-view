@@ -307,3 +307,93 @@ solveAllocationTest(
     assert.ok(bytes < 1024, `${bytes} B: ${sampled.join('; ')}`);
   },
 );
+
+// The horizon's test of each row: the collection's (`_liftedVisible`), the
+// paint's and the solve's (`_rowAboveHorizon`) and a kept glyph's, on the
+// numbers taken once a pass (`horizonInto`), and what they reach.
+const ROW_HORIZON_FUNCTIONS = new Set([
+  '_rowHorizonHides',
+  '_liftedVisible',
+  'isOccludedAt',
+  'isPointVisibleAt',
+]);
+const PASS_HORIZON_FUNCTIONS = new Set([
+  '_takeRowHorizon',
+  'horizonInto',
+  'horizonNumbers',
+]);
+
+/**
+ * Bytes sampled under (or in) a function of `names`, as found; not those
+ * under a function of `apart` called from one.
+ */
+function bytesUnder(profile, names, apart = new Set()) {
+  const found = [];
+  let total = 0;
+  const visit = (node, under) => {
+    const name = node.callFrame.functionName;
+    const inside = !apart.has(name) && (under || names.has(name));
+    if (node.selfSize > 0 && inside) {
+      total += node.selfSize;
+      found.push(
+        `${node.callFrame.functionName || '(anonymous)'} ${node.callFrame.url}:${node.callFrame.lineNumber + 1} ${node.selfSize} B`,
+      );
+    }
+    for (const child of node.children ?? []) visit(child, inside);
+  };
+  visit(profile.head, false);
+  return { found, total };
+}
+
+allocationTest(
+  'the rows’ horizon tests allocate nothing, the numbers taken once a pass',
+  async () => {
+    // `portLimb`: source rows about the limb, culled at the horizon in the
+    // collection and tested again in each paint and solve.
+    const warmFrames = 10;
+    for (let run = 0; run < 4; run++) await runScene('portLimb');
+    let session = null;
+    let profile = null;
+    const { horizonCalls, frames } = await runScene('portLimb', {
+      variant: {
+        async afterFrame({ frame }) {
+          if (frame === warmFrames - 1) {
+            session = new Session();
+            session.connect();
+            await session.post('HeapProfiler.enable');
+            await session.post('HeapProfiler.startSampling', {
+              samplingInterval: SAMPLING_INTERVAL_BYTES,
+              includeObjectsCollectedByMajorGC: true,
+              includeObjectsCollectedByMinorGC: true,
+            });
+          } else if (frame === 39) {
+            ({ profile } = await session.post('HeapProfiler.stopSampling'));
+            session.disconnect();
+          }
+        },
+      },
+    });
+    assert.ok(profile, 'the scene ran to its last frame');
+    // Counted: no row asks the port; the numbers are taken a few times a
+    // frame (a pass each), not once a row.
+    assert.equal(horizonCalls.isOccludedAt, 0);
+    assert.ok(horizonCalls.horizonInto > 0);
+    assert.ok(
+      horizonCalls.horizonInto <= 4 * frames.length,
+      `${horizonCalls.horizonInto} over ${frames.length} frames`,
+    );
+    // Nothing a row. A pass's taking runs once or twice a frame, so it is
+    // never optimized: the eye's numbers it reads (Cesium's
+    // `Cartesian3.equals`) are boxed, a few a taking, not a row's worth (the
+    // scene has 120 rows).
+    assert.deepEqual(
+      bytesUnder(profile, ROW_HORIZON_FUNCTIONS, PASS_HORIZON_FUNCTIONS).found,
+      [],
+    );
+    const pass = bytesUnder(profile, PASS_HORIZON_FUNCTIONS);
+    assert.ok(
+      pass.total <= 256 * horizonCalls.horizonInto,
+      `${pass.total} B over ${horizonCalls.horizonInto} takings: ${pass.found.join(', ')}`,
+    );
+  },
+);
