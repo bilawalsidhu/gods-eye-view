@@ -51,7 +51,10 @@ overwritten. The viewer helper preserves the standalone viewer's render settings
 it neither selects map sources nor reads keys. Supply a visible credit container
 and retain all attribution required by the chosen sources. Cesium is external to
 this export: the consuming build must provide the same instance used elsewhere
-in its application.
+in its application. On a touch-only device or one reporting 4 GB of memory or
+less, the first `createApplicationViewer` caps that instance's primitive
+geometry at 2 workers for the rest of the page, for every viewer on it, and
+destroying the viewer does not lift the cap.
 
 ## Lifecycle and ownership
 
@@ -131,8 +134,10 @@ takes its pointer events from the renderer's input port and its picks from
 its query port, so a viewer with no renderer bound needs the Cesium adapter's
 factories loaded (`gods-eye-view/render/cesium/unbound`), or `inputFor` throws.
 
-`onPointer(type, fn, { lease })` subscribes to `down`, `move`, `up`, `click`
-or `dblclick`; with a lease it runs only while that lease is current. A tool
+`onPointer(type, fn, { lease, modified })` subscribes to `down`, `move`, `up`,
+`click` or `dblclick`; with a lease it runs only while that lease is current.
+Only unmodified presses and moves arrive; a `move` subscriber with `modified`
+also hears moves made with Shift, Ctrl or Alt held. A tool
 takes its lease with `claimPointer(ownerId, { onLost })` from the same export
 (and gives it back with `releasePointer(lease)`), which also keeps every
 ambient subscriber off its clicks; `isPointerFree()` and `pointerOwner()`
@@ -146,6 +151,64 @@ write (Cesium's camera flights make one when they start and end) is kept, but
 reads true only while no hold is out. A caller-supplied `createScene` that creates its own viewer registers
 `defer(() => inputFor(viewer).destroy())` right after it; the standalone scene
 does this and returns the dispatcher as `scene.input`.
+
+## Third-party media
+
+Some media loads in its provider's own player or script, which can set the
+provider's cookies and sees the viewer's IP address: YouTube (the LIVE player
+and the Bhote Koshi event clips), Facebook's video player, X posts, and
+Google's Maps JavaScript API behind Google Street View. Core loads them as
+before unless the host says otherwise. A host that must ask first (a site under
+the EU ePrivacy rules) gives a policy from `gods-eye-view/privacy/external-media`
+before the application starts. Import it only from there: a second copy of the
+module (a path alias into Core's sources) does not see the policy and allows
+everything.
+
+```js
+import { configureExternalMedia } from 'gods-eye-view/privacy/external-media';
+
+const release = configureExternalMedia({
+  // youtube, facebook, x or google; only `true` allows
+  allowed: (provider) => consent.allows(`media:${provider}`),
+  // the viewer pressed Always allow on this provider's notice
+  allowAlways: (provider) => consent.grant(`media:${provider}`),
+  // the viewer chose again
+  subscribe: (listener) => consent.onChoice(listener),
+});
+```
+
+Each embed then asks `allowed(provider)` before it requests anything from the
+provider, a preconnect included. Only `true` allows: any other answer, or an
+exception, refuses. While the answer is no the embed shows a notice in the
+player's place ("This video is from YouTube. Loading it lets YouTube set
+cookies.") with Load, and Always allow when the policy has `allowAlways`.
+Load allows the provider on this page. Always allow calls
+`allowAlways(provider)`, which should remember that provider alone: the
+notice names one, and an Always allow on a YouTube video is no answer for X.
+From then on `allowed` decides; if it still refuses
+(`allowAlways` threw, say), the provider loads on this page only. A policy
+without `allowAlways` gets no Always allow: its notices offer Load alone.
+
+The host has the last word. Each time it calls the listener, a provider
+`allowed` refuses loses its page Load too, so a withdrawal holds at once: a
+player gives way to its notice and an open Street View panorama closes. Call the
+listener on every choice the viewer makes, even one that changes nothing
+(Decline all with nothing allowed still withdraws a Load). A call made while
+`allowAlways` runs waits for it: if `allowed` then allows that provider, the
+call was its answer and withdraws no other provider's Load; if it still refuses
+it, the call was a withdrawal and holds, that provider included. An embed
+waiting on a notice loads as soon as its provider is allowed, by its own notice,
+another embed's or the listener. Google Street View, switched on
+while Google waits, shows the notice on its Street Level row (in embed mode,
+where that row is hidden, over the globe) and opens nothing until then. A
+Street View request it refused answers `stage: 'imagery'` with `imageryError`
+and `consentRequired: true`; in embed mode that request waits and opens once
+Google is allowed.
+
+A withdrawal stops new requests, but a provider script that already ran
+(YouTube's IFrame API, Facebook's SDK, X's widgets, the Maps JavaScript API)
+and the cookies it set stay until the page reloads: a host that needs a clean
+page reloads it after a withdrawal. The returned `release` removes the policy.
 
 ## Height queries
 
@@ -190,10 +253,10 @@ renderer answers no `surface` or `tiles` height; `now` still answers
 
 The app reaches private Cesium fields only through
 `src/render/cesium/internals.js`, one named helper per field (the main and
-offscreen pick views, a billboard's collection, a cluster's point collection,
-the widget's render-loop latch, the WebGL context and whether a camera flight
-is under way). `internals.test.mjs` fails when the installed Cesium stops
-declaring one of them, and when a private field is reached anywhere else.
+offscreen pick views, the widget's render-loop latch, the WebGL context and
+whether a camera flight is under way). `internals.test.mjs` fails when the
+installed Cesium stops declaring one of them, and when a private field is
+reached anywhere else.
 Imagery that rations its tile requests states the policy as a hook with
 `withTileRequestHook(provider, { requestImage, credit })` from
 `src/render/cesium/tileRequests.js`, which leaves the provider untouched.
@@ -225,7 +288,7 @@ interfaces. `createStandaloneApplication({ geospatial })` accepts `endpoints`
 and `providers`. Default forward search tries decimal coordinates and bundled
 place names (`presets`) first, without a network request, then Google when a key
 is configured, Photon, and the local `/api/geocode` Nominatim route. The
-defaults also keep Google place context and the local OSRM route proxy.
+defaults also keep Google place context and the local Valhalla route proxy.
 Location, annotations, HUD labels and voice use the composed service.
 Provider-specific credentials belong in the selected transport; server secrets
 never belong in browser configuration.
@@ -263,8 +326,8 @@ invalidate late response bodies.
 
 Node middleware is configured separately. `googlePlacesContextProxy` accepts
 `endpoints: { nearby, textSearch }`, `resolveApiKey` and `fetchImpl`.
-`overpassProxy({ routing: { endpoints: { foot, car, bike }, fetchImpl } })`
-selects compatible OSRM base URLs while preserving coordinate/span limits.
+`overpassProxy({ routing: { endpoint, fetchImpl } })` points every route at
+another Valhalla server while preserving coordinate/span limits.
 `regionalBriefProxy({ placeProvider })` accepts the regional lookup function;
 `createRegionalPlaceProvider({ endpoint, requestJson })` supplies the existing
 serialized Nominatim implementation. Configuration is per instance, including
@@ -359,6 +422,22 @@ The Weather layers use the separate frame and snapshot sources above.
 `createApplicationControls` accepts an Inspector override in
 `services.fetchSpotWeather` with the same contract.
 
+`createApplicationTools` accepts `smartLayers`: omit it for Core defaults, pass `false` to disable Smart Layers completely (hiding the Data Layers switch and `AUTO` chips), or pass a host configuration object:
+
+```ts
+smartLayers?: false | {
+  eligible?(layerId: string): boolean;              // false blocks silently
+  available?(layerId: string): boolean | undefined; // true vouches for a server-keyed source
+  timeCapable?(layerId: string): boolean;           // default: layerId === 'satellites'
+  coverage?: Record<string, GeoRect[]>;             // replaces built-in extent rects
+  paused?(): boolean;                               // extra pause predicates (e.g. Stories)
+  onEvent?(event: SmartLayersEvent): void;          // analytics sink
+  session?: SmartLayersSession | null;              // from tools.smartLayers.exportSession()
+}
+```
+
+`createApplicationTools` returns `smartLayers` (the controller handle, or `null` when `smartLayers: false`) so hosts can call `exportSession()` across a renderer switch, and exposes `window.__godsEyeView.smartLayers.getState()`.
+
 `application/services` accepts boundary, terrain, regional-context, weather,
 summary and layer count services. The standalone Inspector uses the page-scoped
 weather service. The `ui/composition` StyleManager uses `services.fetchSpotWeather`
@@ -372,6 +451,10 @@ configurable endpoints and a scoped transport. Changing an endpoint works only
 for a compatible protocol; another protocol supplies a service adapter.
 Cancellation discards late response bodies, and replacing a source invalidates
 its pending results. Source disposal does not silently reinstate a default.
+`createApplicationOperations` also takes `requests.outlines`, an outline
+client with `lookup()` (`createNominatimOutlineClient` from
+`sources/nominatim-outlines`, built with the application's own fetch); without
+it outlines ask with the page's plain fetch.
 Inspector worldwide counts use the page-scoped
 `configureApplicationServices({ layerCounts })` adapter. To use another host
 with the same count protocol, build that adapter with
@@ -401,7 +484,8 @@ the Space Missions and Bhote Koshi reconstruction panels. Omitting `intel-hud`
 removes the Intel HUD overlay (`#intel-hud`), whose readouts the HUD
 implementation publishes to the `gev-hud` store. An unknown view name is an
 error. An application that offers its own language choice starts and switches
-the language with the `./i18n` entry (`startPageLocale`, `followPageLocale`,
+the language with the `./i18n` entry (`await startPageLocale(document)`
+before `createApplication`, which renders the views; `followPageLocale`,
 `switchLocale`; see [I18N.md](./I18N.md)) and passes `localePicker: false` to
 `createApplicationControls` instead of editing the markup. Node tests that
 import application modules register the component loader with
@@ -425,7 +509,9 @@ their `this`; one that throws or returns a promise is treated as having
 failed. What a method returns may carry getters: one that throws when read
 makes a candidate none, a frame malformed (the view ends) and a HUD view keep
 the last; a worded member (labels, entry face, look) that throws keeps its
-last good words. An entry face's `icon` is a Material Symbols name whose glyph
+last good words. The entry face is what the subject's card in Context shows
+on its lead button while entry would ride that item (`src/ui/rideFace.js`).
+An entry face's `icon` is a Material Symbols name whose glyph
 the application's page must load (GEV's own `index.html` loads a subset, its
 `icon_names`); a glyph the page does not load renders as its name.
 

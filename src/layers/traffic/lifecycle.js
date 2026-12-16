@@ -1,17 +1,19 @@
 import { observeTrafficSurface } from './surface.js';
+import { pruneRoadTileCache } from './ingestion.js';
 import { CAMERA_CHANGED_THRESHOLD, TRAFFIC_TIMING_ENABLED } from './policy.js';
 import { resolveRoadMode } from './roadModes.js';
-import { cameraOf, drawOf, frameOf } from '../../render/rendererOf.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import {
+  cameraOf,
+  drawOf,
+  frameOf,
+  rendererOf,
+} from '../../render/rendererOf.js';
 
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, parts, source }) {
   const { resetFlowTileCache } = source;
 
   const methods = {
@@ -24,50 +26,49 @@ export function createLifecycle({
      */
     init(viewer) {
       layerState._viewer = viewer;
-      layerState._dotSet?.dispose();
-      layerState._heatSet?.dispose();
-      layerState._heatOverSet?.dispose();
       const instance = ++instances;
       const draw = drawOf(viewer);
-      layerState._dotSet = draw.points({
-        id: `traffic:${instance}:dots`,
-        blend: 'translucent',
-        show: false,
-      });
+      const caps = rendererOf(viewer)?.capabilities;
+      const gpuDots = Boolean(
+        caps?.has?.('motionSegments') && typeof draw.icons === 'function',
+      );
+      layerState._gpuDots = gpuDots;
+      layerState._courseGlide = Boolean(gpuDots && caps?.has?.('courseGlide'));
+      layerState._iconTrueSize = Boolean(
+        gpuDots && caps?.has?.('iconTrueSize'),
+      );
+      layerState._viewSheets = Boolean(
+        gpuDots && layerState._vehicleSprites?.register?.(draw, caps),
+      );
+      layerState._dotSet = gpuDots
+        ? draw.icons({
+            id: `traffic:${instance}:dots`,
+            blend: 'translucent',
+            pickable: false,
+            drawOrder: spriteDrawOrder('traffic'),
+            motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
+            show: false,
+          })
+        : draw.points({
+            id: `traffic:${instance}:dots`,
+            blend: 'translucent',
+            pickable: false,
+            show: false,
+          });
       // Heat-lines drape on the 3D tiles only, as the dots' roads are
       // sampled there; flow lines ask for terrain too, item by item.
       layerState._heatSet = draw.lines({
         id: `traffic:${instance}:heat`,
         clampTo: 'tiles',
+        pickable: false,
       });
       // The slow heat-lines, made after the jam ones' set so they draw over
       // them, as their primitive was added after the jam lines'.
       layerState._heatOverSet = draw.lines({
         id: `traffic:${instance}:heat-over`,
         clampTo: 'tiles',
+        pickable: false,
       });
-      layerState._heatJam = [];
-      layerState._heatLineCount = 0;
-      layerState._dots = [];
-      layerState._roads = [];
-      layerState._count = 0;
-      layerState._lastUpdate = null;
-      layerState._lastBounds = null;
-      layerState._fetching = false;
-      layerState._loadGeneration = 0;
-      layerState._densityScale = 1.0;
-      layerState._speedScale = 1.0;
-      layerState._lastViewCenter = null;
-      layerState._flowRoads = null;
-      layerState._flowError = null;
-      layerState._flowStale = false;
-      layerState._flowOldestTileAt = null;
-      if (TRAFFIC_TIMING_ENABLED) {
-        layerState._trafficTimingCurrentAnchor = null;
-        layerState._trafficTimingSequence = 0;
-        layerState._trafficTimingTracesCreated = 0;
-        layerState._trafficTimingDroppedTraces = 0;
-      }
 
       // Preset-aware dot styling: adopt the active post-FX style (persisted
       // style restore may run before layer registration, so read the dataset)
@@ -78,14 +79,31 @@ export function createLifecycle({
         layerState._stylePreset =
           document?.documentElement?.dataset?.gevStyle || 'normal';
         if (!layerState._styleListenerBound) {
-          window.addEventListener('gev:style-change', (e) =>
-            parts.style.setStylePreset(e?.detail?.style),
-          );
+          window.addEventListener('gev:style-change', (e) => {
+            if (layerState._cockpitVision) return;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
+          window.addEventListener('gev:vision-change', (e) => {
+            layerState._cockpitVision = e?.detail?.cockpit === true;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
           layerState._styleListenerBound = true;
+        }
+        const initialQuality = document?.documentElement?.dataset?.gevQuality;
+        if (initialQuality) {
+          layerState._qualityTier = initialQuality;
+        }
+        if (!layerState._qualityListenerBound) {
+          window.addEventListener('gev:quality-change', (e) =>
+            parts.style.setQualityTier?.(e?.detail?.resolved),
+          );
+          layerState._qualityListenerBound = true;
         }
       }
       parts.style.refreshBucketColors();
-      console.log('[Data:Traffic] Initialized');
+      console.log(
+        `[Data:Traffic] Initialized (${gpuDots ? 'gpu-icons' : 'points'})`,
+      );
     },
 
     /**
@@ -171,7 +189,6 @@ export function createLifecycle({
      */
     disable(viewer) {
       layerState._enabled = false;
-      services.credits?.hideOsmCredit?.(layerState._viewer, 'traffic');
       parts.animation.syncRenderDemand();
       clearTimeout(layerState._fetchTimeout);
       clearInterval(layerState._enableKickTimer);
@@ -182,6 +199,7 @@ export function createLifecycle({
       parts.ingestion.cancelActiveFetch();
       layerState._loadGeneration++;
       layerState._fetching = false;
+      layerState._volumeCapRefreshPending = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
       parts.animation.clearDots();
@@ -213,6 +231,74 @@ export function createLifecycle({
       layerState._arrivalRemover?.();
       layerState._arrivalRemover = null;
       if (layerState._dotSet) layerState._dotSet.show = false;
+    },
+
+    /**
+     * Set or clear constrained-device volume caps (pushed by Smart Layers on
+     * mobile profiles; `null` restores full desktop defaults). Reconciles the
+     * tile cache, active dot budgets, heat lines, and parked views immediately.
+     */
+    setVolumeCap(cap) {
+      const prev = layerState._volumeCap;
+      const next = cap && typeof cap === 'object' ? cap : null;
+      const capKeys = [
+        'maxDots',
+        'flowLineCap',
+        'heatLineCap',
+        'tileCacheMaxEntries',
+        'tileCacheMaxBytes',
+      ];
+      if (
+        prev === next ||
+        (prev && next && capKeys.every((key) => prev[key] === next[key]))
+      ) {
+        return;
+      }
+      const val = (obj, key) =>
+        Number.isFinite(obj?.[key]) && obj[key] > 0 ? obj[key] : Infinity;
+      const loosened =
+        val(next, 'maxDots') > val(prev, 'maxDots') ||
+        val(next, 'flowLineCap') > val(prev, 'flowLineCap') ||
+        val(next, 'heatLineCap') > val(prev, 'heatLineCap');
+      layerState._volumeCap = next;
+      pruneRoadTileCache(layerState._tileCache, {
+        maxEntries: next?.tileCacheMaxEntries,
+        maxBytes: next?.tileCacheMaxBytes,
+      });
+      if (!layerState._enabled) return;
+      if (layerState._roads.length) {
+        parts.rendering.renderRoadsForAltitude(
+          layerState._roads,
+          layerState._lastRenderAltitude,
+          'VolumeCap',
+        );
+      }
+      if (loosened && layerState._lastBounds && layerState._viewer) {
+        if (layerState._fetching) {
+          layerState._volumeCapRefreshPending = true;
+        } else {
+          layerState._volumeCapRefreshPending = false;
+          void layerState._loadRoadsForBounds(
+            layerState._lastBounds,
+            layerState._lastRenderAltitude,
+          );
+        }
+      }
+    },
+
+    /**
+     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
+     * lines while the layer is disabled so constrained retirement frees memory
+     * while keeping draw-set handles alive for clean re-enable.
+     */
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      parts.rendering.removeHeatLines();
+      layerState._tileCache.clear();
+      resetFlowTileCache();
+      layerState._count = 0;
+      layerState._lastUpdate = null;
+      return true;
     },
 
     /**

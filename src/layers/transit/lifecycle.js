@@ -1,6 +1,7 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
 import { TRANSIT_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
+import { realClock } from '../../data/layerClock.js';
 
 /**
  * Init / enable / disable / update / destroy for one Transit layer instance.
@@ -10,6 +11,8 @@ import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
  * @returns {object}
  */
 export function createLifecycle({ state, services, parts }) {
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
 
@@ -84,34 +87,25 @@ export function createLifecycle({ state, services, parts }) {
     source: 'GTFS-RT',
 
     /**
+     * The shell's services: `runNavigation(navigate)` runs a covered feed's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
+     */
+    attachShellServices(shellServices) {
+      state._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
+    /**
      * Create the point collection. Called once at bootstrap.
      * @param {object} viewer
      */
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       state._viewer = viewer;
+      state._panel = panel;
       parts.rendering.createMarkers(viewer);
-      state._enabled = false;
-      state._activeFeeds.clear();
-      state._feedStatus.clear();
-      state._inFlight.clear();
-      for (const entry of state._vehicles.values()) {
-        entry.detectContact = null;
-        parts.rendering.cancelWake(entry);
-        destroyTrack(entry.track);
-        entry.placement?.forget(entry.key);
-      }
-      state._vehicles.clear();
-      parts.height.clear();
-      state._selectedKey = null;
-      state._cockpitSubjectKey = null;
-      state._lastUpdate = null;
-      state._error = null;
-      state._limitWarned = false;
-      state._altitudeGateOpen = false;
-      state._moving.clear();
-      state._heightDirty.clear();
-      state._rotationPose = null;
-      state._rotationDirty = false;
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
       bindStyleEvents();
       console.log(
@@ -135,12 +129,16 @@ export function createLifecycle({ state, services, parts }) {
       );
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
-      registerPickOwner('transit', (pickedId) => state._vehicles.has(pickedId));
-      if (!state._cameraChangedAttached) {
+      registerPickOwner(
+        'transit',
+        (pickedId) =>
+          state._vehicles.has(pickedId) ||
+          state._coverage?.feedOf(pickedId) != null,
+      );
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
+      if (!state._cameraChangedOff)
         parts.rendering.watchCamera(viewer, parts.viewport.onCameraChanged);
-        // Attached only with a camera to listen to, so a later enable retries.
-        state._cameraChangedAttached = state._cameraChangedOff !== null;
-      }
       parts.rendering.startFrames(viewer);
       parts.rendering.startModels();
       parts.viewport.runProximityCheck();
@@ -163,7 +161,7 @@ export function createLifecycle({ state, services, parts }) {
       state._detectCache = null;
       state._detectBuiltAt = -Infinity;
       state._visible.clear();
-      clearTimeout(state._cameraDebounceTimer);
+      clock().clear(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       // A hold ends with the layer (cockpitSubject.js).
       state._cockpitSubjectKey = null;
@@ -173,8 +171,8 @@ export function createLifecycle({ state, services, parts }) {
       unregisterPickOwner('transit');
       // Unconditional: whatever watching started, none of it outlives this.
       parts.rendering.unwatchCamera();
-      state._cameraChangedAttached = false;
       parts.rendering.stopFrames();
+      parts.viewport.cancelCatalog();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
       state._feedStatus.clear();
@@ -188,6 +186,7 @@ export function createLifecycle({ state, services, parts }) {
       parts.rendering.stopModels();
       parts.height.clear();
       parts.rendering.clearMarkers();
+      state._coverage?.show(false);
       state._altitudeGateOpen = false;
       state._moving.clear();
       state._heightDirty.clear();
@@ -197,6 +196,28 @@ export function createLifecycle({ state, services, parts }) {
         releaseContinuousRender('transit');
         state._renderHeld = false;
       }
+    },
+
+    /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveVehicleCap();
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveVehicleCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._limitWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm transit caches are released while disabled (`disable()` drops all vehicles and markers). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      return true;
     },
 
     /**
@@ -228,7 +249,7 @@ export function createLifecycle({ state, services, parts }) {
       state._overlayHost.clearSource(TRANSIT_SELECTED_OVERLAY_SOURCE_ID);
       parts.height.clear();
       unbindStyleEvents();
-      state._dataManager = null;
+      state._panel = null;
       state._viewer = null;
     },
   };

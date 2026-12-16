@@ -3,7 +3,6 @@ import { LocationNavigation } from './ui/locationNavigation.js';
 import { VisualSettings } from './ui/visualSettings.js';
 import { readShellSource, shellMethod } from './testSupport/readShellSource.mjs';
 import { _claimContextVisualAuthority, setContextMode } from './ui/contextActions.js';
-import { _initGlobalContextPanel } from './ui/contextBindings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager, decodeShareCreatedAtMs } from './sharelink.js';
@@ -259,7 +258,7 @@ test('a collapsed Recent Imagery panel survives the share-link round trip beside
   ] });
 });
 
-test('a collapsed Street Level panel survives the share-link round trip', () => {
+test('the retired Street Level panel keeps its code, so old links still round-trip', () => {
   const manager = makeManager();
   manager.setPanelStateProvider(() => ({ specs: [
     { id: 'cctv-panel', collapsed: false },
@@ -588,32 +587,47 @@ test('newer visual, map, and individual panel actions suppress only their owned 
 
 test('every explicit visual UI gesture claims restore authority before it mutates state', () => {
   const initUi = sourceBlock('  _initUI() {', '  _initMapStackControl() {');
-  const gestureRoutes = [
-    ['toggleHud: () => {', 'toggleOrbit: () =>', 'this.hud.toggle()', 'HUD hotkey'],
-    ['cycleDetection: () => {', 'toggleCctv: () =>', 'cycleDetectionMode()', 'detection hotkey'],
-    ['toggleSonar:', 'setSonarRings:', 'this._setCyberSonarEnabled(', 'Sonar toggle'],
-    ['toggleBloom:', 'setBloomIntensity:', 'this._setBloomEnabled(', 'toggleBloom control'],
-    ['setBloomIntensity:', 'toggleSharpen:', 'this._setBloomIntensity(', 'setBloomIntensity control'],
-    ['toggleSharpen:', 'setScopeEnabled:', 'this._setSharpenEnabled(', 'toggleSharpen control'],
-    ['setScopeEnabled:', 'setScopeFeather:', 'this._setScope(', 'setScopeEnabled control'],
-    ['setScopeFeather:', 'setSharpenIntensity:', 'this._setScope(', 'setScopeFeather control'],
-    ['setSharpenIntensity:', 'setHudLayout:', 'this._setSharpenIntensity(', 'setSharpenIntensity control'],
-    ['setHudLayout:', 'toggleCleanView:', 'this._setHudVariant(', 'setHudLayout control'],
-    ['setDensity:', 'setAllocation:', 'this._setDetectionDensity(', 'setDensity control'],
-    ['setAllocation:', 'setFade:', 'this._setDetectionAllocation(', 'setAllocation control'],
-    ['setFade:', 'toggleCelestial:', 'this._setDetectionFade(', 'setFade control'],
-  ];
-  for (const [start, end, mutation, label] of gestureRoutes) {
-    const startIndex = initUi.indexOf(start);
-    const endIndex = initUi.indexOf(end, startIndex + start.length);
-    assert.ok(startIndex >= 0 && endIndex > startIndex, `${label} route is missing`);
-    assertClaimsBefore(initUi.slice(startIndex, endIndex), mutation, label);
+  // One wrapper claims the lane, then runs the gesture.
+  assert.match(
+    initUi,
+    /const visual =\s*\(fn\) =>\s*\(\.\.\.args\) =>\s*\{\s*this\.shareLinkManager\?\.claimRestoreLane\('visual'\);\s*fn\(\.\.\.args\);/,
+  );
+  for (const [name, mutation] of [
+    ['toggleHud', 'this.hud.toggle()'],
+    ['cycleDetection', 'cycleDetectionMode()'],
+  ]) {
+    const start = initUi.indexOf(`const ${name} = visual(`);
+    assert.ok(start >= 0, `${name} must be wrapped in visual()`);
+    assert.ok(
+      initUi.slice(start, initUi.indexOf('});', start)).includes(mutation),
+      `${name} mutation marker is missing`,
+    );
   }
-
+  // The hotkeys and the Display buttons share those two gestures.
+  const shortcuts = initUi.slice(
+    initUi.indexOf('bindApplicationShortcuts('),
+    initUi.indexOf('const token = store.connect('),
+  );
   const displayActions = initUi.slice(initUi.indexOf('const token = store.connect('));
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('toggleHud:'), displayActions.indexOf('cycleDetection:')), 'this.hud.toggle()', 'HUD button');
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('cycleDetection:'), displayActions.indexOf('toggleModels:')), 'cycleDetectionMode()', 'detection button');
-
+  for (const actions of [shortcuts, displayActions]) {
+    assert.match(actions, /\btoggleHud,/);
+    assert.match(actions, /\bcycleDetection,/);
+  }
+  for (const name of [
+    'toggleSonar',
+    'toggleBloom',
+    'setBloomIntensity',
+    'toggleSharpen',
+    'setScopeEnabled',
+    'setScopeFeather',
+    'setSharpenIntensity',
+    'setHudLayout',
+    'setDensity',
+    'setAllocation',
+    'setFade',
+  ]) {
+    assert.match(initUi, new RegExp(`\\b${name}: visual\\(`), `${name} must claim the visual lane`);
+  }
 });
 
 // Contacts OWNS detection while it is active (forced Dense @ 75%). That makes
@@ -644,13 +658,6 @@ test('explicit Context transitions claim the visual restore lane before transiti
   );
 
   assert.match(uiSource, /claimVisualAuthority: \(\) =>\s*this\.shareLinkManager\?\.claimRestoreLane\?\.\('visual'\)/);
-  const contextPanel = _initGlobalContextPanel.toString();
-  const contacts = contextPanel.slice(
-    contextPanel.indexOf("this.listen(this._globalContextFlightsBtn, 'click'"),
-    contextPanel.indexOf("this.listen(this._installationsSearchBtn, 'click'"),
-  );
-  assertContextClaimsBefore(contacts, 'this._selectContextMode(', 'Contacts tab');
-
   // The voice/tool facade validates the mode first, then transitions.
   const facade = setContextMode.toString();
   assertContextClaimsBefore(facade, 'this._selectContextMode(', 'setContextMode facade');
@@ -682,12 +689,8 @@ test('explicit Context transitions claim the visual restore lane before transiti
 // detection: `_detectionUserOverridden` is what suppresses the military-style
 // auto-enable for the rest of the session. Contacts entry is not that.
 test('Context lane claims never set the session detection-override flag', () => {
-  const contextPanel = _initGlobalContextPanel.toString();
   const facade = setContextMode.toString();
-  for (const [block, label] of [
-    [contextPanel, 'Context panel'],
-    [facade, 'setContextMode facade'],
-  ]) {
+  for (const [block, label] of [[facade, 'setContextMode facade']]) {
     assert.ok(
       !block.includes('_detectionUserOverridden = true'),
       `${label} must not flag the operator as having overridden detection`,

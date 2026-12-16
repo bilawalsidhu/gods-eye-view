@@ -3,25 +3,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from '../i18n/index.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
 import {
   translateFeedError,
   translateStatusLine,
   translateStatusMessage,
 } from './statusText.js';
 
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    return run();
-  } finally {
-    setLocale('en');
-  }
-}
-
 const STATUS_LINES = [
   'feed 1090 unreachable',
   'feeds 1090, entry 2 invalid',
-  '3 heard · USB 5.8 msg/s · feed 1090 stale',
+  '3 heard · USB 5.8 msg/s · feed 1090 updated 4 min ago',
+  'feeds 1090, 978 not updating',
   '2 feeds live · 14 heard',
   'TTC 0 (95s old)',
   'TTC 0 · GO Transit 4 (95s old)',

@@ -17,23 +17,22 @@ import { markBaseTileset } from '../../render/baseTilesets.js';
 import { drawOf } from '../../render/rendererOf.js';
 import {
   PRODUCTS,
+  SLOT_IDS,
   boxKey,
-  gibsTemplate,
+  clampUnit,
   lonSpanDeg,
   nonCrossingBoxes,
+  sceneKey,
+  tenMetreAllowed,
+  timeOf,
 } from './model.js';
+import { channelTransform } from './channels.js';
+import { displayForDay, layerFor, levelFor } from './displays.js';
 
-const SLOT_IDS = ['a', 'b'];
-const SPLITS = new Set(['left', 'right', 'none']);
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
 /** Render reason for a settled tile request. */
 export const TILE_RENDER_REASON = 'recent-imagery-tiles';
-
-function clampAlpha(value) {
-  const alpha = Number(value);
-  return Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
-}
 
 /** One comparable key for a slot's draped parts. */
 const partsKey = (parts) => parts.map(boxKey).sort().join(';');
@@ -42,10 +41,14 @@ const partsKey = (parts) => parts.map(boxKey).sort().join(';');
  * The parts of a box a slot drapes. The VIIRS JPEG has no alpha and would
  * draw an empty side black, so it drapes only parts Worldview confirmed
  * present, and no part of a dateline box before the probe answers. A PNG
- * drapes every part not confirmed empty.
+ * from HLS drapes every part not confirmed empty. A 10 m day drapes every
+ * part while the box is within the 200 km limit, and none beyond it.
  */
 function drapedParts(candidate, box, { availableBoxes, emptyBoxes }) {
   const parts = nonCrossingBoxes(box);
+  if (PRODUCTS[candidate.product]?.cog) {
+    return tenMetreAllowed(box) ? parts : [];
+  }
   const keys = (list) => new Set(list.map(boxKey));
   if (PRODUCTS[candidate.product]?.format !== 'jpg') {
     if (!Array.isArray(emptyBoxes)) return parts;
@@ -88,83 +91,296 @@ function admitTileRequests(admission, requestRender) {
   };
 }
 
+/** The fewest pixels across a box at which a COG day is drawn on it. */
+const MIN_DRAPE_BOX_PX = 64;
+
+/** Grey stripes, two pixels in every seven, over a cloud cell. */
+const HATCH_RGBA = Object.freeze([60, 66, 72, 210]);
+const HATCH_PERIOD = 7;
+const HATCH_WIDTH = 2;
+/** The hatching stays crisp this far in; past it Cesium scales the last tiles. */
+const HATCH_MAX_LEVEL = 18;
+
+/**
+ * Draws a geographic tile of a day's cloud mask: diagonal stripes over each
+ * pixel whose mask cell counts as cloud (see sclCloud's cloudMask), nothing
+ * elsewhere. The mask's cells cover `box` row by row from the north-west.
+ * @param {{ cols: number, rows: number, cloud: Uint8Array }} mask
+ * @param {{ west: number, south: number, east: number, north: number }} box
+ * @param {{ x: number, y: number, level: number }} tile
+ * @param {{ width: number, getContext: (kind: '2d') => object }} canvas
+ */
+export function hatchTile(mask, box, { x, y, level }, canvas) {
+  const size = canvas.width;
+  const span = 180 / 2 ** level;
+  const west = -180 + x * span;
+  const north = 90 - y * span;
+  const boxSpan = lonSpanDeg(box.west, box.east);
+  const boxHeight = box.north - box.south;
+  const { cols, rows, cloud } = mask;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  let painted = false;
+  for (let py = 0; py < size; py++) {
+    const lat = north - ((py + 0.5) * span) / size;
+    const row = Math.floor(((box.north - lat) / boxHeight) * rows);
+    if (row < 0 || row >= rows) continue;
+    for (let px = 0; px < size; px++) {
+      // Phase by the pixel's place in the level, so stripes cross tile edges.
+      if ((x * size + px + y * size + py) % HATCH_PERIOD >= HATCH_WIDTH)
+        continue;
+      const lon = west + ((px + 0.5) * span) / size;
+      const east = (((lon - box.west) % 360) + 360) % 360;
+      const col = Math.floor((east / boxSpan) * cols);
+      if (col >= cols || !cloud[row * cols + col]) continue;
+      image.data.set(HATCH_RGBA, (py * size + px) * 4);
+      painted = true;
+    }
+  }
+  if (painted) context.putImageData(image, 0, 0);
+}
+
+/** Whether a mask has a cell to hatch. */
+const hasCloud = (mask) => Boolean(mask?.cloud?.some((value) => value));
+
+/**
+ * The coarsest Web Mercator zoom at which `box` spans `MIN_DRAPE_BOX_PX`
+ * along its longer side, at most `maxLevel`. Each COG tile is a read through
+ * the worker; a tile for a box a few pixels wide costs as much as a full one
+ * and shows a speck.
+ * @param {{west: number, south: number, east: number, north: number}} box Degrees; may cross the antimeridian.
+ * @param {number} maxLevel
+ */
+export function minDrapeLevel(box, maxLevel) {
+  const mercator = (lat) =>
+    (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+  const span = Math.max(
+    lonSpanDeg(box.west, box.east),
+    mercator(box.north) - mercator(box.south),
+  );
+  if (!(span > 0)) return maxLevel;
+  const level = Math.ceil(Math.log2((MIN_DRAPE_BOX_PX * 360) / (256 * span)));
+  return Math.min(maxLevel, Math.max(0, level));
+}
+
+/** A `bands` recipe as the worker's request `display`, else null. */
+function bandsRequest(recipe) {
+  return recipe?.type === 'bands'
+    ? {
+        bands: recipe.bands,
+        op: recipe.op,
+        ...(recipe.ramp && { ramp: recipe.ramp }),
+      }
+    : null;
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
- * @param {{ tileTemplate?: Function, credit?: string, maxTileRequests?: number, requestRender?: (reason: string) => void }} [options]
+ * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
+ * client of the COG worker, and `creditFor` names each day's credit.
+ * @param {{ tileTemplate: (product: string, day: string, layer?: string, level?: number) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
-  tileTemplate = gibsTemplate,
-  credit = 'NASA GIBS',
+  tileTemplate,
+  creditFor,
+  cog,
   maxTileRequests = 6,
   requestRender = () => {},
-} = {}) {
+}) {
   let host = NO_HOST;
   let destroyed = false;
   const admission = { limit: maxTileRequests, inFlight: 0 };
   /** @type {Record<'a'|'b', null | { layers: Array<object>, globe: object, candidate: object, parts: Array<object>, alpha: number, split: string }>} */
   const owned = { a: null, b: null };
   const admit = admitTileRequests(admission, requestRender);
+  const warned = new Set();
 
-  function specFor(candidate, box) {
+  /**
+   * A cancelled, undrawn or failed tile is missing, never an error. The
+   * globe port's tile is `{ x, y, level }`; the worker's is `{ x, y, z }`.
+   * A `bands` recipe travels as the request's `display`.
+   */
+  function fetchCogTile(candidate, { tile, signal }, recipe = null) {
+    if (!cog) return Promise.resolve({ missing: true });
+    const { x, y, level: z } = tile;
+    const display = bandsRequest(recipe);
+    return cog
+      .tile(
+        {
+          tile: { x, y, z },
+          scenes: candidate.granules,
+          ...(display && { display }),
+        },
+        signal,
+      )
+      .then(({ bytes, drawn }) =>
+        drawn && bytes
+          ? { bytes, contentType: 'image/png' }
+          : { missing: true },
+      )
+      .catch((error) => {
+        if (!signal?.aborted && error?.name !== 'AbortError') {
+          if (!warned.has(candidate.key)) {
+            warned.add(candidate.key);
+            console.warn(
+              `Recent imagery: ${candidate.key} tiles failed: ${error?.message || error}`,
+            );
+          }
+        }
+        return { missing: true };
+      });
+  }
+
+  /**
+   * A layer for one part of `box`; a COG day uses the whole box's cutoff.
+   * `display` is the SHOW preset; a day it cannot make draws the first one it
+   * can (displayForDay), else its own tile.
+   */
+  function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
-    return {
+    const recipe = displayForDay(display, candidate.product)?.recipe ?? null;
+    // A layer published to a coarser grid than the product's stops there.
+    const level = levelFor(recipe, candidate.product);
+    const rectangle = {
+      west: part.west,
+      south: part.south,
+      east: part.east,
+      north: part.north,
+    };
+    const base = {
       kind: 'xyz',
-      url: tileTemplate(candidate.product, candidate.day),
-      subdomains: ['a', 'b', 'c'],
       tiling: 'webMercator',
       minLevel: 0,
-      maxLevel: product.maxLevel,
-      rectangle: {
-        west: box.west,
-        south: box.south,
-        east: box.east,
-        north: box.north,
-      },
-      credit: { text: credit },
+      maxLevel: level ?? product.maxLevel,
+      rectangle,
+      credit: { text: creditFor(candidate) },
       admit,
     };
+    return product.cog
+      ? {
+          ...base,
+          minLevel: minDrapeLevel(box, product.maxLevel),
+          hiddenBelowMinLevel: true,
+          url: 'cog://{z}/{x}/{y}',
+          fetchTile: (request) => fetchCogTile(candidate, request, recipe),
+        }
+      : {
+          ...base,
+          url: tileTemplate(
+            candidate.product,
+            timeOf(candidate, candidate.minute),
+            layerFor(recipe, candidate.product),
+            level,
+          ),
+          subdomains: ['a', 'b', 'c'],
+          ...(recipe?.type === 'channels' && {
+            tileTransform: channelTransform(recipe.expr),
+          }),
+        };
   }
+
+  /** The preset a slot draws with: its id, or '' for the day's own tile. */
+  const drawnWith = (candidate, display) =>
+    displayForDay(display, candidate.product)?.id ?? '';
 
   function removeOwned(slotId) {
     const record = owned[slotId];
     if (!record) return false;
     owned[slotId] = null;
     for (const layer of record.layers) layer.remove();
+    for (const layer of record.hatches) layer.remove();
     return true;
   }
 
+  /** The hatching follows the swipe; the opacity slider leaves it alone. */
   function applyLook(record) {
     for (const layer of record.layers) {
       layer.alpha = record.alpha;
-      layer.split = SPLITS.has(record.split) ? record.split : 'none';
+      layer.split = record.split;
     }
+    for (const layer of record.hatches) layer.split = record.split;
   }
 
-  function mount(slotId, { candidate, parts, alpha, split }) {
+  /**
+   * The slot's cloud mask over each draped part, right above the slot's
+   * pictures, so the other slot keeps its place against both.
+   */
+  function addHatches(record) {
+    if (!hasCloud(record.clouds)) return [];
+    const list = host.globe.imagery.list();
+    let at = Math.max(...record.layers.map((layer) => list.indexOf(layer))) + 1;
+    // A 10 m picture hides where its box is a speck; its hatching hides with
+    // it. Geographic tiles are a level coarser than Web Mercator ones.
+    const product = PRODUCTS[record.candidate.product];
+    const floor = product?.cog && {
+      minLevel: Math.max(0, minDrapeLevel(record.box, product.maxLevel) - 1),
+      hiddenBelowMinLevel: true,
+    };
+    return record.parts.map((part) => {
+      const layer = host.globe.imagery.add(
+        {
+          kind: 'canvas',
+          tiling: 'geographic',
+          rectangle: {
+            west: part.west,
+            south: part.south,
+            east: part.east,
+            north: part.north,
+          },
+          maxLevel: HATCH_MAX_LEVEL,
+          ...floor,
+          drawTile: (tile, canvas) =>
+            hatchTile(record.clouds, record.box, tile, canvas),
+        },
+        at,
+      );
+      at += 1;
+      layer.split = record.split;
+      return layer;
+    });
+  }
+
+  function rehatch(record) {
+    for (const layer of record.hatches) layer.remove();
+    record.hatches = addHatches(record);
+  }
+
+  function mount(
+    slotId,
+    { candidate, parts, box, alpha, split, clouds, display },
+  ) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
-        host.globe.imagery.add(specFor(candidate, part)),
+        host.globe.imagery.add(specFor(candidate, part, box, display)),
       ),
+      display,
+      drawn: drawnWith(candidate, display),
+      hatches: [],
       globe: host.globe,
       candidate,
       parts,
+      box,
       alpha,
       split,
+      clouds: clouds ?? null,
     };
     applyLook(owned[slotId]);
+    owned[slotId].hatches = addHatches(owned[slotId]);
     return true;
   }
 
   return {
     /**
      * Drape the parts of a candidate's box that the evidence allows (see drapedParts).
-     * The same candidate on the same port keeps the layer of each unchanged part.
+     * The same candidate with the same scenes on the same port keeps the layer of each unchanged part.
      * @param {'a'|'b'} slotId
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ alpha?: number, splitDirection?: 'left'|'right'|'none', availableBoxes?: object[] | null, emptyBoxes?: object[] | null }} [look]
+     * `clouds` is the day's cloud mask (see sclCloud's cloudMask), hatched
+     * above the picture; null hatches nothing.
+     * @param {{ alpha?: number, splitDirection?: 'left'|'right'|'none', availableBoxes?: object[] | null, emptyBoxes?: object[] | null, clouds?: object | null }} [look]
      * @returns {boolean} Whether a layer is now draped for the slot.
      */
     showSlot(
@@ -176,6 +392,8 @@ export function createRecentImageryRenderer({
         splitDirection = 'none',
         availableBoxes = null,
         emptyBoxes = null,
+        clouds = null,
+        display = null,
       } = {},
     ) {
       if (destroyed || !candidate?.key || !box) return false;
@@ -184,15 +402,19 @@ export function createRecentImageryRenderer({
         return false;
       }
       const current = owned[slotId];
-      const look = { alpha: clampAlpha(alpha), split: splitDirection };
+      const look = { alpha: clampUnit(alpha), split: splitDirection };
       const parts = drapedParts(candidate, box, { availableBoxes, emptyBoxes });
       if (
         current &&
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
+        current.candidate.minute === candidate.minute &&
+        sceneKey(current.candidate) === sceneKey(candidate) &&
+        current.drawn === drawnWith(candidate, display) &&
         parts.length
       ) {
-        if (partsKey(current.parts) !== partsKey(parts)) {
+        const partsChanged = partsKey(current.parts) !== partsKey(parts);
+        if (partsChanged) {
           const previous = new Map(
             current.parts.map((part, i) => [boxKey(part), current.layers[i]]),
           );
@@ -209,11 +431,15 @@ export function createRecentImageryRenderer({
             const layer = previous.get(key);
             previous.delete(key);
             return (
-              layer ?? host.globe.imagery.add(specFor(candidate, part), at)
+              layer ??
+              host.globe.imagery.add(
+                specFor(candidate, part, box, current.display),
+                at,
+              )
             );
           });
           for (const layer of previous.values()) layer.remove();
-          Object.assign(current, { layers, parts, ...look });
+          Object.assign(current, { layers, parts, box, ...look });
           applyLook(current);
           requestRender('recent-imagery-show');
         } else if (
@@ -224,15 +450,48 @@ export function createRecentImageryRenderer({
           applyLook(current);
           requestRender('recent-imagery-look');
         }
+        if (partsChanged || current.clouds !== clouds) {
+          current.clouds = clouds;
+          rehatch(current);
+          requestRender('recent-imagery-clouds');
+        }
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, clouds, display, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }
       requestRender('recent-imagery-show');
       return true;
+    },
+
+    /**
+     * A COG day's box as a PNG from the worker, at native resolution up to
+     * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
+     * below the image. Null for a day the worker does not draw. `display`
+     * is the SHOW preset: a `bands` one the day can make draws the export.
+     * @param {object} candidate
+     * @param {object} box Degrees box.
+     * @param {{ scale?: string, signal?: AbortSignal, display?: object }} [options]
+     * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
+     */
+    exportImage(candidate, box, { scale = '', signal, display = null } = {}) {
+      if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
+        return Promise.resolve(null);
+      const bands = bandsRequest(
+        displayForDay(display, candidate.product)?.recipe ?? null,
+      );
+      return cog.exportImage(
+        {
+          box,
+          scenes: candidate.granules,
+          credit: creditFor(candidate),
+          scale,
+          ...(bands && { display: bands }),
+        },
+        signal,
+      );
     },
 
     /** @param {'a'|'b'} slotId */
@@ -246,7 +505,7 @@ export function createRecentImageryRenderer({
      */
     setAlpha(slotId, alpha) {
       const record = owned[slotId];
-      const next = clampAlpha(alpha);
+      const next = clampUnit(alpha);
       if (!record || record.alpha === next) return;
       record.alpha = next;
       applyLook(record);

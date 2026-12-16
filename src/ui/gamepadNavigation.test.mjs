@@ -276,16 +276,16 @@ test('Y button cycles styles starting from current active style', () => {
   });
 
   nav.poll(0.016);
-  // STYLES is ['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir', 'snow']
-  // If current is 'surveillance' (index 2), next should be 'thermal' (index 3)
-  assert.deepEqual(setStyles, ['thermal']);
+  // STYLE_ORDER is ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime']
+  // If current is 'surveillance' (index 2), next should be 'retro' (index 3)
+  assert.deepEqual(setStyles, ['retro']);
 
   // Next press
   mockGamepad.buttons[3] = { pressed: false, value: 0 };
   nav.poll(0.016);
   mockGamepad.buttons[3] = { pressed: true, value: 1 };
   nav.poll(0.016);
-  assert.deepEqual(setStyles, ['thermal', 'anime']);
+  assert.deepEqual(setStyles, ['retro', 'noir']);
 
   nav.destroy();
 });

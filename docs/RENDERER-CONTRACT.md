@@ -19,11 +19,16 @@ The pieces that do not depend on Cesium are exported too, each with its
 own `.d.ts`:
 
 - `gods-eye-view/render/input/router`: the input port's leases and routing;
+- `gods-eye-view/render/camera/anchoredZoom`: the wheel zoom on the selected
+  thing (`controls.zoomAnchor`): when a gesture anchors, its stop short of
+  the thing and its steps, for a camera controller to zoom by the same rule;
 - `gods-eye-view/render/stub/camera`, `.../stub/viewRectangle` and
   `.../stub/harness`: the stub's camera, its view rectangle and its
   conformance harness;
 - `gods-eye-view/render/motion`: where a moving icon is drawn at a time;
 - `gods-eye-view/render/iconSegment`: icon motion segments;
+- `gods-eye-view/render/iconTrueSize`: true-size icon smooth-max, handoff
+  thresholds, wall-clock dissolve and far-zoom glyph/view cross-fade maths;
 - `gods-eye-view/render/recession`: how a set that recedes shrinks and
   fades its items toward the limb;
 - `gods-eye-view/render/windStreamlines`: the wind field's streamlines;
@@ -101,15 +106,16 @@ optional:
 - Fields: `windStreamlines` takes `alpha` (changed without a rebuild) and
   `paused`; `rasterShell` replaces `detailWindow` with
   `detail: {image, rectangle}`, a sharper image drawn in place of the base
-  one, and says how shells stack, blend and update. `FieldHandle.on('drawn')`
-  says once per spec or `update` that it is drawn, never while hidden. These
-  change `fields` itself rather than add to it, so the renderer follows
-  them where it lists `fields`. The Cesium adapter lists `fields` and
-  draws `rasterShell` and `windStreamlines`. It reads the grid's samples as
-  points, the first column at `rectangle.west` and the first row at
-  `rectangle.north`, rows running south. Over the whole globe its paths
-  wrap east and west; over part of it they seed inside the rectangle,
-  equal-area, and stop at its edges.
+  one, takes `cloudKey` (0..1, the infrared cloud key applied as it draws,
+  changed without a rebuild), and says how shells stack, blend and update.
+  `FieldHandle.on('drawn')` says once per spec or `update` that it is drawn,
+  never while hidden. These change `fields` itself rather than add to it, so
+  the renderer follows them where it lists `fields`. The Cesium adapter
+  lists `fields` and draws `rasterShell` and `windStreamlines`. It reads the
+  grid's samples as points, the first column at `rectangle.west` and the
+  first row at `rectangle.north`, rows running south. Over the whole globe
+  its paths wrap east and west; over part of it they seed inside the
+  rectangle, equal-area, and stop at its edges.
 - `ModulationSector` gains `radius` and `floor` and says what it modulates:
   icons, points and models dimmed toward `floor` outside the band, the map,
   lines and shapes as they are, picks unchanged. Its pass is named
@@ -121,6 +127,11 @@ optional:
 - A line item's `depthFail` style, solid or dashed, draws the parts behind
   the surface (the Draw tool's rubber band is dashed there too); without one
   they are hidden.
+- `LineItem.preserveDashOnDepthFail`: a dashed draped line drawn over the
+  surface (`clampTo: 'overlay'`, or where the renderer cannot drape) keeps
+  its dash where the surface hides it instead of the solid colour it draws
+  there by default (the Context ring over mountains and 3D tiles); it is
+  still hidden past the horizon.
 - `LineItem.ageFade` (capability `lineAgeFade`, `LineAgeFade`) fades a
   line with the age of its points on the scene clock (`frame.setTime`):
   each position has a time, a point's recency is
@@ -173,6 +184,20 @@ optional:
   draped and not, with segment colours and without, and
   `draw.lines.breaks.timeWindow` a line in runs cut by time whose first
   run is later than its second, each run cut by its own times.
+- Renderers with the `setDrawn` capability return `DrawnSet`s for shapes and
+  lines. Other adapters keep the base `DrawSet` events. `DrawnSet.on('drawn')` says
+  once per write (`set`, `upsert`, `remove`, `clear`, `setColumns`), or once
+  for writes made before one is drawn, that the set's latest write is drawn
+  whole, or is from the next frame drawn on; never while hidden. A set
+  disposed or hidden in the listener is gone in that same next frame, so a
+  layer can keep items in one set until the set that takes them over says
+  it draws them, with no frame where neither does (the Fire Perimeters
+  layer hands a fire's fill or edge from one set to another so). A renderer
+  without the capability never fires it. The Cesium port lists it: a set
+  whose write builds ground primitives tells it as they swap in
+  (`swapReady`), any other after the next frame drawn. The stub tells it
+  after the next frame rendered while the set shows. The check
+  `draw.sets.drawn` covers it on a shape set and a line set.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws
@@ -201,7 +226,30 @@ optional:
 - `SetSpec.drawOrder` stacks sets drawn over depth: a higher one draws over
   a lower one and is picked first; equal ones keep the order they were
   made in. The Cesium port stacks opaque icons and points by it;
-  translucent ones blend order-independently there.
+  translucent ones blend order-independently there. A line set at or below
+  `TRAIL_DRAW_ORDER` (with no explicit `blend`) draws alpha-blended after
+  globe and 3D-tile passes and before `Pass.OPAQUE` (via Cesium's
+  `Pass.VOXELS` pass). Within each camera frustum, both visible and
+  terrain-dimmed (`depthFail`) trail segments composite under opaque
+  sprites, single-pass translucent sprites, 3D models and translucent icon
+  edges, and colour-ID picks keep `Pass.VOXELS` so sprites win clicks at
+  crossings while exposed trail segments stay pickable (a nearer frustum's
+  trail still draws after a farther frustum). Ground-clamped lines keep
+  their classification passes (already before `Pass.OPAQUE`). Depth-only
+  pick passes restore the command's original pass and render state.
+- `SetSpec.drawOrder` also stacks sets of ground items (clamped shapes,
+  draped lines): a higher one draws over a lower one and is picked first,
+  whatever order they were made or first drawn in; equal ones stack as the
+  renderer stacks them (on Cesium they keep the places they have: a set
+  drawn for the first time comes on top of its order). Ground sets at or
+  below `TRAIL_DRAW_ORDER` (trails, rail routes) stack over every other
+  ground set, as they did before ground sets stacked by order. A set
+  holding any ground item stacks as ground. Sets clamped to an `overlay`
+  draw in a pass of their own over the ground, whatever their order. The
+  Cesium port sorts the hosts holding ground primitives among their own
+  slots, lower order earlier, and moves a rebuilt set's retiring host
+  with it. A moved ready ground primitive keeps drawing from the next
+  frame, without a rebuild. The check `draw.drawOrder.ground` covers it.
 - A rectangle shape's `rotation` (radians counter-clockwise) turns it about
   its centre in longitude and latitude, as a KML ground overlay turns, and
   its image fill turns with it. The Cesium port drapes image fills too, each
@@ -213,6 +261,17 @@ optional:
   commands are not held to it and end its turn. The Cesium port eases the
   view until the Earth's limb is 8° below its centre line above 300 km
   (`zoomOutGuard.js`). The application turns it on where a renderer has it.
+- `camera.controls.zoomAnchor` (capability `zoomAnchor`) is a function that
+  answers the selected thing a wheel zoom can head for (`ZoomAnchor`: where
+  it is drawn, which thing it is, its follow minimum, its speed on screen),
+  or null. A wheel gesture that starts zooming in with the cursor on that
+  point moves the eye along its ray to it, so it keeps its pixel, and eases
+  to a stop short of it (`render/camera/anchoredZoom.js`), staying on that
+  thing until the wheel rests; any other wheel zooms as before. The Cesium
+  port listens on the canvas ahead of Cesium's own handler and holds
+  Cesium's wheel zoom for the anchored gesture, leaving the events to every
+  other listener (`anchoredZoom.js`). The application sets it to the current
+  selection where a renderer has it.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The
@@ -262,16 +321,34 @@ optional:
   nothing, a move stretches with `axisScale`, and a slide and a hinge stop
   at their limits. The live layers drive it from each vehicle's record
   (`src/data/modelPartDrivers.js`).
+- `ModelItem.animation` names one of a model's glTF animations, looped by
+  the wall clock for as long as the item has it, so it plays on while the
+  scene's clock is paused or moved. Every renderer reads it, under no
+  capability; one that cannot play glTF animations, and any model without
+  that animation, draws the model still, as its file draws it. The Cesium
+  port adds it to the model's `activeAnimations` once the model is ready
+  (`loopAnimation`, `src/render/cesium/drawModels.js`), playing while the
+  scene's time is paused, and asks for frames while an animated model is in
+  view.
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
-  registers a grey sheet of views. Registering the same id again replaces it
+  registers a sheet of views, grey unless it says `colour: true`. A grey
+  sheet's views take the icon's colour; a colour sheet's views keep their
+  own colours, drawn with a white tint (the icon's alpha still applies),
+  while the view's fallback keeps the icon's colour, also as they fade.
+  Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
   it throws a `RangeError` and keeps the previous sheet.
   Register the sheet before drawing an icon with a `ViewRef` image
-  (`{views, first, fallback?}`). The icon draws the frame that shows its subject
-  from the eye. It requires `rotationMode: 'course'`, takes no `imageLod`, and
-  shares one sheet with the set's other view icons. Until the sheet loads, and
-  for good if it fails, the icon draws its fallback or nothing if omitted.
-  Cesium offers this on WebGL 2 and keeps the texture for the context's life.
+  (`{views, first, fallback?, upright?}`). The icon draws the frame that shows
+  its subject from the eye. It requires `rotationMode: 'course'` and takes no
+  `imageLod`. A set draws from at most two sheets, the first two its views
+  name; a write with a view of a third is refused whole. Until the sheet
+  loads, and for good if it fails, the icon draws its fallback along its
+  course, upright on screen with `upright: true`, or nothing if omitted.
+  Cesium offers this on WebGL 2 and keeps each texture for the context's
+  life: each icon set holds its two sheets in two textures, a grey one as
+  grey and alpha and a colour one as red, green, blue and alpha, and each
+  row reads its own (`src/render/cesium/iconSetPrimitive.js`).
   Layers send flat images to renderers without the capability.
 
 The Cesium port lists `gpuTiming` where its context has
@@ -471,12 +548,16 @@ at its share of the way, as a layer's `alpha` blends), with the next
 `prefetch` frames (1 by default) loading unseen at alpha 0. A video source is
 seen every 250 ms of each segment (at most 1,200 times a segment), each tile
 the video its URL names for it (or one video over the layer's rectangle for a
-`single-image` layer), seeked to the time's share of its length. A layer
+`single-image` layer), seeked to the time's share of its length. A tile is
+drawn once its video has presented the frame there
+(`requestVideoFrameCallback`, where the browser has it), not when its seek
+ends: a video drawn before it presents its first frame draws nothing. A layer
 keeps its 48 most recently seen tile videos; a tile waiting on one it lets
-go, or on a seek that takes over 10 s (60 s for the seek past its end that
-learns the length of a video that does not state it), fails rather than
-waiting. A video whose seek did not end is let go, so the next tile loads a
-fresh one; one that failed to load (or to say how long it is) fails its tiles
+go, on a seek that takes over 10 s (60 s for the seek past its end that
+learns the length of a video that does not state it), or on a frame not
+presented within 10 s of the page being shown, fails rather than waiting. A
+video whose seek did not end, or that presented no frame, is let go, so the
+next tile loads a fresh one; one that failed to load (or to say how long it is) fails its tiles
 at once for 3 minutes, then loads again. `frameReady`
 names the nearest frame's time once every globe tile drawn shows that
 frame's own imagery (`src/render/cesium/imageryFrames.js`). The checks
@@ -500,21 +581,20 @@ item of that id with the columns' fields over it, replacing every item as
 `set` does (`columnRows` in `src/render/cesium/draw.js`, as the stub does).
 `renderer.shape` holds on Cesium.
 
-The Cesium port also draws `pattern` line styles (the image repeated
-`repeat` times along the line, in the translucent pass; draped too), lines in the
+The Cesium port also draws `pattern` line styles (the image repeated `repeat`
+times along the line, in the translucent pass; draped too), lines in the
 `inertial` frame (turned each frame by the set's motion clock, a depth-fail
-style included; never batched; a draped one is draped where the sky is,
-turned into the fixed frame, and draped again each second of its clock),
-segment colours and shows
-on lines of every mode and style (a draped solid line as ground instances,
-any other as a primitive a segment with a material of its own, recoloured
-and shown in place; an arrow's head on its last segment, a pattern keeping
-its image; the check `draw.lines.segmentStyles`), and image fills on clamped ellipses, cut finely so a
-round image (the launch pad zone's rim) runs round. A clamped colour fill
-whose geometry alone changes (an annotation's target ring, resized as the
-camera climbs) is drawn alone where it now is, in the same frame. A hidden
-line that cannot settle into a static batch leaves its polyline collection
-until it shows again, since the collection draws every line it holds.
+style included; never batched; a draped one is draped where the sky is, turned
+into the fixed frame, and draped again each second of its clock), segment
+colours and shows on lines of every mode and style (a draped solid line as
+ground instances, any other as a primitive a segment with a material of its
+own, recoloured and shown in place; an arrow's head on its last segment, a
+pattern keeping its image; the check `draw.lines.segmentStyles`), and image
+fills on clamped ellipses, cut finely so a round image (the launch pad zone's
+rim) runs round. A clamped colour fill whose geometry alone changes is drawn
+alone where it now is, in the same frame. A hidden line that cannot settle
+into a static batch leaves its polyline collection until it shows again, since
+the collection draws every line it holds.
 
 The renderer itself (`renderer.d.ts`) adds capture, pixel reads, settling,
 resize, context loss and `destroy`. `common.d.ts` holds the shared shapes
@@ -532,7 +612,12 @@ The rules that hold everywhere:
 - **Picks see the scene before effects.** A style that moves pixels does not
   move what is picked, so the application maps a pointer through its own
   style first
-  (`src/input/sensorPick.js`). A bounded `drillPick` (`limit`) also bounds
+  (`src/input/sensorPick.js`, through the lens in `src/styles/sensorWarp.js`).
+- **Animated styles may step.** A style with `timeHz` steps its `time` at
+  that rate and asks for one frame a step instead of holding the loop, so an
+  idle scene redraws only that often. A style with `passes` runs them before
+  its own shader over the same frame colour and reads each one's output by
+  its `texture` name (the Cesium port builds one composite stage). A bounded `drillPick` (`limit`) also bounds
   its work: it looks through at most `max(limit, 16)` things under the
   pointer.
 - **Heights are physical.** All heights are metres above the ellipsoid,
@@ -577,7 +662,7 @@ The rules that hold everywhere:
   unless a tool holds them off.
 
 `src/render/contract/index.js` lists every member of every port in `PORTS`,
-along with `CAPABILITIES`, `FRAME_STEPS` and `QUALITY_KEYS`.
+along with `CAPABILITIES` and `QUALITY_KEYS`.
 `checkRendererShape(renderer)` names each required member that is missing,
 and each capability member present without its capability.
 `contract.test.mjs` type-checks the contract under strict TypeScript, and
@@ -612,9 +697,8 @@ fill.
 A renderer is more than a drawing surface: it is a whole globe engine. The
 application keeps the data (providers, records, layers and their
 behaviour). The renderer owns everything from a source spec or a draw set
-down to the pixels. The ports follow the API's shape; `ROLES` in
-`src/render/contract/index.js` names what the engine behind them does, and
-puts every member of `PORTS` in exactly one role. It changes no member.
+down to the pixels. The ports follow the API's shape; the roles below name
+what the engine behind them does; they change no member.
 
 | Role      | What it does                                                                                                | Members                                                                                |
 | --------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -625,10 +709,8 @@ puts every member of `PORTS` in exactly one role. It changes no member.
 | `look`    | Sky and atmosphere, surface shading, per-layer lighting, styles and screen effects                          | `effects`, `globe.sky`, `globe.weather`, `globe.setSurfaceShading`, `imageryLayer.lit` |
 | `host`    | Canvas and life cycle, the frame loop and scene time, quality, capture, settling                            | `renderer`, `frame`, `quality`                                                         |
 
-An entry is a port or a `port.member` prefix; the most specific one wins, so
-`roleOf('globe', 'sky.set')` is `'look'` while `roleOf('globe', 'setBase')`
-is `'surface'`. `contract.test.mjs` fails when a member has no role, when
-two roles claim the same entry, or when an entry names no member.
+A `port.member` entry overrides its port's role (`globe.sky` is `look`, while
+`globe.setBase` is `surface`); the table is not checked by tests.
 
 ## Moving code onto the contract
 
@@ -860,7 +942,8 @@ software rasterizer such as SwiftShader draws the glow line differently.
 It has only the members the scenes need.
 
 Some behaviour is only drawn, so the logic checks cannot see it: course
-easing (`courseGlide`), view sheets (`viewSheets`), and a hidden row keeping
+easing (`courseGlide`), view sheets (`viewSheets`), true-size icon handoffs
+(`iconTrueSize`), and a hidden row keeping
 its eased course. The stub keeps no drawn course. These checks still need
 scenes that capture an icon mid-turn or from an oblique angle. Height
 queries that count a set (`includeInHeightQueries`) are not checked either:

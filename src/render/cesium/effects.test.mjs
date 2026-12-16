@@ -36,6 +36,7 @@ function fixture({ capabilities = ALL } = {}) {
   const holds = [];
   const requests = [];
   const preRender = new Set();
+  const timers = [];
   const frame = {
     on(phase, cb) {
       assert.equal(phase, 'preRender');
@@ -56,6 +57,17 @@ function fixture({ capabilities = ALL } = {}) {
       throw error;
     },
     createStage: (options) => ({ ...options, enabled: true }),
+    createComposite: (options) => ({
+      ...options,
+      composite: true,
+      enabled: true,
+    }),
+    setInterval(cb, ms) {
+      const timer = { cb, ms, live: true };
+      timers.push(timer);
+      return timer;
+    },
+    clearInterval: (timer) => (timer.live = false),
   });
   return {
     effects: part.port,
@@ -66,6 +78,7 @@ function fixture({ capabilities = ALL } = {}) {
     original,
     requests,
     liveHolds: () => holds.filter((h) => h.live).map((h) => h.reason),
+    liveTimers: () => timers.filter((t) => t.live),
     render(now) {
       for (const cb of [...preRender]) cb({ now });
     },
@@ -431,4 +444,78 @@ test('screenModulation lists its pass while a sector is set, with change events'
   part.port.screenModulation(sector);
   part.dispose();
   assert.equal(scene.primitives.update.name, 'update', 'given back');
+});
+
+test('a stepped style redraws at its own rate and holds no loop', () => {
+  const f = fixture();
+  f.effects.defineStyle(style('nvg', { animated: true, timeHz: 15 }));
+  f.effects.setStyle('nvg');
+  assert.deepEqual(f.liveHolds(), [], 'an idle scene is not drawn every frame');
+  const [timer] = f.liveTimers();
+  assert.equal(f.liveTimers().length, 1);
+  assert.equal(timer.ms, 67);
+  f.requests.length = 0;
+  timer.cb();
+  assert.deepEqual(f.requests, ['effects:animated-step']);
+  // The clock steps at 15 Hz however often frames are drawn.
+  const stage = stageOf(f, 'nvg');
+  const t0 = performance.now();
+  f.render(t0 + 1000);
+  const a = stage.uniforms.time;
+  assert.ok(Math.abs(a * 15 - Math.round(a * 15)) < 1e-9);
+  f.render(t0 + 1010);
+  assert.ok(stage.uniforms.time - a < 1 / 15 + 1e-9);
+  assert.deepEqual(f.effects.styles()[0].timeHz, 15);
+  // An unstepped animated style beside it holds the loop again.
+  f.effects.defineStyle(style('crt', { animated: true }));
+  f.effects.setStyle('crt');
+  assert.deepEqual(f.liveHolds(), ['effects:animated']);
+  f.effects.setStyleIntensity('crt', 0);
+  f.effects.setStyleIntensity('nvg', 0);
+  assert.deepEqual(f.liveHolds(), []);
+  assert.equal(f.liveTimers().length, 0, 'nothing drawing: no clock at all');
+  assert.equal(f.preRender.size, 0);
+});
+
+test('a style with passes is one composite whose passes read its uniforms', () => {
+  const f = fixture();
+  const off = f.effects.defineStyle(
+    style('nvg', {
+      animated: true,
+      timeHz: 15,
+      passes: [
+        {
+          name: 'bloomRows',
+          texture: 'bloomRowsTexture',
+          uniforms: ['grain'],
+          glsl: 'void main() { out_FragColor = vec4(1.0); }',
+        },
+      ],
+    }),
+  );
+  assert.equal(f.stages.length, 1);
+  const composite = stageOf(f, 'nvg');
+  assert.equal(composite.composite, true);
+  assert.equal(composite.inputPreviousStageTexture, false);
+  const [pass, main] = composite.stages;
+  assert.equal(pass.name, 'effects_style_nvg_bloomRows');
+  assert.equal(main.name, 'effects_style_nvg_main');
+  assert.equal(main.uniforms.bloomRowsTexture, 'effects_style_nvg_bloomRows');
+  f.effects.setStyleParams('nvg', { grain: 0.75 });
+  assert.equal(main.uniforms.grain, 0.75);
+  assert.equal(pass.uniforms.grain(), 0.75, 'the pass reads the live value');
+  f.effects.setStyle('nvg');
+  assert.equal(composite.enabled, true);
+  assert.equal(main.uniforms.intensity, 1);
+  assert.throws(
+    () =>
+      f.effects.defineStyle(
+        style('bad', {
+          passes: [{ name: 'a', texture: 'time', uniforms: [], glsl: '' }],
+        }),
+      ),
+    /pass not allowed/,
+  );
+  off();
+  assert.equal(f.stages.length, 0);
 });

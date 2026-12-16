@@ -57,9 +57,17 @@ function page({ rtl = false } = {}) {
   const left = rail('left', rtl ? 1550 : 10);
   const right = rail('right', rtl ? 10 : 1550);
   const remove = installRailEdgeScroll(doc);
-  const wheel = (x, deltaY, { deltaMode = 0, target = doc.body } = {}) => {
-    // happy-dom leaves clientX off these events, so it is set by hand.
-    const at = (event) => Object.defineProperty(event, 'clientX', { value: x });
+  const wheel = (
+    x,
+    deltaY,
+    { deltaMode = 0, target = doc.body, y = 250 } = {},
+  ) => {
+    // happy-dom leaves clientX/clientY off these events, so they are set by hand.
+    const at = (event) => {
+      Object.defineProperty(event, 'clientX', { value: x });
+      Object.defineProperty(event, 'clientY', { value: y });
+      return event;
+    };
     target.dispatchEvent(
       at(new window.PointerEvent('pointermove', { bubbles: true })),
     );
@@ -173,5 +181,32 @@ test('an open dialog near the edge keeps its own wheel', () => {
   const event = p.wheel(20, 120, { target: dialog });
   assert.equal(event.defaultPrevented, false);
   assert.deepEqual(p.clicks, []);
+  p.remove();
+});
+
+test('a wheel in the left strip above or below the rail box does not step or preventDefault', () => {
+  const p = page();
+  const above = p.wheel(20, -120, { y: 50 });
+  const below = p.wheel(20, -120, { y: 800 });
+  assert.equal(above.defaultPrevented, false);
+  assert.equal(below.defaultPrevented, false);
+  assert.deepEqual(p.clicks, []);
+  p.remove();
+});
+
+test('with no panel open, a wheel in the margin beside the rail does not step, while a wheel on the rail itself still steps', () => {
+  const p = page();
+  for (const item of p.left.children)
+    item.setAttribute('aria-pressed', 'false');
+
+  // Margin beside the rail (target is body, not inside the rail): ignored.
+  const marginEvent = p.wheel(56, -120, { y: 250, target: p.doc.body });
+  assert.equal(marginEvent.defaultPrevented, false);
+  assert.deepEqual(p.clicks, []);
+
+  // Directly on the rail itself: still steps (wheel-up wraps to last item).
+  const onRailEvent = p.wheel(25, -120, { y: 250, target: p.left });
+  assert.equal(onRailEvent.defaultPrevented, true);
+  assert.deepEqual(p.clicks, ['left-2']);
   p.remove();
 });

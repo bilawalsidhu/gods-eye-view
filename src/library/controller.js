@@ -24,18 +24,11 @@ import {
   createLibraryViewLayer,
 } from './layers.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
 /** A required catalog that did not answer is asked again after this, doubling. */
 const CATALOG_RETRY_MS = 30_000;
 const CATALOG_RETRY_MAX_MS = 10 * 60_000;
-
-function safeLocalStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * @param {object} options
@@ -56,6 +49,8 @@ function safeLocalStorage() {
  *   catalog names, nothing while it does not answer; it is asked again later.
  * @param {typeof fetch} [options.fetchImpl] Asks the library server (its
  *   catalog) in place of the page's fetch (`createLibrarySource`).
+ * @param {(layerId: string) => void} [options.onRemoved] Told the layer id
+ *   of an entry removed from the library, its layer gone or never registered.
  */
 export function createDataLibrary({
   entries = LIBRARY_ENTRIES,
@@ -68,11 +63,12 @@ export function createDataLibrary({
   initialHash = globalThis.location?.hash ?? '',
   requestRender = () => {},
   zoomTo = null,
-  storage = safeLocalStorage(),
+  storage = browserStorage(),
   fetchTile = null,
   fetchData = null,
   requireCatalog = false,
   fetchImpl = undefined,
+  onRemoved = () => {},
   source = createLibrarySource({
     entries,
     storage,
@@ -466,6 +462,7 @@ export function createDataLibrary({
         on: selection.on.filter((other) => other !== id),
       };
       persist();
+      onRemoved(libraryLayerId(id));
       return true;
     })();
     pending.set(id, work);

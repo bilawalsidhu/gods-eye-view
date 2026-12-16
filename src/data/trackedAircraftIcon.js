@@ -34,6 +34,14 @@ const sameColor = (a, b) =>
     a.length === b.length &&
     a.every((value, i) => value === b[i]));
 
+const sameDissolve = (a, b) =>
+  a === b ||
+  (Boolean(a) &&
+    Boolean(b) &&
+    a.startedAtMs === b.startedAtMs &&
+    a.durationMs === b.durationMs &&
+    a.direction === b.direction);
+
 /** `trackedIconColor`'s answers, by base colour then alpha. */
 const tintsAtAlpha = new Map();
 
@@ -113,6 +121,16 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
     const pos = shown.position();
     const alongCourse = isViewRef(shown.image);
     const color = shown.color();
+    const trueSizeM =
+      typeof shown.trueSizeM === 'function'
+        ? shown.trueSizeM()
+        : (shown.trueSizeM ?? 0);
+    const tintToModel =
+      typeof shown.tintToModel === 'function'
+        ? Boolean(shown.tintToModel())
+        : Boolean(shown.tintToModel);
+    const dissolve =
+      typeof shown.dissolve === 'function' ? shown.dissolve() : shown.dissolve;
     const item = {
       id: shown.id,
       pos: pos ? { x: pos.x, y: pos.y, z: pos.z } : { x: 0, y: 0, z: 0 },
@@ -122,6 +140,9 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
       size: [shown.sprite.width, shown.sprite.height],
       scale: shown.sprite.scale,
       scaleByDistance: shown.sprite.scaleByDistance,
+      ...(trueSizeM > 0 ? { trueSizeM } : {}),
+      ...(tintToModel ? { tintToModel: true } : {}),
+      ...(dissolve ? { dissolve } : {}),
       color,
       ...(alongCourse
         ? {
@@ -151,6 +172,9 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
       written.size[0] === item.size[0] &&
       written.size[1] === item.size[1] &&
       written.scale === item.scale &&
+      written.trueSizeM === item.trueSizeM &&
+      written.tintToModel === item.tintToModel &&
+      sameDissolve(written.dissolve, item.dissolve) &&
       written.rotationMode === item.rotationMode &&
       written.rotation === item.rotation &&
       written.course === item.course &&

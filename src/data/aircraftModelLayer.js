@@ -1,8 +1,14 @@
 import { selectModelEligible } from './modelEligibility.js';
 import {
-  aircraftTreatmentAlpha,
-  DEFAULT_AIRCRAFT_RECESSION_PARAMS,
-} from './aircraftRecession.js';
+  cssMetersPerPixel,
+  iconDissolveReverse,
+  iconModelHandoffThresholds,
+  iconModelMatchMinPixelSize,
+  iconNearFarScale,
+  iconTrueSizePx,
+  MODEL_DISSOLVE_MS,
+} from './iconTrueSize.js';
+import { aircraftTreatmentAlpha } from './aircraftRecession.js';
 import {
   AIRCRAFT_ENVIRONMENT_MAP_OPTIONS,
   aircraftModelBlend,
@@ -11,7 +17,6 @@ import {
   createModelRecord,
   modelIsRendering,
   placeModel,
-  showModel,
 } from './modelRecord.js';
 import { modelDrawnScale } from './modelVisualAnchor.js';
 import {
@@ -19,7 +24,8 @@ import {
   createScreenSpeed,
   paceHzForSpeed,
 } from '../renderPace.js';
-import { ROTOR_FPS } from './rotorFrames.js';
+import { HELICOPTER_VIEW } from './aircraftViews.js';
+import { spriteFrameCount } from './spriteFrames.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
 import { aircraftLayerPartState } from './modelPartDrivers.js';
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
@@ -30,7 +36,10 @@ import {
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  Vec3,
 } from '../geo/vector.js';
+import { fleetColor } from './fleetModelDraw.js';
+import { MotionClock } from '../render/motion/iconMotion.js';
 
 /** A white tint: what an IR-boosted model draws with. */
 const WHITE = Object.freeze([1, 1, 1, 1]);
@@ -38,27 +47,28 @@ const WHITE = Object.freeze([1, 1, 1, 1]);
 /** How long (ms) a fleet model whose load failed (`loadFailed`) waits
  *  before it is removed and added again, which loads it again. */
 const FLEET_MODEL_RETRY_MS = 5000;
-
-/** A colour as the draw contract's `[r, g, b, a]`, from `{red, green, blue, alpha}`. */
-function rgba(color) {
-  if (!color) return null;
-  if (typeof color === 'string' || Array.isArray(color)) return color;
-  return [color.red, color.green, color.blue, color.alpha ?? 1];
-}
+/** Maximum hidden pre-warm fleet instances admitted ahead of `addPx`. */
+const PREWARM_CAP = 8;
+/** Maximum distinct fleet model types warmed up in view at once. */
+const WARMUP_TYPE_CAP = 8;
+/** A model tint whose alpha moves less than this is not rewritten. */
+const TINT_WRITE_EPSILON = 0.005;
+/** Quantize handoff `minPixelSize` to 0.25 px (preserving exact 0 at deep zoom). */
+const quantizeMinPx = (px) => (px > 0 ? Math.round(px * 4) / 4 : 0);
 
 /**
- * Whether `point` is inside the eye's view cone (`pose`), a metre's slack:
- * the camera's culling volume against a one-metre sphere.
+ * Whether `point` is inside the eye's view cone (`pose`), with `slack` metres
+ * of margin.
  */
-function inView(pose, point) {
+function inView(pose, point, slack = 1) {
   const v = sub(point, pose.position);
   const depth = dot(v, pose.direction);
-  if (depth < -1) return false;
+  if (depth < -slack) return false;
   const tanY = Math.tan(pose.fovy / 2);
   const tanX = tanY * pose.aspectRatio;
   return (
-    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + 1 &&
-    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + 1
+    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + slack &&
+    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + slack
   );
 }
 
@@ -79,6 +89,20 @@ export function paceSpanMs(t, endsAt) {
   if (endsAt == null || !(endsAt - t < PACE_SPAN_MS)) return PACE_SPAN_MS;
   const left = endsAt - t;
   return left >= PACE_MIN_SPAN_MS ? left : 0;
+}
+
+/**
+ * The altitude a contact's gear, doors and flaps are posed by: its reported
+ * altitude, else the height it is drawn at; null when neither is known.
+ * @param {object} meta The contact's record.
+ * @returns {number|null}
+ */
+export function partsAltitudeM(meta) {
+  return (
+    [meta?.altitude, meta?.altitudeM, meta?.renderAltitudeM].find(
+      (v) => typeof v === 'number' && Number.isFinite(v),
+    ) ?? null
+  );
 }
 
 /**
@@ -114,7 +138,9 @@ export function paceSpanMs(t, endsAt) {
  *   category): the model's url, scale, geometry, tint blend and spec `key`;
  *   `headingOffsetDeg` overrides the policy's. A spec without a `url` (the
  *   fleet set not loaded yet) keeps the aircraft an icon. A spec naming a
- *   `model` of the fleet set is drawn from the set's bytes (`gltf`).
+ *   `model` of the fleet set is drawn from the set's bytes (`gltf`); one
+ *   with `gltf` bytes of its own (a contact's own model) from those, looping
+ *   its glTF `animation` when it names one.
  * @param {(icao24: string) => object} options.modelColor Model tint
  *   (`{red, green, blue, alpha}`), including the tracked contact's.
  * @param {(icao24: string) => void} [options.onModelEligible] Runs when a
@@ -140,10 +166,25 @@ export function createAircraftModels({
 }) {
   const { isTr3b } = services.aircraftPresentation;
   const { focusNowMs, getFocusTarget } = services.focus;
-  const writeEpsilon = DEFAULT_AIRCRAFT_RECESSION_PARAMS.writeEpsilon;
   let instances = 0;
   /** The fleet items this tick wrote, sent together when it ends. */
   let pendingItems = [];
+  /** Fleet icons currently dissolving out (`1 -> 0`) over their opaque 3D models: id -> wall end ms. */
+  const dissolvingOut = new Map();
+  /** Fleet models held alive for 180 ms while their icon dissolves back in (`0 -> 1`): id -> wall end ms. */
+  const exitingModels = new Map();
+  /** Pre-warmed hidden fleet contact ids (`prewarmPx <= truePx < addPx`). */
+  const prewarmModels = new Set();
+  /** Distinct fleet model names warmed up in the hidden `warmup` draw set. */
+  const warmedTypes = new Set();
+  /** Active wall-clock dissolve on the tracked contact's icon, or null. */
+  let trackedDissolve = null;
+  /** Active 180 ms exit window keeping the tracked 3D model alive while its icon fades back in. */
+  let trackedExit = null;
+
+  /** Whether the active renderer supports GPU smooth-max sizing and wall-clock dissolve. */
+  const _canTrueSize = () =>
+    rendererOf(state._viewer)?.capabilities?.has?.('iconTrueSize') === true;
 
   // The pace: how often the fleet is drawn while nothing else draws
   // (renderPace.js). The icons move on the GPU, so a frame is all a move
@@ -152,12 +193,22 @@ export function createAircraftModels({
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   const screenSpeed = createScreenSpeed();
+  // Each icon's position now and a span on, as the pace reads them, and the
+  // two times they are read at, in kept clocks (MotionClock): a time worked
+  // out per icon and passed as a number would be boxed into a new heap number.
+  const paceFrom = new Vec3();
+  const paceTo = new Vec3();
+  const paceNow = new MotionClock();
+  const paceEnd = new MotionClock();
   /** How often the icons' on-screen speed is read, in ms. */
   const PACE_READ_MS = 250;
   /** While icons fade for a focus change, they are drawn this often. */
   const PACE_FADE_HZ = 20;
   /** A rotor drawn this recently is in view. */
   const PACE_ROTOR_SEEN_MS = 600;
+  /** Rotor frames a helicopter in view shows a second (its sheet's `frames.fps`). */
+  const HELICOPTER_FPS =
+    spriteFrameCount(HELICOPTER_VIEW) > 1 ? HELICOPTER_VIEW.frames.fps : 0;
   let paceReadMs = -Infinity;
   let pacePxPerSec = 0;
 
@@ -168,17 +219,52 @@ export function createAircraftModels({
    */
   function _readIconSpeed(pose) {
     const icons = state._icons;
-    if (!icons || !screenSpeed.begin(pose, _viewport().height)) return 0;
+    if (
+      !icons ||
+      typeof icons.ids !== 'function' ||
+      typeof icons.shown !== 'function' ||
+      !screenSpeed.begin(pose, _viewport().height)
+    )
+      return 0;
     const t = parts.icons._displayMs();
-    for (const id of icons.ids()) {
+    paceNow.t = t;
+    const move = screenSpeed.move;
+    // The kept id list (`idList`), not a copy of every id a reading.
+    const ids = icons.idList ? icons.idList() : icons.ids();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
-      screenSpeed.add(
-        icons.position(id, t),
-        icons.position(id, t + spanMs),
-        PACE_SPAN_MS / spanMs,
-      );
+      // Where it will be first: an icon whose move ends out of view is not
+      // counted (screenSpeed.sees), so where it is now is worked out only for
+      // those in view. Written into two kept points, nothing allocated.
+      paceEnd.t = t + spanMs;
+      const to = icons.positionAt(id, paceEnd, paceTo);
+      if (!to) continue;
+      // The move's two points go into the speed's kept move
+      // (`ScreenMove`), read there from one shape.
+      move.toX = to.x;
+      move.toY = to.y;
+      move.toZ = to.z;
+      if (!screenSpeed.seesMove()) continue;
+      const from = icons.positionAt(id, paceNow, paceFrom);
+      if (!from) continue;
+      if (spanMs === PACE_SPAN_MS) {
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        screenSpeed.addMove();
+        continue;
+      }
+      // A path that ends sooner is read over what is left of it, stretched
+      // to PACE_SPAN_MS: its start is moved back along the move, so no
+      // scale number is passed (it would be boxed).
+      const scale = PACE_SPAN_MS / spanMs;
+      move.fromX = to.x - (to.x - from.x) * scale;
+      move.fromY = to.y - (to.y - from.y) * scale;
+      move.fromZ = to.z - (to.z - from.z) * scale;
+      screenSpeed.addMove();
     }
     return screenSpeed.pxPerSec(PACE_SPAN_MS / 1000);
   }
@@ -190,11 +276,15 @@ export function createAircraftModels({
   function _paceHz(nowMs = Date.now()) {
     const pose = _pose();
     if (!pose?.position) return Infinity;
-    // Models, and the Cockpit's contacts, are moved on every frame.
+    // Models, active dissolves, and the Cockpit's contacts move on every frame.
     if (
       state._cockpitContactMode ||
       state._models.size ||
-      _modelRegimeActive(pose)
+      dissolvingOut.size ||
+      exitingModels.size ||
+      trackedExit !== null ||
+      (trackedDissolve &&
+        nowMs < trackedDissolve.startedAtMs + trackedDissolve.durationMs)
     )
       return Infinity;
     if (nowMs - paceReadMs >= PACE_READ_MS) {
@@ -203,10 +293,11 @@ export function createAircraftModels({
     }
     let hz = paceHzForSpeed(pacePxPerSec);
     if (state._iconFocusFading > 0 && hz < PACE_FADE_HZ) hz = PACE_FADE_HZ;
-    // A helicopter in view turns its rotor ROTOR_FPS times a second.
+    // A helicopter in view turns its rotor `frames.fps` times a second, as
+    // a contact drawn from its own views steps through their frames.
     const rotorAtMs = parts.icons._rotorDrawnAtMs?.() ?? -Infinity;
-    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < ROTOR_FPS)
-      hz = ROTOR_FPS;
+    const rotorFps = parts.icons._rotorDrawnFps?.() || HELICOPTER_FPS;
+    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < rotorFps) hz = rotorFps;
     return hz;
   }
   /** The ground sample's exclusions, kept while the sets they name live. */
@@ -226,10 +317,17 @@ export function createAircraftModels({
   function _viewport() {
     const renderer = rendererOf(state._viewer);
     const canvas = renderer?.canvas;
+    const rawRatio = renderer?.quality?.get?.()?.pixelRatio;
+    const pixelRatio =
+      Number.isFinite(rawRatio) && rawRatio > 0
+        ? rawRatio
+        : canvas?.height > 0 && canvas?.clientHeight > 0
+          ? canvas.height / canvas.clientHeight
+          : 1;
     return {
       width: Number(canvas?.clientWidth) || 0,
       height: Number(canvas?.clientHeight) || 0,
-      pixelRatio: renderer?.quality?.get?.()?.pixelRatio ?? 1,
+      pixelRatio,
     };
   }
 
@@ -258,6 +356,10 @@ export function createAircraftModels({
     const n = ++instances;
     const fleet = port.models({ id: `${setPrefix}-models:${n}` });
     const tracked = port.models({ id: `${setPrefix}-tracked-model:${n}` });
+    const warmup = port.models({
+      id: `${setPrefix}-warmup:${n}`,
+      pickable: false,
+    });
     const offs = [
       fleet.on('ready', (id) => {
         const record = state._models.get(id);
@@ -289,17 +391,24 @@ export function createAircraftModels({
         _noteTrackedModelLoadFailure(record.url, message);
       }),
     ];
-    state._modelSets = { fleet, tracked, offs };
+    state._modelSets = { fleet, tracked, warmup, offs };
   }
 
   /** Let this lifetime's model sets go. */
   function _disposeModelSets() {
+    prewarmModels.clear();
+    warmedTypes.clear();
+    dissolvingOut.clear();
+    exitingModels.clear();
+    trackedDissolve = null;
+    trackedExit = null;
     const sets = state._modelSets;
     if (!sets) return;
     state._modelSets = null;
     for (const off of sets.offs) off();
     sets.fleet.dispose();
     sets.tracked.dispose();
+    sets.warmup?.dispose();
   }
 
   /** Show or hide every model (the layer shown or hidden). */
@@ -408,6 +517,13 @@ export function createAircraftModels({
     return fromDegrees(at.lon, at.lat, h + _modelSpec(meta).bellyM);
   }
 
+  /** How far over the ground a contact's model stands, metres; undefined for
+   *  a contact not held. */
+  function _standsAtM(icao24) {
+    const meta = state.records.data.get(icao24);
+    return meta ? _modelSpec(meta).bellyM : undefined;
+  }
+
   /** How a contact's model draws now: the IR boost's flat white, or its tint. */
   function _shadingOf() {
     return state._irBoost ? 'unlit' : 'pbr';
@@ -423,7 +539,7 @@ export function createAircraftModels({
       tint[0] === base[0] &&
       tint[1] === base[1] &&
       tint[2] === base[2] &&
-      Math.abs(tint[3] - alpha) <= writeEpsilon
+      Math.abs(tint[3] - alpha) <= TINT_WRITE_EPSILON
     )
       return;
     record.tint = [base[0], base[1], base[2], alpha];
@@ -464,7 +580,7 @@ export function createAircraftModels({
       klass: meta.klass,
       onGround: meta.onGround === true,
       heightAboveGroundM: _heightAboveGround(meta),
-      altitudeM: _finite(meta.altitude, meta.altitudeM),
+      altitudeM: partsAltitudeM(meta),
       verticalRateMps: _finite(meta.verticalRate, meta.verticalRateMps),
       speedMps: _finite(meta.velocity, meta.speedMps),
     });
@@ -479,7 +595,7 @@ export function createAircraftModels({
 
   /** The record's item, as its set draws it. */
   function _itemOf(id, record) {
-    return {
+    const item = {
       id,
       pos: { x: record.position.x, y: record.position.y, z: record.position.z },
       url: record.url,
@@ -497,6 +613,9 @@ export function createAircraftModels({
       ...(record.parts ? { parts: record.parts } : {}),
       show: record.show,
     };
+    // A contact model's own clip, looped.
+    if (record.animation) item.animation = record.animation;
+    return item;
   }
 
   /** Send a record's item when anything it draws changed. */
@@ -536,6 +655,115 @@ export function createAircraftModels({
    * belongs to a model that is about to draw, not to one still waiting.
    * `out` collects the items to write (the tick writes them together). */
 
+  /**
+   * Per-frame `minPixelSize` for a contact's 3D model so it matches its
+   * smooth-maxed sprite across the handoff band `[keepPx, symPx + k)`, then
+   * drops explicitly to `0` (`1.0×` scale) once `truePx >= symPx + k`.
+   */
+  function _handoffMinPixelSize(
+    icao24,
+    position,
+    spec,
+    pose = _pose(),
+    viewport = _viewport(),
+  ) {
+    if (
+      !_canTrueSize() ||
+      !pose?.position ||
+      !(pose.fovy > 0) ||
+      !(viewport.height > 0) ||
+      !(spec?.nativeRadiusM > 0)
+    )
+      return 0;
+    const item = state._icons?.item?.(icao24);
+    const trueSizeM = item?.trueSizeM ?? 0;
+    if (!(trueSizeM > 0)) return 0;
+    const d = distance(pose.position, position);
+    let mpp = cssMetersPerPixel(pose, position, viewport.height);
+    if (!(mpp > 0)) {
+      mpp =
+        d > 0
+          ? (2 * d * Math.tan(pose.fovy / 2)) / viewport.height
+          : Number.NaN;
+    }
+    const truePx = iconTrueSizePx(trueSizeM, mpp);
+    const basePx = item.size
+      ? Math.max(item.size[0] ?? 0, item.size[1] ?? 0)
+      : 20;
+    const symPx =
+      basePx * (item.scale ?? 1) * iconNearFarScale(item.scaleByDistance, d);
+    const cssPx = iconModelMatchMinPixelSize({
+      symPx,
+      truePx,
+      trueSizeM,
+      modelDiameterM: 2 * spec.nativeRadiusM * (spec.scale || 1),
+    });
+    const ratio = viewport.pixelRatio > 0 ? viewport.pixelRatio : 1;
+    return quantizeMinPx(cssPx * ratio);
+  }
+
+  /**
+   * Update `minPixelSize` every preRender frame (not on the 80 ms fleet tick)
+   * for active shown fleet models in the handoff band so fast wheel zooms
+   * never lag sprite size by a tick.
+   */
+  function _syncHandoffModelSizes() {
+    if (!_canTrueSize() || !state._models.size || !state._modelSets?.fleet)
+      return;
+    const pose = _pose();
+    if (!_modelRegimeActive(pose)) return;
+    const viewport = _viewport();
+    if (!pose?.position || !(pose.fovy > 0) || !(viewport.height > 0)) return;
+    const set = state._modelSets.fleet;
+    for (const [icao24, record] of state._models) {
+      if (!record.show || !record.placed || prewarmModels.has(icao24)) continue;
+      const meta = _metaOf(icao24);
+      const spec = _modelSpec(meta);
+      const nextMinPx = _handoffMinPixelSize(
+        icao24,
+        record.position,
+        spec,
+        pose,
+        viewport,
+      );
+      if (record.minPixelSize !== nextMinPx) {
+        record.minPixelSize = nextMinPx;
+        _send(set, icao24, record, spec, pendingItems);
+      }
+    }
+  }
+
+  /** Warm up one hidden instance per distinct fleet model type currently in view (<=8). */
+  function _syncWarmupTypes(pose, t) {
+    const warmup = state._modelSets?.warmup;
+    const icons = state._icons;
+    if (!warmup || !icons || !_canTrueSize() || !pose?.position) return;
+    if (warmedTypes.size >= WARMUP_TYPE_CAP) return;
+    const writes = [];
+    for (const icao of icons.ids()) {
+      if (warmedTypes.size >= WARMUP_TYPE_CAP) break;
+      if (isTr3b(icao)) continue;
+      const meta = _metaOf(icao);
+      const spec = _modelSpec(meta);
+      const typeKey = spec?.model || spec?.url;
+      if (!typeKey || !spec?.url || warmedTypes.has(typeKey)) continue;
+      const pos = icons.position(icao, t);
+      if (!pos || !inView(pose, pos)) continue;
+      warmedTypes.add(typeKey);
+      const record = createModelRecord({
+        specKey: typeKey,
+        bellyM: spec.bellyM,
+        scale: spec.scale,
+      });
+      _drawSpec(record, spec);
+      record.tint = WHITE;
+      placeModel(record, pos, 0);
+      record.show = false;
+      writes.push(_itemOf(typeKey, record));
+    }
+    if (writes.length) warmup.upsert(writes);
+  }
+
   function _driveFleetModelHandoff(
     icao24,
     record,
@@ -546,7 +774,11 @@ export function createAircraftModels({
   ) {
     const icons = state._icons;
     if (!record) {
-      icons.setShown(icao24, true);
+      dissolvingOut.delete(icao24);
+      exitingModels.delete(icao24);
+      if (typeof icons.update === 'function')
+        icons.update(icao24, { show: true, dissolve: undefined });
+      else icons.setShown(icao24, true);
       return false;
     }
     const meta = _metaOf(icao24);
@@ -555,25 +787,64 @@ export function createAircraftModels({
     _retryFailedFleetModel(set, icao24, record);
     const displayPos = _modelDisplayPosition(icao24, pos);
     if (!displayPos) {
-      showModel(record, false); // no ground evidence → nothing safe to place a depth-tested model at
+      record.show = false; // no ground evidence → nothing safe to place a depth-tested model at
       _send(set, icao24, record, spec, out);
-      icons.setShown(icao24, true);
+      dissolvingOut.delete(icao24);
+      if (typeof icons.update === 'function')
+        icons.update(icao24, { show: true, dissolve: undefined });
+      else icons.setShown(icao24, true);
       return false;
     }
     // Placed BEFORE the readiness test on purpose: a model can turn ready
     // between ticks, and its first drawn frame must be at this placement.
     placeModel(record, displayPos, _modelHeading(course, meta));
     _poseParts(record, meta, spec);
+    record.minPixelSize = _handoffMinPixelSize(icao24, displayPos, spec);
     if (!record.ready) {
-      showModel(record, false); // not loaded yet → keep the 2D icon, no half-model flash
+      record.show = false; // not loaded yet → keep the 2D icon, no half-model flash
       _send(set, icao24, record, spec, out);
-      icons.setShown(icao24, true);
+      dissolvingOut.delete(icao24);
+      if (typeof icons.update === 'function')
+        icons.update(icao24, { show: true, dissolve: undefined });
+      else icons.setShown(icao24, true);
       return false;
     }
     beforeShow?.();
-    showModel(record, true);
+    record.show = true;
     _send(set, icao24, record, spec, out);
-    icons.setShown(icao24, false); // hand off ONLY once the model renders
+    const prevExit = exitingModels.get(icao24);
+    exitingModels.delete(icao24);
+    // Smooth 180 ms wall-clock dissolve: the opaque 3D model renders behind
+    // the sprite while the sprite fades 1 -> 0 over it, then hides cleanly.
+    if (
+      _canTrueSize() &&
+      typeof icons.update === 'function' &&
+      typeof icons.shown === 'function'
+    ) {
+      const nowWall = Date.now();
+      const existingEnter = dissolvingOut.get(icao24);
+      if (prevExit) {
+        const reversed = iconDissolveReverse(prevExit.dissolve, 'out', nowWall);
+        dissolvingOut.set(icao24, reversed);
+        icons.update(icao24, { show: true, dissolve: reversed });
+      } else if (existingEnter !== undefined) {
+        if (nowWall >= existingEnter.startedAtMs + existingEnter.durationMs) {
+          dissolvingOut.delete(icao24);
+          icons.update(icao24, { show: false, dissolve: undefined });
+        }
+      } else if (icons.shown(icao24)) {
+        const enter = {
+          startedAtMs: nowWall,
+          durationMs: MODEL_DISSOLVE_MS,
+          direction: 'out',
+        };
+        dissolvingOut.set(icao24, enter);
+        icons.update(icao24, { show: true, dissolve: enter });
+      }
+    } else {
+      dissolvingOut.delete(icao24);
+      icons.setShown(icao24, false); // hand off ONLY once the model renders
+    }
     return true;
   }
 
@@ -613,18 +884,30 @@ export function createAircraftModels({
    * @returns {boolean}
    */
 
-  function _modelOwnsVisual(icao24, record) {
+  /**
+   * The model record currently drawing `icao24`, or null when the billboard
+   * owns the visual. For the tracked aircraft, prefers the tracked model once
+   * it renders and otherwise returns the rendering fleet model while the
+   * tracked model is absent or loading.
+   * @param {string} icao24
+   * @param {import('./modelRecord.js').ModelRecord|null} [record] Resolved
+   *   fleet model record; null means absent.
+   * @returns {import('./modelRecord.js').ModelRecord|null}
+   */
+  function _visualModelRecord(icao24, record) {
     if (icao24 === state._trackedIcao) {
+      if (!parts.tracking._trackedModelRegimeActive()) return null;
       // Its fleet model draws it until the tracked model takes over.
-      return (
-        parts.tracking._trackedModelRegimeActive() &&
-        (modelIsRendering(state._trackedModel) ||
-          modelIsRendering(state._models.get(icao24)))
-      );
+      if (modelIsRendering(state._trackedModel)) return state._trackedModel;
+      const fleet = state._models.get(icao24);
+      return modelIsRendering(fleet) ? fleet : null;
     }
-    return modelIsRendering(
-      record === undefined ? state._models.get(icao24) : record,
-    );
+    const fleet = record === undefined ? state._models.get(icao24) : record;
+    return modelIsRendering(fleet) ? fleet : null;
+  }
+
+  function _modelOwnsVisual(icao24, record) {
+    return _visualModelRecord(icao24, record) !== null;
   }
 
   // A model is the visual only once it actually draws, loaded AND shown
@@ -671,9 +954,19 @@ export function createAircraftModels({
     return spec.key ?? `${spec.url}@${spec.scale}`;
   };
 
-  /** A spec's bytes in the fleet model set loaded up front, if any. */
+  /** A spec's bytes: a contact model's own, else the fleet model set's,
+   *  loaded up front, if any. */
   const _gltfOf = (spec) =>
-    spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null;
+    spec.gltf ??
+    (spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null);
+
+  /** What a record draws of its spec: the model's url, bytes and the
+   *  animation it loops. */
+  function _drawSpec(record, spec) {
+    record.url = resolveAsset(spec.url);
+    record.gltf = _gltfOf(spec);
+    record.animation = spec.animation ?? null;
+  }
 
   /** Type-change model sync (enrichment AND poll-path type/category updates): when the
    *  aircraft's model no longer matches its type's spec, drop it so the
@@ -707,12 +1000,34 @@ export function createAircraftModels({
    *  The selected aircraft's is admitted too, and kept loaded but hidden
    *  while its tracked model draws it (`_keepTrackedFleetModel`). */
 
-  function _ensureModel(icao24) {
-    onModelEligible(icao24);
-    if (state._models.has(icao24)) return;
+  /** Whether `icao24` currently holds an active (non-prewarm, non-exiting) fleet model slot. */
+  function _isFleetModelActive(icao24) {
+    return Boolean(
+      icao24 &&
+      state._models.has(icao24) &&
+      !prewarmModels.has(icao24) &&
+      !exitingModels.has(icao24),
+    );
+  }
+
+  function _ensureModel(icao24, { prewarm = false } = {}) {
+    if (!prewarm) onModelEligible(icao24);
+    if (state._models.has(icao24)) {
+      if (!prewarm && prewarmModels.has(icao24)) {
+        const activeCount = state._models.size - prewarmModels.size;
+        if (activeCount >= _modelCap()) return;
+        prewarmModels.delete(icao24);
+      }
+      return;
+    }
     // Without model sets (the renderer draws none) the icon stays.
     if (!state._modelSets) return;
-    if (state._models.size >= _modelCap()) return;
+    if (prewarm) {
+      if (prewarmModels.size >= PREWARM_CAP) return;
+    } else {
+      const activeCount = state._models.size - prewarmModels.size;
+      if (activeCount >= _modelCap()) return;
+    }
     if (!_modelRegimeActive() || !state.records.data.has(icao24)) return;
     const meta = _metaOf(icao24);
     const spec = _modelSpec(meta);
@@ -723,12 +1038,12 @@ export function createAircraftModels({
       bellyM: spec.bellyM,
       scale: spec.scale,
     });
-    record.url = resolveAsset(spec.url);
-    record.gltf = _gltfOf(spec);
-    record.tint = state._irBoost ? WHITE : rgba(_modelColor(icao24));
+    _drawSpec(record, spec);
+    record.tint = state._irBoost ? WHITE : fleetColor(_modelColor(icao24));
     // Admitted, not yet the visual: the handoff places and shows it, and the
     // set loads it from its first write.
     state._models.set(icao24, record);
+    if (prewarm) prewarmModels.add(icao24);
   }
 
   /** Remove the 3D model for ONE aircraft (removal / military-suppression / track handoff). */
@@ -740,8 +1055,23 @@ export function createAircraftModels({
   /** Remove several aircraft's 3D models in one write (the eligibility pass). */
 
   function _releaseModelsOf(ids) {
-    const gone = ids.filter((icao24) => state._models.delete(icao24));
+    const gone = ids.filter((icao24) => {
+      prewarmModels.delete(icao24);
+      dissolvingOut.delete(icao24);
+      exitingModels.delete(icao24);
+      return state._models.delete(icao24);
+    });
     if (!gone.length) return;
+    // Prune in place so `_fleetPass`'s `items` alias stays bound to `pendingItems`.
+    if (pendingItems.length) {
+      const goneSet = new Set(gone);
+      let w = 0;
+      for (let r = 0; r < pendingItems.length; r++) {
+        if (!goneSet.has(pendingItems[r].id))
+          pendingItems[w++] = pendingItems[r];
+      }
+      pendingItems.length = w;
+    }
     state._modelSets?.fleet.remove(gone);
     for (const icao24 of gone) _showReleasedIcon(icao24);
   }
@@ -749,18 +1079,34 @@ export function createAircraftModels({
   /** Remove all live models (toggle-off / zoom-out); billboards take back over next tick. */
 
   function _releaseModels() {
+    prewarmModels.clear();
+    dissolvingOut.clear();
+    exitingModels.clear();
+    pendingItems.length = 0;
     if (state._models.size) state._modelSets?.fleet.clear();
     for (const icao24 of state._models.keys()) _showReleasedIcon(icao24);
     state._models.clear();
+    if (warmedTypes.size) {
+      warmedTypes.clear();
+      state._modelSets?.warmup?.clear();
+    }
   }
 
   /** A released fleet model hands the visual straight back to its icon (the
-   *  tracked contact's entity keeps its own). */
+   *  tracked contact's entity keeps its own, while any stale dissolve on its
+   *  hidden fleet row is still cleared so deselection never reveals alpha 0). */
 
   function _showReleasedIcon(icao24) {
     const icons = state._icons;
-    if (icons?.has(icao24) && icao24 !== state._trackedIcao)
-      icons.setShown(icao24, true);
+    if (!icons?.has(icao24)) return;
+    if (icao24 === state._trackedIcao) {
+      if (typeof icons.update === 'function')
+        icons.update(icao24, { dissolve: undefined });
+      return;
+    }
+    if (typeof icons.update === 'function')
+      icons.update(icao24, { show: true, dissolve: undefined });
+    else icons.setShown(icao24, true);
   }
 
   /** Whether the driver may load the tracked model again: an untried
@@ -793,6 +1139,8 @@ export function createAircraftModels({
   /** Drop the standalone tracked-aircraft model. */
 
   function _releaseTrackedModel() {
+    trackedDissolve = null;
+    trackedExit = null;
     const record = state._trackedModel;
     if (!record) return;
     state._trackedModel = null;
@@ -803,7 +1151,7 @@ export function createAircraftModels({
   function _hideTrackedModel() {
     const record = state._trackedModel;
     if (!record) return;
-    showModel(record, false);
+    record.show = false;
     _send(
       state._modelSets?.tracked,
       record.id,
@@ -812,14 +1160,71 @@ export function createAircraftModels({
     );
   }
 
+  /**
+   * Active dissolve descriptor for the tracked aircraft's icon while a 2D↔3D
+   * transition is in flight, or undefined once settled.
+   */
+  function _trackedIconDissolve(icao24 = state._trackedIcao) {
+    if (!trackedDissolve || trackedDissolve.icao24 !== icao24) return undefined;
+    return trackedDissolve;
+  }
+
+  /** Whether the tracked icon is actively dissolving over its 3D model. */
+  function _trackedDissolveActive(icao24 = state._trackedIcao) {
+    return _trackedIconDissolve(icao24) !== undefined;
+  }
+
   /** Whether the tracked contact may draw as a model, set by the fleet pass
-   *  (preRender). The icon owns the visual from the moment it may not
-   *  (`_modelOwnsVisual`), so its models stop drawing in this frame too, not
-   *  at the next frame's `_updateTrackedModel`. */
+   *  (preRender). On zoom-out with `iconTrueSize`, keeps the opaque tracked
+   *  model alive for 180 ms while the tracked sprite dissolves back in (`0 -> 1`)
+   *  so there is zero pop; immediate regime exits (3D off / cockpit) hide now. */
   function _setTrackedModelEligible(eligible) {
     const was = state._trackedModelEligible;
-    state._trackedModelEligible = eligible;
-    if (!was || eligible) return;
+    if (eligible) {
+      if (trackedExit && trackedExit.icao24 === state._trackedIcao) {
+        trackedExit = null;
+        if (modelIsRendering(state._trackedModel)) {
+          const reversed = iconDissolveReverse(
+            trackedDissolve?.icao24 === state._trackedIcao
+              ? trackedDissolve
+              : null,
+            'out',
+            Date.now(),
+          );
+          trackedDissolve = { icao24: state._trackedIcao, ...reversed };
+        }
+      }
+      state._trackedModelEligible = true;
+      return;
+    }
+    if (!was) return;
+    if (
+      _canTrueSize() &&
+      state._models3dEnabled &&
+      !state._cockpitContactMode &&
+      state._trackedIcao &&
+      modelIsRendering(state._trackedModel)
+    ) {
+      const nowWall = Date.now();
+      if (!trackedExit || trackedExit.icao24 !== state._trackedIcao) {
+        const reversed = iconDissolveReverse(
+          trackedDissolve?.icao24 === state._trackedIcao
+            ? trackedDissolve
+            : null,
+          'in',
+          nowWall,
+        );
+        trackedDissolve = { icao24: state._trackedIcao, ...reversed };
+        trackedExit = {
+          icao24: state._trackedIcao,
+          endMs: reversed.startedAtMs + reversed.durationMs,
+        };
+      }
+      return;
+    }
+    trackedExit = null;
+    trackedDissolve = null;
+    state._trackedModelEligible = false;
     _hideTrackedModel();
     _hideTrackedFleetModel();
   }
@@ -840,7 +1245,7 @@ export function createAircraftModels({
     const icao24 = state._trackedIcao;
     const record = icao24 ? state._models.get(icao24) : null;
     if (!record?.show) return;
-    showModel(record, false);
+    record.show = false;
     _send(state._modelSets?.fleet, icao24, record, _modelSpec(_metaOf(icao24)));
   }
 
@@ -849,6 +1254,10 @@ export function createAircraftModels({
    *  the moment it is deselected. It never shows here: it draws the contact
    *  only while the tracked model loads, as it did before the selection. */
   function _keepTrackedFleetModel(icao24, position, course, out) {
+    dissolvingOut.delete(icao24);
+    exitingModels.delete(icao24);
+    if (state._icons?.has(icao24) && typeof state._icons.update === 'function')
+      state._icons.update(icao24, { dissolve: undefined });
     _ensureModel(icao24);
     const record = state._models.get(icao24);
     if (!record) return;
@@ -857,7 +1266,7 @@ export function createAircraftModels({
     _retryFailedFleetModel(set, icao24, record);
     const displayPos = _modelDisplayPosition(icao24, position);
     if (displayPos) placeModel(record, displayPos, _modelHeading(course, meta));
-    else showModel(record, false); // nowhere safe to draw it
+    else record.show = false; // nowhere safe to draw it
     _send(set, icao24, record, _modelSpec(meta), out);
   }
 
@@ -875,8 +1284,12 @@ export function createAircraftModels({
       if (record) _releaseModel(icao24);
       return;
     }
-    if (!record) {
-      icons.setShown(icao24, true);
+    if (!record || prewarmModels.has(icao24)) {
+      dissolvingOut.delete(icao24);
+      exitingModels.delete(icao24);
+      if (typeof icons.update === 'function')
+        icons.update(icao24, { show: true, dissolve: undefined });
+      else icons.setShown(icao24, true);
       return;
     }
     const pose = _pose();
@@ -912,7 +1325,7 @@ export function createAircraftModels({
       // white. Boosted models also skip the recession fade: hot targets
       // stay full-strength at any range (icons keep their normal
       // fade — full-opacity glyph walls read as overwhelming).
-      base: state._irBoost ? WHITE : rgba(_modelColor(icao24)),
+      base: state._irBoost ? WHITE : fleetColor(_modelColor(icao24)),
       alpha: state._irBoost
         ? 1
         : aircraftTreatmentAlpha({
@@ -938,12 +1351,77 @@ export function createAircraftModels({
     // A failed load is let go (the icon carries the contact); the budget
     // decides when, if ever, it is loaded again.
     if (state._trackedModel?.failedAt) _releaseTrackedModel();
+    if (
+      trackedDissolve &&
+      trackedDissolve.direction === 'out' &&
+      Date.now() >= trackedDissolve.startedAtMs + trackedDissolve.durationMs
+    ) {
+      trackedDissolve = null;
+    }
+    if (trackedExit) {
+      if (
+        trackedExit.icao24 !== state._trackedIcao ||
+        !state._models3dEnabled ||
+        state._cockpitContactMode ||
+        Date.now() >= trackedExit.endMs
+      ) {
+        trackedExit = null;
+        trackedDissolve = null;
+        state._trackedModelEligible = false;
+        _hideTrackedModel();
+        _hideTrackedFleetModel();
+        return;
+      }
+    }
     const active =
       state._trackedIcao &&
       parts.tracking._trackedModelRegimeActive() &&
       state._modelSets;
     if (!active) {
-      _hideTrackedModel();
+      trackedDissolve = null;
+      // Pre-warm the tracked aircraft's 3D GLB hidden at any range while 3D is
+      // enabled so zooming into `addPx` has zero cold-load stall.
+      const canPrewarmTracked =
+        state._trackedIcao &&
+        _canTrueSize() &&
+        state._models3dEnabled &&
+        !state._cockpitContactMode &&
+        state._modelSets &&
+        !isTr3b(state._trackedIcao);
+      if (canPrewarmTracked) {
+        const icao24 = state._trackedIcao;
+        if (state._trackedModel && state._trackedModel.id !== icao24)
+          _releaseTrackedModel();
+        const meta = _metaOf(icao24);
+        const spec = _modelSpec(meta);
+        if (!state._trackedModel && _trackedModelLoadAllowed() && spec.url) {
+          const record = createModelRecord({
+            specKey: _specKeyFor(meta),
+            bellyM: spec.bellyM,
+            scale: spec.scale,
+          });
+          record.id = icao24;
+          _drawSpec(record, spec);
+          state._trackedModel = record;
+        }
+        const record = state._trackedModel;
+        const pos =
+          parts.motion._trackedDisplayPosition(icao24) ||
+          parts.icons._iconPosition(icao24);
+        if (record && pos) {
+          placeModel(
+            record,
+            pos,
+            _modelHeading(parts.motion._trackedDisplayCourse(), meta),
+          );
+          record.show = false;
+          _send(state._modelSets.tracked, icao24, record, spec);
+        } else {
+          _hideTrackedModel();
+        }
+      } else {
+        _hideTrackedModel();
+      }
       _releaseTrackedFleetModel();
       return;
     }
@@ -977,15 +1455,14 @@ export function createAircraftModels({
         scale: spec.scale,
       });
       record.id = icao24;
-      record.url = resolveAsset(spec.url);
-      record.gltf = _gltfOf(spec);
+      _drawSpec(record, spec);
       state._trackedModel = record;
     }
     const record = state._trackedModel;
     // The tracked aircraft uses the same dominant light tint as the fleet;
     // the IR boost removes the remaining diffuse hint with flat white. It
     // fades like the tracked billboard while the plane is stale.
-    const base = state._irBoost ? WHITE : rgba(_modelColor(icao24));
+    const base = state._irBoost ? WHITE : fleetColor(_modelColor(icao24));
     _treat(record, {
       base,
       alpha: parts.tracking._trackedStaleCue?.(icao24)?.dimmed
@@ -999,15 +1476,32 @@ export function createAircraftModels({
       _hideTrackedFleetModel();
       return;
     }
+    const wasRendering = modelIsRendering(record);
     placeModel(
       record,
       displayPos,
       _modelHeading(parts.motion._trackedDisplayCourse(), meta),
     );
     _poseParts(record, meta, spec);
-    showModel(record, record.ready);
+    record.minPixelSize = _handoffMinPixelSize(icao24, displayPos, spec);
+    record.show = record.ready;
     _send(state._modelSets.tracked, icao24, record, spec);
-    if (record.ready) _hideTrackedFleetModel();
+    if (record.ready) {
+      if (
+        !wasRendering &&
+        _canTrueSize() &&
+        !trackedExit &&
+        !modelIsRendering(state._models.get(icao24))
+      ) {
+        trackedDissolve = {
+          icao24,
+          startedAtMs: Date.now(),
+          durationMs: MODEL_DISSOLVE_MS,
+          direction: 'out',
+        };
+      }
+      _hideTrackedFleetModel();
+    }
   }
 
   /**
@@ -1027,30 +1521,34 @@ export function createAircraftModels({
     if (state._viewer) parts.tracking._staleCueTick?.();
     try {
       // Every frame too: the icons recede by the tuning as it is now, so a
-      // change shows on the next frame, shown or not.
+      // change shows on the next frame, shown or not, and active models in the
+      // handoff band track sprite size every frame (not on the 80 ms DR tick).
       parts.icons._syncRecede?.();
       _fleetPass();
+      _syncHandoffModelSizes();
     } finally {
       // The models first, then the icons they take over from, so a pass
       // that stopped part way never flushes an icon hidden for a model it
       // did not write.
       if (pendingItems.length) {
-        const items = pendingItems;
-        pendingItems = [];
-        try {
-          state._modelSets?.fleet.upsert(items);
-        } catch (error) {
-          // Nothing of these reached the set: send them again next tick, and
-          // let their icons carry the contacts meanwhile.
-          for (const item of items) {
-            const record = state._models.get(item.id);
-            if (record) {
-              record.sent = null;
-              showModel(record, false);
+        const items = pendingItems.filter((item) => state._models.has(item.id));
+        pendingItems.length = 0;
+        if (items.length) {
+          try {
+            state._modelSets?.fleet.upsert(items);
+          } catch (error) {
+            // Nothing of these reached the set: send them again next tick, and
+            // let their icons carry the contacts meanwhile.
+            for (const item of items) {
+              const record = state._models.get(item.id);
+              if (record) {
+                record.sent = null;
+                record.show = false;
+              }
+              _showReleasedIcon(item.id);
             }
-            _showReleasedIcon(item.id);
+            console.warn(`[${logLabel}] fleet model write failed`, error);
           }
-          console.warn(`[${logLabel}] fleet model write failed`, error);
         }
       }
       state._icons?.flush();
@@ -1073,6 +1571,8 @@ export function createAircraftModels({
     if (nowMs - state._lastFleetTickMs < policy.FLEET_DR_INTERVAL_MS) return;
     state._lastFleetTickMs = nowMs;
     const pose = _pose();
+    // Following the clock, the records are for the time shown.
+    parts.timelineRecords?.pass(nowMs);
     // Every contact in this pass shares the same delayed display instant.
     const t = parts.icons._displayMs();
 
@@ -1090,7 +1590,10 @@ export function createAircraftModels({
       t,
       state._scratchFleetRenderTime,
     );
-    afterReplan(renderTime, t, nowMs, pose?.position ?? null);
+    afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
+    // Reconcile spotlight visibility (`isolate` / `exclude`) & live counts
+    // before focus de-emphasis and 3D model eligibility.
+    parts.icons._syncSpotlightHidden?.(nowMs);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).
@@ -1104,7 +1607,8 @@ export function createAircraftModels({
     // 3D model regime: only when enabled AND the camera is zoomed in past the altitude ceiling.
     // Drop all models the moment we leave it (toggled off / zoomed out) so icons resume.
     const useModels = _modelRegimeActive(pose);
-    if (!useModels && state._models.size) _releaseModels();
+    if (!useModels && (state._models.size || warmedTypes.size))
+      _releaseModels();
     if (!useModels) {
       _setTrackedModelEligible(false);
       return;
@@ -1125,13 +1629,21 @@ export function createAircraftModels({
     const addDistSq = addM * addM;
     const keepM = _modelKeepDistM();
     const keepDistSq = keepM * keepM;
-    // Candidates = planes within the KEEP radius, nearest first, each tagged with on-screen-ness.
+    const viewport = _viewport();
+    const useAngular = _canTrueSize() && viewport.height > 0 && pose.fovy > 0;
+    const tanHalfFovy = useAngular ? Math.tan(pose.fovy / 2) : 0;
+    // Candidates: when `iconTrueSize` is available, eligibility follows apparent
+    // world size (`truePx >= addPx / keepPx`, prewarming hidden from `prewarmPx`),
+    // ranked largest-on-screen first. Otherwise falls back to fixed `MODEL_ADD_M / MODEL_KEEP_M`.
+    const prewarmCand = [];
     const cand = [];
     for (const icao of icons.ids()) {
       // The tracked contact competes like any other (its model is drawn by
       // `_updateTrackedModel`), so selecting it never changes its form; in
       // cockpit it is the airframe you sit in, and takes no slot.
       if (icao === state._trackedIcao && state._cockpitContactMode) continue;
+      // Spotlight-hidden contacts (`isolate`/`exclude`) must not draw 3D models.
+      if (icons.spotlightHidden?.(icao)) continue;
       // A converted TR-3B renders as an icon and can never take a model, so
       // it must not occupy a CAP SLOT either — excluded here at selection time,
       // not just at the handoff below, or accumulated conversions would starve
@@ -1144,10 +1656,43 @@ export function createAircraftModels({
       // one-shot ground snap in _modelDisplayPosition.
       const position = icons.position(icao, t);
       const d2 = distanceSquared(camPos, position);
-      if (d2 > keepDistSq) continue; // beyond the keep radius → never eligible
-      cand.push([icao, d2, inView(pose, position)]);
+      const item = useAngular ? icons.item?.(icao) : null;
+      const trueSizeM = item?.trueSizeM ?? 0;
+      if (!useAngular || !(trueSizeM > 0)) {
+        if (d2 > keepDistSq) continue; // beyond the keep radius → never eligible
+        const metric = useAngular ? (d2 <= addDistSq ? 0 : 2) : d2;
+        cand.push([icao, metric, inView(pose, position), -d2]);
+      } else {
+        const d = Math.sqrt(d2);
+        const visible = inView(pose, position, Math.max(1, trueSizeM * 0.5));
+        const mpp = visible
+          ? cssMetersPerPixel(pose, position, viewport.height) ||
+            (d > 0 ? (2 * d * tanHalfFovy) / viewport.height : Number.NaN)
+          : d > 0
+            ? (2 * d * tanHalfFovy) / viewport.height
+            : Number.NaN;
+        const truePx = iconTrueSizePx(trueSizeM, mpp);
+        if (!(truePx > 0)) continue;
+        const basePx = item.size
+          ? Math.max(item.size[0] ?? 0, item.size[1] ?? 0)
+          : 20;
+        const symPx =
+          basePx *
+          (item.scale ?? 1) *
+          iconNearFarScale(item.scaleByDistance, d);
+        const { prewarmPx, addPx, keepPx } = iconModelHandoffThresholds(symPx);
+        if (truePx < prewarmPx) continue;
+        if (truePx >= keepPx) {
+          // Metric <= 1 means inside ADD threshold; tie-broken by largest truePx first.
+          cand.push([icao, truePx >= addPx ? 0 : 2, visible, truePx]);
+        }
+        if (truePx < addPx && visible && icao !== state._trackedIcao) {
+          prewarmCand.push([icao, truePx]);
+        }
+      }
     }
-    cand.sort((a, b) => a[1] - b[1]); // nearest first
+    if (useAngular) cand.sort((a, b) => b[3] - a[3]);
+    else cand.sort((a, b) => a[1] - b[1]); // nearest first
     if (cand.length > cap && nowMs - state._lastModelCapWarnMs > 5000) {
       console.warn(
         `[${logLabel}] ${cand.length} planes in 3D range; capped at ${cap} (${state._models3dMode}). On-screen planes are prioritized.`,
@@ -1156,28 +1701,107 @@ export function createAircraftModels({
     }
     const modelEligible = selectModelEligible(cand, {
       cap,
-      addDistSq,
+      addDistSq: useAngular ? 1 : addDistSq,
       isModeled: (icao) =>
-        state._models.has(icao) ||
-        (icao === state._trackedIcao && state._trackedModelEligible),
+        (state._models.has(icao) &&
+          !exitingModels.has(icao) &&
+          !prewarmModels.has(icao)) ||
+        (icao === state._trackedIcao &&
+          state._trackedModelEligible &&
+          !trackedExit),
     });
-    _setTrackedModelEligible(
-      Boolean(state._trackedIcao) && modelEligible.has(state._trackedIcao),
-    );
+    prewarmCand.sort((a, b) => b[1] - a[1]);
+    const wantedPrewarm = new Set();
+    for (const [icao] of prewarmCand) {
+      if (modelEligible.has(icao)) continue;
+      if (wantedPrewarm.size >= PREWARM_CAP) break;
+      wantedPrewarm.add(icao);
+    }
+    const items = pendingItems;
     const toRelease = [];
-    for (const icao of state._models.keys()) {
-      if (icao !== state._trackedIcao && !modelEligible.has(icao))
+    const nowWall = Date.now();
+    const canDissolve = _canTrueSize() && typeof icons.update === 'function';
+    const occluder = parts.icons._occluder();
+    for (const [icao, record] of state._models) {
+      if (icao === state._trackedIcao || modelEligible.has(icao)) continue;
+      if (wantedPrewarm.has(icao) && prewarmModels.has(icao)) continue;
+      if (
+        canDissolve &&
+        !prewarmModels.has(icao) &&
+        modelIsRendering(record) &&
+        icons.has(icao)
+      ) {
+        const iconPos = icons.position(icao, t);
+        if (
+          icons.unseen?.(icao) ||
+          icons.spotlightHidden?.(icao) ||
+          !parts.icons._aboveHorizon(iconPos, occluder)
+        ) {
+          exitingModels.delete(icao);
+          toRelease.push(icao);
+          continue;
+        }
+        const exitPos = _modelDisplayPosition(icao, iconPos);
+        if (!exitPos) {
+          exitingModels.delete(icao);
+          toRelease.push(icao);
+          continue;
+        }
+        const existingExit = exitingModels.get(icao);
+        if (existingExit === undefined) {
+          const prevEnter = dissolvingOut.get(icao);
+          dissolvingOut.delete(icao);
+          const dissolve = iconDissolveReverse(prevEnter, 'in', nowWall);
+          exitingModels.set(icao, {
+            endMs: dissolve.startedAtMs + dissolve.durationMs,
+            dissolve,
+          });
+          icons.update(icao, { show: true, dissolve });
+          const meta = _metaOf(icao);
+          const spec = _modelSpec(meta);
+          placeModel(
+            record,
+            exitPos,
+            _modelHeading(icons.course(icao, t), meta),
+          );
+          _poseParts(record, meta, spec);
+          _send(state._modelSets?.fleet, icao, record, spec, items);
+        } else if (nowWall >= existingExit.endMs) {
+          exitingModels.delete(icao);
+          toRelease.push(icao);
+        } else {
+          const meta = _metaOf(icao);
+          const spec = _modelSpec(meta);
+          placeModel(
+            record,
+            exitPos,
+            _modelHeading(icons.course(icao, t), meta),
+          );
+          _poseParts(record, meta, spec);
+          _send(state._modelSets?.fleet, icao, record, spec, items);
+        }
+      } else {
         toRelease.push(icao);
+      }
     }
     _releaseModelsOf(toRelease);
+
+    // Grant tracked model eligibility only when a real slot is available (after
+    // releases, counting any still-dissolving exiting fleet models against `cap`).
+    const trackedWantsModel =
+      Boolean(state._trackedIcao) && modelEligible.has(state._trackedIcao);
+    const trackedHasSlot =
+      trackedWantsModel &&
+      (state._trackedModelEligible ||
+        _isFleetModelActive(state._trackedIcao) ||
+        state._models.size - prewarmModels.size < cap);
+    _setTrackedModelEligible(trackedHasSlot);
 
     // 3D model takes over from the icon for eligible planes. GAP-PROOF: the icon stays shown
     // until the model is actually READY to render, so a plane is never both iconless AND
     // modelless (the "planes vanish when 3D turns on" bug). Position the model every tick
     // regardless so it's framed the instant it becomes ready. Converted TR-3Bs stay 2D on
     // purpose: the Easter egg IS the triangle, and there is no GLB for it.
-    const occluder = parts.icons._occluder();
-    const items = pendingItems;
     for (const icao24 of modelEligible) {
       if (isTr3b(icao24)) continue;
       if (!icons.has(icao24)) continue;
@@ -1191,7 +1815,7 @@ export function createAircraftModels({
         // there yet at the time drawn is hidden as one beyond it.
         const hidden = state._models.get(icao24);
         if (hidden?.show) {
-          showModel(hidden, false);
+          hidden.show = false;
           _send(
             state._modelSets?.fleet,
             icao24,
@@ -1215,6 +1839,7 @@ export function createAircraftModels({
       }
       _ensureModel(icao24);
       const record = state._models.get(icao24);
+      if (!record || prewarmModels.has(icao24)) continue;
       const cameraDistanceM = distance(camPos, position);
       _driveFleetModelHandoff(
         icao24,
@@ -1225,9 +1850,34 @@ export function createAircraftModels({
         items,
       );
     }
+    // Pre-warm hidden models in `[prewarmPx, addPx)` so GLBs load & compile before swap.
+    for (const icao24 of wantedPrewarm) {
+      if (isTr3b(icao24) || !icons.has(icao24)) continue;
+      const position = icons.position(icao24, t);
+      if (
+        icons.unseen?.(icao24) ||
+        !parts.icons._aboveHorizon(position, occluder)
+      )
+        continue;
+      _ensureModel(icao24, { prewarm: true });
+      const record = state._models.get(icao24);
+      if (!record || !prewarmModels.has(icao24)) continue;
+      const meta = _metaOf(icao24);
+      const spec = _modelSpec(meta);
+      const displayPos = _modelDisplayPosition(icao24, position) ?? position;
+      placeModel(
+        record,
+        displayPos,
+        _modelHeading(icons.course(icao24, t), meta),
+      );
+      record.show = false;
+      _send(state._modelSets?.fleet, icao24, record, spec, items);
+    }
+    _syncWarmupTypes(pose, t);
   }
   return {
     _createModelSets,
+    _standsAtM,
     _disposeModelSets,
     _setModelsShown,
     _modelSetIds,
@@ -1238,17 +1888,21 @@ export function createAircraftModels({
     _groundSampleExclusions,
     _modelDisplayPosition,
     _driveFleetModelHandoff,
+    _visualModelRecord,
     _modelOwnsVisual,
     _modelDrawnScale,
     _drawnScaleView,
     _specKeyFor,
     _syncModelToClass,
     _reloadModelsForIrBoost,
+    _isFleetModelActive,
     _ensureModel,
     _releaseModel,
     _releaseModels,
     _showReleasedIcon,
     _releaseTrackedModel,
+    _trackedIconDissolve,
+    _trackedDissolveActive,
     _handBackDeselected,
     _updateTrackedModel,
     _fleetTick,

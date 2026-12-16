@@ -1,11 +1,7 @@
 import { cameraOf, findFrame, frameOf } from '../../render/rendererOf.js';
-import {
-  cableClassificationTypeForScene,
-  cableClassificationTypeForStack,
-} from './surface.js';
 import { cableAnalystRecords } from './records.js';
 
-export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
+export function createLifecycle({ state, parts, source }) {
   return {
     id: 'telegeography-submarine-cables',
     name: 'Submarine Cables',
@@ -16,21 +12,7 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
 
     init(viewer) {
       state._viewer = viewer;
-      state._clampTo = cableClassificationTypeForScene(viewer);
       parts.rendering.attach(viewer);
-      if (!state._mapStackListener && mapStackEventTarget?.addEventListener) {
-        state._mapStackListener = (event) => {
-          parts.rendering.applyCableClassification(
-            event?.detail?.activeId
-              ? cableClassificationTypeForStack(event.detail.activeId)
-              : cableClassificationTypeForScene(state._viewer),
-          );
-        };
-        mapStackEventTarget.addEventListener(
-          'gev:map-stack-changed',
-          state._mapStackListener,
-        );
-      }
       parts.interaction.beginInteraction(viewer);
       // The eye the sweep gate's motion probe reads, only when it probes.
       const eye = {
@@ -40,16 +22,12 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
       };
       if (!state._preRenderRemover) {
         state._preRenderRemover = frameOf(viewer).on('preRender', () => {
+          if (!state._enabled || !state._loaded) return;
           // The camera is handed to the gate so tracked/orbit cameras — which
           // never emit moveEnd — reach the motion fallback. No render is
           // requested for a fallback sweep: it only fires while the camera is
           // already moving, so frames are flowing by construction.
-          if (
-            !state._enabled ||
-            !state._loaded ||
-            !state._referenceSweepGate.shouldRun(eye)
-          )
-            return;
+          if (!state._referenceSweepGate.shouldRun(eye)) return;
           parts.rendering.updateReferenceVisibility();
         });
       }
@@ -78,6 +56,7 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
 
     disable() {
       state._enabled = false;
+      parts.rendering.select(null);
       state._overlayPublisher.hide();
       parts.rendering.resetPublishSignature();
       if (state._loading && state._abort) {
@@ -96,20 +75,34 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
       return parts.ingestion.load(viewer || state._viewer);
     },
 
+    /**
+     * Let go of the cable and landing-point collections kept while off: the
+     * layer manager calls this once the layer has been off a while
+     * (OFF_RELEASE_MS); the next enable() fetches them again (the source's
+     * HTTP cache answers). The drawing already went at disable().
+     * @returns {boolean} False while the layer is on or loading.
+     */
+    releaseMemory() {
+      if (state._enabled || state._loading) return false;
+      state._cachedCableJson = null;
+      state._cachedLandingJson = null;
+      return true;
+    },
+
     destroy() {
       if (state._abort) state._abort.abort();
       parts.rendering.releaseDrawing({ clearSets: false });
       parts.rendering.detach();
       state._cachedCableJson = null;
       state._cachedLandingJson = null;
-      // hide() clears every published host entry and goes invisible while
-      // keeping the publisher reusable — the legacy layer supported re-init
-      // after destroy, and hidden publishers already drop late publishes.
+      // hide(), not destroy: a re-init reuses the publisher.
       // Pinned by the direct-destroy host test: removing this line leaves a
       // visible overlay source with orphan labels.
       state._overlayPublisher.hide();
       state._clickSubscription?.();
       state._clickSubscription = null;
+      state._selectionYield?.();
+      state._selectionYield = null;
       if (state._preRenderRemover) {
         state._preRenderRemover();
         state._preRenderRemover = null;
@@ -117,13 +110,6 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
       if (state._moveEndRemover) {
         state._moveEndRemover();
         state._moveEndRemover = null;
-      }
-      if (state._mapStackListener && mapStackEventTarget?.removeEventListener) {
-        mapStackEventTarget.removeEventListener(
-          'gev:map-stack-changed',
-          state._mapStackListener,
-        );
-        state._mapStackListener = null;
       }
       state._viewer = null;
       state._enabled = false;
@@ -134,6 +120,7 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
       state._lastUpdate = null;
       state._loadingLabel = '';
       state._referenceRecords = [];
+      parts.rendering.select(null);
       state._surfaceItems = [];
       state._referenceLabelCount = 0;
       state._publishScratch.length = 0;
@@ -144,6 +131,18 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
     /** The cables and landing points drawn, as plain records (records.js). */
     getAnalystRecords(maxCount = Infinity) {
       return cableAnalystRecords(state, maxCount);
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
+    /**
+     * The cable collection the layer loaded, read-only, while the layer is
+     * on; null while it is off. The bridge radar's chart draws it, whichever
+     * source the application gave the layer.
+     */
+    loadedCables() {
+      return state._enabled ? state._cachedCableJson : null;
     },
 
     getStats() {

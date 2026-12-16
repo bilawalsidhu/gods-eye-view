@@ -1,10 +1,39 @@
+import { bearingBetweenCoordinates } from '../cockpitMath.js';
+import { compassName } from '../data/compass.js';
 import { codeWord } from '../data/entityContext.js';
+import { adaptFirmsRecords } from '../data/firmsAdapt.js';
+import { fireDetectionKey } from '../data/firmsLabels.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
+import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
+import { hazardSourcesNow } from './hazardSources.js';
+
+export { useHazardSources } from './hazardSources.js';
+
+export const HAZARD_LAYERS = Object.freeze({
+  quake: 'earthquakes',
+  storm: 'weather-cyclones',
+  wildfire: 'fire-perimeters',
+  hotspots: 'local-firms',
+});
+
+/** Hazard rows a card lists, and while a search narrows it. */
+export const HAZARD_ROWS = 5;
+export const HAZARD_SEARCH_ROWS = 12;
+/** How many hazard rows a card lists, searching or not. */
+export const hazardRowCap = (searching) =>
+  searching ? HAZARD_SEARCH_ROWS : HAZARD_ROWS;
+/** What a hazard row is searched by: its title, detail and layer name. */
+export const hazardSearchFields = (hazard, layerName) => [
+  hazard.title,
+  hazard.detail,
+  layerName,
+];
 
 // Weather is kept per spot. Hazard feeds are global snapshots shared by
 // all spots for a few minutes.
@@ -39,53 +68,44 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 }
 
 const feeds = new Map();
+let feedsVersion = 0;
 function snapshot(name, load, force) {
+  // Snapshots read through other sources are dropped.
+  const { version } = hazardSourcesNow();
+  if (version !== feedsVersion) {
+    feeds.clear();
+    feedsVersion = version;
+  }
   const kept = feeds.get(name);
   if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
-  const promise = load().catch(() => null);
+  // A source that is not there throws at once: unavailable, as a failed read.
+  const promise = Promise.resolve()
+    .then(load)
+    .catch(() => null);
   feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
-const quakes = (force) =>
-  snapshot('quakes', () => createUsgsEarthquakeSource().getSnapshot(), force);
-const storms = (force) =>
-  snapshot('storms', () => createCycloneSource().getSnapshot(), force);
-const perimeters = (force) =>
+
+// Read hazard `name` through the application's source, else `byDefault()`,
+// as the layers read theirs. The kept snapshot is shared by every card, so
+// no card aborts it.
+const feed = (name, byDefault, force) =>
   snapshot(
-    'perimeters',
-    () => createWfigsPerimeterSource().getSnapshot(),
+    name,
+    () => {
+      const { sources } = hazardSourcesNow();
+      const source = sources ? sources[name] : byDefault();
+      if (!source) throw new Error(`No ${name} source`);
+      return source.getSnapshot({ signal: new AbortController().signal });
+    },
     force,
   );
-const fires = (force) =>
-  snapshot('fires', () => createFirmsSource().getSnapshot(), force);
 
-// English compass points, which the UI shows through t().
-const COMPASS = [
-  msg('N'),
-  msg('NE'),
-  msg('E'),
-  msg('SE'),
-  msg('S'),
-  msg('SW'),
-  msg('W'),
-  msg('NW'),
-];
 /** The compass point from one spot to another, like "NE". */
-export function compassPoint(from, to) {
-  const rad = Math.PI / 180;
-  const y = Math.sin((to.lon - from.lon) * rad) * Math.cos(to.lat * rad);
-  const x =
-    Math.cos(from.lat * rad) * Math.sin(to.lat * rad) -
-    Math.sin(from.lat * rad) *
-      Math.cos(to.lat * rad) *
-      Math.cos((to.lon - from.lon) * rad);
-  const deg = (Math.atan2(y, x) / rad + 360) % 360;
-  return compassName(deg);
-}
-
-/** The compass point for a bearing in degrees. */
-export function compassName(deg) {
-  return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+function compassPoint(from, to) {
+  return compassName(
+    bearingBetweenCoordinates(from.lat, from.lon, to.lat, to.lon) ?? 0,
+  );
 }
 
 /** A storm as "Hurricane Melissa": its class in words when the code has them. */
@@ -99,24 +119,24 @@ function stormTitle(storm) {
 }
 
 /**
- * Hazards within a radius of a spot, nearest first within each kind:
- * `[{kind, icon, title, detail, distanceKm, at}]`. Every kind uses the same
+ * Hazard rows within a radius, nearest first within each kind, and the kinds
+ * whose requested feeds were unavailable. Every kind uses the same
  * radius, the one Context's radius control sets. Satellite fire hits need a
  * FIRMS key the browser cannot see, so they are read only with `fires`: while
  * the FIRMS layer is on, which has found the key works.
  */
-export async function hazardsNear(
+export async function hazardReadNear(
   lat,
   lon,
   radiusKm = 250,
-  { fires: withFires = false, force = false } = {},
+  { fires: withFires = false, force = false, excludeKey = '' } = {},
 ) {
   const here = { lat, lon };
   const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
-    quakes(force),
-    storms(force),
-    perimeters(force),
-    withFires ? fires(force) : null,
+    feed('earthquakes', createUsgsEarthquakeSource, force),
+    feed('cyclones', createCycloneSource, force),
+    feed('perimeters', createWfigsPerimeterSource, force),
+    withFires ? feed('fires', createFirmsSource, force) : null,
   ]);
   const found = [];
   const add = (row) => {
@@ -126,10 +146,19 @@ export async function hazardsNear(
   };
 
   for (const quake of Array.isArray(quakeRows) ? quakeRows : []) {
+    if (excludeKey === `earthquakes:${quake.stableId}`) continue;
     const at = { lat: quake.lat, lon: quake.lon };
     if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'quake',
+      // The item to open on its layer when the row is picked.
+      item:
+        (quake.stableId ?? quake.id)
+          ? {
+              layerId: HAZARD_LAYERS.quake,
+              id: String(quake.stableId ?? quake.id),
+            }
+          : null,
       icon: 'earthquake',
       title: Number.isFinite(Number.parseFloat(quake.mag))
         ? t('M{mag} earthquake', { mag: Number(quake.mag).toFixed(1) })
@@ -140,6 +169,7 @@ export async function hazardsNear(
     });
   }
   for (const storm of stormSnap?.storms || []) {
+    if (excludeKey === `weather-cyclones:cyclone:${storm.id}`) continue;
     const at = {
       lat: storm.position?.latitude,
       lon: storm.position?.longitude,
@@ -147,6 +177,9 @@ export async function hazardsNear(
     if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'storm',
+      item: storm.id
+        ? { layerId: HAZARD_LAYERS.storm, id: `cyclone:${storm.id}` }
+        : null,
       icon: 'cyclone',
       title: stormTitle(storm),
       detail: storm.windKt ? t('{n} kt winds', { n: storm.windKt }) : '',
@@ -155,12 +188,20 @@ export async function hazardsNear(
     });
   }
   for (const fire of perimeterSnap?.fires || []) {
+    if (excludeKey === `fire-perimeters:${fire.stableId}`) continue;
     // The point the fire's card stands on, close enough for "how far".
     const at = fire.anchor;
     if (!at || !(greatCircleKm(here, at) <= radiusKm)) continue;
     const acres = Number(fire.acres);
     add({
       kind: 'wildfire',
+      item:
+        (fire.stableId ?? fire.id)
+          ? {
+              layerId: HAZARD_LAYERS.wildfire,
+              id: String(fire.stableId ?? fire.id),
+            }
+          : null,
       icon: 'local_fire_department',
       title: fire.name || t('Wildfire'),
       detail: [
@@ -174,12 +215,22 @@ export async function hazardsNear(
       ]
         .filter(Boolean)
         .join(' · '),
-      time: fire.updatedTime || fire.discoveredTime || null,
+      time:
+        knownAt(fire.updatedTime, perimeterSnap?.at) ||
+        knownAt(fire.discoveredTime, perimeterSnap?.at) ||
+        null,
       at,
     });
   }
   // Satellite fire hits are many small points: count the close ones.
-  const hits = (Array.isArray(fireSnap?.fires) ? fireSnap.fires : [])
+  const fireRows = Array.isArray(fireSnap?.fires) ? fireSnap.fires : [];
+  const selectedDetection = excludeKey.startsWith('local-firms:');
+  const hits = (selectedDetection ? adaptFirmsRecords(fireRows) : fireRows)
+    .filter(
+      (fire) =>
+        !selectedDetection ||
+        `local-firms:${fireDetectionKey(fire)}` !== excludeKey,
+    )
     .map((fire) => ({
       lat: Number(fire.lat ?? fire.latitude),
       lon: Number(fire.lon ?? fire.longitude),
@@ -197,15 +248,22 @@ export async function hazardsNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail: t('last day'),
+      detail: firmsWindowLabel(fireSnap?.at) ?? t('last day'),
       time: null,
       at: nearest,
     });
   }
   const order = { storm: 0, wildfire: 1, hotspots: 2, quake: 3 };
-  return found.sort(
+  found.sort(
     (a, b) => order[a.kind] - order[b.kind] || a.distanceKm - b.distanceKm,
   );
+  const failed = [];
+  if (quakeRows === null) failed.push('quake');
+  if (stormSnap === null || stormSnap.unavailable) failed.push('storm');
+  if (perimeterSnap === null) failed.push('wildfire');
+  if (withFires && (fireSnap === null || fireSnap.keyRequired))
+    failed.push('hotspots');
+  return { rows: found, failed };
 }
 
 /** Title-case copy for a WMO weather code, and the icon that goes with it. */
@@ -237,6 +295,7 @@ export function weatherFacts(now) {
   if (Number.isFinite(now.windKph)) {
     const speed = t('{n} km/h', { n: formatNumber(Math.round(now.windKph)) });
     facts.push({
+      field: 'wind',
       label: t('Wind'),
       value: Number.isFinite(now.windDirectionDeg)
         ? t('{speed} {direction}', {
@@ -274,3 +333,17 @@ export function weatherFacts(now) {
     });
   return facts;
 }
+
+export const SATELLITE_NEARBY_LAYERS = Object.freeze([
+  'satellites',
+  'flights',
+  'bikeshare',
+  'rail',
+  'transit',
+  'air-quality',
+  'earthquakes',
+  'weather-cyclones',
+  'fire-perimeters',
+  'local-firms',
+  'rocket-launches',
+]);

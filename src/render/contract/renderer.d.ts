@@ -87,7 +87,7 @@ export interface CardPreviews {
   /**
    * A model turning on its own, from its GLB's bytes, starting to face
    * `heading` (degrees); `viewRange` is the camera's distance in bounding
-   * radii. `onPhase` says when it turns to wire for its scan and back;
+   * radii; `animation` names a glTF animation it loops. `onPhase` says when it turns to wire for its scan and back;
    * `onCycle` when a look and its scan end, with the drawing time they took.
    */
   model(
@@ -97,10 +97,12 @@ export interface CardPreviews {
       basePath?: string;
       heading?: number;
       viewRange?: number;
+      animation?: string;
     },
     events?: {
       onPhase?(phase: 'plain' | 'scan'): void;
       onCycle?(ms: number): void;
+      onReady?(): void;
       onFailed?(): void;
     },
   ): CardPreview<void>;
@@ -108,13 +110,13 @@ export interface CardPreviews {
   route(
     container: HTMLElement,
     route: CardRoute,
-    events?: { onFailed?(): void },
+    events?: { onFailed?(): void; onReady?(): void },
   ): CardPreview<CardRoute>;
   /** The view ahead from an aircraft's position, height and heading. */
   cockpit(
     container: HTMLElement,
     craft: CardCraft,
-    events?: { onFailed?(): void },
+    events?: { onFailed?(): void; onReady?(): void },
   ): CardPreview<CardCraft>;
 }
 
@@ -131,16 +133,28 @@ export interface CardRoute {
   at?: { lat: number; lon: number } | null;
 }
 
-/** An aircraft's position (degrees), height (metres) and heading (degrees). */
+/**
+ * An aircraft's position (degrees), reported altitude (metres) and heading
+ * (degrees).
+ */
 export interface CardCraft {
   lat: number;
   lon: number;
   altitudeM?: number | null;
+  /**
+   * Ellipsoid height it is drawn at, metres; the eye height without
+   * `altitudeM`.
+   */
+  renderAltitudeM?: number | null;
   heading?: number | null;
+  /** Ground speed, metres a second. */
+  speedMps?: number | null;
 }
 
 /** One preview: hidden, it rests on its last frame. */
 export interface CardPreview<Values> {
+  /** A shown, paused preview redraws its still when its data changes. */
+  setShown?(shown: boolean): void;
   setActive(active: boolean): void;
   update(values: Values): void;
   destroy(): void;

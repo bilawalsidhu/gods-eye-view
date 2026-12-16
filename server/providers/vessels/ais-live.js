@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createAisStreamAdapter } from '../../../src/data/aisStreamAdapter.js';
-import { parseSilenceTimeoutEnv } from '../../../src/data/aisWatchdog.js';
+import { createAisStreamAdapter } from './ais-stream-adapter.js';
+import { parseSilenceTimeoutEnv } from './ais-watchdog.js';
 import { clampInt } from '../common/query.js';
 import {
   AISSTREAM_CACHE_MAX,
@@ -31,8 +31,11 @@ const AISSTREAM_DEFAULT_MESSAGE_TYPES = [
   'StaticDataReport',
   // Buoys, beacons and other aids to navigation (AIS message 21).
   'AidsToNavigationReport',
+  // Coast and AIS base stations (message 4) and search-and-rescue aircraft (message 9).
+  'BaseStationReport',
+  'StandardSearchAndRescueAircraftReport',
 ];
-// Watchdog budgets (policy lives in src/data/aisWatchdog.js). Silence is
+// Watchdog budgets (policy lives in ais-watchdog.js). Silence is
 // REPORTED quickly and ACTED ON slowly: a dead feed must read as dead within
 // ~2 min, but recycling the socket is throttled so recovery can never become a
 // reconnect cycle against AISStream's one-connection-per-key limit.
@@ -54,9 +57,13 @@ const AISSTREAM_TICK_MS = 15_000;
 /**
  * @type {ReturnType<typeof createAisStreamAdapter>|null}
  * Module-lifetime: it owns the socket-generation namespace, which must never
- * restart across a dev-server reload (see aisStreamAdapter.js ownership rules).
+ * restart across a dev-server reload (see ais-stream-adapter.js ownership rules).
  */
 let _aisAdapter = null;
+/** Whether the subscription in use is the default world box. */
+let _aisSubscriptionWorldwide = false;
+/** When the subscription in use was sent (ms); a reconnect sends it again. */
+let _aisSubscribedAt = null;
 /** @type {{silenceWatch:boolean,reportMs:number,recycleMs:number,url:string}|null} */
 let _aisWatchdogPolicy = null;
 /** @type {number|null} */
@@ -65,6 +72,20 @@ let _aisStreamTickTimer = null;
 let _aisNeedsRearm = false;
 /** @type {Function|null|undefined} `ws` constructor; null = unavailable, undefined = not yet probed. */
 let _aisWebSocketImpl;
+
+/**
+ * The `countScope` of a vessels response. A count is certified only for the
+ * default world box, heard for the store's whole retention window (the store
+ * keeps AISSTREAM_STALE_MS of rows, so only that much listening fills it), and
+ * a response nothing was cut from.
+ * @param {{worldwide: boolean, truncated: boolean, listeningMs: number}} scope
+ * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'}
+ */
+export function aisCountScope({ worldwide, truncated, listeningMs }) {
+  if (!worldwide) return 'configured-region';
+  if (!(listeningMs >= AISSTREAM_STALE_MS)) return 'warming-up';
+  return truncated ? 'truncated' : 'worldwide';
+}
 
 /**
  * Vite plugin: AISStream live vessel cache.
@@ -118,7 +139,7 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
-        const rows = aisStreamRows(maxRows);
+        const { rows, truncated } = aisStreamRows(maxRows);
 
         const feed = aisStreamStatusSnapshot();
 
@@ -129,6 +150,12 @@ export function aisLiveProxy() {
           JSON.stringify({
             rows,
             source: 'AISStream',
+            countScope: aisCountScope({
+              worldwide: _aisSubscriptionWorldwide,
+              truncated,
+              listeningMs:
+                _aisSubscribedAt === null ? 0 : Date.now() - _aisSubscribedAt,
+            }),
             status: feed.status,
             error: feed.error,
             refreshing: feed.status !== 'live',
@@ -189,7 +216,7 @@ export function aisLiveProxy() {
  *
  * Node's built-in WebSocket cannot be used here: it has no terminate(), and
  * its close() waits forever for a close frame a black-holed peer never sends
- * (verified in src/data/aisWatchdogTransport.test.mjs). A socket parked in
+ * (verified in ais-watchdog-transport.test.mjs). A socket parked in
  * CLOSING keeps holding AISStream's single per-key connection, which is how
  * the reverted watchdog wedged.
  *
@@ -260,7 +287,6 @@ function aisWatchdogPolicy() {
  */
 function aisAdapter() {
   if (_aisAdapter) return _aisAdapter;
-  let worldwide = false;
   _aisAdapter = createAisStreamAdapter({
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
@@ -271,10 +297,14 @@ function aisAdapter() {
     buildSubscription: () => {
       const subscription = aisStreamSubscription();
       // A reload may change the box while earlier positions remain in the store.
-      worldwide = aisSubscriptionIsWorldwide(subscription.BoundingBoxes);
+      _aisSubscriptionWorldwide = aisSubscriptionIsWorldwide(
+        subscription.BoundingBoxes,
+      );
+      _aisSubscribedAt = Date.now();
       return subscription;
     },
-    ingestEnvelope: (envelope) => ingestAisStreamEnvelope(envelope, worldwide),
+    ingestEnvelope: (envelope) =>
+      ingestAisStreamEnvelope(envelope, _aisSubscriptionWorldwide),
     warn: (message) => console.warn(message),
   });
   _aisAdapter.setWatchdogOptions(aisWatchdogBudgets());

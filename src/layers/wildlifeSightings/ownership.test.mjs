@@ -110,7 +110,9 @@ function harness(
         ),
     },
     creditDisplay: {
-      addStaticCredit: (credit) => credits.add(credit),
+      // The renderer's own CesiumJS credit aside.
+      addStaticCredit: (credit) =>
+        credit.html.includes('CesiumJS') || credits.add(credit),
       removeStaticCredit: (credit) => credits.delete(credit),
     },
   };
@@ -1499,6 +1501,27 @@ test('a successful empty page keeps the selected observation until explicit dese
   await h.update();
   assert.equal(h.clicks.collection.values.length, 0);
   assert.equal(h.store.selectedEntityId, null);
+  h.layer.destroy();
+});
+
+test('an open Context card retains an omitted sighting with an unconfirmed position', async () => {
+  let rows = [base];
+  const h = harness({ getSnapshot: async () => rows });
+  await h.update();
+  const release = h.layer.retainContextRecord(base.stableId);
+  assert.equal(h.store.selectedEntityId, null);
+  assert.equal(h.layer.getAnalystRecords()[0].positionUnconfirmed, undefined);
+  rows = [];
+  await h.update();
+  assert.equal(h.layer.getAnalystRecords().length, 1);
+  assert.equal(h.layer.getAnalystRecords()[0].positionUnconfirmed, true);
+  rows = [base];
+  await h.update();
+  assert.equal(h.layer.getAnalystRecords()[0].positionUnconfirmed, undefined);
+  rows = [];
+  await h.update();
+  release();
+  assert.deepEqual(h.layer.getAnalystRecords(), []);
   h.layer.destroy();
 });
 

@@ -174,6 +174,7 @@ export function createSnapshotTimeline({
   const cancel = () => {
     sequence += 1;
     inflight?.controller.abort();
+    inflight?.settle(false);
     inflight = null;
     capped = false;
     stopWaiting();
@@ -190,10 +191,18 @@ export function createSnapshotTimeline({
   function request(atMs, replace, quiet = false) {
     // One load at a time: an older one is dropped before a newer starts.
     inflight?.controller.abort();
+    inflight?.settle(false);
     const mine = ++sequence;
     const controller = new AbortController();
-    inflight = { atMs, controller, quiet };
+    // Settles once this load ends: true when it was applied, false when it
+    // failed or was dropped.
+    let settle;
+    const done = new Promise((resolve) => {
+      settle = resolve;
+    });
+    inflight = { atMs, controller, quiet, done, settle };
     const failed = () => {
+      settle(false);
       inflight = null;
       // A time that could not be shown shows nothing, not another time.
       if (replace && !quiet) clearOnce();
@@ -212,6 +221,7 @@ export function createSnapshotTimeline({
     // failed, so nothing is cleared or held back; the time is asked for again
     // as the clock next moves, or shortly.
     const superseded = () => {
+      settle(false);
       inflight = null;
       if (quiet) scrubbed = null;
       stopRetry();
@@ -221,14 +231,29 @@ export function createSnapshotTimeline({
       }, SNAPSHOT_RETRY_MS);
     };
     Promise.resolve()
-      .then(() => load(atMs, { signal: controller.signal, replace }))
+      .then(() =>
+        load(atMs, {
+          signal: controller.signal,
+          replace,
+          // The rows are planned as they apply: what they tell is known by
+          // then, not only once the load answers.
+          applying: () => {
+            if (mine === sequence && !controller.signal.aborted)
+              held(atMs, replace);
+          },
+        }),
+      )
       .then(
         (applied) => {
-          if (mine !== sequence || controller.signal.aborted) return;
+          if (mine !== sequence || controller.signal.aborted) {
+            settle(false);
+            return;
+          }
           if (applied === false) {
             failed();
             return;
           }
+          settle(true);
           inflight = null;
           held(atMs, replace, applied?.reachMs);
           empty = false;
@@ -237,7 +262,10 @@ export function createSnapshotTimeline({
           follow(clock.getState());
         },
         (error) => {
-          if (mine !== sequence || controller.signal.aborted) return;
+          if (mine !== sequence || controller.signal.aborted) {
+            settle(false);
+            return;
+          }
           if (error?.name === 'AbortError') {
             superseded();
             return;
@@ -477,11 +505,18 @@ export function createSnapshotTimeline({
     } else keepUp(timeMs, state);
   }
 
-  /** Load the time shown afresh. */
+  /**
+   * Load the time shown afresh. Resolves true once the snapshot it asked for
+   * is applied; false when it failed or was dropped, or nothing was asked
+   * for (not following the clock); true when the time shown is outside what
+   * the source covers, which shows nothing.
+   * @returns {Promise<boolean>}
+   */
   function reloadShown() {
-    if (!started || clock.isLive()) return;
+    if (!started || clock.isLive()) return Promise.resolve(false);
     failedUntil = -Infinity;
     jumpTo(clock.getState().timeMs);
+    return inflight?.done ?? Promise.resolve(true);
   }
 
   return {
@@ -491,6 +526,22 @@ export function createSnapshotTimeline({
     },
     /** Whether the layer shows the snapshots this loads instead of polling. */
     active: () => started && !clock.isLive(),
+    /**
+     * Whether the snapshots loaded since the last jump tell who was there at
+     * `timeMs`: where their fixes reach, a span either side of them (as
+     * `heldAt`), from as soon as a snapshot's rows apply. Outside it (a scrub past what is loaded, while the snapshot for
+     * the time loads) a contact before its first fix may well have been
+     * there, so it is held at its nearest fix, not hidden, until that
+     * snapshot lands and replaces it.
+     * @param {number} timeMs
+     * @returns {boolean}
+     */
+    knowsAt: (timeMs) =>
+      started &&
+      lead !== null &&
+      base !== null &&
+      timeMs >= base - (timeline.spanMs || 0) &&
+      timeMs <= lead + (timeline.spanMs || 0),
     /** The layer is on: follow the clock if its source declares a timeline. */
     start() {
       if (started) return;
@@ -519,7 +570,7 @@ export function createSnapshotTimeline({
       if (typeof unsubscribe === 'function') releases.push(unsubscribe);
       follow(clock.getState());
     },
-    /** Load the time shown afresh, as when the area the layer asks for moved. */
+    /** Load the time shown afresh, as when the area the layer asks for moved; see reloadShown. */
     reload: () => reloadShown(),
     /** The layer is off: stop following and drop what loads. */
     stop() {

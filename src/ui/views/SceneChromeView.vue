@@ -62,6 +62,25 @@ const vToastText = {
     if (value?.shown !== oldValue?.shown) el.textContent = value?.text ?? '';
   },
 };
+// Keep an action toast on screen while hovered or focused, releasing only once
+// neither pointer nor focus remains inside.
+let toastPointerInside = false;
+let toastFocusInside = false;
+function onToastEnter(kind) {
+  if (kind === 'pointer') toastPointerInside = true;
+  else toastFocusInside = true;
+  if (toast.value?.visible && toast.value?.action) toast.value.hold?.();
+}
+function onToastLeave(kind, event) {
+  if (kind === 'pointer') toastPointerInside = false;
+  else if (
+    event?.relatedTarget &&
+    event?.currentTarget?.contains?.(event.relatedTarget)
+  )
+    return;
+  else toastFocusInside = false;
+  if (!toastPointerInside && !toastFocusInside) toast.value?.release?.();
+}
 </script>
 
 <template>
@@ -79,7 +98,7 @@ const vToastText = {
   <div id="title-bar">
     <div class="title-glow"></div>
     <h1 aria-labelledby="title-wordmark"><UiButton class="title-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" :aria-label="t('Back to live at the starting view')" :title="t('Back to live at the starting view')" @click="globeActions.act('home')"><img src="/logo.svg" alt="" /></UiButton> <span id="title-wordmark" translate="no">GOD'S EYE <span class="title-accent">VIEW</span></span></h1>
-    <p class="subtitle scene-text-holdout">{{ t('NO PLACE LEFT BEHIND') }}</p>
+    <p class="subtitle scene-text-holdout">{{ t('YOUR WINDOW TO THE WORLD') }}</p>
     <div v-if="fps" class="frame-rate-readout scene-text-holdout" :hidden="!fps.visible" :title="t('Rendered globe frames per second · toggle with `')">{{ fps.text }}</div>
   </div>
 
@@ -106,7 +125,7 @@ const vToastText = {
   </div>
 
   <!-- Toast notification -->
-  <div id="toast" v-toast-text="toast" role="status" aria-live="polite" aria-atomic="true" v-class-toggle="{ visible: !!toast?.visible }"></div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" v-class-toggle="{ visible: !!toast?.visible, 'has-action': !!toast?.action }" @pointerenter="onToastEnter('pointer')" @pointerleave="onToastLeave('pointer')" @focusin="onToastEnter('focus')" @focusout="onToastLeave('focus', $event)"><span class="toast-text" v-toast-text="toast"></span><UiButton v-if="toast?.action" class="toast-action" :disabled="!toast.visible" @click="toast.action.run()">{{ toast.action.label }}</UiButton></div>
 
   <!-- Safe frame guides for recording composition -->
   <div id="safe-frame-overlay" v-class-toggle="{ active: !!safeFrame, 'ratio-16-9': safeFrame === '16:9', 'ratio-9-16': safeFrame === '9:16' }">

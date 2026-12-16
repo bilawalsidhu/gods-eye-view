@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOpenAqAcquisition } from './openAq.js';
-const start = Date.parse('2026-10-20T12:00:00Z');
-const HOUR = 3600_000;
-const iso = (t) => new Date(t).toISOString();
+import { HOUR, fake, loc, start } from './openAq.fixture.mjs';
 
 test('large viewport progress: a stationary 7,000-station view keeps checking stations within its hourly share', async () => {
   let clock = start;
@@ -14,41 +12,10 @@ test('large viewport progress: a stationary 7,000-station view keeps checking st
     lon: -170 + ((i * 37) % 340) + 0.001 * (i % 97),
     lat: 10 + ((i * 13) % 50) + 0.001 * (i % 89),
   }));
-  let requests = 0;
-  const fetchImpl = async (u) => {
-    requests++;
-    const url = new URL(u);
-    if (url.pathname === '/v3/locations') {
-      const [w, s, e, n] = url.searchParams.get('bbox').split(',').map(Number);
-      const page = Number(url.searchParams.get('page'));
-      const all = raw.filter(
-        (l) => l.lon >= w && l.lon <= e && l.lat >= s && l.lat <= n,
-      );
-      return Response.json({
-        results: all.slice((page - 1) * 1000, page * 1000).map((l) => ({
-          id: l.id,
-          name: 'S' + l.id,
-          country: { code: 'XX', name: 'X' },
-          datetimeLast: { utc: iso(clock) },
-          coordinates: { latitude: l.lat, longitude: l.lon },
-          sensors: [
-            { id: l.id * 10, parameter: { name: 'pm25', units: 'µg/m³' } },
-          ],
-        })),
-      });
-    }
-    const id = Number(url.pathname.split('/')[3]);
-    return Response.json({
-      results: [
-        {
-          locationsId: id,
-          sensorsId: id * 10,
-          value: 5,
-          datetime: { utc: iso(clock) },
-        },
-      ],
-    });
-  };
+  const { calls, fetchImpl } = fake({
+    clock: () => clock,
+    stations: () => raw.map((l) => loc(l.id, l.lon, l.lat, clock)),
+  });
   const source = createOpenAqAcquisition({
     getKey: () => 'fixture',
     now: () => clock,
@@ -64,8 +31,8 @@ test('large viewport progress: a stationary 7,000-station view keeps checking st
   while (clock < start + 10 * HOUR) {
     if (clock >= nextReport) {
       shownByHour.push(shown);
-      requestsByHour.push(requests - requestsAtReport);
-      requestsAtReport = requests;
+      requestsByHour.push(calls.length - requestsAtReport);
+      requestsAtReport = calls.length;
       nextReport += HOUR;
     }
     const snap = await source.getSnapshot({ view });

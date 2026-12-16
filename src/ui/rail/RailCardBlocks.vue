@@ -104,7 +104,6 @@ function clearResult(block, event) {
       v-else
       :class="[
         `rail-card-${block.type}`,
-        block.type === 'tiles' ? 'view-context__world' : null,
         block.type === 'result' && block.lead ? 'is-lead' : null,
       ]"
       :data-block-id="block.id"
@@ -222,11 +221,11 @@ function clearResult(block, event) {
           }}<span class="rail-card-tiles-sub" :hidden="!block.subtitle">{{
             block.subtitle || ''
           }}</span></h4
-        ><div class="view-context__world-grid"
+        ><div class="rail-card-tiles-grid"
           ><UiButton
             v-for="tile in block.tiles || []"
             :key="tile.id"
-            class="view-context__world-tile rail-card-tile"
+            class="rail-card-tile"
             :class="{ 'is-wide': (block.tiles || []).length === 1 }"
             :data-tile-id="tile.id"
             :title="tile.title || undefined"

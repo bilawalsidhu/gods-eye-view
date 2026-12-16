@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import { satelliteClassColor } from '../../data/satelliteClass.js';
-import satellitesLayer, {
-  _clearSatelliteLabelLifecycleForTest,
-  _setSatelliteLabelLifecycleStateForTest,
-} from '../../data/satellites.js';
+import satellitesLayer from '../../data/satellites.js';
 import {
   POINT_STYLES,
   TRACK_VIEW_FROM_LEO,
@@ -17,6 +14,10 @@ import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { gstime } from 'satellite.js';
 import * as focusDeemphasis from '../../data/focusDeemphasis.js';
 
+const {
+  _clearSatelliteLabelLifecycleForTest,
+  _setSatelliteLabelLifecycleStateForTest,
+} = satellitesLayer.testing;
 const rgba = (color) => [color.red, color.green, color.blue, color.alpha];
 
 test('point styles keep the colours the dots were drawn in', () => {
@@ -202,6 +203,8 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
       parts: {
         orbits: { computeOrbitPath: () => path },
         tracking: { _getTrackedFramePosition: () => sampleFrame() },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     // The frame's own sample, taken after the tick's first part.
@@ -251,8 +254,9 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
     assert.equal(rings.spec.pickable, false, 'ring clicks fall through');
     const ring = rings.items.get('25544');
     assert.deepEqual(ring.style, { kind: 'solid', color: [1, 1, 0, 0.6] });
-    assert.deepEqual(ring.depthFail, { kind: 'solid', color: [1, 1, 0, 0.35] });
-    assert.equal(ring.widthPx, 2.5, 'the ISS ring is wider');
+    // The Earth hides the part of the ring behind it: no depth-fail style.
+    assert.equal(ring.depthFail, undefined, 'no ring draws through the Earth');
+    assert.equal(ring.widthPx, 2, 'the ISS ring is as wide as any');
     assert.equal(ring.mode, 'geodesic');
     assert.deepEqual([...ring.positions.slice(0, 3)], [7e6, 0, 0]);
     // Turned with the Earth: by minus the GMST elapsed since its bake.
@@ -344,7 +348,11 @@ test('a dot handed to a station model draws only beyond its range; the tracked d
           focusPassIsNeeded: () => false,
         },
       },
-      parts: { tracking: { _getTrackedFramePosition: () => null } },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
     });
     rendering._attach(viewer);
     const points = draw.find('satellites:').spec.id;
@@ -484,6 +492,8 @@ test('the focus pass projects every dot in one call and dims the dot under the f
       parts: {
         controls: { _pointStyleFor: () => ({ color: [1, 1, 1, 1] }) },
         tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     rendering._attach(viewer);
@@ -505,6 +515,64 @@ test('the focus pass projects every dot in one call and dims the dot under the f
     assert.equal(alpha(2), 1, 'a hidden dot is not dimmed');
     assert.equal(alpha(3), 1, 'a dot away from the focus is not dimmed');
     assert.equal(alpha(4), 1, 'the tracked dot is not dimmed');
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
+
+test('a frame sends each changed dot once, in the order last changed, and none removed since', () => {
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    const style = POINT_STYLES.iss;
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, style);
+    rendering._addPoint(2, { x: 2, y: 0, z: 0 }, style);
+    rendering._addPoint(3, { x: 3, y: 0, z: 0 }, style);
+    rendering._removePoint(1);
+    rendering._addPoint(1, { x: 4, y: 0, z: 0 }, style);
+    rendering._movePoint(2, { x: 5, y: 0, z: 0 });
+    rendering._removePoint(3);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [['2', '1']]);
+    // The next frame sends only what changed since.
+    rendering._movePoint(1, { x: 6, y: 0, z: 0 });
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['2', '1'], ['1']]);
+    rendering._preRenderTick({ frame: 3 });
+    assert.equal(sent.length, 2, 'nothing changed, nothing sent');
     rendering._detach(viewer);
   } finally {
     unbind();

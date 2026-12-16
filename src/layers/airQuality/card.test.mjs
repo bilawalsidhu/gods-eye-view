@@ -6,6 +6,7 @@ import { interpretHourly } from './interpretation.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { onAqiPeriods } from '../../testSupport/airQualityViewer.mjs';
+import { layerFeedState } from '../../data/feedState.js';
 import {
   LayerPanel,
   layerKeyRequirementTooltip,
@@ -58,9 +59,9 @@ const pollutant = (provider, place, parameter, value, extra = {}) => ({
 });
 
 /** Every pollutant a station reports, for the AQI view. */
-const station = (provider, place, values) =>
+const station = (provider, place, values, extra = {}) =>
   Object.entries(values).map(([parameter, value]) =>
-    pollutant(provider, place, parameter, value),
+    pollutant(provider, place, parameter, value, extra),
   );
 
 const CAPE_TOWN_VALUES = {
@@ -408,9 +409,12 @@ test('in the AQI view two networks at one site pool their pollutants into one in
   // The national monitor reports PM2.5 (56); OpenAQ's copy of the site,
   // 10 m away, also reports NO2 at 400 µg/m³ (212 ppb, an index of 122).
   const nearby = { ...CAPE_TOWN, lat: CAPE_TOWN.lat + 0.0001 };
+  // Read at one time: the pool keeps each pollutant's freshest value, so
+  // readings stamped a millisecond apart would take OpenAQ's PM2.5 instead.
+  const read = { observedMs: Date.now() - 10 * 60_000 };
   const { layer } = cardHarness({
-    national: station('national', CAPE_TOWN, { 'PM2.5': 12 }),
-    openaq: station('openaq', nearby, { 'PM2.5': 12, NO2: 400 }),
+    national: station('national', CAPE_TOWN, { 'PM2.5': 12 }, read),
+    openaq: station('openaq', nearby, { 'PM2.5': 12, NO2: 400 }, read),
   });
   await layer.update();
   await flush();
@@ -498,7 +502,7 @@ test('the card is slim: one time line, a station count, the key lines and nothin
   // network only (its title), not the world.
   assert.equal(summary.coverage, 'national');
   // The networks drawn, and how fresh the newest reading is.
-  assert.equal(summary.detail, 'NATIONAL · updated 10m ago');
+  assert.equal(summary.detail, 'NATIONAL · Updated 10m ago');
   assert.equal(summary.status, '1 station');
   // Above the switch only what needs doing: no coverage notes, counts,
   // interpretation, headline or guidance.
@@ -614,7 +618,7 @@ test('a missing OpenAQ key adds one line naming Provider Settings', async () => 
   ]);
   // The source line names the networks drawn: an empty Europe is not
   // pinned on a network that was never asked.
-  assert.match(controls.summary.detail, /^NATIONAL · updated /);
+  assert.match(controls.summary.detail, /^NATIONAL · Updated /);
   assert.equal(controls.summary.status, '1 station');
   // A network drew: the layer is not waiting for a key.
   assert.equal(layer.getStats().keyRequired, false);
@@ -635,7 +639,7 @@ test('the time line comes only from providers that answered; a failed one reads 
   await flush();
   let controls = layer.getRowControls();
   assert.equal(lineText(controls, 'provider-regional'), 'REGIONAL unavailable');
-  assert.match(controls.summary.detail, /^OPENAQ, NATIONAL · updated /);
+  assert.match(controls.summary.detail, /^OPENAQ, NATIONAL · Updated /);
   assert.equal(controls.summary.status, '2 stations');
   // Every network failing: no station and no time line, each one unavailable.
   const down = cardHarness(
@@ -701,7 +705,10 @@ test("one provider's request budget is its own line, not the card status", async
 test('the retry timer asks again only providers whose cooldown has ended', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const budget = (ms) =>
-    Object.assign(new Error('budget'), { retryAt: Date.now() + ms });
+    Object.assign(new Error('budget'), {
+      code: 'rate_limited',
+      retryAt: Date.now() + ms,
+    });
   const { layer, calls } = cardHarness(
     { soon: budget(1_000), later: budget(60_000) },
     {
@@ -723,7 +730,46 @@ test('the retry timer asks again only providers whose cooldown has ended', async
   layer.disable();
 });
 
+test('a scheduled update leaves a failed view alone until its retry time; a new view asks at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const down = () =>
+    Object.assign(new Error('Air quality provider unavailable'), {
+      retryAt: Date.now() + 300_000,
+    });
+  const { layer, calls, moveTo } = cardHarness(
+    { national: down },
+    { definitions: [definition('national', { viewDriven: true })] },
+  );
+  assert.equal(await layer.update(), true);
+  await flush();
+  calls.length = 0;
+  t.mock.timers.tick(60_000);
+  assert.equal(await layer.update(), true);
+  await flush();
+  assert.deepEqual(calls, []);
+  assert.equal(layer.getProviderStates()[0].status, 'failed');
+  // Its retry time asks again.
+  t.mock.timers.tick(240_200);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
+  );
+  // Another view is asked at once, its retry time still ahead.
+  calls.length = 0;
+  moveTo(PARIS, { west: -5, south: 40, east: 10, north: 55 });
+  t.mock.timers.tick(400);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
+  );
+  layer.disable();
+});
+
 test('the first update resolves on the first answer, or after five seconds', async (t) => {
+  // The five-second cap never runs out unless the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let release;
   const slow = new Promise((resolve) => {
     release = resolve;
@@ -732,12 +778,7 @@ test('the first update resolves on the first answer, or after five seconds', asy
     openaq: () => slow,
     national: station('national', CAPE_TOWN, CAPE_TOWN_VALUES),
   });
-  const pending = layer.update();
-  const first = await Promise.race([
-    pending,
-    new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
-  ]);
-  assert.equal(first, true);
+  assert.equal(await layer.update(), true);
   assert.equal(
     layer.getProviderStates().find((s) => s.id === 'openaq').status,
     'loading',
@@ -747,19 +788,21 @@ test('the first update resolves on the first answer, or after five seconds', asy
   await flush();
   assert.equal(layer.getStats().count, 2);
 
-  t.mock.timers.enable({ apis: ['setTimeout'] });
   const silent = cardHarness({
     openaq: () => new Promise(() => {}),
     national: () => new Promise(() => {}),
   });
   const capped = silent.layer.update();
   await flush();
-  t.mock.timers.tick(5_000);
-  const after = await Promise.race([
-    capped,
-    new Promise((resolve) => setImmediate(() => resolve('waiting'))),
-  ]);
-  assert.equal(after, true);
+  const next = () =>
+    Promise.race([
+      capped,
+      new Promise((resolve) => setImmediate(() => resolve('waiting'))),
+    ]);
+  t.mock.timers.tick(4_999);
+  assert.equal(await next(), 'waiting', 'not before five seconds');
+  t.mock.timers.tick(1);
+  assert.equal(await next(), true);
   assert.equal(silent.layer.getRowControls().summary.status, 'Loading');
   silent.layer.disable();
 });
@@ -1063,7 +1106,6 @@ test('a camera move folded into a scheduled update leaves a provider without its
 });
 
 test('the stats say loading only until the first network answers, not on every refresh', async () => {
-  const { layerFeedState } = await import('../../data/feedState.js');
   const held = [];
   const { layer } = cardHarness({
     openaq: () => new Promise((resolve) => held.push(() => resolve([]))),
@@ -1292,11 +1334,11 @@ test('readings older than six hours are not drawn, even with no answer since', a
   assert.deepEqual(controls.list.items, []);
   // The card still says the network is unavailable, and how old it was.
   assert.equal(lineText(controls, 'provider-national'), 'NATIONAL unavailable');
-  assert.equal(controls.summary.detail, 'NATIONAL · updated 6h ago');
+  assert.equal(controls.summary.detail, 'NATIONAL · Updated 6h ago');
   layer.disable();
 });
 
-test('in the AQI view a value older than six hours leaves the index', async (t) => {
+test('an age-out that changes a station changes the records revision', async (t) => {
   t.mock.timers.enable({
     apis: ['setTimeout', 'Date'],
     now: 1_700_000_000_000,
@@ -1316,13 +1358,21 @@ test('in the AQI view a value older than six hours leaves the index', async (t) 
   );
   await layer.update();
   await flush();
+  const before = layer.getStats();
   assert.equal(layer.getRowControls().list.items[0].lead, '154');
   t.mock.timers.tick(3600_000);
   await flush();
   const [row] = layer.getRowControls().list.items;
-  // PM2.5 is now 6.5 hours old: NO2 alone (20 µg/m³, 10 ppb: 9) sets the
-  // index.
-  assert.equal(row.lead, '9');
+  const after = layer.getStats();
+  assert.equal(after.count, before.count);
+  assert.equal(after.lastUpdate, before.lastUpdate);
+  assert.notEqual(after.recordsRevision, before.recordsRevision);
+  // PM2.5 is now 6.5 hours old: the station is not rated on NO2 alone.
+  assert.deepEqual(
+    layer.getContextSummary({ population: layer.getContextPopulation() }).items,
+    [],
+  );
+  assert.equal(row.lead, '—');
   assert.match(row.title, /Not used: PM2\.5 \(too old\)/);
   layer.disable();
 });
@@ -1718,4 +1768,53 @@ test('a selected station below the top five shows its index details', async () =
   const controls = layer.getRowControls();
   assert.ok(!controls.list.items.some((i) => i.active));
   assert.match(controls.summary.result.title, /Calculated US AQI/);
+});
+
+test('unrated stations are not listed among the highest readings', async () => {
+  const { layer } = cardHarness({
+    national: [
+      ...station('national', DURBAN, { 'PM2.5': 40 }),
+      ...[
+        CAPE_TOWN,
+        { ...CAPE_TOWN, id: 'other', name: 'Other', lat: -25 },
+      ].flatMap((site) =>
+        station('national', site, { 'PM2.5': 12 }).map((row) => ({
+          ...row,
+          qualityFlagged: true,
+        })),
+      ),
+    ],
+  });
+  await layer.update();
+  await flush();
+  const population = layer.getContextPopulation();
+  assert.equal(population.length, 3);
+  const summary = layer.getContextSummary({ population });
+  assert.equal(summary.caption, 'Stations rated: 1 of 3');
+  assert.equal(
+    summary.bands.reduce((sum, band) => sum + band.count, 0),
+    1,
+  );
+  assert.deepEqual(
+    summary.items.map((row) => row.key),
+    ['national:durban:aqi'],
+  );
+  layer.disable();
+});
+
+test('a successful empty OpenAQ viewport is not reported stale', async () => {
+  const { layer } = cardHarness(
+    { openaq: [] },
+    {
+      definitions: [OPENAQ],
+      coverage: { openaq: { schemaVersion: 1, complete: true } },
+    },
+  );
+  await layer.update();
+  await new Promise((resolve) => setImmediate(resolve));
+  const stats = layer.getStats();
+  assert.equal(stats.count, 0);
+  assert.notEqual(stats.lastUpdate, null);
+  assert.equal(stats.stale, false);
+  assert.notEqual(layerFeedState(stats), 'stale');
 });

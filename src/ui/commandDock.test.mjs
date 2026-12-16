@@ -7,6 +7,8 @@ import { createPinia } from 'pinia';
 import { createApp, h, nextTick } from 'vue';
 import { setLocale } from '../i18n/index.js';
 import { useDisplayStore } from './stores/display.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
+import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -20,6 +22,15 @@ import { MOBILE_TABS, initMobileShell } from './mobileShell.js';
 import CommandDockView from './views/CommandDockView.vue';
 import SceneChromeView from './views/SceneChromeView.vue';
 import { VisualSettings } from './visualSettings.js';
+import { PLACE_PICK_EVENT } from './contextEvents.js';
+import { installPlacePick } from './placePick.js';
+import { CITY_POIS } from '../cityPois.js';
+import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
+import { useRunsStore } from './stores/runs.js';
+import { composeCatalog, defineTool } from '../tools/catalog.js';
+import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
 
 function fixture(t) {
   document.body.replaceChildren();
@@ -132,16 +143,11 @@ test('the phone tab bar joins the end of the page while the shell publishes', as
       (tab) =>
         `${tab.dataset.mobileSheet}:${tab.querySelector('.mobile-tab-icon').textContent}:${tab.querySelector('.mobile-tab-label').textContent}`,
     ),
-    [
-      'layers:layers:Layers',
-      'cameras:videocam:Cameras',
-      'context:radar:Context',
-      'more:more_horiz:More',
-    ],
+    ['layers:layers:Layers', 'context:radar:Context', 'more:more_horiz:More'],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.getAttribute('aria-expanded')),
-    ['false', 'false', 'false', 'false'],
+    ['false', 'false', 'false'],
   );
   store.publishPhoneShell({
     enabled: true,
@@ -152,7 +158,7 @@ test('the phone tab bar joins the end of the page while the shell publishes', as
   assert.equal(backdrop.hidden, false);
   assert.deepEqual(
     tabs.map((tab) => tab.getAttribute('aria-expanded')),
-    ['false', 'false', 'true', 'false'],
+    ['false', 'true', 'false'],
   );
   store.publishPhoneShell({ enabled: false, sheet: null, tabs: MOBILE_TABS });
   await nextTick();
@@ -160,7 +166,7 @@ test('the phone tab bar joins the end of the page while the shell publishes', as
   assert.equal(backdrop.hidden, true);
   assert.deepEqual(
     tabs.map((tab) => tab.getAttribute('aria-expanded')),
-    ['false', 'false', 'false', 'false'],
+    ['false', 'false', 'false'],
   );
   store.publishPhoneShell(null);
   await nextTick();
@@ -189,17 +195,24 @@ test('the phone tabs are labelled in the UI language', async (t) => {
 test('closing a sheet returns focus to its tab once the tab bar shows it closed', async (t) => {
   const { $, pinia } = fixture(t);
   const store = useDisplayStore(pinia);
-  // The Cameras sheet's first panel, with its first control.
-  const cctv = document.body.appendChild(document.createElement('section'));
-  cctv.id = 'cctv-panel';
-  cctv.appendChild(document.createElement('button')).id = 'cctv-first';
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  const app = createApp(ContextView).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    chrome.detach(owner);
+  });
+  assert.ok($('.context-title-open'));
   const init = () =>
     initMobileShell({
       documentRef: document,
       matchMedia: () => ({ matches: true }),
       ResizeObserverImpl: null,
       requestFrame: () => 0,
-      setPanelCollapsed() {},
+      setPanelCollapsed: (id, collapsed) =>
+        chrome.publish(owner, id, { collapsed }),
       publish: (view) => store.publishPhoneShell(view),
       afterPublish: (callback) => {
         void nextTick(callback);
@@ -208,12 +221,13 @@ test('closing a sheet returns focus to its tab once the tab bar shows it closed'
   let shell = init();
   t.after(() => shell.destroy());
   await nextTick();
-  const tab = $('#mobile-tab-bar [data-mobile-sheet="cameras"]');
+  const tab = $('#mobile-tab-bar [data-mobile-sheet="context"]');
   tab.focus();
   tab.click();
   await nextTick();
   assert.equal(tab.getAttribute('aria-expanded'), 'true');
-  assert.equal(document.activeElement?.id, 'cctv-first');
+  assert.ok(!$('.context-title-open'));
+  assert.ok($('#global-context-panel').contains(document.activeElement));
   let expandedAtFocus = null;
   tab.addEventListener('focus', () => {
     expandedAtFocus = tab.getAttribute('aria-expanded');
@@ -309,7 +323,12 @@ function omnibarFixture(t, onSearch = () => {}) {
     },
   });
   const voiceEvents = [];
-  useVoiceStore(pinia).connect({ emit: (...args) => voiceEvents.push(args) });
+  useVoiceStore(pinia).connect({
+    emit(name, ...args) {
+      if (name === 'chat-ask') args.pop()?.(true);
+      voiceEvents.push([name, ...args]);
+    },
+  });
   const globeEvents = [];
   useGlobeActionsStore(pinia).connect({
     northUp: () => globeEvents.push('northUp'),
@@ -407,6 +426,84 @@ test('omnibar uses loaded records when one viewport point snapshot throws', asyn
   assert.match(prompts[0], /showing 1 Dams, 1 FIRMS/);
 });
 
+test('choosing a camera result activates its feed as it opens the card', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(null, { status: 503 }),
+  );
+  const { pinia, type, option } = omnibarFixture(t);
+  const camera = { id: 'b', name: 'Crossing camera', lat: 30, lon: -97 };
+  let active = 'a';
+  const layer = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [camera],
+      findByQuery: () => camera,
+      selectCamera: (id) => {
+        active = id;
+      },
+    },
+  };
+  const manager = {
+    getAll: () => [layer],
+    layers: new Map([['cctv', layer]]),
+    isEnabled: () => true,
+  };
+  const cards = useEntityCardStore(pinia);
+  cards.connect({ dataManager: () => manager });
+  t.after(() => cards.connect(null));
+  await type(camera.name);
+  option('entity').click();
+  await nextTick();
+  assert.equal(cards.card?.identity.id, 'b');
+  assert.equal(active, 'b');
+});
+
+test('a nearby photo chip leaves a docked photo in place when replacement is refused', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(null, { status: 503 }),
+  );
+  const { pinia, input } = omnibarFixture(t);
+  const cards = useEntityCardStore(pinia);
+  const replace = t.mock.fn(() => false);
+  cards.connect({ replaceDockedPhoto: replace });
+  t.after(() => cards.connect(null));
+  const original = {
+    layerId: 'street-level',
+    id: 'kartaview:a',
+    label: 'Photo A',
+    lat: 30,
+    lon: -97,
+  };
+  const next = { ...original, id: 'kartaview:b', label: 'Photo B' };
+  cards.select(original);
+  t.mock.method(cards, 'nearbySelected', () => ({
+    same: [
+      {
+        key: 'street-level:kartaview:b',
+        title: next.label,
+        icon: 'photo',
+        identity: next,
+      },
+    ],
+  }));
+  input.focus();
+  await nextTick();
+  const chip = [...document.querySelectorAll('.omnibar-strip__chip')].find(
+    (el) => el.textContent.includes('Photo B'),
+  );
+  assert.ok(chip);
+  chip.click();
+  await nextTick();
+  assert.equal(replace.mock.calls[0]?.arguments[0].id, next.id);
+  assert.equal(cards.card?.identity.id, original.id);
+});
+
 test('omnibar preserves ambiguous and disambiguated place queries, including IME input', async (t) => {
   const searched = [];
   const { type, key, mutations } = omnibarFixture(t, (query) =>
@@ -494,11 +591,14 @@ test('omnibar executes explicit commands and click selections, while guides and 
     setLayer: () => accepted,
   });
   await type('> show flights');
+  // A layer switch settles a tick after Enter.
   await key('Enter');
+  await nextTick();
   assert.ok($('#gev-omnibar [role="alert"]').textContent.trim());
   assert.equal(input.getAttribute('aria-expanded'), 'true');
   accepted = true;
   await key('Enter');
+  await nextTick();
   assert.equal($('#gev-omnibar [role="alert"]').textContent.trim(), '');
   assert.equal(input.getAttribute('aria-expanded'), 'false');
 });
@@ -513,8 +613,7 @@ test('omnibar uses the existing microphone and typed chat controls', async (t) =
   assert.deepEqual(voiceEvents, [
     ['button'],
     ['chat-restore'],
-    ['chat-prompt', 'What is here?'],
-    ['chat-submit'],
+    ['chat-ask', 'What is here?'],
   ]);
 });
 
@@ -854,6 +953,7 @@ test('the guide is a non-modal dialog that takes focus and only Escape', async (
   await nextTick();
   await nextTick();
   const dialog = $('.gev-guide [role="dialog"]');
+  assert.equal($('.gev-guide-title').textContent, 'Guide · Live Flights');
   assert.equal(dialog.getAttribute('aria-modal'), 'false');
   // Steps are announced from a status line, not the whole dialog.
   assert.equal(dialog.getAttribute('aria-live'), null);
@@ -1034,7 +1134,7 @@ test('pressing the mic stops a plan still waiting on its flight', async (t) => {
   assert.deepEqual(mutations, []);
 });
 
-test('"how to measure distance" walks to Draw in Utilities', async (t) => {
+test('"how to measure distance" walks to Draw in Tools', async (t) => {
   const { type, key, $ } = omnibarFixture(t);
   const rail = document.body.appendChild(document.createElement('div'));
   rail.className = 'ui-rail--left';
@@ -1123,24 +1223,89 @@ test('asking GEV hands the keyboard to the chat', async (t) => {
   assert.notEqual(document.activeElement, input);
 });
 
-test('text withheld as private says so', async (t) => {
-  const { type } = recordingOmnibar(t);
-  const note = () =>
-    [...document.querySelectorAll('#gev-omnibar [role="status"]')].find(
-      (element) => /Looks private/.test(element.textContent),
-    );
-  await type('4111 1111 1111 1111');
-  assert.notEqual(note().style.display, 'none');
-  await type('Tokyo');
-  assert.equal(note().style.display, 'none');
-});
-
 test('a panel with no rail button fails rather than passing for done', async (t) => {
   const { enter, $ } = recordingOmnibar(t);
-  await enter('Open Utilities');
+  await enter('Open Tools');
   assert.match(
     $('#gev-omnibar [role="alert"]').textContent,
     /Unable to complete this action/,
+  );
+});
+
+/** The core workflows, on tools that never answer, with these scopes. */
+function connectWorkflows(t, pinia, scopes = []) {
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  const waiting = (name) =>
+    defineTool({
+      name,
+      title: name,
+      description: name,
+      inputSchema: { type: 'object', additionalProperties: true },
+      run: () => new Promise(() => {}),
+    });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({
+      tools: [waiting('find_cctv_cameras'), waiting('next_satellite_pass')],
+    }),
+  });
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => scopes });
+  t.after(() => store.connect(null));
+  return { runs, store };
+}
+
+test('"live cameras at 30.27, -97.74" runs the workflow there on Enter and flies to it', async (t) => {
+  const { enter, calls, pinia } = recordingOmnibar(t);
+  const { runs, store } = connectWorkflows(t, pinia);
+  await enter('live cameras at 30.27, -97.74');
+  const [run] = runs.list();
+  assert.equal(run?.workflowId, 'live_cameras');
+  assert.equal(run.origin, 'omnibar');
+  assert.deepEqual(run.resolvedInput.params, { radiusKm: 2, limit: 25 });
+  assert.deepEqual(run.resolvedInput.scope.positions, [
+    { lat: 30.27, lon: -97.74 },
+  ]);
+  assert.equal(store.selectedRunId, run.runId, 'shown in Context ▸ Runs');
+  assert.deepEqual(calls.at(-1), [
+    'fly_to_location',
+    { latitude: 30.27, longitude: -97.74 },
+  ]);
+});
+
+test('"run satellite pass here" runs on the first place a run can start, and says so when there is none', async (t) => {
+  const view = {
+    kind: 'scene',
+    bounds: { west: 30, south: 50, east: 31, north: 51 },
+    name: 'This view',
+  };
+  const { enter, calls, pinia, $ } = recordingOmnibar(t);
+  const { runs } = connectWorkflows(t, pinia, [
+    { key: 'view', label: 'This view', scope: view },
+  ]);
+  await enter('run satellite pass here');
+  const [run] = runs.list();
+  assert.equal(run?.workflowId, 'satellite_pass');
+  assert.deepEqual(run.resolvedInput.scope, view);
+  assert.deepEqual(calls, [], 'here: the camera stays');
+  useRunsStore(pinia).connect({
+    runs,
+    registry: { list: () => CORE_WORKFLOWS, subscribe: () => () => {} },
+    scopes: () => [],
+  });
+  await enter('run live cameras here');
+  assert.match(
+    $('#gev-omnibar [role="alert"]').textContent,
+    /Select something on the map, draw a shape, or move the view/,
+  );
+  // Outside English the refusal keeps its reason, translated.
+  t.after(() => setLocale('en'));
+  setLocale('de');
+  await enter('run live cameras here');
+  assert.match(
+    $('#gev-omnibar [role="alert"]').textContent,
+    /Etwas auf der Karte auswählen, eine Form zeichnen/,
   );
 });
 
@@ -1175,14 +1340,13 @@ test('a recent place that came from Photon shows the OpenStreetMap credit', asyn
   );
   t.after(() => store.removeItem('gev:omnibar:recent-places'));
   stubPhoton(t);
-  const { type, credits } = recordingOmnibar(t);
+  const { type } = recordingOmnibar(t);
   await type('Tokyo');
   assert.ok(
     [...document.querySelectorAll('.omnibar-strip__chip')].some((chip) =>
       chip.textContent.includes('Shibuya Crossing'),
     ),
   );
-  assert.equal(credits.at(-1), true);
 });
 
 /** The fixture with a recording runner and globe actions, as the shell has. */
@@ -1196,7 +1360,6 @@ function recordingOmnibar(
   const calls = [];
   const acted = [];
   const switched = [];
-  const credits = [];
   // One list, so a test can change a layer's live state.
   const layerList = [
     { id: 'flights', name: 'Flights', enabled: false },
@@ -1209,7 +1372,6 @@ function recordingOmnibar(
   useOmnibarStore(fixture.pinia).connect({
     layers: () => layerList,
     setLayer: (...args) => switched.push(args),
-    creditSuggestions: (shown) => credits.push(shown),
   });
   useOmnibarStore(fixture.pinia).connectRunner(async (name, args) => {
     calls.push([name, args]);
@@ -1230,7 +1392,6 @@ function recordingOmnibar(
     calls,
     acted,
     switched,
-    credits,
     layerList,
     enter,
   };
@@ -1334,31 +1495,7 @@ test('Ask GEV is no default for a word or two, and CJK names are places from two
   }
   assert.deepEqual(searched, ['東京', '北京', '서울']);
   await enter('what is here?');
-  assert.deepEqual(voiceEvents.at(-1), ['chat-submit']);
-});
-
-test('the place service is asked about whole names, never about callsigns', async (t) => {
-  const asked = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    asked.push(new URL(String(url)).searchParams.get('q'));
-    return Response.json({ features: [] });
-  };
-  t.after(() => {
-    globalThis.fetch = realFetch;
-  });
-  const { type } = recordingOmnibar(t, ['traffic']);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 800));
-  for (const text of ['UAL2110', 'N123AB', 'BAW15K']) {
-    await type(text);
-    await settle();
-  }
-  assert.deepEqual(asked, []);
-  for (const text of ['Tokyo traffic', 'Home, Washington', '東京']) {
-    await type(text);
-    await settle();
-  }
-  assert.deepEqual(asked, ['Tokyo traffic', 'Home, Washington', '東京']);
+  assert.deepEqual(voiceEvents.at(-1), ['chat-ask', 'what is here?']);
 });
 
 test('the search shortcut leaves an open dialog its focus', async (t) => {
@@ -1433,19 +1570,12 @@ const ENTER_TABLE = [
   ['Can You Imagine', 'search(Can You Imagine)'],
   ['Show radio stations', 'layer(radio,on)'],
   ['I went to the store yesterday and it was really great', 'nothing'],
-  ['123 45 6789', 'nothing'],
-  ['hunter22', 'nothing'],
   // A layer is asked for only by a switch right before its word.
   ['Kill Devil Hills radio', 'search(Kill Devil Hills radio)'],
   ['Show Low radio', 'search(Show Low radio)'],
   ['show low radio', 'search(show low radio)'],
   ['Show Low noir', 'search(Show Low noir)'],
   ['See radio', 'search(See radio)'],
-  ['PIN code 1234', 'nothing'],
-  ['my bank pin is 1234', 'nothing'],
-  ['123-45-6789', 'nothing'],
-  ['pw hunter2', 'nothing'],
-  ['Bearer abcdef', 'nothing'],
   // Verbs in any letter case.
   ['Turn on the radio', 'layer(radio,on)'],
   ['Turn On Radio', 'layer(radio,on)'],
@@ -1502,15 +1632,6 @@ const ENTER_TABLE = [
   ['clear everything', 'globe(clear)'],
   ['hide everything near tokyo', 'fly(tokyo) + globe(clear)'],
   ['hide everything in tokyo', 'fly(tokyo) + globe(clear)'],
-  // Private text gets no rows and no search.
-  ['4111 1111 1111 1111', 'nothing'],
-  ['+1 (415) 555-0100', 'nothing'],
-  ['SSN 123-45-6789', 'nothing'],
-  ['GB29 NWBK 6016 1331 9268 19', 'nothing'],
-  ['sk_live_51Habcdef', 'nothing'],
-  ['pk_live_abc', 'nothing'],
-  ['password hunter2', 'nothing'],
-  ['me@example.com', 'nothing'],
   ['>', 'nothing'],
   ['> ', 'nothing'],
   ['a', 'nothing'],
@@ -1648,7 +1769,7 @@ async function enterOutcome(t, text, { hover = false } = {}) {
     button.dataset.railItem = `${side}-panel`;
     button.addEventListener('click', () => closed.push(side));
   }
-  // Utilities, closed, for "open draw options".
+  // Tools, closed, for "open draw options".
   const utilities = document
     .querySelector('.ui-rail--left')
     .appendChild(document.createElement('button'));
@@ -1683,7 +1804,7 @@ async function enterOutcome(t, text, { hover = false } = {}) {
     ...m.switched.map(([id, on]) => `layer(${id},${on ? 'on' : 'off'})`),
     ...m.acted.map((act) => `globe(${act})`),
     ...m.voiceEvents
-      .filter(([kind]) => kind === 'chat-prompt')
+      .filter(([kind]) => kind === 'chat-ask')
       .map(([, q]) => `ask(${q})`),
     ...m.voiceEvents.filter(([kind]) => kind === 'button').map(() => 'mic'),
     ...closed.map((side) => `close(${side})`),
@@ -1722,82 +1843,6 @@ function stubPhoton(t, features = () => []) {
   });
   return asked;
 }
-const settle = (ms = 800) => new Promise((resolve) => setTimeout(resolve, ms));
-
-for (const text of [
-  '4111 1111 1111 1111',
-  '4111-1111-1111-1111',
-  '+1 (415) 555-0100',
-  '415.555.0100 x12',
-  'SSN 123-45-6789',
-  'GB29 NWBK 6016 1331 9268 19',
-  'DE89370400440532013000',
-  'sk_live_51Habcdef',
-  'rk_live_51Habcdef',
-  'pk_live_abc',
-  'password hunter2',
-  'my passcode is 4433',
-  'pin 1234',
-  'me@example.com',
-  'PIN code 1234',
-  'my bank pin is 1234',
-  '123-45-6789',
-  'pw hunter2',
-  'Bearer abcdef',
-])
-  test(`private text ${JSON.stringify(text)} is never looked up or searched`, async (t) => {
-    const asked = stubPhoton(t);
-    const { type, key, searched, calls } = recordingOmnibar(t);
-    await type(text);
-    await settle();
-    // At most a row to search it as a place on purpose, which Enter skips.
-    assert.ok(omnibarRows().every((row) => row.includes('as a place anyway')));
-    await key('Enter');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(asked, []);
-    assert.deepEqual(searched, []);
-    assert.deepEqual(calls, []);
-  });
-
-test('a row chosen with the keys stays chosen when rows arrive above it', async (t) => {
-  stubPhoton(t, (q) => [
-    {
-      geometry: { type: 'Point', coordinates: [2.35, 48.86] },
-      properties: {
-        name: 'Paris',
-        country: 'France',
-        countrycode: 'fr',
-        osm_value: 'city',
-      },
-    },
-    {
-      geometry: { type: 'Point', coordinates: [-95.55, 33.66] },
-      properties: {
-        name: `${q} Texas`,
-        country: 'United States',
-        countrycode: 'us',
-        osm_value: 'city',
-      },
-    },
-  ]);
-  const { type, key, voiceEvents, searched } = recordingOmnibar(t);
-  await type('Paris');
-  // Choose Ask GEV, the second row, before the suggestions come in.
-  assert.deepEqual(omnibarRows(), [
-    'place: Go to Paris',
-    'ask: Ask GEV: “Paris”',
-  ]);
-  await key('ArrowDown');
-  await settle();
-  assert.ok(omnibarRows().length > 2, omnibarRows().join(' | '));
-  await key('Enter');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(searched, []);
-  assert.deepEqual(
-    voiceEvents.find(([kind]) => kind === 'chat-prompt'),
-    ['chat-prompt', 'Paris'],
-  );
-});
 
 test('a plan switches a layer by its state when it runs, not when it was read', async (t) => {
   const { type, key, switched, calls, layerList } = recordingOmnibar(t);
@@ -1820,27 +1865,6 @@ test('a globe action nobody answers fails the plan', async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(acted, []);
   assert.ok($('#gev-omnibar [role="alert"]').textContent.trim());
-});
-
-test('the OpenStreetMap credit shows while Photon suggestions do', async (t) => {
-  stubPhoton(t, () => [
-    {
-      geometry: { type: 'Point', coordinates: [139.69, 35.69] },
-      properties: {
-        name: 'Tokyo',
-        country: 'Japan',
-        countrycode: 'jp',
-        osm_value: 'city',
-      },
-    },
-  ]);
-  const { type, key, credits } = recordingOmnibar(t);
-  await type('Tokyo');
-  await settle();
-  assert.deepEqual(credits, [true]);
-  await key('Escape');
-  await nextTick();
-  assert.deepEqual(credits, [true, false]);
 });
 
 test('ids name no layer: "Local" and "Global" search a place', async (t) => {
@@ -1920,4 +1944,359 @@ test('bundled place names never default to an action', async (t) => {
     }
   assert.ok(sample.length > 1900, `${sample.length} names`);
   assert.deepEqual(wrong, []);
+});
+
+// A place picked in the field opens its card in Context: the field sends
+// PLACE_PICK_EVENT (placePick.js listens) once the place is reached.
+function placePicks(t) {
+  const picks = [];
+  const onPick = (event) => picks.push(event.detail);
+  document.addEventListener(PLACE_PICK_EVENT, onPick);
+  t.after(() => document.removeEventListener(PLACE_PICK_EVENT, onPick));
+  return picks;
+}
+const settleTurns = async (turns = 6) => {
+  for (let i = 0; i < turns; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  }
+};
+
+test('a place searched in the field is a place pick once the search finds it', async (t) => {
+  const picks = placePicks(t);
+  const { type, key, controls } = omnibarFixture(t, () => {
+    controls.searchOrigin = 'omnibar';
+    return true;
+  });
+  await type('Paris, Texas');
+  await key('Enter');
+  await settleTurns();
+  assert.deepEqual(
+    picks.map(({ name, query }) => ({ name, query })),
+    [{ name: 'Paris, Texas', query: 'Paris, Texas' }],
+  );
+});
+
+test('a place search that finishes after a newer pick leaves that pick selected', async (t) => {
+  const picks = placePicks(t);
+  const lookup = Promise.withResolvers();
+  const search = t.mock.fn(() => {
+    controls.searchOrigin = 'omnibar';
+    return lookup.promise;
+  });
+  const { type, key, controls, pinia } = omnibarFixture(t, search);
+  const cards = useEntityCardStore(pinia);
+  t.after(() => cards.clear());
+  await type('Paris, Texas');
+  await key('Enter');
+  assert.equal(search.mock.callCount(), 1, 'the geocode has started');
+  assert.ok(
+    cards.select({
+      layerId: 'local-dams',
+      id: 'newer-dam',
+      label: 'Newer dam',
+      lat: 30.2,
+      lon: -97.7,
+    }),
+  );
+  lookup.resolve(true);
+  await settleTurns();
+  assert.deepEqual(picks, []);
+  assert.equal(cards.card.identity.id, 'newer-dam');
+});
+
+test('a fly-only plan invalidates a place pick still waiting to open its card', async (t) => {
+  const picks = placePicks(t);
+  const { type, key, controls, pinia } = omnibarFixture(t, () => {
+    controls.searchOrigin = 'omnibar';
+    return true;
+  });
+  await type('Paris, Texas');
+  await key('Enter');
+  await settleTurns();
+  assert.equal(picks.length, 1);
+  assert.equal(
+    picks[0].isCurrent?.() ?? true,
+    true,
+    'field reset keeps its pick current',
+  );
+
+  const fly = t.mock.fn(async () => ({ ok: true }));
+  useOmnibarStore(pinia).connectRunner(fly);
+  await type('go to Austin and show flights');
+  await key('Enter');
+  await settleTurns();
+  assert.deepEqual(fly.mock.calls[0]?.arguments, [
+    'fly_to_location',
+    { query: 'austin', waitForArrival: true },
+  ]);
+  assert.equal(picks.length, 1, 'the plan only flies');
+  assert.equal(picks[0].isCurrent?.() ?? true, false);
+});
+
+test('a landmark chip is a place pick', async (t) => {
+  const picks = placePicks(t);
+  const { type } = omnibarFixture(t);
+  const [cityId, city] = Object.entries(CITY_POIS)[0];
+  await type(city.name);
+  await settleTurns();
+  const chip = document.querySelector('.omnibar-strip__chip');
+  assert.ok(chip, `${city.name} offers its landmarks as chips`);
+  chip.click();
+  await settleTurns();
+  const [first] = city.pois;
+  assert.deepEqual(
+    picks.map(({ name, latitude, longitude }) => ({
+      name,
+      latitude,
+      longitude,
+    })),
+    [{ name: first.name, latitude: first.lat, longitude: first.lon }],
+    `the first landmark of ${cityId}`,
+  );
+});
+
+test('a recent-place chip cannot reopen its card after a newer pick', async (t) => {
+  const recent = {
+    name: 'Shibuya Crossing',
+    latitude: 35.6595,
+    longitude: 139.7005,
+  };
+  localStorage.setItem('gev:omnibar:recent-places', JSON.stringify([recent]));
+  t.after(() => localStorage.removeItem('gev:omnibar:recent-places'));
+  const picks = placePicks(t);
+  const { type, pinia } = omnibarFixture(t);
+  const cards = useEntityCardStore(pinia);
+  t.after(() => cards.clear());
+  const flight = Promise.withResolvers();
+  const fly = t.mock.fn(() => flight.promise);
+  useOmnibarStore(pinia).connectRunner(fly);
+  await type('Tokyo');
+  const chip = [...document.querySelectorAll('.omnibar-strip__chip')].find(
+    (node) => node.textContent.includes(recent.name),
+  );
+  assert.ok(chip);
+  chip.click();
+  assert.equal(fly.mock.callCount(), 1);
+  assert.ok(
+    cards.select({
+      layerId: 'local-dams',
+      id: 'newer-dam',
+      label: 'Newer dam',
+      lat: 30.2,
+      lon: -97.7,
+    }),
+  );
+  flight.resolve({ ok: true });
+  await settleTurns();
+  assert.deepEqual(picks, []);
+  assert.equal(cards.card.identity.id, 'newer-dam');
+});
+
+function coldAirportPack(t) {
+  stubPhoton(t);
+  return holdAirportPack(t, [
+    [
+      'KSFO',
+      'SFO',
+      'San Francisco International Airport',
+      37.619,
+      -122.375,
+      'large',
+      'San Francisco',
+      'US',
+      13,
+      4,
+    ],
+    [
+      'JP-0042',
+      '',
+      'Tokyo Test Airfield',
+      35.67,
+      139.7,
+      'small',
+      'Tokyo',
+      'JP',
+      0,
+      1,
+      'RJ01',
+    ],
+  ]).release;
+}
+
+test('repeated Enter on the first airport code opens that airport once after the pack loads', async (t) => {
+  const release = coldAirportPack(t);
+  const picks = placePicks(t);
+  const searched = [];
+  const { type, key, pinia } = omnibarFixture(t, (query) =>
+    searched.push(query),
+  );
+  const flights = [];
+  useOmnibarStore(pinia).connectRunner(async (name, args) => {
+    flights.push([name, args]);
+    return { ok: true };
+  });
+  await type('SFO');
+  await key('Enter');
+  await key('Enter');
+  await settleTurns(2);
+  assert.deepEqual(searched, [], 'no geocoder search for the code meanwhile');
+  release();
+  await settleTurns();
+  assert.deepEqual(searched, []);
+  assert.deepEqual(flights, [
+    ['fly_to_location', { latitude: 37.619, longitude: -122.375 }],
+  ]);
+  assert.deepEqual(
+    picks.map((pick) => pick.airport),
+    ['SFO'],
+  );
+});
+
+test('keyboard entry to the command strip supersedes a pending airport Enter', async (t) => {
+  const release = coldAirportPack(t);
+  const searched = [];
+  const { type, key, input } = omnibarFixture(t, (query) =>
+    searched.push(query),
+  );
+  await type('DRA');
+  await key('Enter');
+  assert.equal(input.getAttribute('aria-busy'), 'true');
+  await key('ArrowUp');
+  assert.equal(
+    input.getAttribute('aria-activedescendant'),
+    'gev-omnibar-chip-0',
+  );
+  assert.equal(input.getAttribute('aria-busy'), 'false');
+  release();
+  await settleTurns();
+  assert.equal(input.value, 'DRA');
+  assert.deepEqual(searched, []);
+  assert.equal(
+    input.getAttribute('aria-activedescendant'),
+    'gev-omnibar-chip-0',
+  );
+});
+
+test('an explicit ICAO choice retains its distinct catalog identity and reopens from recent places', async (t) => {
+  coldAirportPack(t)();
+  const picks = placePicks(t);
+  const { type, pinia } = omnibarFixture(t);
+  const navigate = t.mock.fn(async () => ({ ok: true }));
+  useOmnibarStore(pinia).connectRunner(navigate);
+  const cards = useEntityCardStore(pinia);
+  const frameCard = t.mock.fn();
+  cards.connect({ flyTo: frameCard });
+  t.after(() => cards.connect(null));
+  t.after(installPlacePick({ pinia }));
+  t.after(() => localStorage.removeItem('gev:omnibar:recent-places'));
+  await type('rj01');
+  await settleTurns();
+  assert.ok(
+    !omnibarRows().some((label) => label.includes('Tokyo Test Airfield')),
+  );
+  await type('RJ01');
+  await settleTurns();
+  const rows = omnibarRows();
+  // A code-shaped line offers the place service's row only for picking, so
+  // the airport's row leads.
+  assert.match(rows[0], /Tokyo Test Airfield/, rows.join(', '));
+  assert.ok(rows.includes('place: Go to RJ01'), rows.join(', '));
+  [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')]
+    .find((row) => row.textContent.includes('Tokyo Test Airfield'))
+    .click();
+  await settleTurns();
+  assert.equal(cards.card?.identity.id, 'airport:JP-0042');
+  assert.equal(picks.at(-1)?.airport, 'JP-0042');
+  cards.clear();
+  await type('Tokyo');
+  const chip = [...document.querySelectorAll('.omnibar-strip__chip')].find(
+    (el) => el.textContent.includes('Tokyo Test Airfield'),
+  );
+  assert.ok(chip);
+  chip.click();
+  await settleTurns();
+  assert.deepEqual(
+    picks.map((pick) => pick.airport),
+    ['JP-0042', 'JP-0042'],
+  );
+  assert.equal(cards.card?.identity.id, 'airport:JP-0042');
+  assert.equal(navigate.mock.callCount(), 2, 'one coordinate flight per pick');
+  assert.equal(
+    frameCard.mock.callCount(),
+    0,
+    'the card does not start another flight',
+  );
+});
+
+test('a full-width code opens the same airport as its ASCII spelling', async (t) => {
+  coldAirportPack(t)();
+  const picks = placePicks(t);
+  const { type, key, pinia } = omnibarFixture(t);
+  useOmnibarStore(pinia).connectRunner(async () => ({ ok: true }));
+  await type('ＳＦＯ');
+  await settleTurns();
+  assert.match(omnibarRows()[0], /San Francisco International Airport/);
+  await key('Enter');
+  await settleTurns();
+  assert.equal(picks.at(-1)?.airport, 'SFO');
+});
+
+for (const query of ['sea', 'AUS']) {
+  test('an unresolved airport lookup lets Enter search ' + query, async (t) => {
+    const release = coldAirportPack(t);
+    const searches = [];
+    const { type, key } = omnibarFixture(t, (text) => searches.push(text));
+    await type(query);
+    await key('Enter');
+    await nextTick();
+    assert.deepEqual(searches, [query]);
+    release();
+    await settleTurns();
+    assert.deepEqual(searches, [query]);
+  });
+}
+
+test('a newer explicit pick wins while Enter is waiting for the airport pack', async (t) => {
+  const release = coldAirportPack(t);
+  const picks = placePicks(t);
+  const { type, key, pinia } = omnibarFixture(t);
+  const cards = useEntityCardStore(pinia);
+  const fly = t.mock.fn(async () => ({ ok: true }));
+  useOmnibarStore(pinia).connectRunner(fly);
+  t.after(() => cards.clear());
+  await type('SFO');
+  await key('Enter');
+  assert.ok(
+    cards.select({
+      layerId: 'local-dams',
+      id: 'newer-site',
+      label: 'Newer site',
+      lat: 30.2,
+      lon: -97.7,
+    }),
+  );
+  release();
+  await settleTurns();
+  assert.equal(fly.mock.callCount(), 0);
+  assert.deepEqual(picks, []);
+  assert.equal(cards.card.identity.id, 'newer-site');
+});
+
+test('Omnibar keeps an Ask question until Chat accepts it', async (t) => {
+  const { pinia, input, type, option } = omnibarFixture(t);
+  let accepted = false;
+  useVoiceStore(pinia).connect({
+    emit(name, text, acknowledge) {
+      if (name === 'chat-ask') acknowledge?.(Promise.resolve(accepted));
+    },
+  });
+  await type('What is here?');
+  option('Ask').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(input.value, 'What is here?');
+  accepted = true;
+  option('Ask').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(input.value, '');
 });

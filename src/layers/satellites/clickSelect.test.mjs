@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { createState } from './state.js';
 import { createTracking } from './tracking.js';
 import { createInteraction } from './interaction.js';
+import { DESELECT_GLOBE_VIEW } from './policy.js';
+import { GLOBE_VIEW } from '../../locations.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
@@ -30,7 +32,15 @@ import { installGlobeInViewRecovery } from '../../app/globeInViewRecovery.js';
 import { globeOutOfFrame } from '../../globeInView.js';
 import { worldClock } from '../../time/worldClock.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
+import { CLICK_REACH_PX } from '../../data/selectionSlide.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
@@ -54,25 +64,30 @@ const geoAt = (norad, ms) =>
           longitude: STARTS[norad] + ((ms - NOW) / 1000) * (7_600 / 111_000),
           latitude: 30.27,
           altitude: 400_000,
+          speedMps: 7_600,
         };
 
-function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
+function satellitesLayer(
+  t,
+  { height = 20_000, pose = null, query = null } = {},
+) {
   _resetSelectionForTest();
   const previousDocument = globalThis.document;
   globalThis.document = Object.assign(new EventTarget(), {
     body: { classList: { contains: () => false } },
   });
   let picked = null;
+  let nearby = null;
   let drilled = [];
   const viewer = {
     isDestroyed: () => false,
     scene: {
       canvas: new EventTarget(),
-      pick: () => picked,
+      pick: (_position, width) => picked ?? (width >= 14 ? nearby : null),
       drillPick: () => drilled,
     },
   };
-  const camera = bindClickCamera(viewer, { height, pose });
+  const camera = bindClickCamera(viewer, { height, pose, query });
   const input = fakeInput(viewer);
   const services = {
     overlays: part(),
@@ -93,6 +108,15 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
   }
   const holder = () => ({ id: 'tracked' });
   const parts = {
+    viewSprites: {
+      _hitSpriteId: (hit) => (hit?.set === 'views' ? Number(hit.id) : null),
+    },
+    stationModels: [
+      {
+        norad: 25544,
+        _hitNorad: (hit) => (hit?.set === 'iss-model' ? 25544 : null),
+      },
+    ],
     rendering: part({
       _addTrackedEntity: holder,
       _hitPointId: (hit) => (hit?.set === 'dots' ? Number(hit.id) : null),
@@ -108,6 +132,7 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
     }),
     labels: part({ _dockedCompanionNames: () => [] }),
     controls: part({ _pointStyleFor: () => ({ color: '#fff' }) }),
+    cockpit: part(),
   };
   parts.tracking = createTracking({ state, services, parts });
   const interaction = createInteraction({ state, services, parts });
@@ -132,10 +157,12 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
     camera,
     input,
     viewer,
-    click(hit) {
+    click(hit, at = { x: 10, y: 10 }, windowHit = null) {
       picked = hit ? { id: hit } : null;
-      input.tap({ x: 10, y: 10 });
+      nearby = windowHit ? { id: windowHit } : null;
+      input.tap(at);
       picked = null;
+      nearby = null;
     },
     /** A click on `hit` with a trail drawn over it. */
     clickUnderTrail(hit) {
@@ -156,6 +183,26 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
 }
 
 const DOT = (norad) => ({ set: 'dots', id: String(norad) });
+
+test('a mouse miss beside a distant dot selects it, while an exact hit wins', (t) => {
+  const app = satellitesLayer(t);
+  app.click(null, undefined, DOT(GEO));
+  assert.equal(app.state._trackedNorad, GEO);
+  app.click(null, undefined, DOT(GEO));
+  assert.equal(app.camera.followed, app.state._followTarget);
+  app.click(DOT(48274), undefined, DOT(GEO));
+  assert.equal(app.state._trackedNorad, 48274);
+});
+
+for (const set of ['dots', 'views', 'iss-model', 'tracked']) {
+  test(`a second hit on the selected satellite via ${set} follows it`, (t) => {
+    const app = satellitesLayer(t);
+    app.click(DOT(25544));
+    app.click({ set, id: '25544' });
+    assert.equal(app.camera.followed, app.state._followTarget);
+    assert.equal(app.camera.flights.length, 1, 'only the first click centres');
+  });
+}
 
 for (const height of [20_000, 20_000_000]) {
   test(`a click on a satellite selects it and centres it once, from ${height / 1000} km`, (t) => {
@@ -247,6 +294,17 @@ test('another satellite selects that one; the map or another layer lets go', (t)
   app.click(DOT(25544));
   claimSelection('flights', 'abc123');
   assert.equal(app.state._trackedNorad, null);
+});
+
+test('a satellite click in another cockpit leaves the map selection alone', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  globalThis.document.body.classList.contains = (name) =>
+    name === 'cockpit-mode';
+  app.click(DOT(48274));
+  app.click(null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.flights.length, 1);
 });
 
 test('a tap near a satellite on a touch screen selects and centres it', (t) => {
@@ -378,4 +436,213 @@ test('with the world paused, a satellite is centred where it is; at 60x where it
     centred()(NOW + 60 * CLICK_CENTER_S * 1000) < 1e-9,
     'at 60x: a minute on',
   );
+});
+
+test('the globe view letting go flies to is the zoom-to-globe preset', () => {
+  assert.equal(DESELECT_GLOBE_VIEW.heightM, GLOBE_VIEW.heightM);
+  assert.equal(DESELECT_GLOBE_VIEW.durationS, GLOBE_VIEW.durationS);
+});
+
+/** The globe view letting go of a followed satellite flies to. */
+function assertGlobeViewOver(flight, norad, height) {
+  const p = geoAt(norad, NOW);
+  assert.deepEqual(flight.destination, {
+    lon: p.longitude,
+    lat: p.latitude,
+    height,
+  });
+  assert.equal(flight.options.orientation.heading, 0, 'north up');
+  assert.ok(
+    Math.abs(flight.options.orientation.pitch + Math.PI / 2) < 1e-12,
+    'straight down',
+  );
+  assert.equal(flight.options.orientation.roll, 0, 'level');
+  assert.equal(flight.options.endFrame, 'world');
+  assert.ok(flight.options.durationS > 0, 'a flight, not a jump');
+}
+
+/** Select `norad`, then follow it as a second click does. */
+function follow(app, norad) {
+  app.click(DOT(norad));
+  app.click({ set: 'tracked', id: String(norad) });
+  assert.equal(app.camera.followed, app.state._followTarget);
+  return app.camera.flights.length;
+}
+
+test('a map click letting go of a followed satellite flies to the globe view over its ground point', (t) => {
+  const app = satellitesLayer(t);
+  const before = follow(app, 25544);
+  app.click(null);
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.followed, null, 'the follow ends');
+  assert.equal(app.camera.flights.length, before + 1, 'one flight');
+  assertGlobeViewOver(app.camera.flights.at(-1), 25544, 18_000_000);
+});
+
+test('Escape letting go of a followed satellite flies to the globe view too', (t) => {
+  const app = satellitesLayer(t);
+  const before = follow(app, 25544);
+  globalThis.document.dispatchEvent(
+    Object.assign(new Event('keydown'), { key: 'Escape' }),
+  );
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.flights.length, before + 1);
+  assertGlobeViewOver(app.camera.flights.at(-1), 25544, 18_000_000);
+});
+
+test('an eye farther out than the globe view keeps its height', (t) => {
+  const app = satellitesLayer(t, { height: 60_000_000 });
+  const before = follow(app, GEO);
+  app.click(null);
+  assert.equal(app.camera.flights.length, before + 1);
+  assertGlobeViewOver(app.camera.flights.at(-1), GEO, 60_000_000);
+});
+
+test('letting go of a satellite the camera does not follow leaves the camera where it is', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  const before = app.camera.flights.length;
+  app.click(null);
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.flights.length, before, 'no flight');
+});
+
+test('only a person letting go flies: another layer, another follow or a programmatic stop leave the camera', (t) => {
+  const app = satellitesLayer(t);
+  // Another layer's selection takes over.
+  let before = follow(app, 25544);
+  claimSelection('flights', 'abc123');
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.flights.length, before);
+  // Another follow takes the camera.
+  before = follow(app, 25544);
+  app.camera.port.follow({ key: 'flights:abc123' });
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.flights.length, before);
+  // A stop with no person behind it (a reset, a voice release, the layer
+  // turned off) leaves the camera to whatever stopped it.
+  before = follow(app, 25544);
+  app.tracking._clearTracking(false, { origin: 'tool' });
+  assert.equal(app.state._trackedNorad, null);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.camera.flights.length, before);
+  // A person's stop (the card closed) flies.
+  before = follow(app, 25544);
+  app.tracking._clearTracking(false, { origin: 'user', globeView: true });
+  assert.equal(app.camera.flights.length, before + 1);
+  assertGlobeViewOver(app.camera.flights.at(-1), 25544, 18_000_000);
+});
+
+/** A satellites layer whose clicked dot is drawn at SLIDE_START, and the
+ *  slide's clock from 0 ms (src/data/selectionSlide.js). */
+function slidingSatellites(t) {
+  const clock = slideClock(t);
+  return {
+    app: satellitesLayer(t, { query: slidingQuery().query }),
+    clock,
+  };
+}
+
+test('a second click where the satellite was, while its centring slides it away, follows it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 300;
+  app.click(null, SLIDE_START);
+  assert.equal(app.state._trackedNorad, 25544, 'still selected');
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+});
+
+test('during the centring, a click on the map away from where the satellite was deselects it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 300;
+  app.click(null, {
+    x: SLIDE_START.x - CLICK_REACH_PX - 20,
+    y: SLIDE_START.y,
+  });
+  assert.equal(app.state._trackedNorad ?? null, null, 'deselected');
+  assert.equal(app.camera.followed, null);
+});
+
+test('two fast satellite clicks select and follow; a new double-click enters the followed satellite', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  const cockpit = cockpitDouble(t, app.viewer, {
+    resolveEntryKind: () => (app.state._trackedNorad ? 'satellite' : null),
+    readSatelliteInfo: () => ({ noradId: app.state._trackedNorad }),
+    services: {
+      satellitesLayer: { getCockpitPosition: () => fromDegrees(0, 0, 400_000) },
+    },
+  });
+  // As the browser raises a fast double-click: click, click, dblclick.
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 250;
+  app.click(null, SLIDE_START);
+  assert.equal(
+    app.camera.followed === app.state._followTarget,
+    true,
+    'followed',
+  );
+  app.input.dblclick(SLIDE_START);
+  assert.equal(
+    cockpit.entered,
+    0,
+    'the pair that starts follow stays on the map',
+  );
+  app.click(DOT(25544), SLIDE_START);
+  app.click(DOT(25544), SLIDE_START);
+  app.input.dblclick(SLIDE_START);
+  assert.equal(
+    cockpit.entered,
+    1,
+    'a fresh pair on the followed satellite enters once',
+  );
+});
+
+test('releaseCameraOwnership stops satellite follow while keeping selection and orbit visuals intact', (t) => {
+  const app = satellitesLayer(t);
+  // Single pick: selected, not followed.
+  app.click(DOT(25544));
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(currentSelection()?.layerId, 'satellites');
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Follow + pending tracking restore: camera releases while satellite
+  // selection and follow target stay intact and re-followable.
+  app.click(DOT(25544));
+  assert.equal(app.camera.followed, app.state._followTarget);
+  app.state._pendingTrackingRestore = {
+    id: 48274,
+    origin: 'share-restore',
+  };
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.state._pendingTrackingRestore, null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.ok(app.state._followTarget);
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Repeated camera release is idempotent and Follow can resume cleanly.
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.tracking._followTracked(), true);
+  assert.equal(app.camera.followed, app.state._followTarget);
+});
+
+test('the selected satellite is a wheel-zoom anchor: where it is drawn, and its orbital speed', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  const anchor = currentSelection()?.zoomAnchor?.();
+  assert.ok(anchor, 'the selection carries an anchor');
+  const p = geoAt(25544, NOW);
+  assert.ok(
+    distance(
+      anchor.position,
+      fromDegrees(p.longitude, p.latitude, p.altitude),
+    ) < 1,
+    'its drawn position',
+  );
+  assert.equal(anchor.speedMps, 7_600);
+  assert.equal(anchor.clockId, 'satellites');
 });

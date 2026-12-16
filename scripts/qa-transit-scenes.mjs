@@ -101,10 +101,10 @@ export async function runFleetBudgets({
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
       const layer = app.dataManager.layers.get('transit').module;
-      layer._transitPartsForTest().ingestion.abortAllInFlight();
-      layer._transitStateForTest()._activeFeeds.clear();
-      for (const key of layer._transitStateForTest()._vehicles.keys())
-        layer._transitPartsForTest().ingestion.removeVehicle(key);
+      layer.testing._transitPartsForTest().ingestion.abortAllInFlight();
+      layer.testing._transitStateForTest()._activeFeeds.clear();
+      for (const key of layer.testing._transitStateForTest()._vehicles.keys())
+        layer.testing._transitPartsForTest().ingestion.removeVehicle(key);
     }, count);
     await wait(8000);
     // Camera proximity can finish a live poll during tile warm-up. Remove it
@@ -112,8 +112,8 @@ export async function runFleetBudgets({
     await page.evaluate(() => {
       const layer =
         window.__godsEyeView.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest(),
-        parts = layer._transitPartsForTest();
+      const state = layer.testing._transitStateForTest(),
+        parts = layer.testing._transitPartsForTest();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
       clearTimeout(state._cameraDebounceTimer);
@@ -130,7 +130,7 @@ export async function runFleetBudgets({
       (count) =>
         window.__godsEyeView.dataManager.layers
           .get('transit')
-          .module._loadTransitFleetForTest(
+          .module.testing._loadTransitFleetForTest(
             count,
             { lat: 42.3554, lon: -71.0605 },
             count === 800 ? 5 : 120,
@@ -150,7 +150,7 @@ export async function runFleetBudgets({
     await page.evaluate(() =>
       window.__godsEyeView.dataManager.layers
         .get('transit')
-        .module._resetTransitFixtureClockForTest(),
+        .module.testing._resetTransitFixtureClockForTest(),
     );
     await wait(1500);
     await cdp.send('HeapProfiler.startSampling', {
@@ -220,18 +220,17 @@ export async function runFleetBudgets({
     const settled = await page.evaluate(async () => {
       const layer =
         window.__godsEyeView.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const { seek } = await import('/src/data/contactPlayback.js');
-      const { updatePlayback } =
-        await import('/src/layers/transit/movement.js');
+      const { updatePlayback } = await import('/src/data/transitMovement.js');
       for (const entry of state._vehicles.values()) {
         entry.clocks.wallNowMs = Date.now();
         entry.clocks.monoNowMs = performance.now();
         seek(entry.track, entry.fixes.at(-1).t, entry.clocks);
         updatePlayback(entry, Date.now(), performance.now());
-        layer._transitPartsForTest().rendering.schedulePlayback(entry);
+        layer.testing._transitPartsForTest().rendering.schedulePlayback(entry);
       }
-      layer._transitPartsForTest().rendering.syncRenderHold();
+      layer.testing._transitPartsForTest().rendering.syncRenderHold();
       return { moving: state._moving.size, held: state._renderHeld };
     });
     check(
@@ -320,10 +319,14 @@ export async function runBostonMatrix({
         ({ background, routes }) => {
           const layer =
             window.__godsEyeView.dataManager.layers.get('transit').module;
-          layer._loadTransitFleetForTest(8, background, 45, routes);
-          for (const entry of layer._transitStateForTest()._vehicles.values()) {
+          layer.testing._loadTransitFleetForTest(8, background, 45, routes);
+          for (const entry of layer.testing
+            ._transitStateForTest()
+            ._vehicles.values()) {
             entry.track.rate = 0;
-            layer._transitPartsForTest().rendering.schedulePlayback(entry);
+            layer.testing
+              ._transitPartsForTest()
+              .rendering.schedulePlayback(entry);
           }
         },
         { background, routes },
@@ -355,7 +358,7 @@ export async function runBostonMatrix({
           window.__godsEyeView.dataManager.layers.get('transit').module;
         // The billboards the draw port drew for the markers, by key.
         const scene = window.__godsEyeView.viewer.scene;
-        const setIds = layer._transitSetIdsForTest();
+        const setIds = layer.testing._transitSetIdsForTest();
         const drawn = new Map();
         for (let i = 0; i < scene.primitives.length; i++) {
           const host = scene.primitives.get(i);
@@ -363,7 +366,7 @@ export async function runBostonMatrix({
           for (let j = 0; j < host.length; j++)
             drawn.set(host.get(j)?.id?.id, host.get(j));
         }
-        return [...layer._transitStateForTest()._vehicles.values()].map(
+        return [...layer.testing._transitStateForTest()._vehicles.values()].map(
           (e) => ({
             key: e.key,
             route: e.record.routeId,
@@ -405,7 +408,7 @@ export async function runBostonMatrix({
           (key) =>
             window.__godsEyeView.dataManager.layers
               .get('transit')
-              .module._transitPartsForTest()
+              .module.testing._transitPartsForTest()
               .selection.selectVehicle(key),
           target.key,
         );
@@ -418,13 +421,13 @@ export async function runBostonMatrix({
         const restored = await page.evaluate((key) => {
           const layer =
             window.__godsEyeView.dataManager.layers.get('transit').module;
-          layer._transitPartsForTest().selection.clearSelection();
-          const e = layer._transitStateForTest()._vehicles.get(key);
+          layer.testing._transitPartsForTest().selection.clearSelection();
+          const e = layer.testing._transitStateForTest()._vehicles.get(key);
           // The billboard the draw port drew for it: the last under its key,
           // as the fleet sample above reads it (the fleet-models set draws
           // one under the same key first).
           const scene = window.__godsEyeView.viewer.scene;
-          const setIds = layer._transitSetIdsForTest();
+          const setIds = layer.testing._transitSetIdsForTest();
           let drawn = null;
           for (let i = 0; i < scene.primitives.length; i++) {
             const host = scene.primitives.get(i);
@@ -491,7 +494,7 @@ export async function runBostonLive({
     });
     await app.dataManager.setEnabled('transit', true, { source: 'qa' });
     const layer = app.dataManager.layers.get('transit').module;
-    layer._setTransitFixtureFloorsForTest([], 0);
+    layer.testing._setTransitFixtureFloorsForTest([], 0);
     await layer.update();
   });
   await wait(20000);
@@ -529,7 +532,7 @@ export async function runBostonLive({
         C = camera.positionCartographic.constructor;
       app.dataManager.layers
         .get('transit')
-        .module._transitPartsForTest()
+        .module.testing._transitPartsForTest()
         .selection.clearSelection();
       camera.setView({
         destination: C.toCartesian(
@@ -547,7 +550,7 @@ export async function runBostonLive({
     const fleet = await page.evaluate(() => {
       const state = window.__godsEyeView.dataManager.layers
         .get('transit')
-        .module._transitStateForTest();
+        .module.testing._transitStateForTest();
       const entries = [...state._vehicles.values()];
       return {
         total: entries.length,
@@ -582,7 +585,7 @@ export async function runBostonLive({
       selection = await page.evaluate((key) => {
         const state = window.__godsEyeView.dataManager.layers
           .get('transit')
-          .module._transitStateForTest();
+          .module.testing._transitStateForTest();
         return {
           expected: key,
           actual: state._selectedKey,
@@ -649,8 +652,8 @@ export async function runTrailVisibility({
       const app = window.__godsEyeView,
         scene = app.viewer.scene;
       const layer = app.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest(),
-        parts = layer._transitPartsForTest();
+      const state = layer.testing._transitStateForTest(),
+        parts = layer.testing._transitPartsForTest();
       const google =
         !!app.tileset &&
         app.tileset.show !== false &&
@@ -731,8 +734,8 @@ export async function runTrailVisibility({
     const app = window.__godsEyeView,
       scene = app.viewer.scene;
     const layer = app.dataManager.layers.get('transit').module;
-    const parts = layer._transitPartsForTest(),
-      entry = layer._transitStateForTest()._vehicles.get(key);
+    const parts = layer.testing._transitPartsForTest(),
+      entry = layer.testing._transitStateForTest()._vehicles.get(key);
     const gl = scene.context._gl,
       originals = new Map(),
       wrapped = new Map();
@@ -826,8 +829,8 @@ export async function runTrailVisibility({
     const app = window.__godsEyeView,
       scene = app.viewer.scene;
     const layer = app.dataManager.layers.get('transit').module;
-    const state = layer._transitStateForTest(),
-      parts = layer._transitPartsForTest();
+    const state = layer.testing._transitStateForTest(),
+      parts = layer.testing._transitPartsForTest();
     const entry = state._vehicles.get(setup.key);
     const trail = parts.trails.diagnostics();
     if (!entry || !trail)
@@ -903,7 +906,7 @@ export async function runTrailVisibility({
     // Marker positions are plain records; the camera's eye is a Cartesian3.
     const V = scene.camera.positionWC.constructor;
     // The billboard the draw port drew for the marker, seen through.
-    const setIds = layer._transitSetIdsForTest();
+    const setIds = layer.testing._transitSetIdsForTest();
     const markerBillboards = [];
     for (let i = 0; i < scene.primitives.length; i++) {
       const host = scene.primitives.get(i);
@@ -1100,7 +1103,7 @@ export async function runTrailVisibility({
   await page.evaluate(() =>
     window.__godsEyeView.dataManager.layers
       .get('transit')
-      .module._transitPartsForTest()
+      .module.testing._transitPartsForTest()
       .selection.clearSelection(),
   );
 }
@@ -1117,10 +1120,13 @@ async function measureTransitFrames(durationMs) {
   const layer = app.dataManager.layers.get('transit').module;
   const uploads = countDrawSetUploads(
     app.viewer,
-    layer._transitSetIdsForTest(),
+    layer.testing._transitSetIdsForTest(),
   );
   try {
-    return await layer._measureTransitFramesForTest(durationMs, uploads);
+    return await layer.testing._measureTransitFramesForTest(
+      durationMs,
+      uploads,
+    );
   } finally {
     uploads.stop();
   }

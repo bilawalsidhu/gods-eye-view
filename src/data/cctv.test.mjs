@@ -52,7 +52,6 @@ import cctvLayer, {
   CCTV_FOCUS_RESULT,
   FRUSTUM_GROUND_CLEARANCE_M,
   CCTV_CALIBRATION_STORAGE_KEY_V2,
-  CCTV_CALIBRATION_STORAGE_KEY_V1,
   readCalibrationStoreV2,
   writeCalibrationStoreV2,
   deriveCalBadge,
@@ -86,9 +85,13 @@ import {
 import {
   ACTIVE_CAMERA_COLOR,
   CAMERA_ICON,
+  CAMERA_LOD_SWITCH_PX,
+  CCTV_HOLLOW_DOT_ICON,
+  CCTV_SOLID_DOT_ICON,
   IDLE_CAMERA_COLOR,
   IDLE_CAMERA_ICON,
   LIVE_CAMERA_COLOR,
+  UNKNOWN_CAMERA_COLOR,
 } from '../layers/cctv/policy.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { FAKE_EVENT_TYPES, fakeInput } from '../input/testDoubles.mjs';
@@ -355,16 +358,24 @@ test('default COVERAGE refresh materializes the active and visible camera frustu
   }
 });
 
-test('camera icons are violet for video feeds, green for stills, amber when active', () => {
-  const record = (id, feedType) => ({
-    camera: { ...UNCLAMPED_CAMERA, id, feedType, groundElevationM: 0 },
+test('camera icons distinguish coral-red video, ice-blue still, hollow-slate unknown, and amber active with GPU imageLod', () => {
+  const record = (id, feedType, feedKind = undefined) => ({
+    camera: {
+      ...UNCLAMPED_CAMERA,
+      id,
+      feedType,
+      ...(feedKind ? { feedKind } : {}),
+      groundElevationM: 0,
+    },
     // Every catalog record is placed as it is made, and drawn there.
     position: { x: 6378137, y: 0, z: 0 },
     coverageEntities: [],
     projection: null,
   });
   const idleVideo = record('idle-hls', 'hls');
-  const idleStill = record('idle-image', 'image');
+  const sharedVideo = record('shared-video', 'image', 'video');
+  const idleStill = record('idle-image', 'image', 'still');
+  const idleUnknown = record('idle-unknown', 'image');
   const activeVideo = record('active-hls', 'hls');
   const viewer = {};
   const { unbind } = bindFakeDraw(viewer);
@@ -374,7 +385,7 @@ test('camera icons are violet for video feeds, green for stills, amber when acti
     // icon colors are assigned either way.
     _setCctvCoverageStateForTest({
       viewer,
-      records: [idleVideo, idleStill, activeVideo],
+      records: [idleVideo, sharedVideo, idleStill, idleUnknown, activeVideo],
       activeCameraId: activeVideo.camera.id,
       enabled: false,
       coverageMode: 'off',
@@ -383,22 +394,36 @@ test('camera icons are violet for video feeds, green for stills, amber when acti
     const icons = _cctvIconsForTest();
     const color = (record) => icons.item(record.camera.id).color;
     assert.deepEqual(color(idleVideo), LIVE_CAMERA_COLOR);
+    assert.deepEqual(color(sharedVideo), LIVE_CAMERA_COLOR);
     assert.deepEqual(color(idleStill), IDLE_CAMERA_COLOR);
+    assert.deepEqual(color(idleUnknown), UNKNOWN_CAMERA_COLOR);
     assert.deepEqual(color(activeVideo), ACTIVE_CAMERA_COLOR);
     assert.equal(icons.item(activeVideo.camera.id).scale, 1.25);
     assert.equal(icons.item(idleVideo.camera.id).scale, 1);
     const image = (record) => icons.item(record.camera.id).image;
-    const idleImage = image(idleStill);
-    assert.equal(idleImage, IDLE_CAMERA_ICON);
+    const lod = (record) => icons.item(record.camera.id).imageLod;
+    assert.equal(image(idleStill), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(idleVideo), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(sharedVideo), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(idleUnknown), CCTV_HOLLOW_DOT_ICON);
+    assert.deepEqual(lod(idleStill), {
+      near: IDLE_CAMERA_ICON,
+      switchPx: CAMERA_LOD_SWITCH_PX,
+    });
+    assert.deepEqual(lod(idleUnknown), {
+      near: IDLE_CAMERA_ICON,
+      switchPx: CAMERA_LOD_SWITCH_PX,
+    });
     assert.equal(image(activeVideo), CAMERA_ICON);
-    assert.equal(image(idleVideo), CAMERA_ICON);
-    idleStill.camera.feedType = 'hls';
+    assert.equal(lod(activeVideo), undefined);
+    idleUnknown.camera.feedType = 'hls';
     refreshCoverageStyles();
-    assert.equal(image(idleStill), CAMERA_ICON);
-    idleStill.camera.feedType = 'image';
+    assert.equal(image(idleUnknown), CCTV_SOLID_DOT_ICON);
+    assert.deepEqual(color(idleUnknown), LIVE_CAMERA_COLOR);
+    idleUnknown.camera.feedType = 'image';
     refreshCoverageStyles();
-    assert.equal(image(idleStill), idleImage);
-
+    assert.equal(image(idleUnknown), CCTV_HOLLOW_DOT_ICON);
+    assert.deepEqual(color(idleUnknown), UNKNOWN_CAMERA_COLOR);
   } finally {
     _setCctvCoverageStateForTest({ enabled: false });
     unbind();
@@ -1446,14 +1471,59 @@ test('the opening camera follows a shared view that lands after CCTV turned on, 
       enabled: true,
       openingCameraProvisional: true,
     });
+    // The re-pick after a settled move notifies as the layer's own, so
+    // Context opens no card for it (a view moving while Cameras turns on).
+    const reopened = [];
+    const offReopen = cctvLayer.subscribe((state) => reopened.push(state));
     assert.equal(reopenNearestCamera(), true);
+    offReopen();
     assert.equal(cctvLayer.getUIState().activeCameraId, 'gb-kings-cross');
+    // The re-pick is still the layer's own: Context opens no card for it.
+    assert.equal(cctvLayer.getUIState().openingCamera, true);
+    // The scene summary also comes as short labelled lines for the tools.
+    assert.deepEqual(
+      cctvLayer.getUIState().summaryLines.map((line) => line.label),
+      ['Coverage', 'Overlap', 'Projection', 'Calibration', 'Source'],
+    );
+    assert.equal(
+      cctvLayer
+        .getUIState()
+        .summaryLines.find((line) => line.label === 'Calibration').value,
+      "Using the camera's default calibration",
+    );
+    const repicked = reopened.filter(
+      (state) => state.activeCameraId === 'gb-kings-cross',
+    );
+    assert.ok(repicked.length, 'the re-pick notifies');
+    assert.ok(
+      repicked.every((state) => state.openingCamera === true),
+      'every notification of the re-pick says it is the opening camera',
+    );
     assert.equal(reopenNearestCamera(), false, 'already the nearest');
 
+    // A camera restored over the opening pick (last time's choice, a share
+    // link) notifies as the layer's own: Context opens no card for it.
+    const seen = [];
+    const off = cctvLayer.subscribe((state) => seen.push(state));
+    seen.length = 0;
+    cctvLayer.setParams(
+      { selectedCameraId: 'au-sydney' },
+      { origin: 'share-restore' },
+    );
+    const restored = seen.find((state) => state.activeCameraId === 'au-sydney');
+    assert.equal(restored?.openingCamera, true);
+    assert.equal(
+      cctvLayer.getUIState().openingCamera,
+      false,
+      'only during the restore',
+    );
+    off();
     // Someone chooses a camera: settled moves leave it alone.
+    setActiveCamera('gb-kings-cross');
     setActiveCamera('au-sydney');
     assert.equal(reopenNearestCamera(), false);
     assert.equal(cctvLayer.getUIState().activeCameraId, 'au-sydney');
+    assert.equal(cctvLayer.getUIState().openingCamera, false, 'a pick');
 
     // A deselect is a choice too.
     _setCctvCoverageStateForTest({
@@ -1749,30 +1819,6 @@ test('calibration v2: malformed/partial entries are dropped defensively', () => 
   assert.equal(restored.get('ok-cam').values.offsetNorthM, 1);
 });
 
-test('calibration v2: a corrupt v1 key never leaks into the v2 store (v1 is dead data, never read)', () => {
-  const storage = fakeStorage({
-    [CCTV_CALIBRATION_STORAGE_KEY_V1]: JSON.stringify({
-      'austin-42': {
-        offsetNorthM: 999,
-        offsetEastM: 999,
-        headingDeg: 999,
-        pitchDeg: 0,
-        fovDeg: 0,
-        rangeScale: 1,
-        heightM: 0,
-      },
-    }),
-  });
-  // v2 key is untouched/empty — v1's presence must have zero effect.
-  const restored = readCalibrationStoreV2(storage);
-  assert.equal(
-    restored.size,
-    0,
-    'v2 store must start empty — no legacy import (owner decision #3, §9.3)',
-  );
-  assert.ok(!restored.has('austin-42'));
-});
-
 test('deriveCalBadge: CALIBRATED when the camera carries a manual v2 calibration', () => {
   const camera = { calSource: 'manual', poseSource: 'curated' };
   // Manual calibration wins over curated — a human explicitly tuned this pose.
@@ -1980,4 +2026,91 @@ test('the footprint lift is capped so a tower under the far edge cannot launch t
   );
   assert.equal(hill.liftCapped, false);
   assert.ok(Math.abs(hill.liftM - (flat.liftM + 30)) < 1e-6);
+});
+
+// With Auto-hop on, a person's step (Next or Previous, voice "next") is a
+// pick and opens the camera's card; only the timer's own hop is quiet. The
+// panel opens a card for a change whose state does not say openingCamera.
+test('with Auto-hop on, a manual or voice step is a pick and a timed hop is quiet', async (t) => {
+  const { controlCctv } = await import('../voice/gevActions.js');
+  const viewer = makeDeselectViewer();
+  const records = Array.from({ length: 4 }, (_, index) =>
+    makeDeselectRecord(`hop-${index}`, index),
+  );
+  for (const record of records)
+    Object.assign(record, {
+      groundResolved: {},
+      groundSamples: {},
+      groundPrior: 0,
+      frustumGeometry: null,
+      frustumPositions: null,
+      probeClampRangeM: null,
+    });
+  _setCctvOverlayHostForTest({
+    setEntries() {},
+    setVisible() {},
+    clearSource() {},
+  });
+  const originalDocument = globalThis.document;
+  const originalImage = globalThis.Image;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  globalThis.Image = class {};
+  const seen = [];
+  let unsubscribe = () => {};
+  try {
+    _setCctvCoverageStateForTest({
+      viewer,
+      records,
+      activeCameraId: records[0].camera.id,
+      enabled: true,
+    });
+    const { lat, lon } = records[0].camera;
+    cctvLayer.setNearbyArea({ lat, lon, radiusKm: 5 });
+    cctvLayer.setParams({ autoHop: true, autoHopSec: 8 });
+    unsubscribe = cctvLayer.subscribe((state) =>
+      seen.push([state.activeCameraId, state.openingCamera]),
+    );
+    const changes = () => {
+      const out = [];
+      for (const [id, opening] of seen)
+        if (out.at(-1)?.[0] !== id) out.push([id, opening]);
+      return out.slice(1);
+    };
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    cctvLayer.setPreviewedCamera('hop-0');
+    t.mock.timers.tick(60_000);
+    maybeAutoHop(Date.now());
+    assert.equal(cctvLayer.getUIState().activeCameraId, 'hop-0');
+    assert.equal(cctvLayer.getParams().autoHop, true);
+    assert.equal(cctvLayer.stepNearbyCamera(1)?.cameraId, 'hop-1');
+    cctvLayer.setPreviewedCamera('hop-1');
+    await controlCctv(
+      {
+        layers: new Map([['cctv', { module: cctvLayer }]]),
+        isEnabled: (id) => id === 'cctv',
+      },
+      { action: 'next' },
+    );
+    cctvLayer.setPreviewedCamera('hop-2');
+    cctvLayer.setPreviewedCamera(null);
+    t.mock.timers.tick(7_999);
+    maybeAutoHop(Date.now());
+    assert.equal(cctvLayer.getUIState().activeCameraId, 'hop-2');
+    t.mock.timers.tick(1);
+    maybeAutoHop(Date.now());
+    assert.deepEqual(changes(), [
+      ['hop-1', false],
+      ['hop-2', false],
+      ['hop-3', true],
+    ]);
+  } finally {
+    cctvLayer.setPreviewedCamera(null);
+    unsubscribe();
+    cctvLayer.setNearbyArea(null);
+    cctvLayer.setParams({ autoHop: false });
+    globalThis.document = originalDocument;
+    globalThis.Image = originalImage;
+    _setCctvOverlayHostForTest();
+    _setCctvCoverageStateForTest({ enabled: false });
+  }
 });

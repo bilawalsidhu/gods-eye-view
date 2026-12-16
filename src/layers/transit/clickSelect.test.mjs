@@ -136,3 +136,65 @@ test('a pick selects the vehicle its card names; a label two vehicles share name
   assert.equal(app.selection.vehicleKeyFor('7'), null);
   assert.equal(app.selection.pickVehicle('7'), false);
 });
+
+test('a second click on the selected vehicle follows it where it is drawn', (t) => {
+  const app = transitLayer(t);
+  app.click(app.bus.key);
+  app.click(app.bus.key);
+  assert.equal(app.state._selectedKey, app.bus.key, 'still selected');
+  assert.equal(app.camera.flights.length, 1, 'no second centring');
+  const target = app.camera.followed;
+  assert.equal(target?.key, `transit:${app.bus.key}`);
+  assert.equal(currentSelection()?.layerId, 'transit', 'the selection stays');
+  // The camera follows the marker as the layer moves it, frame by frame.
+  assert.deepEqual(target.position(Date.now()), app.bus.marker.position);
+  app.bus.marker.position = fromDegrees(-97.721, 30.281, 150);
+  assert.deepEqual(target.position(Date.now()), app.bus.marker.position);
+  // A third click keeps the follow as it is.
+  app.click(app.bus.key);
+  assert.equal(app.camera.followed, target);
+  assert.equal(app.camera.follows.length, 1);
+});
+
+test('Escape, another vehicle or another layer’s selection ends the follow', (t) => {
+  const app = transitLayer(t);
+  const tram = {
+    key: 'feed:tram2',
+    feedId: 'feed',
+    marker: { show: true, position: fromDegrees(-97.7, 30.29, 150) },
+  };
+  app.state._vehicles.set(tram.key, tram);
+  app.state._enabled = true;
+  const follow = () => {
+    assert.equal(app.selection.trackVehicle(app.bus.key), true);
+    assert.equal(app.camera.followed?.key, `transit:${app.bus.key}`);
+  };
+
+  follow();
+  globalThis.document.dispatchEvent(
+    Object.assign(new Event('keydown'), { key: 'Escape' }),
+  );
+  assert.equal(app.state._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'Escape');
+
+  follow();
+  app.click(tram.key);
+  assert.equal(app.state._selectedKey, tram.key);
+  assert.equal(app.camera.followed, null, 'another vehicle');
+
+  follow();
+  claimSelection('vessels', '123');
+  assert.equal(app.state._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'another layer');
+
+  // A pick of the followed vehicle selects it again and keeps the follow.
+  follow();
+  const target = app.camera.followed;
+  assert.equal(app.selection.pickVehicle(app.bus.key, { center: false }), true);
+  assert.equal(app.camera.followed, target, 'picked again');
+  // A follow of anything else is left alone when the vehicle is let go.
+  const aircraft = { key: 'flights:abc', position: () => null };
+  app.camera.port.follow(aircraft);
+  app.selection.clearSelection();
+  assert.equal(app.camera.followed, aircraft);
+});

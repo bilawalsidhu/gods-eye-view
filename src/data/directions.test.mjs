@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import { until } from '../testSupport/until.mjs';
 import {
   DEFAULT_DIRECTIONS_MODE,
   DIRECTIONS_MODES,
@@ -25,8 +26,9 @@ import {
   STEP_ANCHOR_RETRY_MS,
   STEP_ANCHOR_SLOW_RETRY_MS,
   STEP_ANCHOR_FAST_ATTEMPTS,
-  createApplicationDirectionsLayer,
-} from './directions.js';
+} from '../layers/directions/index.js';
+import { createDirectionsSource } from '../layers/directions/source.js';
+import { createApplicationDirections } from '../app/layers/directions.js';
 import { GROUND_FLOOR_LIFT_M } from './groundFloor.js';
 import { isOwnedByOtherLayer, setClickCardHitTest } from './pickRegistry.js';
 import { fakeInput } from '../input/testDoubles.mjs';
@@ -55,7 +57,9 @@ import { LAYER_STATE_REGISTRY } from './layerState.js';
 import { SPRITE_LAYER_ORDER } from './spriteOrder.js';
 
 /** The instance under test; each ownership fixture builds a fresh one. */
-let directionsLayer = createApplicationDirectionsLayer();
+let directionsLayer = createApplicationDirections({
+  source: createDirectionsSource(),
+});
 
 const idle = {
   enabled: true,
@@ -119,8 +123,6 @@ test('layer module declares the manager contract, params, and row controls', () 
     'setParams',
     'getParams',
     'getRowControls',
-    'setRowControlsListener',
-    'attachDataManager',
   ]) {
     assert.equal(
       typeof directionsLayer[method],
@@ -128,6 +130,8 @@ test('layer module declares the manager contract, params, and row controls', () 
       `${method} is implemented`,
     );
   }
+  for (const removed of ['setRowControlsListener', 'attachDataManager'])
+    assert.equal(directionsLayer[removed], undefined, `${removed} is gone`);
   assert.deepEqual(directionsLayer.getParams(), {
     mode: DEFAULT_DIRECTIONS_MODE,
   });
@@ -448,13 +452,20 @@ test('a step selection can be requested and cleared through params', () => {
   assert.deepEqual(normalizeDirectionsParams({ step: 'two' }), { step: null });
 });
 
+/** A Directions layer over the app's scene owners and the given overlay host. */
+function directionsWithOverlay(host) {
+  return createApplicationDirections({
+    source: createDirectionsSource(),
+    overlayHost: host,
+  });
+}
+
 /**
  * Drive the live layer module with the overlay host stubbed out. No viewer is
  * needed for the arming paths: they are pure state plus the pointer claim.
  */
 function ownershipFixture(t) {
-  directionsLayer = createApplicationDirectionsLayer();
-  directionsLayer._setOverlayHostForTest({
+  directionsLayer = directionsWithOverlay({
     setEntries() {},
     setVisible() {},
     clearSource() {},
@@ -462,7 +473,6 @@ function ownershipFixture(t) {
   resetPointerOwnership();
   t.after(() => {
     directionsLayer.setParams({ clear: true });
-    directionsLayer._setOverlayHostForTest(null);
     resetPointerOwnership();
   });
 }
@@ -585,8 +595,11 @@ test('arming takes the pointer from another tool, which is told', (t) => {
 test('a newer tool taking the pointer disarms, as Escape would', (t) => {
   ownershipFixture(t);
   let told = 0;
-  directionsLayer.setRowControlsListener(() => (told += 1));
-  t.after(() => directionsLayer.setRowControlsListener(null));
+  const viewer = { isDestroyed: () => false, scene: { requestRender() {} } };
+  const { unbind } = bindFakeDraw(viewer);
+  t.after(unbind);
+  directionsLayer.init(viewer, { panel: { invalidate: () => (told += 1) } });
+  t.after(() => directionsLayer.destroy(viewer));
   directionsLayer.setParams({ arm: 'b' });
   told = 0;
   const releaseDraw = claimAs('draw');
@@ -680,7 +693,8 @@ test('a teardown during the pending release still frees the pointer at once', as
   assert.equal(isPointerFree(), true);
   // And the pending timer cannot then release someone else's later claim.
   const releaseDraw = claimAs('draw');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // A zero-delay timer set now fires after the pending release would have.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(pointerOwner(), 'draw');
   releaseDraw();
 });
@@ -764,21 +778,6 @@ test('re-arming reuses the lease this layer already holds', (t) => {
     directionsLayer.getStats().error,
     null,
     'and nothing is refused',
-  );
-});
-
-test('a stale lease cannot free the claim a later arming holds', async (t) => {
-  ownershipFixture(t);
-  directionsLayer.setParams({ arm: 'a' });
-  directionsLayer.placeEndpoint('a', { lat: 37.7955, lon: -122.3937 });
-  // The release for that click is pending. Arming again before it fires must
-  // keep the pointer, not lose it to the timer a moment later.
-  directionsLayer.setParams({ arm: 'b' });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(
-    pointerOwner(),
-    DIRECTIONS_POINTER_OWNER,
-    'the pending release must not disarm the new arming',
   );
 });
 
@@ -967,8 +966,7 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
     visibility
       .filter(([source]) => source === DIRECTIONS_MARKER_OVERLAY_SOURCE_ID)
       .at(-1)?.[1];
-  directionsLayer = createApplicationDirectionsLayer();
-  directionsLayer._setOverlayHostForTest({
+  directionsLayer = directionsWithOverlay({
     setEntries: (source, entries) => published.push([source, entries]),
     setVisible: (source, visible) => visibility.push([source, visible]),
     clearSource: (source) => cleared.push(source),
@@ -982,7 +980,6 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
   t.after(() => {
     unbind();
     directionsLayer.destroy(viewer);
-    directionsLayer._setOverlayHostForTest(null);
     resetPointerOwnership();
   });
   directionsLayer.init(viewer);
@@ -1005,9 +1002,7 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
   // Hidden until the floor cell settles, then anchored (the ellipsoid here,
   // where the test resolver finds no height).
   assert.equal(entries[0].position(), null);
-  const started = Date.now();
-  while (!entries[0].position() && Date.now() - started < 5000)
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  await until(() => entries[0].position());
   const anchor = Cesium.Cartographic.fromCartesian(entries[0].position());
   assert.ok(Math.abs(Cesium.Math.toDegrees(anchor.latitude) - 37.7955) < 1e-9);
 
@@ -1017,4 +1012,100 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
   cleared.length = 0;
   directionsLayer.destroy(viewer);
   assert.ok(cleared.includes(DIRECTIONS_MARKER_OVERLAY_SOURCE_ID));
+});
+
+test('the snapshot and change hook follow arming, clearing and the switch', (t) => {
+  ownershipFixture(t);
+  const viewer = {
+    isDestroyed: () => false,
+    scene: {
+      requestRender() {},
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
+  };
+  const { unbind } = bindFakeDraw(viewer);
+  t.after(unbind);
+  const input = fakeInput(viewer);
+  t.after(() => input.destroy());
+  directionsLayer.init(viewer);
+  t.after(() => directionsLayer.destroy(viewer));
+  const seen = [];
+  const stop = directionsLayer.subscribe(() =>
+    seen.push(directionsLayer.getSnapshot()),
+  );
+  directionsLayer.enable(viewer);
+  assert.equal(seen.at(-1).enabled, true, 'switching on is heard');
+  directionsLayer.setParams({ arm: 'a' });
+  assert.equal(seen.at(-1).armed, 'a');
+  directionsLayer.setParams({ mode: 'bike' });
+  assert.equal(seen.at(-1).mode, 'bike');
+  const releaseDraw = claimAs('draw');
+  assert.equal(seen.at(-1).armed, null, 'losing the pointer is heard');
+  releaseDraw();
+  directionsLayer.disable(viewer);
+  assert.equal(seen.at(-1).enabled, false, 'switching off is heard');
+  const count = seen.length;
+  stop();
+  directionsLayer.setParams({ arm: 'b' });
+  assert.equal(seen.length, count, 'a stopped listener hears nothing more');
+});
+
+test('Avoid is a list of known road kinds, kept in order and asked for with each route', async (t) => {
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['tolls', 'motorways', 'tolls'] }),
+    {
+      avoid: ['motorways', 'tolls'],
+    },
+  );
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['bridges', 'ferries'] }),
+    {
+      avoid: ['ferries'],
+    },
+  );
+  assert.deepEqual(normalizeDirectionsParams({ avoid: 'tolls' }), {
+    avoid: [],
+  });
+  const asked = [];
+  directionsLayer = createApplicationDirections({
+    source: {
+      async getRoute(query) {
+        asked.push(query);
+        return { ok: false, error: 'no route found' };
+      },
+    },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+  });
+  resetPointerOwnership();
+  const viewer = {
+    scene: {
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
+  };
+  const input = fakeInput(viewer);
+  t.after(() => {
+    directionsLayer.disable(viewer);
+    input.destroy();
+    resetPointerOwnership();
+  });
+  directionsLayer.enable(viewer);
+  directionsLayer.setParams({ avoid: ['tolls'] });
+  assert.deepEqual(directionsLayer.getParams(), {
+    mode: 'car',
+    avoid: ['tolls'],
+  });
+  directionsLayer.placeEndpoint('a', A);
+  directionsLayer.placeEndpoint('b', B);
+  await until(() => asked.length === 1);
+  assert.deepEqual(asked[0].avoid, ['tolls']);
+  // A change of Avoid reroutes, as a change of mode does.
+  directionsLayer.setParams({ avoid: [] });
+  await until(() => asked.length === 2);
+  assert.deepEqual(asked[1].avoid, []);
+  // CLEAR forgets it, so a route placed later avoids nothing it was not told to.
+  directionsLayer.setParams({ avoid: ['ferries'] });
+  directionsLayer.setParams({ clear: true });
+  assert.deepEqual(directionsLayer.getParams(), { mode: 'car' });
 });

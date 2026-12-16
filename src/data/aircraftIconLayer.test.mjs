@@ -8,11 +8,40 @@ import {
   placedPlanSpread,
 } from './aircraftIconLayer.js';
 import { COAST_FLOOR_LIFT_M, recoveryMs } from './motionModel.js';
-import { fromDegrees, toCartographicRadians } from '../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  toCartographicRadians,
+  toLonLatH,
+} from '../geo/ellipsoid.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { createDisplayDelay } from './displayDelay.js';
-import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
-import { ROTOR_STILL_FRAME } from './rotorFrames.js';
+import {
+  aircraftIcon,
+  FLEET_ICON_PX,
+  ROTOR_STILL_FRAME,
+} from './aircraftIcons.js';
+import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  clearSpotlight,
+  setSpotlight,
+} from './spotlight.js';
+
+/** A display delay that never changes (ms). */
+const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
+
+/** A placement drawing each contact at `at(id, wallMs)` (ECEF, or null)
+ *  with course 90° at `speedMps`. */
+function placementAt(at, speedMps) {
+  return {
+    place(id, wallMs) {
+      const p = at(id, wallMs);
+      if (!p) return null;
+      const { lon, lat, height } = toLonLatH(p);
+      return { lon, lat, altitudeM: height, courseDeg: 90, speedMps };
+    },
+  };
+}
 
 const WORLD_MS = Date.UTC(2026, 10, 1, 12, 0);
 
@@ -30,7 +59,7 @@ test('following the world clock, contacts draw at the world’s time on the scen
     services: { focus: { focusPassIsNeeded: () => false } },
     parts: {},
     layerId: 'flights',
-    renderDelaySec: 30,
+    displayDelay: fixedDelay(30_000),
     followsClock: () => following,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
@@ -149,7 +178,7 @@ test('a coasting icon is kept above rising ground, as the CPU coast is', () => {
       },
     },
     layerId: 'flights',
-    renderDelaySec: 30,
+    displayDelay: fixedDelay(30_000),
     followsClock: () => true,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
@@ -251,6 +280,7 @@ test('only airborne helicopters in view turn their rotor, written when the frame
       },
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
   });
@@ -333,6 +363,7 @@ function rotorFixture(records, positions, tracking = {}) {
       tracking,
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
   });
@@ -438,17 +469,17 @@ test('back at live, a placed contact eases from where it is drawn over a recover
     };
     const icons = createAircraftIcons({
       state,
-      services: { focus: { focusPassIsNeeded: () => false } },
+      services: {
+        focus: { focusPassIsNeeded: () => false },
+        placement: placementAt((_id, wallMs) => placedAt(wallMs), SPEED),
+      },
       parts: {
         motion: { _displayTimeAt: (ms) => ms, _fixEpochMs: (f) => f.epochMs },
       },
       layerId: 'flights',
+      displayDelay: fixedDelay(0),
       courseMaxDps: 3,
       cockpitContactSizePx: 8,
-      placeAt: (_id, wallMs, _info, _history, out) => {
-        Object.assign(out, placedAt(wallMs));
-        return { courseDeg: 90, speedMps: SPEED };
-      },
     });
     state._icons.put(
       {
@@ -504,7 +535,7 @@ test('back at live, a placed contact eases from where it is drawn over a recover
 });
 
 /** A layer whose placement has every contact flying east from `at(id)`. */
-function placedFleet(ids, at, { displayDelay } = {}) {
+function placedFleet(ids, at, { displayDelay = fixedDelay(0) } = {}) {
   const state = {
     now: () => Date.now(),
     _icons: createContactIcons(),
@@ -513,20 +544,17 @@ function placedFleet(ids, at, { displayDelay } = {}) {
   };
   const icons = createAircraftIcons({
     state,
-    services: { focus: { focusPassIsNeeded: () => false } },
+    services: {
+      focus: { focusPassIsNeeded: () => false },
+      placement: placementAt(at, 200),
+    },
     parts: {
       motion: { _displayTimeAt: (ms) => ms, _fixEpochMs: (f) => f.epochMs },
     },
     layerId: 'flights',
+    displayDelay,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
-    ...(displayDelay ? { displayDelay } : {}),
-    placeAt: (id, wallMs, _info, _history, out) => {
-      const placed = at(id, wallMs);
-      if (!placed) return null;
-      Object.assign(out, placed);
-      return { courseDeg: 90, speedMps: 200 };
-    },
   });
   for (const id of ids)
     state._icons.put(
@@ -816,7 +844,7 @@ test('a hidden placed contact, or one the placement has no end for, is drawn whe
  */
 function viewsFixture(
   records,
-  { viewSheets = true, kinds = {}, resolveAsset } = {},
+  { viewSheets = true, kinds = {}, resolveAsset, ownModels = {} } = {},
 ) {
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer, {
@@ -835,12 +863,18 @@ function viewsFixture(
     parts: {
       rendering: {
         _iconKind: (id, klass) => kinds[id] ?? klass,
+        _ownModelSpec: (info) => ownModels[info?.model] ?? null,
+        _ownViewSheets: () =>
+          Object.values(ownModels)
+            .filter((own) => own.views)
+            .map(({ views }) => ({ id: views.id, sheet: views.sheet })),
         _fleetBillboardColor: () => [1, 1, 1, 1],
         _fleetBillboardScale: () => 1.25,
         _cockpitContactColor: () => [1, 0, 0, 1],
       },
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
     resolveAsset,
@@ -902,7 +936,7 @@ test('without view sheets the icons are the flat glyphs with their near image, a
   assert.equal(p1.rotationMode, 'course');
 });
 
-test('with view sheets, the TR-3B, airport vehicles and ground stations stay flat', (t) => {
+test('with view sheets, the TR-3B and ground stations stay flat and an airport vehicle draws its view', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
   const records = new Map([
     ['x1', { klass: 'airliner' }],
@@ -918,14 +952,140 @@ test('with view sheets, the TR-3B, airport vehicles and ground stations stay fla
     aircraftIcon('tr3b', FLEET_ICON_PX),
   );
   assert.ok(state._icons.item('x1').imageLod);
-  assert.equal(
-    state._icons.item('v1').image,
-    aircraftIcon('vehicle', FLEET_ICON_PX),
-  );
+  const { aircraftViewRef } = await import('./aircraftViews.js');
+  const vehicle = state._icons.item('v1');
+  assert.equal(vehicle.image, aircraftViewRef('vehicle'));
+  assert.equal(vehicle.rotationMode, 'course');
   const mast = state._icons.item('s1');
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
   assert.equal(mast.rotation, 0);
+});
+
+test('a contact with a model of its own draws its own icon, upright', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const records = new Map([
+    // Its type would turn a rotor: its own icon turns none.
+    ['s1', { klass: 'helicopter', model: 'glider9', velocity: 80 }],
+    ['p1', { klass: 'airliner', model: 'nothing' }],
+  ]);
+  const { state, icons, unbind } = viewsFixture(records, {
+    ownModels: { glider9: { icon, length: 17 } },
+  });
+  t.after(unbind);
+  const own = state._icons.item('s1');
+  assert.equal(own.image, icon);
+  assert.equal(own.imageLod, undefined);
+  assert.equal(own.rotationMode, 'screen');
+  assert.equal(own.rotation, 0);
+  assert.equal(icons._fleetLook('s1').image, icon);
+  assert.equal(icons._rotorsTurning(), false);
+  // An unknown key draws its type's icon.
+  assert.equal(state._icons.item('p1').rotationMode, 'course');
+  assert.notEqual(state._icons.item('p1').image, icon);
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws them along its course: frames step while it moves, the middle one while still', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const sheet = {
+    image: '/test/glider-views.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 4,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    fill: 0.8,
+    colour: true,
+  };
+  const specs = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      colour: true,
+      views: {
+        id: 'glider-views',
+        sheet,
+        subject: { first: 0, radiusM: 8, frames: { count: 3, fps: 5 } },
+      },
+    },
+  });
+  const own = specs.get('glider9');
+  const records = new Map([
+    ['m1', { klass: 'airliner', model: 'glider9', onGround: false }],
+    [
+      'm2',
+      { klass: 'airliner', model: 'glider9', onGround: true, velocity: 0 },
+    ],
+  ]);
+  const { state, icons, registered, unbind } = viewsFixture(records, {
+    ownModels: { glider9: own },
+  });
+  t.after(unbind);
+  // Its sheet is registered beside the aircraft sheet, in colour.
+  const [, [id, registeredSheet]] = registered;
+  assert.equal(id, 'glider-views');
+  assert.equal(registeredSheet.image, sheet.image);
+  assert.equal(registeredSheet.colour, true);
+  // Drawn along its course from its own sheet, its icon the upright fallback.
+  const still = state._icons.item('m2');
+  assert.equal(still.image, own.views.refs[1], 'the middle of three frames');
+  assert.equal(still.image.fallback, icon);
+  assert.equal(still.image.upright, true);
+  assert.equal(still.rotationMode, 'course');
+  assert.equal(still.imageLod, undefined);
+  // Moving, it steps through every frame; still, it keeps the middle one.
+  const seen = new Set();
+  for (let step = 0; step <= 12; step++) {
+    if (step) t.mock.timers.tick(70);
+    icons._turnRotors(Date.now(), Date.now());
+    seen.add(state._icons.item('m1').image);
+    assert.equal(state._icons.item('m2').image, own.views.refs[1]);
+  }
+  assert.deepEqual(seen, new Set(own.views.refs));
+  assert.equal(icons._rotorDrawnFps(), 5, 'the pace asks for its frame rate');
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws its own icon, upright, where the renderer has no view sheets', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const own = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      views: {
+        id: 'glider-views',
+        sheet: {
+          image: '/test/glider-views.webp',
+          cellPx: 16,
+          columns: 4,
+          rows: 1,
+          ringStepDeg: 60,
+          rings: [1, 2, 1],
+        },
+        subject: { first: 0 },
+      },
+    },
+  }).get('glider9');
+  const { state, icons, registered, unbind } = viewsFixture(
+    new Map([['m1', { klass: 'airliner', model: 'glider9' }]]),
+    { viewSheets: false, ownModels: { glider9: own } },
+  );
+  t.after(unbind);
+  assert.deepEqual(registered, []);
+  const item = state._icons.item('m1');
+  assert.equal(item.image, icon);
+  assert.equal(item.rotationMode, 'screen');
+  assert.equal(item.rotation, 0);
+  assert.equal(icons._rotorsTurning(), false);
+  icons._disposeIcons();
 });
 
 test('with view sheets, an airborne helicopter turns its rotor through the sheet’s three blocks', async (t) => {
@@ -977,4 +1137,420 @@ test('a view carries the contact’s flat glyph as its fallback', async (t) => {
     state._icons.item('h1').image.fallback,
     aircraftIcon('helicopter', FLEET_ICON_PX, ROTOR_STILL_FRAME),
   );
+});
+
+test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM, smaller vehicles and military tintToModel', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer, {
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+  });
+  t.after(unbind);
+  const records = new Map([
+    ['b744', { klass: 'quadjet' }],
+    ['a320', { klass: 'airliner' }],
+    ['veh1', { klass: 'vehicle', onGround: true }],
+    ['mil1', { klass: 'widebody' }],
+    ['emg1', { klass: 'airliner', emergency: '7700' }],
+    ['stn1', { klass: 'station' }],
+  ]);
+  const state = {
+    _viewer: viewer,
+    now: () => Date.now(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    _irBoost: false,
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: (id) =>
+          id === 'mil1'
+            ? [1, 0.72, 0, 1]
+            : id === 'veh1'
+              ? [1, 0.58, 0, 1]
+              : id === 'emg1'
+                ? [1, 0.2, 0.2, 1]
+                : [1, 1, 1, 1],
+        _modelColor: (id) => (id === 'emg1' ? [1, 0.2, 0.2, 1] : [1, 1, 1, 1]),
+        _fleetBillboardScale: (id) => (records.get(id)?.onGround ? 0.8 : 1),
+        _cockpitContactColor: () => [1, 0, 0, 1],
+      },
+    },
+    layerId: 'flights',
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+    displayDelay: fixedDelay(0),
+  });
+  icons._createIcons(viewer);
+  const here = fromDegrees(0, 30, 300);
+  for (const id of records.keys()) {
+    state._icons.put(
+      { id, pos: here, motion: { kind: 'hold', courseDeg: 0 }, size: [20, 20] },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  const b744 = state._icons.item('b744');
+  const a320 = state._icons.item('a320');
+  const veh = state._icons.item('veh1');
+  const mil = state._icons.item('mil1');
+  const emg = state._icons.item('emg1');
+  const stn = state._icons.item('stn1');
+  assert.ok(b744.scaleByDistance.nearValue > a320.scaleByDistance.nearValue);
+  assert.ok(
+    veh.scaleByDistance.nearValue * veh.scale <
+      a320.scaleByDistance.nearValue * a320.scale * 0.5,
+    'airport vehicles draw much smaller than airliners',
+  );
+  assert.ok(b744.trueSizeM > a320.trueSizeM);
+  assert.ok(veh.trueSizeM > 0 && veh.trueSizeM < 15);
+  assert.equal(stn.trueSizeM, 0);
+  assert.equal(a320.tintToModel, false, 'civil white already matches PBR');
+  assert.equal(mil.tintToModel, true, 'military amber blends to PBR white');
+  assert.equal(veh.tintToModel, true, 'vehicle orange blends to PBR white');
+  assert.equal(emg.tintToModel, false, 'emergency stays red');
+  icons._disposeIcons();
+});
+
+test('a contact whose position is in doubt is drawn with the stale fade', () => {
+  const records = new Map([
+    ['ok', { klass: 'airliner', onGround: true }],
+    ['doubt', { klass: 'airliner', onGround: true, positionUnconfirmed: true }],
+  ]);
+  const state = {
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    staleAlpha: 0.45,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  for (const id of records.keys()) {
+    state._icons.put(
+      {
+        id,
+        pos: fromDegrees(0, 30, 300),
+        motion: { kind: 'hold', courseDeg: 0 },
+        size: [20, 20],
+      },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('ok').alpha, 1);
+  assert.equal(state._icons.item('doubt').alpha, 0.45);
+  records.get('doubt').positionUnconfirmed = false;
+  icons._applyIconPresentation('doubt');
+  assert.equal(state._icons.item('doubt').alpha, 1);
+});
+
+test('dynamic farScale and heightShrink getters live-update draw set spec and icon curves', () => {
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  let farScale = 0.75;
+  let heightShrink = {
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.4,
+    shrinkFloor: 0.5,
+  };
+  const records = new Map([
+    ['a1', { klass: 'airliner', onGround: false }],
+    ['b1', { klass: 'widebody', onGround: false }],
+  ]);
+  const state = {
+    _viewer: viewer,
+    now: () => WORLD_MS,
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: {
+      focus: { focusPassIsNeeded: () => false },
+      horizonRecession: {
+        recedeSpecFor: () => ({ scaleFloor: 0.45, alphaFloor: 0.35 }),
+      },
+    },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    displayDelay: fixedDelay(0),
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+    farScale: () => farScale,
+    heightShrink: () => heightShrink,
+  });
+  icons._createIcons(viewer);
+  const set = draw.find('flights-icons:');
+  assert.equal(set.spec.recede.shrinkPower, 0.4);
+  assert.equal(set.spec.recede.shrinkFloor, 0.5);
+
+  const here = fromDegrees(0, 30, 10_000);
+  for (const id of records.keys()) {
+    state._icons.put(
+      { id, pos: here, motion: { kind: 'hold', courseDeg: 0 }, size: [20, 20] },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('a1').scaleByDistance.farValue, 0.75);
+  assert.equal(state._icons.item('b1').scaleByDistance.farValue, 0.75);
+
+  farScale = 1.1;
+  heightShrink = {
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.8,
+    shrinkFloor: 0.25,
+  };
+  icons._syncRecede();
+  icons._syncFarScale();
+  assert.equal(set.spec.recede.shrinkPower, 0.8);
+  assert.equal(set.spec.recede.shrinkFloor, 0.25);
+  assert.equal(state._icons.item('a1').scaleByDistance.farValue, 1.1);
+  assert.equal(state._icons.item('b1').scaleByDistance.farValue, 1.1);
+  icons._disposeIcons();
+});
+
+test('aircraft spotlight highlight tints & lifts ONLY in spotlight mode, yields to tracked & emergency, and restores on clear', () => {
+  const viewer = {};
+  bindFakeDraw(viewer);
+  const BASE_COLOR = Object.freeze([1, 1, 1, 1]);
+  const EMERGENCY_COLOR = Object.freeze([1, 0.27, 0.27, 1]);
+  const records = new Map([
+    ['dal1', { klass: 'airliner', callsign: 'DAL100', onGround: false }],
+    ['ual1', { klass: 'airliner', callsign: 'UAL200', onGround: false }],
+    [
+      'dal_emg',
+      {
+        klass: 'airliner',
+        callsign: 'DAL770',
+        emergency: {
+          kind: 'general',
+          severity: 'emergency',
+          squawk: '7700',
+          source: 'squawk',
+        },
+        onGround: false,
+      },
+    ],
+  ]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    _pendingTrackingRestoreIcao: null,
+    _cockpitSubjectId: null,
+    now: () => WORLD_MS,
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: (id) =>
+          id === 'dal_emg' ? EMERGENCY_COLOR : BASE_COLOR,
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    displayDelay: fixedDelay(0),
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  try {
+    icons._createIcons(viewer);
+    const here = fromDegrees(-73.78, 40.64, 10_000);
+    for (const id of records.keys()) {
+      state._icons.put(
+        {
+          id,
+          pos: here,
+          motion: { kind: 'hold', courseDeg: 0 },
+          size: [20, 20],
+        },
+        { expiresAt: Infinity },
+      );
+      icons._applyIconPresentation(id);
+    }
+
+    // 1. Spotlight mode highlights matched non-tracked non-emergency aircraft.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(1000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+    assert.deepEqual(state._icons.item('ual1').color, BASE_COLOR);
+    assert.equal(state._icons.item('ual1').scale, 1);
+    // Emergency keeps red priority over spotlight mint.
+    assert.deepEqual(state._icons.item('dal_emg').color, EMERGENCY_COLOR);
+    assert.equal(state._icons.item('dal_emg').scale, 1);
+
+    // 2. Tracked aircraft yields immediately to normal/tracked styling.
+    state._trackedIcao = 'dal1';
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+    // Untracking restores spotlight mint while spotlight is active.
+    state._trackedIcao = null;
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+
+    // 3. Isolate mode does NOT apply spotlight mint tint or scale lift.
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(2000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+
+    // 4. Re-entering spotlight then clearing cleanly restores base color & scale.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(3000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    clearSpotlight();
+    icons._syncSpotlightHidden(4000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+  } finally {
+    clearSpotlight();
+    icons._disposeIcons();
+  }
+});
+
+test('orbital helicopters drawn at or below VIEW_GLYPH_FADE_MIN_PX step frames without forcing 10 Hz pacing; close or tracked helicopters do', async (t) => {
+  const { nearFarScalarValueAtDistance } = await import('./focusDeemphasis.js');
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const target = fromDegrees(0, 0, 1_500);
+  const orbitalEye = fromDegrees(0, 0, 23_000_000);
+  const closeEye = fromDegrees(0, 0, 200_000);
+  let pose = {
+    position: orbitalEye,
+    direction: { x: -1, y: 0, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    right: { x: 0, y: 1, z: 0 },
+    height: 23_000_000,
+    fovy: Math.PI / 3,
+  };
+  const viewer = { canvas: { clientHeight: 900 } };
+  const { unbind } = bindFakeDraw(viewer, {
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    camera: { pose: () => pose },
+  });
+  t.after(unbind);
+  const records = new Map([['h1', { klass: 'helicopter', onGround: false }]]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: {
+      focus: {
+        focusPassIsNeeded: () => false,
+        nearFarScalarValueAtDistance,
+      },
+    },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 0.7,
+      },
+      tracking: { _syncTrackedBillboardImage: () => {} },
+    },
+    layerId: 'military',
+    displayDelay: fixedDelay(0),
+    followsClock: () => false,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  icons._createIcons(viewer);
+  state._icons.put(
+    { id: 'h1', pos: target, show: true },
+    { expiresAt: Infinity },
+  );
+  icons._applyIconPresentation('h1');
+
+  // 1. At 23,000 km (drawnPx ≈ 7 px <= 10 px): frame still updates on drawn frames,
+  // but rotorDrawnAtMs / rotorDrawnFps stay silent so idle pace drops to 3 Hz.
+  const beforeImg = state._icons.item('h1').image;
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.notEqual(
+    state._icons.item('h1').image,
+    beforeImg,
+    'orbital helicopter still steps frames on frames already being drawn',
+  );
+  assert.equal(
+    icons._rotorDrawnAtMs(),
+    -Infinity,
+    'orbital flat-glyph helicopter must not force 10 Hz pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 0);
+
+  // 2. Tracked helicopter ALWAYS paces at 10 Hz even from orbital altitude.
+  state._trackedIcao = 'h1';
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.equal(icons._rotorDrawnAtMs(), Date.now());
+  assert.equal(icons._rotorDrawnFps(), 10);
+
+  // 3. Untracked helicopter zoomed in (drawnPx > 10 px) resumes 10 Hz pacing.
+  state._trackedIcao = null;
+  const trackedAt = icons._rotorDrawnAtMs();
+  pose = { ...pose, position: closeEye, height: 200_000 };
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.ok(
+    icons._rotorDrawnAtMs() > trackedAt,
+    'close-range untracked helicopter (> 10 CSS px) forces 10 Hz rotor pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 10);
+  icons._disposeIcons();
 });

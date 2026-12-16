@@ -1,5 +1,6 @@
 import { requestWithDeadline } from '../../sources/requestDeadline.js';
 import {
+  defaultRoadSource,
   normalizeRoadMode,
   resolveRoadMode,
   roadModesSimulate,
@@ -18,12 +19,37 @@ import {
   FAST_FETCH_ALTITUDE,
 } from './policy.js';
 
+/** Evict oldest cached road tile snapshots to fit entry and byte limits. */
+export function pruneRoadTileCache(
+  entries,
+  { maxEntries = TILE_CACHE_MAX_ENTRIES, maxBytes = 24 * 1024 * 1024 } = {},
+) {
+  let bytes = 0;
+  for (const value of entries.values()) bytes += value.cacheBytes || 0;
+  const entryCap =
+    Number.isFinite(maxEntries) && maxEntries > 0
+      ? Math.min(TILE_CACHE_MAX_ENTRIES, Math.floor(maxEntries))
+      : TILE_CACHE_MAX_ENTRIES;
+  const byteCap =
+    Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 24 * 1024 * 1024;
+  while (entries.size > entryCap || bytes > byteCap) {
+    const oldest = entries.keys().next().value;
+    if (oldest === undefined) break;
+    bytes -= entries.get(oldest)?.cacheBytes || 0;
+    entries.delete(oldest);
+  }
+}
+
 /** Retain complete parsed snapshots under both an LRU entry cap and a byte budget. */
 export function cacheRoadSnapshot(
   entries,
   key,
   entry,
-  { retain = true, maxBytes = 24 * 1024 * 1024 } = {},
+  {
+    retain = true,
+    maxEntries = TILE_CACHE_MAX_ENTRIES,
+    maxBytes = 24 * 1024 * 1024,
+  } = {},
 ) {
   entries.delete(key);
   if (!retain) return;
@@ -39,13 +65,7 @@ export function cacheRoadSnapshot(
   );
   if (entry.cacheBytes > maxBytes) return;
   entries.set(key, entry);
-  let bytes = 0;
-  for (const value of entries.values()) bytes += value.cacheBytes || 0;
-  while (entries.size > TILE_CACHE_MAX_ENTRIES || bytes > maxBytes) {
-    const oldest = entries.keys().next().value;
-    bytes -= entries.get(oldest).cacheBytes || 0;
-    entries.delete(oldest);
-  }
+  pruneRoadTileCache(entries, { maxEntries, maxBytes });
 }
 
 export function createIngestion({
@@ -167,7 +187,8 @@ export function createIngestion({
       signal?.throwIfAborted();
       if (!Array.isArray(data?.roads))
         throw new Error('Malformed road snapshot');
-      layerState._roadSource = data.roadSource || 'OpenStreetMap';
+      layerState._roadSource =
+        data.roadSource || defaultRoadSource(layerState._roadModes);
       layerState._roadWarning = data.roadWarning || null;
       layerState._roadPartial = Boolean(data.partial);
       return data;
@@ -214,7 +235,8 @@ export function createIngestion({
         },
       );
     }
-    layerState._roadSource = data.roadSource || 'OpenStreetMap';
+    layerState._roadSource =
+      data.roadSource || defaultRoadSource(layerState._roadModes);
     layerState._roadWarning = data.roadWarning || null;
     layerState._roadPartial = Boolean(data.partial);
     return data;
@@ -341,16 +363,21 @@ export function createIngestion({
     layerState._retainedPreview = false;
     layerState._detailRoadsReady = false;
     let paintRevision = 0;
+    // A replacing snapshot reuses roads parsed earlier in this pass; only
+    // records new to it are parsed: clipped coarse roads, TomTom lines, and in
+    // Hybrid the fill copies published when flow lands after tiles.
+    let parsedBySource = new WeakMap();
     const onTile = (data, passSignal, preview) => {
       if (generation !== layerState._loadGeneration || passSignal.aborted)
         return;
       const start = performance.now();
-      const parsed = layerState._parseRoads(data, trace);
+      const parsed = layerState._parseRoads(data, trace, parsedBySource);
       phaseTiming('parse', start, { roads: parsed.length, incremental: true });
       if (data.replace) streamed = parsed;
       else streamed.push(...parsed);
       const revision = ++paintRevision;
-      layerState._roadSource = data.roadSource || 'OpenStreetMap';
+      layerState._roadSource =
+        data.roadSource || defaultRoadSource(layerState._roadModes);
       const snapshot = streamed.slice();
       tilePaint = tilePaint.then(async () => {
         if (
@@ -500,6 +527,8 @@ export function createIngestion({
         phaseTiming('parse', parseStart, { roads: cache.major.length });
         cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
           retain: retainSnapshot(majorData, cache.major),
+          maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+          maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
         });
         renderedSomething =
           (await parts.flow.applyFlowThenRender(
@@ -524,6 +553,7 @@ export function createIngestion({
       if (altitude > FAST_FETCH_ALTITUDE) return;
 
       streamed = [];
+      parsedBySource = new WeakMap();
       majorPass = false;
       // Detailed pass: fetch the full road graph (tertiary, residential, etc.)
       console.log(`[Data:Traffic] Full fetch local roads [${cacheKey}]`);
@@ -555,6 +585,8 @@ export function createIngestion({
       phaseTiming('parse', parseStart, { roads: cache.full.length });
       cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
         retain: retainSnapshot(fullData, cache.full),
+        maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+        maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
       });
       if (
         !(await parts.flow.applyFlowThenRender(
@@ -646,6 +678,20 @@ export function createIngestion({
         } else {
           layerState._retryDelayMs = 1500;
           layerState._retryAttempts = 0;
+        }
+        if (layerState._volumeCapRefreshPending) {
+          layerState._volumeCapRefreshPending = false;
+          if (
+            renderedSomething &&
+            layerState._enabled &&
+            layerState._lastBounds &&
+            layerState._viewer
+          ) {
+            void layerState._loadRoadsForBounds(
+              layerState._lastBounds,
+              layerState._lastRenderAltitude,
+            );
+          }
         }
       }
       // Keep this generation's controller until superseded or disabled: flow

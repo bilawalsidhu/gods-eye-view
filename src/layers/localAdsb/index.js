@@ -1,11 +1,14 @@
-import { VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
+import { isStationClass, VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
 import {
   aircraftViewRef,
+  HELICOPTER_VIEW,
   registerAircraftViews,
 } from '../../data/aircraftViews.js';
-import { rotorFrame } from '../../data/rotorFrames.js';
-import { KNOT_MPS } from '../../data/units.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+import { enginesTurn } from '../../data/modelPartDrivers.js';
+import { FOOT_M, KNOT_MPS } from '../../data/units.js';
 import {
   courseScreenRotation,
   stabilizeScreenRotation,
@@ -41,7 +44,7 @@ import {
   localAdsbTitle,
 } from './card.js';
 import { createLocalAdsbEnrichment, localAdsbClass } from './enrichment.js';
-import { createLocalAdsbModels } from './models.js';
+import { createLocalAdsbModels, verticalRateMps } from './models.js';
 import { LocalAdsbMotion } from './motion.js';
 import {
   ENTITY_PREFIX,
@@ -56,11 +59,9 @@ import {
 import { localAdsbStatus } from './status.js';
 import { entityRecord } from '../../data/entityRecords.js';
 
-export { HEARD_BY_RECEIVER } from './policy.js';
 export { localAdsbCardModel, localAdsbReceiverLine } from './card.js';
 export { localAdsbStatus } from './status.js';
 
-const FEET_TO_METERS = 0.3048;
 const RENDER_HOLD_ID = 'local-adsb';
 /** Picks looked through under a click for a local aircraft. */
 const CLICK_DRILL_LIMIT = 8;
@@ -81,6 +82,7 @@ const MARKER_RANGE = Object.freeze([0, 2_000_000]);
 let instances = 0;
 /** Trail lines pass through their aircraft; a click never stops on one. */
 const TRAIL_PICK_PREFIX = 'gev-trail:';
+
 /** The DISPLAY rail's first-run 3D preference, used when no reader is wired. */
 const DEFAULT_DISPLAY = Object.freeze({
   models3d: true,
@@ -179,6 +181,7 @@ export function createLocalAdsbLayer({
   let rejectedFixes = 0;
   let state = receiver.getState();
   const markers = new Map();
+  const detectionRows = [];
   // Per-ICAO receptions (band|source -> last message) across merges.
   const heardBy = new Map();
   const enrichment = createLocalAdsbEnrichment({
@@ -251,9 +254,7 @@ export function createLocalAdsbLayer({
     if (marker.geoidN === null) marker.geoidN = geoidN(lat, lon);
     const height = pickRenderAltitudeM({
       geoAltM: null,
-      baroAltM: Number.isFinite(altitudeFt)
-        ? altitudeFt * FEET_TO_METERS
-        : null,
+      baroAltM: Number.isFinite(altitudeFt) ? altitudeFt * FOOT_M : null,
       onGround: false,
       surfaceM: null,
       geoidN: marker.geoidN,
@@ -316,11 +317,9 @@ export function createLocalAdsbLayer({
       latDeg: marker.lat ?? record.lat,
       lonDeg: marker.lon ?? record.lon,
       altitudeM: Number.isFinite(record.altitudeFt)
-        ? record.altitudeFt * FEET_TO_METERS
+        ? record.altitudeFt * FOOT_M
         : null,
-      verticalRateMps: Number.isFinite(record.verticalRateFpm)
-        ? (record.verticalRateFpm * FEET_TO_METERS) / 60
-        : null,
+      verticalRateMps: verticalRateMps(record),
       origin: route.origin,
       destination: route.destination,
     });
@@ -379,12 +378,17 @@ export function createLocalAdsbLayer({
     const kind = marker.iconKind ?? 'airliner';
     const frame =
       kind === 'helicopter'
-        ? rotorFrame(marker.id, at, {
-            onGround: marker.onGround,
-            speedMps: Number.isFinite(marker.record?.groundSpeedKt)
-              ? marker.record.groundSpeedKt * KNOT_MPS
-              : null,
-          })
+        ? spriteFrame(
+            HELICOPTER_VIEW,
+            marker.id,
+            at,
+            enginesTurn({
+              onGround: marker.onGround,
+              speedMps: Number.isFinite(marker.record?.groundSpeedKt)
+                ? marker.record.groundSpeedKt * KNOT_MPS
+                : null,
+            }),
+          )
         : undefined;
     const view = views ? aircraftViewRef(kind, frame) : null;
     return {
@@ -403,7 +407,7 @@ export function createLocalAdsbLayer({
           }
         : {
             rotationMode: 'screen',
-            rotation: kind === 'station' ? 0 : markerRotation(marker, basis),
+            rotation: isStationClass(kind) ? 0 : markerRotation(marker, basis),
           }),
       // The 3D model, once loaded and placed, is the visual instead.
       show: !marker.modelOwnsVisual,
@@ -572,7 +576,7 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
-    if (want) holdContinuousRender(RENDER_HOLD_ID);
+    if (want) holdContinuousRender(RENDER_HOLD_ID, { maxFps: 30 });
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
 
@@ -774,7 +778,7 @@ export function createLocalAdsbLayer({
       },
     );
     clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!enabled) return;
+      if (!enabled || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (services.picking.isUnderOtherCard?.(event)) return;
@@ -984,16 +988,6 @@ export function createLocalAdsbLayer({
     },
 
     /**
-     * Select a heard aircraft's marker and publish its readout card, exactly
-     * as a click does. The camera does not follow it.
-     * @param {string} icao Lowercase ICAO hex.
-     * @returns {boolean} Whether a fresh marker was selected.
-     */
-    selectAircraft(icao) {
-      return enabled && selectMarker(`${ENTITY_PREFIX}${icao}`);
-    },
-
-    /**
      * Select an aircraft by the id its card has (its marker id, ICAO hex
      * or callsign), as a click on it does; `center: false` leaves the
      * camera to the caller (a pick from a list frames it).
@@ -1025,7 +1019,7 @@ export function createLocalAdsbLayer({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, onGround}.
+     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, verticalRateMps, onGround}.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!enabled) return [];
@@ -1045,10 +1039,11 @@ export function createLocalAdsbLayer({
           lat,
           lon,
           altitudeM: Number.isFinite(record.altitudeFt)
-            ? Math.round(record.altitudeFt * 0.3048)
+            ? Math.round(record.altitudeFt * FOOT_M)
             : null,
           speedKts: num(record.groundSpeedKt),
           heading: num(record.trackDeg),
+          verticalRateMps: verticalRateMps(record),
           onGround: record.onGround === true,
         });
       }
@@ -1060,14 +1055,22 @@ export function createLocalAdsbLayer({
     },
 
     getDetectableObjects(options = {}) {
-      return positionRows(options.maxCount).map((row) => ({
-        position: row.position,
-        sourceId: row.id,
-        // Label only a decoded callsign; never substitute the raw ICAO hex.
-        id: row.callsign || '',
-        type: 'AIR',
-        skipLabel: false,
-      }));
+      detectionRows.length = 0;
+      if (!enabled) return detectionRows;
+      const maxCount = options.maxCount ?? 500;
+      for (const marker of markers.values()) {
+        if (detectionRows.length >= maxCount) break;
+        if (!marker.position) continue;
+        const row = (marker.detectable ??= {
+          sourceId: marker.record.icao,
+          type: 'AIR',
+          skipLabel: false,
+        });
+        row.position = marker.position;
+        row.id = marker.record.callsign || '';
+        detectionRows.push(row);
+      }
+      return detectionRows;
     },
   };
 }

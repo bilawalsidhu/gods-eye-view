@@ -4,6 +4,7 @@ export function createState({ services }) {
     hitTestWorldOverlay,
     setOverlayEntries,
     setOverlaySourceVisible,
+    setSurfaceBracketMaskQuad,
   } = services.overlays;
   const layerState = {};
 
@@ -18,6 +19,11 @@ export function createState({ services }) {
   layerState._counts = null;
 
   layerState._records = [];
+
+  layerState._catalogLoaded = false;
+  // Where the cameras were, [lat, lon] pairs, while the layer's memory is
+  // freed (its releaseMemory); null otherwise.
+  layerState._releasedPositions = null;
 
   layerState._recordById = new Map();
 
@@ -45,12 +51,20 @@ export function createState({ services }) {
   // the view, so a share flight that lands after enable still opens nearby.
 
   layerState._openingCameraProvisional = false;
+  // True during notification of a layer-owned activation such as a timed
+  // Auto-hop step, a settled-view re-pick or a restored opening camera.
+  layerState._quietActivation = false;
 
   // An explicit empty-space deselect keeps AUTO HOP configured but prevents its
   // timer from silently choosing a replacement. A later explicit activation or
   // AUTO HOP toggle-on releases the hold.
 
   layerState._autoHopSuspended = false;
+
+  // Prev/Next walk order and the camera it last reached.
+  layerState._cameraWalk = null;
+  // Context's Cameras list area, `{lat, lon, radiusKm, order}`, or null.
+  layerState._nearbyArea = null;
 
   layerState._autoHopSec = 18;
 
@@ -74,6 +88,14 @@ export function createState({ services }) {
 
   layerState._listeners = new Set();
 
+  // Every attached stream (plane and docked camera), and whether the layer
+  // holds them paused (pauseStreams/resumeStreams).
+  layerState._streams = new Set();
+  layerState._streamsPaused = false;
+  // Whether the cameras show the past (`showPast`): a host that plays
+  // recorded footage at the timeline's time says so.
+  layerState._showingPast = false;
+
   layerState._projectionRaf = 0;
 
   layerState._removeFocusAppearListener = null;
@@ -96,8 +118,6 @@ export function createState({ services }) {
   // work over these, not the whole catalog.
 
   layerState._viewRecords = [];
-  // The view records plus the best-ranked camera of each visible cell.
-  layerState._pickerRecords = [];
 
   // The active camera's coverage neighbours, including grouped ones. A
   // grouping change in this cohort requires a coverage refresh.
@@ -142,14 +162,12 @@ export function createState({ services }) {
 
   layerState._neighborCountCache = null;
 
-  // { view, active, list } — the camera picker's index uiState publishes,
-  // rebuilt only when the view pass or the active camera changes.
-
-  layerState._cameraIndexCache = null;
-
   // Staggered geometry-load queue state (see startGeometryLoadQueue).
 
   layerState._geoQueue = [];
+
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  layerState._panel = null;
 
   layerState._geoQueueTimer = 0;
 
@@ -169,8 +187,8 @@ export function createState({ services }) {
 
   layerState._tilesReadyReenqueued = false;
 
-  // Calibration ADJUST mode (viewshed/gizmo design §3c): while true, the active
-  // camera renders the direct-manipulation gizmo. Reset on layer disable.
+  // Calibration ADJUST mode: while true, the active camera renders the
+  // direct-manipulation gizmo. Reset on layer disable.
 
   layerState._calibrationMode = false;
 
@@ -178,26 +196,30 @@ export function createState({ services }) {
 
   layerState._lastTransientNotifyAt = 0;
 
-  // Task 5: last surface regime the record geometry was recomputed for. The
-  // map-stack change listener compares the CURRENT regime (derived live from
-  // whether the renderer shows the globe) against this so bing→osm switches (same 'terrain-globe'
-  // regime) don't trigger a pointless full-catalog rewrite.
+  // Last surface regime the record geometry was recomputed for. The map-stack
+  // change listener compares the CURRENT regime (derived live from whether the
+  // renderer shows the globe) against this so bing→osm switches (same
+  // 'terrain-globe' regime) don't trigger a pointless full-catalog rewrite.
 
   layerState._lastAppliedRegime = null;
 
-  // Task 5: window listener handle for the 'gev:map-stack-changed' CustomEvent
-  // main.js dispatches from MapStackController's onChange (removed in destroy).
+  // Window listener for the 'gev:map-stack-changed' CustomEvent the scene
+  // dispatches (removed in destroy).
 
   layerState._mapStackListener = null;
 
-  // Field-test fix (2026-07-06): the Off of the camera's moveEnd listener for
-  // the horizon-culling pass (called in destroy). Event-driven only — never a per-frame loop, so
-  // the zero-steady-state-work invariant holds.
+  // The Off of the camera's moveEnd listener for the horizon-culling pass
+  // (called in destroy). Event-driven only — never a per-frame loop, so the
+  // zero-steady-state-work invariant holds.
 
   layerState._horizonCullListener = null;
+  // The Off of the camera's `changed` listener that re-tiers Atlas markers
+  // as the view crosses a tier (event-driven too: it runs only on a move).
+  layerState._atlasTierListener = null;
+  layerState._atlasFrameListener = null;
 
-  // Ambient card tier state (2026-07-29 design). The card set is rebuilt only
-  // on moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
+  // Ambient card tier state. The card set is rebuilt only on
+  // moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
   // objects shared with the overlay host so landed frames appear without an
   // entry rebuild.
 
@@ -239,6 +261,7 @@ export function createState({ services }) {
     clearSource: clearOverlaySource,
     hitTest: hitTestWorldOverlay,
     setEntries: setOverlayEntries,
+    setMaskQuad: setSurfaceBracketMaskQuad,
     setVisible: setOverlaySourceVisible,
   });
 
@@ -269,5 +292,14 @@ export function createState({ services }) {
   // The Off of the camera's moveStart listener.
   layerState._moveStartListener = null;
   layerState._sourceAbort = null;
+
+  // Glow-dot mode: user feed-kind filter pills, hysteresis altitude band,
+  // quantized world-cell bucket cache, cluster summaries, and tally cache.
+  layerState._feedFilters = { video: true, still: true, unknown: true };
+  layerState._glowBand = -1;
+  layerState._glowCellLevel = -1;
+  layerState._glowBucketCache = null;
+  layerState._glowClusters = new Map();
+  layerState._feedTallyCache = null;
   return layerState;
 }

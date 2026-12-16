@@ -21,12 +21,106 @@ export const PACE_MIN_HZ = 3;
 /** Draws a second however fast the marks move. */
 export const PACE_MAX_HZ = 30;
 /** From this many draws a second the pace holds the loop instead. */
-export const PACE_HOLD_HZ = 12;
+const PACE_HOLD_HZ = 12;
 /** Below this the hold is let go again (a gap, so it does not flap; above
- * ROTOR_FPS, so a turning rotor alone draws on the timer at its own rate). */
-export const PACE_RELEASE_HZ = 11;
+ * a helicopter's rotor frames a second, 10, so a turning rotor alone draws
+ * on the timer at its own rate). */
+const PACE_RELEASE_HZ = 11;
 /** Held rates, each dividing 60 and 120 evenly so draws come at even gaps. */
 const HELD_RATES = [15, 20, 30];
+/** Timers at or above this wait (ms) align onto a shared phase grid so idle
+ *  orbital layers wake on the same tick instead of interleaving draws. */
+export const IDLE_COALESCE_MIN_MS = 100;
+/** Shared idle cadence (ms), matching PACE_MIN_HZ (3 Hz). */
+const IDLE_COALESCE_PERIOD_MS = 1000 / PACE_MIN_HZ;
+/** Active shared idle timer buckets, isolated per `setTimeout` implementation. */
+const sharedIdleBucketsBySchedule = new WeakMap();
+
+function defaultNow() {
+  return globalThis.performance?.now() ?? Date.now();
+}
+
+/**
+ * Grid-aligned wait (ms) from `nowMs` for a low-rate idle timer
+ * (`waitMs >= IDLE_COALESCE_MIN_MS`). Waits faster than `IDLE_COALESCE_MIN_MS`
+ * pass through unchanged; waits between 100 ms and the 3 Hz floor snap to
+ * harmonic subdivisions (6 Hz / 9 Hz) whose ticks still land on the 3 Hz grid.
+ */
+export function coalescedIdleDelayMs(waitMs, nowMs) {
+  if (!(waitMs > IDLE_COALESCE_MIN_MS) || !Number.isFinite(nowMs))
+    return waitMs;
+  const sub = Math.max(1, Math.round(IDLE_COALESCE_PERIOD_MS / waitMs));
+  const step = IDLE_COALESCE_PERIOD_MS / sub;
+  const nextSlot = Math.floor((nowMs + step * 0.5) / step) + 1;
+  return Math.max(1, nextSlot * step - nowMs);
+}
+
+/**
+ * Schedule `fn` after `waitMs`, coalescing low-rate timers
+ * (`waitMs > IDLE_COALESCE_MIN_MS`) onto a shared phase bucket when default
+ * timers are in use. Returns a cancel function.
+ * @param {() => void} fn
+ * @param {number} waitMs
+ * @param {object} [options]
+ * @param {Function} [options.setTimeout]
+ * @param {Function} [options.clearTimeout]
+ * @param {() => number} [options.now]
+ * @param {boolean} [options.shared]
+ * @returns {() => void}
+ */
+export function scheduleCoalescedIdle(
+  fn,
+  waitMs,
+  {
+    setTimeout: schedule = globalThis.setTimeout,
+    clearTimeout: unschedule = globalThis.clearTimeout,
+    now = defaultNow,
+    shared = schedule === globalThis.setTimeout &&
+      unschedule === globalThis.clearTimeout &&
+      now === defaultNow,
+  } = {},
+) {
+  if (!(waitMs > IDLE_COALESCE_MIN_MS)) {
+    const id = schedule(fn, waitMs);
+    return () => unschedule(id);
+  }
+  const at = now();
+  const sub = Math.max(1, Math.round(IDLE_COALESCE_PERIOD_MS / waitMs));
+  const step = IDLE_COALESCE_PERIOD_MS / sub;
+  const nextSlot = Math.floor((at + step * 0.5) / step) + 1;
+  const delayMs = Math.max(1, nextSlot * step - at);
+  if (!shared) {
+    const id = schedule(fn, delayMs);
+    return () => unschedule(id);
+  }
+  let buckets = sharedIdleBucketsBySchedule.get(schedule);
+  if (!buckets) {
+    buckets = new Map();
+    sharedIdleBucketsBySchedule.set(schedule, buckets);
+  }
+  // LCM(1, 2, 3) = 6 maps 3 Hz (sub=1), 6 Hz (sub=2) and 9 Hz (sub=3) onto
+  // shared integer keys so harmonic ticks fire inside the exact same timer turn.
+  const bucketKey = (nextSlot * 6) / sub;
+  let bucket = buckets.get(bucketKey);
+  if (!bucket) {
+    bucket = { callbacks: new Set(), timer: null };
+    buckets.set(bucketKey, bucket);
+    bucket.timer = schedule(() => {
+      if (buckets.get(bucketKey) === bucket) buckets.delete(bucketKey);
+      const callbacks = [...bucket.callbacks];
+      bucket.callbacks.clear();
+      for (const callback of callbacks) callback();
+    }, delayMs);
+  }
+  bucket.callbacks.add(fn);
+  return () => {
+    if (!bucket.callbacks.delete(fn)) return;
+    if (bucket.callbacks.size === 0 && buckets.get(bucketKey) === bucket) {
+      buckets.delete(bucketKey);
+      unschedule(bucket.timer);
+    }
+  };
+}
 
 /** Draws a second for marks crossing the screen at `pxPerSec`. */
 export function paceHzForSpeed(pxPerSec) {
@@ -53,17 +147,21 @@ export function createRenderPace({
   render,
   setTimeout: schedule = globalThis.setTimeout,
   clearTimeout: unschedule = globalThis.clearTimeout,
-  now = () => globalThis.performance?.now() ?? Date.now(),
+  now = defaultNow,
 }) {
   const hold = render?.holdContinuousRender ?? (() => {});
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
+  const sharedIdle =
+    schedule === globalThis.setTimeout &&
+    unschedule === globalThis.clearTimeout &&
+    now === defaultNow;
   let running = false;
   let hz = PACE_MIN_HZ;
   let held = false;
   /** The rate the hold asked for, or -1 while not held. */
   let heldFps = -1;
-  let timer = null;
+  let cancelTimer = null;
   let timerHz = 0;
   /** Whether the timer's wait ended: the marks move on the next frame. */
   let due = false;
@@ -72,18 +170,28 @@ export function createRenderPace({
 
   function arm() {
     if (!running || held) return;
-    if (timer !== null) {
+    if (cancelTimer !== null) {
       // A pending wait at a much slower rate is cut short.
       if (hz <= timerHz * 1.5) return;
-      unschedule(timer);
+      cancelTimer();
+      cancelTimer = null;
     }
     timerHz = hz;
-    timer = schedule(() => {
-      timer = null;
-      due = true;
-      request(owner);
-      arm();
-    }, 1000 / hz);
+    cancelTimer = scheduleCoalescedIdle(
+      () => {
+        cancelTimer = null;
+        due = true;
+        request(owner);
+        arm();
+      },
+      1000 / hz,
+      {
+        setTimeout: schedule,
+        clearTimeout: unschedule,
+        now,
+        shared: sharedIdle,
+      },
+    );
   }
 
   /**
@@ -104,8 +212,8 @@ export function createRenderPace({
       const maxFps = heldRateFor(hz);
       if (!held || maxFps !== heldFps) hold(owner, { maxFps });
       heldFps = maxFps;
-      if (timer !== null) unschedule(timer);
-      timer = null;
+      if (cancelTimer !== null) cancelTimer();
+      cancelTimer = null;
     } else if (held) {
       release(owner);
       heldFps = -1;
@@ -142,8 +250,8 @@ export function createRenderPace({
 
   function stop() {
     running = false;
-    if (timer !== null) unschedule(timer);
-    timer = null;
+    if (cancelTimer !== null) cancelTimer();
+    cancelTimer = null;
     held = false;
     heldFps = -1;
     due = false;
@@ -163,6 +271,24 @@ export function createRenderPace({
 const VIEW_COS = 0.5;
 
 /**
+ * A move's two points as six numbers (ECEF metres), written by a reader into
+ * a screen speed's kept `move` before `seesMove`/`addMove`. `add(from, to)`
+ * reads the reader's own objects, and with readers of many shapes (Vec3s,
+ * satellite marks, literals) each number it reads is boxed; read from here,
+ * every line sees this one class.
+ */
+export class ScreenMove {
+  constructor() {
+    this.fromX = 0;
+    this.fromY = 0;
+    this.fromZ = 0;
+    this.toX = 0;
+    this.toY = 0;
+    this.toZ = 0;
+  }
+}
+
+/**
  * Reads how fast the fastest mark crosses the screen, from each mark's move
  * as an angle at the eye. Use: `begin` with the camera, `add` each mark's
  * two positions (ECEF), then `pxPerSec` with the time between them.
@@ -170,14 +296,46 @@ const VIEW_COS = 0.5;
  * that is applied too.
  */
 export function createScreenSpeed() {
-  let eye = null;
-  let dir = null;
-  let ex = 0;
-  let ey = 0;
-  let ez = 0;
-  let focal = 0;
-  let fastest2 = 0;
+  // The reading's numbers, in one kept typed array: a number in a closure
+  // variable is held boxed, so every new fastest move (and the camera's
+  // numbers, read per mark from the caller's own pose objects) would cost a
+  // new heap number. Written once a reading (begin), and the running fastest.
+  const k = new Float64Array(11);
+  const EX = 0;
+  const EY = 1;
+  const EZ = 2;
+  const FOCAL = 3;
+  const FASTEST2 = 4;
+  const EYE_X = 5;
+  const EYE_Y = 6;
+  const EYE_Z = 7;
+  const DIR_X = 8;
+  const DIR_Y = 9;
+  const DIR_Z = 10;
+  let seeing = false;
+  const move = new ScreenMove();
 
+  /** `inView` for the kept move's end (`move.toX`...). */
+  function moveInView() {
+    if (!seeing) return false;
+    const dx = move.toX - k[EYE_X];
+    const dy = move.toY - k[EYE_Y];
+    const dz = move.toZ - k[EYE_Z];
+    const range2 = dx * dx + dy * dy + dz * dz;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+    return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+  }
+
+  /** Whether `to` is in front of the eye, within the view cone. */
+  function inView(to) {
+    if (!seeing || !to) return false;
+    const dx = to.x - k[EYE_X];
+    const dy = to.y - k[EYE_Y];
+    const dz = to.z - k[EYE_Z];
+    const range2 = dx * dx + dy * dy + dz * dz;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+    return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+  }
   return {
     /**
      * @param {{position: {x,y,z}, direction: {x,y,z}, fovy: number}|null} pose
@@ -188,45 +346,83 @@ export function createScreenSpeed() {
      * @returns {boolean} Whether there is a camera to read with.
      */
     begin(pose, heightPx, eyeMove = null) {
-      fastest2 = 0;
-      eye = pose?.position ?? null;
-      dir = pose?.direction ?? null;
-      if (!eye || !dir || !(pose.fovy > 0)) {
-        eye = null;
-        return false;
-      }
-      ex = eyeMove?.x ?? 0;
-      ey = eyeMove?.y ?? 0;
-      ez = eyeMove?.z ?? 0;
-      focal = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
+      k[FASTEST2] = 0;
+      const eye = pose?.position ?? null;
+      const dir = pose?.direction ?? null;
+      seeing = false;
+      if (!eye || !dir || !(pose.fovy > 0)) return false;
+      seeing = true;
+      k[EYE_X] = eye.x;
+      k[EYE_Y] = eye.y;
+      k[EYE_Z] = eye.z;
+      k[DIR_X] = dir.x;
+      k[DIR_Y] = dir.y;
+      k[DIR_Z] = dir.z;
+      k[EX] = eyeMove?.x ?? 0;
+      k[EY] = eyeMove?.y ?? 0;
+      k[EZ] = eyeMove?.z ?? 0;
+      k[FOCAL] = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
       return true;
     },
     /**
+     * Whether a move ending at `to` (ECEF metres) is in the view `add` reads:
+     * `add` counts no move that ends outside it. A reader can ask this first
+     * and work out where the mark starts only for those in view.
+     */
+    sees: (to) => inView(to),
+    /**
      * One mark's move from `from` to `to` (ECEF metres), made over `scale`
      * times less time than the moves `pxPerSec` is asked for: a mark whose
-     * drawn path ends sooner is read over what is left of it.
+     * drawn path ends sooner is read over what is left of it. A move that
+     * ends out of view (`sees`) is not counted.
      */
     add(from, to, scale = 1) {
-      if (!eye || !from || !to) return;
-      const dx = to.x - eye.x;
-      const dy = to.y - eye.y;
-      const dz = to.z - eye.z;
+      if (!from || !inView(to)) return;
+      const dx = to.x - k[EYE_X];
+      const dy = to.y - k[EYE_Y];
+      const dz = to.z - k[EYE_Z];
       const range2 = dx * dx + dy * dy + dz * dz;
-      const along = dx * dir.x + dy * dir.y + dz * dir.z;
-      if (!(along > 0) || along * along < VIEW_COS * VIEW_COS * range2) return;
-      const mx = (to.x - from.x) * scale - ex;
-      const my = (to.y - from.y) * scale - ey;
-      const mz = (to.z - from.z) * scale - ez;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (to.x - from.x) * scale - k[EX];
+      const my = (to.y - from.y) * scale - k[EY];
+      const mz = (to.z - from.z) * scale - k[EZ];
       // The angle the move subtends, stretched by 1 / cos² off the centre.
       const turn2 =
         ((mx * mx + my * my + mz * mz) * range2) /
         (along * along * along * along);
-      if (turn2 > fastest2) fastest2 = turn2;
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
+    },
+    /** The kept move a reader writes its two points into (`ScreenMove`). */
+    move,
+    /** `sees(to)` for the kept move's end. */
+    seesMove: () => moveInView(),
+    /**
+     * `add(from, to)` (a scale of 1) for the kept move: its numbers read from
+     * this one shape, whatever the readers' own points are.
+     */
+    addMove() {
+      if (!moveInView()) return;
+      const tx = move.toX;
+      const ty = move.toY;
+      const tz = move.toZ;
+      const dx = tx - k[EYE_X];
+      const dy = ty - k[EYE_Y];
+      const dz = tz - k[EYE_Z];
+      const range2 = dx * dx + dy * dy + dz * dz;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (tx - move.fromX) * 1 - k[EX];
+      const my = (ty - move.fromY) * 1 - k[EY];
+      const mz = (tz - move.fromZ) * 1 - k[EZ];
+      // The angle the move subtends, stretched by 1 / cos² off the centre.
+      const turn2 =
+        ((mx * mx + my * my + mz * mz) * range2) /
+        (along * along * along * along);
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
     },
     /** The fastest mark's on-screen speed, for moves `seconds` apart. */
     pxPerSec(seconds) {
-      if (!eye || !(seconds > 0)) return 0;
-      return (Math.sqrt(fastest2) * focal) / seconds;
+      if (!seeing || !(seconds > 0)) return 0;
+      return (Math.sqrt(k[FASTEST2]) * k[FOCAL]) / seconds;
     },
   };
 }

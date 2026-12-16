@@ -169,6 +169,32 @@ test('a restored count includes the lone camera it still covers at the HUD edge'
   m.dispose();
 });
 
+test('counts paint on the z4 surface-marker lane and stay compact (18..26 px)', () => {
+  let registered = null;
+  const m = createCountMarkers(
+    (lane, paintFn, options) => {
+      registered = { lane, options };
+      painter = paintFn;
+      return { requestPaint() {}, setActive() {}, unregister() {} };
+    },
+    'counts-compact',
+    () => {},
+    undefined,
+    { compact: true },
+  );
+  assert.equal(registered.lane, 'surface-marker');
+  assert.equal(registered.options.target, 'surface');
+  m.update([cellAt('small', 200, 2), cellAt('large', 600, 10000)], project);
+  const small = m.markers.find((entry) => entry.text === '2');
+  const large = m.markers.find((entry) => entry.cell.count === 10000);
+  assert.equal(small.height, 18);
+  assert.equal(small.glyphHeight, 0, 'compact numeric pill stays clean');
+  assert.ok(large.height >= 24 && large.height <= 26);
+  assert.equal(large.glyphHeight, 0, 'compact pill omits tiny glyph clutter');
+  assert.equal(paint().length, 2);
+  m.dispose();
+});
+
 test('counts fade with the Scope keyhole like the callouts', () => {
   const m = counts(undefined, (_x, _y, keyhole) => keyhole.alpha);
   m.update([cellAt('a', 400, 2)], project);

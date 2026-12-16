@@ -1,25 +1,50 @@
+import '../testSupport/registerDom.mjs';
+import { holdOpening } from '../app/openingState.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, ref, watch } from 'vue';
 import { OrbitController } from '../orbit.js';
 import { bhoteKoshiPlaceRecords } from '../data/bhoteKoshiLocator.js';
 import { INCIDENT_OVERVIEW_PLACES } from '../data/bhoteKoshiIncidentPlaces.js';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { LocationSearch } from './locationSearch.js';
 import { NavigationController } from './navigationController.js';
+import { controlCctv } from '../voice/gevActions.js';
+import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
+import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
+import { announcePlacePick, installPlacePick } from './placePick.js';
+import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
+import { placeIdentity } from './placeCard.js';
+import { useContextStore } from './stores/context.js';
+import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { useDockedStore } from './stores/docked.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { useSceneStore } from './stores/scenes.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
-import { bindRenderer, findCamera } from '../render/rendererOf.js';
+import { useVoiceStore } from './stores/voice.js';
+import {
+  STREET_LEVEL_PHOTO_EVENT,
+  STREET_LEVEL_PHOTO_REQUEST_EVENT,
+} from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
+import { drawMarkAt } from '../annotations/drawMarks.js';
+import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { bindRenderer, findCamera } from '../render/rendererOf.js';
+import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import * as context from '../data/contextStore.js';
+import { createVehicleFollow } from '../data/followed.js';
+import { createEarthquakesLayer } from '../layers/earthquakes/index.js';
+import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
   _resetSelectionForTest,
   claimSelection,
@@ -27,10 +52,27 @@ import {
   releaseSelection,
 } from '../data/clickSelect.js';
 import {
+  registerClickClaim,
   registerPickOwner,
   setClickCardHitTest,
+  unregisterClickClaim,
   unregisterPickOwner,
 } from '../data/pickRegistry.js';
+
+const AUSTIN_AIRPORTS = [
+  [
+    'KAUS',
+    'AUS',
+    'Austin–Bergstrom International Airport',
+    30.1945,
+    -97.6699,
+    'large',
+    'Austin',
+    'US',
+    542,
+    2,
+  ],
+];
 
 // The card or label painted on top takes the click: Context names nothing
 // under it, exact or nearby, an acting owner's item or a passive one, and
@@ -69,13 +111,14 @@ test('Context names nothing under a card painted on top, and keeps its card', (t
   };
   const input = fakeInput(viewer);
   const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
   const disconnect = installEntityContext({
     viewer,
-    getDataManager: () => ({
-      isEnabled: () => true,
-      layers: new Map(),
-      getAll: () => [],
-    }),
+    getDataManager: () => dataManager,
     pinia,
   });
   t.after(() => {
@@ -106,28 +149,35 @@ test('Context names nothing under a card painted on top, and keeps its card', (t
   assert.equal(clears, cleared, 'a card over open map is not open map');
 });
 
-// A vessel's layer announces its selection with the context store's id; the
-// card names it by the vessel's own id, as a click on it does.
-test('a vessel announced by its layer is named by its own id', (t) => {
-  // The page's events, which Node lacks.
-  const events = new EventTarget();
-  for (const name of [
-    'addEventListener',
-    'removeEventListener',
-    'dispatchEvent',
-  ])
-    globalThis[name] = events[name].bind(events);
-  t.after(() => {
-    for (const name of [
-      'addEventListener',
-      'removeEventListener',
-      'dispatchEvent',
-    ])
-      delete globalThis[name];
-  });
-  const pinia = createPinia();
-  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+// Drawn shapes take no picks: a click on one lands on the ground under it.
+test('a click on a drawn shape selects it and asks for its card instead of letting go', (t) => {
+  let ground = null;
+  const viewer = {
+    scene: {
+      pick: () => null,
+      drillPick: () => [],
+      pickPositionSupported: true,
+      pickPosition: () => ground,
+      canvas: { clientWidth: 1000, clientHeight: 1000 },
+    },
+  };
+  // 1 km straight above the click with a 90° view 1000 px tall: 2 m a
+  // pixel on the ground.
+  const camera = fakeCameraPort({ pose: { fovy: Math.PI / 2 } });
+  const unbind = bindRenderer(viewer, { camera: camera.port });
+  const clickAt = (lon, lat) => {
+    ground = fromDegreesInto(lon, lat, 0, { x: 0, y: 0, z: 0 });
+    const above = fromDegreesInto(lon, lat, 1000, { x: 0, y: 0, z: 0 });
+    const down = {
+      x: (ground.x - above.x) / 1000,
+      y: (ground.y - above.y) / 1000,
+      z: (ground.z - above.z) / 1000,
+    };
+    camera.setPose({ position: above, direction: down });
+    input.click();
+  };
   const input = fakeInput(viewer);
+  const pinia = createPinia();
   const disconnect = installEntityContext({
     viewer,
     getDataManager: () => ({
@@ -136,6 +186,384 @@ test('a vessel announced by its layer is named by its own id', (t) => {
       getAll: () => [],
     }),
     pinia,
+  });
+  const yard = {
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+  };
+  const road = {
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 0.01],
+    ],
+  };
+  let marks = [yard, road];
+  const selected = [];
+  let deselected = 0;
+  const previous = globalThis.window.__gevAnnotations;
+  globalThis.window.__gevAnnotations = {
+    count: () => marks.length,
+    drawnMarkAt: (at, reachM) => drawMarkAt(marks, at, reachM),
+    select: (id) => selected.push(id) > 0,
+    deselect: () => deselected++,
+  };
+  const asked = [];
+  const onDetails = (event) => asked.push(event.detail.id);
+  document.addEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+  t.after(() => {
+    document.removeEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+    globalThis.window.__gevAnnotations = previous;
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  clickAt(30.01, 50.005);
+  assert.deepEqual(selected, ['a1']);
+  assert.deepEqual(asked, ['a1']);
+  assert.equal(clears, 0, 'the click opens the shape, it does not let go');
+  // A metre of longitude at the equator, in degrees.
+  const metre = 1 / ((Math.PI / 180) * 6371008.8);
+  clickAt(10 + 10 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '10 m (5 px) off a line picks it');
+  clickAt(10 + 30 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '30 m (15 px) off it is open ground');
+  assert.equal(clears, 1);
+  assert.equal(deselected, 1);
+  marks = [];
+  clickAt(30.01, 50.005);
+  assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
+});
+
+// The card offers the orbital view only for a satellite that can be ridden;
+// debris (a rocket body) leads with Follow instead. Aircraft keep the cockpit.
+test('the satellite card offers and enters orbit only for its eligible subject', async (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const rideable = new Set(['25544']);
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map([
+      [
+        'satellites',
+        { module: { cockpitEnterable: (id) => rideable.has(String(id)) } },
+      ],
+    ]),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const satellite = (id) => ({
+    key: `satellites:${id}`,
+    layerId: 'satellites',
+    kind: 'satellite',
+    identity: { layerId: 'satellites', id, record: { noradId: id } },
+  });
+  store.card = satellite('25544');
+  assert.equal(store.canCockpit(), false, 'no action runner yet');
+  useOmnibarStore(pinia).connectRunner(async () => ({ ok: true }));
+  assert.equal(store.canCockpit(), true, 'the ISS can be ridden');
+  assert.equal(store.canFollow(), true);
+  store.card = satellite('26070');
+  assert.equal(store.canCockpit(), false, 'debris cannot');
+  assert.equal(store.canFollow(), true, 'debris is still followed');
+  store.card = {
+    key: 'flights:abc123',
+    layerId: 'flights',
+    kind: 'aircraft',
+    identity: { layerId: 'flights', id: 'abc123' },
+  };
+  assert.equal(store.canCockpit(), true, 'an aircraft keeps its cockpit');
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cockpit = useCockpitStore(pinia);
+  const entered = t.mock.fn();
+  cockpit.connect({ enter: entered });
+  const card = satellite('25544');
+  store.card = card;
+  const ready = (id) =>
+    cockpit.publishPresence({
+      entryAvailable: true,
+      entryKind: 'satellite',
+      entryId: id,
+    });
+  const poll = async () => {
+    t.mock.timers.tick(100);
+    await setImmediate();
+  };
+
+  ready('99999');
+  store.cockpit();
+  await setImmediate();
+  await poll();
+  assert.equal(entered.mock.callCount(), 0, 'another satellite is ready');
+  ready('25544');
+  await poll();
+  assert.deepEqual(
+    entered.mock.calls.map((call) => call.arguments),
+    [[card.identity]],
+  );
+
+  ready('99999');
+  store.cockpit();
+  await setImmediate();
+  store.card = satellite('26070');
+  ready('25544');
+  await poll();
+  assert.equal(entered.mock.callCount(), 1, 'a new pick cancels the wait');
+});
+
+// A vessel, a train or a bus offers its own view (Bridge or Cab view) only
+// while the Cockpit says that very item's layer can be entered; static items
+// never do.
+test('a moving item offers its own view only for the exact entry candidate', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  const item = (layerId, id) => ({
+    key: `${layerId}:${id}`,
+    layerId,
+    kind: 'item',
+    identity: { layerId, id },
+  });
+  store.card = item('ais-live-vessels', '366999000');
+  cockpit.publishPresence({ entryAvailable: false, entryLayerId: null });
+  assert.equal(
+    store.canCockpit(),
+    false,
+    'not offered until it can be entered',
+  );
+  cockpit.publishPresence({
+    entryAvailable: true,
+    entryLayerId: 'ais-live-vessels',
+    entryId: '366999000',
+  });
+  assert.equal(store.canCockpit(), true, 'the bridge view is offered');
+  const asked = [];
+  const identity = store.card.identity;
+  cockpit.connect({ enter: (subject) => asked.push(subject) });
+  store.cockpit();
+  assert.deepEqual(asked, [identity], 'it asks Cockpit to enter this subject');
+  store.card = item('ais-live-vessels', '366999001');
+  assert.equal(
+    store.canCockpit(),
+    false,
+    'another vessel in the same layer is not this item',
+  );
+  store.cockpit();
+  assert.deepEqual(asked, [identity], 'the other vessel cannot request entry');
+  store.card = item('rail', 'train-9');
+  assert.equal(store.canCockpit(), false, 'another layer: not this item');
+  cockpit.publishPresence({
+    entryAvailable: true,
+    entryLayerId: 'rail',
+    entryId: 'train-9',
+  });
+  assert.equal(store.canCockpit(), true, 'the cab view is offered');
+  store.card = item('fires', 'f1');
+  assert.equal(store.canCockpit(), false, 'a fire never is');
+});
+
+// The card says Following only while the camera follows the card's own item,
+// whoever started or ended the follow: taking hold shows at once, letting go
+// once the follow has stayed off for a moment, and following something else
+// is not following the card.
+test("the card's Following matches what the camera follows", (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { port } = fakeCameraPort();
+  const listeners = new Set();
+  let followed = null;
+  const camera = {
+    ...port,
+    get followed() {
+      return followed;
+    },
+    follow(target) {
+      followed = target;
+      for (const cb of [...listeners]) cb();
+    },
+    on(event, cb, options) {
+      if (event !== 'followChanged') return port.on(event, cb, options);
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const unbind = bindRenderer(viewer, { camera });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const store = useEntityCardStore(pinia);
+  store.card = {
+    key: 'flights:abc123',
+    layerId: 'flights',
+    identity: { id: 'abc123' },
+    title: 'UPS668',
+  };
+  assert.equal(store.isFollowing(), false, 'not before the camera follows');
+
+  camera.follow({ key: 'flights:abc123' });
+  assert.equal(store.isFollowing(), true, 'the camera follows the card');
+
+  camera.follow(null);
+  assert.equal(store.isFollowing(), true, 'a moment to take hold again');
+  t.mock.timers.tick(300);
+  assert.equal(store.isFollowing(), false, 'the camera let go');
+
+  camera.follow({ key: 'flights:abc123' });
+  camera.follow({ key: 'flights:other9' });
+  t.mock.timers.tick(300);
+  assert.equal(store.isFollowing(), false, 'following another plane');
+});
+
+// A vessel's layer announces its selection with the context store's id; the
+// card names it by the vessel's own id, as a click on it does.
+test('News list selection keeps article ownership while a globe selection opens its card', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => ({ layers: new Map(), getAll: () => [] }),
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const select = t.mock.fn();
+  useEntityCardStore(pinia).select = select;
+  const record = {
+    layerId: 'news',
+    id: 'news-report:one',
+    latitude: 1,
+    longitude: 2,
+  };
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selected', {
+      detail: { ...record, fromNewsList: true },
+    }),
+  );
+  assert.equal(select.mock.callCount(), 0);
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selected', { detail: record }),
+  );
+  assert.equal(select.mock.callCount(), 1);
+});
+
+test('a vessel announced by its layer is named by its own id', (t) => {
+  const pinia = createPinia();
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const revealContext = t.mock.fn();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+    revealContext,
   });
   t.after(() => {
     disconnect();
@@ -160,7 +588,63 @@ test('a vessel announced by its layer is named by its own id', (t) => {
       detail: { layerId: 'fires', id: 'fire:1', latitude: 1, longitude: 2 },
     }),
   );
+  const fire = { layerId: 'fires', id: 'fire:1' };
+  store.card = { layerId: 'fires', identity: fire };
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selected', { detail: fire }),
+  );
+  assert.equal(revealContext.mock.callCount(), 0, 'a feed echo stays quiet');
+  registerClickClaim('fires', () => ({
+    sourceId: fire.layerId,
+    entryId: fire.id,
+  }));
+  t.after(() => unregisterClickClaim('fires'));
+  input.click();
+  assert.equal(
+    revealContext.mock.callCount(),
+    1,
+    'picking the same label reveals its card',
+  );
+  assert.deepEqual(named, ['5fdca702', 'fire:1'], 'Back history is preserved');
   assert.deepEqual(named, ['5fdca702', 'fire:1']);
+
+  // Deliberate selection clear removes a matching Inspector card; evictions do not.
+  let clearedCount = 0;
+  store.card = { layerId: 'ais-live-vessels', id: '5fdca702' };
+  store.clear = () => {
+    clearedCount++;
+    store.card = null;
+  };
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'evicted' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'feed eviction keeps last-known Inspector card',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'flights', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'clearing another layer leaves vessel Inspector intact',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    1,
+    'deliberate vessel clear resets Context Inspector',
+  );
 });
 
 test('Context keeps the selected source vessel when a different hull shares its MMSI', async (t) => {
@@ -295,6 +779,705 @@ for (const [id, keyed] of [
     assert.equal(store.card.lon, restoredLon);
   });
 }
+
+test('card Fly to uses the item selection owner and camera ownership policy', (t) => {
+  const events = new EventTarget();
+  for (const name of [
+    'addEventListener',
+    'removeEventListener',
+    'dispatchEvent',
+  ]) {
+    const previous = globalThis[name];
+    globalThis[name] = events[name].bind(events);
+    t.after(() => {
+      if (previous) globalThis[name] = previous;
+      else delete globalThis[name];
+    });
+  }
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const { port } = fakeCameraPort();
+  let followed = null;
+  let navigationHandoffs = 0;
+  const revealContext = t.mock.fn();
+  const flown = [];
+  const selected = [];
+  const camera = {
+    ...port,
+    get followed() {
+      return followed;
+    },
+    flyToBounds: (...args) => flown.push(args),
+  };
+  const unbind = bindRenderer(viewer, { camera });
+  let enabled = true;
+  const manager = {
+    isEnabled: () => enabled,
+    getAll: () => [],
+    layers: new Map([
+      [
+        'ais-live-vessels',
+        {
+          module: {
+            getAnalystRecords: () => [
+              {
+                id: 'item-B',
+                vesselId: 'item-B',
+                name: 'SHIP B',
+                lat: 52,
+                lon: 1,
+              },
+            ],
+            selectById: (id) => {
+              selected.push(['vessel', id]);
+              globalThis.dispatchEvent(
+                new CustomEvent('gev:entity-selected', {
+                  detail: {
+                    layerId: 'ais-live-vessels',
+                    id: `ais-${id}`,
+                    properties: { vesselId: id },
+                    latitude: 52,
+                    longitude: 1,
+                  },
+                }),
+              );
+            },
+          },
+        },
+      ],
+      ['rail', { module: { focusTrain: (id) => selected.push(['rail', id]) } }],
+      [
+        'transit',
+        { module: { focusVehicle: (id) => selected.push(['transit', id]) } },
+      ],
+      [
+        'cctv',
+        {
+          module: {
+            focusCamera: (id) => {
+              selected.push(['camera', id]);
+              return id === 'missing' ? 'no-active-camera' : 'focused';
+            },
+          },
+        },
+      ],
+    ]),
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => manager,
+    pinia,
+    revealContext,
+    supersedeDeferredNavigation: () => {
+      navigationHandoffs++;
+    },
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+    unbind();
+    document.body.classList.remove('cockpit-mode');
+  });
+  const store = useEntityCardStore(pinia);
+  const card = (layerId, id) => ({
+    key: `${layerId}:${id}`,
+    layerId,
+    kind: 'item',
+    identity: { layerId, id },
+    lat: 52,
+    lon: 1,
+  });
+  for (const layer of ['ais-live-vessels', 'rail', 'transit']) {
+    store.card = card(layer, 'item-B');
+    store.flyTo();
+  }
+  assert.equal(
+    revealContext.mock.callCount(),
+    0,
+    'a vessel selection echo does not reveal Context',
+  );
+  assert.deepEqual(
+    selected,
+    [
+      ['vessel', 'item-B'],
+      ['rail', 'item-B'],
+      ['transit', 'item-B'],
+    ],
+    'a Nearby/pinned card selects its own item before a ride is offered',
+  );
+  assert.equal(flown.length, 2, 'rail already focuses through its layer');
+  manager.layers.get('rail').module.focusTrain = () => false;
+  store.card = card('rail', 'missing');
+  assert.equal(store.flyTo(), true);
+  assert.equal(
+    flown.length,
+    3,
+    'a missing train still flies to its saved position',
+  );
+  assert.equal(
+    store.open(
+      { layerId: 'ais-live-vessels', id: 'item-B' },
+      { fromPin: true },
+    ),
+    true,
+  );
+  assert.equal(store.card.identity.id, 'item-B');
+  assert.equal(
+    store.fromPin,
+    true,
+    'the layer announcement preserves the pin ownership',
+  );
+  selected.length = 0;
+  flown.length = 0;
+  store.card = card('cctv', 'camera-B');
+  navigationHandoffs = 0;
+  followed = { key: 'flights:aircraft-A' };
+  assert.equal(store.flyTo(), 'tracking-holds-view');
+  followed = null;
+  document.body.classList.add('cockpit-mode');
+  assert.equal(store.flyTo(), 'cockpit-active');
+  document.body.classList.remove('cockpit-mode');
+  assert.deepEqual(
+    selected,
+    [],
+    'refused focus does not call the camera layer',
+  );
+  assert.deepEqual(flown, [], 'refused focus never reaches the generic flight');
+  assert.equal(
+    navigationHandoffs,
+    0,
+    'a refused camera cannot take over navigation',
+  );
+  assert.equal(store.flyTo(), 'focused');
+  assert.equal(
+    navigationHandoffs,
+    1,
+    'a successful camera flight supersedes older work',
+  );
+  assert.deepEqual(
+    selected,
+    [['camera', 'camera-B']],
+    'the live camera owns free-view focus',
+  );
+  store.card = card('cctv', 'missing');
+  assert.equal(store.flyTo(), true);
+  assert.equal(
+    flown.length,
+    1,
+    'a missing camera still flies to its saved position',
+  );
+  selected.length = 0;
+  flown.length = 0;
+  enabled = false;
+  manager.layers.set('flights', { module: {} });
+  useOmnibarStore(pinia).connectRunner(async () => ({ ok: true }));
+  store.card = card('flights', 'saved-aircraft');
+  assert.equal(store.canFollow(), false, 'a disabled layer cannot follow');
+  assert.equal(
+    store.canCockpit(),
+    false,
+    'a disabled layer cannot enter Cockpit',
+  );
+  assert.equal(store.flyTo(), true, 'its saved position can still be framed');
+  flown.length = 0;
+  store.card = card('cctv', 'missing');
+  store.flyTo();
+  assert.equal(
+    selected.length,
+    0,
+    'a pin with its layer off does not wake the camera',
+  );
+  assert.equal(
+    flown.length,
+    1,
+    'an off-layer pin can still fly to its saved location',
+  );
+  flown.length = 0;
+  navigationHandoffs = 0;
+  manager.layers.get('cctv').module.selectCamera = (id) =>
+    selected.push(['activate', id]);
+  const pinned = {
+    layerId: 'cctv',
+    id: 'saved-camera',
+    label: 'Saved camera',
+    lat: 30.271,
+    lon: -97.743,
+  };
+  assert.ok(store.open(pinned, { fromPin: true }));
+  assert.equal(store.card.identity.id, pinned.id);
+  assert.equal(store.fromPin, true);
+  assert.equal(manager.isEnabled('cctv'), false);
+  assert.deepEqual(
+    selected,
+    [],
+    'reopening does not start a feed or focus a live camera',
+  );
+  assert.equal(flown.length, 1, 'reopening frames the saved position');
+  const { lat, lon } = toLonLatH(flown[0][0].center);
+  assert.ok(Math.abs(lat - pinned.lat) < 1e-6);
+  assert.ok(Math.abs(lon - pinned.lon) < 1e-6);
+  assert.equal(navigationHandoffs, 1);
+});
+
+test('aircraft card entry requires successful tracking and keeps the exact subject', async (t) => {
+  const settle = () => setImmediate();
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  const store = useEntityCardStore(pinia);
+  const asked = [];
+  const otherPinia = createPinia();
+  const other = t.mock.fn();
+  useCockpitStore(pinia).connect({ enter: (subject) => asked.push(subject) });
+  useCockpitStore(otherPinia).connect({ enter: other });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const identity = { layerId: 'flights', id: 'aabbcc' };
+  const card = { key: 'flights:aabbcc', layerId: 'flights', identity };
+  store.card = card;
+  const commands = [];
+  let result = { ok: false };
+  useOmnibarStore(pinia).connectRunner(async (name) => {
+    commands.push(name);
+    return result;
+  });
+  store.cockpit();
+  await settle();
+  assert.deepEqual(commands, ['track_entity']);
+  assert.deepEqual(asked, []);
+
+  let finish;
+  result = new Promise((resolve) => {
+    finish = resolve;
+  });
+  store.cockpit();
+  store.card = null;
+  finish({ ok: true });
+  await settle();
+  assert.deepEqual(asked, [], 'closing the card cancels entry');
+
+  store.card = card;
+  const tracked = Promise.withResolvers();
+  result = tracked.promise;
+  store.cockpit();
+  setActivePinia(otherPinia);
+  tracked.resolve({ ok: true });
+  await settle();
+  assert.deepEqual(asked, [identity], 'entry carries the card identity');
+  assert.equal(
+    other.mock.callCount(),
+    0,
+    'entry belongs to the originating app',
+  );
+});
+
+// These races use the same navigation generation for a Context action and
+// an airport pick whose catalog request has started but has not settled.
+function airportNavigationFixture(
+  t,
+  manager,
+  camera = fakeCameraPort().port,
+  navigationOptions = () => ({}),
+) {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const flown = [];
+  camera.flyToBounds = (bounds) => flown.push(bounds);
+  const unbind = bindRenderer(viewer, { camera });
+  const navigation = new NavigationController({
+    viewer,
+    tracking: {},
+    clearLocation() {},
+    cancelShareSelection: () => true,
+    isCockpitActive: () => false,
+  });
+  const getDataManager = () => manager;
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager,
+    supersedeDeferredNavigation: () => navigation._stampNavigation(),
+    ...navigationOptions(navigation),
+  });
+  const stopPlacePick = installPlacePick({
+    pinia,
+    getDataManager,
+    subscribeCameraHandoff: (listener) =>
+      navigation.subscribeCameraHandoff(listener),
+  });
+  const pack = holdAirportPack(t, AUSTIN_AIRPORTS);
+  t.after(() => {
+    stopPlacePick();
+    disconnect();
+    navigation.stop();
+    input.destroy();
+    unbind();
+  });
+  return { pinia, cards: useEntityCardStore(pinia), flown, ...pack };
+}
+
+test('an explicit Context card flight supersedes an airport pick still resolving', async (t) => {
+  const manager = {
+    isEnabled: () => false,
+    getAll: () => [],
+    layers: new Map(),
+  };
+  const { cards, flown, requested, release } = airportNavigationFixture(
+    t,
+    manager,
+  );
+  const key = 'places:current';
+  cards.card = {
+    key,
+    layerId: 'places',
+    kind: 'place',
+    identity: { id: 'current' },
+    lat: 48,
+    lon: 2,
+  };
+  announcePlacePick({
+    name: 'AUS',
+    airport: 'AUS',
+    latitude: 30.19,
+    longitude: -97.67,
+  });
+  await requested;
+
+  assert.equal(cards.flyTo(), true);
+  release();
+  await setImmediate();
+  assert.equal(cards.card.key, key);
+  assert.equal(flown.length, 1);
+});
+
+test('a pending Locate yields to a newer airport pick', (t) =>
+  checkLocateOrder(t, true));
+test('Locate supersedes an airport pick still resolving', (t) =>
+  checkLocateOrder(t, false));
+
+async function checkLocateOrder(t, locateFirst) {
+  // One vessel that leaves its feed; its layer finds it on its track.
+  let inFeed = true;
+  const vessel = { id: 'v1', name: 'ARCADIA', lat: 1, lon: 10 };
+  let finishLocate;
+  const module = {
+    getAnalystRecords: () => (inFeed ? [{ ...vessel }] : []),
+    referenceOf: () => null,
+    selectById() {},
+    locate: async () => {
+      if (locateFirst)
+        await new Promise((resolve) => {
+          finishLocate = resolve;
+        });
+      return { status: 'found', lat: 5, lon: 50 };
+    },
+  };
+  const manager = {
+    isEnabled: (id) => id === 'ais-live-vessels',
+    getAll: () => [],
+    layers: new Map([['ais-live-vessels', { module }]]),
+  };
+  t.after(() => {
+    cards.clear();
+    chrome.detach(owner);
+  });
+  const { pinia, cards, flown, requested, release } = airportNavigationFixture(
+    t,
+    manager,
+  );
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  assert.equal(cards.select({ layerId: 'ais-live-vessels', id: 'v1' }), true);
+  const key = cards.card.key;
+  inFeed = false;
+  cards.refresh();
+  assert.equal(cards.lost, true, 'out of its feed');
+  const earlier = locateFirst ? cards.locate() : null;
+  announcePlacePick({
+    name: 'AUS',
+    airport: 'AUS',
+    latitude: 30.19,
+    longitude: -97.67,
+  });
+  await requested;
+
+  if (locateFirst) {
+    finishLocate();
+    await earlier;
+    assert.equal(cards.finding, 'idle');
+    assert.equal(flown.length, 0);
+    release();
+    await setImmediate();
+    assert.equal(cards.card.identity.place.airport.ident, 'KAUS');
+    return;
+  }
+  await cards.locate();
+  assert.equal(flown.length, 1, 'Locate flies to where it was found');
+  release();
+  await setImmediate();
+  assert.equal(
+    cards.card.key,
+    key,
+    'the late airport pick does not take the card',
+  );
+  assert.equal(flown.length, 1, 'nor the camera');
+}
+
+test('Fly to on a train the rail layer focuses also supersedes an airport pick still resolving', async (t) => {
+  const { port, emit } = fakeCameraPort();
+  let followed = null;
+  const camera = {
+    ...port,
+    get followed() {
+      return followed;
+    },
+    follow(target) {
+      followed = target;
+      emit('followChanged');
+    },
+  };
+  const order = [];
+  const manager = {
+    isEnabled: (id) => id === 'rail',
+    getAll: () => [],
+    layers: new Map([
+      [
+        'rail',
+        {
+          module: {
+            focusTrain: (id) => {
+              order.push(['focus', id]);
+              followed = { key: `rail:${id}` };
+              emit('followChanged');
+              return true;
+            },
+          },
+        },
+      ],
+    ]),
+  };
+  const { cards, flown, requested, release } = airportNavigationFixture(
+    t,
+    manager,
+    camera,
+    (navigation) => ({
+      navigateToSelection: (fly) => {
+        order.push(['handoff']);
+        navigation._stampNavigation();
+        return fly();
+      },
+      supersedeDeferredNavigation: () => {
+        order.push(['supersede']);
+        return navigation._stampNavigation();
+      },
+    }),
+  );
+  const key = 'rail:train-1';
+  cards.card = {
+    key,
+    layerId: 'rail',
+    kind: 'train',
+    identity: { layerId: 'rail', id: 'train-1' },
+    lat: 48,
+    lon: 2,
+  };
+  announcePlacePick({
+    name: 'AUS',
+    airport: 'AUS',
+    latitude: 30.19,
+    longitude: -97.67,
+  });
+  await requested;
+
+  assert.equal(cards.flyTo(), true);
+  release();
+  await setImmediate();
+  assert.equal(cards.card.key, key, 'the late airport does not take over');
+  assert.deepEqual(
+    order,
+    [['handoff'], ['focus', 'train-1']],
+    'older navigation is retired before the train takes the camera, once',
+  );
+  assert.equal(flown.length, 0, 'the rail layer flies the camera itself');
+  assert.equal(cards.following, key);
+  cards.clear();
+  assert.equal(followed, null, 'closing the card releases its train');
+});
+
+test('a pick refused while the dock restores its photo is not reported as taken', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  let restoring = true;
+  const opened = [];
+  const streetLevel = {
+    getAnalystRecords: () => [
+      { id: 'mapillary:A', name: 'A', lat: 47, lon: 2 },
+      { id: 'mapillary:B', name: 'B', lat: 48, lon: 2 },
+    ],
+    hasDockedPhoto: () => true,
+    dockedPhotoRestoring: () => restoring,
+    openPhoto: (id) => {
+      opened.push(id);
+      return new Promise(() => {});
+    },
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map([['street-level', { module: streetLevel }]]),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const original = { layerId: 'street-level', id: 'mapillary:A' };
+  const dock = useDockedStore(pinia);
+  dock.dock({
+    key: 'street-level:mapillary:A',
+    kind: 'street',
+    title: 'A',
+    identity: original,
+  });
+  const store = useEntityCardStore(pinia);
+  assert.equal(store.select(original, { reveal: false }), true);
+  const selected = store.card;
+  const generation = store.selectionGeneration();
+  const reveals = [];
+  const dispatchEvent = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => {
+    if (event.type === 'gev:context-show-view')
+      reveals.push(event.detail?.inspect);
+    return dispatchEvent?.(event);
+  };
+  t.after(() => {
+    if (dispatchEvent) globalThis.dispatchEvent = dispatchEvent;
+    else delete globalThis.dispatchEvent;
+  });
+  const photo = { id: original.id, lat: 47, lon: 2, requestId: 1 };
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_REQUEST_EVENT, {
+      detail: { requestId: photo.requestId },
+    }),
+  );
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_EVENT, { detail: photo }),
+  );
+  assert.deepEqual(reveals, [], 'passive confirmation leaves the tab alone');
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_EVENT, {
+      detail: { ...photo, revealFromOpen: true },
+    }),
+  );
+  assert.deepEqual(
+    reveals,
+    [true],
+    'explicit OPEN reveals the same docked photo',
+  );
+  assert.equal(store.selectionGeneration(), generation);
+
+  const pick = { layerId: 'street-level', id: 'mapillary:B' };
+  assert.equal(store.open(pick, { follow: false }), false);
+  assert.deepEqual(opened, [], 'the dock is not asked while it restores');
+  assert.equal(dock.view?.key, selected.key);
+  assert.equal(store.card, selected, 'the original card stays selected');
+  assert.equal(store.selectionGeneration(), generation);
+
+  restoring = false;
+  assert.equal(store.open(pick), true);
+  assert.deepEqual(opened, ['mapillary:B']);
+  assert.equal(store.card, selected, 'the original card stays until commit');
+});
+
+// The map's Esc clears the pick only for an Esc nobody else took: not one
+// already handled, not one from a control that takes its own Esc, and not
+// while a dialog that owns its Esc is open.
+test('the map’s Esc leaves the pick to an Esc another owner takes', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const extra = [];
+  t.after(() => {
+    disconnect();
+    input.destroy();
+    for (const element of extra) element.remove();
+  });
+  const store = useEntityCardStore(pinia);
+  const key = 'street-level:mapillary:A';
+  store.card = {
+    key,
+    layerId: 'street-level',
+    identity: { id: 'mapillary:A' },
+  };
+  const esc = (target, { handled = false } = {}) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    if (handled) event.preventDefault();
+    target.dispatchEvent(event);
+    return event;
+  };
+  const add = (attributes) => {
+    const element = document.createElement('div');
+    for (const [name, value] of Object.entries(attributes))
+      element.setAttribute(name, value);
+    extra.push(document.body.appendChild(element));
+    return element;
+  };
+
+  esc(document.body, { handled: true });
+  assert.equal(store.card?.key, key, 'an Esc already handled');
+  const owner = add({ 'data-owns-escape': '' });
+  esc(owner);
+  assert.equal(
+    store.card?.key,
+    key,
+    'an Esc from a control that takes its own',
+  );
+  const popup = add({ role: 'dialog', 'data-owns-escape': '' });
+  esc(document.body);
+  assert.equal(
+    store.card?.key,
+    key,
+    'an Esc on the page while such a dialog is open',
+  );
+  popup.remove();
+  owner.remove();
+  const scenes = useSceneStore(pinia);
+  scenes.publishPanel({ running: true });
+  esc(document.body);
+  assert.equal(store.card?.key, key, 'a playing scene owns this Escape');
+  scenes.publishPanel({ running: false });
+  assert.equal(esc(document.body).defaultPrevented, true);
+  assert.equal(store.card, null, 'an unowned Esc clears the photo card');
+  assert.equal(store.wasDismissed(key), false, 'Esc keeps the photo open');
+});
 
 // Nearby opens a cable laid in pieces at its nearest piece: the card stays
 // there and the camera flies there, not to the cable's first piece.
@@ -438,7 +1621,105 @@ test('opening a far piece of a multi-piece cable from Nearby flies to that piece
   assert.ok(Math.abs(landed.lon - far.lon) < 1e-6, `lon ${landed.lon}`);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell and locator pin frames', async (t) => {
+test('Ask withholds a pinned wildlife location when its source or exact observation is gone', (t) => {
+  const nowMs = Date.UTC(2026, 10, 24, 12);
+  const [sighting, replacement] = normalizeInatObservations(
+    [
+      {
+        id: 1,
+        geojson: { coordinates: [-97.743, 30.271] },
+        observed_on: '2026-11-24',
+        quality_grade: 'research',
+        taxon: {
+          name: 'Ardea herodias',
+          preferred_common_name: 'Great Blue Heron',
+        },
+      },
+      {
+        id: 2,
+        geojson: { coordinates: [-96.8, 31.1] },
+        observed_on: '2026-11-24',
+        quality_grade: 'research',
+        taxon: {
+          name: 'Ardea herodias',
+          preferred_common_name: 'Great Blue Heron',
+        },
+      },
+    ],
+    { nowMs },
+  );
+  const state = {
+    enabled: true,
+    rows: new Map([[sighting.stableId, sighting]]),
+  };
+  const { methods } = createWildlifeControls({
+    state,
+    services: { now: () => nowMs },
+    parts: {},
+  });
+  const id = 'wildlife-sightings';
+  const layer = { id, enabled: true, module: methods };
+  const manager = {
+    layers: new Map([[id, layer]]),
+    getAll: () => [layer],
+    isEnabled: (layerId) => layerId === id && state.enabled,
+  };
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => manager,
+  });
+  const store = useEntityCardStore(pinia);
+  const voice = useVoiceStore(pinia);
+  t.after(() => {
+    voice.connect(null);
+    store.clear();
+    disconnect();
+    input.destroy();
+  });
+  let attachment;
+  voice.connect({
+    emit(event, detail) {
+      if (event === 'chat-item') attachment = detail;
+    },
+  });
+  const [group] = store.nearbyLayers(30.271, -97.743, { radiusKm: 25 });
+  const pin = group.items[0].identity;
+  assert.equal(pin.id, sighting.stableId);
+  const saved = { ...pin };
+  delete saved.record;
+  assert.ok(store.open(saved, { fromPin: true }));
+  store.ask();
+  assert.ok(attachment.resolveLocation());
+  state.enabled = false;
+  layer.enabled = false;
+  assert.equal(attachment.resolveLocation(), null);
+  assert.equal(store.card.key, attachment.key);
+
+  store.clear();
+  state.enabled = true;
+  layer.enabled = true;
+  state.rows = new Map([[replacement.stableId, replacement]]);
+  assert.ok(store.open(saved, { fromPin: true }));
+  store.ask();
+  assert.equal(
+    attachment.resolveLocation(),
+    null,
+    'never send coordinates from the same-named observation',
+  );
+  assert.equal(store.card.identity.id, sighting.stableId);
+  assert.equal(store.locationWithheld, true);
+
+  state.rows.set(sighting.stableId, sighting);
+  store.ask();
+  assert.deepEqual(attachment.resolveLocation(), { lat: 30.271, lon: -97.743 });
+  assert.equal(store.card.identity.id, sighting.stableId);
+});
+
+test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin, plate reader and aircraft frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -464,7 +1745,21 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
     ({ id }) => id === 'immediate-collapse-viewpoint',
   );
 
-  for (const { id, module, center, height, radius, range } of [
+  const reader = {
+    getAnalystRecords: () => [{ id: 'c1', lat: 39.74, lon: -104.99 }],
+    getContextRecord: () => ({ id: 'c1', lat: 39.74, lon: -104.99 }),
+  };
+  for (const {
+    id,
+    name = id,
+    kind,
+    module,
+    center,
+    height,
+    radius,
+    range,
+    sampleHeightNow = () => 0,
+  } of [
     {
       id: 'wildlife-sightings',
       module: wildlife,
@@ -474,6 +1769,18 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
       range: 60_000,
     },
     {
+      id: 'shipwrecks',
+      module: {
+        getAnalystRecords: () => [
+          { id: 'wreck', name: 'Wreck', lat: 30.3, lon: -97.7 },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 0,
+      radius: 1,
+      range: 4_000,
+    },
+    {
       id: 'bhote-koshi-locator',
       module: { getAnalystRecords: () => bhoteKoshiPlaceRecords([place]) },
       center: place,
@@ -481,8 +1788,52 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
       radius: 1,
       range: 8_000,
     },
+    // A plate reader with no known ground under it is framed from farther out.
+    {
+      id: 'alpr-cameras',
+      name: 'plate reader, ground unknown',
+      kind: 'plate reader',
+      module: reader,
+      center: { lat: 39.74, lon: -104.99 },
+      height: 0,
+      radius: 1,
+      range: 7_000,
+      sampleHeightNow: () => null,
+    },
+    {
+      id: 'alpr-cameras',
+      name: 'plate reader over known ground',
+      kind: 'plate reader',
+      module: reader,
+      center: { lat: 39.74, lon: -104.99 },
+      height: 1500,
+      radius: 1,
+      range: 700,
+      sampleHeightNow: () => 1500,
+    },
+    {
+      id: 'flights',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'HLJ631',
+            icao24: 'a00001',
+            callsign: 'HLJ631',
+            lat: 30.3,
+            lon: -97.7,
+            onGround: false,
+            altitudeM: null,
+            renderAltitudeM: 10_000,
+          },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 10_000,
+      radius: 1,
+      range: 30_000,
+    },
   ]) {
-    await t.test(id, (t) => {
+    await t.test(name, (t) => {
       const viewer = { scene: {} };
       const input = fakeInput(viewer);
       const flights = [];
@@ -492,6 +1843,8 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
           on: () => () => {},
           flyToBounds: (bounds, options) => flights.push({ bounds, options }),
         },
+        // The ground under each row: sea level unless the row says.
+        query: { sampleHeightNow },
       });
       const layer = { id, enabled: true, module };
       const pinia = createPinia();
@@ -517,6 +1870,7 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
         radiusKm: 25,
       });
       assert.ok(store.select(list.items[0].identity, { fly: true }));
+      if (kind) assert.equal(store.card.kind, kind);
       assert.equal(
         flights.length,
         0,
@@ -535,6 +1889,106 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
       assert.ok(Math.abs(atHeight - height) < 1e-3, `height ${atHeight}`);
     });
   }
+});
+
+test('a quake row frames once and either pick releases its marker when the card leaves', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const flights = [];
+  const marker = new Map();
+  const { unbind } = bindFakeDraw(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: () => () => {},
+      flyToBounds: () => flights.push('Context'),
+    },
+  });
+  const quake = { stableId: 'ak1', usgsId: 'ak1', lat: 30, lon: -97, mag: 4 };
+  const earthquake = createEarthquakesLayer({
+    source: {
+      getSnapshot: async () => [
+        quake,
+        { ...quake, stableId: 'ak2', usgsId: 'ak2' },
+      ],
+    },
+    overlayHost: {
+      setEntries: (id, entries) => marker.set(id, entries),
+      setVisible() {},
+      clearSource: (id) => marker.delete(id),
+    },
+    context,
+    focus: { requestWorldFocus: () => flights.push('globe') },
+    ripples: {
+      show: (target) => marker.set('contours', target.id),
+      hide: () => marker.delete('contours'),
+    },
+  });
+  const aircraft = { id: 'abc123', icao24: 'abc123', lat: 30, lon: -97 };
+  const layers = [
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      module: earthquake,
+    },
+    {
+      id: 'flights',
+      name: 'Flights',
+      enabled: true,
+      module: { getAnalystRecords: () => [aircraft] },
+    },
+  ];
+  const dm = {
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    getAll: () => layers,
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    earthquake.destroy();
+    input.destroy();
+    unbind();
+  });
+
+  earthquake.init(viewer);
+  earthquake.enable(viewer);
+  await earthquake.update(viewer);
+
+  const row = store
+    .nearbyLayers(30, -97)
+    .find(({ layerId }) => layerId === 'earthquakes').items[0];
+  const generation = store.selectionGeneration();
+  assert.equal(store.open(row.identity, { fromPin: true }), true);
+  assert.equal(store.selectionGeneration(), generation + 1);
+  assert.equal(store.fromPin, true);
+  assert.deepEqual(flights, ['Context']);
+  assert.equal(marker.get('contours'), 'ak1');
+  store.clear({ dismiss: true });
+  await nextTick();
+  assert.equal(marker.has('contours'), false);
+  assert.deepEqual(marker.get('earthquake-card'), []);
+
+  // The layer-owned map selection (same path as the magnitude label) can
+  // replace a quake with a second one before Context releases the first.
+  assert.equal(earthquake.pickById('earthquake:ak1'), true);
+  assert.equal(earthquake.pickById('earthquake:ak2'), true);
+  await nextTick();
+  assert.equal(store.card?.identity.id, 'ak2');
+  assert.equal(marker.get('contours'), 'ak2');
+
+  assert.equal(store.select({ layerId: 'flights', id: 'abc123' }), true);
+  await nextTick();
+  assert.equal(store.card?.identity.id, 'abc123');
+  assert.equal(marker.has('contours'), false);
+  assert.deepEqual(marker.get('earthquake-card'), []);
 });
 
 test('an explicit moving row takes over a pending place flight, is selected in its layer and framed at its range', async (t) => {
@@ -626,7 +2080,7 @@ test('an explicit moving row takes over a pending place flight, is selected in i
   assert.deepEqual(flights, ['aircraft', 'aircraft']);
 });
 
-test('a vessel card offers Follow, which tracks it as for an aircraft, and says Following while the camera follows it', async (t) => {
+test('the card Follow toggle releases its own camera follow without closing the card', async (t) => {
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
   let followed = null;
@@ -694,7 +2148,7 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
     }),
   );
   assert.equal(store.canFollow(), true, 'Follow is offered for a ship');
-  store.follow();
+  store.toggleFollow();
   await setImmediate();
   assert.deepEqual(tracked, [['track_entity', 'v1', 'ais-live-vessels']]);
   assert.equal(Boolean(store.isFollowing()), false);
@@ -705,6 +2159,244 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
   });
   await setImmediate();
   assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null);
+  assert.equal(store.isFollowing(), false);
+  assert.equal(store.card.identity.id, 'v1');
+  assert.equal(tracked.length, 1, 'releasing did not start a second follow');
+
+  findCamera(viewer).follow({
+    key: 'ais-live-vessels:v1',
+    position: () => null,
+  });
+  const other = { key: 'flights:someone-else', position: () => null };
+  findCamera(viewer).follow(other);
+  assert.equal(
+    store.isFollowing(),
+    true,
+    'the button still shows the former follow',
+  );
+  store.toggleFollow();
+  assert.equal(
+    findCamera(viewer).followed,
+    other,
+    'a stale button never stops another follow',
+  );
+});
+
+test('a train or transit card follows through its own layer, under the navigation owner', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const trackedBy = [];
+  const layerOf = (id, record, { tracks = true } = {}) => ({
+    id,
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [record],
+      ...(tracks && {
+        trackById(key) {
+          trackedBy.push([id, key]);
+          findCamera(viewer).follow({
+            key: `${id}:${key}`,
+            position: () => null,
+          });
+          return true;
+        },
+      }),
+    },
+  });
+  const train = { id: 'mbta-rail:T1', name: 'T1', lat: 42.36, lon: -71.06 };
+  const bus = { id: '7', key: 'mbta:bus-7', lat: 42.37, lon: -71.05 };
+  const bike = { id: 'dock-1', name: 'Dock', lat: 42.35, lon: -71.07 };
+  const layers = [
+    layerOf('rail', train),
+    layerOf('transit', bus),
+    layerOf('bikeshare', bike, { tracks: false }),
+  ];
+  const dm = {
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    getAll: () => layers,
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const navigations = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+    navigateToSelection: (navigate) => {
+      navigations.push('target');
+      return navigate();
+    },
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const commands = [];
+  useOmnibarStore(pinia).connectRunner((name) => commands.push(name));
+
+  assert.ok(
+    store.select({
+      layerId: 'rail',
+      id: train.id,
+      lat: train.lat,
+      lon: train.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a train');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy, [['rail', train.id]]);
+  assert.deepEqual(navigations, ['target'], 'under the navigation owner');
+  assert.deepEqual(commands, [], 'not through the tracking action');
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'Following again lets go');
+  assert.equal(store.card.identity.id, train.id, 'and keeps the card');
+
+  assert.ok(
+    store.select({
+      layerId: 'transit',
+      id: bus.key,
+      lat: bus.lat,
+      lon: bus.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a bus');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy.at(-1), ['transit', store.card.identity.id]);
+  assert.equal(Boolean(store.isFollowing()), true);
+
+  assert.ok(
+    store.select({
+      layerId: 'bikeshare',
+      id: bike.id,
+      lat: bike.lat,
+      lon: bike.lon,
+    }),
+  );
+  assert.equal(
+    store.canFollow(),
+    false,
+    'a layer that cannot follow is not offered it',
+  );
+});
+
+// The duplicate filter hands a followed train to another feed's copy: the
+// camera goes on with the same target, still named after the first copy. The
+// card of the copy now followed says Following, and its button stops it.
+test('the card of the copy a follow moved to says Following and stops it', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const first = {
+    id: 'renfe-cercanias:A1',
+    name: '4073',
+    lat: 40.4,
+    lon: -3.7,
+  };
+  const copy = { id: 'renfe-ld:B1', name: '4073', lat: 40.41, lon: -3.7 };
+  const tracking = createVehicleFollow({
+    layerId: 'rail',
+    viewerOf: () => viewer,
+    positionOf: () => null,
+    rangeM: 2000,
+    minRange: 100,
+  });
+  let selected = null;
+  const layer = {
+    id: 'rail',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [first, copy],
+      trackById(id) {
+        selected = id;
+        return tracking.follow(id);
+      },
+      isFollowed: () => selected !== null && tracking.isFollowed(),
+      isSelected: (id) => selected === String(id),
+    },
+  };
+  const dm = {
+    layers: new Map([[layer.id, layer]]),
+    getAll: () => [layer],
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  assert.ok(store.select({ layerId: 'rail', id: first.id }));
+  store.toggleFollow();
+  await setImmediate();
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  const target = findCamera(viewer).followed;
+
+  // The duplicate filter moves the selection and the follow to the copy.
+  selected = copy.id;
+  assert.equal(tracking.retarget(copy.id), true);
+  assert.equal(findCamera(viewer).followed, target, 'the same follow goes on');
+
+  // A click on the copy drawn now opens its card.
+  assert.ok(store.select({ layerId: 'rail', id: copy.id }, { follow: false }));
+  await nextTick();
+  assert.equal(Boolean(store.isFollowing()), true, "the copy's card follows");
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'and its button stops it');
+  assert.equal(Boolean(store.isFollowing()), false);
 });
 
 test('a row its layer cannot select now is still framed', (t) => {
@@ -782,6 +2474,8 @@ test('closing the card deselects its item in its layer, followed or only selecte
       getAnalystRecords: () => [aircraft],
       stopTracking: (options) => {
         stops.push(options.origin);
+        // A person's letting go: a layer that knows the globe view uses it.
+        assert.equal(options.globeView, true);
         releaseSelection('flights', 'abc123');
       },
     },
@@ -912,7 +2606,10 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
   const owner = chrome.connect({});
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const settled = [];
-  store.setView = (_, options) => settled.push(options.settled);
+  store.setView = (view, options) => {
+    assert.equal(view.groundFootprint, false);
+    settled.push(options.settled);
+  };
   const disconnect = installEntityContext({
     viewer,
     pinia,
@@ -944,15 +2641,258 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
   );
 });
 
+test('the view snapshot carries the screen corners when all four land', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
+      viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let skyUntil = 0;
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (_, x, y) =>
+      x === 1 && y < skyUntil ? null : { lat: 1 - 2 * y, lon: 2 * x - 1 },
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  assert.deepEqual(store.view.corners, [
+    { lat: 1, lon: -1 },
+    { lat: -1, lon: -1 },
+    { lat: -1, lon: 1 },
+    { lat: 1, lon: 1 },
+  ]);
+  skyUntil = 0.25;
+  events.get('moveEnd')();
+  assert.deepEqual(store.view.corners, [
+    { lat: 1, lon: -1 },
+    { lat: -1, lon: -1 },
+    { lat: -1, lon: 1 },
+    { lat: 0.5, lon: 1, edge: true },
+  ]);
+  skyUntil = 1;
+  events.get('moveEnd')();
+  assert.equal(store.view.corners, null);
+});
+
+test('no view reads while the opening plays; one when it ends', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
+      viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let picks = 0;
+  const release = holdOpening();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: () => {
+      picks += 1;
+      return { lat: 0, lon: 0 };
+    },
+  });
+  t.after(() => {
+    release();
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  events.get('moveStart')();
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  assert.equal(picks, 0, 'nothing is picked while the opening plays');
+  assert.equal(store.view, null, 'and no view is published');
+  release();
+  assert.ok(picks > 0, 'the view is read when the opening ends');
+  assert.notEqual(store.view, null);
+});
+
+test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnibar still reads its centre', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pinia = createPinia();
+  const tabs = useContextStore(pinia);
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit } = fakeCameraPort();
+  let lon = 0;
+  const picks = [];
+  const sampleHeightNow = t.mock.fn(() => 250);
+  let progress;
+  const unbind = bindRenderer(viewer, {
+    camera: port,
+    query: { sampleHeightNow },
+    globe: {
+      on(_, cb) {
+        progress = cb;
+        return () => {};
+      },
+    },
+  });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (_, x, y) => {
+      picks.push([x, y]);
+      return { lon: lon + x - 0.5, lat: y - 0.5 };
+    },
+  });
+  const search = document.body.appendChild(document.createElement('input'));
+  search.id = 'gev-omnibar-input';
+  t.after(() => {
+    disconnect();
+    search.remove();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  assert.equal(picks.length, 5);
+  assert.equal(store.view.groundM, 250);
+  picks.length = 0;
+  for (const tab of ['lists', 'pinned']) {
+    tabs.setInspectorTab(tab);
+    await nextTick();
+    lon++;
+    emit('moveEnd');
+    progress({ terrainPending: 1 });
+    progress({ terrainPending: 0 });
+    assert.deepEqual(picks, []);
+    assert.equal(sampleHeightNow.mock.callCount(), 1);
+  }
+  search.focus();
+  assert.deepEqual(picks, [[0.5, 0.5]]);
+  assert.equal(store.view.center.lon, 2);
+  assert.equal(sampleHeightNow.mock.callCount(), 1);
+  search.blur();
+  picks.length = 0;
+  lon++;
+  tabs.setInspectorTab('inspect');
+  await nextTick();
+  assert.equal(picks.length, 5);
+  assert.equal(store.view.center.lon, 3);
+  assert.equal(store.view.corners.length, 4);
+  assert.equal(store.view.groundM, 250);
+});
+
+test('a stationary Inspector resamples loaded terrain and distinguishes sea level from the ellipsoid', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const store = useEntityCardStore(pinia);
+  const port = fakeCameraPort().port;
+  let ground = 0;
+  let source = 'ellipsoid';
+  let progress;
+  const unbind = bindRenderer(viewer, {
+    camera: port,
+    query: {
+      sampleHeightNow: () => ground,
+      sampleHeight: async () => [{ height: ground, source }],
+    },
+    globe: {
+      on(event, listener) {
+        assert.equal(event, 'progress');
+        progress = listener;
+        return () => {
+          progress = null;
+        };
+      },
+    },
+  });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: () => ({ lat: 48, lon: 2 }),
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    input.destroy();
+    unbind();
+  });
+  t.mock.timers.tick(0);
+  await setImmediate();
+  assert.equal(
+    store.view.groundM,
+    null,
+    'ellipsoid fallback has no measured elevation',
+  );
+
+  async function settleTerrain(height, kind) {
+    progress?.({ terrainPending: 2 });
+    ground = height;
+    source = kind;
+    progress?.({ terrainPending: 0 });
+    await setImmediate();
+  }
+  await settleTerrain(1250, 'terrain');
+  assert.equal(store.view.groundM, 1250);
+  await settleTerrain(0, 'ellipsoid');
+  assert.equal(store.view.groundM, null);
+  await settleTerrain(0, 'terrain');
+  assert.equal(store.view.groundM, 0);
+  disconnect();
+  assert.equal(progress, null, 'disconnect releases the globe listener');
+});
+
 test('on a tilted globe view, what is in view is bounded by the camera, not the middle of the screen', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  // The camera is 5,000 km above (0, 0); the middle of the screen falls on
+  // The camera is 7,500 km above (0, 0), in the Globe band; the middle of the screen falls on
   // (0, 25).
   const unbind = bindRenderer(viewer, {
     camera: {
-      pose: () => ({ lat: 0, lon: 0, height: 5_000_000 }),
+      pose: () => ({ lat: 0, lon: 0, height: 7_500_000 }),
       viewRectangle: () => null,
       on: () => () => {},
     },
@@ -1006,14 +2946,167 @@ test('on a tilted globe view, what is in view is bounded by the camera, not the 
 
   t.mock.timers.tick(0);
   assert.deepEqual(store.view.center, { lat: 0, lon: 25 });
-  const horizonDegrees = (Math.acos(6371 / (6371 + 5000)) * 180) / Math.PI;
-  assert.ok(horizonDegrees > 55 && horizonDegrees < 57);
+  const horizonDegrees = (Math.acos(6371 / (6371 + 7500)) * 180) / Math.PI;
+  assert.ok(horizonDegrees > 62 && horizonDegrees < 64);
   // The camera sees the middle of the screen. A point 70 degrees from the
   // ground under it is behind the Earth at every heading and tilt.
   assert.deepEqual(
     store.inView()[0].items.map((item) => item.identity.id),
     ['visible'],
   );
+  const [inspector] = store.inView({
+    viewport: true,
+    breakdown: true,
+    includeEmpty: true,
+  });
+  assert.deepEqual(
+    inspector.items.map((item) => item.identity.id),
+    ['visible'],
+    'a centre hit with no rectangle still uses the visible horizon',
+  );
+});
+
+test('an explicit camera step shows the card in Context', async (t) => {
+  let active = 'cam-a';
+  const flights = [];
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const cameras = [
+    { id: 'cam-a', name: 'A', lat: 30.2, lon: -97.7 },
+    { id: 'cam-b', name: 'B', lat: 30.3, lon: -97.7 },
+  ];
+  const cctv = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: true,
+    module: {
+      getUIState: () => ({ activeCameraId: active, cameras }),
+      focusNearest: () => active,
+      selectCamera: (id) => id === active,
+      focusCamera(id) {
+        flights.push(id);
+        return 'focused';
+      },
+      getAnalystRecords: () => cameras,
+      findByQuery: (id) => cameras.find((camera) => camera.id === id),
+    },
+  };
+  const pinia = createPinia();
+  let reveals = 0;
+  const dataManager = {
+    isEnabled: (id) => id === 'cctv',
+    layers: new Map([['cctv', cctv]]),
+    getAll: () => [cctv],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+    revealContext: () => reveals++,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+    document.body.removeAttribute('data-mobile-sheet');
+  });
+  const store = useEntityCardStore(pinia);
+  assert.equal(
+    store.card,
+    null,
+    'the opening camera alone leaves Context closed',
+  );
+  document.body.setAttribute('data-mobile-sheet', 'layers');
+  await controlCctv(dataManager, { action: 'nearest' });
+  assert.equal(store.card?.key, 'cctv:cam-a', 'the card opens');
+  assert.equal(reveals, 1, 'the Context sheet opens');
+  document.body.removeAttribute('data-mobile-sheet');
+  active = 'cam-b';
+  await controlCctv(dataManager, { action: 'select', cameraQuery: 'cam-b' });
+  assert.deepEqual(flights, ['cam-a', 'cam-b']);
+  assert.equal(store.card?.key, 'cctv:cam-b');
+  assert.equal(reveals, 2, 'the second pick also reveals Context');
+  const details = [];
+  const showView = (event) => details.push(event.detail);
+  globalThis.addEventListener('gev:context-show-view', showView);
+  t.after(() =>
+    globalThis.removeEventListener('gev:context-show-view', showView),
+  );
+  const generation = store.selectionGeneration();
+  await controlCctv(dataManager, { action: 'select', cameraQuery: 'cam-b' });
+  assert.equal(reveals, 3, 'an explicit re-pick reveals the existing card');
+  assert.equal(store.selectionGeneration(), generation);
+  assert.deepEqual(flights, ['cam-a', 'cam-b', 'cam-b']);
+  assert.equal(details.length, 1, 'the re-pick brings the view tab forward');
+  assert.deepEqual(details.at(-1), { inspect: true, card: true });
+});
+
+// A camera opened from a list makes it the active camera; the layer's notice
+// of that pick comes back to the bridge, which finds its card already
+// showing and leaves it: the card is selected once, not twice.
+test('a camera opened from a Context row keeps Context in front and is selected once', async (t) => {
+  const rail = document.body.appendChild(document.createElement('div'));
+  rail.className = 'ui-rail--right';
+  const button = rail.appendChild(document.createElement('button'));
+  button.className = 'ui-rail__item';
+  button.dataset.railItem = 'global-context-panel';
+  button.setAttribute('aria-pressed', 'true');
+  button.onclick = () => button.setAttribute('aria-pressed', 'true');
+  t.after(() => rail.remove());
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const cameras = [
+    { id: 'cam-a', name: 'A', lat: 30.2, lon: -97.7 },
+    { id: 'cam-b', name: 'B', lat: 30.3, lon: -97.7 },
+  ];
+  let activeCameraId = 'cam-b';
+  const selections = [];
+  const cctv = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: true,
+    module: {
+      getUIState: () => ({ activeCameraId, cameras }),
+      getAnalystRecords: () => cameras,
+      findByQuery: (id) => cameras.find((camera) => camera.id === id),
+      // The layer announces a pick at once, as its notify does.
+      selectCamera(cameraId) {
+        selections.push(cameraId);
+        activeCameraId = cameraId;
+        button.setAttribute('aria-pressed', 'false');
+        document.dispatchEvent(
+          new CustomEvent(CCTV_SELECTED_EVENT, { detail: { cameraId } }),
+        );
+      },
+    },
+  };
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: (id) => id === 'cctv',
+    layers: new Map([['cctv', cctv]]),
+    getAll: () => [cctv],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  // The bridge's own selects: none, since the card is already showing.
+  const select = store.select;
+  let bridgeSelects = 0;
+  store.select = (...args) => {
+    bridgeSelects++;
+    return select(...args);
+  };
+  assert.equal(store.open({ layerId: 'cctv', id: 'cam-a' }), true);
+  assert.deepEqual(selections, ['cam-a']);
+  assert.equal(store.card?.key, 'cctv:cam-a');
+  assert.equal(bridgeSelects, 0, 'selected once, by open');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
 });
 
 const countAnswer = (count) => ({
@@ -1029,7 +3122,7 @@ function inspectorFixture(
   t,
   { controlWeatherCompletion = false, onWeatherAbort } = {},
 ) {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const pinia = createPinia();
   const store = useEntityCardStore(pinia);
   const countStore = useLayerCountsStore(pinia);
@@ -1054,7 +3147,11 @@ function inspectorFixture(
   const weatherRequests = [];
   const countRequests = [];
   const countUpdates = [];
+  const visibilityListeners = new Set();
+  const weatherTimers = new Set();
   let elapsed = 0;
+  const start = Date.now();
+  t.mock.method(Date, 'now', () => start + elapsed);
   let samples = 0;
   function port(requests, fields) {
     const { promise, resolve } = Promise.withResolvers();
@@ -1062,10 +3159,12 @@ function inspectorFixture(
     return promise;
   }
   const readWeather = (lat, lon, { signal }) => {
-    if (onWeatherAbort)
+    if (onWeatherAbort && weatherRequests.length > 0)
       signal.addEventListener('abort', onWeatherAbort, { once: true });
     return port(weatherRequests, { lat, lon, signal });
   };
+  // This fixture can resolve the exact promise awaited by the owner, before
+  // the bridge's queued update. Other tests use the real store action.
   if (controlWeatherCompletion) store.readWeather = readWeather;
   function managerFor(rows) {
     const listeners = new Set();
@@ -1108,6 +3207,25 @@ function inspectorFixture(
             return counts.update(snapshot);
           },
         },
+        weatherClock: {
+          nowMonotonic: () => elapsed,
+          onPageVisibility(listener) {
+            visibilityListeners.add(listener);
+            return () => visibilityListeners.delete(listener);
+          },
+          setTimeout(callback, ms) {
+            const timer = setTimeout(() => {
+              weatherTimers.delete(timer);
+              callback();
+            }, ms);
+            weatherTimers.add(timer);
+            return timer;
+          },
+          clearTimeout(timer) {
+            weatherTimers.delete(timer);
+            clearTimeout(timer);
+          },
+        },
       },
     });
     return disconnect;
@@ -1134,6 +3252,8 @@ function inspectorFixture(
     weatherRequests,
     countRequests,
     countUpdates,
+    visibilityListeners,
+    weatherTimers,
     connect,
     get disconnect() {
       return disconnect;
@@ -1176,7 +3296,7 @@ test('a replacement bridge admits its initial count request after the mounted In
   assert.equal(f.countRequests.length, 1, 'the unchanged shown view asks once');
 });
 
-test('the first pre-flush sample includes a manager attached during bridge setup', async (t) => {
+test('the first Inspector read includes a manager attached during bridge setup', async (t) => {
   const f = inspectorFixture(t);
   f.disconnect();
   f.show(true);
@@ -1185,7 +3305,7 @@ test('the first pre-flush sample includes a manager attached during bridge setup
   f.replaceManager([enabled('flights', { count: 17, lastUpdate: 2 })]);
   await setImmediate();
   assert.equal(f.store.inspectorRows[0].id, 'flights');
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   assert.equal(
     f.samples,
     1,
@@ -1198,6 +3318,27 @@ test('the first pre-flush sample includes a manager attached during bridge setup
   assert.deepEqual(f.countStore.state.counts, {});
 });
 
+test('Missions leaves the last known Satellite count alone while it owns the row', async (t) => {
+  const f = inspectorFixture(t);
+  await f.openAndRead();
+  const [counts] = f.countRequests;
+  counts.resolve({ counts: [{ layerId: 'satellites', count: 100, at: 1 }] });
+  await setImmediate();
+  assert.equal(f.countStore.state.counts.satellites.count, 100);
+
+  f.missions.setEnabled(true);
+  f.setRows([
+    enabled('satellites', { count: 25, lastUpdate: 2, scope: 'worldwide' }),
+  ]);
+  await nextTick();
+  assert.equal(f.countStore.state.counts.satellites.count, 100);
+
+  f.missions.setEnabled(false);
+  await nextTick();
+  assert.equal(f.countStore.state.counts.satellites.count, 100);
+  assert.equal(f.countRequests.length, 1);
+});
+
 test('counts admit only the settled Inspector state, and Directions does not fill it', async (t) => {
   const f = inspectorFixture(t);
   await nextTick();
@@ -1206,8 +3347,8 @@ test('counts admit only the settled Inspector state, and Directions does not fil
   await nextTick();
   assert.equal(
     f.countRequests.length,
-    0,
-    'the layer turning on wins over reopening',
+    1,
+    'a shown Inspector asks with a layer on',
   );
   assert.equal(
     f.samples,
@@ -1218,17 +3359,13 @@ test('counts admit only the settled Inspector state, and Directions does not fil
   f.setRows([]);
   f.show(false);
   await nextTick();
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'hiding wins over the last layer turning off',
-  );
+  assert.equal(f.countRequests.length, 1, 'hiding asks nothing more');
   assert.equal(f.samples, 1, 'the hidden revision does not sample the manager');
 
   f.setRows([enabled('directions')]);
   f.show(true);
   await nextTick();
-  assert.equal(f.countRequests.length, 1);
+  assert.equal(f.countRequests.length, 2, 'reopening asks again');
 });
 
 test('count admission waits for matching metadata when an earlier post callback reveals the Inspector', async (t) => {
@@ -1240,14 +3377,36 @@ test('count admission waits for matching metadata when an earlier post callback 
   f.setRows([enabled('satellites')]);
   await nextTick();
   assert.equal(f.store.inspectorRows[0].id, 'satellites');
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'hidden metadata cannot cause an empty count ask',
-  );
+  assert.equal(f.countRequests.length, 1, 'one ask once the Inspector shows');
 });
 
-test('an unapplied count sample is reconsidered when post callbacks coalesce visibility', async (t) => {
+test('count admission uses a manager replaced after the Inspector reads its rows', async (t) => {
+  const f = inspectorFixture(t);
+  f.disconnect();
+  const replace = ref(false);
+  t.after(
+    watch(replace, () => f.replaceManager([enabled('satellites')]), {
+      flush: 'post',
+    }),
+  );
+  f.connect();
+  await nextTick();
+  t.after(
+    watch(
+      () => f.store.inspectorRows,
+      () => {},
+    ),
+  );
+
+  replace.value = true;
+  f.show(true);
+  await setImmediate();
+
+  assert.equal(f.countRequests.length, 1);
+  assert.equal(f.store.inspectorRows[0].id, 'satellites');
+});
+
+test('count admission follows the final visibility when post callbacks hide and reopen the Inspector', async (t) => {
   const f = inspectorFixture(t);
   await nextTick();
   const hide = ref(false);
@@ -1266,7 +3425,7 @@ test('an unapplied count sample is reconsidered when post callbacks coalesce vis
   );
 });
 
-test('a globe-only refresh updates an unapplied count sample when post callbacks coalesce visibility', async (t) => {
+test('a reopened Inspector uses the current globe rows when deciding whether to request counts', async (t) => {
   const f = inspectorFixture(t);
   await nextTick();
   const hide = ref(false);
@@ -1290,33 +3449,29 @@ test('a globe-only refresh updates an unapplied count sample when post callbacks
   assert.equal(f.store.inspectorRows[0].id, 'satellites');
   assert.equal(
     f.countRequests.length,
-    0,
-    'the updated metadata wins before admission',
+    1,
+    'the enabled satellite layer can use its globe total',
   );
 });
 
-test('Radio and the Missions roster prevent a counts request; a pulse finds a silent manager replacement', async (t) => {
+test('Radio and the Missions roster still get the worldwide counts; a pulse finds a silent manager replacement', async (t) => {
   const f = inspectorFixture(t);
   f.setRows([enabled('radio')]);
   f.show(true);
   await nextTick();
-  assert.equal(f.countRequests.length, 0, 'Radio alone fills the Inspector');
+  assert.equal(f.countRequests.length, 1, 'the summary shows with Radio on');
 
   f.setRows([]);
   f.missions.setEnabled(true);
   await nextTick();
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'the roster alone fills the Inspector',
-  );
+  assert.equal(f.countRequests.length, 1, 'one ask while shown');
 
   f.setRows([enabled('flights')]);
   f.missions.setEnabled(false);
   await nextTick();
   f.replaceManager([]);
   await nextTick();
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   assert.deepEqual(
     f.store.inspectorRows.map((row) => row.id),
     ['flights'],
@@ -1335,20 +3490,20 @@ test('Radio and the Missions roster prevent a counts request; a pulse finds a si
   );
 });
 
-test('a same-center globe crossing refreshes metadata and pauses weather without admitting counts', async (t) => {
+test('a same-center globe crossing refreshes metadata and pauses weather and admits the globe count', async (t) => {
   const f = inspectorFixture(t);
   f.setRows([enabled('flights')]);
   await f.openAndRead();
   assert.equal(f.weatherRequests.length, 1);
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
 
   f.replaceManager([]);
-  f.pose.height = 5_000_000;
+  f.pose.height = 8_000_000;
   f.cameraEvents.get('moveEnd')();
   await nextTick();
   assert.deepEqual(f.store.inspectorRows, []);
   assert.ok(f.weatherRequests[0].signal.aborted);
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   f.store.pulseInspector();
   await nextTick();
   await f.advance(400);
@@ -1370,7 +3525,7 @@ test('counts recover from an observed coalesced hide; a delivered hide aborts pe
   assert.ok(count.signal.aborted);
   assert.equal(f.countStore.state.lastAttemptAt, null);
   assert.deepEqual(f.countStore.state.counts, {});
-  assert.deepEqual(f.countUpdates, [{ shown: true, nothingOn: true }]);
+  assert.deepEqual(f.countUpdates, [{ shown: true }]);
   assert.equal(
     f.countRequests.length,
     1,
@@ -1542,12 +3697,12 @@ test('a weather completion that sees cell B releases its slot even when delivery
 
 test('an abort listener that disposes the bridge cannot restore its previous weather', async (t) => {
   let dispose;
-  const f = inspectorFixture(t, { onWeatherAbort: () => dispose?.() });
+  const f = inspectorFixture(t, { onWeatherAbort: () => dispose() });
+  dispose = f.disconnect;
   await f.openAndRead();
   f.weatherRequests[0].resolve({ weather: reading });
   await setImmediate();
   assert.deepEqual(f.store.viewWeather.reading, reading);
-  dispose = f.disconnect;
   await f.advance(11 * 60_000);
   f.store.pulseInspector();
   await nextTick();
@@ -1575,6 +3730,7 @@ test('bridge replacement keeps saved counts, cancels both old requests, and wait
   f.disconnect();
   assert.ok(oldWeather.signal.aborted);
   assert.ok(oldCount.signal.aborted);
+  assert.equal(f.visibilityListeners.size, 0);
   assert.equal(f.cameraEvents.size, 0);
   assert.equal(f.store.viewWeather, null);
   assert.deepEqual(f.store.inspectorRows, []);
@@ -1615,7 +3771,10 @@ test('bridge replacement keeps saved counts, cancels both old requests, and wait
   f.pose.lat = 49;
   f.cameraEvents.get('moveEnd')();
   await nextTick();
+  assert.equal(f.weatherTimers.size, 1, 'new cell has a queued settle timer');
   f.disconnect();
+  assert.equal(f.weatherTimers.size, 0);
+  assert.equal(f.visibilityListeners.size, 0);
   const completedAttempt = f.countStore.state.lastAttemptAt;
   assert.notEqual(completedAttempt, null);
   f.connect();
@@ -1627,4 +3786,791 @@ test('bridge replacement keeps saved counts, cancels both old requests, and wait
   );
   assert.equal(f.countStore.state.lastAttemptAt, completedAttempt);
   assert.equal(f.countStore.state.counts.flights.count, 1000);
+});
+
+test('a GNSS area row is framed at area scale', (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const flights = [];
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: () => () => {},
+      flyToBounds: (bounds, options) => flights.push({ bounds, options }),
+    },
+  });
+  const record = gnssAreaRecord({
+    id: '842a107ffffffff',
+    lat: 33.1,
+    lon: 35.2,
+    aircraft: 4,
+    degraded: 3,
+    percentDegraded: 50,
+    level: 'high',
+    observedAt: Date.now(),
+  });
+  const layer = {
+    id: 'gnss-integrity',
+    enabled: true,
+    module: { getContextRecord: () => record },
+  };
+  const pinia = createPinia();
+  const pendingFlights = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => ({
+      layers: new Map([[layer.id, layer]]),
+      getAll: () => [layer],
+      isEnabled: () => true,
+    }),
+    navigateToSelection: (fly) => pendingFlights.push(fly),
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  assert.ok(
+    store.select(
+      { layerId: layer.id, id: record.id, lat: 33.1, lon: 35.2, record },
+      { fly: true },
+    ),
+  );
+  assert.equal(store.card.kind, 'GNSS area');
+  assert.equal(pendingFlights.length, 1);
+  pendingFlights[0]();
+  assert.equal(flights.length, 1);
+  assert.equal(flights[0].options.offset.range, 300_000);
+});
+
+function selectionFixture(t, modules = new Map()) {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const manager = { layers: modules, getAll: () => [], isEnabled: () => true };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => manager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const missions = useSpaceMissionsStore(pinia);
+  const dismiss = t.mock.fn(() =>
+    missions.publish({ roster: null, mission: null }),
+  );
+  missions.connect({ deselectMission: dismiss });
+  missions.setEnabled(true);
+  return {
+    store: useEntityCardStore(pinia),
+    pinia,
+    missions,
+    dismiss,
+    show: () => missions.publish({ roster: null, mission: { id: 'one' } }),
+  };
+}
+
+test('the item under a standalone mission picked again brings its card back', (t) => {
+  const { store, dismiss, show } = selectionFixture(t);
+  store.card = { key: 'places:1', layerId: 'places', identity: { id: '1' } };
+  show();
+  const select = () =>
+    globalThis.dispatchEvent(
+      new CustomEvent('gev:entity-selected', {
+        detail: { layerId: 'places', id: '1' },
+      }),
+    );
+  select();
+  select();
+  assert.equal(dismiss.mock.callCount(), 1);
+});
+
+test("Back to a mission keeps it when a vessel's resumed follow echoes its selection", (t) => {
+  const layerId = 'ais-live-vessels';
+  const vessel = {
+    id: 'v1',
+    vesselId: 'v1',
+    name: 'Vessel one',
+    lat: 30,
+    lon: -97,
+  };
+  const modules = new Map([
+    [layerId, { module: { getAnalystRecords: () => [vessel] } }],
+  ]);
+  const { pinia, store, missions, dismiss } = selectionFixture(t, modules);
+  const roster = { entries: [{ id: 'm1', index: 0, label: 'Mission one' }] };
+  const selectMissionAt = () =>
+    missions.publish({ roster, mission: { id: 'm1', title: 'Mission one' } });
+  missions.connect({ selectMissionAt, deselectMission: dismiss });
+  const track = t.mock.fn((name, { query }) => {
+    assert.equal(name, 'track_entity');
+    store.following = store.card.key;
+    globalThis.dispatchEvent(
+      new CustomEvent('gev:entity-selected', {
+        detail: {
+          layerId,
+          id: 'ais-' + query,
+          properties: { vesselId: query },
+        },
+      }),
+    );
+  });
+  useOmnibarStore(pinia).connectRunner(track);
+  assert.ok(store.select({ layerId, id: vessel.id }));
+  store.follow();
+  selectMissionAt(0);
+  assert.ok(
+    store.open(
+      placeIdentity({ name: 'Pad road', lat: 30, lon: -97, from: 'spot' }),
+      { fromCard: true },
+    ),
+  );
+  missions.publish({ roster, mission: null });
+  assert.ok(store.back());
+  assert.equal(track.mock.callCount(), 2);
+  assert.equal(missions.mission?.id, 'm1');
+  assert.equal(dismiss.mock.callCount(), 0);
+  assert.equal(store.card.layerId, layerId);
+});
+
+test('Esc on the globe lets a standalone mission go first', (t) => {
+  const { store, dismiss, show } = selectionFixture(t);
+  const esc = () => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  show();
+  assert.equal(esc(), true);
+  assert.equal(dismiss.mock.callCount(), 1);
+  store.card = { key: 'places:1', layerId: 'places', identity: { id: '1' } };
+  show();
+  esc();
+  assert.equal(dismiss.mock.callCount(), 2);
+  assert.equal(store.card?.key, 'places:1');
+  esc();
+  assert.equal(store.card, null);
+});
+
+test('closing a bike station, airspace zone, ALPR camera or storm card lets its map selection go', (t) => {
+  const cleared = [];
+  const make = (id) => ({
+    module: {
+      isSelected: (value) => value === '1',
+      clearSelection: () => cleared.push(id),
+    },
+  });
+  const { store } = selectionFixture(
+    t,
+    new Map(
+      ['bikeshare', 'drone-airspace', 'alpr-cameras', 'weather-cyclones'].map(
+        (id) => [id, make(id)],
+      ),
+    ),
+  );
+  const pick = (id) => {
+    store.card = { key: id + ':1', layerId: id, identity: { id: '1' } };
+  };
+  pick('bikeshare');
+  store.card = null;
+  pick('drone-airspace');
+  pick('alpr-cameras');
+  pick('weather-cyclones');
+  pick('flights');
+  assert.deepEqual(cleared, [
+    'bikeshare',
+    'drone-airspace',
+    'alpr-cameras',
+    'weather-cyclones',
+  ]);
+});
+
+test('closing a mapped installation card lets that site go on the map, and no other layer or site', (t) => {
+  // The installations module as its layer exposes it: one selected site.
+  let selectedId = 'osm:military:w1';
+  const cleared = [];
+  const installations = {
+    module: {
+      isSelected: (id) => id === selectedId,
+      clearSelection: (id) => {
+        cleared.push(['military-installations', id]);
+        selectedId = null;
+      },
+    },
+  };
+  const quakes = {
+    module: {
+      isSelected: () => true,
+      clearSelection: (id) => cleared.push(['earthquakes', id]),
+    },
+  };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      ['military-installations', installations],
+      ['earthquakes', quakes],
+    ]),
+  );
+  const site = (id) => ({
+    key: `military-installations:${id}`,
+    layerId: 'military-installations',
+    identity: { id },
+  });
+  store.card = site('osm:military:w1');
+  // The card's close button and Esc both leave no card.
+  store.card = null;
+  assert.deepEqual(cleared, [['military-installations', 'osm:military:w1']]);
+  assert.equal(selectedId, null);
+
+  // A card of a site that is not the map's selected one lets nothing go.
+  selectedId = 'osm:military:w2';
+  store.card = site('osm:military:w1');
+  store.card = null;
+  assert.equal(selectedId, 'osm:military:w2');
+  assert.equal(cleared.length, 1, 'neither the other site nor the earthquake');
+});
+
+test('an explicit reselection of the open camera lets a standalone mission over its card go', (t) => {
+  const { store, dismiss, show } = selectionFixture(t);
+  store.card = { key: 'cctv:a', layerId: 'cctv', identity: { id: 'a' } };
+  show();
+  document.dispatchEvent(
+    new CustomEvent(CCTV_SELECTED_EVENT, {
+      detail: { cameraId: 'a', explicitReselection: true },
+    }),
+  );
+  assert.equal(dismiss.mock.callCount(), 1);
+  assert.equal(store.card.key, 'cctv:a');
+});
+
+test('an explicit Open of the photo already on the card brings the card back from the overview', (t) => {
+  const photo = { id: 'mapillary:A', name: 'A', lat: 47, lon: 2 };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      [
+        'street-level',
+        { module: { getAnalystRecords: () => [photo], openPhoto: () => true } },
+      ],
+    ]),
+  );
+  assert.equal(
+    store.select({ layerId: 'street-level', id: photo.id }, { reveal: false }),
+    true,
+  );
+  const shown = [];
+  const dispatchEvent = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => {
+    if (event.type === 'gev:context-show-view') shown.push(event.detail);
+    return dispatchEvent?.(event);
+  };
+  t.after(() => {
+    if (dispatchEvent) globalThis.dispatchEvent = dispatchEvent;
+    else delete globalThis.dispatchEvent;
+  });
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_REQUEST_EVENT, {
+      detail: { requestId: 1 },
+    }),
+  );
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_EVENT, {
+      detail: {
+        id: photo.id,
+        lat: 47,
+        lon: 2,
+        requestId: 1,
+        revealFromOpen: true,
+      },
+    }),
+  );
+  assert.ok(
+    shown.some((detail) => detail?.inspect === true && detail?.card === true),
+    JSON.stringify(shown),
+  );
+});
+
+test("a mission opened by any route cancels the open card's pending marker pick", (t) => {
+  const cancelPendingSelect = t.mock.fn();
+  const { store, show } = selectionFixture(
+    t,
+    new Map([
+      [
+        'alpr-cameras',
+        { module: { isSelected: () => false, cancelPendingSelect } },
+      ],
+    ]),
+  );
+  store.card = {
+    key: 'alpr-cameras:c1',
+    layerId: 'alpr-cameras',
+    identity: { id: 'c1' },
+  };
+  show();
+  assert.equal(cancelPendingSelect.mock.callCount(), 1);
+  assert.deepEqual(cancelPendingSelect.mock.calls[0].arguments, ['c1']);
+});
+
+test('a vessel back in its feed keeps a standalone mission over its card', (t) => {
+  const layerId = 'ais-live-vessels';
+  const vessel = {
+    id: 'v1',
+    vesselId: 'v1',
+    name: 'Vessel one',
+    lat: 30,
+    lon: -97,
+  };
+  const records = [vessel];
+  const modules = new Map([
+    [
+      layerId,
+      {
+        module: {
+          getAnalystRecords: () => records,
+          selectById: (id) =>
+            globalThis.dispatchEvent(
+              new CustomEvent('gev:entity-selected', {
+                detail: {
+                  layerId,
+                  id: `ais-${id}`,
+                  properties: { vesselId: id },
+                },
+              }),
+            ),
+        },
+      },
+    ],
+  ]);
+  const { store, dismiss, show } = selectionFixture(t, modules);
+  store.select({ layerId, id: 'v1' });
+  show();
+  records.length = 0;
+  store.refresh({ forAction: true });
+  records.push(vessel);
+  store.refresh({ forAction: true });
+  assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('Esc on the globe steps back from a mission opened from another mission', (t) => {
+  const { store, missions, dismiss } = selectionFixture(t);
+  const roster = {
+    entries: [
+      { id: 'm1', index: 0, label: 'One' },
+      { id: 'm2', index: 1, label: 'Two' },
+    ],
+  };
+  const selectMissionAt = (i) =>
+    missions.publish({
+      roster,
+      mission: { id: roster.entries[i].id, title: roster.entries[i].label },
+    });
+  missions.connect({ selectMissionAt, deselectMission: dismiss });
+  missions.layer.selectMissionAt(0);
+  store.open({ layerId: 'rocket-launches', id: 'm2' }, { fromCard: true });
+  document.body.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  assert.equal(missions.mission.id, 'm1');
+  assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('exiting Orbital View after hopping satellites advances the Context card to the new satellite without reopening a closed panel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { claimSelection, _resetSelectionForTest } =
+    await import('../data/clickSelect.js');
+  const satellites = [
+    {
+      noradId: 32283,
+      id: '32283',
+      name: 'SAR-LUPE 2',
+      latitude: 12,
+      longitude: 20,
+      altitudeM: 500_000,
+    },
+    {
+      noradId: 68485,
+      id: '68485',
+      name: 'CAPELLA-20 (ACADIA-10)',
+      latitude: 14,
+      longitude: 25,
+      altitudeM: 607_000,
+    },
+  ];
+  let selectedId = '32283';
+  const modules = new Map([
+    [
+      'satellites',
+      {
+        module: {
+          getAnalystRecords: () => satellites,
+          isSelected: (id) => String(id) === selectedId,
+          getTrackedInfo: () =>
+            satellites.find((s) => s.id === selectedId) ?? null,
+        },
+      },
+    ],
+  ]);
+  const { store, pinia } = selectionFixture(t, modules);
+  const cockpit = useCockpitStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const setCollapsed = t.mock.fn();
+  const owner = chrome.connect({ setCollapsed });
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  t.after(() => {
+    store.clear();
+    chrome.detach(owner);
+    _resetSelectionForTest();
+  });
+
+  claimSelection('satellites', '32283', () => {});
+  store.select({ layerId: 'satellites', id: '32283' });
+  assert.equal(store.card?.identity?.id, '32283');
+  const openCallsBefore = setCollapsed.mock.callCount();
+
+  // Enter Orbital View, hop via Next to CAPELLA-20, then exit Orbital View.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  selectedId = '68485';
+  claimSelection('satellites', '68485', () => {});
+  assert.equal(
+    store.card?.identity?.id,
+    '32283',
+    'card stays frozen in cockpit',
+  );
+
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.equal(
+    store.card?.identity?.id,
+    '68485',
+    'card reconciles to the hopped satellite on Orbital View exit',
+  );
+  assert.equal(
+    setCollapsed.mock.callCount(),
+    openCallsBefore,
+    'reconciling the card must not open a closed panel',
+  );
+});
+
+test('passive share-link satellite adoption hydrates the 3D sensor cone while Context stays collapsed and hands off cleanly', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  let satellitesEnabled = true;
+  const imagingSat = {
+    noradId: 40697,
+    id: '40697',
+    name: 'SENTINEL-2A',
+    lat: 30.2,
+    lon: -97.7,
+    latitude: 30.2,
+    longitude: -97.7,
+    altitudeM: 786_000,
+    altitudeKm: 786,
+    moving: true,
+    sensor: {
+      swathKm: 290,
+      imaging: {
+        id: 'msi',
+        kind: 'optical',
+        standardMode: 0,
+        modes: [{ swathKm: 290 }],
+        narrowestSwathKm: 290,
+        altitudeKm: 786,
+      },
+    },
+  };
+  const plainSat = {
+    noradId: 25544,
+    id: '25544',
+    name: 'ISS (ZARYA)',
+    lat: 20.0,
+    lon: -40.0,
+    latitude: 20.0,
+    longitude: -40.0,
+    altitudeM: 420_000,
+    altitudeKm: 420,
+    moving: true,
+    sensor: null,
+  };
+  const satList = [imagingSat, plainSat];
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    get enabled() {
+      return satellitesEnabled;
+    },
+    module: {
+      getAnalystRecords: () => satList,
+      describeSatellite: (id) =>
+        satList.find((s) => String(s.noradId) === String(id)) ?? null,
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites' && satellitesEnabled,
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  // Collapsed desktop Context rail button: must NOT be clicked by passive adoption.
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Cold share restore selects satellite passively (openPanel: false).
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '40697' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+
+  assert.equal(railClicks, 0, 'collapsed desktop Context rail is not clicked');
+  const imagingWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    imagingWalls,
+    '3D sensor cone walls are hydrated for swath satellite while Context is collapsed',
+  );
+  const swathPositionsBefore = Array.from(imagingWalls.positions);
+  // Measure ground-footprint radius from the cone walls (vertices after the apex).
+  const footprintRadiusM = (positions) => {
+    let maxR = 0;
+    for (let i = 3; i < positions.length; i += 3) {
+      const r = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+      if (r > maxR) maxR = r;
+    }
+    return maxR;
+  };
+  const imagingExtentM = footprintRadiusM(swathPositionsBefore);
+
+  // Opening Context (SpotConditions takes ownership with owned:true) keeps one
+  // identical volume with the exact same swath geometry.
+  store.setRadiusRing(
+    {
+      lat: imagingSat.lat,
+      lon: imagingSat.lon,
+      altitudeM: imagingSat.altitudeM,
+      onGround: false,
+      key: store.card.key,
+    },
+    145,
+    { owned: true },
+  );
+  assert.equal(draw.set('context-sensor-volume')?.items.size, 1);
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+    'ownership handoff preserves identical swath cone geometry',
+  );
+
+  // Collapsing Context hands ownership back without dropping or altering the cone.
+  store.setRadiusRing(undefined, undefined, { owned: false });
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+  );
+
+  // Non-swath satellite (ISS) hydrates a narrower fallback sensor cone while collapsed.
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '25544' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+  assert.equal(
+    railClicks,
+    0,
+    'second passive select still keeps Context closed',
+  );
+  const fallbackWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    fallbackWalls,
+    '3D sensor cone walls are hydrated for non-swath satellite too',
+  );
+  const fallbackExtentM = footprintRadiusM(Array.from(fallbackWalls.positions));
+  assert.ok(
+    Math.abs(imagingExtentM - 145_000) < 15_000,
+    `swath cone extent (${imagingExtentM} m) matches 290 km swath half-width (145 km)`,
+  );
+  assert.ok(
+    Math.abs(fallbackExtentM - 250_000) < 15_000,
+    `fallback cone extent (${fallbackExtentM} m) matches default 250 km Context radius`,
+  );
+
+  // Entering Cockpit removes the 3D sensor cone.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'Cockpit clears the 3D sensor cone',
+  );
+
+  // Exiting Cockpit re-hydrates the cone while still collapsed.
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.ok(draw.set('context-sensor-volume')?.items.get('walls'));
+
+  // Turning off the satellites layer removes the 3D sensor cone.
+  satellitesEnabled = false;
+  store.layerRevision += 1;
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'turning off Satellites clears the 3D sensor cone',
+  );
+});
+
+test('programmatic satellite tracking (trackById / claimSelection) passively adopts WORLDVIEW-3 and hydrates its 3D imaging sensor cone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const wv3 = {
+    noradId: 40115,
+    id: '40115',
+    name: 'WORLDVIEW-3 (WV-3)',
+    lat: 34.1,
+    lon: -118.2,
+    latitude: 34.1,
+    longitude: -118.2,
+    altitudeM: 622_000,
+    altitudeKm: 622,
+    moving: true,
+    sensor: {
+      swathKm: 13.1,
+      imaging: {
+        id: 'worldview-3',
+        type: 'multispectral',
+        modes: [{ swathKm: 13.1 }],
+        narrowestSwathKm: 13.1,
+        altitudeKm: 617,
+      },
+    },
+  };
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [wv3],
+      describeSatellite: (id) => (String(id) === '40115' ? wv3 : null),
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites',
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    _resetSelectionForTest();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Simulate trackById(40115) calling claimSelection('satellites', 40115, { origin: 'programmatic' }).
+  claimSelection('satellites', 40115, { origin: 'programmatic' });
+  await nextTick();
+
+  assert.equal(store.card?.key, 'satellites:40115');
+  assert.equal(
+    railClicks,
+    0,
+    'programmatic trackById must not open collapsed desktop Context',
+  );
+  const walls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    walls,
+    'WORLDVIEW-3 3D imaging sensor cone walls render immediately on trackById',
+  );
+  assert.ok(
+    walls.positions.length > 0,
+    'WORLDVIEW-3 3D imaging sensor cone geometry is populated',
+  );
 });

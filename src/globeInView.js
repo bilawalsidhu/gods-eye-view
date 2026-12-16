@@ -1,7 +1,7 @@
 import { isFollowing } from './data/followed.js';
 import { geodeticSurfaceNormal, rayEllipsoid } from './geo/ellipsoid.js';
 import { rotate } from './geo/frames.js';
-import { clamp, dot, normalize, toRadians } from './geo/vector.js';
+import { clamp, dot, hypot3, normalize, toRadians } from './geo/vector.js';
 import { findCamera } from './render/rendererOf.js';
 
 // The camera's free look (Shift+drag) turns the camera in place. Near the
@@ -70,7 +70,7 @@ function sampleFrame(pose, keyholeRadius) {
       ray.x = direction.x + right.x * x + up.x * y;
       ray.y = direction.y + right.y * x + up.y * y;
       ray.z = direction.z + right.z * x + up.z * y;
-      const length = Math.hypot(ray.x, ray.y, ray.z);
+      const length = hypot3(ray.x, ray.y, ray.z);
       ray.x /= length;
       ray.y /= length;
       ray.z /= length;
@@ -128,7 +128,7 @@ export function lookedPose(pose, look, angle) {
  * horizontal at the eye (negative looking down).
  * @param {import('./render/contract/camera').CameraPose} pose
  */
-export function posePitch(pose) {
+function posePitch(pose) {
   return Math.asin(
     clamp(dot(pose.direction, geodeticSurfaceNormal(pose.position)), -1, 1),
   );

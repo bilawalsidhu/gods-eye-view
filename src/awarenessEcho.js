@@ -6,8 +6,10 @@
  * awareness policy of its own: the publisher passes radius, pulse timing and
  * echo styling in, so the overlay never imports awareness internals.
  */
-import { scaleToGeodeticSurface } from './geo/ellipsoid.js';
-import { distance } from './geo/vector.js';
+import { scaleToGeodeticSurfaceInto } from './geo/ellipsoid.js';
+import { Vec3, distanceSquared } from './geo/vector.js';
+
+const groundPoint = new Vec3();
 
 /**
  * @typedef {object} AwarenessEchoField
@@ -112,13 +114,13 @@ export function awarenessEchoAt(layerId, position, nowMs) {
   if (!field || !position || !layerIds.has(layerId)) return 0;
   const level = field.level?.(nowMs) ?? 1;
   if (!(level > 0)) return 0;
-  const ground = scaleToGeodeticSurface(position);
+  const ground = scaleToGeodeticSurfaceInto(position, groundPoint);
   if (!ground) return 0;
   return (
     level *
     awarenessEchoStrength(
       nowMs,
-      distance(field.center, ground),
+      Math.sqrt(distanceSquared(field.center, ground)),
       field.radiusM,
       field.pulse,
       field.echo,
@@ -139,6 +141,7 @@ export function awarenessEchoAt(layerId, position, nowMs) {
  * @param {number} nowMs Monotonic clock in milliseconds.
  * @param {number} bracketAlpha The contact bracket's drawn alpha, 0 to 1.
  * @param {number} steps Alpha bands the overlay batches by.
+ * @param {{band: number, spreadPx: number}} [out] Reusable result for a sweep.
  * @returns {{band: number, spreadPx: number}|null}
  */
 export function awarenessEchoBracket(
@@ -147,12 +150,16 @@ export function awarenessEchoBracket(
   nowMs,
   bracketAlpha,
   steps,
+  out,
 ) {
   const echo = awarenessEchoAt(layerId, position, nowMs);
   if (!(echo > 0.01)) return null;
   const band = Math.min(steps, Math.round(echo * bracketAlpha * steps));
   if (!(band >= 1)) return null;
-  return { band, spreadPx: field.echo.spreadPx * (1 - echo) };
+  out ??= {};
+  out.band = band;
+  out.spreadPx = field.echo.spreadPx * (1 - echo);
+  return out;
 }
 
 /**

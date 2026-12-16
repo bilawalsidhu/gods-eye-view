@@ -62,6 +62,7 @@ function make(log, overrides = {}) {
     canvas: { clientWidth: 800, clientHeight: 400 },
     screenSpaceCameraController: own,
     isDestroyed: () => false,
+    _globeHeightDirty: true,
   };
   const controller = fakeController(log);
   const part = createControlledCamera({
@@ -75,7 +76,14 @@ function make(log, overrides = {}) {
     keyTarget: null,
     ...overrides,
   });
-  return { part, camera, own, native: controller.given().native, controller };
+  return {
+    part,
+    scene,
+    camera,
+    own,
+    native: controller.given().native,
+    controller,
+  };
 }
 
 test('the native camera reads Cesium’s camera and writes the eye exactly', () => {
@@ -143,6 +151,51 @@ test('Cesium’s rounding of the eye written is still that eye; a real move is r
   // And the written eye is let go: back within rounding of it, still as it is.
   camera.position = new Cesium.Cartesian3(7e6 + 1e-9, 1, 2);
   assert.equal(native.pose().position.x, 7e6 + 1e-9);
+});
+
+test('the same pose is answered while Cesium’s camera stands where it stood, a new one once anything it reads changes', () => {
+  const { native, camera } = make([]);
+  const first = native.pose();
+  assert.equal(native.pose(), first, 'asked again: the same pose');
+  const kept = structuredClone(first);
+  // Moved, turned, a plane changed, an eye written: a new pose each time,
+  // and the poses handed out before keep what they said.
+  // Each number it reads, alone.
+  const nudge = (vector, axis) => () => {
+    const next = Cesium.Cartesian3.clone(camera[vector]);
+    next[axis] += 1e-3;
+    camera[vector] = next;
+  };
+  const changes = [
+    ...['position', 'direction', 'up'].flatMap((vector) =>
+      ['x', 'y', 'z'].map((axis) => nudge(vector, axis)),
+    ),
+    () => (camera.frustum.near = 2),
+    () => (camera.frustum.far = 5e8),
+    // The eye Cesium already stands at, written: only the eye written changes.
+    () => {
+      const now = native.pose();
+      native.setPose({
+        position: { ...now.position },
+        direction: { ...now.direction },
+        up: { ...now.up },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: 1,
+      });
+    },
+  ];
+  let last = first;
+  const handed = [[first, kept]];
+  for (const change of changes) {
+    change();
+    const next = native.pose();
+    assert.notEqual(next, last, `${change}: a new pose`);
+    assert.equal(native.pose(), next, `${change}: then kept`);
+    handed.push([next, structuredClone(next)]);
+    last = next;
+  }
+  // Every pose handed out still says what it said.
+  for (const [pose, said] of handed) assert.deepEqual(pose, said);
 });
 
 test('a tall canvas takes the vertical field of view as Cesium’s fov', () => {
@@ -380,4 +433,13 @@ test('a canvas resized keeps the vertical field of view last written', () => {
   camera.frustum.aspectRatio = 0.5;
   part.before({ now: 2, time: 2 });
   assert.equal(camera.frustum.fov, 0.8);
+});
+
+test('Cesium’s read of the ground under the eye is paced while the controller drives, and its own again after', () => {
+  const { part, scene } = make([]);
+  const flag = () =>
+    Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
+  assert.equal(typeof flag().get, 'function');
+  part.dispose();
+  assert.equal(flag().value, true);
 });

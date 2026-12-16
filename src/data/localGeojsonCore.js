@@ -1,4 +1,5 @@
 import {
+  CONTEXT_AREA,
   CONTEXT_FEATURE,
   CONTEXT_LINES,
   contextLine,
@@ -6,6 +7,7 @@ import {
 import {
   cameraOf,
   canvasOf,
+  drawCapabilitiesOf,
   drawOf,
   findCamera,
   findFrame,
@@ -14,7 +16,7 @@ import {
 } from '../render/rendererOf.js';
 import { cssColor } from '../render/color.js';
 import { fromDegrees, fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
-import { frustumPlanes } from '../geo/frustum.js';
+import { frustumPlanes, sphereOutside, viewPlanes } from '../geo/frustum.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { sphereFromPoints } from '../geo/sphere.js';
 import { densifyRhumb } from '../geo/rhumb.js';
@@ -22,17 +24,46 @@ import { heightsOf } from '../queries/heights.js';
 import {
   layerTitle,
   mapAnalystRecord,
-  parseGeojsonLines,
+  parseGeojsonLinesAsync,
 } from '../sources/infrastructureData.js';
 import { createInfrastructureOverlayEntry } from './infrastructureOverlayEntry.js';
-import { createGeojsonPins } from './geojsonPins.js';
+import {
+  createGeojsonPins,
+  tacticalBadgeSvg,
+  tacticalGlyphMarkup,
+} from './geojsonPins.js';
 import { inputFor as defaultInputFor } from '../input/dispatcher.js';
 import { isUnderOtherCard } from './pickRegistry.js';
 import {
   selectInfraLod,
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
+  infraFootprintBigEnough,
+  infraFootprintMarginM,
+  infraFootprintPx,
+  infraFrameCornerCos,
+  infraMetresPerPxPerM,
 } from './localGeojsonLod.js';
+import {
+  SPATIAL_FACILITY_LOD_SWITCH_PX,
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
+  markerLabelClearance,
+  SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  SPATIAL_STEM_WIDTH_PX,
+  attenuatedStemMetrics,
+} from './spatialHierarchy.js';
+import { spriteDrawOrder } from './spriteOrder.js';
+import {
+  ATLAS_ORB_RECIPES,
+  atlasBadgeStemSvg,
+  atlasGlowStemSvg,
+  atlasPosePitch,
+  createAtlasSelectionCollapse,
+  createAtlasStemAnimator,
+} from './atlasMarkers.js';
+import { analystRecordLimit } from './analystRecordLimit.js';
+import { hypot3 } from '../geo/vector.js';
 
 const DEFAULT_LABEL_MAX = 900;
 const DEFAULT_LABEL_GRID_PX = 132;
@@ -48,8 +79,17 @@ const LOCAL_OVERLAY_CELL_SURPLUS = 2;
 // camera is near enough for tiles to be loaded, sample the real surface
 // height once per feature and lift the stem onto it.
 const GROUND_SAMPLE_MAX_DISTANCE_M = 75000;
+const GROUND_SAMPLE_MAX_DISTANCE_SQ = GROUND_SAMPLE_MAX_DISTANCE_M ** 2;
 const GROUND_SAMPLE_RETRY_MS = 2000;
 const GROUND_SAMPLE_MAX_ABS_HEIGHT_M = 9000;
+/**
+ * Shared per-frame cap on synchronous scene-height samples (`heightsOf(viewer).now`)
+ * across both `updateLocalStemGeometry` and the ground-retry walk so activating
+ * dense infrastructure layers at Metro zoom never freezes a frame.
+ */
+export const GROUND_SAMPLE_MAX_PER_FRAME = 5;
+/** Shared per-frame wall-clock cap (ms) on synchronous scene-height samples. */
+export const GROUND_SAMPLE_BUDGET_MS = 4;
 /**
  * Bounded give-up for the self-armed retry. Sampling can be SUPPORTED and still
  * never succeed (no sampleable surface under the feature), in which case each
@@ -60,6 +100,32 @@ const GROUND_SAMPLE_MAX_ABS_HEIGHT_M = 9000;
  * 30 × 2 s ≈ 60 s, far longer than a tile stream-in.
  */
 export const GROUND_SAMPLE_MAX_ARMED_RETRIES = 30;
+/** Shared per-frame ground-sample budget per viewer (when frame numbers exist). */
+const _viewerGroundSampleFrames = new WeakMap();
+
+function groundSampleBudgetFor(viewer, frameTime) {
+  const frame = frameTime?.frame;
+  if (Number.isFinite(frame) && viewer && typeof viewer === 'object') {
+    let entry = _viewerGroundSampleFrames.get(viewer);
+    if (!entry || entry.frame !== frame) {
+      entry = {
+        frame,
+        samples: 0,
+        elapsedMs: 0,
+        maxSamples: GROUND_SAMPLE_MAX_PER_FRAME,
+        maxMs: GROUND_SAMPLE_BUDGET_MS,
+      };
+      _viewerGroundSampleFrames.set(viewer, entry);
+    }
+    return entry;
+  }
+  return {
+    samples: 0,
+    elapsedMs: 0,
+    maxSamples: GROUND_SAMPLE_MAX_PER_FRAME,
+    maxMs: GROUND_SAMPLE_BUDGET_MS,
+  };
+}
 /** Ignore sub-metre camera-derived stem-tip noise at camera settle. */
 export const LOCAL_STEM_TIP_EPSILON_M = 0.5;
 const LOCAL_STEM_TIP_EPSILON_SQ = LOCAL_STEM_TIP_EPSILON_M ** 2;
@@ -71,7 +137,7 @@ const LOCAL_STEM_TIP_EPSILON_SQ = LOCAL_STEM_TIP_EPSILON_M ** 2;
  * @returns {{title:string,details:string[]}}
  */
 export function localInfrastructureOverlayCopy(properties, layerId) {
-  const props = unwrapProperties(properties) || {};
+  const props = properties || {};
   const tags = props.tags || {};
   const title = featureLabelFromProperties(props, layerId);
   const details = [];
@@ -131,6 +197,8 @@ export function localInfrastructureOverlayCopy(properties, layerId) {
  * @param {object} options.properties Unwrapped feature properties.
  * @param {number} options.priority Source-owned importance score.
  * @param {string} options.accent Source accent color.
+ * @param {number} [options.markerRadiusPx] Radius of a marker centred on
+ *   `position`, CSS px; the label then clears it on every side.
  * @returns {object}
  */
 export function createLocalInfrastructureOverlayEntry({
@@ -140,6 +208,9 @@ export function createLocalInfrastructureOverlayEntry({
   properties,
   priority,
   accent,
+  cardStyle = null,
+  overlayOptions = null,
+  markerRadiusPx = 0,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
   return createInfrastructureOverlayEntry({
@@ -150,6 +221,11 @@ export function createLocalInfrastructureOverlayEntry({
     details: copy.details,
     accent,
     priority,
+    cardStyle,
+    ...(overlayOptions || {}),
+    ...(markerRadiusPx > 0
+      ? markerLabelClearance({ radiusPx: markerRadiusPx })
+      : {}),
   });
 }
 
@@ -228,12 +304,14 @@ export function selectLocalInfrastructureOverlayCohort(
   return candidates.map((record) => record.entry);
 }
 
+const NO_MARKERS = new Float32Array(0);
+
 /**
  * Bind a local layer's visibility and entry lifecycle to the shared host.
  * @param {object} options
  * @param {string} options.sourceId Local layer id.
  * @param {object} [options.host] Test seam for the three host lifecycle calls.
- * @returns {{show:function():void,publish:function(object[]):void,hide:function():void,destroy:function():void}}
+ * @returns {{show:function():void,publish:function(object[]):void,markers:function(Float32Array,number,number):void,hide:function():void,destroy:function():void}}
  */
 export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
   let visible = false;
@@ -248,6 +326,11 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
     cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
     collisionCapacity: LOCAL_OVERLAY_COLLISION_CAPACITY,
     moving: false,
+  };
+  let hasMarkers = false;
+  const clearMarkers = () => {
+    if (hasMarkers) host.setMarkerObstacles?.(sourceId, NO_MARKERS, 0, 0);
+    hasMarkers = false;
   };
 
   return {
@@ -281,8 +364,21 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
       }));
       published = entries.length > 0;
     },
+    /**
+     * The layer's drawn markers this frame, which the host keeps labels off
+     * (`setMarkerObstacles`); none while the layer is hidden.
+     * @param {Float32Array} xy Screen centres as x, y pairs.
+     * @param {number} count How many pairs.
+     * @param {number} halfExtentPx Drawn radius plus clear padding.
+     */
+    markers(xy, count, halfExtentPx) {
+      if (destroyed || !visible) return;
+      host.setMarkerObstacles?.(sourceId, xy, count, halfExtentPx);
+      hasMarkers = count > 0;
+    },
     hide() {
       if (destroyed) return;
+      clearMarkers();
       if (published) host.clearSource(sourceId);
       if (visible) host.setVisible(sourceId, false);
       visible = false;
@@ -291,6 +387,7 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
     },
     destroy() {
       if (destroyed) return;
+      clearMarkers();
       if (published) host.clearSource(sourceId);
       if (visible) host.setVisible(sourceId, false);
       visible = false;
@@ -322,13 +419,30 @@ export function localDatasetError(error) {
 let layerInstances = 0;
 
 /** The stem's starting height above the ellipsoid, until the first walk sizes it. */
-const INITIAL_TIP_HEIGHT_M = 2000;
+const INITIAL_TIP_HEIGHT_M = 0;
 /** A polygon's fill alpha, and the line widths, as the GeoJSON loader drew them. */
 const FILL_ALPHA = 0.3;
 const FEATURE_LINE_WIDTH_PX = 2;
-const STEM_WIDTH_PX = 3.5;
+const STEM_WIDTH_PX = SPATIAL_STEM_WIDTH_PX;
+const STEM_ALPHA = 0.72;
+/**
+ * A `stemStyle: 'gossamer'` stem: a finer, fainter hairline than the default,
+ * so a badge reads as standing on light rather than on an opaque stick. It
+ * stays a solid line on purpose: only solid lines settle into the renderer's
+ * static batch, and a glow line would cost a material and a command a frame.
+ */
+const GOSSAMER_STEM_WIDTH_PX = 1;
+const GOSSAMER_STEM_ALPHA = 0.58;
+/** Smooth orbital/continental scale-by-distance curve for luminous globe-dot orbs. */
+const GLOBE_DOT_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1_500_000,
+  nearValue: 0.82,
+  far: 12_000_000,
+  farValue: 0.56,
+});
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
+const WHITE = Object.freeze([1, 1, 1, 1]);
 
 /** The GeoJSON loader's `marker-size` names, in pixels. */
 const MARKER_SIZES = Object.freeze({ small: 24, medium: 48, large: 64 });
@@ -427,11 +541,12 @@ const RADIANS = Math.PI / 180;
  * none. A feature drawn in several parts (a MultiPolygon, or a dam mapped as
  * its outline and again as its crest lines under one id) is one feature.
  * @param {object} feature
- * @returns {string|object}
+ * @returns {string|number|object}
  */
 function localFeatureKey(feature) {
   const { id } = feature;
-  return id == null ? feature : String(id);
+  if (id == null) return feature;
+  return Number.isFinite(id) ? id : String(id);
 }
 
 /**
@@ -502,7 +617,7 @@ export function localGeojsonParts(features) {
 }
 
 function anonymousContent(feature) {
-  const properties = unwrapProperties(feature.properties ?? {});
+  const properties = { ...(feature.properties ?? {}) };
   // The library computes rank from the whole snapshot. Inserting a newer
   // row can change it even when this source feature is unchanged.
   delete properties.__gevRank;
@@ -531,7 +646,7 @@ function anonymousContextKeys(parts, layerId, previous, nextKey) {
         : kind === 'line'
           ? coordinates[0]
           : coordinates[0][0];
-    const properties = unwrapProperties(feature.properties ?? {});
+    const properties = feature.properties ?? {};
     const { name } = mapAnalystRecord({ properties }, layerId);
     placeOf.set(feature, JSON.stringify([point[1], point[0], name]));
     const sourceId = Object.hasOwn(properties, '__gevSourceId')
@@ -657,15 +772,40 @@ export function createLocalGeoJsonLayer(
     color,
     icon = '📍',
     source = 'Local JSONL',
-    osmDerived = false,
     labels = true,
     labelMax = DEFAULT_LABEL_MAX,
     labelGridPx = DEFAULT_LABEL_GRID_PX,
     loadFeatures = null,
     featureColor = null,
+    markerStyle = 'pin',
+    badgeGlyph = 'site',
+    badgeGlyphColor = null,
+    badgeDiscFill = '#0a0e12',
+    cardStyle = null,
+    overlayOptions = null,
+    stemConfig = null,
+    stemStyle = 'solid',
+    atlasTiers = null,
+    globeDotsLimit = 0,
+    globeDotColor = null,
+    globeDotSizePx = 4.5,
+    globeDotAlpha = 0.95,
+    globeDotMinHeightM = 1_500_000,
+    // Smallest on-screen size (CSS px across) at which a polygon's fill is
+    // built, and then only for a visible feature in frame. The selected
+    // feature's fill is built at any size. 0 (the default) builds every
+    // fill once. Datacenters pass INFRA_FOOTPRINT_MIN_PX (0.5 px).
+    footprintMinPx = 0,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
       findQuery(viewer)?.project(position) ?? null,
+    // Many at once into the caller's buffers; false with no scene to ask.
+    projectManyToWindow = (viewer, worldXyz, screenXy) => {
+      const query = findQuery(viewer);
+      if (typeof query?.projectMany !== 'function') return false;
+      query.projectMany(worldXyz, screenXy);
+      return true;
+    },
   },
   {
     overlayHost,
@@ -675,10 +815,14 @@ export function createLocalGeoJsonLayer(
     removeEntityContextsForLayer,
     getSelectedEntityContext = null,
     governorRequestRender,
-    showOsmCredit,
-    hideOsmCredit,
   },
 ) {
+  const useBadgeMarkers = markerStyle === 'badge';
+  const hasGlobeDots =
+    (Number.isFinite(globeDotsLimit) && globeDotsLimit > 0) ||
+    globeDotsLimit === Number.POSITIVE_INFINITY;
+  const footprintsGated = footprintMinPx > 0;
+  const layerDrawOrder = spriteDrawOrder(id);
   const setPrefix = `${id}:${++layerInstances}`;
   /** Builds made so far: each draws under set ids of its own. */
   let builds = 0;
@@ -691,7 +835,58 @@ export function createLocalGeoJsonLayer(
   /** What this layer draws while built: its sets and parts, or null. */
   let _drawn = null;
   let _enabled = false;
+  let _inGlobeDotBand = false;
+  let _globeDotBandInit = false;
   let _clickSubscription = null;
+  /**
+   * The records whose badges are drawn, as the last visibility walk left
+   * them, and the buffers their places are projected through every frame.
+   */
+  const _badgeRecords = [];
+  let _badgeWorldXyz = new Float64Array(0);
+  let _badgeScreenXy = new Float32Array(0);
+  let _badgeFrameRemover = null;
+
+  /**
+   * Give the overlay host where every drawn badge is on screen now, so no
+   * label is placed over one. Every rendered frame, not at the visibility
+   * walk's 450 ms pace: the host places labels every frame, and a pan moves
+   * a badge well off where the last walk saw it. Whatever the eye's altitude
+   * while badges are drawn: another layer's labels show where this layer's
+   * own have faded out. None in the globe-dot band, where no badge is drawn.
+   */
+  const publishBadgeObstacles = (viewer) => {
+    if (!useBadgeMarkers || !_enabled || !_drawn) return;
+    let count = 0;
+    if (!_inGlobeDotBand) {
+      if (_badgeWorldXyz.length < _badgeRecords.length * 3) {
+        _badgeWorldXyz = new Float64Array(_badgeRecords.length * 3);
+        _badgeScreenXy = new Float32Array(_badgeRecords.length * 2);
+      }
+      for (let i = 0; i < _badgeRecords.length; i++) {
+        const record = _badgeRecords[i];
+        if (!record.visible || record.staggerHidden) continue;
+        _badgeWorldXyz[count * 3] = record.tip.x;
+        _badgeWorldXyz[count * 3 + 1] = record.tip.y;
+        _badgeWorldXyz[count * 3 + 2] = record.tip.z;
+        count++;
+      }
+      if (
+        count > 0 &&
+        !projectManyToWindow(
+          viewer,
+          _badgeWorldXyz.subarray(0, count * 3),
+          _badgeScreenXy.subarray(0, count * 2),
+        )
+      )
+        count = 0;
+    }
+    _overlayPublisher.markers(
+      _badgeScreenXy,
+      count,
+      count > 0 ? SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX : 0,
+    );
+  };
   let _count = 0;
   /** @type {number|null} Timestamp of the last successful dataset load. */
   let _lastUpdate = null;
@@ -701,13 +896,84 @@ export function createLocalGeoJsonLayer(
   let _cameraMoveEndRemover = null;
   let _stemRecords = [];
   let _stemGeometryDirty = true;
+  /**
+   * `atlasTiers` (badge mode): stems and markers follow the shared Atlas eye
+   * height curve (`data/atlasMarkers.js`) instead of camera distance alone:
+   * no stem and the dot above the 25 km metro tier, a stem that grows out of
+   * the ground through the metro tier and sinks back into it on the approach
+   * to the street tier, and the badge flat on its ground point below 2.5 km.
+   * `{ metroStemPx }` sizes the full metro stem (CSS px). The stem is eased
+   * over time (`atlasStems`) and read on every frame, ahead of the walk's own
+   * interval: a frame whose stem moved only re-sizes the stems already drawn
+   * (no LOD selection, no label pass), and a still view with a settled stem
+   * does nothing between walks.
+   */
+  const atlasTiered = Boolean(atlasTiers) && markerStyle === 'badge';
+  const atlasStems = atlasTiered ? createAtlasStemAnimator() : null;
+  /**
+   * What the records draw now: how much of the metro stem (0..1), whether
+   * they are street badges, and `fresh` while new records have yet to take
+   * either.
+   */
+  const atlasTier = {
+    factor: 0,
+    street: false,
+    badgeScale: 1,
+    badgeAlpha: 1,
+    fresh: true,
+  };
+  /** The stem curve of the eased stem, rewritten in place each frame. */
+  const atlasStemConfig = {
+    streetFlushM: 0,
+    cityRiseEndM: 0,
+    cityPlateauEndM: Infinity,
+    orbitFlushM: Infinity,
+    cityPeakPx: 0,
+  };
+  const atlasMetroStemPx = Number.isFinite(atlasTiers?.metroStemPx)
+    ? atlasTiers.metroStemPx
+    : 30;
+  /**
+   * Where the eye was when the standing Atlas stems were last sized. A stem
+   * is a length in pixels, drawn as metres at its record's distance: an eye
+   * that has since moved re-sizes them, so a continuous zoom holds each stem
+   * at its length instead of correcting it when the camera settles.
+   */
+  const _atlasStemEye = { x: Number.NaN, y: Number.NaN, z: Number.NaN };
+  /**
+   * The record id of this layer's selected feature, or null: the one the
+   * shared context store holds (`getSelectedEntityContext`), so a click on
+   * another entity, on empty map or on the card's close clears it. It draws
+   * with the focus-bracket badge and, a polygon, a highlighted footprint, and
+   * stays in the LOD active set while selected.
+   */
+  let _selectedFeatureId = null;
+  const selectionCollapse = createAtlasSelectionCollapse({
+    selectedScale: SELECTED_MARKER_SCALE,
+    streetStartScale: 1,
+  });
+  let _removeSelectionListeners = null;
   let _lastVisibilityUpdate = 0;
+  /** When the walks last chose the fills to build. */
+  let _lastFootprintPlanMs = Number.NEGATIVE_INFINITY;
   let _destroyed = false;
   let _loadPromise = null;
   let _loadController = null;
+  let _parseController = null;
+  let _loadSeq = 0;
+  /**
+   * Raw fetched GeoJSONL text held while parsing is aborted by disable() so a
+   * later enable() resumes without refetching; cleared once `_cachedFeatures`
+   * is materialized or on destroy()/dropCachedFeatures().
+   * @type {string|null}
+   */
+  let _cachedText = null;
+  let _activeViewer = null;
+  let _groundRetryExhausted = false;
   /**
    * The parsed bundled dataset, kept across disable/enable so a re-enable
-   * rebuilds its sets without refetching. The sets themselves are NOT kept:
+   * rebuilds its sets without refetching, until the layer has been off a
+   * while (`releaseMemory`). The sets themselves are NOT kept:
    * a hidden set still holds its primitives, and the ~11k features of the
    * three bundled layers hold hundreds of MB, so leaving them parked after a
    * toggle-off made the whole scene render ~2× slower for the rest of the
@@ -751,12 +1017,21 @@ export function createLocalGeoJsonLayer(
   let _groundRetryArms = 0;
   /** Last observed height-sampling support; null until the first walk. */
   let _lastGroundSampleCapability = null;
+  /** True when the previous walk deferred in-range, in-view pins due to per-frame budget. */
+  let _groundBudgetContinuation = false;
+  /** Timestamp when the current budget-continuation sweep began (prevents slow-frame starvation). */
+  let _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
 
   /**
    * Coalesced one-shot: ask the governor for a frame once the retry window
    * has elapsed, so the preRender ground-sample retry actually runs while the
    * camera is parked. One timer for the whole layer (not per record) — the
    * retry pass walks every record anyway. (perf rebase 2026-08-17)
+   *
+   * When `deferred` is true (records were skipped only because the per-frame
+   * sample budget ran out, not because they failed), request the next frame
+   * immediately without consuming `_groundRetryArms` or waiting the 2 s
+   * miss-retry cooldown so a parked camera converges across consecutive frames.
    *
    * Two gates keep this from becoming an idle leak (review round 2):
    *   - CAPABILITY: without height sampling the sample can never succeed, so
@@ -767,12 +1042,30 @@ export function createLocalGeoJsonLayer(
    *     surface yet/ever). Give up after GROUND_SAMPLE_MAX_ARMED_RETRIES
    *     consecutive arms; free camera-motion frames still retry.
    * @param {object} viewer
+   * @param {{deferred?: boolean}} [options]
    * @returns {void}
    */
-  function scheduleGroundRetryRender(viewer) {
-    if (_groundRetryTimer || !_enabled) return;
+  function scheduleGroundRetryRender(viewer, { deferred = false } = {}) {
+    if (!_enabled) return;
     if (!heightsOf(viewer).supported().surface) return;
-    if (_groundRetryArms >= GROUND_SAMPLE_MAX_ARMED_RETRIES) return;
+    if (deferred) {
+      if (_groundRetryTimer) {
+        clearTimeout(_groundRetryTimer);
+        _groundRetryTimer = null;
+      }
+      const frame = findFrame(viewer);
+      if (typeof frame?.requestRender === 'function') {
+        frame.requestRender(`local-ground-retry:${id}`);
+      } else {
+        governorRequestRender(`local-ground-retry:${id}`);
+      }
+      return;
+    }
+    if (_groundRetryTimer) return;
+    if (_groundRetryArms >= GROUND_SAMPLE_MAX_ARMED_RETRIES) {
+      _groundRetryExhausted = true;
+      return;
+    }
     _groundRetryArms += 1;
     _groundRetryTimer = setTimeout(() => {
       _groundRetryTimer = null;
@@ -783,7 +1076,10 @@ export function createLocalGeoJsonLayer(
 
   function clearGroundRetryRender() {
     _groundRetryArms = 0;
+    _groundRetryExhausted = false;
     _lastGroundSampleCapability = null;
+    _groundBudgetContinuation = false;
+    _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
     if (!_groundRetryTimer) return;
     clearTimeout(_groundRetryTimer);
     _groundRetryTimer = null;
@@ -822,13 +1118,195 @@ export function createLocalGeoJsonLayer(
     _stemRecords = [];
     _stemGeometryDirty = true;
     _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
+    _selectedFeatureId = null;
     removeEntityContextsForLayer(id);
     disposeSets(drawn.sets);
   };
 
+  /**
+   * The record of this layer's feature the shared context store holds
+   * selected, or null. `selected` overrides the store's answer (a tracking
+   * layer announces its subject before it replaces the store's).
+   */
+  function selectedRecord(drawn, selected) {
+    if (selected === undefined) selected = getSelectedEntityContext?.() ?? null;
+    if (selected?.layerId !== id || typeof selected.id !== 'string')
+      return null;
+    return (
+      drawn.parts.get(selected.id.slice(id.length + 1))?.carrier.record ?? null
+    );
+  }
+
+  /**
+   * Bring the drawn selection in step with the shared context store: the
+   * record let go draws as it did, the one selected takes the focus-bracket
+   * badge (or a larger ringed dot or pin) and, a polygon, a brighter fill
+   * under a crisp outline of its footprint. One Map read when nothing
+   * changed. A change rewrites the two records' own items. Selecting a
+   * polygon whose fill has yet to be built also rebuilds its fill set.
+   * @param {object} drawn The built sets and parts.
+   * @param {object|null} [selected] The selected context, over the store's.
+   * @returns {boolean} Whether the selection changed.
+   */
+  function applyRecordCollapse(record) {
+    if (!record) return;
+    const state = selectionCollapse.stateFor(record.id);
+    record.collapsePhase = state.phase;
+    record.collapseFactor = state.factor;
+    record.collapseScale = state.scale;
+    record.collapseAlpha = state.alpha;
+  }
+
+  function syncSelection(drawn, selected, { onHandoff = null } = {}) {
+    const next = selectedRecord(drawn, selected);
+    const nextId = next?.id ?? null;
+    if (nextId === _selectedFeatureId) return false;
+    const previous =
+      _selectedFeatureId === null
+        ? null
+        : (drawn.parts.get(_selectedFeatureId)?.carrier.record ?? null);
+    _selectedFeatureId = nextId;
+    if (previous) previous.selected = false;
+    if (next) {
+      next.selected = true;
+      // Never evicted, hidden by a neighbour's badge or lifted while selected.
+      _activeLodIds.add(next.id);
+      if (useBadgeMarkers) {
+        const hasStem =
+          !_inGlobeDotBand &&
+          (!atlasTiered || atlasTier.factor > 0) &&
+          !next.stemFlush &&
+          next.baseStemHeightM > 0 &&
+          next.visible &&
+          !next.staggerHidden;
+        selectionCollapse.select(next.id, {
+          stemFactor: hasStem ? 1 : 0,
+          street: Boolean(next.atlasStreet),
+          onHandoff,
+        });
+        applyRecordCollapse(next);
+        if (next.collapsePhase !== 'collapsing') {
+          // Anchor the flat focus badge and its label directly on the ground site.
+          next.stemFlush = true;
+          next.baseStemFlush = true;
+          next.baseStemHeightM = 0;
+          Object.assign(next.tip, next.base);
+        }
+      } else {
+        onHandoff?.();
+      }
+      if (previous && useBadgeMarkers) applyRecordCollapse(previous);
+    } else if (previous && useBadgeMarkers) {
+      selectionCollapse.deselect(previous.id);
+      applyRecordCollapse(previous);
+    }
+    const changed = [previous, next].filter(Boolean);
+    if (useBadgeMarkers) {
+      drawn.sets.pins.upsert(changed.map(badgeMarkerItem));
+      drawn.sets.stems.upsert(changed.map(stemItem));
+    } else {
+      drawn.sets.dots.upsert(changed.map(dotItem));
+      const pins = changed.filter((record) => record.part.kind === 'point');
+      if (pins.length) drawn.sets.pins.upsert(pins.map(pinItem));
+    }
+    // The selected footprint is drawn at any height. An unbuilt one joins
+    // the set here so the upsert below adds it at once. Adding one rebuilds
+    // the set, and a rebuild would drop one still building, so while one
+    // is, the selected fill waits for the next rebuild, planned once that
+    // one is drawn. The next walk drops it once let go.
+    if (next?.part.kind === 'polygon' && !drawn.footprints.has(next)) {
+      const role = next.part.raised ? 'raised' : 'fills';
+      if (drawn.footprintBuilding[role]) {
+        drawn.footprintReplan = true;
+      } else {
+        drawn.footprints.add(next);
+        noteFootprintBuild(drawn, role);
+      }
+    }
+    upsertFootprints(drawn, changed);
+    drawn.sets.selection.set(next ? selectionOutlineItems(next) : []);
+    // The next walk re-reads the LOD set and the badge stagger around it.
+    _stemGeometryDirty = true;
+    _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
+    _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
+    return true;
+  }
+
+  /** A selection event: bring the map in step now, and draw it. */
+  function onSelectionEvent(event) {
+    if (!_enabled || !_drawn) return;
+    const changed =
+      event?.type === 'gev:awareness-subject-selected'
+        ? syncSelection(_drawn, event.detail ?? null)
+        : syncSelection(_drawn);
+    if (changed) governorRequestRender(`local-selection:${id}`);
+  }
+
+  /** Let this layer's selection go, on the map and in the shared store. */
+  function releaseSelection() {
+    if (_selectedFeatureId === null) return;
+    clearSelectedEntityContextForLayer(id);
+    if (_drawn && syncSelection(_drawn))
+      governorRequestRender(`local-selection:${id}`);
+  }
+
+  const SELECTION_EVENTS = [
+    'gev:entity-selected',
+    'gev:entity-selection-cleared',
+    'gev:awareness-subject-selected',
+  ];
+  function listenForSelection() {
+    const target = globalThis.window;
+    if (_removeSelectionListeners || !target?.addEventListener) return;
+    for (const event of SELECTION_EVENTS)
+      target.addEventListener(event, onSelectionEvent);
+    _removeSelectionListeners = () => {
+      for (const event of SELECTION_EVENTS)
+        target.removeEventListener?.(event, onSelectionEvent);
+    };
+  }
+
+  const syncGlobeDotBand = (drawn, poseHeight, { force = false } = {}) => {
+    if (!hasGlobeDots || !drawn?.sets?.globeDots) return false;
+    const h = Number.isFinite(poseHeight) ? poseHeight : 0;
+    const nextInBand = !_globeDotBandInit
+      ? h >= globeDotMinHeightM
+      : _inGlobeDotBand
+        ? h >= globeDotMinHeightM * 0.92
+        : h >= globeDotMinHeightM * 1.08;
+    const wasInit = _globeDotBandInit;
+    const wasInBand = _inGlobeDotBand;
+    _globeDotBandInit = true;
+    _inGlobeDotBand = nextInBand;
+    if (wasInBand && !nextInBand) _stemGeometryDirty = true;
+    if (!wasInit || wasInBand !== nextInBand || force) {
+      drawn.sets.globeDots.show = nextInBand;
+      drawn.sets.pins.show = !nextInBand;
+      drawn.sets.stems.show = !nextInBand;
+      drawn.sets.fills.show = !nextInBand;
+      drawn.sets.raised.show = !nextInBand;
+      // A hidden set says nothing drawn: a rebuild it was building no
+      // longer holds the next one back.
+      if (nextInBand) {
+        drawn.footprintBuilding.fills = false;
+        drawn.footprintBuilding.raised = false;
+      }
+      drawn.sets.lines.show = !nextInBand;
+      drawn.sets.dots.show = !nextInBand;
+      drawn.sets.selection.show = !nextInBand;
+    }
+    return nextInBand;
+  };
+
   const disableLayer = (viewer) => {
-    hideOsmCredit?.(viewer, id);
     _enabled = false;
+    _activeViewer = null;
+    _loadSeq += 1;
+    _parseController?.abort();
+    _parseController = null;
+    selectionCollapse.reset();
+    _inGlobeDotBand = false;
+    _globeDotBandInit = false;
     clearGroundRetryRender();
     _activeLodIds = new Set();
     _lodGraceState = new Map();
@@ -838,10 +1316,17 @@ export function createLocalGeoJsonLayer(
     releaseDrawn();
     _overlayPublisher.hide();
     clearSelectedEntityContextForLayer(id);
+    _removeSelectionListeners?.();
+    _removeSelectionListeners = null;
     if (_preRenderRemover) {
       _preRenderRemover();
       _preRenderRemover = null;
     }
+    if (_badgeFrameRemover) {
+      _badgeFrameRemover();
+      _badgeFrameRemover = null;
+    }
+    _badgeRecords.length = 0;
     if (_cameraMoveEndRemover) {
       _cameraMoveEndRemover();
       _cameraMoveEndRemover = null;
@@ -849,8 +1334,9 @@ export function createLocalGeoJsonLayer(
   };
 
   /**
-   * Build the sets for the parsed features: a fill for each polygon, a
-   * draped line for each line, a pin for each point, and a stem and its dot
+   * Build the sets for the parsed features: a fill for each polygon (with a
+   * footprintMinPx the walks build them instead), a draped
+   * line for each line, a pin for each point, and a stem and its dot
    * for each polygon and point. Hidden until the enable finishes, as the
    * loader's data source was. Each record's context is made here and
    * registered by the caller once the build has succeeded.
@@ -877,6 +1363,7 @@ export function createLocalGeoJsonLayer(
     const built = {
       sets,
       parts: new Map(),
+      areas: new Map(),
       records: [],
       anonymous: anonymousContextKeys(
         parts,
@@ -885,6 +1372,22 @@ export function createLocalGeoJsonLayer(
         () => `geojson:anonymous:${setPrefix}:${++anonymousSequence}`,
       ),
       count: new Set(parts.map((part) => localFeatureKey(part.feature))).size,
+      // The polygon records whose fills are built.
+      footprints: new Set(),
+      // A rebuild of the fills or raised set not yet drawn (only where sets
+      // say when they are drawn), and whether a plan wanted another
+      // meanwhile: it is planned again once the rebuild is drawn.
+      footprintBuilding: { fills: false, raised: false },
+      footprintReplan: false,
+      footprintsTellDrawn:
+        footprintsGated && drawCapabilitiesOf(viewer).has('setDrawn'),
+      // The largest footprint's diameter, and the highest any footprint's
+      // nearest point can stand: no plan tests halls one by one from where
+      // even the largest is too small to build.
+      footprintLargestM: 0,
+      footprintTopM: 0,
+      // How many footprints the last plan measured on screen.
+      footprintsMeasured: 0,
     };
     const prefix = `${setPrefix}:${++builds}`;
     try {
@@ -892,17 +1395,42 @@ export function createLocalGeoJsonLayer(
       // Raised polygons apart: a ground fill showing or hiding changes in
       // place only in a set of ground fills.
       sets.raised = draw.shapes({ id: `${prefix}:raised`, show: false });
+      if (built.footprintsTellDrawn)
+        for (const role of ['fills', 'raised'])
+          sets[role].on('drawn', () => footprintSetDrawn(built, role));
       sets.lines = draw.lines({ id: `${prefix}:lines`, show: false });
-      sets.pins = draw.icons({ id: `${prefix}:pins`, show: false });
-      sets.stems = draw.lines({ id: `${prefix}:stems`, show: false });
-      sets.dots = draw.points({ id: `${prefix}:dots`, show: false });
+      // The selected feature's footprint outline: empty until one is selected.
+      sets.selection = draw.lines({ id: `${prefix}:selection`, show: false });
+      sets.pins = draw.icons({
+        id: `${prefix}:pins`,
+        show: false,
+        ...(useBadgeMarkers ? { horizonCull: true } : {}),
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.stems = draw.lines({
+        id: `${prefix}:stems`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.dots = draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      if (hasGlobeDots) {
+        sets.globeDots = draw.icons({
+          id: `${prefix}:globe-dots`,
+          show: false,
+          horizonCull: true,
+          ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+        });
+      }
 
-      const fills = [];
       const lines = [];
       const pins = [];
       for (const part of parts) {
         if (part.kind === 'empty') continue;
-        const properties = unwrapProperties(part.feature.properties ?? {});
+        const properties = part.feature.properties ?? {};
         // The object every item of this part carries as its `meta`: what a
         // click or point-and-ask hit hands back, and the context carrier.
         const carrier = { layerId: id, id: part.id, record: null };
@@ -947,20 +1475,39 @@ export function createLocalGeoJsonLayer(
                 }))
               : rhumbPositions(ring),
           );
+          const key = localFeatureKey(part.feature);
+          const polygon = part.rings.map((ring) =>
+            ring.map(({ lon, lat }) => [lon, lat]),
+          );
+          const polygons = built.areas.get(key);
+          if (polygons) polygons.push(polygon);
+          else built.areas.set(key, [polygon]);
           // A feature colour of its own fills it, over its simplestyle fill.
           part.fill =
             own.rgba === rgba
               ? fillOf(style, fillColor)
               : withAlpha(own.rgba, FILL_ALPHA);
           // The stem stands on the centre of the outer ring's bounding
-          // sphere, carried to the surface.
-          const center = toLonLatH(
-            sphereFromPoints(
-              part.coordinates[0].map(([x, y, h]) =>
-                fromDegrees(x, y, raised ? Number(h) || 0 : 0),
-              ),
-            ).center,
+          // sphere, carried to the surface; the sphere is what the frame
+          // test culls the fill by.
+          const sphere = sphereFromPoints(
+            part.coordinates[0].map(([x, y, h]) =>
+              fromDegrees(x, y, raised ? Number(h) || 0 : 0),
+            ),
           );
+          part.sphere = sphere;
+          built.footprintLargestM = Math.max(
+            built.footprintLargestM,
+            2 * sphere.radius,
+          );
+          // Clamped, it drapes ground at most this high.
+          built.footprintTopM = Math.max(
+            built.footprintTopM,
+            raised
+              ? toLonLatH(sphere.center).height + sphere.radius
+              : GROUND_SAMPLE_MAX_ABS_HEIGHT_M + sphere.radius,
+          );
+          const center = toLonLatH(sphere.center);
           lon = center.lon;
           lat = center.lat;
         } else {
@@ -968,12 +1515,14 @@ export function createLocalGeoJsonLayer(
           lat = part.coordinates[1];
           part.pinClamped = part.coordinates.length <= 2;
           part.pinPos = { lon, lat };
-          const marker = markerOf(style, own.rgba);
-          part.pin = pinMaker.pin({
-            ...marker,
-            symbol: style?.['marker-symbol'],
-          });
-          part.pinSize = marker.size;
+          if (!useBadgeMarkers) {
+            const marker = markerOf(style, own.rgba);
+            part.pin = pinMaker.pin({
+              ...marker,
+              symbol: style?.['marker-symbol'],
+            });
+            part.pinSize = marker.size;
+          }
         }
 
         const groundHeight = 0; // Ellipsoid surface until a scene sample lands
@@ -992,10 +1541,50 @@ export function createLocalGeoJsonLayer(
           nextTip: copy(tip),
           groundHeight,
           groundSampled: false,
-          lastGroundSampleMs: 0,
+          // Loaded terrain under an unsampled clamped fill, once found.
+          footprintTerrainM: null,
+          lastGroundSampleMs: Number.NEGATIVE_INFINITY,
+          baseStemHeightM: 0,
+          baseStemFlush: true,
+          stemFlush: true,
+          staggerTier: 0,
+          staggerHidden: false,
           priority,
           properties,
           rgba: own.rgba,
+          cssColor: own.css,
+          badgeDot: useBadgeMarkers
+            ? atlasGlowStemSvg({
+                color: globeDotColor || own.css,
+                stemUnits: 0,
+                pip: true,
+              }).image
+            : null,
+          badgeIcon: useBadgeMarkers
+            ? tacticalBadgeSvg({
+                glyph: badgeGlyph,
+                accent: own.css,
+                glyphColor: badgeGlyphColor ?? own.css,
+                discFill: badgeDiscFill,
+              })
+            : null,
+          // The selected badge: the same disc and glyph inside focus brackets.
+          selectedIcon: useBadgeMarkers
+            ? atlasBadgeStemSvg({
+                rim: own.css,
+                glyphMarkup: tacticalGlyphMarkup(
+                  badgeGlyph,
+                  badgeGlyphColor ?? own.css,
+                  badgeDiscFill,
+                  SELECTED_BADGE_GLYPH_SCALE,
+                ),
+                disc: badgeDiscFill,
+                brackets: true,
+                bracketColor: SELECTED_BRACKET_HEX,
+                stemUnits: 0,
+              }).image
+            : null,
+          selected: false,
           visible: true,
           entry: labels
             ? createLocalInfrastructureOverlayEntry({
@@ -1005,6 +1594,13 @@ export function createLocalGeoJsonLayer(
                 properties,
                 priority,
                 accent: own.css,
+                cardStyle,
+                overlayOptions,
+                // A badge is centred on the stem tip the label is anchored
+                // to; a pin stands on it and keeps the entry's own gap.
+                markerRadiusPx: useBadgeMarkers
+                  ? SPATIAL_FACILITY_MARKER_SIZE_PX / 2
+                  : 0,
               })
             : null,
           context: {
@@ -1022,21 +1618,91 @@ export function createLocalGeoJsonLayer(
           },
         };
         carrier.record = record;
-        // A context record is active while its feature shows.
+        // A context record is active while its feature shows, is selected, or
+        // is drawn in the globe-dot band (whose dots stay visible when a prior
+        // close-in LOD pass hid the feature's pin).
         Object.defineProperty(carrier, 'show', {
-          get: () => record.visible,
+          get: () =>
+            record.visible || record.selected || (_enabled && _inGlobeDotBand),
           enumerable: true,
         });
         built.records.push(record);
-        if (part.kind === 'polygon') fills.push(fillItem(record));
-        else pins.push(pinItem(record));
+        if (part.kind !== 'polygon' && !useBadgeMarkers)
+          pins.push(pinItem(record));
       }
-      sets.fills.set(fills.filter((item) => item.height === 'clampGround'));
-      sets.raised.set(fills.filter((item) => item.height !== 'clampGround'));
+      // Gated, the walks choose the fills to build.
+      if (!footprintsGated)
+        drawFootprints(
+          built,
+          built.records.filter((record) => record.part.kind === 'polygon'),
+        );
       sets.lines.set(lines);
-      sets.pins.set(pins);
+      // On the Atlas tiers, drawn first in the current tier (the dot until a
+      // tier is read), never through the legacy badge switch.
+      if (atlasTiered)
+        for (const record of built.records)
+          record.atlasStreet = atlasTier.street;
+      sets.pins.set(
+        useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
+      );
+      const gossamer = stemStyle === 'gossamer';
+      for (const record of built.records) {
+        if (gossamer) {
+          record.stemGossamer = true;
+          record.stemAlpha = GOSSAMER_STEM_ALPHA;
+        } else if (useBadgeMarkers) record.stemAlpha = STEM_ALPHA;
+      }
       sets.stems.set(built.records.map(stemItem));
-      sets.dots.set(built.records.map(dotItem));
+      sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
+      if (hasGlobeDots && sets.globeDots) {
+        const orbitalOrb = ATLAS_ORB_RECIPES.orbital;
+        const globeOrbFor = (hex) =>
+          atlasGlowStemSvg({
+            color: hex,
+            stem: 'none',
+            coreRadius: orbitalOrb.coreRadius,
+            coreOpacity: orbitalOrb.coreOpacity,
+            haloRadius: orbitalOrb.haloRadius,
+            haloOpacity: orbitalOrb.haloOpacity,
+            haloMidOpacity: orbitalOrb.haloMidOpacity,
+            rim: orbitalOrb.rim,
+            rimWidth: orbitalOrb.rimWidth,
+            rimOpacity: orbitalOrb.rimOpacity,
+            pip: orbitalOrb.pip,
+          }).image;
+        const sharedGlobeOrb =
+          globeDotColor || !featureColor
+            ? globeOrbFor(globeDotColor || color)
+            : null;
+        const spritePx = Math.max(
+          16,
+          Math.round((globeDotSizePx / (2 * orbitalOrb.coreRadius)) * 48),
+        );
+        const globeDotSize = Object.freeze([spritePx, spritePx]);
+        const ordered =
+          globeDotsLimit === Number.POSITIVE_INFINITY ||
+          built.records.length <= globeDotsLimit
+            ? built.records
+            : built.records
+                .slice()
+                .sort(compareLocalOverlayRecords)
+                .slice(0, Math.floor(globeDotsLimit));
+        sets.globeDots.set(
+          ordered.map((record) => ({
+            id: record.id,
+            pos: copy(record.base),
+            image: sharedGlobeOrb ?? globeOrbFor(record.cssColor),
+            size: globeDotSize,
+            scale: 1,
+            alpha: globeDotAlpha,
+            scaleByDistance: GLOBE_DOT_SCALE_BY_DISTANCE,
+            anchor: 'center',
+            disableDepthTest: Number.POSITIVE_INFINITY,
+            meta: record.carrier,
+            show: true,
+          })),
+        );
+      }
     } catch (error) {
       disposeSets(sets);
       throw error;
@@ -1045,28 +1711,235 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
-   * Write what a walk changed: the stems and dots that moved or showed or
-   * hid, the fills and pins that showed or hid (changed in place), and the
-   * pins standing on a tip that moved.
+   * Write what a walk changed: the stems and tip markers (dots or GPU-instanced
+   * badges) that moved or showed or hid, the fills and pins that showed or hid
+   * (changed in place), and the pins standing on a tip that moved.
    */
   function writeChanges(drawn, moved, shown) {
     if (!moved.size && !shown.size) return;
     const stems = new Set([...moved, ...shown]);
     drawn.sets.stems.upsert([...stems].map(stemItem));
-    drawn.sets.dots.upsert([...stems].map(dotItem));
-    const fills = [];
+    if (useBadgeMarkers) {
+      drawn.sets.pins.upsert([...stems].map(badgeMarkerItem));
+    } else {
+      drawn.sets.dots.upsert([...stems].map(dotItem));
+    }
     const pins = [];
     for (const record of stems) {
       const { kind, pinClamped } = record.part;
-      if (!shown.has(record) && (kind !== 'point' || pinClamped)) continue;
-      if (kind === 'polygon') fills.push(fillItem(record));
-      else pins.push(pinItem(record));
+      if (
+        kind !== 'polygon' &&
+        !useBadgeMarkers &&
+        (shown.has(record) || !pinClamped)
+      )
+        pins.push(pinItem(record));
     }
-    const ground = fills.filter((item) => item.height === 'clampGround');
-    const raised = fills.filter((item) => item.height !== 'clampGround');
+    upsertFootprints(drawn, shown);
+    if (pins.length) drawn.sets.pins.upsert(pins);
+  }
+
+  /**
+   * Show, hide or recolour the fills of these records in `drawn.footprints`.
+   * To add a fill, put its record in `drawn.footprints` first. The upsert
+   * then adds it and rebuilds its set.
+   * @param {object} drawn
+   * @param {Iterable<object>} records
+   */
+  function upsertFootprints(drawn, records) {
+    const ground = [];
+    const raised = [];
+    for (const record of records) {
+      if (record.part.kind !== 'polygon' || !drawn.footprints.has(record))
+        continue;
+      (record.part.raised ? raised : ground).push(fillItem(record));
+    }
     if (ground.length) drawn.sets.fills.upsert(ground);
     if (raised.length) drawn.sets.raised.upsert(raised);
-    if (pins.length) drawn.sets.pins.upsert(pins);
+  }
+
+  /**
+   * A rebuild of a fill set has started: where sets say when they are
+   * drawn, the next one waits for it. A hidden set says nothing, so it
+   * holds nothing back.
+   * @param {object} drawn
+   * @param {'fills'|'raised'} role
+   */
+  function noteFootprintBuild(drawn, role) {
+    if (drawn.footprintsTellDrawn && drawn.sets[role].show)
+      drawn.footprintBuilding[role] = true;
+  }
+
+  /**
+   * A fill set's latest write is drawn. A plan that wanted to change the
+   * set meanwhile runs again on the next frame.
+   * @param {object} drawn
+   * @param {'fills'|'raised'} role
+   */
+  function footprintSetDrawn(drawn, role) {
+    drawn.footprintBuilding[role] = false;
+    if (!drawn.footprintReplan || _drawn !== drawn || !_enabled) return;
+    if (drawn.footprintBuilding.fills || drawn.footprintBuilding.raised) return;
+    drawn.footprintReplan = false;
+    _lastFootprintPlanMs = Number.NEGATIVE_INFINITY;
+    governorRequestRender(`local-footprints:${id}`);
+  }
+
+  /**
+   * Build the fills of exactly these polygon records and let go of the
+   * rest, with their ground geometry. Each `set` rebuilds that set's
+   * primitives, so a set whose fills stay the same is left alone, and one
+   * whose last rebuild is not yet drawn keeps its fills: the renderer would
+   * drop that rebuild for this one, and a set rebuilt faster than it builds
+   * would never draw new fills. The plan runs again once it is drawn, so
+   * the changes made meanwhile come in one rebuild.
+   * @param {object} drawn
+   * @param {Iterable<object>} records Polygon records.
+   */
+  function drawFootprints(drawn, records) {
+    const next = new Set(records);
+    const changed = { fills: false, raised: false };
+    const roleOf = (record) => (record.part.raised ? 'raised' : 'fills');
+    for (const record of next)
+      if (!drawn.footprints.has(record)) changed[roleOf(record)] = true;
+    for (const record of drawn.footprints)
+      if (!next.has(record)) changed[roleOf(record)] = true;
+    const held = [];
+    for (const role of ['fills', 'raised']) {
+      if (!changed[role] || !drawn.footprintBuilding[role]) continue;
+      changed[role] = false;
+      held.push(role);
+      drawn.footprintReplan = true;
+    }
+    if (held.length) {
+      // The held set keeps the fills it holds now.
+      for (const record of next)
+        if (held.includes(roleOf(record)) && !drawn.footprints.has(record))
+          next.delete(record);
+      for (const record of drawn.footprints)
+        if (held.includes(roleOf(record))) next.add(record);
+    }
+    drawn.footprints = next;
+    for (const role of ['fills', 'raised']) {
+      if (!changed[role]) continue;
+      drawn.sets[role].set(
+        [...next].filter((record) => roleOf(record) === role).map(fillItem),
+      );
+      noteFootprintBuild(drawn, role);
+    }
+  }
+
+  /**
+   * Leave built the fills a walk wants: the selected feature's at any size,
+   * and those of the visible features in frame at least `footprintMinPx`
+   * across on screen, a built one held down to that over 1.15. Sizes are by
+   * depth along the camera's forward axis, as perspective draws them, and
+   * as large as they draw at the frame's corner, so none draws larger on
+   * screen than measured. The frame is widened by a fraction of the
+   * camera's height. Among the globe dots (`markersOnly`) the fills are
+   * hidden, so only the selected one is kept; and from where even the
+   * layer's largest footprint is too small at the least depth anything in
+   * frame can have, no feature is tested.
+   * @param {object} drawn
+   * @param {object} pose The walk's camera pose.
+   * @param {ReturnType<typeof groundOf>} ground
+   * @param {number} canvasHeightPx The canvas's CSS height.
+   * @param {boolean} [markersOnly]
+   */
+  function planFootprints(
+    drawn,
+    pose,
+    ground,
+    canvasHeightPx,
+    markersOnly = false,
+  ) {
+    if (!footprintsGated) return;
+    const perPx = infraMetresPerPxPerM(pose.fovy, canvasHeightPx);
+    const cornerCos = infraFrameCornerCos(pose.fovy, pose.aspectRatio);
+    // Nothing in frame stands nearer than the camera's height over the
+    // highest footprint, nor less deep than that times the frame corner's
+    // cosine.
+    const any =
+      !markersOnly &&
+      Boolean(pose.direction) &&
+      infraFootprintBigEnough(
+        infraFootprintPx(
+          drawn.footprintLargestM,
+          (pose.height - drawn.footprintTopM) * cornerCos,
+          perPx,
+          cornerCos,
+        ),
+        footprintMinPx,
+        true,
+      );
+    const planes = any ? viewPlanes(pose) : null;
+    const eye = pose.position;
+    const forward = any ? pose.direction : null;
+    const heldMarginM = infraFootprintMarginM(pose.height, true);
+    const enteringMarginM = infraFootprintMarginM(pose.height, false);
+    const records = [];
+    let measured = 0;
+    for (const record of drawn.records) {
+      if (record.part.kind !== 'polygon') continue;
+      if (record.selected) {
+        records.push(record);
+        continue;
+      }
+      if (!any || !record.visible) continue;
+      measured += 1;
+      const built = drawn.footprints.has(record);
+      const { center, radius } = record.part.sphere;
+      const diameter = 2 * radius;
+      const centerDepth =
+        (center.x - eye.x) * forward.x +
+        (center.y - eye.y) * forward.y +
+        (center.z - eye.z) * forward.z;
+      // How much deeper its centre is a metre higher up: a clamped fill
+      // drapes the ground, above or below its sphere at 0 m.
+      const upDepth = record.part.raised
+        ? 0
+        : dot(center, forward) / hypot3(center.x, center.y, center.z);
+      const bigAt = (groundM) =>
+        infraFootprintBigEnough(
+          infraFootprintPx(
+            diameter,
+            centerDepth + groundM * upDepth - radius,
+            perPx,
+            cornerCos,
+          ),
+          footprintMinPx,
+          built,
+        );
+      // Too small on ground anywhere a sample accepts: no more to ask.
+      if (!bigAt(-Math.sign(upDepth) * GROUND_SAMPLE_MAX_ABS_HEIGHT_M))
+        continue;
+      // The ground it drapes: sampled, or the loaded terrain once read
+      // (the globe shown), or the ellipsoid under a hidden globe.
+      let groundM = record.part.raised
+        ? 0
+        : record.groundSampled
+          ? record.groundHeight
+          : ground.globeShown
+            ? record.footprintTerrainM
+            : 0;
+      let big = bigAt(groundM ?? 0);
+      if (!big && groundM === null) {
+        // Too small at 0 m but maybe not where it stands: read the terrain.
+        groundM = record.footprintTerrainM = loadedTerrain(ground, record);
+        if (groundM !== null) big = bigAt(groundM);
+      }
+      if (
+        big &&
+        footprintInFrame(
+          record,
+          planes,
+          ground,
+          built ? heldMarginM : enteringMarginM,
+        )
+      )
+        records.push(record);
+    }
+    drawn.footprintsMeasured = measured;
+    drawFootprints(drawn, records);
   }
 
   /** Fly to where a clicked part stands, holding camera input meanwhile. */
@@ -1085,11 +1958,23 @@ export function createLocalGeoJsonLayer(
       { lon: target.lon, lat: target.lat, height: 5000 },
       {
         durationS: 1.5,
+        easing: 'cubicInOut',
         onComplete: releaseCamera,
         onCancel: releaseCamera,
       },
     );
   }
+
+  /**
+   * The key a feature's Context record carries (`siteRecord`), which the
+   * selected-thing card knows it by.
+   */
+  const featureCardKey = (feature) => {
+    const key = localFeatureKey(feature);
+    return typeof key === 'object'
+      ? _drawn.anonymous.keys.get(feature)
+      : `geojson:${typeof key === 'number' ? 'number' : 'id'}:${key}`;
+  };
 
   const recordFeature = new WeakMap();
   const siteRecord = (feature, idForAnalyst, lat, lon, properties) => {
@@ -1098,12 +1983,17 @@ export function createLocalGeoJsonLayer(
       id,
     );
     const key = localFeatureKey(feature);
-    record.key =
-      typeof key === 'object'
-        ? _drawn.anonymous.keys.get(feature)
-        : `geojson:id:${key}`;
+    const polygons = _drawn.areas.get(key);
+    if (polygons)
+      Object.defineProperty(record, CONTEXT_AREA, { value: polygons });
+    record.key = featureCardKey(feature);
     Object.defineProperty(record, CONTEXT_FEATURE, {
-      value: { layerName: name, source, properties },
+      value: {
+        layerName: name,
+        source,
+        properties,
+        geometryType: feature.geometry?.type,
+      },
     });
     recordFeature.set(record, feature);
     return record;
@@ -1115,7 +2005,6 @@ export function createLocalGeoJsonLayer(
     icon,
     source,
     updateInterval: 0,
-    statsRefreshInterval: 1000,
 
     init: async (viewer) => {
       // DataLayerManager calls this once
@@ -1141,14 +2030,22 @@ export function createLocalGeoJsonLayer(
      * full materialized set. `active < total` means the declutter is engaged.
      * `budgetLimit` is the cap the last camera-height band produced; `computed`
      * is false until the first post-enable walk has run the selection.
-     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean}}
+     * `footprints` is how many polygon fills are built, and
+     * `footprintsMeasured` how many footprints the last plan measured on
+     * screen (none from where even the largest is too small to build).
+     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean, footprints:number, footprintsMeasured:number}}
      */
     getLodDiagnostics: () => ({
       total: _stemRecords.length,
       active: _activeLodIds.size,
       budgetLimit: _lastLodBudgetLimit,
       computed: _lodComputed,
+      footprints: _drawn?.footprints.size ?? 0,
+      footprintsMeasured: _drawn?.footprintsMeasured ?? 0,
     }),
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
 
     /**
      * Snapshot in-memory infrastructure features as plain JSON-safe objects
@@ -1161,9 +2058,7 @@ export function createLocalGeoJsonLayer(
      */
     getAnalystRecords(maxCount = 2000, onlyFeature = null) {
       if (!_enabled || (!_stemRecords.length && !_drawn)) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       // One record per feature (localFeatureKey), as the layer counts them.
       // A multi-part polygon or point feature is listed at its first part,
@@ -1239,7 +2134,7 @@ export function createLocalGeoJsonLayer(
             recordId,
             middle[1],
             middle[0],
-            unwrapProperties(feature.properties ?? {}),
+            feature.properties ?? {},
           );
           result.push(record);
         }
@@ -1271,7 +2166,7 @@ export function createLocalGeoJsonLayer(
           record.id,
           record.lat,
           record.lon,
-          unwrapProperties(part.feature.properties ?? {}),
+          part.feature.properties ?? {},
         );
         if (record.parts) selected.parts = record.parts;
         Object.defineProperty(selected, CONTEXT_LINES, {
@@ -1284,11 +2179,15 @@ export function createLocalGeoJsonLayer(
 
     enable: async (viewer) => {
       if (_destroyed) return;
+      _activeViewer = viewer;
       _enabled = true;
       _stemGeometryDirty = true;
       _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
       _groundRetryArms = 0; // fresh give-up budget per enable-cycle
+      _groundRetryExhausted = false;
       _lastGroundSampleCapability = null;
+      _groundBudgetContinuation = false;
+      _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
       _activeLodIds = new Set(); // fresh globe-LOD selection per enable-cycle
       _lodGraceState = new Map();
       _lastLodBudgetLimit = 0;
@@ -1297,10 +2196,13 @@ export function createLocalGeoJsonLayer(
       _overlayPublisher.show();
 
       // 1. Build the sets
-      if (!_drawn) {
-        if (!_loadPromise)
-          _loadPromise = (async () => {
-            _loadController = new AbortController();
+      while (_enabled && !_destroyed && !_drawn && _activeViewer === viewer) {
+        if (!_loadPromise) {
+          const loadSeq = ++_loadSeq;
+          const loadPromise = (async () => {
+            const loadController = new AbortController();
+            _loadController = loadController;
+            let parseController = null;
 
             // Fetch and parse JSON Lines (.geojsonl) into features. The sets
             // are committed to `_drawn` only once setup finishes: a half-built
@@ -1313,33 +2215,57 @@ export function createLocalGeoJsonLayer(
                 // A caller-owned loader (the Data Library) fetches and bounds
                 // its own live dataset; this layer only draws it.
                 features = await loadFeatures({
-                  signal: _loadController.signal,
+                  signal: loadController.signal,
                 });
                 if (_destroyed) return;
                 if (!Array.isArray(features))
                   throw new Error('dataset unavailable');
                 _cachedFeatures = features;
               } else if (!features) {
-                const response = await fetch(url, {
-                  signal: _loadController.signal,
-                });
-                if (_destroyed) return;
-                // A 404 returns an HTML body that would otherwise die in JSON.parse
-                // one line later, reported as a parse error for a missing file.
-                if (!response.ok) {
-                  throw new Error(`HTTP ${response.status ?? '?'}`);
+                let text = _cachedText;
+                if (text === null) {
+                  const response = await fetch(url, {
+                    signal: loadController.signal,
+                  });
+                  if (_destroyed) return;
+                  // A 404 returns an HTML body that would otherwise die in JSON.parse
+                  // one line later, reported as a parse error for a missing file.
+                  if (!response.ok) {
+                    throw new Error(`HTTP ${response.status ?? '?'}`);
+                  }
+                  text = await response.text();
+                  if (_destroyed) return;
+                  _cachedText = text;
                 }
-                const text = await response.text();
-                if (_destroyed) return;
-                features = parseGeojsonLines(text);
+                if (!_enabled || loadSeq !== _loadSeq) return;
+                parseController = new AbortController();
+                _parseController = parseController;
+                try {
+                  features = await parseGeojsonLinesAsync(text, {
+                    signal: parseController.signal,
+                  });
+                } finally {
+                  if (_parseController === parseController)
+                    _parseController = null;
+                }
+                if (_destroyed || !_enabled || loadSeq !== _loadSeq) return;
                 _cachedFeatures = features;
+                _cachedText = null;
               }
 
+              if (!_enabled || loadSeq !== _loadSeq || _activeViewer !== viewer)
+                return;
               // The loader drew its pins' symbols before it finished loading.
               await pinMaker.load(markerSymbols(features), {
-                signal: _loadController?.signal,
+                signal: loadController.signal,
               });
-              if (_destroyed) return;
+              if (
+                _destroyed ||
+                !_enabled ||
+                loadSeq !== _loadSeq ||
+                _activeViewer !== viewer
+              )
+                return;
               const built = buildDrawn(viewer, features);
               try {
                 registerContexts(built.records);
@@ -1349,24 +2275,39 @@ export function createLocalGeoJsonLayer(
               }
               _count = built.count;
               _stemRecords = built.records;
+              // New records take the current Atlas tier at the next walk, and
+              // their stems grow out of the ground from nothing.
+              atlasTier.fresh = true;
+              atlasStems?.reset();
               _stemGeometryDirty = true;
               // Setup finished — publish it.
               _drawn = built;
               anonymousGroups = built.anonymous.groups;
               _lastUpdate = Date.now();
             } catch (e) {
+              // Cancellation via disable()/destroy() is not a broken dataset.
+              if (
+                _destroyed ||
+                parseController?.signal.aborted ||
+                (!_enabled && loadSeq !== _loadSeq)
+              )
+                return;
+              // A parse/load failure must drop any cached raw response text so
+              // a subsequent enable() fetches fresh data instead of replaying
+              // a malformed body forever.
+              _cachedText = null;
               // The dataset ships with the build, so this is a broken install,
               // not a blip — it has to reach the chip, not just the console.
               // `buildDrawn` let go of its own sets.
-              if (!_destroyed) _error = localDatasetError(e);
-              if (_destroyed) return;
+              _error = localDatasetError(e);
               removeEntityContextsForLayer(id);
               _count = 0;
               _stemRecords = [];
               console.error(`Failed to load ${id}:`, e);
             }
 
-            if (_destroyed) return;
+            if (_destroyed || !_enabled || !_drawn || _activeViewer !== viewer)
+              return;
             // 2. Install the click handler
             if (!_clickSubscription) {
               const input = inputFor(viewer);
@@ -1376,41 +2317,187 @@ export function createLocalGeoJsonLayer(
                 // item under it neither acts nor reads as empty space.
                 if (isUnderOtherCard(event)) return;
                 const hit = event.drawHit;
-                if (!hit || !hit.set.startsWith(`${setPrefix}:`)) return;
-                const part = _drawn.parts.get(hit.id);
-                if (!part) return;
+                const part =
+                  hit && hit.set.startsWith(`${setPrefix}:`)
+                    ? _drawn.parts.get(hit.id)
+                    : null;
+                if (!part) {
+                  // Empty map, or another layer's item: this layer's
+                  // selection lets go (a sibling's new selection stays).
+                  releaseSelection();
+                  return;
+                }
+                const clickedRecord = part.carrier.record;
+                if (clickedRecord && useBadgeMarkers) {
+                  const phase = selectionCollapse.stateFor(
+                    clickedRecord.id,
+                  ).phase;
+                  if (
+                    clickedRecord.id === _selectedFeatureId &&
+                    (phase === 'collapsing' || phase === 'blooming')
+                  ) {
+                    return;
+                  }
+                  if (
+                    clickedRecord.id === _selectedFeatureId &&
+                    phase === 'held'
+                  ) {
+                    flyToPart(viewer, input, part);
+                    return;
+                  }
+                }
+                if (clickedRecord) {
+                  clickedRecord.visible = true;
+                  _activeLodIds.add(clickedRecord.id);
+                }
+                const fly = () => {
+                  if (_enabled) flyToPart(viewer, input, part);
+                };
                 selectEntityContext(part.carrier);
-                // To the surface base of the stem, or the line's start.
-                flyToPart(viewer, input, part);
+                const selectionChanged = syncSelection(_drawn, undefined, {
+                  onHandoff: fly,
+                });
+                if (selectionChanged) {
+                  governorRequestRender(
+                    selectionCollapse.animating
+                      ? 'atlas-select'
+                      : `local-selection:${id}`,
+                  );
+                } else if (clickedRecord && useBadgeMarkers) {
+                  // selectEntityContext() synchronously dispatched gev:entity-selected
+                  // and started collapse with no callback; attach `fly` to the active
+                  // collapse controller so the 160 ms handoff stays cancellable.
+                  selectionCollapse.attachHandoff(clickedRecord.id, fly);
+                  governorRequestRender(
+                    selectionCollapse.animating
+                      ? 'atlas-select'
+                      : `local-selection:${id}`,
+                  );
+                } else {
+                  // Line or non-badge part with no record selection change: fly immediately.
+                  fly();
+                }
               });
             }
           })();
-        try {
-          await _loadPromise;
-        } finally {
-          _loadPromise = null;
-          _loadController = null;
+          _loadPromise = loadPromise;
         }
+        const pending = _loadPromise;
+        try {
+          await pending;
+        } finally {
+          if (_loadPromise === pending) {
+            _loadPromise = null;
+            _loadController = null;
+          }
+        }
+        if (_error) break;
       }
 
-      if (_destroyed) return;
-      if (_enabled && _count > 0 && osmDerived) showOsmCredit?.(viewer, id);
+      if (_destroyed || _activeViewer !== viewer) return;
       // 3. Add an incredibly fast pre-render occluder to hide points behind the globe
       if (_enabled && !_preRenderRemover) {
         // With no renderer to run frames (a viewer with no renderer, before it has
         // loaded the adapter's factories) there is nothing to walk: the
         // build has already reported why.
         _preRenderRemover =
-          findFrame(viewer)?.on('preRender', () => {
+          findFrame(viewer)?.on('preRender', (frameTime) => {
             const drawn = _drawn;
             if (!_enabled || !drawn) return;
             const now = performance.now();
-            if (now - _lastVisibilityUpdate < VISIBILITY_UPDATE_MS) return;
-            _lastVisibilityUpdate = now;
-
+            // The selection follows the shared store, whoever changed it.
+            syncSelection(drawn);
+            // A ground-sample walk moves the visibility deadline without
+            // planning fills, so the fill deadline makes a walk due too.
+            const due =
+              now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS ||
+              (footprintsGated &&
+                now - _lastFootprintPlanMs >= VISIBILITY_UPDATE_MS);
+            const groundContinuation = _groundBudgetContinuation;
+            const collapseActive =
+              useBadgeMarkers && selectionCollapse.animating;
+            if (!due && !groundContinuation && !atlasTiered && !collapseActive)
+              return;
             const pose = cameraOf(viewer).pose();
             const cameraPos = pose?.position;
             if (!cameraPos) return;
+            // Ease the Atlas stem one step toward the view's. Between walks,
+            // a frame whose stem moved re-sizes the drawn stems and no more;
+            // one whose street tier changed walks now; any other returns.
+            let stemMoved = false;
+            let tierChanged = false;
+            let badgeMoved = false;
+            let collapseMoved = false;
+            const collapseAffected = new Set();
+            if (useBadgeMarkers && collapseActive) {
+              for (const trackedId of selectionCollapse.trackedIds())
+                collapseAffected.add(trackedId);
+              collapseMoved = selectionCollapse.step(now, 1);
+              for (const trackedId of selectionCollapse.trackedIds())
+                collapseAffected.add(trackedId);
+              if (selectionCollapse.animating)
+                governorRequestRender('atlas-select');
+            }
+            if (atlasTiered) {
+              atlasStems.step(pose.height, atlasPosePitch(pose), now);
+              // The eased stem moved, or stems stand and the eye moved more
+              // than a small fraction of its height since they were sized.
+              stemMoved =
+                atlasStems.factor !== atlasTier.factor ||
+                (atlasStems.factor > 0 &&
+                  !(
+                    distanceSquared(cameraPos, _atlasStemEye) <=
+                    (pose.height * ATLAS_STEM_RESIZE_FRACTION) ** 2
+                  ));
+              // New records up among the globe dots wait for the walk.
+              tierChanged =
+                (atlasTier.fresh && !(_globeDotBandInit && _inGlobeDotBand)) ||
+                atlasStems.street !== atlasTier.street;
+              badgeMoved =
+                atlasStems.badgeScale !== atlasTier.badgeScale ||
+                atlasStems.badgeAlpha !== atlasTier.badgeAlpha;
+              // Only while the stem or badge is still on its way: a settled
+              // view asks for nothing.
+              if (atlasStems.animating && !selectionCollapse.animating)
+                governorRequestRender(`local-stems:${id}`);
+              if (
+                !due &&
+                !groundContinuation &&
+                !stemMoved &&
+                !tierChanged &&
+                !badgeMoved &&
+                !collapseMoved
+              )
+                return;
+            } else if (!due && !groundContinuation && !collapseMoved) {
+              return;
+            }
+            const stemsOnly = !due && !tierChanged && !groundContinuation;
+            if (!stemsOnly) _lastVisibilityUpdate = now;
+            // Ground sampling may continue every frame. Pace fill planning
+            // separately so forced walks still update the set immediately.
+            const footprintsDue =
+              !stemsOnly &&
+              (due || now - _lastFootprintPlanMs >= VISIBILITY_UPDATE_MS);
+            if (footprintsDue) _lastFootprintPlanMs = now;
+
+            if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
+              // Up among the globe dots nothing below is drawn; the walk
+              // that follows the descent redraws the tier as it finds it.
+              if (footprintsDue)
+                planFootprints(
+                  drawn,
+                  pose,
+                  groundOf(viewer),
+                  canvasOf(viewer)?.clientHeight || 1080,
+                  true,
+                );
+              _groundBudgetContinuation = false;
+              _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
+              if (atlasTiered) atlasTier.factor = atlasStems.factor;
+              if (!stemsOnly) _overlayPublisher.publish([]);
+              return;
+            }
             const query = findQuery(viewer);
             const inView = (position) => !query?.isOccluded(position);
 
@@ -1424,6 +2511,7 @@ export function createLocalGeoJsonLayer(
             // Bounded: rate-limited to a probe window, and only when the camera
             // has actually travelled since the last selection.
             if (
+              !stemsOnly &&
               !_stemGeometryDirty &&
               _lodComputed &&
               _stemRecords.length > 0
@@ -1440,30 +2528,161 @@ export function createLocalGeoJsonLayer(
               if (probe.recompute) _stemGeometryDirty = true;
             }
 
-            const visibleOverlayRecords = [];
-            const refreshStemGeometry = _stemGeometryDirty;
-            // What this walk changes, written once at its end.
-            const moved = new Set();
-            const shown = new Set();
-
-            // A scene that cannot sample heights can never ground a record, so it
-            // must never arm a retry (the arm would re-arm on every requested
-            // frame, forever) and must not spend ANY per-record work trying.
-            // Read once per walk, not per record.
-            const canSampleGround = heightsOf(viewer).supported().surface;
+            // A changed street tier redraws every stem and marker once.
+            if (tierChanged) {
+              atlasTier.street = atlasStems.street;
+              atlasTier.badgeScale = atlasStems.badgeScale;
+              atlasTier.badgeAlpha = atlasStems.badgeAlpha;
+              atlasTier.fresh = false;
+              _stemGeometryDirty = true;
+              for (const record of _stemRecords) {
+                record.atlasStreet = atlasTier.street;
+                record.atlasBadgeScale = atlasTier.badgeScale;
+                record.atlasBadgeAlpha = atlasTier.badgeAlpha;
+              }
+            } else if (atlasTiered && badgeMoved) {
+              atlasTier.badgeScale = atlasStems.badgeScale;
+              atlasTier.badgeAlpha = atlasStems.badgeAlpha;
+              for (const record of _stemRecords) {
+                record.atlasBadgeScale = atlasTier.badgeScale;
+                record.atlasBadgeAlpha = atlasTier.badgeAlpha;
+              }
+            }
+            let effectiveStemConfig = stemConfig;
+            if (atlasTiered) {
+              atlasTier.factor = atlasStems.factor;
+              if (stemMoved || _stemGeometryDirty)
+                Object.assign(_atlasStemEye, copy(cameraPos));
+              atlasStemConfig.cityPeakPx = atlasMetroStemPx * atlasTier.factor;
+              // Flush on the ground in the street tier and with no stem left.
+              effectiveStemConfig =
+                atlasTier.street || !(atlasTier.factor > 0)
+                  ? ATLAS_FLUSH_STEM
+                  : atlasStemConfig;
+            }
             // Capability can arrive late (a renderer bound after this layer
             // started). A parked camera has no moveEnd to re-open a spent
             // budget, so the false→true edge does it.
-            if (canSampleGround && _lastGroundSampleCapability === false)
+            const canSampleGround = heightsOf(viewer).supported().surface;
+            if (canSampleGround && _lastGroundSampleCapability === false) {
               _groundRetryArms = 0;
+              _groundRetryExhausted = false;
+            }
             _lastGroundSampleCapability = canSampleGround;
-            let groundRetryPending = false;
-            let groundSampleProgress = false;
+            const groundSamplePaused =
+              _groundRetryExhausted &&
+              !_groundBudgetContinuation &&
+              !_stemGeometryDirty &&
+              !stemMoved;
+            // What this walk changes, written once at its end.
+            const moved = new Set();
+            const shown = new Set();
             const sizing = {
               pose,
               canvasHeight: canvasOf(viewer)?.clientHeight || 1080,
               ground: groundOf(viewer),
+              groundSampleBudget: groundSampleBudgetFor(viewer, frameTime),
+              groundSamplePaused,
+              groundSampleDeferred: false,
+              groundSampleProgress: false,
+              groundSampleRoundStartMs: _groundRetryRoundStartMs,
             };
+            if (collapseMoved && collapseAffected.size > 0) {
+              for (const trackedId of collapseAffected) {
+                const record = drawn.parts.get(trackedId)?.carrier.record;
+                if (!record) continue;
+                applyRecordCollapse(record);
+                if (record.visible && !record.staggerHidden) {
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    null,
+                    effectiveStemConfig,
+                  );
+                  moved.add(record);
+                }
+              }
+            }
+            if (stemsOnly) {
+              // The eased stem, selection collapse, or street badge moved
+              // between walks: re-size drawn stems or ease visible badges in place.
+              if (stemMoved) {
+                if (sizing.ground.canSample) {
+                  const stemCandidates = [];
+                  for (let i = 0; i < _stemRecords.length; i++) {
+                    const record = _stemRecords[i];
+                    if (
+                      !record.visible ||
+                      record.staggerHidden ||
+                      record.groundSampled
+                    )
+                      continue;
+                    const distSq = distanceSquared(cameraPos, record.base);
+                    if (distSq < GROUND_SAMPLE_MAX_DISTANCE_SQ)
+                      stemCandidates.push({ record, visible: true, distSq });
+                  }
+                  if (stemCandidates.length > 1)
+                    stemCandidates.sort(compareGroundSampleCandidates);
+                  for (let i = 0; i < stemCandidates.length; i++) {
+                    sampleLocalGroundHeight(
+                      sizing,
+                      stemCandidates[i].record,
+                      now,
+                    );
+                    if (sizing.groundSampleDeferred) break;
+                  }
+                }
+                for (let i = 0; i < _stemRecords.length; i++) {
+                  const record = _stemRecords[i];
+                  if (
+                    record.visible &&
+                    !record.staggerHidden &&
+                    updateLocalStemGeometry(
+                      sizing,
+                      record,
+                      now,
+                      null,
+                      effectiveStemConfig,
+                    )
+                  )
+                    moved.add(record);
+                }
+              }
+              if (moved.size) writeChanges(drawn, moved, shown);
+              if (sizing.groundSampleProgress) {
+                _groundRetryArms = 0;
+                _groundRetryExhausted = false;
+              }
+              if (sizing.groundSampleDeferred) {
+                if (!_groundBudgetContinuation) _groundRetryRoundStartMs = now;
+                _groundBudgetContinuation = true;
+                scheduleGroundRetryRender(viewer, { deferred: true });
+              }
+              if (badgeMoved && useBadgeMarkers) {
+                const easedPins = [];
+                for (let i = 0; i < _stemRecords.length; i++) {
+                  const record = _stemRecords[i];
+                  if (
+                    record.visible &&
+                    !record.staggerHidden &&
+                    !record.selected &&
+                    !moved.has(record)
+                  )
+                    easedPins.push(badgeMarkerItem(record));
+                }
+                if (easedPins.length) drawn.sets.pins.upsert(easedPins);
+              }
+              return;
+            }
+            const visibleOverlayRecords = [];
+            _badgeRecords.length = 0;
+            const refreshStemGeometry = _stemGeometryDirty || stemMoved;
+            const reselectLod = _stemGeometryDirty;
+            if (tierChanged || badgeMoved)
+              for (const record of _stemRecords) moved.add(record);
+
+            let groundRetryPending = false;
 
             // --- Globe-LOD: recompute the active-stem set on camera moves. ---
             // `_stemGeometryDirty` is set by moveEnd, the first enable, and the
@@ -1473,7 +2692,7 @@ export function createLocalGeoJsonLayer(
             // move; with it, only the ~80 (global) to ~420 (regional)
             // budgeted records do.
             // The horizon test is the same cheap one used below.
-            if (refreshStemGeometry && _stemRecords.length > 0) {
+            if (reselectLod && _stemRecords.length > 0) {
               const candidates = new Array(_stemRecords.length);
               for (let i = 0; i < _stemRecords.length; i++) {
                 const record = _stemRecords[i];
@@ -1496,6 +2715,9 @@ export function createLocalGeoJsonLayer(
                 activeLimit: selection.budget.activeLimit,
               });
               _activeLodIds = new Set(grace.keepIds);
+              // The selected feature keeps its place whatever the budget.
+              if (_selectedFeatureId !== null)
+                _activeLodIds.add(_selectedFeatureId);
               _lodGraceState = grace.graceState;
               _lastLodBudgetLimit = selection.budget.activeLimit;
               _lodComputed = true;
@@ -1507,6 +2729,8 @@ export function createLocalGeoJsonLayer(
               _lastLodProbeMs = now;
             }
 
+            const activeRecords = [];
+            const groundCandidates = [];
             for (let i = 0; i < _stemRecords.length; i++) {
               const record = _stemRecords[i];
               const isActive = !_lodComputed || _activeLodIds.has(record.id);
@@ -1521,73 +2745,148 @@ export function createLocalGeoJsonLayer(
               // ground-sample GPU readback, overlay-label candidacy. They rejoin
               // on the next camera move if the budget has room.
               if (!isActive) continue;
+              activeRecords.push(record);
+              if (canSampleGround && !record.groundSampled) {
+                const distSq = distanceSquared(cameraPos, record.base);
+                if (distSq < GROUND_SAMPLE_MAX_DISTANCE_SQ)
+                  groundCandidates.push({ record, visible: isVisible, distSq });
+              }
+            }
 
-              const wasGroundSampled = record.groundSampled;
+            // Prioritize selected and visible nearby pins first under the
+            // shared per-frame budget before refreshing stem geometry.
+            const newlyGrounded = new Set();
+            if (groundCandidates.length > 0) {
+              if (groundCandidates.length > 1)
+                groundCandidates.sort(compareGroundSampleCandidates);
+              for (let i = 0; i < groundCandidates.length; i++) {
+                const { record } = groundCandidates[i];
+                if (sampleLocalGroundHeight(sizing, record, now)) {
+                  newlyGrounded.add(record);
+                }
+                if (
+                  !record.groundSampled &&
+                  !groundRetryPending &&
+                  (sizing.groundSampleDeferred ||
+                    groundSampleInView(sizing, record))
+                ) {
+                  groundRetryPending = true;
+                }
+                if (sizing.groundSampleDeferred) break;
+              }
+            }
+
+            for (let i = 0; i < activeRecords.length; i++) {
+              const record = activeRecords[i];
               const terrainFloorChanged = refreshLocalTerrainFloor(
                 sizing,
                 record,
               );
               if (refreshStemGeometry || terrainFloorChanged) {
-                if (updateLocalStemGeometry(sizing, record, now))
-                  moved.add(record);
-              } else if (
-                canSampleGround &&
-                !record.groundSampled &&
-                now - record.lastGroundSampleMs >= GROUND_SAMPLE_RETRY_MS
-              ) {
-                // Capability first: without it the distance below is pure waste,
-                // once per ungrounded record per walk, forever.
-                const away = distance(cameraPos, record.base);
                 if (
-                  away < GROUND_SAMPLE_MAX_DISTANCE_M &&
-                  sampleLocalGroundHeight(sizing, record, now) &&
-                  updateLocalStemGeometry(sizing, record, now, away)
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    null,
+                    effectiveStemConfig,
+                  )
+                )
+                  moved.add(record);
+              } else if (newlyGrounded.has(record)) {
+                if (
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    null,
+                    effectiveStemConfig,
+                  )
                 )
                   moved.add(record);
               }
-              if (!wasGroundSampled && record.groundSampled)
-                groundSampleProgress = true;
-              // Still unsampled AND close enough for a retry to succeed: this
-              // layer has no hold and no periodic update, so under the idle
-              // governor the retry's preRender never arrives on a parked camera
-              // and the stem stays at ellipsoid height (buried/floating) until
-              // the user happens to move. Schedule the frame the retry needs.
-              // Gated on a sampleable scene and in-range, in-view records only,
-              // so a far camera (or a keyless scene) stays fully idle; the
-              // distance is only computed for still-unsampled stems.
-              if (
-                canSampleGround &&
-                !record.groundSampled &&
-                !groundRetryPending &&
-                distance(cameraPos, record.base) <
-                  GROUND_SAMPLE_MAX_DISTANCE_M &&
-                groundSampleInView(sizing, record)
-              ) {
-                groundRetryPending = true;
-              }
-              if (isVisible && record.entry) visibleOverlayRecords.push(record);
+              if (record.visible && record.entry)
+                visibleOverlayRecords.push(record);
+              if (record.visible && useBadgeMarkers) _badgeRecords.push(record);
             }
             _stemGeometryDirty = false;
+            const canvas = canvasOf(viewer);
+            const canvasWidth = canvas?.clientWidth || canvas?.width || 0;
+            const canvasHeight = canvas?.clientHeight || canvas?.height || 0;
+            // Strictly world-vertical Y-only stagger for colliding adjacent
+            // facility badges (up to 3 tiers on the exact same (lon, lat), or
+            // lower-priority suppression) — stems NEVER tilt laterally.
+            if (useBadgeMarkers && visibleOverlayRecords.length > 0) {
+              staggerBadgeRecordsVertically(
+                visibleOverlayRecords,
+                viewer,
+                projectToWindow,
+                sizing,
+                moved,
+                shown,
+                // On the Atlas tiers only street-tier badges stagger: above
+                // 25 km a lift would reveal a flushed stem, and in the metro
+                // tier markers are dots on uniform stems, not 24 px badges.
+                !atlasTiered || atlasTier.street,
+              );
+            }
             writeChanges(drawn, moved, shown);
+            if (footprintsDue)
+              planFootprints(drawn, pose, sizing.ground, sizing.canvasHeight);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
-            if (groundSampleProgress) _groundRetryArms = 0;
-            if (groundRetryPending) scheduleGroundRetryRender(viewer);
+            if (sizing.groundSampleProgress) {
+              _groundRetryArms = 0;
+              _groundRetryExhausted = false;
+            }
+            if (sizing.groundSampleDeferred) {
+              groundRetryPending = true;
+              if (!_groundBudgetContinuation) _groundRetryRoundStartMs = now;
+              _groundBudgetContinuation = true;
+              scheduleGroundRetryRender(viewer, { deferred: true });
+            } else {
+              _groundBudgetContinuation = false;
+              _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
+              if (groundRetryPending) scheduleGroundRetryRender(viewer);
+            }
 
-            const canvas = canvasOf(viewer);
-            const cohort = selectLocalInfrastructureOverlayCohort(
-              visibleOverlayRecords,
-              {
-                maxEntries: labelMax,
-                gridPx: labelGridPx,
-                width: canvas?.clientWidth || canvas?.width || 0,
-                height: canvas?.clientHeight || canvas?.height || 0,
-                cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
-                project: (record) => projectToWindow(viewer, record.tip),
-              },
-            );
-            _overlayPublisher.publish(cohort);
+            const overlayAltitudeCutoff = Number.isFinite(
+              overlayOptions?.altitudeFadeEnd,
+            )
+              ? overlayOptions.altitudeFadeEnd * 1.15
+              : Number.POSITIVE_INFINITY;
+            if (
+              Number.isFinite(pose.height) &&
+              pose.height > overlayAltitudeCutoff
+            ) {
+              _overlayPublisher.publish([]);
+            } else {
+              const labelCandidates = useBadgeMarkers
+                ? visibleOverlayRecords.filter((r) => !r.staggerHidden)
+                : visibleOverlayRecords;
+              const cohort = selectLocalInfrastructureOverlayCohort(
+                labelCandidates,
+                {
+                  maxEntries: labelMax,
+                  gridPx: labelGridPx,
+                  width: canvasWidth,
+                  height: canvasHeight,
+                  cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
+                  project: (record) => projectToWindow(viewer, record.tip),
+                },
+              );
+              _overlayPublisher.publish(cohort);
+            }
           }) ?? null;
+      }
+      if (_enabled) listenForSelection();
+      // After the walk above in the same frame, so it reads what the walk
+      // left drawn.
+      if (_enabled && useBadgeMarkers && !_badgeFrameRemover) {
+        _badgeFrameRemover =
+          findFrame(viewer)?.on('preRender', () =>
+            publishBadgeObstacles(viewer),
+          ) ?? null;
       }
       if (_enabled && !_cameraMoveEndRemover) {
         _cameraMoveEndRemover =
@@ -1599,19 +2898,29 @@ export function createLocalGeoJsonLayer(
             // and its frames are free, so it re-opens the retry budget that a
             // parked camera may have spent.
             _groundRetryArms = 0;
+            _groundRetryExhausted = false;
+            _groundBudgetContinuation = false;
+            _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
             findFrame(viewer)?.requestRender('local-geojson');
           }) ?? null;
       }
 
-      // Honor a disable() that landed while we were awaiting the fetch/parse:
-      // disable() runs before `_drawn` exists, so its release is a no-op —
-      // release the finished build here instead of parking it hidden in the
-      // scene (the parsed features stay cached for the next enable).
+      // Honor a disable() or newer enable() that landed while we were awaiting
+      // the fetch/parse: a superseded enable() must never touch the newer
+      // enable's drawn sets or attach listeners to an old viewer.
+      if (_activeViewer !== viewer) return;
       if (!_enabled) {
         releaseDrawn();
         return;
       }
-      if (_drawn) for (const set of Object.values(_drawn.sets)) set.show = true;
+      if (_drawn) {
+        if (hasGlobeDots) {
+          _globeDotBandInit = false;
+          syncGlobeDotBand(_drawn, findCamera(viewer)?.pose()?.height);
+        } else {
+          for (const set of Object.values(_drawn.sets)) set.show = true;
+        }
+      }
       findFrame(viewer)?.requestRender('local-geojson');
     },
 
@@ -1624,6 +2933,27 @@ export function createLocalGeoJsonLayer(
      */
     dropCachedFeatures: () => {
       _cachedFeatures = null;
+      _cachedText = null;
+    },
+
+    /**
+     * Let go of what the layer keeps while off: its parsed features (and any
+     * raw text), its pin images and anonymous groups. The layer manager calls
+     * this once it has been off a while (OFF_RELEASE_MS); the next enable()
+     * loads them again. Its drawn sets already went at disable().
+     * @returns {boolean} False while the layer is on, while a load runs, or
+     *   when it has no url or loader to load them again.
+     */
+    releaseMemory: () => {
+      // Kept: features only handed in (no url or loader could load them
+      // again), and a load still running (it would fill them back).
+      if (_enabled || _destroyed || _loadPromise || (!url && !loadFeatures))
+        return false;
+      _cachedFeatures = null;
+      _cachedText = null;
+      anonymousGroups = undefined;
+      pinMaker.clear();
+      return true;
     },
 
     /**
@@ -1640,6 +2970,7 @@ export function createLocalGeoJsonLayer(
       if (_destroyed) return;
       const previousFeatures = _cachedFeatures;
       _cachedFeatures = features;
+      _cachedText = null;
       if (!_enabled || !_drawn || _loadPromise) return;
       const token = ++replacements;
       const outgoing = _drawn;
@@ -1722,6 +3053,10 @@ export function createLocalGeoJsonLayer(
       _drawn = built;
       anonymousGroups = built.anonymous.groups;
       _stemRecords = built.records;
+      // New records take the current Atlas tier, and the selection, at the
+      // next walk.
+      atlasTier.fresh = true;
+      _selectedFeatureId = null;
       _count = built.count;
       _lastUpdate = Date.now();
       _error = null;
@@ -1734,6 +3069,9 @@ export function createLocalGeoJsonLayer(
       _lodComputed = false;
       _lastLodProbeMs = Number.NEGATIVE_INFINITY;
       _groundRetryArms = 0;
+      _groundRetryExhausted = false;
+      _groundBudgetContinuation = false;
+      _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
       // The new set's contexts took the old ids: a selection it does not
       // have must not land on whatever now holds its id.
       if (match) selectEntityContext(match.carrier);
@@ -1743,15 +3081,55 @@ export function createLocalGeoJsonLayer(
       removeEntityContextsForLayer(id, {
         retainIds: new Set(built.records.map((record) => record.context.id)),
       });
-      for (const set of Object.values(built.sets)) set.show = true;
+      if (hasGlobeDots) {
+        syncGlobeDotBand(built, findCamera(viewer)?.pose()?.height, {
+          force: true,
+        });
+      } else {
+        for (const set of Object.values(built.sets)) set.show = true;
+      }
       disposeSets(outgoing.sets);
       findFrame(viewer)?.requestRender('local-geojson');
+    },
+
+    /**
+     * Whether a feature is the one drawn selected: what the selected-thing
+     * card asks before it lets go of its marker. The feature is named by its
+     * context id (`<layer id>:<feature id>`) or by its Context record's key,
+     * which is how the card knows it.
+     * @param {string} featureId The feature's context id or record key.
+     * @returns {boolean}
+     */
+    isSelected: (featureId) => {
+      // In step with the store first: it may already hold another feature
+      // (the card asks as it changes hands, before this layer's own click
+      // handler has drawn the new one).
+      if (_enabled && _drawn && syncSelection(_drawn))
+        governorRequestRender(`local-selection:${id}`);
+      if (_selectedFeatureId === null || !_drawn) return false;
+      if (featureId === `${id}:${_selectedFeatureId}`) return true;
+      const feature = _drawn.parts.get(_selectedFeatureId)?.feature;
+      return Boolean(feature) && featureId === featureCardKey(feature);
+    },
+
+    /**
+     * Let the selected feature go, on the map and in the shared context
+     * store: the card's close. Given a feature (as `isSelected` names one),
+     * only if it is that one.
+     * @param {string} [contextId] The feature's context id or record key.
+     */
+    clearSelection: (contextId) => {
+      if (contextId !== undefined && !layer.isSelected(contextId)) return;
+      releaseSelection();
     },
 
     destroy: (viewer) => {
       if (_destroyed) return;
       _destroyed = true;
+      _loadSeq += 1;
       _loadController?.abort();
+      _parseController?.abort();
+      _parseController = null;
       // Defensively disable first so listeners and selection state are
       // torn down even if destroy is called while the layer is enabled.
       disableLayer(viewer);
@@ -1760,6 +3138,7 @@ export function createLocalGeoJsonLayer(
       _clickSubscription = null;
       _overlayPublisher.destroy();
       _cachedFeatures = null;
+      _cachedText = null;
       anonymousGroups = undefined;
       pinMaker.clear();
       _stemRecords = [];
@@ -1785,7 +3164,7 @@ const fillItem = (record) =>
           rings: record.part.rings,
           perPositionHeight: true,
         },
-        fill: record.part.fill,
+        fill: fillColorOf(record),
         outline: record.rgba,
         // The loader's outline was an outline geometry, whose width the
         // default renderer clamps to what WebGL draws: 1 px on most
@@ -1800,7 +3179,7 @@ const fillItem = (record) =>
     : {
         id: record.id,
         geometry: { kind: 'polygon', rings: record.part.rings },
-        fill: record.part.fill,
+        fill: fillColorOf(record),
         height: 'clampGround',
         meta: record.carrier,
         show: record.visible,
@@ -1816,20 +3195,171 @@ const pinItem = (record) => ({
     : { pos: copy(record.tip) }),
   image: record.part.pin,
   size: [record.part.pinSize, record.part.pinSize],
+  scale: record.selected ? SELECTED_MARKER_SCALE : 1,
   anchor: 'bottom',
   meta: record.carrier,
   show: record.visible,
 });
 
-/** A record's stem, from its base to its tip, in the feature's colour. */
+/**
+ * GPU-instanced facility marker (`IconSetPrimitive` via `imageLod`): draws a
+ * shared cached micro-dot at orbit/regional zoom and transitions in the GPU
+ * shader to the shared dark circular tactical badge on close approach, with
+ * one row and one pick identity per feature (zero per-frame JS swaps). The
+ * selected feature draws its focus-bracket badge at every height, a little
+ * larger, so it reads as the active one from the metro tier down.
+ */
+const badgeMarkerItem = (record) => {
+  const collapsing = record.selected && record.collapsePhase === 'collapsing';
+  const blooming = record.selected && record.collapsePhase === 'blooming';
+  const showSelectedBadge = record.selected && !collapsing;
+  return {
+    id: record.id,
+    pos: copy(showSelectedBadge ? record.base : record.tip),
+    ...(showSelectedBadge
+      ? { image: record.selectedIcon, imageLod: undefined }
+      : collapsing
+        ? { image: record.badgeDot, imageLod: undefined }
+        : // On the Atlas tiers the badge shows in the street tier only, else
+          // the dot.
+          record.atlasStreet === undefined
+          ? {
+              image: record.badgeDot,
+              imageLod: {
+                near: record.badgeIcon,
+                switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+              },
+            }
+          : {
+              image: record.atlasStreet ? record.badgeIcon : record.badgeDot,
+              imageLod: undefined,
+            }),
+    size: showSelectedBadge ? SELECTED_BADGE_SIZE : FACILITY_BADGE_SIZE,
+    scale: showSelectedBadge
+      ? blooming
+        ? (record.collapseScale ?? SELECTED_MARKER_SCALE)
+        : SELECTED_MARKER_SCALE
+      : record.atlasStreet && !collapsing
+        ? (record.atlasBadgeScale ?? 1)
+        : 1,
+    alpha: showSelectedBadge
+      ? blooming
+        ? (record.collapseAlpha ?? 1)
+        : 1
+      : record.atlasStreet && !collapsing
+        ? (record.atlasBadgeAlpha ?? 1)
+        : 1,
+    scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+    anchor: 'center',
+    disableDepthTest: Number.POSITIVE_INFINITY,
+    meta: record.carrier,
+    show: record.visible && !record.staggerHidden,
+  };
+};
+
+/**
+ * The stem curve (`attenuatedStemPx` config) of a flush Atlas stem: above the
+ * metro tier, straight down and in the street tier, where the marker sits on
+ * its ground point.
+ */
+const ATLAS_FLUSH_STEM = Object.freeze({ streetFlushM: Infinity });
+/**
+ * How far the eye moves, as a fraction of its height, before standing Atlas
+ * stems are re-sized to it: under a third of a pixel of a 30 px stem.
+ */
+const ATLAS_STEM_RESIZE_FRACTION = 0.003;
+
+/** Focus brackets on the selected badge: a warm white, as the camera layers'. */
+const SELECTED_BRACKET_HEX = '#fff1c2';
+/**
+ * The selected badge is an Atlas badge sprite (disc radius 15.6 of 48 units)
+ * drawn wide enough that its disc matches the tactical badge's (19.5 of 48),
+ * its glyph scaled to fit, with room for its brackets.
+ */
+const SELECTED_BADGE_GLYPH_SCALE = 15.6 / 19.5;
+const SELECTED_BADGE_SIZE_PX =
+  SPATIAL_FACILITY_MARKER_SIZE_PX / SELECTED_BADGE_GLYPH_SCALE;
+/** How much larger the selected marker draws. */
+const SELECTED_MARKER_SCALE = 1.18;
+const SELECTED_BADGE_SIZE = Object.freeze([
+  SELECTED_BADGE_SIZE_PX,
+  SELECTED_BADGE_SIZE_PX,
+]);
+const FACILITY_BADGE_SIZE = Object.freeze([
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+]);
+/** The selected footprint: a brighter fill under a crisp, lighter outline. */
+const SELECTED_FILL_ALPHA_GAIN = 1.6;
+const SELECTED_FILL_ALPHA_MAX = 0.55;
+const SELECTED_OUTLINE_WIDTH_PX = 3;
+const SELECTED_OUTLINE_LIGHTEN = 0.45;
+
+/** A colour lightened toward white by `amount`, opaque. */
+const lightened = (rgba, amount) => [
+  rgba[0] + (1 - rgba[0]) * amount,
+  rgba[1] + (1 - rgba[1]) * amount,
+  rgba[2] + (1 - rgba[2]) * amount,
+  1,
+];
+
+/** A polygon's fill colour, brighter while its record is selected. */
+const fillColorOf = (record) => {
+  const fill = record.part.fill;
+  if (!record.selected || !Array.isArray(fill)) return fill;
+  return withAlpha(
+    fill,
+    Math.min(
+      Math.max(fill[3], SELECTED_FILL_ALPHA_MAX),
+      fill[3] * SELECTED_FILL_ALPHA_GAIN,
+    ),
+  );
+};
+
+/**
+ * The selected record's footprint outline: one crisp line along each ring of
+ * its polygon, on the ground or at the polygon's own heights, in its colour
+ * lightened toward white. Nothing for a point. Each carries the record's id
+ * and carrier, so a click on it is a click on the feature.
+ */
+function selectionOutlineItems(record) {
+  const { part } = record;
+  if (part.kind !== 'polygon') return [];
+  const color = lightened(record.rgba, SELECTED_OUTLINE_LIGHTEN);
+  return part.rings
+    .filter((ring) => ring.length > 1)
+    .map((ring, index) => ({
+      id: index ? `${record.id}:ring:${index}` : record.id,
+      positions: ring.map(({ lon, lat, height }) =>
+        fromDegrees(lon, lat, part.raised ? height || 0 : 0),
+      ),
+      widthPx: SELECTED_OUTLINE_WIDTH_PX,
+      mode: part.raised ? '3d' : 'draped',
+      style: { kind: 'solid', color },
+      meta: record.carrier,
+    }));
+}
+
+/** A record's distance-attenuated stem, hidden when flush at orbit or street zoom. */
 const stemItem = (record) => ({
   id: record.id,
   positions: [copy(record.base), copy(record.tip)],
-  widthPx: STEM_WIDTH_PX,
+  widthPx: record.stemGossamer ? GOSSAMER_STEM_WIDTH_PX : STEM_WIDTH_PX,
   mode: '3d',
-  style: { kind: 'solid', color: record.rgba },
+  style: {
+    kind: 'solid',
+    color: withAlpha(record.rgba, record.stemAlpha ?? 1),
+  },
   meta: record.carrier,
-  show: record.visible,
+  show:
+    record.visible &&
+    !record.stemFlush &&
+    !record.staggerHidden &&
+    !(
+      record.selected &&
+      record.selectedIcon &&
+      record.collapsePhase !== 'collapsing'
+    ),
 });
 
 /**
@@ -1839,10 +3369,11 @@ const stemItem = (record) => ({
 const dotItem = (record) => ({
   id: record.id,
   pos: copy(record.tip),
-  pixelSize: 10,
+  // The selected dot: larger, ringed in white.
+  pixelSize: record.selected ? 13 : 10,
   color: record.rgba,
-  outlineColor: BLACK,
-  outlineWidth: 2,
+  outlineColor: record.selected ? WHITE : BLACK,
+  outlineWidth: record.selected ? 3 : 2,
   disableDepthTest: Number.POSITIVE_INFINITY,
   meta: record.carrier,
   show: record.visible,
@@ -1902,8 +3433,86 @@ function refreshLocalTerrainFloor(sizing, record) {
   return true;
 }
 
-const groundSampleLow = { x: 0, y: 0, z: 0 };
-const groundSampleHigh = { x: 0, y: 0, z: 0 };
+const verticalLow = { x: 0, y: 0, z: 0 };
+const verticalHigh = { x: 0, y: 0, z: 0 };
+
+/**
+ * The loaded globe terrain under a record, or null when the globe is hidden,
+ * no tile is loaded there, or the height is beyond what a sample accepts.
+ * @param {ReturnType<typeof groundOf>} ground
+ * @param {object} record
+ * @returns {number|null}
+ */
+function loadedTerrain(ground, record) {
+  if (!ground.globeShown) return null;
+  const terrain = ground.heights.now(record, { against: 'terrain' });
+  return terrain !== null && Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M
+    ? terrain
+    : null;
+}
+
+/**
+ * Whether the vertical under a record, at `height` or across every height
+ * a sample accepts (null), lies wholly outside one plane widened by
+ * `slackM`: both ends outside the same plane.
+ * @param {ReturnType<typeof frustumPlanes>} planes
+ * @param {object} record
+ * @param {number|null} height
+ * @param {number} slackM
+ * @returns {boolean}
+ */
+function groundVerticalOutside(planes, record, height, slackM) {
+  const low = fromDegreesInto(
+    record.lon,
+    record.lat,
+    height ?? -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+    verticalLow,
+  );
+  const high =
+    height === null
+      ? fromDegreesInto(
+          record.lon,
+          record.lat,
+          GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+          verticalHigh,
+        )
+      : low;
+  for (const { normal, w } of planes)
+    if (dot(normal, low) + w < -slackM && dot(normal, high) + w < -slackM)
+      return true;
+  return false;
+}
+
+/**
+ * Test a fill against the camera's frame, widened by `marginM`. A clamped
+ * fill drapes the ground, so test it at the sampled height. Unsampled, test
+ * every height a sample accepts first, and read the loaded terrain only for
+ * a fill that may still be in frame: the read is a synchronous globe query,
+ * so a height it finds is kept on the record.
+ * @param {object} record A polygon record.
+ * @param {ReturnType<typeof viewPlanes>} planes Null (no perspective
+ *   frustum) counts every fill in frame.
+ * @param {ReturnType<typeof groundOf>} ground
+ * @param {number} marginM From `infraFootprintMarginM`.
+ * @returns {boolean}
+ */
+function footprintInFrame(record, planes, ground, marginM) {
+  if (!planes) return true;
+  const { center, radius } = record.part.sphere;
+  const slackM = radius + marginM;
+  if (record.part.raised) return !sphereOutside(planes, center, slackM);
+  if (record.groundSampled)
+    return !groundVerticalOutside(planes, record, record.groundHeight, slackM);
+  if (groundVerticalOutside(planes, record, null, slackM)) return false;
+  // Kept once found: later plans test the same hall without a query. A
+  // hidden globe's terrain is not the ground the fill drapes.
+  const terrain = ground.globeShown
+    ? (record.footprintTerrainM ??= loadedTerrain(ground, record))
+    : null;
+  return (
+    terrain === null || !groundVerticalOutside(planes, record, terrain, slackM)
+  );
+}
 
 /**
  * Whether the camera can see the ground under the record: inside the view
@@ -1920,53 +3529,71 @@ const groundSampleHigh = { x: 0, y: 0, z: 0 };
  */
 function groundSampleInView(sizing, record) {
   const { ground, pose } = sizing;
-  const terrain = ground.globeShown
-    ? ground.heights.now(record, { against: 'terrain' })
-    : null;
-  const known =
-    terrain !== null && Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M;
-  const low = fromDegreesInto(
-    record.lon,
-    record.lat,
-    known ? terrain : -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-    groundSampleLow,
-  );
-  const high = known
-    ? low
-    : fromDegreesInto(
-        record.lon,
-        record.lat,
-        GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-        groundSampleHigh,
-      );
-  // The vertical is unseen only when both ends are outside the same plane.
+  const terrain = loadedTerrain(ground, record);
   // The planes and the horizon are the walk's: one pose, read once.
   sizing.planes ??= frustumPlanes(pose);
-  for (const { normal, w } of sizing.planes) {
-    if (dot(normal, low) + w < 0 && dot(normal, high) + w < 0) return false;
-  }
+  if (groundVerticalOutside(sizing.planes, record, terrain, 0)) return false;
   // The horizon test hides every point below the ellipsoid from a camera
   // near it, so ground below 0 m (low-geoid coasts, the Dead Sea) is tested
   // at 0 m; unknown ground at the top of the vertical.
-  const horizonHeight = known
-    ? Math.max(terrain, 0)
-    : GROUND_SAMPLE_MAX_ABS_HEIGHT_M;
+  const horizonHeight =
+    terrain === null ? GROUND_SAMPLE_MAX_ABS_HEIGHT_M : Math.max(terrain, 0);
   sizing.horizon ??= horizonFrom(pose.position);
   return sizing.horizon.isPointVisible(
-    fromDegreesInto(record.lon, record.lat, horizonHeight, groundSampleHigh),
+    fromDegreesInto(record.lon, record.lat, horizonHeight, verticalHigh),
   );
+}
+
+function compareGroundSampleCandidates(a, b) {
+  const selectedDelta =
+    Number(Boolean(b.record.selected)) - Number(Boolean(a.record.selected));
+  if (selectedDelta !== 0) return selectedDelta;
+  const visibleDelta = Number(b.visible) - Number(a.visible);
+  if (visibleDelta !== 0) return visibleDelta;
+  const freshDelta =
+    Number(b.record.lastGroundSampleMs === Number.NEGATIVE_INFINITY) -
+    Number(a.record.lastGroundSampleMs === Number.NEGATIVE_INFINITY);
+  if (freshDelta !== 0) return freshDelta;
+  const distDelta = a.distSq - b.distSq;
+  if (distDelta !== 0) return distDelta;
+  return compareLocalOverlayRecords(a.record, b.record);
 }
 
 function sampleLocalGroundHeight(sizing, record, now) {
   const { ground } = sizing;
-  if (record.groundSampled || !ground.canSample) return false;
+  if (record.groundSampled || !ground.canSample || sizing.groundSamplePaused)
+    return false;
+  if (
+    Number.isFinite(sizing.groundSampleRoundStartMs) &&
+    record.lastGroundSampleMs >= sizing.groundSampleRoundStartMs
+  )
+    return false;
   if (now - record.lastGroundSampleMs < GROUND_SAMPLE_RETRY_MS) return false;
+  if (sizing.groundSampleDeferred) return false;
   if (!groundSampleInView(sizing, record)) return false;
+  if (ground.globeShown && !ground.terrainSettled()) {
+    record.lastGroundSampleMs = now;
+    return false;
+  }
+  const budget = sizing.groundSampleBudget;
+  if (
+    budget &&
+    (budget.samples >= budget.maxSamples || budget.elapsedMs >= budget.maxMs)
+  ) {
+    // Do NOT stamp lastGroundSampleMs when budget-deferred so this record
+    // settles on the next frame instead of waiting the 2 s miss cooldown.
+    sizing.groundSampleDeferred = true;
+    return false;
+  }
   record.lastGroundSampleMs = now;
-  if (ground.globeShown && !ground.terrainSettled()) return false;
+  const sampleStart = budget ? performance.now() : 0;
+  if (budget) budget.samples += 1;
   // A miss is tiles not ready: retry on a later bounded update. The layer's
   // own sets are not ground, so the sample sees through them.
   let sampled = ground.heights.now(record);
+  if (budget) {
+    budget.elapsedMs += Math.max(0, performance.now() - sampleStart);
+  }
   if (sampled === null || Math.abs(sampled) > GROUND_SAMPLE_MAX_ABS_HEIGHT_M)
     return false;
   // A coarse scene-depth sample can lie below the terrain already loaded by
@@ -1983,6 +3610,7 @@ function sampleLocalGroundHeight(sizing, record, now) {
     sampled = Math.max(sampled, terrainHeight);
   }
   record.groundSampled = true;
+  sizing.groundSampleProgress = true;
   setLocalGroundHeight(record, sampled);
   return true;
 }
@@ -1993,35 +3621,210 @@ function setLocalGroundHeight(record, height) {
 }
 
 /**
- * Size a record's stem to the camera: its tip stands where the stem spans
- * about 65 px on screen. False when the tip moved less than the epsilon,
- * which leaves it where it was.
+ * Size a record's stem to the camera using the shared distance-attenuated
+ * spatial hierarchy curve: flush 0 px at deep street and far orbit zoom,
+ * rising smoothly to the city/regional plateaus in between. False when neither
+ * the tip nor base/flush state changed beyond the epsilon.
  */
-function updateLocalStemGeometry(sizing, record, now, knownDistance = null) {
+function updateLocalStemGeometry(
+  sizing,
+  record,
+  now,
+  knownDistance = null,
+  stemConfig = null,
+) {
   const away = Number.isFinite(knownDistance)
     ? knownDistance
     : distance(sizing.pose.position, record.base);
   if (away < GROUND_SAMPLE_MAX_DISTANCE_M)
     sampleLocalGroundHeight(sizing, record, now);
-  // Keep the intended screen-size scaling in close-up views too. A 5 km
-  // minimum made a marker hundreds of metres tall beside a nearby building.
-  const effectiveDistance = Math.max(away, 1);
   const fov = wideFov(sizing.pose);
-  const targetPx = 65;
-  const fovFactor = 2 * Math.tan(fov / 2) * (targetPx / sizing.canvasHeight);
-  const tipHeight = record.groundHeight + effectiveDistance * fovFactor;
+  const selectedFlat =
+    record.selected &&
+    record.selectedIcon &&
+    record.collapsePhase !== 'collapsing';
+  const metrics = attenuatedStemMetrics(
+    away,
+    fov,
+    sizing.canvasHeight,
+    selectedFlat ? ATLAS_FLUSH_STEM : (stemConfig ?? undefined),
+  );
+  const collapseModulated =
+    (record.selected && record.collapsePhase === 'collapsing') ||
+    (!record.selected && record.collapsePhase === 'releasing');
+  const scaleFactor = collapseModulated
+    ? Math.max(0, Math.min(1, record.collapseFactor ?? 0))
+    : 1;
+  const effectiveHeightM = metrics.heightM * scaleFactor;
+  const effectiveFlush = metrics.flush || !(effectiveHeightM > 0);
+  const tipHeight = record.groundHeight + effectiveHeightM;
+  record.baseStemHeightM = effectiveHeightM;
+  record.baseStemFlush = effectiveFlush;
   fromDegreesInto(record.lon, record.lat, tipHeight, record.nextTip);
-  // A base that moved moves the stem, whatever its tip does.
   const baseMoved = record.drawnBaseHeight !== record.groundHeight;
+  const flushChanged = record.stemFlush !== effectiveFlush;
   if (
     !baseMoved &&
+    !flushChanged &&
     distanceSquared(record.tip, record.nextTip) <= LOCAL_STEM_TIP_EPSILON_SQ
   ) {
     return false;
   }
   record.drawnBaseHeight = record.groundHeight;
+  record.stemFlush = effectiveFlush;
   Object.assign(record.tip, record.nextTip);
   return true;
+}
+
+const BADGE_STAGGER_COLLISION_PX = 26;
+const BADGE_STAGGER_STEP_PX = 28;
+const BADGE_STAGGER_MAX_TIERS = 3;
+/** Only engage 24 px badge staggering while markers render as circular badges (<= 220 km). */
+const BADGE_STAGGER_MAX_ALTITUDE_M = 220_000;
+const staggerScratchTip = { x: 0, y: 0, z: 0 };
+
+/**
+ * Resolve colliding adjacent facility badges strictly via world-vertical
+ * Y-only stagger (up to 3 tiers on the exact same geodetic `(lon, lat)`
+ * vertical) or lower-priority suppression. Each candidate tier's actual
+ * world-vertical tip is projected before acceptance so both oblique views
+ * (where height lifts on screen) and straight-down nadir views (where height
+ * projects onto the same pixel) behave cleanly. Stems NEVER tilt laterally.
+ * With `mayLift` false (an Atlas tier above the street tier) it lifts and
+ * hides nothing and clears any earlier stagger, so no flushed stem shows and
+ * metro stems stay one height.
+ */
+function staggerBadgeRecordsVertically(
+  records,
+  viewer,
+  projectToWindow,
+  sizing,
+  moved,
+  shown,
+  mayLift = true,
+) {
+  // The selected record places first: it is never the one hidden or lifted.
+  const ordered = records
+    .slice()
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.selected)) - Number(Boolean(a.selected)) ||
+        compareLocalOverlayRecords(a, b),
+    );
+  const eyeHeight = sizing.pose?.height;
+  const inBadgeBand =
+    mayLift &&
+    (!Number.isFinite(eyeHeight) || eyeHeight <= BADGE_STAGGER_MAX_ALTITUDE_M);
+
+  if (!inBadgeBand) {
+    // Above the badge band (micro-dots): clear any prior vertical stagger or suppression.
+    for (let i = 0; i < ordered.length; i++) {
+      const record = ordered[i];
+      const baseTipHeight = record.groundHeight + (record.baseStemHeightM || 0);
+      const prevHidden = record.staggerHidden;
+      const prevTier = record.staggerTier;
+      record.staggerHidden = false;
+      record.staggerTier = 0;
+      if (prevHidden) shown.add(record);
+      if (prevTier > 0 || prevHidden) {
+        const desiredFlush = Boolean(record.baseStemFlush);
+        fromDegreesInto(record.lon, record.lat, baseTipHeight, record.nextTip);
+        if (
+          record.stemFlush !== desiredFlush ||
+          distanceSquared(record.tip, record.nextTip) >
+            LOCAL_STEM_TIP_EPSILON_SQ
+        ) {
+          record.stemFlush = desiredFlush;
+          Object.assign(record.tip, record.nextTip);
+          moved.add(record);
+        }
+      }
+    }
+    return;
+  }
+
+  const placed = [];
+  const fov = wideFov(sizing.pose);
+  const tanHalfFov = Math.tan(fov / 2);
+  const canvasHeight = Math.max(1, sizing.canvasHeight || 1080);
+  const cameraPos = sizing.pose.position;
+
+  for (let i = 0; i < ordered.length; i++) {
+    const record = ordered[i];
+    const baseTipHeight = record.groundHeight + (record.baseStemHeightM || 0);
+    const away = Math.max(1, distance(cameraPos, record.base));
+    const metresPerPx = (away * 2 * tanHalfFov) / canvasHeight;
+    let chosenTier = 0;
+    let chosenExtraM = 0;
+    let hidden = false;
+    let projectedAny = false;
+
+    let found = -1;
+    for (let tier = 0; tier < BADGE_STAGGER_MAX_TIERS; tier++) {
+      const extraM = tier * BADGE_STAGGER_STEP_PX * metresPerPx;
+      fromDegreesInto(
+        record.lon,
+        record.lat,
+        baseTipHeight + extraM,
+        staggerScratchTip,
+      );
+      const candScreen = projectToWindow(viewer, staggerScratchTip);
+      if (
+        !candScreen ||
+        !Number.isFinite(candScreen.x) ||
+        !Number.isFinite(candScreen.y)
+      ) {
+        if (tier === 0) break;
+        continue;
+      }
+      projectedAny = true;
+      let collides = false;
+      for (let j = 0; j < placed.length; j++) {
+        const other = placed[j];
+        if (
+          Math.abs(candScreen.x - other.x) < BADGE_STAGGER_COLLISION_PX &&
+          Math.abs(candScreen.y - other.y) < BADGE_STAGGER_COLLISION_PX
+        ) {
+          collides = true;
+          break;
+        }
+      }
+      if (!collides) {
+        found = tier;
+        chosenExtraM = extraM;
+        placed.push({ x: candScreen.x, y: candScreen.y });
+        break;
+      }
+    }
+
+    if (projectedAny) {
+      if (found < 0) {
+        hidden = true;
+      } else {
+        chosenTier = found;
+      }
+    }
+
+    const prevHidden = record.staggerHidden;
+    const prevTier = record.staggerTier;
+    record.staggerHidden = hidden;
+    record.staggerTier = chosenTier;
+    if (prevHidden !== hidden) shown.add(record);
+    if (hidden) continue;
+
+    const desiredHeight = baseTipHeight + chosenExtraM;
+    const desiredFlush = chosenTier > 0 ? false : Boolean(record.baseStemFlush);
+    fromDegreesInto(record.lon, record.lat, desiredHeight, record.nextTip);
+    if (
+      prevTier !== chosenTier ||
+      record.stemFlush !== desiredFlush ||
+      distanceSquared(record.tip, record.nextTip) > LOCAL_STEM_TIP_EPSILON_SQ
+    ) {
+      record.stemFlush = desiredFlush;
+      Object.assign(record.tip, record.nextTip);
+      moved.add(record);
+    }
+  }
 }
 
 function featureLabelFromProperties(props, layerId) {
@@ -2058,20 +3861,6 @@ function labelPriorityFromProperties(props, layerId) {
   if (Number.isFinite(props.__gevRank))
     score += Math.max(0, Math.min(600, props.__gevRank));
   return score;
-}
-
-function unwrapProperties(value) {
-  if (!value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(unwrapProperties);
-  // Keep feed keys, including "__proto__", as own data properties.
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [
-      key,
-      entry && typeof entry.getValue === 'function'
-        ? unwrapProperties(entry.getValue())
-        : unwrapProperties(entry),
-    ]),
-  );
 }
 
 function cleanLabel(value) {

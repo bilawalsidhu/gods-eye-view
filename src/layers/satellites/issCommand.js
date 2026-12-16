@@ -1,3 +1,5 @@
+import { hypot3 } from '../../geo/vector.js';
+
 const unit = (v) => {
   const n = Math.hypot(...v);
   return v.map((c) => c / n);
@@ -60,7 +62,7 @@ export function issCommandZoomRange(range) {
  */
 export function issCommandZoomOffset(offset) {
   if (!offset) return null;
-  const range = Math.hypot(offset.x, offset.y, offset.z);
+  const range = hypot3(offset.x, offset.y, offset.z);
   const next = issCommandZoomRange(range);
   if (!(next < range)) return null;
   const k = next / range;

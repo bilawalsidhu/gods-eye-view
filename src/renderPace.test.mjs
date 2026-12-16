@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  coalescedIdleDelayMs,
   createRenderPace,
   createScreenSpeed,
+  IDLE_COALESCE_MIN_MS,
   paceHzForSpeed,
   PACE_MAX_HZ,
   PACE_MIN_HZ,
-  PACE_STEP_PX,
+  scheduleCoalescedIdle,
 } from './renderPace.js';
 
 /** A pace with fake timers, clock and render calls. */
@@ -48,7 +50,6 @@ function makePace() {
 }
 
 test('a mark may move half a pixel between draws', () => {
-  assert.equal(PACE_STEP_PX, 0.5);
   assert.equal(paceHzForSpeed(1), 2);
   assert.equal(paceHzForSpeed(10), 20);
 });
@@ -205,4 +206,168 @@ test('a mark read over less time counts at the speed it moves, not slower', () =
   speed.add({ x: 0, y: 0, z: -10_000 }, { x: 5, y: 0, z: -10_000 }, 20);
   assert.ok(full > 0);
   assert.ok(Math.abs(speed.pxPerSec(1) - full) < 1e-3 * full);
+});
+
+test('coalescedIdleDelayMs aligns staggered 3 Hz timers onto one grid and avoids early-wake double fires', () => {
+  const period = 1000 / PACE_MIN_HZ;
+  // Fast waits up to and including IDLE_COALESCE_MIN_MS (10 Hz rotors) pass through untouched.
+  assert.equal(coalescedIdleDelayMs(50, 123), 50);
+  assert.equal(coalescedIdleDelayMs(IDLE_COALESCE_MIN_MS - 1, 77), 99);
+  assert.equal(coalescedIdleDelayMs(IDLE_COALESCE_MIN_MS, 77), 100);
+
+  // Staggered callers in the first half of a slot land on the exact same tick.
+  const due0 = 0 + coalescedIdleDelayMs(period, 0);
+  const due50 = 50 + coalescedIdleDelayMs(period, 50);
+  const due120 = 120 + coalescedIdleDelayMs(period, 120);
+  assert.ok(Math.abs(due0 - period) < 1e-6);
+  assert.ok(Math.abs(due50 - period) < 1e-6);
+  assert.ok(Math.abs(due120 - period) < 1e-6);
+
+  // A timer waking 2 ms early before tick 1 advances to tick 2 rather than firing in 2 ms.
+  const earlyWait = coalescedIdleDelayMs(period, period - 2);
+  assert.ok(Math.abs(earlyWait - (period + 2)) < 1e-6);
+});
+
+test('scheduleCoalescedIdle coalesces four staggered orbital layers into one shared timer tick', () => {
+  let nowMs = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const fakeSetTimeout = (fn, ms) => {
+    const id = nextId++;
+    timers.set(id, { fn, dueMs: nowMs + ms });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    timers.delete(id);
+  };
+  const fired = [];
+  const period = 1000 / PACE_MIN_HZ;
+  const opts = {
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    now: () => nowMs,
+    shared: true,
+  };
+
+  const c1 = scheduleCoalescedIdle(() => fired.push('flights'), period, opts);
+  nowMs = 40;
+  const c2 = scheduleCoalescedIdle(() => fired.push('military'), period, opts);
+  nowMs = 90;
+  const c3 = scheduleCoalescedIdle(
+    () => fired.push('satellites'),
+    period,
+    opts,
+  );
+  nowMs = 140;
+  const c4 = scheduleCoalescedIdle(
+    () => fired.push('ais-live-vessels'),
+    period,
+    opts,
+  );
+
+  // All 4 staggered layers share a single underlying timer.
+  assert.equal(timers.size, 1);
+
+  // Cancelling one leaves the shared timer active for the other three.
+  c2();
+  assert.equal(timers.size, 1);
+
+  const [[id, entry]] = [...timers];
+  timers.delete(id);
+  nowMs = entry.dueMs;
+  entry.fn();
+  assert.deepEqual(fired, ['flights', 'satellites', 'ais-live-vessels']);
+  assert.equal(timers.size, 0);
+
+  // Cancelling the sole caller clears the underlying timer immediately.
+  const c5 = scheduleCoalescedIdle(() => fired.push('late'), period, opts);
+  assert.equal(timers.size, 1);
+  c5();
+  assert.equal(timers.size, 0);
+  c1();
+  c3();
+  c4();
+});
+
+test('scheduleCoalescedIdle invokes clearTimeout without a plain-object receiver (browser Illegal invocation guard)', () => {
+  const timers = new Map();
+  let nextId = 1;
+  function strictSetTimeout(fn, ms) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    const id = nextId++;
+    timers.set(id, { fn, ms });
+    return id;
+  }
+  function strictClearTimeout(id) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    timers.delete(id);
+  }
+  const period = 1000 / PACE_MIN_HZ;
+  const cancel = scheduleCoalescedIdle(() => {}, period, {
+    setTimeout: strictSetTimeout,
+    clearTimeout: strictClearTimeout,
+    now: () => 10,
+    shared: true,
+  });
+  assert.equal(timers.size, 1);
+  assert.doesNotThrow(() => cancel());
+  assert.equal(timers.size, 0);
+});
+
+test('screen speed: sees(to) is true exactly for the moves add counts', () => {
+  const pose = poseAt(1000);
+  const ends = [];
+  for (let x = -3000; x <= 3000; x += 250)
+    for (let z = -2000; z <= 2000; z += 250) ends.push({ x, y: 0, z });
+  ends.push(null);
+  for (const to of ends) {
+    const speed = createScreenSpeed();
+    speed.begin(pose, 1000);
+    const from = to && { x: to.x - 10, y: to.y, z: to.z };
+    const seen = speed.sees(to);
+    speed.add(from, to);
+    assert.equal(seen, speed.pxPerSec(1) > 0, JSON.stringify(to));
+  }
+  // Before begin, nothing is seen.
+  assert.equal(createScreenSpeed().sees({ x: 0, y: 0, z: 0 }), false);
+});
+
+test('screen speed: the kept move reads as sees and add read the same points', () => {
+  const pose = {
+    position: { x: 0, y: 0, z: 1_000_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    fovy: Math.PI / 3,
+  };
+  const byPoints = createScreenSpeed();
+  const byMove = createScreenSpeed();
+  for (const eyeMove of [null, { x: 3, y: -2, z: 0.5 }]) {
+    const move = byMove.move;
+    for (let x = -900_000; x <= 900_000; x += 150_000)
+      for (let y = -900_000; y <= 900_000; y += 150_000)
+        for (const z of [-5_000, 0, 400_000, 1_200_000]) {
+          // A fresh reading each move, so each is compared alone (not a
+          // running fastest).
+          byPoints.begin(pose, 900, eyeMove);
+          byMove.begin(pose, 900, eyeMove);
+          const to = { x, y, z };
+          const from = { x: x - 250.5, y: y + 75.25, z: z - 10 };
+          move.toX = to.x;
+          move.toY = to.y;
+          move.toZ = to.z;
+          assert.equal(byMove.seesMove(), byPoints.sees(to), `${x},${y},${z}`);
+          move.fromX = from.x;
+          move.fromY = from.y;
+          move.fromZ = from.z;
+          byMove.addMove();
+          byPoints.add(from, to);
+          assert.ok(
+            Object.is(byMove.pxPerSec(1), byPoints.pxPerSec(1)),
+            `${x},${y},${z}`,
+          );
+        }
+  }
 });

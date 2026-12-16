@@ -11,7 +11,8 @@ import trafficLayer, {
   deriveTrafficFlowError,
   trafficFeedPresentation,
 } from './traffic.js';
-import { DataLayerManager, layerFeedState } from './manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import { layerFeedState } from './feedState.js';
 
 /**
  * The app's live markers. Case-SENSITIVE on purpose: uppercase LIVE/GPS is
@@ -46,6 +47,9 @@ test('hosted account limits and service failures name their own reason', () => {
   assert.equal(failure(429, 'budget'), 'TomTom daily budget reached');
   assert.equal(failure(503, 'no_key'), 'TomTom key unavailable');
   assert.equal(failure(503, null), 'TomTom key unavailable');
+  // TomTom refused the key itself: not the generic HTTP 403 line.
+  assert.equal(failure(403, 'key_rejected'), 'TomTom key rejected');
+  assert.equal(failure(403, null), 'TomTom flow error (HTTP 403)');
   assert.equal(
     failure(503, 'USAGE_UNAVAILABLE'),
     'Traffic service unavailable',
@@ -86,6 +90,19 @@ test('keyless traffic names the mode and the remedy, loading or idle', () => {
   // One terse line in both states; the chip's progress text carries "working".
   assert.equal(idle.loadingLabel, 'SIMULATED — add TomTom key for live');
   assert.equal(loading.loadingLabel, 'SIMULATED — add TomTom key for live');
+});
+
+test('cached flow tiles say so without an age of their own; the row ages them once', () => {
+  const cached = trafficFeedPresentation({
+    liveMode: true,
+    stale: true,
+    roadSource: 'TomTom',
+  });
+  assert.equal(cached.error, null);
+  assert.equal(
+    cached.loadingLabel,
+    'Roads: TomTom · Flow: cached TomTom tiles',
+  );
 });
 
 test('no keyless label ever implies a live feed', () => {

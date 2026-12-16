@@ -1,5 +1,5 @@
 import { findCamera, findFrame } from '../render/rendererOf.js';
-import { STYLE_KEYS } from './applicationShortcuts.js';
+import { STYLE_KEYS } from './styleOrder.js';
 
 const noop = () => {};
 

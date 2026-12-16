@@ -5,6 +5,10 @@ import {
   shouldExitContextForLayerChange,
 } from '../contextModePolicy.js';
 
+// Matches SMART_LAYER_ORIGIN in src/data/layerState.js (kept local so the
+// context-controls package stays free of the layer-state codec).
+const SMART_LAYER_ORIGIN = 'smart';
+
 /**
  * A blocked-visibility reason in the UI language. Reasons stay English (voice
  * and tools read them): a known sentence is looked up, anything else passes.
@@ -36,6 +40,7 @@ export function _handleContextLayerChange(change) {
   }
   if (change?.type === 'visibility-blocked') {
     if (
+      change.origin !== SMART_LAYER_ORIGIN &&
       !this._userFacingContextNotificationTokens.has(change.notificationToken)
     ) {
       this.showToast(
@@ -47,6 +52,10 @@ export function _handleContextLayerChange(change) {
     return;
   }
   if (change?.type === 'visibility-failed') {
+    if (change.origin === SMART_LAYER_ORIGIN) {
+      this._syncContextModeButtons();
+      return;
+    }
     // A layer may name why its own start failed (Space Missions: the
     // mission index never loaded).
     const failureMessage =
@@ -165,11 +174,14 @@ export function _handleContextLayerChange(change) {
     !this.cockpitView?.active &&
     change.layerId === 'radio'
   ) {
-    globalThis.dispatchEvent?.(new Event('gev:context-show-view'));
+    // Radio's stations show in Context.
     this.actions.setPanelCollapsed('global-context-panel', false, {
       explicit: true,
     });
-    this.actions.setPanelCollapsed('radio-panel', false, { explicit: true });
+    this.actions.revealPanel?.('global-context-panel');
+    globalThis.document?.dispatchEvent(
+      new CustomEvent('gev:radio-show-stations'),
+    );
   }
   finishContextLayerChange(this);
 }

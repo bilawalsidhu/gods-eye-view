@@ -15,6 +15,15 @@ import { createWindInspectionMarker } from './inspectionMarker.js';
 import { canvasOf, findQuery } from '../../render/rendererOf.js';
 import { t, msg, translateKnown } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
+import { dataAgeText } from '../../ui/dataAge.js';
+
+/** How old a cached forecast's run is ("8 h ago"), Cached when not known. */
+function cachedRunAge(manifest) {
+  const runMs = Date.parse(manifest?.cycle?.runIso);
+  return Number.isFinite(runMs)
+    ? dataAgeText(Math.max(0, Date.now() - runMs))
+    : t('Cached');
+}
 
 /** Format a forecast timestamp explicitly in UTC. */
 export function formatWindValidTime(value) {
@@ -31,6 +40,16 @@ export function formatWindValidTime(value) {
 const SERVER_REASONS = new Set([msg('Wind upstream unavailable')]);
 const reasonText = (reason) =>
   SERVER_REASONS.has(reason) ? t(reason) : translateKnown(reason) || null;
+
+/** Whether the GPU trails are still being built. */
+function streamlinesPreparing(enabled, diagnostic) {
+  return (
+    enabled &&
+    diagnostic?.renderMode === 'gpu-streamlines' &&
+    diagnostic.gpu?.pathCount > 0 &&
+    !diagnostic.gpu?.ready
+  );
+}
 
 /**
  * A wind problem in the UI language. Source errors are English data; the
@@ -59,7 +78,6 @@ export function windStats(manifest) {
 export function createWindLayer({
   feed,
   clock,
-  container,
   createRendering = createWindRendering,
 } = {}) {
   if (typeof feed?.getSnapshot !== 'function')
@@ -100,7 +118,7 @@ export function createWindLayer({
         ? 'Loading forecast'
         : error ||
           manifest?.reason ||
-          (manifest?.stale ? 'Cached forecast · stale' : 'Model forecast'),
+          (manifest?.stale ? 'Cached forecast' : 'Model forecast'),
     });
     sampledPosition = reading.position || position || null;
     inspectionMarker?.show(sampledPosition);
@@ -113,19 +131,23 @@ export function createWindLayer({
   const requestedScalar = () =>
     ['temperature', 'pressure'].includes(overlay) ? overlay : 'none';
   let generation = 0;
-  let rowControlsListener = null;
-  const notify = () => rowControlsListener?.();
-  const unsubscribeClock = clock?.subscribe(notify);
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
+  const notify = () => _panel?.invalidate();
   const layer = {
     id: 'wind',
     name: 'Wind',
     icon: '🌬',
     source: 'GFS / ECMWF IFS · FORECAST',
     updateInterval: 3600_000,
-    init(nextViewer) {
+    // The row and the Weather readout read the scene time; the panel reads
+    // them again when it moves.
+    panelFollowsTime: true,
+    init(nextViewer, { panel = null } = {}) {
+      _panel = panel;
       viewer = nextViewer;
       rendering = createRendering({
-        container: container ?? nextViewer.container,
+        container: nextViewer.container,
         getViewer: () => viewer,
         // Without a host from the shell, the rendering drapes on the globe.
         getHost: () => imageryHost?.(),
@@ -133,9 +155,8 @@ export function createWindLayer({
       });
       rendering.attach();
       rendering.setOptions?.({ overlay, paused });
-      const target = container ?? nextViewer.container;
       inspectionMarker = createWindInspectionMarker({
-        container: target,
+        container: nextViewer.container,
         viewer,
       });
     },
@@ -294,11 +315,7 @@ export function createWindLayer({
       const run = formatWindValidTime(manifest?.cycle?.runIso);
       const diagnostic = rendering?.getDiagnostics?.();
       const motionPaused = paused || diagnostic?.reducedMotion;
-      const preparing =
-        enabled &&
-        diagnostic?.renderMode === 'gpu-streamlines' &&
-        diagnostic.gpu?.pathCount > 0 &&
-        !diagnostic.gpu?.ready;
+      const preparing = streamlinesPreparing(enabled, diagnostic);
       const scalarMissing =
         !loading &&
         requestedScalar() !== 'none' &&
@@ -343,6 +360,7 @@ export function createWindLayer({
           validTime: manifest?.cycle?.validIso,
           issuedTime: manifest?.cycle?.runIso,
           detail: forecastDetail(valid),
+          lines: historyStatus ? [{ id: 'history', text: historyStatus }] : [],
           status: loading
             ? t('Loading forecast')
             : preparing
@@ -351,7 +369,7 @@ export function createWindLayer({
                 reasonText(manifest?.reason) ||
                 imageryError ||
                 (scalarMissing ? t('Selected field unavailable') : null) ||
-                (manifest?.stale ? t('Cached forecast · stale') : null),
+                (manifest?.stale ? t('Cached forecast') : null),
           units: legendUnit,
         },
         chips: [
@@ -399,15 +417,8 @@ export function createWindLayer({
           ...(speedLegendVisible ||
           diagnostic?.renderMode === 'canvas-fallback' ||
           Number.isFinite(reading?.speed)
-            ? Object.keys(WIND_UNITS)
-            : []
-          ).map((value) => ({
-            id: `units-${value}`,
-            label: unitLabel(value),
-            active: units === value,
-            params: { units: value },
-            title: t('Wind speed units'),
-          })),
+            ? windUnitChips(units)
+            : []),
           {
             id: 'read-wind',
             label: t('Read wind at map center'),
@@ -428,7 +439,7 @@ export function createWindLayer({
           model: model === 'ifs' ? 'ECMWF IFS' : 'GFS',
           field: label,
           unit: unitLabel(legendUnit),
-        })}${historyStatus ? `\n${historyStatus}` : ''}\n${t('Valid: {time}', { time: valid || t('Unavailable') })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}\n${t('Issued: {time}', { time: run || t('Unavailable') })}${manifest?.stale ? ` · ${t('STALE')}` : ''}${error ? `\n${presentWindProblem(error)}` : ''}${scalarMissing ? `\n${t('Selected field unavailable · wind remains visible')}` : ''}${imageryError && !scalarMissing ? `\n${t('{error} · wind remains visible', { error: imageryError })}` : ''}`,
+        })}${historyStatus ? `\n${historyStatus}` : ''}\n${t('Valid: {time}', { time: valid || t('Unavailable') })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}\n${t('Issued: {time}', { time: run || t('Unavailable') })}${manifest?.stale ? ` · ${cachedRunAge(manifest)}` : ''}${error ? `\n${presentWindProblem(error)}` : ''}${scalarMissing ? `\n${t('Selected field unavailable · wind remains visible')}` : ''}${imageryError && !scalarMissing ? `\n${t('{error} · wind remains visible', { error: imageryError })}` : ''}`,
         infoTitle: t(
           'Surface wind at 10 m. Approximately 1° global grid. Curves follow the 10 m wind field, lifted 12 km for visibility; display height is not weather altitude. View lighting is for readability. Animation shows flow through one fixed forecast; it does not advance time. Color fields drape the globe basemap or the active photorealistic 3D Tiles.',
         ),
@@ -454,31 +465,21 @@ export function createWindLayer({
       return controls;
     },
 
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
     destroy() {
       layer.disable();
-      unsubscribeClock?.();
       rendering?.destroy();
       rendering = null;
       imageryHost = null;
       viewer = null;
-      rowControlsListener = null;
+      _panel = null;
       inspectionMarker?.destroy();
       inspectionMarker = null;
     },
     getStats() {
       const diagnostic = rendering?.getDiagnostics?.();
-      const preparing =
-        enabled &&
-        diagnostic?.renderMode === 'gpu-streamlines' &&
-        diagnostic.gpu?.pathCount > 0 &&
-        !diagnostic.gpu?.ready;
+      const preparing = streamlinesPreparing(enabled, diagnostic);
       const imageryError =
-        enabled && !loading
-          ? rendering?.getDiagnostics?.()?.imageryError
-          : null;
+        enabled && !loading ? diagnostic?.imageryError : null;
       return {
         ...windStats(manifest),
         countLabel: t('Forecast'),
@@ -499,9 +500,6 @@ export function createWindLayer({
     },
     getDiagnostics() {
       return rendering?.getDiagnostics?.() || {};
-    },
-    getParticleCount() {
-      return rendering?.getParticleCount() || 0;
     },
   };
   return layer;

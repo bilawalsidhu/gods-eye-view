@@ -6,7 +6,11 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installVueDom } from '../testSupport/vueDom.mjs';
 import { aircraftIcon } from '../data/aircraftIcons.js';
-import { aidSprite, vesselSprite } from '../data/vesselSprites.js';
+import {
+  aidSprite,
+  nonVesselSprite,
+  vesselSprite,
+} from '../data/vesselSprites.js';
 import { AID_MARK, markKind, markSprite } from './entityMark.js';
 
 let mount;
@@ -19,22 +23,49 @@ before(async () => {
 });
 after(() => uninstall());
 
-test('an item takes its kind from its layer record', () => {
+test('an item takes its kind from its card or its layer record', () => {
   assert.equal(
-    markKind('flights', { aircraftClass: 'helicopter', typeCode: 'B738' }),
+    markKind('flights', { aircraftClass: 'helicopter', modelSubject: {} }),
     'helicopter',
   );
   assert.equal(
-    markKind('flights', { typeCode: 'B738', category: null }),
+    markKind('flights', { modelSubject: { typeCode: 'B738', category: null } }),
     'airliner',
   );
   assert.equal(markKind('local-adsb', { typeCode: 'ZVEH' }), 'vehicle');
   assert.equal(markKind('military', { type: 'EC35' }), 'helicopter');
-  assert.equal(markKind('ais-live-vessels', { type: '84' }), 'tanker');
+  assert.equal(
+    markKind('ais-live-vessels', { modelSubject: { type: '84' } }),
+    'tanker',
+  );
   assert.equal(markKind('ais-live-vessels', { shipType: 'Cargo' }), 'cargo');
   assert.equal(
     markKind('ais-live-vessels', { mmsi: '993456789', type: '' }),
     AID_MARK,
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', shipType: 'SAR Aircraft' }),
+    'aircraft',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', shipType: 'SAR Helicopter' }),
+    'helicopter',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', {
+      mmsi: '31937',
+      type: 'Unknown',
+      typeBroad: 'Helicopter',
+    }),
+    'helicopter',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', altitudeM: 320 }),
+    'aircraft',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', sarAircraft: true }),
+    'aircraft',
   );
   assert.equal(markKind('local-firms', { brightness: 330 }), '');
   assert.equal(markKind('flights', null), '');
@@ -55,6 +86,14 @@ test('an airliner, a helicopter, a vessel type and a ground vehicle each get the
     assert.match(uri, /^data:image\/svg\+xml;base64,/);
   assert.equal(new Set(Object.values(sprites)).size, 4, 'four sprites');
   assert.equal(markSprite('ais-live-vessels', AID_MARK), aidSprite());
+  assert.equal(
+    markSprite('ais-live-vessels', 'aircraft'),
+    nonVesselSprite('aircraft'),
+  );
+  assert.equal(
+    markSprite('ais-live-vessels', 'helicopter'),
+    nonVesselSprite('helicopter'),
+  );
   // What the map draws for a kind it does not know.
   assert.equal(markSprite('flights', 'tr3b'), aircraftIcon('airliner'));
   assert.equal(markSprite('ais-live-vessels', ''), vesselSprite('other'));

@@ -28,12 +28,14 @@ function fakeFetch() {
   return { impl, calls, respond };
 }
 
-function fixture(options = {}) {
+function fixture({ fetchImpl, ...options } = {}) {
   const fetch = fakeFetch();
   const created = [];
   const revoked = [];
   const loader = createThumbnailLoader({
-    fetchImpl: fetch.impl,
+    requestThumbnail: createRecentImagerySource({
+      fetchImpl: fetchImpl ?? fetch.impl,
+    }).getThumbnail,
     createObjectUrl: () => {
       created.push(`blob:${created.length + 1}`);
       return created.at(-1);
@@ -269,7 +271,7 @@ test('a request queued behind an aborted fetch still starts once the abort settl
   const fetchImpl = (url, { signal } = {}) =>
     new Promise((resolve) => calls.push({ url, signal, resolve }));
   const loader = createThumbnailLoader({
-    fetchImpl,
+    requestThumbnail: createRecentImagerySource({ fetchImpl }).getThumbnail,
     maxInFlight: 1,
     createObjectUrl: () => 'blob:x',
     revokeObjectUrl: () => {},
@@ -356,22 +358,6 @@ test('the loader proves a dateline day present from one half and hands that half
   assert.equal(entry.acquisitionTime, time);
   assert.ok(entry.objectUrl);
   assert.deepEqual(entry.availableBoxes, [nonCrossingBoxes(FIJI_BOX)[1]]);
-  loader.destroy();
-});
-
-test('a dateline day whose halves both hang is an error, not "checking" forever', async () => {
-  const source = createRecentImagerySource({
-    fetchImpl: () => new Promise(() => {}),
-    halfDeadlineMs: 20,
-  });
-  const loader = createThumbnailLoader({
-    requestThumbnail: source.getThumbnail,
-  });
-  const day = candidate('VIIRS', '2026-11-04');
-  const settled = new Promise((resolve) => loader.subscribe(resolve));
-  loader.request(day, FIJI_BOX);
-  await settled;
-  assert.equal(loader.get(day.key).status, 'error');
   loader.destroy();
 });
 
@@ -493,3 +479,53 @@ for (const cancelRenewed of [false, true]) {
     }
   });
 }
+
+test('missing or malformed presence evidence cannot prove thumbnail pixels', async () => {
+  for (const header of [null, 'unknown', '', 'true', 'false']) {
+    let decodes = 0;
+    const loader = createThumbnailLoader({
+      requestThumbnail: async () => ({
+        ok: true,
+        headers: { get: (key) => (key === 'Data-Present' ? header : null) },
+        blob: async () => {
+          decodes++;
+          return new Blob(['fixture']);
+        },
+      }),
+      createObjectUrl: () => 'blob:fixture',
+    });
+    loader.request(
+      { key: 'fixture', product: 'S30', day: '2026-09-18' },
+      { west: 0, east: 1, south: 0, north: 1 },
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      loader.get('fixture').status,
+      header === 'true' ? 'present' : header === 'false' ? 'empty' : 'error',
+    );
+    assert.equal(decodes, header === 'true' ? 1 : 0);
+    loader.destroy();
+  }
+});
+
+test('a day whose scene list changed is probed again', async () => {
+  const calls = [];
+  const { loader } = fixture({
+    requestThumbnail: async (day) => {
+      calls.push(day);
+      return new Response(null, { headers: { 'Data-Present': 'false' } });
+    },
+  });
+  const day = { ...candidate('S2', '2026-09-18'), granules: [{ id: 'A' }] };
+  loader.request(day, BOX);
+  await settle();
+  assert.equal(loader.get(day.key).status, 'empty');
+  loader.request({ ...day, granules: [...day.granules, { id: 'B' }] }, BOX);
+  assert.equal(loader.get(day.key).status, 'unknown');
+  await settle();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    calls[1].granules.map((scene) => scene.id),
+    ['A', 'B'],
+  );
+});

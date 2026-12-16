@@ -71,9 +71,6 @@ export function watchTouchOnly(onChange, win = globalThis.window) {
     if (typeof query?.addEventListener === 'function') {
       query.addEventListener('change', listener);
       stops.push(() => query.removeEventListener('change', listener));
-    } else if (typeof query?.addListener === 'function') {
-      query.addListener(listener);
-      stops.push(() => query.removeListener(listener));
     }
   }
   return () => {

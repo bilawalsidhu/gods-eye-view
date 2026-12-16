@@ -1,7 +1,8 @@
 <script setup>
 import { computed, shallowRef, useTemplateRef, watch } from 'vue';
 import { formatDate, t, translateKnown } from '../../../i18n/index.js';
-import { photoCreator, formatAge, reportingProviderCredit } from '../../../layers/wildlifeSightings/photoText.js';
+import { formatAge } from '../../../data/ageFormat.js';
+import { photoCreator, reportingProviderCredit } from '../../../layers/wildlifeSightings/photoText.js';
 import { ACARTIA_SITE, inatLicenceLabel, inatPhotoUrl, isOpenPhoto } from '../../../layers/wildlifeSightings/records.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 

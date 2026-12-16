@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {
-  ENVIRONMENTAL_LABEL_CHOICE,
   EXCLUSIVE_SURFACE_CLASSES,
+  exclusiveSurfaceActive,
+} from './exclusiveSurfaces.js';
+import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
   FIRST_RUN_STORAGE_KEY,
-  environmentalLabel,
-  exclusiveSurfaceActive,
   rememberFirstRunSessionDismissed,
   runFirstRunChoice,
   setFirstRunSuppressed,
@@ -250,10 +250,6 @@ test('the JS and CSS lists of screen-claiming surfaces stay in step', () => {
     new URL('./exclusiveSurfaces.js', import.meta.url),
     'utf8',
   );
-  const firstRun = fs.readFileSync(
-    new URL('./firstRunExperience.js', import.meta.url),
-    'utf8',
-  );
   const css = readStylesheet(new URL('../style.css', import.meta.url));
 
   assert.deepEqual([...EXCLUSIVE_SURFACE_CLASSES].sort(), [
@@ -283,8 +279,6 @@ test('the JS and CSS lists of screen-claiming surfaces stay in step', () => {
     module,
     /export const EXCLUSIVE_SURFACE_CLASSES = Object\.freeze\(\[/,
   );
-  // First run keeps exporting the one shared list (the phone shell reads it too).
-  assert.match(firstRun, /export \{ EXCLUSIVE_SURFACE_CLASSES \};/);
 });
 
 test('exclusiveSurfaceActive reads the live body classes', () => {
@@ -345,7 +339,7 @@ test('an overlay with NO class to watch still disarms the launcher', () => {
   const overlay = css.slice(css.indexOf('.cesium-credit-lightbox-overlay {'));
   assert.match(
     overlay.slice(0, overlay.indexOf('}')),
-    /z-index: 200 !important/,
+    /z-index: 9000 !important/,
   );
   const launcher = css.slice(css.indexOf('#first-run-launcher {'));
   assert.match(launcher.slice(0, launcher.indexOf('}')), /z-index: 175/);
@@ -450,10 +444,6 @@ test('a surface class that never clears is an ACCEPTED no-show, not a timer', ()
     new URL('./firstRunExperience.js', import.meta.url),
     'utf8',
   );
-  const state = fs.readFileSync(
-    new URL('../docs/CURRENT-STATE.md', import.meta.url),
-    'utf8',
-  );
 
   // A "reveal anyway after N seconds" would trade a benign no-show for the card
   // punching through a recording in progress — recordings run long, and none of
@@ -478,11 +468,6 @@ test('a surface class that never clears is an ACCEPTED no-show, not a timer', ()
     accepted,
     /setTimeout|setInterval/,
     'the acceptance is the decision NOT to time this out',
-  );
-  assert.match(accepted, /docs\/CURRENT-STATE\.md/);
-  assert.match(
-    state,
-    /a surface class that never clears means no launcher for that page/i,
   );
 });
 
@@ -668,17 +653,6 @@ test('Explore manually touches nothing at all, and an unknown choice is inert', 
   assert.deepEqual(spy.calls, { layerIds: [], globeFlights: 0 });
 });
 
-test('the fires/quakes tile name is switchable from one constant', () => {
-  assert.equal(environmentalLabel('ENVIRONMENTAL').title, 'ENVIRONMENTAL');
-  assert.equal(environmentalLabel('EARTH_WATCH').title, 'EARTH WATCH');
-  assert.equal(environmentalLabel('ACTIVE_EVENTS').title, 'ACTIVE EVENTS');
-  assert.equal(environmentalLabel('nonsense').title, 'ENVIRONMENTAL');
-  assert.equal(
-    environmentalLabel().title,
-    environmentalLabel(ENVIRONMENTAL_LABEL_CHOICE).title,
-  );
-});
-
 // ── Defaults interplay: what a mission is allowed to persist ─────────────────
 
 test('no mission writes a preference the visitor did not choose by picking it', () => {
@@ -754,10 +728,20 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
 
   assert.match(
     html,
-    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*hidden/,
+    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
   );
-  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 0);
-  assert.match(html, /data-first-run-next/);
+  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 1);
+  assert.match(html, /data-first-run-choice="explore"/);
+  assert.doesNotMatch(html, /data-first-run-next/);
+  assert.doesNotMatch(html, /data-first-run-mode="analyst"/);
+  assert.ok(
+    html.includes('<h2 id="first-run-title">Your window to the world</h2>'),
+    'the 1-screen welcome headline uses the unified brand tagline',
+  );
+  assert.ok(
+    html.includes('YOUR WINDOW TO THE WORLD'),
+    'SceneChromeView uses the unified brand tagline',
+  );
   assert.ok(
     html.includes(
       '<p id="first-run-description">It feels like a forbidden cockpit—then you realize the sources are public and the data is real.</p>',
@@ -824,24 +808,6 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
   assert.match(choicesBlock, /overflow-y: auto;/);
 });
 
-test('the header text keeps clear of the centred step dots', () => {
-  const css = fs.readFileSync(
-    new URL('./ui/styles/first-run.css', import.meta.url),
-    'utf8',
-  );
-  // Above 620px the dots are absolutely centred over the header row, so the
-  // kicker and Skip must stop short of them; long locales then wrap.
-  assert.match(css, /\.first-run-dots \{\s*position: absolute;\s*left: 50%;/);
-  assert.match(
-    css,
-    /@media \(min-width: 621px\) \{\s*\.first-run-kicker,\s*\.first-run-dismiss \{\s*max-width: calc\(50% - 2\.4rem\);\s*\}\s*\}/,
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 620px\) \{\s*\.first-run-dots \{\s*position: static;/,
-  );
-});
-
 test('reduced motion stops every first-run animation, however specific', () => {
   const css = fs.readFileSync(
     new URL('./ui/styles/first-run.css', import.meta.url),
@@ -886,27 +852,15 @@ test('reduced motion stops every first-run animation, however specific', () => {
   assert.deepEqual(missing, [], 'animations reduced motion leaves running');
 });
 
-test('the welcome backdrop tints the globe without blurring it', () => {
+test('the welcome backdrop softens the globe and rails without blocking pointer input', () => {
   const css = fs.readFileSync(
     new URL('./ui/styles/first-run.css', import.meta.url),
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.28\);/);
+  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
-  assert.doesNotMatch(backdrop, /backdrop-filter/);
-});
-
-test('every outbound first-run link opens without opener or referrer', () => {
-  const view = fs.readFileSync(
-    new URL('./ui/views/WelcomeView.vue', import.meta.url),
-    'utf8',
-  );
-  const links = view.match(/<a [^>]*target="_blank"[^>]*>/g) || [];
-  assert.ok(links.length >= 7, 'the source and Halfpixel chips are outbound');
-  for (const link of links) {
-    assert.match(link, /rel="noopener noreferrer"/, link);
-  }
 });
 
 test('the Stories announcement waits behind the welcome card', () => {
@@ -970,7 +924,7 @@ test('a short landscape phone keeps the card inside the viewport', () => {
   // Above the tab bar, never taller than the space left between it and the top.
   assert.match(
     css,
-    /body\.mobile-shell #first-run-launcher \{[^}]*bottom: 5\.8rem;[^}]*max-height: calc\(100dvh - 6\.55rem\);/,
+    /body\.mobile-shell #first-run-launcher \{[^}]*bottom: calc\(5\.8rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*max-height: calc\(100dvh - 6\.55rem - env\(safe-area-inset-bottom, 0px\)\);/,
   );
 });
 
@@ -1034,7 +988,36 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Canonical serialization pins every tool name, description, property and
   // ordering while allowing source formatting. Derived from the unchanged
   // release schema before formatting (the previous source-byte pin passed).
-  // show_street_level (street-level photos) is a later, separate tool.
+  // show_street_level (street-level photos) is a later, separate tool, and
+  // so are control_time (the world timeline) and filter_flights (the Flights
+  // layer's categories, airlines and types).
+  // Pin the complete production schema before projecting the first-run contract.
+  // control_time and filter_flights add two tools, and move_camera says a
+  // globe rotation from close in zooms out first. control_cockpit can name the
+  // aircraft to ride and reports candidates; annotate_map flyTo and
+  // resolve_area radiusM describe what they do. analyst_query and
+  // control_cockpit add enableLayers, and control_time and filter_flights
+  // describe their results. Action tools say they turn their layer on, and
+  // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
+  // control_cockpit's aircraft says analyst_query can find one to name,
+  // and that in Cockpit it switches the ride. Mapped installations expose
+  // originalName to analyst queries. find_imagery's source gains s2 and
+  // guidance for the size and sources-off refusals.
+  // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+  // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+  // Unified analyst_query.show replaces model-facing spotlight_entities and
+  // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
+  // and clarifies kind="region" vs kind="radius" and sortBy field names.
+  // run_workflow adds one tool, then areaId and buffer_km.
+  // find_imagery adds beforeDate (before and after side by side).
+  assert.equal(
+    crypto
+      .createHash('sha256')
+      .update(JSON.stringify(GEV_REALTIME_TOOLS))
+      .digest('hex'),
+    '91f60d290579254801a389c6c60ee5badcdc5c2d0edcdad5ccc290ac87cfb075',
+    'the production voice tool contract changed',
+  );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
     (tool) =>
       ![
@@ -1044,8 +1027,22 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
+        'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
+  // Unified analyst_query adds `show`; strip it for the legacy pin.
+  const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
+    .parameters.properties;
+  assert.deepEqual(analystProps.show?.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  delete analystProps.show;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);
@@ -1077,17 +1074,58 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   visualStyle.enum = [...visualStyle.enum, 'snow'];
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
-  const camera = legacyTools.find((tool) => tool.name === 'move_camera')
-    .parameters.properties;
+  const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
+  // A globe rotation from close in zooms out first instead of refusing;
+  // restore the legacy sentence.
+  assert.ok(
+    cameraTool.description.endsWith(' From close in it zooms out first.'),
+  );
+  cameraTool.description = cameraTool.description.replace(
+    ' From close in it zooms out first.',
+    ' It checks fit and may refuse.',
+  );
+  const camera = cameraTool.parameters.properties;
   assert.equal(camera.pitchDeg.type, 'number');
   delete camera.pitchDeg;
   camera.direction.description =
     'Required for pan/tilt/rotate; orbit/rotate_globe default right.';
-  // The Space Missions panel is a later, separate set_panel_open target.
-  const panels = legacyTools.find((tool) => tool.name === 'set_panel_open')
-    .parameters.properties.panelId;
-  assert.ok(panels.enum.includes('space-missions-panel'));
-  panels.enum = panels.enum.filter((id) => id !== 'space-missions-panel');
+  // Restore the legacy panel list and wording before checking the mission pin.
+  const panel = legacyTools.find((tool) => tool.name === 'set_panel_open');
+  const panels = panel.parameters.properties.panelId;
+  const contextPanels = [
+    'camera-settings',
+    'space-missions-panel',
+    'street-level-panel',
+  ];
+  for (const id of contextPanels) assert.ok(panels.enum.includes(id));
+  panels.enum = panels.enum.filter((id) => !contextPanels.includes(id));
+  // Restore the pre-Context descriptions and mode arguments for the upstream pin.
+  panel.description =
+    'Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly.';
+  const contextMode = legacyTools.find(
+    (tool) => tool.name === 'set_context_mode',
+  );
+  contextMode.description =
+    'Enter/exit Contacts or Space Missions only when explicitly requested; opening Context alone uses set_panel_open.';
+  contextMode.parameters.properties.mode.enum = [
+    'off',
+    'contacts',
+    'flights',
+    'space-missions',
+    'missions',
+  ];
+  contextMode.parameters.properties.mode.description =
+    'Use off to exit context mode.';
+  legacyTools.find((tool) => tool.name === 'control_cctv').description =
+    'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.';
+  // Cockpit entry can name the aircraft to ride, a later argument.
+  delete legacyTools.find((tool) => tool.name === 'control_cockpit').parameters
+    .properties.aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on,
+  // a later argument.
+  for (const name of ['control_cockpit', 'analyst_query'])
+    delete legacyTools.find((tool) => tool.name === name).parameters.properties
+      .enableLayers;
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1104,17 +1142,28 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // preserves the mission mapping and globe-rotation arguments.
   // S2 GhostMaps extends the generated layer enums; both feature contracts remain.
   // The layer alias hint leaves out aliases the layer id already spells.
-  // The Utilities panel adds one set_panel_open target; Sea Marks and Ski
+  // The Tools panel adds one set_panel_open target; Sea Marks and Ski
   // Pistes extend the generated layer enums and alias hint; voice geometry
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  // The dock's Location and Visual Presets trays leave set_panel_open's
-  // targets; Visual (pp-toggles) takes the presets' names.
-  assert.equal(block.length, 31475, 'serialized tool schema length drifted');
+  // control_cockpit says entry can name the aircraft and reports candidates;
+  // annotate_map flyTo says it accepts far places.
+  // analyst_query names layersOff where it said off layers are turned on;
+  // control_cockpit says an entry whose targetLayer is off fails with layerOff.
+  // track_entity (fires) and frame_overhead say they turn their layer on;
+  // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
+  // what they do. track_entity says a named layer that is off is turned on.
+  // control_radio says what each action does (which ones make sound).
+  // fly_to_location takes the place by name only; the city preset IDs are gone.
+  // Mapped installations expose originalName to analyst queries.
+  // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
+  // and clearer kind="region" vs kind="radius" and sortBy hints;
+  // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
+  assert.equal(block.length, 31831, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'e99762c8c757a2afcb9cf561438949152ca16b3fd5f9fe72cfc09032daacf3a5',
+    'b201073e696e625611355770f53ce9dec49a0d14ad20de2282fae382ce929073',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

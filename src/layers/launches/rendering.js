@@ -1,7 +1,8 @@
 import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
-import { clamp } from '../../geo/vector.js';
+import { clamp, clone } from '../../geo/vector.js';
 import { hexColor } from '../../render/color.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import {
   TRAJECTORY_STAGE_COLORS,
@@ -26,8 +27,6 @@ function launchIdOf(id) {
   return match?.[1] || null;
 }
 
-const copy = (p) => ({ x: p.x, y: p.y, z: p.z });
-
 export function createRendering({
   state: layerState,
   services,
@@ -36,6 +35,15 @@ export function createRendering({
 }) {
   const { getSatelliteOrbitTrack, findSatelliteOrbitTrackInTle } =
     services.satellites;
+  // The pad's ground height, when the app's ground sampler has it; asking
+  // warms it for the next build of the mission's path.
+  const padGroundM = (launch) => {
+    const ground = services.groundFloor;
+    const height = ground?.cachedGroundFloor?.(launch.lat, launch.lon);
+    if (Number.isFinite(height)) return height;
+    ground?.warmGroundFloor?.([{ lat: launch.lat, lon: launch.lon }]);
+    return 0;
+  };
 
   /** The ids of this layer's draw sets, by name. */
   let setIds = null;
@@ -50,12 +58,6 @@ export function createRendering({
   const records = new Map();
   /** Items to write at the next flush, by set name. */
   const pending = new Map();
-
-  /** A launch's marker colour. */
-  function markerColor(launch) {
-    const [r, g, b, a] = parts.model.missionMarkerColor(launch);
-    return [r, g, b, a];
-  }
 
   const recordKey = (set, id) => `${set}\u0000${id}`;
 
@@ -126,13 +128,21 @@ export function createRendering({
       pad: `${base}:pad`,
     };
     const sets = {
-      lines: draw.lines({ id: setIds.lines, show: false }),
+      lines: draw.lines({
+        id: setIds.lines,
+        show: false,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }),
       sites: draw.points({ id: setIds.sites, show: false }),
       markers: draw.points({ id: setIds.markers, show: false }),
       reticles: draw.icons({ id: setIds.reticles, show: false }),
       // Their inertial rings turn at the frame's time, the world time the
       // sky is drawn at, so away from live they sit under the payload.
-      orbits: draw.lines({ id: setIds.orbits, motionClock: { kind: 'scene' } }),
+      orbits: draw.lines({
+        id: setIds.orbits,
+        motionClock: { kind: 'scene' },
+        drawOrder: TRAIL_DRAW_ORDER,
+      }),
       pad: draw.shapes({ id: setIds.pad }),
     };
     layerState._missionSets = sets;
@@ -189,23 +199,17 @@ export function createRendering({
     return null;
   }
 
-  /** The mission items under a screen position (CSS px), at most `limit`. */
-  function missionHitsAt(position, limit = 12) {
+  /** The mission items under a screen position (CSS px), at most 12. */
+  function missionHitsAt(position) {
     const query = findQuery(layerState._viewer);
     if (!query || !position) return [];
-    return query.drillPick(position.x, position.y, { limit });
+    return query.drillPick(position.x, position.y, { limit: 12 });
   }
 
   /** Whether a mission item is under a screen position (CSS px). */
   function launchMarkerAt(position) {
     return Boolean(launchIdFromPicks(missionHitsAt(position)));
   }
-
-  /**
-   * Note the selected launch site. Nothing draws it differently; the
-   * selected mission is the layer's own (`_selectedLaunchId`).
-   */
-  function selectLaunchEntity() {}
 
   /**
    * Show only the selected mission's items, or every site marker and
@@ -291,9 +295,45 @@ export function createRendering({
           ? horizonVisible &&
             record.launchId === layerState._hoveredRosterLaunchId
           : horizonVisible;
-      refresh(record, live && position ? copy(position) : null);
+      refresh(record, live && position ? clone(position) : null);
     }
     flush();
+  }
+
+  /**
+   * A path built before its pad's ground height arrived climbs from the
+   * ellipsoid, under high ground: a replay start lifts the climb and its line
+   * in place once the height is known. Returns whether it moved.
+   */
+  function liftReplayPath(launchId) {
+    const track = layerState._replayTracks.get(launchId);
+    const launch = layerState._launches.find((item) => item.id === launchId);
+    if (!track || !launch || track.groundM > 0) return false;
+    const ground = services.groundFloor?.cachedGroundFloor?.(
+      launch.lat,
+      launch.lon,
+    );
+    if (!(ground > 0)) return false;
+    parts.paths.liftAboveGround(track.ascentPath, ground, track.firstFixIndex);
+    track.groundM = ground;
+    const line = records.get(recordKey('lines', `rocket-transfer:${launchId}`));
+    if (line) {
+      line.item = { ...line.item, positions: track.ascentPath.map(clone) };
+      queue('lines', line.item);
+    }
+    // The pad marker, its reticle and overlay rise with the climb's start.
+    const pad = fromDegrees(launch.lon, launch.lat, ground);
+    for (const set of ['sites', 'reticles']) {
+      const record = records.get(recordKey(set, `rocket-launch:${launchId}`));
+      if (!record) continue;
+      record.position = pad;
+      record.item = { ...record.item, pos: pad };
+      queue(set, record.item);
+    }
+    const overlay = layerState._missionOverlayRecords.get(launchId);
+    if (overlay) overlay.anchorPosition = pad;
+    flush();
+    return true;
   }
 
   /**
@@ -306,9 +346,13 @@ export function createRendering({
     { defer = false } = {},
   ) {
     const position = fromDegrees(launch.lon, launch.lat);
+    // The pad marker, its reticle and overlay stand on the ground the path
+    // climbs from; the path itself lifts from `position` by `groundM`.
+    const groundM = padGroundM(launch);
+    const padPosition = fromDegrees(launch.lon, launch.lat, groundM);
     const overlayRecord = {
       launch,
-      anchorPosition: position,
+      anchorPosition: padPosition,
       elementEntryFactories: [],
       liveEventTime: null,
     };
@@ -355,12 +399,12 @@ export function createRendering({
       satelliteName: satelliteTrack?.name || '',
       noradId: satelliteTrack?.noradId || '',
     };
-    const color = markerColor(launch);
+    const color = parts.model.missionMarkerColor(launch);
     addItem(
       'sites',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         pixelSize: 5,
         color,
         outlineColor: color,
@@ -368,13 +412,13 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position },
+      { position: padPosition },
     );
     addItem(
       'reticles',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         image: {
           canvas: parts.overlays.missionHoverReticleImage(),
           key: RETICLE_KEY,
@@ -384,7 +428,7 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position, graphicShow: false },
+      { position: padPosition, graphicShow: false },
     );
     const points = launch.trajectory
       .filter(
@@ -418,7 +462,7 @@ export function createRendering({
         if (segment.positions.length < 2) return;
         addItem('lines', {
           id: `rocket-trajectory:${launch.id}:${index}`,
-          positions: parts.paths.surfaceSafePath(segment.positions).map(copy),
+          positions: parts.paths.surfaceSafePath(segment.positions).map(clone),
           widthPx: 2,
           mode: '3d',
           style: {
@@ -487,20 +531,19 @@ export function createRendering({
           insertionProgress,
         );
       }
-      const { ascentPath, animatedOrbitPath } = parts.paths.buildMissionPaths(
-        position,
-        points.map((point) => point.position),
-        orbitPath,
-        insertionReference,
-      );
+      const { ascentPath, animatedOrbitPath, firstFixIndex } =
+        parts.paths.buildMissionPaths(
+          position,
+          points.map((point) => point.position),
+          orbitPath,
+          insertionReference,
+          groundM,
+        );
       const ascentDurationSec = parts.replay.replayAscentDurationSeconds(
         launch,
         ascentPath,
       );
-      // Camera tracking and the HTML replay overlay must use the exact same
-      // replay epoch within a frame; sampling Date.now() independently made
-      // the vehicle advance relative to the camera and then snap back on the
-      // next frame.
+      // Camera tracking and the replay overlay read one replay epoch per frame.
       let replayStateForFrame = null;
       const sampleReplayState = () =>
         parts.replay.replayState(
@@ -547,7 +590,7 @@ export function createRendering({
           ];
         addItem('lines', {
           id: `rocket-reentry-recovery:${launch.id}:${stageIndex}`,
-          positions: path.map(copy),
+          positions: path.map(clone),
           widthPx: 2,
           mode: '3d',
           style: {
@@ -567,7 +610,7 @@ export function createRendering({
         if (reentryPath.length > 1) {
           addItem('lines', {
             id: `rocket-reentry:${launch.id}:${stageIndex}`,
-            positions: reentryPath.map(copy),
+            positions: reentryPath.map(clone),
             widthPx: 2.5,
             mode: '3d',
             style: {
@@ -584,7 +627,7 @@ export function createRendering({
               source: 'Estimated 100 km atmospheric interface',
             },
           });
-          const reentryPosition = copy(path[reentryIndex]);
+          const reentryPosition = clone(path[reentryIndex]);
           overlayRecord.elementEntryFactories.push(() =>
             parts.overlays.createRocketMissionElementOverlayEntry({
               id: `reentry:${launch.id}:${stageIndex}`,
@@ -596,7 +639,7 @@ export function createRendering({
             }),
           );
         }
-        const endpoint = copy(path.at(-1));
+        const endpoint = clone(path.at(-1));
         addItem(
           'markers',
           {
@@ -618,6 +661,8 @@ export function createRendering({
       });
       layerState._replayTracks.set(launch.id, {
         ascentPath,
+        firstFixIndex,
+        groundM,
         animatedOrbitPath,
         orbitFrameSphere:
           parts.camera.replayOrbitFrameSphere(animatedOrbitPath),
@@ -627,8 +672,6 @@ export function createRendering({
         lastCameraHeading: Math.PI,
         orbitCameraWorldFrame: false,
         lastVehicleRotation: 0,
-        lastOverlayWindowPosition: null,
-        lastOverlayMode: null,
       });
       let livePosition = fromDegrees(
         orbitCurrent.longitude,
@@ -684,7 +727,7 @@ export function createRendering({
         'markers',
         {
           id: `rocket-satellite:${launch.id}`,
-          pos: copy(livePosition),
+          pos: clone(livePosition),
           pixelSize: 6,
           color: hexColor(satelliteTrack ? '#7bed9f' : '#ffd166'),
           outlineWidth: 0,
@@ -735,7 +778,7 @@ export function createRendering({
       else {
         addItem('lines', {
           id: `rocket-orbit:${launch.id}`,
-          positions: orbitPath.map(copy),
+          positions: orbitPath.map(clone),
           // The 3 px width gives the periodic dot room to read as round;
           // the pattern masks the intervening dashes down to a thin
           // centre stroke.
@@ -751,7 +794,7 @@ export function createRendering({
         });
         layerState._replayTracks.get(launch.id).projectedOrbitPath = orbitPath;
       }
-      const orbitLabelBakePosition = copy(ascentPath.at(-1));
+      const orbitLabelBakePosition = clone(ascentPath.at(-1));
       let orbitLabelPosition = orbitLabelBakePosition;
       if (ringPath) {
         ringPath.labelBakePosition = orbitLabelBakePosition;
@@ -774,7 +817,7 @@ export function createRendering({
       );
       addItem('lines', {
         id: `rocket-transfer:${launch.id}`,
-        positions: ascentPath.map(copy),
+        positions: ascentPath.map(clone),
         widthPx: 1.5,
         // The replay vehicle moves straight between these exact samples:
         // the line runs straight between them too, so the dot stays on it.
@@ -805,10 +848,10 @@ export function createRendering({
     launchIdFromPicks,
     missionHitsAt,
     launchMarkerAt,
-    selectLaunchEntity,
     isolateMission,
     projectedOrbitPath,
     updateMissionFrame,
+    liftReplayPath,
     addLaunchEntity,
     flushLaunchEntities: flush,
     get setIds() {
