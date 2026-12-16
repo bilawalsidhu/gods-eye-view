@@ -7,9 +7,10 @@
 // The layer lets go of what it made; prints how many of its objects and
 // sources are still alive after collection by hand, and how often the
 // overlay asked it for anything once it was off.
-import * as Cesium from 'cesium';
 import { runScene } from '../testSupport/detectionGolden.mjs';
 import { DetectionSource } from './detectionSource.js';
+import { fromDegreesInto } from '../geo/ellipsoid.js';
+import { Vec3 } from '../geo/vector.js';
 
 const [mode, how] = process.argv.slice(2);
 const ON_FRAMES = 6;
@@ -25,10 +26,11 @@ class Contact {
     this.sourceId = `c${i}`;
     this.id = `C${i}`;
     this.type = 'AIR';
-    this.position = Cesium.Cartesian3.fromDegrees(
+    this.position = fromDegreesInto(
       6.5 + (i % 6) * 0.2,
       48.2 + Math.floor(i / 6) * 0.15,
       9_000,
+      new Vec3(),
     );
   }
 }
