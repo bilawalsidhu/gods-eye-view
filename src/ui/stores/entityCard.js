@@ -1,9 +1,18 @@
 import { insertRanked } from '../../data/insertRanked.js';
+import { addHeldCameraSource } from '../../data/heldCameras.js';
 import { sentenceCase, upperFirst } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
 import { useSpaceMissionsStore } from './spaceMissions.js';
 import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
-import { computed, markRaw, ref, shallowRef, triggerRef, watch } from 'vue';
+import {
+  computed,
+  markRaw,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+} from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
 import {
   CONTEXT_LINES,
@@ -658,6 +667,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const shell = shallowRef(null);
   /** The card model from `describeEntity`, or null. */
   const card = shallowRef(null);
+  // A camera card open while Cameras is off (from search, a pin) stays in
+  // use: the layer keeps its record when it frees its memory.
+  onScopeDispose(
+    addHeldCameraSource(() =>
+      card.value?.layerId === 'cctv' && card.value.identity?.id
+        ? [card.value.identity.id]
+        : [],
+    ),
+  );
   /** True once a moving item has dropped out of its feed. */
   const lost = ref(false);
   // Saved receiver coordinates may drive external reads only while the source is enabled.

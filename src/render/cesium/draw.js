@@ -3749,6 +3749,33 @@ export function createCesiumDraw({
     positions.length >= 2 &&
     positions.some((p) => !Cesium.Cartesian3.equals(p, positions[0]));
 
+  const firstPoint = new Cesium.Cartesian3();
+  const otherPoint = new Cesium.Cartesian3();
+  /**
+   * Whether a line's points all lie at one place (a stem flush with the
+   * ground): it draws nothing, and never settles into a static batch.
+   * Allocates nothing.
+   */
+  function noLength(item) {
+    const positions = item.positions;
+    if (positions instanceof Float64Array) {
+      for (let i = 3; i < positions.length; i++)
+        if (positions[i] !== positions[i % 3]) return false;
+      return true;
+    }
+    if (!positions?.length) return true;
+    toCartesianInto(positions[0], firstPoint);
+    for (let i = 1; i < positions.length; i++)
+      if (
+        !Cesium.Cartesian3.equals(
+          toCartesianInto(positions[i], otherPoint),
+          firstPoint,
+        )
+      )
+        return false;
+    return true;
+  }
+
   /**
    * Whether a broken overlaid line can batch all of its runs into a single
    * `Cesium.Primitive` (one draw call per spatial bucket instead of one per
@@ -4836,6 +4863,22 @@ export function createCesiumDraw({
    * of it is revealed: lines that keep it can be changed in place.
    */
   const lineLook = (item, colourless = false) =>
+    internedLook(lineLookText(item, colourless));
+  /**
+   * The one kept copy of each look: a set of thousands of lines drawn alike
+   * kept a copy of the same text for every line. Looks are compared by
+   * value, so the kept copy answers as any other would.
+   */
+  const lookTexts = new Map();
+  const internedLook = (text) => {
+    const kept = lookTexts.get(text);
+    if (kept !== undefined) return kept;
+    // Distinct looks are few; a renderer that met very many forgets them.
+    if (lookTexts.size >= 4096) lookTexts.clear();
+    lookTexts.set(text, text);
+    return text;
+  };
+  const lineLookText = (item, colourless) =>
     JSON.stringify([
       item.mode,
       item.widthPx,
@@ -5002,7 +5045,7 @@ export function createCesiumDraw({
    * colours: it takes the new ones in place.
    */
   const recolourableSolid = (was, item, looks) =>
-    (Boolean((was.polyline || was.batched) && was.shape) &&
+    (Boolean((was.polyline || was.batched || was.parked) && was.shape) &&
       was.shape === looks.shape(item)) ||
     (Boolean(was.polyline && was.outlined) &&
       !revealed(item) &&
@@ -5245,7 +5288,9 @@ export function createCesiumDraw({
    * that settles costs nothing once in its static batch.
    */
   function addPolyline(record, polylines, item, id, park = false) {
-    if (park && item.show === false)
+    // A hidden line of no length is parked too: it would never settle, and
+    // its polyline and material would stay in the collection while hidden.
+    if (item.show === false && (park || noLength(item)))
       return { polyline: null, reveal: null, parked: true };
     const positions = linePositions(item);
     const reveal = revealed(item)
@@ -5357,22 +5402,33 @@ export function createCesiumDraw({
       unsettle(record);
       return;
     }
-    if (!show && !was.shape) {
+    if (!show && (!was.shape || noLength(item))) {
       // Parked out of the collection, which would draw it on regardless
-      // (a line that settles is hidden in its batch instead).
+      // (a line that settles is hidden in its batch instead; one of no
+      // length never settles).
       if (was.polyline) {
         dropFlow(record, was.polyline.material, item.style);
         was.home.remove(was.polyline);
         was.polyline = null;
         was.reveal = null;
+        // A batch building with it would draw it as it was.
+        if (was.shape) {
+          was.positions = flatPositions(item.positions);
+          unsettle(record);
+        }
         if (shouldRequest) requestRender();
       }
       was.parked = true;
       return;
     }
     if (was.parked) {
-      // Back in the collection, as it now is.
+      // Back in the collection, as it now is: one that can settle waits to
+      // settle where it now runs.
       Object.assign(was, addPolyline(record, was.home, item, was.id));
+      if (was.shape) {
+        was.positions = flatPositions(item.positions);
+        unsettle(record);
+      }
       if (shouldRequest) requestRender();
       return;
     }

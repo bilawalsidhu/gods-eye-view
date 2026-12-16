@@ -21,6 +21,9 @@ export function createState({ services }) {
   layerState._records = [];
 
   layerState._catalogLoaded = false;
+  // Where the cameras were, [lat, lon] pairs, while the layer's memory is
+  // freed (its releaseMemory); null otherwise.
+  layerState._releasedPositions = null;
 
   layerState._recordById = new Map();
 

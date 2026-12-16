@@ -2442,6 +2442,15 @@ body.mobile-shell .areas-tick {
   opacity: 0.4;
   cursor: default;
 }
+/* A run kept from an earlier visit says what Run again would find. */
+.run-detail__kept {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
 /* Its drawn area changed since it ran: a faint amber band across the card
    that runs it again on the area as it is now. */
 .run-detail__modified {
@@ -2650,6 +2659,33 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
+.workflow-runs__note {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+/* The host's action reads as a link inside its sentence. */
+.workflow-runs__note-action {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #36dcff;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline;
+  text-transform: inherit;
+  cursor: pointer;
+}
+/* Kept from the last visit and still hidden: dimmed until opened or shown. */
+.workflow-runs__row--kept {
+  opacity: 0.6;
+}
 .workflow-runs__summary > [data-runs-summary] {
   flex: 1 1 auto;
   min-width: 0;
@@ -2846,6 +2882,18 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: rgba(236, 244, 248, 0.9);
   font-family: var(--font-mono);
   font-size: 0.72rem;
+}
+
+/* Visible keeps to one line ("From 12:58 AM · NE, low"): its label takes
+   no more room than "Visible" and a longer translation wraps under it. */
+.run-passes__facts .mission-card__row[data-fact='visible'] {
+  grid-template-columns: fit-content(3rem) minmax(0, 1fr);
+}
+
+.run-passes__facts .mission-card__row[data-fact='visible'] dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .run-passes__actions {

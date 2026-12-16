@@ -1208,6 +1208,7 @@
   "server/providers/mapillary.js",
   "server/providers/mapillary/tiles.js",
   "server/providers/mapillary/trim.js",
+  "server/providers/mapillary/trim.test.mjs",
   "src/layers/streetLevel/tileMath.test.mjs",
   "scripts/qa-street-level.mjs",
   "src/tooling/streetLevelQa.test.mjs",
@@ -1952,5 +1953,9 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "src/data/detectionSolve.test.mjs",
+  "src/keyholeFade.test.mjs",
+  "src/cyberSonarSample.test.mjs",
+  "src/data/detectionAllocation.test.mjs"
 ]

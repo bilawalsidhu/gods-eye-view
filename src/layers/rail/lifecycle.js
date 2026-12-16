@@ -1,6 +1,7 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
 import { RAIL_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { RAIL_STOP_OVERLAY_SOURCE_ID } from './stopLabels.js';
+import { realClock } from '../../data/layerClock.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
@@ -15,6 +16,8 @@ import {
  * @returns {object}
  */
 export function createLifecycle({ state, services, parts, timetable }) {
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
   const { setOverlaySourceVisible, clearOverlaySource } = services.overlays;
@@ -96,7 +99,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
     disable(viewer) {
       state._enabled = false;
       state._generation += 1;
-      clearTimeout(state._cameraDebounceTimer);
+      clock().clear(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       parts.selection.clearSelection();
       setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);

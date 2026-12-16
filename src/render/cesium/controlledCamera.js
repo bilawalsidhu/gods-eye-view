@@ -107,9 +107,34 @@ export function createControlledCamera({
     if (frustum.fov !== fov) frustum.fov = fov;
     fovAspect = aspect;
   }
+  /**
+   * The pose last answered and what it was read from: asked again while the
+   * camera stands where it stood (layers ask several times a frame), the
+   * same pose is answered, none made. Once the camera moves a new one is
+   * made: a pose handed out is never written again.
+   */
+  let kept = null;
+  const keptFor = (p, d, u, frustum) =>
+    kept !== null &&
+    kept.written === written &&
+    kept.near === frustum.near &&
+    kept.far === frustum.far &&
+    kept.px === p.x &&
+    kept.py === p.y &&
+    kept.pz === p.z &&
+    kept.dx === d.x &&
+    kept.dy === d.y &&
+    kept.dz === d.z &&
+    kept.ux === u.x &&
+    kept.uy === u.y &&
+    kept.uz === u.z;
   const native = {
     pose() {
       const frustum = camera.frustum;
+      const p = camera.positionWC;
+      const d = camera.directionWC;
+      const u = camera.upWC;
+      if (keptFor(p, d, u, frustum)) return kept.pose;
       const world = {
         position: plain(camera.positionWC),
         direction: plain(camera.directionWC),
@@ -119,13 +144,29 @@ export function createControlledCamera({
       // moved Cesium's camera since is read as it stands.
       const eye = written && sameEye(world, written) ? written : world;
       if (eye !== written) written = null;
-      return {
+      const pose = {
         position: { ...eye.position },
         direction: { ...eye.direction },
         up: { ...eye.up },
         near: frustum.near,
         far: frustum.far,
       };
+      kept = {
+        written,
+        near: frustum.near,
+        far: frustum.far,
+        px: p.x,
+        py: p.y,
+        pz: p.z,
+        dx: d.x,
+        dy: d.y,
+        dz: d.z,
+        ux: u.x,
+        uy: u.y,
+        uz: u.z,
+        pose,
+      };
+      return pose;
     },
     setPose(eye) {
       if (!Cesium.Matrix4.equals(camera.transform, Cesium.Matrix4.IDENTITY))

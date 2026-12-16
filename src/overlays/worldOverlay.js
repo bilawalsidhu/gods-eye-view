@@ -412,6 +412,13 @@ const _horizon = Object.freeze({
     _horizonPoint.z = xyz[2];
     return !_query.isOccluded(_horizonPoint);
   },
+  /**
+   * The renderer's numbers for its numeric test (`horizonInto`) into
+   * `out[0..6]`, for a caller testing many points for this eye; false where
+   * the renderer has none.
+   */
+  horizonInto: (out) =>
+    typeof _query?.horizonInto === 'function' && _query.horizonInto(out),
 });
 /** `_horizon.isPointVisibleAt`'s point for a renderer without `isOccludedAt`. */
 const _horizonPoint = { x: 0, y: 0, z: 0 };

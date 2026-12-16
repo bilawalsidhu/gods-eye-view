@@ -303,7 +303,9 @@ export function createApplicationCatalog({
           id: 'local-firms',
           name: 'FIRMS Active Fires',
           icon: '▲',
-          source: 'NASA FIRMS · LIVE',
+          // The provider alone: the row adds the feed's state (LIVE, an age,
+          // KEY REQUIRED), so a source naming LIVE reads it twice.
+          source: 'NASA FIRMS',
           feed: sources.firms,
         }),
       ],
