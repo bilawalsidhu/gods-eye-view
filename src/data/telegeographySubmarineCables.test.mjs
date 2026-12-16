@@ -1040,6 +1040,15 @@ test('a toggle-off clears every set and a toggle-on redraws them without refetch
   assert.equal(env.layer.getStats().count, before);
   assert.equal(env.set('lines').items.size, 3, 'all pieces are redrawn');
   assert.equal(env.set('references').items.size, 2, 'references are redrawn');
+  // Off a while, it lets its collections go and fetches them again.
+  assert.equal(env.layer.releaseMemory(), false, 'not while on');
+  env.layer.disable();
+  assert.equal(env.layer.releaseMemory(), true);
+  env.layer.enable(env.viewer);
+  await settle();
+  assert.equal(reads, 2, 'fetched again after a release');
+  assert.equal(env.set('lines').items.size, 3);
+  assert.equal(env.layer.getStats().count, before);
   env.layer.destroy();
 });
 
