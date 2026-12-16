@@ -5431,5 +5431,19 @@
   "From {time} · {direction}, low": "מ-{time} · {direction}, נמוך",
   "Until {time} · {direction}": "עד {time} · {direction}",
   "Until {time} · {direction}, low": "עד {time} · {direction}, נמוך",
-  "{from}–{to}, low": "{from}–{to}, נמוך"
+  "{from}–{to}, low": "{from}–{to}, נמוך",
+  "Highway message signs": "שלטי הודעות בכבישים מהירים",
+  "MnDOT · Minnesota only": "MnDOT · מינסוטה בלבד",
+  "MnDOT network error": "שגיאת רשת ב-MnDOT",
+  "{count} signs lit": {
+    "one": "{count} שלט דולק",
+    "two": "{count} שלטים דולקים",
+    "other": "{count} שלטים דולקים"
+  },
+  "Message sign, {location}": "שלט הודעות, {location}",
+  "SIGN · {location}": "שלט · {location}",
+  "MnDOT data {age}": "נתוני MnDOT {age}",
+  "STALE · MnDOT data {age}": "מיושן · נתוני MnDOT {age}",
+  "Page {n} of {total}": "עמוד {n} מתוך {total}",
+  "Graphic only": "גרפיקה בלבד"
 }

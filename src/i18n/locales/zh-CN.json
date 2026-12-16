@@ -5165,5 +5165,17 @@
   "From {time} · {direction}, low": "{time}起 · {direction}，低空",
   "Until {time} · {direction}": "至{time} · {direction}",
   "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空"
+  "{from}–{to}, low": "{from}–{to}，低空",
+  "Highway message signs": "高速公路情报板",
+  "MnDOT · Minnesota only": "MnDOT · 仅限明尼苏达州",
+  "MnDOT network error": "MnDOT 网络错误",
+  "{count} signs lit": {
+    "other": "{count} 块情报板亮起"
+  },
+  "Message sign, {location}": "情报板，{location}",
+  "SIGN · {location}": "情报板 · {location}",
+  "MnDOT data {age}": "MnDOT 数据 {age}",
+  "STALE · MnDOT data {age}": "已过时 · MnDOT 数据 {age}",
+  "Page {n} of {total}": "第 {n} 页，共 {total} 页",
+  "Graphic only": "仅图形"
 }

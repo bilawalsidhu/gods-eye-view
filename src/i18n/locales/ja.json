@@ -5165,5 +5165,17 @@
   "From {time} · {direction}, low": "{time}から · {direction}、低い",
   "Until {time} · {direction}": "{time}まで · {direction}",
   "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い"
+  "{from}–{to}, low": "{from}–{to}、低い",
+  "Highway message signs": "高速道路情報板",
+  "MnDOT · Minnesota only": "MnDOT · ミネソタ州のみ",
+  "MnDOT network error": "MnDOTのネットワークエラー",
+  "{count} signs lit": {
+    "other": "{count}基が点灯中"
+  },
+  "Message sign, {location}": "情報板、{location}",
+  "SIGN · {location}": "情報板 · {location}",
+  "MnDOT data {age}": "MnDOTデータ {age}",
+  "STALE · MnDOT data {age}": "更新遅延 · MnDOTデータ {age}",
+  "Page {n} of {total}": "ページ {n}/{total}",
+  "Graphic only": "グラフィックのみ"
 }

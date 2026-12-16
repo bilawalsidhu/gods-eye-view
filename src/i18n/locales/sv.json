@@ -5298,5 +5298,18 @@
   "From {time} · {direction}, low": "Från {time} · {direction}, lågt",
   "Until {time} · {direction}": "Till {time} · {direction}",
   "Until {time} · {direction}, low": "Till {time} · {direction}, lågt",
-  "{from}–{to}, low": "{from}–{to}, lågt"
+  "{from}–{to}, low": "{from}–{to}, lågt",
+  "Highway message signs": "Variabla meddelandeskyltar",
+  "MnDOT · Minnesota only": "MnDOT · endast Minnesota",
+  "MnDOT network error": "MnDOT: nätverksfel",
+  "{count} signs lit": {
+    "one": "{count} skylt tänd",
+    "other": "{count} skyltar tända"
+  },
+  "Message sign, {location}": "Meddelandeskylt, {location}",
+  "SIGN · {location}": "SKYLT · {location}",
+  "MnDOT data {age}": "MnDOT-data {age}",
+  "STALE · MnDOT data {age}": "INAKTUELL · MnDOT-data {age}",
+  "Page {n} of {total}": "Sida {n} av {total}",
+  "Graphic only": "Endast grafik"
 }

@@ -5564,5 +5564,20 @@
   "From {time} · {direction}, low": "С {time} · {direction}, низко",
   "Until {time} · {direction}": "До {time} · {direction}",
   "Until {time} · {direction}, low": "До {time} · {direction}, низко",
-  "{from}–{to}, low": "{from}–{to}, низко"
+  "{from}–{to}, low": "{from}–{to}, низко",
+  "Highway message signs": "Информационные табло на трассах",
+  "MnDOT · Minnesota only": "MnDOT · только Миннесота",
+  "MnDOT network error": "MnDOT: ошибка сети",
+  "{count} signs lit": {
+    "one": "{count} табло горит",
+    "few": "{count} табло горят",
+    "many": "{count} табло горят",
+    "other": "{count} табло горят"
+  },
+  "Message sign, {location}": "Информационное табло, {location}",
+  "SIGN · {location}": "ТАБЛО · {location}",
+  "MnDOT data {age}": "Данные MnDOT {age}",
+  "STALE · MnDOT data {age}": "УСТАРЕЛО · данные MnDOT {age}",
+  "Page {n} of {total}": "Страница {n} из {total}",
+  "Graphic only": "Только графика"
 }

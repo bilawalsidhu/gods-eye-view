@@ -42,6 +42,7 @@ import { useHazardSources } from '../ui/hazardSources.js';
 import * as context from '../data/contextStore.js';
 import { overlayHost } from './layers/overlayHost.js';
 import { createApplicationWildlifeSightings } from './layers/wildlifeSightings.js';
+import { createApplicationMessageSigns } from './layers/messageSigns.js';
 import { createApplicationCables } from './layers/submarineCables.js';
 import { createOsmOverlayLayers } from '../data/osmOverlays.js';
 import { createApplicationStreetLevel } from './layers/streetLevel.js';
@@ -224,6 +225,10 @@ export function createApplicationCatalog({
           surface,
           source: sources.alpr,
           presentation: layerPresentation?.alpr ?? null,
+        }),
+        createApplicationMessageSigns({
+          surface,
+          source: sources['message-signs'],
         }),
         createApplicationStreetLevel({
           surface,

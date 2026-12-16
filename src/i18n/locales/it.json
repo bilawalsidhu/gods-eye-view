@@ -5431,5 +5431,19 @@
   "From {time} · {direction}, low": "Dalle {time} · {direction}, basso",
   "Until {time} · {direction}": "Fino alle {time} · {direction}",
   "Until {time} · {direction}, low": "Fino alle {time} · {direction}, basso",
-  "{from}–{to}, low": "{from}–{to}, basso"
+  "{from}–{to}, low": "{from}–{to}, basso",
+  "Highway message signs": "Pannelli a messaggio variabile",
+  "MnDOT · Minnesota only": "MnDOT · solo Minnesota",
+  "MnDOT network error": "MnDOT: errore di rete",
+  "{count} signs lit": {
+    "one": "{count} pannello acceso",
+    "many": "{count} di pannelli accesi",
+    "other": "{count} pannelli accesi"
+  },
+  "Message sign, {location}": "Pannello a messaggio variabile, {location}",
+  "SIGN · {location}": "PANNELLO · {location}",
+  "MnDOT data {age}": "Dati MnDOT {age}",
+  "STALE · MnDOT data {age}": "OBSOLETO · dati MnDOT {age}",
+  "Page {n} of {total}": "Pagina {n} di {total}",
+  "Graphic only": "Solo grafica"
 }
