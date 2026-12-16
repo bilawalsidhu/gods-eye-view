@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
-import { runScene } from '../testSupport/detectionGolden.mjs';
+import { SCENES, runScene } from '../testSupport/detectionGolden.mjs';
 import { useDetectionPhaseTimeline } from './detectionPhases.js';
 import {
   DetectionSolveInput,
@@ -45,26 +45,42 @@ function withoutTestContext() {
   return env;
 }
 const allocationTest = PREDICTABLE ? test : () => {};
-if (!PREDICTABLE)
-  test('the allocation tests pass in a predictable V8', () => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        '--predictable',
-        '--test',
-        '--test-reporter=spec',
-        fileURLToPath(import.meta.url),
-      ],
-      {
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        // A run of its own, not a part of this one's (whose reports go to
-        // the runner, leaving the exit status 0).
-        env: withoutTestContext(),
-      },
-    );
-    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-  });
+// The solve's test (`SOLVE_TEST`) runs in a process of its own: its
+// steady frames are those of one view, the solve optimized for it alone.
+const SOLVE_TEST = 'steady frames at globe view';
+for (const [name, select] of [
+  [
+    'the allocation tests pass in a predictable V8',
+    `--test-skip-pattern=${SOLVE_TEST}`,
+  ],
+  [
+    "the solve's allocation test passes in a predictable V8 of its own",
+    `--test-name-pattern=${SOLVE_TEST}`,
+  ],
+])
+  if (!PREDICTABLE)
+    test(name, () => {
+      const run = spawnSync(
+        process.execPath,
+        [
+          '--predictable',
+          '--test',
+          '--test-reporter=spec',
+          select,
+          fileURLToPath(import.meta.url),
+        ],
+        {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          // A run of its own, not a part of this one's (whose reports go
+          // to the runner, leaving the exit status 0).
+          env: withoutTestContext(),
+        },
+      );
+      assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+      // Never a pass by running nothing.
+      assert.match(run.stdout, /ℹ pass [1-9]/);
+    });
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived. A function that
@@ -242,5 +258,96 @@ allocationTest(
       ),
       [],
     );
+  },
+);
+
+// What a solve and its label placement run (detection.js, labelArbiter.js).
+const SOLVE_FUNCTIONS = new Set([
+  '_solveOverlay',
+  '_buildLabelPlacementsInto',
+  '_materializeCandidate',
+]);
+const ARBITER_FUNCTIONS = new Set(['collidesExcludingOwner']);
+
+allocationTest(
+  'steady frames at globe view build and place label candidates allocating nothing, the solve under a kilobyte',
+  async (t) => {
+    // `portSatellites`' satellites and aircraft standing still, the camera
+    // parked at 12,000 km: solves on their cadence, labels placed by their corners
+    // each paint. Sampled from frame 30 to 47, after 40 whole runs: the
+    // solve is a large function, optimized only once it has run a while,
+    // as after a few seconds in a page.
+    const scene = {
+      ...SCENES.portSatellites,
+      frames: 48,
+      build(random, view) {
+        // Every contact where it stands (no segment), as a view at rest
+        // between feed updates: no contact comes into or leaves the labels.
+        const layers = SCENES.portSatellites.build(random, view);
+        for (const layer of layers)
+          for (const obj of layer.objects) obj._seg = undefined;
+        return layers;
+      },
+      step(_f, world) {
+        world.aim({ lon: 20, lat: 10, height: 12_000_000 });
+      },
+    };
+    const clock = new Float64Array(1);
+    const before = useDetectionPhaseTimeline({
+      now: () => (clock[0] += 0.25),
+      measure() {},
+      clearMeasures() {},
+    });
+    t.after(() => useDetectionPhaseTimeline(before));
+    for (let run = 0; run < 40; run++)
+      await runScene('portSatellitesParked', { scene });
+    let session = null;
+    let profile = null;
+    await runScene('portSatellitesParked', {
+      scene,
+      variant: {
+        async afterFrame({ frame }) {
+          if (frame === 29) {
+            session = new Session();
+            session.connect();
+            await session.post('HeapProfiler.enable');
+            await session.post('HeapProfiler.startSampling', {
+              samplingInterval: SAMPLING_INTERVAL_BYTES,
+              includeObjectsCollectedByMajorGC: true,
+              includeObjectsCollectedByMinorGC: true,
+            });
+          } else if (frame === 47) {
+            ({ profile } = await session.post('HeapProfiler.stopSampling'));
+            session.disconnect();
+          }
+        },
+      },
+    });
+    assert.ok(profile, 'the scene ran to its last frame');
+    const sampled = sampledBytes(
+      profile,
+      (frame) =>
+        (frame.url.endsWith('/detection.js') &&
+          SOLVE_FUNCTIONS.has(frame.functionName)) ||
+        (frame.url.endsWith('/labelArbiter.js') &&
+          ARBITER_FUNCTIONS.has(frame.functionName)),
+    );
+    // Building a candidate and testing its corners against the occupied
+    // rectangles allocate nothing.
+    assert.deepEqual(
+      sampled.filter((line) =>
+        /^(_materializeCandidate|collidesExcludingOwner) /.test(line),
+      ),
+      [],
+    );
+    // The solve and the corners' placement allocate a few hundred bytes over
+    // these 18 frames (about 150 KB before they kept their numbers out of
+    // boxes, their arrays' stores and their maps' tables): what is left is
+    // not yet found, and is held under a kilobyte.
+    const bytes = sampled.reduce(
+      (sum, line) => sum + Number(/ (\d+) B$/.exec(line)?.[1] ?? 0),
+      0,
+    );
+    assert.ok(bytes < 1024, `${bytes} B: ${sampled.join('; ')}`);
   },
 );

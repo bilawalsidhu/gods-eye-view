@@ -469,6 +469,21 @@ test('the scenes whose layers give detection sources are the same frames as the 
   });
 });
 
+test('solves whose layer stamp wraps past 2^32 − 1 give the same frames', async () => {
+  const variant = fileURLToPath(
+    new URL('../testSupport/detectionGoldenStampWrap.mjs', import.meta.url),
+  );
+  for (const scene of ['viewLayers', 'portSatellites']) {
+    const { frames } = await runInChild({
+      scene,
+      renderer: RENDERERS.cesium,
+      variant,
+    });
+    const diff = compareWithGolden(readGolden(scene), frames);
+    assert.equal(diff, null, `${scene}: ${diff?.text ?? diff}`);
+  }
+});
+
 test('sources sent through a transport that copies them as postMessage does, at once, are the same frames', async (t) => {
   const variant = fileURLToPath(
     new URL('../testSupport/detectionGoldenLoopback.mjs', import.meta.url),
