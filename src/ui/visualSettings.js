@@ -1029,9 +1029,19 @@ export class VisualSettings {
           getScopeTerminusOverride() == null
             ? null
             : Math.round(getScopeTerminusOverride() * 100),
-        mapStack: this.mapStackController?.getActiveId?.() || 'photoreal',
+        mapStack: this._savedMapStack(),
       },
     };
+  }
+
+  /** The map a link or a saved view records (`getSavedId`), the live default when none. */
+  _savedMapStack() {
+    const controller = this.mapStackController;
+    return (
+      (controller?.getSavedId
+        ? controller.getSavedId()
+        : controller?.getActiveId?.()) || 'photoreal'
+    );
   }
 
   getDetectionState() {
@@ -1350,7 +1360,7 @@ export class VisualSettings {
         enabled: isScopeMaskEnabled(),
         featherPct: Math.round(getScopeMaskFeather() * 100),
       },
-      mapStack: this.mapStackController?.getActiveId?.() || 'photoreal',
+      mapStack: this._savedMapStack(),
       styleParams,
     };
   }

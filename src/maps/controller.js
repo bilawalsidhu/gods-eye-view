@@ -148,6 +148,15 @@ export class MapSourceController {
   getActiveId() {
     return this._activeId;
   }
+  /**
+   * The map a saved view or shared link records: the one drawn. A controller
+   * that draws one map in place of another it cannot draw yet names the one
+   * chosen, so a view opened later asks for that map.
+   * @returns {string|null}
+   */
+  getSavedId() {
+    return this._activeId;
+  }
   getActiveStack() {
     return this.getStack(this._activeId);
   }
