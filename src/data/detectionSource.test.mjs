@@ -377,24 +377,48 @@ test('a source made current, read and sized each frame allocates nothing once op
     }
   };
   for (let f = 0; f < 4000; f++) frame(f);
+  // What the source allocates over one window of frames, by its functions.
   const session = new Session();
   session.connect();
   await session.post('HeapProfiler.enable');
-  await session.post('HeapProfiler.startSampling', {
-    samplingInterval: 16,
-    includeObjectsCollectedByMajorGC: true,
-    includeObjectsCollectedByMinorGC: true,
-  });
-  for (let f = 0; f < 300; f++) frame(f);
-  const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
-  const found = [];
-  const visit = (node) => {
-    if (node.selfSize > 0 && node.callFrame.url.endsWith('/detectionSource.js'))
-      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
-    for (const child of node.children ?? []) visit(child);
+  const window = async () => {
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: 16,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    // The first 4.8 s again, while lerps run and arcs are short of their
+    // clamp: what moving icons allocate is in every window.
+    for (let f = 0; f < 300; f++) frame(f);
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    // Everything allocated under a frame, the source's calls included: once
+    // optimized, they are inlined into the frame and named for it.
+    const found = [];
+    const under = (node) => {
+      if (node.selfSize > 0)
+        found.push(
+          `${node.callFrame.functionName || '(anonymous)'} ${node.selfSize} B`,
+        );
+      for (const child of node.children ?? []) under(child);
+    };
+    const visit = (node) => {
+      if (
+        node.callFrame.functionName === 'frame' &&
+        node.callFrame.url.endsWith('/detectionSource.test.mjs')
+      )
+        under(node);
+      else for (const child of node.children ?? []) visit(child);
+    };
+    visit(profile.head);
+    return found;
   };
-  visit(profile.head);
+  // Optimized code is compiled on another thread and installed when it is
+  // ready, later on a busy machine: windows are read until a frame
+  // allocates nothing in one. Code that always allocates never gets there.
+  let found = await window();
+  for (let tries = 1; found.length && tries < 20; tries++)
+    found = await window();
+  session.disconnect();
   assert.deepEqual(found, []);
 });
 
