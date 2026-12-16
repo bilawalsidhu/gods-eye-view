@@ -489,3 +489,42 @@ test('a host builds the Bikeshare layer itself with the arguments the catalog wo
   assert.ok(Object.hasOwn(seen, 'placementProvider'));
   assert.equal(catalog.get('bikeshare')?.id, 'bikeshare');
 });
+
+test('a layer declares its provider as its source, never a feed state its row adds', async (t) => {
+  // The row appends the feed's state itself ("NASA FIRMS · LIVE · updated
+  // 2m ago"); a source that already says LIVE reads it twice.
+  const { FEED_STATE_LABEL_KEYS } = await import('../ui/layerRowState.js');
+  const { LayerPanel } = await import('../ui/layerPanel.js');
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  const catalog = createApplicationCatalog({
+    sources: fixtureSources([], []),
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+  });
+  const states = new Set(
+    ['LIVE', 'STALE', ...Object.values(FEED_STATE_LABEL_KEYS)].map((word) =>
+      word.toUpperCase(),
+    ),
+  );
+  for (const layer of catalog.layers) {
+    const source = typeof layer.source === 'string' ? layer.source : '';
+    const words = source.split(' · ').map((part) => part.trim().toUpperCase());
+    assert.ok(
+      !words.some((word) => states.has(word)),
+      `${layer.id} source "${source}" names a feed state`,
+    );
+  }
+  const firms = catalog.get('local-firms');
+  assert.equal(firms.source, 'NASA FIRMS');
+  const meta = LayerPanel.prototype._buildMetaText({
+    id: firms.id,
+    source: firms.source,
+    enabled: true,
+    stats: {
+      lastUpdate: Date.now() - 120_000,
+      loadingLabel: 'LIVE · updated 2m ago',
+    },
+  });
+  assert.equal(meta, 'NASA FIRMS · LIVE · updated 2m ago');
+});
