@@ -114,7 +114,6 @@ export function createMilitarySnapshotRenderer({
         viewerLatDeg: hasSubpoint ? pose.lat : null,
         viewerLonDeg: hasSubpoint ? pose.lon : null,
         viewerHeightKm,
-        trackedId: flightState._trackedIcao,
         modelOwnsVisual: aircraft.onGround
           ? rendering._modelOwnsVisual(icao24)
           : false,
@@ -301,7 +300,12 @@ export function createMilitarySnapshotRenderer({
       // The ground under the tracked aircraft's new report is asked for on
       // its own, not behind every other contact's cells in this poll's batch:
       // until it is known, only the ground last known under it keeps it up.
-      if (isTracked) askTrackedGround(flightState, groundFloor, meta);
+      if (isTracked)
+        askTrackedGround(flightState, groundFloor, meta, {
+          lat: hasSubpoint ? pose.lat : null,
+          lon: hasSubpoint ? pose.lon : null,
+          heightKm: viewerHeightKm,
+        });
       if (isTracked && flightState._trackedEntity) {
         tracking._updateTrackedLabelModel(icao24);
       }

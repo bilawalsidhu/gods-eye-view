@@ -141,6 +141,18 @@ export function createTracking({
     }
   }
 
+  /** Where the camera is, for the trail's floor (`nearCamera`), or null
+   *  without a camera to ask. */
+  function _eye() {
+    const pose = _pose();
+    if (!Number.isFinite(pose?.lat) || !Number.isFinite(pose?.lon)) return null;
+    return {
+      lat: pose.lat,
+      lon: pose.lon,
+      heightKm: Number.isFinite(pose.height) ? pose.height / 1000 : 0,
+    };
+  }
+
   function _publishTrackedSelection(icao24, origin = 'programmatic') {
     const position = parts.icons._iconPosition(icao24, vec());
     const info = flightState.records.data.get(icao24);
@@ -1020,6 +1032,7 @@ export function createTracking({
       publish: (floor) => {
         flightState._trailFloor = floor;
       },
+      eye: _eye,
     });
   }
 
@@ -1041,6 +1054,7 @@ export function createTracking({
       points,
       viewerLat,
       viewerLon,
+      _eye(),
     );
   }
 
