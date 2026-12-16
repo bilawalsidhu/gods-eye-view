@@ -80,6 +80,29 @@ class FireDetectable {
   }
 }
 
+/**
+ * A fire as Context's lists measure it (`getSeenRecords`): its id and
+ * position, and its detection key formatted when first read. A class, so a
+ * shown set of tens of thousands of fires does not make a getter, a closure
+ * and its scope for each.
+ */
+class SeenFire {
+  #fire;
+  #key;
+
+  constructor(fire, id) {
+    this.#fire = fire;
+    this.id = id;
+    this.lat = fire.lat;
+    this.lon = fire.lon;
+    this.name = id;
+  }
+
+  get key() {
+    return (this.#key ??= fireDetectionKey(this.#fire));
+  }
+}
+
 export function createQueries({
   layerState,
   services,
@@ -165,19 +188,7 @@ export function createQueries({
   }
 
   /** A light record (id, position); its detection key is formatted when read. */
-  function seenRecord(fire) {
-    const id = fireId(fire);
-    let key;
-    return {
-      id,
-      get key() {
-        return (key ??= fireDetectionKey(fire));
-      },
-      lat: fire.lat,
-      lon: fire.lon,
-      name: id,
-    };
-  }
+  const seenRecord = (fire) => new SeenFire(fire, fireId(fire));
 
   // Context rereads these on every refresh: built once per shown set.
   const seenMemo = { of: null, records: [] };
