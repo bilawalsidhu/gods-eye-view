@@ -15,6 +15,9 @@
  * frame the camera moves, as Cesium does. Where a read finds no ground (a
  * camera following an aircraft up close has no tile loaded under itself) that
  * answer is kept for `REUSE_MS` too: the eye is not underground there.
+ * Above `GROUND_CEILING_M` no ground can be over the eye, so the eye is not
+ * underground whatever a read finds: nothing is read there at all, and the
+ * first frame below it reads afresh.
  */
 import * as Cesium from 'cesium';
 import {
@@ -26,6 +29,12 @@ import {
 const REUSE_SHARE = 0.1;
 /** The longest one read is kept, ms: tiles refine and maps are switched. */
 const REUSE_MS = 500;
+/**
+ * Metres above the ellipsoid no ground reaches: the highest ground of Earth
+ * is under 9 km, of the Moon and Mars under 25 km; the rest is room for
+ * coarse tiles' error.
+ */
+export const GROUND_CEILING_M = 100_000;
 
 /**
  * Keep the ground height under the camera for as long as the module says.
@@ -39,10 +48,14 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let readAt = NaN;
 
   function usable() {
+    const { positionCartographic, positionWC } = scene.camera;
+    if (positionCartographic.height > GROUND_CEILING_M) {
+      readAt = NaN;
+      return true;
+    }
     if (!(now() - readAt < REUSE_MS)) return false;
     const ground = groundHeightUnderCamera(scene);
     if (ground === undefined) return true;
-    const { positionCartographic, positionWC } = scene.camera;
     const clearance = positionCartographic.height - ground;
     return (
       clearance > 0 &&

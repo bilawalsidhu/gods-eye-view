@@ -480,6 +480,7 @@ test("isOccludedAt answers as Cesium's EllipsoidalOccluder for eyes and points o
   };
   let checked = 0;
   let occluded = 0;
+  const h = new Float64Array(7);
   // Eyes from below the surface to far out; points on, under and above it,
   // many of them near the limb.
   for (const eyeRadius of [
@@ -506,6 +507,18 @@ test("isOccludedAt answers as Cesium's EllipsoidalOccluder for eyes and points o
           `eye ${eyeRadius} ${e} point ${k}`,
         );
         assert.equal(query.isOccluded(point), want);
+        // Its numbers, the same sums worked by a caller: the same answer.
+        assert.equal(query.horizonInto(h), true);
+        const tx = xyz[0] * h[0] - h[3];
+        const ty = xyz[1] * h[1] - h[4];
+        const tz = xyz[2] * h[2] - h[5];
+        const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+        assert.equal(
+          h[6] < 0
+            ? dot > 0
+            : dot > h[6] && (dot * dot) / (tx * tx + ty * ty + tz * tz) > h[6],
+          want,
+        );
         checked++;
         if (want) occluded++;
       }

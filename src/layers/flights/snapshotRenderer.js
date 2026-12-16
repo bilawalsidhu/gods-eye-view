@@ -10,7 +10,7 @@ import {
 import { POSITION_HISTORY_LIMIT, isSimulated } from './recordPolicy.js';
 import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
-import { askTrackedGround, observeLiveAircraft } from './placed.js';
+import * as ownPlaced from './placed.js';
 import { aircraftCategory } from '../../data/aircraftClass.js';
 import {
   historyAfterTrail,
@@ -46,10 +46,17 @@ function noteDelivery(flightState, snapshot) {
   delay.settle(receiptMs, { jump: !flightState._icons.count });
 }
 
-/** Apply reconciled aircraft records to the layer's drawing and follow state. */
+/**
+ * Apply reconciled aircraft records to the layer's drawing and follow state.
+ * @param {object} options
+ * @param {object} [options.placed] Where the layer's aircraft are placed: the
+ *   module whose functions this renderer calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createFlightSnapshotRenderer({
   flightState,
   placement = null,
+  placed = ownPlaced,
   records,
   militaryRegistry,
   groundFloor,
@@ -62,6 +69,7 @@ export function createFlightSnapshotRenderer({
   categories = null,
   timelineRecords = null,
 }) {
+  const { askTrackedGround, observeLiveAircraft } = placed;
   const { refreshMilitaryRegistryIfStale, isMilitaryIcao } = militaryRegistry;
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
   /**

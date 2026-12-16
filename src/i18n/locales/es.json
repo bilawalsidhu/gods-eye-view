@@ -2912,7 +2912,6 @@
   "NAMES": "NOMBRES",
   "Names of the nearest contacts on the radar; hover an echo for its name": "Nombres de los contactos más cercanos en el radar; pasa el puntero sobre un eco para ver su nombre",
   "Narrow the box to 200 km for 10 m": "Reduce el recuadro a 200 km para 10 m",
-  "NASA FIRMS · LIVE": "NASA FIRMS · EN VIVO",
   "NASA video, via YouTube": "Vídeo de la NASA, vía YouTube",
   "National rail": "Larga distancia",
   "natural region": "región natural",
@@ -5431,5 +5430,7 @@
   "From {time} · {direction}, low": "Desde {time} · {direction}, bajo",
   "Until {time} · {direction}": "Hasta {time} · {direction}",
   "Until {time} · {direction}, low": "Hasta {time} · {direction}, bajo",
-  "{from}–{to}, low": "{from}–{to}, bajo"
+  "{from}–{to}, low": "{from}–{to}, bajo",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "Ninguna noticia de este intervalo coincide con estos filtros"
 }

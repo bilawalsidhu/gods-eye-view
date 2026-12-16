@@ -2716,7 +2716,6 @@
   "NAMES": "名称",
   "Names of the nearest contacts on the radar; hover an echo for its name": "雷达上最近目标的名称；将指针悬停在回波上可查看其名称",
   "Narrow the box to 200 km for 10 m": "将框选缩小到 200 公里以获得 10 米影像",
-  "NASA FIRMS · LIVE": "NASA FIRMS · 实时",
   "NASA video, via YouTube": "NASA 视频，经由 YouTube",
   "National rail": "长途铁路",
   "natural region": "自然区域",
@@ -5165,5 +5164,7 @@
   "From {time} · {direction}, low": "{time}起 · {direction}，低空",
   "Until {time} · {direction}": "至{time} · {direction}",
   "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空"
+  "{from}–{to}, low": "{from}–{to}，低空",
+  "{from} – {to} UTC": "UTC {from}–{to}",
+  "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻"
 }

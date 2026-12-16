@@ -3010,7 +3010,6 @@
   "NAMES": "НАЗВ.",
   "Names of the nearest contacts on the radar; hover an echo for its name": "Названия ближайших контактов на радаре; наведите на эхо, чтобы увидеть название",
   "Narrow the box to 200 km for 10 m": "Сузьте область до 200 км для 10 м",
-  "NASA FIRMS · LIVE": "NASA FIRMS · ОНЛАЙН",
   "NASA video, via YouTube": "Видео NASA, через YouTube",
   "National rail": "Дальнего следования",
   "natural region": "природный регион",
@@ -5564,5 +5563,7 @@
   "From {time} · {direction}, low": "С {time} · {direction}, низко",
   "Until {time} · {direction}": "До {time} · {direction}",
   "Until {time} · {direction}, low": "До {time} · {direction}, низко",
-  "{from}–{to}, low": "{from}–{to}, низко"
+  "{from}–{to}, low": "{from}–{to}, низко",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "За этот промежуток нет новостей по этим фильтрам"
 }

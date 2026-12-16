@@ -4,7 +4,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRecentImagerySource } from './source.js';
-import { gibsTemplate, wvsSnapshotUrl } from './model.js';
+import { gibsTemplate, overviewCandidates, wvsSnapshotUrl } from './model.js';
 import {
   registerRecentImageryExtensions,
   resetRecentImageryExtensionsForTests,
@@ -166,4 +166,97 @@ test('a dateline half whose WMS picture stalls after its headers does not hold t
   assert.notEqual(response, 'pending');
   assert.equal(calls, 2);
   assert.equal(response.headers.get('Data-Present'), 'true');
+});
+
+// A server whose day mosaic fills in orbit by orbit and snaps a time to the
+// nearest one: a bare date lands on the day before, so the product names the
+// instant of the day that holds the whole day, and how long the server takes
+// to publish it.
+const settled = (over = {}) =>
+  daily({
+    wms: { url: WMS, layer: 'test:daily_colour', time: '23:00', ...over },
+  });
+
+test('a WMS product with a time of day asks for that instant of each day', () => {
+  registerWms(settled());
+  const tile = params(gibsTemplate('W1', '2026-12-13').replace(/\{|\}/g, ''));
+  assert.equal(tile.get('TIME'), '2026-12-13T23:00:00Z');
+  const snapshot = params(
+    wvsSnapshotUrl({
+      product: 'W1',
+      day: '2026-12-13',
+      box: { west: 55, south: 25, east: 57.5, north: 27 },
+      width: 512,
+      height: 400,
+    }),
+  );
+  assert.equal(snapshot.get('TIME'), '2026-12-13T23:00:00Z');
+});
+
+test('a WMS day with a time of day is listed once that instant and the delay have passed', () => {
+  registerWms(settled({ latencyMinutes: 300 }));
+  const days = (now) =>
+    overviewCandidates('W1', now, 3).map((candidate) => candidate.day);
+  // 23:00 on the 15th plus five hours is 04:00 on the 16th.
+  assert.deepEqual(days('2026-12-16T03:59:00Z'), [
+    '2026-12-14',
+    '2026-12-13',
+    '2026-12-12',
+  ]);
+  assert.deepEqual(days('2026-12-16T04:00:00Z'), [
+    '2026-12-15',
+    '2026-12-14',
+    '2026-12-13',
+  ]);
+  // Without a delay a day waits only for its own instant.
+  resetRecentImageryExtensionsForTests();
+  registerWms(settled());
+  assert.deepEqual(days('2026-12-16T22:59:00Z'), [
+    '2026-12-15',
+    '2026-12-14',
+    '2026-12-13',
+  ]);
+  assert.deepEqual(days('2026-12-16T23:00:00Z'), [
+    '2026-12-16',
+    '2026-12-15',
+    '2026-12-14',
+  ]);
+});
+
+test('a WMS product without a time of day still lists today and sends the bare date', () => {
+  registerWms();
+  assert.equal(
+    overviewCandidates('W1', '2026-12-16T00:01:00Z', 1)[0].day,
+    '2026-12-16',
+  );
+});
+
+test('a WMS time of day is HH:MM in UTC with a delay of at most a day, and not on frames', () => {
+  for (const bad of [
+    { time: '23' },
+    { time: '24:00' },
+    { time: '23:60' },
+    { time: 2300 },
+    { latencyMinutes: -1 },
+    { latencyMinutes: 1441 },
+    { latencyMinutes: 1.5 },
+  ]) {
+    resetRecentImageryExtensionsForTests();
+    assert.throws(() => registerWms(settled(bad)), /wms/, JSON.stringify(bad));
+  }
+  resetRecentImageryExtensionsForTests();
+  assert.throws(
+    () =>
+      registerWms(daily({ wms: { url: WMS, layer: 'x', latencyMinutes: 60 } })),
+    /wms/,
+  );
+  resetRecentImageryExtensionsForTests();
+  assert.throws(
+    () =>
+      registerWms({
+        ...settled(),
+        frames: { stepMinutes: 10, hours: 3, latencyMinutes: 30 },
+      }),
+    /wms/,
+  );
 });

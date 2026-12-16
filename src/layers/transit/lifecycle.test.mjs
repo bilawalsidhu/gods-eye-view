@@ -3652,6 +3652,79 @@ test('QA backwards seek reconstructs the pruned fixture paths before allocation 
   assert.ok(Cesium.Cartesian3.distance(before, entry.marker.position) > 0.9);
 });
 
+test('the QA fleet is laid out on the layer’s clock, and a host keeping copies hears of each vehicle', async (t) => {
+  const app = harness(t, { floorAt: () => undefined });
+  app.layer.enable(app.viewer);
+  const parts = app.layer.testing._transitPartsForTest();
+  let wall = Date.now() - 7_000;
+  let mono = performance.now() + 123_456;
+  const cleared = [];
+  parts.clock = {
+    wall: () => wall,
+    mono: () => mono,
+    timeout: (run, ms) => setTimeout(run, ms),
+    clear(id) {
+      cleared.push(id);
+      clearTimeout(id);
+    },
+  };
+  const invalidated = [];
+  parts.ingestion.invalidateRecords = (feedId) => {
+    // Told for each vehicle in turn, once its fixes are written.
+    const laidOut = app.vehicles().filter((entry) => entry.qaFixture);
+    invalidated.push([
+      feedId,
+      laidOut.length,
+      laidOut.at(-1).fixes.at(-1).t === wall,
+    ]);
+  };
+  app.state()._cameraDebounceTimer = 'debounce';
+  app.state()._floorTimer = 'floors';
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  assert.deepEqual(cleared.slice(0, 2), ['debounce', 'floors']);
+  assert.deepEqual(invalidated, [
+    ['mbta', 1, true],
+    ['mbta', 2, true],
+    ['mbta', 3, true],
+    ['mbta', 4, true],
+  ]);
+  for (const entry of app.vehicles())
+    assert.equal(
+      entry.fixes.at(-1).t,
+      wall,
+      'its newest fix is the clock’s now',
+    );
+  // Reset, each vehicle is placed as of the clock's now.
+  wall += 1_000;
+  mono += 1_000;
+  const placedAt = [];
+  const placeSample = parts.rendering.placeSample;
+  parts.rendering.placeSample = (entry) => {
+    placedAt.push([entry.clocks.wallNowMs, entry.clocks.monoNowMs]);
+    return placeSample(entry);
+  };
+  app.layer.testing._resetTransitFixtureClockForTest();
+  assert.deepEqual(placedAt, Array(4).fill([wall, mono]));
+});
+
+test('with no clock, the QA fleet is laid out at the page time', async (t) => {
+  const app = harness(t, { floorAt: () => undefined });
+  app.layer.enable(app.viewer);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  for (const entry of app.vehicles())
+    assert.equal(entry.fixes.at(-1).t, Date.now());
+  const parts = app.layer.testing._transitPartsForTest();
+  const placedAt = [];
+  const placeSample = parts.rendering.placeSample;
+  parts.rendering.placeSample = (entry) => {
+    placedAt.push([entry.clocks.wallNowMs, entry.clocks.monoNowMs]);
+    return placeSample(entry);
+  };
+  app.advance(1_000);
+  app.layer.testing._resetTransitFixtureClockForTest();
+  assert.deepEqual(placedAt, Array(4).fill([Date.now(), performance.now()]));
+});
+
 test('sensor clicks map displayed pixels into the pre-shader pick buffer', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);

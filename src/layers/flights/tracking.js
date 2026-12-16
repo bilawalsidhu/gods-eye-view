@@ -1,5 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
-import { selectedGroundPoints } from './placed.js';
+import * as ownPlaced from './placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -108,13 +108,22 @@ function altitudeFeet(altitudeM) {
   return Number.isFinite(altitudeM) ? Math.round(altitudeM * 3.28084) : null;
 }
 
+/**
+ * The layer's tracking: the selected contact, its trail and its camera.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createTracking({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { selectedGroundPoints } = placed;
   const {
     selectTrackedSubjectContext,
     clearTrackedSubjectContext,

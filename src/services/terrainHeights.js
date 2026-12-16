@@ -611,6 +611,8 @@ export function createTerrainHeights({
     { once: true },
   );
   return {
+    /** How long a point that fell back to the geoid waits before it is asked for again. */
+    FALLBACK_RETRY_MS: GEOID_FALLBACK_COOLDOWN_MS,
     cacheRevision,
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,

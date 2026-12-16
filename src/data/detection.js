@@ -20,7 +20,7 @@ import {
   rectIntersectsAny,
 } from './detectionDraw.js';
 import { getKeyholeFadeTuning } from '../celestialRing.js';
-import { keyholeFadeAlpha, keyholeFadeAlphaAt } from '../keyholeFade.js';
+import { keyholeFadeAlphaAt } from '../keyholeFade.js';
 import {
   getOverlayProjectedAnchor,
   getQueuedOverlayEntryAlpha,
@@ -34,7 +34,7 @@ import {
   DETECTION_THEME_MAP,
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
-import { skyBackdropFactor } from './iconOrientation.js';
+import { skyBackdropFactorInto } from './iconOrientation.js';
 import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import { LabelArbiter, SpatialHash } from './labelArbiter.js';
@@ -627,7 +627,14 @@ let _orbitalScreenX = new Float64Array(64);
 let _orbitalScreenY = new Float64Array(64);
 let _orbitalScreenR = new Float32Array(64);
 let _orbitalScreenCount = 0;
-function _recordOrbitalScreen(sx, sy, r) {
+// `_recordOrbitalScreen`'s numbers (x, y, radius), written by its caller
+// just before the call: passed as numbers they would be boxed.
+const _orbitalArgs = new Float64Array(3);
+
+function _recordOrbitalScreen() {
+  const sx = _orbitalArgs[0];
+  const sy = _orbitalArgs[1];
+  const r = _orbitalArgs[2];
   const idx = _orbitalScreenCount++;
   if (_orbitalScreenX.length < _orbitalScreenCount) {
     let cap = _orbitalScreenX.length * 2;
@@ -1103,6 +1110,8 @@ function _collectSourceSlot(source, slot, layerId) {
 
 /** The point `_liftedVisible` judges. */
 const _horizonXYZ = new Float64Array(3);
+/** A kept glyph's point, as the paint's horizon tests it. */
+const _airTestXYZ = new Float64Array(3);
 
 /**
  * Whether the point in `_candXYZ` is on this side of the horizon, lifted as
@@ -1110,6 +1119,7 @@ const _horizonXYZ = new Float64Array(3);
  */
 function _liftedVisible(source, occluder) {
   _rowReader.horizonPoint(source, _candXYZ, _horizonXYZ);
+  if (_takeRowHorizon(occluder)) return !_rowHorizonHides(_horizonXYZ);
   if (typeof occluder.isPointVisibleAt === 'function')
     return occluder.isPointVisibleAt(_horizonXYZ);
   _collectPos.x = _horizonXYZ[0];
@@ -1347,6 +1357,47 @@ const _allGlyphQuery = {
 const _selectedIdentities = new Map();
 const _renderIdentities = new Map();
 const _candidateMap = new Map();
+/**
+ * This paint's candidates are those in `_candidateMap` with its stamp
+ * (`_candStamp`): the map is not cleared each paint (a Map cleared is made
+ * anew, and grows again as it fills); those of an earlier paint are let go
+ * before the map is read (`_dropStaleCandidates`).
+ */
+let _candidateStamp = 1;
+
+/** Whether `key` is one of this paint's candidates. */
+function _isCurrentCandidate(key) {
+  const cand = _candidateMap.get(key);
+  // Its own (a candidate let go is taken again under another key).
+  return (
+    cand !== undefined &&
+    cand._candStamp === _candidateStamp &&
+    cand.key === key
+  );
+}
+
+/** `cand` among this paint's candidates. */
+function _addCandidate(cand) {
+  cand._candStamp = _candidateStamp;
+  if (_candidateMap.get(cand.key) !== cand) _candidateMap.set(cand.key, cand);
+}
+
+const _staleCandidateKeys = [];
+let _staleCandidateCount = 0;
+function _noteStaleCandidate(cand, key) {
+  if (cand._candStamp !== _candidateStamp || cand.key !== key)
+    _staleCandidateKeys[_staleCandidateCount++] = key;
+}
+
+/** Let go of the candidates of earlier paints (none in steady frames). */
+function _dropStaleCandidates() {
+  _staleCandidateCount = 0;
+  _candidateMap.forEach(_noteStaleCandidate);
+  for (let i = 0; i < _staleCandidateCount; i++) {
+    _candidateMap.delete(_staleCandidateKeys[i]);
+    _staleCandidateKeys[i] = undefined;
+  }
+}
 const _candidateCache = new Map();
 const _candidateFreeList = [];
 const _renderEntries = [];
@@ -1442,7 +1493,94 @@ const _layerLimitsMap = new Map();
 let _lastFlightSubordination = -1;
 const _demandByLayer = new Map();
 const _boxLayerIds = [];
+/**
+ * The layers a solve's sweep met, counted as it meets them: `_boxLayerIds`
+ * is written by index and its length set only when the count changes (an
+ * array cleared by its length gives its store back, and is made again).
+ */
+let _boxLayerCount = 0;
 const _boxLayerIdxById = new Map();
+/**
+ * Each layer a solve has met, kept between solves (the maps above are not
+ * cleared each solve: a Map cleared is made anew, and grows again): by its
+ * slot (`_boxLayerIdxById`'s value), the solve that last met it
+ * (`_layerSolveStamp`, `_layerSweepStamp` this one) and its index in that
+ * solve (`_layerSolveIdx`).
+ */
+let _layerSolveStamp = new Uint32Array(16);
+let _layerSolveIdx = new Int32Array(16);
+let _layerSlotCount = 0;
+let _layerSweepStamp = 0;
+
+/** Start the solves' layer stamp at `stamp` (tests: its wrap past 2^32 − 1). */
+export function _setLayerSweepStampForTest(stamp) {
+  _layerSweepStamp = stamp;
+}
+/** Each of the solve's layers' weight and demand, by its index. */
+let _boxLayerWeight = new Float64Array(16);
+let _boxLayerDemand = new Float64Array(16);
+/**
+ * The solve's label cohort by layer, in the order its layers first had a
+ * candidate: their indices (`_cohortLayerOrder`, `_cohortLayerCount` of
+ * them) and each one's count (`_cohortByLayerIdx`).
+ */
+let _cohortByLayerIdx = new Int32Array(16);
+let _cohortLayerOrder = new Int32Array(16);
+let _cohortLayerCount = 0;
+/** The stale layers `_dropStaleLayers` deletes from the maps. */
+const _staleLayerIds = [];
+let _staleLayerCount = 0;
+function _noteStaleLayer(_value, layerId) {
+  const slot = _boxLayerIdxById.get(layerId);
+  if (slot === undefined || _layerSolveStamp[slot] !== _layerSweepStamp)
+    _staleLayerIds[_staleLayerCount++] = layerId;
+}
+
+/**
+ * Let go of the layers this solve did not meet from the demand the label
+ * arbiter reads (none where the solve's layers are those of the last).
+ */
+function _dropStaleLayers() {
+  _staleLayerCount = 0;
+  _demandByLayer.forEach(_noteStaleLayer);
+  for (let i = 0; i < _staleLayerCount; i++) {
+    _demandByLayer.delete(_staleLayerIds[i]);
+    _staleLayerIds[i] = undefined;
+  }
+}
+
+/** A layer's slot (`_boxLayerIdxById`), made the first time it is met. */
+function _layerSlot(layerId) {
+  let slot = _boxLayerIdxById.get(layerId);
+  if (slot !== undefined) return slot;
+  slot = _layerSlotCount++;
+  if (slot >= _layerSolveStamp.length) {
+    const stamps = new Uint32Array(_layerSolveStamp.length * 2);
+    stamps.set(_layerSolveStamp);
+    _layerSolveStamp = stamps;
+    const idx = new Int32Array(_layerSolveIdx.length * 2);
+    idx.set(_layerSolveIdx);
+    _layerSolveIdx = idx;
+  }
+  _boxLayerIdxById.set(layerId, slot);
+  return slot;
+}
+
+/** Room for `n` layers in a solve's arrays by layer index. */
+function _ensureLayerArrays(n) {
+  if (_boxLayerWeight.length >= n) return;
+  let cap = _boxLayerWeight.length;
+  while (cap < n) cap *= 2;
+  const grow = (a, Type) => {
+    const next = new Type(cap);
+    next.set(a);
+    return next;
+  };
+  _boxLayerWeight = grow(_boxLayerWeight, Float64Array);
+  _boxLayerDemand = grow(_boxLayerDemand, Float64Array);
+  _cohortByLayerIdx = grow(_cohortByLayerIdx, Int32Array);
+  _cohortLayerOrder = grow(_cohortLayerOrder, Int32Array);
+}
 /** Pooled flat 2D spatial grid for physical bracket-rect clearance (zero Map lookups / GC). */
 let _boxSelectedIndices = new Int32Array(512);
 let _boxStateGeneration = 1;
@@ -1450,11 +1588,37 @@ let _cooldownRetryTimer = null;
 let _cooldownRetryAt = Number.POSITIVE_INFINITY;
 let _labelCellStamp = 0;
 const _solveCandidates = [];
+/** `_labelArbiter.solve`'s options, kept and written each solve. */
+const _labelSolveOptions = {
+  capacity: 0,
+  strategy: '',
+  layerWeights: null,
+  limitsByLayer: undefined,
+  demandByLayer: null,
+  now: 0.5,
+  preserveIncumbents: true,
+  spread: 'radial',
+  incumbentOverlap: 'yield',
+  checkLeaders: true,
+  freezeCorners: false,
+  onReject: markRelease,
+  retainAcrossQuotas: false,
+  holdAllIncumbents: false,
+  holdOnMotionConflict: false,
+  maxNewAdmissions: 0,
+  staggerStepMs: 0,
+  staggerCapMs: 0,
+};
+/** `_labelArbiter.liveIdentities`' options after a solve, kept. */
+const _liveIdentityOptions = { includeFading: true, now: 0.5 };
 const _boxesByLayerCounts = new Map();
-const _cohortByLayerCounts = new Map();
 
 let _surfaceDepthFallbackReported = false;
-let _lastLabelSolveAt = 0;
+/**
+ * When the last label solve ran (ms), in an array: a module variable set to
+ * a fraction is boxed each time, and it is set every solve.
+ */
+const _lastLabelSolve = new Float64Array(1);
 let _labelSolveDirty = true;
 let _lastDiagnostics = null;
 let _lastSolveSnapshot = {
@@ -1462,6 +1626,33 @@ let _lastSolveSnapshot = {
   cohortByLayer: {},
   cohortCount: 0,
 };
+/**
+ * The last solve's numbers, kept in one object (`_lastSolveSnapshot` once a
+ * solve has run): its demand and cohort by layer are the maps the solve
+ * left (`_boxLayerDemand`, `_cohortByLayerIdx`, changed only by a solve),
+ * made into objects where diagnostics read them (`_snapshotByLayer`).
+ */
+const _solveSnapshot = {
+  altitude: 0.5,
+  demandByLayer: null,
+  cohortByLayer: null,
+  cohortCount: 0,
+};
+
+/** The snapshot's demand or cohort by layer, as an object. */
+function _snapshotByLayer(field) {
+  if (_lastSolveSnapshot !== _solveSnapshot) return _lastSolveSnapshot[field];
+  const out = {};
+  if (field === 'demandByLayer')
+    for (let l = 0; l < _boxLayerIds.length; l++)
+      out[_boxLayerIds[l]] = _boxLayerDemand[l];
+  else
+    for (let k = 0; k < _cohortLayerCount; k++) {
+      const l = _cohortLayerOrder[k];
+      out[_boxLayerIds[l]] = _cohortByLayerIdx[l];
+    }
+  return out;
+}
 let _hostLayoutRevision = -1;
 /** @type {boolean} Whether overlay rendering is temporarily suspended */
 let _suspended = false;
@@ -1607,12 +1798,22 @@ function _retireBoxState(state, bySource = null) {
 
 function _releaseSweepRefs() {
   _releasePaintRows();
-  _sweepObj.length = 0;
-  _sweepColor.length = 0;
-  _sweepSourceId.length = 0;
-  _sweepBoxState.length = 0;
-  _solveCandidates.length = 0;
+  // Each entry the last solve wrote let go, the arrays kept: an array
+  // cleared by its length gives its store back, and the next solve makes
+  // it again.
+  for (let i = 0; i < _sweepUsed; i++) {
+    _sweepObj[i] = undefined;
+    _sweepColor[i] = undefined;
+    _sweepSourceId[i] = undefined;
+    _sweepBoxState[i] = undefined;
+  }
+  _sweepUsed = 0;
+  for (let i = 0; i < _solveCandidates.length; i++)
+    _solveCandidates[i] = undefined;
 }
+
+/** The sweep's entries the last solve wrote (`_releaseSweepRefs`). */
+let _sweepUsed = 0;
 
 function _lookupBoxState(obj, layerId, sourceId) {
   const cached = obj._boxState;
@@ -2209,7 +2410,7 @@ function _addIconObstacle(layerId, sourceId) {
   const idx = _iconRectCount++;
   let rect = _iconRectPool[idx];
   if (!rect) {
-    rect = new Rect();
+    rect = new CornerRect();
     _iconRectPool[idx] = rect;
   }
   rect.x = sx - hw;
@@ -2288,7 +2489,7 @@ export function destroyDetection() {
   _resetMotionState();
   _releaseKeptPaintState();
   _useOcclusionProbe(null);
-  _lastLabelSolveAt = 0;
+  _lastLabelSolve[0] = 0;
   _labelSolveDirty = true;
   _lastDiagnostics = null;
   _lastSolveSnapshot = { demandByLayer: {}, cohortByLayer: {}, cohortCount: 0 };
@@ -2709,7 +2910,7 @@ function _applyModeState() {
     _resetMotionState();
     _releaseKeptPaintState();
     _occlusionProbe.reset();
-    _lastLabelSolveAt = 0;
+    _lastLabelSolve[0] = 0;
     _labelSolveDirty = true;
     _lastSolveSnapshot = {
       demandByLayer: {},
@@ -3237,7 +3438,15 @@ function _detectionSpotlightColor(
     : baseColor;
 }
 
-function _semanticPriority(obj, layerWeight = 1, isSpotlightMatched = false) {
+/**
+ * `_semanticPriority`'s layer weight, written by its caller just before the
+ * call: passed as a number it would be boxed (it is a fraction for most
+ * layers), for every contact a solve sweeps.
+ */
+const _priorityArgs = new Float64Array(1);
+
+function _semanticPriority(obj, isSpotlightMatched = false) {
+  const layerWeight = _priorityArgs[0];
   const salience = Number.isFinite(obj.salience)
     ? Math.max(0, Math.min(3, Math.floor(obj.salience)))
     : 0;
@@ -4160,16 +4369,14 @@ function _paintCalloutLane(frame) {
 }
 
 /**
- * Scale a callout's plate for what sits behind it. Ground keeps the full
- * per-theme plate; sky feathers down to `SKY_PLATE_SCALE` of it, because the
- * plate's whole job — holding small mono text off busy sunlit imagery — does
- * not exist against an empty horizon. See `SKY_PLATE_SCALE` for the taste call.
- * @param {number} skyFactor 0 (ground behind) … 1 (sky behind).
- * @returns {number} Multiplier applied to the plate fill only.
+ * The sky's share behind a callout, 0 (ground) to 1 (sky), from
+ * `skyBackdropFactorInto`: its plate is scaled by `1 + (SKY_PLATE_SCALE - 1)`
+ * times it. Ground keeps the full per-theme plate; sky feathers down to
+ * `SKY_PLATE_SCALE` of it, because the plate's whole job — holding small mono
+ * text off busy sunlit imagery — does not exist against an empty horizon. See
+ * `SKY_PLATE_SCALE` for the taste call.
  */
-function _plateScaleForBackdrop(skyFactor) {
-  return 1 + (SKY_PLATE_SCALE - 1) * skyFactor;
-}
+const _skyBehind = new Float64Array(1);
 
 /**
  * The eye's height above the ellipsoid (m) for this paint, from the host
@@ -4897,10 +5104,53 @@ function _aboveDetectionHorizonOf(
 }
 
 /**
+ * The pass's horizon in numbers (the occluder's `horizonInto`), for the
+ * rows' tests: taken once a detection pass (`_detectionPass`; the eye does
+ * not move within one), for the occluder it was taken from.
+ */
+const _rowHorizon = new Float64Array(7);
+let _rowHorizonOf = null;
+let _rowHorizonPass = -1;
+let _rowHorizonNumeric = false;
+
+/**
+ * Take the pass's horizon numbers from `occluder` if not taken yet.
+ * @returns {boolean} Whether they are there (`_rowHorizonHides` answers);
+ *   else the occluder's own test is asked.
+ */
+function _takeRowHorizon(occluder) {
+  if (_rowHorizonOf !== occluder || _rowHorizonPass !== _detectionPass) {
+    _rowHorizonOf = occluder;
+    _rowHorizonPass = _detectionPass;
+    _rowHorizonNumeric =
+      typeof occluder.horizonInto === 'function' &&
+      occluder.horizonInto(_rowHorizon) === true;
+  }
+  return _rowHorizonNumeric;
+}
+
+/**
+ * Whether the paint's horizon (`_rowHorizon`) hides the point in
+ * `xyz[0..2]`: the renderer's `isOccludedAt`, its sums in its order.
+ */
+function _rowHorizonHides(xyz) {
+  const h = _rowHorizon;
+  const tx = xyz[0] * h[0] - h[3];
+  const ty = xyz[1] * h[1] - h[4];
+  const tz = xyz[2] * h[2] - h[5];
+  const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+  const limb = h[6];
+  return limb < 0
+    ? dot > 0
+    : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+}
+
+/**
  * `_contactAboveHorizonAt` of a row read into `_candXYZ` (`_readRow`), of
  * type `type`: the same tests in the same order, its box let go below.
  */
 function _rowAboveHorizon(occluder, cols, slot, type, state) {
+  _takeRowHorizon(occluder);
   // A packed object, or a source slot's record where one was made.
   const rec = cols.records[slot];
   const protectedStamp =
@@ -4921,7 +5171,12 @@ function _rowAboveHorizon(occluder, cols, slot, type, state) {
       type,
       protectedStamp,
     );
-  } else if (!occluder.isPointVisibleAt(_candXYZ)) above = false;
+  } else if (
+    _rowHorizonNumeric
+      ? _rowHorizonHides(_candXYZ)
+      : !occluder.isPointVisibleAt(_candXYZ)
+  )
+    above = false;
   else if (
     type === 'SAT' ||
     (!_orbitalActive &&
@@ -4942,7 +5197,9 @@ function _rowAboveHorizon(occluder, cols, slot, type, state) {
       _entryXYZ[0] = x * scale;
       _entryXYZ[1] = y * scale;
       _entryXYZ[2] = z * scale;
-      above = occluder.isPointVisibleAt(_entryXYZ);
+      above = _rowHorizonNumeric
+        ? !_rowHorizonHides(_entryXYZ)
+        : occluder.isPointVisibleAt(_entryXYZ);
     }
   }
   if (above) return true;
@@ -5204,115 +5461,136 @@ function _detectionKeyForObj(obj, layerId, sourceId) {
   return key;
 }
 
+/**
+ * A label candidate (`_acquireCandidateRecord`), every field in its own
+ * class from the start: a candidate is written every paint, and fields
+ * added later, or numbers a shape holds as any value, have each number
+ * written boxed. Its numbers' starting values are written as they were.
+ */
+class CandidateRecord {
+  constructor() {
+    this._candStamp = 0;
+    this.key = '';
+    this.layerId = '';
+    this.sourceId = null;
+    this.type = 'UNK';
+    this.priority = 0;
+    this.screenX = 0;
+    this.screenY = 0;
+    this.centerDistance = 0;
+    this.keyholeAlpha = 0;
+    this.spreadRank = 0;
+    this.placements = NO_PLACEMENTS;
+    // Its placements by how many it has: an array of each length, made
+    // once and written (`_buildLabelPlacementsInto`).
+    this._placementsByCount = [
+      [null],
+      [null, null],
+      [null, null, null],
+      [null, null, null, null],
+    ];
+    this._slots = [
+      {
+        corner: 'TOP',
+        leadToSide: 'BOTTOM',
+        obstructed: false,
+        cardX: 0,
+        cardY: 0,
+        leadFromX: 0,
+        leadFromY: 0,
+        leadToX: 0,
+        leadToY: 0,
+        centerX: 0,
+        centerY: 0,
+        keyholeAlpha: 0,
+        primaryX: 0,
+        microX: 0,
+        baseline: 0,
+        rect: new CornerRect(),
+      },
+      {
+        corner: 'BOTTOM',
+        leadToSide: 'TOP',
+        obstructed: false,
+        cardX: 0,
+        cardY: 0,
+        leadFromX: 0,
+        leadFromY: 0,
+        leadToX: 0,
+        leadToY: 0,
+        centerX: 0,
+        centerY: 0,
+        keyholeAlpha: 0,
+        primaryX: 0,
+        microX: 0,
+        baseline: 0,
+        rect: new CornerRect(),
+      },
+      {
+        corner: 'RIGHT',
+        leadToSide: 'LEFT',
+        obstructed: false,
+        cardX: 0,
+        cardY: 0,
+        leadFromX: 0,
+        leadFromY: 0,
+        leadToX: 0,
+        leadToY: 0,
+        centerX: 0,
+        centerY: 0,
+        keyholeAlpha: 0,
+        primaryX: 0,
+        microX: 0,
+        baseline: 0,
+        rect: new CornerRect(),
+      },
+      {
+        corner: 'LEFT',
+        leadToSide: 'RIGHT',
+        obstructed: false,
+        cardX: 0,
+        cardY: 0,
+        leadFromX: 0,
+        leadFromY: 0,
+        leadToX: 0,
+        leadToY: 0,
+        centerX: 0,
+        centerY: 0,
+        keyholeAlpha: 0,
+        primaryX: 0,
+        microX: 0,
+        baseline: 0,
+        rect: new CornerRect(),
+      },
+    ];
+    this._anchorX = 0;
+    this._anchorY = 0;
+    this.color = '';
+    this.sonarFactor = 1;
+    this.plateScale = 1;
+    this.primary = '';
+    this.micro = '';
+    this.hasMicro = false;
+    this.dimMicro = false;
+    this.cardSourceId = '';
+    this.cardEntryId = '';
+    this._cardCharW = 0;
+    this._cardW = 0;
+    this._cardH = 0;
+    this._cardPrimaryX = 0;
+    this._cardMicroX = 0;
+    this._cardBaseline = 0;
+    this.spotlightMatch = false;
+    this.emphasis = false;
+  }
+}
+
 function _acquireCandidateRecord(key) {
   let rec = _candidateCache.get(key);
   if (rec) return rec;
   rec = _candidateFreeList.pop();
   if (!rec) {
-    rec = {
-      key: '',
-      layerId: '',
-      sourceId: null,
-      type: 'UNK',
-      priority: 0,
-      screenX: 0,
-      screenY: 0,
-      centerDistance: 0,
-      keyholeAlpha: 0,
-      spreadRank: 0,
-      placements: [],
-      _slots: [
-        {
-          corner: 'TOP',
-          leadToSide: 'BOTTOM',
-          obstructed: false,
-          cardX: 0,
-          cardY: 0,
-          leadFromX: 0,
-          leadFromY: 0,
-          leadToX: 0,
-          leadToY: 0,
-          centerX: 0,
-          centerY: 0,
-          keyholeAlpha: 0,
-          primaryX: 0,
-          microX: 0,
-          baseline: 0,
-          rect: { x: 0, y: 0, w: 0, h: 0 },
-        },
-        {
-          corner: 'BOTTOM',
-          leadToSide: 'TOP',
-          obstructed: false,
-          cardX: 0,
-          cardY: 0,
-          leadFromX: 0,
-          leadFromY: 0,
-          leadToX: 0,
-          leadToY: 0,
-          centerX: 0,
-          centerY: 0,
-          keyholeAlpha: 0,
-          primaryX: 0,
-          microX: 0,
-          baseline: 0,
-          rect: { x: 0, y: 0, w: 0, h: 0 },
-        },
-        {
-          corner: 'RIGHT',
-          leadToSide: 'LEFT',
-          obstructed: false,
-          cardX: 0,
-          cardY: 0,
-          leadFromX: 0,
-          leadFromY: 0,
-          leadToX: 0,
-          leadToY: 0,
-          centerX: 0,
-          centerY: 0,
-          keyholeAlpha: 0,
-          primaryX: 0,
-          microX: 0,
-          baseline: 0,
-          rect: { x: 0, y: 0, w: 0, h: 0 },
-        },
-        {
-          corner: 'LEFT',
-          leadToSide: 'RIGHT',
-          obstructed: false,
-          cardX: 0,
-          cardY: 0,
-          leadFromX: 0,
-          leadFromY: 0,
-          leadToX: 0,
-          leadToY: 0,
-          centerX: 0,
-          centerY: 0,
-          keyholeAlpha: 0,
-          primaryX: 0,
-          microX: 0,
-          baseline: 0,
-          rect: { x: 0, y: 0, w: 0, h: 0 },
-        },
-      ],
-      _anchorX: 0,
-      _anchorY: 0,
-      color: '',
-      sonarFactor: 1,
-      plateScale: 1,
-      primary: '',
-      micro: '',
-      hasMicro: false,
-      dimMicro: false,
-      cardSourceId: '',
-      cardEntryId: '',
-      _cardCharW: 0,
-      _cardW: 0,
-      _cardH: 0,
-      _cardPrimaryX: 0,
-      _cardMicroX: 0,
-      _cardBaseline: 0,
-    };
+    rec = new CandidateRecord();
   }
   rec.key = key;
   _candidateCache.set(key, rec);
@@ -5322,23 +5600,59 @@ function _acquireCandidateRecord(key) {
 function _pruneCandidateCache() {
   if (_candidateCache.size <= _labelArbiter.states.size * 2 + 64) return;
   for (const [key, rec] of _candidateCache) {
-    if (_candidateMap.has(key) || _labelArbiter.states.has(key)) continue;
+    if (_isCurrentCandidate(key) || _labelArbiter.states.has(key)) continue;
     _candidateCache.delete(key);
     rec.sourceId = null;
-    rec.placements.length = 0;
+    rec.placements = NO_PLACEMENTS;
     if (_candidateFreeList.length < 512) _candidateFreeList.push(rec);
   }
 }
 
 /** Populate pooled candidate placements in place (zero per-frame allocations). */
+/**
+ * A candidate's placements where it has none: one empty array, never written.
+ * Where it has some, `_buildLabelPlacementsInto` sorts them in
+ * `_placementSort` and copies them into the candidate's array of that
+ * length (`_placementsByCount`): no array's length changes (one cut back
+ * gives its store back, and grows again).
+ */
+/**
+ * A label corner's card rectangle, of its own class with numbers as doubles
+ * from the start: written for every corner of every candidate each paint,
+ * where a shape other code also stores other values in would have each
+ * number boxed.
+ */
+class CornerRect {
+  constructor() {
+    this.x = 0.5;
+    this.y = 0.5;
+    this.w = 0.5;
+    this.h = 0.5;
+  }
+}
+
+const NO_PLACEMENTS = [];
+const _placementSort = [null, null, null, null];
+
+/**
+ * `_buildLabelPlacementsInto`'s numbers (`PLACE_*`), written by its caller
+ * just before the call: passed as numbers they would be boxed.
+ */
+const _placeArgs = new Float64Array(8);
+const PLACE_SX = 0;
+const PLACE_SY = 1;
+const PLACE_HALF_W = 2;
+const PLACE_HALF_H = 3;
+const PLACE_WIDTH = 4;
+const PLACE_HEIGHT = 5;
+/** The contact's heading, NaN for one that is not a number. */
+const PLACE_HEADING = 6;
+const PLACE_CAMERA_HEADING = 7;
+/** A corner's centre for `keyholeFadeAlphaAt`, and its alpha. */
+const _placeKeyhole = new Float64Array(4);
+
 function _buildLabelPlacementsInto(
   rec,
-  sx,
-  sy,
-  halfW,
-  halfH,
-  width,
-  height,
   keyhole,
   occlusionRects,
   occupied,
@@ -5348,15 +5662,21 @@ function _buildLabelPlacementsInto(
   isIncumbent,
   layerId,
   sourceId,
-  headingDeg,
-  cameraHeadingRad,
   iconObstacles,
 ) {
+  const sx = _placeArgs[PLACE_SX];
+  const sy = _placeArgs[PLACE_SY];
+  const halfW = _placeArgs[PLACE_HALF_W];
+  const halfH = _placeArgs[PLACE_HALF_H];
+  const width = _placeArgs[PLACE_WIDTH];
+  const height = _placeArgs[PLACE_HEIGHT];
+  const headingDeg = _placeArgs[PLACE_HEADING];
+  const cameraHeadingRad = _placeArgs[PLACE_CAMERA_HEADING];
   const tickLen = 8;
   const cardW = rec._cardW;
   const cardH = rec._cardH;
   const slots = rec._slots;
-  const placements = rec.placements;
+  const placements = _placementSort;
   let count = 0,
     inBounds = 0,
     offChrome = 0;
@@ -5366,7 +5686,7 @@ function _buildLabelPlacementsInto(
     !isIncumbent &&
     (sx < 20 || sx > width - 20 || sy < 20 || sy > height - 20)
   ) {
-    placements.length = 0;
+    rec.placements = NO_PLACEMENTS;
     return 0;
   }
 
@@ -5384,9 +5704,8 @@ function _buildLabelPlacementsInto(
   let crowdY = 0;
   let crowdMag = 0;
   if (iconObstacles) {
-    iconObstacles.neighborVectorExcludingOwner(
-      sx,
-      sy,
+    iconObstacles.neighborVectorExcludingOwnerAt(
+      _placeArgs,
       NEIGHBOR_FAN_RADIUS_PX,
       layerId,
       sourceId,
@@ -5496,10 +5815,11 @@ function _buildLabelPlacementsInto(
     slot.obstructed = hitsNeighborIcon;
     const centerX = cardX + cardW * 0.5;
     const centerY = cardY + cardH * 0.5;
-    const radialAlpha = Math.max(
-      keyholeFadeAlpha(centerX, centerY, keyhole, _keyholeOutsideOpacity),
-      _currentLabelOutsideFloor,
-    );
+    _placeKeyhole[0] = centerX;
+    _placeKeyhole[1] = centerY;
+    _placeKeyhole[3] = _keyholeOutsideOpacity;
+    keyholeFadeAlphaAt(keyhole, _placeKeyhole);
+    const radialAlpha = Math.max(_placeKeyhole[2], _currentLabelOutsideFloor);
     // The aperture guides acquisition. It has no say in retaining a label.
     if (!isIncumbent && radialAlpha < 0.2) continue;
     slot.cardX = cardX;
@@ -5553,7 +5873,15 @@ function _buildLabelPlacementsInto(
       !inBounds ? 'edge' : !offChrome ? 'panel' : 'collision',
       'no-clear-corner',
     );
-  placements.length = count;
+  if (count === 0) rec.placements = NO_PLACEMENTS;
+  else {
+    const out = rec._placementsByCount[count - 1];
+    for (let i = 0; i < count; i++) {
+      out[i] = placements[i];
+      placements[i] = null;
+    }
+    rec.placements = out;
+  }
   return count;
 }
 
@@ -5682,14 +6010,18 @@ function _materializeCandidate(
     rec._cardMicroX = card.microX;
     rec._cardBaseline = card.baseline;
   }
+  _placeArgs[PLACE_SX] = sx;
+  _placeArgs[PLACE_SY] = sy;
+  _placeArgs[PLACE_HALF_W] = halfW;
+  _placeArgs[PLACE_HALF_H] = halfH;
+  _placeArgs[PLACE_WIDTH] = width;
+  _placeArgs[PLACE_HEIGHT] = height;
+  const heading = obj.headingDeg;
+  _placeArgs[PLACE_HEADING] =
+    typeof heading === 'number' ? heading : Number.NaN;
+  _placeArgs[PLACE_CAMERA_HEADING] = cameraHeadingRad;
   const placementCount = _buildLabelPlacementsInto(
     rec,
-    sx,
-    sy,
-    halfW,
-    halfH,
-    width,
-    height,
     keyhole,
     occlusionRects,
     occupied,
@@ -5699,8 +6031,6 @@ function _materializeCandidate(
     isIncumbent,
     layerId,
     sourceId,
-    obj.headingDeg,
-    cameraHeadingRad,
     iconObstacles,
   );
   if (placementCount === 0) return null;
@@ -5726,7 +6056,10 @@ function _materializeCandidate(
   rec.screenX = sx;
   rec.screenY = sy;
   rec.centerDistance = centerDistance;
-  rec.keyholeAlpha = isIncumbent ? 1 : keyholeAlpha;
+  // Stored apart, not one value of the two (an integer and a fraction
+  // merged are carried boxed).
+  if (isIncumbent) rec.keyholeAlpha = 1;
+  else rec.keyholeAlpha = keyholeAlpha;
   rec.spreadRank = spreadRank;
   const isSpotMatch =
     precomputedSpotMatch !== undefined
@@ -5742,9 +6075,10 @@ function _materializeCandidate(
   rec.spotlightMatch = isSpotMatch;
   rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
   rec.sonarFactor = sonarLabelFactor;
-  rec.plateScale = _plateScaleForBackdrop(
-    skyBackdropFactor(cameraPosition, obj.position),
-  );
+  // The sky's share behind it read from an array (a number returned is
+  // boxed), its plate scaled by it (`_skyBehind`).
+  skyBackdropFactorInto(cameraPosition, obj.position, _skyBehind);
+  rec.plateScale = 1 + (SKY_PLATE_SCALE - 1) * _skyBehind[0];
   rec.cardSourceId = cardSourceId;
   rec.cardEntryId = cardEntryId;
   return rec;
@@ -6399,6 +6733,31 @@ const _overlayPass = new OverlayPass();
  * Paint detection against the shared host frame. Density and allocation select
  * text at every altitude, and ambient brackets above Regional.
  */
+/**
+ * This paint's tier colours and flight subordination, read by the functions
+ * the pass hands the solve and the paint (`pass.colorFor`,
+ * `pass.flightBracketMult`): the same functions every paint (a function made
+ * each paint is a new call target where the solve calls it, and V8 lets go
+ * of the solve's optimized code for it, the code that keeps its numbers
+ * unboxed).
+ */
+let _passTiers = null;
+let _passFlightSub = 0;
+let _passFlightBracketScale = 1;
+
+function _colorForTier(key) {
+  return (_passTiers && _passTiers[key]) || _theme.line;
+}
+
+function _flightBracketMultFor(layerId, obj, matched) {
+  return _passFlightSub > 0 &&
+    isSubordinatedFlightLayer(layerId) &&
+    !matched &&
+    !obj?.alert
+    ? _passFlightBracketScale
+    : 1;
+}
+
 function _drawOverlay(frame) {
   const pass = _overlayPass;
   _detectionPass += 1;
@@ -6505,7 +6864,7 @@ function _drawOverlay(frame) {
     _labelSolveDirty ||
     isSettle ||
     cameraTeleported ||
-    now - _lastLabelSolveAt >= solveInterval;
+    now - _lastLabelSolve[0] >= solveInterval;
   const surfaceFactor =
     rawAltitude !== undefined ? deepSpaceSurfaceFactor(rawAltitude) : 1;
   const suppressAmbientSurface = surfaceFactor <= 0.02;
@@ -6598,7 +6957,7 @@ function _drawOverlay(frame) {
       // An empty solve is also a valid collection. Keep the solve clock
       // running so a newly arrived contact is discovered at the next solve.
       _collectedAllGlyphs = allGlyphs;
-      _lastLabelSolveAt = now;
+      _lastLabelSolve[0] = now;
     }
     _ctx.font = FONT;
     _drawScanlines(width, height, now);
@@ -6698,8 +7057,8 @@ function _drawOverlay(frame) {
 
   _ctx.font = FONT;
   if (!_charWidth) _charWidth = _ctx.measureText('0000000000').width / 10 || 6;
-  const tiers = _theme.tiers || null;
-  const colorFor = (key) => (tiers && tiers[key]) || _theme.line;
+  _passTiers = _theme.tiers || null;
+  const colorFor = _colorForTier;
   const ambientPaths = _ambientBracketPaths;
   const ambientOrbitalPaths = _ambientOrbitalPaths;
   const protectedPaths = _protectedBracketPaths;
@@ -6733,7 +7092,7 @@ function _drawOverlay(frame) {
   pass.placementBuildCount = 0;
   pass.contactCount = _lastDiagnostics?.contactCount ?? 0;
   const candidateMap = _candidateMap;
-  candidateMap.clear();
+  _candidateStamp++;
   _boxesByLayerCounts.clear();
 
   pass.didSolve = false;
@@ -6755,13 +7114,9 @@ function _drawOverlay(frame) {
     _lastFlightSubordination = flightSub;
     _labelSolveDirty = true;
   }
-  const flightBracketMult = (layerId, obj, matched) =>
-    flightSub > 0 &&
-    isSubordinatedFlightLayer(layerId) &&
-    !matched &&
-    !obj?.alert
-      ? flightBracketScale
-      : 1;
+  _passFlightSub = flightSub;
+  _passFlightBracketScale = flightBracketScale;
+  const flightBracketMult = _flightBracketMultFor;
 
   // What the solve and the paint read is copied onto the pass first: the
   // solve, a function of its own (`_solveOverlay`), and this pass together
@@ -7008,11 +7363,10 @@ function _drawOverlay(frame) {
           continue;
         }
         if (type === 'SAT') {
-          _recordOrbitalScreen(
-            sx,
-            sy,
-            Math.max(5.5, Math.min(halfW, halfH) * 0.65),
-          );
+          _orbitalArgs[0] = sx;
+          _orbitalArgs[1] = sy;
+          _orbitalArgs[2] = Math.max(5.5, Math.min(halfW, halfH) * 0.65);
+          _recordOrbitalScreen();
           if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
         }
         // On the screen: read as an object from here.
@@ -7192,12 +7546,8 @@ function _drawOverlay(frame) {
         }
 
         if (liveForRender) {
-          const layerWeight = layerWeightFor(layerId, altitude, flightSub);
-          const priority = _semanticPriority(
-            obj,
-            layerWeight,
-            isSpotMatchNonSolve,
-          );
+          _priorityArgs[0] = layerWeightFor(layerId, altitude, flightSub);
+          const priority = _semanticPriority(obj, isSpotMatchNonSolve);
           pass.placementBuildCount++;
           _matArgs[MAT_SX] = sx;
           _matArgs[MAT_SY] = sy;
@@ -7223,9 +7573,7 @@ function _drawOverlay(frame) {
             null,
             isSpotMatchNonSolve,
           );
-          if (cand && !candidateMap.has(cand.key)) {
-            candidateMap.set(cand.key, cand);
-          }
+          if (cand && !_isCurrentCandidate(cand.key)) _addCandidate(cand);
         }
       }
       _occlusionProbe.endFrame();
@@ -7380,6 +7728,7 @@ function _drawOverlay(frame) {
   }
   _ctx.lineWidth = 1;
 
+  _dropStaleCandidates();
   let renderEntries = _labelArbiter.renderEntries(
     candidateMap,
     now,
@@ -7836,7 +8185,14 @@ function _drawOverlay(frame) {
         pos = _airCachePos;
       }
       if (!pos) continue;
-      if (occluder && !occluder.isPointVisible(pos)) continue;
+      if (occluder) {
+        if (_takeRowHorizon(occluder)) {
+          _airTestXYZ[0] = pos.x;
+          _airTestXYZ[1] = pos.y;
+          _airTestXYZ[2] = pos.z;
+          if (_rowHorizonHides(_airTestXYZ)) continue;
+        } else if (!occluder.isPointVisible(pos)) continue;
+      }
       _airCheckObj.position = pos;
       const screen = _projectGlyph(_airCheckObj, viewProjection, width, height);
       if (!screen) continue;
@@ -7945,9 +8301,9 @@ function _drawOverlay(frame) {
       labelLimit,
       candidateCount: _lastSolveSnapshot.cohortCount,
       observationCount: sampledCount,
-      candidatesByLayer: _lastSolveSnapshot.cohortByLayer,
-      demandByLayer: _lastSolveSnapshot.demandByLayer,
-      cohortByLayer: _lastSolveSnapshot.cohortByLayer,
+      candidatesByLayer: _snapshotByLayer('cohortByLayer'),
+      demandByLayer: _snapshotByLayer('demandByLayer'),
+      cohortByLayer: _snapshotByLayer('cohortByLayer'),
       cohortCount: _lastSolveSnapshot.cohortCount,
       placementBuildCount: pass.placementBuildCount,
       selectedCount,
@@ -8113,7 +8469,7 @@ function _packSolveInput(pass, rowCount, protectedPainted) {
   p[P_LABEL_BUDGET] = pass.collectiveLabelBudget;
   p[P_PROTECTED] = protectedPainted;
   p[P_NOW] = pass.now;
-  p[P_LAST_SOLVE_AT] = _lastLabelSolveAt;
+  p[P_LAST_SOLVE_AT] = _lastLabelSolve[0];
   p[P_LAST_SOLVE_ALTITUDE] = _lastSolveSnapshot.altitude;
   p[P_MOTION] =
     _motionState === 'MOVING'
@@ -8143,9 +8499,14 @@ function _packSolveInput(pass, rowCount, protectedPainted) {
  * @param {OverlayPass} pass
  */
 function _solveOverlay(pass) {
-  _layerWeightsMap.clear();
-  _boxLayerIds.length = 0;
-  _boxLayerIdxById.clear();
+  // Kept within a Uint32, as `_layerSolveStamp` holds it: past 2^32 − 1 it
+  // starts again at 1, every slot's stamp cleared, so none can match.
+  _layerSweepStamp = (_layerSweepStamp + 1) >>> 0;
+  if (_layerSweepStamp === 0) {
+    _layerSolveStamp.fill(0);
+    _layerSweepStamp = 1;
+  }
+  _boxLayerCount = 0;
   _ensureSweepCapacity(pass.rowCount);
 
   // Every contact the sweep keeps, and those of them up for admission.
@@ -8379,11 +8740,10 @@ function _solveOverlay(pass) {
     const bracketShape = _bracketShapeFor(obj);
     const isOrbitalSat = obj.type === 'SAT';
     if (isOrbitalSat) {
-      _recordOrbitalScreen(
-        sx,
-        sy,
-        Math.max(5.5, Math.min(halfW, halfH) * 0.65),
-      );
+      _orbitalArgs[0] = sx;
+      _orbitalArgs[1] = sy;
+      _orbitalArgs[2] = Math.max(5.5, Math.min(halfW, halfH) * 0.65);
+      _recordOrbitalScreen();
     }
 
     if (obj.skipLabel) {
@@ -8517,15 +8877,23 @@ function _solveOverlay(pass) {
       layerWeight = prevSweepLayerWeight;
       layerHasSpot = prevSweepHasSpot;
     } else {
-      layerIdx = _boxLayerIdxById.get(layerId);
-      if (layerIdx === undefined) {
-        layerIdx = _boxLayerIds.length;
+      const slot = _layerSlot(layerId);
+      if (_layerSolveStamp[slot] !== _layerSweepStamp) {
+        // Met first this solve.
+        _layerSolveStamp[slot] = _layerSweepStamp;
+        layerIdx = _boxLayerCount++;
+        _layerSolveIdx[slot] = layerIdx;
+        _ensureLayerArrays(_boxLayerCount);
         _boxLayerIds[layerIdx] = layerId;
-        _boxLayerIdxById.set(layerId, layerIdx);
         layerWeight = layerWeightFor(layerId, pass.altitude, pass.flightSub);
-        _layerWeightsMap.set(layerId, layerWeight);
+        _boxLayerWeight[layerIdx] = layerWeight;
+        // Set where it changed (a number set in a Map is boxed): the label
+        // arbiter reads the weights of this solve's layers by id.
+        if (_layerWeightsMap.get(layerId) !== layerWeight)
+          _layerWeightsMap.set(layerId, layerWeight);
       } else {
-        layerWeight = _layerWeightsMap.get(layerId);
+        layerIdx = _layerSolveIdx[slot];
+        layerWeight = _boxLayerWeight[layerIdx];
       }
       layerHasSpot = pass.spotlightActive && hasLayerSpotlight(layerId);
       prevSweepLayerId = layerId;
@@ -8582,9 +8950,13 @@ function _solveOverlay(pass) {
     _sweepLayerIdx[idx] = layerIdx;
     if (!candidate) continue;
     candidateCount++;
-    _sweepPriority[idx] = _semanticPriority(obj, layerWeight, isSpotMatch);
+    _priorityArgs[0] = layerWeight;
+    _sweepPriority[idx] = _semanticPriority(obj, isSpotMatch);
     _sweepHash[idx] = obj._cohortHash;
   }
+  if (_boxLayerIds.length !== _boxLayerCount)
+    _boxLayerIds.length = _boxLayerCount;
+  if (sweepCount > _sweepUsed) _sweepUsed = sweepCount;
   _occlusionProbe.endFrame();
   _surfaceOcclusion.prune();
   if (_occlusionProbe.mode === 'sync' && !_surfaceDepthFallbackReported) {
@@ -8610,12 +8982,17 @@ function _solveOverlay(pass) {
   pass.effectiveLabelBudget = out.effectiveLabelBudget;
   _effectiveLabelBudget = out.effectiveLabelBudget;
   _worldBoxLevel = out.worldLevel;
-  _demandByLayer.clear();
+  // The demand the label arbiter reads: this solve's layers, each set where
+  // it changed, the others let go.
   for (let l = 0; l < _boxLayerIds.length; l++) {
     const layerId = _boxLayerIds[l];
-    _demandByLayer.set(layerId, out.layerDemand[l]);
+    const demand = out.layerDemand[l];
+    _boxLayerDemand[l] = demand;
+    if (_demandByLayer.get(layerId) !== demand)
+      _demandByLayer.set(layerId, demand);
     if (out.layerQuotaSet[l]) _prevBoxQuotas.set(layerId, out.layerQuota[l]);
   }
+  _dropStaleLayers();
   // Its releases, in the order it made them: a kept incumbent's clears one
   // made earlier in the solve.
   for (let r = 0; r < out.releaseCount; r++) {
@@ -8741,8 +9118,8 @@ function _solveOverlay(pass) {
   phaseBegin(PHASE_LABELS);
   // The cohort the solve chose, built into label candidates in its order:
   // every incumbent label, then each label cell's winner.
-  _solveCandidates.length = 0;
-  _cohortByLayerCounts.clear();
+  _cohortLayerCount = 0;
+  for (let l = 0; l < _boxLayerCount; l++) _cohortByLayerIdx[l] = 0;
   let solveCandCount = 0;
   pass.totalLabelEligibleDemand = out.totalLabelEligibleDemand;
   for (let c = 0; c < out.cohortCount; c++) {
@@ -8775,53 +9152,55 @@ function _solveOverlay(pass) {
       _iconObstacleHash,
       _sweepSpotlight[idx] === 1,
     );
-    if (cand && !pass.candidateMap.has(cand.key)) {
-      pass.candidateMap.set(cand.key, cand);
+    if (cand && !_isCurrentCandidate(cand.key)) {
+      _addCandidate(cand);
       _solveCandidates[solveCandCount++] = cand;
-      _cohortByLayerCounts.set(
-        layerId,
-        (_cohortByLayerCounts.get(layerId) || 0) + 1,
-      );
+      const l = _sweepLayerIdx[idx];
+      if (_cohortByLayerIdx[l]++ === 0)
+        _cohortLayerOrder[_cohortLayerCount++] = l;
     }
   }
-  _solveCandidates.length = solveCandCount;
+  if (_solveCandidates.length !== solveCandCount)
+    _solveCandidates.length = solveCandCount;
 
   // Keep ownership during a moving-corner conflict. Paint checks the actual
   // plate rectangles and waits for clearance before showing the loser again.
   const spotlightChangedNow = _spotlightChanged;
   _spotlightChanged = false;
-  _layerLimitsMap.clear();
+  // Read only where flights are thinned (`limitsByLayer`), and then it holds
+  // these two alone: set where they changed, never cleared.
   if (pass.flightSub > 0) {
     const flightCap = flightCalloutCapFor(
       pass.effectiveLabelBudget,
       pass.flightSub,
     );
-    _layerLimitsMap.set('flights', flightCap);
-    _layerLimitsMap.set('local-adsb', flightCap);
+    if (_layerLimitsMap.get('flights') !== flightCap)
+      _layerLimitsMap.set('flights', flightCap);
+    if (_layerLimitsMap.get('local-adsb') !== flightCap)
+      _layerLimitsMap.set('local-adsb', flightCap);
   }
-  _labelArbiter.solve(_solveCandidates, {
-    capacity: pass.effectiveLabelBudget,
-    strategy: _allocationStrategy,
-    layerWeights: _layerWeightsMap,
-    limitsByLayer: pass.flightSub > 0 ? _layerLimitsMap : undefined,
-    demandByLayer: _demandByLayer,
-    now: pass.now,
-    preserveIncumbents: !pass.cameraTeleported && !spotlightChangedNow,
-    spread: 'radial',
-    incumbentOverlap: 'yield',
-    checkLeaders: true,
-    freezeCorners: !pass.cameraTeleported && _motionState !== 'REST',
-    onReject: markRelease,
-    retainAcrossQuotas: pass.allGlyphs,
-    holdAllIncumbents:
-      (!pass.allGlyphs || _orbitalActive) &&
-      !pass.cameraTeleported &&
-      _motionState !== 'REST',
-    holdOnMotionConflict: !pass.cameraTeleported && _motionState !== 'REST',
-    maxNewAdmissions: maxNewLabels,
-    staggerStepMs: pass.isSettle ? MOTION_SETTLE_STAGGER_STEP_MS : 0,
-    staggerCapMs: pass.isSettle ? MOTION_SETTLE_STAGGER_CAP_MS : 0,
-  });
+  // Its options written into one object kept for every solve (a literal
+  // each solve is made anew).
+  const options = _labelSolveOptions;
+  options.capacity = pass.effectiveLabelBudget;
+  options.strategy = _allocationStrategy;
+  options.layerWeights = _layerWeightsMap;
+  options.limitsByLayer = pass.flightSub > 0 ? _layerLimitsMap : undefined;
+  options.demandByLayer = _demandByLayer;
+  options.now = pass.now;
+  options.preserveIncumbents = !pass.cameraTeleported && !spotlightChangedNow;
+  options.freezeCorners = !pass.cameraTeleported && _motionState !== 'REST';
+  options.retainAcrossQuotas = pass.allGlyphs;
+  options.holdAllIncumbents =
+    (!pass.allGlyphs || _orbitalActive) &&
+    !pass.cameraTeleported &&
+    _motionState !== 'REST';
+  options.holdOnMotionConflict =
+    !pass.cameraTeleported && _motionState !== 'REST';
+  options.maxNewAdmissions = maxNewLabels;
+  options.staggerStepMs = pass.isSettle ? MOTION_SETTLE_STAGGER_STEP_MS : 0;
+  options.staggerCapMs = pass.isSettle ? MOTION_SETTLE_STAGGER_CAP_MS : 0;
+  _labelArbiter.solve(_solveCandidates, options);
   if (
     pass.inSettleRamp &&
     (newBoxesAdmitted >= maxNewBoxes ||
@@ -8848,21 +9227,16 @@ function _solveOverlay(pass) {
   }
   phaseEnd(PHASE_LABELS);
   pass.solveMs = performance.now() - solveStarted;
-  _lastLabelSolveAt = pass.now;
+  _lastLabelSolve[0] = pass.now;
   _labelSolveDirty = false;
-  _lastSolveSnapshot = {
-    altitude: pass.altitude,
-    demandByLayer: Object.fromEntries(_demandByLayer),
-    cohortByLayer: Object.fromEntries(_cohortByLayerCounts),
-    cohortCount: solveCandCount,
-  };
+  _solveSnapshot.altitude = pass.altitude;
+  _solveSnapshot.cohortCount = solveCandCount;
+  _lastSolveSnapshot = _solveSnapshot;
   pass.didSolve = true;
 
   // Refresh live render identities right after solve so T1 vs T2 brackets match.
-  _labelArbiter.liveIdentities(
-    { includeFading: true, now: pass.now },
-    _renderIdentities,
-  );
+  _liveIdentityOptions.now = pass.now;
+  _labelArbiter.liveIdentities(_liveIdentityOptions, _renderIdentities);
   _pruneCandidateCache();
 
   // 3b. Commit exited/lost BoxStates with interruptible fade-out alpha.
