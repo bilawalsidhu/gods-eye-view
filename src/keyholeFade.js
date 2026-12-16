@@ -37,15 +37,17 @@ export function keyholeFadeAlpha(labelX, labelY, geometry, outsideOpacity) {
 
 /**
  * `keyholeFadeAlpha` through a caller's kept slots: the label at
- * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`. A per-contact
- * caller hands numbers over this way: passed or returned they are boxed.
+ * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`; the opacity
+ * outside, where none is given, from `slots[3]`. A per-contact caller hands
+ * numbers over this way: passed or returned they are boxed.
  * @param {object} geometry
  * @param {Float64Array} slots
- * @param {number} outsideOpacity
+ * @param {number} [outsideOpacity]
  */
 export function keyholeFadeAlphaAt(geometry, slots, outsideOpacity) {
   const labelX = slots[0];
   const labelY = slots[1];
+  if (outsideOpacity === undefined) outsideOpacity = slots[3];
   if (
     !geometry ||
     !(geometry.radius > 0) ||
