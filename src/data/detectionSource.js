@@ -824,19 +824,24 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
-   * Moving on a lerp (`kind` MOTION_LERP) or an arc (MOTION_ARC) given as
-   * numbers, `values[0..9]` in the order `setMotion` takes a segment's
-   * fields (a lerp: from x y z, to x y z, t0, t1, course0Deg,
-   * courseSlopeDeg; an arc: fix x y z, t0, minDtS, maxDtS, speedMps,
-   * trackDeg, turnRateDps, climbMps), NaN for one absent: what `setMotion`
-   * writes for the same segment. For a layer that keeps its motion as
+   * Motion given as numbers, `values[0..9]` in the order `setMotion` takes
+   * a segment's fields: what `setMotion` writes for the same segment. A lerp
+   * (`kind` MOTION_LERP): from x y z, to x y z, t0, t1, course0Deg,
+   * courseSlopeDeg. An arc (MOTION_ARC): fix x y z, t0, minDtS, maxDtS,
+   * speedMps, trackDeg, turnRateDps, climbMps. NaN for one absent. Any other
+   * kind is at the point `values[0..2]`, as `setMotion` puts a segment that
+   * is neither at its position. For a layer that keeps its motion as
    * numbers: in a page, `setMotion` reads segments of many layers' shapes,
    * and each number it reads from one is then boxed.
    * @param {number} slot
-   * @param {number} kind MOTION_LERP or MOTION_ARC.
+   * @param {number} kind MOTION_LERP, MOTION_ARC, or anything else for a point.
    * @param {Float64Array} values
    */
   setMotionAt(slot, kind, values) {
+    if (kind !== MOTION_LERP && kind !== MOTION_ARC) {
+      this.setPointAt(slot, values);
+      return;
+    }
     const st = this._stage;
     for (let i = 0; i < MOTION_STRIDE; i++) st[i] = values[i];
     this._commit(
@@ -845,7 +850,7 @@ export class DetectionSource extends DetectionColumns {
       slot * MOTION_STRIDE,
       MOTION_STRIDE,
       this.kind,
-      kind === MOTION_LERP ? MOTION_LERP : MOTION_ARC,
+      kind,
     );
   }
 

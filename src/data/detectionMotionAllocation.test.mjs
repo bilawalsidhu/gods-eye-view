@@ -14,6 +14,7 @@ import {
   DetectionSource,
   MOTION_ARC,
   MOTION_LERP,
+  MOTION_POINT,
   MOTION_STRIDE,
 } from './detectionSource.js';
 
@@ -235,8 +236,29 @@ test('setMotionAt writes what setMotion writes for the same segment', () => {
     Array.from(byNumbers.kind.subarray(0, 2)),
     Array.from(byObject.kind.subarray(0, 2)),
   );
-  // Unchanged numbers leave the slot as it was, as setMotion's do.
-  const touched = byNumbers.touched?.slice?.() ?? null;
+  // Unchanged numbers leave the slot as it was (no new revision), as
+  // setMotion's do; changed ones mark it.
+  const rev = byNumbers.rev[1];
   byNumbers.setMotionAt(1, MOTION_ARC, values);
-  if (touched) assert.deepEqual(byNumbers.touched, touched);
+  assert.equal(byNumbers.rev[1], rev, 'the same numbers: not changed');
+  values[6] = 7.5;
+  byNumbers.setMotionAt(1, MOTION_ARC, values);
+  assert.equal(byNumbers.rev[1], rev + 1, 'a changed number: changed');
+  // Any kind but a lerp or an arc is a point, as setMotion puts a segment
+  // that is neither (or none) at its position.
+  for (const kind of [MOTION_POINT, 0, 7, -1]) {
+    const points = new DetectionSource();
+    const viaObject = new DetectionSource();
+    points.ensureSlots(1);
+    viaObject.ensureSlots(1);
+    values.set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    points.setMotionAt(0, kind, values);
+    viaObject.setMotion(0, { kind: 'hold' }, { x: 1, y: 2, z: 3 });
+    assert.deepEqual(
+      Array.from(points.motion.subarray(0, MOTION_STRIDE)),
+      Array.from(viaObject.motion.subarray(0, MOTION_STRIDE)),
+      `kind ${kind}`,
+    );
+    assert.equal(points.kind[0], viaObject.kind[0], `kind ${kind}`);
+  }
 });
