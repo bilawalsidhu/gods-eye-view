@@ -253,7 +253,6 @@ export function createIngestion({
       if (!timed && followsClock()) return false;
       let takesOver = !timed && request?.handover === true;
       setSourceLabel(snapshot.source);
-      if (timed && !prepareRows) applying?.();
       // Map observations into the existing display store; source fields stop here.
       const payload = {
         rows: displayRows(snapshot),
@@ -275,10 +274,11 @@ export function createIngestion({
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
       };
-      let classified = null;
+      // Classified once, here: a snapshot that cannot be read or classified
+      // throws before `applying` tells the timeline it is applied.
+      const classified = classifySnapshot(payload);
       let prepared = null;
       if (prepareRows) {
-        classified = classifySnapshot(payload);
         if (classified.acceptedRowCount > 0) {
           prepared = await untilAborted(
             prepareRows(
@@ -303,11 +303,12 @@ export function createIngestion({
             payload.handover = true;
           }
         }
-        if (timed) applying?.();
       }
-      const applied = prepareRows
-        ? applyAisFeedSnapshot(viewer, payload, { classified, prepared })
-        : applyAisFeedSnapshot(viewer, payload);
+      if (timed) applying?.();
+      const applied = applyAisFeedSnapshot(viewer, payload, {
+        classified,
+        prepared,
+      });
       if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
         // Track the footprint and clock that actually landed in records, never
         // the pre-fetch `lastArea`, so callers waiting on a destination move
