@@ -63,8 +63,9 @@ function key(id) {
  */
 export function isTr3b(id) {
   // Asked for every contact every frame: with none converted (nearly
-  // always) nothing more is asked.
-  if (_converted.size === 0) return false;
+  // always) a string is asked nothing more. Anything else is still made a
+  // key, as it always was (its conversion may throw, or do more).
+  if (_converted.size === 0 && typeof id === 'string') return false;
   const k = key(id);
   return k ? _converted.has(k) : false;
 }
