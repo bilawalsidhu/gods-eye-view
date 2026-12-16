@@ -172,14 +172,17 @@ test('the same pose is answered while Cesium’s camera stands where it stood, a
     ),
     () => (camera.frustum.near = 2),
     () => (camera.frustum.far = 5e8),
-    () =>
+    // The eye Cesium already stands at, written: only the eye written changes.
+    () => {
+      const now = native.pose();
       native.setPose({
-        position: { x: 1, y: 2, z: 4 },
-        direction: { x: 0, y: -1, z: 0 },
-        up: { x: 0, y: 0, z: 1 },
+        position: { ...now.position },
+        direction: { ...now.direction },
+        up: { ...now.up },
         right: { x: 1, y: 0, z: 0 },
         fovy: 1,
-      }),
+      });
+    },
   ];
   let last = first;
   const handed = [[first, kept]];

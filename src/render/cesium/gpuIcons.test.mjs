@@ -2138,7 +2138,16 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     cesium: (c) => Cesium.Cartesian3.clone(c),
   };
   const ids = Object.keys(kinds);
-  const itemOf = (kind, lonFrom, lonTo, t0, rateDps, lat, height) => {
+  const itemOf = (
+    kind,
+    lonFrom,
+    lonTo,
+    t0,
+    rateDps,
+    lat,
+    height,
+    startDeg = 10,
+  ) => {
     const make = kinds[kind];
     return {
       ...icon(kind),
@@ -2150,7 +2159,7 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
         t0,
         t1: t0 + 10_000,
       },
-      courseGlide: { fromCourseDeg: 10, t0, rateDps },
+      courseGlide: { fromCourseDeg: startDeg, t0, rateDps },
     };
   };
   set.set(
@@ -2170,16 +2179,17 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
   set.moveIcons(first.length, (k) => first[k]);
   // Another latitude and height: every coordinate differs.
   const second = ids.map((id) =>
-    itemOf(id, 4.2, 4.5, base + 2000, 5, 52.1, 13000),
+    itemOf(id, 4.2, 4.5, base + 2000, 5, 52.1, 13000, 30),
   );
   set.moveIcons(second.length, (k) => second[k]);
   const t = base + 6000;
-  // The glide turns from 10° at 5°/s from base + 2 s: half a second into it.
+  // The second glide turns from 30° at 5°/s from base + 2 s: half a second
+  // into it.
   const turning = base + 2500;
   const drawn = ids.map((id) => [position(id, t), course(id, turning)]);
   // Still turning then: the second move's glide decides it.
   const wantCourse = motionCourse(second[0].motion, undefined, turning, {
-    fromCourseDeg: 10,
+    fromCourseDeg: 30,
     t0: base + 2000,
     rateDps: 5,
   });
@@ -2187,7 +2197,8 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     assert.ok(
       Math.abs(course(id, turning) - wantCourse) < 1e-3,
       `${id} turning as the second glide says: ${course(id, turning)} vs ${wantCourse}`,
-    ); // The caller writes its objects again in place; a rebase then writes every
+    );
+  // The caller writes its objects again in place; a rebase then writes every
   // row again from the row's own copies.
   for (const item of second) {
     item.pos.x += 1000;
