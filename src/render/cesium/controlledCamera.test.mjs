@@ -153,6 +153,39 @@ test('Cesium’s rounding of the eye written is still that eye; a real move is r
   assert.equal(native.pose().position.x, 7e6 + 1e-9);
 });
 
+test('the same pose is answered while Cesium’s camera stands where it stood, a new one once anything it reads changes', () => {
+  const { native, camera } = make([]);
+  const first = native.pose();
+  assert.equal(native.pose(), first, 'asked again: the same pose');
+  const kept = structuredClone(first);
+  // Moved, turned, a plane changed, an eye written: a new pose each time,
+  // and the poses handed out before keep what they said.
+  const changes = [
+    () => (camera.position = new Cesium.Cartesian3(1, 2, 4)),
+    () => (camera.direction = new Cesium.Cartesian3(0, -1, 0)),
+    () => (camera.up = new Cesium.Cartesian3(0, 0, 1)),
+    () => (camera.frustum.near = 2),
+    () => (camera.frustum.far = 5e8),
+    () =>
+      native.setPose({
+        position: { x: 1, y: 2, z: 4 },
+        direction: { x: 0, y: -1, z: 0 },
+        up: { x: 0, y: 0, z: 1 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: 1,
+      }),
+  ];
+  let last = first;
+  for (const change of changes) {
+    change();
+    const next = native.pose();
+    assert.notEqual(next, last, `${change}: a new pose`);
+    assert.equal(native.pose(), next, `${change}: then kept`);
+    last = next;
+  }
+  assert.deepEqual(first, kept, 'a pose handed out is never written again');
+});
+
 test('a tall canvas takes the vertical field of view as Cesium’s fov', () => {
   const { native, camera } = make([]);
   camera.frustum.aspectRatio = 0.5;

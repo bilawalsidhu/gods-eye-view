@@ -2038,3 +2038,131 @@ test('a look found as written by a refused write is compared again when next wri
   set.upsert([item]);
   assert.deepEqual(offsets, [[0, 6]], 'the look changed since is written');
 });
+
+test("a segment's times are Cesium's own for its ms, whole ms as a Date keeps them, without a fromDate a write", () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:times', motionClock: { kind: 'scene' } });
+  const now = Date.now();
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 12000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 12000));
+  // Around now, either side of the epoch, whole and part ms, a day's end.
+  const starts = [0, 1, -1, 999.6, -1234.5, 60_000, -600_000.25, 599_999];
+  const dayEnd = Math.ceil(now / 86_400_000) * 86_400_000;
+  starts.push(dayEnd - now - 1 - 0.5, dayEnd - now, dayEnd - now + 1);
+  set.set(
+    starts.map((dt, i) => ({
+      ...icon(`r${i}`),
+      pos: fix,
+      motion: {
+        kind: 'lerp',
+        from: fix,
+        to,
+        t0: now + dt,
+        t1: now + dt + 4000,
+      },
+    })),
+  );
+  const { set: rowsSet } = rows(part, 'gpu:times');
+  const fromDate = Cesium.JulianDate.fromDate;
+  let called = 0;
+  Cesium.JulianDate.fromDate = (...args) => {
+    called++;
+    return fromDate(...args);
+  };
+  try {
+    set.set(
+      starts.map((dt, i) => ({
+        ...icon(`r${i}`),
+        pos: fix,
+        motion: {
+          kind: 'lerp',
+          from: fix,
+          to,
+          t0: now + dt + 1,
+          t1: now + dt + 4001,
+        },
+      })),
+    );
+  } finally {
+    Cesium.JulianDate.fromDate = fromDate;
+  }
+  assert.ok(called <= 2, `fromDate once a day at most, not a write: ${called}`);
+  starts.forEach((dt, i) => {
+    const t0 = rowsSet.segments[rowsSet.row(`r${i}`) * 24 + 13];
+    const want = Math.fround(rowsSet.seconds(julian(Math.trunc(now + dt + 1))));
+    assert.ok(Math.abs(t0 - want) < 1e-6, `r${i} (${dt} ms): ${t0} vs ${want}`);
+  });
+});
+
+test("a moved icon keeps its own copy of the item's motion, whatever kind of point and glide it was given", () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:copies', motionClock: { kind: 'scene' } });
+  const now = Date.now();
+  class Vec3 {
+    constructor(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+  }
+  const at = (lon) => Cesium.Cartesian3.fromDegrees(lon, 51.95, 12000);
+  // Points as layers hand them: plain, a class of their own, Cesium's.
+  const kinds = {
+    plain: (c) => ecef(c),
+    vec3: (c) => new Vec3(c.x, c.y, c.z),
+    cesium: (c) => Cesium.Cartesian3.clone(c),
+  };
+  const items = Object.entries(kinds).map(([kind, make]) => {
+    const from = make(at(4.1));
+    const to = make(at(4.3));
+    return {
+      ...icon(kind),
+      pos: make(at(4.1)),
+      motion: { kind: 'lerp', from, to, t0: now, t1: now + 10_000 },
+      courseGlide: { fromCourseDeg: 10, t0: now, rateDps: 3 },
+    };
+  });
+  set.set(
+    items.map((item) => ({
+      ...icon(item.id),
+      pos: ecef(at(4.1)),
+      motion: { kind: 'hold', courseDeg: 0 },
+    })),
+  );
+  // Moved twice: the second move is copied into the row's own objects.
+  for (let pass = 0; pass < 2; pass++)
+    set.moveIcons(items.length, (k) => items[k]);
+  const { position } = rows(part, 'gpu:copies');
+  const want = (ms) =>
+    motionPosition(
+      {
+        kind: 'lerp',
+        from: ecef(at(4.1)),
+        to: ecef(at(4.3)),
+        t0: now,
+        t1: now + 10_000,
+      },
+      ecef(at(4.1)),
+      ms,
+    );
+  const before = items.map((item) => position(item.id, now + 5000));
+  // The caller writes its objects again in place: what was moved stays.
+  for (const item of items) {
+    item.motion.from.x += 1000;
+    item.motion.to.y += 1000;
+    item.motion.t0 += 1;
+    item.courseGlide.rateDps = 99;
+  }
+  items.forEach((item, k) => {
+    const now5 = position(item.id, now + 5000);
+    assert.ok(
+      distance(now5, want(now + 5000)) < 0.1,
+      `${item.id} drawn where its lerp has it`,
+    );
+    assert.deepEqual(
+      now5,
+      before[k],
+      `${item.id} unchanged by its caller's writes`,
+    );
+  });
+});
