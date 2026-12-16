@@ -1,4 +1,3 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import { SCENES, runScene } from '../testSupport/detectionGolden.mjs';
@@ -28,59 +27,19 @@ import {
   solveDetection,
 } from './detectionSolve.js';
 import { VIEW_BAND_IDS } from './viewBands.js';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { predictableTests } from '../testSupport/predictableV8.mjs';
 
-// Allocations are sampled in a V8 that runs nothing on other threads
-// (`--predictable`): compiles and collections done elsewhere land whenever
-// those threads get to them, later on a loaded machine (as under the full
-// suite), so code not yet optimized, or let go, could be sampled depending
-// on time. Run otherwise, this file runs itself so, and passes as it does.
-const PREDICTABLE = process.execArgv.includes('--predictable');
-
-/** This process's environment, but the test runner's context for a child. */
-function withoutTestContext() {
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  return env;
-}
-const allocationTest = PREDICTABLE ? test : () => {};
-// The solve's test (`SOLVE_TEST`) runs in a process of its own: its
-// steady frames are those of one view, the solve optimized for it alone.
-const SOLVE_TEST = 'steady frames at globe view';
-for (const [name, select] of [
-  [
-    'the allocation tests pass in a predictable V8',
-    `--test-skip-pattern=${SOLVE_TEST}`,
-  ],
-  [
-    "the solve's allocation test passes in a predictable V8 of its own",
-    `--test-name-pattern=${SOLVE_TEST}`,
-  ],
-])
-  if (!PREDICTABLE)
-    test(name, () => {
-      const run = spawnSync(
-        process.execPath,
-        [
-          '--predictable',
-          '--test',
-          '--test-reporter=spec',
-          select,
-          fileURLToPath(import.meta.url),
-        ],
-        {
-          encoding: 'utf8',
-          maxBuffer: 64 * 1024 * 1024,
-          // A run of its own, not a part of this one's (whose reports go
-          // to the runner, leaving the exit status 0).
-          env: withoutTestContext(),
-        },
-      );
-      assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-      // Never a pass by running nothing.
-      assert.match(run.stdout, /ℹ pass [1-9]/);
-    });
+// Sampled in a predictable V8 of their own (testSupport/predictableV8.mjs).
+const allocationTest = predictableTests(
+  import.meta.url,
+  'the allocation tests pass in a predictable V8',
+);
+// The solve's test at globe view runs in a process of its own: its steady
+// frames are those of one view, the solve optimized for it alone.
+const solveAllocationTest = predictableTests(
+  import.meta.url,
+  "the solve's allocation test passes in a predictable V8 of its own",
+);
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived. A function that
@@ -269,7 +228,7 @@ const SOLVE_FUNCTIONS = new Set([
 ]);
 const ARBITER_FUNCTIONS = new Set(['collidesExcludingOwner']);
 
-allocationTest(
+solveAllocationTest(
   'steady frames at globe view build and place label candidates allocating nothing, the solve under a kilobyte',
   async (t) => {
     // `portSatellites`' satellites and aircraft standing still, the camera

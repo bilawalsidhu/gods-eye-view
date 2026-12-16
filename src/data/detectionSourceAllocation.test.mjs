@@ -3,49 +3,18 @@
  * whole first, in a process of its own (a test file's), so what is sampled
  * runs optimized as it does after a few seconds in a page.
  */
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import { runScene } from '../testSupport/detectionGolden.mjs';
 import { useDetectionPhaseTimeline } from './detectionPhases.js';
 import { PackedDetectionColumns } from './detectionSource.js';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { predictableTests } from '../testSupport/predictableV8.mjs';
 
-// Allocations are sampled in a V8 that runs nothing on other threads
-// (`--predictable`): compiles and collections done elsewhere land whenever
-// those threads get to them, later on a loaded machine (as under the full
-// suite), so code not yet optimized, or let go, could be sampled depending
-// on time. Run otherwise, this file runs itself so, and passes as it does.
-const PREDICTABLE = process.execArgv.includes('--predictable');
-
-/** This process's environment, but the test runner's context for a child. */
-function withoutTestContext() {
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  return env;
-}
-const allocationTest = PREDICTABLE ? test : () => {};
-if (!PREDICTABLE)
-  test('the allocation tests pass in a predictable V8', () => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        '--predictable',
-        '--test',
-        '--test-reporter=spec',
-        fileURLToPath(import.meta.url),
-      ],
-      {
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        // A run of its own, not a part of this one's (whose reports go to
-        // the runner, leaving the exit status 0).
-        env: withoutTestContext(),
-      },
-    );
-    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-  });
+// Sampled in a predictable V8 of its own (testSupport/predictableV8.mjs).
+const allocationTest = predictableTests(
+  import.meta.url,
+  'the allocation tests pass in a predictable V8',
+);
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived.

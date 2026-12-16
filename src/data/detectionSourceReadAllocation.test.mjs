@@ -5,11 +5,8 @@
  * code first, in a V8 that runs nothing on other threads (`--predictable`),
  * so the code sampled is the code optimized, whatever the machine's load.
  */
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import {
   DetectionRowReader,
   DetectionSource,
@@ -25,36 +22,15 @@ import {
   placed,
   segments,
 } from '../testSupport/detectionSourceFixtures.mjs';
+import { predictableTests } from '../testSupport/predictableV8.mjs';
 
-const PREDICTABLE = process.execArgv.includes('--predictable');
+// Sampled in a predictable V8 of its own (testSupport/predictableV8.mjs).
+const allocationTest = predictableTests(
+  import.meta.url,
+  'the source read and mirror allocation tests pass in a predictable V8 of their own',
+);
 
-/** This process's environment, but the test runner's context for a child. */
-function withoutTestContext() {
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  return env;
-}
-
-if (!PREDICTABLE)
-  test('the source read and mirror allocation tests pass in a predictable V8 of their own', () => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        '--predictable',
-        '--test',
-        '--test-reporter=spec',
-        fileURLToPath(import.meta.url),
-      ],
-      {
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        env: withoutTestContext(),
-      },
-    );
-    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-  });
-
-(PREDICTABLE ? test : () => {})(
+allocationTest(
   'a source made current, read and sized each frame allocates nothing once optimized',
   async () => {
     const source = new DetectionSource();
@@ -131,7 +107,7 @@ if (!PREDICTABLE)
   },
 );
 
-(PREDICTABLE ? test : () => {})(
+allocationTest(
   'a mirror applying messages where no id changed allocates nothing',
   async () => {
     const source = placed(Array.from({ length: 60 }, (_, i) => `c${i}`));
