@@ -42,8 +42,9 @@
  * positions are live, as satellites' are.
  *
  * Renderers: detection's horizon test goes through the renderer's query
- * port, `isOccludedAt` (numbers) where the port has it, as Cesium's does,
- * else `isOccluded` (a point), as the stub renderer's: a run takes either
+ * port, `isOccludedAt` (numbers) and `horizonInto` (its numbers, which the
+ * rows are tested with) where the port has them, as Cesium's does, else
+ * `isOccluded` (a point), as the stub renderer's: a run takes either
  * (`RENDERERS`), and both give the same frames.
  *
  * Code paths: a run takes a variant, an object (a module's default export)
@@ -55,10 +56,12 @@
  * `{core, viewer, env, world, scene, renderer, frame}`.
  */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as Cesium from 'cesium';
 import { rng } from './rng.mjs';
+import * as Transports from './detectionTransport.mjs';
 
 /** This checkout's root: where a run loads `src/` from by default. */
 export const CORE_ROOT = path.resolve(
@@ -79,6 +82,17 @@ const CORE_MODULES = Object.freeze({
   horizon: 'geo/horizon.js',
   spotlight: 'data/spotlight.js',
   styleStages: 'styles/styleStages.js',
+  iconMotion: 'render/motion/iconMotion.js',
+  iconTrueSize: 'data/iconTrueSize.js',
+  modelRecord: 'data/modelRecord.js',
+});
+
+/**
+ * Modules a run drives where the checkout has them: an older checkout has
+ * none, and its layers hand objects only (`portLayer`).
+ */
+const OPTIONAL_CORE_MODULES = Object.freeze({
+  detectionSource: 'data/detectionSource.js',
 });
 
 /**
@@ -89,6 +103,10 @@ export async function loadCore(root = CORE_ROOT) {
   const core = { root };
   for (const [name, file] of Object.entries(CORE_MODULES))
     core[name] = await import(pathToFileURL(path.join(root, 'src', file)).href);
+  for (const [name, file] of Object.entries(OPTIONAL_CORE_MODULES)) {
+    const at = path.join(root, 'src', file);
+    core[name] = existsSync(at) ? await import(pathToFileURL(at).href) : null;
+  }
   return core;
 }
 
@@ -235,6 +253,58 @@ export function charAdvance(font) {
 }
 
 /**
+ * A canvas that is not on the page (an `OffscreenCanvas`), whose 2D
+ * context records into a log of its own. `transferToImageBitmap()` hands
+ * over what was drawn since the last one as a bitmap token, and starts the
+ * canvas afresh (cleared, its context as it was): a recording context that
+ * draws the token whole at the origin (`drawImage(bitmap, 0, 0)`) records
+ * the token's calls inline, as its own. A token is `close()`d once; one
+ * drawn after that, or one drawn other than whole at the origin, throws.
+ * @param {number} width
+ * @param {number} height
+ * @param {{gradients: number, bitmaps?: number}} counter
+ */
+export function recordingOffscreenCanvas(width, height, counter = {}) {
+  counter.gradients ??= 0;
+  counter.bitmaps ??= 0;
+  const own = [];
+  const { ctx, reset } = recordingContext('', own, counter);
+  const backing = { width, height };
+  const canvas = {
+    getContext: (kind) => (kind === '2d' ? ctx : null),
+    transferToImageBitmap() {
+      // The calls were recorded as '.call': the drawing context's name goes
+      // before each when drawn.
+      const calls = own.map((call) => call.slice(1));
+      own.length = 0;
+      reset();
+      return {
+        __bitmap: counter.bitmaps++,
+        width: backing.width,
+        height: backing.height,
+        calls,
+        closed: false,
+        close() {
+          this.closed = true;
+        },
+      };
+    },
+  };
+  for (const key of ['width', 'height']) {
+    Object.defineProperty(canvas, key, {
+      enumerable: true,
+      get: () => backing[key],
+      set(value) {
+        backing[key] = value;
+        own.length = 0;
+        reset();
+      },
+    });
+  }
+  return canvas;
+}
+
+/**
  * A 2D context that draws nothing and writes each call and property write,
  * as text, to `log` under `name`. `measureText` measures `charAdvance` of
  * the current font a character. `reset()` puts its properties back as a
@@ -254,6 +324,29 @@ function recordingContext(name, log, counter) {
     };
   };
   const methods = {
+    // A bitmap an offscreen canvas made (`transferToImageBitmap`) drawn
+    // whole at the origin: its calls, recorded here as if made here.
+    drawImage(image, ...args) {
+      if (image?.__bitmap === undefined) {
+        log.push(
+          `${name}.drawImage(${[image, ...args].map(argText).join(',')})`,
+        );
+        return;
+      }
+      if (image.closed) throw new Error(`bitmap#${image.__bitmap} is closed`);
+      const [dx = 0, dy = 0, dw = image.width, dh = image.height] = args;
+      if (
+        args.length > 4 ||
+        dx !== 0 ||
+        dy !== 0 ||
+        dw !== image.width ||
+        dh !== image.height
+      )
+        throw new Error(
+          `bitmap#${image.__bitmap} drawn other than whole at the origin`,
+        );
+      for (const call of image.calls) log.push(`${name}.${call}`);
+    },
     measureText(text) {
       const size = Number(/(\d+(?:\.\d+)?)px/.exec(props.font)?.[1] ?? 10);
       return {
@@ -348,6 +441,22 @@ function chromeElement({ selector, rect }) {
 }
 
 /**
+ * The host's clock (`installHost`), for the platform's clocks it puts in
+ * place: one function each for every run (`performance.now`, `Date.now`),
+ * reading the run's time here, as a page's never change. A function made
+ * for each run would be a new call target wherever detection calls it, and
+ * V8 would let go of the caller's optimized code each run.
+ */
+const _hostClock = { ms: 0 };
+function hostPerformanceNow() {
+  return _hostClock.ms;
+}
+function hostDateNow() {
+  return EPOCH_UNIX_MS + _hostClock.ms;
+}
+const HOST_PERFORMANCE = { now: hostPerformanceNow };
+
+/**
  * Install the page the overlay paints into, a Cesium-shaped viewer double,
  * the fake clock and fake timers. Process-wide: one host a process.
  * `hud`: chrome elements (`{selector, rect}`) the page shows.
@@ -365,6 +474,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
     random: Math.random,
   };
   let now = CLOCK_START_MS;
+  _hostClock.ms = now;
   const log = [];
   const counter = { gradients: 0, canvases: 0 };
   // The viewport, resizable (`resize`); every size the page reports reads it.
@@ -399,6 +509,28 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
       style,
       dataset: {},
       getContext: () => ctx,
+      // Drawing moved off the page: the offscreen canvas draws into this
+      // one's log under its name, and the page may no longer draw here.
+      transferControlToOffscreen() {
+        canvas.getContext = () => {
+          throw new Error(`${ctxName}: control was transferred`);
+        };
+        const offscreen = {
+          getContext: (kind) => (kind === '2d' ? ctx : null),
+        };
+        for (const key of ['width', 'height'])
+          Object.defineProperty(offscreen, key, {
+            enumerable: true,
+            get: () => backing[key],
+            set(value) {
+              backing[key] = value;
+              log.push(`${ctxName}.${key}=${propertyText(value)}`);
+              log.push(`${ctxName}.reset()`);
+              reset();
+            },
+          });
+        return offscreen;
+      },
       getBoundingClientRect: rect,
       remove() {},
       setAttribute() {},
@@ -512,7 +644,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
     timers.delete(id);
   };
   Math.random = rng(0x5eed);
-  Date.now = () => EPOCH_UNIX_MS + now;
+  Date.now = hostDateNow;
 
   const chrome = new Map();
   for (const item of hud) {
@@ -521,7 +653,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
   }
 
   globalThis.Path2D = RecordingPath2D;
-  globalThis.performance = { now: () => now };
+  globalThis.performance = HOST_PERFORMANCE;
   globalThis.window = eventTarget({
     devicePixelRatio: 1,
     get innerWidth() {
@@ -582,6 +714,8 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
     moveEnd,
     log,
     view,
+    /** An offscreen canvas (`recordingOffscreenCanvas`) of this page's. */
+    offscreenCanvas: (w, h) => recordingOffscreenCanvas(w, h, counter),
     /**
      * Resize the viewport (the page's size, not the canvases' own) and tell
      * the page, as a browser does (`resize` on the window).
@@ -603,6 +737,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
         if (!next) break;
         timers.delete(next.id);
         now = Math.max(now, next.at);
+        _hostClock.ms = now;
         Cesium.JulianDate.addSeconds(
           EPOCH,
           (now - CLOCK_START_MS) / 1000,
@@ -612,6 +747,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
         fired++;
       }
       now = until;
+      _hostClock.ms = now;
       Cesium.JulianDate.addSeconds(
         EPOCH,
         (now - CLOCK_START_MS) / 1000,
@@ -643,12 +779,21 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
  * `bindRenderer`. `renderer` picks the query port's horizon test (see
  * `RENDERERS`); `calls` counts its use.
  */
-export function bindPorts(core, viewer, renderer, now) {
+export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
   const pose = {
     position: { x: 0, y: 0, z: 0 },
     height: Number.NaN,
     heading: 0,
+    pitch: 0,
+    roll: 0,
   };
+  // A posed scene's pose says where the camera looks too (`aimCamera`).
+  if (posed) {
+    pose.direction = { x: 0, y: 0, z: -1 };
+    pose.right = { x: 1, y: 0, z: 0 };
+    pose.up = { x: 0, y: 1, z: 0 };
+    pose.fovy = Math.PI / 3;
+  }
   const matrices = {
     view: new Float64Array(16),
     projection: new Float64Array(16),
@@ -661,6 +806,16 @@ export function bindPorts(core, viewer, renderer, now) {
       pose.position.z = c.positionWC.z;
       pose.height = c.positionCartographic?.height ?? Number.NaN;
       pose.heading = c.heading ?? 0;
+      pose.pitch = c.pitch ?? 0;
+      pose.roll = c.roll ?? 0;
+      if (posed && c._pose) {
+        for (const key of ['direction', 'right', 'up']) {
+          pose[key].x = c._pose[key].x;
+          pose[key].y = c._pose[key].y;
+          pose[key].z = c._pose[key].z;
+        }
+        pose.fovy = c._pose.fovy;
+      }
       return pose;
     },
     matrices() {
@@ -690,7 +845,7 @@ export function bindPorts(core, viewer, renderer, now) {
     requestRender: () => viewer.scene.requestRender(),
     time: () => EPOCH_UNIX_MS + now(),
   };
-  const calls = { isOccluded: 0, isOccludedAt: 0 };
+  const calls = { isOccluded: 0, isOccludedAt: 0, horizonInto: 0 };
   let query;
   if (renderer === RENDERERS.cesium) {
     const cesium = core.cesiumQuery.createCesiumQuery({
@@ -713,6 +868,11 @@ export function bindPorts(core, viewer, renderer, now) {
       query.isOccludedAt = (xyz) => {
         calls.isOccludedAt++;
         return cesium.isOccludedAt(xyz);
+      };
+    if (typeof cesium.horizonInto === 'function')
+      query.horizonInto = (out) => {
+        calls.horizonInto++;
+        return cesium.horizonInto(out);
       };
   } else if (renderer === RENDERERS.isOccluded) {
     const { horizonFrom } = core.horizon;
@@ -835,12 +995,16 @@ function aimCamera(
     new Cesium.Cartesian3(),
   );
   cam.positionWC = position;
+  // For a scene whose pose has them (`posed`): where it looks, and how wide.
+  cam._pose = { direction, right, up, fovy };
   cam.positionCartographic = {
     longitude: Cesium.Math.toRadians(lon),
     latitude: Cesium.Math.toRadians(lat),
     height,
   };
   cam.heading = heading;
+  cam.pitch = pitch;
+  cam.roll = 0;
   cam.viewMatrix = Cesium.Matrix4.computeView(
     position,
     direction,
@@ -1059,7 +1223,11 @@ function fakeLayer(layer, seen, world) {
   };
   const hand = (obj, horizon) => {
     const isTracked = obj._trackedSubject === true;
-    if (byId && !isTracked) {
+    // Hidden by what the camera sees: not handed, as a layer leaves it out.
+    if (obj._hiddenByView === true) return null;
+    // One a model draws (`_modelDrawn`) is handed whatever the horizon, as
+    // the flights layer hands it.
+    if (byId && !isTracked && obj._modelDrawn !== true) {
       if (obj._drawn === false) return null;
       if (!horizon.isPointVisible(obj._truth)) return null;
     }
@@ -1081,13 +1249,27 @@ function fakeLayer(layer, seen, world) {
         ? Math.max(1, Math.floor(query.maxCount))
         : list.length;
       const seed = Number.isFinite(query?.seed) ? Math.floor(query.seed) : 0;
-      const stride = Math.max(1, Math.ceil(list.length / maxCount));
       let count = 0;
-      for (let i = seed % stride; i < list.length; i += stride) {
-        const obj = hand(list[i], horizon);
-        if (!obj) continue;
-        result[count++] = obj;
-        if (count >= maxCount) break;
+      if (layer.ranked) {
+        // A `ranked` layer's walk, as the fires layer walks its list: in
+        // order, every contact, until `maxCount`.
+        for (let i = 0; i < list.length; i++) {
+          if (count >= maxCount) {
+            seen.capped++;
+            break;
+          }
+          const obj = hand(list[i], horizon);
+          if (!obj) continue;
+          result[count++] = obj;
+        }
+      } else {
+        const stride = Math.max(1, Math.ceil(list.length / maxCount));
+        for (let i = seed % stride; i < list.length; i += stride) {
+          const obj = hand(list[i], horizon);
+          if (!obj) continue;
+          result[count++] = obj;
+          if (count >= maxCount) break;
+        }
       }
       // A view where detection hands one: what it leaves out is not handed
       // over, as a real layer leaves it out before making it (after the
@@ -1107,6 +1289,7 @@ function fakeLayer(layer, seen, world) {
       return result;
     },
   };
+  if (layer.port) portAdapter(adapter, layer, seen, world, byId, isFlights);
   if (byId) {
     adapter.getDetectableObjectById = (sourceId, pass) => {
       seen.byId++;
@@ -1123,8 +1306,315 @@ function fakeLayer(layer, seen, world) {
 }
 
 // ---------------------------------------------------------------------------
+// Detection sources
+// ---------------------------------------------------------------------------
+
+/**
+ * How a port layer's icons are sized: an aircraft's bracket half extent is
+ * `ceil(drawnPx * 20 / 23) + 2`, turned from 16 drawn px.
+ */
+const PORT_HALF = Object.freeze({ num: 20, den: 23, pad: 2, orientMinPx: 16 });
+
+/**
+ * Place a port layer's contacts for the frame (`portLayer`), as a layer
+ * moves its own: each on its motion segment (`_seg` from `_pos`, with
+ * `iconMotion.js`) at the scene's clock, or where it was moved (`_cpu`),
+ * and each icon (`_icon`) bracketed as the renderer sizes it, by
+ * `IconSizer` against the camera: what a layer handing objects writes on
+ * them, and what a detection source has detection work out.
+ */
+function placePortLayer(layer, world) {
+  const { iconMotion, iconTrueSize, modelRecord } = world.core;
+  const t = world.clockMs();
+  const pose = world.core.rendererOf.findCamera(world.viewer).pose();
+  const sizer = (layer._sizer ??= new iconTrueSize.IconSizer());
+  sizer.view(pose, pose.position, world.height);
+  if (layer.recede) sizer.recedeBy(layer.recede, layer.recedeParams);
+  const frame = (layer._frame ??= new Float64Array(16));
+  let oriented = 0;
+  for (const obj of layer.objects) {
+    if (!obj._cpu && (obj._seg || obj._pos))
+      iconMotion.motionPosition(obj._seg, obj._pos, t, obj._truth);
+    sync(obj);
+    const icon = obj._icon;
+    if (!icon) continue;
+    sizer.posX = obj._truth.x;
+    sizer.posY = obj._truth.y;
+    sizer.posZ = obj._truth.z;
+    sizer.measure(icon.curve ?? null);
+    let limbScale = 1;
+    if (obj._trackedSubject !== true) {
+      sizer.measureRecede();
+      limbScale = sizer.recedeScale;
+    }
+    sizer.symPx = icon.symPx * sizer.nearFarScale * limbScale;
+    sizer.trueSizeM = icon.trueSizeM > 0 ? icon.trueSizeM : 0;
+    sizer.drawn();
+    const drawnPx = sizer.drawnPx;
+    const bracket = layer.bracket ?? PORT_HALF;
+    const half = Math.ceil((drawnPx * bracket.num) / bracket.den) + bracket.pad;
+    obj.bracketHalfWidth = obj.bracketHalfHeight = half;
+    if (!icon.oriented || !pose.right || !pose.up) continue;
+    // When it turns: as a model always, at its true size once that reaches
+    // its symbol (a vessel's hull), or from a drawn size.
+    const mpp = sizer.metersPerPixel;
+    let units = Number.NaN;
+    if (icon.turn === 'model') {
+      if (mpp > 0) units = mpp;
+    } else if (icon.turn === 'true') {
+      const trueSizeM = sizer.trueSizeM;
+      if (mpp > 0 && trueSizeM > 0 && !(trueSizeM / mpp < sizer.symPx))
+        units = icon.oriented.quadM / drawnPx;
+    } else if (drawnPx >= (bracket.orientMinPx ?? Number.POSITIVE_INFINITY))
+      units = icon.oriented.quadM / drawnPx;
+    if (!(units === units)) continue;
+    // By its own heading (degrees, as given), else its motion's course.
+    const heading =
+      obj._heading !== undefined
+        ? obj._heading * (Math.PI / 180)
+        : ((iconMotion.motionCourse(obj._seg, obj._course, t, obj._glide) ||
+            0) *
+            Math.PI) /
+          180;
+    modelRecord.headingFrame(obj._truth, heading, frame);
+    iconTrueSize.sizeOrientedBracket(
+      obj,
+      pose,
+      frame,
+      icon.oriented.beam,
+      icon.oriented.length,
+      icon.oriented.height,
+      units,
+    );
+    oriented++;
+  }
+  return oriented;
+}
+
+/**
+ * Give a port layer's fake (`fakeLayer`) a detection source
+ * (`getDetectionSource`), on a checkout that has them and unless the run
+ * hands objects (`world.handObjects`): the same contacts, written into a
+ * `DetectionSource` as a layer keeps one. Each contact's motion segment
+ * (or a point), its icon's size model (or its bracket), labels, card and
+ * numbers; a contact moved on the CPU (`_cpu`) is given its place and
+ * bracket for the frame (an override). A by-id layer leaves out contacts
+ * past the horizon (`setHorizonCulls`) and hidden ones (`_drawn === false`),
+ * but for the tracked one and one a model draws (`_modelDrawn`, given
+ * `FLAG_UNCULLED`); another hides those only on `drawnOnly` asks.
+ * A query is noted as `getDetectableObjects` notes it; a paint that asks
+ * for none (a source read by its slots) is not noted.
+ *
+ * Through `world.portTransport` (`'loopback'` with a `lag`), the source is
+ * sent to a mirror (`detectionTransport.mjs`) and detection reads that,
+ * on the page's clock.
+ */
+function portAdapter(adapter, layer, seen, world, byId, isFlights) {
+  const D = world.core.detectionSource;
+  if (!D || world.handObjects === true) return;
+  let source = null;
+  let link = null;
+  let transport = null;
+  let drawnOnly = false;
+  const bySlot = [];
+  const slots = [];
+  adapter.getDetectionSource = (query) => {
+    seen.sourced++;
+    if (!query) seen.bySlot++;
+    if (query) {
+      seen.queries.push(`${layer.id} ${queryText(query)}`);
+      drawnOnly = query.drawnOnly === true;
+    }
+    const t = world.clockMs();
+    if (!source) {
+      source = new D.DetectionSource();
+      source.describe = (slot) => {
+        seen.described++;
+        return bySlot[slot] ?? null;
+      };
+      if (world.portTransport) {
+        transport =
+          world.portTransport.kind === 'loopback'
+            ? world.transports.loopbackTransport(world.portTransport.lag)
+            : world.transports.inProcessTransport();
+        const mirror = new D.DetectionSourceMirror();
+        mirror.describe = source.describe;
+        link = world.transports.linkSource(source, mirror, transport);
+        world.portLinks.push(transport);
+      }
+    }
+    if (world.portWritesOnce && source.count > 0) {
+      source.beginFrame(world.clockMs());
+      return source;
+    }
+    source.setHorizonCulls(byId);
+    source.setRecede(layer.recede ?? null, layer.recedeParams ?? null);
+    source.setBracket(layer.bracket ?? PORT_HALF);
+    // A ranked layer walks to its cap (`rankedWalk`): its first rows.
+    source.setTakeFirst(layer.ranked === true);
+    source.beginFrame(t);
+    let n = 0;
+    for (const obj of layer.objects) {
+      const slot = source.slotFor(obj.sourceId);
+      bySlot[slot] = obj;
+      obj._detected ??= () => {
+        const read = link ? link.mirror : source;
+        const at = read.slotOf(obj.sourceId);
+        return at < 0 ? undefined : read.records[at];
+      };
+      slots[n++] = slot;
+      const isTracked = isFlights
+        ? obj.skipLabel === true && obj._trackedSubject === true
+        : obj.skipLabel === true && obj.tracked !== false;
+      let flags = 0;
+      if (obj.skipLabel) flags |= D.FLAG_SKIP_LABEL;
+      if (isTracked) flags |= D.FLAG_TRACKED;
+      if (isFlights && !obj._trackedSubject) flags |= D.FLAG_NOT_TRACKED;
+      if (obj.pipLod === true) flags |= D.FLAG_PIP_LOD;
+      if (obj.depthTested === true) flags |= D.FLAG_DEPTH_TESTED;
+      if (obj.alert) flags |= D.FLAG_ALERT;
+      if (obj.metricDim === true) flags |= D.FLAG_METRIC_DIM;
+      if (obj.bracketCasing) flags |= D.FLAG_CASING;
+      if (obj.bracketShape === 'half') flags |= D.FLAG_HALF_SHAPE;
+      if (obj._modelDrawn === true) flags |= D.FLAG_UNCULLED;
+      if (obj._hiddenByView === true) flags |= D.FLAG_HIDDEN;
+      if (obj._icon?.turn === 'true') flags |= D.FLAG_TURN_AT_TRUE_SIZE;
+      if (obj._icon?.turn === 'model') flags |= D.FLAG_TURN_AS_MODEL;
+      if (obj._heading !== undefined) flags |= D.FLAG_TURN_BY_HEADING;
+      const tracked = isFlights ? obj._trackedSubject === true : isTracked;
+      if (obj._drawn === false && (byId ? !tracked : drawnOnly))
+        flags |= D.FLAG_HIDDEN;
+      source.setFlags(slot, flags);
+      source.setType(slot, obj.type);
+      source.setTier(slot, obj.tier);
+      source.setLabel(slot, obj.id);
+      source.setMetric(slot, obj.metric);
+      source.setCard(slot, obj.cardSourceId, obj.cardEntryId);
+      source.setNumber(slot, D.NUM_SALIENCE, obj.salience);
+      source.setNumber(slot, D.NUM_INTEREST, obj.interest);
+      source.setNumber(slot, D.NUM_HEADING, obj.headingDeg);
+      source.setNumber(slot, D.NUM_FRP, obj.frp);
+      source.setNumber(slot, D.NUM_MAGNITUDE, obj.magnitude);
+      source.setNumber(slot, D.NUM_BRACKET_ALPHA, obj.bracketAlpha);
+      if (obj._cpu) {
+        seen.overrides++;
+        source.setPoint(slot, PORT_ORIGIN);
+        source.setNoSize(slot);
+        source.setOverride(
+          slot,
+          obj._truth,
+          obj.bracketHalfWidth > 0 ? obj.bracketHalfWidth : 0,
+          obj.bracketHalfHeight > 0 ? obj.bracketHalfHeight : 0,
+        );
+        continue;
+      }
+      if (obj._seg || obj._pos) {
+        source.setMotion(slot, obj._seg, obj._pos);
+        source.setCourse(
+          slot,
+          obj._heading !== undefined ? obj._heading : obj._course,
+          obj._glide ?? null,
+        );
+      } else source.setPoint(slot, obj._truth);
+      const icon = obj._icon;
+      if (icon)
+        source.setIconSize(
+          slot,
+          icon.symPx,
+          icon.trueSizeM,
+          icon.curve ?? null,
+          icon.oriented ?? null,
+        );
+      else if (obj.bracketHalfWidth > 0 && obj.bracketHalfHeight > 0)
+        source.setFixedSize(slot, obj.bracketHalfWidth, obj.bracketHalfHeight);
+      else source.setNoSize(slot);
+    }
+    source.setOrder(slots, n);
+    if (!link) return source;
+    link.send();
+    // The page's clock: the engine reads segments at the frame's time.
+    link.mirror.clock = t;
+    return link.mirror;
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Scenes
 // ---------------------------------------------------------------------------
+
+/** Where a contact moved on the CPU is kept: its place is its override. */
+const PORT_ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 });
+
+/** The scene clock's start, epoch ms: when a port contact's motion begins. */
+const PORT_T0 = EPOCH_UNIX_MS + CLOCK_START_MS;
+
+/** An aircraft icon as the port scenes size it (`_icon`). */
+const PORT_AIRCRAFT_ICON = Object.freeze({
+  symPx: 20,
+  trueSizeM: 60,
+  curve: Object.freeze({
+    near: 100_000,
+    nearValue: 1.6,
+    far: 20_000_000,
+    farValue: 0.6,
+  }),
+});
+
+/** A turned aircraft (a view sheet's airframe), above 16 drawn px. */
+const PORT_ORIENTED = Object.freeze({
+  beam: 36,
+  length: 40,
+  height: 9,
+  quadM: 64,
+});
+
+/**
+ * Port contacts (`portLayer`) on the globe, placed as `geoContacts` places
+ * them, each then on a motion segment of `motion(obj, i)` (none: still) from
+ * where it starts; none drifts.
+ */
+function portContacts(random, count, prefix, place, motion, fields = {}) {
+  const out = geoContacts(random, count, prefix, place, fields);
+  out.forEach((obj, i) => {
+    obj._vlon = 0;
+    obj._vlat = 0;
+    obj._pos = Cesium.Cartesian3.clone(obj._truth);
+    const seg = motion?.(obj, i, random);
+    if (seg) obj._seg = seg;
+  });
+  return out;
+}
+
+/** A lerp from where `obj` starts, `dLon` and `dLat` degrees over `ms`. */
+function portLerp(obj, dLon, dLat, ms, t0 = PORT_T0, course0Deg) {
+  const seg = {
+    kind: 'lerp',
+    from: Cesium.Cartesian3.fromDegrees(obj._lon, obj._lat, obj._h),
+    to: Cesium.Cartesian3.fromDegrees(obj._lon + dLon, obj._lat + dLat, obj._h),
+    t0,
+    t1: t0 + ms,
+  };
+  if (course0Deg !== undefined) {
+    seg.course0Deg = course0Deg;
+    seg.courseSlopeDeg = 5;
+  }
+  return seg;
+}
+
+/** An arc from where `obj` starts. */
+function portArc(obj, speedMps, trackDeg, turnRateDps, climbMps = 0) {
+  return {
+    kind: 'arc',
+    fix: Cesium.Cartesian3.fromDegrees(obj._lon, obj._lat, obj._h),
+    t0: PORT_T0,
+    minDtS: -2,
+    maxDtS: 30,
+    speedMps,
+    trackDeg,
+    turnRateDps,
+    climbMps,
+  };
+}
 
 /** Chrome of the `cards` scene: the title bar, a rail and the timeline. */
 const CARDS_HUD = Object.freeze([
@@ -1153,6 +1643,43 @@ const CARDS_HUD = Object.freeze([
  * entries (`{sourceId, entries}`), `probeLane` to record what a paint lane
  * is handed, and `expect` the coverage it must reach (`checkCoverage`).
  */
+/**
+ * A scene for measuring (`scripts/bench-detection-source.mjs`), not a
+ * golden: `count` aircraft over the globe on arcs (a source by id, their
+ * icons sized by the camera), viewed at a continental height while the
+ * camera turns, for `frames` frames.
+ */
+export function portBenchScene(count, frames = 60) {
+  return {
+    camera: { lon: -95, lat: 38, height: 3_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames,
+    dtMs: 16,
+    build(random) {
+      const flights = portContacts(
+        random,
+        count,
+        'b',
+        () => [-180 + random() * 360, -60 + random() * 120, 10_000],
+        (obj, i, r) =>
+          portArc(obj, 200 + r() * 300, r() * 360, (r() - 0.5) * 2),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      world.aim({
+        lon: -95 + f * 0.05,
+        lat: 38,
+        height: 3_000_000,
+        heading: f * 0.002,
+      });
+    },
+  };
+}
+
 export const SCENES = Object.freeze({
   /** A parked camera over drifting traffic, many solves at rest. */
   still: {
@@ -2521,6 +3048,498 @@ export const SCENES = Object.freeze({
           if (i % 4 === 1 && Math.floor(i / 4) % 3 === wave) obj._drawn = true;
     },
   },
+  /**
+   * Layers handing detection sources (`getDetectionSource`), at a
+   * continental height, panned and turned: aircraft on lerps and arcs (by
+   * id, their icons sized as the renderer sizes them, a few turned, some
+   * receding toward the limb, one hidden, one past the limb), the tracked
+   * aircraft and a moved one carried on the CPU (overrides), vessels on
+   * lerps with brackets of their own, satellites on one-second glides made
+   * anew every 25 frames, beside fires handing objects.
+   */
+  portTraffic: {
+    camera: { lon: -100, lat: 40, height: 3_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 52,
+    dtMs: 40,
+    build(random) {
+      const flights = portContacts(
+        random,
+        180,
+        'pf',
+        (i) =>
+          i < 150
+            ? [-125 + random() * 50, 25 + random() * 30, 10_000]
+            : [-180 + random() * 360, -60 + random() * 120, 10_000],
+        (obj, i, r) =>
+          i % 2 === 0
+            ? portLerp(
+                obj,
+                (r() - 0.5) * 2,
+                (r() - 0.5) * 2,
+                3_000,
+                PORT_T0,
+                i % 4 === 0 ? 90 : undefined,
+              )
+            : portArc(
+                obj,
+                3_000 + r() * 6_000,
+                r() * 360,
+                (r() - 0.5) * 6,
+                i % 3 === 0 ? 40 : 0,
+              ),
+      );
+      flights.forEach((obj, i) => {
+        obj._icon =
+          i % 5 === 0
+            ? { ...PORT_AIRCRAFT_ICON, oriented: PORT_ORIENTED }
+            : PORT_AIRCRAFT_ICON;
+        if (i % 7 === 0) obj.interest = i % 15;
+      });
+      Object.assign(flights[1], {
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+        _cpu: true,
+        _lon: -70,
+        _lat: 40,
+        _vlon: -0.6,
+      });
+      geoPlace(flights[1]);
+      Object.assign(flights[3], { _cpu: true, _vlon: 0.3, _vlat: -0.1 });
+      flights[3].bracketHalfWidth = 14;
+      flights[3].bracketHalfHeight = 12;
+      flights[5]._drawn = false;
+      Object.assign(flights[9], { tier: 'emergency', salience: 3 });
+      const vessels = portContacts(
+        random,
+        60,
+        'pv',
+        () => [-130 + random() * 70, 20 + random() * 30, 0],
+        (obj, i, r) =>
+          i % 4 === 3
+            ? null
+            : portLerp(obj, (r() - 0.5) * 0.4, (r() - 0.5) * 0.4, 6_000),
+        { type: 'SEA', metric: '12 kn' },
+      );
+      vessels.forEach((v, i) => {
+        if (i % 2 === 0) {
+          v.bracketHalfWidth = 9 + (i % 5);
+          v.bracketHalfHeight = 6 + (i % 4);
+        }
+      });
+      const satellites = portContacts(
+        random,
+        90,
+        'ps',
+        (i) => [
+          -180 + random() * 360,
+          -60 + random() * 120,
+          i % 5 === 4 ? 20_000_000 + i * 100_000 : 450_000 + i * 5_000,
+        ],
+        (obj, i, r) => portLerp(obj, 0.6 + r(), (r() - 0.5) * 0.5, 1_000),
+        { type: 'SAT' },
+      );
+      Object.assign(satellites[0], {
+        id: 'ISS',
+        salience: 3,
+        cardSourceId: 'iss-card',
+        cardEntryId: '25544',
+      });
+      const fires = geoContacts(
+        random,
+        80,
+        'pk',
+        () => [-125 + random() * 60, 25 + random() * 25, 5],
+        { type: 'FIRE', tier: 'fire', id: 'FIRE' },
+      );
+      for (const fire of fires) {
+        fire.frp = Math.round(Math.pow(10, random() * 3.5) * 10) / 10;
+        fire.metric = `${fire.frp} MW`;
+        fire._vlon = 0;
+        fire._vlat = 0;
+      }
+      return [
+        {
+          id: 'flights',
+          port: true,
+          objects: flights,
+          recede: { active: true, limbM: 3_500_000, strength: 0.5, shrink: 1 },
+          recedeParams: { startLimbRatio: 0.4, scaleFloor: 0.6 },
+        },
+        { id: 'ais-live-vessels', port: true, objects: vessels },
+        { id: 'satellites', port: true, objects: satellites },
+        { id: 'firms', objects: fires },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      // The satellites glide a second at a time: a new lerp every 25 frames.
+      if (f > 0 && f % 25 === 0) {
+        const t0 = world.clockMs();
+        for (const sat of world.layers[2].objects) {
+          const p = Cesium.Cartographic.fromCartesian(sat._truth);
+          sat._lon = Cesium.Math.toDegrees(p.longitude);
+          sat._lat = Cesium.Math.toDegrees(p.latitude);
+          sat._seg = portLerp(sat, 0.8, 0.1, 1_000, t0);
+        }
+      }
+      const t = Math.min(1, Math.max(0, (f - 6) / 30));
+      world.aim({
+        lon: -100 + 14 * t,
+        lat: 40 + 3 * t,
+        height: 3_000_000 - 200_000 * t,
+        heading: 0.3 * t,
+        pitch: -Math.PI / 2 + 0.3 * t,
+      });
+      if (f === 38) world.moveEnd.raise();
+    },
+    expect: {
+      cullFrames: 40,
+      behindCamera: 20,
+      sourceFrames: 52,
+      slotFrames: 10,
+      overrideFrames: 52,
+      orientedFrames: 52,
+    },
+  },
+
+  /**
+   * Sources at a regional height, where every glyph is drawn and the
+   * collection is read again between solves: aircraft and military on arcs
+   * (by id), some military moved on the CPU, bracket groups, a pan and
+   * moveEnds.
+   */
+  portRegional: {
+    camera: { lon: 10, lat: 48, height: 500_000 },
+    posed: true,
+    density: 75,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 40,
+    build(random) {
+      const flights = portContacts(
+        random,
+        260,
+        'pr',
+        () => [4 + random() * 12, 44 + random() * 8, 9_000],
+        (obj, i, r) =>
+          i % 3 === 0
+            ? portLerp(obj, (r() - 0.5) * 0.3, (r() - 0.5) * 0.3, 4_000)
+            : portArc(obj, 200 + r() * 600, r() * 360, (r() - 0.5) * 4),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      const military = portContacts(
+        random,
+        40,
+        'pm',
+        () => [5 + random() * 10, 45 + random() * 6, 8_000],
+        (obj, i, r) => portArc(obj, 300 + r() * 300, r() * 360, 0),
+        { tier: 'military' },
+      );
+      military.forEach((m, i) => {
+        if (i % 4 === 0)
+          Object.assign(m, { _cpu: true, _vlon: 0.02, _vlat: 0.01 });
+      });
+      return [
+        { id: 'flights', port: true, objects: flights },
+        { id: 'military', port: true, objects: military },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({ lon: 10 + f * 0.05, lat: 48, height: 500_000 - f * 2_000 });
+      if (f === 20 || f === 40) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 48, slotFrames: 20, overrideFrames: 48 },
+  },
+
+  /**
+   * By the limb from a continental height, aircraft handing a source (by
+   * id) whose layer leaves out those past the horizon, but for two a model
+   * draws (`_modelDrawn`, carried on the CPU), one just past the limb and
+   * one crossing it, and the tracked one past it: the layer hands those
+   * whatever the horizon, as before sources.
+   */
+  portLimb: {
+    camera: { lon: 0, lat: 0, height: 3_000_000, pitch: -0.6 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        120,
+        'pl',
+        () => [-25 + random() * 50, 5 + random() * 40, 10_000],
+        (obj, i, r) => portArc(obj, 4_000 + r() * 4_000, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      // The limb from 3,000 km is about 49 degrees of arc away: past it.
+      Object.assign(flights[0], {
+        _modelDrawn: true,
+        _cpu: true,
+        _lon: 0,
+        _lat: 49.6,
+        _vlon: 0,
+        _vlat: 0,
+        bracketHalfWidth: 18,
+        bracketHalfHeight: 12,
+      });
+      Object.assign(flights[1], {
+        _modelDrawn: true,
+        _cpu: true,
+        _lon: 3,
+        _lat: 47.5,
+        _vlon: 0,
+        _vlat: 0.08,
+        bracketHalfWidth: 16,
+        bracketHalfHeight: 16,
+      });
+      Object.assign(flights[2], {
+        skipLabel: true,
+        tracked: true,
+        _trackedSubject: true,
+        _cpu: true,
+        _lon: -3,
+        _lat: 50,
+        _vlon: 0,
+        _vlat: 0,
+      });
+      for (const obj of flights.slice(0, 3)) geoPlace(obj);
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all);
+      world.aim({ lon: 0, lat: 0, height: 3_000_000, pitch: -0.6 });
+      if (f === 20) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, overrideFrames: 40, cullFrames: 40 },
+  },
+
+  /**
+   * Vessels handing a source (by id) close in, where their hulls reach
+   * their true size: turned by their own heading once a hull's true size
+   * on screen reaches its symbol, and as a model always for those a model
+   * draws; brackets of their own fill (`ceil(drawnPx * 0.8 / 2) + 2`);
+   * some placed by their cards (none registered, so each at its own point);
+   * some hidden and shown again by what the camera sees; still, then
+   * moving on lerps, under a descending, turning camera.
+   */
+  portVessels: {
+    camera: { lon: 4.3, lat: 51.9, height: 12_000, pitch: -1.1 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const vessels = portContacts(
+        random,
+        90,
+        'pv',
+        () => [4.1 + random() * 0.4, 51.85 + random() * 0.2, 0],
+        (obj, i, r) =>
+          i % 3 === 0
+            ? null
+            : portLerp(obj, (r() - 0.5) * 0.01, (r() - 0.5) * 0.01, 8_000),
+        { type: 'SEA', metric: '12 kn' },
+      );
+      vessels.forEach((v, i) => {
+        const length = 60 + (i % 7) * 50;
+        v._heading = (i * 37) % 360;
+        v._icon = {
+          symPx: 22 * (0.8 + (i % 4) * 0.15),
+          trueSizeM: length,
+          curve: { near: 1_000, nearValue: 1.4, far: 2_000_000, farValue: 0.6 },
+          turn: i % 9 === 0 ? 'model' : 'true',
+          oriented: {
+            beam: length / 6,
+            length,
+            height: i % 9 === 0 ? 12 : 0,
+            quadM: i % 9 === 0 ? Number.NaN : length,
+          },
+        };
+        if (i % 5 === 0) {
+          v.cardSourceId = 'vessel-cards';
+          v.cardEntryId = v.sourceId;
+        }
+      });
+      return [
+        {
+          id: 'ais-live-vessels',
+          port: true,
+          objects: vessels,
+          bracket: { num: 0.8, den: 2, pad: 2 },
+        },
+      ];
+    },
+    step(f, world) {
+      for (const [i, v] of world.layers[0].objects.entries())
+        v._hiddenByView = i % 11 === 3 && f >= 12 && f < 30;
+      world.aim({
+        lon: 4.3 + f * 0.001,
+        lat: 51.9,
+        height: 12_000 - f * 120,
+        heading: f * 0.01,
+        pitch: -1.1,
+      });
+      if (f === 24) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 44, orientedFrames: 30 },
+  },
+
+  /**
+   * Satellites handing a source, on one-second glides made anew from where
+   * each is every 20 frames, the ISS placed by its card, some hidden by
+   * what the camera sees (a model shown in its place, a class hidden) and
+   * shown again; from orbit, the camera turning: a capped layer, its rows
+   * sampled as objects are.
+   */
+  portSatellites: {
+    camera: { lon: 20, lat: 10, height: 12_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const satellites = portContacts(
+        random,
+        260,
+        'ps',
+        (i) => [
+          -180 + random() * 360,
+          -70 + random() * 140,
+          i % 6 === 5 ? 20_000_000 + i * 50_000 : 400_000 + i * 3_000,
+        ],
+        (obj, i, r) =>
+          portLerp(obj, 0.05 + r() * 0.06, (r() - 0.5) * 0.04, 1_000),
+        { type: 'SAT' },
+      );
+      Object.assign(satellites[0], {
+        id: 'ISS',
+        salience: 3,
+        cardSourceId: 'iss-card',
+        cardEntryId: '25544',
+        _lon: 20,
+        _lat: 12,
+      });
+      geoPlace(satellites[0]);
+      satellites[0]._pos = Cesium.Cartesian3.clone(satellites[0]._truth);
+      satellites[0]._seg = portLerp(satellites[0], 0.06, 0.01, 1_000);
+      for (const [i, sat] of satellites.entries())
+        if (i % 13 === 0 && i > 0) sat.salience = 2;
+      return [{ id: 'satellites', port: true, objects: satellites }];
+    },
+    step(f, world) {
+      const satellites = world.layers[0].objects;
+      if (f > 0 && f % 20 === 0) {
+        const t0 = world.clockMs();
+        for (const sat of satellites) {
+          const p = Cesium.Cartographic.fromCartesian(sat._truth);
+          sat._lon = Cesium.Math.toDegrees(p.longitude);
+          sat._lat = Cesium.Math.toDegrees(p.latitude);
+          sat._seg = portLerp(sat, 0.06, 0.01, 1_000, t0);
+        }
+      }
+      for (const [i, sat] of satellites.entries())
+        sat._hiddenByView = i % 17 === 4 && f >= 10 && f < 32;
+      world.aim({ lon: 20 + f * 0.4, lat: 10, height: 12_000_000 });
+      if (f === 30) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 44, satOnscreenFrames: 40 },
+  },
+
+  /**
+   * A source past its paint's cap (2,600) taking its first rows, as a
+   * ranked layer walks to its cap: fires, a few hidden by the view, the
+   * first rows out of view and the last in it.
+   */
+  portCap: {
+    camera: { lon: 20, lat: 0, height: 2_800_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 16,
+    dtMs: 50,
+    build(random) {
+      // The first 2,700 out of view, the rest in it: the first rows to the
+      // cap show none of those in view, a stride some.
+      const fires = portContacts(
+        random,
+        3_000,
+        'pc',
+        (i) =>
+          i < 2_700
+            ? [-170 + random() * 40, -40 + random() * 80, 5]
+            : [10 + random() * 20, -8 + random() * 16, 5],
+        null,
+        { type: 'FIRE', tier: 'fire', id: 'FIRE' },
+      );
+      fires.forEach((fire, i) => {
+        fire.frp = 10 + (i % 300);
+        fire.metric = `${fire.frp} MW`;
+        if (i % 97 === 3) fire._hiddenByView = true;
+      });
+      return [{ id: 'firms', port: true, ranked: true, objects: fires }];
+    },
+    step(f, world) {
+      world.aim({ lon: 20 + f * 0.2, lat: 0, height: 2_800_000 });
+    },
+    expect: { sourceFrames: 16 },
+  },
+
+  /**
+   * A spotlight, then isolate, then none, over aircraft handing a source
+   * (its spotlight tests read the layer's own records, `describe`), some
+   * anchored to overlay cards (none registered, so each at its own point).
+   */
+  portSpotlight: {
+    camera: { lon: -90, lat: 38, height: 4_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        200,
+        'pp',
+        () => [-120 + random() * 60, 20 + random() * 35, 10_000],
+        (obj, i, r) => portArc(obj, 2_000 + r() * 4_000, r() * 360, 0),
+      );
+      flights.forEach((obj, i) => {
+        obj._icon = PORT_AIRCRAFT_ICON;
+        if (i % 6 === 0) {
+          obj.cardSourceId = 'port-cards';
+          obj.cardEntryId = obj.sourceId;
+        }
+      });
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      const spot = world.core.spotlight;
+      const predicate = (_layerId, record) =>
+        String(record?.sourceId ?? '').endsWith('7');
+      if (f === 8)
+        spot.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate,
+        });
+      if (f === 22)
+        spot.setSpotlight({ mode: 'isolate', layers: ['flights'], predicate });
+      if (f === 36) spot.clearSpotlight();
+      world.aim({ lon: -90 + f * 0.3, lat: 38, height: 4_000_000 });
+    },
+    expect: { sourceFrames: 44, slotFrames: 10, describeFrames: 20 },
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -2544,6 +3563,16 @@ export const SCENES = Object.freeze({
  * painted}`. A variant that keeps these elsewhere brings a probe that reads
  * them there in this format, so its runs compare with these goldens.
  */
+/**
+ * The object detection read a contact as, where it keeps the contact's box
+ * and when it last protected it: the contact itself, or, for one a
+ * detection source gave (`portAdapter`), the record detection keeps for
+ * its slot (none until it made one).
+ */
+function detectedOf(obj) {
+  return obj._detected ? obj._detected() : obj;
+}
+
 export const defaultProbe = {
   install(core, world) {
     const { LabelArbiter } = core.labelArbiter;
@@ -2570,7 +3599,7 @@ export const defaultProbe = {
         const out = [];
         const listed = new Set();
         for (const obj of world.registry) {
-          const s = obj._boxState;
+          const s = detectedOf(obj)?._boxState;
           // A contact's own box only: detection updates the box it caches on
           // a contact when it reads the contact, so one it was not handed
           // this paint can still point at a box since reused for another.
@@ -2602,7 +3631,7 @@ export const defaultProbe = {
         const out = [];
         for (const obj of world.registry) {
           if (!obj.skipLabel) continue;
-          const stamp = obj._protectedPaintStamp;
+          const stamp = detectedOf(obj)?._protectedPaintStamp;
           const key = `${obj._layerId ?? obj._sceneLayer}:${obj.sourceId}`;
           out.push({
             key,
@@ -2790,6 +3819,12 @@ function frameCoverage(core, world, diag, seen, overlay) {
     tracked: seen.tracked,
     viewGiven: seen.viewGiven,
     viewLeft: seen.viewLeft,
+    capped: seen.capped,
+    sourced: seen.sourced,
+    bySlot: seen.bySlot,
+    described: seen.described,
+    overrides: seen.overrides,
+    oriented: seen.oriented,
     obstacles:
       (overlay?.probe?.uiRects?.length ?? 0) +
       (overlay?.probe?.annotations?.length ?? 0),
@@ -2834,13 +3869,14 @@ async function hook(variant, name, ctx) {
  * process's.
  * @param {string} name
  * @param {{renderer?: string, variant?: object}} [options]
- * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number}}>}
+ * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number, horizonInto: number}}>}
  */
 export async function runScene(
   name,
-  { renderer = RENDERERS.cesium, variant = {} } = {},
+  { renderer = RENDERERS.cesium, variant = {}, scene: given = null } = {},
 ) {
-  const scene = SCENES[name];
+  // A scene of the caller's (a bench's) in place of the named one.
+  const scene = given ?? SCENES[name];
   if (!scene) throw new Error(`Unknown scene ${name}`);
   const core = await loadCore(variant.root ?? CORE_ROOT);
   const { detection, worldOverlay, celestialRing } = core;
@@ -2857,11 +3893,25 @@ export async function runScene(
     fadeRatio: 0.07,
     outsideOpacity: 0.01,
   });
-  const ports = bindPorts(core, viewer, renderer, env.now);
+  const ports = bindPorts(core, viewer, renderer, env.now, {
+    posed: scene.posed === true,
+  });
   const governor = installGovernor(core);
   const random = rng(hashSeed(name));
   const layers = scene.build(random, { width, height });
-  const seen = { queries: [], byId: 0, tracked: 0, viewGiven: 0, viewLeft: 0 };
+  const seen = {
+    queries: [],
+    byId: 0,
+    tracked: 0,
+    viewGiven: 0,
+    viewLeft: 0,
+    capped: 0,
+    sourced: 0,
+    bySlot: 0,
+    described: 0,
+    overrides: 0,
+    oriented: 0,
+  };
   const world = {
     core,
     viewer,
@@ -2880,6 +3930,19 @@ export async function runScene(
     get all() {
       return layers.flatMap((l) => l.objects);
     },
+    /** The motion clock (epoch ms): the frame port's time. */
+    clockMs: () => EPOCH_UNIX_MS + env.now(),
+    // Port layers (`portAdapter`): hand objects instead (a variant's), the
+    // transport sources cross (a variant's), and the transports made.
+    handObjects: false,
+    // A bench's: port layers not moved by the harness (`placePortLayer`),
+    // and sources written once, then only made current (`beginFrame`), as
+    // a layer whose contacts' segments hold writes them.
+    placePorts: true,
+    portWritesOnce: false,
+    portTransport: null,
+    transports: Transports,
+    portLinks: [],
   };
   for (const layer of layers) {
     for (const obj of layer.objects) {
@@ -2932,6 +3995,7 @@ export async function runScene(
     for (let f = 0; f < scene.frames; f++) {
       ctx.frame = f;
       scene.step?.(f, world);
+      for (const transport of world.portLinks) transport.tick();
       if (cards)
         worldOverlay.setOverlayEntries(cards.sourceId, cards.entries(f));
       seen.queries = [];
@@ -2939,7 +4003,18 @@ export async function runScene(
       seen.tracked = 0;
       seen.viewGiven = 0;
       seen.viewLeft = 0;
+      seen.capped = 0;
+      seen.sourced = 0;
+      seen.bySlot = 0;
+      seen.described = 0;
+      seen.overrides = 0;
+      seen.oriented = 0;
       const timersFired = env.advance(scene.dtMs);
+      // Port layers move their contacts to the paint's time, as layers do
+      // before a frame is drawn.
+      for (const layer of layers)
+        if (layer.port && world.placePorts)
+          seen.oriented += placePortLayer(layer, world);
       env.postRender.raise();
       await hook(variant, 'afterFrame', ctx);
       const draw = env.log.splice(0);
@@ -3034,7 +4109,12 @@ function hashSeed(name) {
  * (`trackedRefresh`); with chrome or annotation obstacles
  * (`obstacleFrames`); with a callout painted within 16 px of such an
  * obstacle or a card without overlapping it (`dodgeFrames`); with an
- * overlay card painted (`cardFrames`).
+ * overlay card painted (`cardFrames`); with a ranked walk stopped at its
+ * cap (`capFrames`); with a detection source read (`sourceFrames`), one
+ * read by its slots between solves (`slotFrames`), the layer's own records
+ * read for the spotlight (`describeFrames`), contacts moved on the CPU
+ * (`overrideFrames`) and brackets turned with their contacts
+ * (`orientedFrames`).
  */
 export function summarizeCoverage(coverage) {
   const count = (fn) => coverage.filter(fn).length;
@@ -3055,6 +4135,12 @@ export function summarizeCoverage(coverage) {
     cardFrames: count((c) => c.cards > 0),
     viewFrames: count((c) => c.viewGiven > 0),
     viewLeftFrames: count((c) => c.viewLeft > 0),
+    capFrames: count((c) => c.capped > 0),
+    sourceFrames: count((c) => c.sourced > 0),
+    slotFrames: count((c) => c.bySlot > 0),
+    describeFrames: count((c) => c.described > 0),
+    overrideFrames: count((c) => c.overrides > 0),
+    orientedFrames: count((c) => c.oriented > 0),
   };
 }
 

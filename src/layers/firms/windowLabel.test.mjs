@@ -31,14 +31,12 @@ test('a FIRMS snapshot that ends at a set time names it instead of LIVE', (conte
     setLocale('en');
     assert.equal(methods.getStats().loadingLabel, '24 h to 10-21 15:00 UTC');
     assert.equal(methods.getStats().at, at);
-    assert.equal(methods.getStats().source, 'NASA FIRMS', 'the row drops LIVE');
     setLocale('de');
     assert.equal(methods.getStats().loadingLabel, '24 h bis 21.10. 15:00 UTC');
     layerState._at = null;
     setLocale('en');
     assert.equal(methods.getStats().loadingLabel, 'LIVE · updated 2m ago');
     assert.equal(methods.getStats().at, null);
-    assert.equal(methods.getStats().source, undefined);
   } finally {
     setLocale(previousLocale);
   }

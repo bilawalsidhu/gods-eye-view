@@ -789,8 +789,12 @@ export function createRecentImageryPanel({
   }
 
   /** The SHOW preset as picked, or the kind's default. */
-  const pickedDisplay = () =>
-    displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical');
+  // A declaration, so the first paint (above) can reach it through slotsView.
+  function pickedDisplay() {
+    return (
+      displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical')
+    );
+  }
 
   /** The SHOW recipe a day of `product` draws with, or null for its own tile. */
   function drawnRecipe(product) {

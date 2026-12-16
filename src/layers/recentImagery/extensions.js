@@ -37,6 +37,10 @@ import {
  *   keyless WMS server (https) as GetMap requests with `TIME` the day, for
  *   tiles, thumbnails and EXPORT; a thumbnail with no opaque pixel is a day
  *   with no data over the box. A `layer` recipe names another layer there.
+ *   `wms.time` (`HH:MM`, UTC; not on frames) asks for that instant of each
+ *   day instead of the bare date, for a server that snaps a time to its
+ *   nearest pass; a day is listed once that instant plus
+ *   `wms.latencyMinutes` (0-1440, needs `time`) has passed.
  * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
  *   days are listed one a UTC date, as Core's daily overview is, under the
  *   satellite ids in `satellites` (optional).
@@ -93,6 +97,35 @@ function isWms(wms) {
 const STEP_MINUTES = [5, 10, 15, 30, 60];
 const inRange = (value, low, high) =>
   Number.isFinite(value) && value >= low && value <= high;
+
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** The product's frozen WMS, or a failure naming what is wrong. */
+function checkWms(key, spec) {
+  const { wms } = spec;
+  if (!isWms(wms)) fail(`product ${key} wms needs an https url and a layer`);
+  const { time, latencyMinutes } = wms;
+  if (time === undefined && latencyMinutes !== undefined)
+    fail(`product ${key} wms latencyMinutes needs a time`);
+  if (time !== undefined) {
+    if (typeof time !== 'string' || !TIME_OF_DAY.test(time))
+      fail(`product ${key} wms time needs HH:MM in UTC`);
+    if (spec.frames !== undefined)
+      fail(`product ${key} wms time does not apply to frames`);
+    if (
+      latencyMinutes !== undefined &&
+      !(Number.isInteger(latencyMinutes) && inRange(latencyMinutes, 0, 1440))
+    )
+      fail(`product ${key} wms latencyMinutes needs 0-1440`);
+  }
+  return Object.freeze({
+    url: wms.url,
+    layer: wms.layer,
+    ...(time === undefined
+      ? {}
+      : { time, latencyMinutes: latencyMinutes ?? 0 }),
+  });
+}
 
 /** The checked, frozen `frames` and `footprint` of a product, or {}. */
 function checkFrames(key, spec) {
@@ -165,8 +198,7 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} needs gibsLayer or wms, not both`);
   if (spec.wms === undefined && !hasGibs)
     fail(`product ${key} needs gibsLayer or wms`);
-  if (spec.wms !== undefined && !isWms(spec.wms))
-    fail(`product ${key} wms needs an https url and a layer`);
+  const wms = spec.wms === undefined ? undefined : checkWms(key, spec);
   if (spec.cmrCollection !== null && typeof spec.cmrCollection !== 'string')
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
@@ -192,9 +224,7 @@ function checkProduct(key, spec, letters) {
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
-    ...(spec.wms
-      ? { wms: Object.freeze({ url: spec.wms.url, layer: spec.wms.layer }) }
-      : {}),
+    ...(wms ? { wms } : {}),
     ...(spec.satellites
       ? { satellites: Object.freeze([...spec.satellites]) }
       : {}),

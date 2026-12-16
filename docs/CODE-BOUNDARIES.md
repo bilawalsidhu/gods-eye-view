@@ -500,6 +500,12 @@ in the Cameras list, or under a search needle. It imports
 nothing: the app's Context connects the card and the selection to it when it
 starts, and until then nothing opens and nothing is heard.
 
+An application can likewise add a section of its own to a Context list, under
+its filters (`addContextListSection(listId, component)`, which returns its
+removal); only the News list (`news`) shows them. The component gets `view`,
+the view the list renders (News: the layer's feed view), and `onParams`, which
+sets the list's layer params as the list's own controls do.
+
 ## Cockpit controls
 
 `ui/cockpit` supplies the Cockpit controller and Display portal. Camera updates,

@@ -42,6 +42,11 @@ import {
 } from '../../data/spotlight.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { worldClock } from '../../time/worldClock.js';
+import { Session } from 'node:inspector/promises';
+import { predictableTests } from '../../testSupport/predictableV8.mjs';
+
+// Sampled in a predictable V8 of its own (testSupport/predictableV8.mjs).
+const allocationTest = predictableTests(import.meta.url);
 
 test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.5 deg across inclinations', () => {
   // Test equatorial, ISS-like (51.6 deg), and polar orbits across longitudes.
@@ -555,6 +560,12 @@ test('createSatelliteViewSprites enforces declutter, budget, tracked hollow ring
   assert.equal(ring, null, 'destroy clears tracked ring');
 });
 
+/** A drawn item's data, without its functions, as a copy. */
+const plainItem = (item) =>
+  Object.fromEntries(
+    Object.entries(item).filter(([, v]) => typeof v !== 'function'),
+  );
+
 function makeHarness({
   eye = { x: 6_800_000, y: 0, z: 0 },
   viewport = { clientWidth: 1200, clientHeight: 1000 },
@@ -566,6 +577,8 @@ function makeHarness({
   onSyncIssOverlay = () => {},
 } = {}) {
   const drawn = new Map();
+  // Every upsert and removal, in the order the renderer is asked.
+  const calls = [];
   let upsertCalls = 0;
   let removeCalls = 0;
   let renderRequests = 0;
@@ -592,10 +605,12 @@ function makeHarness({
           show: true,
           upsert(list) {
             upsertCalls += 1;
+            calls.push(['upsert', list.map(plainItem)]);
             for (const item of list) drawn.set(item.id, item);
           },
           remove(ids) {
             removeCalls += 1;
+            calls.push(['remove', [...ids]]);
             for (const id of ids) drawn.delete(id);
           },
           clear() {
@@ -682,6 +697,8 @@ function makeHarness({
     getIconSpec: () => iconSpec,
     getRing: () => ring,
     getUpsertCalls: () => upsertCalls,
+    /** The renderer calls since the last take, in order. */
+    takeCalls: () => calls.splice(0),
     getRemoveCalls: () => removeCalls,
     getRenderRequests: () => renderRequests,
     setWorldMs: (ms) => {
@@ -1674,11 +1691,12 @@ test('advancing worldMs between pace ticks skips the 11k sprite scan when _lastR
   // Spy on catalog iteration: advancing worldMs while _lastReckonMs stays
   // constant (a frame drawn by another layer between 3 Hz pace ticks) must not
   // scan the catalog at all.
+  // The scan walks the catalog with forEach.
   let scans = 0;
-  const originalKeys = h.catalog.keys.bind(h.catalog);
-  h.catalog.keys = () => {
+  const originalForEach = h.catalog.forEach.bind(h.catalog);
+  h.catalog.forEach = (...args) => {
     scans += 1;
-    return originalKeys();
+    return originalForEach(...args);
   };
 
   h.setWorldMs(t0 + 16);
@@ -1846,3 +1864,253 @@ test('timeline scrubbing while paused reckons and updates view sprites immediate
     `view sprite moved immediately on paused timeline scrub (${movedM.toFixed(0)} m)`,
   );
 });
+
+/** The docked companion drawn beside the ISS, and the one tracked on it. */
+const BESIDE_ISS = 39_001;
+const ON_ISS = 39_002;
+
+/**
+ * A busy scene for the catalog scan: every class and range band, dots
+ * missing, classes and cockpit-held dots hidden, a station handing over to
+ * its model, a docked companion it stands in for, a tracked companion on the
+ * station (which hides the station's sprite), another tracked satellite, a
+ * cockpit hold and a Spotlight, over frames with a moving eye. Returns every
+ * renderer call in order, with the dot alphas and ring after each frame, as
+ * JSON. `xyz` offers the rendering's `_pointXYZ`: 'exact', the dot's own
+ * numbers; 'nonfinite', a coordinate that is not a number for each dot.
+ */
+function scanSceneLog({ xyz = null } = {}) {
+  const classes = [
+    'imaging',
+    'starlink',
+    'debris',
+    'telecom',
+    'probes',
+    undefined,
+  ];
+  let eye = { x: 6_800_000, y: 0, z: 0 };
+  let frame = 0;
+  const station = {
+    norad: ISS_NORAD,
+    _visualPosition: () => (frame >= 10 ? { x: 6_900_000, y: 0, z: 0 } : null),
+    _standsInFor: (id) => id === BESIDE_ISS || id === ON_ISS,
+  };
+  const h = makeHarness({
+    eye,
+    project: (pos) =>
+      pos.z < -900_000
+        ? null
+        : {
+            x: 20 + ((Math.abs(pos.y) / 1700) % 1160),
+            y: 20 + ((Math.abs(pos.z) / 1900) % 960),
+          },
+    classVisible: (id) => h.catalog.get(id)?.satelliteClass !== 'telecom',
+    stationModels: [station],
+    cockpitHeld: () => frame === 4,
+  });
+  h.state._params.catalog = 'dense';
+  h.state._params.classes = {
+    stations: true,
+    imaging: true,
+    debris: true,
+    starlink: true,
+    probes: true,
+  };
+  const numbers = new Map();
+  if (xyz)
+    h.parts.rendering._pointXYZ = (id) => {
+      const pos = h.points.get(id);
+      if (!pos) return null;
+      let out = numbers.get(id);
+      if (!out) numbers.set(id, (out = new Float64Array(3)));
+      out[0] = pos.x;
+      out[1] = pos.y;
+      out[2] = pos.z;
+      if (xyz === 'nonfinite') out[id % 3] = [NaN, Infinity, -Infinity][id % 3];
+      return out;
+    };
+  h.catalog.set(ISS_NORAD, { name: 'ISS (ZARYA)', satelliteClass: 'stations' });
+  h.points.set(ISS_NORAD, { x: 6_900_000, y: 0, z: 0 });
+  h.catalog.set(TIANGONG_NORAD, {
+    name: 'CSS (TIANHE)',
+    satelliteClass: 'stations',
+  });
+  h.points.set(TIANGONG_NORAD, { x: 6_800_000, y: 3_200_000, z: 0 });
+  // Docked, by the model's word: one 400 km off (clear of the station's
+  // sprite, on screen and in space), one on the station.
+  h.catalog.set(BESIDE_ISS, { name: 'BESIDE', satelliteClass: 'imaging' });
+  h.points.set(BESIDE_ISS, { x: 6_900_000, y: 0, z: 400_000 });
+  h.catalog.set(ON_ISS, { name: 'ON', satelliteClass: 'imaging' });
+  h.points.set(ON_ISS, { x: 6_900_000, y: 0, z: 1_000 });
+  for (let i = 0; i < 400; i++) {
+    const id = 40_000 + i;
+    h.catalog.set(id, {
+      name: `SAT-${i}`,
+      satelliteClass: classes[i % classes.length],
+      group: 'resource',
+    });
+    if (i % 17 === 0) continue; // no dot
+    h.points.set(id, {
+      x: 6_800_000 + 30_000 + ((i * 7_919) % 3_400) * 1_000,
+      y: ((i * 104_729) % 2_000) * 1_000 - 1_000_000,
+      z: ((i * 1_299_709) % 2_000) * 1_000 - 1_000_000,
+    });
+    if (i % 13 === 0) h.state._cockpitHiddenPoints.add(id);
+  }
+  const log = [];
+  try {
+    for (frame = 0; frame < 15; frame++) {
+      eye = { x: 6_800_000 + frame * 15_000, y: frame * 40_000, z: 0 };
+      h.setEye(eye);
+      h.setWorldMs(1_000_000 + frame * 333);
+      h.state._trackedNorad =
+        frame >= 3 && frame < 6
+          ? 40_005
+          : frame >= 7 && frame < 9
+            ? ON_ISS
+            : null;
+      if (frame === 6)
+        setSpotlight({
+          mode: 'exclude',
+          layers: ['satellites'],
+          matchIdsByLayer: { satellites: ['40155', '40210', '40380'] },
+        });
+      if (frame === 9) clearSpotlight();
+      h.vs._updateViewSprites(10_000 + frame * 120);
+      log.push({
+        frame,
+        calls: h.takeCalls(),
+        dotAlphas: [...h.dotAlphas].sort((a, b) => a[0] - b[0]),
+        ring: h.getRing(),
+      });
+    }
+  } finally {
+    clearSpotlight();
+    h.vs._destroy();
+  }
+  return JSON.stringify(log);
+}
+
+test('the catalog scan asks the renderer for the busy scene as before, in the same order', async () => {
+  const { createHash } = await import('node:crypto');
+  const plain = scanSceneLog();
+  const parsed = JSON.parse(plain);
+  // The scene exercises the scan: sprites come and go across the frames.
+  const upserted = (f) =>
+    f.calls.filter(([kind]) => kind === 'upsert').flatMap(([, list]) => list);
+  assert.ok(parsed.some((f) => upserted(f).length >= 20));
+  assert.ok(parsed.some((f) => f.ring));
+  // Recorded from the scan as it was before it walked with forEach and
+  // rejected on range first.
+  assert.equal(
+    createHash('sha256').update(plain).digest('hex'),
+    '5738abf928802770d9d074f123f62ee8e6ac1bd6495e1243dab7a485bf2655fc',
+  );
+});
+
+test('numeric dot positions draw the busy scene as the dots themselves do', () => {
+  assert.equal(scanSceneLog({ xyz: 'exact' }), scanSceneLog());
+});
+
+test('a numeric position that is not finite is not trusted: the dot is measured', () => {
+  assert.equal(scanSceneLog({ xyz: 'nonfinite' }), scanSceneLog());
+});
+
+test('numeric positions measure exactly the distance the dots do, at the edge of the sprite band', () => {
+  const eye = { x: 6_800_000, y: 0, z: 0 };
+  const weightAt = (x) =>
+    satelliteSpriteDistanceWeight({
+      noradId: 40_001,
+      satelliteClass: 'imaging',
+      distanceM: Math.hypot(x - eye.x, 0, 0),
+      tracked: false,
+    });
+  // The farthest representable x whose weight is still drawn: the next
+  // double past it is not.
+  let near = eye.x + 1_000_000;
+  let far = eye.x + NEARBY_PAYLOAD_MAX_M;
+  while (true) {
+    const mid = (near + far) / 2;
+    if (mid === near || mid === far) break;
+    if (weightAt(mid) > 0.001) near = mid;
+    else far = mid;
+  }
+  assert.ok(weightAt(near) > 0.001 && !(weightAt(far) > 0.001));
+  const drawnAt = (x, numeric) => {
+    const h = makeHarness({ eye });
+    h.catalog.set(40_001, { name: 'EDGE', satelliteClass: 'imaging' });
+    h.points.set(40_001, { x, y: 0, z: 0 });
+    if (numeric) h.parts.rendering._pointXYZ = () => [x, 0, 0];
+    h.vs._updateViewSprites(1000);
+    const drawn = h.drawn.has('40001');
+    h.vs._destroy();
+    return drawn;
+  };
+  assert.equal(drawnAt(near, false), true);
+  assert.equal(drawnAt(near, true), true);
+  assert.equal(drawnAt(far, false), false);
+  assert.equal(drawnAt(far, true), false);
+});
+
+/**
+ * Bytes sampled while the view sprites scan a catalog of `count` satellites,
+ * all beyond every sprite range, on each of `frames` frames, after warm
+ * frames that optimize the scan as a few seconds in a page do. The heap
+ * profiler samples every few bytes and keeps what a collection freed.
+ */
+async function scanAllocatedBytes(count, frames) {
+  const h = makeHarness();
+  h.state._params.catalog = 'dense';
+  for (let i = 0; i < count; i++) {
+    h.catalog.set(50_000 + i, { name: `FAR-${i}`, satelliteClass: 'imaging' });
+    h.points.set(50_000 + i, { x: 16_000_000 + i, y: 0, z: 0 });
+  }
+  let worldMs = 1_000_000;
+  let wallMs = 10_000;
+  const frame = () => {
+    h.setWorldMs((worldMs += 333));
+    h.vs._updateViewSprites((wallMs += 16));
+  };
+  for (let i = 0; i < 300; i++) frame();
+  const session = new Session();
+  session.connect();
+  try {
+    await session.post('HeapProfiler.enable');
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: 16,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    for (let i = 0; i < frames; i++) frame();
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    let bytes = 0;
+    const visit = (node) => {
+      bytes += node.selfSize;
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(profile.head);
+    return bytes;
+  } finally {
+    session.disconnect();
+    h.vs._destroy();
+  }
+}
+
+allocationTest(
+  'the catalog scan allocates nothing for each satellite it passes over',
+  async () => {
+    const frames = 20;
+    const small = await scanAllocatedBytes(1_000, frames);
+    const large = await scanAllocatedBytes(10_000, frames);
+    if (process.env.SCAN_BYTES)
+      console.error(
+        `SCAN_BYTES small=${small} large=${large} frames=${frames}`,
+      );
+    // Nine thousand more satellites a frame: what a frame allocates beside the
+    // scan (its signature, sets) is the same at either size.
+    assert.ok(
+      (large - small) / frames < 512,
+      `${small} B for 1,000 satellites, ${large} B for 10,000, over ${frames} frames`,
+    );
+  },
+);

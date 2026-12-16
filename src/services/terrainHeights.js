@@ -67,11 +67,19 @@ export function createTerrainHeights({
    * @type {Map<number|string, LruNode>}
    */
   const cache = new Map();
+  /**
+   * Keys kept however cold (`pinKey`), each with how many times it is
+   * pinned: a consumer that reads its cells only when the cache changes
+   * (`cacheRevision`) keeps them so, rather than reading each every frame
+   * to keep it recent.
+   * @type {Map<number|string, number>}
+   */
+  const pins = new Map();
+  /** Bumped by every change to `cache` (`cacheRevision`). */
+  let revision = 0;
   // What changed in `cache` since `takeCacheChanges`, for a copy kept
   // elsewhere; kept only once a copy asks.
   let tracking = false;
-  /** Bumped on every store, eviction or import: what `cacheRevision` reads. */
-  let revision = 0;
   let cleared = false;
   const changed = new Set();
   const dropped = new Set();
@@ -156,8 +164,13 @@ export function createTerrainHeights({
       changed.add(key);
       dropped.delete(key);
     }
-    while (cache.size > CACHE_MAX_ENTRIES && oldest) {
-      const coldest = oldest;
+    // The coldest let go first, but for those pinned (`pinKey`).
+    let victim = oldest;
+    while (cache.size > CACHE_MAX_ENTRIES) {
+      while (victim !== null && pins.has(victim.key)) victim = victim.newer;
+      if (victim === null) break;
+      const coldest = victim;
+      victim = victim.newer;
       unlink(coldest);
       cache.delete(coldest.key);
       if (tracking) {
@@ -233,6 +246,33 @@ export function createTerrainHeights({
       node.entry = entry;
       linkNewest(node);
     }
+  }
+
+  /**
+   * A count that changes whenever an entry is stored, evicted or cleared:
+   * what a read answers is the same while it does not change.
+   * @returns {number}
+   */
+  function cacheRevision() {
+    return revision;
+  }
+
+  /**
+   * Keep `key`'s entry, stored now or later, however cold: eviction passes
+   * over it until it is unpinned as many times. The cache may hold more
+   * than its ceiling while pinned entries fill it.
+   * @param {number|string} key A key of `cellKeyAt`.
+   */
+  function pinKey(key) {
+    pins.set(key, (pins.get(key) ?? 0) + 1);
+  }
+
+  /** Let go of one pin of `key` (`pinKey`). */
+  function unpinKey(key) {
+    const count = pins.get(key);
+    if (count === undefined) return;
+    if (count <= 1) pins.delete(key);
+    else pins.set(key, count - 1);
   }
 
   /**
@@ -561,6 +601,7 @@ export function createTerrainHeights({
   signal?.addEventListener(
     'abort',
     () => {
+      revision++;
       cache.clear();
       oldest = newest = null;
       cleared = true;
@@ -569,15 +610,9 @@ export function createTerrainHeights({
     },
     { once: true },
   );
-  /**
-   * A number that changes whenever a cached ground answer does (stored,
-   * evicted or imported): a reader that kept heights rereads them only then.
-   */
-  function cacheRevision() {
-    return revision;
-  }
-
   return {
+    /** How long a point that fell back to the geoid waits before it is asked for again. */
+    FALLBACK_RETRY_MS: GEOID_FALLBACK_COOLDOWN_MS,
     cacheRevision,
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
@@ -588,6 +623,8 @@ export function createTerrainHeights({
     resolveEllipsoidalGround,
     takeCacheChanges,
     importCacheChanges,
+    pinKey,
+    unpinKey,
   };
 }
 

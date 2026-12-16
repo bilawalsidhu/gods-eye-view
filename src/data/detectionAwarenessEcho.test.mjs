@@ -134,9 +134,10 @@ test('detection asks for every echo into a kept result, so an echo allocates not
     calls.push(empty ? 0 : args);
     at = source.indexOf('awarenessEchoBracket(', i);
   }
-  // The import names it once without calling it.
+  // The import names it once without calling it. The paint asks for echoes
+  // in three places: a protected bracket, a glyph and an ambient box.
   const made = calls.filter((n) => n > 0);
-  assert.ok(made.length >= 4, `the echo calls are found (${made.length})`);
+  assert.ok(made.length >= 3, `the echo calls are found (${made.length})`);
   assert.deepEqual(
     made.filter((n) => n !== 6),
     [],

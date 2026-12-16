@@ -1929,6 +1929,7 @@
   "src/ui/recentImageryPreviewKeptOnPendingClick.repro.test.mjs",
   "src/ui/recentImageryEscapeCancelsPendingShow.repro.test.mjs",
   "src/ui/recentImageryPendingShowYieldsToLaterPick.repro.test.mjs",
+  "src/ui/recentImageryMountsWithPinnedSlot.repro.test.mjs",
   "src/ui/firmsBackTwoExcluded.repro.test.mjs",
   "src/ui/pinnedMissionAside.repro.test.mjs",
   "src/ui/pinnedViewOverMission.repro.test.mjs",
@@ -1953,5 +1954,9 @@
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
-  "server/providers/space/amateurSatellites.test.mjs"
+  "server/providers/space/amateurSatellites.test.mjs",
+  "src/data/detectionSolve.test.mjs",
+  "src/keyholeFade.test.mjs",
+  "src/cyberSonarSample.test.mjs",
+  "src/data/detectionAllocation.test.mjs"
 ]
