@@ -85,7 +85,9 @@ import { overlayHost } from './layers/overlayHost.js';
  * Data Library out: no catalog is asked, and no Browse button is drawn.
  * `areaPageSection({ element, area, signal })` draws an application's own
  * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
- * returned `areas.setAttention(on)` puts a dot on the Areas tab. The
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
+ * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
+ * opens: its splits, rows or own component (see `./areaHost.js`). The
  * returned `keep` lets a host keep the person's shapes, files, groups and
  * ended runs across a reload (see `./keepHost.js`).
  */
@@ -101,6 +103,7 @@ export function createApplicationTools({
   sceneDataPacks,
   drawMarkActions = [],
   areaPageSection = null,
+  areaLayerDetail = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -339,6 +342,7 @@ export function createApplicationTools({
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
+    layerDetail: areaLayerDetail,
   });
   defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
