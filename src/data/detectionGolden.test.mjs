@@ -60,10 +60,12 @@ test('each scene reproduces its golden on every renderer', async (t) => {
         assert.equal(cesiumDiff, null, `${cesiumDiff?.text}; ${hint}`);
         const isOccludedDiff = compareWithGolden(golden, isOccluded.frames);
         assert.equal(isOccludedDiff, null, `${isOccludedDiff?.text}; ${hint}`);
-        // Each run took its renderer's horizon test: Cesium's numeric one
-        // where the query port has it, `isOccluded` where it has nothing else.
-        assert.ok(cesium.horizonCalls.isOccludedAt > 0);
+        // Each run took its renderer's horizon test: Cesium's numbers (its
+        // rows tested on them) where the query port has them, `isOccluded`
+        // where it has nothing else.
+        assert.ok(cesium.horizonCalls.horizonInto > 0);
         assert.equal(isOccluded.horizonCalls.isOccludedAt, 0);
+        assert.equal(isOccluded.horizonCalls.horizonInto, 0);
         assert.ok(isOccluded.horizonCalls.isOccluded > 0);
         // And it still exercises what the scene is there for.
         assert.deepEqual(checkCoverage(scene, cesium.coverage), []);
@@ -467,6 +469,21 @@ test('the scenes whose layers give detection sources are the same frames as the 
         assert.equal(compareWithGolden(readGolden(scene), frames), null);
       });
   });
+});
+
+test('solves whose layer stamp wraps past 2^32 − 1 give the same frames', async () => {
+  const variant = fileURLToPath(
+    new URL('../testSupport/detectionGoldenStampWrap.mjs', import.meta.url),
+  );
+  for (const scene of ['viewLayers', 'portSatellites']) {
+    const { frames } = await runInChild({
+      scene,
+      renderer: RENDERERS.cesium,
+      variant,
+    });
+    const diff = compareWithGolden(readGolden(scene), frames);
+    assert.equal(diff, null, `${scene}: ${diff?.text ?? diff}`);
+  }
 });
 
 test('sources sent through a transport that copies them as postMessage does, at once, are the same frames', async (t) => {
