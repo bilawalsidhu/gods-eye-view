@@ -9,10 +9,10 @@
   "homepage": "https://godseyeview.ai",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bilawalsidhu/gods-eye-view.git"
+    "url": "https://github.com/FayLab/GEV_mod.git"
   },
   "bugs": {
-    "url": "https://github.com/bilawalsidhu/gods-eye-view/issues"
+    "url": "https://github.com/FayLab/GEV_mod/issues"
   },
   "engines": {
     "node": ">=24.14.0 <25 || >=26 <27"
