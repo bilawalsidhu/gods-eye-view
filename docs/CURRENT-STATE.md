@@ -1395,7 +1395,8 @@ flight's top image keeps the last view under the new one until it has drawn
 (the cockpit view says when its tiles are in), so it never goes black. The
 buttons are three at most: the item's own first-person view leads where it
 can be entered (Enter Cockpit for an aircraft, Orbital view for a satellite
-that can be ridden, Bridge view for a vessel, Cab view for a train or a bus).
+that can be ridden, Bridge view for a vessel, Cab view for a train or a bus,
+in the page's language).
 For a vessel, train or bus the Cockpit candidate must match the card's
 layer and item (`presence.entryLayerId` and `presence.entryId`); an
 aircraft or satellite is tracked first and then entered. Follow or Fly to comes next, then Pin. Trains and transit vehicles offer Follow as vessels do, and Fly to only with their layer off. Fly to selects the displayed vessel or transit vehicle and focuses
@@ -5793,7 +5794,10 @@ status, the OpenSky token exchange and CCTV media have their own handling.
 Overpass query validation, geometry simplification, disk caching and upstream
 transport have separate modules; military-installation search reuses that
 transport. Regional briefing combines separate place, news and weather sources,
-while weather effects uses only the weather source.
+while weather effects uses only the weather source. The Cockpit asks for its
+brief with the page's language as `lang` (`regional.getBrief`'s `language`)
+and asks again on the next update after a language change, so a host can name
+the place in it; Core's own server names places in English and ignores it.
 GDELT compact dates that do not name a real calendar instant normalize to an
 unknown publication time, and the 24-hour regional-news window then drops the
 article.

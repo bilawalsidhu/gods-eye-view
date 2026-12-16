@@ -16,6 +16,7 @@ import {
 import {
   maybeRefreshRegionalBrief,
   publishBriefView,
+  relocalizeBrief,
   renderRegionalBrief,
   renderRegionalBriefStatus,
   setBriefAutoRotate,
@@ -758,6 +759,50 @@ test('the card is labelled in the UI language', async (t) => {
   showBriefPage.call(owner, 1);
   await nextTick();
   assert.equal(text('#cockpit-brief-kicker'), 'НОВОСТИ РЕГИОНА');
+});
+
+test('the brief is asked for in the page language, and again when it changes', async (t) => {
+  t.after(() => setLocale('en'));
+  const { owner } = fixture(t);
+  const asked = [];
+  Object.assign(owner, {
+    active: true,
+    regionalBriefSubjectId: null,
+    regionalBriefAbort: null,
+    regionalBriefRequestToken: 0,
+    regionalBriefFetchedAt: 0,
+    regionalBrief: null,
+    renderRegionalBrief,
+    renderRegionalBriefStatus,
+    relocalizeBrief,
+  });
+  owner.services = {
+    ...owner.services,
+    regionalDistanceM: () => 0,
+    fetchRegionalBrief: (_lat, _lon, options) => {
+      asked.push(options.language);
+      return Promise.resolve({
+        status: 'ready',
+        newsStatus: 'empty',
+        articles: [],
+      });
+    },
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const info = { ...INFO, icao24: 'abc123' };
+  owner.lastSubjectInfo = info;
+  maybeRefreshRegionalBrief.call(owner, info);
+  await settle();
+  // A fresh brief nearby is not asked for again...
+  maybeRefreshRegionalBrief.call(owner, info);
+  await settle();
+  assert.deepEqual(asked, ['en']);
+  // ...until the language changes.
+  await setLocale('sv');
+  relocalizeBrief.call(owner);
+  maybeRefreshRegionalBrief.call(owner, info);
+  await settle();
+  assert.deepEqual(asked, ['en', 'sv']);
 });
 
 test('the card and its toggle render the collapse the controller presents', async (t) => {

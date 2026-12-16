@@ -1,5 +1,5 @@
 /** Regional briefing requests, pages and rotation for the Cockpit controller. */
-import { formatNumber, t, msg } from '../i18n/index.js';
+import { formatNumber, getLocale, t, msg } from '../i18n/index.js';
 import {
   COCKPIT_BRIEF_ROTATE_MS,
   COCKPIT_REGIONAL_REFRESH_MS,
@@ -101,6 +101,9 @@ export function relocalizeBrief() {
     this.brief.local = { ...local, coordinates: this.brief.local.coordinates };
   }
   Object.assign(this.brief, cycleWords(this.briefAutoRotateEnabled));
+  // The place is named in the language it was asked in: ask again on the
+  // next update, keeping this brief until the new one arrives.
+  this.regionalBriefFetchedAt = 0;
   this.showBriefPage(this.briefPageIndex);
   if (this.regionalBrief)
     this.renderRegionalBrief(this.regionalBrief, this.lastSubjectInfo);
@@ -230,6 +233,7 @@ export function maybeRefreshRegionalBrief(info) {
   this.services
     .fetchRegionalBrief(point.latitude, point.longitude, {
       signal: controller.signal,
+      language: getLocale(),
     })
     .then((payload) => {
       if (
