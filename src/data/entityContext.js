@@ -2301,7 +2301,7 @@ export function nearbyEntities(
  * it has one (News, whose headlines are no analyst records), else its analyst
  * records.
  */
-function areaRecords(dataManager, layerId) {
+export function areaRecords(dataManager, layerId) {
   const module = dataManager?.layers?.get?.(layerId)?.module;
   if (typeof module?.getAreaRecords !== 'function')
     return layerRecords(dataManager, layerId);

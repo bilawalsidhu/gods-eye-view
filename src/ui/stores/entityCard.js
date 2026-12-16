@@ -1,3 +1,4 @@
+import { layerDetailInside } from '../../data/areaLayerDetail.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { addHeldCameraSource } from '../../data/heldCameras.js';
 import { sentenceCase, upperFirst } from '../../data/sentenceCase.js';
@@ -2009,6 +2010,18 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * lists the layers with items that have no count yet, as countNear reads
    * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
    */
+  /**
+   * One layer's items inside an outline (layerDetailInside), split as the
+   * application's `detail` says and picked by a bar, read again as the layers
+   * change. For an opened row of What's inside now.
+   */
+  function detailInside(layerId, geometry, pick, detail = null) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    return layerDetailInside(dataManager(), layerId, geometry, pick, detail);
+  }
+
   function countInside(geometry) {
     void managerVersion.value;
     void layerRevision.value;
@@ -3145,6 +3158,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     nearbySelected,
     countNear,
     countInside,
+    detailInside,
     alertsAt,
     liveLayers,
     allLayers,

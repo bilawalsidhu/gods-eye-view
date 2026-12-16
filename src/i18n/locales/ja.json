@@ -5166,5 +5166,6 @@
   "Until {time} · {direction}, low": "{time}まで · {direction}、低空",
   "{from}–{to}, low": "{from}–{to}、低空",
   "{from} – {to} UTC": "{from}～{to} UTC",
-  "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません"
+  "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
+  "Show {count} more": "さらに {count} 件を表示"
 }
