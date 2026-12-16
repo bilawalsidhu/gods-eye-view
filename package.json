@@ -618,8 +618,6 @@
     "./data/context-geometry": "./src/data/contextGeometry.js",
     "./layers/traffic/policy": "./src/layers/traffic/policy.js",
     "./layers/traffic/road-modes": "./src/layers/traffic/roadModes.js",
-    "./layers/traffic/retention": "./src/layers/traffic/retention.js",
-    "./layers/traffic/records": "./src/layers/traffic/records.js",
     "./sources/capability": "./src/sources/capability.js",
     "./sources/request-deadline": "./src/sources/requestDeadline.js",
     "./smart-layers/policy": "./src/smartLayers/policy.js",
