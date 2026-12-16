@@ -22,6 +22,9 @@ import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
 import { formatNumber, getLocale, t } from '../i18n/index.js';
 import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
+import { heightsArePressure } from './flightLevelRule.js';
+
+export { setFlightLevelRule } from './flightLevelRule.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
   VESSEL_CATEGORY_CONTEXT,
@@ -1596,6 +1599,7 @@ function speedOfSound(heightM) {
 /** Hundreds of feet, rounded to the nearest thousand for the card's flight level. */
 export function cardFlightLevelDigits(altitudeM) {
   if (!Number.isFinite(altitudeM) || altitudeM <= 900) return '';
+  if (!heightsArePressure()) return '';
   return String(Math.round((altitudeM * 3.28084) / 1000) * 10).padStart(3, '0');
 }
 

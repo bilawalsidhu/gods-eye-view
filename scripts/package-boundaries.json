@@ -89,6 +89,7 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/data/heldCameras.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
@@ -1726,6 +1727,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/bytesKey.js",
       "src/data/heldCameras.js",
@@ -2466,6 +2468,7 @@
   "civil-flights": {
     "exports": ["./layers/flights"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/cyberSonar.js",
       "src/cyberSonarSample.js",
       "src/data/aircraftClass.js",
@@ -5211,6 +5214,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/heldCameras.js",
       "src/data/detectionPhases.js",
@@ -6912,6 +6916,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",
@@ -8075,6 +8080,11 @@
   "entity-records": {
     "exports": ["./data/entity-records"],
     "modules": ["src/data/entityRecords.js"],
+    "external": []
+  },
+  "flight-level-rule": {
+    "exports": ["./data/flight-level-rule"],
+    "modules": ["src/data/flightLevelRule.js"],
     "external": []
   },
   "spotlight": {
@@ -10762,6 +10772,7 @@
       "./world-focus"
     ],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/layers/fleetModels.js",
       "src/app/layers/overlayHost.js",
       "src/celestialRing.js",

@@ -20,6 +20,8 @@ import { createSatellitesLayer } from '../layers/satellites/index.js';
 import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
   aircraftInsights,
+  cardFlightLevelDigits,
+  setFlightLevelRule,
   describeEntity,
   findRecord,
   formatFact,
@@ -1017,6 +1019,24 @@ test('in-view satellites use their drawn positions when available and otherwise 
     1,
     'hidden standalone buffers can hold old coordinates',
   );
+});
+
+test('heights that are not pressure altitudes show no flight level', () => {
+  let pressure = false;
+  setFlightLevelRule(() => pressure);
+  try {
+    const insights = aircraftInsights({ altitudeM: 10668, verticalRateMps: 0 });
+    assert.equal(
+      insights.find((item) => item.label === 'Flight level'),
+      undefined,
+    );
+    assert.equal(cardFlightLevelDigits(10668), '');
+    pressure = true;
+    assert.equal(cardFlightLevelDigits(10668), '350');
+  } finally {
+    setFlightLevelRule(null);
+  }
+  assert.equal(cardFlightLevelDigits(10668), '350');
 });
 
 test('flight insights work out phase, flight level, Mach, squawk meaning and signal age', () => {
