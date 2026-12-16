@@ -54,38 +54,20 @@ function withoutTestContext() {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Node's TAP reporter escapes these first, then every backslash, then `#`.
-const TAP_CONTROL = [
-  ['\b', '\\b'],
-  ['\f', '\\f'],
-  ['\t', '\\t'],
-  ['\n', '\\n'],
-  ['\r', '\\r'],
-  ['\v', '\\v'],
-];
+/** This module's path, where the child's named tests are registered. */
+const HELPER = fileURLToPath(import.meta.url);
 
-/** A test name as the TAP reporter writes it. */
-function tapName(name) {
-  let text = name;
-  for (const [from, to] of TAP_CONTROL) text = text.replaceAll(from, to);
-  return text.replaceAll('\\', '\\\\').replaceAll('#', '\\#');
-}
+// The child's reporter: one JSON line for each top-level result.
+const REPORTER = fileURLToPath(
+  new URL('./predictableV8Reporter.mjs', import.meta.url),
+);
 
-/**
- * The top-level results in a TAP report: unindented `ok` and `not ok`
- * lines, each passed if `ok` and neither skipped, to do, nor expected to
- * fail. A subtest's line is indented, and a test's output is written as
- * comments.
- */
-function topLevelResults(tap) {
+/** The top-level results the child's reporter wrote. */
+function topLevelResults(stdout) {
   const results = [];
-  for (const line of tap.split('\n')) {
-    // A name keeps U+2028 and U+2029, which `.` does not match.
-    const match = /^(not )?ok \d+ - ([^\n]*)$/.exec(line);
-    if (!match) continue;
-    const passed =
-      !match[1] && !/\s# (?:SKIP|TODO|EXPECTED FAILURE)\b/i.test(match[2]);
-    results.push({ name: match[2], passed });
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    results.push(JSON.parse(line));
   }
   return results;
 }
@@ -111,7 +93,8 @@ export function predictableTests(
           '--predictable',
           ...loadingFlags(),
           '--test',
-          '--test-reporter=tap',
+          `--test-reporter=${REPORTER}`,
+          '--test-reporter-destination=stdout',
           `--test-name-pattern=${only}`,
           fileURLToPath(url),
         ],
@@ -126,11 +109,14 @@ export function predictableTests(
       const report = `${run.stdout}\n${run.stderr}`;
       assert.equal(run.status, 0, report);
       // Every one ran once and passed (a name the pattern missed would not
-      // run), and nothing else reported a result at the top level.
-      const results = topLevelResults(run.stdout);
+      // run). Only tests this module registered count: Node reports a file
+      // none of whose tests ran as one passing result of its own.
+      const results = topLevelResults(run.stdout).filter(
+        (result) => result.file === HELPER,
+      );
       assert.deepEqual(
         results.map((result) => result.name).sort(),
-        names.map(tapName).sort(),
+        [...names].sort(),
         report,
       );
       assert.ok(
