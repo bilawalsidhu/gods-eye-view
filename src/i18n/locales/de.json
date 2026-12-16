@@ -5242,10 +5242,6 @@
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Keine Nachrichten in diesem Zeitraum passen zu diesen Filtern",
   "{n} ac": "{n} ac",
-  "{n} acres": {
-    "one": "{n} Acre",
-    "other": "{n} Acres"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "one": "Diese Datei enthält {count} Kartenobjekt; das Limit ist {limit}.",
     "other": "Diese Datei enthält {count} Kartenobjekte; das Limit ist {limit}."
@@ -5417,6 +5413,8 @@
     "one": "{n} Satellit erreicht den Ort nur am Rand, über die Winkel hinaus, die sein Betreiber üblicherweise nutzt; „Alle zeigen“ listet ihn auf.",
     "other": "{n} Satelliten erreichen den Ort nur am Rand, über die Winkel hinaus, die ihre Betreiber üblicherweise nutzen; „Alle zeigen“ listet sie auf."
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}; {recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "one": "{ahead} Satellit überfliegt den Ort in den nächsten {hoursAhead} h",

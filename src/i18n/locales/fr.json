@@ -5371,11 +5371,6 @@
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Aucune actualité de cette plage horaire ne correspond à ces filtres",
   "{n} ac": "{n} ac.",
-  "{n} acres": {
-    "one": "{n} acre",
-    "many": "{n} d'acres",
-    "other": "{n} acres"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "one": "Ce fichier contient {count} objet cartographique ; la limite est de {limit}.",
     "many": "Ce fichier contient {count} d'objets cartographiques ; la limite est de {limit}.",
@@ -5589,6 +5584,8 @@
     "many": "{n} de satellites n'atteignent le lieu qu'en limite de portée, au-delà des angles habituels de leurs opérateurs ; « Tout afficher » les liste.",
     "other": "{n} satellites n'atteignent le lieu qu'en limite de portée, au-delà des angles habituels de leurs opérateurs ; « Tout afficher » les liste."
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming} ; {recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "one": "{ahead} satellite survole le lieu d'ici {hoursAhead} h",

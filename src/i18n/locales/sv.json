@@ -5242,10 +5242,6 @@
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Inga nyheter i det här tidsintervallet matchar filtren",
   "{n} ac": "{n} acre",
-  "{n} acres": {
-    "one": "{n} acre",
-    "other": "{n} acre"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "one": "Filen har {count} kartobjekt; gränsen är {limit}.",
     "other": "Filen har {count} kartobjekt; gränsen är {limit}."
@@ -5417,6 +5413,8 @@
     "one": "{n} satellit når platsen bara vid gränsen, bortom de vinklar dess operatör brukar använda; ”Visa alla” listar den.",
     "other": "{n} satelliter når platsen bara vid gränsen, bortom de vinklar deras operatörer brukar använda; ”Visa alla” listar dem."
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}; {recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "one": "{ahead} satellit passerar över de närmaste {hoursAhead} h",

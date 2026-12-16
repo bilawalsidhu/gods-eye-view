@@ -10,9 +10,8 @@ const MAX_IMPORT_NAME_LENGTH = 120;
  * An error whose message is meant for the person who chose the file. The
  * message stays English; `template` and `values`, when given, let the UI show
  * it in the active language. Numbers stay numbers in `values`: the UI formats
- * them in that language's numerals. A refusal that counts something words
- * itself: its `template` is then a function of the formatted `values` that
- * returns the text through tn().
+ * them in that language's numerals. A refusal with a count passes a function
+ * as `template`: it takes the formatted `values` and returns tn() text.
  */
 export class GeoImportError extends Error {
   constructor(message, template = message, values = {}) {

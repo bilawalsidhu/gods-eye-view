@@ -827,36 +827,44 @@ test('GPX past the point limit is refused while reading, before anything is draw
   );
 });
 
-test('a point-limit refusal words its feature count with its plural', () => {
-  const refusal = (waypoints) => {
-    const seg = xmlEl(
-      'trkseg',
-      {},
-      Array.from({ length: 30 }, (_, i) => trkpt(1 + i / 100, 2)),
-    );
-    const wpts = Array.from({ length: waypoints }, (_, i) =>
-      xmlEl('wpt', { lat: 1 + i, lon: 1 }),
-    );
+test('a point-limit refusal words its feature count with its plural', async () => {
+  const line = (length) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'LineString',
+      coordinates: Array.from({ length }, () => [0, 0]),
+    },
+  });
+  const refusal = async (features) => {
     try {
-      gpxToGeoJson(
-        xmlDoc(xmlEl('gpx', {}, [...wpts, xmlEl('trk', {}, [seg])])),
-        { maxPositions: 20 },
+      await loadGeoFile(
+        new File(
+          [JSON.stringify({ type: 'FeatureCollection', features })],
+          'big.geojson',
+        ),
+        { viewer: {} },
       );
     } catch (error) {
       return error;
     }
     assert.fail('no refusal');
   };
-  const one = refusal(1);
-  assert.equal(typeof one.template, 'function');
-  assert.equal(
-    one.template({ limit: '20', features: '1' }),
-    'That file has more than 20 points (the limit) across 1 feature.',
-  );
-  assert.equal(
-    refusal(2).template({ limit: '20', features: '2' }),
-    'That file has more than 20 points (the limit) across 2 features.',
-  );
+  const half = MAX_IMPORT_POSITIONS / 2 + 1;
+  for (const [features, count, shown] of [
+    [[line(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
+    [[line(half), line(half)], 2, 'features'],
+  ]) {
+    const error = await refusal(features);
+    assert.ok(error instanceof GeoImportError);
+    assert.deepEqual(error.values, {
+      limit: MAX_IMPORT_POSITIONS,
+      features: count,
+    });
+    assert.equal(
+      error.template(error.values),
+      `That file has more than ${MAX_IMPORT_POSITIONS} points (the limit) across ${count} ${shown}.`,
+    );
+  }
 });
 
 test('GeoJSON features and vertices are counted before loading, without recursion', () => {

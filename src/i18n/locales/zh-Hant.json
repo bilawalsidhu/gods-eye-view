@@ -5113,9 +5113,6 @@
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
   "{n} ac": "{n} 英畝",
-  "{n} acres": {
-    "other": "{n} 英畝"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "other": "該文件有 {count} 個地圖對象，上限為 {limit} 個。"
   },
@@ -5245,6 +5242,8 @@
   "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
     "other": "{n} 顆衛星只能在指向範圍邊緣、超出其運營方常用角度時覆蓋該地；開啟“顯示全部”可列出它們。"
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}；{recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "other": "未來 {hoursAhead} 小時有 {ahead} 顆衛星過境"

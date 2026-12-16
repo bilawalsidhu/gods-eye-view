@@ -27,7 +27,11 @@ import {
   exportName,
   timeOf,
 } from '../layers/recentImagery/model.js';
-import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import {
+  daysShown,
+  displayDay,
+  displayMetres,
+} from '../layers/recentImagery/display.js';
 import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
@@ -702,9 +706,9 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : // Max cloud first: its days are the chosen satellite's own.
           snapshot.cloudHiddenDays
-          ? `${t('Max cloud')} · ${tn(0, '{shown} of {total} days shown', '{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
+          ? `${t('Max cloud')} · ${daysShown(0, snapshot.cloudHiddenDays)}`
           : snapshot.satelliteHiddenCount
-            ? `${pickedSatellites()} · ${tn(0, '{shown} of {total} days shown', '{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+            ? `${pickedSatellites()} · ${daysShown(0, snapshot.satelliteHiddenCount)}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : optical &&

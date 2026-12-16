@@ -1,10 +1,13 @@
 /**
  * The workflows Core offers without a server or a key. Text a run shows is
  * either data (a camera's name), kept as a string, or English source text
- * with values, `{text, values}`, translated where it is shown.
+ * kept to be worded where it is shown: `{text, values}` (msg()), or
+ * `{text, one, count, values}` (msgn()) for a count with its plural. A
+ * summary worded with tn() when the run ends (cameras, found passes) stays
+ * in that language.
  */
 import { ToolError } from '../tools/catalog.js';
-import { formatNumber, msg, t, tn } from '../i18n/index.js';
+import { formatNumber, msg, msgn, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
@@ -197,26 +200,23 @@ export const liveCamerasWorkflow = defineWorkflow({
       });
     if (data.truncated)
       fallbacks.push(
-        tn(
+        msgn(
           data.returned,
           'Showing the nearest {returned} of {total} cameras.',
           'Showing the nearest {returned} of {total} cameras.',
-          {
-            returned: formatNumber(data.returned),
-            total: formatNumber(data.total),
-          },
+          { returned: data.returned, total: data.total },
         ),
       );
     for (const entry of data.catalog_trimmed ?? [])
       fallbacks.push(
-        tn(
+        msgn(
           entry.served,
           '{pack} serves {served} of its {available} cameras.',
           '{pack} serves {served} of its {available} cameras.',
           {
             pack: entry.pack,
-            served: formatNumber(entry.served),
-            available: formatNumber(entry.available),
+            served: entry.served,
+            available: entry.available,
           },
         ),
       );
@@ -489,54 +489,59 @@ export const satellitePassWorkflow = defineWorkflow({
       );
     // With "Only visible passes" on, a pass may well come, just not one to see.
     const visibleOnly = Boolean(params.visibleOnly);
-    const deg = formatNumber(finite(params.minElevationDeg, 10));
-    const shownHours = formatNumber(hours);
+    const noPass = { deg: finite(params.minElevationDeg, 10), hours };
     if (!passes.length)
       fallbacks.push({
-        // Worded now, with its plural; runText shows `worded` text as given.
-        text: visibleOnly
-          ? tn(
+        ...(visibleOnly
+          ? msgn(
               hours,
               'No visible pass above {deg}° in the next {hours} hour.',
               'No visible pass above {deg}° in the next {hours} hours.',
-              { deg, hours: shownHours },
+              noPass,
             )
-          : tn(
+          : msgn(
               hours,
               'No pass above {deg}° in the next {hours} hour.',
               'No pass above {deg}° in the next {hours} hours.',
-              { deg, hours: shownHours },
-            ),
-        worded: true,
+              noPass,
+            )),
         tone: 'warning',
       });
     const n = passes.length;
-    // One count per plural: the passes, the satellites and the hours are
-    // each worded on their own and joined.
-    const passCount = () =>
-      tn(n, '{count} pass', '{count} passes', { count: formatNumber(n) });
-    const nextHours = () =>
-      tn(hours, 'in the next {hours} hour', 'in the next {hours} hours', {
-        hours: shownHours,
-      });
-    const ofSatellites = () =>
-      tn(data.searched, 'of {m} satellite', 'of {m} satellites', {
+    // tn() takes one count: word each counted clause apart, then join them.
+    const passCount = tn(n, '{count} pass', '{count} passes', {
+      count: formatNumber(n),
+    });
+    const nextHours = tn(
+      hours,
+      'in the next {hours} hour',
+      'in the next {hours} hours',
+      {
+        hours: formatNumber(hours),
+      },
+    );
+    const ofSatellites = tn(
+      data.searched,
+      'of {m} satellite',
+      'of {m} satellites',
+      {
         m: formatNumber(data.searched),
-      });
+      },
+    );
     let summary;
     if (!n)
       summary = visibleOnly
-        ? tn(
+        ? msgn(
             hours,
             'No visible pass in the next {hours} hour',
             'No visible pass in the next {hours} hours',
-            { hours: shownHours },
+            { hours },
           )
-        : tn(
+        : msgn(
             hours,
             'No pass in the next {hours} hour',
             'No pass in the next {hours} hours',
-            { hours: shownHours },
+            { hours },
           );
     else if (data.searched <= 1)
       summary = data.capped
@@ -552,22 +557,22 @@ export const satellitePassWorkflow = defineWorkflow({
           )
         : t('{satellite} · {passes} {window}', {
             satellite: passes[0].satellite,
-            passes: passCount(),
-            window: nextHours(),
+            passes: passCount,
+            window: nextHours,
           });
     else if (data.capped)
       summary = t('{passes} {satellites}, until {time}', {
         passes: tn(n, 'First {count} pass', 'First {count} passes', {
           count: formatNumber(n),
         }),
-        satellites: ofSatellites(),
+        satellites: ofSatellites,
         time: listedUntil(passes[n - 1].rise, data.window?.from),
       });
     else
       summary = t('{passes} {satellites} {window}', {
-        passes: passCount(),
-        satellites: ofSatellites(),
-        window: nextHours(),
+        passes: passCount,
+        satellites: ofSatellites,
+        window: nextHours,
       });
     return {
       summary,
@@ -860,8 +865,8 @@ export const satellitePassesWorkflow = defineWorkflow({
     const data = result?.data ?? {};
     const upcoming = data.upcoming ?? { total: 0, rows: [] };
     const recent = data.recent ?? { total: 0, rows: [] };
-    const hoursAhead = finite(params.hoursAhead, 24);
-    const hoursBack = finite(params.hoursBack, 24);
+    const ahead = finite(params.hoursAhead, 24);
+    const back = finite(params.hoursBack, 24);
     const fallbacks = [];
     if (data.stale)
       fallbacks.push({
@@ -879,20 +884,20 @@ export const satellitePassesWorkflow = defineWorkflow({
       });
     else if (data.show !== 'all' && data.without_sensor_data > 0)
       fallbacks.push(
-        tn(
+        msgn(
           data.without_sensor_data,
           '{n} satellite has no sensor data and is left out; Show all lists it.',
           '{n} satellites have no sensor data and are left out; Show all lists them.',
-          { n: formatNumber(data.without_sensor_data) },
+          { n: data.without_sensor_data },
         ),
       );
     if (data.show !== 'all' && data.edge_only > 0)
       fallbacks.push(
-        tn(
+        msgn(
           data.edge_only,
           '{n} satellite reaches the place only at the edge, past the angles its operator usually uses; Show all lists it.',
           '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
-          { n: formatNumber(data.edge_only) },
+          { n: data.edge_only },
         ),
       );
     const observer = data.location
@@ -900,52 +905,58 @@ export const satellitePassesWorkflow = defineWorkflow({
       : null;
     const typed = scope?.kind === 'aoi' && !scope.drawn;
     const pinned = observer && (typed || scope?.kind === 'scene');
-    // One count per plural: each clause is worded on its own and joined.
-    const ahead = upcoming.total;
-    const back = recent.total;
-    const swath = upcoming.coverage?.swath ?? 0;
-    const reach = upcoming.coverage?.reach ?? 0;
-    const hours = {
-      hoursAhead: formatNumber(hoursAhead),
-      hoursBack: formatNumber(hoursBack),
+    // msgn() takes one count: each counted clause is its own, joined by the summary's text.
+    const values = {
+      ahead: upcoming.total,
+      back: recent.total,
+      swath: upcoming.coverage?.swath ?? 0,
+      reach: upcoming.coverage?.reach ?? 0,
+      hoursAhead: ahead,
+      hoursBack: back,
     };
     return {
       summary:
         data.show === 'all'
-          ? t('{upcoming}; {recent}', {
-              upcoming: tn(
-                ahead,
-                '{ahead} satellite passes over in the next {hoursAhead} h',
-                '{ahead} satellites pass over in the next {hoursAhead} h',
-                { ...hours, ahead: formatNumber(ahead) },
-              ),
-              recent: tn(
-                back,
-                '{back} passed in the last {hoursBack} h',
-                '{back} passed in the last {hoursBack} h',
-                { ...hours, back: formatNumber(back) },
-              ),
-            })
-          : t('{inSwath} and {inReach}; {recent}', {
-              inSwath: tn(
-                swath,
-                'In the next {hoursAhead} h {swath} satellite has the place in its swath',
-                'In the next {hoursAhead} h {swath} satellites have the place in their swath',
-                { ...hours, swath: formatNumber(swath) },
-              ),
-              inReach: tn(
-                reach,
-                '{reach} can point or look at it',
-                '{reach} can point or look at it',
-                { reach: formatNumber(reach) },
-              ),
-              recent: tn(
-                back,
-                '{back} could in the last {hoursBack} h',
-                '{back} could in the last {hoursBack} h',
-                { ...hours, back: formatNumber(back) },
-              ),
-            }),
+          ? {
+              text: msg('{upcoming}; {recent}'),
+              values: {
+                upcoming: msgn(
+                  values.ahead,
+                  '{ahead} satellite passes over in the next {hoursAhead} h',
+                  '{ahead} satellites pass over in the next {hoursAhead} h',
+                  values,
+                ),
+                recent: msgn(
+                  values.back,
+                  '{back} passed in the last {hoursBack} h',
+                  '{back} passed in the last {hoursBack} h',
+                  values,
+                ),
+              },
+            }
+          : {
+              text: msg('{inSwath} and {inReach}; {recent}'),
+              values: {
+                inSwath: msgn(
+                  values.swath,
+                  'In the next {hoursAhead} h {swath} satellite has the place in its swath',
+                  'In the next {hoursAhead} h {swath} satellites have the place in their swath',
+                  values,
+                ),
+                inReach: msgn(
+                  values.reach,
+                  '{reach} can point or look at it',
+                  '{reach} can point or look at it',
+                  values,
+                ),
+                recent: msgn(
+                  values.back,
+                  '{back} could in the last {hoursBack} h',
+                  '{back} could in the last {hoursBack} h',
+                  values,
+                ),
+              },
+            },
       layout: 'passList',
       // By the time each row shows (when it images the place, or rises),
       // so the times under the names run in order.

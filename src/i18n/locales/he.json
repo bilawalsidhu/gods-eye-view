@@ -5371,11 +5371,6 @@
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "אין חדשות שתואמות למסננים האלה בטווח הזמן הזה",
   "{n} ac": "{n} אקר",
-  "{n} acres": {
-    "one": "{n} אקר",
-    "two": "{n} אקר",
-    "other": "{n} אקר"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "one": "הקובץ מכיל {count} אובייקט מפה; המגבלה {limit}.",
     "two": "הקובץ מכיל {count} אובייקטי מפה; המגבלה {limit}.",
@@ -5589,6 +5584,8 @@
     "two": "{n} לוויינים מגיעים למקום רק בקצה הטווח, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותם.",
     "other": "{n} לוויינים מגיעים למקום רק בקצה הטווח, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותם."
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}; {recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "one": "{ahead} לוויין עובר מעל בחלון של {hoursAhead} שע׳ קדימה",

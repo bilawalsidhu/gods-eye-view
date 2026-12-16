@@ -61,12 +61,17 @@ import {
   isBuiltInProduct,
   productKeys,
 } from './model.js';
-import { msg, t, tn } from '../../i18n/index.js';
+import { msg, t } from '../../i18n/index.js';
 import { imageryExtensions } from '../../data/imageryExtensions.js';
 import { defaultDisplay, displayFor, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
+import {
+  READOUT_WORDS,
+  daysShown,
+  displayDay,
+  displayMetres,
+} from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { heightsOf } from '../../queries/heights.js';
@@ -3157,14 +3162,9 @@ export function createRecentImageryLayer({
           params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
         },
         ...(_maxCloud !== null && {
-          info: tn(
+          info: daysShown(
             stripList().length,
-            '{shown} of {total} days shown',
-            '{shown} of {total} days shown',
-            {
-              shown: stripList().length,
-              total: withoutEmpty(_candidates.filter(sourceOn)).length,
-            },
+            withoutEmpty(_candidates.filter(sourceOn)).length,
           ),
         }),
       };

@@ -5113,9 +5113,6 @@
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
   "{n} ac": "{n}エーカー",
-  "{n} acres": {
-    "other": "{n}エーカー"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "other": "このファイルの地図オブジェクトは{count}個です。上限は{limit}個です。"
   },
@@ -5245,6 +5242,8 @@
   "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
     "other": "{n}基の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。［すべて表示］で一覧できます。"
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}、{recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "other": "今後{hoursAhead}時間に上空を通過する衛星は{ahead}基"

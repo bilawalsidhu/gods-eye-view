@@ -5758,14 +5758,6 @@
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
   "{n} ac": "{n} آكر",
-  "{n} acres": {
-    "zero": "{n} آكر",
-    "one": "{n} آكر",
-    "two": "{n} آكر",
-    "few": "{n} آكر",
-    "many": "{n} آكر",
-    "other": "{n} آكر"
-  },
   "That file has {count} map objects; the limit is {limit}.": {
     "zero": "يحتوي هذا الملف على {count} عنصر خريطة، والحد المسموح {limit}.",
     "one": "يحتوي هذا الملف على عنصر خريطة واحد ({count})، والحد المسموح {limit}.",
@@ -6105,6 +6097,8 @@
     "many": "{n} قمرًا صناعيًا لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل».",
     "other": "{n} قمر صناعي لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل»."
   },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
   "{upcoming}; {recent}": "{upcoming}؛ و{recent}",
   "{ahead} satellites pass over in the next {hoursAhead} h": {
     "zero": "لا أقمار صناعية ({ahead}) تمر فوق المكان خلال {hoursAhead} س القادمة",
