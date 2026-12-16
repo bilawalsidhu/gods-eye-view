@@ -17,6 +17,8 @@ import {
   ICON_VIEWS_SECOND,
 } from '../../data/iconSet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
+import { SEGMENT_STRIDE, writeLerpSegment } from '../../data/iconSegment.js';
+import { LERP_STEP_MS } from '../motion/iconMotion.js';
 import { viewLayout } from '../../data/viewSheet.js';
 import {
   iconCourse,
@@ -2039,30 +2041,30 @@ test('a look found as written by a refused write is compared again when next wri
   assert.deepEqual(offsets, [[0, 6]], 'the look changed since is written');
 });
 
-test("a segment's times are Cesium's own for its ms, whole ms as a Date keeps them, without a fromDate a write", () => {
+test("a segment's times are Cesium's own for its whole ms, with fromDate asked once a UTC day the writes cross", () => {
   const { part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:times', motionClock: { kind: 'scene' } });
-  const now = Date.now();
   const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 12000));
   const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 12000));
-  // Around now, either side of the epoch, whole and part ms, a day's end.
-  const starts = [0, 1, -1, 999.6, -1234.5, 60_000, -600_000.25, 599_999];
-  const dayEnd = Math.ceil(now / 86_400_000) * 86_400_000;
-  starts.push(dayEnd - now - 1 - 0.5, dayEnd - now, dayEnd - now + 1);
+  // A fixed noon epoch: nothing hangs on the wall clock. Either side of it,
+  // whole and part ms, and across the day's end twelve hours on.
+  const base = Date.UTC(2026, 0, 1, 12);
+  const dayEnd = Date.UTC(2026, 0, 2);
+  const starts = [0, 1, -1, 999.6, -1234.5, 60_000, -600_000.25];
+  for (const dt of [-1.5, -1, 0, 1]) starts.push(dayEnd + dt - base);
+  const lerp = (dt) => ({
+    kind: 'lerp',
+    from: fix,
+    to,
+    t0: base + dt,
+    t1: base + dt + 4000,
+    course0Deg: 0,
+  });
   set.set(
-    starts.map((dt, i) => ({
-      ...icon(`r${i}`),
-      pos: fix,
-      motion: {
-        kind: 'lerp',
-        from: fix,
-        to,
-        t0: now + dt,
-        t1: now + dt + 4000,
-      },
-    })),
+    starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
   );
   const { set: rowsSet } = rows(part, 'gpu:times');
+  assert.equal(rowsSet.rebase(julian(base)), true);
   const fromDate = Cesium.JulianDate.fromDate;
   let called = 0;
   Cesium.JulianDate.fromDate = (...args) => {
@@ -2071,33 +2073,49 @@ test("a segment's times are Cesium's own for its ms, whole ms as a Date keeps th
   };
   try {
     set.set(
-      starts.map((dt, i) => ({
-        ...icon(`r${i}`),
-        pos: fix,
-        motion: {
-          kind: 'lerp',
-          from: fix,
-          to,
-          t0: now + dt + 1,
-          t1: now + dt + 4001,
-        },
-      })),
+      starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
     );
   } finally {
     Cesium.JulianDate.fromDate = fromDate;
   }
-  assert.ok(called <= 2, `fromDate once a day at most, not a write: ${called}`);
+  // Each segment's two ends, in the order written: fromDate once per day
+  // the writes come to, none for a time in the day before it.
+  const days = starts.flatMap((dt) =>
+    [base + dt, base + dt + 4000].map((ms) =>
+      Math.floor(Math.trunc(ms) / 86_400_000),
+    ),
+  );
+  const dayChanges = days.filter(
+    (day, k) => k === 0 || day !== days[k - 1],
+  ).length;
+  assert.equal(called, dayChanges, 'fromDate once per day the writes come to');
+  // Every row as Cesium's own times would write it: its start and span.
+  const want = new Float32Array(SEGMENT_STRIDE);
   starts.forEach((dt, i) => {
-    const t0 = rowsSet.segments[rowsSet.row(`r${i}`) * 24 + 13];
-    const want = Math.fround(rowsSet.seconds(julian(Math.trunc(now + dt + 1))));
-    assert.ok(Math.abs(t0 - want) < 1e-6, `r${i} (${dt} ms): ${t0} vs ${want}`);
+    const tau = (ms) => rowsSet.seconds(julian(Math.trunc(ms)));
+    const t0 = tau(base + dt);
+    writeLerpSegment(want, 0, {
+      from: fix,
+      to,
+      t0,
+      t1: Math.max(tau(base + dt + 4000), t0 + LERP_STEP_MS / 1000),
+      course0Deg: 0,
+      courseSlopeDeg: 0,
+    });
+    const at = rowsSet.row(`r${i}`) * SEGMENT_STRIDE;
+    const got = rowsSet.segments.subarray(at, at + SEGMENT_STRIDE);
+    for (let k = 0; k < SEGMENT_STRIDE; k++)
+      assert.ok(
+        Math.abs(got[k] - want[k]) <= 1e-6 * Math.max(1, Math.abs(want[k])),
+        `r${i} (${dt} ms), float ${k}: ${got[k]} vs ${want[k]}`,
+      );
   });
 });
 
-test("a moved icon keeps its own copy of the item's motion, whatever kind of point and glide it was given", () => {
+test("a moved icon keeps its own copy of the item's motion and glide, whatever kind of point it was given, through its caller's later writes", () => {
   const { part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:copies', motionClock: { kind: 'scene' } });
-  const now = Date.now();
+  const base = Date.UTC(2026, 0, 1, 12);
   class Vec3 {
     constructor(x, y, z) {
       this.x = x;
@@ -2112,57 +2130,73 @@ test("a moved icon keeps its own copy of the item's motion, whatever kind of poi
     vec3: (c) => new Vec3(c.x, c.y, c.z),
     cesium: (c) => Cesium.Cartesian3.clone(c),
   };
-  const items = Object.entries(kinds).map(([kind, make]) => {
-    const from = make(at(4.1));
-    const to = make(at(4.3));
+  const ids = Object.keys(kinds);
+  const itemOf = (kind, lonFrom, lonTo, t0, rateDps) => {
+    const make = kinds[kind];
     return {
       ...icon(kind),
-      pos: make(at(4.1)),
-      motion: { kind: 'lerp', from, to, t0: now, t1: now + 10_000 },
-      courseGlide: { fromCourseDeg: 10, t0: now, rateDps: 3 },
+      pos: make(at(lonFrom)),
+      motion: {
+        kind: 'lerp',
+        from: make(at(lonFrom)),
+        to: make(at(lonTo)),
+        t0,
+        t1: t0 + 10_000,
+      },
+      courseGlide: { fromCourseDeg: 10, t0, rateDps },
     };
-  });
+  };
   set.set(
-    items.map((item) => ({
-      ...icon(item.id),
-      pos: ecef(at(4.1)),
+    ids.map((id) => ({
+      ...icon(id),
+      pos: ecef(at(4)),
       motion: { kind: 'hold', courseDeg: 0 },
     })),
   );
-  // Moved twice: the second move is copied into the row's own objects.
-  for (let pass = 0; pass < 2; pass++)
-    set.moveIcons(items.length, (k) => items[k]);
-  const { position } = rows(part, 'gpu:copies');
-  const want = (ms) =>
-    motionPosition(
-      {
-        kind: 'lerp',
-        from: ecef(at(4.1)),
-        to: ecef(at(4.3)),
-        t0: now,
-        t1: now + 10_000,
-      },
-      ecef(at(4.1)),
-      ms,
-    );
-  const before = items.map((item) => position(item.id, now + 5000));
-  // The caller writes its objects again in place: what was moved stays.
-  for (const item of items) {
+  const { set: rowsSet, position, course } = rows(part, 'gpu:copies');
+  assert.equal(rowsSet.rebase(julian(base)), true);
+  // A first move, then a second of other values: the row's own objects take
+  // the second's.
+  const first = ids.map((id) => itemOf(id, 4.1, 4.3, base, 3));
+  set.moveIcons(first.length, (k) => first[k]);
+  const second = ids.map((id) => itemOf(id, 4.2, 4.5, base + 2000, 5));
+  set.moveIcons(second.length, (k) => second[k]);
+  const t = base + 6000;
+  const drawn = ids.map((id) => [position(id, t), course(id, t)]);
+  // The caller writes its objects again in place; a rebase then writes every
+  // row again from the row's own copies.
+  for (const item of second) {
+    item.pos.x += 1000;
     item.motion.from.x += 1000;
     item.motion.to.y += 1000;
-    item.motion.t0 += 1;
+    item.motion.t0 += 1000;
     item.courseGlide.rateDps = 99;
+    item.courseGlide.fromCourseDeg = 200;
   }
-  items.forEach((item, k) => {
-    const now5 = position(item.id, now + 5000);
-    assert.ok(
-      distance(now5, want(now + 5000)) < 0.1,
-      `${item.id} drawn where its lerp has it`,
+  assert.equal(rowsSet.rebase(julian(base + 3_600_000)), true);
+  ids.forEach((id, k) => {
+    const want = motionPosition(
+      {
+        kind: 'lerp',
+        from: ecef(at(4.2)),
+        to: ecef(at(4.5)),
+        t0: base + 2000,
+        t1: base + 12_000,
+      },
+      ecef(at(4.2)),
+      t,
     );
-    assert.deepEqual(
-      now5,
-      before[k],
-      `${item.id} unchanged by its caller's writes`,
+    assert.ok(
+      distance(position(id, t), want) < 0.1,
+      `${id}: drawn where the second move has it`,
+    );
+    assert.ok(
+      distance(position(id, t), drawn[k][0]) < 1e-3,
+      `${id}: its position kept`,
+    );
+    assert.ok(
+      Math.abs(course(id, t) - drawn[k][1]) < 1e-6,
+      `${id}: its glide kept`,
     );
   });
 });

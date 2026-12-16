@@ -176,14 +176,17 @@ test('the same pose is answered while Cesium’s camera stands where it stood, a
       }),
   ];
   let last = first;
+  const handed = [[first, kept]];
   for (const change of changes) {
     change();
     const next = native.pose();
     assert.notEqual(next, last, `${change}: a new pose`);
     assert.equal(native.pose(), next, `${change}: then kept`);
+    handed.push([next, structuredClone(next)]);
     last = next;
   }
-  assert.deepEqual(first, kept, 'a pose handed out is never written again');
+  // Every pose handed out still says what it said.
+  for (const [pose, said] of handed) assert.deepEqual(pose, said);
 });
 
 test('a tall canvas takes the vertical field of view as Cesium’s fov', () => {
