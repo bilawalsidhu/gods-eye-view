@@ -10025,6 +10025,15 @@ async function runAnalystQuery(
     ...(result.areaId ? { areaId: result.areaId } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
+    // Records left out because a filtered field has no value on them (most
+    // live flights carry no route): the count excludes them, so it is not
+    // "none". Drop that filter, or say the value is unknown.
+    ...(result.unknownValues
+      ? {
+          unknownValues: result.unknownValues,
+          unknownValuesNote: `Not counted: ${result.unknownValues.map(({ field, records }) => `${records} with no ${field}`).join(', ')}. They match the rest of the query; do not report the count as all there are. Answer without that filter, or say the value is unknown for them.`,
+        }
+      : {}),
     // Every count names its scope in words; a bare number is what made two
     // honest answers look like a contradiction.
     scopeLabel: result.scopeLabel,
