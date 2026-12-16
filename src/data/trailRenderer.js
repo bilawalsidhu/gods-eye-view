@@ -98,35 +98,53 @@ const NULL = 2;
 const OTHER = 3;
 
 /**
- * The coordinates of `positions`, in order, as a line was drawn through
- * them: the numbers, what each was (`NUMBER`, `UNDEFINED`, `NULL`, `OTHER`)
- * and, for another value, its text.
+ * The coordinates a line was drawn through, kept for the next frame's
+ * comparison: the numbers, what each was (`NUMBER`, `UNDEFINED`, `NULL`,
+ * `OTHER`) and, for another value, its text. Its buffers are kept and
+ * written again (`pointsInto`), grown only for a longer line: a followed
+ * aircraft's head changes every frame.
  */
-function pointsOf(positions) {
+class DrawnPoints {
+  constructor() {
+    this.length = 0;
+    this.values = new Float64Array(0);
+    this.kinds = new Uint8Array(0);
+    /** @type {string[]|null} */
+    this.texts = null;
+  }
+}
+
+/** Write the coordinates of `positions`, in order, into `points`. */
+function pointsInto(points, positions) {
   const n = positions.length * 3;
-  const values = new Float64Array(n);
-  const kinds = new Uint8Array(n);
-  let texts = null;
+  if (points.values.length < n) {
+    const size = Math.max(n, points.values.length * 2);
+    points.values = new Float64Array(size);
+    points.kinds = new Uint8Array(size);
+  }
+  points.length = n;
+  const { values, kinds } = points;
   for (let i = 0; i < positions.length; i++) {
     const position = positions[i];
     for (let c = 0; c < 3; c++) {
       const k = i * 3 + c;
       const v = c === 0 ? position.x : c === 1 ? position.y : position.z;
-      if (typeof v === 'number') values[k] = v;
-      else if (v === undefined) kinds[k] = UNDEFINED;
+      if (typeof v === 'number') {
+        values[k] = v;
+        kinds[k] = NUMBER;
+      } else if (v === undefined) kinds[k] = UNDEFINED;
       else if (v === null) kinds[k] = NULL;
       else {
         kinds[k] = OTHER;
-        texts ??= [];
-        texts[k] = `${v}`;
+        points.texts ??= [];
+        points.texts[k] = `${v}`;
       }
     }
   }
-  return { values, kinds, texts };
 }
 
 /**
- * Whether coordinate `k` of a drawn line (`pointsOf`) is `v` as their text
+ * Whether coordinate `k` of a drawn line (`DrawnPoints`) is `v` as their text
  * compares, which is what decided a redraw: numbers by value (NaN equal to
  * NaN, 0 to -0), undefined and null each only to itself, and anything else
  * by its text.
@@ -148,22 +166,27 @@ function sameCoordinate(points, k, v) {
 }
 
 /**
- * Whether a line drawn through `points` (`pointsOf`; none: nothing drawn)
+ * Whether a line drawn through `points` (`DrawnPoints`; none: nothing drawn)
  * runs through exactly `positions`: the same coordinates, in order. A frame
  * that moves nothing then writes nothing, without building any text.
  */
 function samePoints(points, positions) {
-  const length = points ? points.values.length : 0;
+  const length = points ? points.length : 0;
   if (length !== positions.length * 3) return false;
+  const { values, kinds } = points;
   for (let i = 0; i < positions.length; i++) {
-    const { x, y, z } = positions[i];
-    const o = i * 3;
-    if (
-      !sameCoordinate(points, o, x) ||
-      !sameCoordinate(points, o + 1, y) ||
-      !sameCoordinate(points, o + 2, z)
-    )
-      return false;
+    const position = positions[i];
+    for (let c = 0; c < 3; c++) {
+      const k = i * 3 + c;
+      const v = c === 0 ? position.x : c === 1 ? position.y : position.z;
+      // A number against a number, compared here: passed to a call, each
+      // would be boxed, and a followed aircraft's head is compared every
+      // frame.
+      if (typeof v === 'number' && kinds[k] === NUMBER) {
+        const a = values[k];
+        if (!(a === v || (a !== a && v !== v))) return false;
+      } else if (!sameCoordinate(points, k, v)) return false;
+    }
   }
   return true;
 }
@@ -226,17 +249,18 @@ export function createTrail(viewer, { color, width = 2.5 }) {
     if (destroyed || !viewer || viewer.isDestroyed?.()) return;
     const lines = ensureSet();
     if (!lines) return;
-    const was = drawn.get(id);
+    let was = drawn.get(id);
     if (samePoints(was?.points, positions)) return;
-    const points = pointsOf(positions);
+    if (!was) drawn.set(id, (was = { points: new DrawnPoints(), item: null }));
+    pointsInto(was.points, positions);
     if (!positions.length) {
       const hidden = { ...was.item, show: false };
-      drawn.set(id, { points, item: hidden });
+      was.item = hidden;
       lines.upsert([hidden]);
       return;
     }
     const item = lineItem(id, positions, alpha, occludedAlpha, mode);
-    drawn.set(id, { points, item });
+    was.item = item;
     lines.upsert([item]);
   }
 
