@@ -1,9 +1,9 @@
 /**
  * A layer's detection source written, read and sized each frame, and a
- * mirror applying its messages, allocate nothing once optimized: sampled in a process of its own, so no other
- * test's shapes reach the source's code first, in a V8 that runs nothing on
- * other threads (`--predictable`), so the code sampled is the code
- * optimized, whatever the machine's load.
+ * mirror applying its messages, allocate nothing once optimized: sampled
+ * in a process of its own, so no other test's shapes reach the source's
+ * code first, in a V8 that runs nothing on other threads (`--predictable`),
+ * so the code sampled is the code optimized, whatever the machine's load.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ function withoutTestContext() {
 }
 
 if (!PREDICTABLE)
-  test('the source read allocation test passes in a predictable V8 of its own', () => {
+  test('the source read and mirror allocation tests pass in a predictable V8 of their own', () => {
     const run = spawnSync(
       process.execPath,
       [
