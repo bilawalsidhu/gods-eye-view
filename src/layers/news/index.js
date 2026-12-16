@@ -68,6 +68,7 @@ import {
   hotspotLabel,
   hotspotTrend,
   inPolygons,
+  inChosen,
   inTimeRange,
   isPressing,
   markerStyle,
@@ -380,11 +381,11 @@ export function createNewsLayer({
       windowMs,
       inView.areaPolygons,
     );
-  // The Local list: the time range applies before its limit.
+  // The Local list: the time range and area apply before its limit.
   const localListed = () =>
-    filters.range
+    filters.range || filters.area
       ? localReports(Infinity)
-          .filter((r) => inTimeRange(r, filters.range))
+          .filter((r) => inChosen(r, filters))
           .slice(0, NEWS_LOCAL_LIMIT)
       : localReports(NEWS_LOCAL_LIMIT);
   const shownWindowMs = () =>
@@ -750,11 +751,9 @@ export function createNewsLayer({
       // widely reported or major event also gets a static halo.
       const look = markerStyle(report, now());
       const css = severityStyle(report).color;
-      // Outside the chosen time range: faint, still there to click.
+      // Outside the chosen time range or area: faint, still there to click.
       const dim =
-        !isSelected && !inTimeRange(report, filters.range)
-          ? OUT_OF_RANGE_ALPHA
-          : 1;
+        !isSelected && !inChosen(report, filters) ? OUT_OF_RANGE_ALPHA : 1;
       const size = isSelected ? look.size + 4 : look.size;
       const sprite = markerSprite({ ...look, selected: isSelected });
       const pressing = isPressing(report, now());
@@ -829,7 +828,7 @@ export function createNewsLayer({
     const groups = countryGroups(shown);
     // A badge none of whose reports is in the time range dims like a marker.
     const inRangeKeys = new Set(
-      countryGroups(shown.filter((r) => inTimeRange(r, filters.range))).map(
+      countryGroups(shown.filter((r) => inChosen(r, filters))).map(
         (group) => group.key,
       ),
     );
@@ -884,7 +883,7 @@ export function createNewsLayer({
   function pictureCards(drawn, current, labels) {
     const cardable = cardEvents(
       drawn.filter(
-        (r) => r.id !== selectedId && onMap(r) && inTimeRange(r, filters.range),
+        (r) => r.id !== selectedId && onMap(r) && inChosen(r, filters),
       ),
       now(),
     );
@@ -968,10 +967,7 @@ export function createNewsLayer({
     return drawn
       .filter(
         (r) =>
-          r.pins.length &&
-          onMap(r) &&
-          inTimeRange(r, filters.range) &&
-          eventPicture(r),
+          r.pins.length && onMap(r) && inChosen(r, filters) && eventPicture(r),
       )
       .sort(
         (a, b) =>
@@ -1707,7 +1703,7 @@ export function createNewsLayer({
     return feed.items.filter((r) => passesFilters(r, filters, at, windowMs));
   }
   function conflictsListed(at = now()) {
-    return conflictsPassing(at).filter((r) => inTimeRange(r, filters.range));
+    return conflictsPassing(at).filter((r) => inChosen(r, filters));
   }
   /**
    * When the reports behind the list's times were published (ms, newest
@@ -1763,7 +1759,7 @@ export function createNewsLayer({
     const report = selected();
     const total = hotspots.reduce((sum, h) => sum + h.last24h, 0);
     const passing = conflictsPassing(at);
-    const listed = passing.filter((r) => inTimeRange(r, filters.range));
+    const listed = passing.filter((r) => inChosen(r, filters));
     const nearby = localListed();
     const { times, from: timesFrom } = listTimes(at, passing);
     if (enabled) creditReports([...(local() ? nearby : listed), report]);
@@ -1972,9 +1968,10 @@ export function createNewsLayer({
       feed = emptyFeed();
       inView = emptyInView();
       needs = { conflicts: null, local: null };
-      // A time range belongs to this sitting: News turned on again later
-      // lists the latest, not hours that may have left the window.
-      filters = { ...filters, range: null };
+      // A time range and an area belong to this sitting: News turned on
+      // again later lists the latest everywhere, not hours that may have left
+      // the window.
+      filters = { ...filters, range: null, area: null };
       mapReports = [];
       if (sets)
         for (const kind of ['halos', 'points', 'icons', 'boxes']) {
@@ -2100,6 +2097,7 @@ export function createNewsLayer({
           hours: null,
           hotspot: id,
           range: null,
+          area: null,
         },
         { fly: false },
       );

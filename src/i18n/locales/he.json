@@ -5634,5 +5634,8 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "news list|The area": "האזור",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "הצגת חדשות מכל מקום"
 }

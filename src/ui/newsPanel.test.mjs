@@ -887,6 +887,48 @@ test('a time range across midnight UTC heads the list with dates on both ends', 
   news.destroy();
 });
 
+test('an area heads the list with its name, and a button shows news from everywhere again', () => {
+  const { news, panel, calls } = fixture();
+  const name = () =>
+    head(panel).querySelector('.view-context__block-name').textContent;
+  const geometry = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [35, 49],
+        [37, 49],
+        [37, 51],
+        [35, 51],
+        [35, 49],
+      ],
+    ],
+  };
+  news.update(
+    view({ filters: normalizeFilters({ area: { name: 'Area 1', geometry } }) }),
+  );
+  assert.equal(name(), 'Area 1');
+  // Still the live feed: the area does not pause it.
+  assert.ok(
+    head(panel)
+      .querySelector('.view-context__dot')
+      .classList.contains('view-context__dot--nominal'),
+  );
+  const everywhere = panel.querySelector('.news-readout__everywhere');
+  assert.match(everywhere.textContent, /Show news from everywhere/);
+  everywhere.click();
+  assert.deepEqual(calls.at(-1)[1], { filters: { area: null } });
+  // An unnamed area, with a time range too.
+  news.update(
+    view({
+      filters: normalizeFilters({ area: { geometry }, range: RANGE }),
+    }),
+  );
+  assert.equal(name(), 'The area · 06:00 – 09:00 UTC');
+  news.update(view());
+  assert.equal(panel.querySelector('.news-readout__everywhere'), null);
+  news.destroy();
+});
+
 test('a time range with no news in it says so', () => {
   const { news, panel } = fixture();
   news.update(

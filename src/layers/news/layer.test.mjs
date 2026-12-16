@@ -2713,3 +2713,102 @@ test('Local keeps no reports read at a later time once the clock moves back', as
   for (let i = 0; i < 6; i++) await Promise.resolve();
   assert.deepEqual(layer.getRowControls().feed.inView.items, []);
 });
+
+// Around the reports at 51° and 52° north (at-08:30 and at-07:30).
+const AREA = {
+  name: 'Area 1',
+  geometry: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [35, 50.5],
+        [37, 50.5],
+        [37, 52.5],
+        [35, 52.5],
+        [35, 50.5],
+      ],
+    ],
+  },
+};
+
+test('an area keeps the list to the reports pinned inside it, and dims the markers outside', async (t) => {
+  const { layer, items } = fixture(t, { source: hourly(), height: 500_000 });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const listed = () => layer.getRowControls().feed.items.map((item) => item.id);
+  layer.setParams({ filters: { area: AREA } });
+  assert.equal(layer.getRowControls().feed.filters.area.name, 'Area 1');
+  assert.deepEqual(listed(), ['at-08:30', 'at-07:30']);
+  const alpha = (id) => {
+    const item = items('points').find((one) =>
+      String(one.id).endsWith(`report:${id}~0`),
+    );
+    return item.alpha ?? item.color[3];
+  };
+  assert.ok(alpha('at-09:30') < alpha('at-08:30') / 2, 'outside dims');
+  // With a time range too, both apply.
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(listed(), ['at-08:30', 'at-07:30']);
+  layer.setParams({
+    filters: {
+      range: {
+        from: Date.parse('2026-10-28T08:00:00Z'),
+        to: Date.parse('2026-10-28T10:00:00Z'),
+      },
+    },
+  });
+  assert.deepEqual(listed(), ['at-08:30']);
+  layer.setParams({ filters: { area: null, range: null } });
+  assert.deepEqual(listed(), ['at-09:30', 'at-08:30', 'at-07:30', 'at-06:30']);
+});
+
+test('a roundup counts in an area when any of its places is inside', async (t) => {
+  const source = {
+    getFeed: async () => ({
+      reports: [
+        report('roundup', {
+          pins: [
+            { lat: 46.5, lon: 30.7, place: 'Odesa', mappable: true },
+            { lat: 51.5, lon: 36, place: 'Kharkiv', mappable: true },
+          ],
+        }),
+        report('away', {
+          pins: [{ lat: 46.5, lon: 30.7, place: 'Odesa', mappable: true }],
+        }),
+      ],
+      nextBefore: null,
+    }),
+  };
+  const { layer } = fixture(t, { source, reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { area: AREA } });
+  assert.deepEqual(
+    layer.getRowControls().feed.items.map((item) => item.id),
+    ['roundup'],
+  );
+});
+
+test('turning News off or picking a hotspot drops the area; a shape that is no outline is ignored', async (t) => {
+  const { layer } = fixture(t, { source: hourly() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({
+    filters: {
+      area: { name: 'Line', geometry: { type: 'LineString', coordinates: [] } },
+    },
+  });
+  assert.equal(layer.getRowControls().feed.filters.area, null);
+  layer.setParams({ filters: { area: AREA } });
+  layer.disable();
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.area, null);
+  layer.setParams({ filters: { area: AREA } });
+  assert.equal(layer.openHotspot('ua-ru-war'), true);
+  assert.equal(layer.getRowControls().feed.filters.area, null);
+});

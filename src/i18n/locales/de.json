@@ -5454,5 +5454,8 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "news list|The area": "Das Gebiet",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Nachrichten von überall zeigen"
 }

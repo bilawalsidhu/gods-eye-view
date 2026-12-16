@@ -5634,5 +5634,8 @@
     "one": "{count} celda",
     "many": "{count} de celdas",
     "other": "{count} celdas"
-  }
+  },
+  "news list|The area": "La zona",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostrar noticias de todas partes"
 }

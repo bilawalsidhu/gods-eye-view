@@ -5814,5 +5814,8 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "news list|The area": "Область",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Показать новости отовсюду"
 }
