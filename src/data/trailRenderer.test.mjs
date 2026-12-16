@@ -231,3 +231,36 @@ test('clearing a segmented trail lets every line go', (t) => {
   trail.setSegments([points(4)]);
   assert.equal(historyLines(set).length, 1, 'drawn again after a clear');
 });
+
+test('a head redrawn through the same coordinates writes nothing, whatever objects carry them', (t) => {
+  const { viewer, draw } = viewerWithDraw(t);
+  const trail = createTrail(viewer, { color: '#ffb800' });
+  trail.setPositions([
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+  ]);
+  trail.setHead([
+    { x: 10, y: 0, z: 0 },
+    { x: 12, y: -0, z: 0 },
+  ]);
+  const set = draw.find('trail:');
+  const writes = set.writes;
+  // A frame that moves nothing: new objects, the same numbers (0 and -0
+  // alike, as their text was), ten times over.
+  for (let i = 0; i < 10; i++)
+    trail.setHead([
+      { x: 10, y: 0, z: 0 },
+      { x: 12, y: 0, z: 0 },
+    ]);
+  assert.equal(set.writes, writes);
+  // A head that moves is written once.
+  trail.setHead([
+    { x: 10, y: 0, z: 0 },
+    { x: 13, y: 0, z: 0 },
+  ]);
+  assert.equal(set.writes, writes + 1);
+  // None, then none again: hidden once.
+  trail.setHead(null);
+  trail.setHead([]);
+  assert.equal(set.writes, writes + 2);
+});

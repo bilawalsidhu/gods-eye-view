@@ -91,6 +91,42 @@ function keptPositions(given) {
 
 const plain = ({ x, y, z }) => ({ x, y, z });
 
+/** The coordinates of `positions`, in order, as a line was drawn through them. */
+function pointsOf(positions) {
+  const points = new Float64Array(positions.length * 3);
+  for (let i = 0; i < positions.length; i++) {
+    const { x, y, z } = positions[i];
+    points[i * 3] = x;
+    points[i * 3 + 1] = y;
+    points[i * 3 + 2] = z;
+  }
+  return points;
+}
+
+/** Equal numbers, NaN equal to NaN (as their text compares). */
+const sameNumber = (a, b) => a === b || (a !== a && b !== b);
+
+/**
+ * Whether a line drawn through `points` (`pointsOf`; none: nothing drawn)
+ * runs through exactly `positions`: the same coordinates, in order. A frame
+ * that moves nothing then writes nothing, without building any text.
+ */
+function samePoints(points, positions) {
+  const length = points ? points.length : 0;
+  if (length !== positions.length * 3) return false;
+  for (let i = 0; i < positions.length; i++) {
+    const { x, y, z } = positions[i];
+    const o = i * 3;
+    if (
+      !sameNumber(points[o], x) ||
+      !sameNumber(points[o + 1], y) ||
+      !sameNumber(points[o + 2], z)
+    )
+      return false;
+  }
+  return true;
+}
+
 /** Whether `chunk` holds exactly the same position objects as `seg` from `start`. */
 function sameRun(chunk, seg, start) {
   const positions = chunk.positions;
@@ -121,7 +157,7 @@ export function createTrail(viewer, { color, width = 2.5 }) {
   let visible = true;
   /** @type {import('../render/contract/draw').DrawSet<import('../render/contract/draw').LineItem>|null} */
   let set = null;
-  /** Each line as last drawn and its positions' key, by id, to skip a redraw that changes nothing. */
+  /** Each line as last drawn and the coordinates it runs through, by id, to skip a redraw that changes nothing. */
   const drawn = new Map();
   /** The head given while the trail is hidden, drawn once it shows. */
   let pendingHead = null;
@@ -149,17 +185,17 @@ export function createTrail(viewer, { color, width = 2.5 }) {
     if (destroyed || !viewer || viewer.isDestroyed?.()) return;
     const lines = ensureSet();
     if (!lines) return;
-    const key = positions.map(({ x, y, z }) => `${x},${y},${z}`).join(';');
     const was = drawn.get(id);
-    if ((was?.key ?? '') === key) return;
+    if (samePoints(was?.points, positions)) return;
+    const points = pointsOf(positions);
     if (!positions.length) {
       const hidden = { ...was.item, show: false };
-      drawn.set(id, { key, item: hidden });
+      drawn.set(id, { points, item: hidden });
       lines.upsert([hidden]);
       return;
     }
     const item = lineItem(id, positions, alpha, occludedAlpha, mode);
-    drawn.set(id, { key, item });
+    drawn.set(id, { points, item });
     lines.upsert([item]);
   }
 
