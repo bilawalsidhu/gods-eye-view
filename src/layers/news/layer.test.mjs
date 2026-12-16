@@ -320,11 +320,18 @@ test('opening the Hormuz feed after the list is read resets the other filters wi
   await layer.update();
   await settle();
   assert.equal(layer.hasHotspot('iran-hormuz'), true);
-  layer.setParams({ filters: { minSeverity: 3, category: 'strike' } });
+  layer.setParams({
+    filters: {
+      minSeverity: 3,
+      category: 'strike',
+      range: { from: Date.now() - 7_200_000, to: Date.now() - 3_600_000 },
+    },
+  });
   assert.equal(layer.openHotspot('iran-hormuz'), true);
   await settle();
   const { filters } = layer.getRowControls().feed;
   assert.equal(filters.hotspot, 'iran-hormuz');
+  assert.equal(filters.range, null);
   assert.equal(filters.category, 'all');
   assert.equal(filters.minSeverity, 2);
   assert.deepEqual(flights, []);
@@ -2177,6 +2184,68 @@ test("a host's picture cards keep to a time range, and come back when it clears"
   assert.deepEqual(ids(), ['mid'], 'a report outside the range has no card');
   layer.setParams({ filters: { range: null } });
   assert.deepEqual(ids(), ['new', 'mid']);
+});
+
+test('turning News off drops the time range', async (t) => {
+  const { layer } = fixture(t, { source: hourly() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(layer.getRowControls().feed.filters.range, RANGE);
+  layer.disable();
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.range, null);
+  assert.equal(layer.getRowControls().feed.items.length, 4);
+});
+
+test('a country badge dims when none of its reports is in the time range', async (t) => {
+  const anchor = {
+    lat: 49,
+    lon: 36,
+    place: 'Ukraine',
+    precision: 'country',
+    mappable: true,
+  };
+  const { layer, items } = fixture(t, {
+    height: 1_000_000,
+    source: {
+      getFeed: async () => ({
+        reports: ['09:30', '09:15'].map((time) =>
+          report(`own-${time}`, {
+            relevance: 'minor',
+            publishedAt: `2026-10-28T${time}:00.000Z`,
+            pins: [anchor],
+          }),
+        ),
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { section: 'local' } });
+  await flush();
+  const badge = () =>
+    [...items('icons'), ...items('points')].find(
+      (item) => String(item.id) === 'news:country:Ukraine',
+    );
+  const alpha = (item) => item.alpha ?? item.color[3];
+  const before = alpha(badge());
+  layer.setParams({ filters: { range: RANGE } });
+  assert.ok(alpha(badge()) < before / 2, 'out of range: faint');
+  assert.ok(alpha(badge()) > 0, 'still there to click');
+  layer.setParams({
+    filters: {
+      range: {
+        from: Date.parse('2026-10-28T09:00:00Z'),
+        to: Date.parse('2026-10-28T10:00:00Z'),
+      },
+    },
+  });
+  assert.equal(alpha(badge()), before, 'one report in range: full');
 });
 
 test('the selected report keeps its full marker outside a time range', async (t) => {

@@ -709,11 +709,17 @@ export function createNewsLayer({
   // number of reports, in place of that many markers piled there.
   function renderCountryBadges(list, drawn, labels) {
     countryBadges = new Map();
-    const groups = countryGroups(
-      drawn.filter((r) => r.id !== selectedId && onMap(r)),
+    const shown = drawn.filter((r) => r.id !== selectedId && onMap(r));
+    const groups = countryGroups(shown);
+    // A badge none of whose reports is in the time range dims like a marker.
+    const inRangeKeys = new Set(
+      countryGroups(shown.filter((r) => inTimeRange(r, filters.range))).map(
+        (group) => group.key,
+      ),
     );
     for (const group of groups) {
       countryBadges.set(group.key, group);
+      const dim = inRangeKeys.has(group.key) ? 1 : OUT_OF_RANGE_ALPHA;
       const position = fromDegrees(group.lon, group.lat);
       const size = COUNTRY_BADGE_PX;
       const sprite = countSprite(group.count, size * scenePixelRatio());
@@ -727,6 +733,7 @@ export function createNewsLayer({
             Math.round(size * SPRITE_SCALE),
             Math.round(size * SPRITE_SCALE),
           ],
+          alpha: dim,
           disableDepthTest: OVER_TERRAIN,
         });
       else
@@ -734,8 +741,8 @@ export function createNewsLayer({
           id,
           pos: position,
           pixelSize: size,
-          color: rgba(DISPUTED_COLOR, 0.3),
-          outlineColor: rgba(DISPUTED_COLOR),
+          color: rgba(DISPUTED_COLOR, 0.3 * dim),
+          outlineColor: rgba(DISPUTED_COLOR, dim),
           outlineWidth: 2,
           disableDepthTest: OVER_TERRAIN,
         });
@@ -1816,6 +1823,9 @@ export function createNewsLayer({
       feed = emptyFeed();
       inView = emptyInView();
       needs = { conflicts: null, local: null };
+      // A time range belongs to this sitting: News turned on again later
+      // lists the latest, not hours that may have left the window.
+      filters = { ...filters, range: null };
       mapReports = [];
       if (sets)
         for (const kind of ['halos', 'points', 'icons', 'boxes']) {
@@ -1931,6 +1941,7 @@ export function createNewsLayer({
           minSeverity: null,
           hours: null,
           hotspot: id,
+          range: null,
         },
         { fly: false },
       );
