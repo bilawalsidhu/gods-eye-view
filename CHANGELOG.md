@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Street Level's coverage lines no longer blank for a few frames on a zoom
+  across bands: the lines drawn before stay until the new tile's draped lines
+  are on screen (where the renderer says when a set is drawn), not only
+  loaded, and through quick zooms (z14 to z13 to z12) the last lines drawn over
+  an area stay until newer lines cover it, a failed tile included, at most
+  twice the tile budget. A Mapillary photo dot whose ground could not be read
+  is drawn on the ground meanwhile, so it shows and a map click finds it, and
+  is lifted once the read is asked again after its wait. A map click finds a
+  dot across the date line (Sameh Khamis, @samehkhamis).
 - Street Level's Mapillary layer shows its photos as dots at street zoom:
   click a dot to draw its sequence and open that photo, or the map for the
   nearest photo within about 50 m (from the dots drawn, else a lookup); line
