@@ -1267,10 +1267,17 @@ function _fillRecord(rec, cols, slot) {
 
 /** Write the row read (`_candXYZ`) into a record's point and numbers. */
 function _placeRecord(point, xyz) {
-  xyz.set(_candXYZ);
-  point.x = xyz[0];
-  point.y = xyz[1];
-  point.z = xyz[2];
+  // Number by number: `set`, a call into the engine's builtin, cost more
+  // than the three copies (a row is placed many times a paint).
+  const x = _candXYZ[0];
+  const y = _candXYZ[1];
+  const z = _candXYZ[2];
+  xyz[0] = x;
+  xyz[1] = y;
+  xyz[2] = z;
+  point.x = x;
+  point.y = y;
+  point.z = z;
 }
 
 /**
