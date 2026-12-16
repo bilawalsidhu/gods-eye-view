@@ -190,6 +190,14 @@ function motionOf(item, deep = false) {
  * object.
  */
 function copyFlat(own, value) {
+  // A point copied into a point: x, y and z by name. Copied by computed key,
+  // across every layer's shapes, each number read is boxed into a new one.
+  if (own && onlyXyz(own) && onlyXyz(value)) {
+    own.x = value.x;
+    own.y = value.y;
+    own.z = value.z;
+    return own;
+  }
   if (own) {
     let keys = 0;
     let same = true;
@@ -211,6 +219,40 @@ function copyFlat(own, value) {
   return { ...value };
 }
 
+/** `copyFlat` for a course glide: its numbers by name when it has just them. */
+function copyGlide(own, value) {
+  if (own && onlyGlide(own) && onlyGlide(value)) {
+    own.fromCourseDeg = value.fromCourseDeg;
+    own.t0 = value.t0;
+    own.rateDps = value.rateDps;
+    return own;
+  }
+  return copyFlat(own, value);
+}
+
+/** Whether `value`'s own enumerable fields are a glide's three, no others. */
+function onlyGlide(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'fromCourseDeg' && key !== 't0' && key !== 'rateDps')
+      return false;
+    n++;
+  }
+  return n === 3;
+}
+
+/** Whether `value`'s own enumerable fields are x, y and z, and no others. */
+function onlyXyz(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'x' && key !== 'y' && key !== 'z') return false;
+    n++;
+  }
+  return n === 3;
+}
+
 /**
  * Copy `from`'s fields into `to`, in place: a point's numbers into a point of
  * `to`'s own, kept in `points` by field (made once, kept while the field is
@@ -220,6 +262,40 @@ function copyFlat(own, value) {
 function copyInto(to, from, points) {
   for (const key in to) if (!(key in from)) to[key] = undefined;
   for (const key in from) {
+    // A segment's numbers copied by name: read by computed key, a number is
+    // boxed into a new one (see copyFlat).
+    switch (key) {
+      case 't0':
+        to.t0 = from.t0;
+        continue;
+      case 't1':
+        to.t1 = from.t1;
+        continue;
+      case 'course0Deg':
+        to.course0Deg = from.course0Deg;
+        continue;
+      case 'courseSlopeDeg':
+        to.courseSlopeDeg = from.courseSlopeDeg;
+        continue;
+      case 'minDtS':
+        to.minDtS = from.minDtS;
+        continue;
+      case 'maxDtS':
+        to.maxDtS = from.maxDtS;
+        continue;
+      case 'speedMps':
+        to.speedMps = from.speedMps;
+        continue;
+      case 'trackDeg':
+        to.trackDeg = from.trackDeg;
+        continue;
+      case 'turnRateDps':
+        to.turnRateDps = from.turnRateDps;
+        continue;
+      case 'climbMps':
+        to.climbMps = from.climbMps;
+        continue;
+    }
     const value = from[key];
     if (value !== null && typeof value === 'object') {
       const own = (points[key] = copyFlat(points[key], value));
@@ -296,7 +372,7 @@ function takeMove(moved, move) {
   else moved.pos = undefined;
   moved.course = move.course;
   if (move.courseGlide)
-    moved.courseGlide = moved.ownGlide = copyFlat(
+    moved.courseGlide = moved.ownGlide = copyGlide(
       moved.ownGlide,
       move.courseGlide,
     );
