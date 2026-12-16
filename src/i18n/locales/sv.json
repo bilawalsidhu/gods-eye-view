@@ -5299,5 +5299,6 @@
   "Until {time} · {direction}, low": "Till {time} · {direction}, lågt",
   "{from}–{to}, low": "{from}–{to}, lågt",
   "{from} – {to} UTC": "{from}–{to} UTC",
-  "No news matches these filters in this time range": "Inga nyheter i det här tidsintervallet matchar filtren"
+  "No news matches these filters in this time range": "Inga nyheter i det här tidsintervallet matchar filtren",
+  "Show {count} more": "Visa {count} till"
 }
