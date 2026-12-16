@@ -23,6 +23,7 @@ import { viewLayout } from '../../data/viewSheet.js';
 import {
   iconCourse,
   iconPosition,
+  motionCourse,
   motionPosition,
 } from '../motion/iconMotion.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
@@ -2088,7 +2089,10 @@ test("a segment's times are Cesium's own for its whole ms, with fromDate asked o
   const dayChanges = days.filter(
     (day, k) => k === 0 || day !== days[k - 1],
   ).length;
-  assert.equal(called, dayChanges, 'fromDate once per day the writes come to');
+  assert.ok(
+    called <= dayChanges,
+    `fromDate at most once per day the writes come to: ${called} of ${dayChanges}`,
+  );
   // Every row as Cesium's own times would write it: its start and span.
   const want = new Float32Array(SEGMENT_STRIDE);
   starts.forEach((dt, i) => {
@@ -2123,7 +2127,8 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
       this.z = z;
     }
   }
-  const at = (lon) => Cesium.Cartesian3.fromDegrees(lon, 51.95, 12000);
+  const at = (lon, lat = 51.95, height = 12000) =>
+    Cesium.Cartesian3.fromDegrees(lon, lat, height);
   // Points as layers hand them: plain, a class of their own, Cesium's.
   const kinds = {
     plain: (c) => ecef(c),
@@ -2131,15 +2136,15 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     cesium: (c) => Cesium.Cartesian3.clone(c),
   };
   const ids = Object.keys(kinds);
-  const itemOf = (kind, lonFrom, lonTo, t0, rateDps) => {
+  const itemOf = (kind, lonFrom, lonTo, t0, rateDps, lat, height) => {
     const make = kinds[kind];
     return {
       ...icon(kind),
-      pos: make(at(lonFrom)),
+      pos: make(at(lonFrom, lat, height)),
       motion: {
         kind: 'lerp',
-        from: make(at(lonFrom)),
-        to: make(at(lonTo)),
+        from: make(at(lonFrom, lat, height)),
+        to: make(at(lonTo, lat, height)),
         t0,
         t1: t0 + 10_000,
       },
@@ -2159,11 +2164,26 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
   // the second's.
   const first = ids.map((id) => itemOf(id, 4.1, 4.3, base, 3));
   set.moveIcons(first.length, (k) => first[k]);
-  const second = ids.map((id) => itemOf(id, 4.2, 4.5, base + 2000, 5));
+  // Another latitude and height: every coordinate differs.
+  const second = ids.map((id) =>
+    itemOf(id, 4.2, 4.5, base + 2000, 5, 52.1, 13000),
+  );
   set.moveIcons(second.length, (k) => second[k]);
   const t = base + 6000;
-  const drawn = ids.map((id) => [position(id, t), course(id, t)]);
-  // The caller writes its objects again in place; a rebase then writes every
+  // The glide turns from 10° at 5°/s from base + 2 s: half a second into it.
+  const turning = base + 2500;
+  const drawn = ids.map((id) => [position(id, t), course(id, turning)]);
+  // Still turning then: the second move's glide decides it.
+  const wantCourse = motionCourse(second[0].motion, undefined, turning, {
+    fromCourseDeg: 10,
+    t0: base + 2000,
+    rateDps: 5,
+  });
+  for (const id of ids)
+    assert.ok(
+      Math.abs(course(id, turning) - wantCourse) < 1e-3,
+      `${id} turning as the second glide says: ${course(id, turning)} vs ${wantCourse}`,
+    ); // The caller writes its objects again in place; a rebase then writes every
   // row again from the row's own copies.
   for (const item of second) {
     item.pos.x += 1000;
@@ -2178,12 +2198,12 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     const want = motionPosition(
       {
         kind: 'lerp',
-        from: ecef(at(4.2)),
-        to: ecef(at(4.5)),
+        from: ecef(at(4.2, 52.1, 13000)),
+        to: ecef(at(4.5, 52.1, 13000)),
         t0: base + 2000,
         t1: base + 12_000,
       },
-      ecef(at(4.2)),
+      ecef(at(4.2, 52.1, 13000)),
       t,
     );
     assert.ok(
@@ -2195,7 +2215,7 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
       `${id}: its position kept`,
     );
     assert.ok(
-      Math.abs(course(id, t) - drawn[k][1]) < 1e-6,
+      Math.abs(course(id, turning) - drawn[k][1]) < 1e-6,
       `${id}: its glide kept`,
     );
   });

@@ -160,10 +160,16 @@ test('the same pose is answered while Cesium’s camera stands where it stood, a
   const kept = structuredClone(first);
   // Moved, turned, a plane changed, an eye written: a new pose each time,
   // and the poses handed out before keep what they said.
+  // Each number it reads, alone.
+  const nudge = (vector, axis) => () => {
+    const next = Cesium.Cartesian3.clone(camera[vector]);
+    next[axis] += 1e-3;
+    camera[vector] = next;
+  };
   const changes = [
-    () => (camera.position = new Cesium.Cartesian3(1, 2, 4)),
-    () => (camera.direction = new Cesium.Cartesian3(0, -1, 0)),
-    () => (camera.up = new Cesium.Cartesian3(0, 0, 1)),
+    ...['position', 'direction', 'up'].flatMap((vector) =>
+      ['x', 'y', 'z'].map((axis) => nudge(vector, axis)),
+    ),
     () => (camera.frustum.near = 2),
     () => (camera.frustum.far = 5e8),
     () =>
