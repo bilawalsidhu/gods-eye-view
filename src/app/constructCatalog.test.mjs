@@ -492,7 +492,7 @@ test('a host builds the Bikeshare layer itself with the arguments the catalog wo
 
 test('a layer declares its provider as its source, never a feed state its row adds', async (t) => {
   // The row appends the feed's state itself ("NASA FIRMS · LIVE · updated
-  // 2m ago"); a source that already says LIVE reads it twice (HAL-1946).
+  // 2m ago"); a source that already says LIVE reads it twice.
   const { FEED_STATE_LABEL_KEYS } = await import('../ui/layerRowState.js');
   const { LayerPanel } = await import('../ui/layerPanel.js');
   const signal = new AbortController();
