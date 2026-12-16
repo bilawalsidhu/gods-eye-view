@@ -109,9 +109,22 @@ export function createAnimation({ state: layerState, services, parts }) {
     return dot.direction * laneOffsetForRoad(dot.road, dot.lane || 0, scale);
   }
 
+  /** Keep a vehicle's lifted frame anchor locked 1:1 to `dot.point.pos` on every tick. */
+  function syncDotFramePos(dot) {
+    const fp = dot._framePos;
+    if (!fp) return;
+    const pos = dot.point.pos;
+    fp.x = pos.x + (dot._frameLiftX || 0);
+    fp.y = pos.y + (dot._frameLiftY || 0);
+    fp.z = pos.z + (dot._frameLiftZ || 0);
+  }
+
   /** Evaluate a GPU-animated dot's exact ECEF position and `t` at `now`. */
   function syncDotPosition(dot, now = Date.now()) {
-    if (!layerState._gpuDots || !dot.segStartPos) return dot.point.pos;
+    if (!layerState._gpuDots || !dot.segStartPos) {
+      syncDotFramePos(dot);
+      return dot.point.pos;
+    }
     if (dot.segDurationMs > 0) {
       const frac = Math.min(
         1,
@@ -124,6 +137,7 @@ export function createAnimation({ state: layerState, services, parts }) {
       dot.point.pos.y = dot.segStartPos.y;
       dot.point.pos.z = dot.segStartPos.z;
     }
+    syncDotFramePos(dot);
     return dot.point.pos;
   }
 
@@ -160,6 +174,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     dot.point.pos.x = dot.segStartPos.x;
     dot.point.pos.y = dot.segStartPos.y;
     dot.point.pos.z = dot.segStartPos.z;
+    syncDotFramePos(dot);
 
     const bearing = segmentBearing(dot.road, dot.segIdx, dot.direction);
     const fade = dotFadeFactor(dot, now);
@@ -328,6 +343,7 @@ export function createAnimation({ state: layerState, services, parts }) {
           dotLateralOffset(dot),
           dot.point.pos,
         );
+        syncDotFramePos(dot);
         dot.dirty = false;
       }
       flushDots();
@@ -767,6 +783,7 @@ export function createAnimation({ state: layerState, services, parts }) {
           dotLateralOffset(dot),
           dot.point.pos,
         );
+        syncDotFramePos(dot);
       }
       flushDots();
     }

@@ -37,8 +37,26 @@ const BRACKET_ALPHA_TIER = Object.freeze({
   veh_nodata: 0.6,
   vehicle: 0.6,
 });
+/** Dot-mode ambient bracket alpha multiplier (close zoom <= 350 m). */
+const BRACKET_ALPHA_DOT_NEAR = Object.freeze({
+  veh_jam: 1.0,
+  veh_slow: 0.96,
+  veh_free: 0.92,
+  veh_nodata: 0.72,
+  vehicle: 0.88,
+});
+/** Dot-mode ambient bracket alpha floor (>= 1200 m) to prevent freeway hash. */
+const BRACKET_ALPHA_DOT_FAR = Object.freeze({
+  veh_jam: 0.85,
+  veh_slow: 0.58,
+  veh_free: 0.36,
+  veh_nodata: 0.28,
+  vehicle: 0.38,
+});
 const BRACKET_TAPER_NEAR_M = 350;
 const BRACKET_TAPER_FAR_M = 1100;
+const DOT_BRACKET_TAPER_FAR_M = 1200;
+const BRACKET_DAYLIGHT_CASING_MAX_M = 450;
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
 const VEHICLE_BRACKET_MIN_HALF_PX = 3;
@@ -77,6 +95,22 @@ export function trafficBracketAlphaForAltitude(tier, camHeight) {
     tierAlpha *
     (1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camHeight))
   );
+}
+
+/** Dot-mode altitude taper retaining a non-zero overview floor above 1,200 m. */
+function dotBracketAlphaForAltitude(tier, camHeight) {
+  const key = tier || 'vehicle';
+  const nearAlpha =
+    BRACKET_ALPHA_DOT_NEAR[key] ?? BRACKET_ALPHA_DOT_NEAR.vehicle;
+  if (!Number.isFinite(camHeight) || camHeight <= BRACKET_TAPER_NEAR_M) {
+    return nearAlpha;
+  }
+  const farAlpha = BRACKET_ALPHA_DOT_FAR[key] ?? BRACKET_ALPHA_DOT_FAR.vehicle;
+  if (camHeight >= DOT_BRACKET_TAPER_FAR_M) return farAlpha;
+  const u =
+    (camHeight - BRACKET_TAPER_NEAR_M) /
+    (DOT_BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
+  return nearAlpha + (farAlpha - nearAlpha) * u;
 }
 
 /** Resolve a traffic dot's heading (degrees clockwise from north), or NaN. */
@@ -492,9 +526,15 @@ export function createControls({ state: layerState, parts, source }) {
             ? canvasOf(layerState._viewer)?.clientHeight || 0
             : 0;
         const camPos = camPose?.position || null;
-        const altAlpha = Number.isFinite(camAgl)
-          ? 1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camAgl)
+        const altAlpha = isVehicles
+          ? Number.isFinite(camAgl)
+            ? 1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camAgl)
+            : 1
           : 1;
+        const dotDaylightCasing =
+          !isVehicles &&
+          Number.isFinite(rawCamHeight) &&
+          rawCamHeight <= BRACKET_DAYLIGHT_CASING_MAX_M;
 
         if (altAlpha > 0) {
           for (let i = 0; i < total; i++) {
@@ -505,9 +545,10 @@ export function createControls({ state: layerState, parts, source }) {
             const tier = liveMode
               ? trafficBucketTier(dot.bucket || 'sim')
               : undefined;
-            const tierAlpha =
-              BRACKET_ALPHA_TIER[tier || 'vehicle'] ??
-              BRACKET_ALPHA_TIER.vehicle;
+            const tierAlpha = isVehicles
+              ? (BRACKET_ALPHA_TIER[tier || 'vehicle'] ??
+                BRACKET_ALPHA_TIER.vehicle)
+              : dotBracketAlphaForAltitude(tier, rawCamHeight);
 
             const pos = layerState._gpuDots
               ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
@@ -614,7 +655,6 @@ export function createControls({ state: layerState, parts, source }) {
             if (!entry) {
               entry = {
                 position: null,
-                _liftedPos: new Vec3(),
                 sourceId: 0,
                 id: '',
                 metric: '',
@@ -632,12 +672,19 @@ export function createControls({ state: layerState, parts, source }) {
             }
             if (hasVertical && liftM > 0) {
               const vertical = _enuScratch.z;
-              const lp = entry._liftedPos;
-              lp.x = pos.x + vertical.x * liftM;
-              lp.y = pos.y + vertical.y * liftM;
-              lp.z = pos.z + vertical.z * liftM;
+              const liftX = vertical.x * liftM;
+              const liftY = vertical.y * liftM;
+              const liftZ = vertical.z * liftM;
+              const lp = (dot._framePos ??= new Vec3());
+              dot._frameLiftX = liftX;
+              dot._frameLiftY = liftY;
+              dot._frameLiftZ = liftZ;
+              lp.x = pos.x + liftX;
+              lp.y = pos.y + liftY;
+              lp.z = pos.z + liftZ;
               entry.position = lp;
             } else {
+              dot._framePos = null;
               entry.position = pos;
             }
             entry.sourceId = dot.id;
@@ -652,7 +699,7 @@ export function createControls({ state: layerState, parts, source }) {
             entry.bracketHalfHeight = halfH;
             entry.bracketAlpha = alpha;
             entry.bracketShape = isVehicles ? 'frame' : undefined;
-            entry.bracketCasing = false;
+            entry.bracketCasing = dotDaylightCasing;
             result.push(entry);
             if (result.length >= dotMax) break;
           }

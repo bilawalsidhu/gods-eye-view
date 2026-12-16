@@ -252,8 +252,14 @@ test('two-way paired roads laterally separate opposing traffic and maintain equa
     (p.x - center.x) * rVec.x +
     (p.y - center.y) * rVec.y +
     (p.z - center.z) * rVec.z;
-  assert.ok(signedLateral(fwd[0].segStartPos) > 1.0, 'forward shifts right of travel');
-  assert.ok(signedLateral(rev[0].segStartPos) < -1.0, 'reverse shifts opposite side');
+  assert.ok(
+    signedLateral(fwd[0].segStartPos) > 1.0,
+    'forward shifts right of travel',
+  );
+  assert.ok(
+    signedLateral(rev[0].segStartPos) < -1.0,
+    'reverse shifts opposite side',
+  );
 
   // Same-lane vehicles share exact speed (no overtaking).
   const lane0 = fwd.filter((d) => d.lane === 0);
@@ -623,12 +629,126 @@ test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCa
   );
 
   // Loosening the cap while an active fetch is in progress queues a post-fetch refresh.
-  f.state._lastBounds = { south: 30.25, west: -97.75, north: 30.27, east: -97.73 };
+  f.state._lastBounds = {
+    south: 30.25,
+    west: -97.75,
+    north: 30.27,
+    east: -97.73,
+  };
   f.state._fetching = true;
   lifecycle.methods.setVolumeCap(null);
   assert.equal(
     f.state._volumeCapRefreshPending,
     true,
     'clearing volume cap mid-fetch schedules refresh once active load completes',
+  );
+});
+
+test('lifted vehicle detection frames stay locked 1:1 to moving vehicles across animation ticks without re-querying detection, and dot mode keeps its overview floor and daylight casing', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._enabled = true;
+  f.state._dotStyle = 'vehicles';
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+  const roadPos = f.road.waypoints[0];
+  const rLen = Math.hypot(roadPos.x, roadPos.y, roadPos.z);
+  const ux = roadPos.x / rLen;
+  const uy = roadPos.y / rLen;
+  const uz = roadPos.z / rLen;
+  const hLen = Math.hypot(roadPos.x, roadPos.y);
+  const ex = -roadPos.y / hLen;
+  const ey = roadPos.x / hLen;
+  const nx = -uz * ey;
+  const ny = uz * ex;
+  const nz = ux * ey - uy * ex;
+
+  let camAgl = 160;
+  f.state._viewer = {};
+  bindRenderer(f.state._viewer, {
+    capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
+    draw: f.draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: {
+      on: () => () => {},
+      pose: () => {
+        const elev = (35 * Math.PI) / 180;
+        const range = camAgl / Math.sin(elev);
+        const horiz = range * Math.cos(elev);
+        const px = roadPos.x + ux * camAgl - nx * horiz;
+        const py = roadPos.y + uy * camAgl - ny * horiz;
+        const pz = roadPos.z + uz * camAgl - nz * horiz;
+        const dx = roadPos.x - px;
+        const dy = roadPos.y - py;
+        const dz = roadPos.z - pz;
+        const dLen = Math.hypot(dx, dy, dz);
+        return {
+          position: { x: px, y: py, z: pz },
+          direction: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
+          right: { x: ex, y: ey, z: 0 },
+          up: { x: ux, y: uy, z: uz },
+          height: camAgl,
+          fovy: Math.PI / 3,
+        };
+      },
+    },
+    canvas: { clientHeight: 960, clientWidth: 1536 },
+  });
+
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 0.25;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
+
+  // Query detection once to acquire the cached lifted entry.position.
+  const entries = f.parts.controls.methods.getDetectableObjects();
+  const entry = entries.find((e) => e.sourceId === dot.id);
+  assert.ok(entry, 'expected detectable vehicle frame entry');
+  assert.equal(entry.bracketShape, 'frame');
+  assert.equal(entry.bracketCasing, false);
+  assert.notEqual(
+    entry.position,
+    dot.point.pos,
+    'vehicle frame is lifted above ground',
+  );
+
+  const startDotPos = { ...dot.point.pos };
+  const startFramePos = { ...entry.position };
+
+  // Advance animation 112 ms WITHOUT calling getDetectableObjects() again.
+  for (let step = 0; step < 7; step++) {
+    f.advance(16);
+    f.parts.animation.animate();
+  }
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const vehicleTravel = dist(startDotPos, dot.point.pos);
+  const cachedFrameTravel = dist(startFramePos, entry.position);
+  assert.ok(
+    vehicleTravel > 0.5,
+    `expected vehicle to travel over 112 ms, got ${vehicleTravel} m`,
+  );
+  assert.ok(
+    Math.abs(cachedFrameTravel - vehicleTravel) < 1e-6,
+    `cached frame travel (${cachedFrameTravel} m) must match vehicle travel (${vehicleTravel} m) without re-querying detection`,
+  );
+
+  // Ordinary dot-mode retains daylight casing at 160 m and non-zero detection at 1,200 m.
+  f.state._dotStyle = 'dots';
+  const closeDots = f.parts.controls.methods.getDetectableObjects();
+  assert.ok(closeDots.length > 0, 'dot-mode returns detectable dots at 160 m');
+  assert.equal(closeDots[0].bracketShape, undefined);
+  assert.equal(
+    closeDots[0].bracketCasing,
+    true,
+    'dot-mode keeps daylight casing at 160 m',
+  );
+
+  camAgl = 1200;
+  const farDots = f.parts.controls.methods.getDetectableObjects();
+  assert.ok(
+    farDots.length > 0,
+    'dot-mode stays visible above 1,100 m instead of vanishing',
   );
 });

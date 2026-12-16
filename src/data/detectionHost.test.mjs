@@ -3317,6 +3317,7 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     );
     const lostAt = new Map();
     let panEvictions = 0;
+    const panEvictedKeys = [];
     let evictedBlinks = 0;
     let abrupt = 0;
     let biggestExitStep = 0;
@@ -3362,8 +3363,10 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
             !next.selected.has(key) &&
             next.visible.has(id) &&
             !next.behindPanel.has(id)
-          )
+          ) {
             insideEvictions++;
+            if (phase === 'pan') panEvictedKeys.push(key);
+          }
         }
         for (const key of next.selected)
           if (!last.selected.has(key)) admissions++;
@@ -3504,9 +3507,13 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     }
     // Under the 7-band Metro regime (120 km), two left-edge harbor ships in
     // seed 371 lose TOP to the left panel while RIGHT collides with a neighbor
-    // incumbent, and up to two additional harbor ships yield when aircraft
-    // sprites cross their alternate corners; every remaining incumbent with a
-    // clear alternate stays retained (0 blinks).
+    // incumbent, and two additional harbor ships yield when Logan approach
+    // aircraft sprites overlap their label slots (zero non-vessel evictions,
+    // zero blinks).
+    assert.ok(
+      panEvictedKeys.every((k) => k.startsWith('ais-live-vessels:')),
+      `unexpected non-vessel pan evictions: ${panEvictedKeys.join(', ')}`,
+    );
     assert.ok(panEvictions <= 4, 'retain an incumbent with a clear alternate');
     assert.ok(
       biggestExitStep <= 1 / 6 + 1e-6,
@@ -4387,6 +4394,92 @@ test('unselected vessel labels are hard-blocked over aircraft sprites on both fr
       hasCallout(diag, 'v-em'),
       'emphasized vessel label stays preserved on fresh-solve frame',
     );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('aircraft entering viewport between solves immediately suppress overlapping unselected vessel labels', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    const vessel = {
+      sourceId: 'v-normal',
+      id: 'MV HARBOR',
+      metric: '12 kt',
+      type: 'SEA',
+      position: posAt(500, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    const aircraft = {
+      sourceId: 'air-entry',
+      id: 'UAL789',
+      metric: 'FL050',
+      type: 'AIR',
+      // Starts just outside the viewport on the initial solve so it is excluded
+      // from _airCache and has no prior screen-space footprint.
+      position: posAt(-160, 400),
+      bracketHalfWidth: 90,
+      bracketHalfHeight: 45,
+    };
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'ais-live-vessels', getDetectableObjects: () => [vessel] },
+        { id: 'flights', getDetectableObjects: () => [aircraft] },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+
+    const paint = (dt = 16) => {
+      env.advance(dt);
+      env.postRender.raise();
+      return getDetectionDiagnostics();
+    };
+    const hasCallout = (d) =>
+      d.calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-normal',
+      );
+
+    // Solve while aircraft is offscreen: vessel callout paints cleanly.
+    paint(16);
+    let diag = paint(200);
+    assert.equal(diag.didSolve, true);
+    assert.equal(
+      hasCallout(diag),
+      true,
+      'vessel label paints while aircraft is offscreen',
+    );
+
+    // Fly aircraft directly from offscreen onto the vessel on non-solve frames.
+    aircraft.position.x = vessel.position.x;
+    aircraft.position.y = vessel.position.y;
+    for (const stepMs of [16, 32, 48]) {
+      diag = paint(stepMs);
+      assert.equal(
+        diag.didSolve,
+        false,
+        `expected cached non-solve frame (+${stepMs} ms)`,
+      );
+      assert.equal(
+        hasCallout(diag),
+        false,
+        `viewport-entry aircraft must suppress overlapping vessel label immediately (+${stepMs} ms)`,
+      );
+    }
   } finally {
     destroyDetection();
     destroyWorldOverlay();

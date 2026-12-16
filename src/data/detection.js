@@ -674,6 +674,71 @@ let _airRectCount = 0;
 const _airCheckRect = new Rect();
 const _airCheckObj = { position: null };
 
+/**
+ * Dedicated viewport-clipped flat buffer of visible aircraft sprite footprints
+ * populated on every solve and non-solve paint (including viewport-entry
+ * aircraft between solves) so unselected vessel callouts yield cleanly to
+ * aircraft without altering flight grouping or allocating spatial-hash cells.
+ */
+let _vesselAirX = new Float64Array(128);
+let _vesselAirY = new Float64Array(128);
+let _vesselAirR = new Float64Array(128);
+let _vesselAirCount = 0;
+const _vesselAirArgs = new Float64Array(5);
+
+function _recordVesselAir() {
+  const sx = _vesselAirArgs[0];
+  const sy = _vesselAirArgs[1];
+  const r = _vesselAirArgs[2];
+  const width = _vesselAirArgs[3];
+  const height = _vesselAirArgs[4];
+  const left = sx - r;
+  const top = sy - r;
+  const right = sx + r;
+  const bottom = sy + r;
+  if (right <= 0 || bottom <= 0 || left >= width || top >= height) return;
+  const cLeft = left < 0 ? 0 : left;
+  const cTop = top < 0 ? 0 : top;
+  const cRight = right > width ? width : right;
+  const cBottom = bottom > height ? height : bottom;
+  const cx = (cLeft + cRight) * 0.5;
+  const cy = (cTop + cBottom) * 0.5;
+  const cr = Math.max(cRight - cLeft, cBottom - cTop) * 0.5;
+  const idx = _vesselAirCount++;
+  if (_vesselAirX.length < _vesselAirCount) {
+    let cap = _vesselAirX.length * 2;
+    while (cap < _vesselAirCount) cap *= 2;
+    const nx = new Float64Array(cap);
+    const ny = new Float64Array(cap);
+    const nr = new Float64Array(cap);
+    nx.set(_vesselAirX);
+    ny.set(_vesselAirY);
+    nr.set(_vesselAirR);
+    _vesselAirX = nx;
+    _vesselAirY = ny;
+    _vesselAirR = nr;
+  }
+  _vesselAirX[idx] = cx;
+  _vesselAirY[idx] = cy;
+  _vesselAirR[idx] = cr;
+}
+
+function _rectHitsVesselAir(rect, pad) {
+  const rLeft = rect.x - pad;
+  const rTop = rect.y - pad;
+  const rRight = rect.x + rect.w + pad;
+  const rBottom = rect.y + rect.h + pad;
+  for (let i = 0; i < _vesselAirCount; i++) {
+    const r = _vesselAirR[i];
+    const ax = _vesselAirX[i];
+    if (ax + r <= rLeft || ax - r >= rRight) continue;
+    const ay = _vesselAirY[i];
+    if (ay + r <= rTop || ay - r >= rBottom) continue;
+    return true;
+  }
+  return false;
+}
+
 /** Pooled live aircraft refs from the latest solve for 60 fps non-solve reprojection. */
 const _airCacheLayerIds = [];
 const _airCacheSourceIds = [];
@@ -1776,6 +1841,7 @@ function _clearBoxStates() {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.clear();
+  _vesselAirCount = 0;
   _airCacheCount = 0;
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
@@ -2364,6 +2430,7 @@ function _releaseKeptPaintState() {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.clear();
+  _vesselAirCount = 0;
   _airCacheCount = 0;
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
@@ -5880,8 +5947,8 @@ function _buildLabelPlacementsInto(
       !isIncumbent &&
       layerId === 'ais-live-vessels' &&
       !emphasis &&
-      _airScreenCount > 0 &&
-      _airScreenHash.collides(cardRect, 6)
+      _vesselAirCount > 0 &&
+      _rectHitsVesselAir(cardRect, 6)
     ) {
       continue;
     }
@@ -6856,10 +6923,10 @@ function _hasEnabledVesselLayer() {
 
 function _vesselOverlapsAir(rect, entry) {
   return (
-    _airScreenCount > 0 &&
+    _vesselAirCount > 0 &&
     entry.layerId === 'ais-live-vessels' &&
     !entry.emphasis &&
-    _airScreenHash.collides(rect, 6)
+    _rectHitsVesselAir(rect, 6)
   );
 }
 
@@ -6883,6 +6950,7 @@ function _drawOverlay(frame) {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.reset();
+  _vesselAirCount = 0;
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
   const { width, height } = frame;
@@ -7286,6 +7354,7 @@ function _drawOverlay(frame) {
     } else {
       // Above Regional, only refresh the bounded cohort between text solves.
       phaseBegin(PHASE_SWEEP);
+      const trackVesselAir = _hasEnabledVesselLayer();
       let cachedLayerId = '';
       let cachedBoxMap = null;
       let cachedRenderSet = null;
@@ -7345,7 +7414,57 @@ function _drawOverlay(frame) {
         const flags = cols.flags[slot];
         const type = cols.types[cols.type[slot]];
         const isTracked = (flags & FLAG_TRACKED) !== 0;
-        if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) continue;
+        if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
+          if (
+            trackVesselAir &&
+            type === 'AIR' &&
+            !_detectionSpotlightHidden(
+              spotlightActive,
+              false,
+              layerId,
+              sourceId,
+              spotlightActive ? _spotRecord(cols, slot) : null,
+            ) &&
+            _rowAboveHorizon(occluder, cols, slot, type, null)
+          ) {
+            const screen = _projectRowAt(
+              cols,
+              slot,
+              viewProjection,
+              width,
+              height,
+            );
+            if (
+              screen &&
+              _insideSensorAperture(screen.x, screen.y, width, height)
+            ) {
+              _rowBaseHalfExtents(
+                cols,
+                slot,
+                type,
+                camPos,
+                false,
+                _extentScratch,
+              );
+              const pw = _extentScratch.halfW;
+              const ph = _extentScratch.halfH;
+              if (
+                screen.x >= -pw &&
+                screen.x <= width + pw &&
+                screen.y >= -ph &&
+                screen.y <= height + ph
+              ) {
+                _vesselAirArgs[0] = screen.x;
+                _vesselAirArgs[1] = screen.y;
+                _vesselAirArgs[2] = Math.max(6.5, pw, ph);
+                _vesselAirArgs[3] = width;
+                _vesselAirArgs[4] = height;
+                _recordVesselAir();
+              }
+            }
+          }
+          continue;
+        }
         let state = null;
         let liveForRender = false;
         if (!isTracked) {
@@ -7376,8 +7495,16 @@ function _drawOverlay(frame) {
             cachedRenderSet !== null &&
             cachedRenderSet.has(sourceId);
           // Satellites still project on non-solve frames so passing orbital icons
-          // update the 3D fly-over aperture smoothly at 60 fps.
-          if (!allGlyphs && !state && !liveForRender && type !== 'SAT')
+          // update the 3D fly-over aperture smoothly at 60 fps. Visible aircraft
+          // also project when vessels are enabled so entering aircraft protect
+          // against overlapping vessel callouts on frame 1.
+          if (
+            !allGlyphs &&
+            !state &&
+            !liveForRender &&
+            type !== 'SAT' &&
+            !(trackVesselAir && type === 'AIR')
+          )
             continue;
         } else {
           state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
@@ -7481,6 +7608,14 @@ function _drawOverlay(frame) {
           _orbitalArgs[1] = sy;
           _orbitalArgs[2] = Math.max(5.5, Math.min(halfW, halfH) * 0.65);
           _recordOrbitalScreen();
+          if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
+        } else if (trackVesselAir && type === 'AIR') {
+          _vesselAirArgs[0] = sx;
+          _vesselAirArgs[1] = sy;
+          _vesselAirArgs[2] = Math.max(6.5, halfW, halfH);
+          _vesselAirArgs[3] = width;
+          _vesselAirArgs[4] = height;
+          _recordVesselAir();
           if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
         }
         // On the screen: read as an object from here.
@@ -7879,73 +8014,6 @@ function _drawOverlay(frame) {
     );
   }
 
-  if (
-    !pass.didSolve &&
-    _airCacheCount > 0 &&
-    (groupBrackets ||
-      Boolean(frame.hasSurfaceMarkers) ||
-      _hasEnabledVesselLayer())
-  ) {
-    let cachedLayerId = '';
-    let cachedLayerEnabled = true;
-    for (let i = 0; i < _airCacheCount; i++) {
-      const layerId = _airCacheLayerIds[i];
-      if (layerId !== cachedLayerId) {
-        cachedLayerId = layerId;
-        cachedLayerEnabled = false;
-        for (let l = 0; l < _layers.length; l++) {
-          if (_layers[l].id === layerId) {
-            cachedLayerEnabled = _layers[l]._record?.enabled !== false;
-            break;
-          }
-        }
-      }
-      if (!cachedLayerEnabled) continue;
-      let pos = _airCachePositions[i];
-      const cachedCols = _airCacheCols[i];
-      if (cachedCols) {
-        const cachedSlot = _airCacheSlots[i];
-        if (
-          cachedCols.ids[cachedSlot] !== _airCacheSourceIds[i] ||
-          cachedCols.gen[cachedSlot] !== _airCacheGens[i]
-        )
-          continue;
-        _rowReader.position(cachedCols, cachedSlot, _airCacheXYZ);
-        _airCachePos.x = _airCacheXYZ[0];
-        _airCachePos.y = _airCacheXYZ[1];
-        _airCachePos.z = _airCacheXYZ[2];
-        pos = _airCachePos;
-      }
-      if (!pos) continue;
-      if (occluder) {
-        if (_takeRowHorizon(occluder)) {
-          _airTestXYZ[0] = pos.x;
-          _airTestXYZ[1] = pos.y;
-          _airTestXYZ[2] = pos.z;
-          if (_rowHorizonHides(_airTestXYZ)) continue;
-        } else if (!occluder.isPointVisible(pos)) continue;
-      }
-      _airCheckObj.position = pos;
-      const screen = _projectGlyph(_airCheckObj, viewProjection, width, height);
-      if (!screen) continue;
-      const sx = screen.x;
-      const sy = screen.y;
-      const r = _airCacheRadii[i];
-      if (
-        sx >= -r &&
-        sx <= width + r &&
-        sy >= -r &&
-        sy <= height + r &&
-        _insideSensorAperture(sx, sy, width, height)
-      ) {
-        _airArgs[0] = sx;
-        _airArgs[1] = sy;
-        _airArgs[2] = r;
-        _recordAirScreen();
-      }
-    }
-  }
-
   // Per-frame cross-tier + HUD chrome check: never paint a detection callout
   // over visible worldOverlay cards (`frame.occupied`) or HUD chrome
   // (`calloutOcclusionRects`). If the active corner collides, dodge to a clear
@@ -8335,6 +8403,70 @@ function _drawOverlay(frame) {
   }
 
   flushGlyphLayerCount();
+  if (
+    !pass.didSolve &&
+    _airCacheCount > 0 &&
+    (groupBrackets || Boolean(frame.hasSurfaceMarkers))
+  ) {
+    let cachedLayerId = '';
+    let cachedLayerEnabled = true;
+    for (let i = 0; i < _airCacheCount; i++) {
+      const layerId = _airCacheLayerIds[i];
+      if (layerId !== cachedLayerId) {
+        cachedLayerId = layerId;
+        cachedLayerEnabled = false;
+        for (let l = 0; l < _layers.length; l++) {
+          if (_layers[l].id === layerId) {
+            cachedLayerEnabled = _layers[l]._record?.enabled !== false;
+            break;
+          }
+        }
+      }
+      if (!cachedLayerEnabled) continue;
+      let pos = _airCachePositions[i];
+      const cachedCols = _airCacheCols[i];
+      if (cachedCols) {
+        const cachedSlot = _airCacheSlots[i];
+        if (
+          cachedCols.ids[cachedSlot] !== _airCacheSourceIds[i] ||
+          cachedCols.gen[cachedSlot] !== _airCacheGens[i]
+        )
+          continue;
+        _rowReader.position(cachedCols, cachedSlot, _airCacheXYZ);
+        _airCachePos.x = _airCacheXYZ[0];
+        _airCachePos.y = _airCacheXYZ[1];
+        _airCachePos.z = _airCacheXYZ[2];
+        pos = _airCachePos;
+      }
+      if (!pos) continue;
+      if (occluder) {
+        if (_takeRowHorizon(occluder)) {
+          _airTestXYZ[0] = pos.x;
+          _airTestXYZ[1] = pos.y;
+          _airTestXYZ[2] = pos.z;
+          if (_rowHorizonHides(_airTestXYZ)) continue;
+        } else if (!occluder.isPointVisible(pos)) continue;
+      }
+      _airCheckObj.position = pos;
+      const screen = _projectGlyph(_airCheckObj, viewProjection, width, height);
+      if (!screen) continue;
+      const sx = screen.x;
+      const sy = screen.y;
+      const r = _airCacheRadii[i];
+      if (
+        sx >= -r &&
+        sx <= width + r &&
+        sy >= -r &&
+        sy <= height + r &&
+        _insideSensorAperture(sx, sy, width, height)
+      ) {
+        _airArgs[0] = sx;
+        _airArgs[1] = sy;
+        _airArgs[2] = r;
+        _recordAirScreen();
+      }
+    }
+  }
   let groupedGlyphCount = 0;
   if (groupBrackets) {
     const projectBadge =
@@ -8638,9 +8770,8 @@ function _solveOverlay(pass) {
   _protectedIconCount = 0;
   _airCacheCount = 0;
   const trackAirAperture =
-    pass.groupBrackets ||
-    Boolean(pass.frame.hasSurfaceMarkers) ||
-    _hasEnabledVesselLayer();
+    pass.groupBrackets || Boolean(pass.frame.hasSurfaceMarkers);
+  const trackVesselAir = _hasEnabledVesselLayer();
   let boxStateLayerId;
   let layerBoxStates;
   let prevSweepLayerId = '';
@@ -8721,7 +8852,7 @@ function _solveOverlay(pass) {
       continue;
     }
     if (!pass.allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
-      if (trackAirAperture && type === 'AIR') {
+      if ((trackAirAperture || trackVesselAir) && type === 'AIR') {
         _rowBaseHalfExtents(
           cols,
           slot,
@@ -8738,13 +8869,23 @@ function _solveOverlay(pass) {
           sy >= -ph &&
           sy <= pass.height + ph
         ) {
-          const airR = Math.max(6.5, pw, ph);
-          _airArgs[0] = sx;
-          _airArgs[1] = sy;
-          _airArgs[2] = airR;
-          _recordAirScreen();
-          _airCacheArgs[0] = airR;
-          _recordAirCacheRow(layerId, sourceId, cols, slot);
+          if (trackAirAperture) {
+            const airR = Math.max(6.5, Math.min(pw, ph) * 0.85);
+            _airArgs[0] = sx;
+            _airArgs[1] = sy;
+            _airArgs[2] = airR;
+            _recordAirScreen();
+            _airCacheArgs[0] = airR;
+            _recordAirCacheRow(layerId, sourceId, cols, slot);
+          }
+          if (trackVesselAir) {
+            _vesselAirArgs[0] = sx;
+            _vesselAirArgs[1] = sy;
+            _vesselAirArgs[2] = Math.max(6.5, pw, ph);
+            _vesselAirArgs[3] = pass.width;
+            _vesselAirArgs[4] = pass.height;
+            _recordVesselAir();
+          }
         }
       }
       continue;
@@ -8787,14 +8928,24 @@ function _solveOverlay(pass) {
     }
     // On the screen: read as an object from here.
     const obj = _rowObject(cols, slot);
-    if (trackAirAperture && type === 'AIR') {
-      const airR = Math.max(6.5, halfW, halfH);
-      _airArgs[0] = sx;
-      _airArgs[1] = sy;
-      _airArgs[2] = airR;
-      _recordAirScreen();
-      _airCacheArgs[0] = airR;
-      _recordAirCacheRow(layerId, sourceId, cols, slot);
+    if (type === 'AIR') {
+      if (trackAirAperture) {
+        const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
+        _airArgs[0] = sx;
+        _airArgs[1] = sy;
+        _airArgs[2] = airR;
+        _recordAirScreen();
+        _airCacheArgs[0] = airR;
+        _recordAirCacheRow(layerId, sourceId, cols, slot);
+      }
+      if (trackVesselAir) {
+        _vesselAirArgs[0] = sx;
+        _vesselAirArgs[1] = sy;
+        _vesselAirArgs[2] = Math.max(6.5, halfW, halfH);
+        _vesselAirArgs[3] = pass.width;
+        _vesselAirArgs[4] = pass.height;
+        _recordVesselAir();
+      }
     }
 
     let depthAlpha = 1;
