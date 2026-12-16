@@ -21,7 +21,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** Whether this process is a predictable V8. */
-export const PREDICTABLE = process.execArgv.includes('--predictable');
+export const PREDICTABLE =
+  process.execArgv.lastIndexOf('--predictable') >
+  process.execArgv.lastIndexOf('--no-predictable');
 
 // The flags that load modules, which the file needs again in the child;
 // the test runner's own flags are left out.
@@ -52,8 +54,24 @@ function loadingFlags() {
 function withoutTestContext() {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
+  // Only the named tests run: a filter of the parent's would add tests.
+  if (env.NODE_OPTIONS) {
+    const kept = [];
+    const flags = env.NODE_OPTIONS.split(/\s+/);
+    for (let i = 0; i < flags.length; i++) {
+      const match = TEST_FILTERS.exec(flags[i]);
+      if (!match) kept.push(flags[i]);
+      // A pattern given apart from its flag goes with it.
+      else if (match[1] !== 'test-only' && !flags[i].includes('=')) i++;
+    }
+    env.NODE_OPTIONS = kept.join(' ');
+  }
   return env;
 }
+
+/** The test runner's flags that choose which tests run. */
+const TEST_FILTERS =
+  /^--(test-name-pattern|test-skip-pattern|test-only)(?:=|$)/;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -147,8 +165,10 @@ export function predictableTests(
       );
     });
   return (name, fn) => {
-    // Without a function, Node would pass the test without running anything.
-    if (typeof fn !== 'function')
+    // Without a function, Node would pass the test without running anything;
+    // A generator's body would not run either.
+    const kind = Object.prototype.toString.call(fn);
+    if (kind !== '[object Function]' && kind !== '[object AsyncFunction]')
       throw new TypeError(`allocation test without a function: ${name}`);
     // One report line a name: a second test of the same name could hide.
     if (names.includes(name))
