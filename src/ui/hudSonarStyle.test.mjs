@@ -822,3 +822,18 @@ test('the Omnibar dock sits above the World Timeline, and narrow corners clear t
   assert.equal(Number(corners[1]), 56);
   assert.ok(Number(corners[2]) >= 6);
 });
+
+test('links and scene shots record the map the controller names to save, not only the one drawn', (t) => {
+  const { owner } = sharingOwner(t, 'tactical');
+  owner.mapStackController = {
+    getActiveId: () => 'esri-imagery',
+    getSavedId: () => 'photoreal',
+  };
+  assert.equal(owner._readShareState().options.mapStack, 'photoreal');
+  assert.equal(owner.getVisualState().mapStack, 'photoreal');
+  // A controller without one records the map drawn, and the live default with none.
+  owner.mapStackController = { getActiveId: () => 'esri-imagery' };
+  assert.equal(owner._readShareState().options.mapStack, 'esri-imagery');
+  owner.mapStackController = { getActiveId: () => null };
+  assert.equal(owner.getVisualState().mapStack, 'photoreal');
+});
