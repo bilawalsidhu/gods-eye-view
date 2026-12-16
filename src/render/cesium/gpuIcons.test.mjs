@@ -2065,7 +2065,9 @@ test("a segment's times are Cesium's own for its whole ms, with fromDate asked o
     starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
   );
   const { set: rowsSet } = rows(part, 'gpu:times');
-  assert.equal(rowsSet.rebase(julian(base)), true);
+  // Its epoch at the fixed noon, unless the clock already has it within the
+  // rebase threshold of it: what follows reads times from the set's epoch.
+  rowsSet.rebase(julian(base));
   const fromDate = Cesium.JulianDate.fromDate;
   let called = 0;
   Cesium.JulianDate.fromDate = (...args) => {
@@ -2159,7 +2161,9 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     })),
   );
   const { set: rowsSet, position, course } = rows(part, 'gpu:copies');
-  assert.equal(rowsSet.rebase(julian(base)), true);
+  // Its epoch at the fixed noon, unless the clock already has it within the
+  // rebase threshold of it: what follows reads times from the set's epoch.
+  rowsSet.rebase(julian(base));
   // A first move, then a second of other values: the row's own objects take
   // the second's.
   const first = ids.map((id) => itemOf(id, 4.1, 4.3, base, 3));
