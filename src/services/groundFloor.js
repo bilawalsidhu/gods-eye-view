@@ -918,8 +918,15 @@ export function createGroundFloor({
     return _meshRevision + (terrain.cacheRevision?.() ?? 0);
   }
 
+  /**
+   * How long a cell whose read fell back (the terrain service down) waits
+   * before a resolve asks for it again: asked sooner, it is not asked at all.
+   */
+  const FLOOR_RETRY_MS = terrain.FALLBACK_RETRY_MS ?? 60_000;
+
   return {
     floorRevision,
+    FLOOR_RETRY_MS,
     GROUND_FLOOR_LIFT_M,
     MESH_FLOOR_BELOW_PRIOR_M,
     MESH_FLOOR_ABOVE_PRIOR_M,
