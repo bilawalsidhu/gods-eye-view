@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { layerDetailInside } from './areaLayerDetail.js';
+import { describeEntity, layerCountsInside } from './entityContext.js';
+import { getLocale, setLocale } from '../i18n/index.js';
+import { sayWords } from '../ui/stores/entityCard.js';
 
 function manager(layers) {
   const map = new Map(
@@ -78,7 +81,7 @@ test('with no application splits, an opened row lists every item inside by name'
   const detail = layerDetailInside(things(), 'things', square);
   assert.deepEqual(detail.fields, []);
   assert.equal(detail.field, null);
-  assert.equal(detail.total, 4);
+  assert.equal(detail.records.length, 4);
   assert.deepEqual(
     detail.items.map(({ title, detail: second, value }) => [
       title,
@@ -220,10 +223,16 @@ test("a layer's area records count once when any of their places is inside", () 
     },
   });
   const detail = layerDetailInside(dm, 'news', square);
-  assert.equal(detail.total, 1);
+  assert.equal(detail.records.length, 1);
   assert.deepEqual(
     detail.items.map((item) => item.title),
     ['Roundup'],
+  );
+  const [item] = detail.items;
+  assert.deepEqual(
+    [item.identity.lat, item.identity.lon, item.pin],
+    [26, 55, 1],
+    'opens at the pin inside, not the first one',
   );
 });
 
@@ -235,7 +244,6 @@ test('no outline, an unknown layer or a line give nothing', () => {
     bucket: null,
     items: [],
     records: [],
-    total: 0,
   };
   assert.deepEqual(layerDetailInside(things(), 'things', null), empty);
   assert.deepEqual(layerDetailInside(things(), 'nope', square), empty);
@@ -246,4 +254,167 @@ test('no outline, an unknown layer or a line give nothing', () => {
     }),
     empty,
   );
+});
+
+test('an untitled item reads in the UI language', (t) => {
+  const before = getLocale();
+  setLocale('fr');
+  t.after(() => setLocale(before));
+  const photo = {
+    id: 'mapillary:3640240722906662',
+    name: null,
+    providerId: 'mapillary',
+    lat: 26,
+    lon: 55,
+  };
+  const dm = manager({ 'street-level': { name: 'Street', records: [photo] } });
+  const [item] = layerDetailInside(dm, 'street-level', square).items;
+  assert.equal(
+    sayWords(item.titleWords, item.title),
+    'Photo au niveau de la rue',
+  );
+});
+
+test("Core's own list credits a report's publisher; an application's row replaces it", () => {
+  const dm = manager({
+    news: {
+      name: 'News',
+      records: [],
+      module: {
+        getAreaRecords: () => [
+          {
+            id: 'r',
+            title: 'Port reopens',
+            publisher: 'Example',
+            lat: 26,
+            lon: 55,
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(
+    layerDetailInside(dm, 'news', square).items[0].detail,
+    'Example',
+  );
+  assert.equal(
+    layerDetailInside(dm, 'news', square, {}, { row: () => ({}) }).items[0]
+      .detail,
+    '',
+  );
+});
+
+test('a throwing application callback falls back instead of failing the row', (t) => {
+  const warned = [];
+  t.mock.method(console, 'warn', (...args) => warned.push(args));
+  const broken = {
+    key: 'kind',
+    title: 'Kind',
+    bucketOf: (record) => {
+      if (record.id === 'a') throw new Error('no kind');
+      return { key: record.kind, label: record.kind };
+    },
+  };
+  const detail = layerDetailInside(
+    things(),
+    'things',
+    square,
+    { bucket: 'other' },
+    {
+      fields: [broken],
+      row: (record) => {
+        if (record.id === 'a') throw new Error('no row');
+        return { value: String(record.size) };
+      },
+    },
+  );
+  assert.deepEqual(
+    detail.buckets.map(({ key, count }) => [key, count]),
+    [
+      ['y', 3],
+      ['other', 1],
+    ],
+  );
+  assert.deepEqual(
+    detail.items.map((item) => [item.title, item.value]),
+    [['Alpha', '']],
+  );
+  assert.equal(warned.length, 2);
+});
+
+test('number and word sort keys give one order whatever order the records come in', () => {
+  const a = { id: 'a', name: 'Alpha', lat: 26, lon: 55, v: 2 };
+  const b = { id: 'b', name: 'Bravo', lat: 26.1, lon: 55, v: 10 };
+  const c = { id: 'c', name: '15', lat: 26.2, lon: 55 };
+  const orders = new Set(
+    [
+      [a, b, c],
+      [a, c, b],
+      [b, a, c],
+      [b, c, a],
+      [c, a, b],
+      [c, b, a],
+    ].map((records) =>
+      layerDetailInside(
+        manager({ custom: { name: 'Custom', records } }),
+        'custom',
+        square,
+        {},
+        { row: (record) => (record.v === undefined ? {} : { sort: record.v }) },
+      )
+        .items.map((item) => item.title)
+        .join(','),
+    ),
+  );
+  assert.deepEqual([...orders], ['Alpha,Bravo,15']);
+});
+
+test("an opened row reads the count's records instead of testing the outline again", () => {
+  const dm = things();
+  const { inside } = layerCountsInside(dm, square, { withRecords: true });
+  const found = inside.get('things').slice(0, 1);
+  const detail = layerDetailInside(dm, 'things', square, {}, null, found);
+  assert.deepEqual(
+    detail.items.map((item) => item.title),
+    [found[0].record.name],
+  );
+});
+
+test("an area-opened report's Inspect facts leave out what the area record keeps for a host", () => {
+  const record = {
+    id: 'news-report:r1',
+    lat: 26,
+    lon: 55,
+    title: 'Synthetic headline',
+    category: 'conflict',
+    categoryLabel: 'Conflict',
+    newsSeverity: 2,
+    severityLabel: 'Significant',
+    color: '#ff0000',
+    age: '1 h',
+    reportId: 'r1',
+    publisher: 'Example',
+    publishedAt: '2026-12-16T10:00:00Z',
+    positions: [{ lat: 26, lon: 55 }],
+  };
+  const dm = manager({
+    news: {
+      name: 'News',
+      records: [],
+      module: { getAreaRecords: () => [record] },
+    },
+  });
+  const [item] = layerDetailInside(dm, 'news', square).items;
+  const fields = describeEntity(dm, item.identity).facts.map(
+    (fact) => fact.field,
+  );
+  for (const field of [
+    'categoryLabel',
+    'severityLabel',
+    'color',
+    'age',
+    'reportId',
+  ])
+    assert.equal(fields.includes(field), false, field);
+  assert.ok(fields.includes('publisher'));
 });

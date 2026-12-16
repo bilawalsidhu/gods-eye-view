@@ -1,4 +1,6 @@
-- An area's What's inside now opens a layer row in place and lists the
-  items inside, five at a time; pick one to open it on Inspect. An
-  application can give a layer its own splits (fields as short bars, row
-  text) or draw the opened row itself with `areaLayerDetail` (@ZloyS).
+- An area's What's inside now counts News (each report once, even when it is
+  pinned at several places inside) and opens a layer row in place to list its
+  items, five at a time; an item opens on Inspect, a report as the News list
+  opens it. An application can split a layer's items into bars or draw the
+  opened row itself (`createApplicationTools({ areaLayerDetail })`)
+  (Denis Groshev, @ZloyS, #PENDING).

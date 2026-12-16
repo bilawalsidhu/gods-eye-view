@@ -2284,6 +2284,7 @@ test('its area records are the reports the map shows, newest first, kept to a ti
       title: undefined,
       place: 'Kharkiv',
       category: records[0].category,
+      categoryLabel: records[0].categoryLabel,
       newsSeverity: 2,
       severityLabel: 'Significant',
       color: '#ffb800',
@@ -2295,11 +2296,33 @@ test('its area records are the reports the map shows, newest first, kept to a ti
     },
   );
   assert.ok(records[0].title);
+  assert.ok(records[0].categoryLabel);
   layer.setParams({ filters: { range: RANGE } });
   assert.deepEqual(
     layer.getAreaRecords().map((record) => record.id),
     ['news-report:at-08:30', 'news-report:at-07:30'],
   );
+});
+
+test('a report picked inside an area opens as the News list opens it', async (t) => {
+  const { layer } = fixture(t, { source: hourly(), reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const [record] = layer.getAreaRecords();
+  assert.equal(layer.openAreaRecord(record, 0), true);
+  assert.equal(
+    layer.getSelectedFeedCard()?.id,
+    'at-09:30',
+    'selected on the map',
+  );
+  assert.equal(
+    layer.openAreaRecord({ ...record, reportId: 'gone' }),
+    false,
+    'left the feed',
+  );
+  layer.disable();
+  assert.equal(layer.openAreaRecord(record), false, 'off');
 });
 
 test('a report pinned at several places gives every place with its record', async (t) => {

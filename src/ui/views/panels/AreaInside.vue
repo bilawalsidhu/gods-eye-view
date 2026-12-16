@@ -3,18 +3,12 @@
 // of its items lie inside the outline, most first, each with a bar against
 // the largest count; then each layer still loading or unavailable, which has
 // no count yet. Read again as the layers change, and every few seconds while
-// the page shows, since a moving feed can update without telling.
-//
-// A counted row opens in place (one at a time). Core knows no layer's
-// splits: the application's `areaLayerDetail` gives them. With splits, a
-// switch of the ways the items split, a bar per group and, once a bar is
-// picked, that group's items five at a time; with the application's own
-// component, that component; with nothing, the items five at a time. An item
-// opens its card on Inspect.
+// the page shows, since a moving feed can update without telling. A counted
+// row opens in place, as the application's `areaLayerDetail` says (areaHost.js).
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { useAreasStore } from '../../stores/areas.js';
-import { useEntityCardStore } from '../../stores/entityCard.js';
+import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -49,11 +43,19 @@ const picks = reactive({});
 const shown = ref(PAGE);
 // What the application gives for the opened layer: splits, rows or its own
 // component; null for Core's plain list.
-const given = computed(() => (opened.value ? areas.layerDetail?.(opened.value) ?? null : null));
-const detail = computed(() => {
-  void tick.value;
+const given = computed(() => {
   if (!opened.value) return null;
-  return cards.detailInside(opened.value, props.geometry, picks[opened.value] ?? {}, given.value);
+  try {
+    return areas.layerDetail?.(opened.value) ?? null;
+  } catch (error) {
+    console.warn("What's inside now: the application's layer detail failed", error);
+    return null;
+  }
+});
+const detail = computed(() => {
+  if (!opened.value) return null;
+  const found = counts.value.inside?.get(opened.value) ?? null;
+  return cards.detailInside(opened.value, props.geometry, picks[opened.value] ?? {}, given.value, found);
 });
 const bucketMost = computed(() => Math.max(1, ...(detail.value?.buckets ?? []).map((bucket) => bucket.count)));
 const pickedBucket = computed(() => detail.value?.buckets.find((bucket) => bucket.key === detail.value.bucket) ?? null);
@@ -68,6 +70,7 @@ function toggle(layerId) {
   shown.value = PAGE;
 }
 function pickField(field) {
+  if (field === detail.value?.field) return;
   picks[opened.value] = { field, bucket: null };
   shown.value = PAGE;
 }
@@ -77,7 +80,7 @@ function pickBucket(key) {
   shown.value = PAGE;
 }
 function openItem(item) {
-  if (cards.select(item.identity, { explicit: true }) !== false) pinned.show('inspect');
+  if (cards.openInside(item.identity, item.record, item.pin)) pinned.show('inspect');
 }
 </script>
 
@@ -113,7 +116,7 @@ function openItem(item) {
             <ul class="area-inside__items">
               <li v-for="item in detail.items.slice(0, shown)" :key="item.key">
                 <UiButton class="area-inside__thing" :data-area-inside-item="item.key" @click="openItem(item)">
-                  <span class="area-inside__thing-title"><span v-if="item.dot" class="area-inside__dot" :style="{ background: item.dot }" aria-hidden="true"></span>{{ item.title }}</span>
+                  <span class="area-inside__thing-title"><span v-if="item.dot" class="area-inside__dot" :style="{ backgroundColor: item.dot }" aria-hidden="true"></span>{{ sayWords(item.titleWords, item.title) }}</span>
                   <span class="area-inside__thing-detail">{{ item.detail }}</span>
                   <span class="area-inside__thing-value">{{ item.value }}<span v-if="item.trend" class="area-inside__trend" :aria-label="item.trendLabel || undefined" :title="item.trendLabel || undefined">{{ item.trend === 'up' ? '↑' : '↓' }}</span></span>
                 </UiButton>
@@ -124,7 +127,8 @@ function openItem(item) {
           </template>
         </div>
       </li>
-      <li v-for="row in waiting" :key="row.layerId" class="area-inside__row" :data-area-inside-layer="row.layerId" :data-area-inside-state="row.state">
+      <li v-for="row in waiting" :key="row.layerId" class="area-inside__row area-inside__waiting" :data-area-inside-layer="row.layerId" :data-area-inside-state="row.state">
+        <span aria-hidden="true"></span>
         <span class="area-inside__name">{{ row.name }}</span>
         <span aria-hidden="true"></span>
         <span class="area-inside__count">{{ row.state === 'loading' ? t('Loading') : t('Unavailable') }}</span>

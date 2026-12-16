@@ -502,6 +502,8 @@ test("a layer row opens in place: a switch, bars, then the picked bar's items, f
     trend: index ? null : 'down',
     trendLabel: index ? '' : 'Descending',
     identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+    pin: 0,
   }));
   cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 9 }] });
   const given = { fields: [] };
@@ -523,12 +525,11 @@ test("a layer row opens in place: a switch, bars, then the picked bar's items, f
       ],
       bucket,
       items: bucket ? items : [],
-      total: 9,
     };
   };
   const selected = [];
   const tabs = [];
-  cards.select = (identity, options) => selected.push([identity.id, options?.explicit]) > 0;
+  cards.openInside = (identity, record, pin) => selected.push([identity.id, record?.id, pin]) > 0;
   usePinnedStore(pinia).show = (tab) => tabs.push(tab);
   await settle();
   const toggle = $('[data-area-inside-layer="flights"] [data-area-inside-open]');
@@ -568,8 +569,12 @@ test("a layer row opens in place: a switch, bars, then the picked bar's items, f
   assert.equal($$('[data-area-inside-item]').length, 7);
   assert.equal($('[data-area-inside-more]'), null);
   first.click();
-  assert.deepEqual(selected, [['f0', true]]);
+  assert.deepEqual(selected, [['f0', 'f0', 0]], 'opened through the layer-aware open, at the pin inside');
   assert.deepEqual(tabs, ['inspect']);
+  $$('[data-area-inside-field]')[2].click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'height', bucket: 'low' }], 'the way already picked keeps its bar');
+  assert.equal($$('[data-area-inside-item]').length, 7, 'and its pages');
   $$('[data-area-inside-field]')[1].click();
   await settle();
   assert.deepEqual(asked.at(-1), ['flights', { field: 'country', bucket: null }], 'a new way drops the picked bar');

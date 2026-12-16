@@ -2156,8 +2156,6 @@ body.mobile-shell .areas-tick {
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
-/* An opened row: the ways to split, a bar per group (the picked one framed),
-   then that group's items and Show more, indented under a thin rule. */
 .area-inside__item {
   display: flex;
   flex-direction: column;
@@ -2176,6 +2174,10 @@ body.mobile-shell .areas-tick {
   border: 0;
   cursor: pointer;
 }
+.area-inside__toggle,
+.area-inside__bucket {
+  font-size: 0.74rem;
+}
 .area-inside__toggle:focus-visible,
 .area-inside__bucket:focus-visible,
 .area-inside__thing:focus-visible,
@@ -2183,8 +2185,9 @@ body.mobile-shell .areas-tick {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
-.area-inside__toggle {
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
+.area-inside__toggle,
+.area-inside__waiting {
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, 1.4fr) auto;
   gap: 6px;
 }
 .area-inside__chevron {
@@ -2199,9 +2202,10 @@ body.mobile-shell .areas-tick {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 2px 0 4px 7px;
-  padding-left: 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  margin-block: 2px 4px;
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
 }
 .area-inside__buckets,
 .area-inside__items {
@@ -2231,7 +2235,7 @@ body.mobile-shell .areas-tick {
 }
 .area-inside__thing {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
   align-items: center;
   gap: 10px;
   padding: 6px 0;
@@ -2270,7 +2274,7 @@ body.mobile-shell .areas-tick {
   border-radius: 50%;
 }
 .area-inside__trend {
-  margin-left: 6px;
+  margin-inline-start: 6px;
 }
 .area-inside__more {
   width: auto;

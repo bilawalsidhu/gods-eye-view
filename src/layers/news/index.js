@@ -2053,6 +2053,7 @@ export function createNewsLayer({
             title: report.titleEn || report.title, // i18n-ignore: publisher headline (data)
             place: first.place || null,
             category: report.category,
+            categoryLabel: categoryLabel(report.category),
             newsSeverity: reportSeverity(report),
             // As the News list shows them, for a host that lists the reports.
             severityLabel: severityLabel(report),
@@ -2064,6 +2065,18 @@ export function createNewsLayer({
             positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
           };
         });
+    },
+    /**
+     * Opens a report listed inside an area as the News list does: selected
+     * on the map at the pin inside, with the card a click on it gives.
+     * False once the report has left the feed.
+     */
+    openAreaRecord(record, pin = 0) {
+      const reportId = record?.reportId;
+      if (!enabled || destroyed || typeof reportId !== 'string') return false;
+      if (!findReport(reportId)) return false;
+      layer.setParams({ reportId, pin, focus: true });
+      return selectedId === reportId;
     },
     getStats() {
       return {
