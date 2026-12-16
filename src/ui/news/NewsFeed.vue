@@ -8,16 +8,17 @@ import {
 import ContextListCard from '../kit/ContextListCard.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiEmpty from '../kit/UiEmpty.vue';
+import UiSegmented from '../kit/UiSegmented.vue';
 import UiSelect from '../kit/UiSelect.js';
-import RailChips from '../rail/RailChips.vue';
 import NewsCard from './NewsCard.vue';
 
 // The News panel: the window the server serves only (the last 24 hours, or
 // fewer where the host serves less), or a shorter one chosen under Filters
 // (24/12/6/3/1 h), and two sections. Filters folds the window, the severity
 // floor and the category into one row that reads what is chosen.
-// Conflicts: hotspot chips, the severity floor, the chosen event and a
-// continuous feed, newest first.
+// The sections are a switch under Sources. Conflicts: a hotspot to pick, the
+// severity floor, the chosen event and a continuous feed, newest first, in
+// plain rows (severity, category, place, age); the chosen one opens in full.
 // Local: every report in the area at the view centre (its country, a large
 // country's state; within a radius at sea) while the camera is low, named at
 // the top, which the map then shows, outlined, instead of the hotspots' news.
@@ -80,31 +81,27 @@ const listTitle = computed(() => {
     return areaTitle.value || rangeTitle.value;
   return local.value ? t('Local') : t('Latest', { context: 'news list' });
 });
-// A span in the past is not the live feed: its dot goes grey.
-const listTone = computed(() => {
-  const shown = list.value;
-  if (shown.loading) return 'loading';
-  if (shown.error) return 'attention';
-  return filters.value.range ? 'paused' : 'nominal';
-});
 const local = computed(() => filters.value.section === 'local');
-const sections = computed(() =>
-  [
-    { id: 'conflicts', label: t('Conflicts') },
-    { id: 'local', label: t('Local') },
-  ].map((chip) => ({
-    ...chip,
-    active: (filters.value.section ?? 'conflicts') === chip.id,
+const sections = computed(() => [
+  { value: 'conflicts', label: t('Conflicts') },
+  { value: 'local', label: t('Local') },
+]);
+const hotspotOptions = computed(() =>
+  (props.view?.hotspots ?? []).map((hotspot) => ({
+    value: hotspot.id,
+    label:
+      hotspot.id === 'all'
+        ? t('All hotspots')
+        : t('{name} · {count}', {
+            name: hotspot.label,
+            count: formatNumber(hotspot.count),
+          }),
   })),
 );
-const chips = computed(() =>
-  (props.view?.hotspots ?? []).map((chip) => ({
-    id: chip.id,
-    label: `${chip.label} ${chip.count}`,
-    active: chip.active,
-    title: chip.label,
-  })),
-);
+// The services the listed reports came through, credited once under the list.
+const credits = computed(() => [
+  ...new Set((list.value?.items ?? []).map((item) => item.via).filter(Boolean)),
+]);
 const severityOptions = computed(() => {
   const levels = props.view?.severities ?? [];
   return [
@@ -238,25 +235,26 @@ const clear = () => props.onParams({ clear: true });
       )
     "
   >
-    <div
-      class="news-readout__sections"
-      role="group"
-      :aria-label="t('News sections')"
-    >
-      <RailChips
-        :chips="sections"
-        :on-select="(chip) => setFilter('section', chip.id)"
+    <div class="news-readout__field">
+      <p class="news-readout__label" aria-hidden="true">{{ t('Sources') }}</p>
+      <UiSegmented
+        class="news-readout__sections"
+        item-class="news-readout__section"
+        keyboard="arrows"
+        :label="t('News sections')"
+        :options="sections"
+        :model-value="filters.section ?? 'conflicts'"
+        @update:model-value="setFilter('section', $event)"
       />
     </div>
-    <div
-      v-if="!local"
-      class="news-readout__chips"
-      role="group"
-      :aria-label="t('Hotspots')"
-    >
-      <RailChips
-        :chips="chips"
-        :on-select="(chip) => setFilter('hotspot', chip.id)"
+    <div v-if="!local" class="news-readout__field">
+      <p class="news-readout__label" aria-hidden="true">{{ t('Hotspot') }}</p>
+      <UiSelect
+        class="gev-field news-filter news-readout__hotspot"
+        :aria-label="t('Hotspot')"
+        :model-value="filters.hotspot ?? 'all'"
+        :options="hotspotOptions"
+        @update:model-value="setFilter('hotspot', $event)"
       />
     </div>
     <details class="news-readout__filters">
@@ -303,12 +301,12 @@ const clear = () => props.onParams({ clear: true });
     <ContextListCard
       id="news"
       :title="listTitle"
-      icon="newspaper"
-      :tone="listTone"
       :query="listKey"
       :items="list.items"
       :state="listState"
       :group-by="(item) => item.category"
+      :groups-named="4"
+      plain
       :row-button="false"
       @order="onParams({ listOrder: $event })"
     >
@@ -354,6 +352,9 @@ const clear = () => props.onParams({ clear: true });
       <template #loading>{{ t('Reading the news…') }}</template>
       <template #failed>{{ list.error }}</template>
     </ContextListCard>
+    <p v-if="credits.length" class="news-readout__via ui-mono">
+      {{ credits.join(' · ') }}
+    </p>
     <div v-if="!local || status" class="news-readout__footer">
       <span class="news-readout__status" role="status">{{ status }}</span>
       <UiButton

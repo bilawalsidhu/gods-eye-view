@@ -5170,5 +5170,7 @@
   "Show {count} more": "再顯示 {count} 個",
   "news list|The area": "該區域",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "顯示所有地區的新聞"
+  "Show news from everywhere": "顯示所有地區的新聞",
+  "Hotspot": "熱點",
+  "All hotspots": "所有熱點"
 }

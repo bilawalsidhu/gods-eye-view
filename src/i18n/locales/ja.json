@@ -5170,5 +5170,7 @@
   "Show {count} more": "さらに {count} 件を表示",
   "news list|The area": "このエリア",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "すべての地域のニュースを表示"
+  "Show news from everywhere": "すべての地域のニュースを表示",
+  "Hotspot": "ホットスポット",
+  "All hotspots": "すべてのホットスポット"
 }
