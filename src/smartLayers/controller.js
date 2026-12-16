@@ -595,6 +595,8 @@ export function createSmartLayersController({
     return Boolean(manager?.isEnabled?.(id));
   };
 
+  const hasAnyEnabledLayer = () => readRows().some((row) => isRowActive(row));
+
   /**
    * Release stale `sessionLockedOn` entries for layers that are settled OFF
    * (e.g. disabled by a share restore), preserving locks only for layers that
@@ -2453,17 +2455,27 @@ export function createSmartLayersController({
     const timeChanged = currentTimeMode !== timeMode;
 
     // Dormant (fresh share link): first settle records baseline only; wake on
-    // first band change or time-mode flip after that.
+    // first band change or time-mode flip after that. If a share restored with
+    // zero active layers (or host policy opts into `wakeOnShare`), wake
+    // immediately so Smart Layers being ON never strands the user on a blank view.
+    let wokeFromShare = false;
     if (phase === 'dormant') {
       if (!dormantBaselineReady) {
-        band = nextBandValue;
-        timeMode = currentTimeMode;
-        dormantBaselineReady = true;
-        emitChange();
-        return;
+        if (hostPolicy?.wakeOnShare === true || !hasAnyEnabledLayer()) {
+          phase = 'active';
+          dormantBaselineReady = true;
+          wokeFromShare = true;
+        } else {
+          band = nextBandValue;
+          timeMode = currentTimeMode;
+          dormantBaselineReady = true;
+          emitChange();
+          return;
+        }
+      } else {
+        if (nextBandValue === prevBand && !timeChanged) return;
+        phase = 'active';
       }
-      if (nextBandValue === prevBand && !timeChanged) return;
-      phase = 'active';
     }
 
     // Reconcile an interrupted cold Cameras probe once settled & unpaused.
@@ -2489,6 +2501,8 @@ export function createSmartLayersController({
     if (phase === 'starting') {
       adoptLayers(startLayerSet, { markStartup: true });
       phase = 'active';
+      trigger = 'start';
+    } else if (wokeFromShare) {
       trigger = 'start';
     } else if (isSessionResume) {
       if (pausedAutoIds.size > 0) adoptLayers(pausedAutoIds);
