@@ -177,18 +177,19 @@ export function createMotion({
    */
 
   function _refloorStaleGroundedContacts(currentIcaos) {
-    for (const [icao24, info] of flightState.records.data) {
-      if (!info?.onGround || currentIcaos.has(icao24)) continue;
+    // forEach: no entry is made per record.
+    flightState.records.data.forEach((info, icao24) => {
+      if (!info?.onGround || currentIcaos.has(icao24)) return;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
-        continue;
+        return;
       const floor = cachedGroundFloor(info.rawLat, info.rawLon);
-      if (!Number.isFinite(floor)) continue;
+      if (!Number.isFinite(floor)) return;
       const lifted = floor + GROUND_FLOOR_LIFT_M;
       if (
         Number.isFinite(info.renderAltitudeM) &&
         info.renderAltitudeM >= floor - 1
       )
-        continue;
+        return;
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
       const position = fromDegrees(info.rawLon, info.rawLat, lifted);
@@ -202,7 +203,7 @@ export function createMotion({
       // Above the ellipsoid now (or floors say otherwise next poll).
       parts.icons._applyIconPresentation(icao24);
       parts.icons._planIcon(icao24);
-    }
+    });
   }
 
   /**
@@ -982,6 +983,7 @@ export function createMotion({
       state.out = null;
       state.effectiveM = null;
       copyInto(vec(), state.in); // invalidate the memo
+      _noteFloorState(icao24);
     } else if (_seedExpired(state, nowMs)) {
       flightState._displayFloorState.delete(icao24); // airborne long enough to be anywhere
     }
@@ -1152,6 +1154,7 @@ export function createMotion({
     // contact — O(grounded), dropped on eviction, on destroy, and the moment the
     // contact stops being a grounded billboard.
     if (state && state.effectiveM === effective && samePoint(pos, state.in)) {
+      _noteFloorState(icao24);
       return state.out || pos;
     }
     const lifted = displayFloorHeightM(carto.height, effective);
@@ -1169,7 +1172,17 @@ export function createMotion({
       );
     }
     if (!state) flightState._displayFloorState.set(icao24, next);
+    else _noteFloorState(icao24);
     return next.out || pos;
+  }
+
+  /**
+   * Tells the display-floor store that a contact's entry was changed in place,
+   * when the store asks to be told (`touch`); a plain Map is not.
+   * @param {string} icao24
+   */
+  function _noteFloorState(icao24) {
+    flightState._displayFloorState.touch?.(icao24);
   }
 
   /**
@@ -1228,12 +1241,13 @@ export function createMotion({
     }
 
     const candidates = [];
-    for (const [icao24, info] of flightState.records.data) {
-      if (!info?.onGround) continue;
+    // forEach: no entry is made per record.
+    flightState.records.data.forEach((info, icao24) => {
+      if (!info?.onGround) return;
       // T7: a contact whose 3D model is the visual never reads a display floor.
-      if (parts.rendering._modelOwnsVisual(icao24)) continue;
+      if (parts.rendering._modelOwnsVisual(icao24)) return;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
-        continue;
+        return;
       // Within the corridor radius along the ground, and near enough the
       // camera, its height counted, for the floor to show (floorNearEye).
       if (
@@ -1247,9 +1261,9 @@ export function createMotion({
           info.rawLon,
         )
       )
-        continue;
+        return;
       const dr = _deadReckon(icao24, flightState._scratchCorridorPos);
-      if (!dr) continue;
+      if (!dr) return;
       // Read the sibling scratches IMMEDIATELY, before any other _deadReckon call.
       const extrapolating = flightState._drExtrapolating;
       const speedMps = Number.isFinite(flightState._drSpeedMps)
@@ -1260,7 +1274,7 @@ export function createMotion({
           ? flightState._drCourseDeg
           : info.true_track || 0;
       const c = toLonLatH(dr);
-      if (!c) continue;
+      if (!c) return;
       const lat = c.lat;
       const lon = c.lon;
       const cells = corridorFloorCells(
@@ -1283,7 +1297,7 @@ export function createMotion({
         if (cachedGroundFloor(cell.lat, cell.lon) == null) cold += 1;
       }
       candidates.push({ cells, cold, speedMps });
-    }
+    });
     flightState._corridorEpoch += 1;
     for (const cell of allocateCorridorCells(
       candidates,
