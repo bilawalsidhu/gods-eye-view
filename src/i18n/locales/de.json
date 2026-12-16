@@ -5297,5 +5297,7 @@
   "From {time} · {direction}, low": "Ab {time} · {direction}, tief",
   "Until {time} · {direction}": "Bis {time} · {direction}",
   "Until {time} · {direction}, low": "Bis {time} · {direction}, tief",
-  "{from}–{to}, low": "{from}–{to}, tief"
+  "{from}–{to}, low": "{from}–{to}, tief",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "Keine Nachrichten in diesem Zeitraum passen zu diesen Filtern"
 }

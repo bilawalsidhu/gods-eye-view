@@ -1181,6 +1181,11 @@
   background: #ff5c6c;
 }
 
+/* Paused: a list held to a span in the past, not the live feed. */
+.view-context__dot--paused {
+  background: rgba(199, 214, 222, 0.45);
+}
+
 .view-context__problem,
 .view-context__hint {
   margin: 0.5rem 0 0;
