@@ -418,3 +418,34 @@ test("an area-opened report's Inspect facts leave out what the area record keeps
     assert.equal(fields.includes(field), false, field);
   assert.ok(fields.includes('publisher'));
 });
+
+test('an opened row starts on the field marked start, and a pick still wins', () => {
+  const marked = { ...size, start: true };
+  const detail = layerDetailInside(
+    things(),
+    'things',
+    square,
+    {},
+    {
+      fields: [kind, marked],
+    },
+  );
+  assert.deepEqual(
+    detail.fields.map((entry) => entry.key),
+    ['kind', 'size'],
+    'the switch keeps its order',
+  );
+  assert.equal(detail.field, 'size');
+  assert.equal(
+    layerDetailInside(
+      things(),
+      'things',
+      square,
+      { field: 'kind' },
+      {
+        fields: [kind, marked],
+      },
+    ).field,
+    'kind',
+  );
+});
