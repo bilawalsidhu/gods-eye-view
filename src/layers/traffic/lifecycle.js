@@ -17,7 +17,10 @@ import { nextBand } from '../../data/viewBands.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
   cameraOf,
+  canvasOf,
   drawOf,
+  findCamera,
+  findQuery,
   frameOf,
   rendererOf,
 } from '../../render/rendererOf.js';
@@ -198,6 +201,26 @@ export function createLifecycle({ state: layerState, parts, source }) {
   }
 
   /**
+   * Screen projector + canvas size for center-50% viewport readiness checks.
+   * Returns null when the viewer has no canvas or query projection port.
+   */
+  function detailHandoffView() {
+    const viewer = layerState._viewer;
+    const canvas = canvasOf(viewer);
+    const width = canvas?.clientWidth || canvas?.width || 0;
+    const height = canvas?.clientHeight || canvas?.height || 0;
+    if (!(width > 0 && height > 0)) return null;
+    const query = findQuery(viewer);
+    if (typeof query?.project !== 'function') return null;
+    return {
+      project: (pos) => query.project(pos),
+      pose: findCamera(viewer)?.pose?.() ?? null,
+      width,
+      height,
+    };
+  }
+
+  /**
    * Synchronize dual-alpha city↔street cross-fade weights, arrival ease-ins,
    * cold-ascent detail hold, and selection dismissal from current altitude.
    * Safe to invoke every `preRender` frame (O(1) scalar math; only writes draw
@@ -216,6 +239,8 @@ export function createLifecycle({ state: layerState, parts, source }) {
     if (!citySupported) {
       layerState._cityEffAlpha = 0;
       layerState._detailEffAlpha = 1;
+      layerState._detailWasReady = false;
+      layerState._detailReadyAt = 0;
       layerState._crossfadeRamping = false;
       applyLayerOpacity();
       return;
@@ -229,11 +254,27 @@ export function createLifecycle({ state: layerState, parts, source }) {
     );
     const hasRawDetail =
       layerState._dots.length > 0 || layerState._heatLineCount > 0;
-    const hasDetail = hasCity
-      ? layerState._detailEffAlpha > 0
+    if (!hasCity || !hasRawDetail) {
+      layerState._detailWasReady = false;
+      layerState._detailReadyAt = 0;
+    }
+    const detailReadyNow = hasCity
+      ? layerState._detailWasReady || layerState._detailEffAlpha > 0
         ? hasRawDetail
-        : isDetailReadyForCityHandoff(layerState)
+        : isDetailReadyForCityHandoff(
+            layerState,
+            layerState._fetching && hasRawDetail ? detailHandoffView() : null,
+          )
       : hasRawDetail;
+    // Own the readiness edge transition right here so both synchronous renders
+    // and asynchronous retention rAF pumps trigger the smooth arrival ease.
+    if (hasCity && detailReadyNow && !layerState._detailWasReady) {
+      layerState._detailWasReady = true;
+      if (layerState._detailEffAlpha === 0) {
+        layerState._detailReadyAt = now;
+      }
+    }
+    const hasDetail = detailReadyNow;
 
     let gCity = 0;
     if (hasCity) {
@@ -337,6 +378,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
     if (clearDetailAfter) {
       layerState._detailFlow = false;
       layerState._detailBoundsCommitted = false;
+      layerState._detailWasReady = false;
       parts.animation.clearDots();
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
@@ -487,6 +529,8 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._retryDelayMs = 1500;
       layerState._cityLastRequestAt = 0;
       layerState._ascentFadeStartedAt = 0;
+      layerState._detailWasReady = false;
+      layerState._detailReadyAt = 0;
       layerState._crossfadeRamping = false;
       layerState._surfaceFrameRemover = observeTrafficSurface(viewer);
       // Defer detail metadata while the city view needs only flow tiles.
@@ -591,6 +635,8 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._deferredPrefetch = false;
       layerState._detailFlow = false;
       layerState._ascentFadeStartedAt = 0;
+      layerState._detailWasReady = false;
+      layerState._detailReadyAt = 0;
       layerState._crossfadeRamping = false;
       parts.animation.syncRenderDemand();
       clearTimeout(layerState._fetchTimeout);

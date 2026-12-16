@@ -233,7 +233,7 @@ export const LAYER_POLICY = Object.freeze({
     costMb: 10.1,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, 'on', 'on', 'on', 'on', 'on', 'on']),
+    roles: Object.freeze([null, 'on', 'on', 'on', 'on', 'keep', 'keep']),
   }),
   news: Object.freeze({
     costMb: 19.5,
@@ -522,6 +522,8 @@ function toSet(value) {
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed.
  * @param {Iterable<string>} [input.resumeAutoIds] Layers that were auto-owned right before a renderer switch (eligible to restore even when their band role is `'keep'`).
+ * @param {boolean} [input.retainOwnedOverCap=false] Retain currently running eligible Auto layers when adaptive quality lowers `maxAuto` in the same view, capping only new admissions.
+ * @param {Iterable<string>|null} [input.admitOnlyIds=null] When non-null, restrict new admissions to this id set (used for time-only Replay transitions).
  * @returns {{
  *   enable: string[],
  *   retire: string[],
@@ -553,6 +555,8 @@ export function planSmartLayers({
   allowCctvProbe = true,
   includeLongDwell = false,
   resumeAutoIds = [],
+  retainOwnedOverCap = false,
+  admitOnlyIds = null,
 }) {
   const auto = toSet(autoActiveIds);
   const enabled = toSet(enabledIds);
@@ -563,6 +567,7 @@ export function planSmartLayers({
   const coolingDown = toSet(coolingDownIds);
   const protectedIds = toSet(selectionLayerId);
   const resumeAuto = toSet(resumeAutoIds);
+  const admitOnly = admitOnlyIds != null ? toSet(admitOnlyIds) : null;
 
   const priority =
     (tier === 'low' &&
@@ -617,6 +622,16 @@ export function planSmartLayers({
 
   const roleOf = (id) => {
     if (cityFlow && band === 5 && id === 'traffic') return 'on';
+    // Keep military-installations out of cold Auto admission on low/balanced
+    // tiers so G4 never starts a layer that G5 traffic immediately evicts,
+    // while retaining it if already active (e.g. after an adaptive step-down).
+    if (
+      id === 'military-installations' &&
+      (tier === 'low' || tier === 'balanced')
+    ) {
+      const base = LAYER_POLICY[id]?.roles?.[band];
+      return base === 'on' ? 'keep' : base;
+    }
     // On Balanced/High/Ultra tiers, direct descent to District activates
     // Metro/City infrastructure and regional descent activates transit.
     if (
@@ -642,6 +657,39 @@ export function planSmartLayers({
     return true;
   };
 
+  // Reserve cap slots upfront for currently running eligible Auto layers when
+  // an adaptive step-down lowers `maxAuto` in the same view (not under memory
+  // pressure), so running layers stay put while new admissions stay capped.
+  const retainedAuto = new Set();
+  if (retainOwnedOverCap && spentMb <= budgetMb) {
+    for (const id of priority) {
+      if (!auto.has(id) || protectedAuto.has(id)) continue;
+      if (!canKeepOwned(id)) continue;
+      const isHeavy = costMbOf(id) > LIGHT_FLOOR_MB;
+      if (isHeavy && ownedHeavyCount >= maxHeavyAuto) continue;
+      retainedAuto.add(id);
+      ownedCount += 1;
+      if (isHeavy) ownedHeavyCount += 1;
+    }
+  }
+
+  // On desktop low (6 slots) and balanced (8 slots) when G5 city flow is
+  // supported, reserve 1 admission slot on G4 approach so a layer (e.g. cctv
+  // on low, local-datacenters on balanced) does not flash on at G4 only to be
+  // evicted by traffic at G5.
+  const reserveG5TrafficSlot =
+    band === 4 &&
+    cityFlow &&
+    profile === 'desktop' &&
+    (tier === 'low' || tier === 'balanced') &&
+    !lockedOff.has('traffic') &&
+    (!registered || registered.has('traffic')) &&
+    eligible('traffic') !== false &&
+    (timeMode !== 'replay' || timeCapable('traffic'));
+  const admitMaxAuto = reserveG5TrafficSlot
+    ? Math.max(0, maxAuto - 1)
+    : maxAuto;
+
   // Compute hydrated non-protected auto layers that will definitely be retired
   // and reclaimed if `candidateId` is admitted: on constrained profiles any
   // ineligible or bumped-heavy layer; on desktop any retiring layer in
@@ -657,6 +705,7 @@ export function planSmartLayers({
       if (
         kept.has(otherId) ||
         protectedAuto.has(otherId) ||
+        retainedAuto.has(otherId) ||
         creditedDisplaced.has(otherId) ||
         !hydrated.has(otherId)
       ) {
@@ -682,6 +731,10 @@ export function planSmartLayers({
     const isOwned = auto.has(id);
 
     if (isOwned) {
+      if (retainedAuto.has(id)) {
+        kept.add(id);
+        continue;
+      }
       const isProtected = protectedAuto.has(id);
       if (registered && !registered.has(id)) {
         skipped.push({ id, reason: 'unavailable' });
@@ -724,6 +777,10 @@ export function planSmartLayers({
     // Not currently owned by Smart Layers: `on` (●) roles may start, and `keep`
     // (○) roles may also restore silently when carried across a renderer switch.
     if (role !== 'on' && !(role === 'keep' && isResuming)) continue;
+    if (admitOnly && !admitOnly.has(id)) {
+      skipped.push({ id, reason: 'time-only' });
+      continue;
+    }
     if (lockedOff.has(id)) {
       skipped.push({ id, reason: 'locked-off' });
       continue;
@@ -762,7 +819,7 @@ export function planSmartLayers({
       continue;
     }
 
-    if (ownedCount >= maxAuto) {
+    if (ownedCount >= admitMaxAuto) {
       skipped.push({ id, reason: 'cap' });
       continue;
     }

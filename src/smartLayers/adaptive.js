@@ -17,7 +17,8 @@ export function layerLimits(profile, tier) {
 /**
  * Sample render work during camera motion only. Gaps between frames include
  * idle time and deliberate frame limiting, so they are never a cost signal.
- * Two bad windows lower the ceiling one step, four good ones restore it.
+ * Two bad windows lower the active tier one step (clamped to at most one tier
+ * below the configured ceiling), four good ones restore it.
  * The controller reads the result on settle, never in the middle of motion.
  */
 export function createLayerQuality() {
@@ -55,11 +56,13 @@ export function createLayerQuality() {
       else streak = 0;
       samples = expensive = cheap = 0;
       if (streak <= -2 || streak >= 4) {
-        tier = Math.max(0, Math.min(ceiling, tier + Math.sign(streak)));
+        const floor = Math.max(0, ceiling - 1);
+        tier = Math.max(floor, Math.min(ceiling, tier + Math.sign(streak)));
         reset();
       }
     },
     adaptive: () => auto && ceiling > 0,
+    steppedDown: () => auto && tier >= 0 && tier < ceiling,
     tier: () => TIERS[tier],
   };
 }

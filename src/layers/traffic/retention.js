@@ -137,6 +137,7 @@ export function createRetention({ state, parts }) {
     }
     if (gone.length) state._dotSet?.remove(gone);
     refreshCounts();
+    parts.lifecycle?.syncCrossfade?.();
     state._populationPending = pending;
     if (pending) schedule();
   }
@@ -316,6 +317,7 @@ export function createRetention({ state, parts }) {
       timer = null;
     }
     records.clear();
+    state._detailWasReady = false;
     state._populationPending = false;
     state._heightPending = false;
   }

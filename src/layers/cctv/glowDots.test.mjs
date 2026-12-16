@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCctvLayer } from './index.js';
 import {
+  AUTO_STREET_BADGE_MAX_M,
   CCTV_STILL_CRISP_ICON,
   CCTV_STILL_GLOW_ICON,
   CCTV_STILL_HEX,
@@ -10,6 +11,8 @@ import {
   CCTV_VIDEO_CRISP_ICON,
   CCTV_VIDEO_GLOW_ICON,
   CCTV_VIDEO_HEX,
+  GLOW_BAND_CITY_AUTO_MAX_MARKS,
+  GLOW_BAND_CITY_AUTO_SPACING,
   GLOW_BAND_CITY_MAX_MARKS,
   IDLE_CAMERA_ICON,
   resolveGlowAltitudeBand,
@@ -1077,5 +1080,114 @@ test('auto-managed Band 3 thins dense metro street cameras into world cells whil
     shownManual2km.length,
     12,
     'manual Cameras preserves full unthinned Band 3 coverage',
+  );
+});
+
+test('auto-managed Atlas CCTV blooms street badges by 3,080 m on descent (3,500 m ceiling) while manual keeps 2,500 m, and caps Auto Band 2 at 160 marks / 4x spacing', async (t) => {
+  const clock = installStemClock(t);
+  // 260 spread-out cameras across Austin metro so Band 2 exercises spacing and the 160 vs 320 mark cap.
+  const austinCams = Array.from({ length: 260 }, (_, idx) => ({
+    id: `atx-${String(idx).padStart(3, '0')}`,
+    name: `Austin Cam ${idx}`,
+    lat: 30.18 + (idx % 20) * 0.011,
+    lon: -97.86 + Math.floor(idx / 20) * 0.014,
+    feedType: 'image',
+    feedKind: idx % 3 === 0 ? 'video' : 'still',
+    groundHeights: { mount: 0 },
+  }));
+  const h = createGlowTestHarness(austinCams, {
+    eyeHeightM: 18_000,
+    lon: -97.75,
+    lat: 30.28,
+    presentation: {
+      atlas: {
+        stems: true,
+        streetBadges: true,
+        streetBadgeMaxM: 2_500,
+        autoStreetBadgeMaxM: AUTO_STREET_BADGE_MAX_M,
+      },
+    },
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shown = () =>
+    [...iconSet.items.values()].filter((item) => item.show !== false);
+  const settle = () => {
+    for (let i = 0; i < 60; i++) {
+      clock.advance(1000 / 60);
+      h.layer.refreshHorizonCulling();
+    }
+  };
+
+  assert.equal(AUTO_STREET_BADGE_MAX_M, 3_500);
+  assert.equal(GLOW_BAND_CITY_AUTO_SPACING, 4);
+  assert.equal(GLOW_BAND_CITY_AUTO_MAX_MARKS, 160);
+
+  // At 18 km (G5 city view) under Auto Layers: Band 2 uses 4x spacing and <= 160 marks.
+  h.layer.setAutoManaged(true);
+  await h.layer.enable(h.viewer);
+  h.setPose({ height: 18_000, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  const autoBand2 = shown();
+  assert.ok(
+    autoBand2.length > 0 && autoBand2.length <= GLOW_BAND_CITY_AUTO_MAX_MARKS,
+    `Auto Band 2 capped at <= 160 marks, got ${autoBand2.length}`,
+  );
+
+  // Under Manual ownership at 26 km (Band 2), spacing=1x and cap=320 yields denser coverage than Auto.
+  h.setPose({ height: 26_000, pitch: (-35 * Math.PI) / 180 });
+  h.layer.setAutoManaged(true);
+  settle();
+  const auto26kmCount = shown().length;
+  h.layer.setAutoManaged(false);
+  settle();
+  const manual26kmCount = shown().length;
+  assert.ok(
+    auto26kmCount < manual26kmCount,
+    `Auto Band 2 (${auto26kmCount}) is airier than Manual Band 2 (${manual26kmCount})`,
+  );
+
+  // Descend to SF 2,327 m: Auto Cameras blooms circular street badges (< 3,080 m descent),
+  // whereas Manual Cameras stays on glow heads (> 2,200 m descent).
+  h.layer.setAutoManaged(true);
+  h.setPose({ height: 5_000, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  h.setPose({ height: 2_327, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  const auto2327 = shown();
+  assert.ok(auto2327.length > 0);
+  assert.ok(
+    auto2327.every((item) => item.image.svg.includes('<rect')),
+    'Auto Cameras shows street badges at 2,327 m (below 3,080 m descent threshold)',
+  );
+
+  // Ascending to 3,800 m stays in badge hysteresis (< 3,920 m exit); 4,100 m exits to glow heads.
+  h.setPose({ height: 3_800, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  assert.ok(
+    shown().every((item) => item.image.svg.includes('<rect')),
+    'Auto Cameras holds street badges up to 3,920 m exit hysteresis',
+  );
+  h.setPose({ height: 4_100, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  assert.ok(
+    shown().every((item) => !item.image.svg.includes('<rect')),
+    'Auto Cameras returns to glow heads above 3,920 m',
+  );
+
+  // Manual Cameras at 2,327 m on descent from 5,000 m keeps glow heads (manual descent is 2,200 m).
+  h.layer.setAutoManaged(false);
+  h.setPose({ height: 5_000, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  h.setPose({ height: 2_327, pitch: (-35 * Math.PI) / 180 });
+  settle();
+  const manual2327 = shown().filter((item) => item.id !== 'atx-000');
+  assert.ok(manual2327.length > 0);
+  assert.ok(
+    manual2327.every((item) => !item.image.svg.includes('<rect')),
+    'Manual Cameras preserves 2,500 m ceiling (no badge yet at 2,327 m descent)',
   );
 });

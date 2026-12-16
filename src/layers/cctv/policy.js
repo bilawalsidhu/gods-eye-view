@@ -629,6 +629,11 @@ export const GLOW_BAND_MACRO_CELL_PX = 16;
 export const GLOW_BAND_REGIONAL_CELL_PX = 12;
 export const GLOW_BAND_CITY_MIN_SEP_PX = 9;
 export const GLOW_BAND_CITY_MAX_MARKS = 320;
+/** Auto-managed Band 2 grid spacing multiplier and mark cap (manual stays 1x / 320). */
+export const GLOW_BAND_CITY_AUTO_SPACING = 4;
+export const GLOW_BAND_CITY_AUTO_MAX_MARKS = 160;
+/** Auto-managed Atlas street-badge ceiling (m): 3,080 m descent entry / 3,920 m exit. */
+export const AUTO_STREET_BADGE_MAX_M = 3_500;
 
 /**
  * Resolve CCTV glow-dot altitude band (0 = orbital >= 7,000 km, 1 = continental

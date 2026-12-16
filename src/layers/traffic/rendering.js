@@ -15,7 +15,6 @@ import {
   LOW_TIER_LINE_SPEC,
   TRAFFIC_TIMING_ENABLED,
   cityOverviewBudget,
-  isDetailReadyForCityHandoff,
   laneScaleForAltitude,
   trafficTierBudget,
 } from './policy.js';
@@ -672,7 +671,6 @@ export function createRendering({ state: layerState, parts }) {
           visibleRoadCount: filteredRoads.length,
         })
       : null;
-    const hadDetail = isDetailReadyForCityHandoff(layerState);
     parts.retention.reconcile(filteredRoads, altitude, replace);
     if (laneScaleChanged && layerState._dots.length) {
       for (const dot of layerState._dots) dot.dirty = true;
@@ -744,15 +742,8 @@ export function createRendering({ state: layerState, parts }) {
 
     parts.retention.refreshCounts();
     layerState._lastUpdate = Date.now();
-    const hasDetailNow = isDetailReadyForCityHandoff(layerState);
     if (layerState._liveMode) {
       layerState._detailFlow = true;
-    }
-    if (!hadDetail && hasDetailNow) {
-      layerState._detailReadyAt =
-        layerState._cityActive && layerState._cityLineCount > 0
-          ? Date.now()
-          : 0;
     }
     parts.lifecycle?.syncCrossfade?.();
     console.log(
@@ -938,6 +929,7 @@ export function createRendering({ state: layerState, parts }) {
     layerState._cityPartial = false;
     layerState._cityAltitude = 0;
     layerState._cityReadyAt = 0;
+    layerState._detailWasReady = false;
     layerState._cityCount = 0;
     layerState._cityBucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
     layerState._cityClosedRoads = 0;

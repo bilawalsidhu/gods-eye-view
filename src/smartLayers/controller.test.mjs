@@ -8238,3 +8238,361 @@ test('Wave 1 regressions: aborted retire dissolve ownership, settled enable fast
     ctrl.destroy();
   }
 });
+
+test('adaptive step-down retains running layers in same view and retires excess on band transition or explicit quality change', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 20_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'military', 'ais-live-vessels'],
+    camerasNear: true,
+  });
+  const activityTiers = [];
+  fm.manager.layers.set('traffic', {
+    module: {
+      canShowCityFlow: () => true,
+      setActivityTier(tier) {
+        activityTiers.push(tier);
+      },
+    },
+  });
+  const frameHandlers = new Set();
+  const frameSignals = {
+    on(event, fn) {
+      if (event === 'frame') frameHandlers.add(fn);
+      return () => frameHandlers.delete(fn);
+    },
+  };
+  const qualityTarget = new EventTarget();
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    profile: () => 'desktop',
+    displayQuality: { preset: 'auto', resolved: 'high' },
+    qualityEvents: qualityTarget,
+    frameSignals,
+    frameRate: () => 60,
+    startLayerIds: ['flights', 'military', 'ais-live-vessels'],
+  });
+
+  // Initial G5 settle on Auto High (10 slots): all 10 local layers arrive.
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().tier, 'high');
+  assert.equal(ctrl.getState().autoActiveIds.length, 10);
+  assert.equal(fm.manager.isEnabled('military-installations'), true);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(activityTiers.at(-1), 'high');
+
+  // Sustained bad motion frames during a same-band pan step Auto High down to
+  // Balanced (clamped at 1 tier below ceiling, never Low) without stripping
+  // any currently running eligible Auto layer in the current G5 view.
+  fc.emit('moveStart');
+  for (let i = 0; i < 180; i++) {
+    for (const fn of frameHandlers) fn({ cpuMs: 32, gpuMs: 32 });
+  }
+  fc.moveTo(
+    { lat: BOSTON.lat + 0.01, lon: BOSTON.lon, height: 20_000 },
+    'moveEnd',
+  );
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().tier, 'balanced');
+  assert.equal(
+    ctrl.getState().autoActiveIds.length,
+    10,
+    'adaptive step-down retains all 10 running layers in same G5 view',
+  );
+  assert.equal(fm.manager.isEnabled('military-installations'), true);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(activityTiers.at(-1), 'balanced');
+
+  // Next spatial band transition (G5 -> G6) naturally retires excess down to
+  // balanced's 8-slot ceiling.
+  fc.moveTo({ height: 4_000 });
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().band, 6);
+  assert.equal(ctrl.getState().autoActiveIds.length, 8);
+  assert.equal(fm.manager.isEnabled('military-installations'), false);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), false);
+
+  // Explicit user quality change (low, 6 slots) retires excess immediately in same band.
+  qualityTarget.dispatchEvent(
+    new CustomEvent('gev:quality-change', {
+      detail: { preset: 'low', resolved: 'low' },
+    }),
+  );
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().tier, 'low');
+  assert.equal(ctrl.getState().autoActiveIds.length, 6);
+  ctrl.destroy();
+});
+
+test('replay time-only transitions retire only incompatible layers and restore displaced layers without cold admissions', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 20_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'military', 'ais-live-vessels'],
+    camerasNear: true,
+  });
+  fm.manager.layers.set('traffic', {
+    module: { canShowCityFlow: () => true },
+  });
+  const fclk = fakeClock();
+  const replayCapable = new Set([
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'cctv',
+    'local-datacenters',
+    'fire-perimeters',
+    'local-firms',
+  ]);
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    clock: fclk.clock,
+    timers,
+    storage: memoryStorage(),
+    profile: () => 'desktop',
+    displayQuality: { preset: 'balanced', resolved: 'balanced' },
+    startLayerIds: ['flights', 'military', 'ais-live-vessels'],
+    host: { timeCapable: (id) => replayCapable.has(id) },
+  });
+
+  // Settle in G5 Live (8 slots): local-datacenters and fire-perimeters stay OFF.
+  await advance(SETTLE_MS + WAVE_SETTLE_MS);
+  assert.deepEqual([...ctrl.getState().autoActiveIds].sort(), [
+    'air-quality',
+    'ais-live-vessels',
+    'cctv',
+    'flights',
+    'military',
+    'rail',
+    'traffic',
+    'transit',
+  ]);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), false);
+  assert.equal(fm.manager.isEnabled('fire-perimeters'), false);
+
+  // Live -> Replay (same band & view): retire only !timeCapable layers;
+  // NEVER cold-admit local-datacenters or fire-perimeters into freed slots.
+  fclk.setReplay(3_600_000);
+  await advance(TIME_SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().timeMode, 'replay');
+  assert.deepEqual([...ctrl.getState().autoActiveIds].sort(), [
+    'ais-live-vessels',
+    'cctv',
+    'flights',
+    'military',
+  ]);
+  assert.equal(
+    fm.manager.isEnabled('local-datacenters'),
+    false,
+    'Replay must not cold-admit local-datacenters into freed slots',
+  );
+  assert.equal(
+    fm.manager.isEnabled('fire-perimeters'),
+    false,
+    'Replay must not cold-admit fire-perimeters into freed slots',
+  );
+
+  // Lock off air-quality during Replay, then return Replay -> Live:
+  // displaced live layers restore cleanly while local-datacenters stays OFF
+  // even though air-quality left an open slot.
+  fm.emitChange({
+    type: 'visibility',
+    layerId: 'air-quality',
+    enabled: false,
+    origin: 'user',
+  });
+  fclk.setLive();
+  await advance(TIME_SETTLE_MS + WAVE_SETTLE_MS);
+  assert.equal(ctrl.getState().timeMode, 'live');
+  assert.deepEqual([...ctrl.getState().autoActiveIds].sort(), [
+    'ais-live-vessels',
+    'cctv',
+    'flights',
+    'military',
+    'rail',
+    'traffic',
+    'transit',
+  ]);
+  assert.equal(
+    fm.manager.isEnabled('local-datacenters'),
+    false,
+    'Replay -> Live must not cold-admit unrelated layers into spare slots',
+  );
+  ctrl.destroy();
+});
+
+test('G4 to G5 descent with cityFlow has zero layer churn on desktop low and balanced', async () => {
+  for (const tier of ['low', 'balanced']) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 80_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'military', 'ais-live-vessels'],
+      camerasNear: true,
+    });
+    fm.manager.layers.set('traffic', {
+      module: { canShowCityFlow: () => true },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'desktop',
+      displayQuality: { preset: tier, resolved: tier },
+      startLayerIds: ['flights', 'military', 'ais-live-vessels'],
+    });
+
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    const g4Active = new Set(ctrl.getState().autoActiveIds);
+    assert.equal(
+      g4Active.has('military-installations'),
+      false,
+      `${tier} G4 does not cold-admit military-installations`,
+    );
+    if (tier === 'low') {
+      assert.equal(
+        g4Active.has('cctv'),
+        false,
+        'low G4 reserves a slot for G5 traffic instead of flashing cctv',
+      );
+    }
+
+    // Descend G4 -> G5: traffic enters and ZERO layers from G4 are evicted.
+    fm.calls.length = 0;
+    fc.moveTo({ height: 20_000 });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    const g5Retires = fm.calls.filter((c) => c.enabled === false);
+    assert.deepEqual(
+      g5Retires,
+      [],
+      `${tier} G4 -> G5 must not evict layers just enabled at G4`,
+    );
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    ctrl.destroy();
+  }
+});
+
+test('failed or timed-out cold CCTV probe rearms after retry cooldown while successful probes stay latched', async () => {
+  // Case 1: Timeout while coverage is still unknown rearms after first retry cooldown.
+  {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+      camerasNear: null,
+      cctvLoadImmediate: false,
+    });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    const cctvEnables = () =>
+      fm.calls.filter((c) => c.id === 'cctv' && c.enabled === true).length;
+
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    fc.moveTo({ height: 4_500 });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(cctvEnables(), 1);
+    await advance(PROBE_TIMEOUT_MS);
+    assert.equal(fm.manager.isEnabled('cctv'), false);
+
+    // Still inside 15 s retry cooldown: pan must NOT re-probe yet.
+    fc.moveTo({ lat: 42.37, lon: -71.05, height: 4_500 });
+    await advance(LONG_DWELL_MS);
+    assert.equal(cctvEnables(), 1);
+
+    // Once the 15 s retry cooldown elapses, probe rearms and retries automatically.
+    await advance(RETRY_BACKOFF_MS[0] - LONG_DWELL_MS + 10);
+    assert.equal(
+      cctvEnables(),
+      2,
+      'timed-out cold probe rearms and retries after cooldown',
+    );
+    fm.setCamerasNear(true);
+    fm.emitChange({ type: 'data-updated', layerId: 'cctv' });
+    assert.equal(fm.manager.isEnabled('cctv'), true);
+    assert.equal(ctrl.isAuto('cctv'), true);
+    assert.equal(ctrl.exportSession().cctvColdProbeAttempted, true);
+    ctrl.destroy();
+  }
+
+  // Case 2: Failed enable (!ok) while coverage is unknown rearms after retry cooldown.
+  {
+    const { timers, advance } = fakeTimers();
+    const failIds = new Set(['cctv']);
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+      failIds,
+      camerasNear: null,
+      cctvLoadImmediate: false,
+    });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    const cctvEnables = () =>
+      fm.calls.filter((c) => c.id === 'cctv' && c.enabled === true).length;
+
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    fc.moveTo({ height: 4_500 });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(cctvEnables(), 1);
+
+    // Source recovers; after 15 s retry cooldown, probe rearms and succeeds.
+    failIds.clear();
+    await advance(RETRY_BACKOFF_MS[0] + 10);
+    assert.equal(cctvEnables(), 2);
+    fm.setCamerasNear(true);
+    fm.emitChange({ type: 'data-updated', layerId: 'cctv' });
+    assert.equal(fm.manager.isEnabled('cctv'), true);
+    assert.equal(ctrl.isAuto('cctv'), true);
+    ctrl.destroy();
+  }
+
+  // Case 3: Successful probe answering `false` (no cameras near) stays latched.
+  {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+      camerasNear: null,
+      cctvLoadImmediate: false,
+    });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    const cctvEnables = () =>
+      fm.calls.filter((c) => c.id === 'cctv' && c.enabled === true).length;
+
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    fc.moveTo({ height: 4_500 });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(cctvEnables(), 1);
+    fm.setCamerasNear(false);
+    fm.emitChange({ type: 'data-updated', layerId: 'cctv' });
+    assert.equal(fm.manager.isEnabled('cctv'), false);
+    assert.equal(ctrl.exportSession().cctvColdProbeAttempted, true);
+
+    // Advance past all retry cooldowns and pan: never re-probes once latched.
+    await advance(RETRY_COOLDOWN_MS + 1_000);
+    fc.moveTo({ lat: 42.38, lon: -71.05, height: 4_500 });
+    await advance(LONG_DWELL_MS);
+    assert.equal(cctvEnables(), 1);
+    ctrl.destroy();
+  }
+});

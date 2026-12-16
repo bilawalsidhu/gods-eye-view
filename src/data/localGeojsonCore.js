@@ -212,13 +212,18 @@ export function createLocalInfrastructureOverlayEntry({
   cardStyle = null,
   overlayOptions = null,
   markerRadiusPx = 0,
+  selected = false,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
+  const title =
+    !selected && layerId === 'local-datacenters'
+      ? clampAmbientDatacenterLabel(copy.title)
+      : copy.title;
   return createInfrastructureOverlayEntry({
     id,
     source: layerId,
     position,
-    title: copy.title,
+    title,
     details: copy.details,
     accent,
     priority,
@@ -1169,9 +1174,20 @@ export function createLocalGeoJsonLayer(
         ? null
         : (drawn.parts.get(_selectedFeatureId)?.carrier.record ?? null);
     _selectedFeatureId = nextId;
-    if (previous) previous.selected = false;
+    if (previous) {
+      previous.selected = false;
+      if (previous.ambientEntry) previous.entry = previous.ambientEntry;
+    }
     if (next) {
       next.selected = true;
+      if (
+        next.entry &&
+        next.context?.label &&
+        next.entry.title !== next.context.label
+      ) {
+        if (!next.ambientEntry) next.ambientEntry = next.entry;
+        next.entry = { ...next.ambientEntry, title: next.context.label };
+      }
       // Never evicted, hidden by a neighbour's badge or lifted while selected.
       _activeLodIds.add(next.id);
       if (useBadgeMarkers) {
@@ -3907,6 +3923,32 @@ function cleanLabel(value) {
 
 function firstClean(values) {
   return values.map(cleanLabel).find(Boolean) || '';
+}
+
+const AMBIENT_DATACENTER_LABEL_MAX = 18;
+const DATACENTER_FILLER_RE =
+  /\b(?:data\s*cent(?:er|re)s?|datacent(?:er|re)s?|colocation|facility|campus)\b/gi;
+
+function clampAmbientDatacenterLabel(
+  value,
+  maxLen = AMBIENT_DATACENTER_LABEL_MAX,
+) {
+  const raw = cleanLabel(value);
+  if (raw.length <= maxLen) return raw;
+  const compacted = raw
+    .replace(DATACENTER_FILLER_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,:\-–—/|]+|[\s,:\-–—/|]+$/g, '')
+    .trim();
+  const text = compacted || raw;
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen - 1).trimEnd();
+  const lastSpace = slice.lastIndexOf(' ');
+  const clipped =
+    lastSpace >= Math.floor((maxLen - 1) * 0.45)
+      ? slice.slice(0, lastSpace).trimEnd()
+      : slice;
+  return `${clipped.replace(/[,;:\-–—/|\s]+$/, '') || slice}…`;
 }
 
 function clampLabel(value) {

@@ -198,7 +198,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
   }
   assert.ok(owned.size <= 10);
 
-  // Direct G6 arrival admits CCTV, traffic, transit, rail, and fire-perimeters (never bikeshare).
+  // Direct G6 arrival admits CCTV, traffic, transit, and rail (never cold fire-perimeters or bikeshare).
   const directG6 = planSmartLayers({
     band: 6,
     profile: 'desktop',
@@ -214,6 +214,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
   assert.ok(directG6.enable.includes('traffic'));
   assert.ok(directG6.enable.includes('transit'));
   assert.ok(directG6.enable.includes('rail'));
+  assert.equal(directG6.enable.includes('fire-perimeters'), false);
   assert.equal(directG6.enable.includes('bikeshare'), false);
 
   // Constrained descent from G0 through G6 (max 6, 130 MB budget, no cctv).
@@ -938,4 +939,147 @@ test('HAL-1704: mobile layer volume caps, constrained heavy cap, and refunded hy
   assert.deepEqual(desktopG3.reclaim, []);
   assert.ok(desktopG3.retire.includes('satellites'));
   assert.ok(desktopG3.enable.includes('local-firms'));
+});
+
+test('fire-perimeters is keep-only at G5–G6, retainOwnedOverCap caps only new admissions, and admitOnlyIds blocks unrelated cold layers', () => {
+  assert.equal(LAYER_POLICY['fire-perimeters'].roles[5], 'keep');
+  assert.equal(LAYER_POLICY['fire-perimeters'].roles[6], 'keep');
+
+  // Direct G5 arrival never cold-starts fire-perimeters (matches local-firms).
+  const directG5 = planSmartLayers({
+    band: 5,
+    profile: 'desktop',
+    tier: 'ultra',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights'],
+    enabledIds: ['flights'],
+    hydratedIds: ['flights'],
+    registeredIds: ALL_IDS,
+    camerasNear: true,
+  });
+  assert.equal(directG5.enable.includes('fire-perimeters'), false);
+  assert.equal(directG5.enable.includes('local-firms'), false);
+
+  // Already-owned fire-perimeters descending from G4 into G5 is kept.
+  const keepG5 = planSmartLayers({
+    band: 5,
+    profile: 'desktop',
+    tier: 'ultra',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights', 'fire-perimeters'],
+    enabledIds: ['flights', 'fire-perimeters'],
+    hydratedIds: ['flights', 'fire-perimeters'],
+    registeredIds: ALL_IDS,
+    camerasNear: true,
+  });
+  assert.equal(keepG5.retire.includes('fire-perimeters'), false);
+
+  // retainOwnedOverCap retains 9 eligible owned layers under balanced (cap 8)
+  // while blocking higher-priority non-owned admissions (e.g. traffic).
+  const nineOwned = [
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'transit',
+    'cctv',
+    'rail',
+    'air-quality',
+    'military-installations',
+    'local-datacenters',
+  ];
+  const retained = planSmartLayers({
+    band: 5,
+    profile: 'desktop',
+    tier: 'balanced',
+    cityFlow: true,
+    lookAt: BOSTON,
+    autoActiveIds: nineOwned,
+    enabledIds: nineOwned,
+    hydratedIds: nineOwned,
+    registeredIds: ALL_IDS,
+    camerasNear: true,
+    retainOwnedOverCap: true,
+  });
+  assert.deepEqual(retained.retire, []);
+  assert.deepEqual(retained.enable, []);
+
+  // Under memory pressure (spentMb > budgetMb), retainOwnedOverCap does NOT hold excess.
+  const overBudget = planSmartLayers({
+    band: 5,
+    profile: 'desktop',
+    tier: 'balanced',
+    cityFlow: true,
+    lookAt: BOSTON,
+    autoActiveIds: nineOwned,
+    enabledIds: [...nineOwned, 'telegeography-submarine-cables'],
+    hydratedIds: [...nineOwned, 'telegeography-submarine-cables'],
+    registeredIds: ALL_IDS,
+    camerasNear: true,
+    retainOwnedOverCap: true,
+  });
+  assert.ok(
+    overBudget.retire.includes('local-datacenters'),
+    'memory pressure still enforces maxAuto cap',
+  );
+
+  // admitOnlyIds: empty set during Live -> Replay retires incompatible layers
+  // and never cold-admits unrelated layers into freed slots.
+  const replayTimeCapable = new Set([
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'cctv',
+    'local-datacenters',
+    'fire-perimeters',
+  ]);
+  const liveToReplay = planSmartLayers({
+    band: 5,
+    timeMode: 'replay',
+    profile: 'desktop',
+    tier: 'balanced',
+    cityFlow: true,
+    lookAt: BOSTON,
+    autoActiveIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'traffic',
+      'transit',
+      'cctv',
+      'rail',
+      'air-quality',
+    ],
+    enabledIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'traffic',
+      'transit',
+      'cctv',
+      'rail',
+      'air-quality',
+    ],
+    hydratedIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'traffic',
+      'transit',
+      'cctv',
+      'rail',
+      'air-quality',
+    ],
+    registeredIds: ALL_IDS,
+    timeCapable: (id) => replayTimeCapable.has(id),
+    camerasNear: true,
+    admitOnlyIds: [],
+  });
+  assert.deepEqual(liveToReplay.retire.sort(), [
+    'air-quality',
+    'rail',
+    'traffic',
+    'transit',
+  ]);
+  assert.deepEqual(liveToReplay.enable, []);
+  assert.deepEqual(liveToReplay.probe, []);
 });

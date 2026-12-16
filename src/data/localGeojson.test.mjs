@@ -258,6 +258,56 @@ test('local infrastructure entries support single-line surface-marker glass over
   assert.equal(entry.zIndex, 5);
 });
 
+test('ambient data center labels stay <= 18 chars while cards and selected entries keep the full official name', () => {
+  const position = fromDegrees(-122.39, 37.78, 50);
+  const longProps = {
+    tags: {
+      name: 'Digital Realty San Francisco SFO10',
+      operator: 'Digital Realty',
+    },
+  };
+  const ambientLong = createLocalInfrastructureOverlayEntry({
+    id: 'dc-sfo10',
+    layerId: 'local-datacenters',
+    position,
+    properties: longProps,
+    priority: 1200,
+    accent: '#ffc83d',
+    overlayOptions: { variant: 'label', includeDetails: false },
+  });
+  assert.ok(
+    ambientLong.title.length <= 18,
+    `expected <= 18 chars, got "${ambientLong.title}" (${ambientLong.title.length})`,
+  );
+  assert.equal(ambientLong.title, 'Digital Realty…');
+
+  const fillerCompacted = createLocalInfrastructureOverlayEntry({
+    id: 'dc-sv5',
+    layerId: 'local-datacenters',
+    position,
+    properties: { tags: { name: 'CoreSite SV5 Data Center Campus' } },
+    priority: 1200,
+    accent: '#ffc83d',
+    overlayOptions: { variant: 'label', includeDetails: false },
+  });
+  assert.equal(fillerCompacted.title, 'CoreSite SV5');
+
+  const selectedFull = createLocalInfrastructureOverlayEntry({
+    id: 'dc-sfo10',
+    layerId: 'local-datacenters',
+    position,
+    properties: longProps,
+    priority: 1200,
+    accent: '#ffc83d',
+    selected: true,
+  });
+  assert.equal(selectedFull.title, 'Digital Realty San Francisco SFO10');
+  assert.equal(
+    localInfrastructureOverlayCopy(longProps, 'local-datacenters').title,
+    'Digital Realty San Francisco SFO10',
+  );
+});
+
 test('shipped local cohorts keep one grid winner plus bounded surplus contenders', () => {
   const makeRecord = (id, priority, x, y = 20) => ({
     id,
@@ -636,7 +686,10 @@ test('badge mode decouples globe-dot breadth above 1,500 km and staggers collidi
     globeItems.every((item) => item.image === globeItems[0].image),
     'all globe-dots share a single cached sprite reference',
   );
-  assert.ok(globeItems[0].scaleByDistance, 'globe-dots use smooth GPU scaleByDistance');
+  assert.ok(
+    globeItems[0].scaleByDistance,
+    'globe-dots use smooth GPU scaleByDistance',
+  );
   assert.equal(globeItems[0].rotationMode, undefined);
   assert.equal(env.fake.set('pins').show, false);
   assert.equal(env.fake.set('stems').show, false);
@@ -3128,7 +3181,10 @@ test("a footprint-gated layer builds the selected hall's fill at once from far o
   h.frames(60);
   assert.equal(h.env.fake.set('fills').items.size, 0);
   h.click('dc-hall');
-  assert.ok(h.item('fills', 'dc-hall'), 'the click builds the fill before the next frame');
+  assert.ok(
+    h.item('fills', 'dc-hall'),
+    'the click builds the fill before the next frame',
+  );
 });
 
 test('a clicked datacenter draws selected: bracket badge, brighter footprint, outline, and LOD retention', async (t) => {

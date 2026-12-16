@@ -53,6 +53,34 @@ function clipFlowSegment(segment, bbox) {
   }));
 }
 
+/**
+ * Whether a tile-clipped segment's bounding extent overlaps `bbox` (used for
+ * z9–z10 city overview reads so highways crossing the padded visible bounds
+ * keep their full fetched tile extent without an artificial inner-box cutoff).
+ */
+function segmentIntersectsBounds(segment, bbox) {
+  const coords = segment?.coords;
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const lon = coords[i][0];
+    const lat = coords[i][1];
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  return (
+    east >= bbox.west &&
+    west <= bbox.east &&
+    north >= bbox.south &&
+    south <= bbox.north
+  );
+}
+
 /** Own one bounded decoded flow cache; every request still passes the server tile budget. */
 export function createFlowTileSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
@@ -137,9 +165,13 @@ export function createFlowTileSource({
     partial = result.partial;
     const segments = bounds.coverage
       ? result.tiles.flat()
-      : result.tiles
-          .flat()
-          .flatMap((segment) => clipFlowSegment(segment, bounds));
+      : zoom <= 10
+        ? result.tiles
+            .flat()
+            .filter((segment) => segmentIntersectsBounds(segment, bounds))
+        : result.tiles
+            .flat()
+            .flatMap((segment) => clipFlowSegment(segment, bounds));
     const marks = result.tiles.map((tile) => freshness.get(tile) || {});
     const times = marks
       .map((mark) => mark.fetchedAt)

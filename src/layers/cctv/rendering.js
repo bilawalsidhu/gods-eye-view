@@ -5,6 +5,7 @@ import {
   ACTIVE_CAMERA_COLOR,
   AUTO_GROUP_ONLY_ALTITUDE_M,
   AUTO_METRO_VIEW_CELL_PX,
+  AUTO_STREET_BADGE_MAX_M,
   CAMERA_ICON,
   CAMERA_ICON_PX,
   CAMERA_LOD_SWITCH_PX,
@@ -17,6 +18,8 @@ import {
   CCTV_VIDEO_CRISP_ICON,
   CCTV_VIDEO_GLOW_ICON,
   COUNT_MERGE_GAP_PX,
+  GLOW_BAND_CITY_AUTO_MAX_MARKS,
+  GLOW_BAND_CITY_AUTO_SPACING,
   GLOW_BAND_CITY_M,
   GLOW_BAND_CITY_MAX_MARKS,
   GLOW_BAND_CITY_MIN_SEP_PX,
@@ -269,8 +272,12 @@ export function createRendering({
   /**
    * Atlas stems and street badges, when the presentation opts in and the
    * viewer's icons can draw them (set with the icons, `createCameraIcons`).
+   * Auto-managed Cameras use a higher street-badge ceiling (`autoStreetBadgeMaxM`)
+   * so street camera badges bloom earlier on descent without changing manual Cameras.
    */
-  let atlas = null;
+  let manualAtlas = null;
+  let autoAtlas = null;
+  const activeAtlas = () => (layerState._autoManaged ? autoAtlas : manualAtlas);
   /** Whether the icon set draws the GPU icon extras (WebGL 2). */
   let iconExtras = true;
   /** Glow styles without the fields WebGL 1 icons refuse, by style. */
@@ -306,7 +313,29 @@ export function createRendering({
     // Axis-turned icons and distance fades need the GPU icon extras WebGL 2
     // brings.
     iconExtras = drawCapabilitiesOf(viewer).has('iconTrueSize');
-    atlas = createCctvAtlasStyles(presentation, cctvVisualFeedKind, iconExtras);
+    manualAtlas = createCctvAtlasStyles(
+      presentation,
+      cctvVisualFeedKind,
+      iconExtras,
+    );
+    autoAtlas =
+      manualAtlas && presentation?.atlas
+        ? createCctvAtlasStyles(
+            {
+              ...presentation,
+              atlas: {
+                ...presentation.atlas,
+                streetBadgeMaxM: Number.isFinite(
+                  presentation.atlas.autoStreetBadgeMaxM,
+                )
+                  ? presentation.atlas.autoStreetBadgeMaxM
+                  : AUTO_STREET_BADGE_MAX_M,
+              },
+            },
+            cctvVisualFeedKind,
+            iconExtras,
+          )
+        : null;
     const set = drawOf(viewer).icons({
       id: `cctv:${++iconSets}:icons`,
       horizonCull: true,
@@ -338,6 +367,8 @@ export function createRendering({
 
   /** Let the icon draw set go, whichever viewer the caller tears down. */
   function destroyCameraIcons() {
+    manualAtlas = null;
+    autoAtlas = null;
     layerState._icons?.dispose();
     layerState._icons = null;
     layerState._counts?.dispose();
@@ -1071,6 +1102,7 @@ export function createRendering({
       : GLOW_BAND_CITY_M;
     const band = resolveGlowAltitudeBand(pose.height, previousBand, streetM);
     layerState._glowBand = band;
+    const atlas = activeAtlas();
     atlas?.beginPass(pose);
     const filters = layerState._feedFilters;
     const filterMask =
@@ -1106,15 +1138,22 @@ export function createRendering({
           : band === 1
             ? GLOW_BAND_REGIONAL_CELL_PX
             : GLOW_BAND_CITY_MIN_SEP_PX;
-      // When cameras share the map with transit, use one coarser grid
-      // level on approach. Individual street icons and picks are unchanged.
-      const spacing = band === 2 && layerState._autoManaged ? 2 : 1;
+      // When cameras share the map with transit, use a coarser grid
+      // and refined mark cap on approach so city views stay airy.
+      // Individual street icons and manual coverage are unchanged.
+      const spacing =
+        band === 2 && layerState._autoManaged ? GLOW_BAND_CITY_AUTO_SPACING : 1;
       const cellM = cellPx * spacing * metresPerPixelPerMetre * focusRange;
       const level = resolveGlowCellLevel(band, previousBand, cellM);
       const cache = getGlowWorldBuckets(band, level, filterMask, activeId);
       layerState._glowClusters = cache.clustersByWinnerId;
       const buckets = cache.buckets;
-      const maxMarks = band === 2 ? GLOW_BAND_CITY_MAX_MARKS : Infinity;
+      const maxMarks =
+        band === 2
+          ? layerState._autoManaged
+            ? GLOW_BAND_CITY_AUTO_MAX_MARKS
+            : GLOW_BAND_CITY_MAX_MARKS
+          : Infinity;
 
       for (let i = 0; i < buckets.length; i++) {
         const bucket = buckets[i];
@@ -1648,6 +1687,7 @@ export function createRendering({
    * else its glow-band style.
    */
   function glowIconFields(record, showActiveGlyph) {
+    const atlas = activeAtlas();
     if (atlas && record._glowStyle)
       return showActiveGlyph
         ? atlas.activeIconFields(record)
@@ -2117,24 +2157,33 @@ export function createRendering({
     refreshCctvFocusStyles,
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
-    atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
+    atlasTierChanged: (pose) => activeAtlas()?.tierChanged(pose) ?? false,
     /** Whether the Atlas stems or a selection collapse are still animating. */
-    atlasStemsAnimating: () => atlas?.animating === true,
+    atlasStemsAnimating: () => activeAtlas()?.animating === true,
     /** Whether a selection collapse/bloom/release is animating. */
-    atlasSelectionAnimating: () => atlas?.selectionAnimating === true,
+    atlasSelectionAnimating: () => activeAtlas()?.selectionAnimating === true,
     /** Begin selection collapse for `cameraId` when Atlas styling is active. */
     beginAtlasSelection: (cameraId, onHandoff, options) =>
-      atlas?.selectActive(cameraId, onHandoff, options) ?? null,
+      activeAtlas()?.selectActive(cameraId, onHandoff, options) ?? null,
     /** Attach a deferred flight handoff callback to the active selection. */
     attachAtlasHandoff: (cameraId, onHandoff) =>
-      atlas ? atlas.attachHandoff(cameraId, onHandoff) : false,
+      activeAtlas()?.attachHandoff(cameraId, onHandoff) ?? false,
     /** End active selection so the marker regrows its stem. */
-    endAtlasSelection: (cameraId) => atlas?.deselectActive(cameraId),
+    endAtlasSelection: (cameraId) => {
+      manualAtlas?.deselectActive(cameraId);
+      autoAtlas?.deselectActive(cameraId);
+    },
     /** Cancel any active selection collapse sequence. */
-    resetAtlasSelection: () => atlas?.resetSelection(),
+    resetAtlasSelection: () => {
+      manualAtlas?.resetSelection();
+      autoAtlas?.resetSelection();
+    },
     /** Put the Atlas stems back in the ground (the layer was switched on). */
-    resetAtlasStems: () => atlas?.resetStems(),
-    atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
+    resetAtlasStems: () => {
+      manualAtlas?.resetStems();
+      autoAtlas?.resetStems();
+    },
+    atlasBadgeHalfPx: (active) => activeAtlas()?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
     hideViewIcons,
     hideCctvVisuals,

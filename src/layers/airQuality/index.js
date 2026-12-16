@@ -112,9 +112,29 @@ const discovering = (coverage) =>
   Number.isFinite(coverage.eligible) &&
   coverage.eligible > 0 &&
   coverage.checked < coverage.eligible;
+/** Maximum length for ambient manual station names on map labels. */
+const MAX_AMBIENT_STATION_LABEL = 16;
+/** Clamp a station name cleanly to `maxLen` chars with `…`, avoiding mid-word clips. */
+const clampStationName = (name, maxLen = MAX_AMBIENT_STATION_LABEL) => {
+  const clean = String(name ?? '')
+    .replace(BIDI_CONTROLS, '')
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen - 1).trimEnd();
+  const lastSpace = slice.lastIndexOf(' ');
+  const clipped =
+    lastSpace >= Math.floor((maxLen - 1) * 0.45)
+      ? slice.slice(0, lastSpace).trimEnd()
+      : slice;
+  return `${clipped.replace(/[,;:\-–—/|\s]+$/, '') || slice}…`;
+};
 /** A station name on its map label: without bidi controls, isolated so it cannot reorder the value after it. */
-const labelName = (name) =>
-  `\u2068${String(name ?? '').replace(BIDI_CONTROLS, '')}\u2069`;
+const labelName = (name, { clamp = false } = {}) => {
+  const text = clamp
+    ? clampStationName(name)
+    : String(name ?? '').replace(BIDI_CONTROLS, '');
+  return `\u2068${text}\u2069`;
+};
 /** A failure as a fixed reason for the console: its code, its HTTP status, or its kind. */
 const failureReason = (error) =>
   error?.code ||
@@ -475,8 +495,6 @@ export function createAirQualityLayer({
   let _lastUpdate = null;
   let _enabled = false;
   let _autoManaged = false;
-  let _autoPillOnly = null;
-  let offAutoCameraChange = null;
   let _unpromotedRelease = false;
   let _volumeCap = null;
   const canAutoManage =
@@ -3022,16 +3040,19 @@ export function createAirQualityLayer({
     if (!isRatedReading(reading, view)) return null;
     const text = scaleText(reading);
     if (!text || text === NO_VALUE) return null;
-    return view === 'aqi' ? text : mapLabelValue(reading);
+    return view === 'aqi' ? `AQI ${text}` : mapLabelValue(reading);
   };
   /** Build one overlay label entry from a presented station reading. */
-  const buildOverlayEntry = (reading, { pillOnly = false } = {}) => {
+  const buildOverlayEntry = (
+    reading,
+    { pillOnly = false, clampName = true } = {},
+  ) => {
     const badgeText = badgeTextFor(reading);
     if (badgeText) {
       return createAirQualityOverlayEntry({
         id: reading.id,
         position: fromDegrees(reading.lon, reading.lat),
-        title: pillOnly ? '' : labelName(reading.name),
+        title: pillOnly ? '' : labelName(reading.name, { clamp: clampName }),
         accent: reading.color,
         value: labelValue(reading),
         badge: { text: badgeText, color: reading.color },
@@ -3040,25 +3061,10 @@ export function createAirQualityLayer({
     return createAirQualityOverlayEntry({
       id: reading.id,
       position: fromDegrees(reading.lon, reading.lat),
-      title: `${labelName(reading.name)} ${mapLabelValue(reading)}`,
+      title: `${labelName(reading.name, { clamp: clampName })} ${mapLabelValue(reading)}`,
       accent: reading.color,
       value: labelValue(reading),
     });
-  };
-  const syncAutoCameraChange = () => {
-    const want = Boolean(_enabled && _autoManaged && _viewer);
-    if (want && !offAutoCameraChange) {
-      const off = findCamera(_viewer)?.on('changed', () => {
-        if (!_enabled || !_autoManaged || !showStations || !stationsShown())
-          return;
-        const nextPillOnly = eyeHeight() > VIEW_BAND_BOUNDS_M[3];
-        if (_autoPillOnly !== nextPillOnly) layer._publishOverlays();
-      });
-      offAutoCameraChange = typeof off === 'function' ? off : null;
-    } else if (!want && offAutoCameraChange) {
-      offAutoCameraChange();
-      offAutoCameraChange = null;
-    }
   };
   const syncVisibility = () => {
     const shown = _enabled && showStations && stationsShown();
@@ -3173,7 +3179,6 @@ export function createAirQualityLayer({
       // Readings kept while off are drawn again, unless they have aged out.
       apply();
       syncVisibility();
-      syncAutoCameraChange();
       syncField();
       notify();
     },
@@ -3196,9 +3201,7 @@ export function createAirQualityLayer({
       halt();
       clearGroundTimer();
       _enabled = false;
-      _autoPillOnly = null;
       _unpromotedRelease = false;
-      syncAutoCameraChange();
       withinHour = null;
       haltField();
       picking?.unregisterPickOwner?.(layer.id);
@@ -3248,13 +3251,11 @@ export function createAirQualityLayer({
         _unpromotedRelease = false;
         haltField();
         clearGroundTimer();
-        syncAutoCameraChange();
         apply();
         notify();
         return;
       }
       clearGroundTimer();
-      syncAutoCameraChange();
       if (!promote) {
         _unpromotedRelease = true;
         return;
@@ -3441,7 +3442,11 @@ export function createAirQualityLayer({
     /** Redraw the station points and overlay labels from the current readings. */
     _render() {
       if (!_points) return;
-      overlayEntries = _readings.map((reading) => buildOverlayEntry(reading));
+      overlayEntries = _readings.map((reading) =>
+        buildOverlayEntry(reading, {
+          clampName: reading.id !== selectedStation,
+        }),
+      );
       drawPoints();
       this._publishOverlays();
     },
@@ -3480,8 +3485,9 @@ export function createAirQualityLayer({
       };
       if (_autoManaged) {
         const eyeM = eyeHeight();
-        const pillOnly = eyeM > VIEW_BAND_BOUNDS_M[3];
-        _autoPillOnly = pillOnly;
+        // Auto mode keeps ambient AQI labels pill-only across all ambient bands;
+        // full station names appear only on selection (and in the Context card).
+        const pillOnly = true;
         const constrained = effectiveGroupCap() <= AUTO_CONSTRAINED_MAX_GROUPS;
         const cohortLimit = Math.min(
           AIR_QUALITY_OVERLAY_COHORT_LIMIT,
@@ -3528,7 +3534,10 @@ export function createAirQualityLayer({
           }
           kept.push(reading);
           candidates.push(
-            buildOverlayEntry(reading, { pillOnly: pillOnly && !isSelected }),
+            buildOverlayEntry(reading, {
+              pillOnly: pillOnly && !isSelected,
+              clampName: !isSelected,
+            }),
           );
           if (candidates.length >= cohortLimit) break;
         }
@@ -3543,7 +3552,6 @@ export function createAirQualityLayer({
         );
         return;
       }
-      _autoPillOnly = null;
       const visibleIds = new Set(
         _readings
           .filter((r) => _labelled.has(r.id) && isInRectangle(r, rect))
@@ -3576,8 +3584,6 @@ export function createAirQualityLayer({
       offMapStack = null;
       offCameraChange?.();
       offCameraChange = null;
-      offAutoCameraChange?.();
-      offAutoCameraChange = null;
       field.manifest = null;
       field.data = null;
       overlayHost.clearSource(AIR_QUALITY_OVERLAY_SOURCE_ID);
@@ -3588,7 +3594,6 @@ export function createAirQualityLayer({
       clearGroundTimer();
       grounds.clear();
       _autoManaged = false;
-      _autoPillOnly = null;
       _unpromotedRelease = false;
       _volumeCap = null;
       _offClick?.();

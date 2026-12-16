@@ -319,20 +319,25 @@ test('pre-enable setAutoManaged suppresses unselected ambient labels while prese
     assert.equal(single.pixelSize, 7);
     assert.notEqual(single.color, AIR_QUALITY_UNRATED_COLOR);
 
-    // Ambient labels publish bounded AQI map symbol badges for ungrouped stations.
+    // Ambient labels publish bounded AQI-prefixed pill badges without station tails.
     assert.equal(h.currentOverlays().length, 1);
     assert.equal(h.currentOverlays()[0].id, 'network:solo:aqi');
-    assert.ok(
-      h.currentOverlays()[0].badge?.text,
-      'rated station carries AQI badge symbol',
+    assert.match(
+      h.currentOverlays()[0].badge?.text ?? '',
+      /^AQI \d+/,
+      'rated station carries AQI-prefixed badge symbol',
     );
-    assert.match(h.currentOverlays()[0].title, /Station solo/);
+    assert.equal(
+      h.currentOverlays()[0].title,
+      '',
+      'unselected auto station renders pill-only without station-name tail',
+    );
 
     // Pick ownership remains active so other layers do not steal station or group clicks.
     assert.equal(picking.isOwnedByOtherLayer('flights', single.id), true);
     assert.equal(picking.isOwnedByOtherLayer('flights', bubble.id), true);
 
-    // Clicking the single station selects it and keeps its badge + station name visible.
+    // Clicking the single station selects it and reveals its full station name beside the AQI badge.
     h.click(single.id);
     assert.equal(
       h.layer.getRowControls().summary.result?.key,
@@ -343,7 +348,7 @@ test('pre-enable setAutoManaged suppresses unselected ambient labels while prese
     assert.equal(h.currentOverlays().length, 1);
     assert.equal(h.currentOverlays()[0].id, 'network:solo:aqi');
     assert.match(h.currentOverlays()[0].title, /Station solo/);
-    assert.ok(h.currentOverlays()[0].badge?.text);
+    assert.match(h.currentOverlays()[0].badge?.text ?? '', /^AQI \d+/);
 
     // Clicking a group bubble still flies in while preserving the selected station.
     h.click(bubble.id);
@@ -353,11 +358,12 @@ test('pre-enable setAutoManaged suppresses unselected ambient labels while prese
       'network:solo:aqi',
     );
 
-    // Clicking open map clears selection while keeping the ambient pill label.
+    // Clicking open map clears selection and returns to quiet pill-only ambient label.
     h.click(null);
     assert.equal(h.layer.getRowControls().summary.result ?? null, null);
     assert.equal(h.currentOverlays().length, 1);
-    assert.ok(h.currentOverlays()[0].badge?.text);
+    assert.match(h.currentOverlays()[0].badge?.text ?? '', /^AQI \d+/);
+    assert.equal(h.currentOverlays()[0].title, '');
   } finally {
     h.layer.destroy();
   }
@@ -1376,9 +1382,16 @@ test('auto mode filters a live response arriving after same-hour rewind and drop
   }
 });
 
-test('auto mode shows pill-only AQI symbols at G3 (>120 km) and joins station names from G4 down', async () => {
+test('auto mode keeps pill-only AQI symbols across all ambient bands and reveals full names on selection; manual mode clamps long station names cleanly', async () => {
   const h = makeHarness({
-    rows: [stationRow('bay', 37.78, -122.41, 28)],
+    rows: [
+      stationRow('berkeley', 37.86, -122.3, 14, {
+        name: 'Berkeley Aquatic Park',
+      }),
+      stationRow('sf', 37.78, -122.41, 9, {
+        name: 'San Francisco',
+      }),
+    ],
     viewRect: { west: -123.5, south: 37.0, east: -121.5, north: 38.5 },
     eyeHeightM: 250_000, // G3 Regional (> 120 km)
     degPerPx: 0.0001,
@@ -1389,30 +1402,76 @@ test('auto mode shows pill-only AQI symbols at G3 (>120 km) and joins station na
     assert.equal(await h.layer.update(), true);
 
     const g3Overlays = h.currentOverlays();
-    assert.equal(g3Overlays.length, 1);
-    assert.ok(g3Overlays[0].badge?.text, 'G3 Regional emits AQI value pill');
-    assert.equal(
-      g3Overlays[0].title,
-      '',
-      'G3 Regional hides station title to stay distinct from city names',
-    );
+    assert.ok(g3Overlays.length >= 1);
+    for (const entry of g3Overlays) {
+      assert.match(
+        entry.badge?.text ?? '',
+        /^AQI \d+/,
+        'G3 Regional emits AQI-prefixed value pill',
+      );
+      assert.equal(
+        entry.title,
+        '',
+        'G3 Regional hides station title to stay distinct from city names',
+      );
+    }
 
-    // Continuous motion staying above 120 km emits no redundant overlay publish.
+    // Zooming into G4 Metro (<= 120 km) stays pill-only in Auto mode with zero redundant publishes.
     const eventsBefore = h.overlayEvents.length;
     h.emitChanged(200_000);
+    h.emitChanged(60_000);
     assert.equal(h.overlayEvents.length, eventsBefore);
-
-    // Crossing 120 km during continuous motion flips immediately to pill + name without waiting for moveEnd.
-    h.emitChanged(60_000); // G4 Metro (<= 120 km)
-    assert.equal(h.overlayEvents.length, eventsBefore + 1);
+    h.setCamera({ eyeHeightM: 40_000 });
     const g4Overlays = h.currentOverlays();
-    assert.equal(g4Overlays.length, 1);
-    assert.ok(g4Overlays[0].badge?.text, 'G4 Metro keeps AQI value pill');
-    assert.match(
-      g4Overlays[0].title,
-      /Station bay/,
-      'G4 Metro joins station name beside pill',
+    assert.ok(g4Overlays.length >= 1);
+    for (const entry of g4Overlays) {
+      assert.match(
+        entry.badge?.text ?? '',
+        /^AQI \d+/,
+        'G4 Metro keeps AQI-prefixed value pill',
+      );
+      assert.equal(
+        entry.title,
+        '',
+        'G4 Metro stays pill-only for unselected Auto stations',
+      );
+    }
+
+    // Selecting a station in Auto mode reveals its full official station name beside the AQI pill.
+    h.layer.setParams({ station: 'network:berkeley:aqi' });
+    const selectedAuto = h
+      .currentOverlays()
+      .find((entry) => entry.id === 'network:berkeley:aqi');
+    assert.ok(selectedAuto);
+    assert.match(selectedAuto.badge?.text ?? '', /^AQI \d+/);
+    assert.equal(selectedAuto.title, '\u2068Berkeley Aquatic Park\u2069');
+
+    // Manual AQI mode clamps unselected long station names to <= 16 chars with '…'
+    // without mid-word clipping, while keeping short names intact and selected names full.
+    h.layer.setParams({ station: null });
+    h.layer.setAutoManaged(false, { promote: true });
+    const manualById = new Map(
+      h.currentOverlays().map((entry) => [entry.id, entry]),
     );
+    const manualBerkeley = manualById.get('network:berkeley:aqi');
+    const manualSf = manualById.get('network:sf:aqi');
+    assert.ok(manualBerkeley);
+    assert.ok(manualSf);
+    assert.match(manualBerkeley.badge?.text ?? '', /^AQI \d+/);
+    const bareBerkeley = manualBerkeley.title.replace(/[\u2068\u2069]/g, '');
+    assert.ok(
+      bareBerkeley.length <= 16,
+      `expected manual label <= 16 chars, got "${bareBerkeley}" (${bareBerkeley.length})`,
+    );
+    assert.equal(bareBerkeley, 'Berkeley…');
+    assert.equal(manualSf.title, '\u2068San Francisco\u2069');
+
+    // Selecting the long-named station in manual mode restores its full unclamped name.
+    h.layer.setParams({ station: 'network:berkeley:aqi' });
+    const selectedManual = h
+      .currentOverlays()
+      .find((entry) => entry.id === 'network:berkeley:aqi');
+    assert.equal(selectedManual.title, '\u2068Berkeley Aquatic Park\u2069');
   } finally {
     h.layer.destroy();
   }

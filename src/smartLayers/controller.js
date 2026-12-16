@@ -165,6 +165,12 @@ export function createSmartLayersController({
   let rememberedAutoIds = new Set();
   let pausedAutoIds = new Set();
   let pendingResumeAutoIds = new Set();
+  const replayDisplacedAutoIds = new Set();
+  let replayDisplacedBand = null;
+  const clearReplayDisplaced = () => {
+    replayDisplacedAutoIds.clear();
+    replayDisplacedBand = null;
+  };
   const startupOwnedIds = new Set();
   const sessionLockedOn = new Set();
   const sessionLockedOff = new Set();
@@ -492,6 +498,7 @@ export function createSmartLayersController({
   let pendingSettledTimeMode = null;
   let probe = null;
   let cctvColdProbeAttempted = false;
+  let cctvProbeRearmOnCooldownEnd = false;
   let probedCctvPendingReconcile = false;
   let probedCctvRetryUsed = false;
   let activeAbort = null;
@@ -689,6 +696,14 @@ export function createSmartLayersController({
       (autoActiveIds.has('cctv') ? CCTV_KEEP_SLACK_KM : 0);
     return mod.hasCamerasNear(lookAt.lat, lookAt.lon, radiusKm);
   };
+
+  const isCctvCoverageUnknown = () =>
+    queryCamerasNear(lookAtPoint(camera) || { lat: 0, lon: 0 }) === null;
+
+  const isTimeCapable = (id) =>
+    typeof host?.timeCapable === 'function'
+      ? Boolean(host.timeCapable(id))
+      : CORE_REPLAY_LAYERS.has(id);
 
   const emitHostEvent = (event) => {
     if (typeof host?.onEvent !== 'function') return;
@@ -1007,6 +1022,7 @@ export function createSmartLayersController({
       rememberedAutoIds.delete(id);
       pausedAutoIds.delete(id);
       pendingResumeAutoIds.delete(id);
+      replayDisplacedAutoIds.delete(id);
       startupOwnedIds.delete(id);
       sessionLockedOff.delete(id);
       if (id === 'cctv') probedCctvPendingReconcile = false;
@@ -1016,6 +1032,7 @@ export function createSmartLayersController({
       rememberedAutoIds.delete(id);
       pausedAutoIds.delete(id);
       pendingResumeAutoIds.delete(id);
+      replayDisplacedAutoIds.delete(id);
       startupOwnedIds.delete(id);
       if (id === 'cctv') probedCctvPendingReconcile = false;
     }
@@ -1134,6 +1151,12 @@ export function createSmartLayersController({
     cooldown.clear();
     cooldownFailures.clear();
     cancelIdleRetries();
+    if (cctvProbeRearmOnCooldownEnd) {
+      cctvProbeRearmOnCooldownEnd = false;
+      if (isCctvCoverageUnknown()) {
+        cctvColdProbeAttempted = false;
+      }
+    }
   };
 
   const activeCooldownIds = () => {
@@ -1141,7 +1164,15 @@ export function createSmartLayersController({
     const active = new Set();
     for (const [id, until] of cooldown) {
       if (until > now) active.add(id);
-      else cooldown.delete(id);
+      else {
+        cooldown.delete(id);
+        if (id === 'cctv' && cctvProbeRearmOnCooldownEnd) {
+          cctvProbeRearmOnCooldownEnd = false;
+          if (isCctvCoverageUnknown()) {
+            cctvColdProbeAttempted = false;
+          }
+        }
+      }
     }
     return active;
   };
@@ -1520,6 +1551,9 @@ export function createSmartLayersController({
     const finished = probe;
     probe = null;
     if (finished.timer != null) timers.clearTimeout(finished.timer);
+    // Coverage is now known (`near` is true or false): keep cold probe latched.
+    cctvProbeRearmOnCooldownEnd = false;
+    cooldownFailures.delete('cctv');
 
     const activeProfile = readProfile();
     const { maxAuto } = layerLimits(activeProfile, quality.tier());
@@ -1589,6 +1623,7 @@ export function createSmartLayersController({
   }) => {
     invalidateProbe();
     cctvColdProbeAttempted = true;
+    cctvProbeRearmOnCooldownEnd = false;
     probedCctvRetryUsed = false;
     const token = ++transitionSeq;
     const abortController = new AbortController();
@@ -1620,6 +1655,10 @@ export function createSmartLayersController({
       }
       if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
+      }
+      if (isCctvCoverageUnknown()) {
+        cctvProbeRearmOnCooldownEnd = true;
+        startCooldown('cctv');
       }
       if (!sessionLockedOn.has('cctv') && !sessionLockedOff.has('cctv')) {
         retireCctvSilentlyIfSettled();
@@ -1677,6 +1716,9 @@ export function createSmartLayersController({
       if (currentProbe.timer != null) timers.clearTimeout(currentProbe.timer);
       if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
+      }
+      if (isCctvCoverageUnknown()) {
+        cctvProbeRearmOnCooldownEnd = true;
       }
       startCooldown('cctv');
       emitChange();
@@ -1939,6 +1981,7 @@ export function createSmartLayersController({
                 !isLayerEnabledOrEnabling(id)
               ) {
                 autoActiveIds.delete(id);
+                if (run.recordReplayDisplaced) replayDisplacedAutoIds.add(id);
               }
               await reclaimRetiredLayer(id, {
                 hydrationEpoch: disableRec.hydrationEpoch,
@@ -1968,6 +2011,7 @@ export function createSmartLayersController({
               !isLayerEnabledOrEnabling(id)
             ) {
               autoActiveIds.delete(id);
+              if (run.recordReplayDisplaced) replayDisplacedAutoIds.add(id);
             }
             await reclaimRetiredLayer(id, {
               hydrationEpoch: disableRec.hydrationEpoch,
@@ -2021,6 +2065,8 @@ export function createSmartLayersController({
               lookAt,
               includeLongDwell,
               resumeAutoIds,
+              retainOwnedOverCap: run.retainOwnedOverCap,
+              admitOnlyIds: run.admitOnlyIds,
             })
           : plan;
 
@@ -2403,6 +2449,8 @@ export function createSmartLayersController({
     lookAt,
     includeLongDwell,
     resumeAutoIds = [],
+    retainOwnedOverCap = false,
+    admitOnlyIds = null,
   }) => {
     const rows = readRows();
     const enabledIds = new Set();
@@ -2418,6 +2466,9 @@ export function createSmartLayersController({
       ...hydratedIds,
       ...pendingHydrationEpochs.keys(),
     ]);
+    // Evaluate cooldown expiration before reading `cctvColdProbeAttempted` so a
+    // failed/timed-out cold probe rearms cleanly once its retry wait elapses.
+    const coolingDownIds = activeCooldownIds();
     return planSmartLayers({
       band: nextBandValue,
       timeMode: nextTimeMode,
@@ -2429,25 +2480,23 @@ export function createSmartLayersController({
       sessionLockedOff,
       hydratedIds: effectiveHydrated,
       registeredIds: offerableLayerIds(rows),
-      coolingDownIds: activeCooldownIds(),
+      coolingDownIds,
       selectionLayerId: selectionLayerId?.(),
       eligible: (id) =>
         typeof host?.eligible === 'function'
           ? host.eligible(id) !== false
           : true,
-      timeCapable: (id) =>
-        typeof host?.timeCapable === 'function'
-          ? Boolean(host.timeCapable(id))
-          : CORE_REPLAY_LAYERS.has(id),
+      timeCapable: isTimeCapable,
       coverageOverrides: host?.coverage ?? null,
       tier: quality.tier(),
       cityFlow:
-        nextBandValue === 5 &&
         manager?.layers?.get?.('traffic')?.module?.canShowCityFlow?.() === true,
       camerasNear: queryCamerasNear(lookAt),
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,
       resumeAutoIds,
+      retainOwnedOverCap,
+      admitOnlyIds,
     });
   };
 
@@ -2563,6 +2612,44 @@ export function createSmartLayersController({
       pausedAutoIds.clear();
     }
 
+    const prevTimeMode = timeMode;
+    const bandChanged = prevBand != null && nextBandValue !== prevBand;
+    if (bandChanged) clearReplayDisplaced();
+    const isTimeOnly = stageRun
+      ? stageRun.isTimeOnly
+      : trigger === 'time' && prevBand != null && !bandChanged && timeChanged;
+    const retainOwnedOverCap = stageRun
+      ? stageRun.retainOwnedOverCap
+      : (quality.steppedDown() &&
+          prevBand != null &&
+          !bandChanged &&
+          !timeChanged &&
+          trigger !== 'start' &&
+          trigger !== 'resume' &&
+          trigger !== 'switch_on') ||
+        (isTimeOnly && currentTimeMode === 'replay');
+    let admitOnlyIds = stageRun ? stageRun.admitOnlyIds : null;
+    let replayRestoreIds = stageRun ? stageRun.replayRestoreIds : [];
+    const recordReplayDisplaced = stageRun
+      ? stageRun.recordReplayDisplaced
+      : isTimeOnly && prevTimeMode === 'live' && currentTimeMode === 'replay';
+    if (!stageRun && isTimeOnly) {
+      if (currentTimeMode === 'replay') {
+        replayDisplacedAutoIds.clear();
+        replayDisplacedBand = nextBandValue;
+        admitOnlyIds = [];
+      } else if (currentTimeMode === 'live') {
+        if (replayDisplacedBand === nextBandValue) {
+          replayRestoreIds = [...replayDisplacedAutoIds];
+          admitOnlyIds = [...replayDisplacedAutoIds];
+        } else {
+          admitOnlyIds = Object.keys(LAYER_POLICY).filter(
+            (id) => !isTimeCapable(id),
+          );
+        }
+      }
+    }
+
     band = nextBandValue;
     timeMode = currentTimeMode;
     reconcile();
@@ -2571,13 +2658,19 @@ export function createSmartLayersController({
     const useResumeAutoIds =
       isSessionResume ||
       (trigger === 'switch_on' && pendingResumeAutoIds.size > 0);
-    const resumeAutoIds = useResumeAutoIds ? [...pendingResumeAutoIds] : [];
+    const baseResumeAutoIds = useResumeAutoIds ? [...pendingResumeAutoIds] : [];
+    const resumeAutoIds =
+      replayRestoreIds.length > 0
+        ? [...new Set([...baseResumeAutoIds, ...replayRestoreIds])]
+        : baseResumeAutoIds;
     const plan = computePlan({
       nextBandValue,
       nextTimeMode: currentTimeMode,
       lookAt,
       includeLongDwell,
       resumeAutoIds,
+      retainOwnedOverCap,
+      admitOnlyIds,
     });
 
     const allowToast = trigger !== 'start' && trigger !== 'resume';
@@ -2591,6 +2684,11 @@ export function createSmartLayersController({
       stage1Retiring: false,
       longDwellReady: false,
       heavyColdChain: Promise.resolve(),
+      isTimeOnly,
+      retainOwnedOverCap,
+      admitOnlyIds,
+      replayRestoreIds,
+      recordReplayDisplaced,
     };
 
     // Schedule the 2.6 s long-dwell stage from last camera activity independently
@@ -2637,6 +2735,17 @@ export function createSmartLayersController({
       includeLongDwell,
       resumeAutoIds,
     });
+
+    if (
+      isTimeOnly &&
+      currentTimeMode === 'live' &&
+      !destroyed &&
+      evalGen === generation &&
+      smartEnabled &&
+      !isPaused()
+    ) {
+      clearReplayDisplaced();
+    }
 
     if (
       (isSessionResume || useResumeAutoIds) &&
@@ -3398,6 +3507,7 @@ export function createSmartLayersController({
           let changed = false;
           if (explicitClear) {
             generation += 1;
+            clearReplayDisplaced();
             cancelIdleRetries();
             clearSettleTimers();
             clearTimeTimer();
@@ -3781,6 +3891,7 @@ export function createSmartLayersController({
         autoActiveIds.clear();
         pausedAutoIds.clear();
         pendingResumeAutoIds.clear();
+        clearReplayDisplaced();
         pendingSessionResume = false;
         lastTransition = null;
         activeToastTransitionId = null;
@@ -4059,6 +4170,7 @@ export function createSmartLayersController({
       pausedAutoIds.clear();
       rememberedAutoIds.clear();
       pendingResumeAutoIds.clear();
+      clearReplayDisplaced();
       pendingSessionResume = false;
       initialSessionRestorePending = false;
       probedCctvPendingReconcile = false;
@@ -4095,6 +4207,7 @@ export function createSmartLayersController({
         (smartEnabled && phase === 'dormant');
       const prunedLockOn = pruneInactiveLockedOn();
       sessionLockedOff.clear();
+      clearReplayDisplaced();
       clearCooldowns();
       band = null;
       generation += 1;
@@ -4497,6 +4610,7 @@ export function createSmartLayersController({
       phase = 'active';
       band = null;
       sessionLockedOff.clear();
+      clearReplayDisplaced();
       clearCooldowns();
       emitChange();
 

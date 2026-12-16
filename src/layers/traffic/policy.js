@@ -30,7 +30,7 @@ export const CITY_OVERVIEW_MAX_ALTITUDE = Math.round(
 );
 
 /** @const {number} Meters — lower edge of the dual-alpha city↔street cross-fade band. */
-export const CITY_XFADE_FLOOR_M = 5_500;
+export const CITY_XFADE_FLOOR_M = 2_000;
 
 /** @const {number} Meters — upper edge of the dual-alpha city↔street cross-fade band. */
 export const CITY_XFADE_TOP_M = ACTIVATION_ALTITUDE;
@@ -39,7 +39,7 @@ export const CITY_XFADE_TOP_M = ACTIVATION_ALTITUDE;
 export const CITY_ASCENT_HOLD_MAX_M = 18_000;
 
 /** @const {number} Milliseconds — arrival ease-in duration when an incoming scale lands. */
-export const CITY_XFADE_EASE_MS = 200;
+export const CITY_XFADE_EASE_MS = 650;
 
 /** @const {number} Milliseconds — fade-out duration when climbing past CITY_ASCENT_HOLD_MAX_M without city tiles. */
 export const CITY_ASCENT_FADE_MS = 250;
@@ -50,26 +50,96 @@ export const CITY_PICK_RADIUS_PX = 9;
 /** @const {number} Minimum effective city alpha (0..1) required for city segments to claim clicks. */
 export const CITY_PICK_MIN_ALPHA = 0.5;
 
-/** @const {number} Minimum street dots required to fade out city arterials while a progressive load is still fetching. */
+/** @const {number} Minimum street dots required to fade out city arterials while a progressive load is still fetching (no projector fallback). */
 export const CITY_DETAIL_HANDOFF_MIN_DOTS = 40;
 
-/** @const {number} Minimum street heat lines required to fade out city arterials while a progressive load is still fetching. */
+/** @const {number} Minimum street heat lines required to fade out city arterials while a progressive load is still fetching (no projector fallback). */
 export const CITY_DETAIL_HANDOFF_MIN_HEAT_LINES = 20;
+
+/** @const {number} Minimum visible street dots inside the central 50% viewport to hand off mid-fetch on desktop. */
+export const CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS = 8;
+
+/** @const {number} Minimum visible street dots inside the central 50% viewport to hand off mid-fetch on narrow viewports. */
+export const CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS_NARROW = 4;
+
+/** @const {number} CSS px — viewport width threshold for narrow/mobile handoff dot count. */
+export const CITY_DETAIL_HANDOFF_NARROW_VIEWPORT_PX = 500;
+
+/** @const {number} Minimum street heat lines required to hand off mid-fetch when a screen projector is available. */
+export const CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES = 2;
 
 /**
  * Whether loaded street-level traffic is populated enough to hand off from
  * active city arterials. While a progressive detail load is still fetching,
  * keeps city arterials visible until a meaningful batch of street geometry has
- * landed so the first trickle chunk never leaves an empty visual gap.
+ * landed inside the central 50% of the viewport (when a projector is available)
+ * or meets the raw dot/line fallback counts, so off-screen trickles never leave
+ * an empty visual gap. Once `!state._fetching`, any raw detail qualifies so
+ * sparse towns always hand off.
  *
  * @param {object} state Traffic layer state.
+ * @param {{ project?: (pos: object) => ({x:number,y:number}|null), width?: number, height?: number, pose?: object }|null} [view]
  * @returns {boolean}
  */
-export function isDetailReadyForCityHandoff(state) {
-  const dots = state?._dots?.length ?? 0;
+export function isDetailReadyForCityHandoff(state, view = null) {
+  const dotList = state?._dots;
+  const dots = dotList?.length ?? 0;
   const heat = state?._heatLineCount ?? 0;
   if (dots === 0 && heat === 0) return false;
   if (!state._fetching) return true;
+
+  const hasProjector =
+    typeof view?.project === 'function' &&
+    Number.isFinite(view.width) &&
+    view.width > 0 &&
+    Number.isFinite(view.height) &&
+    view.height > 0;
+  if (hasProjector) {
+    if (heat >= CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES) return true;
+    if (state._showDots === false || dots === 0) return false;
+    const minX = view.width * 0.25;
+    const maxX = view.width * 0.75;
+    const minY = view.height * 0.25;
+    const maxY = view.height * 0.75;
+    const requiredDots =
+      view.width <= CITY_DETAIL_HANDOFF_NARROW_VIEWPORT_PX
+        ? CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS_NARROW
+        : CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS;
+    const pose = view.pose;
+    const checkNear = Boolean(pose?.position && pose?.direction);
+    const eye = checkNear ? pose.position : null;
+    const dir = checkNear ? pose.direction : null;
+    const nearPlane = checkNear ? pose.near || 0 : 0;
+    let centerCount = 0;
+    for (let i = 0; i < dots; i++) {
+      const dot = dotList[i];
+      if (!dot || dot.retiring || dot.point?.show === false) continue;
+      const pos = dot.point?.pos;
+      if (!pos) continue;
+      if (checkNear) {
+        const depth =
+          dir.x * (pos.x - eye.x) +
+          dir.y * (pos.y - eye.y) +
+          dir.z * (pos.z - eye.z);
+        if (depth <= nearPlane) continue;
+      }
+      const screen = view.project(pos);
+      if (
+        screen &&
+        Number.isFinite(screen.x) &&
+        Number.isFinite(screen.y) &&
+        screen.x >= minX &&
+        screen.x <= maxX &&
+        screen.y >= minY &&
+        screen.y <= maxY
+      ) {
+        centerCount += 1;
+        if (centerCount >= requiredDots) return true;
+      }
+    }
+    return false;
+  }
+
   return (
     dots >= CITY_DETAIL_HANDOFF_MIN_DOTS ||
     heat >= CITY_DETAIL_HANDOFF_MIN_HEAT_LINES
@@ -78,7 +148,7 @@ export function isDetailReadyForCityHandoff(state) {
 
 /**
  * Compute smoothstep dual-alpha cross-fade weights across the log-altitude
- * transition band `[CITY_XFADE_FLOOR_M, CITY_XFADE_TOP_M]` (midpoint ~7.02 km).
+ * transition band `[CITY_XFADE_FLOOR_M, CITY_XFADE_TOP_M]` (midpoint ~4.23 km).
  * Identical on descent and ascent so reversing mid-band never pops.
  *
  * @param {number} altitude Camera height in metres.

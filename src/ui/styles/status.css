@@ -154,7 +154,7 @@
 
 #global-loading-status {
   position: fixed;
-  top: 74px;
+  top: var(--gev-status-chip-top, 74px);
   left: 50%;
   z-index: 102;
   display: inline-flex;
@@ -275,13 +275,15 @@ html:not([lang='en']) #global-loading-detail {
 #traffic-sync-chip,
 #cctv-sync-chip {
   position: fixed;
-  top: 112px;
+  top: calc(var(--gev-status-chip-top, 74px) + 38px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 101;
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
   padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid rgba(0, 212, 255, 0.24);
@@ -305,7 +307,7 @@ html:not([lang='en']) #global-loading-detail {
 
 /* Stacked below the traffic chip so both can show at once */
 #cctv-sync-chip {
-  top: 146px;
+  top: calc(var(--gev-status-chip-top, 74px) + 72px);
 }
 
 #traffic-sync-chip.visible,
@@ -316,11 +318,13 @@ html:not([lang='en']) #global-loading-detail {
 
 #traffic-sync-label,
 #cctv-sync-label {
+  min-width: 0;
   color: rgba(184, 244, 255, 0.92);
 }
 
 #traffic-sync-progress,
 #cctv-sync-progress {
+  flex: none;
   color: #00e1ff;
   font-weight: 600;
   letter-spacing: 1.6px;
@@ -333,6 +337,34 @@ html:not([lang='en']) #global-loading-detail {
    instead of trailing a 34px stub and its flex gap. */
 #traffic-sync-progress:empty {
   display: none;
+}
+
+/* On phones and narrow viewports, keep the status chips inside the safe area,
+   stacked cleanly below the global status pill with single-line truncation so
+   calm info banners never collide with the loading pill or overflow 390px. */
+body.mobile-shell {
+  --gev-status-chip-top: calc(env(safe-area-inset-top, 0px) + 74px);
+}
+
+body.mobile-shell #traffic-sync-label,
+body.mobile-shell #cctv-sync-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  #traffic-sync-chip,
+  #cctv-sync-chip {
+    max-width: calc(100vw - 24px);
+  }
+
+  #traffic-sync-label,
+  #cctv-sync-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* ── Split-flap chip text ─────────────────────────────────────────
@@ -652,8 +684,9 @@ body.mobile-shell:not(.ui-clean-view):not(.recording-mode):not(.cockpit-mode)
   bottom: calc(
     var(--mobile-tab-space) + 104px + var(--world-timeline-lift, 0px)
   );
+  left: calc(50% - var(--gev-mobile-toast-end-clearance, 0px) / 2);
   width: max-content;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px - var(--gev-mobile-toast-end-clearance, 0px));
   padding-inline: 14px;
 }
 

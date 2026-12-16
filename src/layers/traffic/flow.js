@@ -47,10 +47,12 @@ import { nextTask } from '../../sources/vectorTiles.js';
 const CITY_FETCH_TIMEOUT_MS = 12_000;
 const CITY_OVERLAP_THRESHOLD = 0.72;
 const CITY_MAX_LAT = 85;
+/** +12% linear footprint padding so city arterials extend cleanly past viewport edges. */
+const CITY_OVERVIEW_FOOTPRINT_PAD = 0.12;
 
 /**
  * Whether `altitude` (metres) falls inside the city arterial overview range:
- * from the cross-fade floor (`CITY_XFADE_FLOOR_M`, 5.5 km) up to the City
+ * from the cross-fade floor (`CITY_XFADE_FLOOR_M`, 2.0 km) up to the City
  * hysteresis ceiling (`CITY_OVERVIEW_MAX_ALTITUDE`, 50.4 km).
  * @param {number} altitude
  * @returns {boolean}
@@ -72,8 +74,58 @@ function intersection(a, b) {
 }
 
 /**
- * Plan a bounded z9–z10 4-tile arterial flow request (zoom 10 ≤ 18 km, zoom 9
- * > 18 km — never requests unsupported zoom 8).
+ * Sample the rendered ground footprint across the canvas when `viewRectangle()`
+ * is unavailable (e.g. steep oblique tilts with sky along the top edge).
+ */
+function projectedVisibleBounds(viewer, center) {
+  const canvas = canvasOf(viewer);
+  const width = canvas?.clientWidth || canvas?.width || 0;
+  const height = canvas?.clientHeight || canvas?.height || 0;
+  if (!(width > 0 && height > 0)) return null;
+  const query = findQuery(viewer);
+  if (typeof query?.pickEllipsoid !== 'function') return null;
+  const refLon = Number.isFinite(center?.lon) ? center.lon : null;
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  let hits = 0;
+  for (let row = 0; row < 4; row++) {
+    const y = ((row + 0.5) / 4) * height;
+    for (let col = 0; col < 3; col++) {
+      const x = (col / 2) * width;
+      const pt = query.pickEllipsoid(x, y);
+      const carto = pt && toCartographicRadians(pt);
+      if (!carto) continue;
+      const lat = (carto.lat * 180) / Math.PI;
+      let lon = (carto.lon * 180) / Math.PI;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      if (refLon !== null) {
+        lon = refLon + (((((lon - refLon + 540) % 360) + 360) % 360) - 180);
+      }
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      hits += 1;
+    }
+  }
+  if (hits < 2 || !(north > south) || !(east > west) || east - west >= 180) {
+    return null;
+  }
+  return {
+    west: wrapLongitude(west),
+    east: wrapLongitude(east),
+    south: Math.max(-CITY_MAX_LAT, south),
+    north: Math.min(CITY_MAX_LAT, north),
+  };
+}
+
+/**
+ * Plan a bounded z9–z10 arterial flow request (zoom 10 ≤ 18 km, zoom 9 > 18 km
+ * — never requests unsupported zoom 8, strictly <= `maxTiles` tiles). Uses the
+ * projected visible ground footprint (+12% padding, safely capped around the
+ * look-at center) so wide oblique views never clip highways mid-city.
  */
 export function planCityOverviewRequest({
   viewBounds = null,
@@ -102,27 +154,6 @@ export function planCityOverviewRequest({
   }
   const lat = Math.max(-CITY_MAX_LAT, Math.min(CITY_MAX_LAT, center.lat));
   const lon = Math.max(-180, Math.min(180, center.lon));
-  const spanKm = Math.max(10, Math.min(54, (altitude / 1000) * 1.15));
-  const halfLat = spanKm / (2 * 111.195);
-  const halfLon = halfLat / Math.max(0.15, Math.cos((lat * Math.PI) / 180));
-  // The source takes one monotonic box. At the dateline use the visible
-  // side containing the focus, without extending the box away from it.
-  const bounds = intersection(
-    {
-      west: Math.max(-180, lon - halfLon),
-      east: Math.min(180, lon + halfLon),
-      south: Math.max(-CITY_MAX_LAT, lat - halfLat),
-      north: Math.min(CITY_MAX_LAT, lat + halfLat),
-    },
-    {
-      west: wraps && lon < 0 ? -180 : (view?.west ?? -180),
-      east: wraps && lon >= 0 ? 180 : (view?.east ?? 180),
-      south: view?.south ?? -CITY_MAX_LAT,
-      north: view?.north ?? CITY_MAX_LAT,
-    },
-  );
-  if (!bounds) return null;
-
   const maxTiles = Math.max(
     1,
     Math.min(
@@ -130,6 +161,54 @@ export function planCityOverviewRequest({
       Math.floor(budget.maxTiles || CITY_OVERVIEW_MAX_TILES),
     ),
   );
+  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+
+  let bounds;
+  if (view) {
+    // The source takes one monotonic box. At the dateline use the visible
+    // side containing the focus, padded +12% and safely capped around the
+    // look-at center so shallow horizon views never pull tiles off the city.
+    const visibleWest = wraps && lon < 0 ? -180 : Math.max(-180, view.west);
+    const visibleEast = wraps && lon >= 0 ? 180 : Math.min(180, view.east);
+    const visibleSouth = Math.max(-CITY_MAX_LAT, view.south);
+    const visibleNorth = Math.min(CITY_MAX_LAT, view.north);
+    const padLat =
+      Math.max(0, visibleNorth - visibleSouth) *
+      (CITY_OVERVIEW_FOOTPRINT_PAD / 2);
+    const padLon =
+      Math.max(0, visibleEast - visibleWest) *
+      (CITY_OVERVIEW_FOOTPRINT_PAD / 2);
+    const paddedVisible = {
+      west: Math.max(-180, visibleWest - padLon),
+      east: Math.min(180, visibleEast + padLon),
+      south: Math.max(-CITY_MAX_LAT, visibleSouth - padLat),
+      north: Math.min(CITY_MAX_LAT, visibleNorth + padLat),
+    };
+    const capSpanKm =
+      maxTiles <= 2
+        ? Math.max(48, Math.min(84, (altitude / 1000) * 2.2))
+        : Math.max(68, Math.min(120, (altitude / 1000) * 3.2));
+    const capHalfLat = capSpanKm / (2 * 111.195);
+    const capHalfLon = capHalfLat / cosLat;
+    bounds = intersection(paddedVisible, {
+      west: Math.max(-180, lon - capHalfLon),
+      east: Math.min(180, lon + capHalfLon),
+      south: Math.max(-CITY_MAX_LAT, lat - capHalfLat),
+      north: Math.min(CITY_MAX_LAT, lat + capHalfLat),
+    });
+  } else {
+    const fallbackSpanKm = Math.max(10, Math.min(54, (altitude / 1000) * 1.15));
+    const halfLat = fallbackSpanKm / (2 * 111.195);
+    const halfLon = halfLat / cosLat;
+    bounds = {
+      west: Math.max(-180, lon - halfLon),
+      east: Math.min(180, lon + halfLon),
+      south: Math.max(-CITY_MAX_LAT, lat - halfLat),
+      north: Math.min(CITY_MAX_LAT, lat + halfLat),
+    };
+  }
+  if (!bounds) return null;
+
   // Zoom 10 below/at 18 km, zoom 9 above 18 km — never request zoom 8.
   const preferredZoom = altitude <= 18_000 ? 10 : CITY_OVERVIEW_MIN_ZOOM;
   let zoom = Math.max(
@@ -143,18 +222,21 @@ export function planCityOverviewRequest({
   do {
     ranked = tilesForBounds(bounds, zoom)
       .map((tile) => {
-        const clip = intersection(bounds, tileToBBox(zoom, tile.x, tile.y));
+        const bbox = tileToBBox(zoom, tile.x, tile.y);
+        const clip = intersection(bounds, bbox);
         const area = clip
           ? (clip.east - clip.west) * (clip.north - clip.south)
           : 0;
-        return { tile, area };
+        const dLon = ((bbox.west + bbox.east) / 2 - lon) * cosLat;
+        const dLat = (bbox.south + bbox.north) / 2 - lat;
+        return { tile, area, distSq: dLon * dLon + dLat * dLat };
       })
       .filter(({ area }) => area > 0);
     if (ranked.length <= maxTiles || zoom === CITY_OVERVIEW_MIN_ZOOM) break;
     zoom--;
   } while (true);
   const tiles = ranked
-    .sort((a, b) => b.area - a.area)
+    .sort((a, b) => b.area - a.area || a.distSq - b.distSq)
     .slice(0, maxTiles)
     .map(({ tile }) => tile);
   if (!tiles.length) return null;
@@ -824,8 +906,10 @@ export function createFlow({ state: layerState, services, parts, source }) {
       layerState._activityTier ?? layerState._qualityTier,
       layerState._volumeCap,
     );
+    const resolvedViewBounds =
+      viewBounds || projectedVisibleBounds(layerState._viewer, center);
     const plan = planCityOverviewRequest({
-      viewBounds,
+      viewBounds: resolvedViewBounds,
       center,
       altitude,
       budget,
