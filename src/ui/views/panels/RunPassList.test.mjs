@@ -142,6 +142,10 @@ test('the card names the next pass, counts down to it and lists its facts', asyn
     ['Rises', 'Highest', 'Sets', 'Lasts', 'Visible'],
   );
   assert.equal(text($('[data-run-pass-card] [data-fact="lasts"] dd')), '6 min');
+  // Visible keeps to one line; a value cut short is still read in full here.
+  const visible = $('[data-run-pass-card] [data-fact="visible"] dd');
+  assert.equal(visible.getAttribute('title'), text(visible));
+  assert.equal($('[data-run-pass-card] [data-fact="lasts"] dd').hasAttribute('title'), false);
   assert.equal(words($('[data-run-pass-card] [data-run-action="path"]')), 'Path');
   // A long name (SENTINEL-2C) overhung the button: it reads Open, as the run
   // list's Open does, and the name is in the card's label and the tooltip.

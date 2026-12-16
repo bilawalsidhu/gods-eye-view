@@ -395,3 +395,34 @@ test('a mark removed and added again draws afresh; two renderers on one viewer k
   assert.equal(route._draw, null, 'a destroyed renderer draws nothing more');
   assert.equal([...draw.sets.values()].filter((r) => !r.disposed).length, 0);
 });
+
+test('sync updates existing directional route flow speed when reduced-motion preference changes', (t) => {
+  let reduced = false;
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    matchMedia: (q) => ({
+      matches: q === '(prefers-reduced-motion: reduce)' && reduced,
+    }),
+  };
+  t.after(() => {
+    globalThis.window = prevWindow;
+  });
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const [route] = marks();
+  renderer.add(route);
+  const speedOf = () =>
+    setsOf(draw, route)
+      .find((r) => r.kind === 'lines')
+      .items.get('route').style.speed;
+  assert.equal(speedOf(), 0.25);
+
+  reduced = true;
+  renderer.sync();
+  assert.equal(speedOf(), 0, 'enabling reduced motion stops flow in place');
+
+  reduced = false;
+  renderer.sync();
+  assert.equal(speedOf(), 0.25, 'disabling reduced motion resumes flow');
+  renderer.destroy();
+});

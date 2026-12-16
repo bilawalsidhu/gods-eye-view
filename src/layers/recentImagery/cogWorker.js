@@ -1,7 +1,7 @@
 /**
  * COG worker requests:
  * { id, type: 'tile', tile, scenes, display? }, { id, type: 'thumbnail', box, scenes, size },
- * { id, type: 'export', box, scenes, credit, scale }, { id, type: 'cancel' }.
+ * { id, type: 'export', box, scenes, credit, scale, display? }, { id, type: 'cancel' }.
  * Replies: { id, ok: true, bytes, drawn } or { id, ok: false } with error or cancelled: true.
  */
 import GeoTIFF from 'geotiff';
@@ -734,9 +734,16 @@ export function createCogHandler({
    * failures and answers null, unless the request was aborted. On a `bright`
    * day a scene with bands is opened as its three bands, and with a `display`
    * (see bandsDisplay) a scene listing the preset's bands as those; one that
-   * fails to open or read falls back to its TCI.
+   * fails to open or read falls back to its TCI, unless `strict` (an
+   * export's preset bands), where the failure is collected instead.
    */
-  function sceneAccess(scenes, signal, bright = false, display = null) {
+  function sceneAccess(
+    scenes,
+    signal,
+    bright = false,
+    display = null,
+    strict = false,
+  ) {
     const listed = listedScenes(scenes);
     const failures = [];
     const skip = (error) => {
@@ -781,7 +788,7 @@ export function createCogHandler({
           try {
             return await openBands(granule, display.bands, display.paint);
           } catch (error) {
-            if (signal.aborted) throw error;
+            if (signal.aborted || strict) throw error;
           }
         else if (bright && hasBands(granule))
           try {
@@ -798,7 +805,8 @@ export function createCogHandler({
       try {
         return await readWindow(scene, options);
       } catch (error) {
-        if (signal.aborted || !scene.tci) return skip(error);
+        if (signal.aborted || !scene.tci || (strict && display))
+          return skip(error);
         try {
           const tci = await scene.tci();
           const level = tci.levels[options.overview];
@@ -886,15 +894,23 @@ export function createCogHandler({
    * bands onto one canvas, with the credit and scale in a footer below the
    * image and the credit in the PNG's `Copyright` text.
    */
-  async function drawExport({ box, scenes, credit = '', scale = '' }, signal) {
+  async function drawExport(
+    { box, scenes, credit = '', scale = '', display },
+    signal,
+  ) {
     if (box && Number(box.west) > Number(box.east))
       throw new Error('An export cannot cross the dateline');
     const geometry = exportGeometry(box);
     if (!geometry) throw new Error('An export needs a box with an area');
     const { width, height, metresPerPixel } = geometry;
-    const bright = await brightDay(listedScenes(scenes), signal);
-    const access = sceneAccess(scenes, signal, bright);
-    const plan = sceneAccess(scenes, signal, bright);
+    // A bands preset draws the box as its tiles do (see drawTile), but a
+    // band that fails fails the export rather than export true colour.
+    const preset = bandsDisplay(display);
+    const bright = preset
+      ? false
+      : await brightDay(listedScenes(scenes), signal);
+    const access = sceneAccess(scenes, signal, bright, preset, true);
+    const plan = sceneAccess(scenes, signal, bright, preset, true);
     // Only bands with a pixel drawn are put on the canvas, which is made for
     // the first of them.
     let canvas = null;

@@ -130,7 +130,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return {
       ...sat,
       lat: _spotlightGeo.lat,
@@ -467,7 +470,10 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.category = cat?.category || cat?.satelliteClass || '';
         object.orbitClass = cat?.orbitClass || '';
         object.countryCode = cat?.countryCode || cat?.country || '';
-        toLonLatInto(position, markLonLat);
+        markLonLat.x = position.x;
+        markLonLat.y = position.y;
+        markLonLat.z = position.z;
+        toLonLatInto(markLonLat, markLonLat);
         object.lon = markLonLat.lon;
         object.lat = markLonLat.lat;
         object.skipLabel = isTracked;
@@ -1004,6 +1010,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         count: layerState._count,
         lastUpdate: layerState._lastUpdate,
         stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(stale && { dataAt: null }),
         degraded,
         status: unreachable
           ? 'unavailable'

@@ -381,7 +381,10 @@ test('the sizer reads every icon bit for bit as the helpers it stands for', asyn
           for (let lat = 30; lat <= 48; lat += 4.5) {
             const pos = fromDegrees(lon, lat, 10_000);
             for (const curve of curves) {
-              sizer.measure(pos, curve);
+              sizer.posX = pos.x;
+              sizer.posY = pos.y;
+              sizer.posZ = pos.z;
+              sizer.measure(curve);
               const range = camPos ? distance(camPos, pos) : NaN;
               same(sizer.rangeM, range, 'range');
               same(sizer.metersPerPixel, cssMetersPerPixel(p, pos, vp), 'mpp');

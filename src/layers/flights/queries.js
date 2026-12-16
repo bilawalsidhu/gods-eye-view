@@ -202,6 +202,12 @@ export function createQueries({
    * @returns {string} Trimmed string, or '' if falsy.
    */
 
+  /** How old a tracked plane's newest report is on the layer's clock, ms. */
+  function trackedReportAgeMs(icao24) {
+    const at = parts.motion._lastReportEpochMs?.(icao24);
+    return Number.isFinite(at) ? Math.max(0, flightState.now() - at) : null;
+  }
+
   function _toCleanText(value) {
     return String(value || '').trim();
   }
@@ -310,6 +316,9 @@ export function createQueries({
         flightState.records.missingPolls.get(icao24) ||
         flightState.feed._backoff,
       ),
+      // How old its newest position report (else its last contact) is on
+      // the layer's own clock, ms; null when neither is known.
+      reportAgeMs: trackedReportAgeMs(icao24),
       // This poll's transponder broadcast (not sticky; see records.js).
       squawk: info?.squawk ?? null,
       emergency: info?.emergency ? { ...info.emergency } : null,
@@ -790,7 +799,10 @@ export function createQueries({
       const item = icons.item?.(icao24);
       // Sized through the pass's kept sizer: no number is passed to or
       // returned from a call per aircraft (each would be boxed).
-      sizer.measure(pos, item?.scaleByDistance);
+      sizer.posX = pos.x;
+      sizer.posY = pos.y;
+      sizer.posZ = pos.z;
+      sizer.measure(item?.scaleByDistance);
       const mpp = sizer.metersPerPixel;
       if (
         modelOwnsVisual &&
@@ -889,7 +901,10 @@ export function createQueries({
       object.countryCode = info?.countryCode || '';
       object.originCountry = info?.originCountry || '';
       object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
-      toLonLatInto(pos, flightLonLat);
+      flightLonLat.x = pos.x;
+      flightLonLat.y = pos.y;
+      flightLonLat.z = pos.z;
+      toLonLatInto(flightLonLat, flightLonLat);
       object.lon = flightLonLat.lon;
       object.lat = flightLonLat.lat;
       const altitude = info?.onGround ? 0 : info?.altitude;
@@ -1697,6 +1712,8 @@ export function createQueries({
         count: Math.max(0, flightState.feed._count - _simulatedDrawn()),
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
+        // A snapshot of unknown time: its age is unknown.
+        ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
         status: flightState.feed._lastStatus,
         retryInSec,

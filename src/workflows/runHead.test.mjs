@@ -12,7 +12,6 @@ import {
   coordsText,
   headSettingsText,
   liveFresh,
-  liveLeftMs,
   runHeadLine,
   scopeCentre,
   scopeSizeText,
@@ -35,12 +34,12 @@ test('a live run reads LIVE for its first 15 minutes while it holds the map, the
     true,
     'not started yet: when it was made',
   );
-  assert.equal(liveFresh({ liveOn: true }, NOW), false, 'no time at all');
   assert.equal(
-    liveLeftMs({ liveOn: true, startedAt: ago(10) }, NOW),
-    5 * 60_000,
+    liveFresh({ liveOn: true, liveBadge: false, startedAt: ago(1) }, NOW),
+    false,
+    'a workflow without the badge never reads LIVE',
   );
-  assert.equal(liveLeftMs({ liveOn: true, startedAt: ago(20) }, NOW), null);
+  assert.equal(liveFresh({ liveOn: true }, NOW), false, 'no time at all');
 });
 
 // Scopes as the app builds them: a drawn shape (drawnScopeOf), a selected

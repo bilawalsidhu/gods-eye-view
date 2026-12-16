@@ -100,6 +100,19 @@ test('the point and box of each scope kind', () => {
     north: 1,
   });
   assert.equal(scopePoint(across).lon, 180);
+  // A run placed by its fields (Directions) is boxed round its places.
+  assert.deepEqual(
+    scopeBox({
+      kind: 'global',
+      name: 'A → B',
+      positions: [
+        { lat: 39.5, lon: -119.8 },
+        { lat: 38.9, lon: -120 },
+      ],
+    }),
+    { west: -120, south: 38.9, east: -119.8, north: 39.5 },
+  );
+  assert.equal(scopeBox({ kind: 'global', name: 'Earth' }), null);
   const scene = {
     kind: 'scene',
     bounds: { west: -98, south: 30, east: -97, north: 31 },
@@ -293,6 +306,15 @@ test('the next passes over a drawn point: one row per pass with its window, path
     assert.match(item.pass.setDir, /^[NESW]{1,3}$/);
     assert.ok(Number.isFinite(item.pass.maxDeg));
     assert.equal(typeof item.pass.visible, 'boolean');
+    assert.equal(typeof item.pass.everDark, 'boolean');
+    for (const key of [
+      'visibleFrom',
+      'visibleTo',
+      'visibleFromDir',
+      'visibleToDir',
+      'visibleMaxDeg',
+    ])
+      assert.ok(key in item.pass, key);
     assert.equal(item.pass.before, false);
     assert.equal(item.pass.after, false);
   }
@@ -1035,7 +1057,7 @@ test('satellites without sensor data, listed by how high they rise instead: the 
     /None of these satellites has sensor data/.test(item.text ?? item),
   );
   assert.ok(note, 'the note is there');
-  // It changes the answer, so the run shows it on top, not in About this run.
+  // It changes the answer, so the run shows it on top, not in its Steps row.
   assert.equal(note.tone, 'warning');
 });
 

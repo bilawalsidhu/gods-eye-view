@@ -675,13 +675,16 @@ export function tenMetreAllowed(box) {
  */
 export function creditFor(candidate) {
   const product = candidate?.product;
-  // A registered product names its own credit.
-  if (product && !isBuiltInProduct(product) && PRODUCTS[product]?.credit)
-    return PRODUCTS[product].credit;
-  if (product === 'S2') {
-    const year = String(candidate.day ?? '').slice(0, 4);
+  const year = String(candidate?.day ?? '').slice(0, 4);
+  // A registered product names its own credit; `{year}` in it is the day's.
+  const credit =
+    product && !isBuiltInProduct(product) ? PRODUCTS[product]?.credit : null;
+  if (credit)
+    return typeof credit === 'string'
+      ? credit.replaceAll('{year}', year)
+      : credit;
+  if (product === 'S2')
     return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
-  }
   return 'NASA GIBS';
 }
 
@@ -733,17 +736,131 @@ export function hhmm(iso) {
   return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
 }
 
-/** Candidate key: `PRODUCT:YYYY-MM-DD`. */
-function candidateKey(product, day) {
-  return `${product}:${day}`;
+/** Candidate key: `PRODUCT:YYYY-MM-DD`, or `PRODUCT:YYYY-MM-DDTHH` for an hour of frames. */
+function candidateKey(product, day, hour) {
+  return hour === undefined
+    ? `${product}:${day}`
+    : `${product}:${day}T${pad2(hour)}`;
 }
 
-/** Split a candidate key; null when the product is unknown or the day invalid. */
+/**
+ * Split a candidate key; null when the product is unknown or the day (or
+ * hour) invalid. An hour key also gives `hour`.
+ */
 export function parseCandidateKey(key) {
-  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})(?:T(\d{2}))?$/.exec(
+    String(key),
+  );
   if (!match || !Object.hasOwn(PRODUCTS, match[1]) || !isValidDay(match[2]))
     return null;
-  return { product: match[1], day: match[2] };
+  if (match[3] === undefined) return { product: match[1], day: match[2] };
+  const hour = Number(match[3]);
+  return hour <= 23 ? { product: match[1], day: match[2], hour } : null;
+}
+
+/**
+ * The time a request asks for: the day of a day candidate, or the instant
+ * `minute` minutes into the hour of a frames candidate.
+ * @param {{ day: string, hour?: number }} candidate
+ * @param {number} [minute]
+ * @returns {string}
+ */
+export function timeOf(candidate, minute = 0) {
+  if (!Number.isInteger(candidate?.hour)) return candidate?.day;
+  const clamped = Math.min(59, Math.max(0, Math.trunc(Number(minute) || 0)));
+  return `${candidate.day}T${pad2(candidate.hour)}:${pad2(clamped)}:00Z`;
+}
+
+/**
+ * The file name EXPORT saves a candidate under; an hour of frames carries
+ * its open step: `recent-imagery-GX-2026-12-14T1720.png`.
+ */
+export function exportName(candidate) {
+  const time = timeOf(candidate, candidate?.minute);
+  const stamp = Number.isInteger(candidate?.hour)
+    ? time.slice(0, 13) + time.slice(14, 16)
+    : time;
+  return `recent-imagery-${candidate?.product}-${stamp}.png`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The last hours of a frames product, one an hour, newest first; the newest
+ * is the UTC hour of `nowIso` less the product's latency, and its
+ * `lastMinute` the last step published by then (59 less a step for the rest).
+ * @param {string} product
+ * @param {string | Date} nowIso
+ * @returns {Array<object>}
+ */
+export function frameCandidates(product, nowIso) {
+  const spec = PRODUCTS[product];
+  const now = nowIso instanceof Date ? nowIso.getTime() : Date.parse(nowIso);
+  if (!spec?.frames || !Number.isFinite(now)) return [];
+  const { stepMinutes, hours, latencyMinutes } = spec.frames;
+  const published = now - latencyMinutes * 60_000;
+  const newest = Math.floor(published / HOUR_MS) * HOUR_MS;
+  const fullHour = 60 - stepMinutes;
+  const newestLast =
+    Math.floor((published - newest) / 60_000 / stepMinutes) * stepMinutes;
+  const out = [];
+  for (let i = 0; i < hours; i += 1) {
+    const start = new Date(newest - i * HOUR_MS);
+    const day = start.toISOString().slice(0, 10);
+    const hour = start.getUTCHours();
+    out.push({
+      key: candidateKey(product, day, hour),
+      product,
+      day,
+      hour,
+      stepMinutes,
+      lastMinute: i === 0 ? newestLast : fullHour,
+      granules: [],
+      satellites: [...(spec.satellites ?? [])],
+      cloud: null,
+      timeRange: null,
+      availability: 'unknown',
+      coverage: 'full',
+    });
+  }
+  return out;
+}
+
+/** Degrees of arc from the point under a geostationary satellite to a point. */
+function arcFromSubpoint(subLon, lon, lat) {
+  const rad = Math.PI / 180;
+  const cos = Math.cos(lat * rad) * Math.cos((lon - subLon) * rad);
+  return Math.acos(Math.max(-1, Math.min(1, cos))) / rad;
+}
+
+/**
+ * Product keys a search over `box` lists: every key that is not a frames
+ * product with a footprint, and of those, only the one whose satellite is
+ * nearest the box's centre, if its disc holds it.
+ * @param {string[]} keys
+ * @param {object} box
+ * @returns {string[]}
+ */
+export function framesInView(keys, box) {
+  const normalized = normalizeBox(box);
+  const placed = (key) => PRODUCTS[key]?.frames && PRODUCTS[key]?.footprint;
+  if (!normalized) return keys.filter((key) => !placed(key));
+  const east =
+    normalized.east < normalized.west ? normalized.east + 360 : normalized.east;
+  let lon = (normalized.west + east) / 2;
+  if (lon > 180) lon -= 360;
+  const lat = (normalized.south + normalized.north) / 2;
+  let nearest = null;
+  let nearestArc = Infinity;
+  for (const key of keys.filter(placed)) {
+    const { lon: subLon, maxDeg } = PRODUCTS[key].footprint;
+    const arc = arcFromSubpoint(subLon, lon, lat);
+    if (arc <= maxDeg && arc < nearestArc) {
+      nearest = key;
+      nearestArc = arc;
+    }
+  }
+  return keys.filter((key) => !placed(key) || key === nearest);
 }
 
 const cloudOf = (granule) => (finite(granule?.cloud) ? granule.cloud : null);
@@ -804,26 +921,40 @@ export function groupGranulesByDay(granules) {
 }
 
 /**
- * One VIIRS overview candidate per UTC day for the last `days` days, today
- * first. Availability stays unknown until the thumbnail probe answers;
- * coverage is full because the overview is a global mosaic.
+ * One candidate per UTC day for the last `days` days, today first, for a
+ * daily global mosaic (a product marked `overview` with no catalog: Core's
+ * VIIRS overview, or one an app registered). Availability stays unknown until
+ * the thumbnail probe answers; coverage is full because the mosaic is global.
+ * @param {string} product
  * @param {string | Date} todayIso
  * @param {number} [days]
  * @returns {Array<object>}
  */
-export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
+export function overviewCandidates(product, todayIso, days = CATALOG_DAYS) {
+  if (PRODUCTS[product]?.frames) return frameCandidates(product, todayIso);
   const today = utcDay(todayIso);
   if (!today) return [];
-  const start = Date.parse(`${today}T00:00:00Z`);
+  const satellites =
+    PRODUCTS[product]?.satellites ?? (product === 'VIIRS' ? ['N21'] : []);
+  let start = Date.parse(`${today}T00:00:00Z`);
+  const wms = PRODUCTS[product]?.wms;
+  if (wms?.time) {
+    // A day waits for its own instant and the server's delay.
+    const now =
+      todayIso instanceof Date ? todayIso.getTime() : Date.parse(todayIso);
+    const [hours, minutes] = wms.time.split(':').map(Number);
+    const wait = (hours * 60 + minutes + wms.latencyMinutes) * 60_000;
+    start = Math.floor((now - wait) / DAY_MS) * DAY_MS;
+  }
   const out = [];
   for (let i = 0; i < Math.max(0, Math.trunc(days)); i += 1) {
     const day = new Date(start - i * DAY_MS).toISOString().slice(0, 10);
     out.push({
-      key: candidateKey('VIIRS', day),
-      product: 'VIIRS',
+      key: candidateKey(product, day),
+      product,
       day,
       granules: [],
-      satellites: ['N21'],
+      satellites: [...satellites],
       cloud: null,
       timeRange: null,
       availability: 'unknown',
@@ -831,6 +962,11 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
     });
   }
   return out;
+}
+
+/** Core's VIIRS overview days (overviewCandidates for 'VIIRS'). */
+export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
+  return overviewCandidates('VIIRS', todayIso, days);
 }
 
 /** Lon/lat bounds of a ring. */
@@ -849,7 +985,8 @@ export function ringBounds(ring) {
 }
 
 /**
- * Merge candidate lists newest day first, then S2, S30, L30, VIIRS; the first
+ * Merge candidate lists newest day first (newest hour first within a day),
+ * then S2, S30, L30, VIIRS; the first
  * occurrence of a key wins.
  * @param {Array<Array<object>>} lists
  * @returns {Array<object>}
@@ -867,7 +1004,8 @@ export function mergeCandidates(lists) {
       ? a.day < b.day
         ? 1
         : -1
-      : productOrder(a.product) - productOrder(b.product),
+      : (b.hour ?? -1) - (a.hour ?? -1) ||
+        productOrder(a.product) - productOrder(b.product),
   );
 }
 
@@ -1266,7 +1404,7 @@ export function olderDaysToMeasure(
  * the box edge, which changes none of the frame when draped. Within a tier
  * the newest day whose granules ALL have known cloud ≤ `maxCloud` wins
  * (`clear`), else the newest (`cloudy`); only slivers left → `partial`; else
- * the newest non-empty VIIRS day (`overview`). `certain` is false when the
+ * the newest non-empty daily-mosaic day (`overview`). `certain` is false when the
  * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
  * day, and 'near' selects that day if it is at most one day older than the
  * tier's newest acquisition. `finer` is true only when that 10 m day
@@ -1290,7 +1428,7 @@ export function rankLatest(
     [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
-    [(c) => c.product === 'VIIRS' && present(c), 'overview'],
+    [(c) => Boolean(PRODUCTS[c.product]?.overview) && present(c), 'overview'],
     // Days without a cloud figure are only ever the latest, never clear.
     [
       (c) => !hasCloudFigure(c.product) && present(c) && c.granules?.length > 0,
@@ -1353,12 +1491,14 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(
-    words.cloud(candidate.cloud, {
-      here: siteCloudPct(candidate),
-      tile: Boolean(product.cog),
-    }),
-  );
+  // A product without a cloud figure (radar) gets no cloud word.
+  if (product.cloud !== false)
+    parts.push(
+      words.cloud(candidate.cloud, {
+        here: siteCloudPct(candidate),
+        tile: Boolean(product.cog),
+      }),
+    );
   return parts.join(' · ');
 }
 
@@ -1367,19 +1507,50 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
  * precedes x in the GIBS path).
  * @param {string} product
  * @param {string} day `YYYY-MM-DD`
+ * @param {string} [layer] another GIBS layer of the day
+ * @param {number} [level] that layer's grid level, when not the product's
  * @returns {string}
  */
-export function gibsTemplate(product, day, layer) {
+export function gibsTemplate(product, day, layer, level) {
   const spec = PRODUCTS[product];
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
+  if (spec.wms)
+    // Cesium fills each tile's corners in web mercator metres.
+    return wmsGetMap(spec, layer, {
+      crs: 'EPSG:3857',
+      bbox: '{westProjected},{southProjected},{eastProjected},{northProjected}',
+      width: 256,
+      height: 256,
+      day,
+    });
   // A `layer` display recipe draws another GIBS layer at the product's grid.
-  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${level ?? spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+}
+
+/**
+ * A WMS 1.3.0 GetMap address for a day of a WMS product: the bare date, or
+ * the product's instant of that day (`wms.time`).
+ */
+function wmsGetMap(spec, layer, { crs, bbox, width, height, day, format }) {
+  const type = format ?? (spec.format === 'jpg' ? 'image/jpeg' : 'image/png');
+  const joiner = spec.wms.url.includes('?') ? '&' : '?';
+  const time =
+    spec.wms.time && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      ? `${day}T${spec.wms.time}:00Z`
+      : day;
+  return (
+    `${spec.wms.url}${joiner}SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
+    `&LAYERS=${encodeURIComponent(layer || spec.wms.layer)}&STYLES=` +
+    `&CRS=${crs}&BBOX=${bbox}&WIDTH=${width}&HEIGHT=${height}` +
+    `&FORMAT=${encodeURIComponent(type)}&TRANSPARENT=true&TIME=${time}`
+  );
 }
 
 /**
  * Worldview Snapshots URL for a thumbnail or export. EPSG:4326 BBOX order is
- * lat,lon: `south,west,north,east`.
- * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string }} request
+ * lat,lon: `south,west,north,east`. `layer` asks for another GIBS layer of
+ * the day (a `layer` display recipe's), else the product's own.
+ * @param {{ product: string, day: string, box: object, width: number, height: number, format?: string, layer?: string }} request
  * @returns {string}
  */
 export function wvsSnapshotUrl({
@@ -1389,6 +1560,7 @@ export function wvsSnapshotUrl({
   width,
   height,
   format = 'image/png',
+  layer,
 }) {
   const spec = PRODUCTS[product];
   const normalized = normalizeBox(box);
@@ -1406,8 +1578,18 @@ export function wvsSnapshotUrl({
   ]
     .map((value) => String(Number(value.toFixed(6))))
     .join(',');
+  // WMS 1.3.0 in EPSG:4326 also takes latitude first.
+  if (spec.wms)
+    return wmsGetMap(spec, layer, {
+      crs: 'EPSG:4326',
+      bbox,
+      width: Math.round(width),
+      height: Math.round(height),
+      day,
+      format,
+    });
   return (
-    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${spec.gibsLayer}` +
+    `${WVS_ENDPOINT}?REQUEST=GetSnapshot&LAYERS=${layer || spec.gibsLayer}` +
     `&CRS=EPSG:4326&TIME=${day}&BBOX=${bbox}` +
     `&WIDTH=${Math.round(width)}&HEIGHT=${Math.round(height)}&FORMAT=${format}`
   );

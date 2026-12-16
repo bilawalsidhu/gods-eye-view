@@ -24,9 +24,10 @@ import {
   nonCrossingBoxes,
   sceneKey,
   tenMetreAllowed,
+  timeOf,
 } from './model.js';
 import { channelTransform } from './channels.js';
-import { canShow } from './displays.js';
+import { displayForDay, layerFor, levelFor } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -162,12 +163,23 @@ export function minDrapeLevel(box, maxLevel) {
   return Math.min(maxLevel, Math.max(0, level));
 }
 
+/** A `bands` recipe as the worker's request `display`, else null. */
+function bandsRequest(recipe) {
+  return recipe?.type === 'bands'
+    ? {
+        bands: recipe.bands,
+        op: recipe.op,
+        ...(recipe.ramp && { ramp: recipe.ramp }),
+      }
+    : null;
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
  * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
  * client of the COG worker, and `creditFor` names each day's credit.
- * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
+ * @param {{ tileTemplate: (product: string, day: string, layer?: string, level?: number) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
   tileTemplate,
@@ -192,14 +204,7 @@ export function createRecentImageryRenderer({
   function fetchCogTile(candidate, { tile, signal }, recipe = null) {
     if (!cog) return Promise.resolve({ missing: true });
     const { x, y, level: z } = tile;
-    const display =
-      recipe?.type === 'bands'
-        ? {
-            bands: recipe.bands,
-            op: recipe.op,
-            ...(recipe.ramp && { ramp: recipe.ramp }),
-          }
-        : null;
+    const display = bandsRequest(recipe);
     return cog
       .tile(
         {
@@ -229,11 +234,14 @@ export function createRecentImageryRenderer({
 
   /**
    * A layer for one part of `box`; a COG day uses the whole box's cutoff.
-   * `display` is the SHOW preset; a day it cannot make draws its own tile.
+   * `display` is the SHOW preset; a day it cannot make draws the first one it
+   * can (displayForDay), else its own tile.
    */
   function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
-    const recipe = canShow(display, candidate.product) ? display.recipe : null;
+    const recipe = displayForDay(display, candidate.product)?.recipe ?? null;
+    // A layer published to a coarser grid than the product's stops there.
+    const level = levelFor(recipe, candidate.product);
     const rectangle = {
       west: part.west,
       south: part.south,
@@ -244,7 +252,7 @@ export function createRecentImageryRenderer({
       kind: 'xyz',
       tiling: 'webMercator',
       minLevel: 0,
-      maxLevel: product.maxLevel,
+      maxLevel: level ?? product.maxLevel,
       rectangle,
       credit: { text: creditFor(candidate) },
       admit,
@@ -261,8 +269,9 @@ export function createRecentImageryRenderer({
           ...base,
           url: tileTemplate(
             candidate.product,
-            candidate.day,
-            recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+            timeOf(candidate, candidate.minute),
+            layerFor(recipe, candidate.product),
+            level,
           ),
           subdomains: ['a', 'b', 'c'],
           ...(recipe?.type === 'channels' && {
@@ -273,7 +282,7 @@ export function createRecentImageryRenderer({
 
   /** The preset a slot draws with: its id, or '' for the day's own tile. */
   const drawnWith = (candidate, display) =>
-    canShow(display, candidate.product) ? display.id : '';
+    displayForDay(display, candidate.product)?.id ?? '';
 
   function removeOwned(slotId) {
     const record = owned[slotId];
@@ -399,6 +408,7 @@ export function createRecentImageryRenderer({
         current &&
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
+        current.candidate.minute === candidate.minute &&
         sceneKey(current.candidate) === sceneKey(candidate) &&
         current.drawn === drawnWith(candidate, display) &&
         parts.length
@@ -459,21 +469,26 @@ export function createRecentImageryRenderer({
     /**
      * A COG day's box as a PNG from the worker, at native resolution up to
      * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
-     * below the image. Null for a day the worker does not draw.
+     * below the image. Null for a day the worker does not draw. `display`
+     * is the SHOW preset: a `bands` one the day can make draws the export.
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ scale?: string, signal?: AbortSignal }} [options]
+     * @param {{ scale?: string, signal?: AbortSignal, display?: object }} [options]
      * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
      */
-    exportImage(candidate, box, { scale = '', signal } = {}) {
+    exportImage(candidate, box, { scale = '', signal, display = null } = {}) {
       if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
         return Promise.resolve(null);
+      const bands = bandsRequest(
+        displayForDay(display, candidate.product)?.recipe ?? null,
+      );
       return cog.exportImage(
         {
           box,
           scenes: candidate.granules,
           credit: creditFor(candidate),
           scale,
+          ...(bands && { display: bands }),
         },
         signal,
       );

@@ -995,6 +995,46 @@ export function overDepthBias(drawOrder = 0) {
  *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
  *   the same object until the sheet changes.
  */
+/**
+ * A row as its pick sees it (`primitive`): its id, and whether it shows, read
+ * and written on the set by id. A class, so the accessors are shared: a set
+ * of tens of thousands of rows made a getter and a setter for each.
+ */
+class RowFacade {
+  constructor(set, id) {
+    this._iconSet = set;
+    this.id = id;
+  }
+
+  get show() {
+    const at = this._iconSet.row(this.id);
+    return at >= 0 && this._iconSet.shown(at);
+  }
+
+  set show(value) {
+    const at = this._iconSet.row(this.id);
+    if (at >= 0) this._iconSet.setShown(at, value);
+  }
+}
+
+/**
+ * A row's pick object when the set's owner gives none: its id, the set that
+ * drew it (ownership for layers whose row ids are upstream ids a sibling may
+ * share), its `meta` as the row now has it, and its row (`primitive`).
+ */
+class RowPick {
+  constructor(id, set, facade) {
+    this.id = id;
+    this.iconSet = set;
+    this.primitive = facade;
+  }
+
+  get meta() {
+    const at = this.iconSet.row(this.id);
+    return at >= 0 ? this.iconSet.metaAt(at) : undefined;
+  }
+}
+
 export class IconSetPrimitive {
   constructor({
     set,
@@ -1580,30 +1620,10 @@ export class IconSetPrimitive {
     let handle = set.handleAt(row);
     if (!handle) {
       const id = set.idAt(row);
-      const facade = {
-        id,
-        get show() {
-          const at = set.row(id);
-          return at >= 0 && set.shown(at);
-        },
-        set show(value) {
-          const at = set.row(id);
-          if (at >= 0) set.setShown(at, value);
-        },
-      };
+      const facade = new RowFacade(set, id);
       handle = {
         pickId: context.createPickId(
-          this._pickObject?.(id, set, facade) ?? {
-            id,
-            // Which set drew the pick: ownership for layers whose row ids are
-            // upstream ids a sibling may share.
-            iconSet: set,
-            get meta() {
-              const at = set.row(id);
-              return at >= 0 ? set.metaAt(at) : undefined;
-            },
-            primitive: facade,
-          },
+          this._pickObject?.(id, set, facade) ?? new RowPick(id, set, facade),
         ),
       };
       set.setHandle(row, handle);

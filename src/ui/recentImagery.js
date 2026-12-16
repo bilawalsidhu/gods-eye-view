@@ -24,13 +24,18 @@ import {
   productKeys,
   siteCloudPct,
   wvsSnapshotUrl,
+  exportName,
+  timeOf,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
+  displayForDay,
   defaultDisplay,
   displayFor,
   displaysFor,
+  layerFor,
 } from '../layers/recentImagery/displays.js';
 import {
   ARCHIVE_SATELLITES,
@@ -67,6 +72,8 @@ const START_HERE_TITLES = {
   partial: msg('Newest day with imagery for this box · partial coverage'),
   overview: msg('Newest daily overview for this box'),
 };
+/** An hour of a frames kind (weather satellites). */
+const START_HERE_HOUR = msg('Newest hour with a picture for this box');
 /** A 10 m clear day measured at the site: its cloud is the box's own. */
 const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
 
@@ -76,6 +83,8 @@ const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
  * @returns {string}
  */
 export function startHereTitle(recommended) {
+  if (parseCandidateKey(recommended.key)?.hour !== undefined)
+    return t(START_HERE_HOUR);
   return t(
     recommended.reason === 'clear' && recommended.site
       ? START_HERE_CLEAR_HERE
@@ -89,6 +98,7 @@ const START_HERE_REASONS = {
   partial: msg('newest day (partial coverage)'),
   overview: msg('newest overview'),
 };
+const START_HERE_HOUR_REASON = msg('newest hour');
 const START_HERE_PREFERRED_TITLE = msg(
   '10 m day preferred over a newer 30 m day for this box',
 );
@@ -99,7 +109,7 @@ function tenMetrePreferred(snapshot) {
   return Boolean(snapshot.recommended?.finer);
 }
 
-const PLACEHOLDERS = {
+export const PLACEHOLDERS = {
   empty: msg('No imagery'),
   error: msg('Unavailable'),
   present: msg('Loading'),
@@ -113,7 +123,8 @@ const KEY_STEPS = {
   End: (index, total) => total - 1,
 };
 
-const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+/** A satellite's full name, as the chips and the day cards say it. */
+export const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
 const satelliteShort = (id) =>
   ARCHIVE_SATELLITES[id]?.short ?? satelliteName(id);
 // A product's short name on a day card, where it has one.
@@ -123,7 +134,7 @@ const PRODUCT_SHORT = { S2: 'S-2', S30: 'S-2', L30: 'L8/9' }; // i18n-ignore: sa
  * when they are unknown, and for the daily overview. `short` gives the day
  * card's codes ("S-2B · 10 m", "L8/9 · 30 m").
  */
-const sensorLine = (candidate, { short = false } = {}) => {
+export const sensorLine = (candidate, { short = false } = {}) => {
   const spec = PRODUCTS[candidate?.product];
   if (!spec) return candidate?.product || '';
   const names =
@@ -136,6 +147,8 @@ const sensorLine = (candidate, { short = false } = {}) => {
   return `${names.length ? names.join(' + ') : product} · ${displayMetres(spec.resolutionM)}`;
 };
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
+/** Scenes starting closer together than this are one pass (see passTimes). */
+const PASS_GAP_MS = 5 * 60 * 1000;
 const longerSideKm = (size) =>
   Math.max(Number(size?.width) || 0, Number(size?.height) || 0);
 const kmText = (km) => {
@@ -226,18 +239,71 @@ export function cloudFigure(candidate) {
 
 /**
  * The times a day's passes began, `HH:MMZ` in order, for a product with no
- * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". Scenes of one
- * pass share its minute. Exported for tests.
+ * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". The scenes of
+ * one pass start seconds apart and may cross a minute: a scene starting less
+ * than PASS_GAP_MS after the one before is the same pass, which shows its
+ * first time. Exported for tests.
  * @param {{ granules?: Array<{ timeStart?: string }> }} candidate
  * @returns {string}
  */
 export function passTimes(candidate) {
-  const times = new Set(
-    (candidate?.granules ?? [])
-      .map((granule) => utcTime(granule?.timeStart))
-      .filter(Boolean),
+  const starts = (candidate?.granules ?? [])
+    .map((granule) => Date.parse(granule?.timeStart))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const times = new Set();
+  let last = -Infinity;
+  for (const start of starts) {
+    if (start - last >= PASS_GAP_MS)
+      times.add(utcTime(new Date(start).toISOString()));
+    last = start;
+  }
+  return [...times].join(' · ');
+}
+
+/** The hours a frames kind lists (its products' longest window), or 0. */
+function hoursOfKind(snapshot) {
+  return Math.max(
+    0,
+    ...productKeys(snapshot.kind ?? 'optical').map(
+      (key) => PRODUCTS[key]?.frames?.hours ?? 0,
+    ),
   );
-  return [...times].sort().join(' · ');
+}
+
+/**
+ * A day card's cloud words, bar and figure, the same for a listed day and a
+ * kept one: the cloud text, its percent and the short figure; a product with
+ * no cloud figure (radar) names its pass times as the figure instead.
+ * @param {object} candidate With `thumbnail` as the card shows it.
+ * @returns {{cloud: string, cloudPct: ?number, cloudFigure: ?string,
+ *   passes: ?string}} `passes` is what stands in for the cloud, else undefined.
+ */
+export function dayCardCloud(candidate) {
+  const empty = candidate.thumbnail?.status === 'empty';
+  // No cloud figure: the card names when the passes were instead.
+  const passes =
+    PRODUCTS[candidate.product]?.cloud === false
+      ? empty
+        ? null
+        : passTimes(candidate) || '?'
+      : undefined;
+  return {
+    passes,
+    cloud: passes === undefined ? cloudText(candidate) : '',
+    cloudPct: passes === undefined ? cloudPercent(candidate) : null,
+    cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
+  };
+}
+
+/** A day card's spoken label: the day, its sensor, its cloud words, its state. */
+export function dayCardLabel(candidate, day, cloud, extra = []) {
+  return [
+    day,
+    sensorLine(candidate),
+    cloud.passes === undefined ? cloudText(candidate) : cloud.passes,
+    ...extra.filter(Boolean),
+  ].join(' · ');
 }
 
 /** The tab's count: the days found in the box, none before a search ends. */
@@ -251,11 +317,17 @@ function dayCount(snapshot) {
 function hintText(snapshot) {
   if (snapshot.zoomToFit) return t('Zoom in or draw a smaller box');
   if (!snapshot.box) return t('Pick an area: Edit ▸ Runs on');
-  if (snapshot.searching) return t('Searching the last 30 days');
+  const hours = hoursOfKind(snapshot);
+  if (snapshot.searching)
+    return hours
+      ? t('Searching the last {n} hours', { n: formatNumber(hours) })
+      : t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error
       ? t('Unavailable')
-      : t('No days to show for this box');
+      : hours
+        ? t('No hours to show for this box')
+        : t('No days to show for this box');
   const { mode, pins, shown } = snapshot;
   if (shown.swipe !== 'none') return t('Drag the divider · SWAP trades sides');
   if (mode === 'ab') {
@@ -287,7 +359,7 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, recolour?: (blob: Blob, expr: object) => Promise<Blob>, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
  * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
@@ -299,6 +371,7 @@ export function createRecentImageryPanel({
   fetchImpl = globalThis.fetch?.bind(globalThis),
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
+  recolour = channelImage,
   requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
   placeControls = true,
   onPresence,
@@ -369,12 +442,9 @@ export function createRecentImageryPanel({
         onSetMode: (mode) => layer.setMode(mode),
         onSetKind: (kind) => layer.setKind(kind),
         onSetShow: (id) => layer.setShow(id),
-        onSetSatellite: (name) =>
-          layer.setParams({
-            satellite:
-              ARCHIVE_SATELLITE_IDS.find((id) => satelliteName(id) === name) ??
-              'any',
-          }),
+        onSetFrame: (key, minute) => layer.setFrame(key, minute),
+        onSetPlaying: (on) => layer.setPlaying(on),
+        onSetSatellites: (ids) => layer.setSatellites(ids),
       }),
       container,
     );
@@ -493,7 +563,16 @@ export function createRecentImageryPanel({
 
   // ---- days -------------------------------------------------------------
   function cardView(candidate, index, preferred) {
-    const day = displayDay(candidate.day);
+    // An hour of frames is named by its hour; the heading says which day.
+    const hourly = Number.isInteger(candidate.hour);
+    const hourText = hourly
+      ? t('{time} UTC', {
+          time: `${String(candidate.hour).padStart(2, '0')}:00`,
+        })
+      : '';
+    const day = hourly
+      ? `${displayDay(candidate.day)} ${hourText}`
+      : displayDay(candidate.day);
     const ab = snapshot.mode === 'ab';
     const focused = index === snapshot.focusIndex;
     const status = candidate.thumbnail?.status || 'unknown';
@@ -504,13 +583,10 @@ export function createRecentImageryPanel({
     const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
-    // No cloud figure: the card names when the passes were instead.
-    const passes =
-      PRODUCTS[candidate.product]?.cloud === false
-        ? empty
-          ? null
-          : passTimes(candidate) || '?'
-        : undefined;
+    // An hour card has no cloud or pass figure.
+    const figures = hourly
+      ? { passes: '', cloud: '', cloudPct: null, cloudFigure: '' }
+      : dayCardCloud(candidate);
     const chips = ['a', 'b'].map((slotId) => {
       const live = slotId === 'a' || ab;
       return {
@@ -555,19 +631,18 @@ export function createRecentImageryPanel({
           ? t(START_HERE_PREFERRED_TITLE)
           : startHereTitle(snapshot.recommended)
         : '',
-      date: day,
-      sensor: sensorLine(candidate, { short: true }),
+      date: hourly ? hourText : day,
+      // An hour card shows its time alone; the list view still names it.
+      sensor: hourly ? '' : sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
-      cloud: passes === undefined ? cloudText(candidate) : '',
-      cloudPct: passes === undefined ? cloudPercent(candidate) : null,
-      cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
+      cloud: figures.cloud,
+      cloudPct: figures.cloudPct,
+      cloudFigure: figures.cloudFigure,
       chips,
-      ariaLabel: [
-        day,
-        sensorLine(candidate),
-        passes === undefined ? cloudText(candidate) : passes,
-        ...[recommended ? t('start here') : '', state].filter(Boolean),
-      ].join(' · '),
+      ariaLabel: dayCardLabel(candidate, day, figures, [
+        recommended ? t('start here') : '',
+        state,
+      ]),
     };
   }
 
@@ -596,8 +671,12 @@ export function createRecentImageryPanel({
       cards: candidates.map((candidate, index) =>
         cardView(candidate, index, preferred),
       ),
-      // Calendar days: two products on one day are one day.
-      days: new Set(candidates.map((candidate) => candidate.day)).size,
+      // Calendar days: two products on one day are one day. Hours count as
+      // hours.
+      days: candidates.some((candidate) => Number.isInteger(candidate.hour))
+        ? candidates.length
+        : new Set(candidates.map((candidate) => candidate.day)).size,
+      ...hoursHeading(candidates),
       // Days Max cloud hides whole; the heading counts them beside the shown.
       cloudHiddenDays: snapshot.cloudHiddenDays ?? 0,
       maxCloud: snapshot.maxCloud ?? null,
@@ -618,7 +697,7 @@ export function createRecentImageryPanel({
           snapshot.cloudHiddenDays
           ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
           : snapshot.satelliteHiddenCount
-            ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+            ? `${pickedSatellites()} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : optical &&
@@ -630,20 +709,46 @@ export function createRecentImageryPanel({
     };
   }
 
+  /** The ticked satellites by name ("Landsat 9", "Landsat 9 + Sentinel-2C"). */
+  function pickedSatellites() {
+    return (snapshot.satellitePicks ?? []).map(satelliteName).join(' + ');
+  }
+
   /**
-   * The satellite chips above the days, as the camera list's city chips:
-   * All and the satellites the days came from, by name; none while the days
-   * come from one satellite and none is chosen.
+   * The satellite dropdown above the days: the satellites the days came from
+   * and any ticked one, grouped by mission ("Sentinel-2 · 10 m", the finest
+   * resolution of its days); none while no day names a satellite.
    */
   function satelliteView() {
-    const chosen = snapshot.satellite ?? null;
-    const ids = snapshot.satellites ?? [];
-    if (!chosen && ids.length < 2) return null;
+    const picked = snapshot.satellitePicks ?? [];
+    const ids = ARCHIVE_SATELLITE_IDS.filter(
+      (id) => snapshot.satellites?.includes(id) || picked.includes(id),
+    );
+    if (!ids.length) return null;
+    const groups = [];
+    for (const id of ids) {
+      const mission = ARCHIVE_SATELLITES[id]?.mission ?? '';
+      let group = groups.find((g) => g.mission === mission);
+      if (!group) groups.push((group = { mission, metres: [], values: [] }));
+      group.values.push(id);
+      const metres = snapshot.satelliteMetres?.[id];
+      if (Number.isFinite(metres)) group.metres.push(metres);
+    }
+    // Satellites with no mission have no head: first, so they never read as
+    // part of the group above them.
+    groups.sort(
+      (a, b) => Number(Boolean(a.mission)) - Number(Boolean(b.mission)),
+    );
     return {
-      names: (chosen && !ids.includes(chosen) ? [...ids, chosen] : ids).map(
-        satelliteName,
-      ),
-      chosen: chosen ? satelliteName(chosen) : '',
+      options: ids.map((id) => ({ value: id, label: satelliteName(id) })),
+      groups: groups.map(({ mission, metres, values }) => ({
+        key: mission,
+        label: mission,
+        note:
+          mission && metres.length ? displayMetres(Math.min(...metres)) : '',
+        values,
+      })),
+      picked,
     };
   }
 
@@ -683,12 +788,29 @@ export function createRecentImageryPanel({
     return null;
   }
 
-  /** Whether the SHOW preset is one the day `key` cannot make. */
-  function fallsBack(key) {
-    const kind = snapshot.kind ?? 'optical';
-    const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
+  /** The SHOW preset as picked, or the kind's default. */
+  // A declaration, so the first paint (above) can reach it through slotsView.
+  function pickedDisplay() {
+    return (
+      displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical')
+    );
+  }
+
+  /** The SHOW recipe a day of `product` draws with, or null for its own tile. */
+  function drawnRecipe(product) {
+    return displayForDay(pickedDisplay(), product)?.recipe ?? null;
+  }
+
+  /**
+   * For a day that cannot make the picked preset, the name of what it draws
+   * with instead (another preset, or its own true colour); else ''.
+   */
+  function drawnInstead(key) {
+    const chosen = pickedDisplay();
     const product = key ? parseCandidateKey(key)?.product : null;
-    return Boolean(chosen && product && !canShow(chosen, product));
+    if (!chosen || !product || canShow(chosen, product)) return '';
+    const shown = displayForDay(chosen, product);
+    return shown ? t(shown.label) : t('true colour');
   }
 
   function slotsView() {
@@ -704,7 +826,7 @@ export function createRecentImageryPanel({
         text = [
           image.sourceOff ? t('Source off') : '',
           image.label,
-          fallsBack(image.key) ? t('true colour') : '',
+          drawnInstead(image.key),
           image.preview
             ? t('preview')
             : image.candidate && !image.drapable && !image.sourceOff
@@ -730,11 +852,77 @@ export function createRecentImageryPanel({
   }
 
   // ---- opacity and export -----------------------------------------------
-  /** The image a slot's EXPORT downloads: its pin, else its preview. */
+  /** The image a slot's EXPORT downloads: its pin, else its preview; an hour of frames at the open step. */
   function exportTarget(slotId) {
     if (slotId === 'b' && snapshot.mode !== 'ab') return null;
     const image = slotImage(slotId);
     return image?.candidate && !image.sourceOff ? image.candidate : null;
+  }
+
+  // ---- time strip (an hour of frames) -------------------------------------
+  /**
+   * The heading of a frames kind's hours: 'Last 6 hours · today', the hours
+   * its listed products search; none over day cards alone.
+   */
+  function hoursHeading(candidates) {
+    const searched = hoursOfKind(snapshot);
+    if (!searched) return {};
+    const idle = t('Last {n} hours', { n: formatNumber(searched) });
+    const hourly = candidates.filter((c) => Number.isInteger(c.hour));
+    if (!hourly.length) return { headingIdle: idle };
+    const n = formatNumber(
+      Math.max(...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0)),
+    );
+    const days = [...new Set(hourly.map((candidate) => candidate.day))].sort();
+    return {
+      headingIdle: idle,
+      heading:
+        days.length === 1 && days[0] === snapshot.today
+          ? t('Last {n} hours · today', { n })
+          : t('Last {n} hours · {days}', {
+              n,
+              days: days.map((day) => displayDay(day)).join(' – '),
+            }),
+    };
+  }
+
+  /** The layer's published steps, oldest left, for the time strip; null for day kinds. */
+  function timeStripView() {
+    if (!hoursOfKind(snapshot)) return null;
+    const byKey = new Map(
+      (snapshot.candidates ?? []).map((candidate) => [
+        candidate.key,
+        candidate,
+      ]),
+    );
+    const clock = (hour, minute) =>
+      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const frame = snapshot.frame;
+    const steps = (snapshot.frameSteps ?? []).flatMap(({ key, minute }) => {
+      const candidate = byKey.get(key);
+      if (!candidate) return [];
+      return [
+        {
+          key,
+          minute,
+          label: t('{time} UTC', { time: clock(candidate.hour, minute) }),
+          tick: minute ? null : candidate.hour === 0 ? 'day' : 'hour',
+          current: frame?.key === key && frame.minute === minute,
+        },
+      ];
+    });
+    if (!steps.length) return null;
+    const first = byKey.get(steps[0].key);
+    const last = steps.at(-1);
+    return {
+      label: t('Every {n} min · {from} → {to}', {
+        n: formatNumber(first.stepMinutes),
+        from: clock(first.hour, 0),
+        to: clock(byKey.get(last.key).hour, last.minute),
+      }),
+      playing: Boolean(snapshot.playing),
+      steps,
+    };
   }
 
   function exportsView() {
@@ -813,7 +1001,9 @@ export function createRecentImageryPanel({
     const note = clearDayNote(snapshot);
     const reason = tenMetrePreferred(snapshot)
       ? START_HERE_PREFERRED_REASON
-      : START_HERE_REASONS[snapshot.recommended?.reason];
+      : parseCandidateKey(snapshot.recommended?.key)?.hour !== undefined
+        ? START_HERE_HOUR_REASON
+        : START_HERE_REASONS[snapshot.recommended?.reason];
     if (note || reason)
       lines.push({
         id: 'start',
@@ -845,9 +1035,12 @@ export function createRecentImageryPanel({
     const kind = snapshot.kind ?? 'optical';
     const displays = displaysFor(kind);
     if (!displays.length) return null;
-    const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
     const dayKey = snapshot.preview?.key || snapshot.shown?.a || null;
     const product = dayKey ? parseCandidateKey(dayKey)?.product : null;
+    // What the day on the map draws with: the pick, or the first preset the
+    // day can make (the pick itself is kept for the next day that can).
+    const picked = displayFor(snapshot.show) ?? defaultDisplay(kind);
+    const chosen = (product && displayForDay(picked, product)) || picked;
     const picture = dayKey
       ? snapshot.candidates.find((c) => c.key === dayKey)?.thumbnail
           ?.objectUrl || ''
@@ -874,7 +1067,9 @@ export function createRecentImageryPanel({
     }
     return {
       day: product
-        ? t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
+        ? PRODUCTS[product]?.frames
+          ? t('{name} hour', { name: t(PRODUCTS[product].name) })
+          : t('{name} day', { name: t(PRODUCTS[product]?.name ?? product) })
         : '',
       picture,
       groups,
@@ -961,6 +1156,7 @@ export function createRecentImageryPanel({
       show: showView(),
       satellite: satelliteView(),
       strip: stripView(),
+      time: timeStripView(),
       hint: hintText(snapshot),
       slots: slotsView(),
       alpha: String(Math.round(snapshot.alpha * 100)),
@@ -1067,8 +1263,11 @@ export function createRecentImageryPanel({
   }
 
   // ---- export -----------------------------------------------------------
-  /** The box's Worldview snapshot of an HLS or VIIRS day, as a blob. */
-  async function worldviewSnapshot(candidate) {
+  /**
+   * The box's Worldview snapshot of a day Worldview serves, as a blob;
+   * `gibsLayer` names another layer of the day.
+   */
+  async function worldviewSnapshot(candidate, gibsLayer) {
     // The snapshot is plate carrée: keep the box's degree aspect, with the
     // longer side at the size limit.
     const size = longerSideKm(snapshot.boxSizeKm) > 25 ? 2048 : 1024;
@@ -1085,10 +1284,11 @@ export function createRecentImageryPanel({
     const response = await fetchImpl(
       wvsSnapshotUrl({
         product: candidate.product,
-        day: candidate.day,
+        day: timeOf(candidate, candidate.minute),
         box: snapshot.box,
         width,
         height,
+        layer: gibsLayer,
       }),
     );
     if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
@@ -1108,14 +1308,24 @@ export function createRecentImageryPanel({
       // A Sentinel-2 day is drawn by the layer's COG worker; the others come
       // from Worldview.
       let blob;
-      const fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      const fileName = exportName(candidate);
       if (PRODUCTS[candidate.product]?.cog) {
         const bytes = await layer.exportImage(candidate, {
           signal: abort.signal,
         });
         if (!bytes) throw new Error(t('No imagery in the box'));
         blob = new Blob([bytes], { type: 'image/png' });
-      } else blob = await worldviewSnapshot(candidate);
+      } else {
+        // The picture the map shows: the SHOW preset's layer, or the day's
+        // own redrawn by its channel recipe, as the thumbnails are.
+        const recipe = drawnRecipe(candidate.product);
+        blob = await worldviewSnapshot(
+          candidate,
+          layerFor(recipe, candidate.product),
+        );
+        if (recipe?.type === 'channels')
+          blob = await recolour(blob, recipe.expr);
+      }
       if (destroyed) return false;
       const href = createObjectUrl(blob);
       const anchor = document.createElement('a');

@@ -53,16 +53,57 @@ import { flightThinTuning } from './thinTuning.js';
 
 /** Reusable flags object for zero-allocation priority ranking. */
 const _rankFlags = { isMilitary: false, isEmergency: false };
+
+/** Whether a record is in an emergency: its emergency, or a 7500/7600/7700 squawk. */
+function _isEmergencyMeta(meta) {
+  if (isEmergency(meta?.emergency)) return true;
+  // The squawk is read once.
+  const squawk = meta?.squawk;
+  return squawk === '7500' || squawk === '7600' || squawk === '7700';
+}
+
+/**
+ * A contact's thinning rank, as the layer ranks it by default: its record's
+ * rank (`computeFlightThinningRank`), taking it as military or not.
+ * @param {string} _id
+ * @param {object|undefined} meta The contact's record.
+ * @param {boolean} isMilitary
+ * @returns {number}
+ */
+function defaultRankOf(_id, meta, isMilitary) {
+  _rankFlags.isMilitary = isMilitary;
+  _rankFlags.isEmergency = _isEmergencyMeta(meta);
+  return computeFlightThinningRank(meta, _rankFlags);
+}
+
 /** Reusable solve summary object for zero-allocation ticks. */
 const _solveOut = { kept: 0, thinned: 0 };
 
 /**
  * Create the Flights screen-space overlap thinning controller.
+ *
+ * The icon set (`flightState._icons`) and the icon part (`parts.icons`) may
+ * offer these, each used only when present:
+ * - `icons.hasUnseen()` and `icons.hasSpotlightHidden()`: whether any contact
+ *   is unseen or spotlight-hidden; while none is, no contact is asked.
+ * - `icons.look(id)`: the item's size and scale, read in place of `item(id)`.
+ * - `parts.icons._horizonIn` (three numbers), `_horizonInto(eye, kept)` and
+ *   `_aboveHorizonAt(horizon)`: a horizon kept across passes and judged on
+ *   the position written into `_horizonIn`, in place of `_aboveHorizon`.
+ *   Used only when `_horizonIn` is set, the other two are functions and
+ *   `_horizonInto` returns an object; otherwise the pass makes its horizon
+ *   and asks `_aboveHorizon`.
+ *
+ * @param {object} context
+ * @param {(id: string, meta: object|undefined, isMilitary: boolean) => number} [context.rankOf]
+ *   A contact's thinning rank, 0 to 100; by default its record's rank
+ *   (`computeFlightThinningRank`).
  */
 export function createThinning({
   flightState,
   services,
   parts,
+  rankOf = defaultRankOf,
   tuning = flightThinTuning,
   cameraPose = () =>
     flightState._viewer ? findCamera(flightState._viewer)?.pose() : null,
@@ -92,6 +133,8 @@ export function createThinning({
   let projDistM = new Float64Array(0);
 
   const liveStats = { drawn: 0, total: 0, thinned: 0, heightM: Number.NaN };
+  // The horizon kept across passes (`_horizonInto`), when the icon part keeps one.
+  let thinHorizon = null;
 
   function ensureCandidateSlots(needed) {
     if (needed <= candidateSlots.length) return;
@@ -102,15 +145,6 @@ export function createThinning({
     projWorldXyz = new Float64Array(next * 3);
     projScreenXy = new Float32Array(next * 2);
     projDistM = new Float64Array(next);
-  }
-
-  function _isEmergencyMeta(meta) {
-    return (
-      isEmergency(meta?.emergency) ||
-      meta?.squawk === '7500' ||
-      meta?.squawk === '7600' ||
-      meta?.squawk === '7700'
-    );
   }
 
   function _pinned(icao24, meta, focusFlightId, spotlightOn) {
@@ -225,7 +259,22 @@ export function createThinning({
 
     const shrink = _shrink(heightM);
     const data = flightState.records.data;
-    const horizon = horizonFrom(pose.position);
+    // The icon part's kept horizon, judged on numbers (`_aboveHorizonAt`),
+    // only when it offers all three and `_horizonInto` gives an object; else
+    // a horizon made for this pass, judged by `_aboveHorizon`.
+    const iconParts = parts.icons;
+    const horizonIn = iconParts._horizonIn;
+    let keptHorizon = null;
+    if (
+      horizonIn &&
+      typeof iconParts._horizonInto === 'function' &&
+      typeof iconParts._aboveHorizonAt === 'function'
+    ) {
+      const given = iconParts._horizonInto(pose.position, thinHorizon);
+      if (given !== null && typeof given === 'object') keptHorizon = given;
+    }
+    thinHorizon = keptHorizon;
+    const horizon = keptHorizon ?? horizonFrom(pose.position);
     const filter = flightState._flightFilter;
     const largerShown =
       smallTypesOut &&
@@ -256,18 +305,21 @@ export function createThinning({
         : null;
     let renderTime = null;
     let projCount = 0;
+    // Asked of each contact only while any is unseen or spotlight-hidden.
+    const anyUnseen = icons.hasUnseen?.() ?? true;
+    const anyHidden = icons.hasSpotlightHidden?.() ?? true;
 
     for (let i = 0; i < count; i += 1) {
       const id = ids[i];
       // Leave Replay-unseen contacts unthinned so `due(t)` still fires their
       // first-fix replan and clears `unseen` on schedule.
-      if (icons.unseen(id)) {
+      if (anyUnseen && icons.unseen(id)) {
         icons.setThinned(id, false);
         continue;
       }
       // Spotlight-hidden contacts (`isolate`/`exclude`) are suppressed by their
       // own visibility flag and must not consume visible thinning slots.
-      if (icons.spotlightHidden?.(id)) {
+      if (anyHidden && icons.spotlightHidden?.(id)) {
         icons.setThinned(id, false);
         continue;
       }
@@ -290,7 +342,14 @@ export function createThinning({
         _applyThinnedState(icons, id, false, t);
         continue;
       }
-      if (!parts.icons._aboveHorizon(position, horizon)) continue;
+      let above;
+      if (keptHorizon) {
+        horizonIn[0] = position.x;
+        horizonIn[1] = position.y;
+        horizonIn[2] = position.z;
+        above = iconParts._aboveHorizonAt(keptHorizon);
+      } else above = iconParts._aboveHorizon(position, horizon);
+      if (!above) continue;
       const p3 = projCount * 3;
       projSlots[projCount] = i;
       projWorldXyz[p3] = position.x;
@@ -326,6 +385,7 @@ export function createThinning({
       }
     }
 
+    const hasLook = typeof icons.look === 'function';
     let candidateCount = 0;
     for (let k = 0; k < projCount; k += 1) {
       const sx = projScreenXy[k * 2];
@@ -335,7 +395,7 @@ export function createThinning({
       const slot = projSlots[k];
       const id = ids[slot];
       const meta = data.get(id);
-      const item = icons.item(id);
+      const item = hasLook ? icons.look(id) : icons.item(id);
       const sizePx =
         Math.max(item?.size?.[0] ?? 20, item?.size?.[1] ?? 20) *
         (item?.scale ?? 1) *
@@ -344,9 +404,7 @@ export function createThinning({
 
       const pinned = _pinned(id, meta, focusFlightId, spotlightOn);
       const smallType = _yields(id, meta, largerShown);
-      _rankFlags.isMilitary = Boolean(isMilitaryIcao?.(id));
-      _rankFlags.isEmergency = _isEmergencyMeta(meta);
-      const rank = computeFlightThinningRank(meta, _rankFlags);
+      const rank = rankOf(id, meta, Boolean(isMilitaryIcao?.(id)));
       let hash = hashCache?.get(id);
       if (hash === undefined) {
         hash = contactThinningHash(id);
@@ -367,9 +425,10 @@ export function createThinning({
 
     let total = 0;
     let thinned = 0;
+    const unseenNow = icons.hasUnseen?.() ?? true;
     for (let i = 0; i < count; i += 1) {
       const id = ids[i];
-      if (icons.unseen(id)) continue;
+      if (unseenNow && icons.unseen(id)) continue;
       total += 1;
       if (icons.thinned(id)) thinned += 1;
     }

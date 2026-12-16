@@ -3,7 +3,12 @@ import { IconSizer } from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
 import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
-import { clone, distance as distanceBetween, vec } from '../../geo/vector.js';
+import {
+  clone,
+  distance as distanceBetween,
+  vec,
+  Vec3,
+} from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { aircraftIncludedInNearby } from '../../data/aircraftNearbyPolicy.js';
 import { modelVisualAnchor } from '../../data/modelVisualAnchor.js';
@@ -41,8 +46,8 @@ class DetectableMilitary {
     this.sourceId = icao24;
     this.type = 'AIR';
     this.tier = 'military';
-    this._weldPos = vec();
-    this._iconPos = vec();
+    this._weldPos = new Vec3();
+    this._iconPos = new Vec3();
     this.position = null;
     this.skipLabel = false;
     this.headingDeg = Number.NaN;
@@ -110,6 +115,12 @@ export function createQueries({
    * @param {*} value - Raw value to stringify
    * @returns {string} Trimmed string
    */
+
+  /** How old a tracked plane's newest report is on the layer's clock, ms. */
+  function trackedReportAgeMs(icao24) {
+    const at = parts.motion._lastReportEpochMs?.(icao24);
+    return Number.isFinite(at) ? Math.max(0, flightState.now() - at) : null;
+  }
 
   function _toCleanText(value) {
     return String(value || '').trim();
@@ -201,6 +212,9 @@ export function createQueries({
         flightState.records.missingPolls.get(icao24) ||
         flightState.feed._backoff,
       ),
+      // How old its newest position report (else its last contact) is on
+      // the layer's own clock, ms; null when neither is known.
+      reportAgeMs: trackedReportAgeMs(icao24),
       // This poll's transponder broadcast (not sticky; see records.js).
       squawk: info?.squawk ?? null,
       emergency: info?.emergency ? { ...info.emergency } : null,
@@ -514,7 +528,7 @@ export function createQueries({
                 spec,
                 (viewHolder.view ??= parts.rendering._drawnScaleView()),
               ),
-              object._weldPos || (object._weldPos = vec()),
+              object._weldPos || (object._weldPos = new Vec3()),
             )
           : icons.position(icao24, t, object._iconPos);
       if (
@@ -533,7 +547,10 @@ export function createQueries({
       if (item && camPos) {
         // Sized through the pass's kept sizer: no number is passed to or
         // returned from a call per contact (each would be boxed).
-        sizer.measure(pos, item.scaleByDistance);
+        sizer.posX = pos.x;
+        sizer.posY = pos.y;
+        sizer.posZ = pos.z;
+        sizer.measure(item.scaleByDistance);
         const symPx =
           (item.size?.[0] ?? 20) * (item.scale ?? 1) * sizer.nearFarScale;
         let drawnPx = symPx;
@@ -564,7 +581,10 @@ export function createQueries({
       object.originCountry = info?.originCountry || '';
       object.aircraftClass = info?.klass || '';
       object.military = true;
-      toLonLatInto(pos, militaryLonLat);
+      militaryLonLat.x = pos.x;
+      militaryLonLat.y = pos.y;
+      militaryLonLat.z = pos.z;
+      toLonLatInto(militaryLonLat, militaryLonLat);
       object.lon = militaryLonLat.lon;
       object.lat = militaryLonLat.lat;
       const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
@@ -1093,6 +1113,8 @@ export function createQueries({
         count: flightState.feed._count,
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
+        // A snapshot of unknown time: its age is unknown.
+        ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
         status: flightState.feed._lastStatus,
         retryInSec,

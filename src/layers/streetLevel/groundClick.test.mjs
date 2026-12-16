@@ -40,11 +40,17 @@ function harness({
           id,
           on = true,
           groundClick,
+          openOnGroundClick,
           configured = true,
           available = true,
         }) => [
           id,
-          { on, def: { id, groundClick }, status: { configured }, available },
+          {
+            on,
+            def: { id, groundClick, openOnGroundClick },
+            status: { configured },
+            available,
+          },
         ],
       ),
     ),
@@ -91,6 +97,20 @@ test('a click on the map opens the click-to-open providers there, without moving
       frame: false,
     });
   }
+});
+
+test('a provider with coverage that opens on a map click is asked too', () => {
+  const { opened, click } = harness({
+    providers: [
+      { id: 'mapillary', openOnGroundClick: true },
+      { id: 'google', groundClick: true },
+    ],
+  });
+  click(undefined);
+  assert.deepEqual(opened[0].options, {
+    providerIds: ['mapillary', 'google'],
+    frame: false,
+  });
 });
 
 test('where the depth buffer names no place, the ellipsoid answers', () => {

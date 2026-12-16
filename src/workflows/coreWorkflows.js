@@ -28,6 +28,13 @@ export function scopePoint(scope) {
 export function scopeBox(scope) {
   if (scope.kind === 'aoi' && scope.geometry !== 'point')
     return boxOf(scope.positions);
+  // A run placed by its own fields (Directions' From and To): round them.
+  if (
+    scope.kind === 'global' &&
+    Array.isArray(scope.positions) &&
+    scope.positions.length > 1
+  )
+    return boxOf(scope.positions);
   if (scope.kind === 'scene') return { ...scope.bounds };
   return null;
 }
@@ -73,23 +80,30 @@ export function pathFrame(scope, track) {
   return { lat: at.lat, lon: at.lon, rangeM };
 }
 
+// Loops, not Math.min(...list): a route's geometry can pass the engine's
+// argument limit (about 100,000 points).
 function boxOf(positions) {
-  const lats = positions.map((p) => p.lat);
-  const lons = positions.map((p) => p.lon);
-  let west = Math.min(...lons);
-  let east = Math.max(...lons);
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
   // A shape across the antimeridian: its box runs east from the western
   // half's westmost point to the eastern half's eastmost.
-  if (east - west > 180) {
-    west = Math.min(...lons.filter((lon) => lon >= 0));
-    east = Math.max(...lons.filter((lon) => lon < 0));
+  let westOfEast = Infinity;
+  let eastOfWest = -Infinity;
+  for (const { lat, lon } of positions) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+    if (lon >= 0 && lon < westOfEast) westOfEast = lon;
+    if (lon < 0 && lon > eastOfWest) eastOfWest = lon;
   }
-  return {
-    west,
-    south: Math.min(...lats),
-    east,
-    north: Math.max(...lats),
-  };
+  if (east - west > 180) {
+    west = westOfEast;
+    east = eastOfWest;
+  }
+  return { west, south, east, north };
 }
 
 function centreOf({ west, south, east, north }) {
@@ -440,6 +454,13 @@ export const satellitePassWorkflow = defineWorkflow({
         riseDir: pass.rise_direction,
         setDir: pass.set_direction,
         visible: Boolean(pass.visible),
+        // When and where it can be seen (null when it cannot).
+        visibleFrom: pass.visible_from ?? null,
+        visibleTo: pass.visible_to ?? null,
+        visibleFromDir: pass.visible_from_direction ?? null,
+        visibleToDir: pass.visible_to_direction ?? null,
+        visibleMaxDeg: pass.visible_max_elevation_deg ?? null,
+        everDark: Boolean(pass.ever_dark),
         sunlit: Boolean(pass.sunlit),
         observerDark: Boolean(pass.observer_dark),
         before: Boolean(pass.rises_before_window),

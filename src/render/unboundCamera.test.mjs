@@ -127,6 +127,12 @@ const DRAW_FROM_CALLER = new Set([
   // Its layer draws and reads the view through the ports alone, and its mesh
   // floor sampler asks the camera, globe and query ports.
   './layers/transit/standalone',
+  // A layer's contact trails draw through `findDraw`, and none until the
+  // caller's viewer has its draw port.
+  './data/contact-trail-renderer',
+  // Its coverage outlines draw through `drawOf`; it reads the eye through
+  // `cameraOf`.
+  './data/coverage-markers',
   // Its badges, density glow and privacy cells draw through `drawOf`; it
   // takes clicks, projects and reads the eye and the globe through the ports.
   './layers/wildlife-sightings',
@@ -155,6 +161,79 @@ const DRAW_FROM_CALLER = new Set([
   './ui/shell',
   './ui/composition',
   './application/controls',
+  // Parts of the Flights and Vessels layers a host builds itself
+  // (`layerFactories`): drawn in that host's scene, whose renderer it binds.
+  './app/layers/fleet-models',
+  './app/layers/overlay-host',
+  './data/aircraft-model-layer',
+  './data/click-select',
+  './data/fleet-model-instances',
+  './data/focus-deemphasis',
+  './data/pick-registry',
+  './data/followed',
+  './data/rendered-frames',
+  './data/tracked-aircraft-icon',
+  './data/tracked-readout',
+  './data/trail-renderer',
+  './overlays/world-overlay',
+  './render/renderer-of',
+  './render/view-centre',
+  './world-focus',
+  // The icon layer the Military layer is built from, which a host builds
+  // itself too: it draws, projects and picks through the ports of the scene
+  // whose renderer that host binds.
+  './data/aircraft-icon-layer',
+  // The modules of the Flights, Military, Satellites, Vessels, Transit and
+  // Rail layers, which a host builds its own layers from: they draw, project
+  // and pick through the ports of the scene whose renderer that host binds.
+  './layers/flights/enrichment',
+  './layers/flights/evidence',
+  './layers/flights/icons',
+  './layers/flights/lifecycle',
+  './layers/flights/motion',
+  './layers/flights/queries',
+  './layers/flights/rendering',
+  './layers/flights/snapshot-renderer',
+  './layers/flights/testing',
+  './layers/flights/thinning',
+  './layers/flights/tracking',
+  './layers/military/icons',
+  './layers/military/lifecycle',
+  './layers/military/motion',
+  './layers/military/queries',
+  './layers/military/rendering',
+  './layers/military/snapshot-renderer',
+  './layers/military/testing',
+  './layers/military/tracking',
+  './layers/satellites/cockpit-subject',
+  './layers/satellites/interaction',
+  './layers/satellites/iss-model',
+  './layers/satellites/lifecycle',
+  './layers/satellites/rendering',
+  './layers/satellites/station-model',
+  './layers/satellites/station-panel',
+  './layers/satellites/testing',
+  './layers/satellites/tiangong-model',
+  './layers/satellites/tracking',
+  './layers/satellites/view-sprites',
+  './layers/vessels/camera-area',
+  './layers/vessels/evidence',
+  './layers/vessels/lifecycle',
+  './layers/vessels/queries',
+  './layers/vessels/rendering',
+  './layers/vessels/selection',
+  './layers/vessels/tracking',
+  './layers/transit/height',
+  './layers/transit/queries',
+  './layers/transit/rendering',
+  './layers/transit/selection',
+  './layers/transit/testing',
+  './layers/transit/trails',
+  './layers/transit/viewport',
+  './layers/rail/rendering',
+  './layers/rail/route-display',
+  './layers/rail/selection',
+  './layers/rail/viewport',
 ]);
 
 /**
@@ -211,6 +290,9 @@ const CAMERA_FROM_CALLER = new Set([
   './ui/share-restoration',
   // It reads the eye from the camera port's pose, and none without one.
   './agent/world-packet',
+  // It shows its data's credits through `findCredits`, and none without the
+  // caller's port.
+  './data/data-credits',
 ]);
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));

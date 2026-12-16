@@ -14,14 +14,22 @@ import {
   COCKPIT_CIVILIAN_COLOR,
 } from './policy.js';
 import * as policy from './policy.js';
-import { createAircraftModels } from '../../data/aircraftModelLayer.js';
+import { createAircraftModels as ownCreateAircraftModels } from '../../data/aircraftModelLayer.js';
 
+/**
+ * The layer's rendering: its models and how its contacts are drawn.
+ * @param {object} context The layer's parts context.
+ * @param {Function} [context.createAircraftModels] Builds the layer's model
+ *   set (data/aircraftModelLayer.js's, by default), for a caller that keeps
+ *   its own.
+ */
 export function createRendering({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  createAircraftModels = ownCreateAircraftModels,
   contactModels,
 }) {
   const { isMilitaryIcao } = services.militaryRegistry;

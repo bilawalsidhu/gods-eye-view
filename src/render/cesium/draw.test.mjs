@@ -625,6 +625,81 @@ test('a set that never picks keeps its ground fills and draped lines out of pick
   assert.equal(scene.added.length, 0);
 });
 
+test('a set that never picks keeps its overlay fills and lines out of picks', () => {
+  // Cesium draws a primitive made with `allowPicking: false` in the pick
+  // pass in its own colour: drawn over the surface with no depth test, an
+  // overlay would cover everything under it from picks.
+  const { scene, draw } = drawOver();
+  const primitivesOf = (host) => {
+    const found = [];
+    for (let i = 0; i < host.length; i++) {
+      const kid = host.get(i);
+      if (kid instanceof Cesium.PrimitiveCollection)
+        found.push(...primitivesOf(kid));
+      else if (kid instanceof Cesium.Primitive) found.push(kid);
+    }
+    return found;
+  };
+  const passes = (primitive) => {
+    const seen = [];
+    const update = Cesium.Primitive.prototype.update;
+    Cesium.Primitive.prototype.update = function (frameState) {
+      seen.push(frameState.passes.pick ? 'pick' : 'render');
+    };
+    try {
+      primitive.update({ passes: { pick: true } });
+      primitive.update({ passes: { render: true } });
+    } finally {
+      Cesium.Primitive.prototype.update = update;
+    }
+    return seen;
+  };
+  const cell = {
+    id: 'a',
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    fill: [1, 0, 0, 0.3],
+    height: 'clampGround',
+  };
+  const edge = {
+    id: 'e',
+    positions: [
+      Cesium.Cartesian3.fromDegrees(0, 0),
+      Cesium.Cartesian3.fromDegrees(1, 0),
+    ],
+    widthPx: 2,
+    mode: 'draped',
+    style: { kind: 'solid', color: '#fff' },
+  };
+  for (const pickable of [false, true]) {
+    const fills = draw.shapes({ id: 'cells', clampTo: 'overlay', pickable });
+    fills.set([cell]);
+    const [fill] = primitivesOf(scene.added.at(-1));
+    assert.equal(fill.allowPicking, pickable);
+    assert.deepEqual(
+      passes(fill),
+      pickable ? ['pick', 'render'] : ['render'],
+      `overlay fill, pickable: ${pickable}`,
+    );
+    fills.dispose();
+
+    const lines = draw.lines({ id: 'edges', clampTo: 'overlay', pickable });
+    withImageClasses(() => lines.set([edge]));
+    const drawn = primitivesOf(scene.added.at(-1));
+    assert.ok(drawn.length > 0, 'the edge is drawn over the surface');
+    for (const line of drawn)
+      assert.deepEqual(
+        passes(line),
+        pickable ? ['pick', 'render'] : ['render'],
+        `overlay line, pickable: ${pickable}`,
+      );
+    lines.dispose();
+  }
+  assert.equal(scene.added.length, 0);
+});
+
 test('changing what a set clamps to rebuilds its items', () => {
   const { scene, draw } = drawOver();
   const set = draw.points({ id: 'reclamp', clampTo: 'terrain' });
@@ -2842,6 +2917,19 @@ test('the GNSS layer draws its cells as an overlay over the 3D tiles, out of the
   assert.equal(fills.length, 1, 'one overlay primitive for every cell');
   const [fill] = fills;
   assert.equal(fill.allowPicking, false);
+  // Not drawn in the pick pass at all: the aircraft under a cell stay
+  // pickable.
+  const update = Cesium.Primitive.prototype.update;
+  const passes = [];
+  Cesium.Primitive.prototype.update = (frameState) =>
+    passes.push(frameState.passes.pick ? 'pick' : 'render');
+  try {
+    fill.update({ passes: { pick: true } });
+    fill.update({ passes: { render: true } });
+  } finally {
+    Cesium.Primitive.prototype.update = update;
+  }
+  assert.deepEqual(passes, ['render']);
   const { renderState } = fill.appearance;
   assert.equal(renderState.depthTest.enabled, false, 'over the tiles');
   assert.equal(renderState.depthMask, false);
@@ -7424,6 +7512,28 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
     asked = 0;
     frame();
     assert.ok(asked > 0, 'it flows on in the frames that follow');
+    // Zero-speed flow (e.g. prefers-reduced-motion) must not spin frames.
+    set.upsert([
+      {
+        id: 'route',
+        positions: [
+          { lon: 0, lat: 0 },
+          { lon: 1, lat: 1 },
+        ],
+        widthPx: 9,
+        mode: 'draped',
+        style: {
+          kind: 'flow',
+          color: '#39d0ff',
+          repeat: 8,
+          duty: 0.5,
+          speed: 0,
+        },
+      },
+    ]);
+    asked = 0;
+    frame();
+    assert.equal(asked, 0, 'zero-speed flow stops requesting frames');
     set.dispose();
   }));
 
@@ -10536,3 +10646,48 @@ test('beforeRender skips billboard dissolve scans for static icon sets and retir
   dissolveSet.dispose();
   staticSet.dispose();
 });
+
+test('hidden lines of no length are kept out of the collection, and settle once they have length and show', (t) =>
+  withImageClasses(() => {
+    timeFrames(t);
+    const s = settlingSet();
+    const { set } = s;
+    const flush = (id) =>
+      settleStem(id, 0, {
+        show: false,
+        positions: [
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+        ],
+      });
+    set.set([flush('a'), flush('b'), settleStem('c', 300, { show: false })]);
+    const polylines = s.polylines();
+    assert.equal(polylines.length, 1, 'only the hidden line with length');
+    // Flat positions of no length too.
+    set.upsert([
+      { ...flush('b'), positions: new Float64Array([1, 2, 3, 1, 2, 3]) },
+    ]);
+    assert.equal(polylines.length, 1);
+    // A stem that rises and shows is drawn, then settles with the others.
+    set.upsert([settleStem('a', 100)]);
+    assert.equal(polylines.length, 2, 'drawn at once');
+    s.settle();
+    const [batch] = s.batches();
+    assert.deepEqual(
+      batch.geometryInstances.map((one) => one.id.id),
+      ['a', 'c'],
+      'the lines with length settle; the flush one stays parked',
+    );
+    // Flush and hidden while that batch builds: parked, and the batch,
+    // which would draw it as it was, is dropped.
+    set.upsert([flush('c')]);
+    assert.equal(polylines.length, 1, 'parked');
+    assert.equal(s.batches().length, 0, 'the building batch is dropped');
+    // The others settle again without it.
+    s.settle();
+    assert.deepEqual(
+      s.batches()[0].geometryInstances.map((one) => one.id.id),
+      ['a'],
+    );
+    set.dispose();
+  }));
