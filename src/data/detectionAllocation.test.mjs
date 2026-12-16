@@ -30,10 +30,7 @@ import { VIEW_BAND_IDS } from './viewBands.js';
 import { predictableTests } from '../testSupport/predictableV8.mjs';
 
 // Sampled in a predictable V8 of their own (testSupport/predictableV8.mjs).
-const allocationTest = predictableTests(
-  import.meta.url,
-  'the allocation tests pass in a predictable V8',
-);
+const allocationTest = predictableTests(import.meta.url);
 // The solve's test at globe view runs in a process of its own: its steady
 // frames are those of one view, the solve optimized for it alone.
 const solveAllocationTest = predictableTests(

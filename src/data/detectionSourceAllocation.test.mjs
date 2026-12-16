@@ -11,10 +11,7 @@ import { PackedDetectionColumns } from './detectionSource.js';
 import { predictableTests } from '../testSupport/predictableV8.mjs';
 
 // Sampled in a predictable V8 of its own (testSupport/predictableV8.mjs).
-const allocationTest = predictableTests(
-  import.meta.url,
-  'the allocation tests pass in a predictable V8',
-);
+const allocationTest = predictableTests(import.meta.url);
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived.

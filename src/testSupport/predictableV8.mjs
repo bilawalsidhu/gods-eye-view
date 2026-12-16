@@ -54,6 +54,25 @@ function withoutTestContext() {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** A test name as the TAP reporter writes it. */
+const tapName = (name) =>
+  name.replaceAll('\\', '\\\\').replaceAll('#', '\\#').replaceAll('\n', '\\n');
+
+/**
+ * The top-level tests a TAP report says passed: unindented `ok` lines,
+ * neither skipped nor to do. A subtest's line is indented; a test's own
+ * output cannot add one, as the reporter writes output as comments.
+ */
+function passedTopLevel(tap) {
+  const passed = new Set();
+  for (const line of tap.split('\n')) {
+    const match = /^ok \d+ - (.*)$/.exec(line);
+    if (!match || /\s# (?:SKIP|TODO)\b/i.test(match[1])) continue;
+    passed.add(match[1]);
+  }
+  return passed;
+}
+
 /**
  * Returns the function a file names its allocation tests with, as `test`.
  * @param {string} url The file's `import.meta.url`.
@@ -75,7 +94,7 @@ export function predictableTests(
           '--predictable',
           ...loadingFlags(),
           '--test',
-          '--test-reporter=spec',
+          '--test-reporter=tap',
           `--test-name-pattern=${only}`,
           fileURLToPath(url),
         ],
@@ -89,9 +108,10 @@ export function predictableTests(
       );
       const report = `${run.stdout}\n${run.stderr}`;
       assert.equal(run.status, 0, report);
-      // Every one ran: a name the pattern missed would pass unrun.
-      const passed = Number(/ℹ pass (\d+)/.exec(run.stdout)?.[1]);
-      assert.equal(passed, names.length, report);
+      // Every one ran and passed: a name the pattern missed would not run.
+      const passed = passedTopLevel(run.stdout);
+      const missing = names.filter((name) => !passed.has(tapName(name)));
+      assert.deepEqual(missing, [], report);
     });
   return (name, fn) => {
     names.push(name);
