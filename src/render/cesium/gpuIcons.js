@@ -268,6 +268,8 @@ function writeGroundKey(key, mode, from, to) {
 
 /** A UTC day, in ms. */
 const DAY_MS = 86_400_000;
+/** The furthest time from 1970 a Date holds, in ms. */
+const MAX_DATE_MS = 8_640_000_000_000_000;
 
 /**
  * A row's motion in objects of its own: `pos`, `course`, `motion` (one
@@ -702,6 +704,11 @@ export function createGpuIcons({
     let dayStartMs = Number.NaN;
     const dayStart = new Cesium.JulianDate();
     const tauOf = (time) => {
+      // A time no Date holds goes the way it always went.
+      if (!(Math.abs(time) <= MAX_DATE_MS)) {
+        dateScratch.setTime(time);
+        return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
+      }
       // Whole ms, as a Date keeps them.
       const ms = Math.trunc(time);
       const day = Math.floor(ms / DAY_MS) * DAY_MS;
