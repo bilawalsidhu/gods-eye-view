@@ -208,7 +208,7 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
             <UiButton variant="action" class="workflow-runs__icon-button" data-runs-action="remove" :label="t('Remove')" @click="startRemoving"><UiIcon name="delete" :size="null" /></UiButton>
           </div>
           <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
-            <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
+            <span class="workflow-runs__selected" data-runs-selected>{{ tn(tickedIds.length, '{count} of {total} selected', '{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
             <template v-if="!asking">
               <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
               <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>

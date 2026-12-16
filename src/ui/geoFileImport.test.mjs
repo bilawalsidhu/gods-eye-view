@@ -616,6 +616,24 @@ test('a refusal shows its counts in the languageâ€™s numerals, not the browserâ€
   t.tool.destroy();
 });
 
+test('a refusal that counts words itself from its formatted values', async () => {
+  const words = (values) =>
+    `${values.count} of ${values.limit} map object${values.count === '1' ? '' : 's'}`;
+  for (const [count, shown] of [
+    [1, '1 of 20,000 map object'],
+    [60000, '60,000 of 20,000 map objects'],
+  ]) {
+    const t = setup({
+      load: async () => {
+        throw new GeoImportError('English', words, { count, limit: 20000 });
+      },
+    });
+    const [out] = await t.tool.importFiles([file('huge.kml')]);
+    assert.equal(out.error, shown);
+    t.tool.destroy();
+  }
+});
+
 /** A load that reads `geojson` and draws it on a renderer double. */
 const realLoad = (geojson) => async (f) => {
   const viewer = {};

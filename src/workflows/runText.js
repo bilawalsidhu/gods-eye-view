@@ -22,14 +22,17 @@ const TIME = {
 };
 
 /**
- * @param {string|{text: string, values?: object}|null|undefined} value A
- *   string is shown as given; `{text, values}` is translated. A number value
- *   is formatted, a `{time}` value (ISO) is shown as a local time, and a
- *   `{text}` value is translated in its turn (a compass code, `NNE`).
+ * @param {string|{text: string, values?: object, worded?: boolean}|null|undefined} value A
+ *   string is shown as given, and so is `{text, worded: true}` (a note with
+ *   a tone whose count was worded when the run ended); `{text, values}` is
+ *   translated. A number value is formatted, a `{time}` value (ISO) is shown
+ *   as a local time, and a `{text}` value is translated in its turn (a
+ *   compass code, `NNE`).
  */
 export function runText(value) {
   if (value == null) return '';
   if (typeof value === 'string') return value;
+  if (value.worded) return value.text;
   const values = {};
   for (const [key, item] of Object.entries(value.values ?? {}))
     values[key] =

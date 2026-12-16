@@ -347,7 +347,8 @@
     "{time} UTC",
     "Phase",
     "{h} h {m} min",
-    "{n} min"
+    "{n} min",
+    "{n} ac"
   ],
   "es": [
     "1 min/s",
@@ -572,7 +573,8 @@
     "{name} − {km} km",
     "{time} UTC",
     "Visible",
-    "Visual"
+    "Visual",
+    "{n} ac"
   ],
   "fr": [
     "1 min/s",
@@ -1164,7 +1166,8 @@
     "Viewshed",
     "camera feed|Replay",
     "REPLAY",
-    "HUD"
+    "HUD",
+    "{n} ac"
   ],
   "ja": [
     "1090 MHz",
@@ -1504,7 +1507,8 @@
     "Snapshot",
     "{fps} fps",
     "Status",
-    "HUD"
+    "HUD",
+    "{n} ac"
   ],
   "ru": [
     "1900–1945",

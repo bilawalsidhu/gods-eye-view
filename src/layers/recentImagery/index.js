@@ -61,7 +61,7 @@ import {
   isBuiltInProduct,
   productKeys,
 } from './model.js';
-import { msg, t } from '../../i18n/index.js';
+import { msg, t, tn } from '../../i18n/index.js';
 import { imageryExtensions } from '../../data/imageryExtensions.js';
 import { defaultDisplay, displayFor, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
@@ -3157,10 +3157,15 @@ export function createRecentImageryLayer({
           params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
         },
         ...(_maxCloud !== null && {
-          info: t('{shown} of {total} days shown', {
-            shown: stripList().length,
-            total: withoutEmpty(_candidates.filter(sourceOn)).length,
-          }),
+          info: tn(
+            stripList().length,
+            '{shown} of {total} days shown',
+            '{shown} of {total} days shown',
+            {
+              shown: stripList().length,
+              total: withoutEmpty(_candidates.filter(sourceOn)).length,
+            },
+          ),
         }),
       };
     },

@@ -113,11 +113,10 @@ export function createPresentation({
   ) {
     if (!active) {
       return layerState._records.length
-        ? t(
+        ? tn(
+            layerState._records.length,
+            '{count} CAMERA STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE',
             '{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE',
-            {
-              count: layerState._records.length,
-            },
           )
         : t('No cameras available in catalog.');
     }
@@ -152,7 +151,7 @@ export function createPresentation({
       ),
       t('COVERAGE {value}km²', { value: area }),
       overlap > 0
-        ? t('OVERLAP {count} cams', { count: overlap })
+        ? tn(overlap, 'OVERLAP {count} cam', 'OVERLAP {count} cams')
         : t('ISOLATED VIEW'),
       layerState._showProjection ? t('PROJ MONITOR') : t('PROJ OFF'),
       layerState._coverageMode === 'viewshed' ? t('VIEWSHED') : null,

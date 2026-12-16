@@ -46,6 +46,40 @@ test('a wildfire is placed at its card anchor, not its first ring', async (t) =>
   assert.ok(fires[0].distanceKm < 5, `${fires[0].distanceKm} km`);
 });
 
+test('a wildfire row words its size with the plural of acres', async (t) => {
+  const square = [
+    [
+      [-108, 35],
+      [-107.99, 35],
+      [-107.99, 35.01],
+      [-108, 35.01],
+      [-108, 35],
+    ],
+  ];
+  let acres = 1;
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    String(url) === '/api/fire-perimeters'
+      ? Response.json({
+          rows: [
+            {
+              stableId: 'fire',
+              name: 'Fixture Fire',
+              acres,
+              polygons: [square],
+            },
+          ],
+        })
+      : new Response('down', { status: 503 }),
+  );
+  const detail = async () =>
+    (await hazardReadNear(35, -108, 30, { force: true })).rows.find(
+      ({ kind }) => kind === 'wildfire',
+    ).detail;
+  assert.equal(await detail(), '1 acre');
+  acres = 1200;
+  assert.equal(await detail(), '1,200 acres');
+});
+
 test('hazards omit the selected event but keep other events at the same location', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) =>
     String(url).includes('earthquake.usgs.gov')

@@ -206,7 +206,9 @@ export async function hazardReadNear(
       title: fire.name || t('Wildfire'),
       detail: [
         Number.isFinite(acres)
-          ? t('{n} acres', { n: formatNumber(Math.round(acres)) })
+          ? tn(Math.round(acres), '{n} acre', '{n} acres', {
+              n: formatNumber(Math.round(acres)),
+            })
           : '',
         Number.isFinite(fire.containedPct)
           ? t('{n}% contained', { n: fire.containedPct })

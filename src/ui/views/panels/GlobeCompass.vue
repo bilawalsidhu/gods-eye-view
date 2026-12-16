@@ -1,7 +1,7 @@
 <script setup>
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
-import { t } from '../../../i18n/index.js';
+import { t, tn } from '../../../i18n/index.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -23,13 +23,13 @@ const label = computed(() => {
   if (northLocked.value !== undefined) {
     return heading.value == null || heading.value === 0
       ? t('North lock')
-      : t('North lock. Current heading {heading} degrees', {
+      : tn(heading.value, 'North lock. Current heading {heading} degree', 'North lock. Current heading {heading} degrees', {
           heading: heading.value,
         });
   }
   return heading.value == null
     ? t('Reset map to north up')
-    : t('Reset map to north up. Current heading {heading} degrees', {
+    : tn(heading.value, 'Reset map to north up. Current heading {heading} degree', 'Reset map to north up. Current heading {heading} degrees', {
         heading: heading.value,
       });
 });

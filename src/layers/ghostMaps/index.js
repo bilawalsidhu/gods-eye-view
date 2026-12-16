@@ -597,7 +597,7 @@ export function createGhostMapsLayer({
           console.warn(`[Data:GhostMaps] ${product.id}:`, error);
           _failed.set(
             product.id,
-            error?.template ||
+            (typeof error?.template === 'string' && error.template) ||
               error?.message ||
               msg('GhostMaps file could not be read'),
           );

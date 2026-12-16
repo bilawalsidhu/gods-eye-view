@@ -125,22 +125,21 @@ const windowLabel = computed(() => {
   if (bySatellite.value) {
     const back = Math.round((runMs.value - Date.parse(searched.value.from)) / 3_600_000);
     const ahead = Math.round((Date.parse(searched.value.to) - runMs.value) / 3_600_000);
-    if (back > 0 && ahead > 0)
-      return t('Last {back} h and next {ahead} h', { back: formatNumber(back), ahead: formatNumber(ahead) });
-    // As the news feed's window: every hour count a plural.
-    return back > 0
-      ? tn(back, 'Last {hours} h', 'Last {hours} h', { hours: formatNumber(back) })
-      : tn(ahead, 'Next {hours} h', 'Next {hours} h', { hours: formatNumber(ahead) });
+    // As the news feed's window: every hour count a plural, one per label.
+    const last = tn(back, 'Last {hours} h', 'Last {hours} h', { hours: formatNumber(back) });
+    const next = tn(ahead, 'Next {hours} h', 'Next {hours} h', { hours: formatNumber(ahead) });
+    if (back > 0 && ahead > 0) return `${last} · ${next}`;
+    return back > 0 ? last : next;
   }
   return capped.value
     ? tn(n, 'First {count} pass · until {time}', 'First {count} passes · until {time}', {
         count: formatNumber(n),
         time: listedUntil(entries.value.at(-1)?.item.window.from, searched.value.from),
       })
-    : tn(n, 'Next {hours} hours · {count} pass', 'Next {hours} hours · {count} passes', {
-        count: formatNumber(n),
-        hours: formatNumber(hours.value),
-      });
+    : [
+        tn(hours.value, 'Next {hours} h', 'Next {hours} h', { hours: formatNumber(hours.value) }),
+        tn(n, '{count} pass', '{count} passes', { count: formatNumber(n) }),
+      ].join(' · ');
 });
 const ticks = computed(() => barTicks(entries.value, bounds.value));
 const past = computed(() => {
