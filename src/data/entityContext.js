@@ -1593,9 +1593,26 @@ function speedOfSound(heightM) {
   return 20.05 * Math.sqrt(kelvin);
 }
 
+/** Whether the aircraft heights shown now are pressure altitudes. */
+let heightsArePressure = () => true;
+
+/**
+ * Says when the aircraft heights the card is given are pressure altitudes,
+ * which it shows as flight levels. A flight level is a pressure altitude, so
+ * while `rule()` is false (heights measured another way, such as by GPS) the
+ * card shows no flight level and the route profile shows the height in feet.
+ * Without a rule, every height is taken as a pressure altitude.
+ * @param {(() => boolean) | null} rule Called each time a flight level would
+ *   be shown; null restores the default.
+ */
+export function setFlightLevelRule(rule) {
+  heightsArePressure = typeof rule === 'function' ? rule : () => true;
+}
+
 /** Hundreds of feet, rounded to the nearest thousand for the card's flight level. */
 export function cardFlightLevelDigits(altitudeM) {
   if (!Number.isFinite(altitudeM) || altitudeM <= 900) return '';
+  if (!heightsArePressure()) return '';
   return String(Math.round((altitudeM * 3.28084) / 1000) * 10).padStart(3, '0');
 }
 
