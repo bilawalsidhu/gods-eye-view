@@ -172,6 +172,73 @@ test('a setter given what a slot has changes nothing; one given another value ma
   assert.equal(source.writeMessage().dirtyCount, 1);
 });
 
+test('setPointAt changes a slot as setPoint does, and type, label and card as their tables have them', () => {
+  // Two sources, one written by setPoint (`_commit`), one by setPointAt,
+  // through the same values: -0 and 0, NaN, a segment between, a type, a
+  // label and a card given again, a compaction of the string table.
+  const by = new DetectionSource();
+  const at = new DetectionSource();
+  const a = by.slotFor('a');
+  const b = at.slotFor('a');
+  const xyz = new Float64Array(3);
+  const values = [
+    [1, 2, 3],
+    [1, 2, 3],
+    [-0, 2, 3],
+    [0, 2, 3],
+    [0, 2, 3],
+    [NaN, 2, 3],
+    [NaN, 2, 3],
+    [NaN, -0, 3],
+    [1, 2, 3],
+    'segment',
+    [1, 2, 3],
+    [1, 2, 3],
+    [1, 2, 4],
+  ];
+  for (const [k, value] of values.entries()) {
+    if (value === 'segment') {
+      by.setMotion(a, segments(2)[1], null);
+      at.setMotion(b, segments(2)[1], null);
+    } else {
+      by.setPoint(a, { x: value[0], y: value[1], z: value[2] });
+      xyz.set(value);
+      at.setPointAt(b, xyz);
+    }
+    const label = `L${k % 3}`;
+    for (const source of [by, at]) {
+      const slot = source === by ? a : b;
+      source.setType(slot, k % 2 ? 'SAT' : 'AIR');
+      source.setType(slot, k % 2 ? 'SAT' : 'AIR');
+      source.setLabel(slot, label);
+      source.setLabel(slot, label);
+      source.setCard(slot, 'cards', String(k % 2));
+    }
+    assert.equal(at.rev[b], by.rev[a], `value ${k}`);
+    assert.equal(at.kind[b], by.kind[a]);
+    assert.deepEqual(
+      [...at.motion.subarray(b * 10, b * 10 + 10)].map((v) =>
+        Object.is(v, -0) ? '-0' : v,
+      ),
+      [...by.motion.subarray(a * 10, a * 10 + 10)].map((v) =>
+        Object.is(v, -0) ? '-0' : v,
+      ),
+    );
+    assert.equal(at.writeMessage().dirtyCount, by.writeMessage().dirtyCount);
+  }
+  // A label not in the table, then those it has again after a compaction.
+  for (let i = 0; i < 5000; i++) at.setLabel(b, `X${i}`);
+  at.setLabel(b, 'L1');
+  const rev = at.rev[b];
+  at.setLabel(b, 'L1');
+  at.setType(b, 'AIR');
+  assert.equal(at.rev[b], rev);
+  assert.equal(at.stringAt(at.label[b]), 'L1');
+  at.setLabel(b, 'L2');
+  assert.equal(at.rev[b], rev + 1);
+  assert.equal(at.stringAt(at.label[b]), 'L2');
+});
+
 /** A mirror's columns as detection reads them. */
 function snapshot(cols) {
   const reader = new DetectionRowReader();

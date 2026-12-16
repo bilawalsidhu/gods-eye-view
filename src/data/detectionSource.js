@@ -650,6 +650,9 @@ export class DetectionSource extends DetectionColumns {
 
   /** Its type ('AIR', 'SAT', ...). */
   setType(slot, type) {
+    // The type it has already, told by its name: no lookup.
+    if (typeof type === 'string' && this.types[this.type[slot]] === type)
+      return;
     const code = this._code(this._typeIndex, this.types, String(type || 'UNK'));
     if (this.type[slot] !== code) {
       this.type[slot] = code;
@@ -726,19 +729,39 @@ export class DetectionSource extends DetectionColumns {
    * classes would be.
    */
   setPointAt(slot, xyz) {
-    const st = this._stage;
-    st[0] = xyz[0];
-    st[1] = xyz[1];
-    st[2] = xyz[2];
-    st.fill(0, 3, MOTION_STRIDE);
-    this._commit(
-      slot,
-      this.motion,
-      slot * MOTION_STRIDE,
-      MOTION_STRIDE,
-      this.kind,
-      MOTION_POINT,
-    );
+    // `_commit` of the point and nine zeros, worked on the column itself
+    // (a layer writing thousands of moved points a frame): changed as
+    // `Object.is` has it, written whole.
+    const column = this.motion;
+    const at = slot * MOTION_STRIDE;
+    // As a typed array stores them.
+    const x = +xyz[0];
+    const y = +xyz[1];
+    const z = +xyz[2];
+    let a = column[at];
+    let changed =
+      this.kind[slot] !== MOTION_POINT ||
+      (a === x ? a === 0 && 1 / a !== 1 / x : a === a || x === x);
+    if (!changed) {
+      a = column[at + 1];
+      changed = a === y ? a === 0 && 1 / a !== 1 / y : a === a || y === y;
+    }
+    if (!changed) {
+      a = column[at + 2];
+      changed = a === z ? a === 0 && 1 / a !== 1 / z : a === a || z === z;
+    }
+    for (let i = 3; i < MOTION_STRIDE && !changed; i++) {
+      a = column[at + i];
+      // Not +0: -0, NaN or another number.
+      changed = a !== 0 || 1 / a < 0;
+    }
+    if (!changed) return;
+    this.kind[slot] = MOTION_POINT;
+    column[at] = x;
+    column[at + 1] = y;
+    column[at + 2] = z;
+    column.fill(0, at + 3, at + MOTION_STRIDE);
+    this.touch(slot);
   }
 
   /**
@@ -866,6 +889,10 @@ export class DetectionSource extends DetectionColumns {
   }
 
   _setString(slot, column, text) {
+    // The string it has already (each is in the table once): no lookup.
+    const at = column[slot];
+    if (at >= 0 && typeof text === 'string' && this.strings[at] === text)
+      return;
     const index = this._string(text);
     if (column[slot] !== index) {
       column[slot] = index;
