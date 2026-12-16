@@ -215,6 +215,10 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
 
     /** Fill one group's cache unless it is fresh or the feed is cooling down. */
     async function warm(group) {
+      // The cooldown as the warm-up starts: groups warm together, and a
+      // sibling's failure while this one reads its disk cache must not stop
+      // it (which group got there first would depend on the disk).
+      const coolingDown = Date.now() < cooldownUntil();
       const entry = mem.get(group) ?? (await restoreFromDisk(group));
       if (
         entry &&
@@ -222,7 +226,7 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
         parseOrbitalElements(entry.body).length
       )
         return;
-      if (Date.now() < cooldownUntil()) return;
+      if (coolingDown) return;
       await refresh(group);
     }
 
