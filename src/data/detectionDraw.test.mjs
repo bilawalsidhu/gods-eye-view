@@ -9,7 +9,9 @@ import {
   monoTextWidth,
   acquireAlpha,
   appendCornerBracket,
+  appendDetectionFrame,
   appendHalfBracket,
+  paintDetectionFrame,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -263,4 +265,83 @@ test('resolveTier maps new hazard, launch, air quality, and fixture types withou
     'aq_hazardous',
   );
   assert.equal(resolveTier({ type: 'AIR', tier: 'emergency' }), 'emergency');
+});
+
+test('paintDetectionFrame paints exactly 2 luminous strokes with zero #05080C dark casing', () => {
+  const strokes = [];
+  const ctx = {
+    globalCompositeOperation: 'screen',
+    globalAlpha: 0.4,
+    lineCap: 'round',
+    lineJoin: 'round',
+    save() {
+      this.saved = [
+        this.globalCompositeOperation,
+        this.globalAlpha,
+        this.lineCap,
+        this.lineJoin,
+      ];
+    },
+    restore() {
+      [
+        this.globalCompositeOperation,
+        this.globalAlpha,
+        this.lineCap,
+        this.lineJoin,
+      ] = this.saved;
+    },
+    stroke(path) {
+      strokes.push({
+        path,
+        op: this.globalCompositeOperation,
+        cap: this.lineCap,
+        join: this.lineJoin,
+        width: this.lineWidth,
+        color: this.strokeStyle,
+        alpha: this.globalAlpha,
+      });
+    },
+  };
+  const path = {};
+  paintDetectionFrame(ctx, path, '#FF5A4D', 0.75);
+  assert.equal(strokes.length, 2, 'frame painter executes exactly 2 strokes');
+  assert.equal(
+    strokes.some((s) => s.color === '#05080C'),
+    false,
+    'frame painter emits zero #05080C dark shadow casing',
+  );
+  assert.deepEqual(strokes, [
+    {
+      path,
+      op: 'source-over',
+      cap: 'butt',
+      join: 'miter',
+      width: 3.5,
+      color: '#FF5A4D',
+      alpha: 0.75 * 0.22,
+    },
+    {
+      path,
+      op: 'source-over',
+      cap: 'butt',
+      join: 'miter',
+      width: 1.15,
+      color: '#FF5A4D',
+      alpha: 0.75 * 0.95,
+    },
+  ]);
+  assert.equal(ctx.globalCompositeOperation, 'screen');
+});
+
+test('appendDetectionFrame emits a single pixel-snapped closed rect subpath', () => {
+  const rects = [];
+  const other = [];
+  const sink = {
+    rect: (x, y, w, h) => rects.push([x, y, w, h]),
+    moveTo: (...a) => other.push(['moveTo', ...a]),
+    lineTo: (...a) => other.push(['lineTo', ...a]),
+  };
+  appendDetectionFrame(sink, 100, 200, 14, 5);
+  assert.equal(other.length, 0, 'no corner ticks or moveTo/lineTo gaps');
+  assert.deepEqual(rects, [[86.5, 195.5, 28, 10]]);
 });

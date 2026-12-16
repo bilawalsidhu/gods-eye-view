@@ -338,14 +338,29 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   lifecycle.methods.destroy(viewer);
 });
 
-test('Core default vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
+test('Core default vehicleSprites renders 302-angle car view-sheet and emits body-lifted projected luminous frames', (t) => {
   const f = makeGpuFixture(t);
   f.state._viewSheets = true;
   f.state._iconTrueSize = true;
 
-  // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel computes true zoom extent.
+  // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel and
+  // true 3D SUV projection compute exact zoom extent, aspect ratio, and lift.
   const roadPos = f.road.waypoints[0];
-  let camDist = 1800;
+  const uLen = Math.hypot(roadPos.x, roadPos.y, roadPos.z);
+  const ux = roadPos.x / uLen;
+  const uy = roadPos.y / uLen;
+  const uz = roadPos.z / uLen;
+  // Local east/north basis at roadPos for clean oblique + top-down camera rigs.
+  const hLen = Math.hypot(roadPos.x, roadPos.y);
+  const ex = -roadPos.y / hLen;
+  const ey = roadPos.x / hLen;
+  const nx = -uz * ey;
+  const ny = uz * ex;
+  const nz = ux * ey - uy * ex;
+
+  let camAgl = 1800;
+  let camElevDeg = 35;
+  let camHeightOffset = 0;
   f.state._viewer = {};
   bindRenderer(f.state._viewer, {
     capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
@@ -353,17 +368,38 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     frame: { on: () => () => {}, requestRender() {} },
     camera: {
       on: () => () => {},
-      pose: () => ({
-        position: { x: roadPos.x, y: roadPos.y, z: roadPos.z + camDist },
-        direction: { x: 0, y: 0, z: -1 },
-        height: camDist,
-        fovy: Math.PI / 3,
-      }),
+      pose: () => {
+        const elev = (camElevDeg * Math.PI) / 180;
+        const range = camAgl / Math.sin(elev);
+        const horiz = range * Math.cos(elev);
+        // Place camera south of the eastbound road looking north-and-down.
+        const px = roadPos.x + ux * camAgl - nx * horiz;
+        const py = roadPos.y + uy * camAgl - ny * horiz;
+        const pz = roadPos.z + uz * camAgl - nz * horiz;
+        const dx = roadPos.x - px;
+        const dy = roadPos.y - py;
+        const dz = roadPos.z - pz;
+        const dLen = Math.hypot(dx, dy, dz);
+        return {
+          position: { x: px, y: py, z: pz },
+          direction: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
+          right: { x: ex, y: ey, z: 0 },
+          up: { x: ux, y: uy, z: uz },
+          height: camAgl + camHeightOffset,
+          fovy: Math.PI / 3,
+        };
+      },
     },
     canvas: { clientHeight: 960, clientWidth: 1536 },
   });
 
   f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 0.5;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
   const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
   assert.equal(
     icon.image?.views,
@@ -380,50 +416,91 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
   );
 
-  // Far city zoom (~1800 m): brackets stay compact and tapered to avoid freeway hash.
+  // Mid/city zoom (>= 1,100 m AGL): altitude fade hits 0 and skips emitting vehicle frames.
   const farDetected = f.parts.controls.methods.getDetectableObjects();
-  assert.equal(farDetected.length, 1);
-  assert.ok(
-    farDetected[0].bracketAlpha <= 0.4,
-    `expected city-zoom free-flow bracket alpha to taper (got ${farDetected[0].bracketAlpha})`,
+  assert.equal(
+    farDetected.length,
+    0,
+    'vehicle frames fade to 0 and skip emission at >= 1,100 m AGL',
   );
-  assert.equal(farDetected[0].bracketCasing, false);
-  const farHalfW = farDetected[0].bracketHalfWidth;
 
-  // Close street zoom (~160 m): brackets expand smoothly, hold full contrast, and enable daylight casing.
-  camDist = 160;
+  // Close street zoom (~160 m AGL, 35 deg oblique): landscape luminous frame lifted to body center.
+  camAgl = 160;
+  camElevDeg = 35;
+  const origPos = {
+    x: dot.point.pos.x,
+    y: dot.point.pos.y,
+    z: dot.point.pos.z,
+  };
   const nearDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(nearDetected.length, 1);
-  assert.ok(nearDetected[0].bracketAlpha >= 0.9);
-  assert.equal(nearDetected[0].bracketCasing, true);
+  const near = nearDetected[0];
+  assert.equal(near.bracketShape, 'frame');
+  assert.equal(near.bracketCasing, false);
+  assert.equal(near.bracketAlpha, 0.75); // free 0.80 quantized to quarters
   assert.ok(
-    nearDetected[0].bracketHalfWidth > farHalfW + 4,
-    `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+    near.bracketHalfWidth > near.bracketHalfHeight,
+    `expected oblique side-on SUV frame to be landscape (${near.bracketHalfWidth} > ${near.bracketHalfHeight})`,
+  );
+  assert.notEqual(
+    near.position,
+    dot.point.pos,
+    'lifted frame position uses pooled copy, never dot.point.pos reference',
+  );
+  assert.deepEqual(
+    dot.point.pos,
+    origPos,
+    'body-center lift must never mutate dot.point.pos',
+  );
+  const liftDot =
+    (near.position.x - origPos.x) * ux +
+    (near.position.y - origPos.y) * uy +
+    (near.position.z - origPos.z) * uz;
+  assert.ok(
+    liftDot > 0.7 && liftDot < 2.0,
+    `expected body-center lift along local vertical (~0.91 m at true size, got ${liftDot})`,
   );
 
-  // Under NVG/FLIR/CRT presets, daylight dark casing stays off.
-  f.state._stylePreset = 'nvg';
-  assert.equal(
-    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
-    false,
+  // Low oblique (< 25 deg): aspect floor guarantees frame never turns portrait.
+  camElevDeg = 18;
+  const lowOblique = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(lowOblique.length, 1);
+  assert.ok(
+    lowOblique[0].bracketHalfWidth >= lowOblique[0].bracketHalfHeight,
+    'frame never becomes portrait below 25 deg camera elevation',
   );
-  // Elevated cities (e.g. Denver 1600 m ground, camera at 1660 m ellipsoid = 60 m AGL)
-  // must still receive street-level casing and near-altitude alpha, not city-overview taper.
+
+  // Under NVG/FLIR/CRT presets, bracketCasing remains false and frame shape stays set.
+  f.state._stylePreset = 'nvg';
+  const nvgFrame = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(nvgFrame.bracketCasing, false);
+  assert.equal(nvgFrame.bracketShape, 'frame');
+
+  // Elevated cities (e.g. Denver 1,600 m ground, camera at 1,660 m ellipsoid = 60 m AGL)
+  // use AGL so street frames stay crisp and full-alpha without dark casing.
   f.state._stylePreset = 'normal';
   f.state._viewHeightEstimate = 1600;
-  camDist = 1660;
+  camHeightOffset = 1600;
+  camAgl = 60;
+  camElevDeg = 35;
   const denverStreet = f.parts.controls.methods.getDetectableObjects();
   assert.equal(denverStreet.length, 1);
-  assert.equal(denverStreet[0].bracketCasing, true);
-  assert.ok(denverStreet[0].bracketAlpha >= 0.9);
+  assert.equal(denverStreet[0].bracketShape, 'frame');
+  assert.equal(denverStreet[0].bracketCasing, false);
+  assert.equal(denverStreet[0].bracketAlpha, 0.75);
   f.state._viewHeightEstimate = 0;
 
-  // Jam brackets remain prominent even at city overview while free-flow tapers.
-  assert.ok(trafficBracketAlphaForAltitude('veh_jam', 1200) >= 0.85);
-  assert.ok(trafficBracketAlphaForAltitude('veh_free', 1200) <= 0.4);
+  // Altitude curve: full tier alpha <= 350 m, smooth taper between 350..1100 m, exact 0 >= 1100 m.
+  assert.equal(trafficBracketAlphaForAltitude('veh_jam', 200), 1.0);
+  assert.equal(trafficBracketAlphaForAltitude('veh_slow', 200), 0.92);
+  assert.equal(trafficBracketAlphaForAltitude('veh_free', 200), 0.8);
+  assert.equal(trafficBracketAlphaForAltitude('veh_nodata', 200), 0.6);
+  assert.equal(trafficBracketAlphaForAltitude('veh_jam', 1100), 0);
+  assert.equal(trafficBracketAlphaForAltitude('veh_free', 1200), 0);
   assert.ok(
-    trafficBracketAlphaForAltitude('veh_free', 750) <
-      trafficBracketAlphaForAltitude('veh_free', 200),
+    trafficBracketAlphaForAltitude('veh_free', 750) > 0 &&
+      trafficBracketAlphaForAltitude('veh_free', 750) <
+        trafficBracketAlphaForAltitude('veh_free', 200),
   );
 });
 

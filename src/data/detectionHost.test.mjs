@@ -79,12 +79,16 @@ class MockEvent {
 class MockPath2D {
   constructor() {
     this.points = [];
+    this.rects = [];
   }
   moveTo(x, y) {
     this.points.push([x, y]);
   }
   lineTo(x, y) {
     this.points.push([x, y]);
+  }
+  rect(x, y, w, h) {
+    this.rects.push([x, y, w, h]);
   }
   roundRect() {}
   arcTo() {}
@@ -3500,8 +3504,10 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     }
     // Under the 7-band Metro regime (120 km), two left-edge harbor ships in
     // seed 371 lose TOP to the left panel while RIGHT collides with a neighbor
-    // incumbent; every incumbent with a clear alternate stays retained (0 blinks).
-    assert.ok(panEvictions <= 2, 'retain an incumbent with a clear alternate');
+    // incumbent, and up to two additional harbor ships yield when aircraft
+    // sprites cross their alternate corners; every remaining incumbent with a
+    // clear alternate stays retained (0 blinks).
+    assert.ok(panEvictions <= 4, 'retain an incumbent with a clear alternate');
     assert.ok(
       biggestExitStep <= 1 / 6 + 1e-6,
       'a 60 fps frame advances at most one step of the 100 ms fade: ' +
@@ -4098,6 +4104,289 @@ test('3D monitor plane clip rejects fully near-clipped monitors, clips partially
       `subdivided top edge bows outward to follow lens distortion (topMid=${JSON.stringify(topMid)})`,
     );
     forget();
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('traffic frame shape paints 2-pass luminous rects (zero dark casing, min half-size 3) in free->slow->jam order without recoloring JAM callouts', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  // Set street altitude (200 m) so allGlyphs is active and groupBrackets is false.
+  env.viewer.camera.positionCartographic.height = 200;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 200);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    const items = [
+      // Emit jam before free/slow to prove draw order is free -> slow -> jam regardless of input order.
+      {
+        sourceId: 'v-jam',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_jam',
+        position: posAt(420, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4, // below legacy min 6 -> must stay 4 (min 3 for frames)
+        bracketAlpha: 1,
+        bracketCasing: false,
+      },
+      {
+        sourceId: 'v-slow',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_slow',
+        position: posAt(460, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4,
+        bracketAlpha: 1,
+        bracketCasing: false,
+      },
+      {
+        sourceId: 'v-free',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_free',
+        position: posAt(500, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4,
+        bracketAlpha: 0.75,
+        bracketCasing: false,
+      },
+      // Corridor JAM callout uses half-bracket and must keep default theme #e05252 (not #FF5A4D).
+      {
+        sourceId: 'jam:1',
+        id: 'JAM',
+        metric: '20%',
+        type: 'VEH',
+        tier: 'veh_jam',
+        salience: 2,
+        position: posAt(580, 400),
+        bracketShape: 'half',
+        bracketHalfWidth: 8,
+        bracketHalfHeight: 8,
+        bracketAlpha: 0.92,
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'traffic', getDetectableObjects: () => items }],
+      () => {},
+    );
+    setDetectionStyle('normal');
+    setMode('DENSE');
+
+    env.ctx.calls.length = 0;
+    env.advance(150);
+    env.postRender.raise();
+
+    const strokeCalls = env.ctx.calls.filter((c) => c[0] === 'stroke');
+    const frameStrokes = strokeCalls.filter(
+      ([, path]) => path?.rects?.length > 0,
+    );
+    const nonFrameStrokes = strokeCalls.filter(
+      ([, path]) => path?.rects?.length === 0 && path?.points?.length > 0,
+    );
+
+    // 3 distinct frame colors × exactly 2 strokes each = 6 strokes, zero dark casing.
+    assert.equal(
+      frameStrokes.length,
+      6,
+      `expected 3 frame colors × 2 strokes = 6, got ${frameStrokes.length}`,
+    );
+    assert.equal(
+      frameStrokes.some(([, , color]) => color === '#05080C'),
+      false,
+      'frame strokes must have zero #05080C dark shadow casing',
+    );
+
+    // Verify draw order is strictly free (#3DF08A) -> slow (#FFC24A) -> jam (#FF5A4D).
+    const frameColorOrder = [];
+    for (let i = 0; i < frameStrokes.length; i += 2) {
+      const [glow, core] = [frameStrokes[i], frameStrokes[i + 1]];
+      assert.equal(glow[2], core[2]);
+      assert.equal(glow[3], 3.5, 'pass 1 glow width is 3.5');
+      assert.equal(core[3], 1.15, 'pass 2 core width is 1.15');
+      frameColorOrder.push(glow[2]);
+      // Closed rect height = 2 * 4 = 8 px (not clamped up to 2 * 6 = 12 px!).
+      const [, , rw, rh] = glow[1].rects[0];
+      assert.equal(rw, 20, 'frame rect width matches 2 * halfW');
+      assert.equal(rh, 8, 'frame rect height respects min half-size 3 (not 6)');
+      assert.equal(glow[1].points.length, 0, 'frame uses closed rect only');
+    }
+    assert.deepEqual(frameColorOrder, ['#3DF08A', '#FFC24A', '#FF5A4D']);
+
+    // Corridor JAM half-bracket retains stock _default veh_jam color (#e05252) and 3-pass casing.
+    assert.ok(
+      nonFrameStrokes.some(([, , color]) => color === '#e05252'),
+      'JAM corridor half-bracket keeps default #e05252 color',
+    );
+
+    // Under non-default presets (e.g. surveillance), frames keep the preset palette (not #FF5A4D).
+    setDetectionStyle('surveillance');
+    env.ctx.calls.length = 0;
+    env.advance(150);
+    env.postRender.raise();
+    const survFrameColors = [
+      ...new Set(
+        env.ctx.calls
+          .filter((c) => c[0] === 'stroke' && c[1]?.rects?.length > 0)
+          .map((c) => c[2]),
+      ),
+    ];
+    assert.deepEqual(survFrameColors, [
+      DETECTION_THEME_MAP.surveillance.tiers.veh_free,
+      DETECTION_THEME_MAP.surveillance.tiers.veh_slow,
+      DETECTION_THEME_MAP.surveillance.tiers.veh_jam,
+    ]);
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('unselected vessel labels are hard-blocked over aircraft sprites on both fresh-solve and cached frames while emphasized vessels stay preserved', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  // District/street altitude (500 m): groupBrackets is false and hasSurfaceMarkers is false,
+  // proving vessel-vs-aircraft protection works in ALL regimes.
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    const vesselNormal = {
+      sourceId: 'v-normal',
+      id: 'MV HARBOR',
+      metric: '12 kt',
+      type: 'SEA',
+      position: posAt(500, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    const vesselEmphasized = {
+      sourceId: 'v-em',
+      id: 'MV MAYDAY',
+      metric: '9 kt',
+      type: 'SEA',
+      tier: 'emergency',
+      position: posAt(260, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+
+    // Place aircraft initially far away so both vessel labels settle cleanly.
+    let planePos = posAt(900, 120);
+    let planeEmPos = posAt(900, 160);
+    const flights = [
+      {
+        sourceId: 'air-1',
+        id: 'UAL123',
+        metric: 'FL050',
+        type: 'AIR',
+        position: planePos,
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      },
+      {
+        sourceId: 'air-2',
+        id: 'DAL456',
+        metric: 'FL050',
+        type: 'AIR',
+        position: planeEmPos,
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        {
+          id: 'ais-live-vessels',
+          getDetectableObjects: () => [vesselNormal, vesselEmphasized],
+        },
+        { id: 'flights', getDetectableObjects: () => flights },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+
+    const paint = (dt = 16) => {
+      env.advance(dt);
+      env.postRender.raise();
+      return getDetectionDiagnostics();
+    };
+
+    const hasCallout = (d, sourceId) =>
+      d.calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === sourceId,
+      );
+
+    // Warm up on fresh solve frames until both vessel boxes and labels settle cleanly.
+    paint(16);
+    let diag = paint(200);
+    assert.equal(diag.didSolve, true);
+    assert.ok(
+      hasCallout(diag, 'v-normal'),
+      `unselected vessel label paints when clear of aircraft (got ${JSON.stringify(diag.calloutRects)})`,
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label paints when clear of aircraft',
+    );
+
+    // 1. Cached (non-solve) frame: move aircraft directly onto BOTH vessels so all 4
+    // candidate label corners overlap the aircraft sprite! Must suppress v-normal immediately
+    // (including exit fade) on the cached frame while preserving emphasized v-em.
+    flights[0].position.x = vesselNormal.position.x;
+    flights[0].position.y = vesselNormal.position.y;
+    flights[1].position.x = vesselEmphasized.position.x;
+    flights[1].position.y = vesselEmphasized.position.y;
+
+    diag = paint(16);
+    assert.equal(
+      diag.didSolve,
+      false,
+      'this frame must be a cached non-solve frame',
+    );
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'unselected vessel label is immediately suppressed on cached frame when aircraft covers all sides',
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label stays preserved on cached frame',
+    );
+
+    // 2. Fresh-solve frame with aircraft still covering both vessels:
+    // unselected vessel stays hard-rejected, emphasized vessel stays visible.
+    diag = paint(200);
+    assert.equal(diag.didSolve, true, 'this frame must be a fresh solve frame');
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'unselected vessel label stays hard-rejected on fresh-solve frame when all sides overlap aircraft',
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label stays preserved on fresh-solve frame',
+    );
   } finally {
     destroyDetection();
     destroyWorldOverlay();

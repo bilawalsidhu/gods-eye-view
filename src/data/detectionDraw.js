@@ -8,7 +8,7 @@
  * and supplies the actual drawing surface.
  */
 import { formatNumber, t } from '../i18n/index.js';
-import { strokeCenter } from '../overlays/pixelSnap.js';
+import { snapToHalfPixel, strokeCenter } from '../overlays/pixelSnap.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -290,6 +290,51 @@ export function paintDetectionBracket(
   ctx.lineWidth = coreWidth;
   ctx.stroke(path);
   ctx.restore?.();
+}
+
+/**
+ * 2-pass luminous frame painter for closed hard-cornered vehicle rectangles on
+ * the normal-blend canvas. Uses a soft colour glow beneath a crisp hard-corner
+ * core with zero dark shadow casing so dense street corridors stay clean.
+ * @param {CanvasRenderingContext2D} ctx - Shared normal-blend context.
+ * @param {Path2D} path - Batched pixel-snapped closed rectangle geometry.
+ * @param {string} color - Luminous frame colour.
+ * @param {number} [alpha=1] - Composed frame opacity in `[0, 1]`.
+ */
+export function paintDetectionFrame(ctx, path, color, alpha = 1) {
+  ctx.save?.();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  // Pass 1: soft luminous glow
+  ctx.globalAlpha = alpha * 0.22;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3.5;
+  ctx.stroke(path);
+  // Pass 2: crisp hard-corner core
+  ctx.globalAlpha = alpha * 0.95;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.15;
+  ctx.stroke(path);
+  ctx.restore?.();
+}
+
+/**
+ * Appends one pixel-snapped closed hard-cornered rectangle subpath to a
+ * path-like sink exposing `rect(x, y, w, h)`. Edges land on half-pixel centres
+ * so 1 px miter corners stay razor-sharp with no ticks, gaps, or corner radius.
+ * @param {{rect: Function}} sink - Path2D or compatible recorder.
+ * @param {number} sx - Screen X centre of the box.
+ * @param {number} sy - Screen Y centre of the box.
+ * @param {number} halfW - Half-width of the box.
+ * @param {number} halfH - Half-height of the box.
+ */
+export function appendDetectionFrame(sink, sx, sy, halfW, halfH) {
+  const x0 = snapToHalfPixel(sx - halfW);
+  const y0 = snapToHalfPixel(sy - halfH);
+  const x1 = snapToHalfPixel(sx + halfW);
+  const y1 = snapToHalfPixel(sy + halfH);
+  sink.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
 }
 
 /** Backwards-compatible alias routing legacy callers through the unified painter. */
