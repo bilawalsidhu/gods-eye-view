@@ -1147,6 +1147,18 @@ export class DetectionSource extends DetectionColumns {
     return out;
   }
 
+  /**
+   * Send everything again with the next message (`writeMessage` gives a
+   * full one): for a receiver that has none of it, its mirror dropped or
+   * replaced.
+   */
+  resendFull() {
+    this._sentFirst = false;
+    this._newIds.length = 0;
+    this._newIdSlots.length = 0;
+    this._freed.length = 0;
+  }
+
   /** Whether the order changed since the last message (`writeMessage`). */
   orderChangedSinceMessage() {
     return this._orderChanged;

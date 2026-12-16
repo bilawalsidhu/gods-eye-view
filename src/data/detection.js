@@ -125,6 +125,7 @@ import {
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import {
   AIR_FALLBACK_CURVE,
+  ENTRY_ROW,
   ENTRY_SAMPLE,
   IN_BEHIND_M,
   IN_CAMERA,
@@ -139,12 +140,18 @@ import {
   IN_POSE,
   IN_POSE_AXES,
   IN_POSED,
+  IN_SLACK_M,
+  IN_SLACK_RAD,
+  IN_TIME,
   IN_VIEW_HEIGHT,
   IN_VIEW_PROJECTION,
   IN_WIDTH,
   MODE_COLLECT,
+  MODE_HINT,
   MODE_REUSE,
   RJOB_AT,
+  RJOB_BITS_AT,
+  RJOB_BITS_WORDS,
   RJOB_COLLECTED,
   RJOB_COUNT,
   RJOB_MOVES,
@@ -325,17 +332,18 @@ const THEME_MAP = DETECTION_THEME_MAP;
 /** Solve cadence at rest; accepted identities still reproject every frame. */
 const LABEL_SOLVE_INTERVAL_MS = 125;
 /**
- * How much looser the sweep's tests are than the paint's (`_beginSweep`),
- * so a result from a worker a paint or two behind still holds every row
- * the paint keeps: CSS px off the screen, then the camera's screen flow over
- * this many seconds; metres the horizon is raised and behind the eye a row
- * is kept, then the eye's last step this many times.
+ * A worker's slack (`_sweepSlack`): CSS px a row's frustum is widened by;
+ * the contacts' fastest over SWEEP_SLACK_S seconds and SWEEP_SLACK_M
+ * metres, then the eye's last step SWEEP_SLACK_STEPS times; SWEEP_SLACK_RAD
+ * radians, then the view's last turn SWEEP_SLACK_STEPS times.
  */
 const SWEEP_MARGIN_PX = 64;
-const SWEEP_SLACK_S = 0.08;
-const SWEEP_LIFT_M = 4000;
-const SWEEP_BEHIND_M = 1000;
+const SWEEP_SLACK_S = 0.1;
+const SWEEP_SLACK_M = 2000;
+const SWEEP_SLACK_RAD = 0.01;
 const SWEEP_SLACK_STEPS = 4;
+/** Contacts move this fast at most (m/s): a satellite in low orbit. */
+const SWEEP_CONTACT_MPS = 8000;
 /** Calm moving solve cadence (~15 Hz) so incoming brackets lock without 20 Hz label thrash. */
 const MOVING_SOLVE_INTERVAL_MS = 65;
 /** Quantized alpha steps for ambient brackets (matches BRACKET_ALPHA_STEPS = 16 with pooled band arrays). */
@@ -1046,6 +1054,12 @@ let _rowSlot = new Int32Array(256);
 let _rowGen = new Uint32Array(256);
 /** A source row's position, read where it was collected (x, y, z a row). */
 let _rowXYZ = new Float64Array(256 * 3);
+/**
+ * Each row's index in the collection, the rows the sweep left out before it
+ * counted: what names a packed object with no id of its own, as it was
+ * named with every row in the list.
+ */
+let _rowBase = new Int32Array(256);
 let _rowCount = 0;
 /** The horizon a paint's collection leaves contacts out past, or null. */
 let _collectOccluder = null;
@@ -1070,11 +1084,15 @@ function _pushRow(cols, slot, layerId) {
     const xyz = new Float64Array(_rowSlot.length * 3);
     xyz.set(_rowXYZ);
     _rowXYZ = xyz;
+    const base = new Int32Array(_rowSlot.length);
+    base.set(_rowBase);
+    _rowBase = base;
   }
   _rowCols[_rowCount] = cols;
   _rowLayer[_rowCount] = layerId;
   _rowSlot[_rowCount] = slot;
   _rowGen[_rowCount] = cols.gen[slot];
+  _rowBase[_rowCount] = _rowCount + _sweptAway;
   _rowCount++;
 }
 
@@ -1211,8 +1229,11 @@ let _sweptAway = 0;
 const _horizonNumbers = new Float64Array(7);
 let _sweepWidth = -1;
 let _sweepHeight = -1;
-/** The eye of the last paint, for how far the camera moved since. */
-const _sweepLastEye = new Float64Array(3);
+/**
+ * The last paint's pose (position, direction, up), for how far the camera
+ * moved and turned since.
+ */
+const _sweepLastPose = new Float64Array(9);
 let _sweepHasLastEye = false;
 /**
  * The result this paint read its sources' rows from: a worker's answer
@@ -1290,13 +1311,14 @@ function _beginSweep(frame, width, height, flags, teleported) {
     p[IN_CAMERA + 1] = Number.NaN;
     p[IN_CAMERA + 2] = Number.NaN;
   }
-  if (_sweep.inWorker) _sweepSlack(p, cam);
-  else {
-    // In place, the rows are this paint's: the page's own tests.
-    p[IN_MARGIN_PX] = 0;
-    p[IN_LIFT_M] = 0;
-    p[IN_BEHIND_M] = 0;
-  }
+  // In place, the rows are this paint's: the page's own tests (a worker's
+  // slack is set once the camera is in, below).
+  p[IN_MARGIN_PX] = 0;
+  p[IN_LIFT_M] = 0;
+  p[IN_BEHIND_M] = 0;
+  p[IN_SLACK_M] = 0;
+  p[IN_SLACK_RAD] = 0;
+  p[IN_TIME] = Number.isFinite(frame.timestamp) ? frame.timestamp : 0;
   for (let i = 0; i < 16; i++) p[IN_VIEW_PROJECTION + i] = vp[i];
   for (let i = 0; i < 7; i++) p[IN_HORIZON + i] = _horizonNumbers[i];
   const camera = findCamera(_viewer);
@@ -1333,32 +1355,52 @@ function _beginSweep(frame, width, height, flags, teleported) {
     p[IN_EYE + 2] = eye.z;
   }
   p[IN_VIEW_HEIGHT] = height;
+  if (_sweep.inWorker) _sweepSlack(p);
   _sweepOn = true;
 }
 
 /**
- * The worker's slack (`params`): loose enough that an answer a few paints
- * old still holds every row the page's sweep keeps while the camera moves,
- * the flow over SWEEP_SLACK_S on the screen, the eye's last step over
- * SWEEP_SLACK_STEPS at the horizon.
+ * The worker's slack (`params`, once the camera is in them): how far the
+ * eye and the contacts may move (`IN_SLACK_M`) and the view turn
+ * (`IN_SLACK_RAD`) before an answer to this input no longer holds for the
+ * paint reading it (`_answerHolds`), from the eye's and the view's last
+ * step over SWEEP_SLACK_STEPS paints, and the contacts' fastest over
+ * SWEEP_SLACK_S. A paint whose camera moved further walks its sources
+ * itself.
  */
-function _sweepSlack(p, cam) {
+function _sweepSlack(p) {
   let moved = 0;
-  if (cam) {
+  let turned = 0;
+  if (p[IN_POSED] === 1) {
     if (_sweepHasLastEye) {
-      const dx = cam.x - _sweepLastEye[0];
-      const dy = cam.y - _sweepLastEye[1];
-      const dz = cam.z - _sweepLastEye[2];
-      moved = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      for (let a = 0; a < 3; a++) {
+        const d = p[IN_POSE + a] - _sweepLastPose[a];
+        moved += d * d;
+      }
+      moved = Math.sqrt(moved);
+      let dot = 0;
+      for (let a = 0; a < 3; a++)
+        dot += p[IN_POSE + 3 + a] * _sweepLastPose[3 + a];
+      turned = Math.acos(Math.max(-1, Math.min(1, dot)));
+      if (p[IN_POSE_AXES] === 1) {
+        dot = 0;
+        for (let a = 0; a < 3; a++)
+          dot += p[IN_POSE + 9 + a] * _sweepLastPose[6 + a];
+        turned += Math.acos(Math.max(-1, Math.min(1, dot)));
+      }
     }
-    _sweepLastEye[0] = cam.x;
-    _sweepLastEye[1] = cam.y;
-    _sweepLastEye[2] = cam.z;
+    for (let a = 0; a < 6; a++) _sweepLastPose[a] = p[IN_POSE + a];
+    for (let a = 0; a < 3; a++) _sweepLastPose[6 + a] = p[IN_POSE + 9 + a];
     _sweepHasLastEye = true;
-  }
-  p[IN_MARGIN_PX] = SWEEP_MARGIN_PX + _flowEma * SWEEP_SLACK_S;
-  p[IN_LIFT_M] = SWEEP_LIFT_M + moved * SWEEP_SLACK_STEPS;
-  p[IN_BEHIND_M] = SWEEP_BEHIND_M + moved * SWEEP_SLACK_STEPS;
+  } else _sweepHasLastEye = false;
+  p[IN_MARGIN_PX] = SWEEP_MARGIN_PX;
+  p[IN_LIFT_M] = 0;
+  p[IN_BEHIND_M] = 0;
+  p[IN_SLACK_M] =
+    SWEEP_SLACK_M +
+    moved * SWEEP_SLACK_STEPS +
+    SWEEP_CONTACT_MPS * SWEEP_SLACK_S;
+  p[IN_SLACK_RAD] = SWEEP_SLACK_RAD + turned * SWEEP_SLACK_STEPS;
 }
 
 /**
@@ -1368,6 +1410,8 @@ function _sweepSlack(p, cam) {
  */
 function _sweptRows(source, layerId, query, mode) {
   if (!_sweepOn) return false;
+  if (_sweep.inWorker)
+    return _hintedRows(source, layerId, query, mode === MODE_COLLECT);
   _forcedLayerId = layerId;
   _forcedSource = source;
   const r = _sweep.rows(source, mode, query, _addForcedSlots);
@@ -1379,128 +1423,439 @@ function _sweptRows(source, layerId, query, mode) {
   const o = r * RJOB_STRIDE;
   const before = _rowCount;
   const collect = mode === MODE_COLLECT;
-  // A worker's answer is to an older input: its entries, with the rows
-  // that changed since added, in the source's order now (`_mergeSwept`).
-  const merged = _sweep.inWorker;
-  const at = merged ? 0 : jobs[o + RJOB_AT];
-  const end = merged
-    ? _mergeSwept(source, result, r, query)
-    : at + jobs[o + RJOB_COUNT];
-  for (let k = at; k < end; k++) {
-    const e = merged ? _mergedEntry[k] : k;
-    const slot = merged ? _mergedSlot[k] : result.slots[e];
-    // A row hidden or let go since (a result some paints old) is passed over.
-    if (
-      (source.flags[slot] & FLAG_HIDDEN) !== 0 ||
-      source.ids[slot] === undefined
-    )
-      continue;
-    if (e >= 0 && result.kinds[e] === ENTRY_SAMPLE) {
-      // A sample: its slot as -1 - slot, its entry in place of its gen.
-      _pushRow(source, slot, layerId);
-      _rowSlot[_rowCount - 1] = -1 - slot;
-      _rowGen[_rowCount - 1] = e;
+  const at = jobs[o + RJOB_AT];
+  const end = at + jobs[o + RJOB_COUNT];
+  for (let e = at; e < end; e++) {
+    const slot = result.slots[e];
+    if (result.kinds[e] === ENTRY_SAMPLE) {
+      _pushSweptSampleRow(source, slot, layerId, e);
       continue;
     }
     if (collect) {
       _collectSourceSlot(source, slot, layerId);
       continue;
     }
-    const i = _rowCount;
-    _pushRow(source, slot, layerId);
-    _rowReader.position(source, slot, _candXYZ);
-    _rowXYZ[i * 3] = _candXYZ[0];
-    _rowXYZ[i * 3 + 1] = _candXYZ[1];
-    _rowXYZ[i * 3 + 2] = _candXYZ[2];
+    _pushReadRow(source, slot, layerId);
   }
-  _sweptAway += Math.max(0, jobs[o + RJOB_COLLECTED] - (_rowCount - before));
+  _sweptAway += jobs[o + RJOB_COLLECTED] - (_rowCount - before);
   if (collect && jobs[o + RJOB_MOVES] === 1) _hasMovingGlyphs = true;
   return true;
 }
 
-/** `_mergeSwept`'s rows: each one's slot and its entry (-1: added). */
-let _mergedSlot = new Int32Array(256);
-let _mergedEntry = new Int32Array(256);
-/** Each slot's entry while merging (-2: none yet), by slot. */
-let _mergeMark = new Int32Array(256).fill(-2);
-/** The order places of the rows merged, sorted. */
-let _mergeOrder = new Int32Array(256);
+/** A sample entry `e` of the sweep's result as a row (`_pushSweptSample`). */
+function _pushSweptSampleRow(source, slot, layerId, e) {
+  // Its slot as -1 - slot, its entry in place of its gen.
+  _pushRow(source, slot, layerId);
+  _rowSlot[_rowCount - 1] = -1 - slot;
+  _rowGen[_rowCount - 1] = e;
+}
+
+/** A source's slot as a row read where it is now (a collection read again). */
+function _pushReadRow(source, slot, layerId) {
+  const i = _rowCount;
+  _pushRow(source, slot, layerId);
+  _rowReader.position(source, slot, _candXYZ);
+  _rowXYZ[i * 3] = _candXYZ[0];
+  _rowXYZ[i * 3 + 1] = _candXYZ[1];
+  _rowXYZ[i * 3 + 2] = _candXYZ[2];
+}
+
+// ---------------------------------------------------------------------------
+// Through a worker: its answer a hint, every decision the page's
+// ---------------------------------------------------------------------------
 
 /**
- * The rows of a worker's answer (job `r` of `result`) as the source is
- * now: its entries, the slots that changed since its input (`changed` of
- * the sweep) added as rows where the collection takes them (an entry of
- * theirs a row, not a sample), each in the source's order now. Into
- * `_mergedSlot` and `_mergedEntry`; returns how many.
+ * What a source's last collection took, as the page decided it: for a paint
+ * that reads the collection again, which slots (`bits`), their gens then,
+ * the order then (`order`, `place`) and how many.
  */
-function _mergeSwept(source, result, r, query) {
-  const maxCount = query.maxCount;
-  const seed = query.seed;
+class Collection {
+  constructor() {
+    this.valid = false;
+    this.high = 0;
+    this.count = 0;
+    this.orderCount = 0;
+    this.bits = new Uint32Array(8);
+    this.gen = new Uint32Array(256);
+    this.order = new Int32Array(256);
+    this.place = new Int32Array(256);
+  }
+
+  /** Start one over `source` (its slots and order as they are now). */
+  begin(source) {
+    const high = source.high;
+    const words = (high + 31) >>> 5;
+    if (this.bits.length < words) this.bits = new Uint32Array(words * 2);
+    if (this.gen.length < high) {
+      this.gen = new Uint32Array(high * 2);
+      this.place = new Int32Array(high * 2);
+    }
+    if (this.order.length < source.count)
+      this.order = new Int32Array(source.count * 2);
+    this.high = high;
+    this.bits.fill(0, 0, words);
+    this.gen.set(source.gen.subarray(0, high));
+    this.place.fill(-1, 0, high);
+    for (let i = 0; i < source.count; i++) {
+      const slot = source.order[i];
+      this.order[i] = slot;
+      this.place[slot] = i;
+    }
+    this.orderCount = source.count;
+    this.count = 0;
+    this.valid = true;
+  }
+
+  has(slot) {
+    return (
+      slot < this.high && (this.bits[slot >>> 5] & (1 << (slot & 31))) !== 0
+    );
+  }
+
+  set(slot, on) {
+    if (slot >= this.high) return;
+    if (on) this.bits[slot >>> 5] |= 1 << (slot & 31);
+    else this.bits[slot >>> 5] &= ~(1 << (slot & 31));
+  }
+}
+
+/** The page's record of each source's last collection, by source. */
+const _collections = new WeakMap();
+
+function _collectionOf(source) {
+  let c = _collections.get(source);
+  if (c === undefined) {
+    c = new Collection();
+    _collections.set(source, c);
+  }
+  return c;
+}
+
+/** Each slot's entry in the answer while merging (-1: none), by slot. */
+let _hintEntry = new Int32Array(256).fill(-1);
+/** Each slot's stamp while merging: to sweep here, and listed. */
+let _hintHere = new Uint32Array(256);
+let _hintListed = new Uint32Array(256);
+let _hintStamp = 0;
+/** The places (in the order merged by) of the rows merged, sorted. */
+let _hintPlaces = new Int32Array(256);
+
+/**
+ * A source's rows through a worker (`collect`: a fresh collection; else the
+ * last one read again). The worker's answer is read only for a camera
+ * within the slack its input gave (`_answerHolds`), a source not capped
+ * (its stride is the page's to take) whose order is the one it answered
+ * for: else the source is walked here, as without a worker. Every row the
+ * answer may have missed is swept here: those written since its input, and
+ * those holding a box. Whether the collection takes a row is the page's:
+ * the answer's sure rows (`RJOB_BITS_*`), and each other row it is unsure
+ * of, or that changed, tested here. The rows go in the order the
+ * collection has them. Returns whether it gave the rows (false: none to
+ * read the collection again from).
+ */
+function _hintedRows(source, layerId, query, collect) {
+  _forcedLayerId = layerId;
+  _forcedSource = source;
+  const r = _sweep.rows(source, MODE_HINT, query, _addForcedSlots);
+  _forcedSource = null;
+  const collection = _collectionOf(source);
+  if (!collect && !collection.valid) return false;
+  const answered = r >= 0 ? _sweep.answeredParams() : null;
+  const usable =
+    answered !== null &&
+    !(query.maxCount < source.count) &&
+    !_sweep.orderChanged &&
+    _answerHolds(answered.params, _sweep.params);
+  if (!usable) {
+    if (collect) _walkCollect(source, layerId, query, collection);
+    else _walkReuse(source, layerId, collection);
+    return true;
+  }
+  const result = _sweep.result;
+  _sweepResult = result;
+  if (collect) _mergeCollect(source, layerId, result, r, collection);
+  else _mergeReuse(source, layerId, result, r, collection);
+  return true;
+}
+
+/** Collect a source here, and keep what it took (`Collection`). */
+function _walkCollect(source, layerId, query, collection) {
+  const start = _rowCount;
+  _pushSourceRows(source, layerId, query);
+  collection.begin(source);
+  for (let i = start; i < _rowCount; i++) {
+    const slot = _rowSlot[i];
+    collection.set(slot, true);
+    if (!_hasMovingGlyphs && sourceRowMoves(source, slot))
+      _hasMovingGlyphs = true;
+  }
+  collection.count = _rowCount - start;
+}
+
+/** Read the last collection again here: each of its rows, where it is now. */
+function _walkReuse(source, layerId, collection) {
+  const before = _rowCount;
+  for (let i = 0; i < collection.orderCount; i++) {
+    const slot = collection.order[i];
+    if (_takenStill(source, slot, collection))
+      _pushReadRow(source, slot, layerId);
+  }
+  _sweptAway += collection.count - (_rowCount - before);
+}
+
+/**
+ * Whether the last collection took `slot` and it is still that contact,
+ * shown: what a paint reading the collection again sweeps.
+ */
+function _takenStill(source, slot, collection) {
+  return (
+    collection.has(slot) &&
+    source.gen[slot] === collection.gen[slot] &&
+    source.ids[slot] !== undefined &&
+    (source.flags[slot] & FLAG_HIDDEN) === 0
+  );
+}
+
+/** Grow the merge's arrays for `rows` rows over sources of `high` slots. */
+function _hintRoom(rows, high) {
+  if (_hintPlaces.length < rows) {
+    let size = _hintPlaces.length;
+    while (size < rows) size *= 2;
+    _hintPlaces = new Int32Array(size);
+  }
+  if (_hintEntry.length < high) {
+    let size = _hintEntry.length;
+    while (size < high) size *= 2;
+    _hintEntry = new Int32Array(size).fill(-1);
+    _hintHere = new Uint32Array(size);
+    _hintListed = new Uint32Array(size);
+  }
+}
+
+/**
+ * List the rows to merge, by their place in `place` (the source's order
+ * now, or the collection's): each entry of the answer, and each slot to
+ * sweep here (written since the answer's input, or holding a box), once.
+ * `onHere(slot)` is called once for each slot to sweep here. Returns how
+ * many places were listed into `_hintPlaces`; `_hintEntry` holds each
+ * listed slot's entry, `_hintHere` the stamp of each to sweep here.
+ */
+function _listHinted(
+  source,
+  layerId,
+  result,
+  at,
+  end,
+  place,
+  high,
+  stamp,
+  onHere,
+) {
+  let places = 0;
+  const changed = _sweep.changed;
+  const here = (slot) => {
+    if (slot < 0 || slot >= high || _hintHere[slot] === stamp) return;
+    _hintHere[slot] = stamp;
+    onHere(slot);
+    const p = place[slot];
+    if (p < 0 || _hintListed[slot] === stamp) return;
+    _hintListed[slot] = stamp;
+    _hintPlaces[places++] = p;
+  };
+  for (let e = at; e < end; e++) {
+    const slot = result.slots[e];
+    if (slot >= high) continue;
+    _hintEntry[slot] = e;
+    const p = place[slot];
+    if (p < 0 || _hintListed[slot] === stamp) continue;
+    _hintListed[slot] = stamp;
+    _hintPlaces[places++] = p;
+  }
+  for (let i = 0; i < _sweep.changedCount; i++) here(changed[i]);
+  const states = _boxStatesByLayer.get(layerId);
+  if (states !== undefined)
+    for (const sourceId of states.keys()) here(source.slotOf(sourceId));
+  return places;
+}
+
+/** Let go of the entries `_listHinted` marked. */
+function _unlistHinted(result, at, end, high) {
+  for (let e = at; e < end; e++) {
+    const slot = result.slots[e];
+    if (slot < high) _hintEntry[slot] = -1;
+  }
+}
+
+/**
+ * A fresh collection through a worker's answer, in the source's order now:
+ * a row the answer is sure the collection takes is taken, and a sample
+ * counted for its group; a row it is unsure of, one written since its input
+ * and one holding a box go through the collection's own test here
+ * (`_collectSourceSlot`). The count is the answer's sure count, less the
+ * sure rows tested here, plus each row tested here that is taken.
+ */
+function _mergeCollect(source, layerId, result, r, collection) {
   const jobs = result.jobs;
   const o = r * RJOB_STRIDE;
   const at = jobs[o + RJOB_AT];
   const end = at + jobs[o + RJOB_COUNT];
-  const changed = _sweep.changed;
-  const changedCount = _sweep.changedCount;
+  const bitsAt = jobs[o + RJOB_BITS_AT];
+  const words = jobs[o + RJOB_BITS_WORDS];
+  const high = source.high;
   const orderIndex = _sweep.orderIndexOf(source);
-  const n = source.count;
-  const cap = !(maxCount < n) ? n : Math.max(1, Math.floor(maxCount));
-  const stride =
-    cap === n || source.params[PARAM_TAKE_FIRST] === 1
-      ? 1
-      : Math.max(1, Math.ceil(n / cap));
-  const start =
-    seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
-  const most = end - at + changedCount;
-  if (_mergeOrder.length < most) {
-    let size = _mergeOrder.length;
-    while (size < most) size *= 2;
-    _mergeOrder = new Int32Array(size);
-    _mergedSlot = new Int32Array(size);
-    _mergedEntry = new Int32Array(size);
-  }
-  if (_mergeMark.length < source.high) {
-    let size = _mergeMark.length;
-    while (size < source.high) size *= 2;
-    _mergeMark = new Int32Array(size);
-    _mergeMark.fill(-2);
-  }
-  let count = 0;
-  for (let e = at; e < end; e++) {
-    const slot = result.slots[e];
-    const place = orderIndex[slot];
-    if (place < 0 || _mergeMark[slot] !== -2) continue;
-    _mergeMark[slot] = e;
-    _mergeOrder[count++] = place;
-  }
-  for (let i = 0; i < changedCount; i++) {
-    const slot = changed[i];
-    if (slot >= source.high) continue;
-    const place = orderIndex[slot];
-    if (_mergeMark[slot] !== -2) {
-      // Changed since: swept here, where it is now.
-      _mergeMark[slot] = -1;
-      continue;
-    }
+  _hintRoom(end - at + _sweep.changedCount + _boxStatesByLayer.size + 1, high);
+  collection.begin(source);
+  for (let w = 0; w < words && w < collection.bits.length; w++)
+    collection.bits[w] = result.bits[bitsAt + w];
+  _hintCount = jobs[o + RJOB_COLLECTED];
+  _hintCollection = collection;
+  const stamp = ++_hintStamp;
+  const places = _listHinted(
+    source,
+    layerId,
+    result,
+    at,
+    end,
+    orderIndex,
+    high,
+    stamp,
+    _hereUncount,
+  );
+  const sorted = _hintPlaces.subarray(0, places);
+  sorted.sort();
+  const before = _rowCount;
+  for (let k = 0; k < places; k++) {
+    const slot = source.order[sorted[k]];
     if (
-      place < 0 ||
-      (place - start) % stride !== 0 ||
       source.ids[slot] === undefined ||
       (source.flags[slot] & FLAG_HIDDEN) !== 0
     )
       continue;
-    _mergeMark[slot] = -1;
-    _mergeOrder[count++] = place;
+    const e = _hintEntry[slot];
+    if (_hintHere[slot] !== stamp && e >= 0) {
+      const kind = result.kinds[e];
+      if (kind === ENTRY_SAMPLE) {
+        _pushSweptSampleRow(source, slot, layerId, e);
+        continue;
+      }
+      if (kind === ENTRY_ROW) {
+        _collectSourceSlot(source, slot, layerId);
+        continue;
+      }
+    }
+    // Unsure, written since or holding a box: the collection's test here.
+    if (_collectSourceSlot(source, slot, layerId)) {
+      _hintCount++;
+      collection.set(slot, true);
+      if (!_hasMovingGlyphs && sourceRowMoves(source, slot))
+        _hasMovingGlyphs = true;
+    }
   }
-  const places = _mergeOrder.subarray(0, count);
-  places.sort();
-  for (let k = 0; k < count; k++) {
-    const slot = source.order[places[k]];
-    _mergedSlot[k] = slot;
-    _mergedEntry[k] = _mergeMark[slot];
-    _mergeMark[slot] = -2;
+  _unlistHinted(result, at, end, high);
+  collection.count = _hintCount;
+  _hintCollection = null;
+  _sweptAway += collection.count - (_rowCount - before);
+  if (jobs[o + RJOB_MOVES] === 1) _hasMovingGlyphs = true;
+}
+
+/** The count and collection `_hereUncount` gives back sure rows of. */
+let _hintCount = 0;
+let _hintCollection = null;
+
+/** A row to test here: not counted as sure (it is counted if taken). */
+function _hereUncount(slot) {
+  if (_hintCollection.has(slot)) {
+    _hintCount--;
+    _hintCollection.set(slot, false);
   }
-  return count;
+}
+
+/** Nothing to give back when a collection is read again. */
+function _hereNothing() {}
+
+/**
+ * The last collection read again through a worker's answer, in the
+ * collection's order: its entries and the rows to sweep here, each that
+ * the collection took and is still that contact (`_takenStill`).
+ */
+function _mergeReuse(source, layerId, result, r, collection) {
+  const jobs = result.jobs;
+  const o = r * RJOB_STRIDE;
+  const at = jobs[o + RJOB_AT];
+  const end = at + jobs[o + RJOB_COUNT];
+  const high = Math.min(source.high, collection.high);
+  _hintRoom(
+    end - at + _sweep.changedCount + _boxStatesByLayer.size + 1,
+    Math.max(source.high, collection.high),
+  );
+  const stamp = ++_hintStamp;
+  const places = _listHinted(
+    source,
+    layerId,
+    result,
+    at,
+    end,
+    collection.place,
+    high,
+    stamp,
+    _hereNothing,
+  );
+  const sorted = _hintPlaces.subarray(0, places);
+  sorted.sort();
+  const before = _rowCount;
+  for (let k = 0; k < places; k++) {
+    const slot = collection.order[sorted[k]];
+    if (!_takenStill(source, slot, collection)) continue;
+    const e = _hintEntry[slot];
+    if (_hintHere[slot] !== stamp && e >= 0 && result.kinds[e] === ENTRY_SAMPLE)
+      _pushSweptSampleRow(source, slot, layerId, e);
+    else _pushReadRow(source, slot, layerId);
+  }
+  _unlistHinted(result, at, end, high);
+  _sweptAway += collection.count - (_rowCount - before);
+}
+
+/**
+ * Whether the camera now (`now`, this paint's input) is one the answer to
+ * `then` holds for: the same viewport, flags and field of view, the eye and
+ * the contacts moved no further than its slack in metres (the contacts at
+ * `SWEEP_CONTACT_MPS` for the time since), the view turned no further than
+ * its slack in radians.
+ */
+function _answerHolds(then, now) {
+  if (
+    then[IN_WIDTH] !== now[IN_WIDTH] ||
+    then[IN_HEIGHT] !== now[IN_HEIGHT] ||
+    then[IN_FLAGS] !== now[IN_FLAGS] ||
+    then[IN_POSED] !== now[IN_POSED] ||
+    then[IN_POSE_AXES] !== now[IN_POSE_AXES]
+  )
+    return false;
+  const dt = Math.max(0, now[IN_TIME] - then[IN_TIME]) / 1000;
+  let moved = _distance(then, now, IN_CAMERA);
+  if (then[IN_POSED] === 1) {
+    if (then[IN_FOVY] !== now[IN_FOVY]) return false;
+    moved = Math.max(moved, _distance(then, now, IN_POSE));
+    let turned = _angle(then, now, IN_POSE + 3);
+    if (then[IN_POSE_AXES] === 1) turned += _angle(then, now, IN_POSE + 9);
+    if (!(turned <= then[IN_SLACK_RAD])) return false;
+  }
+  return moved + SWEEP_CONTACT_MPS * dt <= then[IN_SLACK_M];
+}
+
+/** The distance between two inputs' points at `at` (NaN: none). */
+function _distance(a, b, at) {
+  const dx = a[at] - b[at];
+  const dy = a[at + 1] - b[at + 1];
+  const dz = a[at + 2] - b[at + 2];
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  return d === d ? d : 0;
+}
+
+/** The angle between two inputs' unit vectors at `at`. */
+function _angle(a, b, at) {
+  const dot = a[at] * b[at] + a[at + 1] * b[at + 1] + a[at + 2] * b[at + 2];
+  return Math.acos(Math.max(-1, Math.min(1, dot)));
 }
 
 /**
@@ -1663,7 +2018,7 @@ function _spotRecord(cols, slot) {
  */
 function _readRow(cols, slot, rowIndex) {
   if (cols.packed) {
-    if (!cols.pack(slot, rowIndex)) return false;
+    if (!cols.pack(slot, _rowBase[rowIndex])) return false;
     const o = slot * MOTION_STRIDE;
     _candXYZ[0] = cols.motion[o];
     _candXYZ[1] = cols.motion[o + 1];
@@ -1682,7 +2037,7 @@ function _readRow(cols, slot, rowIndex) {
 function _rowSourceId(cols, slot, rowIndex) {
   if (!cols.packed) return cols.ids[slot];
   const obj = cols.records[slot];
-  return obj.sourceId ?? obj.id ?? rowIndex;
+  return obj.sourceId ?? obj.id ?? _rowBase[rowIndex];
 }
 /**
  * The detection pass, counted: handed to every `getDetectableObjectById` and
@@ -1972,6 +2327,7 @@ function _retireBoxState(state, bySource = null) {
 }
 
 function _releaseSweepRefs() {
+  if (_recordPaints) _keepPaintedKeys();
   _releasePaintRows();
   _sweepObj.length = 0;
   _sweepColor.length = 0;
@@ -2918,6 +3274,60 @@ export function markDetectionSourcesChanged(reason = 'sources-changed') {
 }
 
 /** Read-only diagnostics for unit/browser QA. */
+/** Paints of the overlay, and the paint whose rows and boxes are the last. */
+let _drawCount = 0;
+let _paintedDraw = -1;
+/** Whether each paint keeps what it drew (`recordDetectionPaints`). */
+let _recordPaints = false;
+/** What the last paint drew, when kept: `layer:source` keys. */
+let _paintedGlyphs = [];
+let _paintedBoxes = [];
+let _keptDraw = -1;
+const _noKeys = Object.freeze([]);
+
+/**
+ * Keep what each paint draws, by contact, for `getDetectionPaintedKeys`
+ * (tests and checks; a paint keeping it allocates its keys).
+ * @param {boolean} on
+ */
+export function recordDetectionPaints(on) {
+  _recordPaints = on === true;
+  _paintedGlyphs = [];
+  _paintedBoxes = [];
+}
+
+/** Keep what this paint drew (`_releaseSweepRefs`, before its rows go). */
+function _keepPaintedKeys() {
+  const glyphs = new Set();
+  const boxes = new Set();
+  if (_paintedDraw === _drawCount) {
+    for (let r = 0; r < _paintRowCount; r++) {
+      const kind = _paintRowKind[r];
+      if (kind === PAINT_ROW_GLYPH || kind === PAINT_ROW_PROTECTED)
+        glyphs.add(`${_paintRowLayerId[r]}:${String(_paintRowSourceId[r])}`);
+    }
+    for (const state of _refreshBoxActiveList())
+      if (state.paintedStamp === _paintFrameStamp)
+        boxes.add(`${state.layerId}:${String(state.sourceId)}`);
+  }
+  _paintedGlyphs = [...glyphs].sort();
+  _paintedBoxes = [...boxes].sort();
+  _keptDraw = _drawCount;
+}
+
+/**
+ * The contacts the last paint drew, while paints keep them
+ * (`recordDetectionPaints`), as sorted `layer:source` keys: `glyphs`, those
+ * it gave a glyph or a protected bracket, and `boxes`, those whose box it
+ * painted.
+ */
+export function getDetectionPaintedKeys() {
+  // Only the last paint's: one that drew nothing kept nothing.
+  return _keptDraw === _drawCount
+    ? { glyphs: _paintedGlyphs, boxes: _paintedBoxes }
+    : { glyphs: _noKeys, boxes: _noKeys };
+}
+
 export function getDetectionDiagnostics() {
   if (!_lastDiagnostics) return null;
   const result = JSON.parse(JSON.stringify(_lastDiagnostics));
@@ -3480,6 +3890,7 @@ const _prevRowLayer = [];
 let _prevRowSlot = new Int32Array(256);
 let _prevRowGen = new Uint32Array(256);
 let _prevRowXYZ = new Float64Array(256 * 3);
+let _prevRowBase = new Int32Array(256);
 
 /** Copy rows [from, to) of `_prevRow*` onto the end of the rows. */
 function _keepPrevRows(from, to) {
@@ -3491,6 +3902,7 @@ function _keepPrevRows(from, to) {
     _rowXYZ[i * 3] = _prevRowXYZ[k * 3];
     _rowXYZ[i * 3 + 1] = _prevRowXYZ[k * 3 + 1];
     _rowXYZ[i * 3 + 2] = _prevRowXYZ[k * 3 + 2];
+    _rowBase[i] = _prevRowBase[k];
   }
 }
 
@@ -3510,6 +3922,7 @@ function _refreshSources() {
     _prevRowSlot = new Int32Array(cap);
     _prevRowGen = new Uint32Array(cap);
     _prevRowXYZ = new Float64Array(cap * 3);
+    _prevRowBase = new Int32Array(cap);
   }
   for (let k = 0; k < count; k++) {
     _prevRowCols[k] = _rowCols[k];
@@ -3520,6 +3933,7 @@ function _refreshSources() {
   _prevRowSlot.set(_rowSlot.subarray(0, count));
   _prevRowGen.set(_rowGen.subarray(0, count));
   _prevRowXYZ.set(_rowXYZ.subarray(0, count * 3));
+  _prevRowBase.set(_rowBase.subarray(0, count));
   _rowCount = 0;
   _sweptAway = 0;
   let start = 0;
@@ -3558,7 +3972,7 @@ function _refreshSources() {
     if (_sweepOn && _sweep.inWorker) {
       _forcedLayerId = layer.id;
       _forcedSource = source;
-      _sweep.rows(source, MODE_REUSE, range.query, _addForcedSlots);
+      _sweep.rows(source, MODE_HINT, range.query, _addForcedSlots);
       _forcedSource = null;
     }
     const at = _rowCount;
@@ -6803,6 +7217,7 @@ const _overlayPass = new OverlayPass();
 function _drawOverlay(frame) {
   const pass = _overlayPass;
   _detectionPass += 1;
+  _drawCount++;
   _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
@@ -7076,6 +7491,7 @@ function _drawOverlay(frame) {
   for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
   _releasePaths.clear();
   _paintFrameStamp++;
+  _paintedDraw = _drawCount;
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
   const cameraHeadingRad = Number.isFinite(frame.cameraHeading)
@@ -7257,7 +7673,7 @@ function _drawOverlay(frame) {
         if (cols.packed) {
           let packedObj = cols.records[slot];
           if (!packedObj.position) continue;
-          sourceId = packedObj.sourceId ?? packedObj.id ?? i;
+          sourceId = packedObj.sourceId ?? packedObj.id ?? _rowBase[i];
           if (reuseCollected) {
             while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
             const layer = _collectedRanges[rangeIndex].layer;

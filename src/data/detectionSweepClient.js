@@ -28,7 +28,6 @@
  */
 import {
   DetectionSourceMirror,
-  FLAG_HIDDEN,
   detectionMessageTransfer,
 } from './detectionSource.js';
 import {
@@ -39,7 +38,9 @@ import {
   JOB_MODE,
   JOB_STRIDE,
   MODE_COLLECT,
+  MODE_REUSE,
   RJOB_MAX_COUNT,
+  RJOB_MODE,
   RJOB_SEED,
   RJOB_STRIDE,
   RJOB_SWEPT,
@@ -155,6 +156,9 @@ class SourceKeys {
     for (const [key, entry] of this.byKey)
       if (entry.seen < before) {
         this.byKey.delete(key);
+        // Its mirror is dropped with it: it sends itself whole if it
+        // comes back.
+        entry.source.resendFull?.();
         out.push(key);
       }
   }
@@ -234,88 +238,43 @@ class LocalSweep {
 }
 
 /**
- * What a worker's mirror of a source lags behind: which slots changed
- * which contacts they hold (one came, went, was hidden or shown, or its
- * slot was taken by another) in each message sent, so a paint reading an
- * answer to an older input adds the rows that changed since, and where
- * each slot is in the source's order now.
+ * What a worker's mirror of a source lags behind: the slots written in each
+ * message sent (any change: a contact moved, hidden, shown, tracked, given
+ * a card, come or gone), so a paint reading an answer to an older input
+ * sweeps those rows itself; and where each slot is in the source's order
+ * now.
  */
 class SourceTrack {
   constructor() {
-    /** Each slot as last sent: live (an id, not hidden) and its gen. */
-    this.live = new Uint8Array(0);
-    this.gen = new Uint32Array(0);
-    /** Per message sent: its paint, its slots that changed, its order. */
+    /** Per message sent: its paint, its slots written, its order changed. */
     this.log = [];
     /** Log entries let go, written again. */
     this.spare = [];
     this.orderIndex = new Int32Array(0);
     this.orderRevision = -1;
     this.orderCount = -1;
+    /** Whether a message of the source went to this worker yet. */
+    this.sent = false;
   }
 
-  /** Grow the shadows to `n` slots. */
-  ensure(n) {
-    if (this.live.length >= n) return;
-    let cap = Math.max(64, this.live.length);
-    while (cap < n) cap *= 2;
-    const live = new Uint8Array(cap);
-    live.set(this.live);
-    this.live = live;
-    const gen = new Uint32Array(cap);
-    gen.set(this.gen);
-    this.gen = gen;
-  }
-
-  /** Whether slot `s` of `source` holds another contact than last sent. */
-  changed(source, s) {
-    const live =
-      source.ids[s] !== undefined && (source.flags[s] & FLAG_HIDDEN) === 0
-        ? 1
-        : 0;
-    return live !== this.live[s] || source.gen[s] !== this.gen[s];
-  }
-
-  /**
-   * Note a message about to be written at `paint`: the slots changed since
-   * the last (`candidates`, `count` of them) that hold another contact.
-   */
-  note(source, paint, candidates, count, orderChanged, first) {
-    this.ensure(source.high);
+  /** Note a message written at `paint`: its `count` slots, its order. */
+  note(paint, candidates, count, orderChanged) {
     const entry = this.spare.pop() ?? {
       paint: 0,
       slots: new Int32Array(16),
       count: 0,
       orderChanged: false,
-      full: false,
     };
     entry.paint = paint;
     entry.count = 0;
     entry.orderChanged = orderChanged;
-    entry.full = first;
-    if (first) {
-      for (let s = 0; s < source.high; s++) this._take(source, s);
-    } else
-      for (let i = 0; i < count; i++) {
-        const s = candidates[i];
-        if (s < 0 || s >= source.high || !this.changed(source, s)) continue;
-        this._take(source, s);
-        if (entry.slots.length <= entry.count) {
-          const next = new Int32Array(entry.slots.length * 2);
-          next.set(entry.slots);
-          entry.slots = next;
-        }
-        entry.slots[entry.count++] = s;
-      }
+    if (entry.slots.length < count) {
+      let size = entry.slots.length;
+      while (size < count) size *= 2;
+      entry.slots = new Int32Array(size);
+    }
+    for (let i = 0; i < count; i++) entry.slots[entry.count++] = candidates[i];
     this.log.push(entry);
-  }
-
-  _take(source, s) {
-    this.live[s] =
-      source.ids[s] !== undefined && (source.flags[s] & FLAG_HIDDEN) === 0
-        ? 1
-        : 0;
-    this.gen[s] = source.gen[s];
   }
 
   /** Let go of the entries of messages answered at or before `paint`. */
@@ -360,6 +319,13 @@ class RemoteSweep {
     this.input = new DetectionSweepInput();
     this._sentInputs = [];
     this._spareInputs = [];
+    /**
+     * Each input sent: its paint and a copy of its parameters, until it is
+     * answered (`answeredParams`): the camera an answer was made for.
+     */
+    this._sentParams = [];
+    this._spareParams = [];
+    this._answeredParams = null;
     /** The newest result, and results read, to hand back to be written. */
     this.result = new DetectionSweepResult();
     this._spentResults = [];
@@ -372,14 +338,16 @@ class RemoteSweep {
     this._messages = [];
     this._returned = [];
     this._drops = [];
+    this._dropped = [];
     this._transfer = [];
     this._own = [];
     /** What each source's mirror lags behind, by key. */
     this._tracks = new Map();
     this._candidates = [];
     /**
-     * The slots changed since the answer a paint read (`rows`) was asked
-     * for, `changedCount` of them, and whether the order changed since.
+     * The slots written since the answer a paint read (`rows`) was asked
+     * for, `changedCount` of them (a slot may be there more than once),
+     * and whether the order changed since.
      */
     this.changed = new Int32Array(64);
     this.changedCount = 0;
@@ -415,6 +383,13 @@ class RemoteSweep {
     this._sendingKeys.length = 0;
   }
 
+  /**
+   * The answer's job for `source` (its index in `result`), or -1 when there
+   * is none to read: none yet for this generation, these flags and this
+   * collection, or the transport failed. The job is added to this paint's
+   * input either way. On an answer, `changed` lists the slots written since
+   * its input and `answeredParams()` gives that input's parameters.
+   */
   rows(source, mode, query, forced) {
     // A source the page reads from a mirror of its own (tests) cannot be
     // sent: the paint collects it itself.
@@ -430,7 +405,7 @@ class RemoteSweep {
       this.transport.failed ||
       result.gen !== this.gen ||
       result.flags !== input.params[IN_FLAGS] ||
-      this.paint - result.paint > RESULT_MAX_AGE_PAINTS
+      this._answeredParams === null
     )
       return -1;
     const r = result.jobOf(key);
@@ -439,6 +414,7 @@ class RemoteSweep {
     const jobs = result.jobs;
     if (
       jobs[o + RJOB_SWEPT] !== 1 ||
+      jobs[o + RJOB_MODE] !== mode ||
       jobs[o + RJOB_MAX_COUNT] !== query.maxCount ||
       jobs[o + RJOB_SEED] !== query.seed
     )
@@ -452,18 +428,13 @@ class RemoteSweep {
     for (let i = 0; i < track.log.length; i++) {
       const entry = track.log[i];
       if (entry.paint <= result.paint) continue;
-      if (entry.full) return -1;
       if (entry.orderChanged) this.orderChanged = true;
       for (let k = 0; k < entry.count; k++) this._changed(entry.slots[k]);
     }
     const pending = this._candidates;
     pending.length = 0;
     source.changedSinceMessage(pending);
-    track.ensure(source.high);
-    for (let i = 0; i < pending.length; i++) {
-      const s = pending[i];
-      if (s < source.high && track.changed(source, s)) this._changed(s);
-    }
+    for (let i = 0; i < pending.length; i++) this._changed(pending[i]);
     return r;
   }
 
@@ -476,19 +447,29 @@ class RemoteSweep {
     this.changed[this.changedCount++] = slot;
   }
 
+  /** The parameters of the input the newest answer answers. */
+  answeredParams() {
+    return this._answeredParams;
+  }
+
   /** Where each slot of `source` is in its order now (-1: not in it). */
   orderIndexOf(source) {
-    return this._tracks
-      .get(this.keys.byObject.get(source))
-      .orderIndexOf(source);
+    let track = this._tracks.get(this.keys.byObject.get(source));
+    if (!track) {
+      track = new SourceTrack();
+      this._tracks.set(this.keys.keyOf(source, this.paint), track);
+    }
+    return track.orderIndexOf(source);
   }
 
   endFrame() {
     if (this.paint % IDLE_SCAN_PAINTS === 0) {
-      const at = this._drops.length;
-      this.keys.dropIdle(this.paint - SOURCE_IDLE_PAINTS, this._drops);
-      for (let i = at; i < this._drops.length; i++)
-        this._tracks.delete(this._drops[i]);
+      this._dropped.length = 0;
+      this.keys.dropIdle(this.paint - SOURCE_IDLE_PAINTS, this._dropped);
+      for (let i = 0; i < this._dropped.length; i++) {
+        this._tracks.delete(this._dropped[i]);
+        this._drops.push(this._dropped[i]);
+      }
     }
     if (this.inFlight >= MAX_IN_FLIGHT || this.transport.failed) return;
     const input = this.input;
@@ -503,28 +484,30 @@ class RemoteSweep {
     env.input.params = input.params;
     env.input.jobs = input.jobs;
     env.input.forced = input.forced;
-    // Each source's changes since its last message, moved with it.
+    // Each source's changes since its last message, moved with it: the
+    // whole source to a mirror that has none of it.
     const messages = this._messages;
     messages.length = 0;
     for (let i = 0; i < this._sending.length; i++) {
       const source = this._sending[i];
       const key = this._sendingKeys[i];
       let track = this._tracks.get(key);
-      const first = track === undefined;
-      if (first) {
-        track = new SourceTrack();
-        this._tracks.set(key, track);
+      if (track === undefined || !track.sent) {
+        if (track === undefined) {
+          track = new SourceTrack();
+          this._tracks.set(key, track);
+        }
+        track.sent = true;
+        source.resendFull();
       }
       const candidates = this._candidates;
       candidates.length = 0;
       source.changedSinceMessage(candidates);
       track.note(
-        source,
         this.paint,
         candidates,
         candidates.length,
         source.orderChangedSinceMessage(),
-        first,
       );
       const message = source.writeMessage();
       messages.push(message);
@@ -542,6 +525,14 @@ class RemoteSweep {
       this._emptyResults.push(spent);
     }
     this._spentResults.length = 0;
+    // The camera it is asked for, kept until it is answered.
+    const kept = this._spareParams.pop() ?? {
+      paint: 0,
+      params: new Float64Array(input.params.length),
+    };
+    kept.paint = this.paint;
+    kept.params.set(input.params);
+    this._sentParams.push(kept);
     // Counted as sent first: an answer may come back within `post`.
     this.inFlight++;
     this._sentInputs.push(input);
@@ -561,6 +552,17 @@ class RemoteSweep {
       wrapInput(sent, message.input);
       this._spareInputs.push(sent);
     }
+    // The camera it was asked for.
+    while (
+      this._sentParams.length > 0 &&
+      this._sentParams[0].paint < message.paint
+    )
+      this._spareParams.push(this._sentParams.shift());
+    if (this._answeredParams) this._spareParams.push(this._answeredParams);
+    this._answeredParams =
+      this._sentParams.length > 0 && this._sentParams[0].paint === message.paint
+        ? this._sentParams.shift()
+        : null;
     // The sources' messages, back to their sources; what they carried is
     // what the mirrors now hold.
     for (let i = 0; i < message.keys.length; i++) {
@@ -574,16 +576,22 @@ class RemoteSweep {
     next.flags = message.flags;
     next.jobCount = message.jobCount;
     next.entryCount = message.entryCount;
+    next.bitCount = message.bitCount;
     next.jobs = message.jobs;
     next.kinds = message.kinds;
     next.slots = message.slots;
     next.nums = message.nums;
+    next.bits = message.bits;
     this._spentResults.push(this.result);
     this.result = next;
   }
 
   destroy() {
+    // A worker after this one has none of the sources: each sends itself
+    // whole to the next.
+    for (const entry of this.keys.byKey.values()) entry.source.resendFull?.();
     this.keys.byKey.clear();
+    this._tracks.clear();
     this.advance();
     this.transport.close?.();
   }
@@ -617,6 +625,8 @@ export function createDetectionSweepHost(post) {
     kinds: null,
     slots: null,
     nums: null,
+    bitCount: 0,
+    bits: null,
     input: { params: null, jobs: null, forced: null },
     keys: null,
     messages: null,
@@ -644,6 +654,7 @@ export function createDetectionSweepHost(post) {
         r.kinds = arrays.kinds;
         r.slots = arrays.slots;
         r.nums = arrays.nums;
+        r.bits = arrays.bits;
         ready.push(r);
       }
       const result = ready.pop() ?? new DetectionSweepResult();
@@ -655,7 +666,10 @@ export function createDetectionSweepHost(post) {
       // is collected.
       for (let j = 0; j < input.jobCount; j++) {
         const o = j * JOB_STRIDE;
-        if (!engine.collected.has(input.jobs[o]))
+        if (
+          input.jobs[o + JOB_MODE] === MODE_REUSE &&
+          !engine.collected.has(input.jobs[o])
+        )
           input.jobs[o + JOB_MODE] = MODE_COLLECT;
       }
       engine.step(input, sourceOf, result);
@@ -680,6 +694,8 @@ export function createDetectionSweepHost(post) {
       reply.kinds = result.kinds;
       reply.slots = result.slots;
       reply.nums = result.nums;
+      reply.bitCount = result.bitCount;
+      reply.bits = result.bits;
       reply.input.params = input.params;
       reply.input.jobs = input.jobs;
       reply.input.forced = input.forced;

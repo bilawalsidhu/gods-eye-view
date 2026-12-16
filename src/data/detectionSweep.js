@@ -211,7 +211,17 @@ export const IN_HAS_EYE = 47;
 export const IN_EYE = 48;
 /** The paint's height in CSS px, the icons sized at. */
 export const IN_VIEW_HEIGHT = 51;
-export const IN_COUNT = 52;
+/**
+ * Through a worker (`MODE_HINT`): how far the eye and the contacts may
+ * move between this input and the paint reading its answer (metres), and
+ * how far the view may turn (radians). The page reads an answer only for a
+ * camera within them (and walks the source itself otherwise).
+ */
+export const IN_SLACK_M = 52;
+export const IN_SLACK_RAD = 53;
+/** The paint's time (ms), for how far contacts move before it is read. */
+export const IN_TIME = 54;
+export const IN_COUNT = 55;
 
 /** The paint keeps bracket groups: an off-screen row counts (a sample). */
 export const SWEEP_SAMPLES = 1;
@@ -241,6 +251,13 @@ export const JOB_STRIDE = 6;
 export const MODE_COLLECT = 0;
 /** Sweep the rows the last collection took again, where they are now. */
 export const MODE_REUSE = 1;
+/**
+ * Through a worker: every row of the source's order, its membership left
+ * to the page, the answer only telling which rows may matter to a camera
+ * within the input's slack, and which the collection surely takes
+ * (`RJOB_BITS_*`).
+ */
+export const MODE_HINT = 2;
 
 function grownF64(a, n) {
   const b = new Float64Array(n);
@@ -345,12 +362,24 @@ export const RJOB_COLLECTED = 6;
 export const RJOB_MOVES = 7;
 /** 1 when the job had its source and was swept. */
 export const RJOB_SWEPT = 8;
-export const RJOB_STRIDE = 9;
+/**
+ * `MODE_HINT`: where the job's bits start in `bits`, and how many words: a
+ * slot's bit is set when the collection surely takes it (`RJOB_COLLECTED`
+ * of them) for any camera within the slack.
+ */
+export const RJOB_BITS_AT = 9;
+export const RJOB_BITS_WORDS = 10;
+export const RJOB_STRIDE = 11;
 
 /** An entry: a row by its slot, for the page to sweep. */
 export const ENTRY_ROW = 0;
 /** An entry: an off-screen row's bracket-group sample (`SAMPLE_*`). */
 export const ENTRY_SAMPLE = 1;
+/**
+ * `MODE_HINT`: a row the collection may or may not take (by its layer's
+ * horizon) for a camera within the slack: the page decides.
+ */
+export const ENTRY_UNSURE = 2;
 
 /** A sample's numbers: screen x, y, half width, half height, then x, y, z. */
 export const SAMPLE_SX = 0;
@@ -381,6 +410,16 @@ export class DetectionSweepResult {
     this.kinds = new Uint8Array(256);
     this.slots = new Int32Array(256);
     this.nums = new Float64Array(256 * SAMPLE_STRIDE);
+    this.bitCount = 0;
+    this.bits = new Uint32Array(64);
+  }
+
+  /** Room for `n` words of bits. */
+  ensureBits(n) {
+    if (this.bits.length >= n) return;
+    const next = new Uint32Array(capacityFor(this.bits.length, n));
+    next.set(this.bits);
+    this.bits = next;
   }
 
   ensureJobs(n) {
@@ -414,6 +453,7 @@ export class DetectionSweepResult {
       this.kinds.buffer,
       this.slots.buffer,
       this.nums.buffer,
+      this.bits.buffer,
     );
     return out;
   }
@@ -502,6 +542,14 @@ export class DetectionSweepEngine {
     this._lifted = new Float64Array(3);
     /** A point the horizon test reads (`visibleAt`). */
     this._test = new Float64Array(3);
+    /**
+     * The horizon with the ellipsoid grown and shrunk by the slack (as
+     * `IN_HORIZON`, at the start of arrays of `IN_HORIZON + 7`): seen
+     * against the grown one, a point is seen from any eye within the slack;
+     * hidden by the shrunk one, it is hidden from every such eye.
+     */
+    this._grown = new Float64Array(IN_HORIZON + 7);
+    this._shrunk = new Float64Array(IN_HORIZON + 7);
     this._extent = new HalfExtents();
     this._screen = new Float64Array(2);
     /**
@@ -566,6 +614,11 @@ export class DetectionSweepEngine {
     this._cam[0] = params[IN_CAMERA];
     this._cam[1] = params[IN_CAMERA + 1];
     this._cam[2] = params[IN_CAMERA + 2];
+    // In place there is no slack and no hint to make.
+    if (params[IN_SLACK_M] > 0) {
+      slackHorizon(params, 1, this._grown);
+      slackHorizon(params, -1, this._shrunk);
+    }
   }
 
   /**
@@ -580,6 +633,7 @@ export class DetectionSweepEngine {
     result.flags = input.params[IN_FLAGS];
     result.jobCount = 0;
     result.entryCount = 0;
+    result.bitCount = 0;
     for (let j = 0; j < input.jobCount; j++) {
       const key = input.jobs[j * JOB_STRIDE + JOB_KEY];
       this.sweepJob(input, j, sourceOf(key), result);
@@ -608,7 +662,15 @@ export class DetectionSweepEngine {
     out[ro + RJOB_COLLECTED] = 0;
     out[ro + RJOB_MOVES] = 0;
     out[ro + RJOB_SWEPT] = 0;
+    out[ro + RJOB_BITS_AT] = result.bitCount;
+    out[ro + RJOB_BITS_WORDS] = 0;
     if (cols === null) return r;
+    if (mode === MODE_HINT) {
+      this._hint(cols, result, ro);
+      out[ro + RJOB_COUNT] = result.entryCount - out[ro + RJOB_AT];
+      out[ro + RJOB_SWEPT] = 1;
+      return r;
+    }
     if (this._forcedMark.length < cols.high) {
       const next = new Uint32Array(
         capacityFor(this._forcedMark.length, cols.high),
@@ -698,6 +760,179 @@ export class DetectionSweepEngine {
       this.reader.position(cols, slot, xyz);
       this._emit(cols, slot, xyz, result);
     }
+  }
+
+  /**
+   * `MODE_HINT`: every row of the source's order, for a camera anywhere
+   * within the input's slack. A row the collection surely takes (its layer
+   * leaves none out past the horizon, or it is seen against the grown
+   * ellipsoid) has its bit set and is counted; one surely left out (hidden
+   * by the shrunk one) is passed over; any other is an `ENTRY_UNSURE`.
+   * Of those taken, a row that may be on the screen is an `ENTRY_ROW`, one
+   * surely off it and surely above the horizon an `ENTRY_SAMPLE` where the
+   * paint keeps bracket groups.
+   */
+  _hint(cols, result, ro) {
+    const out = result.jobs;
+    const words = (cols.high + 31) >>> 5;
+    const at = result.bitCount;
+    result.ensureBits(at + words);
+    result.bitCount = at + words;
+    const bits = result.bits;
+    bits.fill(0, at, at + words);
+    out[ro + RJOB_BITS_AT] = at;
+    out[ro + RJOB_BITS_WORDS] = words;
+    const n = cols.count;
+    const order = cols.order;
+    const flags = cols.flags;
+    const ids = cols.ids;
+    const culls = cols.params[PARAM_HORIZON_CULLS] === 1;
+    const xyz = this._xyz;
+    const lifted = this._lifted;
+    let taken = 0;
+    let moves = 0;
+    for (let i = 0; i < n; i++) {
+      const slot = order[i];
+      const f = flags[slot];
+      if ((f & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+      this.reader.position(cols, slot, xyz);
+      if (culls && (f & (FLAG_TRACKED | FLAG_UNCULLED)) === 0) {
+        this.reader.horizonPoint(cols, xyz, lifted);
+        if (!visibleAt(this._grown, lifted)) {
+          if (visibleAt(this._shrunk, lifted))
+            this._push(result, slot, ENTRY_UNSURE);
+          continue;
+        }
+      }
+      bits[at + (slot >>> 5)] |= 1 << (slot & 31);
+      taken++;
+      if (moves === 0 && sourceRowMoves(cols, slot)) moves = 1;
+      const outcome = this._hintClassify(cols, slot, xyz);
+      if (outcome === OUT_ROW) this._push(result, slot, ENTRY_ROW);
+      else if (outcome === OUT_SAMPLE) {
+        const e = this._push(result, slot, ENTRY_SAMPLE);
+        const o = e * SAMPLE_STRIDE;
+        const nums = result.nums;
+        nums[o + SAMPLE_SX] = this._screen[0];
+        nums[o + SAMPLE_SY] = this._screen[1];
+        nums[o + SAMPLE_HW] = this._extent.halfW;
+        nums[o + SAMPLE_HH] = this._extent.halfH;
+        nums[o + SAMPLE_X] = xyz[0];
+        nums[o + SAMPLE_Y] = xyz[1];
+        nums[o + SAMPLE_Z] = xyz[2];
+      }
+    }
+    out[ro + RJOB_COLLECTED] = taken;
+    out[ro + RJOB_MOVES] = moves;
+  }
+
+  /** Append an entry; returns its index. */
+  _push(result, slot, kind) {
+    const e = result.entryCount++;
+    result.ensureEntries(result.entryCount);
+    result.slots[e] = slot;
+    result.kinds[e] = kind;
+    return e;
+  }
+
+  /**
+   * What a row the collection takes may be to a paint whose camera is
+   * within the slack: a row that may be on the screen (or whose horizon or
+   * side of the eye is the page's to judge), surely off it and surely above
+   * the horizon (a sample, its numbers for this input's camera), or surely
+   * nothing (hidden by the shrunk ellipsoid, or off the screen with no
+   * groups kept). On the screen by the angle of its direction from the
+   * view's: the frustum widened by twice the row's half extents and the
+   * margin, and by the slack's turn and the angle its eye's move may see it
+   * at.
+   */
+  _hintClassify(cols, slot, xyz) {
+    const f = cols.flags[slot];
+    if ((f & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0 || cols.cardEntry[slot] >= 0)
+      return OUT_ROW;
+    const p = this.params;
+    if (!visibleAt(this._shrunk, xyz)) return OUT_LEFT;
+    const flagsIn = p[IN_FLAGS];
+    if (
+      (flagsIn & SWEEP_LENS) !== 0 ||
+      p[IN_POSED] !== 1 ||
+      p[IN_POSE_AXES] !== 1
+    )
+      return OUT_ROW;
+    const x = xyz[0];
+    const y = xyz[1];
+    const z = xyz[2];
+    const o = IN_POSE;
+    const vx = x - p[o];
+    const vy = y - p[o + 1];
+    const vz = z - p[o + 2];
+    const zc = vx * p[o + 3] + vy * p[o + 4] + vz * p[o + 5];
+    const xc = vx * p[o + 6] + vy * p[o + 7] + vz * p[o + 8];
+    const yc = vx * p[o + 9] + vy * p[o + 10] + vz * p[o + 11];
+    const range = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    const slack = p[IN_SLACK_M];
+    if (!(range > slack)) return OUT_ROW;
+    const turn = p[IN_SLACK_RAD] + Math.asin(slack / range);
+    if (turn >= HINT_MAX_TURN) return OUT_ROW;
+    const width = p[IN_WIDTH];
+    const height = p[IN_HEIGHT];
+    const tanY = Math.tan(p[IN_FOVY] / 2);
+    const tanX = (tanY * width) / height;
+    this.reader.bracket(cols, slot, xyz);
+    const ext = this._extent;
+    rowHalfExtents(
+      this.reader.out,
+      cols.types[cols.type[slot]],
+      cols,
+      slot,
+      xyz,
+      this._cam,
+      false,
+      ext,
+    );
+    const padTan =
+      ((2 * Math.max(ext.halfW, ext.halfH) + p[IN_MARGIN_PX]) * tanY * 2) /
+      height;
+    const ax = Math.abs(Math.atan2(xc, zc));
+    const ay = Math.abs(Math.atan2(yc, zc));
+    if (
+      ax <= Math.atan(tanX + padTan) + turn &&
+      ay <= Math.atan(tanY + padTan) + turn
+    )
+      return OUT_ROW;
+    if ((flagsIn & SWEEP_SAMPLES) === 0) return OUT_LEFT;
+    // Off the screen for every such camera: the page counts it for its
+    // group where it is surely above the horizon and in front of the eye.
+    if (!visibleAt(this._grown, xyz)) return OUT_ROW;
+    if (
+      (flagsIn & SWEEP_ENTRY_MARGIN) !== 0 &&
+      cols.types[cols.type[slot]] !== 'SAT'
+    ) {
+      const scale = 1 - 1 / Math.sqrt(x * x + y * y + z * z);
+      const test = this._test;
+      test[0] = x * scale;
+      test[1] = y * scale;
+      test[2] = z * scale;
+      if (!visibleAt(this._grown, test)) return OUT_ROW;
+    }
+    const front = Math.atan2(Math.sqrt(xc * xc + yc * yc), zc);
+    if (front >= Math.PI / 2 + turn) return OUT_LEFT;
+    if (front > Math.PI / 2 - turn) return OUT_ROW;
+    const vp = IN_VIEW_PROJECTION;
+    const w = p[vp + 3] * x + p[vp + 7] * y + p[vp + 11] * z + p[vp + 15];
+    if (w <= 0) return OUT_ROW;
+    const invW = 1 / w;
+    this._screen[0] =
+      ((p[vp] * x + p[vp + 4] * y + p[vp + 8] * z + p[vp + 12]) * invW * 0.5 +
+        0.5) *
+      width;
+    this._screen[1] =
+      (0.5 -
+        (p[vp + 1] * x + p[vp + 5] * y + p[vp + 9] * z + p[vp + 13]) *
+          invW *
+          0.5) *
+      height;
+    return OUT_SAMPLE;
   }
 
   /** The collection's horizon test of a row at `xyz` (`_liftedVisible`). */
@@ -833,4 +1068,31 @@ function visibleAt(p, xyz) {
   return !(limb < 0
     ? dot > 0
     : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb);
+}
+
+/** A turn past which a row's direction is no test of where it is drawn. */
+const HINT_MAX_TURN = 1.2;
+
+/**
+ * The input's horizon (`IN_HORIZON`) with the ellipsoid's radii grown by its
+ * slack (`IN_SLACK_M`) where `sign` is 1, shrunk where -1, into `out` at
+ * `IN_HORIZON`: the same eye, each inverse radius and the eye scaled by
+ * them again. (A sign, not the metres: a number passed to a call is boxed.)
+ */
+function slackHorizon(p, sign, out) {
+  const o = IN_HORIZON;
+  for (let a = 0; a < 3; a++) {
+    const inverse = p[o + a];
+    const eye = inverse > 0 ? p[o + 3 + a] / inverse : 0;
+    const radius = inverse > 0 ? 1 / inverse : 0;
+    const grown = radius + sign * p[IN_SLACK_M];
+    const next = grown > 1 ? 1 / grown : inverse;
+    out[o + a] = next;
+    out[o + 3 + a] = eye * next;
+  }
+  out[o + 6] =
+    out[o + 3] * out[o + 3] +
+    out[o + 4] * out[o + 4] +
+    out[o + 5] * out[o + 5] -
+    1;
 }

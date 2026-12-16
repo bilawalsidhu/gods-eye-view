@@ -110,6 +110,8 @@ const SOURCE_ROW_FUNCTIONS = new Set([
   '_addForcedSlots',
   '_sweptRows',
   '_pushSweptSample',
+  '_pushSweptSampleRow',
+  '_pushReadRow',
   '_keepPrevRows',
 ]);
 

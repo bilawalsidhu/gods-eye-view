@@ -28,8 +28,13 @@ import {
   IN_VIEW_HEIGHT,
   IN_VIEW_PROJECTION,
   IN_WIDTH,
+  ENTRY_UNSURE,
+  IN_SLACK_M,
   MODE_COLLECT,
+  MODE_HINT,
   MODE_REUSE,
+  RJOB_BITS_AT,
+  RJOB_BITS_WORDS,
   RJOB_AT,
   RJOB_COLLECTED,
   RJOB_COUNT,
@@ -510,7 +515,7 @@ test('the worker module answers an input as the sweep in place does', async () =
   }
 });
 
-test('a paint reading an older answer is told the slots that changed which contact they hold since: hidden, shown, made, let go, and the order', () => {
+test('a paint reading an older answer is told every slot written since: moved, hidden, shown, made, let go, and the order', () => {
   const cam = camera(10, 50, 1_500_000);
   // Answers a frame late: the paint after a change reads an answer to the
   // input before it.
@@ -532,8 +537,9 @@ test('a paint reading an older answer is told the slots that changed which conta
   read();
   read();
   assert.deepEqual(read().changed, [], 'nothing changed');
-  // Moved, not another contact: not told.
-  src.setPoint(src.slotOf('a4'), fromDegrees(11, 50, 9_000));
+  // Moved, the same contact: told too (its row is swept by the page).
+  const moved = src.slotOf('a4');
+  src.setPoint(moved, fromDegrees(11, 50, 9_000));
   // Hidden, shown, let go and made since the last input.
   const hidden = src.slotOf('a7');
   src.setFlags(hidden, FLAG_HIDDEN);
@@ -549,10 +555,90 @@ test('a paint reading an older answer is told the slots that changed which conta
   // Changed since the input the answer read was asked for (not yet sent).
   const next = read();
   assert.ok(next.r >= 0);
-  assert.deepEqual(next.changed, [hidden, shown, goneSlot].sort((a, b) => a - b));
+  assert.deepEqual(
+    next.changed,
+    [moved, hidden, shown, goneSlot].sort((a, b) => a - b),
+  );
   assert.equal(next.order, true);
   // The paint after reads the answer to the input that carried them.
   const settled = read();
   assert.deepEqual(settled.changed, []);
   assert.equal(settled.order, false);
+});
+
+test('a source a worker forgot (gone unread, or a new worker) sends itself whole when it comes back, and its rows are read again', () => {
+  const cam = camera(10, 50, 1_500_000);
+  const hostOf = () =>
+    roundTripTransport(0, (post) => createDetectionSweepHost(post));
+  let transport = hostOf();
+  let client = createDetectionSweepClient({ transport });
+  const src = source(200, 21);
+  const other = source(20, 23);
+  const paint = (withSource) => {
+    fill(client.input, cam, SWEEP_SAMPLES, true);
+    client.beginFrame();
+    const r = withSource
+      ? client.rows(src, MODE_COLLECT, ALL, () => {})
+      : client.rows(other, MODE_COLLECT, ALL, () => {});
+    const rows = r < 0 ? null : entries(client.result, r).length;
+    client.endFrame();
+    return rows;
+  };
+  paint(true);
+  const before = paint(true);
+  assert.ok(before > 0, `${before} rows`);
+  // Gone unread past the idle time: the worker drops its mirror.
+  for (let i = 0; i < 400; i++) paint(false);
+  paint(true);
+  assert.equal(paint(true), before, 'read again after it came back');
+  // A new worker in place of the old one.
+  client.destroy();
+  transport = hostOf();
+  client = createDetectionSweepClient({ transport });
+  paint(true);
+  assert.equal(paint(true), before, 'read again by a new worker');
+});
+
+test('a row a layer leaves out past the horizon but that a camera within the slack sees is not dropped: the page decides it', () => {
+  const cam = camera(10, 50, 1_500_000);
+  const input = new DetectionSweepInput();
+  fill(input, cam, SWEEP_SAMPLES);
+  input.params[IN_SLACK_M] = 20_000;
+  const h = input.params.subarray(IN_HORIZON, IN_HORIZON + 7);
+  // Points along a parallel across the horizon from this eye.
+  const src = new DetectionSource();
+  const order = [];
+  for (let i = 0; i < 400; i++) {
+    const slot = src.slotFor(`h${i}`);
+    src.setPoint(slot, fromDegrees(10 + i * 0.25, 50, 9_000));
+    src.setType(slot, 'AIR');
+    src.setFixedSize(slot, 8, 8);
+    order.push(slot);
+  }
+  src.setOrder(Int32Array.from(order), order.length);
+  src.setHorizonCulls(true, 0);
+  src.beginFrame(1_000);
+  input.beginJobs();
+  input.addJob(1, MODE_HINT, ALL);
+  const engine = new DetectionSweepEngine();
+  engine.view(input.params);
+  const result = new DetectionSweepResult();
+  const r = engine.sweepJob(input, 0, src, result);
+  const unsure = entries(result, r)
+    .filter(([kind]) => kind === ENTRY_UNSURE)
+    .map(([, slot]) => slot);
+  // Just past the horizon from this eye, within 20 km of it.
+  const past = order.find((slot) => {
+    const p = fromDegrees(10 + slot * 0.25, 50, 9_000);
+    return !pointVisibleByNumbers(h, p.x, p.y, p.z);
+  });
+  assert.ok(past !== undefined);
+  assert.ok(unsure.includes(past), `slot ${past} is the page's to decide`);
+  // Those surely taken are counted and set.
+  const o = r * RJOB_STRIDE;
+  let set = 0;
+  for (let w = 0; w < result.jobs[o + RJOB_BITS_WORDS]; w++)
+    for (let b = 0; b < 32; b++)
+      if (result.bits[result.jobs[o + RJOB_BITS_AT] + w] & (1 << b)) set++;
+  assert.equal(set, result.jobs[o + RJOB_COLLECTED]);
 });
