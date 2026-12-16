@@ -5,6 +5,11 @@ import {
   DetectionSource,
   DetectionSourceMirror,
   FLAG_HIDDEN,
+  FLAG_TURN_AS_MODEL,
+  FLAG_TURN_AT_TRUE_SIZE,
+  FLAG_TURN_BY_HEADING,
+  OUT_HALF_HEIGHT,
+  OUT_HALF_WIDTH,
 } from './detectionSource.js';
 import {
   CELL_LIFTED_R,
@@ -22,7 +27,10 @@ import {
   SPHERE_HIDDEN,
   SPHERE_SEEN,
   WINDOW_MS,
+  halfBound,
+  rowHalfExtents,
   sphereHorizon,
+  sphereOffScreen,
 } from './detectionSweep.js';
 import {
   createDetectionSweepClient,
@@ -367,4 +375,171 @@ test('an input and its answer cross as postMessage copies them, the mirror index
   );
   assert.equal(b.result.jobs[jb + RJOB_FROM], a.result.jobs[ja + RJOB_FROM]);
   void DetectionSweepInput;
+});
+
+/** A unit vector from three numbers. */
+function unit(x, y, z) {
+  const n = Math.hypot(x, y, z);
+  return { x: x / n, y: y / n, z: z / n };
+}
+
+test('halfBound bounds every bracket the reader and rowHalfExtents give, at any camera: within its px plus its metres over the metres a px spans', () => {
+  const random = seeded(41);
+  const reader = new DetectionRowReader();
+  const xyz = new Float64Array(3);
+  const bracket = new Float64Array(2);
+  const cam = new Float64Array(3);
+  const extents = { halfW: 0.5, halfH: 0.5 };
+  const bound = new Float64Array(2);
+  let checked = 0;
+  let turned = 0;
+  for (let round = 0; round < 400; round++) {
+    const src = new DetectionSource();
+    src.setBracket({
+      num: 10 + random() * 20,
+      den: 20 + random() * 10,
+      pad: Math.floor(random() * 4),
+      orientMinPx: random() < 0.5 ? 4 + random() * 20 : undefined,
+      halfMin: random() < 0.5 ? 4 + random() * 4 : undefined,
+      halfMax: random() < 0.5 ? 20 + random() * 40 : undefined,
+    });
+    src.setRecede(
+      random() < 0.5
+        ? {
+            active: true,
+            limbM: 1e6 + random() * 5e6,
+            strength: random() * 1.5,
+            shrink: 0.5 + random(),
+          }
+        : null,
+      { startLimbRatio: random() * 0.5, scaleFloor: 0.3 + random() * 1.2 },
+    );
+    const at = fromDegrees(random() * 360 - 180, random() * 160 - 80, 10_000);
+    const slot = src.slotFor('b');
+    src.setPoint(slot, at);
+    src.setType(slot, random() < 0.8 ? 'AIR' : 'SEA');
+    const kind = random();
+    if (kind < 0.15) src.setFixedSize(slot, random() * 80, random() * 80);
+    else if (kind > 0.2)
+      src.setIconSize(
+        slot,
+        5 + random() * 40,
+        random() < 0.5 ? 10 + random() * 400 : 0,
+        random() < 0.5
+          ? { near: 1000, nearValue: 0.5 + random() * 2, far: 8e6, farValue: 0.3 + random() }
+          : null,
+        random() < 0.6
+          ? {
+              beam: 5 + random() * 60,
+              length: 10 + random() * 400,
+              height: random() * 60,
+              quadM: 1 + random() * 400,
+            }
+          : null,
+      );
+    const turn = [0, FLAG_TURN_AS_MODEL, FLAG_TURN_AT_TRUE_SIZE][Math.floor(random() * 3)];
+    src.setFlags(slot, turn | (random() < 0.5 ? FLAG_TURN_BY_HEADING : 0));
+    src.setCourse(slot, random() * 360);
+    src.beginFrame(1000);
+    if (!halfBound(src, slot, bound)) continue;
+    for (let k = 0; k < 20; k++) {
+      // An eye from 50 m to 5,000 km away, looking anywhere.
+      const range = 50 * Math.pow(1e5, random());
+      const d = unit(random() - 0.5, random() - 0.5, random() - 0.5);
+      const eye = { x: at.x + d.x * range, y: at.y + d.y * range, z: at.z + d.z * range };
+      const direction = unit(random() - 0.5, random() - 0.5, random() - 0.5);
+      const right = unit(direction.y, -direction.x, 0);
+      const up = {
+        x: right.y * direction.z - right.z * direction.y,
+        y: right.z * direction.x - right.x * direction.z,
+        z: right.x * direction.y - right.y * direction.x,
+      };
+      const fovy = 0.3 + random();
+      const height = 400 + random() * 800;
+      reader.view({ position: eye, direction, right, up, fovy }, eye, height);
+      reader.position(src, slot, xyz);
+      reader.bracket(src, slot, xyz);
+      bracket[0] = reader.out[OUT_HALF_WIDTH];
+      bracket[1] = reader.out[OUT_HALF_HEIGHT];
+      cam[0] = eye.x;
+      cam[1] = eye.y;
+      cam[2] = eye.z;
+      rowHalfExtents(bracket, src.types[src.type[slot]], src, slot, xyz, cam, false, extents);
+      const depth =
+        (xyz[0] - eye.x) * direction.x +
+        (xyz[1] - eye.y) * direction.y +
+        (xyz[2] - eye.z) * direction.z;
+      const mpp = depth > 0 ? (2 * depth * Math.tan(fovy / 2)) / height : Infinity;
+      const limit = bound[0] + bound[1] / mpp + 1e-6;
+      const half = Math.max(extents.halfW, extents.halfH);
+      assert.ok(half <= limit, `round ${round} eye ${k}: ${half} past ${limit}`);
+      if (bracket[0] > 40) turned++;
+      checked++;
+    }
+  }
+  assert.ok(checked > 3000, `${checked} checked`);
+  assert.ok(turned > 50, `${turned} brackets past 40 px (turned or true size)`);
+});
+
+test('a sphere sphereOffScreen calls off the screen has every point past an edge by its margin, or behind the eye', () => {
+  const random = seeded(43);
+  const vp = new Float64Array(16);
+  const size = new Float64Array(2);
+  const cells = new Float64Array(4);
+  const margin = new Float64Array(1);
+  let off = 0;
+  for (let round = 0; round < 300; round++) {
+    // A perspective view-projection (column-major), from an eye looking
+    // anywhere.
+    const eye = fromDegrees(random() * 360 - 180, random() * 160 - 80, 1e4 + random() * 2e7);
+    const f = unit(-eye.x + (random() - 0.5) * 1e7, -eye.y + (random() - 0.5) * 1e7, -eye.z);
+    const s0 = unit(f.y, -f.x, 0);
+    const u = { x: s0.y * f.z - s0.z * f.y, y: s0.z * f.x - s0.x * f.z, z: s0.x * f.y - s0.y * f.x };
+    size[0] = 600 + random() * 1400;
+    size[1] = 400 + random() * 800;
+    const fovy = 0.4 + random() * 0.8;
+    const t = 1 / Math.tan(fovy / 2);
+    const aspect = size[0] / size[1];
+    const near = 1;
+    const far = 1e8;
+    const view = [s0.x, u.x, -f.x, 0, s0.y, u.y, -f.y, 0, s0.z, u.z, -f.z, 0,
+      -(s0.x * eye.x + s0.y * eye.y + s0.z * eye.z),
+      -(u.x * eye.x + u.y * eye.y + u.z * eye.z),
+      f.x * eye.x + f.y * eye.y + f.z * eye.z, 1];
+    const proj = [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, -(far + near) / (far - near), -1, 0, 0, (-2 * far * near) / (far - near), 0];
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) sum += proj[k * 4 + r] * view[c * 4 + k];
+        vp[c * 4 + r] = sum;
+      }
+    for (let k = 0; k < 40; k++) {
+      const c = fromDegrees(random() * 360 - 180, random() * 160 - 80, random() * 5e5);
+      cells[0] = c.x;
+      cells[1] = c.y;
+      cells[2] = c.z;
+      cells[3] = random() * 3e5;
+      margin[0] = random() * 60;
+      if (!sphereOffScreen(vp, size, cells, 0, 3, margin)) continue;
+      off++;
+      for (let p = 0; p < 30; p++) {
+        const d = unit(random() - 0.5, random() - 0.5, random() - 0.5);
+        const reach = (p % 3 === 0 ? 1 : random()) * cells[3];
+        const x = c.x + d.x * reach;
+        const y = c.y + d.y * reach;
+        const z = c.z + d.z * reach;
+        const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+        if (w <= 0) continue;
+        const invW = 1 / w;
+        const sx = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) * invW * 0.5 + 0.5) * size[0];
+        const sy = (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * size[1];
+        const m = margin[0];
+        assert.ok(
+          sx < -m || sx > size[0] + m || sy < -m || sy > size[1] + m,
+          `round ${round}: (${sx}, ${sy}) within ${m} of the screen`,
+        );
+      }
+    }
+  }
+  assert.ok(off > 500, `${off} spheres off the screen`);
 });

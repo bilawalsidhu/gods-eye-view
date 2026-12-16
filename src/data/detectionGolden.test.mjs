@@ -20,6 +20,7 @@ import {
   charAdvance,
   checkCoverage,
   compareRuns,
+  groupExcused,
   presenceDifference,
   compareWithGolden,
   encode,
@@ -634,6 +635,140 @@ test('sources sent through a transport that copies them as postMessage does, at 
     });
     assert.equal(compareWithGolden(readGolden(scene), frames), null, scene);
   }
+});
+
+/** Run `fn` with the worker variant's environment set, then put it back. */
+async function withWorkerEnv(env, fn) {
+  const before = {};
+  for (const key of Object.keys(env)) {
+    before[key] = process.env[key];
+    process.env[key] = env[key];
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, value] of Object.entries(before))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  }
+}
+
+const SWEEP_WORKER_VARIANT = fileURLToPath(
+  new URL('../testSupport/detectionGoldenSweepWorker.mjs', import.meta.url),
+);
+
+test('through a worker, groups count off-screen rows from its samples an answer late while the camera moves, and give the very frames of today once it rests', async () => {
+  const scene = 'portGroupsRest';
+  const rest = SCENES[scene].groupRestFrame;
+  const main = await runInChild({ scene, renderer: RENDERERS.cesium });
+  const worker = await withWorkerEnv({ DETECTION_GOLDEN_LAG: '0' }, () =>
+    runInChild({
+      scene,
+      renderer: RENDERERS.cesium,
+      variant: SWEEP_WORKER_VARIANT,
+    }),
+  );
+  const used = worker.presence.filter((p) => p.groupSamples > 0).length;
+  assert.ok(used > 30, `${used} frames counted the worker's samples`);
+  // Each an answer to the paint before (the newest answer, at once).
+  for (const [f, p] of worker.presence.entries())
+    if (p.groupSamples > 0) assert.equal(p.groupSampleAge, 1, `frame ${f}`);
+  // At rest the samples are the very ones the page works out: every part
+  // of every frame the same, with nothing excused.
+  const d = compareRuns(main.frames.slice(rest + 1), worker.frames.slice(rest + 1));
+  assert.equal(d, null, d?.text);
+  assert.ok(worker.presence.slice(rest + 1).every((p) => p.groupSamples > 0));
+  // While it moves, only the badges differ.
+  const all = compareRuns(main.frames, worker.frames, {
+    presence: { expected: main.presence, actual: worker.presence },
+  });
+  assert.equal(all, null, all?.text);
+  assert.ok(
+    compareRuns(main.frames.slice(0, rest), worker.frames.slice(0, rest)) !==
+      null,
+    'the badges differ while the camera moves (the check is not idle)',
+  );
+  const presence = presenceDifference(main, worker);
+  assert.equal(presence, null, presence?.text);
+});
+
+test('groups count a worker\'s samples only from an answer at most two paints old: answers three paints late, or a worker stalled, give none, and every frame is today\'s but for the badges', async () => {
+  const scene = 'portGroupsRest';
+  const main = await runInChild({ scene, renderer: RENDERERS.cesium });
+  for (const [env, from] of [
+    [{ DETECTION_GOLDEN_LAG: '1' }, null],
+    [{ DETECTION_GOLDEN_LAG: '2' }, null],
+    [{ DETECTION_GOLDEN_LAG: '3' }, 0],
+    [{ DETECTION_GOLDEN_LAG: '0', DETECTION_GOLDEN_WORKER: 'stall@8' }, 11],
+  ]) {
+    const worker = await withWorkerEnv(env, () =>
+      runInChild({
+        scene,
+        renderer: RENDERERS.cesium,
+        variant: SWEEP_WORKER_VARIANT,
+      }),
+    );
+    const label = JSON.stringify(env);
+    for (const [f, p] of worker.presence.entries())
+      if (p.groupSamples > 0)
+        assert.ok(p.groupSampleAge <= 2, `${label} frame ${f}: ${p.groupSampleAge}`);
+    if (from !== null) {
+      const late = worker.presence.slice(from);
+      assert.ok(late.every((p) => p.groupSamples === 0), label);
+      const d = compareRuns(main.frames.slice(from), worker.frames.slice(from));
+      assert.equal(d, null, `${label}: ${d?.text}`);
+    } else
+      assert.ok(worker.presence.some((p) => p.groupSamples > 0), label);
+    const all = compareRuns(main.frames, worker.frames, {
+      presence: { expected: main.presence, actual: worker.presence },
+    });
+    assert.equal(all, null, `${label}: ${all?.text}`);
+  }
+});
+
+test('the group excuse takes out a badge on a frame that counted samples and nothing else', () => {
+  const frame = (draw, groups) => ({
+    frame: 0,
+    draw,
+    boxes: [],
+    labels: [],
+    protected: [],
+    tracking: {},
+    releases: { byReason: {}, evictions: [] },
+    overlay: {},
+    queries: {},
+    diagnostics: { didSolve: false, bracketGroups: groups },
+    requests: {},
+  });
+  const badge = (n, x) => [
+    'overlay.fillStyle=#8cefff',
+    `overlay.fillText(${n},${x},200)`,
+  ];
+  const glyph = (x) => [`overlay.stroke(path[moveTo(${x},400) lineTo(${x},395)])`];
+  const presenceOf = (samples, x) => [
+    { glyphs: [], boxes: [], rects: {}, badges: [x, 200, 12, 8], groupSamples: samples },
+  ];
+  const a = [frame([...badge(14, 100), ...glyph(500)], [{ count: 14 }])];
+  const b = [frame([...badge(11, 104), ...glyph(500)], [{ count: 11 }])];
+  const presence = (samples) => ({
+    expected: presenceOf(0, 100),
+    actual: presenceOf(samples, 104),
+  });
+  // The badge's count and place excused where the frame counted samples.
+  assert.equal(compareRuns(a, b, { presence: presence(5) }), null);
+  // Not where it did not.
+  assert.notEqual(compareRuns(a, b, { presence: presence(0) }), null);
+  // A glyph elsewhere is never excused.
+  const moved = [frame([...badge(11, 104), ...glyph(520)], [{ count: 11 }])];
+  assert.notEqual(compareRuns(a, moved, { presence: presence(5) }), null);
+  // Another diagnostic is never excused.
+  const other = structuredClone(b);
+  other[0].diagnostics.boxCount = 3;
+  assert.notEqual(compareRuns(a, other, { presence: presence(5) }), null);
+  // The excuse leaves frames that counted none as they are.
+  const [ea, eb] = groupExcused(a, b, { expected: presenceOf(0, 100), actual: presenceOf(0, 104) });
+  assert.equal(ea, a);
+  assert.equal(eb, b);
 });
 
 test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {

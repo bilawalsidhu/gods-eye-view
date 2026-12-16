@@ -255,12 +255,18 @@ class SweepClient {
       paint: 0,
       jobCount: 0,
       jobs: null,
+      view: null,
       keys: this._sendingKeys,
       messages: this._messages,
       drops: this._drops,
       results: this._returned,
     };
     transport.onMessage((message) => this._receive(message));
+  }
+
+  /** The camera of this paint, for its input (`VIEW_*`), to write. */
+  view() {
+    return this.input.view;
   }
 
   /** A new generation: every answer before it is dropped. */
@@ -354,6 +360,7 @@ class SweepClient {
     env.paint = this.paint;
     env.jobCount = input.jobCount;
     env.jobs = input.jobs;
+    env.view = input.view;
     const messages = this._messages;
     const count = this._sendCount;
     setLength(this._sendingKeys, count);
@@ -406,6 +413,7 @@ class SweepClient {
     const sent = this._sentInputs.shift();
     if (sent) {
       sent.jobs = message.jobsIn;
+      sent.view = message.viewIn;
       this._spareInputs.push(sent);
     }
     for (let i = 0; i < message.keys.length; i++) {
@@ -423,6 +431,9 @@ class SweepClient {
     next.jobKeys = message.jobKeys;
     next.slotCells = message.slotCells;
     next.cells = message.cells;
+    next.slotSamples = message.slotSamples;
+    next.sampleCount = message.sampleCount;
+    next.samples = message.samples;
     this._spentResults[this._spentCount++] = this.result;
     this.result = next;
   }
@@ -465,6 +476,10 @@ export function createDetectionSweepHost(post) {
     slotCells: null,
     cells: null,
     jobsIn: null,
+    viewIn: null,
+    slotSamples: null,
+    sampleCount: 0,
+    samples: null,
     keys: null,
     messages: null,
   };
@@ -491,15 +506,19 @@ export function createDetectionSweepHost(post) {
         r.jobKeys = arrays.jobKeys;
         r.slotCells = arrays.slotCells;
         r.cells = arrays.cells;
+        r.slotSamples = arrays.slotSamples;
+        r.samples = arrays.samples;
         ready.push(r);
       }
       const result = ready.pop() ?? new DetectionSweepResult();
       input.gen = env.gen;
       input.jobCount = env.jobCount;
       input.jobs = env.jobs;
+      input.view = env.view;
       engine.step(input, sourceOf, result);
       let t = result.transferList(transfer, 0);
       transfer[t++] = input.jobs.buffer;
+      transfer[t++] = input.view.buffer;
       for (let i = 0; i < env.messages.length; i++)
         t = writeMessageTransfer(env.messages[i], transfer, t);
       setLength(transfer, t);
@@ -513,6 +532,10 @@ export function createDetectionSweepHost(post) {
       reply.slotCells = result.slotCells;
       reply.cells = result.cells;
       reply.jobsIn = input.jobs;
+      reply.viewIn = input.view;
+      reply.slotSamples = result.slotSamples;
+      reply.sampleCount = result.sampleCount;
+      reply.samples = result.samples;
       reply.keys = env.keys;
       reply.messages = env.messages;
       post(reply, transfer);

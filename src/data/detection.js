@@ -125,7 +125,9 @@ import {
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import {
   AIR_FALLBACK_CURVE,
+  CELL_GROW,
   CELL_LIFTED_R,
+  CELL_MARGIN,
   CELL_R,
   CELL_STRIDE,
   CELL_X,
@@ -133,14 +135,38 @@ import {
   RJOB_CELL_COUNT,
   RJOB_FROM,
   RJOB_HIGH,
+  RJOB_SAMPLED,
   RJOB_SLOT_AT,
   RJOB_STRIDE,
   RJOB_TO,
+  SAMPLE_HH,
+  SAMPLE_HW,
+  SAMPLE_NONE,
+  SAMPLE_STRIDE,
+  SAMPLE_SX,
+  SAMPLE_SY,
+  SAMPLE_UNBOUNDED,
+  SAMPLE_X,
   SPHERE_HIDDEN,
   SPHERE_SEEN,
+  VIEW_CAM,
+  VIEW_DIR,
+  VIEW_ENTRY,
+  VIEW_EYE,
+  VIEW_FOVY,
+  VIEW_HAS_EYE,
+  VIEW_HEIGHT,
+  VIEW_HORIZON,
+  VIEW_POSE,
+  VIEW_POSED,
+  VIEW_SAMPLE,
+  VIEW_VIEWPORT,
+  VIEW_VP,
+  VIEW_WIDTH,
   rowHalfExtents,
   sourceRowMoves,
   sphereHorizon,
+  sphereOffScreen,
 } from './detectionSweep.js';
 import { createDetectionSweepClient } from './detectionSweepClient.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
@@ -1021,6 +1047,12 @@ let _rowXYZ = new Float64Array(256 * 3);
  * named with every row in the list.
  */
 let _rowBase = new Int32Array(256);
+/**
+ * A row the index proved off the screen (`_pushIndexedRow`): its sample in
+ * the newest answer (`samples`), which the sweep counts for its group in
+ * place of reading it; -1 for a row read.
+ */
+let _rowSample = new Int32Array(256);
 let _rowCount = 0;
 /** The horizon a paint's collection leaves contacts out past, or null. */
 let _collectOccluder = null;
@@ -1048,12 +1080,16 @@ function _pushRow(cols, slot, layerId) {
     const base = new Int32Array(_rowSlot.length);
     base.set(_rowBase);
     _rowBase = base;
+    const sample = new Int32Array(_rowSlot.length);
+    sample.set(_rowSample);
+    _rowSample = sample;
   }
   _rowCols[_rowCount] = cols;
   _rowLayer[_rowCount] = layerId;
   _rowSlot[_rowCount] = slot;
   _rowGen[_rowCount] = cols.gen[slot];
   _rowBase[_rowCount] = _rowCount + _sweptAway;
+  _rowSample[_rowCount] = -1;
   _rowCount++;
 }
 
@@ -1217,17 +1253,113 @@ export function isDetectionSweepInWorker() {
 }
 
 /**
- * Start a paint's use of the index: on only with a worker and a renderer
- * that gives its horizon in numbers.
+ * Whether this paint counts off-screen rows for bracket groups (`_groupsOn`)
+ * and, with nothing but its camera deciding them, may take the worker's
+ * samples of them (`_samplesOn`: no spotlight, sensor warp or aperture,
+ * or ambient surfaces faded, and an occluder that tests by numbers).
  */
-function _beginSweep() {
+let _groupsOn = false;
+let _samplesOn = false;
+/**
+ * The most paints the newest answer may be behind this one for its samples
+ * to count for groups: an answer to the last input or the one before (two
+ * in flight). An answer older than that (a worker behind or stalled) gives
+ * none, and its rows are read.
+ */
+const SAMPLE_AGE_MAX = 2;
+/** The worker's samples this paint counted, and how many paints old. */
+let _samplesUsed = 0;
+let _samplesAge = 0;
+/** This paint's view-projection and size, for the cells' screen test. */
+const _sweepVP = new Float64Array(16);
+const _sweepSize = new Float64Array(2);
+/**
+ * This paint's pose as its rows' sizer views it (`_viewRows`): position,
+ * direction, tan of half its fovy, and 1 where it is posed; for the metres
+ * a px spans nearest a cell (`_cellOffScreen`).
+ */
+const _sweepPose = new Float64Array(8);
+
+/**
+ * Start a paint's use of the index: on only with a worker and a renderer
+ * that gives its horizon in numbers. The paint's camera goes with its input
+ * (`VIEW_*`), for the samples the worker works out at it.
+ */
+function _beginSweep(frame, groupBrackets, spotlightActive, surfaceFactor) {
   _sweepOn = false;
+  _groupsOn = false;
+  _samplesOn = false;
+  _samplesUsed = 0;
+  _samplesAge = 0;
   if (_sweep === null) return;
   _sweep.beginFrame();
   const query = _viewer ? findQuery(_viewer) : null;
   if (typeof query?.horizonNumbers !== 'function') return;
   query.horizonNumbers(_horizonNumbers);
   _sweepOn = true;
+  _groupsOn = groupBrackets === true;
+  _samplesOn =
+    _groupsOn &&
+    !spotlightActive &&
+    !_sensor.warp &&
+    !_sensor.tube &&
+    !(surfaceFactor < 0.999) &&
+    typeof frame.occluder?.isPointVisibleAt === 'function';
+  _samplesAge = _sweep.paint - _sweep.result.paint;
+  const fresh = _samplesAge >= 0 && _samplesAge <= SAMPLE_AGE_MAX;
+  const vp = frame.viewProjectionMatrix;
+  for (let i = 0; i < 16; i++) _sweepVP[i] = vp[i];
+  _sweepSize[0] = frame.width;
+  _sweepSize[1] = frame.height;
+  const view = _sweep.view();
+  view[VIEW_SAMPLE] = _samplesOn ? 1 : 0;
+  // Taken from the newest answer only where it is fresh.
+  if (!fresh) _samplesOn = false;
+  view[VIEW_ENTRY] =
+    _orbitalActive ||
+    _currentViewRegime === 'globe' ||
+    _currentViewRegime === 'continental'
+      ? 1
+      : 0;
+  view[VIEW_WIDTH] = frame.width;
+  view[VIEW_HEIGHT] = frame.height;
+  for (let i = 0; i < 16; i++) view[VIEW_VP + i] = vp[i];
+  const camPos = frame.cameraPosition;
+  view[VIEW_CAM] = camPos ? camPos.x : Number.NaN;
+  view[VIEW_CAM + 1] = camPos ? camPos.y : Number.NaN;
+  view[VIEW_CAM + 2] = camPos ? camPos.z : Number.NaN;
+  for (let i = 0; i < 7; i++) view[VIEW_HORIZON + i] = _horizonNumbers[i];
+  // As `_viewRows` views the rows' sizer.
+  const camera = findCamera(_viewer);
+  const pose = camera?.pose?.() ?? null;
+  const eye = pose?.position ?? camera?.position ?? null;
+  view[VIEW_HAS_EYE] = eye ? 1 : 0;
+  if (eye) {
+    view[VIEW_EYE] = eye.x;
+    view[VIEW_EYE + 1] = eye.y;
+    view[VIEW_EYE + 2] = eye.z;
+  }
+  const posed =
+    pose?.position && pose?.direction && pose.fovy > 0 && _rowsHeight > 0;
+  view[VIEW_POSED] = posed ? 1 : 0;
+  _sweepPose[7] = posed ? 1 : 0;
+  if (posed) {
+    _sweepPose[0] = pose.position.x;
+    _sweepPose[1] = pose.position.y;
+    _sweepPose[2] = pose.position.z;
+    _sweepPose[3] = pose.direction.x;
+    _sweepPose[4] = pose.direction.y;
+    _sweepPose[5] = pose.direction.z;
+    _sweepPose[6] = Math.tan(pose.fovy / 2);
+    view[VIEW_POSE] = pose.position.x;
+    view[VIEW_POSE + 1] = pose.position.y;
+    view[VIEW_POSE + 2] = pose.position.z;
+    view[VIEW_DIR] = pose.direction.x;
+    view[VIEW_DIR + 1] = pose.direction.y;
+    view[VIEW_DIR + 2] = pose.direction.z;
+    view[VIEW_FOVY] = pose.fovy;
+  }
+  view[VIEW_VIEWPORT] = _rowsHeight;
 }
 
 /**
@@ -1271,6 +1403,8 @@ function _collectionOf(source) {
 /** Each cell's horizon this paint (`SPHERE_*`), plain and lifted. */
 let _cellSweep = new Uint8Array(256);
 let _cellLifted = new Uint8Array(256);
+/** 1 for a cell wholly off this paint's screen (`_cellOffScreen`). */
+let _cellOff = new Uint8Array(256);
 /** Each slot's stamp: written since the index (`_indexMark`) or held. */
 let _slotMark = new Uint32Array(256);
 let _markStamp = 0;
@@ -1300,6 +1434,7 @@ function _indexOf(source, layerId) {
     while (size < cellCount) size *= 2;
     _cellSweep = new Uint8Array(size);
     _cellLifted = new Uint8Array(size);
+    _cellOff = new Uint8Array(size);
   }
   const cells = result.cells;
   const h = _horizonNumbers;
@@ -1308,6 +1443,7 @@ function _indexOf(source, layerId) {
     // The cells by offset: a double handed to a call is boxed.
     _cellSweep[c] = sphereHorizon(h, cells, co + CELL_X, co + CELL_R);
     _cellLifted[c] = sphereHorizon(h, cells, co + CELL_X, co + CELL_LIFTED_R);
+    _cellOff[c] = _cellOffScreen(cells, co) ? 1 : 0;
   }
   if (_slotMark.length < source.high) {
     let size = _slotMark.length;
@@ -1423,7 +1559,7 @@ function _indexedCollect(source, layerId, query) {
       _sweptAway++;
       continue;
     }
-    _pushReadRow(source, slot, layerId);
+    _pushIndexedRow(source, slot, layerId, r, cell);
   }
 }
 
@@ -1454,10 +1590,111 @@ function _indexedReuse(source, layerId) {
         _sweptAway++;
         continue;
       }
+      _pushIndexedRow(source, slot, layerId, r, cell);
+      continue;
     }
     _pushReadRow(source, slot, layerId);
   }
   return true;
+}
+
+/**
+ * Whether the cell at `co` is wholly off this paint's screen: every point of
+ * its sphere, with its brackets' reach (`CELL_MARGIN`, and a px for
+ * rounding), past one edge of the screen or behind the eye, where the
+ * sweep's projection (`_projectRowAt`) puts it past `-halfW`, `width +
+ * halfW`, `-halfH` or `height + halfH`, or finds it behind. Each edge is a
+ * plane in the world (`x - k w > 0` and its like, k the edge with the reach
+ * in clip units), the sphere wholly beyond it where its centre is further
+ * than its radius.
+ */
+function _cellOffScreen(cells, co) {
+  let margin = cells[co + CELL_MARGIN] + 1;
+  const grow = cells[co + CELL_GROW];
+  if (grow > 0) {
+    // The metres a px spans at the cell's nearest depth, at least: as the
+    // sizer measures them (`IconSizer.metersPerPixel`); none in front of
+    // the eye, no bound.
+    if (_sweepPose[7] !== 1) return false;
+    const depth =
+      (cells[co + CELL_X] - _sweepPose[0]) * _sweepPose[3] +
+      (cells[co + CELL_X + 1] - _sweepPose[1]) * _sweepPose[4] +
+      (cells[co + CELL_X + 2] - _sweepPose[2]) * _sweepPose[5] -
+      cells[co + CELL_R];
+    if (!(depth > 1)) return false;
+    margin += grow / ((2 * depth * _sweepPose[6]) / _rowsHeight);
+  }
+  if (!(margin < Number.POSITIVE_INFINITY)) return false;
+  _offMargin[0] = margin;
+  return sphereOffScreen(
+    _sweepVP,
+    _sweepSize,
+    cells,
+    co + CELL_X,
+    co + CELL_R,
+    _offMargin,
+  );
+}
+
+/** `_cellOffScreen`'s reach, handed in an array (a number handed is boxed). */
+const _offMargin = new Float64Array(1);
+
+/**
+ * A row the collection took through the index (job `r`, its cell `cell`):
+ * read where it is now, unless its cell is wholly off the screen and it
+ * holds nothing the sweep would touch (no box, `_indexedCell`, and no box
+ * state left on its record), whose only part in the paint is a bracket
+ * group's sample: with no groups this paint, passed over (counted); with
+ * groups, the worker's sample of it at its input's paint in place of it
+ * (`_rowSample`), or passed over where that paint's sweep counted none.
+ * Where the worker has no sample of it, it is read.
+ */
+function _pushIndexedRow(source, slot, layerId, r, cell) {
+  if (cell >= 0 && _cellOff[cell] === 1) {
+    const result = _sweep.result;
+    const o = r * RJOB_STRIDE;
+    const sample = result.slotSamples[result.jobs[o + RJOB_SLOT_AT] + slot];
+    const held = source.records[slot];
+    if (
+      sample !== SAMPLE_UNBOUNDED &&
+      (held === undefined || !held._boxState)
+    ) {
+      if (!_groupsOn) {
+        _sweptAway++;
+        return;
+      }
+      if (_samplesOn && result.jobs[o + RJOB_SAMPLED] === 1) {
+        if (sample >= 0) {
+          _pushRow(source, slot, layerId);
+          _rowSample[_rowCount - 1] = sample;
+          return;
+        }
+        if (sample === SAMPLE_NONE) {
+          _sweptAway++;
+          return;
+        }
+      }
+    }
+  }
+  _pushReadRow(source, slot, layerId);
+}
+
+/**
+ * The sweep's sample of a row the index proved off the screen: the
+ * worker's (`_rowSample`), as the sweep pushes one it works out itself.
+ */
+function _pushWorkerSample(cols, slot, sample) {
+  _samplesUsed++;
+  const s = _sweep.result.samples;
+  const so = sample * SAMPLE_STRIDE;
+  const base = _pushSampleRow(cols.types[cols.type[slot]]) * PAINT_ROW_STRIDE;
+  _paintRowNum[base + ROW_SX] = s[so + SAMPLE_SX];
+  _paintRowNum[base + ROW_SY] = s[so + SAMPLE_SY];
+  _paintRowNum[base + ROW_HW] = s[so + SAMPLE_HW];
+  _paintRowNum[base + ROW_HH] = s[so + SAMPLE_HH];
+  _paintRowNum[base + ROW_A] = s[so + SAMPLE_X];
+  _paintRowNum[base + ROW_B] = s[so + SAMPLE_X + 1];
+  _paintRowNum[base + ROW_C] = s[so + SAMPLE_X + 2];
 }
 
 /** A source's slot as a row read where it is now. */
@@ -2905,6 +3142,11 @@ const _paintedNow = new Map();
 const _paintedBoxRects = [];
 /** What the last paint drew, where (`getDetectionPaintedKeys().rects`). */
 let _paintedRects = {};
+/** Its group badges (centre, half width, half height a badge). */
+let _paintedBadges = [];
+/** The worker's samples it counted for groups, and how many paints old. */
+let _paintedSamples = 0;
+let _paintedSampleAge = 0;
 
 function _notePainted(layerId, sourceId, sx, sy, hw, hh) {
   const key = `${layerId}:${String(sourceId)}`;
@@ -2937,6 +3179,11 @@ function _keepPaintedKeys() {
     );
   }
   _paintedRects = rects;
+  const badges = [];
+  for (const c of _bracketGroups.badges) badges.push(c.x, c.y, c.hw, c.hh);
+  _paintedBadges = badges;
+  _paintedSamples = _samplesUsed;
+  _paintedSampleAge = _samplesUsed > 0 ? _samplesAge : 0;
   _paintedNow.clear();
   _paintedBoxRects.length = 0;
   _keptDraw = _drawCount;
@@ -2947,14 +3194,31 @@ function _keepPaintedKeys() {
  * (`recordDetectionPaints`), as sorted `layer:source` keys: `glyphs`, those
  * whose glyph or protected bracket it drew (a bracket added to a path, or
  * to a group's count; not one dropped for its alpha), `boxes`, those
- * whose box it painted, and `rects`, each one's rectangles drawn (centre x,
- * y, half width, half height, four numbers a rectangle).
+ * whose box it painted, `rects`, each one's rectangles drawn (centre x,
+ * y, half width, half height, four numbers a rectangle), `badges`, its
+ * bracket groups' badges (four numbers each, as `rects`), and
+ * `groupSamples`, how many off-screen rows it counted for groups from the
+ * worker's samples, `groupSampleAge` paints old.
  */
 export function getDetectionPaintedKeys() {
   // Only the last paint's: one that drew nothing kept nothing.
   return _keptDraw === _drawCount
-    ? { glyphs: _paintedGlyphs, boxes: _paintedBoxes, rects: _paintedRects }
-    : { glyphs: _noKeys, boxes: _noKeys, rects: {} };
+    ? {
+        glyphs: _paintedGlyphs,
+        boxes: _paintedBoxes,
+        rects: _paintedRects,
+        badges: _paintedBadges,
+        groupSamples: _paintedSamples,
+        groupSampleAge: _paintedSampleAge,
+      }
+    : {
+        glyphs: _noKeys,
+        boxes: _noKeys,
+        rects: {},
+        badges: _noKeys,
+        groupSamples: 0,
+        groupSampleAge: 0,
+      };
 }
 
 export function getDetectionDiagnostics() {
@@ -7017,7 +7281,7 @@ function _drawOverlay(frame) {
   _rowsViewed = false;
   _rowsHeight = height;
   _collectOccluder = frame.occluder ?? null;
-  _beginSweep();
+  _beginSweep(frame, groupBrackets, spotlightActive, surfaceFactor);
   if (reuseCollected) _refreshSources();
   else if (
     allGlyphs ||
@@ -7325,6 +7589,11 @@ function _drawOverlay(frame) {
             (cols.flags[slot] & FLAG_HIDDEN) !== 0
           )
             continue;
+          // A row the index proved off the screen: the worker's sample.
+          if (_rowSample[i] >= 0) {
+            _pushWorkerSample(cols, slot, _rowSample[i]);
+            continue;
+          }
           sourceId = cols.ids[slot];
         }
         // Its position read once into numbers for the tests below.
@@ -8629,6 +8898,11 @@ function _solveOverlay(pass) {
   for (let i = 0; i < rowCount; i++) {
     const cols = _rowCols[i];
     const slot = _rowSlot[i];
+    // A row the index proved off the screen: the worker's sample of it.
+    if (_rowSample[i] >= 0) {
+      _pushWorkerSample(cols, slot, _rowSample[i]);
+      continue;
+    }
     // Its position read once into numbers for the tests below.
     if (!_readRow(cols, slot, i)) continue;
     const layerId = _rowLayer[i];

@@ -3758,6 +3758,50 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * Bracket groups over aircraft standing still (points), many off the
+   * screen this side of the horizon, the camera panning to frame 19 and at
+   * rest from 20 (a move end at 21): through a worker, groups count those
+   * off the screen from its samples, a paint late while the camera moves
+   * and the very samples of a paint at rest after (`groupRestFrame`).
+   */
+  portGroupsRest: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    groupRestFrame: 20,
+    build(random) {
+      const cluster = (prefix, n, lon, lat, spread) =>
+        portContacts(random, n, prefix, () => [
+          lon + (random() - 0.5) * spread,
+          lat + (random() - 0.5) * spread * 0.6,
+          10_000,
+        ]);
+      const flights = [
+        ...cluster('ra', 12, 8.5, 50.5, 0.08),
+        ...cluster('re', 10, 11.6, 50.0, 0.1),
+        ...cluster('ro', 14, 12.4, 50.1, 0.1),
+        ...cluster('rf', 16, 14.5, 49.5, 0.2),
+        ...cluster('rw', 30, 6.5, 50.2, 0.3),
+        ...portContacts(random, 80, 'rx', () => [
+          -20 + random() * 60,
+          35 + random() * 30,
+          10_000,
+        ]),
+      ];
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      world.aim({ lon: 10 + Math.min(f, 19) * 0.1, lat: 50, height: 250_000 });
+      if (f === 21) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, groupFrames: 20 },
+  },
+
+  /**
    * `portGroups` under a spotlight from frame 4, then isolating: off-screen
    * aircraft the spotlight does not hide still count for their groups.
    */
@@ -4958,6 +5002,13 @@ export const LAG_SETTLE_FRAMES = 8;
  *   admitted at solves a frame apart are added to it in another order,
  *   `subpathsSorted`).
  *
+ * With `presence` (each run's `runScene` presence), on a frame where the
+ * actual run counted off-screen rows for bracket groups from a worker's
+ * samples (`groupSamples`, an answer old), the group badges alone are
+ * excused (`groupExcused`): `diagnostics.bracketGroups`, and the draw atoms
+ * anchored in either run's badges (`badges`). Every other part, the draw's
+ * other atoms among them, is compared as always.
+ *
  * Returns null when they match, else the first frame that does not:
  * `{frame, parts, path, expected, actual, text}`, `text` a readable account
  * of the first field that differs, with the draw calls around the first
@@ -4968,6 +5019,7 @@ export function compareRuns(
   actual,
   { lag = 0, settle = LAG_SETTLE_FRAMES, presence = null } = {},
 ) {
+  if (presence) [expected, actual] = groupExcused(expected, actual, presence);
   const n = Math.max(expected.length, actual.length);
   if (expected.length !== actual.length) {
     const f = Math.min(expected.length, actual.length);
@@ -5121,6 +5173,48 @@ function diagnosticsDiffer(a, b, shifted) {
   return !same(kept(da), kept(db));
 }
 
+/** Pixels around a group badge its drawing may reach (its plate, its text). */
+const BADGE_REACH_PX = 4;
+
+/**
+ * Both runs' frames with the group badges taken out where the actual run's
+ * groups counted a worker's samples (`presence.actual[f].groupSamples`): the
+ * draw as atoms (`unshiftedAtoms`) less those anchored in either run's
+ * badges, and no `diagnostics.bracketGroups`. Other frames as they are.
+ */
+export function groupExcused(expected, actual, presence) {
+  const pe = presence.expected ?? [];
+  const pa = presence.actual ?? [];
+  if (!pa.some((p) => p?.groupSamples > 0)) return [expected, actual];
+  const out = [expected.slice(), actual.slice()];
+  for (let f = 0; f < actual.length; f++) {
+    if (!(pa[f]?.groupSamples > 0)) continue;
+    const where = [];
+    for (const p of [pe[f], pa[f]]) {
+      const b = p?.badges ?? [];
+      for (let i = 0; i + 3 < b.length; i += 4)
+        where.push(
+          b[i] - b[i + 2] - BADGE_REACH_PX,
+          b[i + 1] - b[i + 3] - BADGE_REACH_PX,
+          b[i] + b[i + 2] + BADGE_REACH_PX,
+          b[i + 1] + b[i + 3] + BADGE_REACH_PX,
+        );
+    }
+    for (const run of out) {
+      const record = run[f];
+      if (!record) continue;
+      const diagnostics = { ...record.diagnostics };
+      delete diagnostics.bracketGroups;
+      run[f] = {
+        ...record,
+        draw: unshiftedAtoms(record.draw, where),
+        diagnostics,
+      };
+    }
+  }
+  return out;
+}
+
 /** Pixels around a shifted contact's rectangles its drawing may reach. */
 const SHIFT_REACH_PX = 14;
 
@@ -5215,7 +5309,17 @@ function unshiftedAtoms(draw, where) {
       }
       continue;
     }
-    const [x, y] = callNumbers(rest);
+    // Text is drawn at the point after it (`fillText(text, x, y)`).
+    const text = /^(?:fill|stroke)Text\(/.test(rest);
+    const [x, y] = callNumbers(
+      text
+        ? `(${rest
+            .slice(rest.indexOf('(') + 1)
+            .split(',')
+            .slice(1)
+            .join(',')}`
+        : rest,
+    );
     if (y === undefined) continue;
     if (within(where, x, y)) continue;
     atoms.push(`${context}|${rest}`);
@@ -5288,10 +5392,14 @@ export function presenceDifference(expected, actual, { lag = 0 } = {}) {
         subpathsSorted(expected.frames[f]?.draw),
         subpathsSorted(actual.frames[f]?.draw),
       );
-    if (drawnAlike && !same(pe[f].clicks ?? [], pa[f].clicks ?? []))
+    const [ce, ca] =
+      pa[f].groupSamples > 0
+        ? withoutBadgeClicks(pe[f].clicks ?? [], pa[f].clicks ?? [])
+        : [pe[f].clicks ?? [], pa[f].clicks ?? []];
+    if (drawnAlike && !same(ce, ca))
       return {
         frame: f,
-        text: `frame ${f}: a click claims ${JSON.stringify(pa[f].clicks)}, expected ${JSON.stringify(pe[f].clicks)}`,
+        text: `frame ${f}: a click claims ${JSON.stringify(ca)}, expected ${JSON.stringify(ce)}`,
       };
     const a = new Set(pa[f].glyphs);
     const lost = pe[f].glyphs.find((key) => !a.has(key));
@@ -5332,6 +5440,25 @@ export function presenceDifference(expected, actual, { lag = 0 } = {}) {
     }
   }
   return null;
+}
+
+/** The click source of a bracket group's badge (`detection.js`). */
+const GROUP_CLICK_SOURCE = 'detection-bracket-group';
+
+/**
+ * Two runs' clicks (`clicksOf`) but at the points where either claims a
+ * group badge: on a frame whose groups counted a worker's samples, a badge
+ * may stand elsewhere, and what a click there claims with it.
+ */
+function withoutBadgeClicks(e, a) {
+  const at = (click) => click.slice(0, click.indexOf(' '));
+  const badge = new Set();
+  for (const click of [...e, ...a])
+    if (click.split(' ')[1] === GROUP_CLICK_SOURCE) badge.add(at(click));
+  return [
+    e.filter((click) => !badge.has(at(click))),
+    a.filter((click) => !badge.has(at(click))),
+  ];
 }
 
 /** The stretches of frames `key` is in `sets`, as [first, last] each. */
