@@ -54,23 +54,40 @@ function withoutTestContext() {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Node's TAP reporter escapes these first, then every backslash, then `#`.
+const TAP_CONTROL = [
+  ['\b', '\\b'],
+  ['\f', '\\f'],
+  ['\t', '\\t'],
+  ['\n', '\\n'],
+  ['\r', '\\r'],
+  ['\v', '\\v'],
+];
+
 /** A test name as the TAP reporter writes it. */
-const tapName = (name) =>
-  name.replaceAll('\\', '\\\\').replaceAll('#', '\\#').replaceAll('\n', '\\n');
+function tapName(name) {
+  let text = name;
+  for (const [from, to] of TAP_CONTROL) text = text.replaceAll(from, to);
+  return text.replaceAll('\\', '\\\\').replaceAll('#', '\\#');
+}
 
 /**
- * The top-level tests a TAP report says passed: unindented `ok` lines,
- * neither skipped nor to do. A subtest's line is indented; a test's own
- * output cannot add one, as the reporter writes output as comments.
+ * The top-level results in a TAP report: unindented `ok` and `not ok`
+ * lines, each passed if `ok` and neither skipped, to do, nor expected to
+ * fail. A subtest's line is indented, and a test's output is written as
+ * comments.
  */
-function passedTopLevel(tap) {
-  const passed = new Set();
+function topLevelResults(tap) {
+  const results = [];
   for (const line of tap.split('\n')) {
-    const match = /^ok \d+ - (.*)$/.exec(line);
-    if (!match || /\s# (?:SKIP|TODO)\b/i.test(match[1])) continue;
-    passed.add(match[1]);
+    // A name keeps U+2028 and U+2029, which `.` does not match.
+    const match = /^(not )?ok \d+ - ([^\n]*)$/.exec(line);
+    if (!match) continue;
+    const passed =
+      !match[1] && !/\s# (?:SKIP|TODO|EXPECTED FAILURE)\b/i.test(match[2]);
+    results.push({ name: match[2], passed });
   }
-  return passed;
+  return results;
 }
 
 /**
@@ -108,12 +125,23 @@ export function predictableTests(
       );
       const report = `${run.stdout}\n${run.stderr}`;
       assert.equal(run.status, 0, report);
-      // Every one ran and passed: a name the pattern missed would not run.
-      const passed = passedTopLevel(run.stdout);
-      const missing = names.filter((name) => !passed.has(tapName(name)));
-      assert.deepEqual(missing, [], report);
+      // Every one ran once and passed (a name the pattern missed would not
+      // run), and nothing else reported a result at the top level.
+      const results = topLevelResults(run.stdout);
+      assert.deepEqual(
+        results.map((result) => result.name).sort(),
+        names.map(tapName).sort(),
+        report,
+      );
+      assert.ok(
+        results.every((result) => result.passed),
+        report,
+      );
     });
   return (name, fn) => {
+    // One report line a name: a second test of the same name could hide.
+    if (names.includes(name))
+      throw new Error(`allocation test named twice: ${name}`);
     names.push(name);
     if (PREDICTABLE) test(name, fn);
   };
