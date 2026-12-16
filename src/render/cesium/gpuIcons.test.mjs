@@ -42,6 +42,8 @@ const AT = Cesium.Cartesian3.fromDegrees(4.1, 51.95, 2);
 const ecef = (c) => ({ x: c.x, y: c.y, z: c.z });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const julian = (ms) => Cesium.JulianDate.fromDate(new Date(ms));
+/** A fixed noon, for tests whose times must not hang on the wall clock. */
+const BASE_NOON = Date.UTC(2026, 0, 1, 12);
 
 /** The record's icon set, and where a row is drawn at epoch ms `ms`. */
 function rows(part, id) {
@@ -2043,13 +2045,16 @@ test('a look found as written by a refused write is compared again when next wri
 });
 
 test("a segment's times are Cesium's own for its whole ms, with fromDate asked once a UTC day the writes cross", () => {
-  const { part, draw } = drawOver();
+  const { scene, part, draw } = drawOver();
+  // The scene's time a fixed noon: the set's epoch, nothing from the wall
+  // clock.
+  scene.frameState = { ...scene.frameState, time: julian(BASE_NOON) };
   const set = draw.icons({ id: 'gpu:times', motionClock: { kind: 'scene' } });
   const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 12000));
   const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 12000));
   // A fixed noon epoch: nothing hangs on the wall clock. Either side of it,
   // whole and part ms, and across the day's end twelve hours on.
-  const base = Date.UTC(2026, 0, 1, 12);
+  const base = BASE_NOON;
   const dayEnd = Date.UTC(2026, 0, 2);
   const starts = [0, 1, -1, 999.6, -1234.5, 60_000, -600_000.25];
   for (const dt of [-1.5, -1, 0, 1]) starts.push(dayEnd + dt - base);
@@ -2065,9 +2070,7 @@ test("a segment's times are Cesium's own for its whole ms, with fromDate asked o
     starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
   );
   const { set: rowsSet } = rows(part, 'gpu:times');
-  // Its epoch at the fixed noon, unless the clock already has it within the
-  // rebase threshold of it: what follows reads times from the set's epoch.
-  rowsSet.rebase(julian(base));
+  assert.equal(rowsSet.seconds(julian(base)), 0, 'its epoch the fixed noon');
   const fromDate = Cesium.JulianDate.fromDate;
   let called = 0;
   Cesium.JulianDate.fromDate = (...args) => {
@@ -2119,9 +2122,12 @@ test("a segment's times are Cesium's own for its whole ms, with fromDate asked o
 });
 
 test("a moved icon keeps its own copy of the item's motion and glide, whatever kind of point it was given, through its caller's later writes", () => {
-  const { part, draw } = drawOver();
+  const { scene, part, draw } = drawOver();
+  // The scene's time a fixed noon: the set's epoch, nothing from the wall
+  // clock.
+  scene.frameState = { ...scene.frameState, time: julian(BASE_NOON) };
   const set = draw.icons({ id: 'gpu:copies', motionClock: { kind: 'scene' } });
-  const base = Date.UTC(2026, 0, 1, 12);
+  const base = BASE_NOON;
   class Vec3 {
     constructor(x, y, z) {
       this.x = x;
@@ -2170,9 +2176,7 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     })),
   );
   const { set: rowsSet, position, course } = rows(part, 'gpu:copies');
-  // Its epoch at the fixed noon, unless the clock already has it within the
-  // rebase threshold of it: what follows reads times from the set's epoch.
-  rowsSet.rebase(julian(base));
+  assert.equal(rowsSet.seconds(julian(base)), 0, 'its epoch the fixed noon');
   // A first move, then a second of other values: the row's own objects take
   // the second's.
   const first = ids.map((id) => itemOf(id, 4.1, 4.3, base, 3));
