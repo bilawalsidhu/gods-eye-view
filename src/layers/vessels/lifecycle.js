@@ -122,9 +122,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.icons = null;
     if (services.placement)
       for (const id of state.records.byId.keys()) services.placement.forget(id);
-    state.records.all = [];
-    state.records.byId = new Map();
-    state.records.unkeyed = [];
+    state.records.reset();
     state.clickSubscription = null;
     state.keyTarget = null;
     state.keydownHandler = null;
@@ -268,9 +266,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         for (const id of state.records.byId.keys())
           services.placement.forget(id);
       }
-      state.records.all = [];
-      state.records.byId = new Map();
-      state.records.unkeyed = [];
+      state.records.reset();
       vesselState.categoryCounts = new Map();
       state.feed.loaded = false;
       state.feed.count = 0;

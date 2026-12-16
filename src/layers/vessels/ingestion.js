@@ -9,7 +9,77 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // and the layer panel shows it translated.
 const msg = (text) => text;
 
-/** Own source requests and classified feed state through explicit operations. */
+/**
+ * `promise`, or a rejection with `signal`'s reason once it aborts first.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {AbortSignal|null|undefined} signal
+ * @returns {Promise<T>}
+ */
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** The layer's row for a source record: keyed by its id, MMSI shown when known. */
+function vesselDisplayRow(record) {
+  return {
+    id: record.id,
+    mmsi: String(record.mmsi ?? '').trim(),
+    imo: String(record.imo ?? '').trim(),
+    reference: record.reference,
+    lat: record.latitude,
+    lon: record.longitude,
+    fixes: record.fixes,
+    name: record.name,
+    type: record.type,
+    typeBroad: record.typeBroad ?? '',
+    destination: record.destination,
+    length: record.lengthM ?? null,
+    beam: record.beamM ?? null,
+    speed: record.speedMps == null ? null : record.speedMps / KNOT_MPS,
+    course: record.courseDeg,
+    heading: record.headingDeg,
+    virtual: record.virtual === true,
+    sarAircraft: record.sarAircraft === true,
+    altitudeM: record.altitudeM ?? null,
+    altitudeDatum: record.altitudeDatum ?? 'sea-surface',
+    last_position_epoch:
+      record.observedAtMs == null ? null : record.observedAtMs / 1000,
+  };
+}
+
+/** The layer's rows for a snapshot: one per source record. */
+function recordDisplayRows(snapshot) {
+  return snapshot.records.map(vesselDisplayRow);
+}
+
+/**
+ * Own source requests and classified feed state through explicit operations.
+ *
+ * `displayRows(snapshot)` turns a snapshot into the rows `classifySnapshot`
+ * takes; by default, one row per record (`vesselDisplayRow`).
+ * `prepareRows(rows, {complete, replace, handover}, {signal})`, when given,
+ * works out a snapshot's accepted rows before they are applied, and may take
+ * its time: what it resolves goes to `applyRows` as `prepared`. While it
+ * works the poll can be dropped (aborted, the layer turned off or on again,
+ * or the clock left the live edge), and a live poll the layer came back to
+ * live for meanwhile (`resumeLive`) takes over.
+ */
 export function createIngestion({
   feed,
   readSource,
@@ -28,6 +98,8 @@ export function createIngestion({
   followsClock = () => false,
   reloadAtClock = () => {},
   timedAnswer = () => true,
+  displayRows = recordDisplayRows,
+  prepareRows = null,
 }) {
   // The live load in flight: its result, and its request, whose `handover`
   // may still be set while it loads (see resumeLive).
@@ -179,12 +251,12 @@ export function createIngestion({
       if (signal?.aborted) return false;
       // The clock left the live edge while this poll was out.
       if (!timed && followsClock()) return false;
-      const takesOver = !timed && request?.handover === true;
+      let takesOver = !timed && request?.handover === true;
       setSourceLabel(snapshot.source);
-      if (timed) applying?.();
+      if (timed && !prepareRows) applying?.();
       // Map observations into the existing display store; source fields stop here.
-      const applied = applyAisFeedSnapshot(viewer, {
-        rows: snapshot.records.map(vesselDisplayRow),
+      const payload = {
+        rows: displayRows(snapshot),
         observedAtMs: snapshot.observedAtMs,
         freshness: snapshot.freshness,
         complete: snapshot.complete,
@@ -202,7 +274,40 @@ export function createIngestion({
         reconnectAttempt: snapshot.reconnectAttempt,
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
-      });
+      };
+      let classified = null;
+      let prepared = null;
+      if (prepareRows) {
+        classified = classifySnapshot(payload);
+        if (classified.acceptedRowCount > 0) {
+          prepared = await untilAborted(
+            prepareRows(
+              classified.acceptedRows,
+              {
+                complete: payload.complete !== false,
+                replace,
+                handover: takesOver,
+              },
+              { signal: requestSignal },
+            ),
+            requestSignal,
+          );
+          // What it waited for is judged again.
+          if (!ownsAisRequest(requestController, requestSessionId))
+            return false;
+          if (signal?.aborted) return false;
+          if (!timed && followsClock()) return false;
+          // Back at live while it waited (resumeLive): this poll takes over.
+          if (!takesOver && !timed && request?.handover === true) {
+            takesOver = true;
+            payload.handover = true;
+          }
+        }
+        if (timed) applying?.();
+      }
+      const applied = prepareRows
+        ? applyAisFeedSnapshot(viewer, payload, { classified, prepared })
+        : applyAisFeedSnapshot(viewer, payload);
       if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
         // Track the footprint and clock that actually landed in records, never
         // the pre-fetch `lastArea`, so callers waiting on a destination move
@@ -283,10 +388,15 @@ export function createIngestion({
     );
   }
 
-  /** Apply a classified snapshot while preserving warm state on zero accepted rows. */
-
-  function applyAisFeedSnapshot(viewer, payload) {
-    const snapshot = classifySnapshot(payload);
+  /**
+   * Apply a classified snapshot while preserving warm state on zero accepted
+   * rows. `classified`: the payload already classified (`classifySnapshot`);
+   * `prepared`: its accepted rows worked out by `prepareRows`, passed on to
+   * `applyRows`.
+   */
+  function applyAisFeedSnapshot(viewer, payload, options) {
+    const snapshot = options?.classified ?? classifySnapshot(payload);
+    const prepared = options?.prepared ?? null;
     feed.loaded = true;
     feed.loadingLabel = '';
     feed.transportStatus = snapshot.transportStatus;
@@ -327,6 +437,7 @@ export function createIngestion({
       complete: payload?.complete !== false,
       ...(payload?.replace && { replace: true }),
       ...(payload?.handover && { handover: true }),
+      ...(prepared && { prepared }),
     });
     feed.count = readCount();
     feed.stale =
@@ -345,33 +456,6 @@ export function createIngestion({
     return { reconciled: true, ...snapshot };
   }
 
-  /** The layer's row for a source record: keyed by its id, MMSI shown when known. */
-  function vesselDisplayRow(record) {
-    return {
-      id: record.id,
-      mmsi: String(record.mmsi ?? '').trim(),
-      imo: String(record.imo ?? '').trim(),
-      reference: record.reference,
-      lat: record.latitude,
-      lon: record.longitude,
-      fixes: record.fixes,
-      name: record.name,
-      type: record.type,
-      typeBroad: record.typeBroad ?? '',
-      destination: record.destination,
-      length: record.lengthM ?? null,
-      beam: record.beamM ?? null,
-      speed: record.speedMps == null ? null : record.speedMps / KNOT_MPS,
-      course: record.courseDeg,
-      heading: record.headingDeg,
-      virtual: record.virtual === true,
-      sarAircraft: record.sarAircraft === true,
-      altitudeM: record.altitudeM ?? null,
-      altitudeDatum: record.altitudeDatum ?? 'sea-surface',
-      last_position_epoch:
-        record.observedAtMs == null ? null : record.observedAtMs / 1000,
-    };
-  }
   /** Ask again when the view moved away from the last area asked for. */
   function refreshIfMoved(viewer) {
     const following = followsClock();
