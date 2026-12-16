@@ -1110,6 +1110,8 @@ function _collectSourceSlot(source, slot, layerId) {
 
 /** The point `_liftedVisible` judges. */
 const _horizonXYZ = new Float64Array(3);
+/** A kept glyph's point, as the paint's horizon tests it. */
+const _airTestXYZ = new Float64Array(3);
 
 /**
  * Whether the point in `_candXYZ` is on this side of the horizon, lifted as
@@ -1117,6 +1119,7 @@ const _horizonXYZ = new Float64Array(3);
  */
 function _liftedVisible(source, occluder) {
   _rowReader.horizonPoint(source, _candXYZ, _horizonXYZ);
+  if (_takeRowHorizon(occluder)) return !_rowHorizonHides(_horizonXYZ);
   if (typeof occluder.isPointVisibleAt === 'function')
     return occluder.isPointVisibleAt(_horizonXYZ);
   _collectPos.x = _horizonXYZ[0];
@@ -5101,10 +5104,53 @@ function _aboveDetectionHorizonOf(
 }
 
 /**
+ * The pass's horizon in numbers (the occluder's `horizonInto`), for the
+ * rows' tests: taken once a detection pass (`_detectionPass`; the eye does
+ * not move within one), for the occluder it was taken from.
+ */
+const _rowHorizon = new Float64Array(7);
+let _rowHorizonOf = null;
+let _rowHorizonPass = -1;
+let _rowHorizonNumeric = false;
+
+/**
+ * Take the pass's horizon numbers from `occluder` if not taken yet.
+ * @returns {boolean} Whether they are there (`_rowHorizonHides` answers);
+ *   else the occluder's own test is asked.
+ */
+function _takeRowHorizon(occluder) {
+  if (_rowHorizonOf !== occluder || _rowHorizonPass !== _detectionPass) {
+    _rowHorizonOf = occluder;
+    _rowHorizonPass = _detectionPass;
+    _rowHorizonNumeric =
+      typeof occluder.horizonInto === 'function' &&
+      occluder.horizonInto(_rowHorizon) === true;
+  }
+  return _rowHorizonNumeric;
+}
+
+/**
+ * Whether the paint's horizon (`_rowHorizon`) hides the point in
+ * `xyz[0..2]`: the renderer's `isOccludedAt`, its sums in its order.
+ */
+function _rowHorizonHides(xyz) {
+  const h = _rowHorizon;
+  const tx = xyz[0] * h[0] - h[3];
+  const ty = xyz[1] * h[1] - h[4];
+  const tz = xyz[2] * h[2] - h[5];
+  const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+  const limb = h[6];
+  return limb < 0
+    ? dot > 0
+    : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+}
+
+/**
  * `_contactAboveHorizonAt` of a row read into `_candXYZ` (`_readRow`), of
  * type `type`: the same tests in the same order, its box let go below.
  */
 function _rowAboveHorizon(occluder, cols, slot, type, state) {
+  _takeRowHorizon(occluder);
   // A packed object, or a source slot's record where one was made.
   const rec = cols.records[slot];
   const protectedStamp =
@@ -5125,7 +5171,12 @@ function _rowAboveHorizon(occluder, cols, slot, type, state) {
       type,
       protectedStamp,
     );
-  } else if (!occluder.isPointVisibleAt(_candXYZ)) above = false;
+  } else if (
+    _rowHorizonNumeric
+      ? _rowHorizonHides(_candXYZ)
+      : !occluder.isPointVisibleAt(_candXYZ)
+  )
+    above = false;
   else if (
     type === 'SAT' ||
     (!_orbitalActive &&
@@ -5146,7 +5197,9 @@ function _rowAboveHorizon(occluder, cols, slot, type, state) {
       _entryXYZ[0] = x * scale;
       _entryXYZ[1] = y * scale;
       _entryXYZ[2] = z * scale;
-      above = occluder.isPointVisibleAt(_entryXYZ);
+      above = _rowHorizonNumeric
+        ? !_rowHorizonHides(_entryXYZ)
+        : occluder.isPointVisibleAt(_entryXYZ);
     }
   }
   if (above) return true;
@@ -8132,7 +8185,14 @@ function _drawOverlay(frame) {
         pos = _airCachePos;
       }
       if (!pos) continue;
-      if (occluder && !occluder.isPointVisible(pos)) continue;
+      if (occluder) {
+        if (_takeRowHorizon(occluder)) {
+          _airTestXYZ[0] = pos.x;
+          _airTestXYZ[1] = pos.y;
+          _airTestXYZ[2] = pos.z;
+          if (_rowHorizonHides(_airTestXYZ)) continue;
+        } else if (!occluder.isPointVisible(pos)) continue;
+      }
       _airCheckObj.position = pos;
       const screen = _projectGlyph(_airCheckObj, viewProjection, width, height);
       if (!screen) continue;
