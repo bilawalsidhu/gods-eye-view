@@ -13,7 +13,7 @@ export default async function* predictableV8Reporter(source) {
       event.type === 'test:pass' &&
       skip === undefined &&
       todo === undefined &&
-      !event.data.expectFailure;
+      event.data.expectFailure === undefined;
     yield `${JSON.stringify({ name, file, passed })}\n`;
   }
 }

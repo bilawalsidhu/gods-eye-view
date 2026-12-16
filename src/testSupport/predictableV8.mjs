@@ -62,12 +62,19 @@ const REPORTER = fileURLToPath(
   new URL('./predictableV8Reporter.mjs', import.meta.url),
 );
 
-/** The top-level results the child's reporter wrote. */
+/**
+ * The top-level results the child's reporter wrote. A line that is not one
+ * (a preloaded module's output) is left out: the names must still match.
+ */
 function topLevelResults(stdout) {
   const results = [];
   for (const line of stdout.split('\n')) {
     if (!line.startsWith('{')) continue;
-    results.push(JSON.parse(line));
+    try {
+      results.push(JSON.parse(line));
+    } catch {
+      // Not the reporter's.
+    }
   }
   return results;
 }
@@ -93,6 +100,9 @@ export function predictableTests(
           '--predictable',
           ...loadingFlags(),
           '--test',
+          // Each file in a process of its own whatever NODE_OPTIONS says,
+          // so a test's output reaches the reporter only as events.
+          '--test-isolation=process',
           `--test-reporter=${REPORTER}`,
           '--test-reporter-destination=stdout',
           `--test-name-pattern=${only}`,
