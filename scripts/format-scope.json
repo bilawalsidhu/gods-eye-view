@@ -1929,6 +1929,7 @@
   "src/ui/recentImageryPreviewKeptOnPendingClick.repro.test.mjs",
   "src/ui/recentImageryEscapeCancelsPendingShow.repro.test.mjs",
   "src/ui/recentImageryPendingShowYieldsToLaterPick.repro.test.mjs",
+  "src/ui/recentImageryMountsWithPinnedSlot.repro.test.mjs",
   "src/ui/firmsBackTwoExcluded.repro.test.mjs",
   "src/ui/pinnedMissionAside.repro.test.mjs",
   "src/ui/pinnedViewOverMission.repro.test.mjs",
