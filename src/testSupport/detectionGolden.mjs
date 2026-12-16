@@ -42,8 +42,9 @@
  * positions are live, as satellites' are.
  *
  * Renderers: detection's horizon test goes through the renderer's query
- * port, `isOccludedAt` (numbers) where the port has it, as Cesium's does,
- * else `isOccluded` (a point), as the stub renderer's: a run takes either
+ * port, `isOccludedAt` (numbers) and `horizonInto` (its numbers, which the
+ * rows are tested with) where the port has them, as Cesium's does, else
+ * `isOccluded` (a point), as the stub renderer's: a run takes either
  * (`RENDERERS`), and both give the same frames.
  *
  * Code paths: a run takes a variant, an object (a module's default export)
@@ -440,6 +441,22 @@ function chromeElement({ selector, rect }) {
 }
 
 /**
+ * The host's clock (`installHost`), for the platform's clocks it puts in
+ * place: one function each for every run (`performance.now`, `Date.now`),
+ * reading the run's time here, as a page's never change. A function made
+ * for each run would be a new call target wherever detection calls it, and
+ * V8 would let go of the caller's optimized code each run.
+ */
+const _hostClock = { ms: 0 };
+function hostPerformanceNow() {
+  return _hostClock.ms;
+}
+function hostDateNow() {
+  return EPOCH_UNIX_MS + _hostClock.ms;
+}
+const HOST_PERFORMANCE = { now: hostPerformanceNow };
+
+/**
  * Install the page the overlay paints into, a Cesium-shaped viewer double,
  * the fake clock and fake timers. Process-wide: one host a process.
  * `hud`: chrome elements (`{selector, rect}`) the page shows.
@@ -457,6 +474,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
     random: Math.random,
   };
   let now = CLOCK_START_MS;
+  _hostClock.ms = now;
   const log = [];
   const counter = { gradients: 0, canvases: 0 };
   // The viewport, resizable (`resize`); every size the page reports reads it.
@@ -626,7 +644,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
     timers.delete(id);
   };
   Math.random = rng(0x5eed);
-  Date.now = () => EPOCH_UNIX_MS + now;
+  Date.now = hostDateNow;
 
   const chrome = new Map();
   for (const item of hud) {
@@ -635,7 +653,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
   }
 
   globalThis.Path2D = RecordingPath2D;
-  globalThis.performance = { now: () => now };
+  globalThis.performance = HOST_PERFORMANCE;
   globalThis.window = eventTarget({
     devicePixelRatio: 1,
     get innerWidth() {
@@ -719,6 +737,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
         if (!next) break;
         timers.delete(next.id);
         now = Math.max(now, next.at);
+        _hostClock.ms = now;
         Cesium.JulianDate.addSeconds(
           EPOCH,
           (now - CLOCK_START_MS) / 1000,
@@ -728,6 +747,7 @@ export function installHost({ width, height, altitudeM, hud = [] }) {
         fired++;
       }
       now = until;
+      _hostClock.ms = now;
       Cesium.JulianDate.addSeconds(
         EPOCH,
         (now - CLOCK_START_MS) / 1000,
@@ -825,7 +845,7 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
     requestRender: () => viewer.scene.requestRender(),
     time: () => EPOCH_UNIX_MS + now(),
   };
-  const calls = { isOccluded: 0, isOccludedAt: 0 };
+  const calls = { isOccluded: 0, isOccludedAt: 0, horizonInto: 0 };
   let query;
   if (renderer === RENDERERS.cesium) {
     const cesium = core.cesiumQuery.createCesiumQuery({
@@ -848,6 +868,11 @@ export function bindPorts(core, viewer, renderer, now, { posed = false } = {}) {
       query.isOccludedAt = (xyz) => {
         calls.isOccludedAt++;
         return cesium.isOccludedAt(xyz);
+      };
+    if (typeof cesium.horizonInto === 'function')
+      query.horizonInto = (out) => {
+        calls.horizonInto++;
+        return cesium.horizonInto(out);
       };
   } else if (renderer === RENDERERS.isOccluded) {
     const { horizonFrom } = core.horizon;
@@ -3844,7 +3869,7 @@ async function hook(variant, name, ctx) {
  * process's.
  * @param {string} name
  * @param {{renderer?: string, variant?: object}} [options]
- * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number}}>}
+ * @returns {Promise<{frames: object[], coverage: object[], horizonCalls: {isOccluded: number, isOccludedAt: number, horizonInto: number}}>}
  */
 export async function runScene(
   name,

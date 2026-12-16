@@ -53,10 +53,7 @@ import { aircraftRecedeSpec } from './aircraftRecession.js';
 import { recedeFactors, recedeFrame } from '../render/recession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
-import {
-  forgetPlacedAircraft,
-  placeAircraftAt,
-} from '../layers/flights/placed.js';
+import * as ownPlaced from '../layers/flights/placed.js';
 import { fnv1a } from './fnv1a.js';
 import { isEmergency } from './aircraftEmergency.js';
 import {
@@ -591,6 +588,9 @@ export function placedPlanSpread(id) {
  *   per-contact state when a contact goes.
  * @param {(url: string) => string} [options.resolveAsset] The layer's asset
  *   URL resolver, for the aircraft view sheet's image.
+ * @param {object} [options.placed] Where the layer's aircraft are placed: the
+ *   module whose functions this set calls (layers/flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
  */
 export function createAircraftIcons({
   state,
@@ -610,7 +610,9 @@ export function createAircraftIcons({
   farScale = DEFAULT_FAR_SCALE,
   heightShrink = null,
   fleetAlpha = null,
+  placed = ownPlaced,
 }) {
+  const { forgetPlacedAircraft, placeAircraftAt } = placed;
   const { focusPassIsNeeded } = services.focus;
   const resolveFarScale = () => {
     const v = typeof farScale === 'function' ? farScale() : farScale;

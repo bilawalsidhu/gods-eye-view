@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session } from 'node:inspector/promises';
 import {
   DetectionRowReader,
   DetectionSource,
@@ -23,54 +22,14 @@ import { motionCourse, motionPosition } from '../render/motion/iconMotion.js';
 import { IconSizer, sizeOrientedBracket } from './iconTrueSize.js';
 import { headingFrame } from './modelRecord.js';
 
-const CURVE = Object.freeze({
-  near: 100_000,
-  nearValue: 1.6,
-  far: 20_000_000,
-  farValue: 0.6,
-});
-const ORIENTED = Object.freeze({ beam: 36, length: 40, height: 9, quadM: 64 });
-const RECEDE = Object.freeze({
-  active: true,
-  limbM: 3_500_000,
-  strength: 0.5,
-  shrink: 1,
-});
-const RECEDE_PARAMS = Object.freeze({ startLimbRatio: 0.4, scaleFloor: 0.6 });
-
-/** Seeded segments of every kind, from a point near (lon 10, lat 45). */
-function segments(count) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const fx = 4_400_000 + i * 913.7;
-    const fy = 776_000 + i * 411.3;
-    const fz = 4_480_000 - i * 271.9;
-    const t0 = 1_000_000 + i * 17;
-    if (i % 3 === 0)
-      out.push({
-        kind: 'lerp',
-        from: { x: fx, y: fy, z: fz },
-        to: { x: fx + 9_000, y: fy - 4_000, z: fz + 2_000 },
-        t0,
-        t1: t0 + (i % 5 === 0 ? 0 : 3_000),
-        ...(i % 2 === 0 ? { course0Deg: 30 + i, courseSlopeDeg: 4 } : {}),
-      });
-    else if (i % 3 === 1)
-      out.push({
-        kind: 'arc',
-        fix: { x: fx, y: fy, z: fz },
-        t0,
-        minDtS: -2,
-        maxDtS: 30,
-        speedMps: 200 + i,
-        trackDeg: (i * 37) % 360,
-        turnRateDps: i % 4 === 0 ? 0 : (i % 7) - 3,
-        climbMps: i % 5,
-      });
-    else out.push({ kind: 'hold', courseDeg: i * 11 });
-  }
-  return out;
-}
+import {
+  CURVE,
+  ORIENTED,
+  RECEDE,
+  RECEDE_PARAMS,
+  placed,
+  segments,
+} from '../testSupport/detectionSourceFixtures.mjs';
 
 test('a slot reads where iconMotion places its segment, bit for bit, and the course it draws', () => {
   const source = new DetectionSource();
@@ -213,6 +172,73 @@ test('a setter given what a slot has changes nothing; one given another value ma
   assert.equal(source.writeMessage().dirtyCount, 1);
 });
 
+test('setPointAt changes a slot as setPoint does, and type, label and card as their tables have them', () => {
+  // Two sources, one written by setPoint (`_commit`), one by setPointAt,
+  // through the same values: -0 and 0, NaN, a segment between, a type, a
+  // label and a card given again, a compaction of the string table.
+  const by = new DetectionSource();
+  const at = new DetectionSource();
+  const a = by.slotFor('a');
+  const b = at.slotFor('a');
+  const xyz = new Float64Array(3);
+  const values = [
+    [1, 2, 3],
+    [1, 2, 3],
+    [-0, 2, 3],
+    [0, 2, 3],
+    [0, 2, 3],
+    [NaN, 2, 3],
+    [NaN, 2, 3],
+    [NaN, -0, 3],
+    [1, 2, 3],
+    'segment',
+    [1, 2, 3],
+    [1, 2, 3],
+    [1, 2, 4],
+  ];
+  for (const [k, value] of values.entries()) {
+    if (value === 'segment') {
+      by.setMotion(a, segments(2)[1], null);
+      at.setMotion(b, segments(2)[1], null);
+    } else {
+      by.setPoint(a, { x: value[0], y: value[1], z: value[2] });
+      xyz.set(value);
+      at.setPointAt(b, xyz);
+    }
+    const label = `L${k % 3}`;
+    for (const source of [by, at]) {
+      const slot = source === by ? a : b;
+      source.setType(slot, k % 2 ? 'SAT' : 'AIR');
+      source.setType(slot, k % 2 ? 'SAT' : 'AIR');
+      source.setLabel(slot, label);
+      source.setLabel(slot, label);
+      source.setCard(slot, 'cards', String(k % 2));
+    }
+    assert.equal(at.rev[b], by.rev[a], `value ${k}`);
+    assert.equal(at.kind[b], by.kind[a]);
+    assert.deepEqual(
+      [...at.motion.subarray(b * 10, b * 10 + 10)].map((v) =>
+        Object.is(v, -0) ? '-0' : v,
+      ),
+      [...by.motion.subarray(a * 10, a * 10 + 10)].map((v) =>
+        Object.is(v, -0) ? '-0' : v,
+      ),
+    );
+    assert.equal(at.writeMessage().dirtyCount, by.writeMessage().dirtyCount);
+  }
+  // A label not in the table, then those it has again after a compaction.
+  for (let i = 0; i < 5000; i++) at.setLabel(b, `X${i}`);
+  at.setLabel(b, 'L1');
+  const rev = at.rev[b];
+  at.setLabel(b, 'L1');
+  at.setType(b, 'AIR');
+  assert.equal(at.rev[b], rev);
+  assert.equal(at.stringAt(at.label[b]), 'L1');
+  at.setLabel(b, 'L2');
+  assert.equal(at.rev[b], rev + 1);
+  assert.equal(at.stringAt(at.label[b]), 'L2');
+});
+
 /** A mirror's columns as detection reads them. */
 function snapshot(cols) {
   const reader = new DetectionRowReader();
@@ -338,66 +364,6 @@ test('packed columns read an object as detection reads it', () => {
   assert.equal(packed.records[0], undefined);
 });
 
-test('a source made current, read and sized each frame allocates nothing once optimized', async () => {
-  const source = new DetectionSource();
-  source.setRecede(RECEDE, RECEDE_PARAMS);
-  source.setBracket({ num: 20, den: 23, pad: 2, orientMinPx: 0 });
-  const list = segments(120);
-  const points = [];
-  for (let i = 0; i < list.length; i++) {
-    const slot = source.slotFor(`c${i}`);
-    points.push({ x: 4_400_000 + i, y: 776_000, z: 4_480_000 });
-    source.setMotion(slot, list[i], points[i]);
-  }
-  const order = list.map((_, i) => i);
-  source.setOrder(order, order.length);
-  const reader = new DetectionRowReader();
-  const pose = {
-    position: { x: 4_400_000, y: 776_000, z: 7_000_000 },
-    direction: { x: 0, y: 0, z: -1 },
-    right: { x: 1, y: 0, z: 0 },
-    up: { x: 0, y: 1, z: 0 },
-    fovy: 1,
-  };
-  reader.view(pose, pose.position, 900);
-  const xyz = new Float64Array(3);
-  const glide = { fromCourseDeg: 300, t0: 1_000_500, rateDps: 3 };
-  // A layer making its source current each frame: the same values (no
-  // change), an override, and every slot read and sized.
-  const frame = (f) => {
-    source.beginFrame(1_000_000 + f * 16);
-    for (let i = 0; i < list.length; i++) {
-      source.setMotion(i, list[i], points[i]);
-      source.setCourse(i, 10, i % 4 === 1 ? glide : null);
-      source.setIconSize(i, 20, 60, CURVE, ORIENTED);
-      source.setNumber(i, NUM_HEADING, 12.5);
-      if (i % 10 === 0) source.setOverride(i, points[i], 9, 7);
-      reader.position(source, i, xyz);
-      reader.bracket(source, i, xyz);
-    }
-  };
-  for (let f = 0; f < 4000; f++) frame(f);
-  const session = new Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
-  await session.post('HeapProfiler.startSampling', {
-    samplingInterval: 16,
-    includeObjectsCollectedByMajorGC: true,
-    includeObjectsCollectedByMinorGC: true,
-  });
-  for (let f = 0; f < 300; f++) frame(f);
-  const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
-  const found = [];
-  const visit = (node) => {
-    if (node.selfSize > 0 && node.callFrame.url.endsWith('/detectionSource.js'))
-      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(profile.head);
-  assert.deepEqual(found, []);
-});
-
 test("an icon's bracket is kept within the source's least and greatest half extent", () => {
   const source = new DetectionSource();
   source.setRecede(null, null);
@@ -500,19 +466,6 @@ test('a hull is turned by its own heading once its true size reaches its symbol,
   assert.ok(turned > 10 && kept > 10, `${turned} turned, ${kept} kept`);
 });
 
-/** A source with `ids` placed in order, at distinct points. */
-function placed(ids) {
-  const source = new DetectionSource();
-  const slots = ids.map((id, i) => {
-    const slot = source.slotFor(id);
-    source.setPoint(slot, { x: 6_371_000 + i, y: i * 10, z: 0 });
-    source.setType(slot, 'AIR');
-    return slot;
-  });
-  source.setOrder(slots, slots.length);
-  return source;
-}
-
 test('an id made and let go between two messages is not alive in the mirror', () => {
   const source = placed(['a', 'b']);
   const mirror = new DetectionSourceMirror();
@@ -611,7 +564,7 @@ test('a hull turned by a heading that is not a number is turned as one of 0', ()
   assert.deepEqual(none, sized(0));
 });
 
-test('a mirror applying messages where no id changed allocates nothing', async () => {
+test('a mirror keeps its tracked slot as flags change, and lets it go with its id', () => {
   const source = placed(Array.from({ length: 60 }, (_, i) => `c${i}`));
   source.setFlags(3, FLAG_TRACKED);
   const mirror = new DetectionSourceMirror();
@@ -622,31 +575,8 @@ test('a mirror applying messages where no id changed allocates nothing', async (
     mirror.apply(msg);
     source.recycle(msg);
   };
-  for (let f = 0; f < 4000; f++) send(f);
+  for (let f = 0; f < 3; f++) send(f);
   assert.ok(mirror.trackedSlots.has(3));
-  const session = new Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
-  await session.post('HeapProfiler.startSampling', {
-    samplingInterval: 16,
-    includeObjectsCollectedByMajorGC: true,
-    includeObjectsCollectedByMinorGC: true,
-  });
-  for (let f = 0; f < 300; f++) send(f);
-  const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
-  const found = [];
-  const visit = (node) => {
-    if (
-      node.selfSize > 0 &&
-      node.callFrame.url.endsWith('/detectionSource.js') &&
-      node.callFrame.functionName === 'apply'
-    )
-      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(profile.head);
-  assert.deepEqual(found, []);
   // The tracked slot is kept as its flags change, and let go with its id.
   source.setFlags(3, 0);
   source.setFlags(4, FLAG_TRACKED);

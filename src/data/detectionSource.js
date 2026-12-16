@@ -42,6 +42,7 @@
 import {
   LERP_STEP_MS,
   MotionClock,
+  MotionPath,
   STRAIGHT_BELOW_RAD_PER_S,
   motionPositionAt,
 } from '../render/motion/iconMotion.js';
@@ -649,6 +650,9 @@ export class DetectionSource extends DetectionColumns {
 
   /** Its type ('AIR', 'SAT', ...). */
   setType(slot, type) {
+    // The type it has already, told by its name: no lookup.
+    if (typeof type === 'string' && this.types[this.type[slot]] === type)
+      return;
     const code = this._code(this._typeIndex, this.types, String(type || 'UNK'));
     if (this.type[slot] !== code) {
       this.type[slot] = code;
@@ -725,19 +729,39 @@ export class DetectionSource extends DetectionColumns {
    * classes would be.
    */
   setPointAt(slot, xyz) {
-    const st = this._stage;
-    st[0] = xyz[0];
-    st[1] = xyz[1];
-    st[2] = xyz[2];
-    st.fill(0, 3, MOTION_STRIDE);
-    this._commit(
-      slot,
-      this.motion,
-      slot * MOTION_STRIDE,
-      MOTION_STRIDE,
-      this.kind,
-      MOTION_POINT,
-    );
+    // `_commit` of the point and nine zeros, worked on the column itself
+    // (a layer writing thousands of moved points a frame): changed as
+    // `Object.is` has it, written whole.
+    const column = this.motion;
+    const at = slot * MOTION_STRIDE;
+    // As a typed array stores them.
+    const x = +xyz[0];
+    const y = +xyz[1];
+    const z = +xyz[2];
+    let a = column[at];
+    let changed =
+      this.kind[slot] !== MOTION_POINT ||
+      (a === x ? a === 0 && 1 / a !== 1 / x : a === a || x === x);
+    if (!changed) {
+      a = column[at + 1];
+      changed = a === y ? a === 0 && 1 / a !== 1 / y : a === a || y === y;
+    }
+    if (!changed) {
+      a = column[at + 2];
+      changed = a === z ? a === 0 && 1 / a !== 1 / z : a === a || z === z;
+    }
+    for (let i = 3; i < MOTION_STRIDE && !changed; i++) {
+      a = column[at + i];
+      // Not +0: -0, NaN or another number.
+      changed = a !== 0 || 1 / a < 0;
+    }
+    if (!changed) return;
+    this.kind[slot] = MOTION_POINT;
+    column[at] = x;
+    column[at + 1] = y;
+    column[at + 2] = z;
+    column.fill(0, at + 3, at + MOTION_STRIDE);
+    this.touch(slot);
   }
 
   /**
@@ -796,6 +820,37 @@ export class DetectionSource extends DetectionColumns {
       MOTION_STRIDE,
       this.kind,
       kind === 'lerp' ? MOTION_LERP : MOTION_ARC,
+    );
+  }
+
+  /**
+   * Motion given as numbers, `values[0..9]` in the order `setMotion` takes
+   * a segment's fields: what `setMotion` writes for the same segment. A lerp
+   * (`kind` MOTION_LERP): from x y z, to x y z, t0, t1, course0Deg,
+   * courseSlopeDeg. An arc (MOTION_ARC): fix x y z, t0, minDtS, maxDtS,
+   * speedMps, trackDeg, turnRateDps, climbMps. NaN for one absent. Any other
+   * kind is at the point `values[0..2]`, as `setMotion` puts a segment that
+   * is neither at its position. For a layer that keeps its motion as
+   * numbers: in a page, `setMotion` reads segments of many layers' shapes,
+   * and each number it reads from one is then boxed.
+   * @param {number} slot
+   * @param {number} kind MOTION_LERP, MOTION_ARC, or anything else for a point.
+   * @param {Float64Array} values
+   */
+  setMotionAt(slot, kind, values) {
+    if (kind !== MOTION_LERP && kind !== MOTION_ARC) {
+      this.setPointAt(slot, values);
+      return;
+    }
+    const st = this._stage;
+    for (let i = 0; i < MOTION_STRIDE; i++) st[i] = values[i];
+    this._commit(
+      slot,
+      this.motion,
+      slot * MOTION_STRIDE,
+      MOTION_STRIDE,
+      this.kind,
+      kind,
     );
   }
 
@@ -865,6 +920,10 @@ export class DetectionSource extends DetectionColumns {
   }
 
   _setString(slot, column, text) {
+    // The string it has already (each is in the table once): no lookup.
+    const at = column[slot];
+    if (at >= 0 && typeof text === 'string' && this.strings[at] === text)
+      return;
     const index = this._string(text);
     if (column[slot] !== index) {
       column[slot] = index;
@@ -1310,6 +1369,7 @@ export class DetectionRowReader {
     this._lerp = new LerpSegment();
     this._arc = new ArcSegment();
     this._clock = new MotionClock();
+    this._path = new MotionPath();
     this._point = new Vec3();
     /**
      * Out of `bracket` (`OUT_HALF_WIDTH`, `OUT_HALF_HEIGHT`, `OUT_DRAWN_PX`)
@@ -1420,9 +1480,29 @@ export class DetectionRowReader {
       out[2] = cols.motion[o + 2];
       return;
     }
-    const seg = this._fill(cols, slot);
     this._clock.t = cols.clock;
-    const p = motionPositionAt(seg, this._point, this._clock, this._point);
+    // Lerps and arcs are read through a path of the reader's own, filled
+    // from the columns' numbers and written into `out`: motionPositionAt is
+    // shared with every layer's segment and result shapes, and a megamorphic
+    // read or write of a number allocates one.
+    const m = cols.motion;
+    const path = this._path;
+    if (kind === MOTION_LERP) {
+      path.fillLerpFrom(m, o);
+      path.atInto(this._clock, out, 0);
+      return;
+    }
+    if (kind === MOTION_ARC) {
+      path.fillArcFrom(m, o);
+      path.atInto(this._clock, out, 0);
+      return;
+    }
+    const p = motionPositionAt(
+      this._fill(cols, slot),
+      this._point,
+      this._clock,
+      this._point,
+    );
     out[0] = p.x;
     out[1] = p.y;
     out[2] = p.z;

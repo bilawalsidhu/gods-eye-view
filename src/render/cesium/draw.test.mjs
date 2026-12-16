@@ -10646,3 +10646,48 @@ test('beforeRender skips billboard dissolve scans for static icon sets and retir
   dissolveSet.dispose();
   staticSet.dispose();
 });
+
+test('hidden lines of no length are kept out of the collection, and settle once they have length and show', (t) =>
+  withImageClasses(() => {
+    timeFrames(t);
+    const s = settlingSet();
+    const { set } = s;
+    const flush = (id) =>
+      settleStem(id, 0, {
+        show: false,
+        positions: [
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+        ],
+      });
+    set.set([flush('a'), flush('b'), settleStem('c', 300, { show: false })]);
+    const polylines = s.polylines();
+    assert.equal(polylines.length, 1, 'only the hidden line with length');
+    // Flat positions of no length too.
+    set.upsert([
+      { ...flush('b'), positions: new Float64Array([1, 2, 3, 1, 2, 3]) },
+    ]);
+    assert.equal(polylines.length, 1);
+    // A stem that rises and shows is drawn, then settles with the others.
+    set.upsert([settleStem('a', 100)]);
+    assert.equal(polylines.length, 2, 'drawn at once');
+    s.settle();
+    const [batch] = s.batches();
+    assert.deepEqual(
+      batch.geometryInstances.map((one) => one.id.id),
+      ['a', 'c'],
+      'the lines with length settle; the flush one stays parked',
+    );
+    // Flush and hidden while that batch builds: parked, and the batch,
+    // which would draw it as it was, is dropped.
+    set.upsert([flush('c')]);
+    assert.equal(polylines.length, 1, 'parked');
+    assert.equal(s.batches().length, 0, 'the building batch is dropped');
+    // The others settle again without it.
+    s.settle();
+    assert.deepEqual(
+      s.batches()[0].geometryInstances.map((one) => one.id.id),
+      ['a'],
+    );
+    set.dispose();
+  }));

@@ -231,6 +231,7 @@ export function createState({ services }) {
 
   state._lookupTleText = null;
 
-  state._lookupTleEntries = [];
+  /** A WeakRef to `_lookupTleText`'s parsed entries (`lookupTleEntries`). */
+  state._lookupTleEntries = null;
   return state;
 }

@@ -80,6 +80,29 @@ class FireDetectable {
   }
 }
 
+/**
+ * A fire as Context's lists measure it (`getSeenRecords`): its id and
+ * position, and its detection key formatted when first read. A class, so a
+ * shown set of tens of thousands of fires does not make a getter, a closure
+ * and its scope for each.
+ */
+class SeenFire {
+  #fire;
+  #key;
+
+  constructor(fire, id) {
+    this.#fire = fire;
+    this.id = id;
+    this.lat = fire.lat;
+    this.lon = fire.lon;
+    this.name = id;
+  }
+
+  get key() {
+    return (this.#key ??= fireDetectionKey(this.#fire));
+  }
+}
+
 export function createQueries({
   layerState,
   services,
@@ -165,19 +188,7 @@ export function createQueries({
   }
 
   /** A light record (id, position); its detection key is formatted when read. */
-  function seenRecord(fire) {
-    const id = fireId(fire);
-    let key;
-    return {
-      id,
-      get key() {
-        return (key ??= fireDetectionKey(fire));
-      },
-      lat: fire.lat,
-      lon: fire.lon,
-      name: id,
-    };
-  }
+  const seenRecord = (fire) => new SeenFire(fire, fireId(fire));
 
   // Context rereads these on every refresh: built once per shown set.
   const seenMemo = { of: null, records: [] };
@@ -458,6 +469,7 @@ export function createQueries({
     getStats() {
       const now = Date.now();
       let loadingLabel = '';
+      let labelSaysLive = false;
       if (layerState._loading) {
         loadingLabel = layerState._fires.length
           ? t('refreshing...')
@@ -476,6 +488,7 @@ export function createQueries({
         loadingLabel = t('LIVE · updated {age}', {
           age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
         });
+        labelSaysLive = true;
       }
       return {
         // Shown (filtered) detections; `total` is the loaded payload.
@@ -486,10 +499,8 @@ export function createQueries({
         loading: layerState._loading,
         stale: layerState._stale,
         // The end of the 24 hours shown when the snapshot ends at a set time;
-        // null for the trailing 24 hours to now. Such a snapshot is not live,
-        // so the row names the provider without the catalog's "LIVE".
+        // null for the trailing 24 hours to now.
         at: Number.isFinite(layerState._at) ? layerState._at : null,
-        ...(Number.isFinite(layerState._at) ? { source: 'NASA FIRMS' } : {}),
         // The machine-readable half of the keyless state, ahead of the human
         // strings below: without it "no key configured" is indistinguishable
         // from a broken feed, and the row reads as a fault instead of a step
