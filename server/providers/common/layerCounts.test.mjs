@@ -1125,6 +1125,12 @@ test('CelesTrak: core groups missing after a partial warm-up are warmed again af
   assert.ok((await proxy.api.readLayerCount()).count > 1);
 });
 
+/** Resolves once `events` records that a read of `name` has ended. */
+async function readEnded(events, name) {
+  while (!events.includes(`read ${name}`))
+    await new Promise((resolve) => setImmediate(resolve));
+}
+
 /**
  * Holds the stations cache read until every other group's cache read has
  * finished; `events` records each read's end and each upstream fetch, in order.
@@ -1199,8 +1205,8 @@ test(
       middlewares: { use: (route, handler) => routes.set(route, handler) },
     });
     const round = plugin.api.warmLayerCount();
-    // A browser's request for one group fails while the round reads.
-    await new Promise((resolve) => setImmediate(resolve));
+    // A browser's request for one group fails once the round has read it.
+    await readEnded(events, 'celestrak-visual.json');
     assert.equal(
       (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
       502,
@@ -1235,8 +1241,8 @@ test(
       middlewares: { use: (route, handler) => routes.set(route, handler) },
     });
     const round = plugin.api.warmLayerCount();
-    // A browser's request refreshes one group while the round reads.
-    await new Promise((resolve) => setImmediate(resolve));
+    // A browser's request refreshes one group once the round has read it.
+    await readEnded(events, 'celestrak-visual.json');
     assert.equal(
       (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
       200,
