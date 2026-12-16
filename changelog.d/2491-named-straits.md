@@ -8,4 +8,4 @@
   `resolveNamedScope` answers before those circles, with a shape or a box, in
   `analyst_query` and `resolve_area`. Every approximate area says `approximate
   outline` in its scope label, and a count over one may include a few records
-  just outside (Denis Groshev, @ZloyS).
+  just outside (Denis Groshev, @ZloyS, #2491).
