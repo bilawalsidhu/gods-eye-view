@@ -1,18 +1,27 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
-import { forgetPlacedAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 import {
   clearSpotlightLayerCount,
   subscribeSpotlight,
 } from '../../data/spotlight.js';
 
+/**
+ * The layer's lifecycle: init, enable, disable and destroy.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ */
 export function createLifecycle({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { forgetPlacedAircraft } = placed;
   const { clearFocusTarget } = services.focus;
   const { ensureGeoidReady } = services.geoid;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
@@ -55,12 +64,12 @@ export function createLifecycle({
       });
       flightState._iconFocusActive = 0;
       flightState._detectionObjects = new Map();
-      flightState.records.data = new Map();
+      flightState.records.data.clear();
       forgetPlacedAircraft(
         services.placement,
         flightState._positionHistory.keys(),
       );
-      flightState._positionHistory = new Map();
+      flightState._positionHistory.clear();
       flightState._displayCourse.clear();
       flightState._groundSnap.clear();
       flightState.feed._count = 0;
