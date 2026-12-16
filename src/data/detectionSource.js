@@ -824,6 +824,32 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
+   * Moving on a lerp (`kind` MOTION_LERP) or an arc (MOTION_ARC) given as
+   * numbers, `values[0..9]` in the order `setMotion` takes a segment's
+   * fields (a lerp: from x y z, to x y z, t0, t1, course0Deg,
+   * courseSlopeDeg; an arc: fix x y z, t0, minDtS, maxDtS, speedMps,
+   * trackDeg, turnRateDps, climbMps), NaN for one absent: what `setMotion`
+   * writes for the same segment. For a layer that keeps its motion as
+   * numbers: in a page, `setMotion` reads segments of many layers' shapes,
+   * and each number it reads from one is then boxed.
+   * @param {number} slot
+   * @param {number} kind MOTION_LERP or MOTION_ARC.
+   * @param {Float64Array} values
+   */
+  setMotionAt(slot, kind, values) {
+    const st = this._stage;
+    for (let i = 0; i < MOTION_STRIDE; i++) st[i] = values[i];
+    this._commit(
+      slot,
+      this.motion,
+      slot * MOTION_STRIDE,
+      MOTION_STRIDE,
+      this.kind,
+      kind === MOTION_LERP ? MOTION_LERP : MOTION_ARC,
+    );
+  }
+
+  /**
    * Its own course (degrees, a number or none) and course glide (or none),
    * for a turned bracket.
    */
