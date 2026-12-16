@@ -1214,6 +1214,45 @@ test(
   },
 );
 
+test(
+  'CelesTrak: a group refreshed outside a warm-up round, while it reads its disk caches, is not fetched again',
+  { timeout: 30_000 },
+  async (t) => {
+    await cacheDir(t);
+    const events = [];
+    let next = 10_000;
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      const group = new URL(url).searchParams.get('GROUP');
+      events.push(`fetch ${group}`);
+      return new Response(omm(next++));
+    });
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    holdStationsRead(t, events, released);
+    const routes = new Map();
+    const plugin = celestrakProxy();
+    plugin.configureServer({
+      middlewares: { use: (route, handler) => routes.set(route, handler) },
+    });
+    const round = plugin.api.warmLayerCount();
+    // A browser's request refreshes one group while the round reads.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
+      200,
+    );
+    release();
+    await round;
+    const fetches = events.filter((event) => event.startsWith('fetch'));
+    assert.equal(
+      fetches.filter((event) => event === 'fetch visual').length,
+      1,
+      JSON.stringify(fetches),
+    );
+    assert.ok(fetches.includes('fetch stations'), JSON.stringify(fetches));
+  },
+);
+
 test('CelesTrak: a count request during a cooldown does not use up the warm-up window', async (t) => {
   await cacheDir(t);
   let fetches = 0;

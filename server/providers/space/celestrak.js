@@ -213,9 +213,14 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
       return inflight.get(group);
     }
 
-    /** Whether a group's cache, restored from disk if need be, is stale. */
-    async function stale(group) {
-      const entry = mem.get(group) ?? (await restoreFromDisk(group));
+    /** Loads a group's disk cache into memory, unless memory has one. */
+    async function restore(group) {
+      if (!mem.has(group)) await restoreFromDisk(group);
+    }
+
+    /** Whether a group's cache in memory is missing, old or empty. */
+    function stale(group) {
+      const entry = mem.get(group);
       return !(
         entry &&
         Date.now() - entry.at < feed.ttlMs &&
@@ -307,6 +312,7 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
       handler,
       mem,
       readDisk,
+      restore,
       stale,
       refresh,
       cooldownUntil,
@@ -352,14 +358,13 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
       // cooldown is checked once for the round, after the reads: a group's
       // failure never stops a sibling (which one fetched would depend on the
       // disk), and one from outside the round, during the reads, still holds
-      // it off.
-      const staleGroups = await Promise.all(
-        coreGroups.map((group) => tle.stale(group)),
-      );
+      // it off. Which groups are stale is read after the reads too, so a
+      // refresh that landed meanwhile is not fetched again.
+      await Promise.all(coreGroups.map((group) => tle.restore(group)));
       if (Date.now() < tle.cooldownUntil()) return;
       await Promise.all(
         coreGroups
-          .filter((group, index) => staleGroups[index])
+          .filter((group) => tle.stale(group))
           .map((group) => tle.refresh(group)),
       );
     })();
