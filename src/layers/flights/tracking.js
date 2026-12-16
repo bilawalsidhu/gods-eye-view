@@ -85,6 +85,7 @@ import {
   trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { heightsArePressure } from '../../data/flightLevelRule.js';
 import {
   createTrackingRestore,
   emitWindowEvent,
@@ -1107,7 +1108,7 @@ export function createTracking({
       ? t('On the ground')
       : altFt === null
         ? t('Alt unknown')
-        : altFt >= 18000
+        : altFt >= 18000 && heightsArePressure()
           ? `FL${Math.round(altFt / 100)}`
           : quantity(altFt, 'ft');
     const spd = info.velocity
