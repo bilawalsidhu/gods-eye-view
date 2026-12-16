@@ -264,3 +264,34 @@ test('a head redrawn through the same coordinates writes nothing, whatever objec
   trail.setHead([]);
   assert.equal(set.writes, writes + 2);
 });
+
+test('a head is redrawn exactly when its coordinates’ text would differ', (t) => {
+  const { viewer, draw } = viewerWithDraw(t);
+  const trail = createTrail(viewer, { color: '#ffb800' });
+  trail.setPositions([
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+  ]);
+  const head = (z) => [
+    { x: 10, y: 0, z: 0 },
+    { x: 12, y: 1, z },
+  ];
+  trail.setHead(head(undefined));
+  const set = draw.find('trail:');
+  let writes = set.writes;
+  const step = (z, wrote, what) => {
+    trail.setHead(head(z));
+    assert.equal(set.writes - writes, wrote ? 1 : 0, what);
+    writes = set.writes;
+  };
+  step(undefined, false, 'undefined → undefined: unchanged');
+  step(Number.NaN, true, 'undefined → NaN: changed');
+  step(Number.NaN, false, 'NaN → NaN: unchanged');
+  step(null, true, 'NaN → null: changed');
+  step(null, false, 'null → null: unchanged');
+  step(undefined, true, 'null → undefined: changed');
+  step(0, true, 'undefined → 0: changed');
+  step(-0, false, '0 → -0: unchanged, as their text');
+  step('0', false, '-0 → "0": unchanged, as their text');
+  step(1, true, '"0" → 1: changed');
+});

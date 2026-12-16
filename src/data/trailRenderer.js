@@ -91,20 +91,61 @@ function keptPositions(given) {
 
 const plain = ({ x, y, z }) => ({ x, y, z });
 
-/** The coordinates of `positions`, in order, as a line was drawn through them. */
+/** What a drawn coordinate was: a number, undefined, null or another value. */
+const NUMBER = 0;
+const UNDEFINED = 1;
+const NULL = 2;
+const OTHER = 3;
+
+/**
+ * The coordinates of `positions`, in order, as a line was drawn through
+ * them: the numbers, what each was (`NUMBER`, `UNDEFINED`, `NULL`, `OTHER`)
+ * and, for another value, its text.
+ */
 function pointsOf(positions) {
-  const points = new Float64Array(positions.length * 3);
+  const n = positions.length * 3;
+  const values = new Float64Array(n);
+  const kinds = new Uint8Array(n);
+  let texts = null;
   for (let i = 0; i < positions.length; i++) {
-    const { x, y, z } = positions[i];
-    points[i * 3] = x;
-    points[i * 3 + 1] = y;
-    points[i * 3 + 2] = z;
+    const position = positions[i];
+    for (let c = 0; c < 3; c++) {
+      const k = i * 3 + c;
+      const v = c === 0 ? position.x : c === 1 ? position.y : position.z;
+      if (typeof v === 'number') values[k] = v;
+      else if (v === undefined) kinds[k] = UNDEFINED;
+      else if (v === null) kinds[k] = NULL;
+      else {
+        kinds[k] = OTHER;
+        texts ??= [];
+        texts[k] = `${v}`;
+      }
+    }
   }
-  return points;
+  return { values, kinds, texts };
 }
 
-/** Equal numbers, NaN equal to NaN (as their text compares). */
-const sameNumber = (a, b) => a === b || (a !== a && b !== b);
+/**
+ * Whether coordinate `k` of a drawn line (`pointsOf`) is `v` as their text
+ * compares, which is what decided a redraw: numbers by value (NaN equal to
+ * NaN, 0 to -0), undefined and null each only to itself, and anything else
+ * by its text.
+ */
+function sameCoordinate(points, k, v) {
+  const kind = points.kinds[k];
+  if (typeof v === 'number') {
+    if (kind === NUMBER) {
+      const a = points.values[k];
+      return a === v || (a !== a && v !== v);
+    }
+    return kind === OTHER && points.texts[k] === `${v}`;
+  }
+  if (v === undefined) return kind === UNDEFINED;
+  if (v === null) return kind === NULL;
+  const text = `${v}`;
+  if (kind === OTHER) return points.texts[k] === text;
+  return kind === NUMBER && `${points.values[k]}` === text;
+}
 
 /**
  * Whether a line drawn through `points` (`pointsOf`; none: nothing drawn)
@@ -112,15 +153,15 @@ const sameNumber = (a, b) => a === b || (a !== a && b !== b);
  * that moves nothing then writes nothing, without building any text.
  */
 function samePoints(points, positions) {
-  const length = points ? points.length : 0;
+  const length = points ? points.values.length : 0;
   if (length !== positions.length * 3) return false;
   for (let i = 0; i < positions.length; i++) {
     const { x, y, z } = positions[i];
     const o = i * 3;
     if (
-      !sameNumber(points[o], x) ||
-      !sameNumber(points[o + 1], y) ||
-      !sameNumber(points[o + 2], z)
+      !sameCoordinate(points, o, x) ||
+      !sameCoordinate(points, o + 1, y) ||
+      !sameCoordinate(points, o + 2, z)
     )
       return false;
   }
