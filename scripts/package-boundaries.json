@@ -1094,7 +1094,8 @@
       "src/voice/actionSchemas.js",
       "src/voice/areaCandidateContract.js",
       "src/voice/layerManifest.js",
-      "src/voice/voiceCost.js"
+      "src/voice/voiceCost.js",
+      "src/voice/voiceLanguage.js"
     ],
     "external": []
   },
@@ -5182,6 +5183,7 @@
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceCost.js",
+      "src/voice/voiceLanguage.js",
       "src/voice/voiceMiniPreview.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
@@ -6875,7 +6877,8 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/voice/voiceLanguage.js"
     ],
     "external": [
       "@jtarrio/signals",
