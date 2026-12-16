@@ -1,6 +1,6 @@
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
-import { liftGroundedHistory } from '../../data/timelineHistory.js';
+import * as ownHistoryWrites from './historyWrites.js';
 import {
   motionCourse,
   motionPosition,
@@ -43,7 +43,7 @@ import {
   limitCourseStep,
   corridorPathLatLon,
 } from '../../data/motionModel.js';
-import { placeLiveAircraft } from './placed.js';
+import * as ownPlaced from './placed.js';
 import { floorNearEye } from './recordPolicy.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
@@ -106,13 +106,27 @@ function clampToCell(deg, centreDeg) {
   return centreDeg + Math.max(-HALF_CELL_DEG, Math.min(HALF_CELL_DEG, d));
 }
 
+/**
+ * The layer's motion: where each contact is drawn each frame.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (./historyWrites.js's, by default), for a caller
+ *   that keeps a copy of the histories.
+ */
 export function createMotion({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { placeLiveAircraft } = placed;
+  const { lift: liftHistory } = historyWrites;
   const {
     cachedGroundFloor,
     GROUND_FLOOR_LIFT_M,
@@ -178,8 +192,9 @@ export function createMotion({
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
       const position = fromDegrees(info.rawLon, info.rawLat, lifted);
-      liftGroundedHistory(
-        flightState._positionHistory.get(icao24),
+      liftHistory(
+        flightState._positionHistory,
+        icao24,
         position,
         drawnM,
         lifted,
