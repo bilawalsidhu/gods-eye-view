@@ -792,6 +792,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
     layerState._closedRoads = 0;
     syncRenderDemand();
+    layerState._detailHooks?.onDetailChange?.();
   }
 
   return {

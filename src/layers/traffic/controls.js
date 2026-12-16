@@ -206,7 +206,8 @@ export function createControls({ state: layerState, parts, source }) {
         layerState._showDots = params.dots;
         // Hidden dots are kept, so showing them again is instant.
         if (layerState._enabled && layerState._dotSet)
-          layerState._dotSet.show = params.dots;
+          layerState._dotSet.show =
+            params.dots && (layerState._detailOpacity ?? 1) > 0.02;
         parts.animation.syncRenderDemand();
         if (layerState._viewer)
           findFrame(layerState._viewer)?.requestRender?.('traffic');
@@ -395,7 +396,8 @@ export function createControls({ state: layerState, parts, source }) {
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       result.length = 0;
-      if (!layerState._enabled) return result;
+      if (!layerState._enabled || (layerState._detailOpacity ?? 1) < 0.5)
+        return result;
       const liveMode = layerState._liveMode === true;
       const jamCallouts =
         liveMode && (layerState._showDots || layerState._showLines)

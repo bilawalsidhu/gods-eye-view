@@ -10769,7 +10769,19 @@
       "./ui/age-tick",
       "./ui/data-age",
       "./ui/unit-labels",
-      "./world-focus"
+      "./world-focus",
+      "./data/view-bands",
+      "./data/traffic-flow-style",
+      "./data/traffic-preset-style",
+      "./data/context-geometry",
+      "./layers/traffic/policy",
+      "./layers/traffic/road-modes",
+      "./layers/traffic/retention",
+      "./layers/traffic/records",
+      "./sources/capability",
+      "./sources/request-deadline",
+      "./smart-layers/policy",
+      "./smart-layers/coverage"
     ],
     "modules": [
       "src/data/flightLevelRule.js",
@@ -11099,7 +11111,21 @@
       "src/ui/ageTick.js",
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/data/trafficFlowStyle.js",
+      "src/data/trafficPresetStyle.js",
+      "src/data/contextGeometry.js",
+      "src/layers/traffic/policy.js",
+      "src/layers/traffic/roadModes.js",
+      "src/layers/traffic/retention.js",
+      "src/layers/traffic/records.js",
+      "src/sources/capability.js",
+      "src/sources/requestDeadline.js",
+      "src/smartLayers/policy.js",
+      "src/smartLayers/coverage.js",
+      "src/layers/bikeshare/registry.js",
+      "src/sources/retryAfter.js",
+      "src/data/flowMatch.js"
     ],
     "external": ["egm96-universal", "satellite.js"]
   }
