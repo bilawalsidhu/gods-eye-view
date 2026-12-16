@@ -219,6 +219,9 @@ function copyFlat(own, value) {
   return { ...value };
 }
 
+/** Whether a field's value is copied as it is (not an object of its own). */
+const plainValue = (value) => value === null || typeof value !== 'object';
+
 /** `copyFlat` for a course glide: its numbers by name when it has just them. */
 function copyGlide(own, value) {
   if (own && onlyGlide(own) && onlyGlide(value)) {
@@ -263,38 +266,68 @@ function copyInto(to, from, points) {
   for (const key in to) if (!(key in from)) to[key] = undefined;
   for (const key in from) {
     // A segment's numbers copied by name: read by computed key, a number is
-    // boxed into a new one (see copyFlat).
+    // boxed into a new one (see copyFlat). An object there is copied below.
     switch (key) {
       case 't0':
-        to.t0 = from.t0;
-        continue;
+        if (plainValue(from.t0)) {
+          to.t0 = from.t0;
+          continue;
+        }
+        break;
       case 't1':
-        to.t1 = from.t1;
-        continue;
+        if (plainValue(from.t1)) {
+          to.t1 = from.t1;
+          continue;
+        }
+        break;
       case 'course0Deg':
-        to.course0Deg = from.course0Deg;
-        continue;
+        if (plainValue(from.course0Deg)) {
+          to.course0Deg = from.course0Deg;
+          continue;
+        }
+        break;
       case 'courseSlopeDeg':
-        to.courseSlopeDeg = from.courseSlopeDeg;
-        continue;
+        if (plainValue(from.courseSlopeDeg)) {
+          to.courseSlopeDeg = from.courseSlopeDeg;
+          continue;
+        }
+        break;
       case 'minDtS':
-        to.minDtS = from.minDtS;
-        continue;
+        if (plainValue(from.minDtS)) {
+          to.minDtS = from.minDtS;
+          continue;
+        }
+        break;
       case 'maxDtS':
-        to.maxDtS = from.maxDtS;
-        continue;
+        if (plainValue(from.maxDtS)) {
+          to.maxDtS = from.maxDtS;
+          continue;
+        }
+        break;
       case 'speedMps':
-        to.speedMps = from.speedMps;
-        continue;
+        if (plainValue(from.speedMps)) {
+          to.speedMps = from.speedMps;
+          continue;
+        }
+        break;
       case 'trackDeg':
-        to.trackDeg = from.trackDeg;
-        continue;
+        if (plainValue(from.trackDeg)) {
+          to.trackDeg = from.trackDeg;
+          continue;
+        }
+        break;
       case 'turnRateDps':
-        to.turnRateDps = from.turnRateDps;
-        continue;
+        if (plainValue(from.turnRateDps)) {
+          to.turnRateDps = from.turnRateDps;
+          continue;
+        }
+        break;
       case 'climbMps':
-        to.climbMps = from.climbMps;
-        continue;
+        if (plainValue(from.climbMps)) {
+          to.climbMps = from.climbMps;
+          continue;
+        }
+        break;
     }
     const value = from[key];
     if (value !== null && typeof value === 'object') {
