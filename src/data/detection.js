@@ -458,8 +458,12 @@ let _initLayers = [];
 let _managedLayers = [];
 /** @type {Set<string>} Layer ids ever reconciled via a manager Map snapshot */
 const _everManagedIds = new Set();
-/** @type {Set<object>} Layer modules ever reconciled via a manager Map snapshot */
-const _everManagedMods = new Set();
+/**
+ * Layer modules ever reconciled via a manager Map snapshot: held weakly, so
+ * a module replaced or taken away (and what its closures hold) goes.
+ * @type {WeakSet<object>}
+ */
+let _everManagedMods = new WeakSet();
 /** @type {number} Monotonic frame counter for frame-skip gating and scanline animation */
 let _frameCount = 0;
 /** @type {number} Wall-clock ms spent in the last _drawOverlay call (used for adaptive throttling) */
@@ -1267,13 +1271,26 @@ function _layerById(layerId) {
 }
 
 /**
- * Whether `layerId` is registered and not switched off and, given `mod`,
- * registered as that module (not replaced by another under its id).
+ * Whether `layerId` is registered and not switched off: given `mod`, that
+ * module under it (one replaced by another under its id is not; two layers
+ * on under one id are each judged by their own), else its first.
  */
 function _layerOn(layerId, mod = undefined) {
-  const layer = _layerById(layerId);
-  if (layer === null || layer._record?.enabled === false) return false;
-  return mod === undefined || (layer._module ?? layer) === mod;
+  for (let l = 0; l < _layers.length; l++) {
+    const layer = _layers[l];
+    if (layer.id !== layerId) continue;
+    if (mod !== undefined && (layer._module ?? layer) !== mod) continue;
+    return layer._record?.enabled !== false;
+  }
+  return false;
+}
+
+/** Whether any layer registered under `layerId` is on. */
+function _anyLayerOn(layerId) {
+  for (let l = 0; l < _layers.length; l++)
+    if (_layers[l].id === layerId && _layers[l]._record?.enabled !== false)
+      return true;
+  return false;
 }
 
 /** The empty air cache: its last solve's columns and positions let go. */
@@ -1312,11 +1329,11 @@ function _dropOffLayers() {
     }
     for (let i = start; i < end; i++) {
       const cols = _rowCols[i];
-      // A replaced layer's packed objects (its id's columns, refilled by the
-      // next collection) let go with its rows.
+      // A replaced layer's packed objects let go with its rows: its slots
+      // only (another layer on under its id may hold the others).
       if (cols.packed) {
-        cols.begin();
-        cols.trim();
+        cols.records[_rowSlot[i]] = undefined;
+        cols.sourceIds[_rowSlot[i]] = undefined;
       }
       _rowCols[i] = _OFF_COLUMNS;
       _rowMod[i] = undefined;
@@ -1349,7 +1366,8 @@ function _dropOffLayers() {
     start = end;
   }
   for (const [layerId, packed] of _packedByLayer) {
-    if (_layerOn(layerId)) continue;
+    // Kept while any layer on under its id may have rows in it.
+    if (_anyLayerOn(layerId)) continue;
     packed.begin();
     packed.trim();
     if (_layerById(layerId) === null) _packedByLayer.delete(layerId);
@@ -2794,7 +2812,7 @@ export function destroyDetection() {
   _initLayers = [];
   _managedLayers = [];
   _everManagedIds.clear();
-  _everManagedMods.clear();
+  _everManagedMods = new WeakSet();
   _layers = [];
   _onModeChange = null;
   _hostCanvas = null;

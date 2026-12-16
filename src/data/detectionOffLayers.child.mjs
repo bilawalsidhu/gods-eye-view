@@ -98,8 +98,9 @@ function moduleOf(held) {
 }
 
 // Made in functions: a value the module's own body held would be kept by it.
-const held = { now: made(COUNT, true) };
-const record = { module: moduleOf(held), enabled: true };
+// What the test holds of the layer, let go of in the end (`live`).
+const live = { held: { now: made(COUNT, true) }, record: null };
+live.record = { module: moduleOf(live.held), enabled: true };
 let result = null;
 await runScene(`detectionOffLayers:${mode}:${how}`, {
   scene: {
@@ -114,19 +115,21 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
   },
   variant: {
     afterInit({ core }) {
-      core.detection.registerDetectionLayers(new Map([['contacts', record]]));
+      core.detection.registerDetectionLayers(
+        new Map([['contacts', live.record]]),
+      );
     },
     async afterFrame({ core, frame }) {
       const { detection } = core;
       if (how === 'shrink' && frame === ON_FRAMES - 1) {
         // Made anew, one aircraft, the first ones let go by the layer.
-        held.now = made(1, false);
+        live.held.now = made(1, false);
         detection.markDetectionSourcesChanged('contacts');
         return;
       }
       if (how === 'cut' && frame === ON_FRAMES - 1) {
         // The same aircraft (and source), 3 of them listed.
-        const now = held.now;
+        const now = live.held.now;
         if (now.source) now.source.setOrder(now.order, 3);
         now.objects = now.objects.slice(0, 3);
         detection.markDetectionSourcesChanged('contacts');
@@ -146,12 +149,19 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
         off = true;
         if (how === 'removed') detection.registerDetectionLayers(new Map());
         else {
-          record.enabled = false;
+          live.record.enabled = false;
           detection.markDetectionSourcesChanged('contacts');
         }
       }
-      // The layer lets go of what it made.
-      held.now = null;
+      if (how === 'replaced' || how === 'removed') {
+        // Gone from the page: nothing of the module is held but by
+        // detection, which must not keep it (nor what its closures hold).
+        live.record = null;
+        live.held = null;
+      } else {
+        // Still registered, off: the layer lets go of what it made.
+        live.held.now = null;
+      }
       for (let i = 0; i < 6; i++) {
         globalThis.gc();
         await new Promise((resolve) => setImmediate(resolve));
