@@ -1125,62 +1125,92 @@ test('CelesTrak: core groups missing after a partial warm-up are warmed again af
   assert.ok((await proxy.api.readLayerCount()).count > 1);
 });
 
+/**
+ * Holds the stations cache read until every other group's cache read has
+ * finished; `events` records each read's end and each upstream fetch, in order.
+ */
+function holdStationsRead(t, events, released = Promise.resolve()) {
+  const readFile = fsp.readFile;
+  let pending = 0;
+  t.mock.method(fsp, 'readFile', async (file, ...rest) => {
+    const name = path.basename(String(file));
+    if (!/^celestrak-(?!satcat-).*\.json$/.test(name))
+      return readFile.call(fsp, file, ...rest);
+    if (name === 'celestrak-stations.json') {
+      // The other groups' reads start once this one yields.
+      await new Promise((resolve) => setImmediate(resolve));
+      while (pending > 0) await new Promise((resolve) => setImmediate(resolve));
+      await released;
+    } else pending++;
+    try {
+      return await readFile.call(fsp, file, ...rest);
+    } finally {
+      events.push(`read ${name}`);
+      if (name !== 'celestrak-stations.json') pending--;
+    }
+  });
+}
+
 test(
-  'CelesTrak: a core group still warms when a sibling fails while it reads its disk cache',
+  'CelesTrak: a warm-up round reads every disk cache before any group fetches, so a failure never stops a sibling',
   { timeout: 30_000 },
   async (t) => {
     await cacheDir(t);
-    const fetched = [];
-    let siblingFailed;
-    const failed = new Promise((resolve) => (siblingFailed = resolve));
+    const events = [];
     t.mock.method(globalThis, 'fetch', async (url) => {
       const group = new URL(url).searchParams.get('GROUP');
-      fetched.push(group);
+      events.push(`fetch ${group}`);
       if (group === 'stations') return new Response(omm(25544));
-      siblingFailed();
       return new Response('unavailable', { status: 503 });
     });
-    // The stations cache read finishes only once a sibling's fetch has failed
-    // and set the feed's cooldown: the order a slow disk can give.
-    const readFile = fsp.readFile;
-    t.mock.method(fsp, 'readFile', async (file, ...rest) => {
-      if (String(file).endsWith('celestrak-stations.json')) {
-        await failed;
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      return readFile.call(fsp, file, ...rest);
-    });
+    holdStationsRead(t, events);
     await celestrakProxy().api.warmLayerCount();
-    assert.ok(fetched.includes('stations'), JSON.stringify(fetched));
+    const firstFetch = events.findIndex((event) => event.startsWith('fetch'));
+    assert.ok(firstFetch > 0, JSON.stringify(events));
+    assert.equal(
+      events.slice(firstFetch).some((event) => event.startsWith('read')),
+      false,
+      JSON.stringify(events),
+    );
+    assert.ok(events.includes('fetch stations'), JSON.stringify(events));
   },
 );
 
 test(
-  'CelesTrak: a core group does not fetch once a sibling is throttled while it reads its disk cache',
+  'CelesTrak: a failure outside a warm-up round, while it reads its disk caches, holds the round off',
   { timeout: 30_000 },
   async (t) => {
     await cacheDir(t);
-    const fetched = [];
-    let siblingThrottled;
-    const throttled = new Promise((resolve) => (siblingThrottled = resolve));
+    const events = [];
     t.mock.method(globalThis, 'fetch', async (url) => {
       const group = new URL(url).searchParams.get('GROUP');
-      fetched.push(group);
-      if (group === 'stations') return new Response(omm(25544));
-      siblingThrottled();
-      return new Response('slow down', { status: 429 });
+      events.push(`fetch ${group}`);
+      return new Response('unavailable', {
+        status: 503,
+        headers: { 'Retry-After': '600' },
+      });
     });
-    const readFile = fsp.readFile;
-    t.mock.method(fsp, 'readFile', async (file, ...rest) => {
-      if (String(file).endsWith('celestrak-stations.json')) {
-        await throttled;
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      return readFile.call(fsp, file, ...rest);
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    holdStationsRead(t, events, released);
+    const routes = new Map();
+    const plugin = celestrakProxy();
+    plugin.configureServer({
+      middlewares: { use: (route, handler) => routes.set(route, handler) },
     });
-    await celestrakProxy().api.warmLayerCount();
-    assert.ok(fetched.length > 0);
-    assert.equal(fetched.includes('stations'), false, JSON.stringify(fetched));
+    const round = plugin.api.warmLayerCount();
+    // A browser's request for one group fails while the round reads.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
+      502,
+    );
+    release();
+    await round;
+    assert.deepEqual(
+      events.filter((event) => event.startsWith('fetch')),
+      ['fetch visual'],
+    );
   },
 );
 

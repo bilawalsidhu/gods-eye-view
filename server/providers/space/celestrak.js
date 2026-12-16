@@ -213,23 +213,14 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
       return inflight.get(group);
     }
 
-    /** Fill one group's cache unless it is fresh or the feed is cooling down. */
-    async function warm(group) {
-      // The feed's cooldown as the warm-up starts: groups warm together, and
-      // a sibling's failure while this one reads its disk cache must not stop
-      // it (which group got there first would depend on the disk). Throttling
-      // (403/429) is the client's, and stops every request as soon as it is
-      // set. warmLayerCount starts no round while cooling down.
-      const coolingDown = Date.now() < cooldownUntil();
+    /** Whether a group's cache, restored from disk if need be, is stale. */
+    async function stale(group) {
       const entry = mem.get(group) ?? (await restoreFromDisk(group));
-      if (
+      return !(
         entry &&
         Date.now() - entry.at < feed.ttlMs &&
         parseOrbitalElements(entry.body).length
-      )
-        return;
-      if (coolingDown || Date.now() < hostCooldownUntil) return;
-      await refresh(group);
+      );
     }
 
     const handler = async (req, res) => {
@@ -311,7 +302,15 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
         await send(500, 'celestrak proxy error', 'ERROR');
       }
     };
-    return { route: feed.route, handler, mem, readDisk, warm, cooldownUntil };
+    return {
+      route: feed.route,
+      handler,
+      mem,
+      readDisk,
+      stale,
+      refresh,
+      cooldownUntil,
+    };
   }
 
   const handlers = feeds.map(createFeedHandler);
@@ -348,7 +347,22 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
   /** Fetch the core TLE groups into the feed cache, unless the feed is cooling down. */
   function warmLayerCount() {
     if (Date.now() < tle.cooldownUntil()) return null;
-    return Promise.all(coreGroups.map((group) => tle.warm(group)));
+    return (async () => {
+      // Every group's disk cache is read before any group fetches, so the
+      // cooldown is checked once for the round, after the reads: a group's
+      // failure never stops a sibling (which one fetched would depend on the
+      // disk), and one from outside the round, during the reads, still holds
+      // it off.
+      const staleGroups = await Promise.all(
+        coreGroups.map((group) => tle.stale(group)),
+      );
+      if (Date.now() < tle.cooldownUntil()) return;
+      await Promise.all(
+        coreGroups
+          .filter((group, index) => staleGroups[index])
+          .map((group) => tle.refresh(group)),
+      );
+    })();
   }
 
   const installMiddleware = (server) => {
