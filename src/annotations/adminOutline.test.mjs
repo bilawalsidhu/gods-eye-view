@@ -372,3 +372,22 @@ test('a geocoded natural feature is marked so, with its extent', async () => {
   const city = await town.resolve('Ohrid', {}, { allowDistant: true });
   assert.equal(city?.naturalFeature, undefined);
 });
+
+test('a geocoded waterway is not marked a natural feature', async () => {
+  // A river's extent spans whole regions; a circle round it would count
+  // seaports far from the water.
+  const river = harness({
+    lat: 51.5,
+    lng: -0.5,
+    label: 'Thames',
+    name: 'Thames',
+    types: ['natural_feature', 'waterway'],
+    viewport: {
+      southwest: { lat: 51.4, lng: -2.03 },
+      northeast: { lat: 51.75, lng: 0.9 },
+    },
+  });
+  const resolved = await river.resolve('Thames', {}, { allowDistant: true });
+  assert.equal(resolved?.source, 'geocode');
+  assert.equal(resolved.naturalFeature, undefined);
+});

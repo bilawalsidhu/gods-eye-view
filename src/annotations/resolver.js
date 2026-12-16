@@ -101,6 +101,11 @@ const OSM_RELATION_AREA_BASE = 3_600_000_000;
 const LANDMARK_NAME =
   /\b(?:park|gardens?|square|plaza|lake|river|bay|beach|pier|harbou?r|airport|station|stadium|arena|cemetery|zoo|university|college|campus|palace|castle|cathedral|church|temple|mosque|bridge|market|mall|cent(?:er|re)|tower|museum|reservoir|forest|woods?|heath|common|green)$/i;
 
+/** A natural feature an area caller may circle from its extent: not a river. */
+function isAreaFeature(types) {
+  return types.includes('natural_feature') && !types.includes('waterway');
+}
+
 /** The name part of an ask, before any comma qualifier. */
 function stripQualifiers(query) {
   return String(query || '')
@@ -1021,9 +1026,8 @@ export function createAnnotationResolver({
       viewport: placeViewport,
       // The geocoder typed it a lake, strait or mountain: with no outline, an
       // area caller may still size an approximate circle from `viewport`.
-      ...((source === 'geocode' ? geocodeTypes : placeTypes).includes(
-        'natural_feature',
-      )
+      // A river is left out: its extent spans whole regions.
+      ...(isAreaFeature(source === 'geocode' ? geocodeTypes : placeTypes)
         ? { naturalFeature: true }
         : {}),
       ...(footprint && deferFootprint ? { resolveOutline } : {}),

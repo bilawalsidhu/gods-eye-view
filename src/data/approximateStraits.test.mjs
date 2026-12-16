@@ -16,7 +16,6 @@ test('straits the marine pack lacks resolve to a curated centre and radius', () 
     ['Straits of Hormuz', 'Strait of Hormuz'],
     ['Strait of Dover', 'Strait of Dover'],
     ['Dover Strait', 'Strait of Dover'],
-    ['Pas de Calais', 'Strait of Dover'],
     ['Kerch Strait', 'Kerch Strait'],
     ['Strait of Messina', 'Strait of Messina'],
     ['Strait of Otranto', 'Strait of Otranto'],
@@ -37,7 +36,16 @@ test('straits the marine pack lacks resolve to a curated centre and radius', () 
   for (const query of ['Hormuz', 'Strait of Ormuz'])
     assert.equal(findApproximateStrait(query)?.name, 'Strait of Hormuz', query);
   // A bare name that is also a town or an island stays that place.
-  for (const query of ['Dover', 'Messina', 'Kerch', 'Sunda', 'Lombok'])
+  // "Pas-de-Calais" is also the French department.
+  for (const query of [
+    'Dover',
+    'Messina',
+    'Kerch',
+    'Sunda',
+    'Lombok',
+    'Pas-de-Calais',
+    'Pas de Calais',
+  ])
     assert.equal(findApproximateStrait(query), null, query);
   assert.equal(findApproximateStrait(''), null);
   assert.equal(findApproximateStrait('Texas'), null);
@@ -71,6 +79,16 @@ test('a geocoder extent becomes a circle that holds the whole box', () => {
   });
   assert.ok(Math.abs(Math.abs(dateline.center.lon) - 180) < 1e-9);
   assert.ok(dateline.radiusKm < 200);
+
+  // A long thin box (a river's) is mostly not the feature: no circle.
+  assert.equal(
+    circleFromExtent({
+      low: { latitude: 51.4, longitude: -2.03 },
+      high: { latitude: 51.75, longitude: 0.9 },
+    }),
+    null,
+    'the Thames extent is about 5:1',
+  );
 
   assert.equal(circleFromExtent(null), null, 'no extent, no circle');
   assert.equal(

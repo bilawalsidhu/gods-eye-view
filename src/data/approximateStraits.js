@@ -14,7 +14,7 @@
  * PURE data module, node-testable.
  */
 
-import { greatCircleKm, wrapLon } from '../geoDistance.js';
+import { EARTH_RADIUS_KM, greatCircleKm, wrapLon } from '../geoDistance.js';
 import { normalizeName, straitCore } from './naturalEarthRegions.js';
 
 /**
@@ -40,8 +40,8 @@ export const APPROXIMATE_STRAITS = Object.freeze(
     },
     {
       name: 'Strait of Dover',
+      // Not "Pas de Calais" alone: that is also the French department.
       cores: ['dover'],
-      names: ['pas de calais'],
       lat: 51.0,
       lon: 1.45,
       radiusKm: 35,
@@ -126,6 +126,8 @@ export function findApproximateStrait(query) {
 /** An extent wider than this is too coarse to stand in for a feature. */
 const MAX_EXTENT_RADIUS_KM = 1_000;
 const MIN_EXTENT_RADIUS_KM = 1;
+/** A box longer than this many times its width is a river or a coast, not a body. */
+const MAX_EXTENT_ASPECT = 3;
 /**
  * Drawn circles are polygons with vertices on the circle; this much slack
  * keeps the extent's corners inside the edges between them.
@@ -149,6 +151,18 @@ export function circleFromExtent(viewport) {
   if (![south, west, north, east].every(Number.isFinite)) return null;
   if (east < west) east += 360;
   const center = { lat: (south + north) / 2, lon: wrapLon((west + east) / 2) };
+  const tallKm = greatCircleKm(
+    { lat: south, lon: center.lon },
+    { lat: north, lon: center.lon },
+  );
+  const wideKm =
+    (Math.abs(east - west) / 360) *
+    2 *
+    Math.PI *
+    EARTH_RADIUS_KM *
+    Math.cos((center.lat * Math.PI) / 180);
+  if (Math.max(tallKm, wideKm) > MAX_EXTENT_ASPECT * Math.min(tallKm, wideKm))
+    return null;
   const radiusKm = Math.max(
     ...[
       [south, west],

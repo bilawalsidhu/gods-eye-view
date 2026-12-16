@@ -1120,6 +1120,66 @@ test('the Strait of Hormuz resolves offline to an approximate circle, labelled s
   assert.match(card.display.title, /approximate outline/);
 });
 
+test('"Pas-de-Calais" stays the French department, not the Dover circle', async () => {
+  const { areas } = makeAreas({
+    annotationResolver: {
+      async resolveAnnotationTarget(request) {
+        if (!/calais/i.test(request.target)) return null;
+        return {
+          lat: 50.49,
+          lon: 2.29,
+          label: 'Pas-de-Calais, Hauts-de-France, France',
+          ring: square(1.55, 50.02, 3.19, 51.0),
+          source: 'bundled',
+        };
+      },
+    },
+  });
+  const region = await areas.resolveRegion('Pas-de-Calais');
+  assert.notEqual(region?.name, 'Strait of Dover');
+  assert.equal(
+    pointInPreparedArea(region.prepared, 50.29, 2.78),
+    true,
+    'Arras is in the department',
+  );
+  for (const query of ['Strait of Dover', 'Dover Strait']) {
+    const strait = await makeAreas().areas.resolveRegion(query);
+    assert.equal(strait?.name, 'Strait of Dover', query);
+    assert.equal(strait.approximate, true, query);
+  }
+});
+
+test('a river-shaped extent does not become a circle over unrelated seaports', async () => {
+  const { areas } = makeAreas({
+    annotationResolver: {
+      async resolveAnnotationTarget(request) {
+        if (!/thames/i.test(request.target)) return null;
+        return {
+          lat: 51.5,
+          lon: -0.5,
+          label: 'Thames',
+          ring: null,
+          source: 'geocode',
+          naturalFeature: true,
+          viewport: {
+            low: { latitude: 51.4, longitude: -2.03 },
+            high: { latitude: 51.75, longitude: 0.9 },
+          },
+          resolveOutline: async () => null,
+        };
+      },
+    },
+  });
+  const region = await areas.resolveRegion('Thames');
+  assert.equal(
+    Boolean(
+      region?.prepared && pointInPreparedArea(region.prepared, 50.9, -1.4),
+    ),
+    false,
+    'Southampton is not on the Thames',
+  );
+});
+
 test('a strait spelled another way resolves to the marine pack polygon, not a circle', async () => {
   const { findNaturalRegion } = await import('../data/naturalEarthRegions.js');
   const { areas } = makeAreas({ findRegion: findNaturalRegion });
