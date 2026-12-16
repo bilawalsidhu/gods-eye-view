@@ -16,6 +16,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /** Whether this process is a predictable V8. */
 export const PREDICTABLE = process.execArgv.includes('--predictable');
@@ -62,18 +65,15 @@ const REPORTER = fileURLToPath(
   new URL('./predictableV8Reporter.mjs', import.meta.url),
 );
 
-/**
- * The top-level results the child's reporter wrote. A line that is not one
- * (a preloaded module's output) is left out: the names must still match.
- */
-function topLevelResults(stdout) {
+/** The top-level results the child's reporter wrote to its file. */
+function topLevelResults(text) {
   const results = [];
-  for (const line of stdout.split('\n')) {
+  for (const line of text.split('\n')) {
     if (!line.startsWith('{')) continue;
     try {
       results.push(JSON.parse(line));
     } catch {
-      // Not the reporter's.
+      // A line cut short: the names must still match.
     }
   }
   return results;
@@ -91,8 +91,11 @@ export function predictableTests(
 ) {
   const names = [];
   if (!PREDICTABLE)
-    test(title, () => {
+    test(title, (t) => {
       assert.ok(names.length > 0, 'no allocation tests named');
+      const dir = mkdtempSync(join(tmpdir(), 'predictable-v8-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const resultsFile = join(dir, 'results.jsonl');
       const only = `^(?:${names.map(escapeRegExp).join('|')})$`;
       const run = spawnSync(
         process.execPath,
@@ -104,7 +107,9 @@ export function predictableTests(
           // so a test's output reaches the reporter only as events.
           '--test-isolation=process',
           `--test-reporter=${REPORTER}`,
-          '--test-reporter-destination=stdout',
+          // A file only the reporter writes: what the child prints, a
+          // preloaded module's output included, cannot reach it.
+          `--test-reporter-destination=${resultsFile}`,
           `--test-name-pattern=${only}`,
           fileURLToPath(url),
         ],
@@ -121,20 +126,30 @@ export function predictableTests(
       // Every one ran once and passed (a name the pattern missed would not
       // run). Only tests this module registered count: Node reports a file
       // none of whose tests ran as one passing result of its own.
-      const results = topLevelResults(run.stdout).filter(
+      let written = '';
+      try {
+        written = readFileSync(resultsFile, 'utf8');
+      } catch {
+        // No results written: the names will not match.
+      }
+      const results = topLevelResults(written).filter(
         (result) => result.file === HELPER,
       );
+      const detail = `${report}\n${written}`;
       assert.deepEqual(
         results.map((result) => result.name).sort(),
         [...names].sort(),
-        report,
+        detail,
       );
       assert.ok(
         results.every((result) => result.passed),
-        report,
+        detail,
       );
     });
   return (name, fn) => {
+    // Without a function, Node would pass the test without running anything.
+    if (typeof fn !== 'function')
+      throw new TypeError(`allocation test without a function: ${name}`);
     // One report line a name: a second test of the same name could hide.
     if (names.includes(name))
       throw new Error(`allocation test named twice: ${name}`);
