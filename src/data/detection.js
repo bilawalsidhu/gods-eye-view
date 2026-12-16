@@ -1508,6 +1508,11 @@ let _layerSolveStamp = new Uint32Array(16);
 let _layerSolveIdx = new Int32Array(16);
 let _layerSlotCount = 0;
 let _layerSweepStamp = 0;
+
+/** Start the solves' layer stamp at `stamp` (tests: its wrap past 2^32 − 1). */
+export function _setLayerSweepStampForTest(stamp) {
+  _layerSweepStamp = stamp;
+}
 /** Each of the solve's layers' weight and demand, by its index. */
 let _boxLayerWeight = new Float64Array(16);
 let _boxLayerDemand = new Float64Array(16);
@@ -8434,7 +8439,13 @@ function _packSolveInput(pass, rowCount, protectedPainted) {
  * @param {OverlayPass} pass
  */
 function _solveOverlay(pass) {
-  _layerSweepStamp++;
+  // Kept within a Uint32, as `_layerSolveStamp` holds it: past 2^32 − 1 it
+  // starts again at 1, every slot's stamp cleared, so none can match.
+  _layerSweepStamp = (_layerSweepStamp + 1) >>> 0;
+  if (_layerSweepStamp === 0) {
+    _layerSolveStamp.fill(0);
+    _layerSweepStamp = 1;
+  }
   _boxLayerCount = 0;
   _ensureSweepCapacity(pass.rowCount);
 
