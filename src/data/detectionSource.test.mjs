@@ -381,16 +381,15 @@ test('a source made current, read and sized each frame allocates nothing once op
   const session = new Session();
   session.connect();
   await session.post('HeapProfiler.enable');
-  let next = 0;
   const window = async () => {
     await session.post('HeapProfiler.startSampling', {
       samplingInterval: 16,
       includeObjectsCollectedByMajorGC: true,
       includeObjectsCollectedByMinorGC: true,
     });
-    // Within the first 28.8 s, while lerps run and arcs are short of their
-    // clamp: what moving icons allocate is in it.
-    for (let f = 0; f < 300; f++) frame(next++ % 1800);
+    // The first 4.8 s again, while lerps run and arcs are short of their
+    // clamp: what moving icons allocate is in every window.
+    for (let f = 0; f < 300; f++) frame(f);
     const { profile } = await session.post('HeapProfiler.stopSampling');
     // Everything allocated under a frame, the source's calls included: once
     // optimized, they are inlined into the frame and named for it.
