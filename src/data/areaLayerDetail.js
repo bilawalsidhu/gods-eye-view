@@ -20,6 +20,8 @@ const KEEP = 4;
  *   `other` is the folded tail's.
  * @property {string[]} [order] The bars in this order (any not named go
  *   after); without it the largest group comes first and a long tail folds.
+ * @property {boolean} [start] The field an opened row starts on; the first
+ *   field when none says so.
  */
 
 /**
@@ -144,7 +146,10 @@ export function layerDetailInside(
   const fields = Array.isArray(detail?.fields) ? detail.fields : [];
   if (!fields.length) return { ...result, items: rows(inside) };
 
-  const way = fields.find((entry) => entry.key === field) ?? fields[0];
+  const way =
+    fields.find((entry) => entry.key === field) ??
+    fields.find((entry) => entry.start === true) ??
+    fields[0];
   const groups = new Map();
   for (const entry of inside) {
     const { key, label } = hostCall(() => way.bucketOf(entry.record), {});

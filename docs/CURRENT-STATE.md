@@ -1040,7 +1040,8 @@ tab ("something new here") until the application clears it; the tab's
 accessible name then ends ", with something new". The standalone shell
 passes no section, so the page and tab look as before.
 `areaLayerDetail(layerId)` shapes an opened row of What's inside now:
-`{ fields?, row? }` splits the layer's items into bars and says how an item
+`{ fields?, row? }` splits the layer's items into bars (starting on a field marked
+`start`, else the first) and says how an item
 reads (`src/data/areaLayerDetail.js`); `{ component }` draws the row itself
 with `{ records, geometry, area, layerId }`; null lists the items by name,
 five at a time. An item opens its card on Inspect, through its layer's own
