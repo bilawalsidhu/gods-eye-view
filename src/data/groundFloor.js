@@ -26,6 +26,8 @@ export const {
   cachedGroundFloor,
   floorPoint,
   readFloorPoint,
+  pinFloorPoint,
+  unpinFloorPoint,
   takeFloorChanges,
   importFloorChanges,
   floorReader,
