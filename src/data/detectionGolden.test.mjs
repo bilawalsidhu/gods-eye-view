@@ -20,6 +20,7 @@ import {
   charAdvance,
   checkCoverage,
   compareRuns,
+  presenceDifference,
   compareWithGolden,
   encode,
   frameHash,
@@ -356,7 +357,7 @@ test('with a lag, one event cannot answer two', () => {
   assert.match(d.text, /exit box k|enter box k/);
 });
 
-test('with a lag, an event may land at the first solve from k frames after, no later; the diagnostics count only on frames no shift excuses, the collection’s count not at all', () => {
+test('with a lag the comparison stays strict: events k frames apart at most, every diagnostic but those a shifted box changes, the collection count included, a path’s subpaths in any order but nothing else reordered', () => {
   const box = (key) => ({ key, selected: true, at: [0, 0, 0] });
   const frame = (f, keys, solved) => ({
     frame: f,
@@ -368,53 +369,80 @@ test('with a lag, an event may land at the first solve from k frames after, no l
     releases: { byReason: {}, evictions: [] },
     overlay: {},
     queries: {},
-    diagnostics: { didSolve: solved, boxCount: keys.length, observationCount: 7 },
+    diagnostics: {
+      didSolve: solved,
+      boxCount: keys.length,
+      observationCount: 7,
+    },
     requests: {},
   });
-  // Solves at frames 0, 3 and 6. Expected: k from frame 1 on.
   const solves = (f) => f % 3 === 0;
   const runOf = (from) =>
     Array.from({ length: 12 }, (_, f) =>
       frame(f, f >= from ? ['k'] : [], solves(f)),
     );
   const a = runOf(1);
-  // Learnt a frame late (at 2), decided at the next solve (3): in reach.
-  assert.equal(compareRuns(a, runOf(3), { lag: 1 }), null);
-  // Past that solve (6): out of reach.
-  assert.match(compareRuns(a, runOf(6), { lag: 1 })?.text, /enter box k/);
-  // With no solves recorded, k frames and no more.
-  const unsolved = (run) =>
-    run.map((r) => ({ ...r, diagnostics: { ...r.diagnostics, didSolve: false } }));
-  assert.notEqual(compareRuns(unsolved(a), unsolved(runOf(3)), { lag: 1 }), null);
-  // The diagnostics: excused where a contact's shift is, compared elsewhere.
-  const shifted = runOf(3);
-  assert.equal(compareRuns(a, shifted, { lag: 1 }), null);
-  const counted = structuredClone(shifted);
-  counted[2].diagnostics.boxCount = 9;
+  // A frame late: in reach. Two frames late, even at a solve: not (a
+  // contact dropped for two frames is not a delay).
+  assert.equal(compareRuns(a, runOf(2), { lag: 1 }), null);
+  assert.match(compareRuns(a, runOf(3), { lag: 1 })?.text, /enter box k/);
+  // A box count on a frame its box's shift excuses: excused; elsewhere not.
+  const counted = runOf(2);
+  counted[1].diagnostics.boxCount = 9;
   assert.equal(compareRuns(a, counted, { lag: 1, settle: 0 }), null);
   counted[10].diagnostics.boxCount = 9;
   assert.deepEqual(compareRuns(a, counted, { lag: 1, settle: 0 })?.parts, [
     'diagnostics',
   ]);
-  // The collection's count: not compared with a lag, compared without.
+  // An extra solve: caught, on a shifted frame too.
+  const solvedMore = runOf(2);
+  solvedMore[1].diagnostics.didSolve = true;
+  assert.deepEqual(compareRuns(a, solvedMore, { lag: 1 })?.parts, [
+    'diagnostics',
+  ]);
+  // The rows a collection took: compared, with a lag too.
   const taken = structuredClone(a);
-  taken[11].diagnostics.observationCount = 8;
-  assert.equal(compareRuns(a, taken, { lag: 1 }), null);
-  assert.notEqual(compareRuns(a, taken), null);
-  // A path's subpaths in another order draw the same: equal with a lag,
-  // not without; another subpath is not.
-  const pathOf = (...subpaths) => `overlay.stroke(path[${subpaths.join(' ')}])`;
+  taken[11].diagnostics.observationCount = 0;
+  assert.notEqual(compareRuns(a, taken, { lag: 1 }), null);
+  // A stroked path's subpaths in another order draw the same; text and
+  // another subpath do not.
+  const pathOf = (...subpaths) =>
+    `overlay.stroke(path[${subpaths.join(' ')}])`;
   const one = 'moveTo(1,1) lineTo(1,2)';
   const two = 'moveTo(5,5) lineTo(5,6)';
   const drawnA = structuredClone(a);
-  drawnA[10].draw = [pathOf(one, two)];
+  drawnA[10].draw = [pathOf(one, two), 'overlay.fillText(ab moveTo(1) moveTo(2),0,0)'];
   const swapped = structuredClone(a);
-  swapped[10].draw = [pathOf(two, one)];
+  swapped[10].draw = [pathOf(two, one), 'overlay.fillText(ab moveTo(1) moveTo(2),0,0)'];
   assert.equal(compareRuns(drawnA, swapped, { lag: 1 }), null);
   assert.deepEqual(compareRuns(drawnA, swapped)?.parts, ['draw']);
   const other = structuredClone(a);
-  other[10].draw = [pathOf(one, 'moveTo(5,5) lineTo(5,7)')];
+  other[10].draw = [pathOf(one, 'moveTo(5,5) lineTo(5,7)'), drawnA[10].draw[1]];
   assert.deepEqual(compareRuns(drawnA, other, { lag: 1 })?.parts, ['draw']);
+  const text = structuredClone(drawnA);
+  text[10].draw[1] = 'overlay.fillText(ab moveTo(2) moveTo(1),0,0)';
+  assert.deepEqual(compareRuns(drawnA, text, { lag: 1 })?.parts, ['draw']);
+});
+
+test('a run drawing every glyph on the same frames and no flickering box or label is the same; a glyph lost for a frame, or a box gone and back, is caught', () => {
+  const run = (glyphs, boxes) => ({
+    frames: glyphs.map(() => ({ labels: [] })),
+    presence: glyphs.map((g, f) => ({ glyphs: g, boxes: boxes[f] })),
+  });
+  const g = [['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1']];
+  const b = [['a:1'], ['a:1'], ['a:1'], ['a:1'], ['a:1']];
+  const expected = run(g, b);
+  assert.equal(presenceDifference(expected, run(g, b)), null);
+  const lost = structuredClone(g);
+  lost[2] = ['a:1'];
+  assert.match(presenceDifference(expected, run(lost, b))?.text, /glyph a:2 not drawn/);
+  const flicker = structuredClone(b);
+  flicker[1] = [];
+  flicker[2] = [];
+  assert.match(presenceDifference(expected, run(g, flicker))?.text, /box a:1 flickers/);
+  // Gone and back where the expected run lets it go too: no flicker.
+  const both = run(g, flicker);
+  assert.equal(presenceDifference(both, run(g, flicker)), null);
 });
 
 test('a stale detection pass is caught: the layers keep their view by pass', async (t) => {

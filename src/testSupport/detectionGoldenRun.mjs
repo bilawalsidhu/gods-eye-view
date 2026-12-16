@@ -11,7 +11,10 @@
  *   node src/testSupport/detectionGoldenRun.mjs --compare <A> <B> [--lag k]
  *     Run every scene with both code paths and report, per scene, the
  *     first frame they differ at. With `--lag k`, selection decisions may
- *     fall up to k frames apart (see `compareRuns`).
+ *     fall up to k frames apart (see `compareRuns`). Where both runs keep
+ *     what each paint drew, every glyph must be drawn on the same frames,
+ *     no box or label may flicker, and a click claims the same wherever the
+ *     draw is the same (`presenceDifference`).
  *   node src/testSupport/detectionGoldenRun.mjs --coverage
  *     Print each scene's coverage (`summarizeCoverage`).
  *
@@ -340,8 +343,13 @@ async function main(argv) {
     writeFileSync(out, JSON.stringify(result));
     return 0;
   }
-  const { compareRuns, compareWithGolden, goldenOf, summarizeCoverage } =
-    await import('./detectionGolden.mjs');
+  const {
+    compareRuns,
+    compareWithGolden,
+    goldenOf,
+    presenceDifference,
+    summarizeCoverage,
+  } = await import('./detectionGolden.mjs');
   const all = await sceneNames();
   const scenes = option(argv, '--scene')
     ? [option(argv, '--scene')]
@@ -389,7 +397,9 @@ async function main(argv) {
         runInChild({ scene, renderer, variant: canonicalCodePath(a) }),
         runInChild({ scene, renderer, variant: canonicalCodePath(b) }),
       ]);
-      const d = compareRuns(left.frames, right.frames, { lag });
+      const d =
+        compareRuns(left.frames, right.frames, { lag }) ??
+        presenceDifference(left, right);
       process.stdout.write(
         `${scene}/${renderer}: ${d ? 'DIFFERS' : `same over ${left.frames.length} frames${lag ? ` (lag ${lag})` : ''}`}\n`,
       );

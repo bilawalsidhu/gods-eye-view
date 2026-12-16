@@ -94,6 +94,9 @@ const CORE_MODULES = Object.freeze({
  */
 const OPTIONAL_CORE_MODULES = Object.freeze({
   detectionSource: 'data/detectionSource.js',
+  pickRegistry: 'data/pickRegistry.js',
+  dispatcher: 'input/dispatcher.js',
+  inputDoubles: 'input/testDoubles.mjs',
 });
 
 /**
@@ -1285,6 +1288,9 @@ function fakeLayer(layer, seen, world) {
     },
   };
   if (layer.port) portAdapter(adapter, layer, seen, world, byId, isFlights);
+  // A scene's own hold of what detection reads (to switch the layer off,
+  // `_record`).
+  layer.adapter = adapter;
   if (byId) {
     adapter.getDetectableObjectById = (sourceId, pass) => {
       seen.byId++;
@@ -3542,6 +3548,259 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * Bracket groups over aircraft handing a source (whose layer leaves out
+   * those past the horizon), the camera at rest, then zooming out at once
+   * (frame 8): rows a sweep answered for the camera at rest must not be
+   * lost. An aircraft off the screen moved to the centre (frame 12): the
+   * same contact, written again. A camera cut (frame 20), then a pan. Fires
+   * handed as objects with no id of their own (named by their row), after
+   * a layer of aircraft most of which are off the screen.
+   */
+  portZoom: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const cluster = (prefix, n, lon, lat, spread) =>
+        portContacts(
+          random,
+          n,
+          prefix,
+          () => [
+            lon + (random() - 0.5) * spread,
+            lat + (random() - 0.5) * spread * 0.6,
+            10_000,
+          ],
+          (obj, i, r) => portArc(obj, 150 + r() * 100, r() * 360, 0),
+        );
+      const flights = [
+        ...cluster('za', 12, 8.5, 50.5, 0.08),
+        ...cluster('ze', 10, 12.2, 50.0, 0.1),
+        ...cluster('zo', 14, 13.6, 50.1, 0.1),
+        ...cluster('zj', 3, 21.0, 52.0, 0.1),
+        ...cluster('zt', 20, 16.0, 50.0, 1.0),
+        ...portContacts(
+          random,
+          60,
+          'zx',
+          () => [-20 + random() * 60, 35 + random() * 30, 10_000],
+          (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+        ),
+      ];
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      // Fires with no id of their own: detection names each by its row.
+      const fires = geoContacts(random, 6, 'zf', () => [
+        9.5 + random() * 1.2,
+        49.8 + random() * 0.6,
+        0,
+      ]).map((fire) =>
+        Object.assign(fire, {
+          type: 'FIRE',
+          tier: 'fire',
+          sourceId: undefined,
+          id: undefined,
+          metric: undefined,
+          frp: 40,
+          _vlon: 0,
+          _vlat: 0,
+        }),
+      );
+      // A layer keeping every row whatever the horizon, most off the
+      // screen, before the fires: what precedes them is the same rows each
+      // paint, those the sweep leaves out included.
+      const local = portContacts(
+        random,
+        80,
+        'zl',
+        (i) =>
+          i < 8
+            ? [9 + random() * 2, 49.7 + random() * 0.8, 3_000]
+            : [-60 + random() * 120, -30 + random() * 80, 3_000],
+        (obj, i, r) => portArc(obj, 100 + r() * 100, r() * 360, 0),
+      );
+      for (const obj of local) obj._icon = PORT_AIRCRAFT_ICON;
+      return [
+        { id: 'local-adsb', port: true, objects: local },
+        { id: 'fires', objects: fires },
+        { id: 'flights', port: true, objects: flights },
+      ];
+    },
+    step(f, world) {
+      if (f === 12) {
+        // The same aircraft, from far off the screen to its centre.
+        const jumper = world.registry.find((o) => o.sourceId === 'zj-0');
+        jumper._seg = portArc(
+          Object.assign(jumper, { _lon: 10, _lat: 50, _h: 10_000 }),
+          150,
+          90,
+          0,
+        );
+      }
+      const height = f < 8 ? 250_000 : 350_000;
+      const lon = f < 20 ? 10 : 16 + (f - 20) * 0.03;
+      world.aim({ lon, lat: 50, height });
+      if (f === 9 || f === 30) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, groupFrames: 20 },
+  },
+
+  /**
+   * Aircraft handing sources through everything a camera and a feed do: at
+   * rest, a fast pan, a turn, a camera cut, a sensor's lens, a layer
+   * switched off and on again, aircraft leaving and arriving every few
+   * frames, a tracked aircraft anchored to a selected card, a probe lane
+   * reading the live-contact lookup.
+   */
+  portWorld: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    probeLane: true,
+    build(random) {
+      const near = (prefix, n, lon, lat, spread) =>
+        portContacts(
+          random,
+          n,
+          prefix,
+          () => [
+            lon + (random() - 0.5) * spread,
+            lat + (random() - 0.5) * spread * 0.6,
+            10_000,
+          ],
+          (obj, i, r) => portArc(obj, 150 + r() * 150, r() * 360, 0),
+        );
+      const flights = [
+        ...near('wa', 30, 10, 50, 6),
+        ...near('wb', 30, 14, 50, 6),
+        ...near('wc', 30, 20, 50, 6),
+        // Tight clusters, grouped into badges, at both places the view is.
+        ...near('wg', 14, 10.2, 50.1, 0.08),
+        ...near('wh', 14, 20.1, 50.0, 0.08),
+        ...portContacts(
+          random,
+          60,
+          'wx',
+          () => [-30 + random() * 80, 30 + random() * 35, 10_000],
+          (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+        ),
+      ];
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      const anchored = flights[3];
+      anchored.skipLabel = true;
+      anchored._trackedSubject = true;
+      anchored.selected = true;
+      anchored.cardSourceId = 'world-cards';
+      anchored.cardEntryId = 'card-sel';
+      const local = near('wl', 50, 15, 50, 14);
+      for (const obj of local) obj._icon = PORT_AIRCRAFT_ICON;
+      this._arrivals = near('wn', 12, 14, 50, 4);
+      for (const obj of this._arrivals) obj._icon = PORT_AIRCRAFT_ICON;
+      return [
+        { id: 'flights', port: true, objects: flights },
+        { id: 'local-adsb', port: true, objects: local },
+      ];
+    },
+    cards(world) {
+      const anchored = world.registry.find((o) => o.cardEntryId === 'card-sel');
+      return {
+        sourceId: 'world-cards',
+        entries: () => [
+          {
+            id: 'card-sel',
+            position: anchored._truth,
+            variant: 'selected',
+            title: 'SELECTED',
+            selected: true,
+            placement: 'above',
+            collisionDomain: 'selected-dom',
+            horizonCull: false,
+            edgeFade: 'none',
+          },
+        ],
+      };
+    },
+    step(f, world) {
+      const flights = world.layers.find((l) => l.id === 'flights');
+      // Aircraft leave and arrive.
+      if (f > 0 && f % 3 === 0) {
+        flights.objects.splice(10 + (f % 7), 1);
+        const arriving = this._arrivals[(f / 3) % this._arrivals.length];
+        if (!flights.objects.includes(arriving)) {
+          arriving._sceneLayer = 'flights';
+          if (!world.registry.includes(arriving)) world.registry.push(arriving);
+          flights.objects.push(arriving);
+        }
+      }
+      // The local layer off for four frames.
+      const local = world.layers.find((l) => l.id === 'local-adsb').adapter;
+      local._record = { enabled: !(f >= 29 && f < 33) };
+      const stages = world.core.styleStages;
+      if (f === 23)
+        stages.registerStyleStages(world.viewer, {
+          surveillance: { enabled: true, uniforms: { intensity: 1 } },
+        });
+      if (f === 28) stages.registerStyleStages(world.viewer, {});
+      let lon = 10;
+      let heading = 0;
+      if (f >= 6) lon = 10 + Math.min(f - 5, 8) * 0.4;
+      if (f >= 14) heading = Math.min(f - 13, 8) * 0.12;
+      if (f >= 22) lon = 20 + (f - 22) * 0.02;
+      world.aim({ lon, lat: 50, height: 250_000, heading });
+      if (f === 5 || f === 35) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, cardFrames: 8, groupFrames: 30 },
+  },
+
+  /**
+   * A source at its paint's cap (2,600) taken by a stride from a globe
+   * height (a layer the cap applies to), growing past it (frame 10: the stride goes from 1 to 2) and
+   * then given a row at its front (frame 20: every other row moves).
+   */
+  portCapGrow: {
+    camera: { lon: 20, lat: 10, height: 9_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 30,
+    dtMs: 50,
+    build(random) {
+      const make = (prefix, n) =>
+        portContacts(
+          random,
+          n,
+          prefix,
+          () => [random() * 40, -10 + random() * 40, 9_000],
+          (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+        );
+      const flights = make('cg', 2_600);
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      const later = make('cl', 2);
+      for (const obj of later) obj._icon = PORT_AIRCRAFT_ICON;
+      this._later = later;
+      return [{ id: 'local-adsb', port: true, objects: flights }];
+    },
+    step(f, world) {
+      const add = (obj, front) => {
+        obj._sceneLayer = 'local-adsb';
+        world.registry.push(obj);
+        const layer = world.layers.find((l) => l.id === 'local-adsb');
+        if (front) layer.objects.unshift(obj);
+        else layer.objects.push(obj);
+      };
+      if (f === 10) add(this._later[0], false);
+      if (f === 20) add(this._later[1], true);
+      world.aim({ lon: 20 + f * 0.05, lat: 10, height: 9_000_000 });
+    },
+    expect: { sourceFrames: 30 },
+  },
+
+  /**
    * A source past its paint's cap (2,600) taking its first rows, as a
    * ranked layer walks to its cap: fires, a few hidden by the view, the
    * first rows out of view and the last in it.
@@ -4053,14 +4312,28 @@ export async function runScene(
   const ctx = { core, viewer, env, world, scene: name, renderer, frame: -1 };
   const frames = [];
   const coverage = [];
+  const presence = [];
   let probeLane = null;
   try {
     await hook(variant, 'beforeInit', ctx);
     worldOverlay.initWorldOverlay(viewer);
+    // What each paint draws, by contact (`presenceDifference`).
+    detection.recordDetectionPaints?.(true);
+    // Input over stand-in handlers, so group badges take clicks
+    // (`clicksOf`).
+    if (core.dispatcher && core.inputDoubles)
+      core.dispatcher.inputFor(viewer, {
+        createHandler: () =>
+          new core.inputDoubles.FakeScreenSpaceEventHandler(),
+        eventTypes: core.inputDoubles.FAKE_EVENT_TYPES,
+      });
     detection.initDetection(
       viewer,
       layers.map((layer) => fakeLayer(layer, seen, world)),
       (label) => modeChanges.push(label),
+      // A group badge's click goes nowhere here: what it claims is read
+      // (`clicksOf`).
+      () => {},
     );
     detection.setDetectionTuning({ densityPct: scene.density });
     detection.setMode(scene.mode);
@@ -4162,6 +4435,13 @@ export async function runScene(
         }),
       });
       coverage.push(frameCoverage(core, world, diag, seen, overlay));
+      // What the frame drew, by contact: kept beside the records, not in
+      // them (the goldens hash the records), for `presenceDifference`.
+      // (None from a Core that does not keep it: the check is skipped.)
+      const painted = detection.getDetectionPaintedKeys?.() ?? null;
+      presence.push(
+        painted && { ...painted, clicks: clicksOf(core, width, height) },
+      );
     }
   } finally {
     probeLane?.unregister();
@@ -4172,7 +4452,26 @@ export async function runScene(
     ports.unbind();
     env.restore();
   }
-  return { frames, coverage, horizonCalls: { ...ports.calls } };
+  return { frames, coverage, presence, horizonCalls: { ...ports.calls } };
+}
+
+/**
+ * What a click claims at each point of a grid over the paint (a group
+ * badge, an overlay card): `x,y source entry` each, for a frame.
+ */
+function clicksOf(core, width, height) {
+  const out = [];
+  const clickCard = core.pickRegistry?.clickCard;
+  if (typeof clickCard !== 'function') return out;
+  for (let y = 24; y < height; y += 48)
+    for (let x = 24; x < width; x += 48) {
+      const card = clickCard({
+        screenPosition: { x, y },
+        gesture: { travelPx: 0 },
+      });
+      if (card) out.push(`${x},${y} ${card.sourceId} ${card.entryId}`);
+    }
+  return out;
 }
 
 /** A scene's seed from its name. */
@@ -4402,27 +4701,24 @@ export const LAG_SETTLE_FRAMES = 8;
  * - Selection decisions are events: a box starting or ending, a label
  *   starting or ending on a corner with an admission, a release
  *   (`selectionEvents`). Each event of one run must be matched by the same
- *   event of the other at most k frames away, or later but no later than
- *   that run's first solve from k frames after (selection is decided at
- *   solves: what a run learns k frames late, it decides at its next solve),
- *   each event used once (but for one in the last k frames, whose match
- *   may come after the last).
+ *   event of the other at most k frames away, each event used once (but
+ *   for one in the last k frames, whose match may come after the last).
  * - A contact whose events matched at an offset is shifted: its box and
  *   label state is excused from the frame of the earlier event to
  *   `settle` frames after the later one (its fades run that long), and on
- *   those frames the draw, the overlay and the diagnostics, which are not
- *   told apart by contact, are excused too, as are label ranks and release
- *   counts.
+ *   those frames the draw and the overlay, which are not told apart by
+ *   contact, are excused too, as are label ranks, release counts and the
+ *   diagnostics fields that count or list the boxes and labels held
+ *   (`SHIFT_DERIVED_DIAGNOSTICS`).
  * - Everything else is compared on every frame: the boxes and labels of
  *   every other contact, positions wherever both runs have the contact
  *   (a box's world position, a callout's rectangle on the same corner),
- *   the protected path, tracking lookups, layer queries and requests; and
- *   the draw, the overlay and the diagnostics on every frame with no
- *   shifted contact: the draw with each path's subpaths in any order (a
- *   path is stroked at once, and boxes admitted at solves a frame apart
- *   are added to it in another order, `subpathsSorted`), the diagnostics
- *   but for the count of rows the collection took (`observationCount`,
- *   see `diagnosticsDiffer`).
+ *   the protected path, tracking lookups, layer queries, requests and
+ *   every other diagnostics field; and the draw and overlay on every frame
+ *   with no shifted contact, the draw with each stroked, filled or clipped
+ *   path's subpaths in any order (a path is drawn at once, and boxes
+ *   admitted at solves a frame apart are added to it in another order,
+ *   `subpathsSorted`).
  *
  * Returns null when they match, else the first frame that does not:
  * `{frame, parts, path, expected, actual, text}`, `text` a readable account
@@ -4459,7 +4755,7 @@ export function compareRuns(
     const parts = ['protected', 'tracking', 'queries', 'requests'].filter(
       (p) => !same(a[p], b[p]),
     );
-    if (skip.size === 0 && diagnosticsDiffer(a, b)) parts.push('diagnostics');
+    if (diagnosticsDiffer(a, b, skip.size > 0)) parts.push('diagnostics');
     const pos = positionDifference(a, b);
     if (pos)
       return {
@@ -4488,20 +4784,153 @@ export function compareRuns(
 }
 
 /**
- * Whether two records' diagnostics differ, compared with a lag: every
- * field but the count of rows the collection took (`observationCount`).
- * Between solves one run gives the count its last solve's collection took
- * and the other one taken frames later, so the two are not the same count
- * on a frame; it is compared on every frame with no lag.
+ * The diagnostics fields a contact's shifted selection changes, and only
+ * that: each counts or lists the boxes or labels held or painted, so a box
+ * or label a frame late changes it on the frames that contact is excused,
+ * as it changes the draw there.
+ *
+ * - `boxCount`, `boxesByLayer`, `visibleCount`: the boxes painted.
+ * - `bracketOpacityCounts`, `aircraftBracketSectors`: those boxes by alpha
+ *   band and by screen sector.
+ * - `groupedGlyphCount`, `bracketGroups`: glyphs grouped into badges, a
+ *   glyph's alpha (and so whether it is added) following its box.
+ * - `selectedCount`, `labeledKeys`, `labelAlphaByKey`, `labelFill`,
+ *   `labelLimit`, `labelsByLayer`, `fadingCount`, `calloutRects`: the
+ *   labels held, their fades and their plates.
+ * - `cohortByLayer`, `cohortCount`, `candidateCount`, `candidatesByLayer`,
+ *   `placementBuildCount`, `entitlementByLayer`: the label cohort, drawn
+ *   from the boxes held, and the label quotas it gives.
+ * - `evictions`, `labelReleasesByReason`, `recentLabelReleases`: the
+ *   releases, counted as they happen (matched as events).
+ *
+ * Every other field (whether the frame solved, its revision, the rows the
+ * collection took, the candidates and demand the sweep found) is compared
+ * on every frame.
  */
-function diagnosticsDiffer(a, b) {
+const SHIFT_DERIVED_DIAGNOSTICS = Object.freeze(
+  new Set([
+    'boxCount',
+    'boxesByLayer',
+    'visibleCount',
+    'bracketOpacityCounts',
+    'aircraftBracketSectors',
+    'groupedGlyphCount',
+    'bracketGroups',
+    'selectedCount',
+    'labeledKeys',
+    'labelAlphaByKey',
+    'labelFill',
+    'labelLimit',
+    'labelsByLayer',
+    'fadingCount',
+    'calloutRects',
+    'cohortByLayer',
+    'cohortCount',
+    'candidateCount',
+    'candidatesByLayer',
+    'placementBuildCount',
+    'entitlementByLayer',
+    'evictions',
+    'labelReleasesByReason',
+    'recentLabelReleases',
+  ]),
+);
+
+/**
+ * Whether two records' diagnostics differ: wholly, or on a frame where a
+ * contact's shift is excused (`shifted`), but for the fields that shift
+ * changes (`SHIFT_DERIVED_DIAGNOSTICS`).
+ */
+function diagnosticsDiffer(a, b, shifted) {
   const da = a.diagnostics;
   const db = b.diagnostics;
   if (same(da, db)) return false;
-  if (!da || !db) return true;
-  const { observationCount: _countA, ...restA } = da;
-  const { observationCount: _countB, ...restB } = db;
-  return !same(restA, restB);
+  if (!shifted || !da || !db) return true;
+  const kept = (d) => {
+    const out = {};
+    for (const key of Object.keys(d))
+      if (!SHIFT_DERIVED_DIAGNOSTICS.has(key)) out[key] = d[key];
+    return out;
+  };
+  return !same(kept(da), kept(db));
+}
+
+/** A box or label gone this many frames at most, then back, is a flicker. */
+export const FLICKER_FRAMES = 3;
+
+/**
+ * Whether a run drew what another drew, contact by contact
+ * (`presence`, as `runScene` gives it: each frame's `glyphs` and `boxes`,
+ * from `getDetectionPaintedKeys`, and what clicks claim, `clicksOf`), the
+ * expected first: on a frame drawn alike, a click claiming the same; every
+ * contact's
+ * glyph or protected bracket on exactly the same frames (none lost, none
+ * added), and no box or label flickering where the expected run holds it:
+ * gone for `FLICKER_FRAMES` frames or fewer and back, while the expected
+ * run shows it from the frame before to the frame after. Null when they
+ * agree (or a run has no record of it); else `{frame, text}`.
+ */
+export function presenceDifference(expected, actual) {
+  const pe = expected.presence;
+  const pa = actual.presence;
+  if (!Array.isArray(pe) || !Array.isArray(pa) || pe.length !== pa.length)
+    return null;
+  if (!pe.every((p) => p) || !pa.every((p) => p)) return null;
+  for (let f = 0; f < pe.length; f++) {
+    // A click claims what is drawn: the same wherever the draw is.
+    if (
+      same(
+        subpathsSorted(expected.frames[f]?.draw),
+        subpathsSorted(actual.frames[f]?.draw),
+      ) &&
+      !same(pe[f].clicks ?? [], pa[f].clicks ?? [])
+    )
+      return {
+        frame: f,
+        text: `frame ${f}: a click claims ${JSON.stringify(pa[f].clicks)}, expected ${JSON.stringify(pe[f].clicks)}`,
+      };
+    const a = new Set(pa[f].glyphs);
+    const lost = pe[f].glyphs.find((key) => !a.has(key));
+    if (lost) return { frame: f, text: `frame ${f}: glyph ${lost} not drawn` };
+    const e = new Set(pe[f].glyphs);
+    const added = pa[f].glyphs.find((key) => !e.has(key));
+    if (added)
+      return {
+        frame: f,
+        text: `frame ${f}: glyph ${added} drawn, not expected`,
+      };
+  }
+  const labelsOf = (frames) =>
+    frames.map((record) => {
+      const shown = new Set();
+      for (const call of record.labels ?? [])
+        for (const label of call) if (label.alpha > 0) shown.add(label.key);
+      return shown;
+    });
+  const checks = [
+    ['box', pe.map((p) => new Set(p.boxes)), pa.map((p) => new Set(p.boxes))],
+    ['label', labelsOf(expected.frames), labelsOf(actual.frames)],
+  ];
+  for (const [what, e, a] of checks) {
+    const keys = new Set();
+    for (const set of a) for (const key of set) keys.add(key);
+    for (const key of keys) {
+      for (let f = 1; f < a.length - 1; f++) {
+        if (a[f].has(key) || !a[f - 1].has(key)) continue;
+        let end = f;
+        while (end < a.length && !a[end].has(key)) end++;
+        if (end >= a.length || end - f > FLICKER_FRAMES) continue;
+        let held = true;
+        for (let g = f - 1; g <= end; g++) if (!e[g].has(key)) held = false;
+        if (held)
+          return {
+            frame: f,
+            text: `frame ${f}: ${what} ${key} flickers (gone ${end - f} frames, held throughout in the expected run)`,
+          };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -4548,14 +4977,7 @@ function matchSelection(expected, actual, lag, settle) {
   const excused = Array.from({ length: n }, () => new Set());
   const ea = selectionEvents(expected);
   const eb = selectionEvents(actual);
-  // Selection is decided at solves: what a run learns `lag` frames late it
-  // decides at its first solve from then on, which may be later still.
-  const solvesA = solveFrames(expected);
-  const solvesB = solveFrames(actual);
-  const inReach = (x, y) =>
-    Math.abs(x - y) <= lag ||
-    (y > x && y <= nextSolve(solvesB, x + lag)) ||
-    (x > y && x <= nextSolve(solvesA, y + lag));
+
   let miss = null;
   const note = (frame, event, run) => {
     // Within `lag` frames of the end, the other run's match may come after
@@ -4576,7 +4998,7 @@ function matchSelection(expected, actual, lag, settle) {
     let i = 0;
     let j = 0;
     while (i < fa.length && j < fb.length) {
-      if (inReach(fa[i], fb[j])) {
+      if (Math.abs(fa[i] - fb[j]) <= lag) {
         if (fa[i] !== fb[j]) {
           const from = Math.min(fa[i], fb[j]);
           const to = Math.min(n - 1, Math.max(fa[i], fb[j]) + settle);
@@ -4602,27 +5024,17 @@ function matchSelection(expected, actual, lag, settle) {
  */
 function subpathsSorted(draw) {
   if (!Array.isArray(draw)) return draw;
-  return draw.map((call) =>
-    typeof call === 'string' && !call.includes('addPath(')
-      ? call.replace(/path\[([^\]]*)\]/g, (_, ops) => {
-          const subpaths = ops.split(/ (?=moveTo\()/);
-          return `path[${subpaths.sort().join(' ')}]`;
-        })
-      : call,
-  );
+  return draw.map((call) => {
+    if (typeof call !== 'string' || call.includes('addPath(')) return call;
+    const m = PATH_CALL.exec(call);
+    if (!m) return call;
+    const subpaths = m[2].split(/ (?=moveTo\()/);
+    return `${m[1]}path[${subpaths.sort().join(' ')}])`;
+  });
 }
 
-/** Whether each frame of a run solved (`diagnostics.didSolve`). */
-function solveFrames(frames) {
-  return frames.map((record) => record.diagnostics?.didSolve === true);
-}
-
-/** The first frame at or after `from` that solved, or -1 for none. */
-function nextSolve(solves, from) {
-  let f = Math.max(0, from);
-  while (f < solves.length && !solves[f]) f++;
-  return f < solves.length ? f : -1;
-}
+/** A stroke, fill or clip of one path: its call, and the path's commands. */
+const PATH_CALL = /^(\w+\.(?:stroke|fill|clip)\()path\[([^\]]*)\]\)$/;
 
 /**
  * The first box or label state that differs between two records of a
