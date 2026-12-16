@@ -1,7 +1,7 @@
 /**
  * Asking whether each contact is a TR-3B, as the fleet pass does for every
- * contact every frame, allocates nothing with none converted, nor for a
- * contact asked by the key it was converted under: sampled in a predictable
+ * contact every frame, allocates nothing for an id as the feeds give it
+ * (lower-case, nothing to trim), converted or not: sampled in a predictable
  * V8 of the file's own (testSupport/predictableV8.mjs).
  */
 import assert from 'node:assert/strict';
@@ -56,6 +56,23 @@ allocationTest(
       for (let i = 0; i < IDS.length; i++) asked[isTr3b(IDS[i]) ? 1 : 0]++;
     };
     const found = await sampled(frame);
+    assert.equal(asked[1], 0);
+    assert.equal(asked[0], 800 * IDS.length);
+    assert.deepEqual(found, []);
+  },
+);
+
+allocationTest(
+  'with one converted, asking for each of thousands of other contacts allocates nothing',
+  async () => {
+    clearTr3bRegistry();
+    setTr3b('ffffff', true);
+    const asked = new Int32Array(2);
+    const frame = () => {
+      for (let i = 0; i < IDS.length; i++) asked[isTr3b(IDS[i]) ? 1 : 0]++;
+    };
+    const found = await sampled(frame);
+    clearTr3bRegistry();
     assert.equal(asked[1], 0);
     assert.equal(asked[0], 800 * IDS.length);
     assert.deepEqual(found, []);
