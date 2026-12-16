@@ -6679,7 +6679,8 @@ and serves stale data when a refresh fails. The client polls every 10 minutes
 `/api/firms/status` reports the cache age and the MAP_KEY transaction usage.
 
 `/api/firms` answers the trailing 24 hours to now, and the Active Fires row
-reads `NASA FIRMS · LIVE · updated …`. A source may instead answer the 24 hours
+reads `NASA FIRMS · LIVE · updated …`: the catalog declares the provider
+alone (`NASA FIRMS`) and LIVE comes from the feed state, so it is said once. A source may instead answer the 24 hours
 to a set time, naming its end as `at` (epoch ms): the row then reads
 `NASA FIRMS · 24 h to MM-DD HH:MM UTC`, `getStats()` reports `at`, and
 `get_active_fires` says "in the 24 hours to" that time and reports it as
@@ -6848,7 +6849,7 @@ to the lowest-configured install. The mission does not branch on whether a key
 is present — everyone gets the same tile.
 
 Keyless, the honest surface is the **layer row**, which reads
-`UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED`. Its control also names the
+`UNAVAILABLE · NASA FIRMS · KEY REQUIRED`. Its control also names the
 key: hovering it, and its accessible name, read
 `Needs FIRMS_MAP_KEY — add it in Provider Settings`. A layer declares which
 key it needs as a key-registry id and reports `stats.keyRequired` while that
