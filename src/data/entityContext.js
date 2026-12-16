@@ -22,6 +22,9 @@ import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
 import { formatNumber, getLocale, t } from '../i18n/index.js';
 import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
+import { heightsArePressure } from './flightLevelRule.js';
+
+export { setFlightLevelRule } from './flightLevelRule.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
   VESSEL_CATEGORY_CONTEXT,
@@ -1591,22 +1594,6 @@ const SQUAWK_MEANINGS = Object.freeze({
 function speedOfSound(heightM) {
   const kelvin = heightM < 11_000 ? 288.15 - 0.0065 * heightM : 216.65;
   return 20.05 * Math.sqrt(kelvin);
-}
-
-/** Whether the aircraft heights shown now are pressure altitudes. */
-let heightsArePressure = () => true;
-
-/**
- * Says when the aircraft heights the card is given are pressure altitudes,
- * which it shows as flight levels. A flight level is a pressure altitude, so
- * while `rule()` is false (heights measured another way, such as by GPS) the
- * card shows no flight level and the route profile shows the height in feet.
- * Without a rule, every height is taken as a pressure altitude.
- * @param {(() => boolean) | null} rule Called each time a flight level would
- *   be shown; null restores the default.
- */
-export function setFlightLevelRule(rule) {
-  heightsArePressure = typeof rule === 'function' ? rule : () => true;
 }
 
 /** Hundreds of feet, rounded to the nearest thousand for the card's flight level. */
