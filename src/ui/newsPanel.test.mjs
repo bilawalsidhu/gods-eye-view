@@ -117,7 +117,7 @@ function fixture() {
 
 const countOf = (presence) => String(presence()?.count);
 
-test('the list shows the last 24 h as event cards, with its tab only while News is on', () => {
+test('the list shows the last 24 h as plain rows, with its tab only while News is on', () => {
   const { news, panel, presence } = fixture();
   news.update(null);
   assert.equal(presence(), null);
@@ -131,45 +131,78 @@ test('the list shows the last 24 h as event cards, with its tab only while News 
     'Last 24 h · Significant and above · All categories',
   );
   assert.deepEqual(
-    [...panel.querySelectorAll('.news-readout__chips [data-chip-id]')].map(
-      (chip) => chip.textContent,
+    [...panel.querySelectorAll('.news-readout__hotspot option')].map(
+      (option) => [option.value, option.textContent],
     ),
-    ['All 7', 'Ukraine–Russia 7'],
+    [
+      ['all', 'All hotspots'],
+      ['ua-ru-war', 'Ukraine–Russia · 7'],
+    ],
   );
-  const [first, second] = panel.querySelectorAll(
-    '[data-list-card="news"] .news-card',
+  // The list's head is a plain label with the count at its end; the bar
+  // names up to four categories.
+  const card = panel.querySelector('[data-list-card="news"]');
+  assert.ok(card.classList.contains('context-list-card--plain'));
+  assert.equal(card.querySelector('.view-context__dot'), null);
+  assert.equal(
+    card.querySelector('.context-list-card__head strong').textContent,
+    '2',
   );
+  const [first, second] = card.querySelectorAll('.news-card');
+  // A row: the dot, the headline, severity · category · place, and the age.
   assert.equal(
     first.querySelector('.news-card__title').textContent,
     'Strike on Kharkiv',
   );
   assert.equal(
-    first.querySelector('.news-card__note').textContent,
+    first.querySelector('.news-card__facts').textContent,
+    'Major · Strike · Kharkiv',
+  );
+  assert.equal(first.querySelector('.news-card__age').textContent, '10 min');
+  assert.ok(first.querySelector('.news-card__dot'));
+  assert.ok(first.querySelector('.news-card__chevron'));
+  // The rest waits for the open card.
+  for (const part of ['thumb', 'note', 'sides', 'chips', 'via', 'marker'])
+    assert.equal(first.querySelector(`.news-card__${part}`), null, part);
+  assert.equal(first.querySelector('time'), null);
+  assert.equal(
+    second.querySelector('.news-card__facts').textContent,
+    'Significant · Strike · Kharkiv',
+  );
+  // Open, the card is whole: picture, note, meta, the time, sides and chips.
+  news.update(view({ selected: feedCardView(big, NOW) }));
+  const open = panel.querySelector('.news-card.is-open');
+  assert.equal(
+    open.querySelector('.news-card__note').textContent,
     'English headline by the model',
   );
   assert.equal(
-    first.querySelector('.news-card__meta').textContent,
+    open.querySelector('.news-card__meta').textContent,
     'Major · Strike · Kharkiv · 4 sources · 10 min',
   );
-  assert.equal(first.querySelector('time').dateTime, big.publishedAt);
+  assert.equal(open.querySelector('time').dateTime, big.publishedAt);
   assert.equal(
-    first.querySelector('.news-card__marker').getAttribute('aria-label'),
+    open.querySelector('.news-card__marker').getAttribute('aria-label'),
     'Major',
   );
   assert.equal(
-    first.querySelector('.news-card__sides').textContent,
+    open.querySelector('.news-card__sides').textContent,
     'Reported by UA sources · RU sources',
   );
   assert.deepEqual(
-    [...first.querySelectorAll('.news-chip')].map((c) => c.textContent),
+    [...open.querySelectorAll('.news-chip')].map((c) => c.textContent),
     ['Reported by both sides', 'Video'],
   );
-  const img = first.querySelector('.news-card__thumb img');
+  const img = open.querySelector('.news-card__thumb img');
   assert.equal(img.getAttribute('src'), 'https://a.test/p.jpg');
   assert.equal(img.getAttribute('referrerpolicy'), 'no-referrer');
-  assert.equal(first.querySelector('.news-card__credit').textContent, 'A');
+  assert.equal(open.querySelector('.news-card__credit').textContent, 'A');
   // A lone report has no picture.
-  assert.equal(second.querySelector('.news-card__thumb') === null, true);
+  news.update(view({ selected: feedCardView(report('lone'), NOW) }));
+  assert.equal(
+    panel.querySelector('.news-card.is-open .news-card__thumb'),
+    null,
+  );
   news.destroy();
   assert.equal(presence(), null, 'its tab goes with it');
 });
@@ -383,9 +416,17 @@ test('filters, the Local section and empty or failed reads', () => {
   severity.value = '3';
   severity.dispatchEvent(new Event('change'));
   assert.deepEqual(calls.at(-1)[1], { filters: { minSeverity: 3 } });
-  panel.querySelector('[data-chip-id="ua-ru-war"]').click();
+  const hotspot = panel.querySelector('select.news-readout__hotspot');
+  assert.equal(hotspot.value, 'all');
+  hotspot.value = 'ua-ru-war';
+  hotspot.dispatchEvent(new Event('change'));
   assert.deepEqual(calls.at(-1)[1], { filters: { hotspot: 'ua-ru-war' } });
-  panel.querySelector('[data-chip-id="local"]').click();
+  const section = (id) =>
+    [...panel.querySelectorAll('.news-readout__sections [role="radio"]')].find(
+      (option) => option.textContent === id,
+    );
+  assert.equal(section('Conflicts').getAttribute('aria-checked'), 'true');
+  section('Local').click();
   assert.deepEqual(calls.at(-1)[1], { filters: { section: 'local' } });
 
   news.update(
@@ -403,7 +444,7 @@ test('filters, the Local section and empty or failed reads', () => {
     true,
   );
 
-  // Local: no hotspot chips or severity floor, and its own empty states.
+  // Local: no hotspot or severity floor, and its own empty states.
   const localView = (inView) =>
     view({
       filters: normalizeFilters({ section: 'local' }),
@@ -413,10 +454,8 @@ test('filters, the Local section and empty or failed reads', () => {
   const card = () => panel.querySelector('[data-list-card="news"]');
   assert.equal(heading(), 'Local');
   assert.match(card().textContent, /Zoom in to see local news/);
-  assert.equal(
-    panel.querySelector('[data-chip-id="ua-ru-war"]') === null,
-    true,
-  );
+  assert.equal(panel.querySelector('.news-readout__hotspot'), null);
+  assert.equal(section('Local').getAttribute('aria-checked'), 'true');
   assert.equal(
     panel.querySelector('select[aria-label="Severity"]') === null,
     true,
@@ -505,7 +544,7 @@ test('each section says which key it lacks; Local names the area it reads', () =
   news.destroy();
 });
 
-test('a card credits the service its report came through', () => {
+test('the list credits the services its reports came through once; the open card its own', () => {
   const { news, panel } = fixture();
   news.update(
     view({
@@ -515,12 +554,25 @@ test('a card credits the service its report came through', () => {
       ],
     }),
   );
-  const [credited, own] = panel.querySelectorAll('.news-card');
   assert.equal(
-    credited.querySelector('.news-card__via').textContent,
+    panel.querySelector('.news-readout__via').textContent.trim(),
     'via GDELT Project',
   );
-  assert.equal(own.querySelector('.news-card__via') === null, true);
+  assert.equal(panel.querySelector('.news-card .news-card__via'), null);
+  news.update(
+    view({
+      items: [feedCardView(report('own'), NOW)],
+      selected: feedCardView(
+        report('gdelt', { attribution: 'GDELT Project' }),
+        NOW,
+      ),
+    }),
+  );
+  assert.equal(panel.querySelector('.news-readout__via'), null);
+  assert.equal(
+    panel.querySelector('.news-card.is-open .news-card__via').textContent,
+    'via GDELT Project',
+  );
   news.destroy();
 });
 
@@ -599,14 +651,19 @@ test('the window, severity and category fold into one Filters row', () => {
     summary.querySelector('.news-readout__chosen').textContent,
     'Last 24 h · Significant and above · All categories',
   );
-  // Every select is inside it, and none is left outside.
+  // Every filter's select is inside it; only the hotspot stands above.
   assert.deepEqual(
     [...row.querySelectorAll('select')].map((select) =>
       select.getAttribute('aria-label'),
     ),
     ['Time window', 'Severity', 'Category'],
   );
-  assert.equal(panel.querySelectorAll('select').length, 3);
+  assert.deepEqual(
+    [...panel.querySelectorAll('select')]
+      .filter((select) => !row.contains(select))
+      .map((select) => select.getAttribute('aria-label')),
+    ['Hotspot'],
+  );
   news.destroy();
 });
 
@@ -710,14 +767,19 @@ test('a clip waits behind its picture and plays, on request, in the open card', 
     },
   });
   news.update(view({ items: [feedCardView(clipped, NOW)] }));
+  // The row is plain; the picture and its play mark wait for the open card.
   const card = panel.querySelector('.news-card');
-  assert.equal(card.querySelector('.news-card__play').textContent, '▶');
+  assert.equal(card.querySelector('.news-card__play'), null);
   assert.equal(card.querySelector('video') === null, true);
   news.update(
     view({
       items: [feedCardView(clipped, NOW)],
       selected: feedCardView(clipped, NOW),
     }),
+  );
+  assert.equal(
+    panel.querySelector('.news-card.is-open .news-card__play').textContent,
+    '▶',
   );
   const video = panel.querySelector('.news-card.is-open video');
   assert.equal(
@@ -837,22 +899,11 @@ test('a time range heads the list with its span in UTC and the count of its repo
     '06:00 – 09:00 UTC',
   );
   assert.equal(head(panel).querySelector('strong').textContent, '2');
-  // Not the live feed's dot: a span in the past.
-  assert.ok(
-    head(panel)
-      .querySelector('.view-context__dot')
-      .classList.contains('view-context__dot--paused'),
-  );
-  // Without one, the head reads Latest as before, on the live dot.
+  // Without one, the head reads Latest as before.
   news.update(view());
   assert.equal(
     head(panel).querySelector('.view-context__block-name').textContent,
     'Latest',
-  );
-  assert.ok(
-    head(panel)
-      .querySelector('.view-context__dot')
-      .classList.contains('view-context__dot--nominal'),
   );
   news.destroy();
 });
@@ -907,12 +958,6 @@ test('an area heads the list with its name, and a button shows news from everywh
     view({ filters: normalizeFilters({ area: { name: 'Area 1', geometry } }) }),
   );
   assert.equal(name(), 'Area 1');
-  // Still the live feed: the area does not pause it.
-  assert.ok(
-    head(panel)
-      .querySelector('.view-context__dot')
-      .classList.contains('view-context__dot--nominal'),
-  );
   const everywhere = panel.querySelector('.news-readout__everywhere');
   assert.match(everywhere.textContent, /Show news from everywhere/);
   everywhere.click();

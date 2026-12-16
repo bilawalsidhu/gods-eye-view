@@ -5457,5 +5457,7 @@
   },
   "news list|The area": "Området",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "Visa nyheter från överallt"
+  "Show news from everywhere": "Visa nyheter från överallt",
+  "Hotspot": "Oroshärd",
+  "All hotspots": "Alla oroshärdar"
 }

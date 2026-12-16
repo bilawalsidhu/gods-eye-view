@@ -5817,5 +5817,7 @@
   },
   "news list|The area": "Область",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "Показать новости отовсюду"
+  "Show news from everywhere": "Показать новости отовсюду",
+  "Hotspot": "Горячая точка",
+  "All hotspots": "Все горячие точки"
 }

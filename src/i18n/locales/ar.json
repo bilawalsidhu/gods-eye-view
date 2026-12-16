@@ -6177,5 +6177,7 @@
   },
   "news list|The area": "المنطقة",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "عرض الأخبار من كل مكان"
+  "Show news from everywhere": "عرض الأخبار من كل مكان",
+  "Hotspot": "بؤرة ساخنة",
+  "All hotspots": "كل البؤر الساخنة"
 }

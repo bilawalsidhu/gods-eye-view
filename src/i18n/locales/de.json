@@ -5457,5 +5457,7 @@
   },
   "news list|The area": "Das Gebiet",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "Nachrichten von überall zeigen"
+  "Show news from everywhere": "Nachrichten von überall zeigen",
+  "Hotspot": "Brennpunkt",
+  "All hotspots": "Alle Brennpunkte"
 }

@@ -5637,5 +5637,7 @@
   },
   "news list|The area": "L'area",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "Mostra notizie da ovunque"
+  "Show news from everywhere": "Mostra notizie da ovunque",
+  "Hotspot": "Focolaio",
+  "All hotspots": "Tutti i focolai"
 }

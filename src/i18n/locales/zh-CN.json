@@ -5277,5 +5277,7 @@
   },
   "news list|The area": "该区域",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "显示所有地区的新闻"
+  "Show news from everywhere": "显示所有地区的新闻",
+  "Hotspot": "热点",
+  "All hotspots": "所有热点"
 }

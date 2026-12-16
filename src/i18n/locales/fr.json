@@ -5637,5 +5637,7 @@
   },
   "news list|The area": "La zone",
   "{area} · {span}": "{area} · {span}",
-  "Show news from everywhere": "Afficher les actualités de partout"
+  "Show news from everywhere": "Afficher les actualités de partout",
+  "Hotspot": "Foyer",
+  "All hotspots": "Tous les foyers"
 }
