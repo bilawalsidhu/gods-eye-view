@@ -5602,5 +5602,7 @@
   "From {time} · {direction}, low": "З {time} · {direction}, низько",
   "Until {time} · {direction}": "До {time} · {direction}",
   "Until {time} · {direction}, low": "До {time} · {direction}, низько",
-  "{from}–{to}, low": "{from}–{to}, низько"
+  "{from}–{to}, low": "{from}–{to}, низько",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "За цей проміжок немає новин за цими фільтрами"
 }

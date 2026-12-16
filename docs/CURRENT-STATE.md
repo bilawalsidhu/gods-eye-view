@@ -1641,6 +1641,14 @@ segment near the radius boundary.
 Standalone field tiles appear under “At the centre of the view”. Wind and Air Quality show their centre readings in the Weather card.
 Air Quality’s row shows the station count only while it has no reading. Its layer card lists the stations. Air Quality and GNSS include observation age when available. Overlay
 tiles show their map and feed state. News reports appear in Context's News list.
+A time range (the news layer's `filters.range`, `{from, to}` in ms) narrows
+the News list to the reports published in it, heads it with the span in UTC
+("15:00 – 18:00 UTC") on a grey dot, and draws the markers published outside
+it at a quarter of their opacity; none is read again, and `null` lists the
+whole window. Core sets no range itself: an app sets it from a section of its
+own under Filters (`addContextListSection('news', component)`), which gets the
+feed view (with `times`, the publication times the list holds before the
+range, and `timesFrom`, from when they are whole) and `onParams`.
 The Omnibar uses viewport bounds for its in-view results.
 The Bhote Koshi reconstruction panel owns its evidence controls while open.
 The independent locator lists places from its active presentation.

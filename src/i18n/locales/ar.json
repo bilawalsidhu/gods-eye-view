@@ -5868,5 +5868,7 @@
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
   "Until {time} · {direction}": "إلى {time} · {direction}",
   "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
-  "{from}–{to}, low": "{from}–{to}، منخفض"
+  "{from}–{to}, low": "{from}–{to}، منخفض",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية"
 }

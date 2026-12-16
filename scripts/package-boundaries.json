@@ -1328,6 +1328,7 @@
       "src/loadingFeedback.js",
       "src/localRequestGate.mjs",
       "src/ui/clearLayersControl.js",
+      "src/ui/contextCard.js",
       "src/ui/contextEvents.js",
       "src/ui/contextListBody.js",
       "src/ui/contextLists.js",

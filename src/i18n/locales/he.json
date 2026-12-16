@@ -5469,5 +5469,7 @@
   "From {time} · {direction}, low": "מ-{time} · {direction}, נמוך",
   "Until {time} · {direction}": "עד {time} · {direction}",
   "Until {time} · {direction}, low": "עד {time} · {direction}, נמוך",
-  "{from}–{to}, low": "{from}–{to}, נמוך"
+  "{from}–{to}, low": "{from}–{to}, נמוך",
+  "{from} – {to} UTC": "{from}–{to} UTC",
+  "No news matches these filters in this time range": "אין חדשות שתואמות למסננים האלה בטווח הזמן הזה"
 }
