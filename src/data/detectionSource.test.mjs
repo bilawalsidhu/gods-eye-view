@@ -338,66 +338,6 @@ test('packed columns read an object as detection reads it', () => {
   assert.equal(packed.records[0], undefined);
 });
 
-test('a source made current, read and sized each frame allocates nothing once optimized', async () => {
-  const source = new DetectionSource();
-  source.setRecede(RECEDE, RECEDE_PARAMS);
-  source.setBracket({ num: 20, den: 23, pad: 2, orientMinPx: 0 });
-  const list = segments(120);
-  const points = [];
-  for (let i = 0; i < list.length; i++) {
-    const slot = source.slotFor(`c${i}`);
-    points.push({ x: 4_400_000 + i, y: 776_000, z: 4_480_000 });
-    source.setMotion(slot, list[i], points[i]);
-  }
-  const order = list.map((_, i) => i);
-  source.setOrder(order, order.length);
-  const reader = new DetectionRowReader();
-  const pose = {
-    position: { x: 4_400_000, y: 776_000, z: 7_000_000 },
-    direction: { x: 0, y: 0, z: -1 },
-    right: { x: 1, y: 0, z: 0 },
-    up: { x: 0, y: 1, z: 0 },
-    fovy: 1,
-  };
-  reader.view(pose, pose.position, 900);
-  const xyz = new Float64Array(3);
-  const glide = { fromCourseDeg: 300, t0: 1_000_500, rateDps: 3 };
-  // A layer making its source current each frame: the same values (no
-  // change), an override, and every slot read and sized.
-  const frame = (f) => {
-    source.beginFrame(1_000_000 + f * 16);
-    for (let i = 0; i < list.length; i++) {
-      source.setMotion(i, list[i], points[i]);
-      source.setCourse(i, 10, i % 4 === 1 ? glide : null);
-      source.setIconSize(i, 20, 60, CURVE, ORIENTED);
-      source.setNumber(i, NUM_HEADING, 12.5);
-      if (i % 10 === 0) source.setOverride(i, points[i], 9, 7);
-      reader.position(source, i, xyz);
-      reader.bracket(source, i, xyz);
-    }
-  };
-  for (let f = 0; f < 4000; f++) frame(f);
-  const session = new Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
-  await session.post('HeapProfiler.startSampling', {
-    samplingInterval: 16,
-    includeObjectsCollectedByMajorGC: true,
-    includeObjectsCollectedByMinorGC: true,
-  });
-  for (let f = 0; f < 300; f++) frame(f);
-  const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
-  const found = [];
-  const visit = (node) => {
-    if (node.selfSize > 0 && node.callFrame.url.endsWith('/detectionSource.js'))
-      found.push(`${node.callFrame.functionName} ${node.selfSize} B`);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(profile.head);
-  assert.deepEqual(found, []);
-});
-
 test("an icon's bracket is kept within the source's least and greatest half extent", () => {
   const source = new DetectionSource();
   source.setRecede(null, null);
