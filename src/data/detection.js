@@ -6854,6 +6854,15 @@ function _hasEnabledVesselLayer() {
   return false;
 }
 
+function _vesselOverlapsAir(rect, entry) {
+  return (
+    _airScreenCount > 0 &&
+    entry.layerId === 'ais-live-vessels' &&
+    !entry.emphasis &&
+    _airScreenHash.collides(rect, 6)
+  );
+}
+
 function _flightBracketMultFor(layerId, obj, matched) {
   return _passFlightSub > 0 &&
     isSubordinatedFlightLayer(layerId) &&
@@ -7944,13 +7953,8 @@ function _drawOverlay(frame) {
   let blockedAnimatingCount = 0;
   _calloutCount = 0;
   const checkRect = _paintCheckRect;
-  const vesselOverlapsAir = (rect, entry) =>
-    _airScreenCount > 0 &&
-    entry.layerId === 'ais-live-vessels' &&
-    !entry.emphasis &&
-    _airScreenHash.collides(rect, 6);
   const rectHardBlocked = (rect, cand) => {
-    if (vesselOverlapsAir(rect, cand)) return true;
+    if (_vesselOverlapsAir(rect, cand)) return true;
     if (
       rect.x < 0 ||
       rect.y < 10 ||
@@ -8285,7 +8289,7 @@ function _drawOverlay(frame) {
     );
     checkRect.x = _clamp(checkRect.x, 0, width - row.w);
     checkRect.y = _clamp(checkRect.y, 0, height - row.h);
-    if (vesselOverlapsAir(checkRect, row)) {
+    if (_vesselOverlapsAir(checkRect, row)) {
       row.exitAlpha = 0;
       continue;
     }
