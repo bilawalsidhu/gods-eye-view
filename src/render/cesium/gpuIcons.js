@@ -266,6 +266,9 @@ function writeGroundKey(key, mode, from, to) {
   key.tz = to.z;
 }
 
+/** A UTC day, in ms. */
+const DAY_MS = 86_400_000;
+
 /**
  * A row's motion in objects of its own: `pos`, `course`, `motion` (one
  * segment per kind, reused) and `courseGlide`; as `moveIcons` last gave it,
@@ -692,9 +695,23 @@ export function createGpuIcons({
     });
     const msScratch = new Cesium.JulianDate();
     const dateScratch = new Date(0);
-    const tauOf = (ms) => {
-      dateScratch.setTime(ms);
-      return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
+    // Seconds since the set's epoch of an epoch-ms time. Cesium's fromDate
+    // makes an array a call, and segment ends are written for every move:
+    // the UTC day's start is converted once (leap seconds take effect at a
+    // day's start), the rest of the day added to it.
+    let dayStartMs = Number.NaN;
+    const dayStart = new Cesium.JulianDate();
+    const tauOf = (time) => {
+      // Whole ms, as a Date keeps them.
+      const ms = Math.trunc(time);
+      const day = Math.floor(ms / DAY_MS) * DAY_MS;
+      if (day !== dayStartMs) {
+        dateScratch.setTime(day);
+        Cesium.JulianDate.fromDate(dateScratch, dayStart);
+        dayStartMs = day;
+      }
+      Cesium.JulianDate.addSeconds(dayStart, (ms - day) / 1000, msScratch);
+      return set.seconds(msScratch);
     };
     const host = new IconSetPrimitive({
       set,
