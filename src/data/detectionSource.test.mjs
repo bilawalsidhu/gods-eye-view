@@ -23,54 +23,13 @@ import { motionCourse, motionPosition } from '../render/motion/iconMotion.js';
 import { IconSizer, sizeOrientedBracket } from './iconTrueSize.js';
 import { headingFrame } from './modelRecord.js';
 
-const CURVE = Object.freeze({
-  near: 100_000,
-  nearValue: 1.6,
-  far: 20_000_000,
-  farValue: 0.6,
-});
-const ORIENTED = Object.freeze({ beam: 36, length: 40, height: 9, quadM: 64 });
-const RECEDE = Object.freeze({
-  active: true,
-  limbM: 3_500_000,
-  strength: 0.5,
-  shrink: 1,
-});
-const RECEDE_PARAMS = Object.freeze({ startLimbRatio: 0.4, scaleFloor: 0.6 });
-
-/** Seeded segments of every kind, from a point near (lon 10, lat 45). */
-function segments(count) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const fx = 4_400_000 + i * 913.7;
-    const fy = 776_000 + i * 411.3;
-    const fz = 4_480_000 - i * 271.9;
-    const t0 = 1_000_000 + i * 17;
-    if (i % 3 === 0)
-      out.push({
-        kind: 'lerp',
-        from: { x: fx, y: fy, z: fz },
-        to: { x: fx + 9_000, y: fy - 4_000, z: fz + 2_000 },
-        t0,
-        t1: t0 + (i % 5 === 0 ? 0 : 3_000),
-        ...(i % 2 === 0 ? { course0Deg: 30 + i, courseSlopeDeg: 4 } : {}),
-      });
-    else if (i % 3 === 1)
-      out.push({
-        kind: 'arc',
-        fix: { x: fx, y: fy, z: fz },
-        t0,
-        minDtS: -2,
-        maxDtS: 30,
-        speedMps: 200 + i,
-        trackDeg: (i * 37) % 360,
-        turnRateDps: i % 4 === 0 ? 0 : (i % 7) - 3,
-        climbMps: i % 5,
-      });
-    else out.push({ kind: 'hold', courseDeg: i * 11 });
-  }
-  return out;
-}
+import {
+  CURVE,
+  ORIENTED,
+  RECEDE,
+  RECEDE_PARAMS,
+  segments,
+} from '../testSupport/detectionSourceFixtures.mjs';
 
 test('a slot reads where iconMotion places its segment, bit for bit, and the course it draws', () => {
   const source = new DetectionSource();
@@ -336,90 +295,6 @@ test('packed columns read an object as detection reads it', () => {
   packed.begin();
   packed.trim();
   assert.equal(packed.records[0], undefined);
-});
-
-test('a source made current, read and sized each frame allocates nothing once optimized', async () => {
-  const source = new DetectionSource();
-  source.setRecede(RECEDE, RECEDE_PARAMS);
-  source.setBracket({ num: 20, den: 23, pad: 2, orientMinPx: 0 });
-  const list = segments(120);
-  const points = [];
-  for (let i = 0; i < list.length; i++) {
-    const slot = source.slotFor(`c${i}`);
-    points.push({ x: 4_400_000 + i, y: 776_000, z: 4_480_000 });
-    source.setMotion(slot, list[i], points[i]);
-  }
-  const order = list.map((_, i) => i);
-  source.setOrder(order, order.length);
-  const reader = new DetectionRowReader();
-  const pose = {
-    position: { x: 4_400_000, y: 776_000, z: 7_000_000 },
-    direction: { x: 0, y: 0, z: -1 },
-    right: { x: 1, y: 0, z: 0 },
-    up: { x: 0, y: 1, z: 0 },
-    fovy: 1,
-  };
-  reader.view(pose, pose.position, 900);
-  const xyz = new Float64Array(3);
-  const glide = { fromCourseDeg: 300, t0: 1_000_500, rateDps: 3 };
-  // A layer making its source current each frame: the same values (no
-  // change), an override, and every slot read and sized.
-  const frame = (f) => {
-    source.beginFrame(1_000_000 + f * 16);
-    for (let i = 0; i < list.length; i++) {
-      source.setMotion(i, list[i], points[i]);
-      source.setCourse(i, 10, i % 4 === 1 ? glide : null);
-      source.setIconSize(i, 20, 60, CURVE, ORIENTED);
-      source.setNumber(i, NUM_HEADING, 12.5);
-      if (i % 10 === 0) source.setOverride(i, points[i], 9, 7);
-      reader.position(source, i, xyz);
-      reader.bracket(source, i, xyz);
-    }
-  };
-  for (let f = 0; f < 4000; f++) frame(f);
-  // What the source allocates over one window of frames, by its functions.
-  const session = new Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
-  const window = async () => {
-    await session.post('HeapProfiler.startSampling', {
-      samplingInterval: 16,
-      includeObjectsCollectedByMajorGC: true,
-      includeObjectsCollectedByMinorGC: true,
-    });
-    // The first 4.8 s again, while lerps run and arcs are short of their
-    // clamp: what moving icons allocate is in every window.
-    for (let f = 0; f < 300; f++) frame(f);
-    const { profile } = await session.post('HeapProfiler.stopSampling');
-    // Everything allocated under a frame, the source's calls included: once
-    // optimized, they are inlined into the frame and named for it.
-    const found = [];
-    const under = (node) => {
-      if (node.selfSize > 0)
-        found.push(
-          `${node.callFrame.functionName || '(anonymous)'} ${node.selfSize} B`,
-        );
-      for (const child of node.children ?? []) under(child);
-    };
-    const visit = (node) => {
-      if (
-        node.callFrame.functionName === 'frame' &&
-        node.callFrame.url.endsWith('/detectionSource.test.mjs')
-      )
-        under(node);
-      else for (const child of node.children ?? []) visit(child);
-    };
-    visit(profile.head);
-    return found;
-  };
-  // Optimized code is compiled on another thread and installed when it is
-  // ready, later on a busy machine: windows are read until a frame
-  // allocates nothing in one. Code that always allocates never gets there.
-  let found = await window();
-  for (let tries = 1; found.length && tries < 20; tries++)
-    found = await window();
-  session.disconnect();
-  assert.deepEqual(found, []);
 });
 
 test("an icon's bracket is kept within the source's least and greatest half extent", () => {
