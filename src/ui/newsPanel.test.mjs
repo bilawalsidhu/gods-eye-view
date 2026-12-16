@@ -857,6 +857,36 @@ test('a time range heads the list with its span in UTC and the count of its repo
   news.destroy();
 });
 
+test('a time range across midnight UTC heads the list with dates on both ends', () => {
+  const { news, panel } = fixture();
+  const name = () =>
+    head(panel).querySelector('.view-context__block-name').textContent;
+  news.update(
+    view({
+      filters: normalizeFilters({
+        range: {
+          from: Date.parse('2026-10-27T22:00:00Z'),
+          to: Date.parse('2026-10-28T02:00:00Z'),
+        },
+      }),
+    }),
+  );
+  assert.equal(name(), 'Oct 27, 22:00 – Oct 28, 02:00 UTC');
+  // The full day back, as the strip's "24 h" sets it.
+  news.update(
+    view({
+      filters: normalizeFilters({
+        range: {
+          from: Date.parse('2026-10-27T09:00:00Z'),
+          to: Date.parse('2026-10-28T09:00:00Z'),
+        },
+      }),
+    }),
+  );
+  assert.equal(name(), 'Oct 27, 09:00 – Oct 28, 09:00 UTC');
+  news.destroy();
+});
+
 test('a time range with no news in it says so', () => {
   const { news, panel } = fixture();
   news.update(

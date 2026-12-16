@@ -45,13 +45,23 @@ const HOUR_MINUTE = Object.freeze({
   hourCycle: 'h23',
   timeZone: 'UTC',
 });
-// The chosen span, as the list's head reads it ("15:00 – 18:00 UTC").
+const DAY_HOUR_MINUTE = Object.freeze({
+  ...HOUR_MINUTE,
+  month: 'short',
+  day: 'numeric',
+});
+const DAY_MS = 86_400_000;
+// The chosen span, as the list's head reads it: "15:00 – 18:00 UTC", or with
+// dates on both ends when it crosses midnight UTC ("Dec 15, 13:00 – Dec 16, 13:00 UTC").
 const rangeTitle = computed(() => {
   const range = filters.value.range;
   if (!range) return '';
+  const crossesDay =
+    Math.floor(range.from / DAY_MS) !== Math.floor(range.to / DAY_MS);
+  const options = crossesDay ? DAY_HOUR_MINUTE : HOUR_MINUTE;
   return t('{from} – {to} UTC', {
-    from: formatDate(range.from, HOUR_MINUTE),
-    to: formatDate(range.to, HOUR_MINUTE),
+    from: formatDate(range.from, options),
+    to: formatDate(range.to, options),
   });
 });
 const listTitle = computed(() => {
