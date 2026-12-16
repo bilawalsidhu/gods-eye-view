@@ -1637,15 +1637,22 @@ export function createRecentImageryLayer({
     if (_pinSearches.has(key)) return;
     const { product, day, hour } = parseCandidateKey(key);
     const latency = PRODUCTS[product]?.frames?.latencyMinutes;
+    const wms = PRODUCTS[product]?.wms;
     // An hour is searched as of its end plus its latency: its own hour is
-    // then the newest, every step published.
+    // then the newest, every step published. A WMS day with a time of day is
+    // searched as of that instant plus the server's delay, when it is listed.
     const asOf =
       Number.isInteger(hour) && Number.isFinite(latency)
         ? new Date(
             Date.parse(`${day}T${String(hour).padStart(2, '0')}:59:59Z`) +
               latency * 60_000,
           )
-        : new Date(`${day}T23:59:59Z`);
+        : wms?.time
+          ? new Date(
+              Date.parse(`${day}T${wms.time}:00Z`) +
+                wms.latencyMinutes * 60_000,
+            )
+          : new Date(`${day}T23:59:59Z`);
     const abort = new AbortController();
     _pinSearches.set(key, abort);
     let result = null;

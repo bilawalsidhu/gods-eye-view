@@ -88,6 +88,7 @@
   "scripts/qa-application.mjs",
   "scripts/qa-voice-auth.mjs",
   "scripts/qa-voice-auth-focus.mjs",
+  "scripts/qa-local-ai.mjs",
   "server/providers/openai/codexOauthRealtime.test.mjs",
   "src/voice/cloudVoiceAuth.test.mjs",
   "src/voice/gevActions.test.mjs",
@@ -113,6 +114,7 @@
   "server/standalone/vite.config.js",
   "vite.config.js",
   "src/tooling/viteBuild.test.mjs",
+  "src/tooling/localAudioWorkletBuild.test.mjs",
   "src/tooling/vueLoader.test.mjs",
   "src/tooling/allowedHosts.test.mjs",
   "server/providers/common/http.js",
@@ -1208,6 +1210,7 @@
   "server/providers/mapillary.js",
   "server/providers/mapillary/tiles.js",
   "server/providers/mapillary/trim.js",
+  "server/providers/mapillary/trim.test.mjs",
   "src/layers/streetLevel/tileMath.test.mjs",
   "scripts/qa-street-level.mjs",
   "src/tooling/streetLevelQa.test.mjs",
@@ -1953,6 +1956,8 @@
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
   "server/providers/space/amateurSatellites.test.mjs",
-  "scripts/qa-local-ai.mjs",
-  "src/tooling/localAudioWorkletBuild.test.mjs"
+  "src/data/detectionSolve.test.mjs",
+  "src/keyholeFade.test.mjs",
+  "src/cyberSonarSample.test.mjs",
+  "src/data/detectionAllocation.test.mjs"
 ]

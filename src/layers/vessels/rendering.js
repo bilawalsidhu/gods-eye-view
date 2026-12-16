@@ -612,14 +612,9 @@ export function createRendering({
       // for: from a whole-globe view none is drawn, so no terrain is fetched
       // for one. Coming down asks for them (`updateVisibility`).
       if (kind === 'station') {
-        if (!stationGroundHeld(record))
-          groundFloor.warmGroundFloor([{ lat, lon }]);
+        if (!stationGroundHeld(record)) askGround(lat, lon);
       } else if (aircraftGroundWanted(record, lat, lon)) {
-        groundFloor.warmGroundFloor([{ lat, lon }]);
-        // Asked: the visibility pass does not ask for this cell again while
-        // it stays near.
-        const visual = visualRecords.get(record);
-        if (visual) visual.groundAskedCell = stationCellKey(lat, lon);
+        askGround(lat, lon);
       }
       return airM;
     }
@@ -658,6 +653,50 @@ export function createRendering({
    *  reports frames after a call made before then is not counted. */
   let stationGroundGeneration = 0;
   const stationCellKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  /**
+   * A ground cell's key, as the ground service keys its cells (its
+   * `coarseFloorCoord` as numbers): -0.0001 and 0.0001 are one cell, "0",
+   * where their 3-decimal strings ("-0.000", "0.000") are two.
+   */
+  const groundCellKey = (lat, lon) =>
+    `${Number(lat.toFixed(3))},${Number(lon.toFixed(3))}`;
+  /** @type {Set<string>} Cells asked for since the last poll began, by
+   *  anyone in the layer (`askGround`). */
+  const groundAskedThisPoll = new Set();
+  /** The one point an ask hands the ground service, written in place. */
+  const groundAskPoint = { lat: 0, lon: 0 };
+  const groundAskPoints = [groundAskPoint];
+
+  /**
+   * Every ask for the ground under a station or a search-and-rescue
+   * aircraft. The rule: each ground cell is asked for at most once per poll
+   * by the whole layer, and a new poll (`newGroundPoll`) may ask it again,
+   * so a lookup that found nothing or failed is tried at the next poll. A
+   * cell whose ground is known is not asked for. With `points`, the ask is
+   * added there for one batch instead.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {Array<{lat: number, lon: number}>} [points]
+   */
+  function askGround(lat, lon, points = null) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (Number.isFinite(groundFloor.cachedGroundFloor(lat, lon))) return;
+    const cell = groundCellKey(lat, lon);
+    if (groundAskedThisPoll.has(cell)) return;
+    groundAskedThisPoll.add(cell);
+    if (points) {
+      points.push({ lat, lon });
+      return;
+    }
+    groundAskPoint.lat = lat;
+    groundAskPoint.lon = lon;
+    groundFloor.warmGroundFloor(groundAskPoints);
+  }
+
+  /** A poll began: every ground cell may be asked for once more. */
+  function newGroundPoll() {
+    groundAskedThisPoll.clear();
+  }
 
   /**
    * Offer the drawn 3D tiles' sampler (`meshFloor`) the cells of the stations
@@ -676,8 +715,12 @@ export function createRendering({
     for (const record of state.records.all) {
       if (!onGround(record) || !categoryShown(record)) continue;
       const visual = getVisual(record);
-      const lat = visual.drawnLat ?? record.lat;
-      const lon = visual.drawnLon ?? record.lon;
+      // A row moved with no poll behind it has no drawn place (NaN).
+      const drawn =
+        Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
+      const lat = drawn ? visual.drawnLat : record.lat;
+      const lon = drawn ? visual.drawnLon : record.lon;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       if (groundFloor.cachedMeshFloor(lat, lon) != null) continue;
       if (
         (stationFloorRefusals.get(stationCellKey(lat, lon)) ?? 0) >=
@@ -1209,10 +1252,11 @@ export function createRendering({
       // A row moved with no poll behind it has no drawn place (NaN).
       const drawn =
         Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
-      points.push({
-        lat: drawn ? visual.drawnLat : record.lat,
-        lon: drawn ? visual.drawnLon : record.lon,
-      });
+      askGround(
+        drawn ? visual.drawnLat : record.lat,
+        drawn ? visual.drawnLon : record.lon,
+        points,
+      );
     }
     if (points.length) groundFloor.warmGroundFloor(points);
   }
@@ -2577,42 +2621,40 @@ export function createRendering({
             spotlightMatchedCount += 1;
           }
         }
-        // A search-and-rescue aircraft the camera came near asks for its
-        // ground once per cell (aircraftGroundWanted), again only after
-        // leaving and coming back; its cell arriving places it below. One
-        // moved with no poll behind it has no drawn place (NaN): its report's.
-        if (
-          visual.groundWatched &&
-          cls.kind === 'aircraft' &&
-          !Number.isFinite(visual.groundM)
-        ) {
+        if (visual.groundWatched) {
+          // Its ground is asked for and read where it is drawn; one moved
+          // with no poll behind it has no drawn place (NaN): at its report's.
           const drawn =
             Number.isFinite(visual.drawnLat) &&
             Number.isFinite(visual.drawnLon);
-          const askLat = drawn ? visual.drawnLat : record.lat;
-          const askLon = drawn ? visual.drawnLon : record.lon;
+          const groundLat = drawn ? visual.drawnLat : record.lat;
+          const groundLon = drawn ? visual.drawnLon : record.lon;
+          // Its ground not known yet is asked for (`askGround`: once a poll a
+          // cell), also for a row a partial poll kept without placing it
+          // again: a search-and-rescue aircraft the camera came near
+          // (aircraftGroundWanted), a station not hidden at this camera
+          // height (stationGroundHeld). Its cell arriving places it below.
           if (
-            Number.isFinite(askLat) &&
-            Number.isFinite(askLon) &&
-            aircraftGroundWanted(record, askLat, askLon)
+            !Number.isFinite(visual.groundM) &&
+            (cls.kind === 'aircraft'
+              ? aircraftGroundWanted(record, groundLat, groundLon)
+              : !stationGroundHeld(record))
+          )
+            askGround(groundLat, groundLon);
+          // The ground under it changed since it was placed (its cell
+          // arrived, or a reading of the drawn tiles replaced the bare
+          // earth), or it has no drawn place: it is placed again now, not at
+          // the next poll.
+          if (
+            (!drawn &&
+              Number.isFinite(groundLat) &&
+              Number.isFinite(groundLon)) ||
+            groundFloor.cachedGroundFloor(groundLat, groundLon) !==
+              visual.groundM
           ) {
-            const cell = stationCellKey(askLat, askLon);
-            if (visual.groundAskedCell !== cell) {
-              groundFloor.warmGroundFloor([{ lat: askLat, lon: askLon }]);
-              visual.groundAskedCell = cell;
-            }
-          } else visual.groundAskedCell = null;
-        }
-        // The ground under it changed since it was placed (its cell arrived,
-        // or a reading of the drawn tiles replaced the bare earth): it moves
-        // onto it now, not at the next poll.
-        if (
-          visual.groundWatched &&
-          groundFloor.cachedGroundFloor(visual.drawnLat, visual.drawnLon) !==
-            visual.groundM
-        ) {
-          prepareRecordVisual(record);
-          syncRecordIcon(record);
+            prepareRecordVisual(record);
+            syncRecordIcon(record);
+          }
         }
         const wasVisible = visual.visible;
         const aidHidden = isAidCulled(record, lastAidsHidden, cls);
@@ -2955,6 +2997,7 @@ export function createRendering({
     overGround,
     trailVertexAt,
     sampleStationGround,
+    newGroundPoll,
     forgetStationGround,
     isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
     isGroundStation: onGround,
