@@ -239,6 +239,19 @@ test('a toggle-off frees the entities and a toggle-on rebuilds them from the cac
   assert.equal(env.layer.getLodDiagnostics().total, 1);
 });
 
+test('a layer off a while lets its dataset go, and loads it again when turned on', async (t) => {
+  const env = harness(t);
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => response());
+  await env.layer.enable(env.viewer);
+  assert.equal(env.layer.releaseMemory(), false, 'not while on');
+  env.layer.disable(env.viewer);
+  assert.equal(env.layer.releaseMemory(), true);
+  await env.layer.enable(env.viewer);
+  assert.equal(fetchMock.mock.callCount(), 2, 'fetched again');
+  assert.equal(env.fake.set('fills').items.size, 1);
+  assert.equal(getContextStore().entities.size, 1);
+});
+
 test('destroy while a pin icon loads cancels it and leaves no late objects', async (t) => {
   const saved = {
     document: globalThis.document,

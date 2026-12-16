@@ -972,7 +972,8 @@ export function createLocalGeoJsonLayer(
   let _groundRetryExhausted = false;
   /**
    * The parsed bundled dataset, kept across disable/enable so a re-enable
-   * rebuilds its sets without refetching. The sets themselves are NOT kept:
+   * rebuilds its sets without refetching, until the layer has been off a
+   * while (`releaseMemory`). The sets themselves are NOT kept:
    * a hidden set still holds its primitives, and the ~11k features of the
    * three bundled layers hold hundreds of MB, so leaving them parked after a
    * toggle-off made the whole scene render ~2× slower for the rest of the
@@ -2933,6 +2934,22 @@ export function createLocalGeoJsonLayer(
     dropCachedFeatures: () => {
       _cachedFeatures = null;
       _cachedText = null;
+    },
+
+    /**
+     * Let go of what the layer keeps while off: its parsed features (and any
+     * raw text), its pin images and anonymous groups. The layer manager calls
+     * this once it has been off a while (OFF_RELEASE_MS); the next enable()
+     * loads them again. Its drawn sets already went at disable().
+     * @returns {boolean} False while the layer is on.
+     */
+    releaseMemory: () => {
+      if (_enabled || _destroyed) return false;
+      _cachedFeatures = null;
+      _cachedText = null;
+      anonymousGroups = undefined;
+      pinMaker.clear();
+      return true;
     },
 
     /**
