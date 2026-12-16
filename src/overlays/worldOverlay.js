@@ -4746,8 +4746,8 @@ export function destroyWorldOverlay() {
  */
 export function subscribeAnnotationCalloutRects(listener) {
   if (typeof listener !== 'function') return () => {};
-  _annotationCalloutRectListeners.add(listener);
   listener(_annotationCalloutRects);
+  _annotationCalloutRectListeners.add(listener);
   return () => {
     _annotationCalloutRectListeners.delete(listener);
   };

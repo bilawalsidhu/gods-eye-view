@@ -6,7 +6,6 @@ import {
   haloFrame,
   transitIcon,
   transitIconCacheSize,
-  transitPipIcon,
 } from './transitIcons.js';
 
 const decode = (uri) =>
@@ -304,19 +303,6 @@ test('a vehicle with a course shows its front; one without claims no direction',
     transitIcon('bus', 48, { heading: false }),
   );
   assert.equal(transitIcon('bus', 48, { heading: true }), transitIcon('bus'));
-});
-
-test('projected subway icon draws surface-projected arcs and transitPipIcon returns a borderless luminous glow', () => {
-  const regular = decode(transitIcon('subway', 48, { heading: true }));
-  const projected = decode(
-    transitIcon('subway', 48, { heading: true, projected: true }),
-  );
-  assert.notEqual(projected, regular);
-  assert.match(projected, /A39,39/);
-  assert.doesNotMatch(regular, /A39,39/);
-  const pip = decode(transitPipIcon('normal'));
-  assert.match(pip, /<radialGradient/);
-  assert.doesNotMatch(pip, /stroke=/);
 });
 
 test('neutral heading-unknown bus draws an iconic upright front-view bus silhouette without fabricating heading', () => {

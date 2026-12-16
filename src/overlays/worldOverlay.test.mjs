@@ -3131,9 +3131,18 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const calloutDrawIdx = env.ctx.calls.findIndex(
     (call) => call[0] === 'fillText' && call[1] === 'UAL123',
   );
-  assert.ok(trafficBracketIdx >= 0, 'surface traffic brackets paint on z6 shared canvas');
-  assert.ok(thumbDrawIdx >= 0, 'ambient CCTV thumbnail paints on z6 shared canvas');
-  assert.ok(calloutDrawIdx >= 0, 'detection callout paints on z6 shared canvas');
+  assert.ok(
+    trafficBracketIdx >= 0,
+    'surface traffic brackets paint on z6 shared canvas',
+  );
+  assert.ok(
+    thumbDrawIdx >= 0,
+    'ambient CCTV thumbnail paints on z6 shared canvas',
+  );
+  assert.ok(
+    calloutDrawIdx >= 0,
+    'detection callout paints on z6 shared canvas',
+  );
   assert.ok(
     trafficBracketIdx < thumbDrawIdx && thumbDrawIdx < calloutDrawIdx,
     `expected traffic brackets (${trafficBracketIdx}) < ambient CCTV thumbnail (${thumbDrawIdx}) < detection callouts (${calloutDrawIdx})`,
@@ -3160,7 +3169,8 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const rect = getOverlayPaintRect('cctv', 'cam-i80');
   assert.ok(rect);
   assert.equal(
-    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ?? false,
+    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ??
+      false,
     false,
     'ambient CCTV thumbnail does not block live detection callout placement',
   );
@@ -3170,7 +3180,9 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    dimmedDrawAlpha > 0 && dimmedDrawAlpha <= 0.36 && normalDrawAlpha > dimmedDrawAlpha * 2,
+    dimmedDrawAlpha > 0 &&
+      dimmedDrawAlpha <= 0.36 &&
+      normalDrawAlpha > dimmedDrawAlpha * 2,
     `ambient CCTV thumbnail preserves 0.35x live-contact dimming (dimmed=${dimmedDrawAlpha}, normal=${normalDrawAlpha})`,
   );
 
@@ -5087,6 +5099,21 @@ test('subscribeAnnotationCalloutRects notifies synchronously without waking a do
       1,
     );
     assert.equal(snapshots[snapshots.length - 1], 1);
+    // A subscriber that throws on initial sync is never retained to poison
+    // subsequent publications or destroy.
+    assert.throws(() => {
+      subscribeAnnotationCalloutRects(() => {
+        throw new Error('boom');
+      });
+    }, /boom/);
+    assert.doesNotThrow(() => {
+      setAnnotationCalloutRects(
+        env.viewer,
+        [{ x: 120, y: 140, w: 80, h: 24 }],
+        1,
+      );
+      destroyWorldOverlay();
+    });
   } finally {
     stop();
     env.cleanup();
