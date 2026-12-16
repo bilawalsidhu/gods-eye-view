@@ -117,6 +117,11 @@ export interface SetSpec {
    * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
    * its anchor in CSS pixels. Omitted for surface sets. */
   positionBoundsPaddingPx?: number;
+  /** GPU icons distributed in an Earth-centred shell beyond the surface: bound the set
+   * in O(1) by an Earth-centred sphere reaching the farthest written row endpoint plus
+   * this CSS-pixel reach guard. Ignored when `positionBoundsPaddingPx` is set; sets
+   * whose rows exceed the Earth floor auto-expand with a default orbital guard. */
+  radialBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**

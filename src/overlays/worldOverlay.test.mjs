@@ -52,6 +52,8 @@ import {
   setOverlayTheme,
   setLiveContactLookup,
   setProtectedBracketLookup,
+  setAnnotationCalloutRects,
+  subscribeAnnotationCalloutRects,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
 import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
@@ -5049,6 +5051,44 @@ test('badges that have not moved solve and paint nothing again', () => {
     env.postRender.raise();
     assert.ok(getWorldOverlayDiagnostics().solveRevision > solved);
   } finally {
+    env.cleanup();
+  }
+});
+
+test('subscribeAnnotationCalloutRects notifies synchronously without waking a dormant canvas and survives destroy/re-init cleanly', () => {
+  const env = installMockEnvironment({ width: 800, height: 600, dpr: 2 });
+  initWorldOverlay(env.viewer);
+  const snapshots = [];
+  const stop = subscribeAnnotationCalloutRects((bounds) => {
+    snapshots.push(bounds.count);
+  });
+  try {
+    setAnnotationCalloutRects(
+      env.viewer,
+      [{ x: 100, y: 120, w: 140, h: 42 }],
+      1,
+    );
+    env.postRender.raise();
+    const canvas = env.document.getElementById('world-overlay-canvas');
+    assert.deepEqual(snapshots, [0, 1]);
+    assert.equal(canvas.width, 0, 'dormant canvas stays unsized');
+    assert.equal(
+      env.ctx.calls.filter((c) => c[0] === 'clearRect').length,
+      0,
+      'zero full-canvas clears when only annotation observer is active',
+    );
+    // Destroy clears bounds immediately without detaching observer; re-init resumes delivery.
+    destroyWorldOverlay();
+    assert.equal(snapshots[snapshots.length - 1], 0);
+    initWorldOverlay(env.viewer);
+    setAnnotationCalloutRects(
+      env.viewer,
+      [{ x: 500, y: 400, w: 120, h: 36 }],
+      1,
+    );
+    assert.equal(snapshots[snapshots.length - 1], 1);
+  } finally {
+    stop();
     env.cleanup();
   }
 });

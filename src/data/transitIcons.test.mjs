@@ -6,6 +6,7 @@ import {
   haloFrame,
   transitIcon,
   transitIconCacheSize,
+  transitPipIcon,
 } from './transitIcons.js';
 
 const decode = (uri) =>
@@ -303,4 +304,39 @@ test('a vehicle with a course shows its front; one without claims no direction',
     transitIcon('bus', 48, { heading: false }),
   );
   assert.equal(transitIcon('bus', 48, { heading: true }), transitIcon('bus'));
+});
+
+test('projected subway icon draws surface-projected arcs and transitPipIcon returns a borderless luminous glow', () => {
+  const regular = decode(transitIcon('subway', 48, { heading: true }));
+  const projected = decode(
+    transitIcon('subway', 48, { heading: true, projected: true }),
+  );
+  assert.notEqual(projected, regular);
+  assert.match(projected, /A39,39/);
+  assert.doesNotMatch(regular, /A39,39/);
+  const pip = decode(transitPipIcon('normal'));
+  assert.match(pip, /<radialGradient/);
+  assert.doesNotMatch(pip, /stroke=/);
+});
+
+test('neutral heading-unknown bus draws an iconic upright front-view bus silhouette without fabricating heading', () => {
+  const neutralBus = decode(
+    transitIcon('bus', 48, { heading: false, style: 'normal' }),
+  );
+  // Panoramic windshield + destination header + grille + twin tire cues + twin headlights.
+  assert.ok(
+    (neutralBus.match(/<rect /g) || []).length >= 4,
+    'windshield, header strip, grille and wheel cues present',
+  );
+  assert.equal(
+    (neutralBus.match(/<circle /g) || []).length,
+    2,
+    'twin headlights present',
+  );
+  // Sensor mono profile still reduces cleanly to outer halo + solid silhouette.
+  const monoBus = decode(
+    transitIcon('bus', 48, { heading: false, style: 'thermal' }),
+  );
+  assert.equal((monoBus.match(/<path /g) || []).length, 2);
+  assert.doesNotMatch(monoBus, /<rect /);
 });

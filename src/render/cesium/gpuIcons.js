@@ -829,6 +829,14 @@ export function createGpuIcons({
       Cesium.JulianDate.addSeconds(dayStart, (ms - day) / 1000, msScratch);
       return set.seconds(msScratch);
     };
+    // Farthest squared ECEF radius written into the set (conservative across
+    // partial updates/removals, reset on empty/clear/dispose/full rewrite).
+    let maxRadiusSquared = 0;
+    function trackRadius(p) {
+      const r2 = p.x * p.x + p.y * p.y + p.z * p.z;
+      if (Number.isFinite(r2) && r2 > maxRadiusSquared) maxRadiusSquared = r2;
+    }
+
     const host = new IconSetPrimitive({
       set,
       renderTime: (frameState) =>
@@ -836,6 +844,8 @@ export function createGpuIcons({
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
       positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
+      radialBoundsPaddingPx: () => spec.radialBoundsPaddingPx,
+      maxRadiusSquared: () => maxRadiusSquared,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
@@ -1103,6 +1113,8 @@ export function createGpuIcons({
           const t1 = Math.max(tauOf(motion.t1), t0 + LERP_STEP_MS / 1000);
           toCartesianInto(motion.from, lerpArgs.from);
           toCartesianInto(motion.to, lerpArgs.to);
+          trackRadius(lerpArgs.from);
+          trackRadius(lerpArgs.to);
           lerpArgs.t0 = t0;
           lerpArgs.t1 = t1;
           lerpArgs.course0Deg = courseOf(item);
@@ -1112,6 +1124,20 @@ export function createGpuIcons({
         }
         case 'arc': {
           toCartesianInto(motion.fix, arcArgs.fix);
+          trackRadius(arcArgs.fix);
+          const spanT = Math.max(
+            Math.abs(motion.minDtS || 0),
+            Math.abs(motion.maxDtS || 0),
+          );
+          if (spanT > 0) {
+            const fixR = hypot3(arcArgs.fix.x, arcArgs.fix.y, arcArgs.fix.z);
+            const maxDisp =
+              Math.hypot(motion.speedMps || 0, motion.climbMps || 0) * spanT;
+            const arcR = fixR + maxDisp;
+            const arcR2 = arcR * arcR;
+            if (Number.isFinite(arcR2) && arcR2 > maxRadiusSquared)
+              maxRadiusSquared = arcR2;
+          }
           arcArgs.t0 = tauOf(motion.t0);
           arcArgs.minDt = motion.minDtS;
           arcArgs.maxDt = motion.maxDtS;
@@ -1123,12 +1149,9 @@ export function createGpuIcons({
           return;
         }
         default:
-          writeHoldSegment(
-            seg,
-            row,
-            toCartesianInto(item.pos, holdAt),
-            courseOf(item),
-          );
+          toCartesianInto(item.pos, holdAt);
+          trackRadius(holdAt);
+          writeHoldSegment(seg, row, holdAt, courseOf(item));
       }
     }
 
@@ -1306,6 +1329,7 @@ export function createGpuIcons({
      * from the epoch moves no other row's.
      */
     function rewriteMoving() {
+      maxRadiusSquared = 0;
       for (let row = 0; row < set.count; row++) {
         const id = set.idAt(row);
         const kept = drawn.get(id);
@@ -1507,6 +1531,7 @@ export function createGpuIcons({
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
+      maxRadiusSquared = 0;
       written.clear();
       looks.clear();
       for (let row = set.count - 1; row >= 0; row--) {
@@ -1528,6 +1553,7 @@ export function createGpuIcons({
       /** Release atlas listeners, pending held looks and GPU resources when this set goes. */
       dispose() {
         disposed = true;
+        maxRadiusSquared = 0;
         clearHeld();
         rowSheet.clear();
         sheetCounts[0] = 0;
@@ -1610,7 +1636,10 @@ export function createGpuIcons({
           stopHeld?.();
           stopHeld = null;
         }
-        if (record.items.size === 0) movingUntil = -Infinity;
+        if (record.items.size === 0 || set.count === 0) {
+          movingUntil = -Infinity;
+          maxRadiusSquared = 0;
+        }
         releaseSheetResources();
       },
       /**
@@ -1685,6 +1714,7 @@ export function createGpuIcons({
             writeRow(item, { motion });
           }
         columnIds = ids;
+        if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
       },
       /**
