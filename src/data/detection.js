@@ -69,6 +69,7 @@ import {
   OUT_HALF_WIDTH,
   PARAM_HORIZON_CULLS,
   PARAM_TAKE_FIRST,
+  DetectionColumns,
   PackedDetectionColumns,
   SIZE_FIXED,
   SIZE_STRIDE,
@@ -1166,9 +1167,81 @@ function _releaseRows() {
     _rowLayer[i] = undefined;
   }
   _rowCount = 0;
+  // The ranges of the last collection too: a collection that makes none
+  // (`_collectNonSolveDetectableObjects`) would leave them holding the
+  // layers and columns of the one before.
+  for (let r = 0; r < _collectedRanges.length; r++) {
+    const range = _collectedRanges[r];
+    range.layer = null;
+    range.cols = null;
+    range.query = null;
+  }
   for (const packed of _packedByLayer.values()) {
     packed.begin();
     packed.trim();
+  }
+}
+
+/**
+ * The columns an off layer's kept rows are pointed at: none of its slots
+ * holds a contact. A paint that reads the last collection again passes over
+ * an off layer's rows before it reads them (`_collectedRanges`).
+ */
+const _OFF_COLUMNS = new DetectionColumns();
+/** The layer an off layer's kept range is given: switched off. */
+const _OFF_LAYER = Object.freeze({
+  id: undefined,
+  _record: Object.freeze({ enabled: false }),
+});
+
+/** The registered layer of `layerId`, or null. */
+function _layerById(layerId) {
+  for (let l = 0; l < _layers.length; l++)
+    if (_layers[l].id === layerId) return _layers[l];
+  return null;
+}
+
+/** Whether `layerId` is registered and not switched off. */
+function _layerOn(layerId) {
+  const layer = _layerById(layerId);
+  return layer !== null && layer._record?.enabled !== false;
+}
+
+/**
+ * Let go at once of what the last collection kept of a layer switched off
+ * or no longer registered: its rows (pointed at `_OFF_COLUMNS`), its range,
+ * its cached aircraft and its packed objects (the columns themselves
+ * dropped once it is gone). A paint passes over such a layer's rows, so
+ * nothing drawn changes; the next collection leaves it out.
+ */
+function _dropOffLayers() {
+  let lastId = null;
+  let lastOn = true;
+  for (let i = 0; i < _rowCount; i++) {
+    const layerId = _rowLayer[i];
+    if (layerId !== lastId || i === 0) {
+      lastId = layerId;
+      lastOn = _layerOn(layerId);
+    }
+    if (!lastOn) _rowCols[i] = _OFF_COLUMNS;
+  }
+  for (let r = 0; r < _collectedRanges.length; r++) {
+    const range = _collectedRanges[r];
+    if (range.layer === null || range.layer === _OFF_LAYER) continue;
+    if (_layerOn(range.layer.id)) continue;
+    range.layer = _OFF_LAYER;
+    range.cols = _OFF_COLUMNS;
+  }
+  for (let i = 0; i < _airCacheCount; i++) {
+    if (_layerOn(_airCacheLayerIds[i])) continue;
+    _airCachePositions[i] = null;
+    _airCacheCols[i] = null;
+  }
+  for (const [layerId, packed] of _packedByLayer) {
+    if (_layerOn(layerId)) continue;
+    packed.begin();
+    packed.trim();
+    if (_layerById(layerId) === null) _packedByLayer.delete(layerId);
   }
 }
 
@@ -2114,6 +2187,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _releaseKeptPaintState();
   _initLayers = Array.isArray(layers) ? layers.slice() : [];
   _rebuildActiveLayers();
+  _dropOffLayers();
   _onModeChange = onModeChange;
   _recentReleases.length = _evictions.length = 0;
   for (const reason in _evictionCounts) _evictionCounts[reason] = 0;
@@ -2387,6 +2461,7 @@ export function registerDetectionLayers(layers) {
 
     _managedLayers = nextManaged;
     _rebuildActiveLayers();
+    _dropOffLayers();
     if (changed) {
       _labelSolveDirty = true;
       _hostLane?.requestPaint();
@@ -2444,6 +2519,7 @@ export function registerDetectionLayers(layers) {
   }
   if (added > 0) {
     _rebuildActiveLayers();
+    _dropOffLayers();
     _labelSolveDirty = true;
     _hostLane?.requestPaint();
   }
@@ -2860,6 +2936,9 @@ export function getDetectionTuning() {
  * @returns {void}
  */
 export function markDetectionSourcesChanged(reason = 'sources-changed') {
+  // A layer switched off or taken away is let go of now, not at the next
+  // collection (which a still scene may never paint).
+  _dropOffLayers();
   if (_mode === MODE_OFF) return;
   _labelSolveDirty = true;
   if (_lastDiagnostics) _lastDiagnostics.lastSourceChangeReason = reason;
