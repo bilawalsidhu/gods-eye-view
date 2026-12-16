@@ -575,7 +575,9 @@ export function createLineCoverage({
       }
     });
     entry.sets = entry.sets.filter(Boolean);
-    if (!entry.shown) watchShown(entry);
+    // Its lines written again are on screen once they say so, not before.
+    entry.shown = false;
+    watchShown(entry);
     drawPhotos(entry);
   }
 
@@ -588,8 +590,17 @@ export function createLineCoverage({
     entry.drawnOffs = [];
   }
 
+  /** Set while `rebuild` draws every tile: it lets outgoing tiles go after. */
+  let rebuilding = false;
+
+  /** A tile's lines are on screen: outgoing tiles they cover can go. */
+  function nowShown(entry) {
+    entry.shown = true;
+    if (!rebuilding) pruneOutgoing();
+  }
+
   /**
-   * A new tile's lines are shown once every one of its line sets says
+   * A tile's lines, written, are shown once every one of its line sets says
    * `drawn`: draped lines are built in the background, and until they are on
    * screen the lines they replace stay (`pruneOutgoing`). A tile with no
    * lines, or a renderer whose sets do not say, is shown at once.
@@ -598,7 +609,7 @@ export function createLineCoverage({
     stopWatching(entry);
     const waiting = new Set(entry.sets);
     if (!waiting.size || !setsSayDrawn()) {
-      entry.shown = true;
+      nowShown(entry);
       return;
     }
     for (const set of waiting)
@@ -607,8 +618,7 @@ export function createLineCoverage({
           waiting.delete(set);
           if (waiting.size) return;
           stopWatching(entry);
-          entry.shown = true;
-          pruneOutgoing();
+          nowShown(entry);
         }),
       );
   }
@@ -674,8 +684,6 @@ export function createLineCoverage({
     }
     entry.warming = true;
     entry.warmAgain = false;
-    clearTimeout(entry.photoRetry);
-    entry.photoRetry = null;
     const done = () => {
       entry.warming = false;
       if (!entry.photoSet) return; // undrawn meanwhile
@@ -692,7 +700,11 @@ export function createLineCoverage({
       .then(done, done);
   }
 
-  /** Ask for a tile's cold dots again once a fallen-back read may be retried. */
+  /**
+   * Ask for a tile's cold dots again once a fallen-back read may be retried.
+   * A retry already set stays as it is: a warm meanwhile that found the cell
+   * still waiting never puts it later.
+   */
   function retryPhotos(entry) {
     if (entry.photoRetry) return;
     const waitMs = (floor()?.FLOOR_RETRY_MS ?? 60_000) + 1000;
@@ -1152,7 +1164,13 @@ export function createLineCoverage({
 
   /** Rebuild every loaded tile from its decoded lines (after a filter change). */
   function rebuild() {
-    for (const entry of drawnEntries()) drawTile(entry);
+    rebuilding = true;
+    try {
+      for (const entry of drawnEntries()) drawTile(entry);
+    } finally {
+      rebuilding = false;
+    }
+    pruneOutgoing();
     highlight();
     requestRender();
     notify();

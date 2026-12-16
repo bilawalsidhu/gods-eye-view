@@ -1835,3 +1835,140 @@ test('a click finds a dot across the date line', async () => {
   assert.ok(found.metres < 40);
   coverage.clear();
 });
+
+/** A line across the view centre `at`, in tile `tile`. */
+function lineTile(tile, at, id = 'seq-line') {
+  return encodeCoverageTile(tile, {
+    sequences: [
+      {
+        id,
+        parts: [
+          [
+            [at.lon - 0.0005, at.lat],
+            [at.lon + 0.0005, at.lat],
+          ],
+        ],
+      },
+    ],
+  });
+}
+
+test('a tile whose lines are written again by a filter change covers nothing until they say drawn', async () => {
+  const { viewer, source, state, coverage } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  // The corner shared by four z14 tiles of one z13 tile (odd x and y: its
+  // north-west corner is the z13 tile's centre).
+  const { tile } = tileCentre(viewer.view.lon, viewer.view.lat);
+  const x = tile.x | 1;
+  const y = tile.y | 1;
+  const corner = tileBounds(x, y, 14);
+  viewer.view.lon = corner.west;
+  viewer.view.lat = corner.north;
+  const parent = { x: x >> 1, y: y >> 1, z: 13 };
+  viewer.view.height = 3000;
+  coverage.refresh();
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(
+      call.key === `13/${parent.x}/${parent.y}`
+        ? lineTile(parent, viewer.view)
+        : new Uint8Array(0),
+    );
+  await settle();
+  shown.drawNow();
+  const parentSets = drawnLineSets(viewer, { empty: true });
+  assert.equal(parentSets.length, 1);
+  // In to z14: one child loads and is drawn, the others still load.
+  viewer.view.height = 900;
+  coverage.refresh();
+  const children = source.calls.filter((c) => c.z === 14);
+  assert.ok(children.length > 1, `children: ${children.length}`);
+  const [first, ...rest] = children;
+  const [, fx, fy] = first.key.split('/').map(Number);
+  first.resolve(lineTile({ x: fx, y: fy, z: 14 }, viewer.view));
+  await settle();
+  shown.drawNow();
+  assert.equal(parentSets[0].disposed, false, 'the others still load');
+  // A filter change writes the drawn child's lines again; the others then
+  // land empty. The parent stays until the child's new lines say drawn.
+  coverage.rebuild();
+  for (const call of rest) call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(parentSets[0].disposed, false, 'no blank while it rebuilds');
+  assert.equal(state.coverage.outgoing.size, 1);
+  for (const set of drawnLineSets(viewer, { empty: true }))
+    if (!set.disposed) viewer.draw.drawn(set.spec.id);
+  assert.equal(state.coverage.outgoing.size, 0, 'then the parent goes');
+  coverage.clear();
+});
+
+test('a filter that leaves the new tile no lines lets the old tile go at once', async () => {
+  const { viewer, source, state, coverage, bytes, centre } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  shown.drawNow();
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const under = `13/${centre.tile.x >> 1}/${centre.tile.y >> 1}`;
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(
+      call.key === under
+        ? lineTile(
+            { x: centre.tile.x >> 1, y: centre.tile.y >> 1, z: 13 },
+            viewer.view,
+          )
+        : new Uint8Array(0),
+    );
+  await settle();
+  assert.equal(state.coverage.outgoing.size, 1, 'z13 still building');
+  // Only 360° lines now: the z13 tile has none to draw, and covers at once.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+});
+
+test('a warm that finds the cell still waiting never puts the retry later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+  };
+  const { source, state, centre } = setup();
+  const floor = fakeGroundFloor(() => 10);
+  const warm = floor.resolveGroundFloorCells;
+  floor.FLOOR_RETRY_MS = 60_000;
+  floor.down = true;
+  floor.asked = 0;
+  let fellBack = false;
+  floor.resolveGroundFloorCells = async (points) => {
+    floor.asked++;
+    if (!floor.down) return warm(points);
+    if (!fellBack) floor.revision++;
+    fellBack = true;
+  };
+  state.services.groundFloor = floor;
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await flush();
+  const asked = floor.asked;
+  // Halfway through the wait, the floor changes elsewhere: the tile looks
+  // again and finds its cell still waiting.
+  t.mock.timers.tick(30_000);
+  floor.revision++;
+  coverage.refresh();
+  await flush();
+  const revisits = floor.asked - asked;
+  assert.ok(revisits >= 1, 'it looked again');
+  floor.down = false;
+  // The first retry, 61 s after the first read, still comes then.
+  t.mock.timers.tick(32_000);
+  await flush();
+  assert.equal(floor.asked, asked + revisits + 1, 'retried on time');
+  coverage.clear();
+});
