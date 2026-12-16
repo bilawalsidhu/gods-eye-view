@@ -8,7 +8,7 @@
  */
 import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
-import { placeScope } from '../workflows/placeScope.js';
+import { drawnOption, placeScope } from '../workflows/placeScope.js';
 import {
   defaultParams,
   findWorkflow,
@@ -26,7 +26,7 @@ const refusal = (code, say, extra = {}) => ({
 });
 const NO_SCOPE = {
   selected: 'Nothing with a position is selected.',
-  drawn: 'No shape is drawn.',
+  drawn: 'Draw or select a shape first.',
 };
 
 /** Answers that are a spot, not an area: typed coordinates, a landmark. */
@@ -147,12 +147,15 @@ export async function runWorkflowAction(
     const where = args.where && args.where !== 'here' ? args.where : null;
     // Here: the first place the workflow takes (a moving item is no
     // observer for a satellite pass).
+    // Drawn: the shape whose card is open, else the newest.
     scope = (
-      where
-        ? options.find(
-            (o) => o.key === where || (where === 'selected' && o.selected),
-          )
-        : options.find((o) => scopeFits(def, o.scope))
+      where === 'drawn'
+        ? drawnOption(options)
+        : where
+          ? options.find(
+              (o) => o.key === where || (where === 'selected' && o.selected),
+            )
+          : options.find((o) => scopeFits(def, o.scope))
     )?.scope;
     if (!scope)
       return refusal(

@@ -25,7 +25,7 @@ import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams, scopeFits } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { drawnOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -1092,10 +1092,10 @@ async function runWorkflowRow(item, signal, current) {
     scope = placeScope({ ...place, name: place.name || item.place });
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => scopeFits(def, option.scope));
     scope = chosen?.scope ?? null;
   }
-  if (!scope) throw refuse(workflowRefusal('nowhere'));
+  if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });

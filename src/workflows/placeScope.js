@@ -49,3 +49,24 @@ export function typedCoordinates(text) {
     ? { latitude: point.lat, longitude: point.lon, name: point.label }
     : null;
 }
+
+/**
+ * Words for the person's own shape rather than a place to look up: "drawn
+ * area", "my drawn shape", "the selected area", "this shape", "the area I
+ * drew", "the selection".
+ */
+export const DRAWN_WORDS =
+  /^(?:(?:the|my|this|that)\s+)?(?:(?:drawn|selected)\s+(?:area|shape|polygon|box|outline)|(?:area|shape)\s+i\s+drew|shape|selection)$/i;
+
+/**
+ * The shape those words mean, among the places a run can start
+ * (src/app/workflows.js `runScopes`): the drawn shape whose card is open,
+ * else the newest drawn shape; null when nothing is drawn.
+ */
+export function drawnOption(options = []) {
+  return (
+    options.find((option) => option.markId && option.selected) ??
+    options.find((option) => option.key === 'drawn') ??
+    null
+  );
+}
