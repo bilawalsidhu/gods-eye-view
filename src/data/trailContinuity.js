@@ -454,6 +454,54 @@ export function trailTimeAt(fixes, position) {
 }
 
 /**
+ * `trailTimeAt`, read once per trail and drawn position while `within` runs:
+ * a frame's trail work asks where on the trail the aircraft is drawn several
+ * times over, with the same trail and the same drawn position, and the trail
+ * does not change while that work runs. A read with another trail (or one of
+ * another length) or another position is read afresh; outside `within` every
+ * read is `trailTimeAt`'s own.
+ * @returns {{read: (fixes: object[], position: {x: number, y: number, z: number}|null|undefined) => number, within: (run: () => void) => void}}
+ */
+export function createTrailTimeReader() {
+  let holding = false;
+  let heldFixes = null;
+  let heldLength = -1;
+  let heldX = NaN;
+  let heldY = NaN;
+  let heldZ = NaN;
+  let heldMs = NaN;
+  return {
+    read(fixes, position) {
+      if (!holding || !position) return trailTimeAt(fixes, position);
+      if (
+        fixes === heldFixes &&
+        fixes.length === heldLength &&
+        position.x === heldX &&
+        position.y === heldY &&
+        position.z === heldZ
+      )
+        return heldMs;
+      heldMs = trailTimeAt(fixes, position);
+      heldFixes = fixes;
+      heldLength = fixes.length;
+      heldX = position.x;
+      heldY = position.y;
+      heldZ = position.z;
+      return heldMs;
+    },
+    within(run) {
+      holding = true;
+      try {
+        run();
+      } finally {
+        holding = false;
+        heldFixes = null;
+      }
+    },
+  };
+}
+
+/**
  * Draw body segments. A trail without breaks support draws only the newest
  * segment, never a line across a break.
  * @param {{setSegments?: Function, setPositions: Function}} trail

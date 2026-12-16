@@ -71,7 +71,7 @@ import {
   trailHeadCurvePoints,
   trailHeadStartFix,
   trailNewestMs,
-  trailTimeAt,
+  createTrailTimeReader,
 } from '../../data/trailContinuity.js';
 import {
   floorTrailHistory,
@@ -773,7 +773,7 @@ export function createTracking({
       const newestMs = trailNewestMs(flightState._trailFixes);
       return Number.isFinite(fixMs) ? Math.min(newestMs, fixMs) : newestMs;
     }
-    return trailTimeAt(
+    return trailTime.read(
       flightState._trailFixes,
       parts.motion._trackedDisplayCached(),
     );
@@ -866,6 +866,14 @@ export function createTracking({
   /** Each drawn frame, before it draws: the trail moved on, then the live
    *  head where the aircraft is now. */
   function _drawTrailHead() {
+    trailTime.within(_drawTrailHeadNow);
+  }
+
+  // Where on the trail the aircraft is drawn is read once for the frame's
+  // trail work, not once for each question it asks (`createTrailTimeReader`).
+  const trailTime = createTrailTimeReader();
+
+  function _drawTrailHeadNow() {
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }
