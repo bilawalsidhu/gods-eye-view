@@ -190,6 +190,14 @@ function motionOf(item, deep = false) {
  * object.
  */
 function copyFlat(own, value) {
+  // A point copied into a point: x, y and z by name. Copied by computed key,
+  // across every layer's shapes, each number read is boxed into a new one.
+  if (own && onlyXyz(own) && onlyXyz(value)) {
+    own.x = value.x;
+    own.y = value.y;
+    own.z = value.z;
+    return own;
+  }
   if (own) {
     let keys = 0;
     let same = true;
@@ -211,6 +219,43 @@ function copyFlat(own, value) {
   return { ...value };
 }
 
+/** Whether a field's value is copied as it is (not an object of its own). */
+const plainValue = (value) => value === null || typeof value !== 'object';
+
+/** `copyFlat` for a course glide: its numbers by name when it has just them. */
+function copyGlide(own, value) {
+  if (own && onlyGlide(own) && onlyGlide(value)) {
+    own.fromCourseDeg = value.fromCourseDeg;
+    own.t0 = value.t0;
+    own.rateDps = value.rateDps;
+    return own;
+  }
+  return copyFlat(own, value);
+}
+
+/** Whether `value`'s own enumerable fields are a glide's three, no others. */
+function onlyGlide(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'fromCourseDeg' && key !== 't0' && key !== 'rateDps')
+      return false;
+    n++;
+  }
+  return n === 3;
+}
+
+/** Whether `value`'s own enumerable fields are x, y and z, and no others. */
+function onlyXyz(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'x' && key !== 'y' && key !== 'z') return false;
+    n++;
+  }
+  return n === 3;
+}
+
 /**
  * Copy `from`'s fields into `to`, in place: a point's numbers into a point of
  * `to`'s own, kept in `points` by field (made once, kept while the field is
@@ -220,6 +265,70 @@ function copyFlat(own, value) {
 function copyInto(to, from, points) {
   for (const key in to) if (!(key in from)) to[key] = undefined;
   for (const key in from) {
+    // A segment's numbers copied by name: read by computed key, a number is
+    // boxed into a new one (see copyFlat). An object there is copied below.
+    switch (key) {
+      case 't0':
+        if (plainValue(from.t0)) {
+          to.t0 = from.t0;
+          continue;
+        }
+        break;
+      case 't1':
+        if (plainValue(from.t1)) {
+          to.t1 = from.t1;
+          continue;
+        }
+        break;
+      case 'course0Deg':
+        if (plainValue(from.course0Deg)) {
+          to.course0Deg = from.course0Deg;
+          continue;
+        }
+        break;
+      case 'courseSlopeDeg':
+        if (plainValue(from.courseSlopeDeg)) {
+          to.courseSlopeDeg = from.courseSlopeDeg;
+          continue;
+        }
+        break;
+      case 'minDtS':
+        if (plainValue(from.minDtS)) {
+          to.minDtS = from.minDtS;
+          continue;
+        }
+        break;
+      case 'maxDtS':
+        if (plainValue(from.maxDtS)) {
+          to.maxDtS = from.maxDtS;
+          continue;
+        }
+        break;
+      case 'speedMps':
+        if (plainValue(from.speedMps)) {
+          to.speedMps = from.speedMps;
+          continue;
+        }
+        break;
+      case 'trackDeg':
+        if (plainValue(from.trackDeg)) {
+          to.trackDeg = from.trackDeg;
+          continue;
+        }
+        break;
+      case 'turnRateDps':
+        if (plainValue(from.turnRateDps)) {
+          to.turnRateDps = from.turnRateDps;
+          continue;
+        }
+        break;
+      case 'climbMps':
+        if (plainValue(from.climbMps)) {
+          to.climbMps = from.climbMps;
+          continue;
+        }
+        break;
+    }
     const value = from[key];
     if (value !== null && typeof value === 'object') {
       const own = (points[key] = copyFlat(points[key], value));
@@ -301,7 +410,7 @@ function takeMove(moved, move) {
   else moved.pos = undefined;
   moved.course = move.course;
   if (move.courseGlide)
-    moved.courseGlide = moved.ownGlide = copyFlat(
+    moved.courseGlide = moved.ownGlide = copyGlide(
       moved.ownGlide,
       move.courseGlide,
     );
