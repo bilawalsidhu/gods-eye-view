@@ -531,10 +531,12 @@ export function createControls({ state: layerState, parts, source }) {
             ? 1 - smoothstep(BRACKET_TAPER_NEAR_M, BRACKET_TAPER_FAR_M, camAgl)
             : 1
           : 1;
-        const dotDaylightCasing =
+        const dotDaylightCasing = Boolean(
           !isVehicles &&
-          Number.isFinite(rawCamHeight) &&
-          rawCamHeight <= BRACKET_DAYLIGHT_CASING_MAX_M;
+          layerState._stylePreset === 'normal' &&
+          Number.isFinite(camAgl) &&
+          camAgl < BRACKET_DAYLIGHT_CASING_MAX_M,
+        );
 
         if (altAlpha > 0) {
           for (let i = 0; i < total; i++) {
@@ -548,7 +550,7 @@ export function createControls({ state: layerState, parts, source }) {
             const tierAlpha = isVehicles
               ? (BRACKET_ALPHA_TIER[tier || 'vehicle'] ??
                 BRACKET_ALPHA_TIER.vehicle)
-              : dotBracketAlphaForAltitude(tier, rawCamHeight);
+              : dotBracketAlphaForAltitude(tier, camAgl);
 
             const pos = layerState._gpuDots
               ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
@@ -646,8 +648,9 @@ export function createControls({ state: layerState, parts, source }) {
             }
 
             const rawAlpha = tierAlpha * altAlpha * sizeAlpha * grazingAlpha;
-            const alpha =
-              Math.round(Math.max(0, Math.min(1, rawAlpha)) * 4) / 4;
+            const alpha = isVehicles
+              ? Math.round(Math.max(0, Math.min(1, rawAlpha)) * 4) / 4
+              : tierAlpha;
             if (alpha <= 0) continue;
 
             const slot = result.length;

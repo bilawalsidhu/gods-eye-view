@@ -4401,7 +4401,109 @@ test('unselected vessel labels are hard-blocked over aircraft sprites on both fr
   }
 });
 
-test('aircraft entering viewport between solves immediately suppress overlapping unselected vessel labels', () => {
+test('aircraft entering viewport between solves immediately suppress overlapping unselected vessel labels across street, continental, and globe altitudes with getDetectableObjectById', () => {
+  for (const altitudeM of [500, 3_000_000, 12_000_000]) {
+    const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+    env.viewer.camera.positionCartographic.height = altitudeM;
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6356752 + altitudeM,
+    );
+    try {
+      const posAt = (sx, sy) =>
+        new Cesium.Cartesian3(
+          (sx / 1000 - 0.5) * 2,
+          (0.5 - sy / 800) * 2,
+          6356752,
+        );
+      const vessel = {
+        sourceId: 'v-normal',
+        id: 'MV HARBOR',
+        metric: '12 kt',
+        type: 'SEA',
+        position: posAt(500, 400),
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 10,
+      };
+      const aircraft = {
+        sourceId: 'air-entry',
+        id: 'UAL789',
+        metric: 'FL050',
+        type: 'AIR',
+        // Starts just outside the viewport on the initial solve so it has no
+        // prior box state or screen-space footprint.
+        position: posAt(-160, 400),
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      };
+
+      initWorldOverlay(env.viewer);
+      initDetection(
+        env.viewer,
+        [
+          {
+            id: 'ais-live-vessels',
+            getDetectableObjects: () => [vessel],
+            getDetectableObjectById: (id) =>
+              id === 'v-normal' ? vessel : null,
+          },
+          {
+            id: 'flights',
+            getDetectableObjects: () => [aircraft],
+            getDetectableObjectById: (id) =>
+              id === 'air-entry' ? aircraft : null,
+          },
+        ],
+        () => {},
+      );
+      setMode('DENSE');
+
+      const paint = (dt = 16) => {
+        env.advance(dt);
+        env.postRender.raise();
+        return getDetectionDiagnostics();
+      };
+      const hasCallout = (d) =>
+        d.calloutRects.some(
+          (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-normal',
+        );
+
+      // Solve while aircraft is offscreen: vessel callout paints cleanly.
+      paint(16);
+      let diag = paint(200);
+      assert.equal(diag.didSolve, true);
+      assert.equal(
+        hasCallout(diag),
+        true,
+        `vessel label paints while aircraft is offscreen (alt=${altitudeM})`,
+      );
+
+      // Fly aircraft directly from offscreen onto the vessel on non-solve frames.
+      aircraft.position.x = vessel.position.x;
+      aircraft.position.y = vessel.position.y;
+      for (const stepMs of [16, 32, 48]) {
+        diag = paint(stepMs);
+        assert.equal(
+          diag.didSolve,
+          false,
+          `expected cached non-solve frame (+${stepMs} ms, alt=${altitudeM})`,
+        );
+        assert.equal(
+          hasCallout(diag),
+          false,
+          `viewport-entry aircraft must suppress overlapping vessel label immediately (+${stepMs} ms, alt=${altitudeM})`,
+        );
+      }
+    } finally {
+      destroyDetection();
+      destroyWorldOverlay();
+      env.cleanup();
+    }
+  }
+});
+
+test('viewport-clipped aircraft edge sliver preserves narrow horizontal extent without squaring', () => {
   const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
   env.viewer.camera.positionCartographic.height = 500;
   env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
@@ -4412,27 +4514,26 @@ test('aircraft entering viewport between solves immediately suppress overlapping
         (0.5 - sy / 800) * 2,
         6356752,
       );
+    // Aircraft halfW=90 centered at sx=-85 -> only 5 px visible at [0..5] on screen.
+    // A vessel at sx=60 (label left around ~74) must stay completely unblocked.
+    const aircraft = {
+      sourceId: 'air-edge',
+      id: 'EDGE1',
+      metric: 'FL050',
+      type: 'AIR',
+      position: posAt(-85, 400),
+      bracketHalfWidth: 90,
+      bracketHalfHeight: 90,
+    };
     const vessel = {
-      sourceId: 'v-normal',
-      id: 'MV HARBOR',
-      metric: '12 kt',
+      sourceId: 'v-clear',
+      id: 'MV CLEAR',
+      metric: '10 kt',
       type: 'SEA',
-      position: posAt(500, 400),
+      position: posAt(60, 400),
       bracketHalfWidth: 10,
       bracketHalfHeight: 10,
     };
-    const aircraft = {
-      sourceId: 'air-entry',
-      id: 'UAL789',
-      metric: 'FL050',
-      type: 'AIR',
-      // Starts just outside the viewport on the initial solve so it is excluded
-      // from _airCache and has no prior screen-space footprint.
-      position: posAt(-160, 400),
-      bracketHalfWidth: 90,
-      bracketHalfHeight: 45,
-    };
-
     initWorldOverlay(env.viewer);
     initDetection(
       env.viewer,
@@ -4443,43 +4544,17 @@ test('aircraft entering viewport between solves immediately suppress overlapping
       () => {},
     );
     setMode('DENSE');
-
-    const paint = (dt = 16) => {
-      env.advance(dt);
-      env.postRender.raise();
-      return getDetectionDiagnostics();
-    };
-    const hasCallout = (d) =>
-      d.calloutRects.some(
-        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-normal',
-      );
-
-    // Solve while aircraft is offscreen: vessel callout paints cleanly.
-    paint(16);
-    let diag = paint(200);
-    assert.equal(diag.didSolve, true);
-    assert.equal(
-      hasCallout(diag),
-      true,
-      'vessel label paints while aircraft is offscreen',
+    env.advance(16);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    const diag = getDetectionDiagnostics();
+    assert.ok(
+      diag.calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-clear',
+      ),
+      'narrow 5 px aircraft sliver at left edge must not expand horizontally to block vessel at x=60',
     );
-
-    // Fly aircraft directly from offscreen onto the vessel on non-solve frames.
-    aircraft.position.x = vessel.position.x;
-    aircraft.position.y = vessel.position.y;
-    for (const stepMs of [16, 32, 48]) {
-      diag = paint(stepMs);
-      assert.equal(
-        diag.didSolve,
-        false,
-        `expected cached non-solve frame (+${stepMs} ms)`,
-      );
-      assert.equal(
-        hasCallout(diag),
-        false,
-        `viewport-entry aircraft must suppress overlapping vessel label immediately (+${stepMs} ms)`,
-      );
-    }
   } finally {
     destroyDetection();
     destroyWorldOverlay();

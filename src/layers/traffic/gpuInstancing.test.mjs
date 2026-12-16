@@ -663,6 +663,7 @@ test('lifted vehicle detection frames stay locked 1:1 to moving vehicles across 
   const nz = ux * ey - uy * ex;
 
   let camAgl = 160;
+  let camGroundOffset = 0;
   f.state._viewer = {};
   bindRenderer(f.state._viewer, {
     capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
@@ -686,7 +687,7 @@ test('lifted vehicle detection frames stay locked 1:1 to moving vehicles across 
           direction: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
           right: { x: ex, y: ey, z: 0 },
           up: { x: ux, y: uy, z: uz },
-          height: camAgl,
+          height: camAgl + camGroundOffset,
           fovy: Math.PI / 3,
         };
       },
@@ -734,21 +735,59 @@ test('lifted vehicle detection frames stay locked 1:1 to moving vehicles across 
     `cached frame travel (${cachedFrameTravel} m) must match vehicle travel (${vehicleTravel} m) without re-querying detection`,
   );
 
-  // Ordinary dot-mode retains daylight casing at 160 m and non-zero detection at 1,200 m.
+  // Ordinary dot-mode preserves exact A1 AGL opacity, normal-only daylight casing, and 1,200 m floor.
   f.state._dotStyle = 'dots';
+  f.state._stylePreset = 'normal';
+  dot.bucket = 'free';
+  f.state._liveFlowMode = true;
   const closeDots = f.parts.controls.methods.getDetectableObjects();
   assert.ok(closeDots.length > 0, 'dot-mode returns detectable dots at 160 m');
   assert.equal(closeDots[0].bracketShape, undefined);
   assert.equal(
     closeDots[0].bracketCasing,
     true,
-    'dot-mode keeps daylight casing at 160 m',
+    'normal dot-mode keeps daylight casing at 160 m',
+  );
+  assert.equal(
+    closeDots[0].bracketAlpha,
+    0.92,
+    'dot-mode keeps exact unquantized near opacity',
   );
 
+  // Night-vision preset drops daylight casing at 160 m.
+  f.state._stylePreset = 'nvg';
+  assert.equal(
+    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
+    false,
+    'night-vision dot-mode omits daylight casing at 160 m',
+  );
+
+  // Elevated terrain (1,600 m ground, 60 m AGL) retains daylight casing and near opacity.
+  f.state._stylePreset = 'normal';
+  camAgl = 60;
+  camGroundOffset = 1600;
+  f.state._viewHeightEstimate = 1600;
+  const elevatedDot = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(
+    elevatedDot.bracketCasing,
+    true,
+    'elevated terrain 60 m AGL retains daylight casing',
+  );
+  assert.equal(
+    elevatedDot.bracketAlpha,
+    0.92,
+    'elevated terrain 60 m AGL retains near opacity',
+  );
+
+  // Far overview (1,200 m AGL) keeps exact 0.36 floor.
   camAgl = 1200;
+  camGroundOffset = 0;
+  f.state._viewHeightEstimate = 0;
   const farDots = f.parts.controls.methods.getDetectableObjects();
-  assert.ok(
-    farDots.length > 0,
-    'dot-mode stays visible above 1,100 m instead of vanishing',
+  assert.ok(farDots.length > 0, 'dot-mode stays visible at 1,200 m');
+  assert.equal(
+    farDots[0].bracketAlpha,
+    0.36,
+    'dot-mode keeps exact 0.36 floor at 1,200 m',
   );
 });

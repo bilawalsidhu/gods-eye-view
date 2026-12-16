@@ -680,9 +680,10 @@ const _airCheckObj = { position: null };
  * aircraft between solves) so unselected vessel callouts yield cleanly to
  * aircraft without altering flight grouping or allocating spatial-hash cells.
  */
-let _vesselAirX = new Float64Array(128);
-let _vesselAirY = new Float64Array(128);
-let _vesselAirR = new Float64Array(128);
+let _vesselAirLeft = new Float64Array(128);
+let _vesselAirTop = new Float64Array(128);
+let _vesselAirRight = new Float64Array(128);
+let _vesselAirBottom = new Float64Array(128);
 let _vesselAirCount = 0;
 const _vesselAirArgs = new Float64Array(5);
 
@@ -701,26 +702,27 @@ function _recordVesselAir() {
   const cTop = top < 0 ? 0 : top;
   const cRight = right > width ? width : right;
   const cBottom = bottom > height ? height : bottom;
-  const cx = (cLeft + cRight) * 0.5;
-  const cy = (cTop + cBottom) * 0.5;
-  const cr = Math.max(cRight - cLeft, cBottom - cTop) * 0.5;
   const idx = _vesselAirCount++;
-  if (_vesselAirX.length < _vesselAirCount) {
-    let cap = _vesselAirX.length * 2;
+  if (_vesselAirLeft.length < _vesselAirCount) {
+    let cap = _vesselAirLeft.length * 2;
     while (cap < _vesselAirCount) cap *= 2;
-    const nx = new Float64Array(cap);
-    const ny = new Float64Array(cap);
+    const nl = new Float64Array(cap);
+    const nt = new Float64Array(cap);
     const nr = new Float64Array(cap);
-    nx.set(_vesselAirX);
-    ny.set(_vesselAirY);
-    nr.set(_vesselAirR);
-    _vesselAirX = nx;
-    _vesselAirY = ny;
-    _vesselAirR = nr;
+    const nb = new Float64Array(cap);
+    nl.set(_vesselAirLeft);
+    nt.set(_vesselAirTop);
+    nr.set(_vesselAirRight);
+    nb.set(_vesselAirBottom);
+    _vesselAirLeft = nl;
+    _vesselAirTop = nt;
+    _vesselAirRight = nr;
+    _vesselAirBottom = nb;
   }
-  _vesselAirX[idx] = cx;
-  _vesselAirY[idx] = cy;
-  _vesselAirR[idx] = cr;
+  _vesselAirLeft[idx] = cLeft;
+  _vesselAirTop[idx] = cTop;
+  _vesselAirRight[idx] = cRight;
+  _vesselAirBottom[idx] = cBottom;
 }
 
 function _recordPipLodVesselAir(
@@ -775,11 +777,8 @@ function _rectHitsVesselAir(rect, pad) {
   const rRight = rect.x + rect.w + pad;
   const rBottom = rect.y + rect.h + pad;
   for (let i = 0; i < _vesselAirCount; i++) {
-    const r = _vesselAirR[i];
-    const ax = _vesselAirX[i];
-    if (ax + r <= rLeft || ax - r >= rRight) continue;
-    const ay = _vesselAirY[i];
-    if (ay + r <= rTop || ay - r >= rBottom) continue;
+    if (_vesselAirRight[i] <= rLeft || _vesselAirLeft[i] >= rRight) continue;
+    if (_vesselAirBottom[i] <= rTop || _vesselAirTop[i] >= rBottom) continue;
     return true;
   }
   return false;
@@ -3222,6 +3221,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
   _releaseRows();
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
+  const trackVesselAir = _hasEnabledVesselLayer();
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
@@ -3232,8 +3232,16 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       : _cappedQuery;
     // Satellites keep full collection on non-solve frames too (usually <= 840)
     // so every passing orbital satellite updates the 3D fly-over cutout buffer.
+    // Aircraft layers also keep full collection when vessels are enabled so
+    // newly entering aircraft protect against overlapping vessel callouts on
+    // frame 1 even at continental and globe altitudes.
+    const isAircraftLayer =
+      layerId === 'flights' ||
+      layerId === 'military' ||
+      isSubordinatedFlightLayer(layerId);
     const byId =
       layerId !== 'satellites' &&
+      !(trackVesselAir && isAircraftLayer) &&
       typeof layer.getDetectableObjectById === 'function';
     let source = null;
     try {
