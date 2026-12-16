@@ -344,7 +344,12 @@ export function createFlightSnapshotRenderer({
       // The ground under the tracked aircraft's new report is asked for on
       // its own, not behind every other contact's cells in this poll's batch:
       // until it is known, only the ground last known under it keeps it up.
-      if (isTracked) askTrackedGround(flightState, groundFloor, meta);
+      if (isTracked)
+        askTrackedGround(flightState, groundFloor, meta, {
+          lat: viewerLatDeg,
+          lon: viewerLonDeg,
+          heightKm: viewerHeightKm,
+        });
       if (isTracked && flightState._trackedEntity) {
         tracking._updateTrackedLabelModel(icao24);
         // Re-ask the tracked plane's lookups each poll. Answered and queued

@@ -434,6 +434,8 @@ export function createGroundFloor({
   // kept only once a copy asks.
   let _trackingMesh = false;
   let _meshCleared = false;
+  /** Bumped whenever a mesh cell, or whether mesh cells apply, changes. */
+  let _meshRevision = 0;
   const _meshChanged = new Set();
   /** @constant {number} Readings closer than this (degrees, about 5 m) are
    *  one spot: the lower one is kept there. */
@@ -449,9 +451,9 @@ export function createGroundFloor({
    *  there and mesh heights would float. Kept current by meshFloorSampler's
    *  'gev:map-stack-changed' listener. Photoreal is the boot default. */
   let _meshPreferred = true;
-
   /** @param {boolean} preferred - google-3d regime active. */
   function setMeshFloorPreferred(preferred) {
+    if (_meshPreferred !== !!preferred) _meshRevision++;
     _meshPreferred = !!preferred;
   }
 
@@ -476,6 +478,7 @@ export function createGroundFloor({
     const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
     if (!_meshCells.has(key)) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
+      _meshRevision++;
       if (_trackingMesh) _meshChanged.add(key);
     }
   }
@@ -508,7 +511,10 @@ export function createGroundFloor({
     const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (_trackingMesh) _meshChanged.add(key);
+    // Counted only when a reading is kept or lowered: a ground snap reports
+    // the same spot again and again.
     if (!readings) {
+      _meshRevision++;
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       return true;
     }
@@ -518,8 +524,12 @@ export function createGroundFloor({
         Math.abs(r.lon - lon) < MESH_READING_SAME_SPOT_DEG,
     );
     if (same) {
-      if (heightM < same.h) same.h = heightM;
+      if (heightM < same.h) {
+        _meshRevision++;
+        same.h = heightM;
+      }
     } else if (readings.length < MESH_READINGS_PER_CELL) {
+      _meshRevision++;
       readings.push({ lat, lon, h: heightM });
     }
     return true;
@@ -599,6 +609,7 @@ export function createGroundFloor({
   }
 
   function _clearMeshFloorCellsForTest() {
+    _meshRevision++;
     _meshCells.clear();
     _meshCleared = true;
     _meshChanged.clear();
@@ -634,6 +645,7 @@ export function createGroundFloor({
 
   /** Take what another copy's `takeFloorChanges` gave. */
   function importFloorChanges(changes) {
+    _meshRevision++;
     if (changes.meshCleared) _meshCells.clear();
     for (const [key, readings] of changes.mesh) _meshCells.set(key, readings);
     _meshPreferred = changes.meshPreferred;
@@ -686,6 +698,25 @@ export function createGroundFloor({
       meshCellKey(latIndex, lonIndex),
       groundByKey ? cellKeyAt(latIndex, lonIndex) : null,
     );
+  }
+
+  /**
+   * Keep the terrain cell `readFloorPoint` reads for `point` however cold
+   * (the terrain cache's `pinKey`), until `unpinFloorPoint`; false where
+   * the terrain cache pins nothing (its cells are then kept by reading).
+   * @param {FloorPoint} point
+   * @returns {boolean} Whether it was pinned.
+   */
+  function pinFloorPoint(point) {
+    if (!groundByKey || typeof terrain.pinKey !== 'function') return false;
+    terrain.pinKey(point.terrainKey);
+    return true;
+  }
+
+  /** Let go of a pin of `pinFloorPoint`. */
+  function unpinFloorPoint(point) {
+    if (!groundByKey || typeof terrain.unpinKey !== 'function') return;
+    terrain.unpinKey(point.terrainKey);
   }
 
   /**
@@ -870,6 +901,7 @@ export function createGroundFloor({
   signal?.addEventListener(
     'abort',
     () => {
+      _meshRevision++;
       _meshCells.clear();
       _meshCleared = true;
       _meshChanged.clear();
@@ -877,7 +909,17 @@ export function createGroundFloor({
     },
     { once: true },
   );
+  /**
+   * A number that changes whenever a floor read could answer differently: a
+   * mesh cell kept, whether mesh cells apply, or the terrain cache. A reader
+   * that kept floor heights rereads them only when it moved.
+   */
+  function floorRevision() {
+    return _meshRevision + (terrain.cacheRevision?.() ?? 0);
+  }
+
   return {
+    floorRevision,
     GROUND_FLOOR_LIFT_M,
     MESH_FLOOR_BELOW_PRIOR_M,
     MESH_FLOOR_ABOVE_PRIOR_M,
@@ -904,6 +946,8 @@ export function createGroundFloor({
     cachedGroundFloor,
     floorPoint,
     readFloorPoint,
+    pinFloorPoint,
+    unpinFloorPoint,
     takeFloorChanges,
     importFloorChanges,
     floorReader,

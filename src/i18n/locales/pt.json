@@ -813,6 +813,7 @@
   "Action complete": "Ação concluída",
   "Action unavailable or cancelled": "Ação indisponível ou cancelada",
   "action|CLEAR": "LIMPAR",
+  "action|Done": "Concluir",
   "Activate to toggle voice": "Ative para ligar ou desligar a voz",
   "Active": "Ativo",
   "Active cyclone advisories and warnings": "Boletins e avisos de ciclones ativos",
@@ -2630,7 +2631,6 @@
   "Live GPS": "GPS ao vivo",
   "Live HLS connected": "HLS ao vivo conectado",
   "Live HLS unavailable": "HLS ao vivo indisponível",
-  "Live ships, worldwide": "Embarcações ao vivo, no mundo todo",
   "Live signals": "Sinais ao vivo",
   "LIVE SIGNALS": "SINAIS AO VIVO",
   "Live sources beyond the core layers. Each one is fetched from its provider while it is on; nothing is stored in this app. Add one and it appears in Data Layers under Library.": "Fontes ao vivo além das camadas principais. Cada uma é obtida do seu provedor enquanto está ativa; nada é armazenado neste app. Adicione uma e ela aparecerá em \"Camadas de dados\", em \"Biblioteca\".",
@@ -5365,6 +5365,7 @@
   "{count} · last {when}": "{count} · último {when}",
   "{count} · next {when}": "{count} · próximo {when}",
   "Back to the run": "Voltar à execução",
+  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Embarcações ao vivo, no mundo todo. A AISStream está fechada para novas chaves e termina em 31 de dez. de 2026",
   "Imagery kind": "Tipo de imagem",
   "{name} day": "Dia de {name}",
   "What am I seeing": "O que estou vendo",
@@ -5424,5 +5425,11 @@
   "Kept from your last visit · Run again for new passes": "Mantida da sua última visita · Execute de novo para obter novas passagens",
   "Kept from your last visit · Run again for new cameras": "Mantida da sua última visita · Execute de novo para obter novas câmeras",
   "Kept from your last visit · Run again for a new route": "Mantida da sua última visita · Execute de novo para obter uma nova rota",
-  "Kept from your last visit · Run again for a new result": "Mantida da sua última visita · Execute de novo para obter um novo resultado"
+  "Kept from your last visit · Run again for a new result": "Mantida da sua última visita · Execute de novo para obter um novo resultado",
+  "Yes, low": "Sim, baixo",
+  "From {time} · {direction}": "Desde {time} · {direction}",
+  "From {time} · {direction}, low": "Desde {time} · {direction}, baixo",
+  "Until {time} · {direction}": "Até {time} · {direction}",
+  "Until {time} · {direction}, low": "Até {time} · {direction}, baixo",
+  "{from}–{to}, low": "{from}–{to}, baixo"
 }

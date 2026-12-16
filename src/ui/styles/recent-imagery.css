@@ -868,3 +868,22 @@ body.gev-imagery-box .cesium-widget canvas {
   border-radius: 1px;
   background: var(--accent);
 }
+
+/* The satellite dropdown spans the panel; its list as wide as the field. */
+.recent-imagery-readout .ri-satellites {
+  margin-bottom: 8px;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks-list {
+  left: 0;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.recent-imagery-readout
+  .ri-satellites
+  .run-setup__picks[aria-expanded='true']::after {
+  content: '▴';
+}
+.recent-imagery-readout .ri-satellites .run-setup__pick {
+  padding: 2px 8px;
+}

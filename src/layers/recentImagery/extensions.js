@@ -215,6 +215,8 @@ function checkSatellite(id, satellite, codes) {
     fail(`satellite ${id} needs a family`);
   if (satellite.short != null && typeof satellite.short !== 'string')
     fail(`satellite ${id} short name must be text`);
+  if (satellite.mission != null && typeof satellite.mission !== 'string')
+    fail(`satellite ${id} mission must be text`);
   const code = satellite.code;
   if (
     !SATELLITE_CODE.test(code ?? '') ||
@@ -228,6 +230,7 @@ function checkSatellite(id, satellite, codes) {
     ...(satellite.short ? { short: satellite.short } : {}),
     norad: satellite.norad,
     family: satellite.family,
+    ...(satellite.mission ? { mission: satellite.mission } : {}),
     code,
   };
 }
@@ -356,7 +359,7 @@ function checkDisplays(displays, kinds) {
  * Error when called a second time.
  * @param {{
  *   products?: Record<string, object>,
- *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, code: string}>,
+ *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, mission?: string, code: string}>,
  *   displays?: Array<object>,
  *   kindLabels?: Record<string, string>,
  * }} [extensions]
