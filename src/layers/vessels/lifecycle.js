@@ -229,9 +229,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       vesselState._thinner.clear();
       vesselState._thinHigh = false;
       state.feed.enabled = false;
-      // Off, detection never asks for the vessels: the last list handed it
-      // goes now, not with the layer.
-      if (state._detectionResult) state._detectionResult.length = 0;
+      // Off, detection never asks for the vessels: the objects made for it
+      // and the last list handed it go now, not with the layer.
+      components.queries?.forgetDetection?.();
       components.rendering.forgetStationGround();
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');

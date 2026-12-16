@@ -1,8 +1,9 @@
 /**
- * Detection lets go at once of a layer switched off or taken away: the rows,
- * ranges, cached aircraft and packed objects its last collection kept of it,
- * even when no paint follows (a still scene), so nothing of the layer's is
- * kept alive by the overlay. Each run is a process of its own, collected by
+ * Detection lets go at once of a layer switched off, taken away or replaced
+ * by another module under its id: the rows, ranges, cached aircraft (the
+ * whole cache, past its count too) and packed objects its last collection
+ * kept of it, even when no paint follows (a still scene), so nothing of the
+ * layer's is kept alive by the overlay. Each run is a process of its own, collected by
  * hand (detectionOffLayers.child.mjs).
  */
 import test from 'node:test';
@@ -30,11 +31,19 @@ function run(mode, how) {
   return JSON.parse(child.stdout.trim().split('\n').pop());
 }
 
+const HOW = {
+  off: 'switched off',
+  removed: 'taken away',
+  shrink: 'its aircraft cut from 30 to 1 and painted, then switched off',
+  replaced: 'replaced by another module under its id',
+};
+
 for (const mode of ['sources', 'objects'])
-  for (const how of ['off', 'removed'])
-    test(`a layer handing ${mode}, ${how === 'off' ? 'switched off' : 'taken away'}: detection keeps none of it, with no paint after`, () => {
+  for (const [how, what] of Object.entries(HOW))
+    test(`a layer handing ${mode}, ${what}: detection keeps none of what it made, with no paint after`, () => {
       const got = run(mode, how);
-      assert.ok(got.seen > 10, `${got.seen} contacts seen while on`);
+      // Painted: 30 aircraft seen (1 once cut).
+      assert.equal(got.seen, how === 'shrink' ? 1 : 30);
       assert.equal(got.alive, 0, `${got.alive} of ${got.made} alive`);
       assert.deepEqual(got.asked, { source: 0, objects: 0 });
     });

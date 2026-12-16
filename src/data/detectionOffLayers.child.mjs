@@ -1,11 +1,16 @@
 // The child of detectionOffLayers.test.mjs, run as
 // `node --expose-gc ... detectionOffLayers.child.mjs <mode> <how>`: a layer
-// handing its contacts as a source (`sources`) or as objects (`objects`),
+// handing its aircraft as a source (`sources`) or as objects (`objects`),
 // registered as a data manager registers it and collected by the overlay's
-// paints, then switched off (`off`: its record off) or taken away
-// (`removed`: no longer registered), detection told, and not painted again.
-// The layer lets go of what it made; prints how many of its objects and
-// sources are still alive after collection by hand, and how often the
+// paints. Then, `how`:
+// - `off`: switched off (its record off), detection told;
+// - `removed`: no longer registered;
+// - `shrink`: its aircraft made anew, one of them only, painted a while
+//   (the aircraft cached for the paint shrink from 30 to 1), then off;
+// - `replaced`: another module registered under its id, on.
+// Nothing is painted after. The layer lets go of what it made; prints how
+// many of what the first module made (its aircraft, their positions, its
+// source) are still alive after collection by hand, and how often the
 // overlay asked it for anything once it was off.
 import { runScene } from '../testSupport/detectionGolden.mjs';
 import { DetectionSource } from './detectionSource.js';
@@ -14,13 +19,18 @@ import { Vec3 } from '../geo/vector.js';
 
 const [mode, how] = process.argv.slice(2);
 const ON_FRAMES = 6;
+const SHRUNK_FRAMES = 8;
+const FRAMES = how === 'shrink' ? ON_FRAMES + SHRUNK_FRAMES : ON_FRAMES;
 const COUNT = 30;
 
 const refs = [];
 const asked = { source: 0, objects: 0 };
 let off = false;
 
-/** One of the layer's contacts, as a layer's own class makes it. */
+/** An aircraft's position, a class of its own (found by name in a heap). */
+class ContactPoint extends Vec3 {}
+
+/** One of the layer's aircraft, as a layer's own class makes it. */
 class Contact {
   constructor(i) {
     this.sourceId = `c${i}`;
@@ -30,61 +40,63 @@ class Contact {
       6.5 + (i % 6) * 0.2,
       48.2 + Math.floor(i / 6) * 0.15,
       9_000,
-      new Vec3(),
+      new ContactPoint(),
     );
   }
 }
 
-/** The layer's contacts. */
-function contacts() {
-  const list = [];
-  for (let i = 0; i < COUNT; i++) {
+/**
+ * A module's aircraft (`count` of them) and, handing a source, its source:
+ * what the first one makes is watched (`watch`).
+ */
+function made(count, watch) {
+  const objects = [];
+  for (let i = 0; i < count; i++) {
     const object = new Contact(i);
-    refs.push(new WeakRef(object));
-    list.push(object);
+    if (watch) {
+      refs.push(new WeakRef(object));
+      refs.push(new WeakRef(object.position));
+    }
+    objects.push(object);
   }
-  return list;
-}
-
-/** The contacts as a source, a slot each in their order. */
-function sourceOf(list) {
-  const made = new DetectionSource();
-  refs.push(new WeakRef(made));
+  if (mode !== 'sources') return { objects, source: null };
+  const source = new DetectionSource();
+  if (watch) refs.push(new WeakRef(source));
   const order = [];
-  for (const object of list) {
-    const slot = made.slotFor(object.sourceId);
-    made.setPoint(slot, object.position);
-    made.setType(slot, 'AIR');
-    made.setLabel(slot, object.id);
+  for (const object of objects) {
+    const slot = source.slotFor(object.sourceId);
+    source.setPoint(slot, object.position);
+    source.setType(slot, 'AIR');
+    source.setLabel(slot, object.id);
     order.push(slot);
   }
-  made.setOrder(order, order.length);
-  return made;
+  source.setOrder(order, order.length);
+  return { objects, source };
+}
+
+/** A layer module handing what `held.now` holds. */
+function moduleOf(held) {
+  return {
+    id: 'contacts',
+    getDetectableObjects() {
+      if (off) asked.objects++;
+      return held.now?.objects ?? [];
+    },
+    getDetectionSource:
+      mode === 'sources'
+        ? () => {
+            if (off) asked.source++;
+            const source = held.now?.source ?? null;
+            if (source) source.beginFrame();
+            return source;
+          }
+        : undefined,
+  };
 }
 
 // Made in functions: a value the module's own body held would be kept by it.
-let objects = contacts();
-let source = mode === 'sources' ? sourceOf(objects) : null;
-if (source)
-  // Its own records, for the spotlight (`describe`).
-  source.describe = (slot) => objects?.[slot] ?? null;
-
-const layer = {
-  id: 'contacts',
-  getDetectableObjects() {
-    if (off) asked.objects++;
-    return objects ?? [];
-  },
-  getDetectionSource:
-    mode === 'sources'
-      ? () => {
-          if (off) asked.source++;
-          if (source) source.beginFrame();
-          return source;
-        }
-      : undefined,
-};
-const record = { module: layer, enabled: true };
+const held = { now: made(COUNT, true) };
+const record = { module: moduleOf(held), enabled: true };
 let result = null;
 await runScene(`detectionOffLayers:${mode}:${how}`, {
   scene: {
@@ -92,7 +104,7 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
     posed: true,
     density: 100,
     mode: 'DENSE',
-    frames: ON_FRAMES,
+    frames: FRAMES,
     dtMs: 50,
     build: () => [],
   },
@@ -101,18 +113,33 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
       core.detection.registerDetectionLayers(new Map([['contacts', record]]));
     },
     async afterFrame({ core, frame }) {
-      if (frame !== ON_FRAMES - 1) return;
-      const seen = core.detection.getDetectionDiagnostics()?.contactCount;
-      // Off (or gone), detection told as a data manager's listener tells it.
-      off = true;
-      if (how === 'removed') core.detection.registerDetectionLayers(new Map());
-      else {
-        record.enabled = false;
-        core.detection.markDetectionSourcesChanged('contacts');
+      const { detection } = core;
+      if (how === 'shrink' && frame === ON_FRAMES - 1) {
+        // Made anew, one aircraft, the first ones let go by the layer.
+        held.now = made(1, false);
+        detection.markDetectionSourcesChanged('contacts');
+        return;
+      }
+      if (frame !== FRAMES - 1) return;
+      const seen = detection.getDetectionDiagnostics()?.contactCount;
+      if (how === 'replaced') {
+        // Another module under its id, on: the first one's let go.
+        const next = { now: made(COUNT, false) };
+        detection.registerDetectionLayers(
+          new Map([['contacts', { module: moduleOf(next), enabled: true }]]),
+        );
+        detection.markDetectionSourcesChanged('contacts');
+      } else {
+        // Off (or gone), detection told as a data manager's listener tells it.
+        off = true;
+        if (how === 'removed') detection.registerDetectionLayers(new Map());
+        else {
+          record.enabled = false;
+          detection.markDetectionSourcesChanged('contacts');
+        }
       }
       // The layer lets go of what it made.
-      objects = null;
-      source = null;
+      held.now = null;
       for (let i = 0; i < 6; i++) {
         globalThis.gc();
         await new Promise((resolve) => setImmediate(resolve));
