@@ -3758,6 +3758,233 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * `portGroups` under a spotlight from frame 4, then isolating: off-screen
+   * aircraft the spotlight does not hide still count for their groups.
+   */
+  portGroupsSpot: {
+    camera: { lon: 10, lat: 50, height: 250_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      return SCENES.portGroups.build(random);
+    },
+    step(f, world) {
+      const spot = world.core.spotlight;
+      const predicate = (_layerId, record) =>
+        String(record?.sourceId ?? '').endsWith('3');
+      if (f === 4)
+        spot.setSpotlight({
+          mode: 'spotlight',
+          layers: ['flights'],
+          predicate,
+        });
+      if (f === 24)
+        spot.setSpotlight({ mode: 'isolate', layers: ['flights'], predicate });
+      if (f === 36) spot.clearSpotlight();
+      world.aim({ lon: 10 + f * 0.08, lat: 50, height: 250_000 });
+      if (f === 20) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 40, groupFrames: 20 },
+  },
+
+  /**
+   * A timeline played far faster than the frames (10 then 36,000 times),
+   * then sought back an hour and forward a day: aircraft on arcs that run
+   * on past their windows, across many cells a frame.
+   */
+  portReplay: {
+    camera: { lon: 10, lat: 50, height: 400_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        200,
+        'rp',
+        () => [4 + random() * 12, 46 + random() * 8, 10_000],
+        (obj, i, r) => ({
+          ...portArc(obj, 150 + r() * 200, r() * 360, (r() - 0.5) * 2),
+          minDtS: -1e6,
+          maxDtS: 1e6,
+        }),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      if (f === 6) world.clockRate = 10;
+      if (f === 14) world.clockRate = 36_000;
+      if (f === 22) world.clockShift -= 3_600_000;
+      if (f === 26) world.clockRate = 1;
+      if (f === 30) world.clockShift += 86_400_000;
+      world.aim({ lon: 10, lat: 50, height: 400_000 });
+    },
+    expect: { sourceFrames: 40 },
+  },
+
+  /**
+   * Cells at their edges, from a globe height turning: aircraft on the
+   * cells' edges crossing them, satellites at orbital speed, cells across
+   * the horizon as the view turns, aircraft moved by their layer
+   * (overrides).
+   */
+  portCells: {
+    camera: { lon: 0, lat: 20, height: 9_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const edges = portContacts(
+        random,
+        300,
+        'ce',
+        (i) => [
+          -60 + 2 * Math.floor(random() * 60) + (random() - 0.5) * 0.02,
+          -20 + 2 * Math.floor(random() * 40),
+          10_000,
+        ],
+        (obj, i, r) => portArc(obj, 250 + r() * 300, r() < 0.5 ? 90 : 0, 0),
+      );
+      const sats = portContacts(
+        random,
+        200,
+        'cs',
+        () => [random() * 360 - 180, -70 + random() * 140, 500_000],
+        (obj, i, r) => ({
+          ...portArc(obj, 7_600, r() * 360, 0),
+          minDtS: -1e6,
+          maxDtS: 1e6,
+        }),
+        { type: 'SAT' },
+      );
+      const moved = portContacts(
+        random,
+        40,
+        'cm',
+        () => [-40 + random() * 80, -10 + random() * 50, 9_000],
+        null,
+      );
+      moved.forEach((m) =>
+        Object.assign(m, { _cpu: true, _vlon: 0.3, _vlat: 0.1 }),
+      );
+      for (const obj of [...edges, ...moved]) obj._icon = PORT_AIRCRAFT_ICON;
+      return [
+        { id: 'flights', port: true, objects: [...edges, ...moved] },
+        { id: 'satellites', port: true, objects: sats },
+      ];
+    },
+    step(f, world) {
+      if (f > 0) geoDrift(world.all.filter((o) => o._cpu));
+      world.aim({ lon: f * 3, lat: 20, height: 9_000_000, heading: f * 0.02 });
+    },
+    expect: { sourceFrames: 40 },
+  },
+
+  /**
+   * A globe: zoomed in at once (20,000 to 3,000 km, frame 10), then cut to
+   * the far side (frame 20), then out again (frame 30).
+   */
+  portGlobe: {
+    camera: { lon: 0, lat: 10, height: 20_000_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        1_500,
+        'gl',
+        () => [random() * 360 - 180, -60 + random() * 120, 10_000],
+        (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      const height = f < 10 ? 20_000_000 : f < 30 ? 3_000_000 : 20_000_000;
+      const lon = f < 20 ? 0 : 180;
+      world.aim({ lon, lat: 10, height });
+    },
+    expect: { sourceFrames: 40 },
+  },
+
+  /**
+   * A crowd holding boxes panned off the screen fast (frames 10 to 16):
+   * boxes leaving, held off it and lost.
+   */
+  portCrowd: {
+    camera: { lon: 10, lat: 50, height: 300_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 36,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        240,
+        'cr',
+        () => [10 + (random() - 0.5) * 3, 50 + (random() - 0.5) * 2, 10_000],
+        (obj, i, r) => portArc(obj, 150 + r() * 100, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      const lon = f < 10 ? 10 : 10 + Math.min(f - 9, 7) * 1.5;
+      world.aim({ lon, lat: 50, height: 300_000 });
+      if (f === 9 || f === 30) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 36 },
+  },
+
+  /**
+   * A layer off for longer than a source may go unread (frames 5 to 330):
+   * its worker forgets it, and it sends itself whole when it is back.
+   */
+  portIdle: {
+    camera: { lon: 10, lat: 50, height: 400_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 340,
+    dtMs: 16,
+    build(random) {
+      const near = (prefix, n) =>
+        portContacts(
+          random,
+          n,
+          prefix,
+          () => [10 + (random() - 0.5) * 6, 50 + (random() - 0.5) * 4, 10_000],
+          (obj, i, r) => portArc(obj, 150 + r() * 100, r() * 360, 0),
+        );
+      const flights = near('if', 30);
+      const local = near('il', 30);
+      for (const obj of [...flights, ...local]) obj._icon = PORT_AIRCRAFT_ICON;
+      return [
+        { id: 'flights', port: true, objects: flights },
+        { id: 'local-adsb', port: true, objects: local },
+      ];
+    },
+    step(f, world) {
+      const local = world.layers.find((l) => l.id === 'local-adsb').adapter;
+      local._record = { enabled: !(f >= 5 && f < 330) };
+      world.aim({ lon: 10 + f * 0.001, lat: 50, height: 400_000 });
+    },
+    expect: { sourceFrames: 340 },
+  },
+
+  /**
    * A source at its paint's cap (2,600) taken by a stride from a globe
    * height (a layer the cap applies to), growing past it (frame 10: the stride goes from 1 to 2) and
    * then given a row at its front (frame 20: every other row moves).
@@ -4218,7 +4445,12 @@ async function hook(variant, name, ctx) {
  */
 export async function runScene(
   name,
-  { renderer = RENDERERS.cesium, variant = {}, scene: given = null } = {},
+  {
+    renderer = RENDERERS.cesium,
+    variant = {},
+    scene: given = null,
+    record = true,
+  } = {},
 ) {
   // A scene of the caller's (a bench's) in place of the named one.
   const scene = given ?? SCENES[name];
@@ -4276,7 +4508,12 @@ export async function runScene(
       return layers.flatMap((l) => l.objects);
     },
     /** The motion clock (epoch ms): the frame port's time. */
-    clockMs: () => EPOCH_UNIX_MS + env.now(),
+    clockMs: () =>
+      EPOCH_UNIX_MS + world.clockShift + env.now() * world.clockRate,
+    // A scene's own clock, as a timeline plays it: how fast it runs against
+    // the frames' time, and how far it was sought (ms).
+    clockRate: 1,
+    clockShift: 0,
     // Port layers (`portAdapter`): hand objects instead (a variant's), the
     // transport sources cross (a variant's), and the transports made.
     handObjects: false,
@@ -4317,8 +4554,9 @@ export async function runScene(
   try {
     await hook(variant, 'beforeInit', ctx);
     worldOverlay.initWorldOverlay(viewer);
-    // What each paint draws, by contact (`presenceDifference`).
-    detection.recordDetectionPaints?.(true);
+    // What each paint draws, by contact (`presenceDifference`); not for
+    // a bench (`record: false`), whose paints a page's are.
+    detection.recordDetectionPaints?.(record);
     // Input over stand-in handlers, so group badges take clicks
     // (`clicksOf`).
     if (core.dispatcher && core.inputDoubles)
@@ -4728,7 +4966,7 @@ export const LAG_SETTLE_FRAMES = 8;
 export function compareRuns(
   expected,
   actual,
-  { lag = 0, settle = LAG_SETTLE_FRAMES } = {},
+  { lag = 0, settle = LAG_SETTLE_FRAMES, presence = null } = {},
 ) {
   const n = Math.max(expected.length, actual.length);
   if (expected.length !== actual.length) {
@@ -4778,6 +5016,34 @@ export function compareRuns(
       if (!same(subpathsSorted(a.draw), subpathsSorted(b.draw)))
         rest.unshift('draw');
       if (rest.length) return describe(f, rest, a, b);
+    } else if (presence?.expected?.[f] && presence?.actual?.[f]) {
+      // A shifted contact excuses what it drew and nothing else: the draw
+      // and the overlay cards but where they are its own.
+      const where = shiftedRects(
+        skip,
+        presence.expected[f],
+        presence.actual[f],
+        a,
+        b,
+      );
+      const atomsA = unshiftedAtoms(a.draw, where);
+      const atomsB = unshiftedAtoms(b.draw, where);
+      const rest = [];
+      if (!same(atomsA, atomsB)) rest.push('draw');
+      if (
+        !same(
+          unshiftedCards(a.overlay, where),
+          unshiftedCards(b.overlay, where),
+        )
+      )
+        rest.push('overlay');
+      if (!same(a.overlay?.probe, b.overlay?.probe)) rest.push('overlay');
+      if (rest.length)
+        return {
+          frame: f,
+          parts: rest,
+          text: `frame ${f}: ${rest.join(', ')} differ${rest.includes('draw') ? ` beyond what the shifted contacts drew (${firstAtomDifference(atomsA, atomsB)})` : ''}`,
+        };
     }
   }
   return miss;
@@ -4855,36 +5121,174 @@ function diagnosticsDiffer(a, b, shifted) {
   return !same(kept(da), kept(db));
 }
 
-/** A box or label gone this many frames at most, then back, is a flicker. */
-export const FLICKER_FRAMES = 3;
+/** Pixels around a shifted contact's rectangles its drawing may reach. */
+const SHIFT_REACH_PX = 14;
 
 /**
- * Whether a run drew what another drew, contact by contact
- * (`presence`, as `runScene` gives it: each frame's `glyphs` and `boxes`,
- * from `getDetectionPaintedKeys`, and what clicks claim, `clicksOf`), the
- * expected first: on a frame drawn alike, a click claiming the same; every
- * contact's
- * glyph or protected bracket on exactly the same frames (none lost, none
- * added), and no box or label flickering where the expected run holds it:
- * gone for `FLICKER_FRAMES` frames or fewer and back, while the expected
- * run shows it from the frame before to the frame after. Null when they
- * agree (or a run has no record of it); else `{frame, text}`.
+ * The rectangles (x0, y0, x1, y1, four numbers each) a frame's shifted
+ * contacts (`skip`, by key) drew in either run: their brackets and glyphs
+ * (`presence[f].rects`) and their label plates (`calloutRects`), widened
+ * by `SHIFT_REACH_PX` for echoes, casings and leaders.
  */
-export function presenceDifference(expected, actual) {
+function shiftedRects(skip, pe, pa, a, b) {
+  const out = [];
+  const add = (x0, y0, x1, y1) =>
+    out.push(
+      x0 - SHIFT_REACH_PX,
+      y0 - SHIFT_REACH_PX,
+      x1 + SHIFT_REACH_PX,
+      y1 + SHIFT_REACH_PX,
+    );
+  for (const p of [pe, pa])
+    for (const key of skip) {
+      const list = p.rects?.[key] ?? [];
+      for (let i = 0; i + 3 < list.length; i += 4)
+        add(
+          list[i] - list[i + 2],
+          list[i + 1] - list[i + 3],
+          list[i] + list[i + 2],
+          list[i + 1] + list[i + 3],
+        );
+    }
+  for (const record of [a, b])
+    for (const r of record.diagnostics?.calloutRects ?? [])
+      if (skip.has(`${r.layerId}:${r.sourceId}`))
+        add(r.x, r.y, r.x + r.w, r.y + r.h);
+  return out;
+}
+
+function within(where, x, y) {
+  for (let i = 0; i < where.length; i += 4)
+    if (
+      x >= where[i] &&
+      x <= where[i + 2] &&
+      y >= where[i + 1] &&
+      y <= where[i + 3]
+    )
+      return true;
+  return false;
+}
+
+/** The numbers of a call's arguments, in order. */
+function callNumbers(text) {
+  const open = text.indexOf('(');
+  if (open < 0) return [];
+  return text
+    .slice(open + 1, -1)
+    .split(',')
+    .map(Number)
+    .filter((v) => Number.isFinite(v));
+}
+
+/**
+ * A draw as a sorted list of atoms, each drawn under the style written
+ * before it (property writes, `name=value`, kept per canvas): every
+ * subpath of a stroked, filled or clipped path, and every other call that
+ * places something (its first two numbers its anchor); calls placing
+ * nothing (save, restore, a path begun) are no atoms. An atom anchored in
+ * one of `where` (a shifted contact's own) is left out.
+ */
+function unshiftedAtoms(draw, where) {
+  if (!Array.isArray(draw)) return draw;
+  const style = new Map();
+  const atoms = [];
+  for (const call of draw) {
+    if (typeof call !== 'string') continue;
+    const dot = call.indexOf('.');
+    const canvas = call.slice(0, dot);
+    const rest = call.slice(dot + 1);
+    const eq = rest.indexOf('=');
+    const paren = rest.indexOf('(');
+    if (eq > 0 && (paren < 0 || eq < paren)) {
+      const styles = style.get(canvas) ?? {};
+      styles[rest.slice(0, eq)] = rest.slice(eq + 1);
+      style.set(canvas, styles);
+      continue;
+    }
+    const context = `${canvas}|${JSON.stringify(style.get(canvas) ?? {})}`;
+    const m = PATH_CALL.exec(call);
+    if (m && !call.includes('addPath(')) {
+      for (const sub of m[2].split(/ (?=moveTo\()/)) {
+        const [x, y] = callNumbers(sub.slice(0, sub.indexOf(')') + 1));
+        if (x !== undefined && within(where, x, y)) continue;
+        atoms.push(`${context}|${m[1]}${sub}`);
+      }
+      continue;
+    }
+    const [x, y] = callNumbers(rest);
+    if (y === undefined) continue;
+    if (within(where, x, y)) continue;
+    atoms.push(`${context}|${rest}`);
+  }
+  return atoms.sort();
+}
+
+/** The overlay's cards but those meeting a shifted contact's rectangles. */
+function unshiftedCards(overlay, where) {
+  const out = {};
+  for (const [id, rect] of Object.entries(overlay?.cards ?? {})) {
+    if (
+      rect &&
+      (within(where, rect.x, rect.y) ||
+        within(where, rect.x + rect.w, rect.y + rect.h))
+    )
+      continue;
+    out[id] = rect;
+  }
+  return out;
+}
+
+/** The first atom one list has that the other lacks. */
+function firstAtomDifference(a, b) {
+  const counts = new Map();
+  for (const x of b) counts.set(x, (counts.get(x) ?? 0) + 1);
+  for (const x of a) {
+    const n = counts.get(x) ?? 0;
+    if (n === 0) return `expected ${x.slice(0, 160)}`;
+    counts.set(x, n - 1);
+  }
+  for (const [x, n] of counts) if (n > 0) return `actual ${x.slice(0, 160)}`;
+  return 'none';
+}
+
+/**
+ * Whether a run drew what another drew, contact by contact, the expected
+ * first: `presence` as `runScene` gives it (each frame's `glyphs`, `boxes`
+ * and where each was drawn, from `getDetectionPaintedKeys`, and what clicks
+ * claim, `clicksOf`), and each frame's labels shown. Every glyph on the
+ * same frames, none lost and none added; with no lag, every box and label
+ * on the same frames too, and a click over the grid claiming the same; with
+ * a lag of k, each box or label shown for a stretch of frames in one run is
+ * shown for a stretch in the other whose start and end are each at most k
+ * frames away (a box missing, flickering or flashing in for any number of
+ * frames is caught), and clicks are the same wherever the draw is. A run
+ * with no record of what it drew, or a different number of frames, is a
+ * difference: the check never passes by having nothing to check.
+ * Null when they agree; else `{frame, text}`.
+ */
+export function presenceDifference(expected, actual, { lag = 0 } = {}) {
   const pe = expected.presence;
   const pa = actual.presence;
-  if (!Array.isArray(pe) || !Array.isArray(pa) || pe.length !== pa.length)
-    return null;
-  if (!pe.every((p) => p) || !pa.every((p) => p)) return null;
+  if (
+    !Array.isArray(pe) ||
+    !Array.isArray(pa) ||
+    !pe.every(Boolean) ||
+    !pa.every(Boolean)
+  )
+    return { frame: 0, text: 'a run kept no record of what it drew' };
+  if (pe.length !== pa.length)
+    return {
+      frame: Math.min(pe.length, pa.length),
+      text: `${pe.length} frames drawn in the expected run, ${pa.length} in the actual`,
+    };
   for (let f = 0; f < pe.length; f++) {
-    // A click claims what is drawn: the same wherever the draw is.
-    if (
+    const drawnAlike =
+      lag === 0 ||
       same(
         subpathsSorted(expected.frames[f]?.draw),
         subpathsSorted(actual.frames[f]?.draw),
-      ) &&
-      !same(pe[f].clicks ?? [], pa[f].clicks ?? [])
-    )
+      );
+    if (drawnAlike && !same(pe[f].clicks ?? [], pa[f].clicks ?? []))
       return {
         frame: f,
         text: `frame ${f}: a click claims ${JSON.stringify(pa[f].clicks)}, expected ${JSON.stringify(pe[f].clicks)}`,
@@ -4913,22 +5317,52 @@ export function presenceDifference(expected, actual) {
   ];
   for (const [what, e, a] of checks) {
     const keys = new Set();
-    for (const set of a) for (const key of set) keys.add(key);
+    for (const set of [...e, ...a]) for (const key of set) keys.add(key);
     for (const key of keys) {
-      for (let f = 1; f < a.length - 1; f++) {
-        if (a[f].has(key) || !a[f - 1].has(key)) continue;
-        let end = f;
-        while (end < a.length && !a[end].has(key)) end++;
-        if (end >= a.length || end - f > FLICKER_FRAMES) continue;
-        let held = true;
-        for (let g = f - 1; g <= end; g++) if (!e[g].has(key)) held = false;
-        if (held)
-          return {
-            frame: f,
-            text: `frame ${f}: ${what} ${key} flickers (gone ${end - f} frames, held throughout in the expected run)`,
-          };
-      }
+      const se = stretches(e, key);
+      const sa = stretches(a, key);
+      const miss =
+        unmatchedStretch(se, sa, lag, e.length) ??
+        unmatchedStretch(sa, se, lag, e.length);
+      if (miss)
+        return {
+          frame: miss[0],
+          text: `frame ${miss[0]}: ${what} ${key} shown frames ${miss[0]} to ${miss[1]} in one run with no match within ${lag} frames in the other`,
+        };
     }
+  }
+  return null;
+}
+
+/** The stretches of frames `key` is in `sets`, as [first, last] each. */
+function stretches(sets, key) {
+  const out = [];
+  let from = -1;
+  for (let f = 0; f <= sets.length; f++) {
+    const on = f < sets.length && sets[f].has(key);
+    if (on && from < 0) from = f;
+    if (!on && from >= 0) {
+      out.push([from, f - 1]);
+      from = -1;
+    }
+  }
+  return out;
+}
+
+/**
+ * The first stretch of `a` with none in `b` starting and ending each at
+ * most `lag` frames away (an end at the last frame matching any end past
+ * it, as the other run's may come after the last frame recorded).
+ */
+function unmatchedStretch(a, b, lag, frames) {
+  for (const [from, to] of a) {
+    const matched = b.some(
+      ([f2, t2]) =>
+        Math.abs(from - f2) <= lag &&
+        (Math.abs(to - t2) <= lag ||
+          (to >= frames - 1 - lag && t2 >= frames - 1 - lag)),
+    );
+    if (!matched) return [from, to];
   }
   return null;
 }

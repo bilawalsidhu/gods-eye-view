@@ -1,43 +1,35 @@
 /**
- * The detection overlay's sweep over its sources' rows, as arithmetic over
- * columns: which of a source's rows a paint collects (its cap, its stride,
- * the rows hidden and those its layer leaves out past the horizon), and of
- * those, which can matter to the paint. A row the sweep would pass over with
- * nothing to show for it (past the horizon, behind the eye, or off the
- * screen when the paint keeps no count of what is off it) is left out; a row
- * off the screen whose only use is its bracket group's count is handed back
- * as that count's numbers (a sample); every other row is handed back by its
- * slot, for the page to sweep where it is at the page's own frame.
+ * Where a source's rows can be over the next moments, worked out where
+ * nothing waits on it (a module worker, `detectionSweepWorker.js`): an
+ * index of each source's rows by place that does not depend on the camera.
+ * Each live slot is bounded by a sphere holding every point its motion
+ * gives it while the source's clock is within a window (`WINDOW_MS` from
+ * the clock it was given), and the slots are grouped into cells of the
+ * globe (`CELL_DEG` by `CELL_DEG` of latitude and longitude), each with a
+ * sphere holding its slots' spheres, and one holding them lifted as the
+ * source's own horizon test lifts them (`horizonPoint`).
  *
- * It reads one input (`DetectionSweepInput`: the camera, the horizon in
- * numbers, the viewport and what the paint keeps) and the columns of each
- * source a paint asks for (a `DetectionSource` in the page, its
- * `DetectionSourceMirror` in a worker), and writes one result
- * (`DetectionSweepResult`). Both are kept and reused: a sweep allocates
- * nothing once their columns have grown.
+ * The page uses an index only to pass over rows it can prove make no
+ * difference: those of a cell wholly past the horizon for its camera now
+ * (see `detection.js`); every other row it reads and tests itself, as it
+ * always did. A slot written since the index was made, one with an
+ * override this frame, a source clock outside the window or no index at all
+ * is read and tested by the page too.
  *
- * It imports nothing that reads the page, a renderer or a timer, so a
- * worker runs it (`detectionSweepWorker.js`), and the page runs the same
- * code in place where there is none (`detectionSweepClient.js`).
- *
- * A row left out is one the page's sweep passes over with no effect: a row
- * with a box is never left out (the page lets its box go where it went), nor
- * a tracked row, one anchored to a card or one its layer keeps whatever the
- * horizon. The tests that leave a row out are looser than the page's by the
- * input's margins, so a result a few frames old still holds every row the
- * page's sweep would keep, while the camera moves within them.
+ * It imports nothing that reads the page, a renderer or a timer.
  */
 import {
-  FLAG_HIDDEN,
-  FLAG_TRACKED,
-  FLAG_UNCULLED,
+  MOTION_ARC,
+  MOTION_LERP,
+  MOTION_POINT,
+  MOTION_STRIDE,
   NUM_FRP,
   NUM_MAGNITUDE,
   NUM_STRIDE,
-  PARAM_HORIZON_CULLS,
-  PARAM_TAKE_FIRST,
+  PARAM_HORIZON_LIFT_M,
   DetectionRowReader,
 } from './detectionSource.js';
+import { WGS84 } from '../geo/ellipsoid.js';
 
 // ---------------------------------------------------------------------------
 // Sizes the page and the sweep share
@@ -176,923 +168,459 @@ export function sourceRowMoves(cols, slot) {
 }
 
 // ---------------------------------------------------------------------------
-// The input
+// The index
 // ---------------------------------------------------------------------------
 
-/** The input's parameter block (`DetectionSweepInput.params`). */
-export const IN_WIDTH = 0;
-export const IN_HEIGHT = 1;
-/** `SWEEP_*` bits: what the paint keeps. */
-export const IN_FLAGS = 2;
-/** How far off the screen a row is still handed back by its slot, CSS px. */
-export const IN_MARGIN_PX = 3;
-/**
- * How far a row is raised before it is left out past the horizon, metres:
- * the eye may have moved this much nearer it by the frame a result is used.
- */
-export const IN_LIFT_M = 4;
-/** How far behind the eye a row is left out, metres (clip w). */
-export const IN_BEHIND_M = 5;
-/** The frame's camera position (`frame.cameraPosition`), x, y and z. */
-export const IN_CAMERA = 6;
-/** The view-projection matrix, 16 numbers, column-major. */
-export const IN_VIEW_PROJECTION = 9;
-/** The horizon in numbers (`QueryPort.horizonNumbers`), 7 of them. */
-export const IN_HORIZON = 25;
-/** 1 when the icons are sized against a pose (`IconSizer.view`). */
-export const IN_POSED = 32;
-/** The pose's position, direction, right and up (3 each), and its fovy. */
-export const IN_POSE = 33;
-export const IN_FOVY = 45;
-/** 1 when the pose has right and up (turned brackets read them). */
-export const IN_POSE_AXES = 46;
-/** 1 when there is an eye, and the eye (3). */
-export const IN_HAS_EYE = 47;
-export const IN_EYE = 48;
-/** The paint's height in CSS px, the icons sized at. */
-export const IN_VIEW_HEIGHT = 51;
-/**
- * Through a worker (`MODE_HINT`): how far the eye and the contacts may
- * move between this input and the paint reading its answer (metres), and
- * how far the view may turn (radians). The page reads an answer only for a
- * camera within them (and walks the source itself otherwise).
- */
-export const IN_SLACK_M = 52;
-export const IN_SLACK_RAD = 53;
-/** The paint's time (ms), for how far contacts move before it is read. */
-export const IN_TIME = 54;
-export const IN_COUNT = 55;
+/** How long an index holds: the source clock's window, ms from its start. */
+export const WINDOW_MS = 2000;
+/** A cell's side, degrees of latitude and longitude. */
+export const CELL_DEG = 2;
+const CELL_COLS = 360 / CELL_DEG;
+const CELL_ROWS = 180 / CELL_DEG;
+const GRID_CELLS = CELL_COLS * CELL_ROWS;
+/** Metres every sphere is widened by, for rounding. */
+const BOUND_SLACK_M = 1;
+/** As `iconMotion.js`'s LERP_STEP_MS: a lerp's shortest span. */
+const LERP_STEP_MS = 1;
 
-/** The paint keeps bracket groups: an off-screen row counts (a sample). */
-export const SWEEP_SAMPLES = 1;
-/**
- * The paint projects through a sensor's lens or tube: nothing is left out
- * but past the horizon and behind the eye.
- */
-export const SWEEP_LENS = 2;
-/**
- * The horizon is judged with its entry margin (an orbital view, or a globe
- * or continental one): a row a metre inside the horizon only.
- */
-export const SWEEP_ENTRY_MARGIN = 4;
+/** A job's numbers in the result (`DetectionSweepResult.jobs`). */
+export const RJOB_KEY = 0;
+/** The source clock the index holds from, and to (ms). */
+export const RJOB_FROM = 1;
+export const RJOB_TO = 2;
+/** The slots it covers (`slotCells` from `RJOB_SLOT_AT`, `RJOB_HIGH` of them). */
+export const RJOB_HIGH = 3;
+export const RJOB_SLOT_AT = 4;
+/** Its cells (`cells` from `RJOB_CELL_AT`, `RJOB_CELL_COUNT` of them). */
+export const RJOB_CELL_AT = 5;
+export const RJOB_CELL_COUNT = 6;
+/** 1 when the job had its source and was indexed. */
+export const RJOB_INDEXED = 7;
+export const RJOB_STRIDE = 8;
 
-/** A job's numbers (`DetectionSweepInput.jobs`). */
-export const JOB_KEY = 0;
-/** `MODE_COLLECT` or `MODE_REUSE`. */
-export const JOB_MODE = 1;
-export const JOB_MAX_COUNT = 2;
-export const JOB_SEED = 3;
-/** Where its rows with a box start in `forced`, and how many. */
-export const JOB_FORCED_AT = 4;
-export const JOB_FORCED_COUNT = 5;
-export const JOB_STRIDE = 6;
-
-/** Collect the source's rows afresh. */
-export const MODE_COLLECT = 0;
-/** Sweep the rows the last collection took again, where they are now. */
-export const MODE_REUSE = 1;
 /**
- * Through a worker: every row of the source's order, its membership left
- * to the page, the answer only telling which rows may matter to a camera
- * within the input's slack, and which the collection surely takes
- * (`RJOB_BITS_*`).
+ * A cell's numbers (`cells`, `CELL_STRIDE` a cell): its sphere's centre
+ * (x, y, z), its radius, and its radius holding its slots as their
+ * source's horizon test lifts them.
  */
-export const MODE_HINT = 2;
+export const CELL_X = 0;
+export const CELL_R = 3;
+export const CELL_LIFTED_R = 4;
+export const CELL_STRIDE = 5;
 
-function grownF64(a, n) {
-  const b = new Float64Array(n);
-  b.set(a);
-  return b;
-}
-function grownI32(a, n) {
-  const b = new Int32Array(n);
-  b.set(a);
-  return b;
-}
-function grownU8(a, n) {
-  const b = new Uint8Array(n);
-  b.set(a);
-  return b;
-}
 function capacityFor(current, needed) {
   let cap = Math.max(16, current);
   while (cap < needed) cap *= 2;
   return cap;
 }
 
-/**
- * One paint's input: the parameter block, and a job a source (its key, how
- * it is collected, its rows with a box). Typed columns only, reused.
- */
+/** One input: the generation and a job (a source's key) a source. */
 export class DetectionSweepInput {
   constructor() {
-    /** The page's generation: a result of another is not used. */
     this.gen = 0;
-    this.params = new Float64Array(IN_COUNT);
     this.jobCount = 0;
-    this.jobs = new Float64Array(JOB_STRIDE * 8);
-    this.forcedCount = 0;
-    this.forced = new Int32Array(64);
+    this.jobs = new Float64Array(8);
   }
 
-  /** Start a paint's jobs. */
   beginJobs() {
     this.jobCount = 0;
-    this.forcedCount = 0;
   }
 
-  /**
-   * Add a job for a source collected by `query` (its `maxCount` and
-   * `seed`); returns its index. Its rows with a box are added after
-   * (`addForced`), before the next job.
-   */
-  addJob(key, mode, query) {
+  addJob(key) {
     const j = this.jobCount++;
-    if (this.jobs.length < this.jobCount * JOB_STRIDE)
-      this.jobs = grownF64(
-        this.jobs,
-        capacityFor(this.jobs.length, this.jobCount * JOB_STRIDE),
+    if (this.jobs.length < this.jobCount) {
+      const next = new Float64Array(
+        capacityFor(this.jobs.length, this.jobCount),
       );
-    const o = j * JOB_STRIDE;
-    this.jobs[o + JOB_KEY] = key;
-    this.jobs[o + JOB_MODE] = mode;
-    this.jobs[o + JOB_MAX_COUNT] = query.maxCount;
-    this.jobs[o + JOB_SEED] = query.seed;
-    this.jobs[o + JOB_FORCED_AT] = this.forcedCount;
-    this.jobs[o + JOB_FORCED_COUNT] = 0;
+      next.set(this.jobs);
+      this.jobs = next;
+    }
+    this.jobs[j] = key;
     return j;
   }
 
-  /** A slot of the last job added that holds a box. */
-  addForced(slot) {
-    if (slot < 0) return;
-    const i = this.forcedCount++;
-    if (this.forced.length < this.forcedCount)
-      this.forced = grownI32(
-        this.forced,
-        capacityFor(this.forced.length, this.forcedCount),
-      );
-    this.forced[i] = slot;
-    this.jobs[(this.jobCount - 1) * JOB_STRIDE + JOB_FORCED_COUNT]++;
-  }
-
-  /** The typed arrays a message of this input moves. */
-  transferList(out = []) {
-    out.length = 0;
-    out.push(this.params.buffer, this.jobs.buffer, this.forced.buffer);
-    return out;
+  /** The typed arrays a message of this input moves, into `out` at `at`: the count after. */
+  transferList(out, at = 0) {
+    out[at] = this.jobs.buffer;
+    return at + 1;
   }
 }
 
-// ---------------------------------------------------------------------------
-// The result
-// ---------------------------------------------------------------------------
-
-/** A job's numbers in the result (`DetectionSweepResult.jobs`). */
-export const RJOB_KEY = 0;
-export const RJOB_MODE = 1;
-export const RJOB_MAX_COUNT = 2;
-export const RJOB_SEED = 3;
-/** Where its entries start, and how many. */
-export const RJOB_AT = 4;
-export const RJOB_COUNT = 5;
-/** The rows the collection took (those left out included). */
-export const RJOB_COLLECTED = 6;
-/** 1 when a row the collection took moves (`sourceRowMoves`). */
-export const RJOB_MOVES = 7;
-/** 1 when the job had its source and was swept. */
-export const RJOB_SWEPT = 8;
 /**
- * `MODE_HINT`: where the job's bits start in `bits`, and how many words: a
- * slot's bit is set when the collection surely takes it (`RJOB_COLLECTED`
- * of them) for any camera within the slack.
- */
-export const RJOB_BITS_AT = 9;
-export const RJOB_BITS_WORDS = 10;
-export const RJOB_STRIDE = 11;
-
-/** An entry: a row by its slot, for the page to sweep. */
-export const ENTRY_ROW = 0;
-/** An entry: an off-screen row's bracket-group sample (`SAMPLE_*`). */
-export const ENTRY_SAMPLE = 1;
-/**
- * `MODE_HINT`: a row the collection may or may not take (by its layer's
- * horizon) for a camera within the slack: the page decides.
- */
-export const ENTRY_UNSURE = 2;
-
-/** A sample's numbers: screen x, y, half width, half height, then x, y, z. */
-export const SAMPLE_SX = 0;
-export const SAMPLE_SY = 1;
-export const SAMPLE_HW = 2;
-export const SAMPLE_HH = 3;
-export const SAMPLE_X = 4;
-export const SAMPLE_Y = 5;
-export const SAMPLE_Z = 6;
-export const SAMPLE_STRIDE = 7;
-
-/**
- * One paint's result: per job its entries, in the order its rows were
- * collected: a row by slot (`ENTRY_ROW`), or a sample (`ENTRY_SAMPLE`) with
- * its numbers at `entry * SAMPLE_STRIDE` in `nums`.
+ * One answer: a job's index (`RJOB_*` in `jobs`), its slots' cells
+ * (`slotCells`, -1 for a slot left to the page: none there, or a motion it
+ * cannot bound) and its cells (`cells`).
  */
 export class DetectionSweepResult {
   constructor() {
-    /** The generation of the input it answers. */
     this.gen = -1;
-    /** The paint that sent the input it answers (a worker's result). */
+    /** The paint that sent the input it answers. */
     this.paint = 0;
-    /** The `IN_FLAGS` of the input it answers. */
-    this.flags = 0;
     this.jobCount = 0;
     this.jobs = new Float64Array(RJOB_STRIDE * 8);
-    this.entryCount = 0;
-    this.kinds = new Uint8Array(256);
-    this.slots = new Int32Array(256);
-    this.nums = new Float64Array(256 * SAMPLE_STRIDE);
-    this.bitCount = 0;
-    this.bits = new Uint32Array(64);
-  }
-
-  /** Room for `n` words of bits. */
-  ensureBits(n) {
-    if (this.bits.length >= n) return;
-    const next = new Uint32Array(capacityFor(this.bits.length, n));
-    next.set(this.bits);
-    this.bits = next;
+    /** Each job's key as an integer (`jobOf`: a Float64Array read is boxed where its code is not optimized). */
+    this.jobKeys = new Int32Array(8);
+    this.slotCount = 0;
+    this.slotCells = new Int32Array(256);
+    this.cellCount = 0;
+    this.cells = new Float64Array(64 * CELL_STRIDE);
   }
 
   ensureJobs(n) {
-    if (this.jobs.length < n * RJOB_STRIDE)
-      this.jobs = grownF64(
-        this.jobs,
-        capacityFor(this.jobs.length, n * RJOB_STRIDE),
-      );
+    if (this.jobs.length >= n * RJOB_STRIDE) return;
+    const next = new Float64Array(
+      capacityFor(this.jobs.length, n * RJOB_STRIDE),
+    );
+    next.set(this.jobs);
+    this.jobs = next;
+    if (this.jobKeys.length < n) {
+      const keys = new Int32Array(capacityFor(this.jobKeys.length, n));
+      keys.set(this.jobKeys);
+      this.jobKeys = keys;
+    }
   }
 
-  ensureEntries(n) {
-    if (this.kinds.length >= n) return;
-    const cap = capacityFor(this.kinds.length, n);
-    this.kinds = grownU8(this.kinds, cap);
-    this.slots = grownI32(this.slots, cap);
-    this.nums = grownF64(this.nums, cap * SAMPLE_STRIDE);
+  ensureSlots(n) {
+    if (this.slotCells.length >= n) return;
+    const next = new Int32Array(capacityFor(this.slotCells.length, n));
+    next.set(this.slotCells);
+    this.slotCells = next;
+  }
+
+  ensureCells(n) {
+    if (this.cells.length >= n * CELL_STRIDE) return;
+    const next = new Float64Array(
+      capacityFor(this.cells.length, n * CELL_STRIDE),
+    );
+    next.set(this.cells);
+    this.cells = next;
   }
 
   /** The index of the job of `key` (-1 for none). */
   jobOf(key) {
-    for (let j = 0; j < this.jobCount; j++)
-      if (this.jobs[j * RJOB_STRIDE + RJOB_KEY] === key) return j;
+    const keys = this.jobKeys;
+    for (let j = 0; j < this.jobCount; j++) if (keys[j] === key) return j;
     return -1;
   }
 
-  /** The typed arrays a message of this result moves. */
-  transferList(out = []) {
-    out.length = 0;
-    out.push(
-      this.jobs.buffer,
-      this.kinds.buffer,
-      this.slots.buffer,
-      this.nums.buffer,
-      this.bits.buffer,
-    );
-    return out;
+  /** The typed arrays a message of this result moves, into `out` at `at`: the count after. */
+  transferList(out, at = 0) {
+    out[at] = this.jobs.buffer;
+    out[at + 1] = this.slotCells.buffer;
+    out[at + 2] = this.cells.buffer;
+    out[at + 3] = this.jobKeys.buffer;
+    return at + 4;
   }
 }
 
-// ---------------------------------------------------------------------------
-// The sweep
-// ---------------------------------------------------------------------------
-
-/** A source's last collection, for a paint that sweeps it again. */
-class Collected {
-  constructor() {
-    this.slots = new Int32Array(64);
-    this.gens = new Int32Array(64);
-    this.count = 0;
-    /** The rows the collection took, those left out by the sweep included. */
-    this.collected = 0;
-    this.moves = 0;
-  }
-
-  push(slot, gen) {
-    const i = this.count++;
-    if (this.slots.length < this.count) {
-      const cap = capacityFor(this.slots.length, this.count);
-      this.slots = grownI32(this.slots, cap);
-      this.gens = grownI32(this.gens, cap);
-    }
-    this.slots[i] = slot;
-    this.gens[i] = gen;
-  }
+/** Grow a Float64Array to `n`. */
+function grownF64(a, n) {
+  if (a.length >= n) return a;
+  const next = new Float64Array(capacityFor(a.length, n));
+  next.set(a);
+  return next;
 }
 
 /**
- * A point of numbers from the start: a field made with a small integer
- * has each fraction written to it later boxed.
- */
-class NumberPoint {
-  constructor() {
-    this.x = 0.5;
-    this.y = 0.5;
-    this.z = 0.5;
-  }
-}
-
-/** A pose as `IconSizer.view` and turned brackets read one. */
-class PoseNumbers {
-  constructor() {
-    this.position = new NumberPoint();
-    this.direction = new NumberPoint();
-    this.right = null;
-    this.up = null;
-    this._right = new NumberPoint();
-    this._up = new NumberPoint();
-    this.fovy = 0.5;
-  }
-}
-
-/** Half extents, numbers from the start (`rowHalfExtents`' out). */
-class HalfExtents {
-  constructor() {
-    this.halfW = 0.5;
-    this.halfH = 0.5;
-  }
-}
-
-/** A row's outcome (`_classify`). */
-const OUT_LEFT = 0;
-const OUT_ROW = 1;
-const OUT_SAMPLE = 2;
-
-/**
- * The sweep, kept between paints: each source's last collection, by key.
- * `step(input, sourceOf, result)` sweeps every job of `input`, the columns
- * of a job's source given by `sourceOf(key)` (null for none: the job is
- * answered as not swept).
+ * Builds an index a source (`step`): kept, its scratch reused, so a build
+ * allocates nothing once its arrays have grown.
  */
 export class DetectionSweepEngine {
   constructor() {
-    /** @type {Map<number, Collected>} */
-    this.collected = new Map();
     this.reader = new DetectionRowReader();
-    this._pose = new PoseNumbers();
-    this._eye = new NumberPoint();
-    this._cam = new Float64Array(3);
-    this._xyz = new Float64Array(3);
-    this._lifted = new Float64Array(3);
-    /** A point the horizon test reads (`visibleAt`). */
-    this._test = new Float64Array(3);
-    /**
-     * The horizon with the ellipsoid grown and shrunk by the slack (as
-     * `IN_HORIZON`, at the start of arrays of `IN_HORIZON + 7`): seen
-     * against the grown one, a point is seen from any eye within the slack;
-     * hidden by the shrunk one, it is hidden from every such eye.
-     */
-    this._grown = new Float64Array(IN_HORIZON + 7);
-    this._shrunk = new Float64Array(IN_HORIZON + 7);
-    this._extent = new HalfExtents();
-    this._screen = new Float64Array(2);
-    /**
-     * The job being swept's slots holding a box: a slot's mark is the
-     * job's stamp (`_stamp`) while it is one of them.
-     */
-    this._forcedMark = new Uint32Array(256);
+    /** Each slot's sphere while building: centre, radius, lift (x 5). */
+    this._rows = new Float64Array(5 * 256);
+    this._rowCell = new Int32Array(256);
+    /** The grid's cell of each place, by stamp (`_gridStamp`). */
+    this._grid = new Int32Array(GRID_CELLS);
+    this._gridStamp = new Uint32Array(GRID_CELLS);
     this._stamp = 0;
-    this.params = null;
-  }
-
-  /** Forget a source (its key is not used again). */
-  drop(key) {
-    this.collected.delete(key);
-  }
-
-  /** Forget every source. */
-  clear() {
-    this.collected.clear();
+    this._point = new Float64Array(3);
+    /** The window indexed: from, to (epoch ms). */
+    this._window = new Float64Array(2);
+    /** Each cell's row count while building. */
+    this._counts = new Float64Array(64);
+    this._end = new Float64Array(3);
   }
 
   /**
-   * Take a paint's parameters (`input.params`): the camera the icons are
-   * sized against is set here, once a paint.
-   * @param {Float64Array} params
-   */
-  view(params) {
-    this.params = params;
-    let pose = null;
-    if (params[IN_POSED] === 1) {
-      pose = this._pose;
-      const o = IN_POSE;
-      pose.position.x = params[o];
-      pose.position.y = params[o + 1];
-      pose.position.z = params[o + 2];
-      pose.direction.x = params[o + 3];
-      pose.direction.y = params[o + 4];
-      pose.direction.z = params[o + 5];
-      if (params[IN_POSE_AXES] === 1) {
-        pose._right.x = params[o + 6];
-        pose._right.y = params[o + 7];
-        pose._right.z = params[o + 8];
-        pose._up.x = params[o + 9];
-        pose._up.y = params[o + 10];
-        pose._up.z = params[o + 11];
-        pose.right = pose._right;
-        pose.up = pose._up;
-      } else {
-        pose.right = null;
-        pose.up = null;
-      }
-      pose.fovy = params[IN_FOVY];
-    }
-    let eye = null;
-    if (params[IN_HAS_EYE] === 1) {
-      eye = this._eye;
-      eye.x = params[IN_EYE];
-      eye.y = params[IN_EYE + 1];
-      eye.z = params[IN_EYE + 2];
-    }
-    this.reader.view(pose, eye, params[IN_VIEW_HEIGHT]);
-    this._cam[0] = params[IN_CAMERA];
-    this._cam[1] = params[IN_CAMERA + 1];
-    this._cam[2] = params[IN_CAMERA + 2];
-    // In place there is no slack and no hint to make.
-    if (params[IN_SLACK_M] > 0) {
-      slackHorizon(params, 1, this._grown);
-      slackHorizon(params, -1, this._shrunk);
-    }
-  }
-
-  /**
-   * Sweep every job of `input` into `result`.
-   * @param {DetectionSweepInput} input
-   * @param {(key: number) => import('./detectionSource.js').DetectionColumns|null} sourceOf
-   * @param {DetectionSweepResult} result
+   * Index every job of `input` into `result`: the columns of a job's source
+   * by `sourceOf(key)` (null: not indexed).
    */
   step(input, sourceOf, result) {
-    this.view(input.params);
     result.gen = input.gen;
-    result.flags = input.params[IN_FLAGS];
     result.jobCount = 0;
-    result.entryCount = 0;
-    result.bitCount = 0;
+    result.slotCount = 0;
+    result.cellCount = 0;
     for (let j = 0; j < input.jobCount; j++) {
-      const key = input.jobs[j * JOB_STRIDE + JOB_KEY];
-      this.sweepJob(input, j, sourceOf(key), result);
+      const key = input.jobs[j];
+      this.indexJob(key, sourceOf(key), result);
     }
   }
 
-  /**
-   * Sweep job `j` of `input` over `cols` into `result` (appended as its
-   * next job). Returns the job's index in the result.
-   */
-  sweepJob(input, j, cols, result) {
-    const jo = j * JOB_STRIDE;
-    const jobs = input.jobs;
-    const key = jobs[jo + JOB_KEY];
-    const mode = jobs[jo + JOB_MODE];
+  /** Index one source into `result` as its next job; returns its index. */
+  indexJob(key, cols, result) {
     const r = result.jobCount++;
     result.ensureJobs(result.jobCount);
-    const ro = r * RJOB_STRIDE;
-    const out = result.jobs;
-    out[ro + RJOB_KEY] = key;
-    out[ro + RJOB_MODE] = mode;
-    out[ro + RJOB_MAX_COUNT] = jobs[jo + JOB_MAX_COUNT];
-    out[ro + RJOB_SEED] = jobs[jo + JOB_SEED];
-    out[ro + RJOB_AT] = result.entryCount;
-    out[ro + RJOB_COUNT] = 0;
-    out[ro + RJOB_COLLECTED] = 0;
-    out[ro + RJOB_MOVES] = 0;
-    out[ro + RJOB_SWEPT] = 0;
-    out[ro + RJOB_BITS_AT] = result.bitCount;
-    out[ro + RJOB_BITS_WORDS] = 0;
+    const o = r * RJOB_STRIDE;
+    const jobs = result.jobs;
+    jobs[o + RJOB_KEY] = key;
+    result.jobKeys[r] = key;
+    jobs[o + RJOB_INDEXED] = 0;
+    jobs[o + RJOB_HIGH] = 0;
+    jobs[o + RJOB_SLOT_AT] = result.slotCount;
+    jobs[o + RJOB_CELL_AT] = result.cellCount;
+    jobs[o + RJOB_CELL_COUNT] = 0;
     if (cols === null) return r;
-    if (mode === MODE_HINT) {
-      this._hint(cols, result, ro);
-      out[ro + RJOB_COUNT] = result.entryCount - out[ro + RJOB_AT];
-      out[ro + RJOB_SWEPT] = 1;
-      return r;
+    // The window, kept in numbers (a double handed to a call is boxed).
+    const window = this._window;
+    window[0] = cols.clock;
+    window[1] = cols.clock + WINDOW_MS;
+    jobs[o + RJOB_FROM] = window[0];
+    jobs[o + RJOB_TO] = window[1];
+    const high = cols.high;
+    const slotAt = result.slotCount;
+    result.ensureSlots(slotAt + high);
+    result.slotCount = slotAt + high;
+    jobs[o + RJOB_HIGH] = high;
+    if (this._rowCell.length < high) {
+      this._rowCell = new Int32Array(capacityFor(this._rowCell.length, high));
+      this._rows = new Float64Array(5 * this._rowCell.length);
     }
-    if (this._forcedMark.length < cols.high) {
-      const next = new Uint32Array(
-        capacityFor(this._forcedMark.length, cols.high),
-      );
-      next.set(this._forcedMark);
-      this._forcedMark = next;
-    }
+    const rows = this._rows;
+    const lift =
+      cols.params[PARAM_HORIZON_LIFT_M] > 0
+        ? cols.params[PARAM_HORIZON_LIFT_M]
+        : 0;
     const stamp = ++this._stamp;
-    const fAt = jobs[jo + JOB_FORCED_AT];
-    const fN = jobs[jo + JOB_FORCED_COUNT];
-    for (let i = 0; i < fN; i++) {
-      const slot = input.forced[fAt + i];
-      if (slot >= 0 && slot < this._forcedMark.length)
-        this._forcedMark[slot] = stamp;
+    const cellAt = result.cellCount;
+    let cells = 0;
+    // Each live slot's sphere and its cell.
+    for (let slot = 0; slot < high; slot++) {
+      this._rowCell[slot] = -1;
+      if (cols.ids[slot] === undefined) continue;
+      if (!this._bound(cols, slot, rows, slot * 5)) continue;
+      const ro = slot * 5;
+      const x = rows[ro];
+      const y = rows[ro + 1];
+      const z = rows[ro + 2];
+      // Lifted as the source's horizon test lifts a point: radially, by at
+      // most the lift less its height, where its height is least.
+      const radius = Math.sqrt(x * x + y * y + z * z);
+      const height = geodeticHeightBound(rows, ro) - rows[ro + 3] * 1.01;
+      rows[ro + 4] =
+        rows[ro + 3] + (lift > height ? lift - height : 0) + BOUND_SLACK_M;
+      const lat = Math.asin(Math.max(-1, Math.min(1, z / radius)));
+      const lon = Math.atan2(y, x);
+      let row = Math.floor(((lat * 180) / Math.PI + 90) / CELL_DEG);
+      let col = Math.floor(((lon * 180) / Math.PI + 180) / CELL_DEG);
+      if (row < 0) row = 0;
+      if (row >= CELL_ROWS) row = CELL_ROWS - 1;
+      if (col < 0) col = 0;
+      if (col >= CELL_COLS) col = CELL_COLS - 1;
+      const g = row * CELL_COLS + col;
+      if (this._gridStamp[g] !== stamp) {
+        this._gridStamp[g] = stamp;
+        this._grid[g] = cells++;
+      }
+      this._rowCell[slot] = this._grid[g];
     }
-    let collected = this.collected.get(key);
-    if (collected === undefined) {
-      collected = new Collected();
-      this.collected.set(key, collected);
+    // Each cell's sphere: the mean of its slots' centres, wide enough for
+    // every one of their spheres, plain and lifted.
+    result.ensureCells(cellAt + cells);
+    result.cellCount = cellAt + cells;
+    const out = result.cells;
+    out.fill(0, cellAt * CELL_STRIDE, (cellAt + cells) * CELL_STRIDE);
+    const counts = grownF64(this._counts, cells);
+    this._counts = counts;
+    counts.fill(0, 0, cells);
+    for (let slot = 0; slot < high; slot++) {
+      const c = this._rowCell[slot];
+      if (c < 0) continue;
+      const co = (cellAt + c) * CELL_STRIDE;
+      const ro = slot * 5;
+      out[co] += rows[ro];
+      out[co + 1] += rows[ro + 1];
+      out[co + 2] += rows[ro + 2];
+      counts[c]++;
     }
-    if (mode === MODE_COLLECT) this._collect(cols, collected, jobs, jo, result);
-    else this._reuse(cols, collected, result);
-    out[ro + RJOB_COUNT] = result.entryCount - out[ro + RJOB_AT];
-    out[ro + RJOB_COLLECTED] = collected.collected;
-    out[ro + RJOB_MOVES] = collected.moves;
-    out[ro + RJOB_SWEPT] = 1;
+    for (let c = 0; c < cells; c++) {
+      const co = (cellAt + c) * CELL_STRIDE;
+      out[co] /= counts[c];
+      out[co + 1] /= counts[c];
+      out[co + 2] /= counts[c];
+    }
+    const slotCells = result.slotCells;
+    for (let slot = 0; slot < high; slot++) {
+      const c = this._rowCell[slot];
+      slotCells[slotAt + slot] = c;
+      if (c < 0) continue;
+      const co = (cellAt + c) * CELL_STRIDE;
+      const ro = slot * 5;
+      const dx = rows[ro] - out[co];
+      const dy = rows[ro + 1] - out[co + 1];
+      const dz = rows[ro + 2] - out[co + 2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const plain = d + rows[ro + 3] + BOUND_SLACK_M;
+      const lifted = d + rows[ro + 4] + BOUND_SLACK_M;
+      if (plain > out[co + CELL_R]) out[co + CELL_R] = plain;
+      if (lifted > out[co + CELL_LIFTED_R]) out[co + CELL_LIFTED_R] = lifted;
+    }
+    jobs[o + RJOB_CELL_COUNT] = cells;
+    jobs[o + RJOB_INDEXED] = 1;
     return r;
   }
 
-  /** A fresh collection, as `_pushSourceRows` takes it, each row swept. */
-  _collect(cols, collected, jobs, jo, result) {
-    const maxCount = jobs[jo + JOB_MAX_COUNT];
-    const seed = jobs[jo + JOB_SEED];
-    collected.count = 0;
-    collected.collected = 0;
-    collected.moves = 0;
-    const n = cols.count;
-    const order = cols.order;
-    const flags = cols.flags;
-    const ids = cols.ids;
-    const cap = !(maxCount < n) ? n : Math.max(1, Math.floor(maxCount));
-    const stride =
-      cap === n || cols.params[PARAM_TAKE_FIRST] === 1
-        ? 1
-        : Math.max(1, Math.ceil(n / cap));
-    const start =
-      seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
-    const culls = cols.params[PARAM_HORIZON_CULLS] === 1;
-    const h = this.params;
-    const xyz = this._xyz;
-    let taken = 0;
-    for (let i = start; i < n && taken < cap; i += stride) {
-      const slot = order[i];
-      if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined)
-        continue;
-      this.reader.position(cols, slot, xyz);
-      if (
-        culls &&
-        (flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&
-        !this._liftedVisible(cols, xyz, h)
-      )
-        continue;
-      taken++;
-      collected.push(slot, cols.gen[slot]);
-      if (collected.moves === 0 && sourceRowMoves(cols, slot))
-        collected.moves = 1;
-      this._emit(cols, slot, xyz, result);
-    }
-    collected.collected = taken;
-  }
-
   /**
-   * The last collection again: a row whose slot was let go, taken by
-   * another contact or hidden since is passed over, as the page's sweep
-   * passes over it.
+   * A sphere (centre and radius into `rows` at `at`) holding every point
+   * the slot's motion gives it while its source's clock is from `from` to
+   * `to`, as `DetectionRowReader.position` reads it (`iconMotion.js`'s
+   * `motionPositionAt`): a point, the part of a lerp's line its clamped
+   * fraction covers, or the part of an arc its clamped time covers, which it
+   * runs at a constant speed (the root of its speed and climb squared), so
+   * its middle is within half that speed times the time from every point.
+   * False for a motion it cannot bound (the page reads the slot itself).
    */
-  _reuse(cols, collected, result) {
-    const xyz = this._xyz;
-    for (let i = 0; i < collected.count; i++) {
-      const slot = collected.slots[i];
-      if (
-        cols.gen[slot] !== collected.gens[i] ||
-        (cols.flags[slot] & FLAG_HIDDEN) !== 0 ||
-        cols.ids[slot] === undefined
-      )
-        continue;
-      this.reader.position(cols, slot, xyz);
-      this._emit(cols, slot, xyz, result);
+  _bound(cols, slot, rows, at) {
+    const from = this._window[0];
+    const to = this._window[1];
+    // A slot moved by its layer this frame (an override) is the page's.
+    if (cols.overrideFrame[slot] === cols.frame && cols.frame !== 0)
+      return false;
+    const m = cols.motion;
+    const o = slot * MOTION_STRIDE;
+    const kind = cols.kind[slot];
+    if (kind === MOTION_POINT) {
+      rows[at] = m[o];
+      rows[at + 1] = m[o + 1];
+      rows[at + 2] = m[o + 2];
+      rows[at + 3] = BOUND_SLACK_M;
+      return Number.isFinite(m[o] + m[o + 1] + m[o + 2]);
     }
-  }
-
-  /**
-   * `MODE_HINT`: every row of the source's order, for a camera anywhere
-   * within the input's slack. A row the collection surely takes (its layer
-   * leaves none out past the horizon, or it is seen against the grown
-   * ellipsoid) has its bit set and is counted; one surely left out (hidden
-   * by the shrunk one) is passed over; any other is an `ENTRY_UNSURE`.
-   * Of those taken, a row that may be on the screen is an `ENTRY_ROW`, one
-   * surely off it and surely above the horizon an `ENTRY_SAMPLE` where the
-   * paint keeps bracket groups.
-   */
-  _hint(cols, result, ro) {
-    const out = result.jobs;
-    const words = (cols.high + 31) >>> 5;
-    const at = result.bitCount;
-    result.ensureBits(at + words);
-    result.bitCount = at + words;
-    const bits = result.bits;
-    bits.fill(0, at, at + words);
-    out[ro + RJOB_BITS_AT] = at;
-    out[ro + RJOB_BITS_WORDS] = words;
-    const n = cols.count;
-    const order = cols.order;
-    const flags = cols.flags;
-    const ids = cols.ids;
-    const culls = cols.params[PARAM_HORIZON_CULLS] === 1;
-    const xyz = this._xyz;
-    const lifted = this._lifted;
-    let taken = 0;
-    let moves = 0;
-    for (let i = 0; i < n; i++) {
-      const slot = order[i];
-      const f = flags[slot];
-      if ((f & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
-      this.reader.position(cols, slot, xyz);
-      if (culls && (f & (FLAG_TRACKED | FLAG_UNCULLED)) === 0) {
-        this.reader.horizonPoint(cols, xyz, lifted);
-        if (!visibleAt(this._grown, lifted)) {
-          if (visibleAt(this._shrunk, lifted))
-            this._push(result, slot, ENTRY_UNSURE);
-          continue;
-        }
-      }
-      bits[at + (slot >>> 5)] |= 1 << (slot & 31);
-      taken++;
-      if (moves === 0 && sourceRowMoves(cols, slot)) moves = 1;
-      const outcome = this._hintClassify(cols, slot, xyz);
-      if (outcome === OUT_ROW) this._push(result, slot, ENTRY_ROW);
-      else if (outcome === OUT_SAMPLE) {
-        const e = this._push(result, slot, ENTRY_SAMPLE);
-        const o = e * SAMPLE_STRIDE;
-        const nums = result.nums;
-        nums[o + SAMPLE_SX] = this._screen[0];
-        nums[o + SAMPLE_SY] = this._screen[1];
-        nums[o + SAMPLE_HW] = this._extent.halfW;
-        nums[o + SAMPLE_HH] = this._extent.halfH;
-        nums[o + SAMPLE_X] = xyz[0];
-        nums[o + SAMPLE_Y] = xyz[1];
-        nums[o + SAMPLE_Z] = xyz[2];
-      }
+    if (kind === MOTION_LERP) {
+      const t0 = m[o + 6];
+      const span = Math.max(m[o + 7] - t0, LERP_STEP_MS);
+      const f0 = Math.min(1, Math.max(0, (from - t0) / span));
+      const f1 = Math.min(1, Math.max(0, (to - t0) / span));
+      const ax = m[o] + (m[o + 3] - m[o]) * f0;
+      const ay = m[o + 1] + (m[o + 4] - m[o + 1]) * f0;
+      const az = m[o + 2] + (m[o + 5] - m[o + 2]) * f0;
+      const bx = m[o] + (m[o + 3] - m[o]) * f1;
+      const by = m[o + 1] + (m[o + 4] - m[o + 1]) * f1;
+      const bz = m[o + 2] + (m[o + 5] - m[o + 2]) * f1;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const dz = bz - az;
+      rows[at] = (ax + bx) / 2;
+      rows[at + 1] = (ay + by) / 2;
+      rows[at + 2] = (az + bz) / 2;
+      rows[at + 3] = Math.sqrt(dx * dx + dy * dy + dz * dz) / 2 + BOUND_SLACK_M;
+      return Number.isFinite(
+        rows[at] + rows[at + 1] + rows[at + 2] + rows[at + 3],
+      );
     }
-    out[ro + RJOB_COLLECTED] = taken;
-    out[ro + RJOB_MOVES] = moves;
-  }
-
-  /** Append an entry; returns its index. */
-  _push(result, slot, kind) {
-    const e = result.entryCount++;
-    result.ensureEntries(result.entryCount);
-    result.slots[e] = slot;
-    result.kinds[e] = kind;
-    return e;
-  }
-
-  /**
-   * What a row the collection takes may be to a paint whose camera is
-   * within the slack: a row that may be on the screen (or whose horizon or
-   * side of the eye is the page's to judge), surely off it and surely above
-   * the horizon (a sample, its numbers for this input's camera), or surely
-   * nothing (hidden by the shrunk ellipsoid, or off the screen with no
-   * groups kept). On the screen by the angle of its direction from the
-   * view's: the frustum widened by twice the row's half extents and the
-   * margin, and by the slack's turn and the angle its eye's move may see it
-   * at.
-   */
-  _hintClassify(cols, slot, xyz) {
-    const f = cols.flags[slot];
-    if ((f & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0 || cols.cardEntry[slot] >= 0)
-      return OUT_ROW;
-    const p = this.params;
-    if (!visibleAt(this._shrunk, xyz)) return OUT_LEFT;
-    const flagsIn = p[IN_FLAGS];
-    if (
-      (flagsIn & SWEEP_LENS) !== 0 ||
-      p[IN_POSED] !== 1 ||
-      p[IN_POSE_AXES] !== 1
-    )
-      return OUT_ROW;
-    const x = xyz[0];
-    const y = xyz[1];
-    const z = xyz[2];
-    const o = IN_POSE;
-    const vx = x - p[o];
-    const vy = y - p[o + 1];
-    const vz = z - p[o + 2];
-    const zc = vx * p[o + 3] + vy * p[o + 4] + vz * p[o + 5];
-    const xc = vx * p[o + 6] + vy * p[o + 7] + vz * p[o + 8];
-    const yc = vx * p[o + 9] + vy * p[o + 10] + vz * p[o + 11];
-    const range = Math.sqrt(vx * vx + vy * vy + vz * vz);
-    const slack = p[IN_SLACK_M];
-    if (!(range > slack)) return OUT_ROW;
-    const turn = p[IN_SLACK_RAD] + Math.asin(slack / range);
-    if (turn >= HINT_MAX_TURN) return OUT_ROW;
-    const width = p[IN_WIDTH];
-    const height = p[IN_HEIGHT];
-    const tanY = Math.tan(p[IN_FOVY] / 2);
-    const tanX = (tanY * width) / height;
-    this.reader.bracket(cols, slot, xyz);
-    const ext = this._extent;
-    rowHalfExtents(
-      this.reader.out,
-      cols.types[cols.type[slot]],
-      cols,
-      slot,
-      xyz,
-      this._cam,
-      false,
-      ext,
-    );
-    const padTan =
-      ((2 * Math.max(ext.halfW, ext.halfH) + p[IN_MARGIN_PX]) * tanY * 2) /
-      height;
-    const ax = Math.abs(Math.atan2(xc, zc));
-    const ay = Math.abs(Math.atan2(yc, zc));
-    if (
-      ax <= Math.atan(tanX + padTan) + turn &&
-      ay <= Math.atan(tanY + padTan) + turn
-    )
-      return OUT_ROW;
-    if ((flagsIn & SWEEP_SAMPLES) === 0) return OUT_LEFT;
-    // Off the screen for every such camera: the page counts it for its
-    // group where it is surely above the horizon and in front of the eye.
-    if (!visibleAt(this._grown, xyz)) return OUT_ROW;
-    if (
-      (flagsIn & SWEEP_ENTRY_MARGIN) !== 0 &&
-      cols.types[cols.type[slot]] !== 'SAT'
-    ) {
-      const scale = 1 - 1 / Math.sqrt(x * x + y * y + z * z);
-      const test = this._test;
-      test[0] = x * scale;
-      test[1] = y * scale;
-      test[2] = z * scale;
-      if (!visibleAt(this._grown, test)) return OUT_ROW;
+    if (kind === MOTION_ARC) {
+      const t0 = m[o + 3];
+      const minDt = m[o + 4];
+      const maxDt = m[o + 5];
+      const speed = Math.abs(m[o + 6] || 0);
+      const climb = Math.abs(m[o + 9] || 0);
+      const d0 = Math.min(maxDt, Math.max(minDt, (from - t0) / 1000));
+      const d1 = Math.min(maxDt, Math.max(minDt, (to - t0) / 1000));
+      // The arc at the middle of its covered time.
+      const clock = cols.clock;
+      cols.clock = t0 + ((d0 + d1) / 2) * 1000;
+      this.reader.position(cols, slot, this._point);
+      cols.clock = clock;
+      rows[at] = this._point[0];
+      rows[at + 1] = this._point[1];
+      rows[at + 2] = this._point[2];
+      rows[at + 3] =
+        (Math.sqrt(speed * speed + climb * climb) * Math.abs(d1 - d0)) / 2 +
+        BOUND_SLACK_M;
+      return Number.isFinite(
+        rows[at] + rows[at + 1] + rows[at + 2] + rows[at + 3],
+      );
     }
-    const front = Math.atan2(Math.sqrt(xc * xc + yc * yc), zc);
-    if (front >= Math.PI / 2 + turn) return OUT_LEFT;
-    if (front > Math.PI / 2 - turn) return OUT_ROW;
-    const vp = IN_VIEW_PROJECTION;
-    const w = p[vp + 3] * x + p[vp + 7] * y + p[vp + 11] * z + p[vp + 15];
-    if (w <= 0) return OUT_ROW;
-    const invW = 1 / w;
-    this._screen[0] =
-      ((p[vp] * x + p[vp + 4] * y + p[vp + 8] * z + p[vp + 12]) * invW * 0.5 +
-        0.5) *
-      width;
-    this._screen[1] =
-      (0.5 -
-        (p[vp + 1] * x + p[vp + 5] * y + p[vp + 9] * z + p[vp + 13]) *
-          invW *
-          0.5) *
-      height;
-    return OUT_SAMPLE;
-  }
-
-  /** The collection's horizon test of a row at `xyz` (`_liftedVisible`). */
-  _liftedVisible(cols, xyz, p) {
-    const lifted = this._lifted;
-    this.reader.horizonPoint(cols, xyz, lifted);
-    return visibleAt(p, lifted);
-  }
-
-  /** Append a row's entry, unless it is left out. */
-  _emit(cols, slot, xyz, result) {
-    const outcome = this._classify(cols, slot, xyz);
-    if (outcome === OUT_LEFT) return;
-    const e = result.entryCount++;
-    result.ensureEntries(result.entryCount);
-    result.slots[e] = slot;
-    if (outcome === OUT_ROW) {
-      result.kinds[e] = ENTRY_ROW;
-      return;
-    }
-    result.kinds[e] = ENTRY_SAMPLE;
-    const o = e * SAMPLE_STRIDE;
-    const nums = result.nums;
-    nums[o + SAMPLE_SX] = this._screen[0];
-    nums[o + SAMPLE_SY] = this._screen[1];
-    nums[o + SAMPLE_HW] = this._extent.halfW;
-    nums[o + SAMPLE_HH] = this._extent.halfH;
-    nums[o + SAMPLE_X] = xyz[0];
-    nums[o + SAMPLE_Y] = xyz[1];
-    nums[o + SAMPLE_Z] = xyz[2];
-  }
-
-  /**
-   * What a row is to the paint: left out, a row by its slot, or a sample.
-   * A row is left out only where the page's sweep would pass it over with
-   * nothing done: past the horizon raised by the lift, far behind the eye,
-   * or off the screen by more than the margin where the paint keeps no
-   * bracket groups. A sample is off the screen by more than the margin,
-   * this side of the horizon by the page's own test, in front of the eye.
-   */
-  _classify(cols, slot, xyz) {
-    const flags = cols.flags[slot];
-    if (
-      (flags & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0 ||
-      cols.cardEntry[slot] >= 0 ||
-      this._forcedMark[slot] === this._stamp
-    )
-      return OUT_ROW;
-    const p = this.params;
-    const x = xyz[0];
-    const y = xyz[1];
-    const z = xyz[2];
-    // Past the horizon even raised by the lift: past it for the page too.
-    const r = Math.sqrt(x * x + y * y + z * z);
-    const k = r > 0 ? 1 + p[IN_LIFT_M] / r : 1;
-    const test = this._test;
-    test[0] = x * k;
-    test[1] = y * k;
-    test[2] = z * k;
-    if (!visibleAt(p, test)) return OUT_LEFT;
-    const vp = IN_VIEW_PROJECTION;
-    const w = p[vp + 3] * x + p[vp + 7] * y + p[vp + 11] * z + p[vp + 15];
-    if (w <= -p[IN_BEHIND_M]) return OUT_LEFT;
-    const flagsIn = p[IN_FLAGS];
-    if (w <= 0 || (flagsIn & SWEEP_LENS) !== 0) return OUT_ROW;
-    const width = p[IN_WIDTH];
-    const height = p[IN_HEIGHT];
-    const invW = 1 / w;
-    const sx =
-      ((p[vp] * x + p[vp + 4] * y + p[vp + 8] * z + p[vp + 12]) * invW * 0.5 +
-        0.5) *
-      width;
-    const sy =
-      (0.5 -
-        (p[vp + 1] * x + p[vp + 5] * y + p[vp + 9] * z + p[vp + 13]) *
-          invW *
-          0.5) *
-      height;
-    const type = cols.types[cols.type[slot]];
-    this.reader.bracket(cols, slot, xyz);
-    const ext = this._extent;
-    // The reader's out holds the bracket's half width and height first.
-    rowHalfExtents(
-      this.reader.out,
-      type,
-      cols,
-      slot,
-      xyz,
-      this._cam,
-      false,
-      ext,
-    );
-    const hw = ext.halfW;
-    const hh = ext.halfH;
-    const m = p[IN_MARGIN_PX];
-    if (
-      sx >= -hw - m &&
-      sx <= width + hw + m &&
-      sy >= -hh - m &&
-      sy <= height + hh + m
-    )
-      return OUT_ROW;
-    if ((flagsIn & SWEEP_SAMPLES) === 0) return OUT_LEFT;
-    // A sample only where the page's horizon test keeps it: this side of
-    // the horizon, and a metre inside it where the entry margin holds (a
-    // row it passes only by having been painted is the page's to judge).
-    if (!visibleAt(p, xyz)) return OUT_LEFT;
-    if ((flagsIn & SWEEP_ENTRY_MARGIN) !== 0 && type !== 'SAT') {
-      const scale = 1 - 1 / r;
-      test[0] = x * scale;
-      test[1] = y * scale;
-      test[2] = z * scale;
-      if (!visibleAt(p, test)) return OUT_ROW;
-    }
-    this._screen[0] = sx;
-    this._screen[1] = sy;
-    return OUT_SAMPLE;
+    return false;
   }
 }
 
 /**
- * The horizon test (`pointVisibleByNumbers` in `geo/horizon.js`) of the
- * point in `xyz` against the input's horizon numbers, the same sums in the
- * same order, read in place.
+ * At most a point's height above the ellipsoid as the source's horizon
+ * test reads it (`horizonPoint`: its radius less its radius scaled to the
+ * unit sphere), so a point lower than it is no higher than this.
  */
-function visibleAt(p, xyz) {
-  const o = IN_HORIZON;
-  const tx = xyz[0] * p[o] - p[o + 3];
-  const ty = xyz[1] * p[o + 1] - p[o + 4];
-  const tz = xyz[2] * p[o + 2] - p[o + 5];
-  const dot = -(tx * p[o + 3] + ty * p[o + 4] + tz * p[o + 5]);
-  const limb = p[o + 6];
-  return !(limb < 0
-    ? dot > 0
-    : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb);
+function geodeticHeightBound(p, at) {
+  const x = p[at];
+  const y = p[at + 1];
+  const z = p[at + 2];
+  const o = WGS84.oneOverRadii;
+  const radius = Math.sqrt(x * x + y * y + z * z);
+  const sx = x * o.x;
+  const sy = y * o.y;
+  const sz = z * o.z;
+  const scaled = Math.sqrt(sx * sx + sy * sy + sz * sz);
+  return radius * (1 - 1 / scaled);
 }
 
-/** A turn past which a row's direction is no test of where it is drawn. */
-const HINT_MAX_TURN = 1.2;
+// ---------------------------------------------------------------------------
+// The page's tests of a cell
+// ---------------------------------------------------------------------------
+
+/** A cell wholly past the horizon (`sphereHorizon`). */
+export const SPHERE_HIDDEN = 0;
+/** A cell wholly this side of it. */
+export const SPHERE_SEEN = 1;
+/** A cell across it, or a camera the test does not hold for. */
+export const SPHERE_ACROSS = 2;
+/** Margin of the cell tests, in the ellipsoid's scaled space. */
+const SPHERE_EPSILON = 1e-7;
 
 /**
- * The input's horizon (`IN_HORIZON`) with the ellipsoid's radii grown by its
- * slack (`IN_SLACK_M`) where `sign` is 1, shrunk where -1, into `out` at
- * `IN_HORIZON`: the same eye, each inverse radius and the eye scaled by
- * them again. (A sign, not the metres: a number passed to a call is boxed.)
+ * Whether every point of the sphere at (`cx`, `cy`, `cz`), radius `r`, is
+ * past the horizon told by `h` (`QueryPort.horizonNumbers`) or every point
+ * this side of it, by the same test (`pointVisibleByNumbers`): a point is
+ * past it where it is behind the horizon plane (its scaled point's dot with
+ * the scaled eye below 1) and within the cone the ellipsoid's limb makes
+ * from the eye. The sphere is taken to the scaled space whole, its radius
+ * by the largest inverse radius; a margin keeps a sphere touching either
+ * edge across it. Numbers, not a point: a point passed to a call is boxed.
  */
-function slackHorizon(p, sign, out) {
-  const o = IN_HORIZON;
-  for (let a = 0; a < 3; a++) {
-    const inverse = p[o + a];
-    const eye = inverse > 0 ? p[o + 3 + a] / inverse : 0;
-    const radius = inverse > 0 ? 1 / inverse : 0;
-    const grown = radius + sign * p[IN_SLACK_M];
-    const next = grown > 1 ? 1 / grown : inverse;
-    out[o + a] = next;
-    out[o + 3 + a] = eye * next;
-  }
-  out[o + 6] =
-    out[o + 3] * out[o + 3] +
-    out[o + 4] * out[o + 4] +
-    out[o + 5] * out[o + 5] -
-    1;
+export function sphereHorizon(h, cells, at, rAt) {
+  const cx = cells[at];
+  const cy = cells[at + 1];
+  const cz = cells[at + 2];
+  const r = cells[rAt];
+  const limb = h[6];
+  if (!(limb > SPHERE_EPSILON)) return SPHERE_ACROSS;
+  const ex = h[3];
+  const ey = h[4];
+  const ez = h[5];
+  const qx = cx * h[0];
+  const qy = cy * h[1];
+  const qz = cz * h[2];
+  const rho = r * Math.max(h[0], h[1], h[2]);
+  const el = Math.sqrt(limb + 1);
+  const qe = qx * ex + qy * ey + qz * ez;
+  const tx = qx - ex;
+  const ty = qy - ey;
+  const tz = qz - ez;
+  const d = Math.sqrt(tx * tx + ty * ty + tz * tz);
+  if (!(d > rho)) return SPHERE_ACROSS;
+  const cos = -(tx * ex + ty * ey + tz * ez) / (d * el);
+  const theta = Math.acos(Math.max(-1, Math.min(1, cos)));
+  const cone = Math.asin(1 / el);
+  const spread = Math.asin(rho / d);
+  if (
+    qe + rho * el < 1 - SPHERE_EPSILON &&
+    theta + spread < cone - SPHERE_EPSILON
+  )
+    return SPHERE_HIDDEN;
+  if (
+    qe - rho * el > 1 + SPHERE_EPSILON ||
+    theta - spread > cone + SPHERE_EPSILON
+  )
+    return SPHERE_SEEN;
+  return SPHERE_ACROSS;
 }

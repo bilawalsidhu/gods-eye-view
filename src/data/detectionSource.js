@@ -449,33 +449,51 @@ export class DetectionSourceMessage {
  * @returns {ArrayBuffer[]}
  */
 export function detectionMessageTransfer(message, out = []) {
-  out.length = 0;
-  const c = message.columns;
-  const add = (a) => {
-    if (a.buffer.byteLength > 0 && !out.includes(a.buffer)) out.push(a.buffer);
-  };
-  add(message.idSlots);
-  add(message.freed);
-  add(message.order);
-  add(message.params);
-  add(message.overrideSlots);
-  add(message.override);
-  add(c.slots);
-  add(c.kind);
-  add(c.motion);
-  add(c.course);
-  add(c.glide);
-  add(c.type);
-  add(c.tier);
-  add(c.flags);
-  add(c.num);
-  add(c.sizeKind);
-  add(c.size);
-  add(c.label);
-  add(c.metric);
-  add(c.cardSource);
-  add(c.cardEntry);
+  const n = writeMessageTransfer(message, out, 0);
+  if (out.length !== n) out.length = n;
   return out;
+}
+
+/**
+ * `detectionMessageTransfer` written into `out` from `at`, each buffer once
+ * in `out[0..)`: the count after. `out`'s length is the caller's (an array
+ * cleared each paint by its length gives its store back, and is made again).
+ * @returns {number}
+ */
+export function writeMessageTransfer(message, out, at) {
+  const c = message.columns;
+  let n = at;
+  n = addBuffer(out, n, message.idSlots);
+  n = addBuffer(out, n, message.freed);
+  n = addBuffer(out, n, message.order);
+  n = addBuffer(out, n, message.params);
+  n = addBuffer(out, n, message.overrideSlots);
+  n = addBuffer(out, n, message.override);
+  n = addBuffer(out, n, c.slots);
+  n = addBuffer(out, n, c.kind);
+  n = addBuffer(out, n, c.motion);
+  n = addBuffer(out, n, c.course);
+  n = addBuffer(out, n, c.glide);
+  n = addBuffer(out, n, c.type);
+  n = addBuffer(out, n, c.tier);
+  n = addBuffer(out, n, c.flags);
+  n = addBuffer(out, n, c.num);
+  n = addBuffer(out, n, c.sizeKind);
+  n = addBuffer(out, n, c.size);
+  n = addBuffer(out, n, c.label);
+  n = addBuffer(out, n, c.metric);
+  n = addBuffer(out, n, c.cardSource);
+  n = addBuffer(out, n, c.cardEntry);
+  return n;
+}
+
+/** `a`'s buffer at `out[n]` unless empty or in `out[0..n)`: the count. */
+function addBuffer(out, n, a) {
+  const buffer = a.buffer;
+  if (buffer.byteLength === 0) return n;
+  for (let i = 0; i < n; i++) if (out[i] === buffer) return n;
+  out[n] = buffer;
+  return n + 1;
 }
 
 function fit(array, n, per = 1) {
@@ -1136,15 +1154,19 @@ export class DetectionSource extends DetectionColumns {
    * made for a new id or let go, appended to `out` (a slot may be there
    * more than once). Whether the order changed since is
    * `orderChangedSinceMessage()`.
+   * written into `out` from `at` (its length left as it is: an array
+   * cleared each paint by its length gives its store back).
    * @param {number[]} out
-   * @returns {number[]} `out`.
+   * @param {number} [at]
+   * @returns {number} The count in `out` after.
    */
-  changedSinceMessage(out) {
-    for (let i = 0; i < this._dirtyCount; i++) out.push(this._dirty[i]);
+  changedSinceMessage(out, at = 0) {
+    let n = at;
+    for (let i = 0; i < this._dirtyCount; i++) out[n++] = this._dirty[i];
     for (let i = 0; i < this._newIdSlots.length; i++)
-      out.push(this._newIdSlots[i]);
-    for (let i = 0; i < this._freed.length; i++) out.push(this._freed[i]);
-    return out;
+      out[n++] = this._newIdSlots[i];
+    for (let i = 0; i < this._freed.length; i++) out[n++] = this._freed[i];
+    return n;
   }
 
   /**

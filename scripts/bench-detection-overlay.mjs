@@ -86,6 +86,8 @@ observer.observe({ entryTypes: ['measure'] });
 let transport = null;
 await runScene('bench-region', {
   scene: portRegionBenchScene(count, frames),
+  // No record of what each paint drew: a page keeps none.
+  record: false,
   variant: {
     ...(root ? { root: path.resolve(root) } : {}),
     beforeInit(ctx) {

@@ -23,6 +23,7 @@
  * back to be written again.
  */
 
+import { Worker } from 'node:worker_threads';
 import { detectionMessageTransfer } from '../data/detectionSource.js';
 
 /** Whether any typed array of `message` (to one level of nesting) is detached. */
@@ -204,5 +205,52 @@ export function roundTripTransport(lag, makeHost) {
     close() {},
     pending: () => replies.length,
     host,
+  };
+}
+
+/**
+ * A transport to the index's module worker (`detectionSweepWorker.js`) run
+ * in a worker thread, an isolate of its own as in a page. `settled()`
+ * resolves once every input posted has its answer, waited out on the event
+ * loop (a scene's timers are its own): a test awaits it after each frame.
+ * `close()` ends the thread.
+ */
+export function threadTransport() {
+  const url = new URL('../data/detectionSweepWorker.js', import.meta.url).href;
+  const worker = new Worker(
+    `const { parentPort } = require('node:worker_threads');
+     globalThis.self = {
+       postMessage: (m, t) => parentPort.postMessage(m, t),
+       onmessage: null,
+     };
+     parentPort.on('message', (data) => self.onmessage({ data }));
+     import(${JSON.stringify(url)});`,
+    { eval: true },
+  );
+  let handler = null;
+  let posts = 0;
+  let answers = 0;
+  worker.on('message', (message) => {
+    answers++;
+    handler?.(message);
+  });
+  return {
+    failed: false,
+    post(message, transfer) {
+      posts++;
+      worker.postMessage(message, transfer);
+    },
+    onMessage(fn) {
+      handler = fn;
+    },
+    tick() {},
+    async settled() {
+      while (answers < posts)
+        await new Promise((resolve) => setImmediate(resolve));
+    },
+    close() {
+      handler = null;
+      return worker.terminate();
+    },
   };
 }

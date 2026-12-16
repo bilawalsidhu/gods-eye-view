@@ -424,25 +424,80 @@ test('with a lag the comparison stays strict: events k frames apart at most, eve
   assert.deepEqual(compareRuns(drawnA, text, { lag: 1 })?.parts, ['draw']);
 });
 
-test('a run drawing every glyph on the same frames and no flickering box or label is the same; a glyph lost for a frame, or a box gone and back, is caught', () => {
+test('presence: every glyph on the same frames, boxes and labels on the same frames (or within a lag), no record no pass', () => {
   const run = (glyphs, boxes) => ({
     frames: glyphs.map(() => ({ labels: [] })),
-    presence: glyphs.map((g, f) => ({ glyphs: g, boxes: boxes[f] })),
+    presence: glyphs.map((g, f) => ({ glyphs: g, boxes: boxes[f], rects: {} })),
   });
-  const g = [['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1', 'a:2'], ['a:1']];
-  const b = [['a:1'], ['a:1'], ['a:1'], ['a:1'], ['a:1']];
+  const g = Array.from({ length: 8 }, () => ['a:1', 'a:2']);
+  const b = Array.from({ length: 8 }, () => ['a:1']);
   const expected = run(g, b);
   assert.equal(presenceDifference(expected, run(g, b)), null);
+  // A glyph lost for a frame.
   const lost = structuredClone(g);
   lost[2] = ['a:1'];
   assert.match(presenceDifference(expected, run(lost, b))?.text, /glyph a:2 not drawn/);
+  // A box gone for two frames, then back; and gone for good from frame 3.
   const flicker = structuredClone(b);
   flicker[1] = [];
   flicker[2] = [];
-  assert.match(presenceDifference(expected, run(g, flicker))?.text, /box a:1 flickers/);
-  // Gone and back where the expected run lets it go too: no flicker.
-  const both = run(g, flicker);
-  assert.equal(presenceDifference(both, run(g, flicker)), null);
+  assert.match(presenceDifference(expected, run(g, flicker))?.text, /box a:1/);
+  const gone = b.map((x, f) => (f >= 3 ? [] : x));
+  assert.match(presenceDifference(expected, run(g, gone), { lag: 1 })?.text, /box a:1/);
+  // A box flashing in where the expected run has none.
+  const flash = structuredClone(b);
+  flash[4] = ['a:1', 'a:9'];
+  assert.match(presenceDifference(expected, run(g, flash), { lag: 1 })?.text, /box a:9/);
+  // A box a frame late, with a lag of 1: the same; without: not.
+  const late = b.map((x, f) => (f === 0 ? [] : x));
+  assert.equal(presenceDifference(expected, run(g, late), { lag: 1 }), null);
+  assert.notEqual(presenceDifference(expected, run(g, late)), null);
+  // No record, or other frames: a difference, never a pass.
+  assert.notEqual(presenceDifference(expected, { frames: expected.frames }), null);
+  assert.notEqual(presenceDifference(expected, run(g.slice(1), b.slice(1))), null);
+});
+
+test('a shifted contact excuses what it drew, never another draw', () => {
+  const box = (key) => ({ key, selected: true, at: [0, 0, 0] });
+  const frame = (f, keys, draw) => ({
+    frame: f,
+    draw,
+    boxes: keys.map(box),
+    labels: [],
+    protected: [],
+    tracking: {},
+    releases: { byReason: {}, evictions: [] },
+    overlay: {},
+    queries: {},
+    diagnostics: { didSolve: false },
+    requests: {},
+  });
+  const mine = 'moveTo(100,100) lineTo(100,95)';
+  const other = 'moveTo(500,500) lineTo(500,495)';
+  const drawOf = (withMine, withOther) => [
+    'overlay.strokeStyle=#fff',
+    `overlay.stroke(path[${[withMine && mine, withOther && other].filter(Boolean).join(' ')}])`,
+  ];
+  // Box k from frame 2 in the expected run, frame 3 in the actual: k's own
+  // subpath at (100, 100) is excused on the frames between.
+  const a = Array.from({ length: 6 }, (_, f) =>
+    frame(f, f >= 2 ? ['k'] : [], drawOf(f >= 2, true)),
+  );
+  const b = Array.from({ length: 6 }, (_, f) =>
+    frame(f, f >= 3 ? ['k'] : [], drawOf(f >= 3, true)),
+  );
+  const rects = (from) =>
+    Array.from({ length: 6 }, (_, f) => ({
+      glyphs: [],
+      boxes: f >= from ? ['k'] : [],
+      rects: f >= from ? { k: [100, 100, 6, 6] } : {},
+    }));
+  const presence = { expected: rects(2), actual: rects(3) };
+  assert.equal(compareRuns(a, b, { lag: 1, presence }), null);
+  // Another contact's draw gone on that frame: caught.
+  const without = structuredClone(b);
+  without[2].draw = drawOf(false, false);
+  assert.deepEqual(compareRuns(a, without, { lag: 1, presence })?.parts, ['draw']);
 });
 
 test('a stale detection pass is caught: the layers keep their view by pass', async (t) => {
@@ -581,19 +636,8 @@ test('sources sent through a transport that copies them as postMessage does, at 
   }
 });
 
-/**
- * An edit that leaves the sweep's client as it is, copied into a mutant
- * tree so it imports the tree's (edited) sweep.
- */
-const SWEEP_CLIENT_COPY = Object.freeze([
-  "from './detectionSweep.js';",
-  "from './detectionSweep.js';",
-  'data/detectionSweepClient.js',
-]);
-
 test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
-  // In the page's walk and in the sweep's (`detectionSweep.js`, read
-  // through a copy of its client so the copy is the one it reads).
+  // In the page's walk and in its walk through the index.
   const mutant = mutantTree([
     [
       '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
@@ -602,9 +646,7 @@ test('a row the layer hands whatever the horizon is not left out past it: caught
     [
       '(flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
       '(flags[slot] & FLAG_TRACKED) === 0 &&',
-      'data/detectionSweep.js',
     ],
-    SWEEP_CLIENT_COPY,
   ]);
   t.after(() => mutant.dispose());
   const { frames } = await runInChild({
@@ -621,12 +663,6 @@ test('a source taking its first rows to the cap is caught taking a stride (portC
       'cap === n || source.params[PARAM_TAKE_FIRST] === 1',
       'cap === n',
     ],
-    [
-      'cap === n || cols.params[PARAM_TAKE_FIRST] === 1',
-      'cap === n',
-      'data/detectionSweep.js',
-    ],
-    SWEEP_CLIENT_COPY,
   ]);
   t.after(() => mutant.dispose());
   const { frames } = await runInChild({

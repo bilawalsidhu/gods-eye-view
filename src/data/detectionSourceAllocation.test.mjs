@@ -9,6 +9,7 @@ import { Session } from 'node:inspector/promises';
 import { runScene } from '../testSupport/detectionGolden.mjs';
 import { useDetectionPhaseTimeline } from './detectionPhases.js';
 import { PackedDetectionColumns } from './detectionSource.js';
+import { threadTransport } from '../testSupport/detectionTransport.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +19,17 @@ import { fileURLToPath } from 'node:url';
 // suite), so code not yet optimized, or let go, could be sampled depending
 // on time. Run otherwise, this file runs itself so, and passes as it does.
 const PREDICTABLE = process.execArgv.includes('--predictable');
+// A run with inlining off (`--no-turbo-inlining --no-maglev-inlining`):
+// every byte is charged to the function that allocates it. With inlining
+// on, a callee V8 inlines is charged to its caller: the box releases a row
+// below the horizon notes (`markRelease`, a key and a record each) are
+// charged to `_rowAboveHorizon` where V8 inlines them, and are left out
+// there; with it off, `_rowAboveHorizon` is sampled whole.
+const INLINING = !process.execArgv.includes('--no-turbo-inlining');
+/** What a run with inlining left out besides: `_rowAboveHorizon`. */
+function withInlined(names = []) {
+  return new Set(INLINING ? [...names, '_rowAboveHorizon'] : names);
+}
 
 /** This process's environment, but the test runner's context for a child. */
 function withoutTestContext() {
@@ -26,26 +38,46 @@ function withoutTestContext() {
   return env;
 }
 const allocationTest = PREDICTABLE ? test : () => {};
-if (!PREDICTABLE)
-  test('the allocation tests pass in a predictable V8', () => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        '--predictable',
-        '--test',
-        '--test-reporter=spec',
-        fileURLToPath(import.meta.url),
-      ],
-      {
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        // A run of its own, not a part of this one's (whose reports go to
-        // the runner, leaving the exit status 0).
-        env: withoutTestContext(),
-      },
-    );
-    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-  });
+// The tests through a worker run in a process of their own (`WORKER_TESTS`):
+// the page's JIT state there is theirs alone, as in a page (after the other
+// tests, a global property changed between their runs throws out code many
+// functions share, and the sampled frames could run it unoptimized).
+const WORKER_TESTS = 'through a worker';
+for (const [name, flags] of [
+  ['the allocation tests pass in a predictable V8', []],
+  [
+    'the allocation tests pass in a predictable V8 with inlining off, each byte charged to the function allocating it',
+    ['--no-turbo-inlining', '--no-maglev-inlining'],
+  ],
+])
+  for (const [part, select] of [
+    ['', `--test-skip-pattern=${WORKER_TESTS}`],
+    [', through a worker in a process of their own', `--test-name-pattern=${WORKER_TESTS}`],
+  ])
+    if (!PREDICTABLE)
+      test(`${name}${part}`, () => {
+        const run = spawnSync(
+          process.execPath,
+          [
+            '--predictable',
+            ...flags,
+            '--test',
+            '--test-reporter=spec',
+            select,
+            fileURLToPath(import.meta.url),
+          ],
+          {
+            encoding: 'utf8',
+            maxBuffer: 64 * 1024 * 1024,
+            // A run of its own, not a part of this one's (whose reports go
+            // to the runner, leaving the exit status 0).
+            env: withoutTestContext(),
+          },
+        );
+        assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+        // Never a pass by running nothing.
+        assert.match(run.stdout, /ℹ pass [1-9]/);
+      });
 
 // The sampling heap profiler, keeping what a collection freed: a sampled
 // allocation is one some code made, however short it lived.
@@ -107,11 +139,13 @@ const SOURCE_ROW_FUNCTIONS = new Set([
   '_rowAmbientSurface',
   '_recordAirCacheRow',
   '_beginSweep',
-  '_addForcedSlots',
-  '_sweptRows',
-  '_pushSweptSample',
-  '_pushSweptSampleRow',
+  '_indexOf',
+  '_markHeld',
+  '_indexedCell',
+  '_indexedCollect',
+  '_indexedReuse',
   '_pushReadRow',
+  '_sourceRowsFor',
   '_keepPrevRows',
 ]);
 
@@ -136,7 +170,7 @@ const SOURCE_READER_FUNCTIONS = new Set([
 const PHASE_FUNCTIONS = new Set(['phaseBegin', 'phaseEnd', 'clearPhases']);
 
 /** Runs of a scene before the one sampled. */
-const WARM_RUNS = 12;
+const WARM_RUNS = Number(process.env.WARM ?? 12);
 
 /**
  * What detection allocates reading sources (`SOURCE_ROW_FUNCTIONS`,
@@ -144,7 +178,13 @@ const WARM_RUNS = 12;
  * whole runs that warm (optimize) what it calls, as a few seconds in a page
  * do.
  */
-async function sourceAllocations(scene, from, last, leaveOut = null) {
+async function sourceAllocations(
+  scene,
+  from,
+  last,
+  leaveOut = null,
+  { worker = false } = {},
+) {
   // A timeline whose measures keep nothing, so what is sampled in the
   // phases' functions is theirs: a page's `performance.measure` makes an
   // entry each call (a few a paint), in its own code.
@@ -155,19 +195,47 @@ async function sourceAllocations(scene, from, last, leaveOut = null) {
     clearMeasures() {},
   });
   try {
-    return await sampleScene(scene, from, last, leaveOut);
+    return await sampleScene(scene, from, last, leaveOut, worker);
   } finally {
     useDetectionPhaseTimeline(before);
   }
 }
 
-async function sampleScene(scene, from, last, leaveOut) {
-  for (let run = 0; run < WARM_RUNS; run++) await runScene(scene);
+/**
+ * A variant giving the index its module worker in a worker thread, an
+ * isolate of its own as in a page (so what is sampled is the page's thread
+ * alone), each frame's answer waited for before the next.
+ */
+function workerHooks() {
+  let transport = null;
+  return {
+    beforeInit(ctx) {
+      transport = threadTransport();
+      ctx.core.detection.useDetectionSweepTransport(transport);
+    },
+    async afterFrame() {
+      await transport.settled();
+    },
+    async afterRun() {
+      await transport?.close();
+    },
+  };
+}
+
+async function sampleScene(scene, from, last, leaveOut, worker) {
+  for (let run = 0; run < WARM_RUNS; run++) {
+    const hooks = worker ? workerHooks() : {};
+    await runScene(scene, { variant: hooks });
+    await hooks.afterRun?.();
+  }
   let session = null;
   let profile = null;
+  const hooks = worker ? workerHooks() : {};
   await runScene(scene, {
     variant: {
+      beforeInit: hooks.beforeInit,
       async afterFrame({ frame }) {
+        await hooks.afterFrame?.();
         if (frame === from - 1) {
           session = new Session();
           session.connect();
@@ -184,6 +252,7 @@ async function sampleScene(scene, from, last, leaveOut) {
       },
     },
   });
+  await hooks.afterRun?.();
   assert.ok(profile, `the scene ran to frame ${last}`);
   return sampledBytes(
     profile,
@@ -274,8 +343,12 @@ allocationTest(
   'steady frames read sources again between solves allocating nothing',
   async () => {
     // `portRegional` (48 frames): every glyph drawn, the collection read
-    // again between solves, military moved on the CPU.
-    assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
+    // again between solves, military moved on the CPU; boxes released below
+    // the horizon (`withInlined`).
+    assert.deepEqual(
+      await sourceAllocations('portRegional', 12, 47, withInlined()),
+      [],
+    );
   },
 );
 
@@ -287,9 +360,43 @@ allocationTest(
     // swept again between solves while the camera pans; sampled after the
     // move end at frame 24, which takes its own paths once. The pan brings
     // aircraft onto the screen, whose records are made as they first are
-    // (`_rowRecord`), as before the sweep: left out here.
+    // (`_rowRecord`), as before the sweep: left out here; boxes released
+    // below the horizon (`withInlined`).
     assert.deepEqual(
-      await sourceAllocations('portGroups', 36, 47, new Set(['_rowRecord'])),
+      await sourceAllocations('portGroups', 36, 47, withInlined(['_rowRecord'])),
+      [],
+    );
+  },
+);
+
+allocationTest(
+  'steady frames through a worker read the index and sources allocating nothing',
+  async () => {
+    // `portGroups` and `portSatellites` with a worker: each paint reads the
+    // index (its cells' horizons, the slots written since), collects through
+    // it and reads collections again. What the host does (the worker's
+    // side, `receive`, and the index it makes) is sampled too. As in
+    // place, records made for contacts first seen (`_rowRecord`, read as
+    // objects by `_rowObject`) and boxes released below the horizon are
+    // left out; in place `portSatellites` makes the same records.
+    assert.deepEqual(
+      await sourceAllocations(
+        'portGroups',
+        36,
+        47,
+        withInlined(['_rowRecord']),
+        { worker: true },
+      ),
+      [],
+    );
+    assert.deepEqual(
+      await sourceAllocations(
+        'portSatellites',
+        30,
+        43,
+        withInlined(['_rowRecord', '_rowObject']),
+        { worker: true },
+      ),
       [],
     );
   },

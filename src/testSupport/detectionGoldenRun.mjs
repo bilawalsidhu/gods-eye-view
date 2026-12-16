@@ -397,9 +397,21 @@ async function main(argv) {
         runInChild({ scene, renderer, variant: canonicalCodePath(a) }),
         runInChild({ scene, renderer, variant: canonicalCodePath(b) }),
       ]);
+      // What each drew, contact by contact, where both code paths keep it
+      // (an older Core does not: said, never passed over in silence).
+      const kept = (run) => run.presence?.every(Boolean) === true;
       const d =
-        compareRuns(left.frames, right.frames, { lag }) ??
-        presenceDifference(left, right);
+        compareRuns(left.frames, right.frames, {
+          lag,
+          presence: { expected: left.presence, actual: right.presence },
+        }) ??
+        (kept(left) && kept(right)
+          ? presenceDifference(left, right, { lag })
+          : null);
+      if (!d && !(kept(left) && kept(right)))
+        process.stdout.write(
+          `${scene}/${renderer}: what each paint drew not kept by ${kept(left) ? b : a}: compared by the records alone\n`,
+        );
       process.stdout.write(
         `${scene}/${renderer}: ${d ? 'DIFFERS' : `same over ${left.frames.length} frames${lag ? ` (lag ${lag})` : ''}`}\n`,
       );
