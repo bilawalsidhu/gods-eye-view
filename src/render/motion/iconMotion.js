@@ -286,15 +286,25 @@ export class MotionPath {
           return;
         }
         const { from, to } = segment;
+        // Every field read before the scratch is written: a getter that
+        // fills another path would write the scratch first.
+        const fx = from.x;
+        const fy = from.y;
+        const fz = from.z;
+        const tx = to.x;
+        const ty = to.y;
+        const tz = to.z;
+        const t0 = segment.t0;
+        const t1 = segment.t1;
         const packed = PACKED_SCRATCH;
-        packed[0] = from.x;
-        packed[1] = from.y;
-        packed[2] = from.z;
-        packed[3] = to.x;
-        packed[4] = to.y;
-        packed[5] = to.z;
-        packed[6] = segment.t0;
-        packed[7] = segment.t1;
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = tx;
+        packed[4] = ty;
+        packed[5] = tz;
+        packed[6] = t0;
+        packed[7] = t1;
         this.fillLerpFrom(packed, 0);
         return;
       }
@@ -304,18 +314,30 @@ export class MotionPath {
           return;
         }
         const { fix } = segment;
+        // As the lerp's: read first. A falsy value is 0, as the evaluator
+        // takes it; any other is its number (NaN for one that is not).
+        const fx = fix.x;
+        const fy = fix.y;
+        const fz = fix.z;
+        const t0 = segment.t0;
+        const minDtS = segment.minDtS;
+        const maxDtS = segment.maxDtS;
+        const speed = segment.speedMps || 0;
+        const track = segment.trackDeg || 0;
+        const turn = segment.turnRateDps || 0;
+        const climb = segment.climbMps || 0;
         const packed = PACKED_SCRATCH;
-        packed[0] = fix.x;
-        packed[1] = fix.y;
-        packed[2] = fix.z;
-        packed[3] = segment.t0;
-        packed[4] = segment.minDtS;
-        packed[5] = segment.maxDtS;
-        packed[6] = segment.speedMps || 0;
-        packed[7] = segment.trackDeg || 0;
-        packed[8] = segment.turnRateDps || 0;
-        packed[9] = segment.climbMps || 0;
-        this.fillArcFrom(packed, 0);
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = t0;
+        packed[4] = minDtS;
+        packed[5] = maxDtS;
+        packed[6] = speed;
+        packed[7] = track;
+        packed[8] = turn;
+        packed[9] = climb;
+        this.fillArcFrom(packed, 0, false);
         return;
       }
       case 'hold':
@@ -352,21 +374,29 @@ export class MotionPath {
 
   /**
    * An arc from `m[o..o+9]`, packed as fix x, y, z, t0, minDtS, maxDtS,
-   * speedMps, trackDeg, turnRateDps, climbMps, as `fillLerpFrom`.
+   * speedMps, trackDeg, turnRateDps, climbMps, as `fillLerpFrom`. With
+   * `nanAsZero`, a NaN speed, track, turn rate or climb is 0, as the
+   * evaluator takes a segment's `NaN || 0`; without, the numbers are taken
+   * as they are (`copy` has made them so already).
    * @param {Float64Array} m
    * @param {number} o
+   * @param {boolean} [nanAsZero]
    */
-  fillArcFrom(m, o) {
+  fillArcFrom(m, o, nanAsZero = true) {
     this.kind = ARC;
     this.t0 = m[o + 3];
     this.minDtS = m[o + 4];
     this.maxDtS = m[o + 5];
-    let omega = (m[o + 8] || 0) * DEG;
+    const speed = m[o + 6];
+    const track = m[o + 7];
+    const turn = m[o + 8];
+    const climb = m[o + 9];
+    let omega = (nanAsZero ? turn || 0 : turn) * DEG;
     if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
     this.omega = omega;
-    this.speed = m[o + 6] || 0;
-    this.heading0 = (m[o + 7] || 0) * DEG;
-    this.climb = m[o + 9] || 0;
+    this.speed = nanAsZero ? speed || 0 : speed;
+    this.heading0 = (nanAsZero ? track || 0 : track) * DEG;
+    this.climb = nanAsZero ? climb || 0 : climb;
     const fx = m[o];
     const fy = m[o + 1];
     const fz = m[o + 2];
