@@ -557,6 +557,7 @@ export function planSmartLayers({
   resumeAutoIds = [],
   retainOwnedOverCap = false,
   admitOnlyIds = null,
+  admitCapOverride = null,
 }) {
   const auto = toSet(autoActiveIds);
   const enabled = toSet(enabledIds);
@@ -686,9 +687,13 @@ export function planSmartLayers({
     (!registered || registered.has('traffic')) &&
     eligible('traffic') !== false &&
     (timeMode !== 'replay' || timeCapable('traffic'));
-  const admitMaxAuto = reserveG5TrafficSlot
+  const baseAdmitMax = reserveG5TrafficSlot
     ? Math.max(0, maxAuto - 1)
     : maxAuto;
+  const admitMaxAuto =
+    Number.isFinite(admitCapOverride) && admitCapOverride > baseAdmitMax
+      ? admitCapOverride
+      : baseAdmitMax;
 
   // Compute hydrated non-protected auto layers that will definitely be retired
   // and reclaimed if `candidateId` is admitted: on constrained profiles any

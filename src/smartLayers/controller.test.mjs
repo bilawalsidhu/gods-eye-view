@@ -8596,3 +8596,156 @@ test('failed or timed-out cold CCTV probe rearms after retry cooldown while succ
     ctrl.destroy();
   }
 });
+
+test('Replay preserves pre-Replay incompatible snapshot across mid-retire pans, retains adaptive-count layers on Replay->Live, and blocks unrelated idle retries during Replay', async () => {
+  // Case 1: Adaptive step-down (high->balanced retaining 10 layers) + Live->Replay->Live
+  // restores all displaced live layers without capping them down to balanced's 8-slot limit.
+  {
+    const { timers, advance } = fakeTimers();
+    const fclk = fakeClock();
+    const fc = fakeCamera({ ...BOSTON, height: 20_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'military', 'ais-live-vessels'],
+      camerasNear: true,
+    });
+    fm.manager.layers.set('traffic', {
+      module: { canShowCityFlow: () => true },
+    });
+    const frameHandlers = new Set();
+    const frameSignals = {
+      on(event, fn) {
+        if (event === 'frame') frameHandlers.add(fn);
+        return () => frameHandlers.delete(fn);
+      },
+    };
+    const replayCapable = new Set([
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'cctv',
+      'local-datacenters',
+      'military-installations',
+    ]);
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      clock: fclk.clock,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'desktop',
+      displayQuality: { preset: 'auto', resolved: 'high' },
+      frameSignals,
+      frameRate: () => 60,
+      startLayerIds: ['flights', 'military', 'ais-live-vessels'],
+      host: { timeCapable: (id) => replayCapable.has(id) },
+    });
+
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(ctrl.getState().tier, 'high');
+    assert.equal(ctrl.getState().autoActiveIds.length, 10);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+
+    // Trigger adaptive step-down to balanced while retaining all 10 layers.
+    fc.emit('moveStart');
+    for (let i = 0; i < 180; i++) {
+      for (const fn of frameHandlers) fn({ cpuMs: 32, gpuMs: 32 });
+    }
+    fc.moveTo(
+      { lat: BOSTON.lat + 0.01, lon: BOSTON.lon, height: 20_000 },
+      'moveEnd',
+    );
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(ctrl.getState().tier, 'balanced');
+    assert.equal(ctrl.getState().autoActiveIds.length, 10);
+
+    // Live -> Replay -> Live at same band restores all 10 layers (including traffic/transit/rail/aqi).
+    fclk.setReplay(3_600_000);
+    await advance(TIME_SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(ctrl.getState().timeMode, 'replay');
+    assert.equal(fm.manager.isEnabled('traffic'), false);
+
+    fclk.setLive();
+    await advance(TIME_SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(ctrl.getState().timeMode, 'live');
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.equal(
+      ctrl.getState().autoActiveIds.length,
+      10,
+      'Replay -> Live restores all pre-Replay displaced layers even while adaptively stepped down',
+    );
+    ctrl.destroy();
+  }
+
+  // Case 2: Timed-out CCTV cold probe sets cctvProbeRearmOnCooldownEnd, survives
+  // renderer-switch snapshot restore, and expiring its retry cooldown during
+  // Replay must NOT cold-admit unrelated layers.
+  {
+    const { timers, advance } = fakeTimers();
+    const fclk = fakeClock();
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+      camerasNear: null,
+      cctvLoadImmediate: false,
+    });
+    fm.manager.layers.set('traffic', {
+      module: { canShowCityFlow: () => true },
+    });
+    const fc = fakeCamera({ ...BOSTON, height: 20_000 });
+    const replayCapable = new Set([
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'cctv',
+      'local-datacenters',
+      'fire-perimeters',
+    ]);
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      clock: fclk.clock,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'desktop',
+      displayQuality: { preset: 'balanced', resolved: 'balanced' },
+      startLayerIds: ['flights', 'ais-live-vessels'],
+      host: { timeCapable: (id) => replayCapable.has(id) },
+    });
+    await advance(2_000 + WAVE_SETTLE_MS);
+    await advance(PROBE_TIMEOUT_MS);
+    const savedDuringCooldown = ctrl.exportSession();
+    assert.equal(savedDuringCooldown.cctvColdProbeAttempted, true);
+    assert.equal(savedDuringCooldown.cctvProbeRearmOnCooldownEnd, true);
+
+    // Restoring that snapshot across a renderer switch keeps the cooldown latch
+    // active until cooldown elapses, then rearms cleanly instead of wedging.
+    const ctrlRestored = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      clock: fclk.clock,
+      timers,
+      storage: memoryStorage(),
+      host: {
+        session: savedDuringCooldown,
+        timeCapable: (id) => replayCapable.has(id),
+      },
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    assert.equal(
+      ctrlRestored.exportSession().cctvProbeRearmOnCooldownEnd,
+      true,
+    );
+    ctrlRestored.destroy();
+
+    // Switch to Replay before CCTV retry cooldown expires.
+    fclk.setReplay(3_600_000);
+    await advance(TIME_SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-datacenters'), false);
+    assert.equal(fm.manager.isEnabled('fire-perimeters'), false);
+
+    // Let CCTV retry cooldown expire during Replay: must not backfill unrelated layers.
+    await advance(RETRY_BACKOFF_MS[0] + 50);
+    assert.equal(fm.manager.isEnabled('local-datacenters'), false);
+    assert.equal(fm.manager.isEnabled('fire-perimeters'), false);
+    ctrl.destroy();
+  }
+});

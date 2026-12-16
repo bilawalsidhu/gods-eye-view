@@ -167,9 +167,11 @@ export function createSmartLayersController({
   let pendingResumeAutoIds = new Set();
   const replayDisplacedAutoIds = new Set();
   let replayDisplacedBand = null;
+  let replayPreCapAllowance = 0;
   const clearReplayDisplaced = () => {
     replayDisplacedAutoIds.clear();
     replayDisplacedBand = null;
+    replayPreCapAllowance = 0;
   };
   const startupOwnedIds = new Set();
   const sessionLockedOn = new Set();
@@ -1112,8 +1114,12 @@ export function createSmartLayersController({
       () => {
         retryTimer = null;
         const active = activeCooldownIds();
+        const expiredIds = [];
         for (const id of [...idleRetryIds]) {
-          if (!active.has(id)) idleRetryIds.delete(id);
+          if (!active.has(id)) {
+            idleRetryIds.delete(id);
+            expiredIds.push(id);
+          }
         }
         scheduleRetry();
         // A paused, moving or settling view plans itself when it comes to rest.
@@ -1128,7 +1134,7 @@ export function createSmartLayersController({
           settleTimer != null
         )
           return;
-        void evaluate('camera');
+        void evaluate('camera', { retryOnlyIds: expiredIds });
       },
       Math.max(0, next - timers.now()),
     );
@@ -2067,17 +2073,22 @@ export function createSmartLayersController({
               resumeAutoIds,
               retainOwnedOverCap: run.retainOwnedOverCap,
               admitOnlyIds: run.admitOnlyIds,
+              admitCapOverride: run.admitCapOverride,
             })
           : plan;
 
       if (freshPlan !== plan) cancelUnwantedEnables(freshPlan.retire);
       const activeProfile = readProfile();
       const { maxAuto } = layerLimits(activeProfile, quality.tier());
+      const effectiveMaxAuto =
+        Number.isFinite(run.admitCapOverride) && run.admitCapOverride > maxAuto
+          ? run.admitCapOverride
+          : maxAuto;
       const maxHeavyAuto =
         MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
       const budgetMb =
         SESSION_BUDGET_MB[activeProfile] ?? SESSION_BUDGET_MB.desktop;
-      let availableSlots = Math.max(0, maxAuto - autoActiveIds.size);
+      let availableSlots = Math.max(0, effectiveMaxAuto - autoActiveIds.size);
       const activeHeavyIds = new Set();
       for (const activeId of autoActiveIds) {
         if (costMbOf(activeId) > LIGHT_FLOOR_MB) activeHeavyIds.add(activeId);
@@ -2451,6 +2462,7 @@ export function createSmartLayersController({
     resumeAutoIds = [],
     retainOwnedOverCap = false,
     admitOnlyIds = null,
+    admitCapOverride = null,
   }) => {
     const rows = readRows();
     const enabledIds = new Set();
@@ -2497,12 +2509,13 @@ export function createSmartLayersController({
       resumeAutoIds,
       retainOwnedOverCap,
       admitOnlyIds,
+      admitCapOverride,
     });
   };
 
   const evaluate = async (
     requestedTrigger,
-    { includeLongDwell = false, stageRun = null } = {},
+    { includeLongDwell = false, stageRun = null, retryOnlyIds = null } = {},
   ) => {
     if (destroyed || !smartEnabled) return;
     if (isPaused() || isClearAllActive()) return;
@@ -2618,7 +2631,13 @@ export function createSmartLayersController({
     const isTimeOnly = stageRun
       ? stageRun.isTimeOnly
       : trigger === 'time' && prevBand != null && !bandChanged && timeChanged;
-    const retainOwnedOverCap = stageRun
+    const isIdleRetry =
+      !stageRun &&
+      Array.isArray(retryOnlyIds) &&
+      prevBand != null &&
+      !bandChanged &&
+      !timeChanged;
+    let retainOwnedOverCap = stageRun
       ? stageRun.retainOwnedOverCap
       : (quality.steppedDown() &&
           prevBand != null &&
@@ -2628,7 +2647,12 @@ export function createSmartLayersController({
           trigger !== 'resume' &&
           trigger !== 'switch_on') ||
         (isTimeOnly && currentTimeMode === 'replay');
-    let admitOnlyIds = stageRun ? stageRun.admitOnlyIds : null;
+    let admitOnlyIds = stageRun
+      ? stageRun.admitOnlyIds
+      : isIdleRetry
+        ? retryOnlyIds
+        : null;
+    let admitCapOverride = stageRun ? stageRun.admitCapOverride : null;
     let replayRestoreIds = stageRun ? stageRun.replayRestoreIds : [];
     const recordReplayDisplaced = stageRun
       ? stageRun.recordReplayDisplaced
@@ -2637,11 +2661,29 @@ export function createSmartLayersController({
       if (currentTimeMode === 'replay') {
         replayDisplacedAutoIds.clear();
         replayDisplacedBand = nextBandValue;
+        const { maxAuto } = layerLimits(readProfile(), quality.tier());
+        replayPreCapAllowance = Math.max(maxAuto, autoActiveIds.size);
+        // Snapshot incompatible Auto layers upfront so an interruption during
+        // async retirement still restores them cleanly when returning Live.
+        for (const id of autoActiveIds) {
+          if (
+            !isTimeCapable(id) &&
+            !sessionLockedOff.has(id) &&
+            !sessionLockedOn.has(id)
+          ) {
+            replayDisplacedAutoIds.add(id);
+          }
+        }
         admitOnlyIds = [];
       } else if (currentTimeMode === 'live') {
         if (replayDisplacedBand === nextBandValue) {
           replayRestoreIds = [...replayDisplacedAutoIds];
           admitOnlyIds = [...replayDisplacedAutoIds];
+          const { maxAuto } = layerLimits(readProfile(), quality.tier());
+          if (replayPreCapAllowance > maxAuto) {
+            retainOwnedOverCap = true;
+            admitCapOverride = replayPreCapAllowance;
+          }
         } else {
           admitOnlyIds = Object.keys(LAYER_POLICY).filter(
             (id) => !isTimeCapable(id),
@@ -2671,6 +2713,7 @@ export function createSmartLayersController({
       resumeAutoIds,
       retainOwnedOverCap,
       admitOnlyIds,
+      admitCapOverride,
     });
 
     const allowToast = trigger !== 'start' && trigger !== 'resume';
@@ -2687,6 +2730,7 @@ export function createSmartLayersController({
       isTimeOnly,
       retainOwnedOverCap,
       admitOnlyIds,
+      admitCapOverride,
       replayRestoreIds,
       recordReplayDisplaced,
     };
@@ -3174,6 +3218,15 @@ export function createSmartLayersController({
     if (typeof host.session.band === 'number') band = host.session.band;
     if (host.session.cctvColdProbeAttempted === true) {
       cctvColdProbeAttempted = true;
+    }
+    if (host.session.cctvProbeRearmOnCooldownEnd === true) {
+      cctvProbeRearmOnCooldownEnd = true;
+      // Preserve the cooldown latch across a renderer switch while scheduling
+      // the retry timer so CCTV rearms once the cooldown elapses instead of
+      // staying wedged forever.
+      if (cctvColdProbeAttempted && isCctvCoverageUnknown()) {
+        startCooldown('cctv');
+      }
     }
     enforceDisjoint();
   }
@@ -4287,6 +4340,7 @@ export function createSmartLayersController({
         dormant: phase === 'dormant',
         dormantBaselineReady,
         cctvColdProbeAttempted,
+        cctvProbeRearmOnCooldownEnd,
       };
     },
     beginTourSession() {

@@ -355,6 +355,7 @@ export function createState({ source }) {
   /** @type {number} Heat-lines in the current render (stats). */
 
   layerState._heatLineCount = 0;
+  layerState._heatLinePositions = [];
 
   /** @type {number} Altitude of the last render, for late-flow heat rebuilds. */
 

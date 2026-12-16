@@ -382,6 +382,7 @@ export function createRendering({ state: layerState, parts }) {
     layerState._heatJam = [];
     layerState._heatJamStyle = null;
     layerState._heatLineCount = 0;
+    layerState._heatLinePositions = [];
     parts.animation.syncRenderDemand?.();
   }
 
@@ -533,6 +534,7 @@ export function createRendering({ state: layerState, parts }) {
     layerState._heatJam = jamItems;
     layerState._heatJamStyle = styles.jam;
     layerState._heatLineCount = kept.length;
+    layerState._heatLinePositions = kept.map(({ road }) => road.waypoints);
     parts.animation.syncRenderDemand?.();
     if (candidates.length > kept.length) {
       console.log(

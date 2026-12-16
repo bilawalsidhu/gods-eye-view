@@ -95,21 +95,78 @@ export function isDetailReadyForCityHandoff(state, view = null) {
     Number.isFinite(view.height) &&
     view.height > 0;
   if (hasProjector) {
-    if (heat >= CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES) return true;
-    if (state._showDots === false || dots === 0) return false;
     const minX = view.width * 0.25;
     const maxX = view.width * 0.75;
     const minY = view.height * 0.25;
     const maxY = view.height * 0.75;
-    const requiredDots =
-      view.width <= CITY_DETAIL_HANDOFF_NARROW_VIEWPORT_PX
-        ? CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS_NARROW
-        : CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS;
     const pose = view.pose;
     const checkNear = Boolean(pose?.position && pose?.direction);
     const eye = checkNear ? pose.position : null;
     const dir = checkNear ? pose.direction : null;
     const nearPlane = checkNear ? pose.near || 0 : 0;
+
+    if (heat >= CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES) {
+      const heatLines = state?._heatLinePositions;
+      if (Array.isArray(heatLines) && heatLines.length > 0) {
+        let centerHeatLines = 0;
+        for (let i = 0; i < heatLines.length; i++) {
+          const pts = heatLines[i];
+          if (!Array.isArray(pts) || pts.length < 2) continue;
+          let prev = null;
+          let hit = false;
+          for (let j = 0; j < pts.length; j++) {
+            const p = pts[j];
+            if (!p) continue;
+            if (checkNear) {
+              const depth =
+                dir.x * (p.x - eye.x) +
+                dir.y * (p.y - eye.y) +
+                dir.z * (p.z - eye.z);
+              if (depth <= nearPlane) {
+                prev = null;
+                continue;
+              }
+            }
+            const s = view.project(p);
+            if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y)) {
+              prev = null;
+              continue;
+            }
+            if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) {
+              hit = true;
+              break;
+            }
+            if (prev) {
+              const segMinX = Math.min(prev.x, s.x);
+              const segMaxX = Math.max(prev.x, s.x);
+              const segMinY = Math.min(prev.y, s.y);
+              const segMaxY = Math.max(prev.y, s.y);
+              if (
+                segMaxX >= minX &&
+                segMinX <= maxX &&
+                segMaxY >= minY &&
+                segMinY <= maxY
+              ) {
+                hit = true;
+                break;
+              }
+            }
+            prev = s;
+          }
+          if (hit) {
+            centerHeatLines += 1;
+            if (centerHeatLines >= CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    if (state._showDots === false || dots === 0) return false;
+    const requiredDots =
+      view.width <= CITY_DETAIL_HANDOFF_NARROW_VIEWPORT_PX
+        ? CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS_NARROW
+        : CITY_DETAIL_HANDOFF_CENTER_MIN_DOTS;
     let centerCount = 0;
     for (let i = 0; i < dots; i++) {
       const dot = dotList[i];

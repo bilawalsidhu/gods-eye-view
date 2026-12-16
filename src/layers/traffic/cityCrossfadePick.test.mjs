@@ -1198,12 +1198,45 @@ test('center-50% viewport readiness holds city arterials when only off-screen do
     ),
     true,
   );
+  // Off-screen heat lines must NOT trigger premature handoff mid-fetch.
   assert.equal(
     isDetailReadyForCityHandoff(
       {
         _fetching: true,
         _dots: makeDots(1, 'edge'),
         _heatLineCount: CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES,
+        _heatLinePositions: [
+          [
+            { tag: 'edge', x: 0, y: 0, z: 10 },
+            { tag: 'edge', x: 1, y: 0, z: 10 },
+          ],
+          [
+            { tag: 'edge', x: 2, y: 0, z: 10 },
+            { tag: 'edge', x: 3, y: 0, z: 10 },
+          ],
+        ],
+      },
+      desktopView,
+    ),
+    false,
+  );
+  // Center-intersecting heat lines DO satisfy handoff mid-fetch.
+  assert.equal(
+    isDetailReadyForCityHandoff(
+      {
+        _fetching: true,
+        _dots: makeDots(1, 'edge'),
+        _heatLineCount: CITY_DETAIL_HANDOFF_CENTER_MIN_HEAT_LINES,
+        _heatLinePositions: [
+          [
+            { tag: 'center', x: 0, y: 0, z: 10 },
+            { tag: 'center', x: 1, y: 0, z: 10 },
+          ],
+          [
+            { tag: 'center', x: 2, y: 0, z: 10 },
+            { tag: 'center', x: 3, y: 0, z: 10 },
+          ],
+        ],
       },
       desktopView,
     ),
