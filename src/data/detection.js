@@ -723,6 +723,52 @@ function _recordVesselAir() {
   _vesselAirR[idx] = cr;
 }
 
+function _recordPipLodVesselAir(
+  cols,
+  slot,
+  layerId,
+  sourceId,
+  occluder,
+  viewProjection,
+  camPos,
+  width,
+  height,
+  spotlightActive,
+) {
+  if (
+    _detectionSpotlightHidden(
+      spotlightActive,
+      false,
+      layerId,
+      sourceId,
+      spotlightActive ? _spotRecord(cols, slot) : null,
+    ) ||
+    !_rowAboveHorizon(occluder, cols, slot, 'AIR', null)
+  ) {
+    return;
+  }
+  const screen = _projectRowAt(cols, slot, viewProjection, width, height);
+  if (!screen || !_insideSensorAperture(screen.x, screen.y, width, height)) {
+    return;
+  }
+  _rowBaseHalfExtents(cols, slot, 'AIR', camPos, false, _extentScratch);
+  const pw = _extentScratch.halfW;
+  const ph = _extentScratch.halfH;
+  if (
+    screen.x >= -pw &&
+    screen.x <= width + pw &&
+    screen.y >= -ph &&
+    screen.y <= height + ph
+  ) {
+    _vesselAirArgs[0] = screen.x;
+    _vesselAirArgs[1] = screen.y;
+    _vesselAirArgs[2] = Math.max(6.5, pw, ph);
+    _vesselAirArgs[3] = width;
+    _vesselAirArgs[4] = height;
+    _recordVesselAir();
+  }
+}
+
 function _rectHitsVesselAir(rect, pad) {
   const rLeft = rect.x - pad;
   const rTop = rect.y - pad;
@@ -6902,13 +6948,9 @@ function _colorForTier(key) {
   return (_passTiers && _passTiers[key]) || _theme.line;
 }
 
-function _colorForBracket(obj, bracketShape, colorFor) {
-  const tier = resolveTier(obj);
-  if (bracketShape === BRACKET_SHAPE_FRAME && _theme === THEME_MAP._default) {
-    const frameColor = NORMAL_FRAME_TIER_COLORS[tier];
-    if (frameColor) return frameColor;
-  }
-  return colorFor(tier);
+function _frameColorFor(obj) {
+  if (_theme !== THEME_MAP._default) return '';
+  return NORMAL_FRAME_TIER_COLORS[resolveTier(obj)] || '';
 }
 
 function _hasEnabledVesselLayer() {
@@ -7415,53 +7457,19 @@ function _drawOverlay(frame) {
         const type = cols.types[cols.type[slot]];
         const isTracked = (flags & FLAG_TRACKED) !== 0;
         if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
-          if (
-            trackVesselAir &&
-            type === 'AIR' &&
-            !_detectionSpotlightHidden(
-              spotlightActive,
-              false,
-              layerId,
-              sourceId,
-              spotlightActive ? _spotRecord(cols, slot) : null,
-            ) &&
-            _rowAboveHorizon(occluder, cols, slot, type, null)
-          ) {
-            const screen = _projectRowAt(
+          if (trackVesselAir && type === 'AIR') {
+            _recordPipLodVesselAir(
               cols,
               slot,
+              layerId,
+              sourceId,
+              occluder,
               viewProjection,
+              camPos,
               width,
               height,
+              spotlightActive,
             );
-            if (
-              screen &&
-              _insideSensorAperture(screen.x, screen.y, width, height)
-            ) {
-              _rowBaseHalfExtents(
-                cols,
-                slot,
-                type,
-                camPos,
-                false,
-                _extentScratch,
-              );
-              const pw = _extentScratch.halfW;
-              const ph = _extentScratch.halfH;
-              if (
-                screen.x >= -pw &&
-                screen.x <= width + pw &&
-                screen.y >= -ph &&
-                screen.y <= height + ph
-              ) {
-                _vesselAirArgs[0] = screen.x;
-                _vesselAirArgs[1] = screen.y;
-                _vesselAirArgs[2] = Math.max(6.5, pw, ph);
-                _vesselAirArgs[3] = width;
-                _vesselAirArgs[4] = height;
-                _recordVesselAir();
-              }
-            }
           }
           continue;
         }
@@ -7652,7 +7660,9 @@ function _drawOverlay(frame) {
         }
 
         const bracketShape = _bracketShapeFor(obj);
-        const color = _colorForBracket(obj, bracketShape, colorFor);
+        const color =
+          (bracketShape === BRACKET_SHAPE_FRAME && _frameColorFor(obj)) ||
+          colorFor(resolveTier(obj));
         _alphaSlots[0] = sx;
         _alphaSlots[1] = sy;
         keyholeFadeAlphaAt(keyhole, _alphaSlots, keyholeOutsideOpacity);
@@ -8984,7 +8994,9 @@ function _solveOverlay(pass) {
     }
 
     const bracketShape = _bracketShapeFor(obj);
-    const color = _colorForBracket(obj, bracketShape, pass.colorFor);
+    const color =
+      (bracketShape === BRACKET_SHAPE_FRAME && _frameColorFor(obj)) ||
+      pass.colorFor(resolveTier(obj));
     _alphaSlots[0] = sx;
     _alphaSlots[1] = sy;
     keyholeFadeAlphaAt(pass.keyhole, _alphaSlots, pass.keyholeOutsideOpacity);
