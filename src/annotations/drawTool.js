@@ -225,6 +225,7 @@ export function initDrawTool({
   /** The rubber band, from the vertices to the pointer (and closed for an area). */
   const syncPreviewLine = () => {
     if (destroyed) return;
+    takeMove();
     if (!session || session.shape === 'pin') {
       previewLines.clear();
       return;
@@ -314,7 +315,41 @@ export function initDrawTool({
     const h = canvas.clientHeight || canvas.height || 1;
     return pickWorldFromScreen(viewer, position.x / w, position.y / h);
   };
+  // ---- the rubber band's end: the pointer ------------------------------
+  // The point under the pointer is a depth pick. Main thread moves can come
+  // several to a frame, and only the last one is drawn: it is kept, and
+  // picked in the frame's preRender, so the frame draws the band where the
+  // move left it. Anything that reads or replaces the band's end takes the
+  // kept move first, so what it sees is what an immediate pick gave.
+  let pendingMove = null;
+  let frameShown = null;
+  let offFrame = null;
+  const placeCursor = (event) => {
+    // The click's own position is sensor-corrected; the rubber band must
+    // follow the same point the click would place.
+    const p = worldAt(event.pickPosition ?? event.endPosition);
+    cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
+    cursorPoint = p;
+  };
+  function takeMove() {
+    const event = pendingMove;
+    if (!event) return;
+    pendingMove = null;
+    if (!destroyed) placeCursor(event);
+  }
+  const onFrame = () => {
+    // With no vertex yet there is no band: the move waits for the press.
+    if (!pendingMove || !session?.vertices.length) return;
+    syncPreviewLine();
+  };
+  const stopFrames = () => {
+    offFrame?.();
+    offFrame = null;
+    frameShown = null;
+  };
+
   const onClick = (event) => {
+    takeMove();
     if (!session || destroyed || isDragShape(session.shape)) return;
     const p = worldAt(event.position);
     if (!p) return;
@@ -337,18 +372,31 @@ export function initDrawTool({
   };
   const onMove = (event) => {
     if (!session || session.shape === 'pin' || destroyed) return;
-    // The click's own position is sensor-corrected; the rubber band must
-    // follow the same point the click would place.
-    const p = worldAt(event.pickPosition ?? event.endPosition);
-    cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
-    cursorPoint = p;
     if (session.shape === 'free') {
-      // A sample every few pixels while the button is down.
-      if (!drag || !p || !farOnScreen(drag.lastAt, event.endPosition, 3))
-        return;
-      if (addVertex(session, p).added) drag.lastAt = event.endPosition;
+      // A sample every few pixels while the button is down. A freehand band
+      // is its samples alone, so a move that takes none picks nothing.
+      if (!drag || !farOnScreen(drag.lastAt, event.endPosition, 3)) return;
+      placeCursor(event);
+      if (!cursorPoint) return;
+      if (addVertex(session, cursorPoint).added)
+        drag.lastAt = event.endPosition;
+      syncPreviewLine();
+      requestRender();
+      return;
     }
-    syncPreviewLine();
+    const frame = findFrame(viewer);
+    if (!frame) {
+      placeCursor(event);
+      syncPreviewLine();
+      requestRender();
+      return;
+    }
+    if (frame !== frameShown) {
+      stopFrames();
+      offFrame = frame.on('preRender', onFrame);
+      frameShown = frame;
+    }
+    pendingMove = event;
     requestRender();
   };
 
@@ -367,6 +415,7 @@ export function initDrawTool({
     letCameraGo();
   };
   const onDown = (event) => {
+    takeMove();
     if (!session || destroyed || !isDragShape(session.shape)) return;
     // A release the map never reports (one with a modifier key held) leaves
     // the last drag open: this press closes it. A freehand stroke finishes
@@ -394,6 +443,7 @@ export function initDrawTool({
     syncPreview();
   };
   const onUp = (event) => {
+    takeMove();
     if (!drag || !session || destroyed) return;
     const pressed = drag;
     endDrag();
@@ -413,6 +463,7 @@ export function initDrawTool({
 
   // ---- finish / cancel -------------------------------------------------
   const finish = async () => {
+    takeMove();
     if (destroyed || !session) return null;
     const reason = finishReason(session);
     if (reason !== 'ok') {
@@ -467,6 +518,8 @@ export function initDrawTool({
     }
   };
   const cancel = () => {
+    // The band's end is cleared below: a kept move would only be lost.
+    pendingMove = null;
     if (!session) return;
     generation += 1;
     endDrag();
@@ -477,6 +530,7 @@ export function initDrawTool({
   };
   /** Wipe the board: the shape in progress AND every mark already placed. */
   const clearAll = () => {
+    takeMove();
     generation += 1;
     cursor = null;
     if (session) session = createDrawSession(shape);
@@ -570,6 +624,7 @@ export function initDrawTool({
 
   // ---- mode on / off -----------------------------------------------------
   function setActive(next) {
+    pendingMove = null;
     if (destroyed || next === active) return active;
     if (next) {
       // The newest claim takes over: a tool holding the pointer is told and
@@ -636,6 +691,7 @@ export function initDrawTool({
   function releaseSceneHandler() {
     unbindScene?.();
     unbindScene = null;
+    stopFrames();
     // Drop the keydown listener bound alongside the pointer subscriptions.
     for (let i = domListeners.length - 1; i >= 0; i -= 1) {
       const [target, type, listener, options] = domListeners[i];
@@ -711,6 +767,7 @@ export function initDrawTool({
 
   /** Draw `next` from now on; an open shape starts over in it. */
   function chooseShape(next) {
+    pendingMove = null;
     shape = normalizeShape(next);
     present();
     if (active) {
@@ -823,6 +880,7 @@ export function initDrawTool({
     },
     destroy() {
       if (destroyed) return attaching;
+      pendingMove = null;
       // Supersede any finish still in flight before anything is torn down.
       generation += 1;
       if (active) setActive(false);

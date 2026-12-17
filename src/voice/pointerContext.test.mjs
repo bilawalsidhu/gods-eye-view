@@ -15,15 +15,19 @@ import {
   pointerTurnEvent,
 } from './pointerContext.js';
 
-function harness({ pick } = {}) {
+function harness({ pick, isActive } = {}) {
   let clock = 1000;
   const timers = new Map();
   let nextTimer = 1;
   const listeners = new Map();
+  const layout = { reads: 0, rect: { left: 100, top: 50 } };
   const element = {
     clientWidth: 1000,
     clientHeight: 500,
-    getBoundingClientRect: () => ({ left: 100, top: 50 }),
+    getBoundingClientRect: () => {
+      layout.reads += 1;
+      return layout.rect;
+    },
     addEventListener(type, handler, options) {
       listeners.set(type, handler);
       options?.signal?.addEventListener('abort', () => listeners.delete(type));
@@ -32,6 +36,7 @@ function harness({ pick } = {}) {
   const picks = [];
   const tracker = createPointerTracker({
     element,
+    ...(isActive && { isActive }),
     now: () => clock,
     setTimer: (fn, ms) => {
       const id = nextTimer++;
@@ -60,6 +65,7 @@ function harness({ pick } = {}) {
   return {
     tracker,
     picks,
+    layout,
     listeners,
     advance(ms) {
       clock += ms;
@@ -366,4 +372,69 @@ test('pointer turn helpers reveal gesture targets, describe implicit ones by kin
   assert.deepEqual(pointerAnnouncement(snapshot, null), shown.pointer);
   assert.equal(pointerAnnouncement(snapshot, snapshot), null);
   assert.equal(pointerAnnouncement(null, null), null);
+});
+
+test('voice off: moves read no layout and pick nothing, however long the pointer rests', () => {
+  const voice = { on: false };
+  const h = harness({ isActive: () => voice.on });
+  for (let x = 300; x < 400; x += 10) h.move(x, 250);
+  h.advance(POINTER_DWELL_MS * 4);
+  assert.equal(h.layout.reads, 0);
+  assert.deepEqual(h.picks, []);
+  // Voice on: the dwell is kept as before.
+  voice.on = true;
+  h.move(700, 250);
+  h.advance(POINTER_DWELL_MS);
+  assert.deepEqual(h.picks, [[600, 200]]);
+  assert.equal(h.layout.reads, 1);
+  // Off again: a dwell already counting down picks nothing.
+  h.move(800, 250);
+  voice.on = false;
+  h.advance(POINTER_DWELL_MS);
+  assert.equal(h.picks.length, 1);
+});
+
+test('voice off: Space reads and picks the pointer at keydown, as it was then', () => {
+  const voice = { on: false };
+  const h = harness({ isActive: () => voice.on });
+  h.move(700, 250);
+  const held = h.tracker.hold('keydown');
+  assert.equal(held.fresh, true);
+  assert.deepEqual(held.screenPx, { x: 600, y: 200 });
+  assert.deepEqual(h.picks, [[600, 200]], 'picked at the keydown');
+  // The microphone opens; the pointer and the canvas move meanwhile.
+  h.move(200, 100);
+  h.layout.rect = { left: 0, top: 0 };
+  voice.on = true;
+  assert.equal(h.tracker.beginTurn('speech_start'), held);
+  assert.equal(
+    h.tracker.beginTurn('speech_start', { capturedSnapshot: held }),
+    held,
+  );
+  assert.deepEqual(held.screenPx, { x: 600, y: 200 });
+  assert.equal(h.picks.length, 1, 'nothing picked again later');
+});
+
+test('voice off: a typed turn reads the pointer where it is now', () => {
+  const h = harness({ isActive: () => false });
+  h.move(700, 250);
+  h.move(500, 300);
+  const typed = h.tracker.beginTurn('text');
+  assert.equal(typed.fresh, true);
+  assert.deepEqual(typed.screenPx, { x: 400, y: 250 });
+  assert.deepEqual(h.picks, [[400, 250]]);
+  assert.equal(h.layout.reads, 1, 'the canvas read once, for the turn');
+  // Off the canvas, or idle too long, it is no referent, as with voice on.
+  h.advance(POINTER_FRESH_MS + 1);
+  assert.equal(h.tracker.beginTurn('text').fresh, false);
+  h.move(500, 300);
+  h.listeners.get('pointerleave')();
+  assert.equal(h.tracker.beginTurn('text').fresh, false);
+});
+
+test('voice off: the harness hook still places the pointer', () => {
+  const h = harness({ isActive: () => false });
+  h.tracker.moveTo(450, 220);
+  const snapshot = h.tracker.beginTurn('keydown');
+  assert.deepEqual(snapshot.screenPx, { x: 450, y: 220 });
 });

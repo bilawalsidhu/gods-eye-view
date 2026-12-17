@@ -9,6 +9,7 @@ import {
 } from './gevActions.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import {
+  initGevVoiceCommands,
   computeDownscale,
   renderFreshCesiumFrame,
   estimateDataUrlBytes,
@@ -4752,4 +4753,84 @@ test('Radio stays muted until the assistant has finished speaking, then fades ba
     false,
     'Radio comes back once the reply has played',
   );
+});
+
+test('Voice off keeps no pointer dwell; Space and typed turns still read the pointer when they start', async (t) => {
+  const prior = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => (globalThis.window = prior));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const canvas = Object.assign(new EventTarget(), {
+    clientWidth: 800,
+    clientHeight: 600,
+    getBoundingClientRect: t.mock.fn(() => ({ left: 10, top: 20 })),
+  });
+  const viewer = { canvas };
+  const query = {
+    pick: t.mock.fn(() => null),
+    pickPosition: t.mock.fn(() => ({ x: 6378137, y: 0, z: 0 })),
+  };
+  t.after(bindRenderer(viewer, { canvas, query }));
+  const commands = initGevVoiceCommands({
+    viewer,
+    createControl: createTestVoiceUi,
+    createSession: () => ({
+      start(options) {
+        this.options = options;
+      },
+      getStartOptions() {
+        return this.options ?? {};
+      },
+      stop() {},
+      sendText() {},
+      sendMapEvent() {},
+    }),
+  });
+  t.after(() => commands.session.destroy());
+  const move = (clientX) =>
+    canvas.dispatchEvent(
+      Object.assign(new Event('pointermove'), { clientX, clientY: 200 }),
+    );
+  // Layout reads, entity picks and depth picks.
+  const counts = () =>
+    [canvas.getBoundingClientRect, query.pick, query.pickPosition].map((fn) =>
+      fn.mock.callCount(),
+    );
+  for (let x = 100; x < 110; x++) move(x);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(counts(), [0, 0, 0], 'voice off: nothing read or picked');
+
+  await commands.session.start();
+  move(300);
+  t.mock.timers.tick(250);
+  assert.deepEqual(counts(), [1, 1, 1], 'voice on: the dwell picks once');
+  const spoken = commands.pointer.beginTurn('speech_start');
+  assert.deepEqual(spoken.screenPx, { x: 290, y: 180 });
+  assert.deepEqual(counts(), [1, 1, 1], 'and the turn reuses it');
+  commands.session.stop();
+
+  // Space from idle: the pointer is read and picked at the keydown.
+  move(500);
+  t.mock.timers.tick(250);
+  assert.deepEqual(counts(), [1, 1, 1]);
+  const held = commands.pointer.hold();
+  assert.deepEqual(held.screenPx, { x: 490, y: 180 });
+  assert.deepEqual(counts(), [2, 2, 2]);
+  move(600);
+  commands.pointer.clear({ keepHold: true });
+  await commands.session.start({ pushToTalk: true });
+  assert.equal(commands.pointer.beginTurn('speech_start'), held);
+  assert.deepEqual(counts(), [2, 2, 2], 'the keydown pick stands');
+  commands.pointer.releaseHold();
+  commands.session.stop();
+
+  // A typed chat is not the microphone: no dwell, but its turn reads the
+  // pointer.
+  await commands.session.start({ textOnly: true });
+  move(700);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(counts(), [2, 2, 2]);
+  const typed = commands.pointer.beginTurn('text');
+  assert.deepEqual(typed.screenPx, { x: 690, y: 180 });
+  assert.deepEqual(counts(), [3, 3, 3]);
 });

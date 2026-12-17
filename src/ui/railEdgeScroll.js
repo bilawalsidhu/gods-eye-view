@@ -8,6 +8,8 @@
 // slides between items however the panel changes, and a panel opened by the
 // wheel slides in from the direction of travel.
 
+import { createLayoutWatch } from './layoutWatch.js';
+
 /** How far past the rail the strip reaches, in pixels. */
 const STRIP_MARGIN = 16;
 /** Wheel travel (pixels) that counts as one step. */
@@ -78,20 +80,50 @@ export function installRailEdgeScroll(doc = globalThis.document) {
         opacityProperty: true,
       }));
 
-  // Which screen edge a rail is on comes from where it is, not its name: in a
-  // right-to-left language the left stack sits on the right.
-  const rails = () =>
+  const found = () =>
     ['left', 'right']
       .map((name) => doc.querySelector(`.ui-rail--${name}`))
-      .filter((rail) => rail && showing(rail))
+      .filter(Boolean);
+  // Which screen edge a rail is on comes from where it is, not its name: in a
+  // right-to-left language the left stack sits on the right.
+  const placed = (all) =>
+    all
+      .filter((rail) => showing(rail))
       .map((rail) => {
         const box = rail.getBoundingClientRect();
         const middle = doc.documentElement.clientWidth / 2;
         return {
           side: box.left + box.width / 2 < middle ? 'left' : 'right',
           rail,
+          box,
         };
       });
+
+  // Reading the rails' boxes on every pointer move forced a layout per move.
+  // They are read once and kept until something can have changed them; a
+  // wheel reads them afresh, as it decides where the wheel goes.
+  let cached = null;
+  /** The viewport's width as last read; null once the window resizes. */
+  let viewportWidth = null;
+  const layout = createLayoutWatch(win, () => {
+    cached = null;
+  });
+  const rails = ({ fresh = false } = {}) => {
+    // A rail not in the page yet may be added anywhere: look again for it.
+    const all = !fresh && cached?.found.length === 2 ? cached.found : found();
+    if (
+      fresh ||
+      !cached ||
+      !layout.cacheable ||
+      all.length !== cached.found.length ||
+      all.some((rail, i) => rail !== cached.found[i] || layout.moving(rail))
+    ) {
+      for (const rail of all) layout.watch(rail);
+      viewportWidth = doc.documentElement.clientWidth;
+      cached = { found: all, rails: placed(all) };
+    }
+    return cached.rails;
+  };
 
   const items = (rail) =>
     // Only items that show: a theme or mode may hide some, and the wheel must
@@ -203,15 +235,14 @@ export function installRailEdgeScroll(doc = globalThis.document) {
 
   // ── The edge strip ──
   /** The rail whose strip holds the point, unless a control there owns it. */
-  function railAt(x, y, target) {
+  function railAt(x, y, target, { fresh = false } = {}) {
     if (doc.body.classList.contains('mobile-shell') || coarse?.matches)
       return null;
-    for (const { side, rail } of rails()) {
-      const box = rail.getBoundingClientRect();
+    for (const { side, rail, box } of rails({ fresh })) {
       // From the screen edge to just past the rail, but never wider than a
       // rail's own column: a rail laid out as a row across the top of its
       // panels would otherwise claim most of the panel's width.
-      const width = doc.documentElement.clientWidth;
+      const width = viewportWidth;
       const inStrip =
         side === 'left'
           ? x <= Math.min(box.right + STRIP_MARGIN, STRIP_MAX)
@@ -247,7 +278,18 @@ export function installRailEdgeScroll(doc = globalThis.document) {
   }
 
   function onMove(event) {
-    setHot(railAt(event.clientX, event.clientY, event.target));
+    const x = event.clientX;
+    // No strip reaches past STRIP_MAX from its edge: the middle of the screen
+    // is no rail's, with nothing to read.
+    if (
+      viewportWidth !== null &&
+      x > STRIP_MAX &&
+      x < viewportWidth - STRIP_MAX
+    ) {
+      setHot(null);
+      return;
+    }
+    setHot(railAt(x, event.clientY, event.target));
   }
 
   function onLeave(event) {
@@ -299,7 +341,8 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     // Recheck: the pointer may not have moved since the panels changed.
     const stillHot =
       Boolean(hot) &&
-      railAt(event.clientX, event.clientY, event.target) === hot;
+      railAt(event.clientX, event.clientY, event.target, { fresh: true }) ===
+        hot;
     if (!stillHot) {
       setHot(null);
       // The rest of a gesture that has already stepped is used up here, so
@@ -375,7 +418,10 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     }, wait);
   }
 
-  const onResize = () => follow(2);
+  const onResize = () => {
+    viewportWidth = null;
+    follow(2);
+  };
   doc.addEventListener('pointermove', onMove, { passive: true });
   doc.addEventListener('pointerout', onLeave, { passive: true });
   win.addEventListener('wheel', onWheel, { capture: true, passive: false });
@@ -384,6 +430,7 @@ export function installRailEdgeScroll(doc = globalThis.document) {
 
   return () => {
     removed = true;
+    layout.disconnect();
     win.clearTimeout(heldStep);
     setHot(null);
     observer?.disconnect();

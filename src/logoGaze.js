@@ -1,5 +1,6 @@
 import { prefersReducedMotion } from './reducedMotion.js';
 import { hypot2 } from './geo/vector.js';
+import { createLayoutWatch } from './ui/layoutWatch.js';
 
 const MAX_GAZE_SVG_UNITS = 34;
 const FULL_GAZE_DISTANCE_PX = 320;
@@ -64,9 +65,14 @@ export function initLogoGaze(root = document) {
   const logos = [...root.querySelectorAll('[data-logo-gaze]')];
   if (!logos.length) return () => {};
 
-  const reducedMotion = prefersReducedMotion();
+  // Reduced motion: the logos stay still, and nothing listens.
+  if (prefersReducedMotion()) return () => {};
   const states = logos.map((element) => ({
     element,
+    /** The box last read, kept until the layout watch says it changed. */
+    rect: null,
+    /** Not rendered (`visibility: hidden` or no box): nothing to aim. */
+    hidden: false,
     parts: [],
     currentX: 0,
     currentY: 0,
@@ -75,6 +81,52 @@ export function initLogoGaze(root = document) {
   }));
   let animationFrame = 0;
   let disposed = false;
+  /** Where the pointer was last; not `pointed` once the gaze was reset. */
+  let pointed = false;
+  let pointerX = 0;
+  let pointerY = 0;
+
+  // Reading every logo's box on each pointer move forced a layout per move.
+  // A box is read once and kept until something can have changed it.
+  let stale = true;
+  const layout = createLayoutWatch(window, () => {
+    stale = true;
+  });
+  for (const element of logos) layout.watch(element);
+  const aim = (state) => {
+    const gaze = pointed
+      ? calculateLogoGaze(pointerX, pointerY, state.rect)
+      : { x: 0, y: 0 };
+    state.targetX = gaze.x;
+    state.targetY = gaze.y;
+  };
+  const measure = () => {
+    stale = false;
+    for (const state of states) {
+      const wasHidden = state.hidden;
+      // The loading screen fades out and stays in the page, its logo still
+      // pulsing: once it is hidden it is neither measured nor animated.
+      state.hidden =
+        state.element.checkVisibility?.({ visibilityProperty: true }) === false;
+      state.rect = state.hidden ? null : state.element.getBoundingClientRect();
+      // Shown again: aimed where it would have been, at the last pointer.
+      if (wasHidden && !state.hidden) {
+        aim(state);
+        state.currentX = state.targetX;
+        state.currentY = state.targetY;
+        applyTransform(state);
+      }
+    }
+  };
+  /** The box to aim from, or null for a logo that is not shown. */
+  const boxOf = (state) => {
+    if (stale || !layout.cacheable) measure();
+    if (state.hidden) return null;
+    // A transition or animation moves the box every frame: read it live.
+    if (layout.moving(state.element))
+      state.rect = state.element.getBoundingClientRect();
+    return state.rect;
+  };
 
   const applyTransform = (state) => {
     const transform = `translate(${state.currentX.toFixed(2)} ${state.currentY.toFixed(2)})`;
@@ -86,6 +138,7 @@ export function initLogoGaze(root = document) {
     let keepAnimating = false;
 
     for (const state of states) {
+      if (state.hidden) continue;
       const deltaX = state.targetX - state.currentX;
       const deltaY = state.targetY - state.currentY;
 
@@ -144,23 +197,19 @@ export function initLogoGaze(root = document) {
     }
   };
 
-  if (!reducedMotion) loadInlineLogos();
+  loadInlineLogos();
 
   const onPointerMove = (event) => {
-    if (reducedMotion || event.pointerType === 'touch') return;
-    for (const state of states) {
-      const gaze = calculateLogoGaze(
-        event.clientX,
-        event.clientY,
-        state.element.getBoundingClientRect(),
-      );
-      state.targetX = gaze.x;
-      state.targetY = gaze.y;
-    }
+    if (event.pointerType === 'touch') return;
+    pointed = true;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    for (const state of states) if (boxOf(state)) aim(state);
     scheduleAnimation();
   };
 
   const resetGaze = () => {
+    pointed = false;
     for (const state of states) {
       state.targetX = 0;
       state.targetY = 0;
@@ -174,6 +223,7 @@ export function initLogoGaze(root = document) {
 
   return () => {
     disposed = true;
+    layout.disconnect();
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('blur', resetGaze);
     document.documentElement.removeEventListener('pointerleave', resetGaze);

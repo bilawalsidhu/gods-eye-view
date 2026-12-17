@@ -2,7 +2,7 @@
 // and viewer doubles and its OBSERVABLE effects are asserted — which lease it
 // holds, which viewer input actions it borrowed and gave back, what it leaves
 // behind when destroyed. Nothing here reads the module's source text.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { initDrawTool } from './drawTool.js';
@@ -227,6 +227,7 @@ function harness({
   beforeInput = () => {},
   markActions = [],
   query = null,
+  frame = null,
 } = {}) {
   resetPointerOwnership();
   const { byId, documentDouble } = fakeDom();
@@ -238,6 +239,7 @@ function harness({
   const { draw, unbind: unbindDraw } = bindFakeDraw(viewer, {
     canvas: viewer.scene.canvas,
     ...(query && { query }),
+    ...(frame && { frame }),
   });
   const annotations = fakeAnnotations();
   const previousDocument = globalThis.document;
@@ -1146,6 +1148,34 @@ const groundQuery = () => {
     pickGlobe: () => null,
   };
 };
+/**
+ * A frame port the test runs: `render()` is one drawn frame, its preRender
+ * listeners first.
+ */
+const fakeFrame = () => {
+  const preRender = new Set();
+  const frame = {
+    requests: 0,
+    on(phase, cb) {
+      if (phase !== 'preRender') return () => {};
+      preRender.add(cb);
+      return () => preRender.delete(cb);
+    },
+    requestRender() {
+      frame.requests += 1;
+    },
+    listeners: () => preRender.size,
+    render() {
+      for (const cb of [...preRender]) cb({ rendering: true });
+    },
+  };
+  return frame;
+};
+const bandOf = (h) =>
+  [...h.draw.sets.values()]
+    .find((set) => !set.disposed && set.kind === 'lines')
+    ?.items.get('band')
+    ?.positions.map((p) => [p.x, p.y, p.z]) ?? null;
 const settleFinish = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };
@@ -1385,6 +1415,155 @@ test('drawOnce ends with no shape when Draw goes off first: Esc, its toggle, ano
       null,
       'a torn-down tool draws nothing',
     );
+  } finally {
+    h.restore();
+  }
+});
+
+test('the rubber band is picked once a frame, in the frame that draws it', () => {
+  const query = groundQuery();
+  const frame = fakeFrame();
+  const h = harness({ query, frame });
+  try {
+    h.act('toggleDraw');
+    h.input.click({ x: 100, y: 100 });
+    const pick = mock.method(query, 'pickPosition');
+    const requests = frame.requests;
+    for (let x = 191; x <= 200; x++) h.input.move({ x, y: 150 });
+    assert.equal(pick.mock.callCount(), 0, 'no pick between frames');
+    assert.equal(frame.requests - requests, 10, 'a frame asked for each move');
+    frame.render();
+    assert.deepEqual(
+      pick.mock.calls.map((call) => call.arguments),
+      [[200, 150]],
+    );
+    const immediate = harness({ query: groundQuery() });
+    try {
+      immediate.act('toggleDraw');
+      immediate.input.click({ x: 100, y: 100 });
+      immediate.input.move({ x: 200, y: 150 });
+      assert.deepEqual(bandOf(h), bandOf(immediate));
+    } finally {
+      immediate.restore();
+    }
+    frame.render();
+    assert.equal(
+      pick.mock.callCount(),
+      1,
+      'a frame with no move picks nothing',
+    );
+  } finally {
+    h.restore();
+  }
+});
+
+test('a press, key or cancel right after a move sees the band an immediate pick drew', async () => {
+  // The same steps with the pick in the frame, no frame drawn between a move
+  // and what follows it, and with the pick on each move (no frame port).
+  const run = async (h, frame) => {
+    const seen = [];
+    const look = () =>
+      seen.push(
+        structuredClone({
+          band: bandOf(h),
+          vertices: h.tool.session?.vertices,
+        }),
+      );
+    const keydown = (key) =>
+      h.documentDouble.emit('keydown', { key, target: h.documentDouble.body });
+    h.act('toggleDraw');
+    h.input.move({ x: 90, y: 90 });
+    h.input.click({ x: 100, y: 100 });
+    look();
+    h.input.move({ x: 200, y: 150 });
+    h.input.click({ x: 225, y: 150 });
+    look();
+    h.input.move({ x: 230, y: 300 });
+    frame?.render();
+    look();
+    h.input.move({ x: 240, y: 310 });
+    h.input.click({ x: 260, y: 320 });
+    look();
+    h.input.move({ x: 270, y: 330 });
+    keydown('Backspace');
+    look();
+    h.input.move({ x: 280, y: 340 });
+    h.act('setDrawColor', 'red');
+    look();
+    h.input.move({ x: 290, y: 350 });
+    h.tool.cancel();
+    look();
+    h.act('setDrawShape', 'rect');
+    h.input.down({ x: 100, y: 100 });
+    h.input.move({ x: 200, y: 150 });
+    frame?.render();
+    look();
+    h.input.move({ x: 250, y: 200 });
+    h.input.up({ x: 300, y: 300 });
+    await settleFinish();
+    look();
+    return { seen, specs: h.annotations.calls.annotate };
+  };
+  // One harness at a time: each takes the global document.
+  const runIn = async (frame) => {
+    const h = harness({ query: groundQuery(), ...(frame && { frame }) });
+    try {
+      return await run(h, frame);
+    } finally {
+      h.restore();
+    }
+  };
+  const a = await runIn(fakeFrame());
+  const b = await runIn(null);
+  assert.equal(a.seen.length, 9);
+  for (let i = 0; i < a.seen.length; i++)
+    assert.deepEqual(a.seen[i], b.seen[i], `step ${i}`);
+  assert.equal(a.specs.length, 1);
+  assert.deepEqual(a.specs, b.specs);
+});
+
+test('before the first vertex, and between freehand samples, a move picks nothing', () => {
+  const query = groundQuery();
+  const frame = fakeFrame();
+  const h = harness({ query, frame });
+  try {
+    const pick = mock.method(query, 'pickPosition');
+    h.act('toggleDraw');
+    for (const shape of ['area', 'line', 'rect', 'free']) {
+      h.act('setDrawShape', shape);
+      for (let x = 100; x < 110; x++) h.input.move({ x, y: 100 });
+      frame.render();
+      assert.equal(pick.mock.callCount(), 0, shape);
+    }
+    // Freehand: a sample every 3 pixels while pressed, and a pick for each.
+    h.input.down({ x: 100, y: 100 });
+    assert.equal(pick.mock.callCount(), 1);
+    h.input.move({ x: 102, y: 100 });
+    assert.equal(pick.mock.callCount(), 1, 'under 3 px: no sample, no pick');
+    h.input.move({ x: 103, y: 100 });
+    h.input.move({ x: 106, y: 100 });
+    assert.equal(pick.mock.callCount(), 3);
+    assert.equal(h.tool.session.vertices.length, 3);
+  } finally {
+    h.restore();
+  }
+});
+
+test('the frame listener goes when Draw goes off or is destroyed', () => {
+  const frame = fakeFrame();
+  const h = harness({ query: groundQuery(), frame });
+  try {
+    h.act('toggleDraw');
+    h.input.click({ x: 100, y: 100 });
+    h.input.move({ x: 200, y: 150 });
+    assert.equal(frame.listeners(), 1);
+    h.act('toggleDraw');
+    assert.equal(frame.listeners(), 0);
+    h.act('toggleDraw');
+    h.input.click({ x: 100, y: 100 });
+    h.input.move({ x: 200, y: 150 });
+    h.tool.destroy();
+    assert.equal(frame.listeners(), 0);
   } finally {
     h.restore();
   }

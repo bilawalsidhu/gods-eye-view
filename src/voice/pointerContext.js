@@ -241,6 +241,10 @@ export function pointerAnnouncement(snapshot, announced) {
  * @param {HTMLElement} options.element Canvas to observe.
  * @param {(x: number, y: number) => object|null} options.pick Lazy pick at
  *   element-relative CSS pixels: `{entity?, ground?, radiusKm?}`.
+ * @param {() => boolean} [options.isActive] Whether voice is listening.
+ *   While it is not, a move only notes where the pointer is: no layout read,
+ *   no dwell pick. A snapshot (a Space keydown, a typed turn) still reads and
+ *   picks the pointer when it is taken.
  * @param {() => number} [options.now] Monotonic clock (ms).
  * @param {() => string|null} [options.cameraKey] Camera identity; a dwell
  *   pick taken under another camera pose is never reused.
@@ -250,6 +254,7 @@ export function pointerAnnouncement(snapshot, announced) {
 export function createPointerTracker({
   element,
   pick,
+  isActive = () => true,
   now = () => performance.now(),
   cameraKey = () => null,
   setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -259,6 +264,10 @@ export function createPointerTracker({
   let x = 0;
   let y = 0;
   let lastMoveAt = -Infinity;
+  /** A move noted while voice was off, not yet placed on the canvas. */
+  let unplaced = false;
+  let clientX = 0;
+  let clientY = 0;
   let anchor = null;
   let dwell = null;
   let dwellTimer = null;
@@ -290,6 +299,7 @@ export function createPointerTracker({
 
   function moveTo(px, py) {
     inside = true;
+    unplaced = false;
     x = px;
     y = py;
     lastMoveAt = now();
@@ -300,18 +310,41 @@ export function createPointerTracker({
     cancelDwell();
     dwellTimer = setTimer(() => {
       dwellTimer = null;
-      if (destroyed || !inside || !anchor) return;
+      if (destroyed || !inside || !anchor || !isActive()) return;
       dwell = { x, y, at: now(), camera: cameraKey(), pick: safePick(x, y) };
     }, POINTER_DWELL_MS);
   }
 
   function onMove(event) {
+    if (!isActive()) {
+      // Voice off: no dwell to keep, so the canvas is not measured. The move
+      // is placed on the canvas only if a snapshot is taken before the next.
+      inside = true;
+      unplaced = true;
+      clientX = event.clientX;
+      clientY = event.clientY;
+      lastMoveAt = now();
+      anchor = null;
+      dwell = null;
+      cancelDwell();
+      return;
+    }
     const rect = element.getBoundingClientRect?.() || { left: 0, top: 0 };
     moveTo(event.clientX - rect.left, event.clientY - rect.top);
   }
 
+  /** Put a move noted while voice was off on the canvas. */
+  function place() {
+    if (!unplaced) return;
+    const rect = element.getBoundingClientRect?.() || { left: 0, top: 0 };
+    x = clientX - rect.left;
+    y = clientY - rect.top;
+    unplaced = false;
+  }
+
   function onLeave() {
     inside = false;
+    unplaced = false;
     anchor = null;
     dwell = null;
     cancelDwell();
@@ -328,6 +361,7 @@ export function createPointerTracker({
   function isFresh(recentMs = POINTER_FRESH_MS) {
     if (destroyed || !inside) return false;
     if (now() - lastMoveAt > Math.min(recentMs, POINTER_FRESH_MS)) return false;
+    place();
     const { width, height } = size();
     if (!width || !height) return false;
     return (

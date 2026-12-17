@@ -5,7 +5,7 @@ import { installRailEdgeScroll } from './railEdgeScroll.js';
 
 // A page with a left and a right rail of three items each, laid out by hand:
 // happy-dom does no layout, so boxes and the clock are stubbed.
-function page({ rtl = false } = {}) {
+function page({ rtl = false, before = () => {} } = {}) {
   const window = new Window({ width: 1600, height: 900 });
   const doc = window.document;
   let now = 1000;
@@ -20,7 +20,10 @@ function page({ rtl = false } = {}) {
   window.clearTimeout = (id) => timers.delete(id);
   window.requestAnimationFrame = () => 0;
   window.cancelAnimationFrame = () => {};
-  Object.defineProperty(doc.documentElement, 'clientWidth', { value: 1600 });
+  Object.defineProperty(doc.documentElement, 'clientWidth', {
+    configurable: true,
+    get: () => 1600,
+  });
   const box = (el, left, top, width, height) => {
     el.getBoundingClientRect = () => ({
       left,
@@ -56,6 +59,7 @@ function page({ rtl = false } = {}) {
   // In a right-to-left language the left stack's rail is on the right edge.
   const left = rail('left', rtl ? 1550 : 10);
   const right = rail('right', rtl ? 10 : 1550);
+  before(window);
   const remove = installRailEdgeScroll(doc);
   const wheel = (
     x,
@@ -209,4 +213,173 @@ test('with no panel open, a wheel in the margin beside the rail does not step, w
   assert.equal(onRailEvent.defaultPrevented, true);
   assert.deepEqual(p.clicks, ['left-2']);
   p.remove();
+});
+
+/** Layout observers the test reports through, as the browser would. */
+function fakeObservers(window) {
+  const made = [];
+  class FakeObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+      made.push(this);
+    }
+    observe(target) {
+      this.targets.add(target);
+    }
+    disconnect() {
+      this.targets.clear();
+    }
+  }
+  window.ResizeObserver = class extends FakeObserver {};
+  window.MutationObserver = class extends FakeObserver {};
+  return {
+    changed(node) {
+      for (const observer of made)
+        if (observer.targets.has(node)) observer.callback([], observer);
+    },
+  };
+}
+
+/** A page whose layout reads are counted, and pointer moves at (x, y). */
+function countedPage(t, options) {
+  let observers;
+  const p = page({
+    ...options,
+    before: (window) => (observers = fakeObservers(window)),
+  });
+  t.after(p.remove);
+  const reads = {
+    lookups: t.mock.method(p.doc, 'querySelector'),
+    boxes: [p.left, p.right].map((rail) =>
+      t.mock.method(rail, 'getBoundingClientRect'),
+    ),
+    width: t.mock.getter(p.doc.documentElement, 'clientWidth'),
+  };
+  const counts = () => [
+    reads.lookups.mock.callCount(),
+    ...reads.boxes.map((fn) => fn.mock.callCount()),
+    reads.width.mock.callCount(),
+  ];
+  const move = (x, y = 250) => {
+    const event = new p.window.PointerEvent('pointermove', { bubbles: true });
+    Object.defineProperties(event, {
+      clientX: { value: x },
+      clientY: { value: y },
+    });
+    p.doc.body.dispatchEvent(event);
+  };
+  const hot = () =>
+    [p.left, p.right]
+      .filter((rail) => rail.classList.contains('ui-rail--edge-hot'))
+      .map((rail) => rail.className.match(/ui-rail--(left|right)/)[1]);
+  return { ...p, observers, counts, move, hot };
+}
+
+test('moves across the middle of the screen read no layout', (t) => {
+  const p = countedPage(t);
+  p.move(20); // the first move reads the rails
+  p.move(400);
+  const before = p.counts();
+  for (let x = 100; x < 1500; x += 50) p.move(x);
+  assert.deepEqual(p.counts(), before);
+  assert.deepEqual(p.hot(), []);
+});
+
+test('moves along an edge reuse the rails’ boxes until their layout changes', (t) => {
+  const p = countedPage(t);
+  p.move(20);
+  assert.deepEqual(p.hot(), ['left']);
+  const before = p.counts();
+  for (let y = 210; y < 300; y += 10) p.move(20, y);
+  assert.deepEqual(p.counts(), before);
+  // Changing rails places the highlight (its own reads), and no more.
+  p.move(1580);
+  assert.deepEqual(p.hot(), ['right']);
+  // The left rail moves down: what it reports makes the next move read it.
+  const box = p.left.getBoundingClientRect();
+  p.left.getBoundingClientRect = () => ({
+    ...box,
+    top: 500,
+    bottom: 620,
+  });
+  p.observers.changed(p.left);
+  p.move(20, 250);
+  assert.deepEqual(p.hot(), [], 'beside where it was');
+  p.move(20, 550);
+  assert.deepEqual(p.hot(), ['left'], 'beside where it is');
+});
+
+test('while a rail’s stack moves, each edge move reads the rails again', (t) => {
+  const p = countedPage(t);
+  p.move(20);
+  const transition = (type) => {
+    const event = new p.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, 'propertyName', { value: 'top' });
+    p.doc.body.dispatchEvent(event);
+  };
+  transition('transitionrun');
+  p.move(20);
+  const during = p.counts();
+  p.move(21);
+  p.move(22);
+  assert.ok(p.counts()[1] >= during[1] + 2, 'read on each move');
+  transition('transitionend');
+  p.move(23);
+  const after = p.counts();
+  p.move(24);
+  p.move(25);
+  assert.deepEqual(p.counts(), after, 'kept again once it ends');
+});
+
+test('the wheel decides from where the rails are now, reported or not', (t) => {
+  const p = countedPage(t);
+  p.move(20, 250);
+  assert.deepEqual(p.hot(), ['left']);
+  // The rail moves away with no report yet: the wheel beside where it was is
+  // the globe's.
+  const box = p.left.getBoundingClientRect();
+  p.left.getBoundingClientRect = () => ({ ...box, top: 500, bottom: 620 });
+  const wheel = new p.window.WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: true,
+    deltaY: 120,
+  });
+  Object.defineProperties(wheel, {
+    clientX: { value: 20 },
+    clientY: { value: 250 },
+  });
+  p.doc.body.dispatchEvent(wheel);
+  assert.equal(wheel.defaultPrevented, false);
+  assert.deepEqual(p.clicks, []);
+  assert.deepEqual(p.hot(), []);
+});
+
+test('a window resize reads the viewport width again', (t) => {
+  const p = countedPage(t, { rtl: false });
+  p.move(20);
+  // The window narrows and the right rail comes with its edge.
+  Object.defineProperty(p.doc.documentElement, 'clientWidth', {
+    configurable: true,
+    get: () => 1200,
+  });
+  const box = p.right.getBoundingClientRect();
+  p.right.getBoundingClientRect = () => ({
+    ...box,
+    left: 1150,
+    right: 1190,
+  });
+  p.window.dispatchEvent(new p.window.Event('resize'));
+  p.move(1180);
+  assert.deepEqual(p.hot(), ['right']);
+});
+
+test('a rail added to the page later is found by the next move along its edge', (t) => {
+  const p = countedPage(t);
+  p.right.remove();
+  p.move(1580);
+  assert.deepEqual(p.hot(), []);
+  p.doc.body.append(p.right);
+  p.move(1580);
+  assert.deepEqual(p.hot(), ['right']);
 });

@@ -78,6 +78,7 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
 
 /** Compose the standalone action runner with the voice controls. */
 export function initGevVoiceCommands(options) {
+  let commands;
   const canvas = canvasOf(options.viewer);
   const cameraKey = () => cameraPoseKey(options.viewer);
   // Point-and-ask: the tracker and referents are shared by the runner (which
@@ -86,6 +87,16 @@ export function initGevVoiceCommands(options) {
   const pointer = canvas
     ? createPointerTracker({
         element: canvas,
+        // The dwell is kept only while the microphone is on: a typed chat
+        // session is not listening. The provider, and with it the session,
+        // can change while the tracker lives.
+        isActive: () => {
+          const session = commands?.session;
+          return Boolean(
+            session?.isActive() &&
+            !session.adapter?.getStartOptions?.().textOnly,
+          );
+        },
         cameraKey,
         pick: createPointerPicker({
           viewer: options.viewer,
@@ -96,7 +107,6 @@ export function initGevVoiceCommands(options) {
   const referents = createReferentRegistry();
   // The controller exists only after the runner, so its hooks bind late.
   const deixis = { pointer, referents, cameraKey };
-  let commands;
   commands = createVoiceCommands({
     ...options,
     pointer,
