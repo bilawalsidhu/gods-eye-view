@@ -1,5 +1,5 @@
 /**
- * Natural Earth country, sea and natural-region names in the UI languages,
+ * Natural Earth country and sea names in the UI languages,
  * from `local_data/natural_earth/names/<locale>.json` (schema and sources:
  * that folder's README). `naturalEarthName` answers from loaded files only.
  *
@@ -48,8 +48,5 @@ export function loadNaturalEarthNames(locale) {
  */
 export function naturalEarthName(name, locale) {
   if (typeof name !== 'string') return null;
-  return (
-    NAMES.get(locale)?.get(name.replace(/\s+/g, ' ').trim().toLowerCase()) ??
-    null
-  );
+  return NAMES.get(locale)?.get(name.trim().toLowerCase()) ?? null;
 }

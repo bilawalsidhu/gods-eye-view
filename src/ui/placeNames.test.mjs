@@ -3,6 +3,8 @@
 // English.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LOCALES } from '../i18n/shippedLocales.js';
 import { setLocale } from '../i18n/index.js';
 import { CITY_POIS } from '../cityPois.js';
 import {
@@ -40,7 +42,7 @@ for (const [locale, tokyo, losAngeles] of [
   });
 }
 
-test('sv: Natural Earth countries, seas and regions once their names load', async () => {
+test('sv: Natural Earth countries and seas once their names load', async () => {
   setLocale('sv');
   assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
   assert.equal(await preloadPlaceNames(), true);
@@ -49,8 +51,8 @@ test('sv: Natural Earth countries, seas and regions once their names load', asyn
   assert.equal(localizePlaceName('Sweden'), 'Sweden');
   assert.equal(localizeAreaName('Georgia', 'admin1'), 'Georgia');
   assert.equal(localizeAreaName('Sweden', 'drawn'), 'Sweden');
-  // The source spells it "ALPS"; the pack, and the lookup, "Alps".
-  assert.equal(localizeAreaName('Alps', 'natural'), 'Alperna');
+  // A natural region keeps its English name.
+  assert.equal(localizeAreaName('Alps', 'natural'), 'Alps');
   assert.equal(localizePlaceName('Ulaanbaatar'), 'Ulaanbaatar');
   setLocale('en');
   assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
@@ -74,18 +76,8 @@ const AREA_NAMES = [
   ['ja', 'country', 'Thailand', 'タイ'],
   ['ar', 'country', 'Oman', 'عُمان'],
   ['it', 'country', 'Monaco', 'Monaco'],
-  ['sv', 'natural', 'Karelia', 'Karelen'],
-  // A country keeps its own name when a same-name region differs.
-  ['es', 'country', 'India', 'India'],
-  ['it', 'country', 'India', 'India'],
-  ['es', 'country', 'Malta', 'Malta'],
-  ['it', 'country', 'Mauritius', 'Mauritius'],
-  ['pt', 'country', 'Sri Lanka', 'Sri Lanka'],
-  // The admin-0 row carries Wake Island's names. Use the region row.
-  ['sv', 'country', 'Spratly Islands', 'Spratlyöarna'],
-  ['ru', 'country', 'Spratly Islands', 'Острова Спратли'],
-  ['ja', 'country', 'Spratly Islands', '南沙諸島'],
-  ['de', 'country', 'Spratly Islands', 'Spratly-Inseln'],
+  // The admin-0 row carries Wake Island's names, so the card keeps the English one.
+  ['ru', 'country', 'Spratly Islands', 'Spratly Islands'],
   // The UK's four countries come from map units.
   ['sv', 'country', 'Scotland', 'Skottland'],
   ['fr', 'country', 'England', 'Angleterre'],
@@ -95,46 +87,65 @@ const AREA_NAMES = [
   ['zh-CN', 'natural', 'Bay of Bengal', '孟加拉湾'],
   ['zh-CN', 'natural', 'Gulf of Finland', '芬兰湾'],
   ['zh-CN', 'natural', 'Strait of Gibraltar', '直布罗陀海峡'],
-  ['zh-CN', 'natural', 'Alaska Peninsula', '阿拉斯加半岛'],
   // Where NAME_<LANG> names another, a wider or a narrower place.
-  ['es', 'natural', 'Guiana Highlands', 'Macizo Guayanés'],
-  ['zh-CN', 'natural', 'Guiana Highlands', '圭亚那高原'],
-  ['de', 'natural', 'Myeik Arch.', 'Mergui-Archipel'],
-  ['zh-CN', 'natural', 'Myeik Arch.', '丹老群岛'],
-  ['zh-Hant', 'natural', 'Riau Arch.', '廖內群島'],
-  ['ru', 'natural', 'Martin Peninsula', 'полуостров Мартина'],
-  ['zh-CN', 'natural', 'Cordillera Oriental', '东部山脉'],
-  ['zh-Hant', 'natural', 'Cord. Occidental', '西部山脈'],
   ['ru', 'natural', 'Bali Sea', 'море Бали'],
+  ['uk', 'natural', 'Gulf of Buli', 'затока Булі'],
   ['ru', 'natural', 'Bight of Benin', 'Бенинский залив'],
   ['uk', 'natural', 'Columbia River', 'річка Колумбія'],
-  ['sv', 'natural', 'Bear Is.', 'Björnöarna'],
-  ['sv', 'natural', 'Lapland', 'Lappland'],
-  ['es', 'natural', 'Lapland', 'Laponia'],
-  ['fr', 'natural', 'Western Sayan Mts.', 'Saïan occidental'],
-  ['ja', 'natural', 'Southern Ghats', '南ガーツ山脈'],
-  ['sv', 'natural', 'Stanovoy Upland', 'Stanovojhöglandet'],
-  ['zh-CN', 'natural', 'Tubuaï', '土布艾岛'],
   ['fr', 'country', 'Sint Maarten', 'Sint Maarten'],
   ['fr', 'country', 'Saint Martin', 'Saint-Martin'],
-  ['pt', 'natural', 'Virgin Is.', 'Ilhas Virgens'],
-  ['uk', 'natural', 'Lebanon Mts.', 'хребет Ліван'],
-  ['ru', 'natural', 'Somali Peninsula', 'Сомалийский полуостров'],
-  ['fr', 'natural', 'Bear Is.', 'îles aux Ours'],
-  ['uk', 'natural', 'Bear Is.', 'Ведмежі острови'],
-  ['ru', 'natural', 'Southern Ghats', 'Южные Гхаты'],
   ['zh-Hant', 'country', 'Mali', '馬里'],
+  // ru, uk and he keep the English name of a sea whose name has no water word.
+  ['ru', 'natural', 'Gulf of Maine', 'Gulf of Maine'],
+  ['uk', 'natural', 'Gulf of Maine', 'Gulf of Maine'],
+  ['ru', 'natural', 'San Francisco Bay', 'San Francisco Bay'],
+  ['ru', 'natural', 'Gulf of Martaban', 'Gulf of Martaban'],
+  ['he', 'natural', 'Lützow-Holm Bay', 'Lützow-Holm Bay'],
+  ['he', 'natural', 'Mackenzie Bay', 'Mackenzie Bay'],
+  ['ru', 'natural', 'Gulf of Finland', 'Финский залив'],
   // Russian names omit dictionary stress marks.
-  ['ru', 'natural', 'Yablonovyy Range', 'Яблоновый хребет'],
-  // The region pack uses two spaces where the names files use one.
-  ['sv', 'natural', 'Ellesmere  Island', 'Ellesmereön'],
-  ['ru', 'natural', 'Cordillera  Real', 'Кордильера-Реаль'],
+  ['ru', 'natural', 'Stettiner Haff', 'Щецинский залив'],
+  // Natural regions keep their English name.
+  ['es', 'natural', 'Cord. Central', 'Cord. Central'],
+  ['ru', 'natural', 'Central Lowland', 'Central Lowland'],
+  ['zh-CN', 'natural', 'N.I. Volcanic Plateau', 'N.I. Volcanic Plateau'],
+  ['he', 'natural', 'Mackenzie Mts.', 'Mackenzie Mts.'],
+  ['fr', 'natural', 'Riviera', 'Riviera'],
+  ['sv', 'natural', 'Karelia', 'Karelia'],
 ];
 
-test('countries, seas and regions are named in the UI language', async () => {
+test('countries and seas are named in the UI language, natural regions in English', async () => {
   for (const [locale, level, english, expected] of AREA_NAMES) {
     setLocale(locale);
     await preloadPlaceNames();
     assert.equal(localizeAreaName(english, level), expected, `${locale} ${english}`);
+  }
+});
+
+const naturalEarth = (file) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../data/local_data/natural_earth/${file}`, import.meta.url),
+      'utf8',
+    ),
+  );
+
+test('no names file translates a natural region', () => {
+  const keys = (pack) =>
+    naturalEarth(pack).features.map(({ name }) =>
+      name.replace(/\s+/g, ' ').trim().toLowerCase(),
+    );
+  const translated = new Set([
+    ...keys('countries.json'),
+    ...keys('marine.json'),
+  ]);
+  const regions = keys('regions.json').filter((key) => !translated.has(key));
+  for (const locale of LOCALES.filter((locale) => locale !== 'en')) {
+    const { names } = naturalEarth(`names/${locale}.json`);
+    assert.deepEqual(
+      regions.filter((key) => Object.hasOwn(names, key)),
+      [],
+      locale,
+    );
   }
 });

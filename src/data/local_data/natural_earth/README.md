@@ -173,26 +173,27 @@ rounded to 3 decimals (~110 m). Result: 229,461 bytes (98,444 with gzip -9).
 
 ## Place names (`names/<locale>.json`)
 
-The countries, seas and natural regions above in each UI language, so a
+The countries and seas above in each UI language, so a
 result card says "över Östersjön" rather than "över Baltic Sea".
 
 Loaded by `src/data/naturalEarthNames.js` for `localizeAreaName`
 (`src/ui/placeNames.js`) at startup for a non-English UI and on a UI language
-change. English never loads a file. Only an area whose level is a country
-or a natural region (sea, mountain range, …) is named from it. A drawing
-keeps its name. Any other area (a state, an outline) is translated only
-when its name is a preset city.
+change. English never loads a file. Only an area whose level is `country`
+or `natural` is named from it. A natural region (a mountain range, a desert)
+keeps its English name. A drawing keeps its name. Any other area (a state,
+an outline) is translated only when its name is a preset city.
 
 **Source:** `NAME_<LANG>` of `ne_10m_admin_0_countries`,
-`ne_10m_admin_0_map_units` (England, Scotland, Wales and Northern Ireland),
-`ne_10m_geography_marine_polys` and `ne_10m_geography_regions_polys` at the
+`ne_10m_admin_0_map_units` (England, Scotland, Wales and Northern Ireland)
+and `ne_10m_geography_marine_polys` at the
 pinned commit `ca96624a56bd078437bca8184e78163e5039ad19` (hashes in each
 file's `meta`). Public domain, as above.
 
 **Regenerate:** `node scripts/build-natural-earth-names.mjs`. The build fails
 when one name in a language stands for two places whose outlines barely
 overlap, such as a sea named after its island. Fix the wrong one in
-`OVERRIDES`, or list real namesakes (two Melville Islands) in `SHARED_NAMES`.
+`OVERRIDES`, or list real namesakes (Bristol Bay and the Bristol Channel in
+Russian) in `SHARED_NAMES`.
 
 **Schema:** Each file contains `meta` and `names`. The latter maps the English
 name of a Natural Earth source row in lower case to the name in that language,
@@ -205,6 +206,6 @@ characters 里, 布 and 托 stay (but the Caspian is 裡海). The script's
 that name another, a wider or a narrower place. An override equal to the
 English name drops the entry. Natural Earth's capitals become title case.
 The script drops Russian and Ukrainian stress marks and removes a final
-full stop from translated names. In Spanish and Ukrainian sea and region
-names, generic words after the first word (de, острови, …) are lower case.
+full stop from translated names. In Russian, Ukrainian and Hebrew, a sea
+name without a water word keeps the English name.
 States and provinces are not included.

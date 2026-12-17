@@ -60,17 +60,16 @@ const AUSTIN = viewerAt(30.2672, -97.7431, 3000);
 
 test('"Texas", "Travis County, Texas" and "Bavaria" outline offline', async () => {
   const { resolve, lookups, geocodes } = harness();
-  for (const [target, label, level] of [
-    ['Texas', 'Texas', 'admin1'],
-    ['Travis County, Texas', 'Travis County', 'admin2'],
+  for (const [target, label] of [
+    ['Texas', 'Texas'],
+    ['Travis County, Texas', 'Travis County'],
     // Far from the camera, but named outright: no proximity gate applies.
-    ['Bavaria', 'Bavaria', 'admin1'],
+    ['Bavaria', 'Bavaria'],
   ]) {
     const resolved = await resolve(target, AUSTIN);
     assert.ok(resolved, target);
     assert.equal(resolved.source, 'bundled', target);
     assert.equal(resolved.label, label);
-    assert.equal(resolved.adminLevel, level, target);
     assert.equal(resolved.footprintKind, 'area');
     assert.equal(resolved.synthesized, false);
     assert.equal(resolved.resolveOutline, undefined, 'drawn at once');

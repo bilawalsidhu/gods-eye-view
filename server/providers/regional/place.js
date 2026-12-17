@@ -168,10 +168,14 @@ function coarseBounds(bounds) {
 }
 
 /**
- * Nominatim reads zh-CN as zh-CN, zh, en, and OSM's `name:zh` often holds
- * both scripts ("大倫敦;大伦敦"); Simplified names are tagged `name:zh-Hans`.
+ * Nominatim adds the bare language right after a tag (zh-CN → zh-CN, zh, en),
+ * and OSM's `name:zh` often holds both scripts ("大倫敦;大伦敦"). Listing `zh`
+ * after `en` keeps it behind English. Simplified names are tagged `name:zh-Hans`.
  */
-const ACCEPT_LANGUAGE = Object.freeze({ 'zh-CN': 'zh-Hans,zh-CN,en,zh' });
+const ACCEPT_LANGUAGE = Object.freeze({
+  'zh-CN': 'zh-Hans,zh-CN,en,zh',
+  'zh-Hant': 'zh-Hant,en,zh',
+});
 
 /**
  * Construct the forward search adapter over the shared gate.

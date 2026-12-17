@@ -45,9 +45,9 @@ export function localizePlaceName(name) {
 const NATURAL_EARTH_LEVELS = new Set(['country', 'natural']);
 
 /**
- * Translate a Natural Earth country, sea or natural region when `level`
- * identifies one. A drawing keeps the name the person gave it. Other
- * names follow localizePlaceName.
+ * Translate a Natural Earth country or sea when `level` is country or natural.
+ * A natural region keeps its English name. A drawing keeps the name the
+ * person gave it. Other names follow localizePlaceName.
  * @param {string} name English area name, e.g. `Baltic Sea`.
  * @param {?string} level The area's level: 'country', 'natural', 'admin1', 'drawn', …
  * @returns {string}
@@ -63,7 +63,7 @@ export function localizeAreaName(name, level) {
 
 /**
  * Load the active language's Natural Earth names, so localizeAreaName can
- * name countries, seas and regions in it. English loads nothing.
+ * name countries and seas in it. English loads nothing.
  * @returns {Promise<boolean>} Whether they are loaded.
  */
 export function preloadPlaceNames() {

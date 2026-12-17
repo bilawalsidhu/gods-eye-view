@@ -107,7 +107,7 @@ export function createVoiceCommands({
   });
   const adapter = session.adapter;
   const capabilities = adapter.capabilities || {};
-  // Result cards name countries, seas and regions in the UI language.
+  // Result cards name countries and seas in the UI language.
   void preloadPlaceNames();
   const offLocale = onLocaleChange(() => void preloadPlaceNames());
   const offProvider = onProviderChange

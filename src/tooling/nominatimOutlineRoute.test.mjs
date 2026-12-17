@@ -1491,7 +1491,7 @@ test('a search asks Nominatim for the page language first, English otherwise', a
   assert.deepEqual(languages, [
     'sv,en',
     'en',
-    'zh-Hant,en',
+    'zh-Hant,en,zh',
     'zh-Hans,zh-CN,en,zh',
   ]);
 });
