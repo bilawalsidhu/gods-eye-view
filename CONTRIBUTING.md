@@ -32,7 +32,9 @@ Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test
 ### Test prerequisites
 
 - **`npm test`** — unit tests. Runs standalone; no dev server or credentials
-  required. Exit code is the gate. CI runs it four ways
+  required. Exit code is the gate. Tests have no network: a connection past
+  this machine fails at once (`src/testSupport/noNetwork.mjs`), so answer a
+  test's fetches with a stub or a fixture. CI runs it four ways
   (`npm test -- --shard <index>/<total>`), sharing the files out by the times
   in `scripts/unit-test-times.json`; a new test file counts as the median until
   `npm test -- --record-times` measures every file again. Rerun that when the
