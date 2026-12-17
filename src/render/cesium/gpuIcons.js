@@ -782,18 +782,46 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
-    // The motion clock's time now, and in the frame being drawn.
+    const renderScratch = new Cesium.JulianDate();
+    const clockDate = new Date(0);
+    // An epoch-ms time as a Julian date with nothing allocated: Cesium's
+    // fromDate makes an array a call, so the UTC day's start is converted
+    // once (leap seconds take effect at a day's start) and the rest added.
+    let clockDayMs = Number.NaN;
+    const clockDay = new Cesium.JulianDate();
+    function julianAt(ms, result) {
+      if (!(Math.abs(ms) <= MAX_DATE_MS)) {
+        clockDate.setTime(ms);
+        return Cesium.JulianDate.fromDate(clockDate, result);
+      }
+      const whole = Math.trunc(ms);
+      const day = Math.floor(whole / DAY_MS) * DAY_MS;
+      if (day !== clockDayMs) {
+        clockDate.setTime(day);
+        Cesium.JulianDate.fromDate(clockDate, clockDay);
+        clockDayMs = day;
+      }
+      return Cesium.JulianDate.addSeconds(
+        clockDay,
+        (whole - day) / 1000,
+        result,
+      );
+    }
+    // The motion clock's time now, and in the frame being drawn: the clock's
+    // own `at` when it gives a finite time, else the scene's or wall time.
     function clockTime(frameState, result = scratch) {
       const clock = spec.motionClock;
+      const own = clock?.at ? clock.at() : Number.NaN;
+      if (clock?.kind === 'scene' && Number.isFinite(own))
+        return julianAt(own, result);
       if (clock?.kind === 'scene')
         return Cesium.JulianDate.clone(
           frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
           result,
         );
+      const wall = Number.isFinite(own) ? own : date ? date() : Date.now();
       return Cesium.JulianDate.addSeconds(
-        date
-          ? Cesium.JulianDate.fromDate(new Date(date()), result)
-          : Cesium.JulianDate.now(result),
+        julianAt(wall, result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
       );
@@ -839,8 +867,14 @@ export function createGpuIcons({
 
     const host = new IconSetPrimitive({
       set,
-      renderTime: (frameState) =>
-        clockTime(frameState, new Cesium.JulianDate()),
+      // Kept: the primitive reads it within its update and keeps none of it.
+      renderTime: (frameState) => clockTime(frameState, renderScratch),
+      // Dissolves run on a live clock's own time (its owner's update
+      // frames) when it gives a finite one.
+      wallTime: () =>
+        spec.motionClock?.kind === 'live' && spec.motionClock.at
+          ? spec.motionClock.at()
+          : Number.NaN,
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
       positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,

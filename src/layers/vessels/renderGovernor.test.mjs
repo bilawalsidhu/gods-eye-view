@@ -5,7 +5,7 @@ import { VISIBILITY_UPDATE_MS } from './policy.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import { layerPlacement } from '../../data/placementProvider.js';
 import * as Cesium from 'cesium';
-import { PACE_MAX_HZ, PACE_MIN_HZ } from '../../renderPace.js';
+import { PACE_MIN_HZ, paceCeilingHz } from '../../renderPace.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 
 // The layer must let the scene idle: it asks for frames for forced passes,
@@ -331,19 +331,20 @@ test('a vessel moving visibly asks for its next frame as soon as it moves half a
   camera.viewMatrix = Cesium.Matrix4.IDENTITY;
   drawnVisual({ camera, scene: {}, canvas: { clientWidth: 1000 } });
   assert.ok(waitAfterStep(0.0001) <= 80);
-  // A frame sooner than a thirtieth of a second after a pass moves nothing:
-  // the next pass is asked for when one may come.
+  // A frame sooner than half a frame at the Frame rate (60 here) after a
+  // pass moves nothing: the next pass is asked for when one may come. A
+  // frame later than that moves them: at most once a frame.
   mono += 100;
   spot = { lat: spot.lat + 0.001, lon: spot.lon };
   layer.testing.parts.rendering.followPlacements();
   advance(1_000);
   const drawn = layer.testing.parts.rendering.getVisual(record).drawnLat;
-  mono += 16;
+  mono += 4;
   spot = { lat: spot.lat + 0.001, lon: spot.lon };
   layer.testing.parts.rendering.followPlacements();
   assert.equal(layer.testing.parts.rendering.getVisual(record).drawnLat, drawn);
   const [held] = [...timers.values()];
-  assert.ok(Math.abs(held.at - now() - (1000 / PACE_MAX_HZ - 16)) < 1e-6);
+  assert.ok(Math.abs(held.at - now() - (500 / paceCeilingHz(60) - 4)) < 1e-6);
 });
 
 test('following the clock moves drawn vessels in place each world time, prepares missing ones and leaves hidden ones be', (t) => {

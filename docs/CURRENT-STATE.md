@@ -40,28 +40,41 @@ entries for `pp-toggles` once via `godsEyeView.v6.panelCollapsed.pp-toggles.rese
 
 ## Render pacing and the render governor
 
-Moving layers (flights, military flights, satellites, vessels) draw as often
-as their fastest mark in view moves on screen, about half a pixel a draw:
-never fewer than 3 draws a second, never more than 30 (`src/renderPace.js`).
+Moving layers (flights, military flights, satellites, Street Traffic) update
+as often as their fastest mark in view moves on screen, about half a pixel an
+update: never fewer than 3 updates a second, and up to every frame drawn at
+the Display panel's Frame rate (`src/renderPace.js`); a layer skips an update
+only when it has nothing new to show, so a selected aircraft seen close
+updates every frame while a far-off fleet updates 3 to 30 times a second.
 Below 12 a second a layer asks for one frame at a time on a timer; from there
-it holds the loop at 15, 20 or 30. A hold may say the most frames a second it
-needs (`holdContinuousRender(owner, { maxFps })`); the loop draws at the
-highest rate its holders ask for, and at the display's own refresh rate as
-soon as one asks for none. Following anything asks for none, so a followed
-scene draws at the Display panel's Frame rate (60 by default, the display's
-own rate when unlimited), as a camera move does. Draw
+it holds the loop and says it updates 15, 20, 30 or 60 times a second
+(`holdContinuousRender(owner, { updateFps })`), or holds with no rate (every
+frame) when it needs more than the highest of those under the Frame rate.
+Street Traffic's Low and Balanced quality tiers keep it at 15 and 20; live
+vessels are placed at most once a frame, and Wind's particles (drawn without
+the GPU) are painted every frame. No hold lowers the map's frame rate: held
+or not, the loop draws at the Display panel's Frame rate (60 by default, the display's own rate when
+unlimited). Each owner that holds with a rate has its own update frames at
+that rate (`isUpdateFrame(owner)`), and does its own work on them only;
+another owner's hold, rated or not, never changes them: flights and military
+flights (the fleet pass, the tracked model, the tracked icon and trail head),
+satellites and Street Traffic. Vessels (while their focus emphasis
+changes), rail, transit, Local ADS-B, rocket launches and the flowing dashes
+of routes and Directions hold with no rate: every frame. Marks moved on the GPU move on their owner's update frames too: a draw
+set's motion clock may give its own time (`at`), and those owners give the
+render governor's `updateFrameTime(owner)` (a line set's flowing dashes,
+`flowClock`, `updateFrameNow(owner)`). While the camera moves, a followed
+target is tracked or the world clock plays, every frame is an update frame. Draw
 sets whose motion clock says `frames: 'owner'` ask for no frames for moving
 rows or rows written in place; their owner's pace does. Placed flights replan
 spread over time (near ones about every second, far or off-screen ones about
 every four), a new report that moves a placed flight eases it there from
 where it is drawn, and a tracked aircraft's trail head ends where it is drawn
 in that frame.
-The render governor (`src/renderGovernor.js`) sets the loop's rate: the
-holders' while anything holds it (the frame port tells it when the loop's
-first hold is taken and its last released, its own holds, animated visual
-styles, included), the display's while nothing does, both capped by the
-Display panel's Frame rate (`src/viewFrameRate.js`): 60 until the user sets
-it, 30 to 240 frames a second, or Unlimited, kept across visits. The viewer
+The render governor (`src/renderGovernor.js`) sets the loop's rate to the
+Display panel's Frame rate (`src/viewFrameRate.js`), held or not: 60 until the
+user sets it, 30 to 240 frames a second, or Unlimited, kept across visits.
+The viewer
 starts at that cap until the governor is installed. Through the idle
 render governor, the camera port holds continuous render from `moveStart` to `moveEnd`, and samples its
 pose every 250 ms in between, so a camera drifting by rounding errors (no
@@ -10680,7 +10693,7 @@ request viewbox and continues searching without that geographic preference.
 ### Voice Map Whiteboard / Annotations
 
 - Runtime entry: `src/main.js` calls `initAnnotations({ viewer, tileset })`, exposes `window.__gevAnnotations`, and passes the engine into the voice action runner.
-- Engine contract: `src/annotations/annotationEngine.js` owns annotation state, TTL/fade lifecycle, concurrent anchor resolution, duplicate detection keyed on geometry, cancellation on clear/newer generations, and a hard cap of 120 live marks. Deferred outline upgrades drain FIFO at concurrency 2; queued work retains the owning abort controller and is discarded on a generation change before it can fetch. Only visible non-manual directional routes (which animate a shader flow uniform when reduced motion is off) hold a continuous 30 FPS render; settled pins, highlights, arrows, labels, areas, buildings, and manual routes let the scene idle at 0 FPS while requesting single frames on board edits, fade ticks, height-queue drains, and tracked-entity fade steps. `hasVisibleMarks()` reports whether any live mark (personal or owned) is visible independently of the continuous-render hold.
+- Engine contract: `src/annotations/annotationEngine.js` owns annotation state, TTL/fade lifecycle, concurrent anchor resolution, duplicate detection keyed on geometry, cancellation on clear/newer generations, and a hard cap of 120 live marks. Deferred outline upgrades drain FIFO at concurrency 2; queued work retains the owning abort controller and is discarded on a generation change before it can fetch. Only visible non-manual directional routes (which animate a shader flow uniform when reduced motion is off) hold continuous render, their dashes flowing on every frame at the Display frame rate; settled pins, highlights, arrows, labels, areas, buildings, and manual routes let the scene idle at 0 FPS while requesting single frames on board edits, fade ticks, height-queue drains, and tracked-entity fade steps. `hasVisibleMarks()` reports whether any live mark (personal or owned) is visible independently of the continuous-render hold.
 - Resolver contract: `src/annotations/resolver.js` converts names, coordinates and screen pixels into world anchors and optional geometry. Google Geocode/Places supplies a centroid and scope; route requests use `/api/route`; ambiguous or distant results are rejected or recovered near the current view instead of drawing misleading blobs. Outline resolution keeps this order: bundled admin/place/neighborhood/Natural Earth geometry; OpenFreeMap street or pointed-building geometry where applicable; the configured OSM/Overpass admin/place/footprint/street/enclosing-area ladder; guarded Nominatim for eligible named cities, admin units, landmarks, buildings and grounds; then an OpenFreeMap building fallback that accepts a named building only when its resolved anchor lies in the selected filled footprint. Pointed-at building requests retain nearby selection within 40 m. Tile building and grounds answers also need the tile holding the anchor: when that tile fails to load and only neighbours arrive, no neighbouring building or area stands in. Tile grounds answer a named grounds ask only from an area of the same name, or, when the ask's head noun names a kind of grounds (school, university/college, hospital, cemetery, stadium, zoo; "campus" alone names none), from the part of the smallest unnamed area of that class that holds the anchor (a class word elsewhere in a name, as in "University Avenue Park", does not count); a differently named area never answers. If no rung can supply honest geometry, the mark remains a point or reports the capability unavailable. A real polygon, definitive miss, configured-ladder approximation, rate limit or transient result keeps its existing finality; Nominatim is only tried after higher-priority configured sources cannot answer. Building tile selection returns the selected component and its holes; a shared vector feature ID does not establish that unrelated components are one building. Other trusted multi-part outlines and holes are retained in `anno.polygons`, with `ring` anchored to the part whose filled area contains the resolved point, outside its holes, when possible. Guarded Nominatim keeps every accepted result for an ask, ranks an exact name first, then a name holding every asked word, then a partial match; a partial landmark match whose name lacks the ask's last word is refused unless that word appears in the result's address or type (the place around a feature, such as a park around its zoo, is not the feature, while "Space Needle Seattle" still finds the Space Needle). A building word ("Burj Khalifa Tower") also passes on a single-structure result (one a building ask would accept), never on a campus, zoo or district. Each ask is answered with the cached result among the best-named ones whose filled area holds the resolved anchor (read across the antimeridian), else the first; a worse name never wins by containment alone. Nominatim name checks use the bundled packs' place-name key, so "St. Paul" and "Saint Paul" agree there. A street ribbon that holds neither its ring mean nor the anchor is centred on the street's nearest point to the anchor when the street runs within 100 m of it. In tile street names a lone letter is a direction only beside another name word ("N Lamar Blvd"), so "E Street" is not "East Street", and a quadrant ("E St NW", "SE Main St") may go unsaid in the ask, which then takes only the quadrant of the matching street nearest the point. A building or area cut at the tile edge is not complete (past a tile buffer any vertex on the cut line marks it; on an unbuffered edge, an edge running along the boundary does, not a corner that merely touches it): a cut building nearer the point than any whole one leaves the point, and a cut area does not answer grounds. Missing capability never invents a radius outline. Only explicitly country/state/county-scoped asks bypass near-view recovery and proximity gating; state scope requires a leading `state of …`/`the state of …` phrase, while bare names, proper names ending in “State,” and administrative geocode result types alone remain guarded. Overpass throttles remain distinct from normal transients: `Retry-After` is honored for one retry, and a repeated throttle ends only that mark's outline upgrade.
 - With no detailed-feature capability, annotations retain their pins and say
   "Detailed outline unavailable"; location focus reports the same result without
