@@ -15,7 +15,7 @@
     "url": "https://github.com/bilawalsidhu/gods-eye-view/issues"
   },
   "engines": {
-    "node": ">=24.14.0 <25 || >=26 <27"
+    "node": ">=24.14.0 <25"
   },
   "keywords": [
     "cesium",

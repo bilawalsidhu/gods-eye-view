@@ -11714,8 +11714,8 @@ installation. The setup doctor also accepts an explicit `rootDir`.
 The lockfile uses DOMPurify 3.4.17, protobufjs 8.8.0, PostCSS 8.5.28,
 source-map-js 1.2.2 and nanoid 3.3.19. Cesium is on 1.138.0. Browser QA
 uses Puppeteer 25.10.0; image-processing tools use Sharp 0.35.5. QA scripts await Puppeteer's asynchronous
-executable-path lookup before testing or passing the path to Chrome. Supported Node versions are
-Node 24 (24.14.0 or later) and 26.x; the Docker image and CI pin 24.22.2,
+executable-path lookup before testing or passing the path to Chrome. The supported Node version is
+Node 24 (24.14.0 or later); the Docker image and CI pin 24.22.2,
 the current 24 LTS patch, which carries the Node.js security fixes first
 released in 24.22.1 (including CVE-2026-111497). Use
 `npm ci` to reproduce the checked-in dependency tree.
