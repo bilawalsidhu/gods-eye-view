@@ -314,6 +314,73 @@ test('the cloud voice toggle switches back to the API key and says so', async (t
   );
 });
 
+test('without an OpenAI key, an available local OAuth sign-in shows a hint beside the saved preference', async (t) => {
+  const status = {
+    ...STATUS,
+    keys: STATUS.keys.map((key) =>
+      key.id === 'openai' ? { ...key, set: false, managed: null } : key,
+    ),
+  };
+  const requests = [];
+  const { $, text } = await fixture(t, {
+    status,
+    respond: async (url) => {
+      requests.push(url);
+      return { ok: true, json: async () => ({ available: true }) };
+    },
+  });
+  t.after(() => localStorage.removeItem(CLOUD_VOICE_AUTH_STORAGE_KEY));
+  await until(() => $('[data-cloud-voice-auth-hint]') !== null);
+  assert.deepEqual(requests, ['/api/realtime/oauth-status']);
+  assert.equal(
+    text('.key-setup-cloud-auth-state'),
+    'VOICE AUTH · API KEY',
+  );
+  assert.equal(
+    text('[data-cloud-voice-auth-hint]'),
+    "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.",
+  );
+
+  $('[data-cloud-voice-auth-toggle]').click();
+  await until(
+    () => text('.key-setup-cloud-auth-state') === 'VOICE AUTH · CHATGPT OAUTH',
+  );
+  await nextTick();
+  assert.equal($('[data-cloud-voice-auth-hint]'), null);
+
+  $('[data-cloud-voice-auth-toggle]').click();
+  await nextTick();
+  assert.equal(
+    text('.key-setup-cloud-auth-state'),
+    'VOICE AUTH · API KEY',
+  );
+  assert.equal(
+    localStorage.getItem(CLOUD_VOICE_AUTH_STORAGE_KEY),
+    'api-key',
+  );
+  assert.ok($('[data-cloud-voice-auth-hint]'));
+});
+
+test('no OAuth hint appears when the local sign-in is unavailable', async (t) => {
+  const status = {
+    ...STATUS,
+    keys: STATUS.keys.map((key) =>
+      key.id === 'openai' ? { ...key, set: false, managed: null } : key,
+    ),
+  };
+  const requests = [];
+  const { $ } = await fixture(t, {
+    status,
+    respond: async (url) => {
+      requests.push(url);
+      return { ok: true, json: async () => ({ available: false }) };
+    },
+  });
+  await until(() => requests.length === 1);
+  await nextTick();
+  assert.equal($('[data-cloud-voice-auth-hint]'), null);
+});
+
 test('while the OAuth check runs, the toggle is busy and repeat presses are ignored', async (t) => {
   let finish;
   const calls = [];

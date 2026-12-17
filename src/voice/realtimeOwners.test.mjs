@@ -379,6 +379,137 @@ test('stopping one audio meter revokes retained frames without stopping another 
   );
 });
 
+test('voice falls back to local ChatGPT OAuth when the API key is missing', async (t) => {
+  const { peers } = browser(t);
+  const requests = [];
+  const ui = createTestVoiceUi();
+  const controller = new GevRealtimeController({
+    runner: async () => ({ ok: true }),
+    backend: {
+      async requestToken({ tier, authMode }) {
+        requests.push({ tier, authMode });
+        if (authMode === 'oauth') {
+          return { token: 'synthetic', model: resolveVoiceModel('mini').id };
+        }
+        throw Object.assign(new Error('OPENAI_API_KEY is not set'), {
+          code: 'API_KEY_MISSING',
+        });
+      },
+      async negotiate() {
+        return 'answer';
+      },
+    },
+    debugSink: null,
+    ui,
+  });
+  try {
+    await controller.start();
+    assert.deepEqual(requests, [
+      { tier: 'standard', authMode: 'api-key' },
+      { tier: 'standard', authMode: 'oauth' },
+    ]);
+    assert.equal(controller._cost.sessionCloudVoiceAuth, 'oauth');
+    assert.equal(ui.state.cost.text, 'COST UNKNOWN');
+    assert.equal(controller.status, 'connecting');
+    peers[0].channel.handlers.get('open')();
+    assert.equal(controller.status, 'listening');
+  } finally {
+    controller.stop();
+  }
+});
+
+test('a missing API key and unavailable ChatGPT OAuth keep the key guidance', async (t) => {
+  browser(t);
+  const requests = [];
+  const ui = createTestVoiceUi();
+  const controller = new GevRealtimeController({
+    runner: async () => ({ ok: true }),
+    backend: {
+      async requestToken({ authMode }) {
+        requests.push(authMode);
+        throw Object.assign(
+          new Error(
+            authMode === 'oauth'
+              ? 'ChatGPT sign-in is unavailable'
+              : 'OPENAI_API_KEY is not set',
+          ),
+          {
+            code:
+              authMode === 'oauth'
+                ? 'CODEX_OAUTH_UNAVAILABLE'
+                : 'API_KEY_MISSING',
+          },
+        );
+      },
+      async negotiate() {
+        assert.fail('unexpected negotiation');
+      },
+    },
+    debugSink: null,
+    ui,
+  });
+  try {
+    await controller.start();
+    assert.deepEqual(requests, ['api-key', 'oauth']);
+    assert.equal(controller.status, 'error');
+    assert.equal(
+      ui.state.error.text,
+      'Needs OPENAI_API_KEY — add it in Provider Settings',
+    );
+    assert.equal(ui.state.error.hint, false);
+  } finally {
+    controller.stop();
+  }
+});
+
+test('a stopped attempt cannot relabel the next session as OAuth after fallback resolves', async (t) => {
+  const { peers } = browser(t);
+  let releaseOAuth;
+  let oauthRequests = 0;
+  const controller = new GevRealtimeController({
+    runner: async () => ({ ok: true }),
+    backend: {
+      async requestToken({ authMode }) {
+        if (authMode === 'oauth') {
+          oauthRequests++;
+          if (oauthRequests === 1) {
+            return new Promise((resolve) => {
+              releaseOAuth = () =>
+                resolve({
+                  token: 'synthetic',
+                  model: resolveVoiceModel('mini').id,
+                });
+            });
+          }
+          throw Object.assign(new Error('ChatGPT sign-in is unavailable'), {
+            code: 'CODEX_OAUTH_UNAVAILABLE',
+          });
+        }
+        throw Object.assign(new Error('OPENAI_API_KEY is not set'), {
+          code: 'API_KEY_MISSING',
+        });
+      },
+      async negotiate() {
+        return 'answer';
+      },
+    },
+    debugSink: null,
+    ui: createTestVoiceUi(),
+  });
+  try {
+    const first = controller.start();
+    while (!releaseOAuth) await new Promise((resolve) => setImmediate(resolve));
+    controller.stop();
+    releaseOAuth();
+    await first;
+    assert.equal(controller._cost.sessionCloudVoiceAuth, 'api-key');
+    assert.equal(controller.status, 'idle');
+    assert.equal(peers.length, 0);
+  } finally {
+    controller.stop();
+  }
+});
+
 test('late action or viewport completion cannot resume a stopped or replacement conversation', async (t) => {
   browser(t);
   for (const phase of ['tool', 'tool-error', 'viewport']) {

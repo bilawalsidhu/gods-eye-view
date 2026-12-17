@@ -6177,5 +6177,6 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "لم يتم حفظ OPENAI_API_KEY — يستخدم الصوت تلقائيًا تسجيل الدخول إلى ChatGPT على هذا الجهاز. يبقى التفضيل المحفوظ أعلاه دون تغيير."
 }

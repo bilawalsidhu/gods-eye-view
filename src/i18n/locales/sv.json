@@ -5454,5 +5454,6 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "Ingen OPENAI_API_KEY är sparad – rösten använder automatiskt ChatGPT-inloggningen på den här datorn. Den sparade inställningen ovan förblir oförändrad."
 }

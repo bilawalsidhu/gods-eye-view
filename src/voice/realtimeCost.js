@@ -290,6 +290,12 @@ export class RealtimeCost {
     }
   }
 
+  /** The current session fell back to local OAuth after the API key was absent. */
+  useOAuthForSession() {
+    this.sessionCloudVoiceAuth = 'oauth';
+    this.syncCostUi();
+  }
+
   prepareSession() {
     this.voiceTier = readStoredVoiceTier();
     this.voiceLimits = readStoredVoiceLimits();

@@ -5814,5 +5814,6 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "OPENAI_API_KEY не сохранён — голосовой режим автоматически использует вход ChatGPT на этом компьютере. Сохранённый выше параметр остаётся без изменений."
 }

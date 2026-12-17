@@ -5634,5 +5634,6 @@
     "one": "{count} célula",
     "many": "{count} de células",
     "other": "{count} células"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "Nenhuma OPENAI_API_KEY está salva — a voz usa automaticamente o login do ChatGPT desta máquina. A preferência salva acima permanece inalterada."
 }

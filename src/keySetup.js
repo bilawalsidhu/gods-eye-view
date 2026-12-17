@@ -274,7 +274,11 @@ export async function initKeySetup({
     // Counts messages, so the live region announces a repeated one again.
     statusSeq: 0,
     saving: null,
-    auth: { mode: readStoredCloudVoiceAuthMode(), busy: false },
+    auth: {
+      mode: readStoredCloudVoiceAuthMode(),
+      busy: false,
+      localOAuthAvailable: false,
+    },
   };
   const publish = () => {
     if (store.controls !== controls) return;
@@ -378,8 +382,32 @@ export async function initKeySetup({
   };
 
   const syncAuth = (busyNow = state.auth.busy) => {
-    state.auth = { mode: readStoredCloudVoiceAuthMode(), busy: busyNow };
+    state.auth = {
+      ...state.auth,
+      mode: readStoredCloudVoiceAuthMode(),
+      busy: busyNow,
+    };
     publish();
+  };
+
+  const openAiKeyUnset = () =>
+    Boolean(status?.keys?.some((key) => key.id === 'openai' && !key.set));
+
+  const probeLocalOAuth = async () => {
+    if (disposed || !openAiKeyUnset()) return;
+    try {
+      const response = await doFetch('/api/realtime/oauth-status', {
+        cache: 'no-store',
+        signal: lifetime.signal,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (disposed || lifetime.signal.aborted) return;
+      if (!response.ok || !payload.available) return;
+      state.auth = { ...state.auth, localOAuthAvailable: true };
+      publish();
+    } catch {
+      // The voice session still retries OAuth on its own; no hint without a check.
+    }
   };
 
   const storeLabel = () =>
@@ -507,6 +535,7 @@ export async function initKeySetup({
         );
       if (payload.available) {
         writeStoredCloudVoiceAuthMode('oauth');
+        state.auth = { ...state.auth, localOAuthAvailable: true };
         syncAuth();
         say(
           t(
@@ -538,6 +567,7 @@ export async function initKeySetup({
       }
       if (loginPayload.available) {
         writeStoredCloudVoiceAuthMode('oauth');
+        state.auth = { ...state.auth, localOAuthAvailable: true };
         syncAuth();
         say(
           t(
@@ -564,6 +594,7 @@ export async function initKeySetup({
         return;
       }
       writeStoredCloudVoiceAuthMode('oauth');
+      state.auth = { ...state.auth, localOAuthAvailable: true };
       syncAuth();
       say(
         t(
@@ -617,6 +648,7 @@ export async function initKeySetup({
   state.available = true;
   state.ready = true;
   render(status);
+  void probeLocalOAuth();
 
   // Re-entry for a fully-keyed setup, demos, and support: ?setup=1 opens the
   // dialog even though the chip has retired.

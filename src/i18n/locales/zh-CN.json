@@ -5279,5 +5279,6 @@
   "No values high enough to show": "没有足够高的值可显示",
   "{count} cells": {
     "other": "{count} 个网格单元"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "未保存 OPENAI_API_KEY——语音会自动使用此机器的 ChatGPT 登录。上方保存的偏好设置保持不变。"
 }

@@ -20,6 +20,12 @@ const { view, controls } = storeToRefs(useProviderSettingsStore());
 const available = computed(() => view.value?.available !== false);
 const chip = computed(() => view.value?.chip ?? null);
 const dialog = computed(() => view.value?.dialog ?? { hidden: true, visible: false });
+const showLocalOAuthHint = computed(
+  () =>
+    view.value?.auth?.mode === 'api-key' &&
+    view.value?.auth?.localOAuthAvailable === true &&
+    view.value?.rows?.some((key) => key.id === 'openai' && !key.set),
+);
 
 // The status line is a live region; vStatusText re-announces repeats.
 const statusText = computed(() => ({
@@ -74,6 +80,7 @@ const removeTitle = (title) =>
           <span class="key-setup-cloud-auth-state">{{ view.auth.mode === 'oauth' ? t('VOICE AUTH · CHATGPT OAUTH') : t('VOICE AUTH · API KEY') }}</span>
           <UiButton class="key-setup-cloud-auth-toggle" data-cloud-voice-auth-toggle="true" :title="view.auth.mode === 'oauth' ? t('Use OPENAI_API_KEY for the next cloud voice session') : t('Use the signed-in local ChatGPT/Codex OAuth session for the next cloud voice session')" :aria-disabled="String(view.auth.busy)" @click="controls?.toggleAuth()">{{ view.auth.mode === 'oauth' ? t('USE API KEY') : t('USE CHATGPT OAUTH') }}</UiButton>
         </div>
+        <p v-if="key.id === 'openai' && showLocalOAuthHint" class="key-setup-cloud-auth-hint" data-cloud-voice-auth-hint>{{ t('No OPENAI_API_KEY is saved — voice uses this machine\'s ChatGPT sign-in automatically. The saved preference above stays unchanged.') }}</p>
       </section>
     </div>
     <div class="key-setup-footer">

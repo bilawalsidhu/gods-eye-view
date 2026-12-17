@@ -5634,5 +5634,6 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "לא נשמר OPENAI_API_KEY — הקול משתמש אוטומטית בכניסה ל-ChatGPT במחשב הזה. ההעדפה השמורה שלמעלה נשארת ללא שינוי."
 }

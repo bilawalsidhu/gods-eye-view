@@ -92,11 +92,40 @@ export class RealtimeConnection {
     let localStream = null;
     let localPc = null;
     try {
-      const minted = await this.backend.requestToken({
-        tier: this.cost.voiceTier,
-        authMode: this.cost.sessionCloudVoiceAuth,
-        signal,
-      });
+      let minted;
+      const requestedAuthMode = this.cost.sessionCloudVoiceAuth;
+      try {
+        minted = await this.backend.requestToken({
+          tier: this.cost.voiceTier,
+          authMode: requestedAuthMode,
+          signal,
+        });
+      } catch (error) {
+        // Without OPENAI_API_KEY, a local ChatGPT/Codex sign-in can still carry
+        // Realtime voice. Try that lane before reporting the missing key; a
+        // missing or expired sign-in keeps the original key guidance.
+        const canFallBack =
+          requestedAuthMode === 'api-key' &&
+          ['API_KEY_MISSING', 'CODEX_OAUTH_REQUIRED'].includes(error?.code);
+        if (!canFallBack || epoch !== this.startEpoch || signal.aborted)
+          throw error;
+        try {
+          minted = await this.backend.requestToken({
+            tier: this.cost.voiceTier,
+            authMode: 'oauth',
+            signal,
+          });
+        } catch {
+          throw error;
+        }
+        // A superseded attempt must not relabel the replacement session's auth.
+        if (epoch !== this.startEpoch || signal.aborted) throw error;
+        this.cost.useOAuthForSession();
+        this.debugLog('session.auth.fallback', {
+          from: 'api-key',
+          to: 'oauth',
+        });
+      }
       const token = minted.token;
       if (this.abandonStart(epoch, { localStream, localPc })) return;
       // Bind the session meter to the model actually served. An env override

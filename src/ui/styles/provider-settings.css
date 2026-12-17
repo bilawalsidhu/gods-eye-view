@@ -324,6 +324,13 @@
   opacity: 0.5;
 }
 
+.key-setup-cloud-auth-hint {
+  margin: 0.35rem 0 0;
+  color: rgba(190, 214, 222, 0.72);
+  font-size: 0.6rem;
+  line-height: 1.4;
+}
+
 .key-setup-footer {
   margin-top: 0.85rem;
 }

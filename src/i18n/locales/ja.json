@@ -5276,5 +5276,6 @@
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
-  }
+  },
+  "No OPENAI_API_KEY is saved — voice uses this machine's ChatGPT sign-in automatically. The saved preference above stays unchanged.": "OPENAI_API_KEY は保存されていません — 音声はこのマシンの ChatGPT サインインを自動的に使用します。上の保存済み設定は変わりません。"
 }
