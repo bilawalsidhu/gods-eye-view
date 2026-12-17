@@ -1068,7 +1068,7 @@ test('the render hold follows real motion, and is released when everything settl
   );
   assert.equal(app.viewer.scene.requestRenderMode, true);
 });
-test('moving, the vehicles update at their hold rate while the map draws every frame', async (t) => {
+test('moving, the vehicles update on every frame, and between update frames only under another rated hold', async (t) => {
   const app = harness(t);
   const start = Date.now();
   serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
@@ -1082,20 +1082,28 @@ test('moving, the vehicles update at their hold rate while the map draws every f
   app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 4 - Date.now());
   assert.ok(app.holds().includes('transit'), 'moving: held');
   assert.equal(app.viewer.scene.targetFps, 60, "the map: the user's rate");
-  const port = governedPortFor(app.viewer.scene);
+  const port = framePortFor(app.viewer.scene);
   const [bus] = app.vehicles();
-  // Ticks a sixtieth of a second apart: every other one is an update frame.
+  // Held with no rate: every frame is an update frame.
   port.tick({ now: 0, dt: 1 / 60 });
   app.advance(16);
   app.frame();
-  const updated = lat(bus);
+  const first = lat(bus);
   port.tick({ now: 16, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  assert.notEqual(lat(bus), first, 'it moves on the next frame');
+  // The gate still runs: a frame that is not an update frame moves nothing.
+  releaseContinuousRender('transit');
+  holdContinuousRender('flights', { updateFps: 30 });
+  port.tick({ now: 1000, dt: 1 / 60 });
+  app.frame();
+  const updated = lat(bus);
+  port.tick({ now: 1016, dt: 1 / 60 });
   app.advance(500);
   app.frame();
   assert.equal(lat(bus), updated, 'between update frames it holds still');
-  port.tick({ now: 33, dt: 1 / 60 });
-  app.frame();
-  assert.notEqual(lat(bus), updated, 'and moves on the next update frame');
+  releaseContinuousRender('flights');
 });
 
 test('the layer listens to the camera at its own fine threshold while enabled', async (t) => {

@@ -184,7 +184,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
   const syncRenderHold = () => {
     const want = missionAnimating();
     if (want && !renderHeld) {
-      holdContinuousRender('rocket-launches', { updateFps: 30 });
+      // The mission moves on every frame drawn, at the Display Frame rate.
+      holdContinuousRender('rocket-launches');
       renderHeld = true;
     } else if (!want && renderHeld) {
       releaseContinuousRender('rocket-launches');

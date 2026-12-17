@@ -989,7 +989,8 @@ export function createRendering({ state, services, parts }) {
   function syncRenderHold() {
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
-      holdContinuousRender('rail', { updateFps: 30 });
+      // Moving trains move on every frame drawn, at the Display Frame rate.
+      holdContinuousRender('rail');
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
       releaseContinuousRender('rail');

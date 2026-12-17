@@ -577,7 +577,8 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
-    if (want) holdContinuousRender(RENDER_HOLD_ID, { updateFps: 30 });
+    // The markers move on every frame drawn, at the Display Frame rate.
+    if (want) holdContinuousRender(RENDER_HOLD_ID);
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
 

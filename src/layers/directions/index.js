@@ -946,7 +946,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   function syncRenderHold() {
     const shouldHold = _enabled && _routeDrawn;
     if (shouldHold && !_renderHeld) {
-      services.render.holdContinuousRender('directions', { updateFps: 30 });
+      // The dashes flow on every frame drawn, at the Display Frame rate.
+      services.render.holdContinuousRender('directions');
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');

@@ -36,7 +36,8 @@
  *
  * Update frames: a hold may say how often its owner's own work needs to run
  * (`holdContinuousRender(owner, { updateFps })`); moving layers hold through
- * their pace (renderPace.js) at 15 to 30. While every hold asks a rate, the
+ * their pace (renderPace.js) at 15, 20, 30 or 60, or with none (every frame)
+ * when their fastest mark needs more. While every hold asks a rate, the
  * frames at the highest of those rates are update frames
  * (`isUpdateFrame()`), and those owners update on them only: each update
  * lands on the frame, and shows what, it did when the loop itself ran at

@@ -3,23 +3,38 @@
  * a hold on the render loop for as long as the layer is on.
  *
  * A mark should move at most PACE_STEP_PX between two updates, so a layer
- * needs `fastest on-screen speed / PACE_STEP_PX` updates a second. The pace
- * keeps that between PACE_MIN_HZ (animated marks never stall) and
- * PACE_MAX_HZ (room in the frame for everything else the scene draws).
- * Below PACE_HOLD_HZ it asks for one frame at a time on a timer, so the
- * loop stays on demand; from there it holds the loop, which then draws at
- * the user's frame rate, and says how often the layer updates, a rate the
- * display divides evenly (the render governor's update frames). The pace
- * never lowers the map's frame rate: the layer skips its own work on the
- * frames between its updates (`take`, or the governor's `isUpdateFrame`).
+ * needs `fastest on-screen speed / PACE_STEP_PX` updates a second: the
+ * slowest rate at which its fastest mark in view still moves smoothly. The
+ * pace keeps that between PACE_MIN_HZ (animated marks never stall) and the
+ * Display panel's Frame rate (the render governor's `frameRateCap`; when
+ * unlimited, up to every frame). Below PACE_HOLD_HZ it asks for one frame
+ * at a time on a timer, so the loop stays on demand; from there it holds the
+ * loop, which then draws at the user's frame rate, and says how often the
+ * layer updates, a rate the display divides evenly (the render governor's
+ * update frames), or every frame once it needs more than the highest of
+ * those under the cap. The pace never lowers the map's frame rate: the
+ * layer skips its own work only on the frames between its updates, where
+ * it has nothing new to show (`take`, or the governor's `isUpdateFrame`).
  */
 
 /** The most a mark may move on screen between two draws, in pixels. */
 export const PACE_STEP_PX = 0.5;
 /** Draws a second however slowly the marks move. */
 export const PACE_MIN_HZ = 3;
-/** Draws a second however fast the marks move. */
-export const PACE_MAX_HZ = 30;
+/** The Frame rate read without a render governor (its DEFAULT_FRAME_RATE). */
+const PACE_DEFAULT_CAP = 60;
+/** The ceiling, in updates a second, while the Frame rate is unlimited: as
+ *  high as its slider goes, which is every frame in any case. */
+const PACE_UNLIMITED_HZ = 240;
+/**
+ * The most updates a second a pace asks for under the Display panel's
+ * Frame rate `cap` (0: unlimited): every frame drawn.
+ * @param {number} cap
+ * @returns {number}
+ */
+export function paceCeilingHz(cap) {
+  return cap > 0 ? cap : PACE_UNLIMITED_HZ;
+}
 /** From this many draws a second the pace holds the loop instead. */
 const PACE_HOLD_HZ = 12;
 /** Below this the hold is let go again (a gap, so it does not flap; above
@@ -27,8 +42,8 @@ const PACE_HOLD_HZ = 12;
  * on the timer at its own rate). */
 const PACE_RELEASE_HZ = 11;
 /** Held update rates, each dividing 60 and 120 evenly so updates come at
- *  even gaps. */
-const HELD_RATES = [15, 20, 30];
+ *  even gaps; past the highest under the cap, every frame. */
+const HELD_RATES = [15, 20, 30, 60];
 /** Timers at or above this wait (ms) align onto a shared phase grid so idle
  *  orbital layers wake on the same tick instead of interleaving draws. */
 export const IDLE_COALESCE_MIN_MS = 100;
@@ -128,10 +143,18 @@ export function paceHzForSpeed(pxPerSec) {
   return pxPerSec / PACE_STEP_PX;
 }
 
-/** The held rate for a need of `hz` draws a second. */
-function heldRateFor(hz) {
-  for (const rate of HELD_RATES) if (hz <= rate) return rate;
-  return PACE_MAX_HZ;
+/**
+ * The held update rate for a need of `hz` updates a second under a ceiling
+ * of `ceilingHz` (the Frame rate): the slowest held rate that meets it and
+ * is below the ceiling, else 0, every frame drawn.
+ * @param {number} hz
+ * @param {number} ceilingHz
+ * @returns {number}
+ */
+export function heldRateFor(hz, ceilingHz) {
+  for (const rate of HELD_RATES)
+    if (hz <= rate && rate < ceilingHz) return rate;
+  return 0;
 }
 
 /**
@@ -139,7 +162,7 @@ function heldRateFor(hz) {
  * @param {string} options.owner The hold's owner id ('flights', 'satellites').
  * @param {object} [options.render] The render governor's calls
  *   (holdContinuousRender, releaseContinuousRender, governorRequestRender,
- *   isUpdateFrame).
+ *   isUpdateFrame, frameRateCap).
  * @param {Function} [options.setTimeout] Injectable timers for tests.
  * @param {Function} [options.clearTimeout]
  * @param {() => number} [options.now] Injectable wall clock (ms) for tests.
@@ -155,6 +178,7 @@ export function createRenderPace({
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
   const updateFrame = render?.isUpdateFrame ?? (() => true);
+  const frameRateCap = render?.frameRateCap ?? (() => PACE_DEFAULT_CAP);
   const sharedIdle =
     schedule === globalThis.setTimeout &&
     unschedule === globalThis.clearTimeout &&
@@ -203,8 +227,9 @@ export function createRenderPace({
    */
   function set(needHz) {
     if (!running) return;
+    const ceilingHz = paceCeilingHz(frameRateCap());
     const clamped = Math.min(
-      PACE_MAX_HZ,
+      ceilingHz,
       needHz >= PACE_MIN_HZ ? needHz : PACE_MIN_HZ,
     );
     // Up at once, down gently: the fastest mark leaving the view is no
@@ -212,7 +237,7 @@ export function createRenderPace({
     hz = clamped >= hz ? clamped : Math.max(clamped, hz * 0.9);
     const wantHold = held ? hz >= PACE_RELEASE_HZ : hz >= PACE_HOLD_HZ;
     if (wantHold) {
-      const updateFps = heldRateFor(hz);
+      const updateFps = heldRateFor(hz, ceilingHz);
       if (!held || updateFps !== heldFps) hold(owner, { updateFps });
       heldFps = updateFps;
       if (cancelTimer !== null) cancelTimer();

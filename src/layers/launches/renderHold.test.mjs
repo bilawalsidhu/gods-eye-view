@@ -7,7 +7,7 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 
 const noop = () => {};
 
-test('rocket-launches scopes its continuous render hold to active mission animation, updating at 30 a second', async () => {
+test('rocket-launches scopes its continuous render hold to active mission animation, updating on every frame', async () => {
   const preRenderListeners = new Set();
   const holds = [];
   const releases = [];
@@ -122,13 +122,14 @@ test('rocket-launches scopes its continuous render hold to active mission animat
   fireFrame();
   assert.deepEqual(holds, [], 'idle overview takes no continuous render hold');
 
-  // Selecting a mission with live satellite telemetry holds, updating at 30.
+  // Selecting a mission with live satellite telemetry holds, with no rate.
   state._selectedLaunchId = 'mission-1';
   state._satelliteTelemetry.set('mission-1', { position: () => null });
   fireFrame();
-  assert.deepEqual(holds, [['rocket-launches', { updateFps: 30 }]]);
+  assert.deepEqual(holds, [['rocket-launches', undefined]]);
 
-  // The map draws every frame; the mission moves on update frames only.
+  // The gate stays: on a frame that is not an update frame (another
+  // owner's rate), the mission does not move.
   const before = missionFrames;
   updateFrame = false;
   fireFrame();
@@ -143,11 +144,11 @@ test('rocket-launches scopes its continuous render hold to active mission animat
   fireFrame();
   assert.deepEqual(releases, ['rocket-launches']);
 
-  // Active replay takes the capped hold and disable releases it.
+  // Active replay takes the hold and disable releases it.
   state._replayCameraLaunchId = 'mission-1';
   fireFrame();
   assert.equal(holds.length, 2);
-  assert.deepEqual(holds[1], ['rocket-launches', { updateFps: 30 }]);
+  assert.deepEqual(holds[1], ['rocket-launches', undefined]);
 
   await lifecycle.disable();
   assert.equal(releases.length, 2);

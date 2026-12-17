@@ -5,23 +5,25 @@ import {
   createRenderPace,
   createScreenSpeed,
   IDLE_COALESCE_MIN_MS,
+  heldRateFor,
+  paceCeilingHz,
   paceHzForSpeed,
-  PACE_MAX_HZ,
   PACE_MIN_HZ,
   scheduleCoalescedIdle,
 } from './renderPace.js';
 
 /** A pace with fake timers, clock and render calls. */
-function makePace() {
+function makePace({ cap = 60 } = {}) {
   const calls = [];
   const timers = new Map();
   let nextId = 1;
   let nowMs = 0;
-  const frame = { update: true };
+  const frame = { update: true, cap };
   const pace = createRenderPace({
     owner: 'dots',
     render: {
       isUpdateFrame: () => frame.update,
+      frameRateCap: () => frame.cap,
       holdContinuousRender: (owner, options) =>
         calls.push(['hold', owner, options.updateFps]),
       releaseContinuousRender: (owner) => calls.push(['release', owner]),
@@ -74,23 +76,53 @@ test('slow marks are drawn three times a second, one frame at a time', () => {
   assert.ok(!calls.some(([kind]) => kind === 'hold'));
 });
 
-test('fast marks hold the loop at a rate the display divides, never above 30', () => {
-  const { pace, calls, timers } = makePace();
+test('fast marks hold the loop at a rate the display divides, up to every frame at the Frame rate', () => {
+  const { pace, calls, timers, frame } = makePace();
   pace.start();
   pace.set(13);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 15]);
   assert.equal(timers.size, 0, 'held: no waits');
   pace.set(18);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 20]);
+  pace.set(25);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30]);
+  // Faster than 30 under a Frame rate of 60: every frame, no rate.
   pace.set(500);
-  assert.deepEqual(calls.at(-1), ['hold', 'dots', PACE_MAX_HZ]);
-  assert.equal(pace.state().hz, PACE_MAX_HZ);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.equal(pace.state().hz, 60, 'up to the Frame rate');
   pace.set(Infinity);
-  assert.equal(pace.state().heldFps, PACE_MAX_HZ);
+  assert.equal(pace.state().heldFps, 0);
   // The same rate again asks the governor for nothing.
   const before = calls.length;
   pace.set(40);
   assert.equal(calls.length, before);
+  // At 144, 40 a second is 60 a frame in two; more is every frame.
+  frame.cap = 144;
+  pace.set(40);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 60]);
+  pace.set(500);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.equal(pace.state().hz, 144);
+});
+
+test('unlimited, a pace rises to every frame and still falls back as marks slow', () => {
+  const { pace, calls } = makePace({ cap: 0 });
+  pace.start();
+  pace.set(Infinity);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.equal(pace.state().hz, paceCeilingHz(0));
+  for (let i = 0; i < 60; i++) pace.set(25);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30], 'down to its need');
+});
+
+test('the held rate is the slowest that meets the need below the Frame rate, else every frame', () => {
+  assert.equal(heldRateFor(10, 60), 15);
+  assert.equal(heldRateFor(30, 60), 30);
+  assert.equal(heldRateFor(31, 60), 0);
+  assert.equal(heldRateFor(31, 120), 60);
+  assert.equal(heldRateFor(61, 120), 0);
+  assert.equal(heldRateFor(25, 30), 0, 'at a cap of 30, 30 is every frame');
+  assert.equal(heldRateFor(25, paceCeilingHz(0)), 30);
 });
 
 test('the hold is let go below the release rate, not at the hold rate', () => {
