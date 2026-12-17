@@ -36,7 +36,13 @@ Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test
   (`npm test -- --shard <index>/<total>`), sharing the files out by the times
   in `scripts/unit-test-times.json`; a new test file counts as the median until
   `npm test -- --record-times` measures every file again. Rerun that when the
-  CI shards drift apart.
+  CI shards drift apart, on four CPUs as CI's runners have (on Linux,
+  `taskset -c 0-3 npm test -- --record-times`): with more, the tests that start
+  processes of their own look faster than they are there. The renderer
+  conformance checks are shared out the same way, by
+  `src/render/conformance/checkTimes.json`, which
+  `node scripts/record-conformance-times.mjs` writes from a CI run's
+  `browser-gate-conformance-*` reports.
 - **`npm run test:track`** — the 3D flight-tracking regression harness. It
   drives the **real app** in headless Chromium, so it **requires a running
   dev server** (default `http://localhost:4173`). To target another instance,
