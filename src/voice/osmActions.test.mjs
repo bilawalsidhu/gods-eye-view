@@ -348,9 +348,17 @@ test('a truncated list reports at least N', async () => {
 });
 
 test('a capped list stays incomplete through analyst follow-ups', async () => {
+  const area = createAreaStore().put({
+    geometry: [[square(85.2, 27.6, 85.3, 27.8)]],
+    name: 'Kathmandu',
+    level: 'city',
+    source: 'osm',
+    sourceId: 'osm:r1',
+  });
   // Wired as gevActions wires it: the listed places become the last answer.
   const run = async (truncated) => {
     const { value } = deps({
+      area,
       answer: { ok: true, features: FEATURES.slice(2, 3), truncated },
     });
     const records = [];
@@ -390,7 +398,9 @@ test('a capped list stays incomplete through analyst follow-ups', async () => {
     'listed the first 1; there are more',
   );
   assert.equal(capped.followUp.scopeLabel, 'inside Kathmandu');
+  assert.equal(capped.followUp.display.areaLevel, 'city');
   assert.equal(capped.again.complete, false);
+  assert.equal(capped.again.display.areaLevel, 'city');
   assert.equal(
     capped.again.display.caveat,
     'listed the first 1; there are more',
@@ -399,6 +409,7 @@ test('a capped list stays incomplete through analyst follow-ups', async () => {
   const whole = await run(false);
   assert.equal(whole.first.complete, true);
   assert.equal(whole.followUp.complete, true);
+  assert.equal(whole.followUp.display.areaLevel, 'city');
 });
 
 test('spoken kinds map to curated presets', () => {

@@ -1290,7 +1290,6 @@ test('analyst: area and region scopes carry their level for the card; view and r
 });
 
 test('analyst: an area scope counts inside the stored handle and names it', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   const prepared = prepareArea([[box(-99, 30, -97.5, 31)]]);
   const seen = [];
   const engine = makeAreaEngine({
@@ -1324,7 +1323,6 @@ test('analyst: an area scope counts inside the stored handle and names it', asyn
 });
 
 test('analyst: an area scope superseded while resolving is cancelled and leaves no memory', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   let current = true;
   const engine = makeAreaEngine({
     resolveAreaScope: async () => {

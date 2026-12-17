@@ -1232,6 +1232,7 @@ export function createAnnotationResolver({
       label: admin.name,
       source: 'bundled',
       outlineSource: admin.source,
+      ...(outline.adminLevel ? { adminLevel: outline.adminLevel } : {}),
       synthesized: false,
       outlineUnavailable: false,
       viewport: {

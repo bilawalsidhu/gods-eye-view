@@ -49,8 +49,8 @@ const SOURCES = Object.freeze({
   },
   mapUnits: {
     ...ADMIN_SOURCES.mapUnits,
-    // build-admin-packs.mjs adds the UK's four countries by GEOUNIT.
-    english: ['GEOUNIT'],
+    // The UK's four countries, named as build-admin-packs.mjs names them.
+    english: [ADMIN_SOURCES.mapUnits.nameField],
   },
   marine: {
     url: `${NE_BASE}/ne_10m_geography_marine_polys.geojson`,
@@ -110,14 +110,17 @@ const OVERRIDES = Object.freeze({
   'bear is.': {
     de: 'Bäreninseln',
     es: 'Islas del Oso',
+    fr: 'îles aux Ours',
     it: 'Isole degli Orsi',
     pt: 'Ilhas do Urso',
     sv: 'Björnöarna',
+    uk: 'Ведмежі острови',
     'zh-CN': '熊群岛',
   },
   'belyy i.': { ru: 'остров Белый' },
   'bight of benin': { ru: 'Бенинский залив', uk: 'Бенінська затока' },
   'bohol sea': { ru: 'море Бохоль' },
+  // 裡海 is the usual Traditional name. TRANSLITERATION alone would give 里海.
   'caspian depression': { 'zh-Hant': '裡海盆地' },
   'caspian sea': { 'zh-Hant': '裡海' },
   'celebes sea': { ru: 'море Сулавеси' },
@@ -212,6 +215,7 @@ const OVERRIDES = Object.freeze({
     sv: 'Lappland',
     'zh-CN': '拉普兰',
   },
+  'lebanon mts.': { uk: 'хребет Ліван' },
   'leyte gulf': { ru: 'залив Лейте', uk: 'затока Лейте' },
   'long island sound': {
     ru: 'пролив Лонг-Айленд',
@@ -292,6 +296,7 @@ const OVERRIDES = Object.freeze({
     ru: 'Охотско-Колымское нагорье',
   },
   oman: { ar: 'عُمان' },
+  'ouachita mts.': { sv: 'Ouachitabergen' },
   palau: { uk: 'Палау' },
   palestine: { he: 'פלסטין' },
   'parry islands': { pt: 'Ilhas Parry' },
@@ -322,6 +327,7 @@ const OVERRIDES = Object.freeze({
     fr: 'Sint Maarten',
     pt: 'Sint Maarten',
   },
+  'somali peninsula': { ru: 'Сомалийский полуостров' },
   'south africa': { ja: '南アフリカ', uk: 'Південна Африка' },
   'south atlantic ocean': {
     ar: 'جنوب المحيط الأطلسي',
@@ -356,7 +362,9 @@ const OVERRIDES = Object.freeze({
     ar: 'غاتس الجنوبية',
     ja: '南ガーツ山脈',
     pt: 'Gates do Sul',
+    ru: 'Южные Гхаты',
   },
+  'st. helena bay': { de: 'St.-Helena-Bucht' },
   'stanovoy upland': { es: 'Altiplano de Stanovoi', sv: 'Stanovojhöglandet' },
   'straits of florida': { ar: 'مضيق فلوريدا' },
   taiwan: {
@@ -409,12 +417,31 @@ const SHARED_NAMES = Object.freeze({
   'zh-CN': [['black hills', 'montenegro']],
 });
 
-/** Words a name in capitals keeps in lower case after its first word ("Tierra de Arnhem", "Гиданський півострів"). */
+/** Words kept in lower case after the first word ("Tierra de Arnhem", "Гиданський півострів"). */
 const LOWER_WORDS = {
   es: new Set(['de', 'del']),
   // \p{L}+ stops at the apostrophe, so нагір’я is matched as нагір.
-  uk: new Set(['гори', 'хребет', 'півострів', 'нагір', 'дрібносопковик']),
+  uk: new Set([
+    'гори',
+    'хребет',
+    'півострів',
+    'нагір',
+    'дрібносопковик',
+    'острови',
+    'острів',
+    'затока',
+    'море',
+  ]),
 };
+
+function lowerWords(value, locale) {
+  const words = LOWER_WORDS[locale];
+  if (!words) return value;
+  return value.replace(/([\s-])(\p{L}+)/gu, (match, before, word) => {
+    const lower = word.toLocaleLowerCase(locale);
+    return words.has(lower) ? before + lower : match;
+  });
+}
 
 /** A name the source wrote in capitals, in title case; short ones (USA, КНДР) stay. */
 function fromCapitals(value, locale) {
@@ -434,6 +461,19 @@ function fromCapitals(value, locale) {
 
 const clean = (value) =>
   typeof value === 'string' ? value.replace(/[\s_]+/g, ' ').trim() : '';
+
+/** Normalize NAME_<LANG> for the card. */
+function fromSource(value, locale, source, key) {
+  let text = clean(value);
+  // Keep the English fallback for untranslated abbreviations like "Falkland Is.".
+  if (text.toLowerCase() === key) return '';
+  text = text.replace(/\.$/, '');
+  if (locale === 'ru' || locale === 'uk') text = text.replace(/\u0301/g, '');
+  text = fromCapitals(text, locale);
+  return source === 'marine' || source === 'regions'
+    ? lowerWords(text, locale)
+    : text;
+}
 
 /** Feature properties with upper-case keys (marine uses lower case). */
 const upperKeys = (properties) =>
@@ -470,7 +510,12 @@ async function readSources() {
         .map((field) => clean(properties[field]))
         .find(Boolean);
       if (!english) continue;
-      features.push({ english, properties, box: bounds(feature.geometry) });
+      features.push({
+        source: name,
+        english,
+        properties,
+        box: bounds(feature.geometry),
+      });
     }
   }
   return features;
@@ -541,13 +586,13 @@ function namesFor(features, locale) {
   const names = {};
   const seen = new Set();
   // SOURCES order is the priority: the first feature with a name takes the key, even when it writes nothing.
-  for (const { english, properties } of features) {
+  for (const { source, english, properties } of features) {
     const key = english.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     const local =
       OVERRIDES[key]?.[locale] ||
-      fromCapitals(clean(properties[`NAME_${field}`]), locale);
+      fromSource(properties[`NAME_${field}`], locale, source, key);
     if (local && local.toLowerCase() !== key) names[key] = convert(local);
   }
   return Object.fromEntries(

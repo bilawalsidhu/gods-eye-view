@@ -213,21 +213,23 @@ const SCOPE_PATTERNS = [
 ];
 
 function shownAreaScope(preposition, name, areaLevel, approximate, source) {
-  const unnamed = UNNAMED_AREAS.get(name);
-  const scope = (place) =>
-    unnamed
-      ? t(unnamed)
-      : preposition === 'over'
-        ? t('over {region}', { region: place })
-        : t('inside {area}', { area: place });
-  const place = localizeAreaName(name, areaLevel);
   const qualifier = approximate ? ` (${t('approximate outline')})` : '';
-  const tail = source ? ` · ${translateKnown(source)}` : '';
+  // An approximate area's source is often that same phrase. Say it once.
+  const tail =
+    source && !(approximate && source === 'approximate outline')
+      ? ` · ${translateKnown(source)}`
+      : '';
+  const unnamed = UNNAMED_AREAS.get(name);
+  if (unnamed) return t(unnamed) + qualifier + tail;
+  const scope = (place) =>
+    preposition === 'over'
+      ? t('over {region}', { region: place })
+      : t('inside {area}', { area: place });
+  const place = localizeAreaName(name, areaLevel);
   const whole = scope(place);
   // A line with a qualifier or a source fits the card by cutting the name only.
   const over = whole.length + qualifier.length + tail.length - MAX_SHOWN_LINE;
-  if (unnamed || over <= 0 || !(qualifier || tail))
-    return whole + qualifier + tail;
+  if (over <= 0 || !(qualifier || tail)) return whole + qualifier + tail;
   return (
     scope(boundedLabel(place, Math.max(place.length - over, 1))) +
     qualifier +

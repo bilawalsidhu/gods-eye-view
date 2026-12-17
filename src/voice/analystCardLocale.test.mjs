@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
 import { preloadPlaceNames } from '../ui/placeNames.js';
-import { presentResult } from './resultDisplay.js';
+import { MAX_SHOWN_LINE, presentResult } from './resultDisplay.js';
 import { attachVoiceResult as withSpeech } from './speech.js';
 import {
   initialVoiceCardState,
@@ -208,9 +208,36 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
     assert.equal(drawn.lines[0], 'inom det ritade området · ritad för hand');
     const outlined = unnamed('inside the outlined area', 'inside the outlined area · map outline');
     assert.equal(outlined.lines[0], 'inom det markerade området · kontur på kartan');
-    // The loading card says "over" the area.
-    const loading = unnamed('over the drawn area', 'over the drawn area');
-    assert.match(loading.title, /inom det ritade området$/);
+    // The loading card (a layer still loading, gevActions) says "over" the area.
+    const loading = presentResult('analyst_query', {
+      ok: true,
+      count: null,
+      complete: false,
+      coverageStatus: 'loading',
+      layersStillLoading: ['ais-live-vessels'],
+      scopeLabel: 'over the drawn area',
+      listed: 0,
+      items: [],
+      summary: { count: null },
+      display: {
+        scope: 'over the drawn area',
+        caveat: 'Live Vessels still loading for the drawn area',
+      },
+      coverage: {
+        layersQueried: [
+          {
+            layerKey: 'ais-live-vessels',
+            status: 'loading',
+            returned: 0,
+            total: null,
+            truncated: false,
+          },
+        ],
+        records: { returned: 0, total: null, truncated: false },
+        scope: 'region:the drawn area',
+      },
+    }).display;
+    assert.match(loading.title, /^Laddar .+ inom det ritade området$/);
   } finally {
     setLocale('en');
   }
@@ -248,5 +275,41 @@ test('ar: a scope line keeps the source outside the isolated name even when shor
     }
   } finally {
     setLocale('en');
+  }
+});
+
+test('a shortened area line keeps the outline qualifier and the source', () => {
+  for (const [locale, qualifier, source] of [
+    ['fr', 'contour approximatif', 'contour sur la carte'],
+    ['en', 'approximate outline', 'map outline'],
+  ]) {
+    setLocale(locale);
+    try {
+      for (const name of [
+        'Cathédrale Notre-Dame de Strasbourg',
+        'The northern approach to the international airport terminal',
+      ]) {
+        const scopeLabel = `inside ${name}`;
+        const [line] = cardFor('analyst_query', {
+          ...analyst,
+          scopeLabel,
+          display: { scope: `${scopeLabel} (approximate outline) · map outline` },
+        }).view.result.lines;
+        assert.ok(line.includes(`(${qualifier})`), line);
+        assert.ok(line.endsWith(` · ${source}`), line);
+        assert.ok(line.replace(/[\u2066-\u2069]/g, '').length <= MAX_SHOWN_LINE, line);
+      }
+      // An approximate outline whose source is that phrase says it once.
+      const [once] = cardFor('analyst_query', {
+        ...analyst,
+        scopeLabel: 'inside Ferry Building',
+        display: {
+          scope: 'inside Ferry Building (approximate outline) · approximate outline',
+        },
+      }).view.result.lines;
+      assert.equal(once.split(qualifier).length - 1, 1, once);
+    } finally {
+      setLocale('en');
+    }
   }
 });

@@ -41,6 +41,7 @@ export const SOURCES = Object.freeze({
   },
   mapUnits: {
     // Only the UK's four countries, named by GEOUNIT.
+    nameField: 'GEOUNIT',
     keep: (properties) => properties.ADM0_A3 === 'GBR',
     url: `${NE_BASE}/ne_10m_admin_0_map_units.geojson`,
     sha256: '57da82be755f4afccd8f3b14251bb2752f5df1395f47d2d86f817470c4a48862',
@@ -501,7 +502,7 @@ async function buildCountries() {
     if (!SOURCES.mapUnits.keep(p)) continue;
     const unit = simplifyUnit(geojsonPolygons(geometry), params);
     features.push({
-      name: p.GEOUNIT,
+      name: p[SOURCES.mapUnits.nameField],
       country: p.ADMIN,
       iso: p.GU_A3,
       iso2: 'GB',
@@ -514,7 +515,10 @@ async function buildCountries() {
   return {
     meta: {
       title: 'Natural Earth admin-0 countries',
-      mapUnits: SOURCES.mapUnits,
+      mapUnits: {
+        url: SOURCES.mapUnits.url,
+        sha256: SOURCES.mapUnits.sha256,
+      },
       source: 'ne_10m_admin_0_countries',
       url: SOURCES.countries.url,
       sha256: source.digest,

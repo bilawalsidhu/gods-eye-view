@@ -59,7 +59,7 @@ test('sv: Natural Earth countries, seas and regions once their names load', asyn
 
 // [locale, area level, English name in the pack, name on the card]
 const AREA_NAMES = [
-  // Short country names.
+  // Short forms from OVERRIDES.
   ['de', 'country', 'Taiwan', 'Taiwan'],
   ['es', 'country', 'Taiwan', 'Taiwán'],
   ['it', 'country', 'Taiwan', 'Taiwan'],
@@ -86,14 +86,46 @@ const AREA_NAMES = [
   ['ru', 'country', 'Spratly Islands', 'Острова Спратли'],
   ['ja', 'country', 'Spratly Islands', '南沙諸島'],
   ['de', 'country', 'Spratly Islands', 'Spratly-Inseln'],
+  // The UK's four countries come from map units.
   ['sv', 'country', 'Scotland', 'Skottland'],
   ['fr', 'country', 'England', 'Angleterre'],
   // The "Inner Sea" in marine.json is the Seto Inland Sea.
   ['fr', 'natural', 'Inner Sea', 'mer intérieure de Seto'],
+  // zh-CN is NAME_ZH in Simplified characters.
   ['zh-CN', 'natural', 'Bay of Bengal', '孟加拉湾'],
   ['zh-CN', 'natural', 'Gulf of Finland', '芬兰湾'],
   ['zh-CN', 'natural', 'Strait of Gibraltar', '直布罗陀海峡'],
   ['zh-CN', 'natural', 'Alaska Peninsula', '阿拉斯加半岛'],
+  // Where NAME_<LANG> names another, a wider or a narrower place.
+  ['es', 'natural', 'Guiana Highlands', 'Macizo Guayanés'],
+  ['zh-CN', 'natural', 'Guiana Highlands', '圭亚那高原'],
+  ['de', 'natural', 'Myeik Arch.', 'Mergui-Archipel'],
+  ['zh-CN', 'natural', 'Myeik Arch.', '丹老群岛'],
+  ['zh-Hant', 'natural', 'Riau Arch.', '廖內群島'],
+  ['ru', 'natural', 'Martin Peninsula', 'полуостров Мартина'],
+  ['zh-CN', 'natural', 'Cordillera Oriental', '东部山脉'],
+  ['zh-Hant', 'natural', 'Cord. Occidental', '西部山脈'],
+  ['ru', 'natural', 'Bali Sea', 'море Бали'],
+  ['ru', 'natural', 'Bight of Benin', 'Бенинский залив'],
+  ['uk', 'natural', 'Columbia River', 'річка Колумбія'],
+  ['sv', 'natural', 'Bear Is.', 'Björnöarna'],
+  ['sv', 'natural', 'Lapland', 'Lappland'],
+  ['es', 'natural', 'Lapland', 'Laponia'],
+  ['fr', 'natural', 'Western Sayan Mts.', 'Saïan occidental'],
+  ['ja', 'natural', 'Southern Ghats', '南ガーツ山脈'],
+  ['sv', 'natural', 'Stanovoy Upland', 'Stanovojhöglandet'],
+  ['zh-CN', 'natural', 'Tubuaï', '土布艾岛'],
+  ['fr', 'country', 'Sint Maarten', 'Sint Maarten'],
+  ['fr', 'country', 'Saint Martin', 'Saint-Martin'],
+  ['pt', 'natural', 'Virgin Is.', 'Ilhas Virgens'],
+  ['uk', 'natural', 'Lebanon Mts.', 'хребет Ліван'],
+  ['ru', 'natural', 'Somali Peninsula', 'Сомалийский полуостров'],
+  ['fr', 'natural', 'Bear Is.', 'îles aux Ours'],
+  ['uk', 'natural', 'Bear Is.', 'Ведмежі острови'],
+  ['ru', 'natural', 'Southern Ghats', 'Южные Гхаты'],
+  ['zh-Hant', 'country', 'Mali', '馬里'],
+  // Russian names omit dictionary stress marks.
+  ['ru', 'natural', 'Yablonovyy Range', 'Яблоновый хребет'],
   // The region pack uses two spaces where the names files use one.
   ['sv', 'natural', 'Ellesmere  Island', 'Ellesmereön'],
   ['ru', 'natural', 'Cordillera  Real', 'Кордильера-Реаль'],

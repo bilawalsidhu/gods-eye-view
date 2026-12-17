@@ -10,7 +10,6 @@ import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
 
 const NAMES = new Map();
-/** createRetryableLoader per locale. */
 const loaders = new Map();
 
 /**

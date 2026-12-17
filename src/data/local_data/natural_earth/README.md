@@ -179,8 +179,9 @@ result card says "över Östersjön" rather than "över Baltic Sea".
 Loaded by `src/data/naturalEarthNames.js` for `localizeAreaName`
 (`src/ui/placeNames.js`) at startup for a non-English UI and on a UI language
 change. English never loads a file. Only an area whose level is a country
-or a natural region (sea, mountain range, …) is named from it. A state,
-a drawing or an outline keeps its name.
+or a natural region (sea, mountain range, …) is named from it. A drawing
+keeps its name. Any other area (a state, an outline) is translated only
+when its name is a preset city.
 
 **Source:** `NAME_<LANG>` of `ne_10m_admin_0_countries`,
 `ne_10m_admin_0_map_units` (England, Scotland, Wales and Northern Ireland),
@@ -193,12 +194,17 @@ when one name in a language stands for two places whose outlines barely
 overlap, such as a sea named after its island. Fix the wrong one in
 `OVERRIDES`, or list real namesakes (two Melville Islands) in `SHARED_NAMES`.
 
-**Schema:** `meta` and `names`, the pack's English name in lower case → the
-name in that language, only where the two differ. zh-CN is `NAME_ZH` converted
-to Simplified characters (OpenCC t→cn). zh-Hant is converted from it as the
-UI catalog is (`toZhHant`), except that the transliteration characters 里,
-布 and 托 stay. The script's `OVERRIDES` replace names that are a long
-official or political form, or that name another, a wider or a narrower
-place; an override equal to the English name drops the entry. Natural
-Earth's capitals become title case. States and provinces are not
-included.
+**Schema:** Each file contains `meta` and `names`. The latter maps the English
+name of a Natural Earth source row in lower case to the name in that language,
+only where the two differ. Keys match the names the packs use, but a few
+refer to places with no offline outline (Drake Passage). zh-CN is `NAME_ZH`
+converted to Simplified characters (OpenCC t→cn). zh-Hant is converted from
+it as the UI catalog is (`toZhHant`), except that the transliteration
+characters 里, 布 and 托 stay (but the Caspian is 裡海). The script's
+`OVERRIDES` replace names that are a long official or political form, or
+that name another, a wider or a narrower place. An override equal to the
+English name drops the entry. Natural Earth's capitals become title case.
+The script drops Russian and Ukrainian stress marks and removes a final
+full stop from translated names. In Spanish and Ukrainian sea and region
+names, generic words after the first word (de, острови, …) are lower case.
+States and provinces are not included.
