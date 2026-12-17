@@ -41,6 +41,7 @@ import {
 import {
   isLookAhead,
   scheduleFetch,
+  serverFull,
   withTileRequestHook,
 } from './tileRequests.js';
 import { createIonImagery } from './mapImagery.js';
@@ -345,6 +346,8 @@ export function hookProvider(provider, spec, ctx) {
 
   /** Undefined when the scheduler declines the tile: asked again on a later frame. */
   function scheduled(tile, request, cacheOnly) {
+    // Refused anyway: its URL is not built.
+    if (serverFull(request)) return undefined;
     const url = xyzTileUrl(spec, provider.tilingScheme, tile);
     return scheduleFetch(request, url, (controller) =>
       fetchVia(tile, url, controller, cacheOnly),

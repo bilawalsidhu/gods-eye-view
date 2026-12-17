@@ -41,10 +41,28 @@ export function lookAheadRequest() {
 export const isLookAhead = (request) => lookAheads.has(request);
 
 /**
+ * Whether Cesium's request scheduler declines `request` now, its server's
+ * slots all taken: the scheduler's own first check, made here before
+ * anything is built for a request it would refuse. Cesium asks again for
+ * every tile it waits on each frame, most of them refused while tiles
+ * load. A request not yet scheduled (no `serverKey`) is left to Cesium.
+ * @param {object} request Cesium `Request`.
+ */
+export function serverFull(request) {
+  return (
+    Cesium.RequestScheduler.throttleRequests &&
+    request.throttleByServer === true &&
+    request.serverKey !== undefined &&
+    !Cesium.RequestScheduler.serverHasOpenSlots(request.serverKey)
+  );
+}
+
+/**
  * Runs `run(controller)` as `request`'s fetch of `url` through Cesium's
  * request scheduler: it holds one of the server's slots until it settles,
- * and cancelling the request aborts `controller`. Undefined when the
- * scheduler declines it; the caller asks again on a later frame.
+ * and cancelling the request aborts `controller` (made as the fetch
+ * starts). Undefined when the scheduler declines it, or would
+ * (`serverFull`); the caller asks again on a later frame.
  * @param {object} request Cesium `Request`.
  * @param {string} url
  * @param {(controller: AbortController) => Promise<any>} run
@@ -56,12 +74,17 @@ export function scheduleFetch(request, url, run) {
     request.state === Cesium.RequestState.ACTIVE
   )
     throw new Cesium.RuntimeError('The request is already being fetched.');
-  const controller = new AbortController();
+  if (serverFull(request)) return undefined;
+  // Cesium cancels a request not yet started too: nothing to abort then.
+  let controller = null;
   request.url = url;
   request.state = Cesium.RequestState.UNISSUED;
   request.deferred = undefined;
-  request.cancelFunction = () => controller.abort();
-  request.requestFunction = () => run(controller);
+  request.cancelFunction = () => controller?.abort();
+  request.requestFunction = () => {
+    controller = new AbortController();
+    return run(controller);
+  };
   const promise = Cesium.RequestScheduler.request(request);
   if (!promise) return undefined;
   return promise.finally(() => {
