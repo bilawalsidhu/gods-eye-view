@@ -1,0 +1,1 @@
+- Show contacts for the aircraft when entering Cockpit by voice, and show when a connected local receiver is listening for its first messages (manjunath22466, #2535).
