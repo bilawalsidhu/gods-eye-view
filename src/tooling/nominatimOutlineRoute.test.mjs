@@ -1488,7 +1488,12 @@ test('a search asks Nominatim for the page language first, English otherwise', a
     new URL(url).searchParams.get('accept-language'),
   );
   // An unknown tag falls back to English; that answer is the cached one.
-  assert.deepEqual(languages, ['sv,en', 'en', 'zh-Hant,en', 'zh-CN,en']);
+  assert.deepEqual(languages, [
+    'sv,en',
+    'en',
+    'zh-Hant,en',
+    'zh-Hans,zh-CN,en,zh',
+  ]);
 });
 
 test('the search route passes the page language to Nominatim', async (t) => {

@@ -25,10 +25,12 @@ import { shippedLocales, toZhHant } from './i18n.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = 'src/data/local_data/natural_earth/names';
 /** NAME_ZH mixes Traditional and Simplified characters; zh-CN shows Simplified. */
-const toSimplified = createRequire(import.meta.url)('opencc-js/t2cn').Converter({
-  from: 't',
-  to: 'cn',
-});
+const toSimplified = createRequire(import.meta.url)('opencc-js/t2cn').Converter(
+  {
+    from: 't',
+    to: 'cn',
+  },
+);
 
 /** OpenCC cn→tw reads 里, 布 and 托 as 裡 (inside), 佈 and 託; in place names they transliterate. */
 const TRANSLITERATION = { 裡: '里', 佈: '布', 託: '托' };
@@ -80,11 +82,47 @@ const NE_FIELD = Object.freeze({
 
 /**
  * Plain names where NAME_<LANG> is a long official or political form, or
- * names another or a wider place (the whole ocean for its northern half).
+ * names another, a wider or a narrower place (the whole ocean for its northern
+ * half, the island for the sea beside it). A value equal to the English name
+ * drops the entry, so the card keeps the English name.
  */
 const OVERRIDES = Object.freeze({
+  'alaska peninsula': {
+    he: 'חצי האי אלסקה',
+    ru: 'полуостров Аляска',
+    uk: 'півострів Аляска',
+  },
+  appennini: {
+    de: 'Apennin',
+    es: 'Apeninos',
+    fr: 'Apennins',
+    it: 'Appennini',
+    'zh-CN': '亚平宁山脉',
+  },
+  'bali sea': { ru: 'море Бали', uk: 'море Балі' },
+  'baltic plains': { de: 'Baltische Ebenen', sv: 'Baltiska slätterna' },
+  'banks island': { he: 'האי בנקס', ru: 'остров Банкс', uk: 'острів Бенкс' },
+  'banks pen.': {
+    he: 'חצי האי בנקס',
+    ru: 'полуостров Банкс',
+    uk: 'півострів Банкс',
+  },
+  'bear is.': {
+    de: 'Bäreninseln',
+    es: 'Islas del Oso',
+    it: 'Isole degli Orsi',
+    pt: 'Ilhas do Urso',
+    sv: 'Björnöarna',
+    'zh-CN': '熊群岛',
+  },
+  'belyy i.': { ru: 'остров Белый' },
+  'bight of benin': { ru: 'Бенинский залив', uk: 'Бенінська затока' },
+  'bohol sea': { ru: 'море Бохоль' },
   'caspian depression': { 'zh-Hant': '裡海盆地' },
   'caspian sea': { 'zh-Hant': '裡海' },
+  'celebes sea': { ru: 'море Сулавеси' },
+  'chihuahuan desert': { es: 'Desierto de Chihuahua' },
+  'chin hills': { de: 'Chin-Berge' },
   china: {
     de: 'China',
     fr: 'Chine',
@@ -94,11 +132,64 @@ const OVERRIDES = Object.freeze({
     uk: 'Китай',
     'zh-CN': '中国',
   },
+  'chukchi range': { fr: 'monts Tchouktches' },
+  'columbia river': {
+    he: 'נהר קולומביה',
+    ru: 'река Колумбия',
+    uk: 'річка Колумбія',
+  },
+  'cord. occidental': { 'zh-CN': '西部山脉' },
   'cordillera oriental': { 'zh-CN': '东部山脉' },
+  'cumberland sound': { ru: 'залив Камберленд' },
   cyprus: { de: 'Zypern' },
   czechia: { es: 'Chequia', it: 'Cechia' },
-  'guiana highlands': { es: 'Macizo Guayanés' },
+  'datu pen.': { fr: 'péninsule de Datu' },
+  'disko bay': { ru: 'залив Диско', uk: 'затока Діско' },
+  'eastern sayan mts.': { fr: 'Saïan oriental', 'zh-CN': '东萨彦岭' },
+  'federated states of micronesia': {
+    he: 'מדינות מיקרונזיה המאוגדות',
+    pt: 'Estados Federados da Micronésia',
+    ru: 'Федеративные Штаты Микронезии',
+    uk: 'Федеративні Штати Мікронезії',
+  },
+  'flinders i.': { uk: 'острів Фліндерс' },
+  'foxe basin': { ru: 'бассейн Фокс', uk: 'басейн Фокс' },
+  'fraser i.': { ru: 'остров Фрейзер' },
+  'ganges plain': { de: 'Gangesebene' },
+  'golfo de tehuantepec': {
+    ru: 'залив Теуантепек',
+    uk: 'затока Теуантепек',
+  },
+  'gould coast': { ar: 'Gould Coast' },
+  'great britain': {
+    ru: 'остров Великобритания',
+    sv: 'ön Storbritannien',
+    uk: 'острів Велика Британія',
+  },
+  'guiana highlands': { es: 'Macizo Guayanés', 'zh-CN': '圭亚那高原' },
+  'guiana shield': {
+    ar: 'درع غيانا',
+    de: 'Guayana-Schild',
+    fr: 'bouclier guyanais',
+    he: 'מגן גיאנה',
+    it: 'scudo della Guiana',
+    ja: 'ギアナ楯状地',
+    pt: 'Escudo das Guianas',
+    ru: 'Гвианский щит',
+    sv: 'Guyanaskölden',
+    uk: 'Гвіанський щит',
+  },
+  'gulf of alaska': { uk: 'затока Аляска' },
+  'gulf of boothia': { ru: 'залив Бутия', uk: 'затока Бутія' },
   haiti: { ru: 'Гаити' },
+  'hejaz mts.': { fr: 'monts du Hedjaz' },
+  hispaniola: { ru: 'остров Гаити', uk: 'острів Гаїті' },
+  'îles tubuaï': {
+    fr: 'îles Australes',
+    it: 'isole Australi',
+    ja: 'トゥブアイ諸島',
+    uk: 'острови Тубуаї',
+  },
   'inner sea': { fr: 'mer intérieure de Seto' },
   ireland: { ar: 'أيرلندا', pt: 'Irlanda' },
   karelia: {
@@ -110,12 +201,47 @@ const OVERRIDES = Object.freeze({
     uk: 'Карелія',
     'zh-CN': '卡累利阿',
   },
+  'kemp peninsula': { he: 'Kemp Peninsula', ru: 'полуостров Кемп' },
   kosovo: { ja: 'コソボ', ru: 'Косово' },
+  kvitøya: { ru: 'Квитёйа', uk: 'Квітейя' },
+  lapland: {
+    ar: 'لابلاند',
+    es: 'Laponia',
+    it: 'Lapponia',
+    ja: 'ラップランド',
+    sv: 'Lappland',
+    'zh-CN': '拉普兰',
+  },
+  'leyte gulf': { ru: 'залив Лейте', uk: 'затока Лейте' },
+  'long island sound': {
+    ru: 'пролив Лонг-Айленд',
+    uk: 'протока Лонг-Айленд',
+  },
+  'mackenzie bay': { ru: 'залив Маккензи' },
   mali: { ja: 'マリ' },
+  'marshall archipelago': { fr: 'archipel Marshall', ja: 'マーシャル群島' },
   'martin peninsula': { ru: 'полуостров Мартина' },
+  'melville bay': { ru: 'залив Мелвилл' },
+  'melville i.': {
+    he: 'האי מלוויל',
+    ru: 'остров Мелвилл',
+    uk: 'острів Мелвілл',
+  },
+  'melville island': {
+    he: 'האי מלוויל',
+    ru: 'остров Мелвилл',
+    uk: 'острів Мелвілл',
+  },
+  'melville peninsula': {
+    he: 'חצי האי מלוויל',
+    ru: 'полуостров Мелвилл',
+    uk: 'півострів Мелвілл',
+  },
   moldova: { de: 'Moldau' },
   monaco: { it: 'Monaco' },
-  'myeik arch.': { de: 'Mergui-Archipel' },
+  'mu us desert': { es: 'Desierto de Mu Us' },
+  'myeik arch.': { de: 'Mergui-Archipel', 'zh-CN': '丹老群岛' },
+  'new guinea highlands': { fr: 'hautes terres de Nouvelle-Guinée' },
   'north atlantic ocean': {
     ar: 'شمال المحيط الأطلسي',
     de: 'Nordatlantik',
@@ -160,9 +286,42 @@ const OVERRIDES = Object.freeze({
     uk: 'Північний Кіпр',
     'zh-CN': '北塞浦路斯',
   },
+  'northern karroo': { es: 'Karoo septentrional' },
+  'okhotsk-kolyma upland': {
+    de: 'Ochotsk-Kolyma-Bergland',
+    ru: 'Охотско-Колымское нагорье',
+  },
   oman: { ar: 'عُمان' },
   palau: { uk: 'Палау' },
   palestine: { he: 'פלסטין' },
+  'parry islands': { pt: 'Ilhas Parry' },
+  'pitcairn i.': { sv: 'Pitcairnön' },
+  'planalto central': {
+    ar: 'الهضبة الوسطى',
+    de: 'Planalto Central',
+    es: 'Planalto Central',
+    fr: 'Planalto Central',
+    it: 'Planalto Central',
+    ja: 'ブラジル中央高原',
+    pt: 'Planalto Central',
+    ru: 'Центральное плато',
+    sv: 'Planalto Central',
+    uk: 'Центральне плато',
+    'zh-CN': '巴西中央高原',
+  },
+  'prince charles i.': { ru: 'остров Принс-Чарльз' },
+  'qiongzhou strait': { ru: 'пролив Цюнчжоу', uk: 'протока Цюнчжоу' },
+  'queen charlotte sound': { he: 'Queen Charlotte Sound' },
+  'riau arch.': { 'zh-CN': '廖内群岛' },
+  'samar sea': { uk: 'море Самар' },
+  'samoa is.': { ru: 'острова Самоа', uk: 'острови Самоа' },
+  'selat bali': { ar: 'مضيق بالي' },
+  'shackleton range': { es: 'Cordillera Shackleton', ru: 'хребет Шеклтон' },
+  'sint maarten': {
+    es: 'Sint Maarten',
+    fr: 'Sint Maarten',
+    pt: 'Sint Maarten',
+  },
   'south africa': { ja: '南アフリカ', uk: 'Південна Африка' },
   'south atlantic ocean': {
     ar: 'جنوب المحيط الأطلسي',
@@ -193,6 +352,13 @@ const OVERRIDES = Object.freeze({
     uk: 'південна частина Тихого океану',
     'zh-CN': '南太平洋',
   },
+  'southern ghats': {
+    ar: 'غاتس الجنوبية',
+    ja: '南ガーツ山脈',
+    pt: 'Gates do Sul',
+  },
+  'stanovoy upland': { es: 'Altiplano de Stanovoi', sv: 'Stanovojhöglandet' },
+  'straits of florida': { ar: 'مضيق فلوريدا' },
   taiwan: {
     de: 'Taiwan',
     es: 'Taiwán',
@@ -200,7 +366,47 @@ const OVERRIDES = Object.freeze({
     uk: 'Тайвань',
     'zh-CN': '台湾',
   },
+  'tassili oua-n-ahaggar': {
+    ru: 'Тассили-уан-Ахаггар',
+    'zh-CN': '塔西利-瓦-阿哈加尔',
+  },
   thailand: { ja: 'タイ' },
+  tubuaï: { 'zh-CN': '土布艾岛' },
+  'virgin is.': { pt: 'Ilhas Virgens' },
+  'western sayan mts.': {
+    ar: 'جبال سايان الغربية',
+    es: 'Sayanes Occidentales',
+    fr: 'Saïan occidental',
+  },
+  'whitsunday group': {
+    de: 'Whitsunday-Inseln',
+    fr: 'îles Whitsunday',
+    it: 'isole Whitsunday',
+    sv: 'Whitsundayöarna',
+  },
+});
+
+/**
+ * Places whose outlines differ but that rightly share a name, in every
+ * language (`*`) or in one (zh-CN covers zh-Hant): two islands called
+ * Melville Island, one range split at 180°, an island group and its country.
+ */
+const SHARED_NAMES = Object.freeze({
+  '*': [
+    ['archipel des comores', 'comoros'],
+    ['cabo verde', 'ilhas de cabo verde'],
+    ['central valley', 'valle longitudinal'],
+    ['cord. occidental', 'cordillera occidental'],
+    ['melville i.', 'melville island'],
+    ['new caledonia', 'nouvelle-calédonie'],
+    ['palau', 'palau is.'],
+    ['queen maud mountains', 'queen maude mountains'],
+    ['s. nevada', 'sierra nevada'],
+    ['selwyn mts.', 'selwyn ra.'],
+    ['spitsbergen', 'svalbard'],
+  ],
+  ru: [['bristol bay', 'bristol channel']],
+  'zh-CN': [['black hills', 'montenegro']],
 });
 
 /** Words a name in capitals keeps in lower case after its first word ("Tierra de Arnhem", "Гиданський півострів"). */
@@ -238,6 +444,21 @@ const upperKeys = (properties) =>
     ]),
   );
 
+/** [west, south, east, north] of a GeoJSON geometry, in degrees. */
+function bounds(geometry) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  const visit = (coordinates) => {
+    if (typeof coordinates[0] === 'number') {
+      box[0] = Math.min(box[0], coordinates[0]);
+      box[1] = Math.min(box[1], coordinates[1]);
+      box[2] = Math.max(box[2], coordinates[0]);
+      box[3] = Math.max(box[3], coordinates[1]);
+    } else coordinates.forEach(visit);
+  };
+  if (geometry?.coordinates) visit(geometry.coordinates);
+  return box;
+}
+
 async function readSources() {
   const features = [];
   for (const [name, source] of Object.entries(SOURCES)) {
@@ -249,10 +470,64 @@ async function readSources() {
         .map((field) => clean(properties[field]))
         .find(Boolean);
       if (!english) continue;
-      features.push({ english, properties });
+      features.push({ english, properties, box: bounds(feature.geometry) });
     }
   }
   return features;
+}
+
+/** Each key's outline bounds, from the feature that names it (as in namesFor). */
+function boundsByKey(features) {
+  const boxes = new Map();
+  for (const { english, box } of features) {
+    const key = english.toLowerCase();
+    if (!boxes.has(key)) boxes.set(key, box);
+  }
+  return boxes;
+}
+
+/** Intersection over union of two bounds. */
+function overlap(a, b) {
+  const area = ([west, south, east, north]) =>
+    Math.max(0, east - west) * Math.max(0, north - south);
+  const common = area([
+    Math.max(a[0], b[0]),
+    Math.max(a[1], b[1]),
+    Math.min(a[2], b[2]),
+    Math.min(a[3], b[3]),
+  ]);
+  return common / (area(a) + area(b) - common || 1);
+}
+
+/** Two outlines that overlap at least this much are one place under two spellings ("Melville I.", "Melville Island"). */
+const SAME_PLACE = 0.5;
+
+/**
+ * Places that read the same in a language although their outlines differ:
+ * NAME_<LANG> of one of them names the other, or a wider or narrower place.
+ */
+export function nameClashes(boxes, names, locale) {
+  const byName = new Map();
+  for (const key of boxes.keys()) {
+    const shown = (names[key] || key).toLocaleLowerCase(locale);
+    if (!byName.has(shown)) byName.set(shown, []);
+    byName.get(shown).push(key);
+  }
+  const shared = [
+    ...SHARED_NAMES['*'],
+    ...(SHARED_NAMES[locale === 'zh-Hant' ? 'zh-CN' : locale] || []),
+  ];
+  const clashes = [];
+  for (const [shown, keys] of byName) {
+    keys.forEach((a, i) =>
+      keys.slice(i + 1).forEach((b) => {
+        if (overlap(boxes.get(a), boxes.get(b)) >= SAME_PLACE) return;
+        if (shared.some((pair) => pair.includes(a) && pair.includes(b))) return;
+        clashes.push(`${locale}: "${shown}" names both "${a}" and "${b}"`);
+      }),
+    );
+  }
+  return clashes;
 }
 
 /**
@@ -290,20 +565,30 @@ async function main() {
   );
   if (missing.length)
     throw new Error(`No Natural Earth name field for ${missing.join(', ')}`);
-  await mkdir(path.join(ROOT, OUT_DIR), { recursive: true });
   const zhCN = namesFor(features, 'zh-CN');
-  for (const locale of locales) {
-    const names =
-      locale === 'zh-Hant'
-        ? Object.fromEntries(
-            Object.entries(zhCN).map(([key, value]) => [
-              key,
-              OVERRIDES[key]?.['zh-Hant'] || toZhHantPlace(value),
-            ]),
-          )
-        : locale === 'zh-CN'
-          ? zhCN
-          : namesFor(features, locale);
+  const packs = locales.map((locale) => [
+    locale,
+    locale === 'zh-Hant'
+      ? Object.fromEntries(
+          Object.entries(zhCN).map(([key, value]) => [
+            key,
+            OVERRIDES[key]?.['zh-Hant'] || toZhHantPlace(value),
+          ]),
+        )
+      : locale === 'zh-CN'
+        ? zhCN
+        : namesFor(features, locale),
+  ]);
+  const boxes = boundsByKey(features);
+  const clashes = packs.flatMap(([locale, names]) =>
+    nameClashes(boxes, names, locale),
+  );
+  if (clashes.length)
+    throw new Error(
+      `${clashes.length} names stand for another place; add OVERRIDES or SHARED_NAMES:\n${clashes.join('\n')}`,
+    );
+  await mkdir(path.join(ROOT, OUT_DIR), { recursive: true });
+  for (const [locale, names] of packs) {
     const file = {
       meta: {
         title: `Natural Earth place names (${locale})`,

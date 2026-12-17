@@ -188,13 +188,17 @@ a drawing or an outline keeps its name.
 pinned commit `ca96624a56bd078437bca8184e78163e5039ad19` (hashes in each
 file's `meta`). Public domain, as above.
 
-**Regenerate:** `node scripts/build-natural-earth-names.mjs`.
+**Regenerate:** `node scripts/build-natural-earth-names.mjs`. The build fails
+when one name in a language stands for two places whose outlines barely
+overlap, such as a sea named after its island. Fix the wrong one in
+`OVERRIDES`, or list real namesakes (two Melville Islands) in `SHARED_NAMES`.
 
 **Schema:** `meta` and `names`, the pack's English name in lower case → the
 name in that language, only where the two differ. zh-CN is `NAME_ZH` converted
 to Simplified characters (OpenCC t→cn). zh-Hant is converted from it as the
 UI catalog is (`toZhHant`), except that the transliteration characters 里,
 布 and 托 stay. The script's `OVERRIDES` replace names that are a long
-official or political form, or that name another or a wider place, and
-Natural Earth's capitals become title case. States and provinces are not
+official or political form, or that name another, a wider or a narrower
+place; an override equal to the English name drops the entry. Natural
+Earth's capitals become title case. States and provinces are not
 included.

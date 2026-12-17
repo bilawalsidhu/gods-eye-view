@@ -168,6 +168,12 @@ function coarseBounds(bounds) {
 }
 
 /**
+ * Nominatim reads zh-CN as zh-CN, zh, en, and OSM's `name:zh` often holds
+ * both scripts ("大倫敦;大伦敦"); Simplified names are tagged `name:zh-Hans`.
+ */
+const ACCEPT_LANGUAGE = Object.freeze({ 'zh-CN': 'zh-Hans,zh-CN,en,zh' });
+
+/**
  * Construct the forward search adapter over the shared gate.
  *
  * The policy asks that results be cached, and warns that a client repeating
@@ -194,7 +200,8 @@ export function createNominatimSearchProvider({
       q: upstreamQuery(query),
       addressdetails: '1',
       limit: '1',
-      'accept-language': lang && lang !== 'en' ? `${lang},en` : 'en',
+      'accept-language':
+        ACCEPT_LANGUAGE[lang] || (lang && lang !== 'en' ? `${lang},en` : 'en'),
     });
     const viewbox = nominatimViewboxFromBounds(coarse);
     if (viewbox) params.set('viewbox', viewbox);
