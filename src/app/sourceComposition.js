@@ -33,6 +33,9 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
     ],
   ),
   bikeshare: contract(['bikeshare'], ['getStations']),
+  // Optional `getSiteFootprint`: the selected site's whole footprint
+  // (src/layers/installations/selection.js); without it a selected site
+  // keeps the geometry its view gave.
   installations: contract(
     ['military-installations'],
     ['getMappedSites', 'searchNearby'],

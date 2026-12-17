@@ -27,6 +27,11 @@ import { setSignalCollapsed } from './cockpitLayout.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useLiveStore } from './stores/live.js';
 import CockpitBriefing from './views/panels/CockpitBriefing.vue';
+import {
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 function fixture(t) {
   document.body.replaceChildren();
@@ -225,6 +230,30 @@ test('with a stream the LIVE page is the fourth, reached by the arrows and its t
   await nextTick();
   assert.deepEqual(visiblePages(), ['signals']);
   assert.equal(text('#cockpit-brief-position'), '1 / 4');
+});
+
+test('waiting for permission the LIVE page shows the YouTube notice', async (t) => {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  const { $, owner, offerLive } = fixture(t);
+  await offerLive({ state: 'consent' });
+  showBriefPage.call(owner, 3);
+  await nextTick();
+  const page = $('[data-cockpit-brief-page="live"]');
+  assert.ok(
+    page.querySelector('.external-media-notice[data-provider="youtube"]'),
+  );
+  assert.ok($('#cockpit-live-consent-load'));
+  assert.ok($('#cockpit-live-consent-always'));
+  assert.equal(
+    $('#cockpit-live-status').textContent,
+    'Waiting for your permission',
+  );
+  assert.equal($('#cockpit-live-play'), null, 'Play was already pressed');
+  $('#cockpit-live-consent-load').click();
+  await nextTick();
+  assert.equal(externalMediaAllowed('youtube'), true);
+  assert.deepEqual(host.remembered, []);
 });
 
 test('the LIVE page loads the stream only on Play, stops it when left, and its controls reach LiveControls', async (t) => {

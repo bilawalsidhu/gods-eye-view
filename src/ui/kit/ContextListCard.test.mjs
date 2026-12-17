@@ -251,6 +251,19 @@ test('a row selects; the detail shows in the list’s place, Back returns to the
   assert.equal(focused($('[data-list-key="f7"]')), true, 'and back to the row');
 });
 
+test('the card marks itself while a detail shows, so a page can drop its frame', async (t) => {
+  const { $, state } = mount(t);
+  await settle();
+  const card = $('.context-list-card');
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
+  state.selected = 'f3';
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), true);
+  state.selected = null;
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
+});
+
 test('Esc in the detail is the card’s: it goes back, and nothing else takes it', async (t) => {
   const { $, events, state } = mount(t, { selected: 'f2' });
   await settle();
@@ -457,6 +470,43 @@ test('states: loading, failed, empty and no matches, each its slot or default', 
   await settle();
   assert.equal(text(), 'No fruit matches');
   assert.equal($('[data-list-key]'), null);
+});
+
+test('pagerInFilter: no pager under the rows; the filter slot gets the page and turns it', async (t) => {
+  let seen = null;
+  const { $, names } = mount(
+    t,
+    { pagerInFilter: true },
+    {
+      slots: {
+        filter: ({ pager, turn }) => {
+          seen = pager;
+          return h(
+            'button',
+            { class: 'own-next', onClick: () => turn(1) },
+            'Next',
+          );
+        },
+      },
+    },
+  );
+  await settle();
+  assert.equal(
+    Boolean($('.nearby-lists__layer nav')),
+    false,
+    'no pager under the rows',
+  );
+  assert.deepEqual(
+    { ...seen },
+    { paged: true, from: 1, to: 5, total: 12, atStart: true, atEnd: false },
+  );
+  $('.own-next').click();
+  await settle();
+  assert.equal(names()[0], 'Fruit 6');
+  assert.deepEqual(
+    { ...seen },
+    { paged: true, from: 6, to: 10, total: 12, atStart: false, atEnd: false },
+  );
 });
 
 test('the filter slot sits above the list; rows with their own controls get select', async (t) => {

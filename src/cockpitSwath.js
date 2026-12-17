@@ -15,6 +15,7 @@ import {
   orbitalDestination,
 } from './cockpitOrbital.js';
 import { standardSwathKm } from './layers/satellites/sensors.js';
+import { hypot2 } from './geo/vector.js';
 
 const R = ORBITAL_EARTH_RADIUS_M;
 const toRadians = (deg) => (deg * Math.PI) / 180;
@@ -286,7 +287,7 @@ export function terminatorOffsetKm(point, bearingDeg, sunEcef) {
   // u·S = R: a·cos θ + b·sin θ = R.
   const a = p[0] * sunEcef.x + p[1] * sunEcef.y + p[2] * sunEcef.z;
   const b = d[0] * sunEcef.x + d[1] * sunEcef.y + d[2] * sunEcef.z;
-  const rho = Math.hypot(a, b);
+  const rho = hypot2(a, b);
   if (!(rho > R)) return null;
   const phase = Math.atan2(b, a);
   const spread = Math.acos(R / rho);

@@ -15,7 +15,7 @@ import {
 import { CCTV_HELPER_PICK_ID } from './pickIds.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import { t } from '../../i18n/index.js';
-import { attachCctvVideo } from './videoPlayback.js';
+import { attachCctvVideo, mediaUrlKey } from './videoPlayback.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
 
@@ -201,12 +201,28 @@ export function createControls({
     parts.presentation.notifyListeners();
   }
 
+  const atlasAccent =
+    typeof presentation?.atlas?.accent === 'string' && presentation.atlas.accent
+      ? presentation.atlas.accent
+      : null;
+
   const methods = {
     id: 'cctv',
 
     name: 'CCTV',
 
     icon: '📹',
+
+    /** The row's swatch: one presentation accent when set, else feed colours. */
+    getMapSwatch: () =>
+      atlasAccent
+        ? [{ color: atlasAccent, label: t('Cameras') }]
+        : [
+            { color: CCTV_VIDEO_HEX, label: t('Live video') },
+            { color: CCTV_STILL_HEX, label: t('Snapshot') },
+            // A ring, as the map draws a camera whose feed is not known.
+            { color: CCTV_UNKNOWN_HEX, label: t('Unknown'), hollow: true },
+          ],
 
     source: 'CCTV + Street View fallback',
 
@@ -333,6 +349,7 @@ export function createControls({
             id: '',
             type: 'CAM',
             tier: 'fixture',
+            skipLabel: false,
             cardSourceId: CCTV_OVERLAY_SOURCE_ID,
             cardEntryId: '',
           };
@@ -348,6 +365,18 @@ export function createControls({
         );
         entry.type = 'CAM';
         entry.tier = 'fixture';
+        // A flat Atlas badge is wider than the default fixture bracket: give
+        // the tag its footprint, so the bracket hugs the badge and the CAM
+        // label starts outside it (0: the default bracket).
+        const badgeHalf =
+          parts.rendering?.atlasBadgeHalfPx?.(camera.id === activeId) ?? 0;
+        entry.bracketHalfWidth = badgeHalf;
+        entry.bracketHalfHeight = badgeHalf;
+        // The active camera's monitor plane already carries its name on its
+        // title card: a second `CAM-*` banner would cut across the video.
+        entry.skipLabel =
+          camera.id === activeId &&
+          layerState._projectionOverlayOwnerId === String(camera.id);
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
         entry.cardEntryId = camera.id;
         result.push(entry);
@@ -454,34 +483,85 @@ export function createControls({
     /**
      * A video camera's own stream, for a view that keeps playing it after the
      * layer's projection lets it go (a docked camera with Cameras off). Null
-     * for a still camera, a browser-overlay camera or one the layer does not
-     * hold. The records stay while the layer is off.
+     * for a still camera, a browser-overlay camera, one the layer does not
+     * hold, or one whose source offers no video now (its stills show until
+     * it does). The records stay while the layer is off. `key` names the
+     * video without the parameters that change on every ask (see
+     * `mediaUrlKey`): a source with a new key is another video.
      * @param {string} cameraId
-     * @returns {?{url: string, feedType: string}}
+     * @returns {?{url: string, feedType: string, key: string}}
      */
     streamSourceForCamera(cameraId) {
       const camera = layerState._recordById.get(String(cameraId))?.camera;
       if (!camera || parts.model.isBrowserOverlayCamera(camera)) return null;
       const feedType = parts.model.normalizeFeedType(camera.feedType);
       if (!parts.model.isVideoFeedType(feedType)) return null;
-      return { url: source.getMediaUrl(camera), feedType };
+      const url = source.getMediaUrl(camera);
+      return url ? { url, feedType, key: mediaUrlKey(url) } : null;
     },
 
     /**
      * Play a stream from `streamSourceForCamera` into a muted, inline video
      * element: one connection, released (and its lease returned) by the
-     * handle's `dispose()`; `onFailure` hears a stream that cannot play.
+     * handle's `dispose()`; `onFailure` hears a stream that cannot play,
+     * `onStills` a recorded stream waiting for video to start and `onVideo`
+     * it playing again. A stream attached while the layer's streams are
+     * paused starts paused.
      * @param {HTMLVideoElement} video
      * @param {{url: string, feedType: string}} stream
-     * @param {{onFailure?: () => void}} [options]
+     * @param {{onFailure?: () => void, onStills?: () => void,
+     *   onVideo?: () => void}} [options]
      * @returns {{dispose: () => void}}
      */
-    attachCameraStream(video, stream, { onFailure = () => {} } = {}) {
+    attachCameraStream(
+      video,
+      stream,
+      { onFailure = () => {}, onStills = () => {}, onVideo = () => {} } = {},
+    ) {
       video.muted = true;
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
       video.preload = 'auto';
-      return attachCctvVideo(video, stream.url, stream.feedType, { onFailure });
+      return parts.projection.trackStream(
+        attachCctvVideo(video, stream.url, stream.feedType, {
+          onFailure,
+          onStills,
+          onVideo,
+          paused: layerState._streamsPaused,
+        }),
+      );
+    },
+
+    /**
+     * Pause every attached stream where it is: a recorded one stops loading
+     * and holds its place (its next playlist and its wait for video wait
+     * too); a stream attached meanwhile starts paused.
+     */
+    pauseStreams() {
+      layerState._streamsPaused = true;
+      for (const playback of layerState._streams) playback.pause?.();
+    },
+
+    /**
+     * Resume the streams `pauseStreams` held: a finite or event playlist from
+     * where it stopped, a live one from the time its frozen frame was taken.
+     */
+    resumeStreams() {
+      layerState._streamsPaused = false;
+      for (const playback of layerState._streams) playback.resume?.();
+    },
+
+    /**
+     * Whether the cameras show the past: a host whose media follows the
+     * timeline sets it while the timeline is away from now, so the docked
+     * camera says "replay" rather than "live".
+     * @param {boolean} on
+     */
+    showPast(on) {
+      const next = Boolean(on);
+      if (layerState._showingPast === next) return;
+      layerState._showingPast = next;
+      parts.presentation.notifyListeners();
     },
 
     /**
@@ -728,7 +808,7 @@ export function createControls({
             kind: 'video',
             label: t('VIDEO'),
             title: t('Toggle live video camera feeds'),
-            swatch: CCTV_VIDEO_HEX,
+            swatch: atlasAccent ?? CCTV_VIDEO_HEX,
             swatchHollow: false,
             count: tally.video,
           },
@@ -736,7 +816,7 @@ export function createControls({
             kind: 'still',
             label: t('STILL'),
             title: t('Toggle periodic still-image camera feeds'),
-            swatch: CCTV_STILL_HEX,
+            swatch: atlasAccent ? `${atlasAccent}8c` : CCTV_STILL_HEX,
             swatchHollow: false,
             count: tally.still,
           },
@@ -744,7 +824,7 @@ export function createControls({
             kind: 'unknown',
             label: t('UNKNOWN'),
             title: t('Toggle cameras with unverified feed type'),
-            swatch: CCTV_UNKNOWN_HEX,
+            swatch: atlasAccent ?? CCTV_UNKNOWN_HEX,
             swatchHollow: true,
             count: tally.unknown,
           },

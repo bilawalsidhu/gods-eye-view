@@ -396,6 +396,30 @@ function badgeGlyphMarkup(glyph, color, discFill) {
 }
 
 /**
+ * A tactical badge glyph's SVG markup (datacenter, dam, airfield, naval base,
+ * range, military land, candidate site, earthquake, or a plain dot), centred
+ * on (24, 24) in a 48-unit square and drawn for a disc of radius 19.5; pass
+ * `scale` to fit a smaller disc. Atlas badges (`data/atlasMarkers.js`) draw
+ * these glyphs on their stems.
+ * @param {string} glyph Glyph name.
+ * @param {string} color Glyph colour.
+ * @param {string} [discFill] The disc colour the glyph knocks out of.
+ * @param {number} [scale=1] Scale about the centre.
+ * @returns {string} SVG markup.
+ */
+export function tacticalGlyphMarkup(
+  glyph,
+  color,
+  discFill = BADGE_DISC_FILL,
+  scale = 1,
+) {
+  const markup = badgeGlyphMarkup(glyph, color, discFill);
+  return scale === 1
+    ? markup
+    : `<g transform="translate(24 24) scale(${scale}) translate(-24 -24)">${markup}</g>`;
+}
+
+/**
  * Shared cached dark circular tactical badge SVG (48x48 source for crisp 24 px
  * display at 2x DPR). Unified dark-glass circle (`rgba(10,14,18,0.85)`, 1.5 px
  * drawn colored ring, crisp inner glyph) shared across Data Centers, Dams, and

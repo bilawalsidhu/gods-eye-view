@@ -49,9 +49,9 @@ how its sensor images:
 | `needsDaylight` | `true` when its standard mode is reflective optical (visible to shortwave infrared); `false` for thermal, night-band and radar |
 | `usualOffNadirDeg` | Agile optical: the furthest it points in ordinary orders (the operator's default or standard limit), degrees; left out where it equals `maxOffNadirDeg` |
 | `usualIncidenceDeg` | Radar: `[near, far]`, the incidence range of its full-performance or nominal beams, degrees; left out where it equals `incidenceDeg` |
-| `constellation` | The family name the satellite is grouped under in pass lists (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`) |
+| `constellation` | The satellite's family name (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`), given with each of its passes |
 
-Satellite passes counts a pass as in reach only inside the usual limits; a
+Imaging passes counts a pass as in reach only inside the usual limits; a
 pass between them and the maximum is listed as at the edge of reach.
 
 A radar's `maxOffNadirDeg` is derived, not published: the off-nadir angle η
@@ -84,7 +84,10 @@ cited per entry. The usual limits were added on 2026-12-07 from the same
 kinds of source (the Vantor tasking default, DLR's full-performance ranges,
 JAXA's nominal beam, ICEYE's performant range, the Disasters Charter's
 KOMPSAT-5 page, Umbra's suggested grazing angles); RCM's is inferred and
-named in `unverified`.
+named in `unverified`. COSMO-SkyMed's and CSG's 20–50° were added on
+2026-12-08 from ASI's CSG System and Products Description, where Stripmap
+keeps its full 40 km swath only up to 50°; the first generation's document
+gives no such range, so its entry names the value in `unverified`.
 
 Resurs-P No. 4 (`resurs-p4`, its Geoton-L1 imager: a 38 km swath from the
 475 km reference altitude, pointed up to ±45° in roll and pitch for route

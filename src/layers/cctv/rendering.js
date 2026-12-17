@@ -39,9 +39,15 @@ import {
   resolveGlowAltitudeBand,
 } from './policy.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
-import { frustumVolumeGeometryData } from '../../data/cctvViewshed.js';
+import { createCctvAtlasStyles } from './atlasStyles.js';
+import {
+  cameraHue,
+  frustumVolumeGeometryData,
+  viewshedColors,
+} from '../../data/cctvViewshed.js';
 import {
   canvasOf,
+  drawCapabilitiesOf,
   drawOf,
   findCamera,
   findGlobe,
@@ -230,6 +236,18 @@ function frustumVolumeItem(id, positions, color) {
   };
 }
 
+/**
+ * A camera record's viewshed colours, made from its hue the first time they
+ * are drawn and kept with it (`viewshedColors: null` until then); a record
+ * given its colours as before keeps them.
+ */
+export function recordViewshedColors(record) {
+  if (!record) return null;
+  return (record.viewshedColors ??= viewshedColors(
+    cameraHue(record.viewshedHueIndex ?? 0),
+  ));
+}
+
 export function createRendering({
   state: layerState,
   services,
@@ -237,6 +255,29 @@ export function createRendering({
   source,
   presentation = null,
 }) {
+  /**
+   * Atlas stems and street badges, when the presentation opts in and the
+   * viewer's icons can draw them (set with the icons, `createCameraIcons`).
+   */
+  let atlas = null;
+  /** Whether the icon set draws the GPU icon extras (WebGL 2). */
+  let iconExtras = true;
+  /** Glow styles without the fields WebGL 1 icons refuse, by style. */
+  const webgl1Styles = new WeakMap();
+  /**
+   * A glow style as this viewer's icons can draw it: on WebGL 1 without its
+   * `fadeByDistance`, which the GPU icons there refuse (the whole write would
+   * fail), cached per style so a steady pan reuses it.
+   */
+  function drawableGlowStyle(style) {
+    if (iconExtras || !style?.fadeByDistance) return style;
+    let plain = webgl1Styles.get(style);
+    if (!plain) {
+      plain = Object.freeze({ ...style, fadeByDistance: undefined });
+      webgl1Styles.set(style, plain);
+    }
+    return plain;
+  }
   /**
    * The catalog's camera icons: an icon draw set, and the book the layer reads
    * them back from (`render/motion/iconBook.js`), each item a camera by its id.
@@ -251,6 +292,10 @@ export function createRendering({
   function createCameraIcons(viewer) {
     // A re-init against a new viewer replaces the icons; the old ones go.
     destroyCameraIcons();
+    // Axis-turned icons and distance fades need the GPU icon extras WebGL 2
+    // brings.
+    iconExtras = drawCapabilitiesOf(viewer).has('iconTrueSize');
+    atlas = createCctvAtlasStyles(presentation, cctvVisualFeedKind, iconExtras);
     const set = drawOf(viewer).icons({
       id: `cctv:${++iconSets}:icons`,
       horizonCull: true,
@@ -884,7 +929,7 @@ export function createRendering({
           fadeByDistance: undefined,
         };
       } else if (band === 1) {
-        // Regional 300-3,000 km: core scales 5 -> 8 px by log10(count);
+        // Continental 300-7,000 km: gentle count scale 0.90-1.20 by log10(count);
         // GPU scaleByDistance & fadeByDistance handle oblique falloff with zero JS writes.
         const countFactor = Math.min(
           1,
@@ -895,7 +940,7 @@ export function createRendering({
           image: glowSpriteForKind(majorityKind, false),
           imageLod: undefined,
           color: WHITE_COLOR,
-          scale: Math.round((0.833 + countFactor * 0.5) * 20) / 20,
+          scale: Math.round((0.9 + countFactor * 0.3) * 20) / 20,
           scaleByDistance: GLOW_BAND1_SCALE_BY_DISTANCE,
           fadeByDistance: GLOW_BAND1_FADE_BY_DISTANCE,
         };
@@ -988,6 +1033,7 @@ export function createRendering({
     const previousBand = layerState._glowBand;
     const band = resolveGlowAltitudeBand(pose.height, previousBand);
     layerState._glowBand = band;
+    atlas?.beginPass(pose);
     const filters = layerState._feedFilters;
     const filterMask =
       (filters.video !== false ? 1 : 0) |
@@ -1094,12 +1140,21 @@ export function createRendering({
           }
         }
         record.viewPass = pass;
-        record._glowStyle = bucket.style;
-        record._glowImage = bucket.style.image;
-        record._glowColor = bucket.style.color;
-        record._glowScale = bucket.style.scale;
-        record._glowScaleByDistance = bucket.style.scaleByDistance;
-        record._glowFadeByDistance = bucket.style.fadeByDistance;
+        const style = atlas
+          ? atlas.bucketFields(
+              bucket.style,
+              record,
+              band,
+              bucket.summary.majorityKind,
+              bucket.winnerRank === 99,
+            )
+          : drawableGlowStyle(bucket.style);
+        record._glowStyle = style;
+        record._glowImage = style.image;
+        record._glowColor = style.color;
+        record._glowScale = style.scale;
+        record._glowScaleByDistance = style.scaleByDistance;
+        record._glowFadeByDistance = style.fadeByDistance;
         shown.push(record);
         if (shown.length >= maxMarks) break;
       }
@@ -1174,13 +1229,15 @@ export function createRendering({
         record.viewPass = pass;
         shown.push(record);
         const isActive = record.camera.id === activeId;
-        const streetStyle = isActive
-          ? STREET_ACTIVE_GLOW_STYLE
-          : kind === 'video'
-            ? STREET_VIDEO_GLOW_STYLE
-            : kind === 'still'
-              ? STREET_STILL_GLOW_STYLE
-              : STREET_UNKNOWN_GLOW_STYLE;
+        const streetStyle = atlas
+          ? atlas.streetFields(record, kind, isActive)
+          : isActive
+            ? STREET_ACTIVE_GLOW_STYLE
+            : kind === 'video'
+              ? STREET_VIDEO_GLOW_STYLE
+              : kind === 'still'
+                ? STREET_STILL_GLOW_STYLE
+                : STREET_UNKNOWN_GLOW_STYLE;
         record._glowStyle = streetStyle;
         record._glowImage = streetStyle.image;
         record._glowColor = streetStyle.color;
@@ -1235,6 +1292,21 @@ export function createRendering({
         scaleByDistance: record._glowScaleByDistance,
         fadeByDistance: record._glowFadeByDistance,
       };
+      // Guard: never write a stemmed axis-rotated sprite in orbital/continental
+      // bands (<= 1), preventing stale street-tier sprites from appearing high up.
+      if (band <= 1 && fields.rotationMode === 'axis') {
+        fields = {
+          ...fields,
+          image: glowSpriteForKind(
+            cctvVisualFeedKind(record.camera),
+            band === 0,
+          ),
+          size: [CAMERA_ICON_PX, CAMERA_ICON_PX],
+          anchor: 'center',
+          rotationMode: undefined,
+          alignedAxis: undefined,
+        };
+      }
       if (record.spreadPass === pass) {
         const drawn = layerState._icons?.item(record.camera.id)?.pos;
         if (!drawn || !samePoint(drawn, record.spreadPosition))
@@ -1462,6 +1534,21 @@ export function createRendering({
     }
   }
 
+  function hideViewIcons() {
+    const writes = [];
+    for (const record of layerState._viewRecords) {
+      record.viewGrouped = true;
+      record._glowStyle = null;
+      const fields = record.spreadPosition
+        ? { show: false, pos: copyPoint(record.position) }
+        : GLOW_HIDE_FIELDS;
+      record.spreadOffset = record.spreadPosition = null;
+      const item = patchedCameraIcon(record.camera.id, fields);
+      if (item) writes.push(item);
+    }
+    writeCameraIcons(writes);
+  }
+
   function hideCctvVisuals() {
     hideCctvRecordVisuals(
       layerState._records,
@@ -1475,6 +1562,36 @@ export function createRendering({
   }
 
   /** Applies coverage visibility/style state and lazily builds eligible sets. */
+
+  /**
+   * A shown glow-mode camera's icon fields for the coverage pass: the atlas
+   * fields its glow pass chose (or the active badge), else the active glyph,
+   * else its glow-band style.
+   */
+  function glowIconFields(record, showActiveGlyph) {
+    if (atlas && record._glowStyle)
+      return showActiveGlyph
+        ? atlas.activeIconFields(record)
+        : record._glowStyle;
+    if (showActiveGlyph)
+      return {
+        ...ACTIVE_ICON_STYLE,
+        scale: layerState._glowBand === 3 ? 1.25 : 1.15,
+        scaleByDistance:
+          layerState._glowBand === 3 ? CAMERA_SCALE_BY_DISTANCE : undefined,
+        fadeByDistance: undefined,
+      };
+    if (record._glowImage)
+      return {
+        image: record._glowImage,
+        imageLod: undefined,
+        color: record._glowColor ?? WHITE_COLOR,
+        scale: record._glowScale ?? 1.0,
+        scaleByDistance: record._glowScaleByDistance,
+        fadeByDistance: record._glowFadeByDistance,
+      };
+    return { ...cameraIconStyleFor(record), scale: 1.0 };
+  }
 
   function refreshCoverageStyles() {
     const activeRecord = parts.selection.getActiveRecord();
@@ -1508,26 +1625,7 @@ export function createRendering({
         const showActiveGlyph =
           isActive && (!glowMode || layerState._glowBand >= 2);
         const iconFields = glowMode
-          ? showActiveGlyph
-            ? {
-                ...ACTIVE_ICON_STYLE,
-                scale: layerState._glowBand === 3 ? 1.25 : 1.15,
-                scaleByDistance:
-                  layerState._glowBand === 3
-                    ? CAMERA_SCALE_BY_DISTANCE
-                    : undefined,
-                fadeByDistance: undefined,
-              }
-            : record._glowImage
-              ? {
-                  image: record._glowImage,
-                  imageLod: undefined,
-                  color: record._glowColor ?? WHITE_COLOR,
-                  scale: record._glowScale ?? 1.0,
-                  scaleByDistance: record._glowScaleByDistance,
-                  fadeByDistance: record._glowFadeByDistance,
-                }
-              : { ...cameraIconStyleFor(record), scale: 1.0 }
+          ? glowIconFields(record, showActiveGlyph)
           : {
               ...cameraIconStyleFor(record),
               scale: isActive ? 1.25 : 1.0,
@@ -1540,6 +1638,8 @@ export function createRendering({
         layerState._enabled &&
         isActive &&
         !parts.model.isBrowserOverlayCamera(record.camera) &&
+        (parts.model.isExplicitActiveCamera(record.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed()) &&
         (layerState._showProjection ||
           parts.model.isVideoFeedCamera(record.camera))
       ) {
@@ -1572,7 +1672,7 @@ export function createRendering({
         // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
         // adjacent cones read as distinct coverage claims; the
         // active camera keeps its width/alpha emphasis in both schemes.
-        const hue = viewshedOn ? record.viewshedColors || null : null;
+        const hue = viewshedOn ? recordViewshedColors(record) : null;
         entity.dashed = bearingEstimated;
         if (entity.role === 'cap') {
           entity.color = hue
@@ -1899,15 +1999,11 @@ export function createRendering({
    */
 
   function rebuildViewshedVolume(record, isActive) {
-    if (
-      !layerState._viewer ||
-      !record?.frustumPositions ||
-      !record.viewshedColors
-    ) {
+    if (!layerState._viewer || !record?.frustumPositions) {
       destroyViewshedVolume(record);
       return;
     }
-    const colors = record.viewshedColors;
+    const colors = recordViewshedColors(record);
     const id = `cctv-${record.camera.id}-viewshed`;
     // Replaced where it is: the volume draws in the frame its old one did.
     parts.drawSets.writeVolume(
@@ -1942,7 +2038,26 @@ export function createRendering({
     refreshCctvFocusStyles,
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
+    atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
+    /** Whether the Atlas stems or a selection collapse are still animating. */
+    atlasStemsAnimating: () => atlas?.animating === true,
+    /** Whether a selection collapse/bloom/release is animating. */
+    atlasSelectionAnimating: () => atlas?.selectionAnimating === true,
+    /** Begin selection collapse for `cameraId` when Atlas styling is active. */
+    beginAtlasSelection: (cameraId, onHandoff, options) =>
+      atlas?.selectActive(cameraId, onHandoff, options) ?? null,
+    /** Attach a deferred flight handoff callback to the active selection. */
+    attachAtlasHandoff: (cameraId, onHandoff) =>
+      atlas ? atlas.attachHandoff(cameraId, onHandoff) : false,
+    /** End active selection so the marker regrows its stem. */
+    endAtlasSelection: (cameraId) => atlas?.deselectActive(cameraId),
+    /** Cancel any active selection collapse sequence. */
+    resetAtlasSelection: () => atlas?.resetSelection(),
+    /** Put the Atlas stems back in the ground (the layer was switched on). */
+    resetAtlasStems: () => atlas?.resetStems(),
+    atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
+    hideViewIcons,
     hideCctvVisuals,
     refreshCoverageStyles,
     cctvVisualFeedKind,

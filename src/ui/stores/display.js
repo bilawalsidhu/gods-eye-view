@@ -82,6 +82,18 @@ export const useDisplayStore = defineStore('gev-display', () => {
     draw.value = markRaw(next);
   }
 
+  /**
+   * A Directions run's turns and FLY (directionsRunView in
+   * src/ui/directionsRunView.js); null while Directions is off, undefined
+   * where the Directions workflow is not installed.
+   */
+  const directions = shallowRef(undefined);
+
+  /** @param {?object|undefined} next A fresh presentation of the run's view. */
+  function publishDirections(next) {
+    directions.value = next ? markRaw(next) : next;
+  }
+
   /** The imported files and hint; null until the file import renders. */
   const geoImport = shallowRef(null);
 
@@ -153,6 +165,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishQuality,
     draw,
     publishDraw,
+    directions,
+    publishDirections,
     geoImport,
     publishGeoImport,
     style,

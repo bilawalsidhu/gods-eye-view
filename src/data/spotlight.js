@@ -1486,6 +1486,8 @@ const _vesselCatScratch = {
   type: undefined,
   typeBroad: undefined,
   virtual: false,
+  sarAircraft: false,
+  altitudeM: undefined,
   mmsi: undefined,
   destination: undefined,
 };
@@ -1522,11 +1524,15 @@ export function resolveVesselCategoryForRecord(record) {
     resolvedType !== undefined ||
     record.typeBroad !== undefined ||
     record.virtual === true ||
+    record.sarAircraft === true ||
+    Number.isFinite(record.altitudeM) ||
     record.mmsi !== undefined
   ) {
     _vesselCatScratch.type = resolvedType;
     _vesselCatScratch.typeBroad = record.typeBroad;
     _vesselCatScratch.virtual = Boolean(record.virtual);
+    _vesselCatScratch.sarAircraft = Boolean(record.sarAircraft);
+    _vesselCatScratch.altitudeM = record.altitudeM;
     _vesselCatScratch.mmsi = record.mmsi;
     _vesselCatScratch.destination = record.destination;
     return vesselCategory(_vesselCatScratch);
@@ -1556,6 +1562,8 @@ export function matchesVesselCategory(record, targetCat) {
   _vesselCatScratch.type = resolvedType;
   _vesselCatScratch.typeBroad = record.typeBroad;
   _vesselCatScratch.virtual = Boolean(record.virtual);
+  _vesselCatScratch.sarAircraft = Boolean(record.sarAircraft);
+  _vesselCatScratch.altitudeM = record.altitudeM;
   _vesselCatScratch.mmsi = record.mmsi;
   _vesselCatScratch.destination = record.destination;
   return vesselCategory(_vesselCatScratch) === targetCat;

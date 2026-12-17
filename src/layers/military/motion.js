@@ -1,6 +1,6 @@
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
-import { liftGroundedHistory } from '../../data/timelineHistory.js';
+import * as ownHistoryWrites from '../flights/historyWrites.js';
 import {
   motionCourse,
   motionPosition,
@@ -36,7 +36,7 @@ import {
   recoveryMs,
   limitCourseStep,
 } from '../../data/motionModel.js';
-import { placeLiveAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 import {
   modelVisualAnchor,
   modelAnchorWorld,
@@ -71,13 +71,27 @@ const RECORD_FIELDS = { speed: 'speedMps', track: 'track' };
 /** Whether two ECEF points are the same point, component for component. */
 const samePoint = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
 
+/**
+ * The layer's motion: where each contact is drawn each frame.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (../flights/historyWrites.js's, by default), for a
+ *   caller that keeps a copy of the histories.
+ */
 export function createMotion({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { placeLiveAircraft } = placed;
+  const { lift: liftHistory } = historyWrites;
   const {
     nearFarScalarValueAtDistance,
     clearFocusTarget,
@@ -136,18 +150,25 @@ export function createMotion({
     const out = result || vec();
     // A host-supplied placement decides where a live contact is drawn; with
     // none, or no answer for this contact, the layer's own motion below does.
-    if (
-      placeLiveAircraft(
-        flightState,
-        services.placement,
-        icao24,
-        info,
-        history,
-        out,
-        services.groundFloor?.cachedGroundFloor,
-      )
-    )
-      return out;
+    // A host's placement module may answer null instead: it owns the contact
+    // but has no place for it yet, so it is not drawn at all (the layer's own
+    // motion would draw it at another delay than the placement's).
+    const placedHere = placeLiveAircraft(
+      flightState,
+      services.placement,
+      icao24,
+      info,
+      history,
+      out,
+      services.groundFloor?.cachedGroundFloor,
+    );
+    if (placedHere) return out;
+    if (placedHere === null) {
+      flightState._drCourseDeg = null;
+      flightState._drSpeedMps = null;
+      flightState._drCourseHold = false;
+      return null;
+    }
     // Render behind real time, as late as the feed is (displayDelayMs), so we
     // interpolate between two KNOWN fixes whenever possible.
     const renderTime =
@@ -218,6 +239,22 @@ export function createMotion({
         knowsAt,
       },
     );
+  }
+
+  /**
+   * When the plane's newest position report was made, ms; without a report
+   * in its history, when it was last heard from; null without either.
+   * @param {string} icao24
+   * @returns {number|null}
+   */
+  function _lastReportEpochMs(icao24) {
+    const newest = flightState._positionHistory.get(icao24)?.at(-1);
+    if (newest)
+      return Number.isFinite(newest.reportEpochMs)
+        ? newest.reportEpochMs
+        : fixEpochMs(newest);
+    const contactMs = flightState.records.data.get(icao24)?.lastContactEpochMs;
+    return Number.isFinite(contactMs) ? contactMs : null;
   }
 
   /**
@@ -520,18 +557,34 @@ export function createMotion({
    * follow-camera anti-jitter contract untouched.
    */
 
+  /**
+   * The rendering model record currently drawing the tracked aircraft (tracked
+   * model once rendered, or the fleet model still drawing while the tracked
+   * model is absent or loading), or null when the billboard owns the visual.
+   */
+  function _trackedVisualModel(icao24) {
+    if (!icao24) return null;
+    if (typeof parts.rendering._visualModelRecord === 'function')
+      return parts.rendering._visualModelRecord(icao24);
+    if (!parts.rendering._modelOwnsVisual(icao24)) return null;
+    if (flightState._trackedModel?.ready && flightState._trackedModel?.show)
+      return flightState._trackedModel;
+    const fleet = flightState._models?.get?.(icao24);
+    if (fleet?.ready && fleet?.show) return fleet;
+    return flightState._trackedModel?.matrix ? flightState._trackedModel : null;
+  }
+
   function _trackedVisualCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       return modelVisualAnchor(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.visualCenterNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedVisualPos,
       );
     }
@@ -546,13 +599,9 @@ export function createMotion({
    *  measured from, so the trail clip and the envelope agree on one frame. */
 
   function _trackedModelCenterWorld() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return null;
-    const m = flightState._trackedModel.matrix;
+    const model = _trackedVisualModel(flightState._trackedIcao);
+    if (!model?.matrix) return null;
+    const m = model.matrix;
     const out = flightState._scratchTrailClip;
     out.x = m[12];
     out.y = m[13];
@@ -561,19 +610,13 @@ export function createMotion({
   }
 
   function _trackedModelEnvelopeM() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return 0;
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (!model?.matrix) return 0;
     const spec = parts.rendering._modelSpec(
-      flightState.records.data.get(flightState._trackedIcao),
+      flightState.records.data.get(icao24),
     );
-    return (
-      spec.nativeRadiusM *
-      parts.rendering._modelDrawnScale(flightState._trackedModel, spec)
-    );
+    return spec.nativeRadiusM * parts.rendering._modelDrawnScale(model, spec);
   }
 
   /** Trail endpoint for the rendered tracked owner. Brackets/readouts stay on
@@ -583,20 +626,19 @@ export function createMotion({
   const _trailAnchorFrame = new Float64Array(16);
 
   function _trackedTrailCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       // Through the model's OWN render chain (modelVisualAnchor's hand-rolled
       // half-correction put this offset on the lateral axis — see
       // modelAnchorWorld).
       return modelAnchorWorld(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.trailAnchorNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedTrailPos,
       );
     }
@@ -715,8 +757,9 @@ export function createMotion({
         continue;
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
-      liftGroundedHistory(
-        flightState._positionHistory.get(icao24),
+      liftHistory(
+        flightState._positionHistory,
+        icao24,
         fromDegrees(info.rawLon, info.rawLat, lifted),
         drawnM,
         lifted,
@@ -757,6 +800,7 @@ export function createMotion({
     _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
+    _lastReportEpochMs,
     _extrapolateFix,
     _isTrackWarmingUp,
     _trackedFocusSizePx,

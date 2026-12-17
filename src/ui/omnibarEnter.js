@@ -29,6 +29,11 @@
 //   - a workflow row runs on "run …", or when the line names the workflow
 //     in more than one word with a place or "here" ("live cameras in
 //     Austin"; omnibarWorkflows.js).
+// A local answer runs on Enter (count rows; the Hormuz news only with News
+// on). It turns a layer on only for "count …", the camera-list and the fire
+// question; "how many …" only offers it. When the answer cannot run (a status
+// that ends the count, or an offer to turn a layer on), the other layer's count
+// moves first when it can run, else Ask GEV (orderForEnter).
 // Only the first row can be the default, and the pointer never makes one:
 // a hovered row is chosen by a click, and the arrow keys choose any row.
 
@@ -126,6 +131,13 @@ export function mayRunOnEnter(item, text, parsed, context) {
       // A loaded item that only starts with a callsign typed (BAW42DB for
       // "BAW42") is offered, never run.
       return !item.loose;
+    case 'count-near-enable':
+      return Boolean(parsed.countNear?.enable);
+    case 'news-hormuz':
+      return Boolean(item.enabled) && !item.inert;
+    case 'count-near-resolve':
+    case 'count-near-select':
+    case 'count-near-open':
     case 'count-show':
     case 'found':
     case 'view-ask':
@@ -164,8 +176,28 @@ export function mayRunOnEnter(item, text, parsed, context) {
 }
 
 /**
+ * Whether a first row that may not run on Enter gives way to Ask GEV: an offer
+ * to turn a layer on, or a count status that ends the answer.
+ */
+const givesWay = (item) =>
+  item.kind === 'count-near-enable' ||
+  (item.kind === 'news-hormuz' && !item.enabled) ||
+  (item.kind === 'count-near-status' && Boolean(item.ended));
+
+/** Whether every count row gives way (two layers: both), or the first row when there is none. */
+const countsGiveWay = (items) => {
+  const counts = items.filter((item) =>
+    String(item.kind).startsWith('count-near'),
+  );
+  return (counts.length ? counts : items.slice(0, 1)).every(givesWay);
+};
+
+/**
  * The rows in the order shown: when the first may not run on Enter, the
- * first place row moves ahead of it, so Enter searches the place.
+ * first place row moves ahead of it, so Enter searches the place; without
+ * one, a count row that may run moves ahead of a first count row that gives
+ * way, and a real question's Ask GEV row moves ahead when every count answer
+ * gives way (or the first row does).
  */
 export function orderForEnter(items, text, parsed, context) {
   const first = items[0];
@@ -177,8 +209,26 @@ export function orderForEnter(items, text, parsed, context) {
   const place = items.findIndex(
     (item) => item.kind === 'place' && !item.explicit,
   );
-  if (place <= 0) return items;
-  return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
+  if (place > 0)
+    return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
+  // A count row that gives way lets another count row that may run go first
+  // ("Go there" for flights beside Unavailable vessels).
+  const count = items.findIndex(
+    (item, index) =>
+      index > 0 &&
+      String(item.kind).startsWith('count-near') &&
+      mayRunOnEnter(item, text, parsed, context),
+  );
+  if (count > 0 && givesWay(first))
+    return [items[count], ...items.slice(0, count), ...items.slice(count + 1)];
+  const ask = items.findIndex((item) => item.kind === 'ask');
+  if (
+    ask > 0 &&
+    countsGiveWay(items) &&
+    mayRunOnEnter(items[ask], text, parsed, context)
+  )
+    return [items[ask], ...items.slice(0, ask), ...items.slice(ask + 1)];
+  return items;
 }
 
 /** The row Enter runs before one is chosen with the keyboard, or -1. */

@@ -150,19 +150,61 @@ export function directionWedgePositions(record, heightM = 0, heightAt = null) {
   ];
 }
 
-/** Paint the tactical cyan/coral gradient with a subtle dark casing for daytime legibility. */
-export function paintDirectionWedge(ctx, origin, left, right, selected) {
-  const rgb = selected ? '255, 100, 116' : '82, 212, 255';
+const WEDGE_STOPS = Object.freeze([0, 0.36, 0.72, 1]);
+/**
+ * A wedge's colour strings by colour, one map for selected wedges and one
+ * for the rest, so a lookup builds no key.
+ */
+const selectedWedgeStyles = new Map();
+const wedgeStyles = new Map();
+
+/**
+ * The colour strings a wedge paints in `rgb`, selected or not: its gradient
+ * stops, dark casing and edge, built once per colour and reused, so a paint
+ * builds no strings and no lookup key.
+ * @param {string} rgb Colour as a `'r, g, b'` triple.
+ * @param {boolean} selected Whether the camera is selected.
+ * @returns {{stops: string[], casing: string, edge: string}} The strings.
+ */
+export function wedgeStyleFor(rgb, selected) {
+  const styles = selected ? selectedWedgeStyles : wedgeStyles;
+  let style = styles.get(rgb);
+  if (!style) {
+    const alpha = selected ? [0.84, 0.54, 0.26, 0.08] : [0.48, 0.3, 0.15, 0.04];
+    style = Object.freeze({
+      stops: Object.freeze(alpha.map((a) => `rgba(${rgb}, ${a})`)),
+      casing: `rgba(5, 10, 16, ${selected ? 0.52 : 0.36})`,
+      edge: `rgba(${rgb}, ${selected ? 0.98 : 0.88})`,
+    });
+    styles.set(rgb, style);
+  }
+  return style;
+}
+
+/**
+ * Paint the tactical cyan/coral gradient with a subtle dark casing for
+ * daytime legibility; `accentRgb` (`'r, g, b'`) replaces the colour, as an
+ * atlas presentation's marker accent does. Its colour strings are cached
+ * (`wedgeStyleFor`).
+ */
+export function paintDirectionWedge(
+  ctx,
+  origin,
+  left,
+  right,
+  selected,
+  accentRgb = null,
+) {
+  const rgb = accentRgb ?? (selected ? '255, 100, 116' : '82, 212, 255');
+  const style = wedgeStyleFor(rgb, selected);
   const gradient = ctx.createLinearGradient(
     origin.x,
     origin.y,
     (left.x + right.x) / 2,
     (left.y + right.y) / 2,
   );
-  const alpha = selected ? [0.84, 0.54, 0.26, 0.08] : [0.48, 0.3, 0.15, 0.04];
-  [0, 0.36, 0.72, 1].forEach((stop, i) =>
-    gradient.addColorStop(stop, `rgba(${rgb}, ${alpha[i]})`),
-  );
+  for (let i = 0; i < WEDGE_STOPS.length; i++)
+    gradient.addColorStop(WEDGE_STOPS[i], style.stops[i]);
   ctx.beginPath();
   ctx.moveTo(origin.x, origin.y);
   ctx.lineTo(left.x, left.y);
@@ -177,12 +219,23 @@ export function paintDirectionWedge(ctx, origin, left, right, selected) {
   ctx.lineJoin = 'round';
   // Subtle dark casing holds crisp V-edge contrast on bright daytime satellite
   // roofs and roads while staying invisible on dark/night basemaps.
-  ctx.strokeStyle = `rgba(5, 10, 16, ${selected ? 0.52 : 0.36})`;
+  ctx.strokeStyle = style.casing;
   ctx.lineWidth = selected ? 4 : 2.8;
   ctx.stroke();
-  ctx.strokeStyle = `rgba(${rgb}, ${selected ? 0.98 : 0.88})`;
+  ctx.strokeStyle = style.edge;
   ctx.lineWidth = selected ? 2.5 : 1.75;
   ctx.stroke();
+}
+
+/**
+ * A `#rrggbb` colour as the `'r, g, b'` triple canvas colour strings take.
+ * @param {string} hex Colour.
+ * @returns {string|null} The triple, or null when `hex` is not `#rrggbb`.
+ */
+export function hexRgbTriple(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex ?? '')) return null;
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
 }
 
 /** Reject transient tile/terrain samples outside plausible mapped ground heights. */

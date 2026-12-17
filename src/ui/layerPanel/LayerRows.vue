@@ -116,8 +116,29 @@ onBeforeUpdate(() => {
             >{{ item.toggle.text }}</UiButton
           ></div
         ></div
-      ><RowText tag="div" class="data-toggle-meta" :text="item.meta" /><template
-        v-if="item.controls"
+      ><div class="data-toggle-meta"
+        ><span
+          v-if="item.swatch"
+          class="data-swatch"
+          :role="item.swatch.label ? 'img' : undefined"
+          :aria-label="item.swatch.label || undefined"
+          :aria-hidden="item.swatch.label ? undefined : 'true'"
+          ><span
+            v-for="(dot, index) in item.swatch.dots"
+            :key="index"
+            class="data-swatch-dot"
+            :title="dot.title || undefined"
+            :style="
+              dot.hollow
+                ? {
+                    background: 'transparent',
+                    boxShadow: `inset 0 0 0 1.5px ${dot.color}`,
+                  }
+                : { background: dot.color }
+            "
+          ></span></span
+        ><RowText :text="item.meta" /></div
+      ><template v-if="item.controls"
         ><div class="data-toggle-controls" :hidden="item.controls.hidden"
           ><RailChips
             :chips="item.controls.chips"

@@ -322,7 +322,10 @@ test('a layer that loads after the globe is hidden is told shown only while the 
   markBaseTileset(tileset);
   scene.primitives.add(tileset);
   tick();
-  const handle = port.imagery.add({ kind: 'single-image', url: imageUrl('ov') });
+  const handle = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('ov'),
+  });
   const globe = scene.imageryLayers;
   assert.equal(globe.length, 1);
   const layer = globe.get(0);
@@ -445,7 +448,10 @@ function pendingFrameBetweenNeighbours(t) {
   const { scene, port } = setup(FRAMES);
   const tileset = hideGlobeOverTileset(scene);
   port.imagery.add({ kind: 'xyz', url: url('below') });
-  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
   port.imagery.add({ kind: 'xyz', url: url('above') });
   const ready = [];
   layer.on('frameReady', (time) => ready.push(time));
@@ -486,7 +492,10 @@ test('a frame placed before its parent loads moves just above it once it does', 
   await loaded();
   renderFrame(scene);
   assert.deepEqual(order(tileset.imageryLayers), [
-    'below', 'own', 'frame', 'above',
+    'below',
+    'own',
+    'frame',
+    'above',
   ]);
 });
 
@@ -509,7 +518,10 @@ test('ready frames keep their places while their parent loads', async (t) => {
   const { scene, port } = setup(FRAMES);
   const collection = hideGlobeOverTileset(scene).imageryLayers;
   port.imagery.add({ kind: 'xyz', url: url('below') });
-  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
   port.imagery.add({ kind: 'xyz', url: url('above') });
   setTwoFrames(layer);
   renderFrame(scene);
@@ -583,7 +595,10 @@ test('frames loading out of order sit above their layer in time order', async (t
   const held = heldProviders(t);
   const { scene, port } = setup(FRAMES);
   const tileset = hideGlobeOverTileset(scene);
-  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
   port.imagery.add({ kind: 'xyz', url: url('above') });
   held[0].resolve(readyProvider('own'));
   await loaded();
@@ -1006,7 +1021,10 @@ test('layers loading when the port is disposed place nothing once loaded', async
   const { scene, port, dispose, renders } = setup(FRAMES);
   const tileset = hideGlobeOverTileset(scene);
   port.imagery.add({ kind: 'single-image', url: imageUrl('late') });
-  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
   held[1].resolve(readyProvider('own'));
   await loaded();
   setSingleFrame(layer);
@@ -1427,6 +1445,170 @@ test('photoreal turned off is kept hidden, and the same spec shows it without lo
   assert.notEqual(cesiumPhotorealOf(scene), first);
 });
 
+/** A port over a scene drawn by photoreal: the globe hidden, as the application boots with a Google key. */
+async function photorealScene() {
+  const scene = fakeScene();
+  scene.globe.show = false;
+  scene.globe.translucency = {
+    enabled: false,
+    frontFaceAlpha: 1,
+    backFaceAlpha: 1,
+    frontFaceAlphaByDistance: undefined,
+    backFaceAlphaByDistance: undefined,
+  };
+  const renders = [];
+  const { port, dispose } = createCesiumGlobe(
+    { scene },
+    {
+      capabilities: new Set(['photoreal', 'globeVisibility', 'imageryOnTiles']),
+      requestRender: (reason) => renders.push(reason),
+      loadPhotoreal: async () => ({
+        tileset: fakeTileset(),
+        route: 'direct',
+        errors: [],
+      }),
+    },
+  );
+  const spec = { provider: 'google', key: 'key' };
+  await port.setPhotoreal(spec);
+  const tileset = cesiumPhotorealOf(scene);
+  const transparent = () =>
+    scene.globe.translucency.enabled === true &&
+    scene.globe.translucency.frontFaceAlpha === 0;
+  /**
+   * What a frame drawn now shows of the Earth: the photoreal tiles, the
+   * globe's loaded surface, or neither (the blank globe).
+   */
+  const picture = () =>
+    tileset.show
+      ? 'photoreal'
+      : scene.globe.show && !transparent() && scene.globe.tilesLoaded
+        ? 'globe'
+        : 'blank';
+  /** Draw one frame, the globe's surface loading or loaded, and say what it showed. */
+  const frame = async (loaded = scene.globe.tilesLoaded) => {
+    scene.globe.tilesLoaded = loaded;
+    const drawn = picture();
+    scene.postRender.raiseEvent(scene);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    return drawn;
+  };
+  return { scene, port, dispose, spec, tileset, transparent, picture, frame };
+}
+
+test('Orbital View from photoreal: entering, changing satellite and leaving draw the Earth on every frame', async () => {
+  const { scene, port, spec, tileset, transparent, frame } =
+    await photorealScene();
+  const pictures = [];
+  const draw = async (loaded) => pictures.push(await frame(loaded));
+  await draw();
+
+  // Entry: the map stack adds flat imagery, turns photoreal off and shows
+  // the globe in one turn (src/maps/controller.js). The globe has loaded
+  // nothing, whatever its empty queues say.
+  const esri = port.imagery.add({ kind: 'xyz', url: url('esri') });
+  void port.setPhotoreal(null);
+  port.setGlobeVisible(true);
+  assert.equal(port.isGlobeVisible(), true);
+  assert.equal(tileset.show, true, 'photoreal stays drawn under the globe');
+  assert.equal(transparent(), true, 'the globe loads without being drawn');
+  assert.equal(
+    tileset.imageryLayers.length,
+    0,
+    'the flat imagery drapes on the globe, not on the tiles it replaces',
+  );
+  await draw(true);
+  // Terrain, then imagery level by level: loading, with a loaded frame
+  // between two refinements.
+  for (const loaded of [false, false, true, false, false]) await draw(loaded);
+  assert.equal(tileset.show, true, 'still loading: photoreal still drawn');
+  await draw(true);
+  await draw(true);
+  assert.equal(tileset.show, false, 'the loaded globe takes over');
+  assert.equal(transparent(), false);
+  assert.equal(cesiumPhotorealOf(scene), tileset, 'kept for the way back');
+
+  // Next and Previous: the camera hops, the globe refines under it. The
+  // base is not touched.
+  for (const loaded of [true, true, true]) await draw(loaded);
+  assert.equal(tileset.show, false);
+  assert.equal(transparent(), false);
+  assert.equal(scene.imageryLayers.length, 1, 'the same imagery layer');
+
+  // Exit: the map stack shows photoreal again, then hides the globe.
+  await port.setPhotoreal(spec);
+  await draw();
+  esri.remove();
+  port.setGlobeVisible(false);
+  await draw();
+  assert.equal(tileset.show, true);
+  assert.equal(cesiumPhotorealOf(scene), tileset, 'not loaded again');
+
+  assert.deepEqual(
+    pictures.filter((drawn) => drawn === 'blank'),
+    [],
+    `no blank frame: ${pictures.join(' ')}`,
+  );
+  assert.equal(pictures[0], 'photoreal');
+  assert.ok(pictures.includes('globe'), 'the globe was drawn in orbit');
+  assert.equal(pictures.at(-1), 'photoreal');
+});
+
+test('leaving while the globe still loads puts photoreal back and the globe as it was', async () => {
+  const { scene, port, spec, tileset, transparent, frame } =
+    await photorealScene();
+  void port.setPhotoreal(null);
+  port.setGlobeVisible(true);
+  assert.equal(await frame(false), 'photoreal');
+  await port.setPhotoreal(spec);
+  port.setGlobeVisible(false);
+  assert.equal(tileset.show, true);
+  assert.equal(transparent(), false, 'its own translucency again');
+  assert.equal(scene.globe.show, false);
+  assert.equal(scene.postRender.numberOfListeners, 0, 'nothing left waiting');
+  // The next entry starts over.
+  void port.setPhotoreal(null);
+  port.setGlobeVisible(true);
+  assert.equal(tileset.show, true);
+  assert.equal(transparent(), true);
+});
+
+test('the globe shown first and photoreal turned off after hands over the same way', async () => {
+  const { port, tileset, transparent, frame } = await photorealScene();
+  port.setGlobeVisible(true);
+  assert.equal(transparent(), true);
+  await port.setPhotoreal(null);
+  assert.equal(tileset.show, true, 'drawn until the globe has loaded');
+  assert.equal(await frame(false), 'photoreal');
+  assert.equal(await frame(true), 'photoreal');
+  assert.equal(await frame(true), 'photoreal');
+  assert.equal(await frame(true), 'globe');
+  assert.equal(tileset.show, false);
+});
+
+test('photoreal turned off in an earlier turn, or a disposed port, keeps nothing drawn', async () => {
+  const { scene, port, dispose, tileset, transparent } = await photorealScene();
+  await port.setPhotoreal(null);
+  assert.equal(tileset.show, false);
+  port.setGlobeVisible(true);
+  assert.equal(
+    tileset.show,
+    false,
+    'nothing was drawn for the globe to replace',
+  );
+  assert.equal(transparent(), false);
+
+  const other = await photorealScene();
+  void other.port.setPhotoreal(null);
+  other.port.setGlobeVisible(true);
+  assert.equal(other.tileset.show, true);
+  other.dispose();
+  assert.equal(other.transparent(), false);
+  assert.equal(other.scene.postRender.numberOfListeners, 0);
+  dispose();
+  assert.equal(scene.globe.show, true);
+});
+
 test('decoded timed layer retains last drawn slot across scrubs until incoming slot draws', () => {
   const { scene, port, renders } = setup(
     new Set(['imageryFrames', 'imageryDecoded']),
@@ -1492,7 +1674,11 @@ test('decoded timed layer retains last drawn slot across scrubs until incoming s
   assert.equal(slot1.alpha, 0, 'incoming slot stages invisibly');
   syncTileImagery();
   scene.postRender.raiseEvent(scene);
-  assert.deepEqual(readyEvents, [0], 'does not announce before staging finishes');
+  assert.deepEqual(
+    readyEvents,
+    [0],
+    'does not announce before staging finishes',
+  );
 
   // Rapid scrub to slot 1_200_000 before slot 1 finishes: slot 1 drops, slot 0 stays visible.
   layer.setFrameTime(1_200_000);

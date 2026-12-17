@@ -7,6 +7,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import RailPanel from '../../rail/RailPanel.vue';
 import { vClassToggle } from '../../rail/classToggle.js';
 import { useLiveScreen } from '../../liveScreen.js';
+import ExternalMediaNotice from '../../privacy/ExternalMediaNotice.vue';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
 
 const props = defineProps({ shown: { type: Boolean, default: true } });
@@ -27,6 +28,7 @@ const {
   loading,
   offline,
   unavailable,
+  consent,
   badgeText,
   statusText,
 } = useLiveScreen();
@@ -70,6 +72,7 @@ const liveWords = computed(() => ({
         <strong>{{ offline ? t('Stream is offline') : t('This stream cannot play here') }}</strong>
         <UiButton v-if="offline" id="live-retry-btn" @click="act('retryLive')">{{ t('Try again') }}</UiButton>
       </div>
+      <ExternalMediaNotice v-if="consent" provider="youtube" id-prefix="live-consent" />
     </div>
     <p id="live-status" class="live-status" role="status" aria-live="polite">{{ statusText }}</p>
     <p class="live-credit"><a :href="view.current.ownerUrl" target="_blank" rel="noopener noreferrer">{{ view.current.owner }}</a> · <a id="live-watch-link" :href="view.current.watchUrl" target="_blank" rel="noopener noreferrer">{{ t('Open on YouTube') }}</a></p>

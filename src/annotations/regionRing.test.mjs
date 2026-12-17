@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { turns, until } from '../testSupport/until.mjs';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { createAnnotationResolver } from './resolver.js';
 
@@ -153,20 +154,32 @@ test('region ring: cancellation during bundled lookup and geocode never returns 
   );
 });
 
-test('region ring: an unbounded budget waits for the lookup', async () => {
+test('region ring: an unbounded budget waits for the lookup', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let answer = null;
   const { resolveRegionRingForQuery } = createAnnotationResolver({
     featureSource: featureSource({
       getAdministrativeAreas: () =>
-        new Promise((resolve) => setTimeout(() => resolve(null), 30)),
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
     }),
   });
-  const region = await resolveRegionRingForQuery(
+  const pending = resolveRegionRingForQuery(
     'Atlantis',
     undefined,
     offPackGeocode,
     { budgetMs: Infinity },
   );
-  assert.equal(region, null);
+  let settled = false;
+  pending.then(() => (settled = true));
+  await until(() => answer);
+  // Far past any finite budget, the lookup is still waited for.
+  t.mock.timers.tick(60 * 60_000);
+  await turns();
+  assert.equal(settled, false, 'still waiting on the lookup');
+  answer(null);
+  assert.equal(await pending, null);
 });
 
 test('region ring: bundled states and counties resolve without a geocoder', async () => {
