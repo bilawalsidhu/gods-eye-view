@@ -222,19 +222,49 @@ const bodyOf = (recorded) =>
     ? Buffer.from(recorded.text, 'utf8')
     : Buffer.from(recorded.base64 ?? recorded.body ?? '', 'base64');
 
-/** The recorded answer for a request: the same URL, else the same path. */
+/** Whether a key's last path segment is an id: hex, a number. */
+const endsInId = (key) => /\/(?:[0-9a-f]{6,}|\d+)$/i.test(pathKey(key));
+
+/** The same key's folder: its path without the last segment. */
+const folderKey = (key) => pathKey(key).replace(/\/[^/]*$/, '/');
+
+/**
+ * The recorded answer for a request: the same URL, else the same path, else
+ * one from the same folder (a lookup by id, such as an aircraft's type, for
+ * an id the recording did not ask for).
+ */
 export function findRecorded(recording, key) {
   return (
     recording.responses.find((response) => response.key === key) ??
     recording.responses.find(
       (response) => pathKey(response.key) === pathKey(key),
     ) ??
+    (endsInId(key)
+      ? recording.responses.find(
+          (response) =>
+            endsInId(response.key) &&
+            folderKey(response.key) === folderKey(key),
+        )
+      : null) ??
     null
   );
 }
 
+/**
+ * The recording, and after it the answers written by hand in `extra.json`
+ * (requests the recording run did not make), which a new recording keeps.
+ */
 function readRecording(dir) {
-  return JSON.parse(readFileSync(path.join(dir, 'recording.json'), 'utf8'));
+  const recording = JSON.parse(
+    readFileSync(path.join(dir, 'recording.json'), 'utf8'),
+  );
+  let extra = [];
+  try {
+    extra = JSON.parse(readFileSync(path.join(dir, 'extra.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return { ...recording, responses: [...recording.responses, ...extra] };
 }
 
 function writeRecording(dir, recording) {

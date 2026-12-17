@@ -1,0 +1,8 @@
+[
+  {
+    "key": "GET /api/news/hotspots",
+    "status": 200,
+    "contentType": "application/json",
+    "text": "{\"hotspots\": [], \"categories\": [], \"lastRunAt\": null, \"windowHours\": 24, \"maxWindowHours\": 24}"
+  }
+]
