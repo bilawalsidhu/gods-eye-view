@@ -192,7 +192,11 @@ export function createThinning({
 
   function _applyThinnedState(icons, id, shouldThin, t) {
     if (icons.setThinned(id, shouldThin) && !shouldThin) {
-      if (icons.expires(id) <= t) parts.icons._planIcon?.(id);
+      // Its plan ran out while it was hidden, so it was not planned then: a
+      // host's planner may start it where it is now rather than from where
+      // that plan left it, which nobody saw (`shownAgain`).
+      if (icons.expires(id) <= t)
+        parts.icons._planIcon?.(id, { shownAgain: true });
       if (icons.focus(id) < 1) flightState._iconFocusActive += 1;
     }
   }
