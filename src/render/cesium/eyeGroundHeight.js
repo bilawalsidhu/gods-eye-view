@@ -62,7 +62,9 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
       // until a read, so the first frame below reads afresh, as Cesium would.
       // Until then the follow stays, as the height it keeps is the one a
       // frame below uses if the eye is set there before Cesium marks it.
-      dropGroundHeightFollow(scene);
+      // Only in a scene that is 3D for good: in Columbus view Cesium's
+      // follow over terrain can answer heights above the ceiling.
+      if (scene.scene3DOnly === true) dropGroundHeightFollow(scene);
       return true;
     }
     if (!(now() - readAt < REUSE_MS)) return false;

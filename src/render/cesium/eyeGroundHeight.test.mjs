@@ -191,6 +191,8 @@ function followingScene(options) {
   });
   primitives.add(tileset);
   Object.assign(scene, {
+    // As the app's viewers are made.
+    scene3DOnly: true,
     _ellipsoid: Cesium.Ellipsoid.WGS84,
     _globe: undefined,
     _removeUpdateHeightCallback: undefined,
@@ -338,4 +340,50 @@ test('an eye above the ceiling for a frame Cesium never marked keeps the read fr
     assert.equal(scene.reads, reads, `ground ${ground}`);
     assert.equal(scene._cameraUnderground, underground, `ground ${ground}`);
   }
+});
+
+test('a scene that can leave 3D keeps Cesium’s follow above the ceiling', () => {
+  // In Columbus view the follow over terrain can answer heights above it.
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  scene.scene3DOnly = false;
+  scene.frame(1);
+  reuseEyeGroundHeight(scene, () => 0);
+  for (let i = 0; i < 10; i++) {
+    scene.frame(10_000);
+    scene.tileLoads();
+  }
+  assert.equal(scene.follows(), 1);
+  assert.equal(scene.reads, 11);
+});
+
+test('a tileset added above the ceiling: the same heights after the descent, without Cesium’s extra follow', () => {
+  // Cesium keys a follow's tileset handles by `id`, which a tileset leaves
+  // undefined, so a second tileset added under a follow takes the first's
+  // handle, and the first keeps that follow after it is removed: each of
+  // its tile loads then reads twice for the same height.
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  const [first] = [scene.primitives.get(0)];
+  first.id = undefined;
+  let t = 0;
+  scene.frame(1);
+  reuseEyeGroundHeight(scene, () => t);
+  scene.frame(10_000);
+  const second = {
+    ...first,
+    _addHeightCallbacks: [],
+    getHeight() {
+      scene.reads++;
+      return scene.ground + 20;
+    },
+  };
+  scene.primitives.add(second);
+  scene.frame(0, GROUND_CEILING_M - 1_500_000 - 1_000);
+  assert.equal(first._addHeightCallbacks.length, 1);
+  assert.equal(second._addHeightCallbacks.length, 1);
+  const reads = scene.reads;
+  for (const tileset of [first, second])
+    for (const follow of [...tileset._addHeightCallbacks]) follow.callback?.();
+  // The higher of the two, as a fresh read finds.
+  assert.equal(scene._globeHeight, 20);
+  assert.equal(scene.reads - reads, 4, 'two follows, each over both tilesets');
 });
