@@ -135,6 +135,7 @@ test('capabilities follow what the scene supports', () => {
       'sampleHeight',
       'finestHeights',
       'rayCast',
+      'surfaceCeiling',
     ],
   );
 });
