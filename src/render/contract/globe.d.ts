@@ -132,12 +132,15 @@ export interface ImagerySpec {
    * The renderer calls it, before its own decoding (in a worker, say). A
    * tile it fetches takes one of the renderer's request slots for the URL's
    * server (on Cesium, its request scheduler's) and holds it until the tile
-   * settles, while it `defer`s too.
+   * settles, while it `defer`s too. `cacheOnly` marks a look-ahead request:
+   * the renderer will not draw the answer, so the tile is wanted only where
+   * `fetchTile` keeps it, and the request should settle once it is kept.
    */
   fetchTile?: (request: {
     tile: TileRequest;
     url: string;
     signal: AbortSignal;
+    cacheOnly?: boolean;
   }) => Promise<TileFetch>;
   /** `imageHooks`: changes a tile's decoded image before it is drawn. */
   tileTransform?: (

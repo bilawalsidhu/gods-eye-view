@@ -77,12 +77,94 @@ export function createAtlas() {
   const slotsOfUrl = new Map();
   const entries = [];
   const listeners = new Set();
+  // The packing: the square size the slots' rectangles are laid out in, and
+  // the shelf the next image goes on. An image arriving is placed after the
+  // last one when it fits; else every image is laid out again, largest first,
+  // growing the size as needed (as one arriving always was).
+  let packedSize = 0;
+  let cursorX = 0;
+  let cursorY = 0;
+  let shelfH = 0;
+  // The backing canvas and what it still lacks: images placed since it was
+  // last drawn (`pending`), or the whole layout (`redraw`). It is drawn when
+  // read, so a burst of loads is one clear and one draw an image, not a
+  // repack each.
+  let backing = null;
+  let backingSize = 0;
+  const pending = [];
+  let redraw = true;
+  let released = false;
+  // Whether a change is not yet drawn: `version` is bumped once a change,
+  // so a renderer's upload at a version always holds what that version says.
+  let stale = false;
+
+  const canDraw = () =>
+    typeof document !== 'undefined' || typeof OffscreenCanvas !== 'undefined';
+
+  function writeRect(entry, size) {
+    const o = entry.slot * 4;
+    atlas.rects[o] = entry.x / size;
+    atlas.rects[o + 1] = entry.y / size;
+    atlas.rects[o + 2] = (entry.x + entry.sizePx) / size;
+    atlas.rects[o + 3] = (entry.y + entry.sizePx) / size;
+  }
+
+  function changed() {
+    if (stale) return;
+    stale = true;
+    atlas.version++;
+  }
+
+  function dropBacking() {
+    if (!backing) return;
+    backing.width = 0;
+    backing.height = 0;
+    backing = null;
+    backingSize = 0;
+  }
+
+  // The backing canvas with every placed image drawn into it.
+  function drawn() {
+    if (!canDraw() || packedSize === 0) return null;
+    if (!backing || backingSize !== packedSize) {
+      dropBacking();
+      backing =
+        typeof document !== 'undefined'
+          ? Object.assign(document.createElement('canvas'), {
+              width: packedSize,
+              height: packedSize,
+            })
+          : new OffscreenCanvas(packedSize, packedSize);
+      backingSize = packedSize;
+      redraw = true;
+    }
+    const g = backing.getContext('2d');
+    if (redraw) g.clearRect(0, 0, packedSize, packedSize);
+    for (const entry of redraw ? entries : pending)
+      if (entry.image)
+        g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
+    redraw = false;
+    pending.length = 0;
+    stale = false;
+    return backing;
+  }
+
   const atlas = {
-    /** Bumped whenever the canvas or a slot rectangle changes. */
+    /**
+     * Bumped whenever a slot rectangle changes, before the canvas holding it
+     * is drawn: read `canvas` (or `ensureCanvas()`) first, then `version`.
+     */
     version: 0,
-    canvas: null,
-    width: 0,
-    height: 0,
+    /** The backing canvas, drawn up to date as it is read; null when none. */
+    get canvas() {
+      return released ? null : drawn();
+    },
+    get width() {
+      return released ? 0 : packedSize;
+    },
+    get height() {
+      return released ? 0 : packedSize;
+    },
     /** Per slot `[u0, v0, u1, v1]`, zero until the image is packed. */
     rects: new Float32Array(MAX_ICON_SLOTS * 4),
     get size() {
@@ -92,7 +174,8 @@ export function createAtlas() {
     /**
      * The slot for `url` rasterised at `sizePx` square. Given a `source` (a
      * canvas, or anything else `drawImage` takes), `url` is only its key:
-     * the source is packed at once, as it is now, and never loaded.
+     * the source is packed at once, as it is now, and never loaded. A source
+     * is not repainted under the same key: give a new key for new pixels.
      * @param {string} url
      * @param {number} sizePx
      * @param {CanvasImageSource} [source]
@@ -111,7 +194,7 @@ export function createAtlas() {
       entries.push(entry);
       if (!bySize) slotsOfUrl.set(url, (bySize = new Map()));
       bySize.set(sizePx, slot);
-      if (source) placeLoaded(entry, source);
+      if (source) placeLoaded(entry, source, true);
       else load(entry);
       return slot;
     },
@@ -137,35 +220,34 @@ export function createAtlas() {
      * glyphs never thrash and can be repacked immediately via `ensureCanvas()`.
      */
     releaseCanvas() {
-      const prev = atlas.canvas;
-      if (!prev) return;
-      prev.width = 0;
-      prev.height = 0;
-      atlas.canvas = null;
-      atlas.width = 0;
-      atlas.height = 0;
+      if (!backing) return;
+      dropBacking();
+      released = true;
+      redraw = true;
+      pending.length = 0;
     },
 
     /**
-     * Return the backing canvas, repacking cached loaded images into a fresh
-     * canvas if `releaseCanvas()` previously freed it. Returns `null` when no
-     * images are loaded or no canvas API is available.
+     * Return the backing canvas, drawing what is not drawn yet, or every
+     * cached loaded image into a fresh canvas if `releaseCanvas()` previously
+     * freed it. Returns `null` when no images are loaded or no canvas API is
+     * available.
      */
     ensureCanvas() {
-      if (atlas.canvas) return atlas.canvas;
-      if (
-        typeof document === 'undefined' &&
-        typeof OffscreenCanvas === 'undefined'
-      )
-        return null;
+      if (!canDraw()) return null;
       if (!entries.some((entry) => entry.image)) return null;
-      pack(false);
-      return atlas.canvas;
+      if (packedSize === 0 && !layoutAll()) return null;
+      if (released || !backing) {
+        released = false;
+        redraw = true;
+        changed();
+      }
+      return drawn();
     },
 
     /**
-     * Call `listener` after every repack, so the renderer, drawing on demand,
-     * can ask for the frame that shows a newly loaded image.
+     * Call `listener` after every image placed (or failing), so the renderer,
+     * drawing on demand, can ask for the frame that shows a newly loaded image.
      * @param {() => void} listener
      * @returns {() => void} Stops listening.
      */
@@ -175,23 +257,84 @@ export function createAtlas() {
     },
   };
 
-  /** Pack an entry's loaded image, or leave its slot empty when it does not fit. */
-  function placeLoaded(entry, image) {
+  /**
+   * Place `entry` after the last image placed, when it fits in the size laid
+   * out. Never at the largest size: there every arrival is laid out again, so
+   * whether an image has room is decided as a full layout decides it. (Below
+   * it, images that fit a size up to half the largest always fit the largest
+   * laid out again, largest first: a shelf's images and the next shelf's first
+   * are wider than the size, so the shelves past the first are at most twice
+   * their area over the width high.)
+   */
+  function append(entry) {
+    if (packedSize === 0 || packedSize >= MAX_SIZE_PX) return false;
+    const cell = entry.sizePx + PADDING_PX * 2;
+    let x = cursorX;
+    let y = cursorY;
+    let shelf = shelfH;
+    if (x + cell > packedSize) {
+      x = 0;
+      y += shelf;
+      shelf = 0;
+    }
+    if (x + cell > packedSize || y + cell > packedSize) return false;
+    entry.x = x + PADDING_PX;
+    entry.y = y + PADDING_PX;
+    cursorX = x + cell;
+    cursorY = y;
+    shelfH = Math.max(shelf, cell);
+    writeRect(entry, packedSize);
+    if (!redraw) pending.push(entry);
+    return true;
+  }
+
+  // Shelf packing over every loaded image, largest first, growing the size
+  // until they fit. Returns false, changing nothing, when they cannot fit at
+  // the largest size.
+  function layoutAll() {
+    const loaded = entries.filter((entry) => entry.image);
+    loaded.sort((a, b) => b.sizePx - a.sizePx);
+    let size = Math.max(packedSize, START_SIZE_PX);
+    let end;
+    while (!(end = place(loaded, size, false))) {
+      size *= 2;
+      if (size > MAX_SIZE_PX) return false;
+    }
+    place(loaded, size, true);
+    packedSize = size;
+    cursorX = end.x;
+    cursorY = end.y;
+    shelfH = end.shelf;
+    atlas.rects.fill(0);
+    for (const entry of loaded) writeRect(entry, size);
+    redraw = true;
+    pending.length = 0;
+    return true;
+  }
+
+  /**
+   * Pack an entry's loaded image, or leave its slot empty when it does not fit.
+   * A source the caller gave (`capture`) is drawn into the canvas at once, as
+   * it is now: the caller may paint over it (a keyed canvas) before the canvas
+   * is next read. An image the atlas loaded never changes, so its draw waits
+   * for that read with the rest of a burst.
+   */
+  function placeLoaded(entry, image, capture = false) {
     entry.image = image;
     // Node: nothing to pack into.
-    if (
-      typeof document === 'undefined' &&
-      typeof OffscreenCanvas === 'undefined'
-    )
-      return;
-    if (!pack()) {
+    if (!canDraw()) return;
+    if (append(entry) || layoutAll()) {
+      released = false;
+      changed();
+      if (capture) drawn();
+    } else {
       entry.image = null; // does not fit: leave its slot empty, keep the rest
       entry.failed = true;
       console.warn(
         `[iconAtlas] No room for ${entry.sizePx} px icon; slot stays empty`,
       );
-      pack();
     }
+    for (const listener of listeners) listener();
   }
 
   function load(entry) {
@@ -217,50 +360,9 @@ export function createAtlas() {
     image.src = entry.url;
   }
 
-  // Shelf packing over every loaded image, largest first, growing the canvas
-  // until they fit. Rebuilt in full: the set is a few dozen images. Returns false,
-  // changing nothing, when they cannot fit at the largest size.
-  function pack(notify = true) {
-    const loaded = entries.filter((entry) => entry.image);
-    loaded.sort((a, b) => b.sizePx - a.sizePx);
-    let size = Math.max(atlas.width, START_SIZE_PX);
-    while (!place(loaded, size)) {
-      size *= 2;
-      if (size > MAX_SIZE_PX) return false;
-    }
-    if (!atlas.canvas || atlas.width !== size) {
-      const prev = atlas.canvas;
-      atlas.canvas =
-        typeof document !== 'undefined'
-          ? Object.assign(document.createElement('canvas'), {
-              width: size,
-              height: size,
-            })
-          : new OffscreenCanvas(size, size);
-      if (prev) {
-        prev.width = 0;
-        prev.height = 0;
-      }
-      atlas.width = size;
-      atlas.height = size;
-    }
-    const g = atlas.canvas.getContext('2d');
-    g.clearRect(0, 0, size, size);
-    atlas.rects.fill(0);
-    for (const entry of loaded) {
-      g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
-      const o = entry.slot * 4;
-      atlas.rects[o] = entry.x / size;
-      atlas.rects[o + 1] = entry.y / size;
-      atlas.rects[o + 2] = (entry.x + entry.sizePx) / size;
-      atlas.rects[o + 3] = (entry.y + entry.sizePx) / size;
-    }
-    atlas.version++;
-    if (notify) for (const listener of listeners) listener();
-    return true;
-  }
-
-  function place(loaded, size) {
+  // Where shelves at `size` put `loaded`, in order (written into the entries
+  // when `write`); null when they do not fit, else where the next would go.
+  function place(loaded, size, write) {
     let x = 0;
     let y = 0;
     let shelf = 0;
@@ -271,13 +373,15 @@ export function createAtlas() {
         y += shelf;
         shelf = 0;
       }
-      if (y + cell > size) return false;
-      entry.x = x + PADDING_PX;
-      entry.y = y + PADDING_PX;
+      if (y + cell > size) return null;
+      if (write) {
+        entry.x = x + PADDING_PX;
+        entry.y = y + PADDING_PX;
+      }
       x += cell;
       shelf = Math.max(shelf, cell);
     }
-    return true;
+    return { x, y, shelf };
   }
 
   return atlas;
