@@ -713,6 +713,63 @@ test('analyst: route fields queryable from cached enrichment only', async () => 
   assert.deepEqual(r.items.map((i) => i.id), ['SWA1'], 'null route fields never match');
 });
 
+test('analyst: rows with no value for a filtered field are reported as unknown, not as non-matches', async () => {
+  // Three airline flights near the airport, one with a known route to it,
+  // two with none (live flights mostly carry no route), plus another airline.
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, routeDestination: null },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.70, lon: -73.80, routeDestination: '' },
+    { id: 'DAL3', callsign: 'DAL3', lat: 40.60, lon: -73.70, routeDestination: 'ATL' },
+    { id: 'UAL4', callsign: 'UAL4', lat: 40.65, lon: -73.79, routeDestination: null },
+  ];
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const r = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.equal(r.count, 0);
+  // DAL3 is a real non-match (going to ATL); UAL4 fails the airline filter.
+  assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+  assert.deepEqual(r.summary.unknown, { routeDestination: 2 });
+  assert.match(r.display.caveat, /^routeDestination is unknown for 2 records that match the rest of the query/);
+
+  const known = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'ATL' }],
+  });
+  assert.equal(known.count, 1);
+  assert.deepEqual(known.unknownValues, [{ field: 'routeDestination', records: 3 }]);
+
+  const descending = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'verticalRateMps', op: 'lt', value: 0 }],
+  });
+  assert.equal(descending.count, 0);
+  assert.deepEqual(descending.unknownValues, [{ field: 'verticalRateMps', records: 4 }]);
+
+  const one = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'callsign', op: 'eq', value: 'DAL1' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.match(one.display.caveat, /^routeDestination is unknown for 1 record that matches the rest of the query, so it is not counted/);
+
+  const plain = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'operator', op: 'contains', value: 'Delta' }],
+  });
+  assert.equal(plain.count, 3);
+  assert.equal(plain.unknownValues, undefined, 'an airline match is not a missing value');
+});
+
 test('analyst: satellites and local infrastructure are queryable layers', async () => {
   const SATS = [
     { id: 'ISS (ZARYA)', noradId: '25544', name: 'ISS (ZARYA)', lat: 30.3, lon: -97.7, altitudeM: 410000, satelliteClass: 'STATION · ISS', group: 'stations' },

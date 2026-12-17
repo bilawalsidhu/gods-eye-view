@@ -5261,5 +5261,14 @@
   "{back} could in the last {hoursBack} h": {
     "other": "過去 {hoursBack} 小時內有 {back} 顆可覆蓋該地"
   },
-  "Show {count} more": "再顯示 {count} 個"
+  "Show {count} more": "再顯示 {count} 個",
+  "destination unknown for {count} matching flights, not counted": {
+    "other": "{count} 個匹配航班目的地未知，未計入"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "other": "{count} 個匹配航班出發地未知，未計入"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "other": "{count} 條匹配記錄的值未知，未計入"
+  }
 }

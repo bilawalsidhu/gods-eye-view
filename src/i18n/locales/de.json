@@ -5437,5 +5437,17 @@
     "one": "{back} konnte es in den letzten {hoursBack} h",
     "other": "{back} konnten es in den letzten {hoursBack} h"
   },
-  "Show {count} more": "{count} weitere anzeigen"
+  "Show {count} more": "{count} weitere anzeigen",
+  "destination unknown for {count} matching flights, not counted": {
+    "one": "Ziel unbekannt bei {count} passenden Flug, nicht gezählt",
+    "other": "Ziel unbekannt bei {count} passenden Flügen, nicht gezählt"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "one": "Herkunft unbekannt bei {count} passenden Flug, nicht gezählt",
+    "other": "Herkunft unbekannt bei {count} passenden Flügen, nicht gezählt"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "one": "Wert unbekannt bei {count} passenden Eintrag, nicht gezählt",
+    "other": "Wert unbekannt bei {count} passenden Einträgen, nicht gezählt"
+  }
 }
