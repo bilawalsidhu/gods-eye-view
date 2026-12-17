@@ -563,8 +563,9 @@ test('the ground scan gives what main gave on random frames: heights, budgets le
             ups.push(item);
           }
         }
-        const live = new Set(ups.map((item) => item.id));
-        const dropped = removed.filter((id) => !live.has(id));
+        // Removed is what is gone at the frame's end: a row updated and then
+        // removed in the same frame is removed too.
+        const dropped = [...new Set(removed)].filter((id) => !items[s].has(id));
         const written = ups.filter((item) => items[s].get(item.id) === item);
         if (dropped.length) {
           setsNew[s].remove(dropped);
@@ -598,6 +599,9 @@ test('the ground scan gives what main gave on random frames: heights, budgets le
       for (let s = 0; s < specs.length; s++) {
         const rowsNew = scan.part.sets.get(specs[s].id).gpu.set;
         const rowsMain = refs[s].set;
+        const rowsAt = `seed ${seed} frame ${frame} ${specs[s].id}: rows`;
+        assert.equal(rowsNew.count, items[s].size, rowsAt);
+        assert.equal(rowsMain.count, items[s].size, rowsAt);
         for (const id of items[s].keys()) {
           const a = rowsNew.row(id);
           const b = rowsMain.row(id);

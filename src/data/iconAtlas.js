@@ -174,7 +174,8 @@ export function createAtlas() {
     /**
      * The slot for `url` rasterised at `sizePx` square. Given a `source` (a
      * canvas, or anything else `drawImage` takes), `url` is only its key:
-     * the source is packed at once, as it is now, and never loaded.
+     * the source is packed at once, as it is now, and never loaded. A source
+     * is not repainted under the same key: give a new key for new pixels.
      * @param {string} url
      * @param {number} sizePx
      * @param {CanvasImageSource} [source]
