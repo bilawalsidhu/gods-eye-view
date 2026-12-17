@@ -45,8 +45,8 @@
  * update frame for every owner, as what each draws moves on screen then.
  * Camera movement takes a 'camera' hold from `moveStart` to `moveEnd`.
  *
- * The governor's per-frame work is one comparison a tick for each rate an
- * owner asked for; it allocates nothing.
+ * The governor's per-frame work is one comparison a tick for each owner
+ * that asked for a rate; it allocates nothing.
  */
 
 /** @typedef {import('./render/contract/frame').FramePort} FramePort */
@@ -66,15 +66,13 @@ let _removeCameraListeners = null;
 /** Stops hearing the installed port's holds. */
 let _offHeldChange = null;
 
-/** How often each owner said its own work needs to run; none: every frame. */
-const _updateRateOf = new Map();
 /**
- * The update frames of each rate an owner asked for: whether the frame under
- * way is one (`update`), when the next is due on the loop's clock (`next`),
- * the wall and page times of the last (`wallMs`, `pageMs`) and how many
- * owners ask that rate. Owners at one rate update on the same frames.
+ * Each owner that asked for a rate, with its update frames: the rate, whether
+ * the frame under way is one (`update`), when the next is due on the loop's
+ * clock (`next`), and the wall and page times of the last (`wallMs`,
+ * `pageMs`). Each owner keeps its own, so none joins another's beat part way.
  */
-const _beats = new Map();
+const _paceOf = new Map();
 /**
  * Holds that move the camera or the scene's time on every frame: while one
  * is out every frame is an update frame for every owner, as what each draws
@@ -96,39 +94,21 @@ function syncSceneMoving() {
     if (_holds.has(SCENE_MOVING_HOLDS[i])) _sceneMoving = true;
 }
 
-/** A beat at `rate` for one more owner; a new one is an update frame now. */
-function joinBeat(rate) {
-  let beat = _beats.get(rate);
-  if (!beat) {
-    beat = {
-      owners: 0,
-      update: true,
-      next: -Infinity,
-      wallMs: _wallClock(),
-      pageMs: _pageClock(),
-    };
-    _beats.set(rate, beat);
-  }
-  beat.owners += 1;
-}
-
-/** One owner fewer at `rate`; the beat goes with its last. */
-function leaveBeat(rate) {
-  const beat = _beats.get(rate);
-  if (!beat) return;
-  beat.owners -= 1;
-  if (beat.owners <= 0) _beats.delete(rate);
-}
-
-/** Note `ownerId`'s update rate (0: none). */
+/** Note `ownerId`'s update rate (0: none); a new rate updates at once. */
 function setUpdateRate(ownerId, rate) {
-  const before = _updateRateOf.get(ownerId) ?? 0;
-  if (before === rate) return;
-  if (before) leaveBeat(before);
-  if (rate > 0) {
-    _updateRateOf.set(ownerId, rate);
-    joinBeat(rate);
-  } else _updateRateOf.delete(ownerId);
+  const pace = _paceOf.get(ownerId);
+  if (!(rate > 0)) {
+    _paceOf.delete(ownerId);
+    return;
+  }
+  if (pace?.rate === rate) return;
+  _paceOf.set(ownerId, {
+    rate,
+    update: true,
+    next: -Infinity,
+    wallMs: _wallClock(),
+    pageMs: _pageClock(),
+  });
 }
 
 /** Draw at the user's cap, held or not. */
@@ -136,28 +116,36 @@ function applyRate() {
   _frame?.setTargetFps(_frameRateCap);
 }
 
-// The tick under way, read by tickBeat (kept here so a tick allocates nothing).
+// The tick under way, read by tickPace (kept here so a tick allocates nothing).
 let _tickNow = 0;
 let _tickSlack = 0;
 let _tickWallMs = 0;
 let _tickPageMs = 0;
 
 /**
- * A beat's tick: at `rate` update frames a second, the tick nearest each
- * one's due time (within half a tick) is one, and the next is due a period
- * after this one was, so they keep an even beat at any display rate.
+ * An owner's tick: at its rate, the tick nearest each update frame's due
+ * time (within half a tick) is one, and the next is due a period after this
+ * one was, so they keep an even beat at any display rate. While the scene
+ * moves every tick is one, and its beat starts again from the last.
  */
-function tickBeat(beat, rate) {
-  if (_tickNow + _tickSlack < beat.next) {
-    beat.update = false;
+function tickPace(pace) {
+  const period = 1000 / pace.rate;
+  if (_sceneMoving) {
+    pace.update = true;
+    pace.wallMs = _tickWallMs;
+    pace.pageMs = _tickPageMs;
+    pace.next = _tickNow + period;
     return;
   }
-  beat.update = true;
-  beat.wallMs = _tickWallMs;
-  beat.pageMs = _tickPageMs;
-  const period = 1000 / rate;
-  beat.next =
-    beat.next + period > _tickNow ? beat.next + period : _tickNow + period;
+  if (_tickNow + _tickSlack < pace.next) {
+    pace.update = false;
+    return;
+  }
+  pace.update = true;
+  pace.wallMs = _tickWallMs;
+  pace.pageMs = _tickPageMs;
+  pace.next =
+    pace.next + period > _tickNow ? pace.next + period : _tickNow + period;
 }
 
 /**
@@ -165,19 +153,18 @@ function tickBeat(beat, rate) {
  * @param {{now: number, dt: number}} t
  */
 function onTick(t) {
-  if (_beats.size === 0) return;
+  if (_paceOf.size === 0) return;
   _tickNow = t.now;
   _tickSlack = t.dt > 0 ? t.dt * 500 : 0;
   _tickWallMs = _wallClock();
   _tickPageMs = _pageClock();
-  _beats.forEach(tickBeat);
+  _paceOf.forEach(tickPace);
 }
 
-/** The beat `ownerId` updates on, or null: every frame. */
+/** The update frames `ownerId` keeps, or null: every frame. */
 function beatOf(ownerId) {
   if (!_frame || _sceneMoving) return null;
-  const rate = _updateRateOf.get(ownerId);
-  return rate ? (_beats.get(rate) ?? null) : null;
+  return _paceOf.get(ownerId) ?? null;
 }
 
 /**
@@ -481,8 +468,7 @@ export function uninstallRenderGovernor(frame) {
   _offTick = null;
   _frame = null;
   _holds.clear();
-  _updateRateOf.clear();
-  _beats.clear();
+  _paceOf.clear();
   _sceneMoving = false;
   _wallClock = () => Date.now();
   _pageClock = () => globalThis.performance?.now() ?? Date.now();
@@ -500,8 +486,7 @@ export function _resetRenderGovernorForTest() {
   _offTick = null;
   _frame = null;
   _holds.clear();
-  _updateRateOf.clear();
-  _beats.clear();
+  _paceOf.clear();
   _sceneMoving = false;
   _wallClock = () => Date.now();
   _pageClock = () => globalThis.performance?.now() ?? Date.now();

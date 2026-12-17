@@ -58,10 +58,9 @@ unlimited). Each owner that holds with a rate has its own update frames at
 that rate (`isUpdateFrame(owner)`), and does its own work on them only;
 another owner's hold, rated or not, never changes them: flights and military
 flights (the fleet pass, the tracked model, the tracked icon and trail head),
-satellites, Street Traffic, and vessels and their selected trail while their
-focus fades. Rail, transit, Local ADS-B, rocket launches and the flowing
-dashes of routes and Directions hold with no rate while they move: every
-frame. Marks moved on the GPU move on their owner's update frames too: a draw
+satellites and Street Traffic. Vessels (while their focus emphasis
+changes), rail, transit, Local ADS-B, rocket launches and the flowing dashes
+of routes and Directions hold with no rate: every frame. Marks moved on the GPU move on their owner's update frames too: a draw
 set's motion clock may give its own time (`at`), and those owners give the
 render governor's `updateFrameTime(owner)` (a line set's flowing dashes,
 `flowClock`, `updateFrameNow(owner)`). While the camera moves, a followed

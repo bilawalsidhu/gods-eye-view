@@ -321,8 +321,6 @@ const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
 const placementMinWaitMs = (cap) => 500 / paceCeilingHz(cap);
 /** The Frame rate a layer built without the render governor's reads. */
 const DEFAULT_PLACEMENT_CAP = 60;
-/** While vessels' emphasis changes for a focus, they update this often. */
-const VESSEL_FOCUS_FPS = 20;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
@@ -869,8 +867,8 @@ export function createRendering({
     updateFrameTime: updateFrameTimeOf = null,
     frameRateCap = () => DEFAULT_PLACEMENT_CAP,
   } = services.render;
-  // The vessels' own update frames: their focus hold's rate (VESSEL_FOCUS_FPS)
-  // while it changes, every frame otherwise (renderGovernor.js).
+  // The vessels' own update frames: every frame, as they hold with no rate
+  // (renderGovernor.js).
   const isUpdateFrame = isUpdateFrameOf
     ? () => isUpdateFrameOf('ais-vessels')
     : () => true;
@@ -2766,9 +2764,10 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, at the rate fades draw elsewhere.
+      // Drawn while emphasis changes, every frame: the vessels' own pass
+      // (placement waits, VESSEL_STEP_PX) still decides when they move.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels', { updateFps: VESSEL_FOCUS_FPS });
+        holdContinuousRender('ais-vessels');
       else releaseContinuousRender('ais-vessels');
     }
   }

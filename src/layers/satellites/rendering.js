@@ -1497,10 +1497,30 @@ export function createRendering({
    * @param {{frame: number}} [t] The frame port's tick.
    */
 
+  /**
+   * Whether the world time was moved by hand since the dots last moved: a
+   * clock jump, or a seek while the clock is paused. Such a frame moves them
+   * whatever their update frames say, as the dots' own pass does.
+   */
+  function timeMovedByHand() {
+    const clockState = worldClock.getState();
+    return (
+      (lastClockJumps >= 0 && clockState.jumps !== lastClockJumps) ||
+      (!clockState.live &&
+        !clockState.playing &&
+        layerState.now() !== layerState._lastReckonMs)
+    );
+  }
+
   function _preRenderTick(t) {
-    // The map draws every frame; the satellites update on update frames
-    // only (renderGovernor.js isUpdateFrame), as their pace holds them.
-    if (services.render?.isUpdateFrame?.('satellites') === false) return;
+    // The map draws every frame; the satellites update on their update
+    // frames only (renderGovernor.js isUpdateFrame), as their pace holds
+    // them, and at once when the time is moved by hand.
+    if (
+      services.render?.isUpdateFrame?.('satellites') === false &&
+      !timeMovedByHand()
+    )
+      return;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).

@@ -403,6 +403,42 @@ test('every frame is an update frame while the camera moves, a target is followe
   assert.equal(isUpdateFrame('flights'), true, 'no rate: every frame');
 });
 
+test('an owner taking a rate another owner has updates at once, on a beat of its own', () => {
+  const { viewer } = makeViewer();
+  const frame = framePortFor(viewer.scene);
+  installRenderGovernor(frame);
+  holdContinuousRender('traffic', { updateFps: 15 });
+  frame.tick({ now: 0, dt: 1 / 60 });
+  frame.tick({ now: 16.7, dt: 1 / 60 });
+  holdContinuousRender('flights', { updateFps: 15 });
+  assert.equal(isUpdateFrame('flights'), true, 'its first frame is one');
+  frame.tick({ now: 33.3, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('flights'), true, 'and its beat starts there');
+  assert.equal(isUpdateFrame('traffic'), false, "traffic's is its own");
+});
+
+test('after the camera stops, an owner resumes from the last frame it moved, never earlier', () => {
+  let wall = 1_000;
+  const { viewer } = makeViewer();
+  const frame = framePortFor(viewer.scene);
+  installRenderGovernor(frame, { wallClock: () => wall });
+  holdContinuousRender('satellites', { updateFps: 15 });
+  frame.tick({ now: 0, dt: 1 / 60 });
+  holdContinuousRender('camera');
+  wall = 1_017;
+  frame.tick({ now: 16.7, dt: 1 / 60 });
+  wall = 1_033;
+  frame.tick({ now: 33.3, dt: 1 / 60 });
+  releaseContinuousRender('camera');
+  wall = 1_050;
+  frame.tick({ now: 50, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('satellites'), false);
+  assert.equal(updateFrameTime('satellites'), 1_033, 'the last moving frame');
+  wall = 1_100;
+  frame.tick({ now: 100, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('satellites'), true, 'a period after it');
+});
+
 test('a hold with a rate taken part way through a tick reads the time now', () => {
   let wall = 1_000;
   let page = 10;
