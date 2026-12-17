@@ -1,0 +1,1 @@
+- Keep the full Satellites count in Context when the layer is turned off, including satellites loaded while another tab was open (manjunath22466, #2539).
