@@ -410,6 +410,13 @@ test('while the OAuth check runs, the toggle is busy and repeat presses are igno
     text('.key-setup-cloud-auth-state'),
     'VOICE AUTH · CHATGPT OAUTH',
   );
+  toggle.click();
+  await nextTick();
+  assert.equal(
+    text('.key-setup-cloud-auth-state'),
+    'VOICE AUTH · API KEY',
+  );
+  assert.equal($('[data-cloud-voice-auth-hint]'), null);
   localStorage.removeItem(CLOUD_VOICE_AUTH_STORAGE_KEY);
 });
 

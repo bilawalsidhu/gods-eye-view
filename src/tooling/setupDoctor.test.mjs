@@ -290,7 +290,7 @@ test('doctor describes the credential ladder without exposing values', () => {
       ...credentials,
       OPENAI_API_KEY: { configured: false },
     }).voice,
-    'off until an OpenAI key is added, or a Codex ChatGPT sign-in is selected in Provider Settings (experimental)',
+    'off until an OpenAI key is added, or a local ChatGPT/Codex sign-in is available (voice falls back automatically; experimental)',
   );
   assert.match(capabilities.missions, /token allowance/);
   assert.equal(
