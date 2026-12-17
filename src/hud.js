@@ -165,6 +165,8 @@ function defaultMonotonicNow() {
 /** The summary caret's blink: shown, then hidden, in a 1.1 s cycle. */
 const CARET_SHOWN_MS = 605;
 const CARET_HIDDEN_MS = 495;
+/** The REC dot's blink: shown and hidden in turn, each this long. */
+const REC_BLINK_MS = 800;
 
 /**
  * The view's attributes on #intel-hud itself: shown or not, layout variant,
@@ -236,6 +238,9 @@ export class IntelHUD {
     /** The presented HUD; see {@link IntelHUD#_initView}. */
     this._view = null;
     this._viewSignature = '';
+    // Whether the published view is the view as it is, so a patch that
+    // changes nothing in it can be passed over unpublished.
+    this._viewSynced = false;
     this._variant = DEFAULT_HUD_LAYOUT;
     this._hudStyle =
       hudStyle != null ? normalizeHudStyle(hudStyle) : readSavedHudStyle();
@@ -244,6 +249,12 @@ export class IntelHUD {
     this._recBlinkState = true;
     this._updateInterval = null;
     this._recBlinkInterval = null;
+    this._recBlinkTimeout = null;
+    // When the timers last started: the REC blink keeps the beat it would
+    // have had ticking from then (see _syncRecBlinkTimer).
+    this._recBlinkOrigin = null;
+    // The lat/lon readouts last worked out, and the position they are for.
+    this._coordCache = null;
     this._caretTimeout = null;
     this._timestampInterval = null;
     this._latestMetrics = null;
@@ -428,7 +439,24 @@ export class IntelHUD {
    * @param {object} patch
    */
   _present(patch) {
+    // Displayed and up to date, a patch of the values the view already holds
+    // would publish nothing: skip working out the signature.
+    if (this._viewSynced && this._displayed) {
+      let changed = false;
+      for (const key of Object.keys(patch)) {
+        const next = patch[key];
+        if (
+          (next !== null && typeof next === 'object') ||
+          !Object.is(this._view[key], next)
+        ) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return;
+    }
     Object.assign(this._view, patch);
+    this._viewSynced = false;
     // Not displayed: only the view's own attributes are published, which the
     // page's stylesheets and layout read from #intel-hud while it is hidden
     // too; the readouts wait until it is displayed again.
@@ -436,10 +464,45 @@ export class IntelHUD {
       ? this._view
       : { ...this._shown, ...pickFrame(this._view) };
     const signature = JSON.stringify(view);
-    if (signature === this._viewSignature) return;
-    this._viewSignature = signature;
-    this._shown = Object.freeze({ ...view });
-    this._publish(this._shown);
+    if (signature !== this._viewSignature) {
+      this._viewSignature = signature;
+      this._shown = Object.freeze({ ...view });
+      this._publish(this._shown);
+    }
+    this._viewSynced = this._displayed;
+  }
+
+  /**
+   * Run the REC blink only while recording and displayed, on the beat it
+   * would have had ticking every REC_BLINK_MS since the timers started.
+   */
+  _syncRecBlinkTimer() {
+    const blinks =
+      !this._destroyed &&
+      this._displayed &&
+      this._recording &&
+      this._recBlinkOrigin !== null;
+    if (!blinks) {
+      clearTimeout(this._recBlinkTimeout);
+      clearInterval(this._recBlinkInterval);
+      this._recBlinkTimeout = null;
+      this._recBlinkInterval = null;
+      return;
+    }
+    if (this._recBlinkInterval !== null || this._recBlinkTimeout !== null)
+      return;
+    const blink = () => {
+      if (!this._recording) return;
+      this._recBlinkState = !this._recBlinkState;
+      this._present({ recShown: this._recBlinkState });
+    };
+    const elapsed = this._monotonicNow() - this._recBlinkOrigin;
+    const phase = ((elapsed % REC_BLINK_MS) + REC_BLINK_MS) % REC_BLINK_MS;
+    this._recBlinkTimeout = setTimeout(() => {
+      this._recBlinkTimeout = null;
+      this._recBlinkInterval = setInterval(blink, REC_BLINK_MS);
+      blink();
+    }, REC_BLINK_MS - phase);
   }
 
   /**
@@ -464,11 +527,8 @@ export class IntelHUD {
     }, 1000);
 
     // REC blink — every 800ms while actively recording; live/replay stays steady.
-    this._recBlinkInterval = setInterval(() => {
-      if (!this._recording) return;
-      this._recBlinkState = !this._recBlinkState;
-      this._present({ recShown: this._recBlinkState });
-    }, 800);
+    this._recBlinkOrigin = this._monotonicNow();
+    this._syncRecBlinkTimer();
 
     // Summary caret blink — a 1.1 s cycle, shown for its first 55%. A timer,
     // not a CSS animation: an infinite animation keeps the page drawing every
@@ -498,10 +558,13 @@ export class IntelHUD {
   _stopTimers() {
     clearInterval(this._timestampInterval);
     clearInterval(this._recBlinkInterval);
+    clearTimeout(this._recBlinkTimeout);
     clearTimeout(this._caretTimeout);
     clearInterval(this._updateInterval);
     this._timestampInterval = null;
     this._recBlinkInterval = null;
+    this._recBlinkTimeout = null;
+    this._recBlinkOrigin = null;
     this._caretTimeout = null;
     this._updateInterval = null;
   }
@@ -624,25 +687,39 @@ export class IntelHUD {
     const lonDeg = pose.lon;
     const latDeg = pose.lat;
     const altM = pose.height;
-    const latDMS = this._toDMS(latDeg, 'lat');
-    const lonDMS = this._toDMS(lonDeg, 'lon');
-    let mgrsLabel = '---';
+    // The lat/lon readouts depend on the position alone: a camera that has
+    // not moved keeps the ones last worked out.
+    let coords = this._coordCache;
+    if (!coords || coords.latDeg !== latDeg || coords.lonDeg !== lonDeg) {
+      const latDMS = this._toDMS(latDeg, 'lat');
+      const lonDMS = this._toDMS(lonDeg, 'lon');
+      let mgrsLabel = '---';
 
-    // MGRS
-    try {
-      const mgrsStr = toMGRS([lonDeg, latDeg], 4); // 4 = 10m precision
-      // Format: 18SUJ23370716 → 18S UJ 2337 0716
-      mgrsLabel = this._formatMGRS(mgrsStr);
-    } catch {
-      /* the readout keeps its dashes */
+      // MGRS
+      try {
+        const mgrsStr = toMGRS([lonDeg, latDeg], 4); // 4 = 10m precision
+        // Format: 18SUJ23370716 → 18S UJ 2337 0716
+        mgrsLabel = this._formatMGRS(mgrsStr);
+      } catch {
+        /* the readout keeps its dashes */
+      }
+      coords = {
+        latDeg,
+        lonDeg,
+        // i18n-ignore: sensor codes
+        mgrs: `MGRS: ${mgrsLabel}`,
+        // Lat/Lon DMS
+        latlon: `${latDMS} ${lonDMS}`,
+        // i18n-ignore: sensor codes
+        bottom: `MGRS: ${mgrsLabel}  LAT: ${latDMS}  LON: ${lonDMS}`,
+      };
+      this._coordCache = coords;
     }
-    // i18n-ignore: sensor codes
-    const readouts = { mgrs: `MGRS: ${mgrsLabel}` };
-
-    // Lat/Lon DMS
-    readouts.latlon = `${latDMS} ${lonDMS}`;
-    // i18n-ignore: sensor codes
-    readouts.bottom = `MGRS: ${mgrsLabel}  LAT: ${latDMS}  LON: ${lonDMS}`;
+    const readouts = {
+      mgrs: coords.mgrs,
+      latlon: coords.latlon,
+      bottom: coords.bottom,
+    };
 
     // Off-nadir angle (ONA): camera pitch of -90 deg is nadir (straight down),
     // so ONA = 90 + pitch gives 0 at nadir and increases toward the horizon.
@@ -925,6 +1002,7 @@ export class IntelHUD {
     if (this._destroyed || displayed === this._displayed) return;
     this._displayed = displayed;
     if (!displayed) {
+      this._viewSynced = false;
       this._stopTimers();
       this._slewTracker.reset();
       return;
@@ -1048,6 +1126,7 @@ export class IntelHUD {
     if (next === this._recording) return;
     this._recording = next;
     this._recBlinkState = true;
+    this._syncRecBlinkTimer();
     this._syncTimeState();
   }
 

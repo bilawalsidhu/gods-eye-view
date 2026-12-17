@@ -93,6 +93,91 @@ const byMark = (a, b) =>
   byText(a.label, b.label) ||
   byText(a.id, b.id);
 
+// In markInputs, a mark given as an object (its time, label, id and kind
+// follow) and the end of a source's marks.
+const OBJECT_MARK = Symbol('object mark');
+const SPAN_END = Symbol('span end');
+
+/**
+ * Whether the sources' marks, a list for each source, are those `inputs`
+ * holds, field for field: what readMark reads of each, so the merged marks
+ * built from them would come out the same.
+ * @param {unknown[][]} lists
+ * @param {unknown[] | null} inputs
+ */
+function sameMarkInputs(lists, inputs) {
+  if (!inputs) return false;
+  let at = 0;
+  for (const list of lists) {
+    for (const input of list) {
+      if (input && typeof input === 'object') {
+        if (
+          inputs[at] !== OBJECT_MARK ||
+          !Object.is(inputs[at + 1], input.time) ||
+          !Object.is(inputs[at + 2], input.label) ||
+          !Object.is(inputs[at + 3], input.id) ||
+          !Object.is(inputs[at + 4], input.kind)
+        )
+          return false;
+        at += 5;
+      } else {
+        if (!Object.is(inputs[at], input)) return false;
+        at += 1;
+      }
+    }
+    if (inputs[at] !== SPAN_END) return false;
+    at += 1;
+  }
+  return at === inputs.length;
+}
+
+/** The sources' marks as sameMarkInputs compares them. */
+function markInputsOf(lists) {
+  const inputs = [];
+  for (const list of lists) {
+    for (const input of list) {
+      if (input && typeof input === 'object')
+        inputs.push(OBJECT_MARK, input.time, input.label, input.id, input.kind);
+      else inputs.push(input);
+    }
+    inputs.push(SPAN_END);
+  }
+  return inputs;
+}
+
+/**
+ * The sources' marks merged: `markDetails`, each mark once, a bare time
+ * dropped where a mark with more to say shares it, in mark order with labels
+ * cut for showing; `marks`, their times once each. Both frozen.
+ * @param {unknown[][]} lists
+ */
+function mergeMarks(lists) {
+  const details = new Map();
+  for (const list of lists) {
+    for (const input of list) {
+      const mark = readMark(input);
+      if (!mark) continue;
+      const key = JSON.stringify([mark.time, mark.label, mark.id, mark.kind]);
+      if (!details.has(key)) details.set(key, mark);
+    }
+  }
+  const told = new Set();
+  for (const mark of details.values())
+    if (Object.keys(mark).length > 1) told.add(mark.time);
+  // Marks merge on their whole label, and are cut for showing after, so
+  // two whose labels only differ past the cut stay two.
+  const markDetails = Object.freeze(
+    [...details.values()]
+      .filter((mark) => Object.keys(mark).length > 1 || !told.has(mark.time))
+      .sort(byMark)
+      .map(shownMark),
+  );
+  const marks = Object.freeze([
+    ...new Set(markDetails.map((mark) => mark.time)),
+  ]);
+  return { marks, markDetails };
+}
+
 /** The span a JS Date can hold, either side of 1970. */
 const MAX_DATE_MS = 8.64e15;
 
@@ -147,6 +232,17 @@ export function createWorldClock({
   let active = null;
   let ticker = null;
   let notifying = 0;
+  // While a round of listeners is told, each source's coverage is read once
+  // and the union worked out once, so every listener reading coverage() or
+  // getState() in it shares them; any change that tells listeners starts a
+  // new round. Outside a round (null) every read is fresh.
+  let roundSpans = null;
+  let roundCoverage;
+  // The merged marks last worked out, and the marks they came from (see
+  // sameMarkInputs), so coverage() hands back the same frozen arrays while
+  // every source gives the marks it gave before.
+  let builtMarks = null;
+  let markInputs = null;
   // Layers loading what the cursor needs; continuous play holds while any is.
   const waits = new Map();
   // Times continuous play may not pass yet, by layer: each one's next frame.
@@ -160,7 +256,7 @@ export function createWorldClock({
   ];
   // A host's coverage that throws counts as none, so it cannot break the
   // listeners every state reaches.
-  const spanOf = (source) => {
+  const readSpan = (source) => {
     let span;
     try {
       span = source.coverage();
@@ -169,6 +265,13 @@ export function createWorldClock({
       return null;
     }
     return span && span.end >= span.start ? span : null;
+  };
+  const spanOf = (source) => {
+    if (!roundSpans) return readSpan(source);
+    if (roundSpans.has(source)) return roundSpans.get(source);
+    const span = readSpan(source);
+    roundSpans.set(source, span);
+    return span;
   };
   // Whether a layer that moves with the clock has time to show: only then is
   // there anything for a timeline to play.
@@ -202,17 +305,28 @@ export function createWorldClock({
   // Each listener hears the state as it is when called. A change made from
   // inside a listener notifies everyone afresh, and the outer round stops, so
   // nobody is left holding a state that has since changed.
-  // A round's state is read once: any change made during it starts a new one.
+  // A round's state is read once, and its sources' coverage too (see
+  // roundSpans): any change made during it starts a new one.
   const notify = () => {
     const round = ++notifying;
     let state = null;
-    for (const listener of [...listeners]) {
-      if (round !== notifying) return;
-      if (!listeners.has(listener)) continue;
-      try {
-        listener((state ??= getState()));
-      } catch (error) {
-        console.error('World clock listener failed', error);
+    roundSpans = new Map();
+    roundCoverage = undefined;
+    try {
+      for (const listener of [...listeners]) {
+        if (round !== notifying) return;
+        if (!listeners.has(listener)) continue;
+        try {
+          listener((state ??= getState()));
+        } catch (error) {
+          console.error('World clock listener failed', error);
+        }
+      }
+    } finally {
+      // A newer round started from a listener has already cleared them.
+      if (round === notifying) {
+        roundSpans = null;
+        roundCoverage = undefined;
       }
     }
   };
@@ -459,6 +573,12 @@ export function createWorldClock({
      * layer's own key for the event and `kind` what sort of event it is.
      * Numbers and objects may be mixed; a mark with no finite time is
      * ignored, as are a label, id or kind that is not a non-empty string.
+     *
+     * While the clock tells its listeners of a change, it reads each source's
+     * coverage once for all of them; so a source whose coverage changes
+     * (frames loaded, the layer paused) calls coverageChanged(), which tells
+     * them afresh. Its marks need no such call to show: coverage() compares
+     * them with the last ones merged on every read.
      * @param {{id: string, coverage: () => ({start: number, end: number, marks?: Array<number | WorldClockMarkInput>} | null)}} source
      */
     register(source) {
@@ -480,42 +600,39 @@ export function createWorldClock({
      * each, in order, as numbers. `markDetails` is the marks themselves, in
      * time order, each `{time, label?, id?, kind?}` (frozen): a mark several
      * sources give alike is there once, and a bare time is dropped where a
-     * mark with more to say shares it.
+     * mark with more to say shares it. Both arrays are frozen, and the same
+     * arrays come back while the sources' marks stay the same.
      * @returns {{start: number, end: number, marks: number[], markDetails: WorldClockMark[]} | null}
      */
     coverage() {
+      if (roundSpans && roundCoverage !== undefined)
+        return roundCoverage && { ...roundCoverage };
       let start = Infinity;
       let end = -Infinity;
-      const details = new Map();
+      // Each source's marks as a list, read through once whatever iterable
+      // the source gave.
+      const lists = [];
       for (const { source } of sources) {
         const span = spanOf(source);
         if (!span) continue;
         start = Math.min(start, span.start);
         end = Math.max(end, span.end);
-        for (const input of span.marks ?? []) {
-          const mark = readMark(input);
-          if (!mark) continue;
-          const key = JSON.stringify([
-            mark.time,
-            mark.label,
-            mark.id,
-            mark.kind,
-          ]);
-          if (!details.has(key)) details.set(key, mark);
-        }
+        const given = span.marks ?? [];
+        lists.push(Array.isArray(given) ? given : [...given]);
       }
-      if (start > end) return null;
-      const told = new Set();
-      for (const mark of details.values())
-        if (Object.keys(mark).length > 1) told.add(mark.time);
-      // Marks merge on their whole label, and are cut for showing after, so
-      // two whose labels only differ past the cut stay two.
-      const markDetails = [...details.values()]
-        .filter((mark) => Object.keys(mark).length > 1 || !told.has(mark.time))
-        .sort(byMark)
-        .map(shownMark);
-      const marks = [...new Set(markDetails.map((mark) => mark.time))];
-      return { start, end, marks, markDetails };
+      let covered = null;
+      if (start <= end) {
+        // Worked out again only when a source's marks differ from the last
+        // ones merged; the span's ends are always read afresh.
+        if (!sameMarkInputs(lists, markInputs)) {
+          builtMarks = mergeMarks(lists);
+          markInputs = markInputsOf(lists);
+        }
+        const { marks, markDetails } = builtMarks;
+        covered = { start, end, marks, markDetails };
+      }
+      if (roundSpans) roundCoverage = covered && { ...covered };
+      return covered;
     },
 
     getState,

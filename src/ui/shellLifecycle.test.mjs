@@ -370,3 +370,58 @@ test('busy traffic completion is polled promptly without accelerating idle or gl
     f.restore();
   }
 });
+
+test('traffic and global loading polls due on one tick share one read of the layers', (t) => {
+  const f = fixture();
+  let now = 500;
+  t.mock.method(performance, 'now', () => now);
+  try {
+    let reads = 0;
+    const layers = [
+      {
+        id: 'traffic',
+        enabled: true,
+        stats: { loading: false, phaseProgressPct: 100 },
+      },
+    ];
+    const owner = new ShellFeedback({
+      readLayers: () => {
+        reads += 1;
+        return layers;
+      },
+    });
+    const heard = [];
+    const traffic = owner._updateTrafficSyncChip.bind(owner);
+    const global = owner._updateGlobalLoadingFeedback.bind(owner);
+    owner._updateTrafficSyncChip = (...args) => {
+      heard.push(['traffic', args[2]]);
+      traffic(...args);
+    };
+    owner._updateGlobalLoadingFeedback = (...args) => {
+      heard.push(['global', args[1]]);
+      global(...args);
+    };
+    owner._startTrafficChipTicker();
+    const tick = f.timers.get(owner._trafficChipTicker);
+    tick();
+    assert.equal(reads, 1, 'both due: one read');
+    assert.deepEqual(heard, [
+      ['traffic', layers],
+      ['global', layers],
+    ]);
+    now = 600;
+    tick();
+    assert.equal(reads, 1, 'neither due: no read');
+    owner._trafficSyncFeedbackState.busy = true;
+    now = 700;
+    tick();
+    assert.equal(reads, 2, 'busy traffic alone: one read');
+    owner._trafficSyncFeedbackState.busy = false;
+    now = 1000;
+    tick();
+    assert.equal(reads, 3, 'both due again: one read');
+    owner.destroy();
+  } finally {
+    f.restore();
+  }
+});

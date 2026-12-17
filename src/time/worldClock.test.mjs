@@ -534,3 +534,270 @@ test('marks merge on their whole label, so labels alike up to the cut stay two',
     assert.equal(Object.isFrozen(mark), true);
   }
 });
+
+/** A clock playing on fake frames, and a way to run the next one. */
+function framedClock(t, options = {}) {
+  const frames = new Map();
+  let nextFrame = 1;
+  const clock = createWorldClock({
+    ...t.options,
+    requestFrame: (fn) => {
+      frames.set(nextFrame, fn);
+      return nextFrame++;
+    },
+    cancelFrame: (id) => frames.delete(id),
+    ...options,
+  });
+  const runFrame = () => {
+    const [[id, fn]] = frames;
+    frames.delete(id);
+    fn();
+  };
+  return { clock, frames, runFrame };
+}
+
+test('a round of listeners reads each source once, and the ends stay fresh', () => {
+  const t = fakeTime();
+  const { clock, runFrame } = framedClock(t, { follow: ['events'] });
+  const start = t.wall - 3_600_000;
+  const marks = Array.from({ length: 100 }, (_, i) => ({
+    time: start + i * 30_000,
+    label: `Event ${i}`,
+    id: `ev-${i}`,
+    kind: 'event',
+  }));
+  let reads = 0;
+  clock.register({
+    id: 'events',
+    coverage: () => {
+      reads += 1;
+      return { start, end: t.wall + 60_000, marks };
+    },
+  });
+  // Two listeners that each read the state and the coverage, as a timeline
+  // and a host's own timeline do.
+  const heard = [];
+  clock.subscribe((state) => {
+    heard.push({ state, fresh: clock.getState(), covered: clock.coverage() });
+  });
+  clock.subscribe(() => {
+    clock.getState();
+    clock.coverage();
+  });
+  clock.seek(start);
+  clock.play({ rate: 1, continuous: true });
+  const first = clock.coverage();
+  assert.equal(first.marks.length, 100);
+  reads = 0;
+  heard.length = 0;
+  for (let i = 0; i < 60; i += 1) {
+    t.advance(16);
+    runFrame();
+  }
+  assert.equal(reads, 60, 'one read of the source a frame, for every listener');
+  assert.equal(heard.length, 60);
+  for (const [i, { state, fresh, covered }] of heard.entries()) {
+    assert.equal(state.timeMs, start + (i + 1) * 16);
+    assert.deepEqual(fresh, state, 'getState() in a round is the state now');
+    assert.equal(covered.end, start + 3_600_000 + (i + 1) * 16 + 60_000);
+    assert.equal(covered.marks, first.marks, 'the same merged marks');
+    assert.equal(covered.markDetails, first.markDetails);
+  }
+  // Outside a round every read is fresh.
+  reads = 0;
+  clock.coverage();
+  clock.coverage();
+  assert.equal(reads, 2);
+  clock.pause();
+});
+
+test('a source whose marks change shows them, told or not', () => {
+  const t = fakeTime();
+  const clock = createWorldClock(t.options);
+  const given = [
+    { time: 10, label: 'A', id: 'a', kind: 'launch' },
+    { time: 20, label: 'B', id: 'b', kind: 'launch' },
+  ];
+  let marks = given;
+  // One source, the same object throughout, never calling coverageChanged.
+  clock.register({
+    id: 'launches',
+    coverage: () => ({ start: 0, end: 100, marks }),
+  });
+  const first = clock.coverage();
+  assert.equal(clock.coverage().markDetails, first.markDetails, 'unchanged');
+  assert.equal(clock.coverage().marks, first.marks);
+  // Alike marks in new objects, as a source building them each read gives.
+  marks = given.map((mark) => ({ ...mark }));
+  assert.equal(clock.coverage().markDetails, first.markDetails);
+  const changes = [
+    ['time', 15],
+    ['label', 'A2'],
+    ['id', 'a2'],
+    ['kind', 'quake'],
+  ];
+  let last = first;
+  const expected = { ...given[0] };
+  for (const [field, value] of changes) {
+    marks = marks.map((mark, i) =>
+      i === 0 ? { ...mark, [field]: value } : mark,
+    );
+    expected[field] = value;
+    const covered = clock.coverage();
+    assert.notEqual(covered.markDetails, last.markDetails, `${field} shows`);
+    assert.deepEqual(covered.markDetails[0], expected);
+    last = covered;
+  }
+  // Changed in place, in the same array.
+  marks[1].label = 'B2';
+  assert.equal(clock.coverage().markDetails[1].label, 'B2');
+  marks.push(30);
+  assert.deepEqual(clock.coverage().marks, [15, 20, 30]);
+  marks.pop();
+  assert.deepEqual(clock.coverage().marks, [15, 20]);
+  // A bare time in place of a mark, and back.
+  marks[1] = 20;
+  assert.deepEqual(clock.coverage().markDetails[1], { time: 20 });
+  marks[1] = { time: 20 };
+  assert.deepEqual(clock.coverage().markDetails[1], { time: 20 });
+  assert.equal(Object.isFrozen(clock.coverage().marks), true);
+  assert.equal(Object.isFrozen(clock.coverage().markDetails), true);
+});
+
+test('marks moving from one source to another, or a source going, show', () => {
+  const t = fakeTime();
+  const clock = createWorldClock(t.options);
+  let one = [{ time: 10, label: 'X' }];
+  let two = [];
+  clock.register({
+    id: 'one',
+    coverage: () => ({ start: 0, end: 50, marks: one }),
+  });
+  const off = clock.register({
+    id: 'two',
+    coverage: () => ({ start: 0, end: 50, marks: two }),
+  });
+  assert.deepEqual(clock.coverage().marks, [10]);
+  [one, two] = [two, one];
+  assert.deepEqual(clock.coverage().marks, [10], 'the same marks merged');
+  two = [{ time: 10, label: 'X' }, 40];
+  assert.deepEqual(clock.coverage().marks, [10, 40]);
+  off();
+  assert.deepEqual(clock.coverage().marks, []);
+});
+
+test('a listener that changes a source and tells the clock leaves nobody with stale coverage', () => {
+  const t = fakeTime();
+  const clock = createWorldClock(t.options);
+  let end = 100;
+  let marks = [10];
+  clock.register({ id: 'radar', coverage: () => ({ start: 0, end, marks }) });
+  const seen = [];
+  let changed = false;
+  clock.subscribe(() => {
+    const before = clock.coverage();
+    if (changed) return;
+    changed = true;
+    end = 200;
+    marks = [10, 150];
+    clock.coverageChanged();
+    // Its own read after telling is fresh too.
+    const after = clock.coverage();
+    seen.push(['first', before.end, after.end, after.marks]);
+  });
+  clock.subscribe(() => {
+    const covered = clock.coverage();
+    seen.push(['second', covered.end, covered.marks]);
+  });
+  clock.seek(50);
+  assert.deepEqual(seen, [
+    ['second', 200, [10, 150]],
+    ['first', 100, 200, [10, 150]],
+  ]);
+});
+
+test('a listener that gates, holds or pauses play leaves nobody with a stale state', () => {
+  const t = fakeTime();
+  const { clock, runFrame } = framedClock(t, { follow: ['weather'] });
+  clock.register({
+    id: 'weather',
+    coverage: () => ({ start: t.wall - 3_600_000, end: t.wall }),
+  });
+  const start = t.wall - 600_000;
+  let act = null;
+  const seen = [];
+  clock.subscribe(() => {
+    const next = act;
+    act = null;
+    next?.();
+  });
+  clock.subscribe((state) => {
+    const now = clock.getState();
+    seen.push({
+      heard: state.timeMs,
+      now: now.timeMs,
+      buffering: now.buffering,
+      playing: now.playing,
+    });
+  });
+  clock.seek(start);
+  clock.play({ rate: 1, continuous: true });
+  seen.length = 0;
+
+  // A gate set by the first listener holds play for the second at once.
+  t.advance(100);
+  act = () => {
+    clock.gate('weather', start + 150);
+    t.advance(100);
+  };
+  runFrame();
+  assert.deepEqual(seen.at(-1), {
+    heard: start + 100,
+    now: start + 150,
+    buffering: false,
+    playing: true,
+  });
+  clock.gate('weather', null);
+
+  // A wait taken by the first listener reads as buffering for the second.
+  t.advance(100);
+  let release = null;
+  act = () => {
+    release = clock.wait('weather');
+  };
+  runFrame();
+  assert.equal(seen.at(-1).buffering, true);
+  release();
+
+  // A pause by the first listener starts a round of its own: the second hears
+  // the clock paused, and the outer round goes no further.
+  t.advance(100);
+  seen.length = 0;
+  act = () => clock.pause();
+  runFrame();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].playing, false);
+  assert.equal(seen[0].heard, seen[0].now);
+});
+
+test('marks given as any iterable are read once, and merge as an array would', () => {
+  const t = fakeTime();
+  const clock = createWorldClock(t.options);
+  clock.register({
+    id: 'quakes',
+    coverage: () => ({
+      start: 0,
+      end: 100,
+      marks: (function* marks() {
+        yield { time: 30, label: 'M6.1' };
+        yield 10;
+      })(),
+    }),
+  });
+  for (let i = 0; i < 2; i += 1) {
+    assert.deepEqual(clock.coverage().markDetails, [
+      { time: 10 },
+      { time: 30, label: 'M6.1' },
+    ]);
+  }
+});

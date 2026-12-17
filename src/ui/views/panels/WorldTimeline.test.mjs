@@ -34,7 +34,9 @@ function mount(t) {
     // The clock keeps its rate; the next test starts at real time.
     worldClock.setRate(1);
   });
-  return () => document.getElementById('world-timeline');
+  const bar = () => document.getElementById('world-timeline');
+  bar.pinia = pinia;
+  return bar;
 }
 
 // A layer that moves with the clock and has an hour of frames.
@@ -797,4 +799,52 @@ test('the speed shown follows the world clock, and Play runs at its rate', async
   await nextTick();
   assert.equal(worldClock.getRate(), 604_800);
   assert.equal(select().value, 'week');
+});
+
+test('the store reads coverage once a tick, and keeps a span whose ends and marks stay', async (t) => {
+  const bar = mount(t);
+  const start = NOW - 3_600_000;
+  const end = NOW + 3_600_000;
+  let marks = Array.from({ length: 100 }, (_, i) => ({
+    time: start + i * 30_000,
+    label: `M${i}`,
+  }));
+  let reads = 0;
+  const release = worldClock.hold('test-store-cache');
+  const unregister = worldClock.register({
+    id: 'test-store-cache',
+    coverage: () => {
+      reads += 1;
+      return { start, end, marks };
+    },
+  });
+  t.after(() => {
+    unregister();
+    release();
+  });
+  const store = useWorldTimeStore(bar.pinia);
+  worldClock.seek(start + 1_000);
+  worldClock.play({ rate: 1, continuous: true });
+  await nextTick();
+  const span = store.time.span;
+  assert.equal(span.marks.length, 100);
+  assert.equal(bar().querySelectorAll('.world-timeline-tick').length, 100);
+  reads = 0;
+  for (let i = 1; i <= 10; i += 1) {
+    worldClock.seek(start + i * 10_000);
+    assert.equal(store.time.span, span, 'the same span while nothing moved');
+  }
+  assert.equal(reads, 10, 'one read of the source a tick');
+  // Marks the source changes show at the next tick, told or not.
+  marks = marks.slice(0, 50);
+  worldClock.seek(start + 200_000);
+  assert.notEqual(store.time.span, span);
+  assert.equal(store.time.span.marks.length, 50);
+  await nextTick();
+  assert.equal(bar().querySelectorAll('.world-timeline-tick').length, 50);
+  // Play still stops at the end of the track, there and paused.
+  worldClock.seek(end + 5_000);
+  assert.equal(worldClock.isPlaying(), false);
+  assert.equal(worldClock.isLive(), false);
+  assert.equal(worldClock.now(), end);
 });

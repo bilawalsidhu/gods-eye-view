@@ -297,10 +297,14 @@ const place = (ms) => {
   const { start, end } = view.value;
   return end > start ? ((ms - start) / (end - start)) * 100 : 100;
 };
+// The marks, as their own value: the world clock hands back the same array
+// while they stay the same, so a span whose ends move on with the time does
+// not group them again.
+const markDetails = computed(() => span.value?.markDetails ?? null);
 // The labels of the marks at each time marked; a time may have none.
 const markLabels = computed(() => {
   const labels = new Map();
-  for (const mark of span.value?.markDetails ?? []) {
+  for (const mark of markDetails.value ?? []) {
     if (!labels.has(mark.time)) labels.set(mark.time, []);
     if (mark.label) labels.get(mark.time).push(mark.label);
   }

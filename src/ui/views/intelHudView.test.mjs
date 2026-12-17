@@ -723,3 +723,110 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   assert.equal(root.hasAttribute('data-recording'), false);
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
 });
+
+test('the REC blink runs only while recording, on the beat the timers started on', (t) => {
+  const { hud, published } = countedHud(t, { monotonicNow: () => Date.now() });
+  hud.setMode('on');
+  const armed = () =>
+    hud._recBlinkInterval !== null || hud._recBlinkTimeout !== null;
+  assert.equal(armed(), false, 'no blink timer while not recording');
+  t.mock.timers.tick(2_300);
+  assert.equal(armed(), false);
+  // 2.3 s after the timers started: the dot first blinks at 2.4 s, where a
+  // blink ticking every 800 ms since then would.
+  hud.setRecording(true);
+  assert.equal(armed(), true);
+  t.mock.timers.tick(99);
+  assert.equal(hud._view.recShown, null, 'shown, steady, until the beat');
+  t.mock.timers.tick(1);
+  assert.equal(published.at(-1).recShown, false);
+  t.mock.timers.tick(800);
+  assert.equal(published.at(-1).recShown, true);
+  t.mock.timers.tick(800);
+  assert.equal(published.at(-1).recShown, false);
+
+  // Not displayed, no timer runs; displayed again, the beat starts afresh as
+  // every timer's does.
+  hud.setDisplayed(false);
+  assert.equal(armed(), false);
+  t.mock.timers.tick(5_000);
+  hud.setDisplayed(true);
+  assert.equal(armed(), true);
+  const shown = hud._recBlinkState;
+  t.mock.timers.tick(799);
+  assert.equal(hud._recBlinkState, shown);
+  t.mock.timers.tick(1);
+  assert.equal(hud._recBlinkState, !shown);
+
+  hud.setRecording(false);
+  assert.equal(armed(), false, 'the timer stops with the recording');
+  assert.equal(published.at(-1).recShown, null);
+  hud.destroy();
+  hud.setRecording(true);
+  assert.equal(armed(), false, 'never after destroy');
+});
+
+test('a patch that changes nothing in a displayed HUD is passed over', (t) => {
+  const { hud, published } = countedHud(t);
+  hud.setMode('on');
+  hud._present({ timestamp: '2026-01-02 03:04:05Z' });
+  const count = published.length;
+  const stringify = t.mock.method(JSON, 'stringify');
+  hud._present({ timestamp: '2026-01-02 03:04:05Z', caret: hud._view.caret });
+  assert.equal(stringify.mock.callCount(), 0, 'no signature worked out');
+  assert.equal(published.length, count);
+  // A changed value, or any object, is published as before.
+  hud._present({ timestamp: '2026-01-02 03:04:06Z' });
+  assert.equal(published.length, count + 1);
+  assert.equal(published.at(-1).timestamp, '2026-01-02 03:04:06Z');
+  hud._present({ sensor: [] });
+  assert.equal(stringify.mock.callCount(), 2);
+  assert.equal(published.length, count + 1, 'alike objects publish nothing');
+  // Not displayed, only the view's own attributes are published; shown
+  // again, the readouts changed meanwhile are.
+  hud.setDisplayed(false);
+  hud._present({ timestamp: '2026-01-02 03:04:07Z' });
+  assert.equal(published.at(-1).timestamp, '2026-01-02 03:04:06Z');
+  hud.setDisplayed(true);
+  hud._present({ timestamp: '2026-01-02 03:04:07Z' });
+  assert.notEqual(published.at(-1).timestamp, '2026-01-02 03:04:06Z');
+});
+
+test('a still camera keeps its lat/lon readouts; the rest are worked out each tick', (t) => {
+  const { hud, camera, published } = countedHud(t);
+  hud.setMode('on');
+  const counts = { dms: 0, mgrs: 0, view: 0, sun: 0, where: 0 };
+  const count = (name, key) => {
+    const own = hud[name].bind(hud);
+    hud[name] = (...args) => {
+      counts[key] += 1;
+      return own(...args);
+    };
+  };
+  count('_toDMS', 'dms');
+  count('_formatMGRS', 'mgrs');
+  count('_viewWindowKm', 'view');
+  count('_estimateSunElevation', 'sun');
+  count('_resolveWhere', 'where');
+  camera.setPose({ lat: deg(0.66), lon: deg(-2.14), height: 1_200 });
+  for (let i = 0; i < 5; i += 1) hud._updateCameraData();
+  assert.equal(counts.dms, 2, 'lat and lon once');
+  assert.equal(counts.mgrs, 1);
+  // The scale, the sun and the where line read the view, the time and the
+  // ground under it, which can change under a still camera.
+  assert.equal(counts.view, 5);
+  assert.equal(counts.sun, 5);
+  assert.equal(counts.where, 5);
+  const shown = published.at(-1);
+  camera.setPose({ lat: deg(0.67), lon: deg(-2.14), height: 1_200 });
+  hud._updateCameraData();
+  assert.equal(counts.dms, 4);
+  assert.equal(counts.mgrs, 2);
+  assert.notEqual(published.at(-1).latlon, shown.latlon);
+  // Back where it was, the readouts are those it showed there.
+  camera.setPose({ lat: deg(0.66), lon: deg(-2.14), height: 1_200 });
+  hud._updateCameraData();
+  assert.equal(published.at(-1).latlon, shown.latlon);
+  assert.equal(published.at(-1).bottom, shown.bottom);
+  assert.equal(published.at(-1).mgrs, shown.mgrs);
+});
