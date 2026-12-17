@@ -1,0 +1,1 @@
+- Restore the default Visual settings, including quality, frame rate, Sonar, the Tactical HUD layout, and sky options. Keep the Cockpit vision indicator in sync with keyboard shortcuts (manjunath22466, #2534).
