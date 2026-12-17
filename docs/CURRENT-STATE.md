@@ -50,16 +50,18 @@ Below 12 a second a layer asks for one frame at a time on a timer; from there
 it holds the loop and says it updates 15, 20, 30 or 60 times a second
 (`holdContinuousRender(owner, { updateFps })`), or holds with no rate (every
 frame) when it needs more than the highest of those under the Frame rate.
-Street Traffic's Low and Balanced quality tiers keep it at 15 and 20; live
-vessels are placed at most once a frame, and Wind's particles (drawn without
-the GPU) are painted every frame. No hold lowers the map's frame rate: held
+Street Traffic's Low and Balanced quality tiers keep it at 15 and 20. A pass
+that runs on a wall-clock wait rather than on update frames runs at most
+`PACE_WORK_MAX_HZ` (30) times a second, whatever the Frame rate: live vessels
+are placed, and Wind's particles (drawn without the GPU) painted, that often,
+and the frames between draw them where they were. No hold lowers the map's frame rate: held
 or not, the loop draws at the Display panel's Frame rate (60 by default, the display's own rate when
 unlimited). Each owner that holds with a rate has its own update frames at
 that rate (`isUpdateFrame(owner)`), and does its own work on them only;
 another owner's hold, rated or not, never changes them: flights and military
 flights (the fleet pass, the tracked model, the tracked icon and trail head),
-satellites and Street Traffic. Vessels (while their focus emphasis
-changes), rail, transit, Local ADS-B, rocket launches and the flowing dashes
+satellites, Street Traffic and vessels (20 a second while their focus
+emphasis changes). Rail, transit, Local ADS-B, rocket launches and the flowing dashes
 of routes and Directions hold with no rate: every frame. Marks moved on the GPU move on their owner's update frames too: a draw
 set's motion clock may give its own time (`at`), and those owners give the
 render governor's `updateFrameTime(owner)` (a line set's flowing dashes,

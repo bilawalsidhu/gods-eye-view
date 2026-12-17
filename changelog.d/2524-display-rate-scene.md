@@ -5,3 +5,7 @@
   update), from 3 a second up to every frame, so a selected aircraft seen
   close moves every frame while a far-off fleet updates 3 to 30 times a
   second (Sameh Khamis, #2524).
+- A layer's own passes that run on a timer, not on update frames (live
+  vessel placement, Wind's particle paint), still run at most 30 times a
+  second at any Frame rate, so a fast Frame rate costs no more of each frame
+  than before.
