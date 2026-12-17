@@ -135,6 +135,8 @@ function harness(t, runtime, { loop = true } = {}) {
     },
     /** Frames asked of the animation loop and not yet run. */
     pendingFrames: () => queue.length,
+    /** One animation frame, the clock where it is. */
+    frame: () => queue.shift()?.(),
   };
 }
 
@@ -229,8 +231,8 @@ test('with no projection loop, stills reach the plane on their own timer as in t
 
 test('with no projection loop, the placeholder and swaps keep the loop timing', async (t) => {
   // The loop repainted a pending camera's placeholder every 750 ms and
-  // swapped it on at most once a second: the timer swaps on the same
-  // frames, give or take the frame its time falls in.
+  // swapped it on at most once a second: the timer asks for the frame its
+  // time falls in, and swaps on the very frames the loop did.
   const writesAt = async (loop) => {
     const h = harness(t, {}, { loop });
     h.projection.startProjectionLoop();
@@ -248,10 +250,7 @@ test('with no projection loop, the placeholder and swaps keep the loop timing', 
   const byLoop = await writesAt(true);
   const byTimer = await writesAt(false);
   assert.ok(byLoop.length >= 6);
-  assert.equal(byTimer.length, byLoop.length);
-  byTimer.forEach((frame, i) =>
-    assert.ok(Math.abs(frame - byLoop[i]) <= 1, `${frame} vs ${byLoop[i]}`),
-  );
+  assert.deepEqual(byTimer, byLoop);
 });
 
 test('a swap that falls due while the service pass runs is timed, not dropped', async (t) => {
@@ -279,7 +278,11 @@ test('a swap that falls due while the service pass runs is timed, not dropped', 
   Date.now = () => clock++;
   h.projection.serviceStill();
   assert.deepEqual(h.written, [], 'the swap cooldown has not ended');
-  for (let ms = 0; ms < 10 && !h.written.length; ms++) t.mock.timers.tick(1);
+  // Its timer asks for a frame, which swaps.
+  for (let ms = 0; ms < 10 && !h.written.length; ms++) {
+    t.mock.timers.tick(1);
+    h.frame();
+  }
   assert.equal(h.written.length, 1, 'swapped once its cooldown ended');
   assert.ok(h.written[0].canvas);
   assert.ok(clock < T0 + 50, 'within milliseconds, not at the next refresh');

@@ -152,9 +152,8 @@ export function createProjection({
   /** The active still's next work (`serviceStill`): timer and its time. */
   let stillTimer = 0;
   let stillTimerAt = 0;
-  /** Set while `serviceStill` runs; a call meanwhile runs it once more. */
+  /** Set while `serviceStill` runs. */
   let servicingStill = false;
-  let serviceStillAgain = false;
   /** The animation frame the still waits for (`serviceStillSoon`). */
   let serviceFrame = 0;
   /** The frame port heard for drawn frames and hold changes. */
@@ -809,12 +808,12 @@ export function createProjection({
   /**
    * The active camera's video playing on a shown plane, while the plane has
    * work (`projectionWorkIsNeeded`) or the projection loop runs; else null.
+   * The video is looked at first: the work gate reads the eye's height, and
+   * a still or an idle plane needs no such read on each drawn frame.
    * @returns {?HTMLVideoElement}
    */
   function activePlayingVideo() {
     if (!layerState._enabled || !layerState._showProjection) return null;
-    if (!layerState._projectionRaf && !parts.model.projectionWorkIsNeeded?.())
-      return null;
     const runtime = activeRuntime();
     const video = runtime?.mode === 'video' ? runtime.video : null;
     if (
@@ -825,6 +824,8 @@ export function createProjection({
       video.ended ||
       !(video.readyState >= 3)
     )
+      return null;
+    if (!layerState._projectionRaf && !parts.model.projectionWorkIsNeeded?.())
       return null;
     return video;
   }
@@ -851,30 +852,33 @@ export function createProjection({
     stillTimerAt = 0;
   }
 
+  /** Whether the page is hidden: nothing is drawn, no frame runs. */
+  const pageHidden = () =>
+    typeof document !== 'undefined' && Boolean(document.hidden);
+
   /**
    * Serve the active camera's still: what the projection tick did every
-   * animation frame, done when something can change it: a refresh, a draw
-   * and a texture swap (`frames.drawProjectionFrame`,
-   * `refreshProjectionTextures`). Then time the next call for its next
-   * work (`frames.nextStillWorkAt`). Its image landing, its plane shown,
-   * the view changing while a refresh waits (`stillRefreshOverdue`) and
-   * the page shown again call it too. A video playing is the plane's own
-   * texture: nothing to serve.
+   * animation frame, done on a frame when something can change it: a
+   * refresh, a draw and a texture swap (`frames.drawProjectionFrame`,
+   * `refreshProjectionTextures`), for the camera active then. Then time its
+   * next work (`frames.nextStillWorkAt`). It runs on the animation frame
+   * `serviceStillSoon` asks for (its camera picked, its plane shown, its
+   * image landing or failing, the timer, the page shown again), and on a
+   * drawn frame while a refresh held back by the view waits
+   * (`stillRefreshOverdue`). A hidden page draws and swaps nothing. A
+   * video playing is the plane's own texture: nothing to serve.
    */
   function serviceStill() {
     // A frame asked for (`serviceStillSoon`) serves it: the still's work
     // waits for that frame, as the projection tick's did.
-    if (serviceFrame) return;
-    if (servicingStill) {
-      serviceStillAgain = true;
+    if (serviceFrame || servicingStill) return;
+    if (pageHidden()) {
+      clearStillTimer();
       return;
     }
     servicingStill = true;
     try {
-      do {
-        serviceStillAgain = false;
-        serveStillOnce();
-      } while (serviceStillAgain);
+      serveStillOnce();
     } finally {
       servicingStill = false;
     }
@@ -882,11 +886,17 @@ export function createProjection({
 
   function serveStillOnce() {
     const active = parts.selection.getActiveRecord();
-    if (!active || !parts.model.projectionWorkIsNeeded()) {
+    // One read of the eye's height for the pass, none of it allocated.
+    const eyeHeightM = active ? parts.model.eyeHeight?.() : undefined;
+    if (!active || !parts.model.projectionWorkIsNeeded(eyeHeightM)) {
       clearStillTimer();
       return;
     }
-    const runtime = ensureProjectionRuntime(active);
+    // With work to do the camera may project (`projectionAllowed`): a live
+    // runtime is the one `ensureProjectionRuntime` answers.
+    const live = active.projection;
+    const runtime =
+      live && !live.disposed ? live : ensureProjectionRuntime(active);
     if (!runtime || (runtime.mode === 'video' && runtime.video)) {
       clearStillTimer();
       return;
@@ -894,39 +904,34 @@ export function createProjection({
     // One time for the whole pass: each check and the next deadline read
     // the same clock, so work that falls due during the pass is timed.
     const now = Date.now();
-    parts.frames.drawProjectionFrame(active, now);
+    parts.frames.drawProjectionFrame(active, now, eyeHeightM);
     parts.frames.refreshProjectionTextures(active, now);
-    // A hidden page draws nothing: showing it serves the still again.
-    if (typeof document !== 'undefined' && document.hidden) {
-      clearStillTimer();
-      return;
-    }
     const due = parts.frames.nextStillWorkAt(active, now);
     if (due === stillTimerAt && stillTimer) return;
     clearStillTimer();
     if (!(due < Infinity)) return;
     stillTimerAt = due;
-    stillTimer = setTimeout(
-      () => {
-        stillTimer = 0;
-        stillTimerAt = 0;
-        serviceStill();
-      },
-      Math.max(0, due - Date.now()),
-    );
+    // `due` is after `now` (`nextStillWorkAt`): never a zero-delay timer.
+    stillTimer = setTimeout(stillDue, due - now);
+  }
+
+  /** The still's next work is due: serve it on the next frame. */
+  function stillDue() {
+    stillTimer = 0;
+    stillTimerAt = 0;
+    serviceStillSoon();
   }
 
   /**
-   * Serve the still on the next animation frame, where the projection tick
-   * served it after a change (an activation, its plane shown, a coverage
-   * pass): a still that lands before that frame is drawn and swapped on it,
-   * as the tick drew it, rather than a placeholder taking the first swap.
-   * One frame, then its events and timer serve it again.
+   * Serve the still on the next animation frame, as the projection tick
+   * served it: whatever happened before that frame (a still decoded, a
+   * refresh failed, another camera picked) is decided on it, for the camera
+   * active then. One frame, asked for once however many ask; none while
+   * the page is hidden (showing it asks again) or while the plane has no
+   * still to serve.
    */
   function serviceStillSoon() {
-    if (serviceFrame) return;
-    // No still to serve, no frame: the plane has no work, or a video is its
-    // own texture.
+    if (serviceFrame || pageHidden()) return;
     const runtime = activeRuntime();
     if (
       !parts.model.projectionWorkIsNeeded() ||
@@ -935,10 +940,12 @@ export function createProjection({
       clearStillTimer();
       return;
     }
-    serviceFrame = requestAnimationFrame(() => {
-      serviceFrame = 0;
-      serviceStill();
-    });
+    serviceFrame = requestAnimationFrame(serveOnFrame);
+  }
+
+  function serveOnFrame() {
+    serviceFrame = 0;
+    serviceStill();
   }
 
   function cancelServiceFrame() {
@@ -947,13 +954,13 @@ export function createProjection({
   }
 
   /**
-   * A runtime's still request or image settled: serve it now if it is the
-   * active camera's.
+   * A runtime's still request or image settled: if it is the active
+   * camera's, its frame decides what to draw and swap (`serviceStillSoon`).
    * @param {Object} runtime
    */
   function stillSettled(runtime) {
     if (runtime.disposed || runtime !== activeRuntime()) return;
-    serviceStill();
+    serviceStillSoon();
   }
 
   /**
@@ -982,11 +989,8 @@ export function createProjection({
       )
         syncTitleAnchor(active, runtime);
       syncVideoHold();
-      if (
-        parts.frames.stillRefreshOverdue(active) &&
-        parts.model.projectionWorkIsNeeded()
-      )
-        serviceStill();
+      // The pass checks the plane's work itself, reading the eye once.
+      if (parts.frames.stillRefreshOverdue(active)) serviceStill();
     });
     offHoldsChange = frame.onHoldsChange?.(() => {
       if (layerState._enabled) syncVideoHold();

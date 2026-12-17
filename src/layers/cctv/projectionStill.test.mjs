@@ -11,10 +11,10 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import * as governor from '../../renderGovernor.js';
 
-/** Pixels standing for an image: one per frame URL, so frames differ. */
-function pixelsOf(image) {
+/** Pixels standing for what a canvas holds, so different frames differ. */
+function pixelsOf(content) {
   let hash = 7;
-  for (const ch of String(image?.src ?? ''))
+  for (const ch of String(content ?? ''))
     hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return new Uint8ClampedArray([
     hash & 255,
@@ -24,37 +24,68 @@ function pixelsOf(image) {
   ]);
 }
 
-/** Canvases whose 2D contexts record what is drawn onto each. */
+/**
+ * Canvases whose 2D contexts keep what each holds as a name (`content`),
+ * not a reference: 'blank' once cleared, 'placeholder' once its text is
+ * painted, `image:<src>` once an image is drawn, and a copy of another
+ * canvas takes that canvas's name as it is then. Each copy of a canvas onto
+ * another (a texture swap) is logged, with its time (`copies`).
+ */
 function createMockCanvasTracker() {
-  const canvases = [];
+  const copies = [];
   const contextFor = (canvas) =>
     new Proxy(
       {},
       {
-        get: (_, key) =>
-          key === 'createLinearGradient'
-            ? () => ({ addColorStop() {} })
-            : key === 'getImageData'
-              ? () => ({ data: pixelsOf(canvas.drawn.at(-1)) })
-              : key === 'measureText'
-                ? () => ({
-                    width: 20,
-                    actualBoundingBoxAscent: 10,
-                    actualBoundingBoxDescent: 3,
-                  })
-                : key === 'drawImage'
-                  ? (from) => canvas.drawn.push(from)
-                  : () => {},
+        get: (_, key) => {
+          switch (key) {
+            case 'createLinearGradient':
+              return () => ({ addColorStop() {} });
+            case 'getImageData':
+              return () => ({ data: pixelsOf(canvas.content) });
+            case 'measureText':
+              return () => ({
+                width: 20,
+                actualBoundingBoxAscent: 10,
+                actualBoundingBoxDescent: 3,
+              });
+            case 'clearRect':
+              return () => {
+                canvas.content = 'blank';
+              };
+            case 'fillText':
+              return () => {
+                canvas.content = 'placeholder';
+              };
+            case 'drawImage':
+              return (from) => {
+                if (!from?.isMockCanvas) {
+                  canvas.content = `image:${from?.src ?? ''}`;
+                  return;
+                }
+                canvas.content = from.content;
+                canvas.copiedFrom = from;
+                copies.push({ at: Date.now(), from, shows: from.content });
+              };
+            default:
+              return () => {};
+          }
+        },
         set: () => true,
       },
     );
   return {
-    canvases,
+    copies,
     makeCanvas() {
-      const canvas = { width: 0, height: 0, drawn: [] };
+      const canvas = {
+        isMockCanvas: true,
+        width: 0,
+        height: 0,
+        content: 'blank',
+        copiedFrom: null,
+      };
       const ctx = contextFor(canvas);
       canvas.getContext = () => ctx;
-      canvases.push(canvas);
       return canvas;
     },
   };
@@ -177,7 +208,6 @@ function explicitStills() {
   const requests = [];
   const images = [];
   const created = [];
-  const revoked = [];
   let blobs = 0;
   /** `landed(src)` hears each image given a source. */
   const hooks = { landed: null };
@@ -202,7 +232,6 @@ function explicitStills() {
     requests,
     images,
     created,
-    revoked,
     fetch: (url, { signal } = {}) => {
       const request = { url, signal };
       request.promise = new Promise((resolve, reject) => {
@@ -216,10 +245,10 @@ function explicitStills() {
       created.push(url);
       return url;
     },
-    revokeObjectURL: (url) => revoked.push(url),
-    /** A frame response whose bytes name the camera it is for. */
-    response: (url) => {
-      const bytes = Promise.resolve(new TextEncoder().encode(url));
+    revokeObjectURL: () => {},
+    /** A frame response whose bytes are `body` (the request's URL, say). */
+    response: (body) => {
+      const bytes = Promise.resolve(new TextEncoder().encode(body));
       return {
         ok: true,
         headers: { get: () => 'image/jpeg' },
@@ -233,11 +262,12 @@ function explicitStills() {
 /**
  * A CCTV layer over `count` still cameras whose frame requests and image
  * decodes wait for the test (`explicitStills`), on a fake clock: `Date.now`
- * is `now()`, and timers run only when the test ticks them (`advance`).
- * Animation frames run when the test draws one (`frame`, and after each
- * `advance` while the page shows).
+ * is `now()`, and timers run only when the test moves the clock (`tick`,
+ * `advance`). Animation frames run only when the test draws one (`frame`,
+ * and after each `advance` while the page shows), so a timer and the next
+ * frame can be told apart.
  */
-async function stillsLayer(t, { count = 20, cameraFields = () => ({}) } = {}) {
+async function stillsLayer(t, { count = 1 } = {}) {
   const originalDocument = globalThis.document;
   const originalImage = globalThis.Image;
   const originalFetch = globalThis.fetch;
@@ -302,7 +332,7 @@ async function stillsLayer(t, { count = 20, cameraFields = () => ({}) } = {}) {
       aspectRatio: 1.5,
     },
   });
-  const { draw, unbind } = bindFakeDraw(viewer, { camera: camera.port });
+  const { unbind } = bindFakeDraw(viewer, { camera: camera.port });
   const { input } = fakeInput(viewer);
   let layer = null;
   t.after(() => {
@@ -333,7 +363,6 @@ async function stillsLayer(t, { count = 20, cameraFields = () => ({}) } = {}) {
     mountHeightM: 12,
     feedType: 'image',
     groundElevationM: 150,
-    ...cameraFields(i),
   }));
   layer = createCctvLayer({
     services: makeLayerServices(),
@@ -361,29 +390,41 @@ async function stillsLayer(t, { count = 20, cameraFields = () => ({}) } = {}) {
     }
   };
 
-  /**
-   * Move the clock on, running the timers due meanwhile, then draw a frame
-   * if the page shows.
-   */
-  const advance = (ms) => {
+  /** Move the clock on, running the timers due meanwhile: no frame. */
+  const tick = (ms) => {
     fakeNow += ms;
     t.mock.timers.tick(ms);
+  };
+  /** `tick`, then draw a frame if the page shows. */
+  const advance = (ms) => {
+    tick(ms);
     if (!globalThis.document.hidden) frame();
   };
   /** The request for a camera's frame, oldest first, and not yet answered. */
   const requestFor = (id) =>
     stills.requests.find((r) => r.url.startsWith(`/api/cctv/frame/${id}?`));
-  /** Answer a camera's request: its bytes land in an image, not decoded. */
-  const answer = async (id) => {
+  /**
+   * Answer a camera's request: its bytes (`body`, else its URL, new each
+   * time) land in an image, not decoded.
+   */
+  const answer = async (id, body) => {
     const request = requestFor(id);
     assert.ok(request, `a request for ${id}`);
     stills.requests.splice(stills.requests.indexOf(request), 1);
     const landed = new Promise((resolve) => {
       stills.hooks.landed = resolve;
     });
-    request.resolve(stills.response(request.url));
+    request.resolve(stills.response(body ?? request.url));
     const src = await landed;
     return stills.images.find((img) => img.src === src);
+  };
+  /** Answer a camera's request with the bytes of the frame it shows. */
+  const answerUnchanged = async (id, body) => {
+    const request = requestFor(id);
+    assert.ok(request, `a request for ${id}`);
+    stills.requests.splice(stills.requests.indexOf(request), 1);
+    request.resolve(stills.response(body));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
   };
   /** Fail a camera's request, as a 5xx answer does. */
   const fail = async (id) => {
@@ -403,46 +444,49 @@ async function stillsLayer(t, { count = 20, cameraFields = () => ({}) } = {}) {
   };
   return {
     layer,
-    draw,
-    viewer,
     tracker,
     stills,
-    cameras,
     planeOf,
     answerFrames,
+    tick,
     advance,
     frame,
     pendingFrames: () => frames.size,
     answer,
+    answerUnchanged,
     fail,
     visit,
     now: () => fakeNow,
-    setNow: (value) => (fakeNow = value),
     /** Hide or show the page, as the browser tells the layer. */
     setPageHidden(hidden) {
       globalThis.document.hidden = hidden;
       documentListeners.get('visibilitychange')?.();
     },
-    /** Destroy the layer now (the test's teardown then leaves it). */
-    destroy() {
-      layer.destroy(viewer);
-      layer = null;
-    },
   };
 }
 
 /**
- * What a camera's plane shows now: 'image' when its swapped buffer holds
- * the camera canvas with a frame drawn on it, 'placeholder' when the canvas
- * has none yet, null with no plane source. Read at once, as the mock
- * canvases keep references, not pixels.
+ * What a camera's plane shows: what was copied into the buffer it was last
+ * swapped, as it was at the copy (`image:<src>`, 'placeholder'); null
+ * before its first swap.
  */
-function planeShows(h, id) {
+function planeContent(h, id) {
   const buffer = h.planeOf(id)?.source?.canvas;
-  if (!buffer) return null;
-  const canvas = buffer.drawn.at(-1);
-  if (!canvas) return null;
-  return canvas.drawn?.length ? 'image' : 'placeholder';
+  return buffer?.copiedFrom ? buffer.content : null;
+}
+
+/** `planeContent`, any image as 'image'. */
+function planeShows(h, id) {
+  const content = planeContent(h, id);
+  return content?.startsWith('image:') ? 'image' : content;
+}
+
+/** When a camera's plane was swapped, ms after `since`. */
+function swapsOf(h, id, since) {
+  const staging = h.planeOf(id)?.source?.canvas?.copiedFrom;
+  return h.tracker.copies
+    .filter((copy) => copy.from === staging)
+    .map((copy) => copy.at - since);
 }
 
 test('a still decoded before the first frame after its activation is on its first swap', async (t) => {
@@ -517,6 +561,101 @@ test("the active still's timer stops while the page is hidden and starts again w
   await h.answerFrames();
   h.advance(10_000);
   assert.equal(asked(), 1, 'and its timer goes on');
+});
+
+test('a still decoded between a deadline and the next frame is drawn and swapped on that frame', async (t) => {
+  const h = await stillsLayer(t);
+  const T0 = h.now();
+  h.layer.setActiveCamera('still-0');
+  h.frame();
+  assert.equal(planeShows(h, 'still-0'), 'placeholder');
+  // The placeholder is repainted at 750 ms; its swap waits for 1 s.
+  h.advance(750);
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  // The swap's time passes between frames: nothing is swapped off a frame.
+  h.tick(250);
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  assert.equal(h.pendingFrames(), 1, 'the next frame is asked for');
+  h.tick(2);
+  (await h.answer('still-0')).onload();
+  assert.equal(h.pendingFrames(), 1, 'the landing asks for no other frame');
+  h.tick(9);
+  h.frame();
+  assert.equal(planeShows(h, 'still-0'), 'image', 'that frame swaps the still');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_011]);
+});
+
+test('a still decoded, another camera picked before the next frame, and a failed refresh back on it leave the placeholder, as the tick did', async (t) => {
+  const h = await stillsLayer(t, { count: 2 });
+  h.layer.setActiveCamera('still-0');
+  h.frame();
+  assert.equal(planeShows(h, 'still-0'), 'placeholder');
+  // Decoded in its swap cooldown; before the next frame another camera is
+  // picked, then this one again, and its forced refresh fails.
+  h.tick(100);
+  (await h.answer('still-0')).onload();
+  h.layer.setActiveCamera('still-1');
+  h.layer.setActiveCamera('still-0');
+  await h.fail('still-0');
+  h.advance(1_000);
+  assert.equal(
+    planeShows(h, 'still-0'),
+    'placeholder',
+    'the still the tick never drew is not shown',
+  );
+  h.advance(10_000);
+  await h.fail('still-0');
+  h.advance(1_000);
+  assert.equal(planeShows(h, 'still-0'), 'placeholder', 'nor after another');
+});
+
+test('a still landing while the page is hidden reaches the plane on the first frame after it shows; the next waits out the cooldown from there', async (t) => {
+  const h = await stillsLayer(t);
+  const T0 = h.now();
+  await h.visit('still-0');
+  const first = planeContent(h, 'still-0');
+  assert.match(first, /^image:/);
+  h.advance(10_000);
+  h.setPageHidden(true);
+  h.advance(9_500);
+  (await h.answer('still-0')).onload();
+  assert.equal(planeContent(h, 'still-0'), first, 'untouched while hidden');
+  assert.equal(h.pendingFrames(), 0, 'no frame is asked for while hidden');
+  h.tick(400);
+  h.setPageHidden(false);
+  assert.equal(planeContent(h, 'still-0'), first, 'untouched until a frame');
+  h.frame();
+  const second = planeContent(h, 'still-0');
+  assert.match(second, /^image:/);
+  assert.notEqual(second, first, 'the first frame after it shows swaps it');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 19_900]);
+
+  // The next refresh, at 20 s, decodes at once: it waits out the swap
+  // cooldown from the frame that showed the page.
+  h.advance(100);
+  (await h.answer('still-0')).onload();
+  h.frame();
+  h.advance(899);
+  assert.equal(planeContent(h, 'still-0'), second, 'in its cooldown');
+  h.advance(1);
+  assert.notEqual(planeContent(h, 'still-0'), second);
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 19_900, 20_900]);
+});
+
+test('a refresh answered with the same bytes, or failing, keeps the still refreshing', async (t) => {
+  const h = await stillsLayer(t);
+  const asked = () => h.stills.requests.length;
+  h.layer.setActiveCamera('still-0');
+  (await h.answer('still-0', 'one picture')).onload();
+  h.frame();
+  h.advance(10_000);
+  assert.equal(asked(), 1, 'its refresh is asked for');
+  await h.answerUnchanged('still-0', 'one picture');
+  h.advance(10_000);
+  assert.equal(asked(), 1, 'the same bytes: the next is asked for');
+  await h.fail('still-0');
+  h.advance(10_000);
+  assert.equal(asked(), 1, 'a 503: the next is asked for');
 });
 
 test('parked ADJUST mode holds zero continuous render and requests frames on edits', async (t) => {
@@ -1049,14 +1188,18 @@ test('a stream waiting for video has its stills drawn on the next frame, then on
   assert.equal(frames.length, 1, 'which it asks for once');
   frame();
   assert.deepEqual(drawn, ['image'], 'its still is drawn');
-  // Its still landing draws it again, as the loop's next frame did.
+  // Its still landing draws it on the next frame, as the loop's next tick did.
   runtime.image.onload();
+  assert.deepEqual(drawn, ['image'], 'not before a frame');
+  assert.equal(frames.length, 1, 'one frame is asked for');
+  frame();
   assert.deepEqual(drawn, ['image', 'image']);
   assert.equal(frames.length, 0, 'no further animation frame is asked for');
 
   attached[0].options.onVideo();
   runtime.image.onload();
-  assert.equal(drawn.length, 2, 'playing again, the video draws itself');
+  assert.equal(frames.length, 0, 'playing again, no frame is asked for');
+  assert.equal(drawn.length, 2, 'the video draws itself');
   parts.projection.stopProjectionLoop();
 });
 
@@ -1186,4 +1329,139 @@ test('a refresh held back off screen runs on the first drawn frame back in view,
   assert.equal(frames.length, 0, 'no animation frame is asked for');
   parts.projection.stopProjectionLoop();
   assert.equal(preRender.size, 0, 'the frame is no longer heard');
+});
+
+test('drawn frames read no camera pose: an overdue refresh off screen reads the eye height once a frame, a still or paused video none', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const stills = explicitStills();
+  const originalDocument = globalThis.document;
+  const originalRaf = globalThis.requestAnimationFrame;
+  const originalCancelRaf = globalThis.cancelAnimationFrame;
+  const frames = [];
+  globalThis.document = {
+    hidden: false,
+    createElement: () => createMockCanvasTracker().makeCanvas(),
+  };
+  globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+  globalThis.cancelAnimationFrame = () => frames.splice(0);
+  t.mock.method(globalThis, 'fetch', stills.fetch);
+  const reads = { pose: 0, eyeHeight: 0 };
+  const preRender = new Set();
+  const viewer = {};
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => {
+        reads.pose += 1;
+        return { height: 1_000 };
+      },
+      eyeHeight: () => {
+        reads.eyeHeight += 1;
+        return 1_000;
+      },
+      visiblePoints: () => false,
+    },
+    frame: {
+      on: (phase, cb) => {
+        if (phase === 'preRender') preRender.add(cb);
+        return () => preRender.delete(cb);
+      },
+      onHoldsChange: () => () => {},
+    },
+  });
+  t.after(() => {
+    unbind();
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+    globalThis.requestAnimationFrame = originalRaf;
+    globalThis.cancelAnimationFrame = originalCancelRaf;
+  });
+  /** A drawn frame: its animation frame callbacks, then its preRender. */
+  const drawFrame = () => {
+    for (const cb of frames.splice(0)) cb();
+    for (const cb of [...preRender]) cb({});
+  };
+  const point = { x: 0, y: 0, z: 0 };
+  const record = {
+    camera: { id: 'cam-1', name: 'Cam', lat: 30, lon: -97 },
+    frustumPositions: { mount: point, tl: point, tr: point, br: point, bl: point },
+    projection: {
+      mode: 'image',
+      video: null,
+      ctx: createMockCanvasTracker().makeCanvas().getContext(),
+      canvas: {},
+      image: new stills.FakeImage(),
+      imageLoading: false,
+      imageReady: true,
+      imageStamp: 5,
+      drawnImageStamp: 5,
+      lastImageRefreshAt: Date.now(),
+      canvasStamp: 1,
+      lastSwappedCanvasStamp: 1,
+      plane: { id: 'p', show: true },
+    },
+  };
+  // Opened by the view, not picked: its work and refresh are gated by the
+  // eye's height.
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _showProjection: true,
+    _projectionRaf: 0,
+    _projectionEntities: [],
+    _healthById: new Map(),
+    _activeCameraId: 'cam-1',
+    _openingCameraProvisional: true,
+    _records: [record],
+    _recordById: new Map([['cam-1', record]]),
+  };
+  const parts = {};
+  parts.model = createModel({
+    state,
+    services: {
+      focus: { getFocusTarget: () => null, focusPassIsNeeded: () => false },
+    },
+    parts,
+    source: {},
+  });
+  parts.rendering = { atlasBadgeHalfPx: () => 0 };
+  parts.selection = { getActiveRecord: () => record };
+  parts.drawSets = { writePlane() {} };
+  parts.frames = createFrames({
+    state,
+    services: {},
+    parts,
+    source: { getFrameUrl: () => '/frame' },
+  });
+  parts.projection = createProjection({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+    },
+    parts,
+    source: {},
+  });
+  parts.projection.startProjectionLoop();
+  drawFrame();
+
+  reads.pose = reads.eyeHeight = 0;
+  for (let i = 0; i < 10; i++) drawFrame();
+  assert.deepEqual(reads, { pose: 0, eyeHeight: 0 }, 'a still in its time');
+
+  // Its refresh due, but off screen: held back on every drawn frame.
+  t.mock.timers.tick(10_000);
+  drawFrame();
+  reads.pose = reads.eyeHeight = 0;
+  for (let i = 0; i < 10; i++) drawFrame();
+  assert.equal(stills.requests.length, 0, 'held back off screen');
+  assert.deepEqual(reads, { pose: 0, eyeHeight: 10 }, 'one height a frame');
+
+  // A paused video on the plane: nothing read.
+  const video = { paused: true, ended: false, readyState: 4 };
+  Object.assign(record.projection, { mode: 'video', video });
+  reads.pose = reads.eyeHeight = 0;
+  for (let i = 0; i < 10; i++) drawFrame();
+  assert.deepEqual(reads, { pose: 0, eyeHeight: 0 }, 'a paused video');
+  record.projection.video = null;
+  record.projection.mode = 'image';
+  parts.projection.stopProjectionLoop();
 });

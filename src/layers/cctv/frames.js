@@ -1,6 +1,7 @@
 import { bytesKey } from '../../data/bytesKey.js';
 import { allowsCctvFramePrefetch } from '../../data/cctvCards.js';
 import { findCamera } from '../../render/rendererOf.js';
+import { eyeHeightOf } from './model.js';
 import {
   FRAME_SIGNATURE_W,
   FRAME_SIGNATURE_H,
@@ -295,15 +296,19 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * zero unrequested frame fetches; an explicitly user-selected camera still
    * loads its frame even if the user zooms out.
    * @param {Object} record - Camera record.
+   * @param {number} [eyeHeightM] - The eye's height when the caller has read
+   *   it; read here, if needed, otherwise.
    * @returns {boolean}
    */
-  function projectionPrefetchAllowed(record) {
-    const eyeHeight = findCamera(layerState._viewer)?.pose?.()?.height;
-    if (allowsCctvFramePrefetch(eyeHeight)) return true;
-    return (
+  function projectionPrefetchAllowed(record, eyeHeightM) {
+    if (
       Boolean(record?.camera?.id) &&
       record.camera.id === layerState._activeCameraId &&
       !layerState._openingCameraProvisional
+    )
+      return true;
+    return allowsCctvFramePrefetch(
+      eyeHeightM === undefined ? eyeHeightOf(layerState._viewer) : eyeHeightM,
     );
   }
 
@@ -331,9 +336,16 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * @param {Object} record - Camera record.
    * @param {boolean} [force=false] - Bypass the interval check.
    * @param {number} [now] - The time (ms).
+   * @param {number} [eyeHeightM] - The eye's height, when the caller has
+   *   read it for its pass.
    */
 
-  function refreshProjectionImage(record, force = false, now = Date.now()) {
+  function refreshProjectionImage(
+    record,
+    force = false,
+    now = Date.now(),
+    eyeHeightM = undefined,
+  ) {
     const runtime = record?.projection;
     if (
       !runtime ||
@@ -347,7 +359,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
     if (typeof document !== 'undefined' && document.hidden && !force) return;
     // Altitude gate: skip before stamping lastImageRefreshAt so descending
     // below the ceiling resumes fetching on the very next tick.
-    if (!projectionPrefetchAllowed(record)) return;
+    if (!projectionPrefetchAllowed(record, eyeHeightM)) return;
     // Do not replace an in-flight URL on the 10-second refresh boundary. Slow
     // providers otherwise leave cancelled server requests behind and the plane
     // can remain permanently pending. The proxy bounds each attempt; load/error
@@ -546,9 +558,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * texture uploads are already throttled to 1Hz buffer swaps.
    * @param {Object} record - Camera record with an initialized projection runtime.
    * @param {number} [now] - The time (ms).
+   * @param {number} [eyeHeightM] - The eye's height, when the caller has
+   *   read it for its pass.
    */
 
-  function drawProjectionFrame(record, now = Date.now()) {
+  function drawProjectionFrame(record, now = Date.now(), eyeHeightM) {
     const runtime = record?.projection;
     if (!runtime || runtime.disposed || !runtime.ctx) return;
 
@@ -581,7 +595,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
       return;
     }
 
-    refreshProjectionImage(record, false, now);
+    refreshProjectionImage(record, false, now, eyeHeightM);
     if (runtime.image && runtime.imageReady) {
       if (runtime.drawnImageStamp !== runtime.imageStamp) {
         // The frame URL carries a 10s cache-buster tick, so a frame arrives
