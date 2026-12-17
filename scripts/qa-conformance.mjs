@@ -6,11 +6,12 @@
  *
  * Without `--url` it starts a Vite dev server of this checkout on `--port`
  * (default 5289) and stops it after. WebGL runs on SwiftShader, so the run
- * needs no GPU. `--only id,id` runs just those checks; `--json path` writes
- * the report.
+ * needs no GPU. `--only id,id` runs just those checks; `--shard i/n` runs
+ * every nth of them, from the ith, so CI can run the suite as several jobs;
+ * `--json path` writes the report.
  *
  *   npm run qa:conformance [-- --url http://127.0.0.1:5280] [--only ids]
- *     [--json path]
+ *     [--shard i/n] [--json path]
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,14 @@ function parseArgs(argv) {
     else if (arg === '--port') args.port = Number(argv[++i]);
     else if (arg === '--only') args.only = argv[++i].split(',');
     else if (arg === '--json') args.json = argv[++i];
+    else if (arg === '--shard') {
+      const value = argv[++i] ?? '';
+      const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
+      if (!match || Number(match[1]) > Number(match[2])) {
+        throw new Error(`--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`);
+      }
+      args.shard = { index: Number(match[1]), total: Number(match[2]) };
+    }
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return args;
@@ -85,8 +94,9 @@ async function run(args) {
       timeout: 120_000,
     });
     report = await page.evaluate(
-      (only) => window.conformance.runLogic('cesium', { only }),
+      (only, shard) => window.conformance.runLogic('cesium', { only, shard }),
       args.only ?? null,
+      args.shard ?? null,
     );
   } finally {
     await browser.close();
@@ -105,7 +115,9 @@ async function run(args) {
     console.log(`skip\t${skip.id}\t${skip.detail ?? ''}`);
     if (!expected) problems.push(`${skip.id} skipped`);
   }
-  if (!args.only && report.passed === 0) problems.push('nothing passed');
+  // A share can be skips only; the whole run cannot.
+  if (!args.only && !args.shard && report.passed === 0) problems.push('nothing passed');
+  if (args.shard && report.passed + report.failed + report.skipped === 0) problems.push('this share ran nothing');
   if (problems.length) {
     console.error(`FAIL: ${problems.join('; ')}`);
     process.exitCode = 1;

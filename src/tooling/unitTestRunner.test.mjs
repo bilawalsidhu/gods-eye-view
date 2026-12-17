@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   UNIT_TEST_ROOTS,
   discoverUnitTestFiles,
+  unitTestArgs,
 } from '../../scripts/run-unit-tests.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -61,4 +62,13 @@ test('npm test runs this runner and declares its engines', () => {
   assert.equal(pkg.scripts.test, 'node scripts/run-unit-tests.mjs');
   const enginesNode = String(pkg.engines?.node || '');
   assert.ok(enginesNode, 'engines.node must be declared');
+});
+
+test('--shard runs one share of the files through Node, and nothing else is taken', () => {
+  // CI runs the suite as several jobs, each `npm test -- --shard <index>/<total>`.
+  assert.deepEqual(unitTestArgs([]), []);
+  assert.deepEqual(unitTestArgs(['--shard', '3/8']), ['--test-shard=3/8']);
+  for (const bad of [['--shard'], ['--shard', '0/8'], ['--shard', '9/8'], ['--shard', '3'], ['--watch']]) {
+    assert.throws(() => unitTestArgs(bad), undefined, bad.join(' '));
+  }
 });

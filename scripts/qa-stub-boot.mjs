@@ -24,10 +24,12 @@
  * and only `--strict` fails it.
  *
  * `--all-capabilities` gives the stub every capability instead, to see what
- * the layers draw where a renderer has them all.
+ * the layers draw where a renderer has them all. `--shard i/n` runs every
+ * nth layer, from the ith, so CI can run them as several jobs; each boots the
+ * application and checks it as a whole run does.
  *
  *   npm run qa:stub-boot [-- --url http://127.0.0.1:5280] [--strict]
- *     [--settle-ms 20000] [--json path] [--all-capabilities]
+ *     [--settle-ms 20000] [--json path] [--all-capabilities] [--shard i/n]
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -102,7 +104,16 @@ function parseArgs(argv) {
     else if (arg === '--settle-ms') args.settleMs = Number(argv[++i]);
     else if (arg === '--json') args.json = argv[++i];
     else if (arg === '--all-capabilities') args.allCapabilities = true;
-    else throw new Error(`Unknown argument: ${arg}`);
+    else if (arg === '--shard') {
+      const value = argv[++i] ?? '';
+      const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
+      if (!match || Number(match[1]) > Number(match[2])) {
+        throw new Error(
+          `--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`,
+        );
+      }
+      args.shard = { index: Number(match[1]), total: Number(match[2]) };
+    } else throw new Error(`Unknown argument: ${arg}`);
   }
   return args;
 }
@@ -258,7 +269,10 @@ async function run(args) {
       window.__godsEyeView.dataManager.getAll().map((layer) => layer.id),
     );
     report.missingLayers = STUB_BOOT_LAYERS.filter((id) => !known.includes(id));
-    for (const id of STUB_BOOT_LAYERS) {
+    const layers = STUB_BOOT_LAYERS.filter(
+      (id, at) => !args.shard || at % args.shard.total === args.shard.index - 1,
+    );
+    for (const id of layers) {
       if (!known.includes(id)) continue;
       const errorsBefore = errors.length;
       const before = await page.evaluate(readDrawn);

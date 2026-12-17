@@ -49,9 +49,29 @@ function runTests(args) {
   return result.status ?? 1;
 }
 
-export function runUnitTests() {
-  return runTests(['--test', ...discoverUnitTestFiles()]);
+/**
+ * Node flags for this run's arguments: `--shard <index>/<total>` runs only that
+ * share of the test files, split as Node's `--test-shard` splits them, so CI
+ * can run the suite as several jobs side by side. Anything else is refused, so
+ * a mistyped flag never quietly runs the whole suite or none of it.
+ */
+export function unitTestArgs(argv = []) {
+  const args = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== '--shard') throw new Error(`Unknown argument: ${argv[i]}`);
+    const value = argv[++i] ?? '';
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
+    if (!match || Number(match[1]) > Number(match[2])) {
+      throw new Error(`--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`);
+    }
+    args.push(`--test-shard=${match[1]}/${match[2]}`);
+  }
+  return args;
+}
+
+export function runUnitTests(argv = []) {
+  return runTests(['--test', ...unitTestArgs(argv), ...discoverUnitTestFiles()]);
 }
 
 const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
-if (import.meta.url === invokedPath) process.exitCode = runUnitTests();
+if (import.meta.url === invokedPath) process.exitCode = runUnitTests(process.argv.slice(2));

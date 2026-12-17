@@ -58,14 +58,19 @@ const HARNESSES = {
 
 /**
  * Runs the logic suite on `which`; `all` runs every check, listed or not;
- * `only` (check ids) runs just those of them.
+ * `only` (check ids) runs just those of them; `shard` ({index, total}) runs
+ * every total-th of those, from the index-th, in run order.
  */
-async function runLogic(which = 'stub', { all = false, only } = {}) {
+async function runLogic(which = 'stub', { all = false, only, shard } = {}) {
   status(`running the logic suite on ${which}…`);
   const [harness, options] = HARNESSES[which]();
   const listed = all ? () => true : (options.only ?? (() => true));
+  let position = 0;
   const report = await runConformance(harness, {
-    only: (id) => listed(id) && (!only || only.includes(id)),
+    only: (id) =>
+      listed(id) &&
+      (!only || only.includes(id)) &&
+      (!shard || position++ % shard.total === shard.index - 1),
   });
   $('logicResults').innerHTML =
     `<p>${report.harness}: <b class="pass">${report.passed} passed</b>, <b class="fail">${report.failed} failed</b>, ${report.skipped} skipped</p>
