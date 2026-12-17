@@ -44,6 +44,8 @@ export const UNIT_TEST_NODE_FLAGS = Object.freeze([
   '--import=./build/registerVue.js',
   // Every translation catalog is loaded, so a test's setLocale applies at once.
   '--import=./src/testSupport/loadCatalogs.mjs',
+  // No network: a test that reaches past this machine fails at once.
+  '--import=./src/testSupport/noNetwork.mjs',
 ]);
 
 function runTests(args) {
