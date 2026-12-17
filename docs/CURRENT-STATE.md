@@ -5402,6 +5402,17 @@ Pitfalls:
   (`src/app/tools.js`) before that frame starts no second loop.
 - After a lost context, later render errors are only logged, so the notice
   keeps saying why. The listener neither prevents nor restores the loss.
+- A Cesium worker build that fails leaves its Primitive throwing every frame
+  (the ground-line worker fetches `approximateTerrainHeights.json` itself).
+  `guardFailedBuilds()` (`src/render/cesium/failedBuilds.js`) drops the error
+  after each failed task, and Retry does the same. The shape draws nothing.
+  A set or field with a failed item in view withholds `drawn`, and
+  `whenSettled` fails with blocker `'draw'`. Static lines keep their polyline
+  fallback. A worker whose terrain heights failed keeps failing ground lines
+  until reload.
+- A failed request, including the classless copy a worker posts back, reads
+  as "Cesium network error" or "Cesium HTTP n" and a short preview of
+  the reply when one came (`requestErrorDescription()` in `src/app/errors.js`).
 - When the globe draws again, focus goes back where it was, or to the globe's
   canvas, which the map's keys read as the map; the canvas is focusable only
   until focus leaves or the globe is pressed. Focus the user moved stays put.

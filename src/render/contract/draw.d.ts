@@ -872,7 +872,9 @@ export interface FieldHandle extends Handle {
    * `fields`: what the spec or the last `update` asked for is drawn now.
    * Once per such change; never while hidden. Changes made before one is
    * drawn (the spec and updates, or updates while hidden) are told once,
-   * when the latest is drawn.
+   * when the latest is drawn. A failed build withholds `drawn` until an
+   * update that rebuilds the field's content or geometry draws and the
+   * field is shown.
    */
   on(event: 'drawn', cb: () => void): Off;
 }
@@ -979,6 +981,8 @@ export interface DrawnSet<T> extends DrawSet<T> {
    * one set to another can stay in the first until the second says so, with
    * no frame where neither draws them. Once per write; writes made before
    * one is drawn are told once, when the latest is; never while hidden.
+   * A shown item's failed build withholds `drawn` until a write hides that
+   * item or rebuilds it successfully.
    */
   on(event: 'drawn', cb: () => void): Off;
 }
