@@ -33,7 +33,10 @@
  * the run needs no network and every layer draws what it drew when it was
  * recorded; the page's clock is set back to the recording's, so the
  * recorded data is as fresh as it was then. `--record dir` makes that
- * recording from the live feeds.
+ * recording from the live feeds, each large JSON answer cut to the start of
+ * its longest list. CI replays `scripts/fixtures/stub-boot`: to record it
+ * again, run with `--record scripts/fixtures/stub-boot` where the feeds are
+ * reachable, and check the layers still draw what they did.
  *
  *   npm run qa:stub-boot [-- --url http://127.0.0.1:5280] [--strict]
  *     [--settle-ms 20000] [--json path] [--all-capabilities] [--shard i/n]
@@ -163,6 +166,62 @@ export function createRecording() {
   return { recordedAt: new Date().toISOString(), responses: [] };
 }
 
+/**
+ * How long a layer's feeds stay quiet, every request answered and no new
+ * one, before a layer that has drawn nothing is taken as done.
+ */
+const QUIET_MS = 4_000;
+
+/** A JSON answer over this size keeps only the start of its longest list. */
+const TRIM_OVER_BYTES = 100_000;
+/** How much of that list it keeps. */
+const TRIM_TO_ITEMS = 300;
+
+/**
+ * A JSON body cut down for the repository: its longest list, at the top or
+ * one level in (aircraft states, camera sources, wreck records), keeps its
+ * first `TRIM_TO_ITEMS`. The layers still draw real records, fewer of them.
+ */
+export function trimJson(value) {
+  let longest = null;
+  const consider = (list, set) => {
+    if (
+      Array.isArray(list) &&
+      list.length > (longest?.list.length ?? TRIM_TO_ITEMS)
+    )
+      longest = { list, set };
+  };
+  if (Array.isArray(value)) consider(value, (kept) => (value = kept));
+  else if (value && typeof value === 'object')
+    for (const key of Object.keys(value))
+      consider(value[key], (kept) => (value[key] = kept));
+  longest?.set(longest.list.slice(0, TRIM_TO_ITEMS));
+  return value;
+}
+
+/** A response as a recording keeps it: text as text, the rest as base64. */
+export function recordedResponse({ key, status, contentType, body }) {
+  let text = null;
+  if (/json|text|javascript|xml|csv/i.test(contentType ?? '')) {
+    text = body.toString('utf8');
+    if (body.length > TRIM_OVER_BYTES)
+      try {
+        text = JSON.stringify(trimJson(JSON.parse(text)));
+      } catch {
+        // Not JSON: kept whole.
+      }
+  }
+  return text == null
+    ? { key, status, contentType, base64: body.toString('base64') }
+    : { key, status, contentType, text };
+}
+
+/** A recorded response's body as bytes. */
+const bodyOf = (recorded) =>
+  recorded.text != null
+    ? Buffer.from(recorded.text, 'utf8')
+    : Buffer.from(recorded.base64 ?? recorded.body ?? '', 'base64');
+
 /** The recorded answer for a request: the same URL, else the same path. */
 export function findRecorded(recording, key) {
   return (
@@ -249,6 +308,11 @@ async function run(args) {
   const recording = args.record ? createRecording() : null;
   /** Feed requests the recording has no answer for. */
   const unanswered = [];
+  /** Feed requests the page is waiting on, and when one last started or ended. */
+  const feeds = { inFlight: new Set(), lastActivity: Date.now() };
+  const feedDone = (request) => {
+    if (feeds.inFlight.delete(request)) feeds.lastActivity = Date.now();
+  };
   const cesiumRequests = [];
   const cesiumStylesheets = [];
   const report = { url: base, layers: {}, ok: false };
@@ -289,6 +353,8 @@ async function run(args) {
         globalThis.Date = ShiftedDate;
       }, offset);
     }
+    page.on('requestfinished', feedDone);
+    page.on('requestfailed', feedDone);
     if (recording)
       page.on('response', async (response) => {
         const request = response.request();
@@ -301,15 +367,21 @@ async function run(args) {
         } catch {
           return;
         }
-        recording.responses.push({
-          key: feedKey(request.method(), request.url(), base),
-          status,
-          contentType: response.headers()['content-type'] ?? null,
-          body: body.toString('base64'),
-        });
+        recording.responses.push(
+          recordedResponse({
+            key: feedKey(request.method(), request.url(), base),
+            status,
+            contentType: response.headers()['content-type'] ?? null,
+            body,
+          }),
+        );
       });
     await page.setRequestInterception(true);
     page.on('request', async (request) => {
+      if (isFeedRequest(request.url(), base)) {
+        feeds.inFlight.add(request);
+        feeds.lastActivity = Date.now();
+      }
       if (replay && isFeedRequest(request.url(), base)) {
         const key = feedKey(request.method(), request.url(), base);
         const recorded = findRecorded(replay, key);
@@ -324,7 +396,7 @@ async function run(args) {
             ? { contentType: recorded.contentType }
             : {}),
           headers: { 'access-control-allow-origin': '*' },
-          body: Buffer.from(recorded.body, 'base64'),
+          body: bodyOf(recorded),
         });
         return;
       }
@@ -419,11 +491,14 @@ async function run(args) {
             ),
         id,
       );
-      // Feeds load on their own schedule; keep ticking until they draw.
-      const deadline = Date.now() + args.settleMs;
+      // Feeds load on their own schedule; keep ticking until they draw, or
+      // until the layer's feeds have gone quiet with nothing drawn: every
+      // request answered and none for QUIET_MS, so nothing more is coming.
+      const enabledAt = Date.now();
+      const deadline = enabledAt + args.settleMs;
       let drawn = { sets: {}, imagery: 0, calls: {}, fields: 0 };
       while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        await new Promise((resolve) => setTimeout(resolve, 500));
         const now = await page.evaluate(readDrawn);
         drawn = {
           sets: Object.fromEntries(
@@ -441,6 +516,8 @@ async function run(args) {
         drawn.fields = drawn.calls['draw.field'] ?? 0;
         if (Object.keys(drawn.sets).length || drawn.imagery || drawn.fields)
           break;
+        const quietSince = Math.max(enabledAt, feeds.lastActivity);
+        if (!feeds.inFlight.size && Date.now() - quietSince >= QUIET_MS) break;
       }
       const stats = await page.evaluate((layerId) => {
         const row = window.__godsEyeView.dataManager
