@@ -24,6 +24,13 @@ export const GRID_IMAGE_MAX_PIXELS = 2 ** 22;
  * 2,880 × 1,440 pixels, 16.6 MB).
  */
 export const GRID_UPSCALE_MAX = 8;
+/**
+ * How far from a cell's centre, in cells on each axis, a cell at or above
+ * the threshold paints even where the smooth field dips below it: its
+ * middle half, so a lone cell shows without the field's rim stepping along
+ * whole cells.
+ */
+export const GRID_CELL_CORE = 0.25;
 /** Ramp steps from the first stop's value to the last's. */
 const RAMP_STEPS = 256;
 
@@ -119,9 +126,9 @@ function sampling(pixels, start, span, origin, step, cells, wraps) {
  * of its cells. Values at or above `threshold` take the ramp's colour (the
  * first stop's below it, the last's above it); the rest, and cells with no
  * value, stay clear. A cell at or above the threshold always shows: where
- * the field dips below it inside the cell, towards lower neighbours, the
- * pixel takes the threshold's colour, and a cell smaller than a pixel
- * takes the pixel its centre falls in. Upscaled by whole pixels per cell,
+ * the field dips below it within GRID_CELL_CORE of the cell's centre,
+ * towards lower neighbours, the pixel takes the threshold's colour, and a
+ * cell smaller than a pixel takes the pixel its centre falls in. Upscaled by whole pixels per cell,
  * up to GRID_UPSCALE_MAX, within GRID_IMAGE_MAX_PX a side and
  * GRID_IMAGE_MAX_PIXELS in all.
  * @param {import('./formats.js').LibraryGrid} grid
@@ -217,9 +224,16 @@ export function libraryGridRaster(grid, display) {
         Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(c) || Number.isNaN(d)
           ? near
           : (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
-      // Inside a cell at or above the threshold, never below it.
+      // Near the centre of a cell at or above the threshold, never below
+      // it; towards its edges the smooth field decides, so a field's rim
+      // follows its contour instead of stepping cell by cell.
       if (value >= threshold) put((y * width + x) * 4, value);
-      else if (near >= threshold) put((y * width + x) * 4, threshold);
+      else if (
+        near >= threshold &&
+        Math.min(tx, 1 - tx) <= GRID_CELL_CORE &&
+        Math.min(ty, 1 - ty) <= GRID_CELL_CORE
+      )
+        put((y * width + x) * 4, threshold);
     }
   }
   // A cell smaller than a pixel (a box too large for a pixel a cell, or a
