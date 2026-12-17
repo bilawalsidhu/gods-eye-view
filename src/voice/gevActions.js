@@ -10055,7 +10055,15 @@ async function runAnalystQuery(
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
   };
-  if (effectiveSpotlightMode && isCurrent()) {
+  // Nothing matched only because a filtered value is unknown (flights with
+  // no route): an "only" chip would read 0 in area and hide every flight,
+  // so nothing is painted and the model is told why.
+  const unknownOnly = result.count === 0 && Boolean(result.unknownValues);
+  if (effectiveSpotlightMode && unknownOnly) {
+    response.spotlightSkipped =
+      'Nothing was highlighted or hidden: no record matched, and the filtered value is unknown for the ones listed in unknownValues.';
+  }
+  if (effectiveSpotlightMode && !unknownOnly && isCurrent()) {
     const appliedSpotlight = applyAnalystSpotlight(
       dataManager,
       args,

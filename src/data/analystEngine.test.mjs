@@ -746,6 +746,22 @@ test('analyst: rows with no value for a filtered field are reported as unknown, 
   assert.equal(known.count, 1);
   assert.deepEqual(known.unknownValues, [{ field: 'routeDestination', records: 3 }]);
 
+  const descending = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'verticalRateMps', op: 'lt', value: 0 }],
+  });
+  assert.equal(descending.count, 0);
+  assert.deepEqual(descending.unknownValues, [{ field: 'verticalRateMps', records: 4 }]);
+
+  const one = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'callsign', op: 'eq', value: 'DAL1' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.match(one.display.caveat, /^routeDestination is unknown for 1 record that matches the rest of the query, so it is not counted/);
+
   const plain = await engine.query({
     layers: ['flights'], scope: { kind: 'view' },
     filters: [{ field: 'operator', op: 'contains', value: 'Delta' }],

@@ -1424,7 +1424,7 @@ export function createAnalystEngine(providers) {
       caveats.unshift(
         ...unknownValues.map(
           ({ field, records }) =>
-            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that match the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
+            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
         ),
       );
 

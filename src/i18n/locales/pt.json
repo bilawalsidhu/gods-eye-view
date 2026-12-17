@@ -5613,5 +5613,20 @@
     "many": "{back} puderam nas últimas {hoursBack} h",
     "other": "{back} puderam nas últimas {hoursBack} h"
   },
-  "Show {count} more": "Mostrar mais {count}"
+  "Show {count} more": "Mostrar mais {count}",
+  "destination unknown for {count} matching flights, not counted": {
+    "one": "destino desconhecido em {count} voo correspondente, não contado",
+    "many": "destino desconhecido em {count} de voos correspondentes, não contados",
+    "other": "destino desconhecido em {count} voos correspondentes, não contados"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "one": "origem desconhecida em {count} voo correspondente, não contado",
+    "many": "origem desconhecida em {count} de voos correspondentes, não contados",
+    "other": "origem desconhecida em {count} voos correspondentes, não contados"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "one": "valor desconhecido em {count} registro correspondente, não contado",
+    "many": "valor desconhecido em {count} de registros correspondentes, não contados",
+    "other": "valor desconhecido em {count} registros correspondentes, não contados"
+  }
 }
