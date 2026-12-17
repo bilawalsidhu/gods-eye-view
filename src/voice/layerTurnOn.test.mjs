@@ -119,7 +119,10 @@ test('enableLayers:true turns the layer on and answers in one call', async () =>
   runner.dispose();
 });
 
-test('enableLayers:true waits for a layer whose first data arrives after the switch', async () => {
+test('enableLayers:true waits for a layer whose first data arrives after the switch', async (t) => {
+  // The later update comes 50 ms in on a clock the test moves; the query's
+  // own 12 s cap never runs out.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   // Vessels stream in: the switch's own update brings nothing, a later one
   // brings the first data.
   let updates = 0;
@@ -145,11 +148,20 @@ test('enableLayers:true waits for a layer whose first data arrives after the swi
   };
   const { runner, dataManager } = await runnerWith([vessels]);
   setTimeout(() => dataManager.refreshLayer('ais-live-vessels'), 50);
-  const result = await runner('analyst_query', {
+  const pending = runner('analyst_query', {
     layers: ['ais-live-vessels'],
     scope: { kind: 'anywhere' },
     enableLayers: true,
   });
+  // Let the switch and its own update finish before the later one comes.
+  for (let i = 0; i < 20; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(updates, 1, 'only the switch’s own update so far');
+  // Still waiting just before it, then the update brings the first data.
+  t.mock.timers.tick(49);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1);
+  const result = await pending;
   assert.equal(dataManager.isEnabled('ais-live-vessels'), true);
   assert.equal(result.ok, true, result.error);
   assert.equal(result.count, 1);
@@ -481,9 +493,10 @@ test('a call whose turn was given up on stops waiting for the one before it and 
     { authorityGroup: 'reply-1', signal: abort.signal },
   );
   abort.abort();
+  // Given up on, it answers before the next turn of the event loop.
   const result = await Promise.race([
     waiting,
-    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+    new Promise((resolve) => setImmediate(() => resolve('still waiting'))),
   ]);
   assert.equal(result.cancelled, true);
   assert.equal(dataManager.isEnabled('satellites'), false);

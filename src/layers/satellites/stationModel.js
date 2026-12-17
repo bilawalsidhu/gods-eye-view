@@ -1,7 +1,13 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../../geo/frames.js';
-import { copyInto, distance, smoothstep, vec } from '../../geo/vector.js';
+import {
+  copyInto,
+  distance,
+  hypot3,
+  smoothstep,
+  vec,
+} from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -286,7 +292,7 @@ function cross(a, b) {
 }
 
 function unit(a) {
-  const n = Math.hypot(a[0], a[1], a[2]);
+  const n = hypot3(a[0], a[1], a[2]);
   if (!(n > 0)) return null;
   return [a[0] / n, a[1] / n, a[2] / n];
 }
@@ -354,6 +360,9 @@ export function createStationModel(
   const dockedByOrbit = new Set();
   /** @type {Set<number>} Docked objects whose ambient dots are suppressed. */
   const handedCompanions = new Set();
+  // Bumped whenever a companion is handed to the model or given back
+  // (`_companionRevision`), so a reader can tell the set changed.
+  let companionRevision = 0;
   /** Whether the station was showing on the previous tick (for transition rescans). */
   let wasShowing = false;
   /** Last catalog revision reconciled for docked companions. */
@@ -574,7 +583,7 @@ export function createStationModel(
         const teme = _temeKm(entry?.satrec, date);
         docked =
           Boolean(teme) &&
-          Math.hypot(
+          hypot3(
             teme.x - stationTeme.x,
             teme.y - stationTeme.y,
             teme.z - stationTeme.z,
@@ -588,17 +597,24 @@ export function createStationModel(
       else dockedByOrbit.delete(noradId);
       if (docked && suppress) {
         parts.rendering._setPointDisplayRange(noradId, suppressedRange); // no-op when equal
-        handedCompanions.add(noradId);
+        if (!handedCompanions.has(noradId)) {
+          handedCompanions.add(noradId);
+          companionRevision++;
+        }
       } else if (handedCompanions.has(noradId)) {
         parts.rendering._setPointDisplayRange(noradId, null);
         parts.rendering._setPointAlphaFactor?.(noradId, 1);
         handedCompanions.delete(noradId);
+        companionRevision++;
       }
     }
     for (const noradId of dockedByOrbit)
       if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
     for (const noradId of handedCompanions)
-      if (!layerState._points.has(noradId)) handedCompanions.delete(noradId);
+      if (!layerState._points.has(noradId)) {
+        handedCompanions.delete(noradId);
+        companionRevision++;
+      }
   }
 
   /**
@@ -627,6 +643,7 @@ export function createStationModel(
       parts.rendering._setPointDisplayRange(noradId, null);
       parts.rendering._setPointAlphaFactor?.(noradId, 1);
     }
+    if (handedCompanions.size > 0) companionRevision++;
     handedCompanions.clear();
   }
 
@@ -1020,6 +1037,8 @@ export function createStationModel(
     _cardClearPx,
     _standsInFor,
     _suppressesCompanion,
+    /** Bumped whenever the companions it suppresses change. */
+    _companionRevision: () => companionRevision,
     _reconcileCompanions,
     _hitNorad,
     _cockpitMount,

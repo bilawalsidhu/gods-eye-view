@@ -1,0 +1,1 @@
+- Flights and Military ask for the ground under their low and parked aircraft only where it can be seen: a flying aircraft's within 150 km of the camera, its height counted, so a whole-globe view no longer downloads terrain under aircraft too small to show it; a parked one's from any height, read once and kept (Sameh Khamis, #2314).

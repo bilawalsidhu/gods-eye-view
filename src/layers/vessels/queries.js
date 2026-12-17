@@ -1,7 +1,7 @@
 import { distance } from '../../geo/vector.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
-import { vesselCockpitInfo } from './cockpitSubject.js';
+import { vesselCockpitInfo, vesselRecordFixAgeSec } from './cockpitSubject.js';
 import { finiteNumber } from './records.js';
 import {
   NON_VESSEL_STYLES,
@@ -29,6 +29,51 @@ import {
 } from './policy.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { declareDetectionFields } from '../../data/detectionFields.js';
+import { IconSizer } from '../../data/iconTrueSize.js';
+
+/**
+ * A vessel's detection object, kept across passes. Made with every field a
+ * pass writes on it, in the order it writes them, then detection's own
+ * (`declareDetectionFields`): every one is one shape, so its numbers (its
+ * bracket) are written in place, not boxed. Fields a pass reads before it
+ * writes them start undefined, as unwritten.
+ */
+class DetectableVessel {
+  constructor(sourceId, cardSourceId, cardEntryId) {
+    this.sourceId = sourceId;
+    this.type = 'SEA';
+    // Detection hides the callout while this card paints. A record keeps
+    // its card identity (an unkeyed one is rebuilt every poll).
+    this.cardSourceId = cardSourceId;
+    this.cardEntryId = cardEntryId;
+    this.position = null;
+    this.bracketHalfWidth = 0;
+    this.bracketHalfHeight = 0;
+    this.skipLabel = false;
+    this.shipType = undefined;
+    this.typeBroad = undefined;
+    this.virtual = false;
+    this.sarAircraft = false;
+    this.altitudeM = null;
+    this.mmsi = undefined;
+    this.flagCode = undefined;
+    this.flag = undefined;
+    this.country = undefined;
+    this.name = undefined;
+    // Numbers from the first: a field made undefined boxes every number
+    // later written into it.
+    this.lat = Number.NaN;
+    this.lon = Number.NaN;
+    this.headingDeg = Number.NaN;
+    this.id = undefined;
+    this._labelType = undefined;
+    this.klass = undefined;
+    this._labelSpeed = undefined;
+    this.metric = undefined;
+    declareDetectionFields(this);
+  }
+}
 
 // ingestion.js is a portable export (package.json) and writes English labels
 // into state; translate the known ones here, pass anything else through.
@@ -87,6 +132,7 @@ export function createQueries({
 
   /** A record as a radar row; a ship with no id still needs a key of its own. */
   function radarContact(record, index) {
+    const stale = (record.missedRefreshes || 0) > 0;
     return {
       id: record.id ? String(record.id) : `unkeyed:${index}`,
       name: radarName(record),
@@ -96,7 +142,11 @@ export function createQueries({
       heading: finiteNumber(record.heading),
       type: String(record.type || ''),
       color: radarColor(record),
-      stale: (record.missedRefreshes || 0) > 0,
+      stale,
+      // How old the fix of a vessel missing from recent refreshes is.
+      ...(stale
+        ? { fixAgeSec: vesselRecordFixAgeSec(record, vesselState.recordsNow()) }
+        : {}),
     };
   }
 
@@ -126,11 +176,16 @@ export function createQueries({
     return null;
   }
 
-  /** Each vessel's detection object, reused while its record is. */
-  const detectionObjects = new WeakMap();
+  /**
+   * Each vessel's detection object, reused while its record is (made anew
+   * when the layer is switched off, `forgetDetection`).
+   */
+  let detectionObjects = new WeakMap();
 
   /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
   const view = { pose: null, viewportHeight: 0 };
+  // Sizes each vessel's bracket against the camera a pass reads once.
+  const sizer = new IconSizer();
 
   function readCameraPosition() {
     if (!state.viewer) return null;
@@ -208,26 +263,25 @@ export function createQueries({
     if (!position) return null;
     let object = detectionObjects.get(record);
     if (!object) {
-      object = {
-        sourceId: record.id,
-        type: 'SEA',
-        // Detection hides the callout while this card paints. A record
-        // keeps its card identity (an unkeyed one is rebuilt every poll).
-        cardSourceId: VESSEL_OVERLAY_SOURCE_ID,
-        cardEntryId: components.cards.vesselOverlayEntryId(record),
-      };
+      object = new DetectableVessel(
+        record.id,
+        VESSEL_OVERLAY_SOURCE_ID,
+        components.cards.vesselOverlayEntryId(record),
+      );
       detectionObjects.set(record, object);
     }
-    const eyePos = camPos === undefined ? readCameraPosition() : camPos;
-    const rangeM = eyePos ? distance(eyePos, position) : NaN;
+    // A lone lookup reads the camera itself; a pass has set the sizer.
+    if (camPos === undefined) {
+      const eye = readCameraPosition();
+      sizer.view(view.pose, eye, view.viewportHeight);
+    }
     object.position = position;
     components.rendering.sizeDetectionBracket(
       object,
       record,
-      rangeM,
       position,
       view.pose,
-      view.viewportHeight,
+      sizer,
     );
     object.skipLabel = record === state.selectedRecord;
     object.shipType = record.type;
@@ -826,7 +880,17 @@ export function createQueries({
     pickById(id, { center = true } = {}) {
       if (id === null || id === undefined) return false;
       const record = recordFor(String(id).trim());
-      if (!record || !state.feed.enabled || !shown(record)) return false;
+      if (!record || !state.feed.enabled) return false;
+      // A station whose ground is not known yet (from a whole-globe view, none
+      // is asked for) is picked all the same unless its category is hidden:
+      // selecting it asks for its ground, and it is drawn once that lands.
+      if (
+        groundPending(record)
+          ? vesselState.categories[components.rendering.categoryOf(record)] ===
+            false
+          : !shown(record)
+      )
+        return false;
       if (center) return components.selection.selectAndFocusVessel(record);
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
@@ -849,9 +913,14 @@ export function createQueries({
       const target = String(id).trim();
       if (!target) return false;
       const record = recordFor(target);
-      if (!record || (!shown(record) && origin !== 'share-restore'))
+      if (!record) return false;
+      // A station whose ground is not known is hidden: its ground is asked
+      // for, so a later try (a share link's restore asks again) finds it drawn.
+      if (groundPending(record)) {
+        components.rendering.warmStationGround?.([record]);
         return false;
-      if (groundPending(record)) return false;
+      }
+      if (!shown(record) && origin !== 'share-restore') return false;
       components.selection.selectVessel(record);
       return true;
     },
@@ -870,9 +939,12 @@ export function createQueries({
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
-      if (!record || (!shown(record) && origin !== 'share-restore'))
+      if (!record) return false;
+      if (groundPending(record)) {
+        components.rendering.warmStationGround?.([record]);
         return false;
-      if (groundPending(record)) return false;
+      }
+      if (!shown(record) && origin !== 'share-restore') return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
       return components.selection.followSelected();
@@ -962,6 +1034,9 @@ export function createQueries({
       const record = state.selectedRecord;
       const info = vesselCockpitInfo(record);
       if (!info || groundPending(record)) return null;
+      // The time its fix's age counts to: the world's while following the
+      // clock.
+      info.fixAgeNowMs = vesselState.recordsNow();
       // The surface under it and its mark's height as the layer draws it: a
       // station's ground, a SAR aircraft's reported altitude, else the water
       // (read without moving the level the drawing keeps for the ship).
@@ -1073,11 +1148,20 @@ export function createQueries({
     },
 
     getDetectableObjects(options = {}) {
+      // Refilled by index and cut to length once at the end: emptying it
+      // first (`length = 0`) drops its storage, which then grows back as
+      // every pass fills it.
       const result = (state._detectionResult ??= []);
-      result.length = 0;
-      if (!state.feed.enabled || !state.icons?.show) return result;
       const records = state.records.all;
-      if (!Array.isArray(records) || !records.length) return result;
+      if (
+        !state.feed.enabled ||
+        !state.icons?.show ||
+        !Array.isArray(records) ||
+        !records.length
+      ) {
+        result.length = 0;
+        return result;
+      }
 
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
@@ -1088,19 +1172,22 @@ export function createQueries({
       const start = seed % stride;
 
       const camPos = readCameraPosition();
+      sizer.view(view.pose, camPos, view.viewportHeight);
       const selected = state.selectedRecord;
       const selectedObject = selected
         ? detectableObject(selected, camPos)
         : null;
-      if (selectedObject) result.push(selectedObject);
+      let count = 0;
+      if (selectedObject) result[count++] = selectedObject;
       for (let idx = 0; idx < records.length; idx += 1) {
-        if (result.length >= maxCount) break;
+        if (count >= maxCount) break;
         if ((idx - start) % stride !== 0) continue;
         const record = records[idx];
         if (record === selected) continue;
         const object = detectableObject(record, camPos);
-        if (object) result.push(object);
+        if (object) result[count++] = object;
       }
+      if (result.length !== count) result.length = count;
       return result;
     },
 
@@ -1157,7 +1244,18 @@ export function createQueries({
     },
   };
 
+  /**
+   * Let go of what is kept for detection (the vessels' objects and the last
+   * list handed it): off, the layer is never asked, and the next ask once it
+   * is on makes them again.
+   */
+  function forgetDetection() {
+    detectionObjects = new WeakMap();
+    if (state._detectionResult) state._detectionResult.length = 0;
+  }
+
   return {
+    forgetDetection,
     deriveAisFeedError,
     classifyAisFeedSnapshot,
     mapAnalystRecord,

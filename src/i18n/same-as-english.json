@@ -64,8 +64,11 @@
     "{n}°",
     "{source} HTTP {status}",
     "{speed} {direction}",
+    "{time} UTC",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} MW",
+    "HUD"
   ],
   "de": [
     "1 min/s",
@@ -137,7 +140,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Latin",
@@ -162,7 +164,6 @@
     "Minimal",
     "Mode",
     "NAME",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NEWS",
     "NNW",
@@ -244,6 +245,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -282,7 +284,6 @@
     "Workflows",
     "ZOOM {zoom}×",
     "acartia.io ↗",
-    "aircraft category|Regional",
     "dB",
     "feed status|live",
     "fire behavior|Minimal",
@@ -340,7 +341,13 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Polygon",
-    "Name"
+    "Name",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "Phase",
+    "{h} h {m} min",
+    "{n} min"
   ],
   "es": [
     "1 min/s",
@@ -411,7 +418,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Local",
@@ -561,7 +567,12 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "Visible",
+    "Visual"
   ],
   "fr": [
     "1 min/s",
@@ -598,6 +609,7 @@
     "CCTV",
     "CHAT",
     "COMMERCIAL",
+    "Constellation",
     "CONTACT",
     "CONTACTS · 250 KM",
     "CRS {value}°",
@@ -643,6 +655,7 @@
     "HDG {value}°",
     "Hip-Hop",
     "House",
+    "Hyperspectral",
     "ICAO24",
     "IMAGE",
     "Image",
@@ -650,7 +663,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -674,6 +686,7 @@
     "Minutes",
     "Mode",
     "Monorail",
+    "Multispectral",
     "NAV",
     "NE",
     "NNE",
@@ -718,10 +731,10 @@
     "RADAR · {units}",
     "RADIO",
     "REC",
+    "rectangle",
     "REPTILE · {name}",
     "ROUTE",
     "Radio",
-    "Rectangle",
     "Reggae",
     "Reptiles",
     "Rock",
@@ -859,7 +872,16 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Point"
+    "Point",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "point",
+    "{time} UTC",
+    "Visible",
+    "Cockpit",
+    "HUD",
+    "Guide",
+    "Style"
   ],
   "it": [
     "1 min/s",
@@ -957,7 +979,6 @@
     "Max",
     "Metal",
     "Min",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NE",
     "NNE",
@@ -1077,6 +1098,7 @@
     "voice area|Area",
     "voice|OFF",
     "{count} MSGS",
+    "{count} areas",
     "{count} datasets",
     "{count} feeds live",
     "{count} scenes",
@@ -1127,7 +1149,22 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Zoom",
-    "{count} files ({features})"
+    "{count} files ({features})",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "On",
+    "Off",
+    "Camera",
+    "Cockpit",
+    "Feed",
+    "Provider",
+    "Payload",
+    "Snapshot",
+    "Viewshed",
+    "camera feed|Replay",
+    "REPLAY",
+    "HUD"
   ],
   "ja": [
     "1090 MHz",
@@ -1229,7 +1266,13 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "Wikidata",
+    "Wikipedia",
+    "HUD"
   ],
   "pt": [
     "1 min/s",
@@ -1453,7 +1496,15 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
-    "Zoom"
+    "Zoom",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "Visual",
+    "Snapshot",
+    "{fps} fps",
+    "Status",
+    "HUD"
   ],
   "ru": [
     "1900–1945",
@@ -1509,7 +1560,9 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
-    "{utc} UTC"
+    "{time} UTC",
+    "{utc} UTC",
+    "KEYHOLE"
   ],
   "sv": [
     "1 min/s",
@@ -1571,7 +1624,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -1593,7 +1645,6 @@
     "Min",
     "Minimal",
     "NADIR",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NOIR",
     "NORAD {id}",
@@ -1652,6 +1703,7 @@
     "Soul",
     "Squawk",
     "Squawk {code}",
+    "Start",
     "Station",
     "Station {id}",
     "Status",
@@ -1730,7 +1782,11 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Polygon"
+    "Polygon",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "polygon",
+    "{time} UTC"
   ],
   "uk": [
     "1900–1945",
@@ -1780,6 +1836,7 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
+    "{time} UTC",
     "{utc} UTC"
   ],
   "zh-CN": [
@@ -1876,7 +1933,14 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1972,7 +2036,14 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km",
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm"
   ],
   "he": [
     "1090 MHz",
@@ -2089,6 +2160,7 @@
     "{range} NM",
     "{source} HTTP {status}",
     "{speed} kn",
+    "{time} UTC",
     "{type}  SPD: {speed}  HDG: {heading}",
     "{utc} UTC",
     "{value} KM",

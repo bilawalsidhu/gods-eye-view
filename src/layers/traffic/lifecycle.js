@@ -125,7 +125,9 @@ export function createLifecycle({ state: layerState, parts, source }) {
         source.prefetch?.();
       parts.animation.syncRenderDemand();
       layerState._lastAnimTime = 0;
-      if (layerState._dotSet) layerState._dotSet.show = layerState._showDots;
+      if (layerState._dotSet)
+        layerState._dotSet.show =
+          layerState._showDots && (layerState._detailOpacity ?? 1) > 0.02;
 
       const camera = cameraOf(viewer);
       layerState._preRenderRemover = frameOf(viewer).on(

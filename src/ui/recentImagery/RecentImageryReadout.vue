@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
-import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
@@ -10,7 +9,17 @@ import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
+import ShowPicker from './ShowPicker.vue';
+import SetupPicks from '../views/panels/SetupPicks.vue';
+import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
+import {
+  cloudHiddenWords,
+  dayView,
+  dayViewOptions,
+  pageWords as pageRange,
+  setDayView,
+} from './dayView.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -21,50 +30,36 @@ const props = defineProps({
   onOpenDetails: { type: Function, default: () => {} },
   onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
-  // A satellite chip, by its name; '' is All.
-  onSetSatellite: { type: Function, default: () => {} },
+  // The ticked satellites' ids; none is Any.
+  onSetSatellites: { type: Function, default: () => {} },
+  // The kind switch (Optical and any registered kind), by kind id.
+  onSetKind: { type: Function, default: () => {} },
+  // A SHOW preset, by id.
+  onSetShow: { type: Function, default: () => {} },
+  // The time strip of an hour of frames: a step (hour key, minute), play.
+  onSetFrame: { type: Function, default: () => {} },
+  onSetPlaying: { type: Function, default: () => {} },
 });
-// Days as pictures or as a list, as a file browser's views; remembered.
-const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
-function storedDayView() {
-  try {
-    return globalThis.localStorage?.getItem(DAY_VIEW_KEY) === 'list'
-      ? 'list'
-      : 'pictures';
-  } catch {
-    return 'pictures';
-  }
-}
-const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
-function setDayView(value) {
-  dayView.value = value;
-  try {
-    globalThis.localStorage?.setItem(DAY_VIEW_KEY, value);
-  } catch {
-    // Storage off: the choice lasts as long as the page.
-  }
-}
-const dayViewOptions = computed(() => [
-  {
-    value: 'pictures',
-    label: t('Pictures'),
-    icon: 'grid_view',
-    attrs: { 'data-view': 'pictures' },
-  },
-  {
-    value: 'list',
-    label: t('List'),
-    icon: 'view_list',
-    attrs: { 'data-view': 'list' },
-  },
-]);
+// "What am I seeing" under SHOW starts closed.
+const seeingOpen = ref(false);
+const dayViewChoices = computed(dayViewOptions);
+// While Max cloud hides whole days, the heading says how many of how many.
+const cloudHidden = computed(() => {
+  const strip = props.view.strip;
+  if (strip.state !== 'ready' && strip.state !== 'empty') return null;
+  // Its own line under DAYS and the switch.
+  return cloudHiddenWords(strip);
+});
 const daysLabel = computed(() =>
-  props.view.strip.state === 'ready'
-    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
-    : t('Days'),
+  props.view.strip.state === 'ready' && !cloudHidden.value
+    ? (props.view.strip.heading ??
+      t('Days · {n}', { n: formatNumber(props.view.strip.days) }))
+    : (props.view.strip.headingIdle ?? t('Days')),
 );
+// The page of days, after the count (dayView.js).
+const pageWords = (pager) => pageRange(pager, props.view.strip.days);
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,
@@ -137,29 +132,70 @@ const modeOptions = computed(() =>
       :row-button="false"
       :page-size="6"
       :hide-head="view.inRun"
-      ><template #filter
-        ><p v-if="view.inRun && view.satellite" class="ri-label">{{
+      :pager-in-filter="view.inRun"
+      ><template #filter="{ pager, turn }"
+        ><UiSegmented
+          v-if="view.kinds.length > 1"
+          class="ri-kind"
+          item-class="ri-kind-btn"
+          keyboard="arrows"
+          :label="t('Imagery kind')"
+          :options="view.kinds"
+          :model-value="view.kind"
+          @update:model-value="onSetKind"
+        /><p v-if="view.inRun && view.satellite" class="ri-label">{{
           t('Satellites')
         }}</p
-        ><CityFilterChips
+        ><SetupPicks
           v-if="view.satellite"
-          class="ri-satellites ri-satellites--wrap"
-          wrap
-          :cities="view.satellite.names"
-          :model-value="view.satellite.chosen"
-          :label="t('Satellite')"
-          @update:model-value="onSetSatellite" /><div
-          v-if="view.inRun"
-          class="ri-days-head"
-          ><p class="ri-label">{{ daysLabel }}</p
+          id="ri-satellite-picks"
+          class="ri-satellites"
+          footer
+          :options="view.satellite.options"
+          :groups="view.satellite.groups"
+          :model-value="view.satellite.picked"
+          :label="t('Satellites')"
+          @update:model-value="onSetSatellites"
+        /><div v-if="view.inRun" class="ri-days-head"
+          ><p class="ri-label"
+            >{{ daysLabel
+            }}<template v-if="pager.paged">
+              · <span data-list-range>{{ pageWords(pager) }}</span></template
+            ></p
           ><UiSegmented
             class="ri-day-view"
             keyboard="arrows"
             :label="t('Show days as')"
-            :options="dayViewOptions"
+            :options="dayViewChoices"
             :model-value="dayView"
-            @update:model-value="setDayView" /></div></template
-      ><template #row="{ item }"><RecentImageryCard :card="item" /></template
+            @update:model-value="setDayView" /><nav
+            v-if="pager.paged"
+            class="context-list-card__pager ri-days-pager"
+            :aria-label="t('Pages')"
+            ><UiButton
+              class="context-list-card__page-button"
+              data-list-previous
+              :label="t('Previous')"
+              :aria-disabled="String(pager.atStart)"
+              @click="turn(-1)"
+              ><UiIcon name="chevron_left" :size="null" /></UiButton
+            ><UiButton
+              class="context-list-card__page-button"
+              data-list-next
+              :label="t('Next')"
+              :aria-disabled="String(pager.atEnd)"
+              @click="turn(1)"
+              ><UiIcon
+                name="chevron_right"
+                :size="null" /></UiButton></nav></div
+        ><p
+          v-if="view.inRun && cloudHidden"
+          class="ri-label ri-label__filtered ri-days-hidden"
+          ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
+          <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
+        ></template
+      ><template #row="{ item }"
+        ><RecentImageryCard :card="item" :list="dayView === 'list'" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
         ><UiButton
@@ -179,6 +215,51 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
+    ><RecentImageryTimeStrip
+      v-if="view.time"
+      :time="view.time"
+      :on-set-frame="onSetFrame"
+      :on-set-playing="onSetPlaying" /><section
+      v-if="view.show"
+      id="ri-show"
+      class="ri-block ri-show"
+      :aria-label="t('Show')"
+      ><div class="ri-show-head"
+        ><p class="ri-label">{{ t('Show') }}</p
+        ><p v-if="view.show.day" class="ri-label ri-show-day">{{
+          view.show.day
+        }}</p></div
+      ><ShowPicker
+        :show="view.show"
+        :label="t('Show')"
+        @pick="onSetShow"
+      /><UiButton
+        id="ri-seeing-fold"
+        class="view-context__imagery-more context-fold-button ri-seeing-fold"
+        aria-controls="ri-seeing"
+        :aria-expanded="String(seeingOpen)"
+        @click="seeingOpen = !seeingOpen"
+        >{{ t('What am I seeing')
+        }}<UiIcon name="chevron_right" :size="null" /></UiButton
+      ><div
+        v-if="view.show.notes"
+        v-show="seeingOpen"
+        id="ri-seeing"
+        class="ri-seeing"
+        ><p class="ri-seeing-text">{{ view.show.notes.text }}</p
+        ><p v-if="view.show.notes.fallback" class="ri-seeing-text is-muted">{{
+          view.show.notes.fallback
+        }}</p
+        ><div v-if="view.show.notes.ramp" class="ri-seeing-ramp"
+          ><span
+            v-for="stop in view.show.notes.ramp"
+            :key="stop.label"
+            class="ri-seeing-stop"
+            :style="{ '--ri-stop': stop.colour }"
+            >{{ stop.label }}</span
+          ></div
+        ></div
+      ></section
     ><div
       v-if="!view.inRun"
       id="ri-hint"
@@ -232,7 +313,7 @@ const modeOptions = computed(() =>
         step="1"
         :aria-label="t('Imagery opacity')"
         :disabled="!view.opacityEnabled" /><UiButton
-        v-if="view.inRun"
+        v-if="view.inRun && !view.clouds.hidden"
         id="ri-clouds"
         class="data-toggle-chip ri-clouds"
         :pressed="view.clouds.shown"

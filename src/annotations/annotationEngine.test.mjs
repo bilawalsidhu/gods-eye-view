@@ -527,7 +527,6 @@ test('targetKey: empty / absent targets stay null (coord and pixel specs never p
 
 test(
   'outline upgrade updates the rendered element in place without remove/add',
-  { timeout: 5000 },
   async (t) => {
     const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
     const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
@@ -1233,9 +1232,10 @@ test('duplicate-replacement: a renderer throw leaves no phantom mark and no leak
   ]);
   assert.equal(first.drawn, 1);
   assert.equal(engine.list().length, 1);
+  assert.equal(engine.hasVisibleMarks(), true);
   assert.ok(
-    getRenderGovernorDiagnostics().holds.includes('annotations'),
-    'a live mark must hold continuous render',
+    !getRenderGovernorDiagnostics().holds.includes('annotations'),
+    'a static point mark must not hold continuous render',
   );
 
   // Same place, same caption, NEW colour → the duplicate-REPLACEMENT branch,
@@ -1264,9 +1264,10 @@ test('duplicate-replacement: a renderer throw leaves no phantom mark and no leak
     0,
     'no phantom annotation survives the failed swap',
   );
+  assert.equal(engine.hasVisibleMarks(), false);
   assert.ok(
     !getRenderGovernorDiagnostics().holds.includes('annotations'),
-    'the annotations hold must be released — a leak defeats the idle governor permanently',
+    'the annotations hold must stay clear — a leak defeats the idle governor permanently',
   );
 });
 
@@ -1820,6 +1821,33 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
+test('a hand-drawn area keeps how it was drawn; other marks have none', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const ring = [
+    [-97.75, 30.26],
+    [-97.73, 30.26],
+    [-97.73, 30.27],
+    [-97.75, 30.26],
+  ];
+  await engine.annotate(
+    [
+      { type: 'area', manual: true, ring, drawnAs: 'rect' },
+      { type: 'area', manual: true, ring, drawnAs: 'free', label: 'B' },
+      { type: 'area', manual: true, ring, drawnAs: 'bogus', label: 'C' },
+      { type: 'route', manual: true, path: ring.slice(0, 2), drawnAs: 'rect' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    engine.list().map((mark) => mark.drawnAs),
+    ['rect', 'free', null, null],
+  );
+});
+
 test('a short drawn line is labelled in whole metres, never 0 m', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();
@@ -1914,6 +1942,46 @@ test('an area that asks not to be measured carries no size', async (t) => {
   const [area] = engine.list();
   assert.equal(area.label, null, 'no label at all');
   assert.equal(area.areaM2, undefined);
+});
+
+test('a line can ask to be dashed and to carry no length', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const added = [];
+  renderer.add = (anno) => added.push(anno);
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const path = [
+    [-97.75, 30.26],
+    [-97.7, 30.3],
+  ];
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path,
+        label: '',
+        dashed: true,
+        measure: false,
+      },
+      { type: 'route', manual: true, path, label: '' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    added.map((anno) => anno.dashed === true),
+    [true, false],
+  );
+  const [dashed, plain] = added;
+  assert.equal(dashed.label || null, null, 'no length on it');
+  assert.match(plain.label, /km|m$/, 'a plain line keeps its length');
+  // Draw lists the line, and a rename keeps it bare.
+  engine.restyle(dashed.id, { name: 'Renamed' });
+  assert.equal(added.at(-1).label, 'Renamed', 'no length comes back on rename');
+  engine.restyle(plain.id, { name: 'Plain' });
+  assert.match(added.at(-1).label, /^Plain — /, 'a plain line keeps its length on rename');
 });
 
 // A voice area handle (a state, a country) is listed under Draw too, but its
@@ -2222,7 +2290,7 @@ test('hand-drawn marks: hiding a mark before its first frame takes it off at onc
   );
 });
 
-test('hand-drawn marks: with every mark hidden the scene idles, and showing one wakes it', async (t) => {
+test('hand-drawn marks: static pins never hold continuous render, and board edits wake a single frame', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();
   t.after(() => _resetRenderGovernorForTest());
@@ -2245,15 +2313,163 @@ test('hand-drawn marks: with every mark hidden the scene idles, and showing one 
   const [first, second] = engine.list();
   const held = () =>
     getRenderGovernorDiagnostics().holds.includes('annotations');
-  assert.ok(held(), 'visible marks keep the scene drawing');
+  assert.equal(held(), false, 'static pins let the scene idle');
+  assert.equal(engine.hasVisibleMarks(), true);
+  assert.ok(renders > 0, 'adding pins requested a frame');
+
+  const beforeHide = renders;
   engine.setHidden(first.id, true);
-  assert.ok(held(), 'one visible mark is enough');
-  const before = renders;
+  assert.equal(engine.hasVisibleMarks(), true, 'one visible mark remains');
+  assert.ok(renders > beforeHide, 'hiding one pin requests a frame');
+
+  const beforeLastHide = renders;
   engine.setHidden(second.id, true);
-  assert.equal(held(), false, 'every mark hidden: the scene idles');
-  assert.ok(renders > before, 'after one last frame that takes them off');
+  assert.equal(held(), false, 'every mark hidden: the scene stays idle');
+  assert.equal(engine.hasVisibleMarks(), false);
+  assert.ok(renders > beforeLastHide, 'one frame takes the last mark off');
+
+  const beforeShow = renders;
   engine.setHidden(second.id, false);
-  assert.ok(held(), 'showing one wakes it again');
+  assert.equal(held(), false, 'showing a static pin still does not spin');
+  assert.equal(engine.hasVisibleMarks(), true);
+  assert.ok(renders > beforeShow, 'showing a pin requests a frame');
+
+  const beforeRemove = renders;
+  engine.remove(second.id);
+  assert.ok(renders > beforeRemove, 'removing a pin requests a frame');
+
+  const beforeClear = renders;
+  engine.clear();
+  assert.ok(renders > beforeClear, 'clearing marks requests a frame');
+});
+
+test('continuous render hold activates only for visible animated directional routes and respects reduced motion', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer, failAddOnce } = throwingRendererHarness();
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async (req) => ({
+      lon: req.longitude ?? 1,
+      lat: req.latitude ?? 1,
+      name: req.target || 'Point',
+    }),
+  });
+  const held = () =>
+    getRenderGovernorDiagnostics().holds.includes('annotations');
+
+  // Manual route is static (solid/dashed, no flow uniform): zero continuous hold.
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        points: [
+          { latitude: 1, longitude: 1 },
+          { latitude: 2, longitude: 2 },
+        ],
+      },
+    ],
+    { persist: true },
+  );
+  assert.equal(held(), false, 'manual route does not spin');
+  assert.equal(engine.hasVisibleMarks(), true);
+
+  // Owned/workflow static mark sets hasVisibleMarks() even though list() omits it.
+  const owned = await engine.annotate(
+    [{ type: 'pin', manual: true, latitude: 3, longitude: 3 }],
+    { persist: true, owner: 'workflow-1' },
+  );
+  engine.clear(); // clears only personal marks
+  assert.equal(engine.list().length, 0);
+  assert.equal(
+    engine.hasVisibleMarks(),
+    true,
+    'owned visible marks report via hasVisibleMarks()',
+  );
+  assert.equal(held(), false, 'owned static pin does not spin');
+  engine.remove(owned.ids[0]);
+  assert.equal(engine.hasVisibleMarks(), false);
+
+  // Non-manual directional route animates a shader flow uniform: holds 30 FPS.
+  const routeSpec = {
+    type: 'route',
+    label: 'Flight corridor',
+    points: [
+      { latitude: 10, longitude: 10 },
+      { latitude: 11, longitude: 11 },
+    ],
+  };
+  await engine.annotate([routeSpec], { persist: true });
+  const [routeMark] = engine.list();
+  assert.equal(held(), true, 'animated directional route holds continuous render');
+
+  // Hiding the animated route releases the hold; showing it re-acquires it.
+  engine.setHidden(routeMark.id, true);
+  assert.equal(held(), false, 'hidden route releases hold');
+  engine.setHidden(routeMark.id, false);
+  assert.equal(held(), true, 'visible route re-acquires hold');
+
+  // Failed duplicate replacement releases the animated route hold cleanly.
+  failAddOnce();
+  await engine.annotate([{ ...routeSpec, color: 'amber' }], { persist: true });
+  assert.equal(engine.list().length, 0);
+  assert.equal(held(), false, 'failed route replacement releases hold');
+
+  // Live prefers-reduced-motion toggle updates hold & syncs renderer, with listener cleanup.
+  let reduced = false;
+  const listeners = new Set();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    matchMedia: (q) => ({
+      matches: q === '(prefers-reduced-motion: reduce)' && reduced,
+      addEventListener: (_evt, fn) => listeners.add(fn),
+      removeEventListener: (_evt, fn) => listeners.delete(fn),
+    }),
+  };
+  try {
+    let syncs = 0;
+    const liveRenderer = {
+      add() {},
+      update() {},
+      remove() {},
+      sync() {
+        syncs += 1;
+      },
+      destroy() {},
+    };
+    const liveEngine = createAnnotationEngine({
+      viewer: {},
+      renderer: liveRenderer,
+      resolveTarget: async (req) => ({
+        lon: req.longitude ?? 1,
+        lat: req.latitude ?? 1,
+        name: req.target || 'Point',
+      }),
+    });
+    assert.equal(listeners.size, 1, 'subscribed to reduced-motion changes');
+    await liveEngine.annotate([routeSpec], { persist: true });
+    assert.equal(held(), true);
+
+    reduced = true;
+    const syncsBefore = syncs;
+    for (const fn of listeners) fn();
+    assert.equal(held(), false, 'enabling reduced motion releases hold live');
+    assert.ok(syncs > syncsBefore, 'renderer synced on preference change');
+
+    reduced = false;
+    for (const fn of listeners) fn();
+    assert.equal(held(), true, 'disabling reduced motion re-acquires hold live');
+
+    liveEngine.destroy();
+    assert.equal(listeners.size, 0, 'destroy removes reduced-motion listener');
+    assert.equal(held(), false);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+  engine.clear();
 });
 
 test('hand-drawn marks: a restyle the renderer cannot draw takes the mark off and says so', async (t) => {

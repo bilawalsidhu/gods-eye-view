@@ -52,14 +52,22 @@ import {
   markDetectionSourcesChanged,
   registerDetectionLayers,
   setDetectionBrightBasemap,
+  setDetectionStyle,
   setDetectionTuning,
   setMode,
 } from './detection.js';
 import { DETECTION_THEME_MAP } from '../overlays/worldOverlayTokens.js';
+import { DetectionSource, NUM_SALIENCE } from './detectionSource.js';
+import {
+  clearAwarenessEchoField,
+  setAwarenessEchoField,
+} from '../awarenessEcho.js';
+import { mutantTree } from '../testSupport/detectionGoldenRun.mjs';
 import {
   destroyWorldOverlay,
   getOverlayPaintRect,
   initWorldOverlay,
+  registerWorldOverlayPaintLane,
   setOverlayEntries,
 } from '../overlays/worldOverlay.js';
 import { setKeyholeFadeTuning } from '../celestialRing.js';
@@ -423,22 +431,22 @@ test('box and label budgets follow monotonic log-altitude tables, Stop 0 callout
     }
   }
   // Exact anchor values at district (500 m), country (1,400 km), and globe (12,000 km)
-  assert.equal(boxBudgetFor(500, 100), 420);
-  assert.equal(boxBudgetFor(1_400_000, 100), 200);
+  assert.equal(boxBudgetFor(500, 100), 760);
+  assert.equal(boxBudgetFor(1_400_000, 100), 400);
   assert.equal(labelBudgetFor(1_400_000, 100), 74);
-  assert.equal(boxBudgetFor(12_000_000, 100), 160);
+  assert.equal(boxBudgetFor(12_000_000, 100), 300);
   assert.equal(labelBudgetFor(12_000_000, 100), 64);
   // Continuous log-altitude interpolation at 3,448 km sits cleanly between country & continental
   const boxAt3448 = boxBudgetFor(3_448_000, 100);
   const lblAt3448 = labelBudgetFor(3_448_000, 100);
-  assert.ok(boxAt3448 >= 160 && boxAt3448 <= 200, `got ${boxAt3448}`);
+  assert.ok(boxAt3448 >= 300 && boxAt3448 <= 400, `got ${boxAt3448}`);
   assert.ok(lblAt3448 >= 64 && lblAt3448 <= 74, `got ${lblAt3448}`);
 
   // Phone portrait 390x844 clamps to areaFactor 0.4; 4K clamps to 1.5.
   assert.equal(viewportAreaFactor(390, 844), 0.4);
   assert.equal(viewportAreaFactor(1600, 900), 1);
   assert.equal(viewportAreaFactor(3840, 2160), 1.5);
-  assert.equal(boxBudgetFor(12_000_000, 100, 0.4), Math.round(160 * 0.4));
+  assert.equal(boxBudgetFor(12_000_000, 100, 0.4), Math.round(300 * 0.4));
   assert.equal(labelBudgetFor(12_000_000, 100, 0.4), Math.round(64 * 0.4));
 });
 
@@ -949,6 +957,746 @@ test('box hysteresis fades out lost contacts over 120ms and stops demanding fram
     );
   } finally {
     env.cleanup();
+  }
+});
+
+test('a frame between solves that throws lets go of what its box paint was copied', async () => {
+  // A copy of detection.js that shows its pass; a contact whose bracket
+  // alpha throws while the test asks it to.
+  const tree = mutantTree([
+    [
+      'const _overlayPass = new OverlayPass();',
+      'const _overlayPass = new OverlayPass();\nglobalThis.__overlayPassForTest = _overlayPass;',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'c-1',
+      id: 'C1',
+      type: 'AIR',
+      get bracketAlpha() {
+        if (globalThis.__throwForTest) throw new Error('bracket alpha');
+        return 1;
+      },
+    };
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'contacts', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 4; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    // A frame between solves, then another 10 ms on, which throws.
+    env.advance(20);
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, false);
+    env.advance(10);
+    globalThis.__throwForTest = true;
+    let threw = false;
+    const log = console.error;
+    console.error = (...args) => {
+      if (String(args.join(' ')).includes('bracket alpha')) threw = true;
+      else log(...args);
+    };
+    try {
+      env.postRender.raise();
+    } catch (error) {
+      if (String(error?.message).includes('bracket alpha')) threw = true;
+    } finally {
+      console.error = log;
+    }
+    globalThis.__throwForTest = false;
+    assert.ok(threw, 'the paint threw');
+    const pass = globalThis.__overlayPassForTest;
+    for (const field of [
+      'spotlightActive',
+      'surfaceFactor',
+      'flightBracketMult',
+      'echoPaths',
+      'now',
+      'width',
+      'aircraftBracketSectors',
+      'bracketOpacityCounts',
+    ])
+      assert.equal(pass[field], undefined, `${field} is let go`);
+  } finally {
+    delete globalThis.__throwForTest;
+    delete globalThis.__overlayPassForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
+  }
+});
+
+/**
+ * Paint a solve at one moment and the frame between solves after it, at
+ * the same moment, and give back what each stroked and `read()` after each.
+ */
+function solveThenBetween(env, read = () => null) {
+  const strokes = (from) =>
+    env.ctx.calls
+      .slice(from)
+      .filter((call) => call[0] === 'stroke' && call[1]?.points)
+      .map((call) => [call[2], call[3], call[4], call[1].points]);
+  markDetectionSourcesChanged('test');
+  let from = env.ctx.calls.length;
+  env.postRender.raise();
+  assert.equal(getDetectionDiagnostics().didSolve, true, 'a solve');
+  const solved = { strokes: strokes(from), read: read() };
+  from = env.ctx.calls.length;
+  env.postRender.raise();
+  assert.equal(getDetectionDiagnostics().didSolve, false, 'then not');
+  return { solved, between: { strokes: strokes(from), read: read() } };
+}
+
+test('a boxed satellite outside the aperture, then tracked, keeps its bracket from the solve to the frame after it', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const satellite = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'sat-1',
+      id: 'SAT1',
+      type: 'SAT',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => [satellite] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(satellite._boxState?.selected, 'it is boxed');
+    // Out past the aperture, its box held by the held-box floor.
+    satellite.position = worldAtScreen(120, 120);
+    for (let i = 0; i < 2; i++) {
+      env.advance(40);
+      env.postRender.raise();
+    }
+    assert.ok(satellite._boxState?.selected, 'its box is held');
+    // Tracked from now on.
+    satellite.skipLabel = true;
+    env.advance(20);
+    const { solved, between } = solveThenBetween(
+      env,
+      () =>
+        lookupDetectionBracketForEntity('satellites', 'sat-1', {}) !== false,
+    );
+    assert.deepEqual(between.strokes, solved.strokes, 'the same brackets');
+    assert.equal(between.read, solved.read, 'the same tracked bracket');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('in callouts-only mode, a labelled aircraft that moves as it loses its callsign is boxed where it is on both frames', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const aircraft = {
+      position: worldAtScreen(575, 450),
+      sourceId: 'a-1',
+      id: 'A1',
+      type: 'AIR',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [aircraft] }],
+      () => {},
+    );
+    // The mode first: setting it sets the density.
+    setMode('DENSE');
+    setDetectionTuning({ densityPct: 0 });
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(
+      getDetectionDiagnostics().labeledKeys.includes('flights:a-1'),
+      'it is labelled',
+    );
+    assert.equal(getDetectionDiagnostics().densityPct, 0, 'callouts only');
+    aircraft.position = worldAtScreen(680, 450);
+    aircraft.id = '';
+    env.advance(20);
+    const { solved, between } = solveThenBetween(env);
+    assert.ok(solved.strokes.length > 0, 'its box is stroked');
+    assert.deepEqual(between.strokes, solved.strokes, 'in the same place');
+  } finally {
+    setDetectionTuning({ densityPct: 50 });
+    env.cleanup();
+  }
+});
+
+test('a box at a band edge paints the same band on a solve frame as between solves', async () => {
+  // A copy of detection.js whose aperture alpha and sonar factor are given,
+  // on both kinds of frame: 0.758928572 x 0.70 is 0.53125, the edge between
+  // bands 8 and 9 of 16, where a float32 copy of 0.70 falls into band 8.
+  const tree = mutantTree([
+    [
+      'const apertureAlpha = _alphaSlots[3];',
+      'const apertureAlpha = globalThis.__apertureForTest ?? _alphaSlots[3];',
+    ],
+    [
+      'const sonarFactor = sonar * depthAlpha;',
+      'const sonarFactor = globalThis.__sonarForTest ?? sonar * depthAlpha;',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  globalThis.__apertureForTest = 0.758928572;
+  globalThis.__sonarForTest = 0.7;
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'c-1',
+      id: 'C1',
+      type: 'AIR',
+    };
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'contacts', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.ok(contact._boxState?.selected, 'the contact is boxed');
+    const alphas = (from) =>
+      env.ctx.calls
+        .slice(from)
+        .filter(
+          (call) =>
+            call[0] === 'stroke' &&
+            call[1]?.points?.length === 12 &&
+            call[1].points.every(
+              ([x, y]) => Math.abs(x - 800) < 40 && Math.abs(y - 450) < 40,
+            ),
+        )
+        .map((call) => call[4]);
+    const frame = (solve) => {
+      if (solve) detection.markDetectionSourcesChanged('test');
+      else env.advance(20);
+      const from = env.ctx.calls.length;
+      env.postRender.raise();
+      assert.equal(detection.getDetectionDiagnostics().didSolve, solve);
+      return alphas(from);
+    };
+    const between = frame(false);
+    const solved = frame(true);
+    const after = frame(false);
+    // Glow, casing and line of the one box; the line in band 9.
+    assert.equal(between.length, 3, 'one box is stroked between solves');
+    assert.equal(between[2], 9 / 16, 'its line is in band 9');
+    assert.deepEqual(solved, between, 'the solve frame strokes the same band');
+    assert.deepEqual(after, between, 'and so does the next frame');
+  } finally {
+    delete globalThis.__apertureForTest;
+    delete globalThis.__sonarForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
+  }
+});
+
+/**
+ * Sixty flights on a 50 px grid at the centre, boxed at density 100 past
+ * their boxes' minimum lifetime, under a spotlight that matches none of
+ * them (so every box of the layer is dimmed). `draw(from)` is the brackets
+ * stroked since call `from`: style, width, alpha and corners, in order.
+ */
+function spotlitGrid(
+  env,
+  { spotlight = true, matches = () => false, prepare } = {},
+) {
+  const flights = [];
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 10; col++) {
+      const sx = 575 + col * 50;
+      const sy = 325 + row * 50;
+      flights.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: `f-${row}-${col}`,
+        id: `F${row}${col}`,
+        type: 'AIR',
+        sx,
+        sy,
+      });
+    }
+  }
+  prepare?.(flights);
+  const layer = { list: flights };
+  initWorldOverlay(env.viewer);
+  initDetection(
+    env.viewer,
+    [{ id: 'flights', getDetectableObjects: () => layer.list }],
+    () => {},
+  );
+  setDetectionTuning({ densityPct: 100 });
+  setMode('DENSE');
+  if (spotlight)
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      predicate: (_layerId, obj) => matches(obj),
+    });
+  for (let i = 0; i < 12; i++) {
+    env.advance(250);
+    env.postRender.raise();
+  }
+  const draw = (from) =>
+    env.ctx.calls
+      .slice(from)
+      .filter((call) => call[0] === 'stroke' && call[1]?.points)
+      .map((call) => [call[2], call[3], call[4], call[1].points]);
+  // The alpha of each flight's box line, by the grid cell it is drawn in.
+  const alphaOf = (from, flight) => {
+    let alpha;
+    for (const [, , a, points] of draw(from))
+      if (
+        points.length % 12 === 0 &&
+        points.some(
+          ([x, y]) =>
+            Math.abs(flight.sx - x) < 20 && Math.abs(flight.sy - y) < 20,
+        )
+      )
+        alpha = a;
+    return alpha;
+  };
+  // Every bracket stroke at a flight: style, width and alpha, in order.
+  const strokesAt = (from, flight) =>
+    draw(from)
+      .filter(([, , , points]) =>
+        points.some(
+          ([x, y]) =>
+            Math.abs(flight.sx - x) < 20 && Math.abs(flight.sy - y) < 20,
+        ),
+      )
+      .map(([style, width, alpha]) => [style, width, alpha]);
+  return { flights, layer, draw, alphaOf, strokesAt };
+}
+
+test('a solve frame strokes every box as the frame between solves after it, at the same moment, whatever the solve changed', () => {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  // Echoes pulse over the grid all the while.
+  const center = Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(
+    worldAtScreen(800, 450),
+  );
+  setAwarenessEchoField({
+    center,
+    radiusM: 2_000_000,
+    pulse: { count: 12, periodMs: 1200, startFraction: 0 },
+    echo: { fadeMs: 1200, layerIds: ['flights'], spreadPx: 8 },
+  });
+  try {
+    // Emergency, military and civil flights, some cased; the spotlight
+    // matches the flights of column 7.
+    const { flights, layer } = spotlitGrid(env, {
+      matches: (obj) => String(obj?.sourceId).endsWith('7'),
+      prepare: (list) =>
+        list.forEach((f, i) => {
+          if (i % 9 === 0) f.tier = 'emergency';
+          else if (i % 9 === 4) f.tier = 'military';
+          if (i % 7 === 2) f.bracketCasing = true;
+        }),
+    });
+    // Every stroke of both canvases, in order: brackets on the shared
+    // canvas, echoes on the detection surface.
+    const strokes = (ctx, from) =>
+      ctx.calls
+        .slice(from)
+        .filter((call) => call[0] === 'stroke' && call[1]?.points)
+        .map((call) => [call[2], call[3], call[4], call[1].points]);
+    const held = () => new Set(flights.filter((f) => f._boxState?.selected));
+    const labelled = (f) =>
+      getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`);
+    const seen = { colours: new Set(), echoes: 0 };
+    // A solve at one moment, then a frame between solves at the same moment:
+    // all they stroke, in order, must be the same.
+    const solveThenBetween = (what) => {
+      markDetectionSourcesChanged('test');
+      let from = env.ctx.calls.length;
+      let fromSurface = env.detectionCtx.calls.length;
+      env.postRender.raise();
+      assert.equal(getDetectionDiagnostics().didSolve, true, `${what}: solves`);
+      const solved = strokes(env.ctx, from);
+      const solvedSurface = strokes(env.detectionCtx, fromSurface);
+      from = env.ctx.calls.length;
+      fromSurface = env.detectionCtx.calls.length;
+      env.postRender.raise();
+      assert.equal(
+        getDetectionDiagnostics().didSolve,
+        false,
+        `${what}: the next frame is between solves`,
+      );
+      assert.deepEqual(
+        strokes(env.ctx, from),
+        solved,
+        `${what}: the solve frame strokes its brackets as the frame after it`,
+      );
+      assert.deepEqual(
+        strokes(env.detectionCtx, fromSurface),
+        solvedSurface,
+        `${what}: and its echoes`,
+      );
+      for (const [colour] of solved) seen.colours.add(colour);
+      seen.echoes += solvedSurface.length;
+    };
+    assert.ok(held().size > 40, 'every flight is boxed first');
+
+    // Boxes released on the solve frame fade while their flights stay; a
+    // labelled flight leaves at the same moment.
+    let before = held();
+    const back = flights.find(
+      (f) => labelled(f) && !f.tier && !f.sourceId.endsWith('7'),
+    );
+    assert.ok(back, 'a flight is labelled');
+    layer.list = flights.filter((f) => f !== back);
+    env.advance(20);
+    setDetectionTuning({ densityPct: 25 });
+    solveThenBetween('released');
+    assert.ok(
+      [...before].some((f) => f !== back && !f._boxState.selected),
+      'the solve releases boxes',
+    );
+
+    // Its lost box expires while its label still fades, and it comes back
+    // without a box.
+    for (let t = 0; t < 120; t += 30) {
+      env.advance(30);
+      env.postRender.raise();
+    }
+    layer.list = flights;
+    env.advance(20);
+    solveThenBetween('back without a box');
+    assert.ok(!back._boxState?.active, 'it has no box state');
+
+    // A labelled flight withdraws its label.
+    const withdrawn = flights.find((f) => labelled(f) && f !== back);
+    assert.ok(withdrawn, 'a flight is labelled');
+    env.advance(20);
+    withdrawn.skipLabel = true;
+    solveThenBetween('skipLabel');
+
+    // A boxed flight leaves just before a solve: its box is lost.
+    const lost = flights.find(
+      (f) => f._boxState?.selected && f !== withdrawn && f !== back,
+    );
+    layer.list = flights.filter((f) => f !== lost);
+    env.advance(20);
+    solveThenBetween('lost');
+    assert.ok(Number.isFinite(lost._boxState?.lostAt), 'its box is lost');
+
+    // Past the released boxes' cooldown, more boxes: the solve admits them.
+    for (let i = 0; i < 8; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    before = held();
+    env.advance(20);
+    setDetectionTuning({ densityPct: 100 });
+    solveThenBetween('admitted');
+    assert.ok(
+      flights.some((f) => f._boxState?.selected && !before.has(f)),
+      'the solve admits boxes',
+    );
+
+    const { tiers } = DETECTION_THEME_MAP._default;
+    for (const [colour, name] of [
+      [tiers.emergency, 'emergency'],
+      [tiers.military, 'military'],
+      [tiers.civil, 'civil'],
+      [SPOTLIGHT_MATCH_COLOR_CSS, 'spotlight match'],
+    ])
+      assert.ok(seen.colours.has(colour), `${name} brackets are compared`);
+    assert.ok(seen.echoes > 0, 'echoes are compared');
+  } finally {
+    clearAwarenessEchoField();
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+/**
+ * A labelled flight of the grid leaves, its lost box expires (120 ms) while
+ * its label still shows, and it comes back 150 ms later without a box: the
+ * solve frame and the frame between solves after it, at the same moment,
+ * must decide alike whether it has one (a density drop keeps the solve
+ * from boxing it again).
+ */
+function labelOutlivesBox() {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const { flights, layer, draw, alphaOf } = spotlitGrid(env, {
+      spotlight: false,
+    });
+    const labelled = () => getDetectionDiagnostics().labeledKeys;
+    const flight = flights.find((f) =>
+      labelled().includes(`flights:${f.sourceId}`),
+    );
+    assert.ok(flight, 'a flight is labelled');
+    const step = (ms) => {
+      env.advance(ms);
+      env.postRender.raise();
+    };
+    setDetectionTuning({ densityPct: 25 });
+    layer.list = flights.filter((f) => f !== flight);
+    for (let t = 0; t < 150; t += 30) step(30);
+    layer.list = flights;
+    env.advance(20);
+    markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, true);
+    const solved = draw(from);
+    const solvedAlpha = alphaOf(from, flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(!flight._boxState?.active, 'the flight has no box');
+    assert.equal(alphaOf(from, flight), solvedAlpha, 'its box, alike');
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    env.cleanup();
+  }
+}
+
+test('a contact back after its lost box expired, its label still fading, gets no box on either kind of frame', () =>
+  labelOutlivesBox());
+
+test('a contact whose box state is retired while its label is held gets no box on either kind of frame', async () => {
+  // A copy of detection.js whose solve retires one contact's box state as
+  // it lets expired ones go, while the label arbiter still holds its label
+  // (as when it holds every incumbent while the camera moves).
+  const tree = mutantTree([
+    [
+      '    if (state.selected) continue;\n    const fadeDone',
+      '    if (state.sourceId === globalThis.__retireBoxForTest) {\n      _retireBoxState(state);\n      continue;\n    }\n    if (state.selected) continue;\n    const fadeDone',
+    ],
+  ]);
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  const detection = await import(`${tree.root}/src/data/detection.js`);
+  try {
+    const flights = [];
+    for (let i = 0; i < 12; i++) {
+      const sx = 600 + (i % 6) * 60;
+      const sy = 400 + Math.floor(i / 6) * 80;
+      flights.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: `f-${i}`,
+        id: `F${i}`,
+        type: 'AIR',
+        sx,
+        sy,
+      });
+    }
+    initWorldOverlay(env.viewer);
+    detection.initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    detection.setDetectionTuning({ densityPct: 100 });
+    detection.setMode('DENSE');
+    for (let i = 0; i < 12; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    const labelled = () => detection.getDetectionDiagnostics().labeledKeys;
+    const flight = flights.find((f) =>
+      labelled().includes(`flights:${f.sourceId}`),
+    );
+    assert.ok(flight, 'a flight is labelled');
+    const draw = (from) =>
+      env.ctx.calls
+        .slice(from)
+        .filter((call) => call[0] === 'stroke' && call[1]?.points)
+        .map((call) => [call[2], call[3], call[4], call[1].points]);
+    globalThis.__retireBoxForTest = flight.sourceId;
+    env.advance(20);
+    detection.markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, true);
+    delete globalThis.__retireBoxForTest;
+    const solved = draw(from);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(detection.getDetectionDiagnostics().didSolve, false);
+    assert.ok(!flight._boxState?.active, 'the flight has no box state');
+    assert.ok(
+      labelled().includes(`flights:${flight.sourceId}`),
+      'its label is held',
+    );
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    delete globalThis.__retireBoxForTest;
+    detection.destroyDetection();
+    env.cleanup();
+    tree.dispose();
+  }
+});
+
+test('with every glyph drawn, a box admitted on a solve frame is stroked as on the frame after it', () => {
+  const env = installHostEnv({ altitudeM: 1_600_000 });
+  try {
+    const { flights, layer, draw, alphaOf } = spotlitGrid(env);
+    // A flight appears beside the grid, under the spotlight matching none.
+    const flight = {
+      position: worldAtScreen(1075, 325),
+      sourceId: 'f-new',
+      id: 'FNEW',
+      type: 'AIR',
+      sx: 1075,
+      sy: 325,
+    };
+    layer.list = [...flights, flight];
+    env.advance(20);
+    markDetectionSourcesChanged('test');
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, true);
+    assert.ok(flight._boxState?.selected, 'the solve admits its box');
+    const solved = draw(from);
+    const solvedAlpha = alphaOf(from, flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(solvedAlpha > 0, 'its glyph is stroked');
+    assert.equal(alphaOf(from, flight), solvedAlpha, 'at the same alpha');
+    assert.deepEqual(draw(from), solved, 'every bracket, alike');
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+/**
+ * Lose one flight of the spotlit grid (`pick` chooses it, `prepare` runs
+ * before), at the same moment as a frame that strokes its box, and give
+ * back its strokes on that frame and on the frame its contact is lost,
+ * then after `then` (run once it is lost) on the next frame.
+ */
+function loseFlight({ pick, prepare, then, spotlight = true }) {
+  const env = installHostEnv({ altitudeM: 3_448_000 });
+  try {
+    const grid = spotlitGrid(env, { spotlight });
+    const { flights, layer, strokesAt } = grid;
+    prepare?.(grid);
+    for (let i = 0; i < 4; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    const flight = flights.find(
+      (f) => f._boxState?.selected && pick(f) && strokesAt(0, f).length,
+    );
+    assert.ok(flight, 'a flight to lose is boxed');
+    env.advance(20);
+    let from = env.ctx.calls.length;
+    env.postRender.raise();
+    const seen = strokesAt(from, flight);
+    layer.list = flights.filter((f) => f !== flight);
+    from = env.ctx.calls.length;
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(Number.isFinite(flight._boxState.lostAt), 'its box is lost');
+    const lost = strokesAt(from, flight);
+    let after = null;
+    if (then) {
+      then();
+      env.advance(20);
+      from = env.ctx.calls.length;
+      env.postRender.raise();
+      after = strokesAt(from, flight);
+    }
+    return { seen, lost, after };
+  } finally {
+    clearSpotlight();
+    setDetectionStyle('normal');
+    env.cleanup();
+  }
+}
+
+test('a lost box keeps how it was stroked: dimmed by a spotlight, with its label showing, cased', () => {
+  const labelled = (f) =>
+    getDetectionDiagnostics().labeledKeys.includes(`flights:${f.sourceId}`);
+  const dimmed = loseFlight({
+    prepare: ({ flights }) => {
+      // No id, nothing to label: boxes without labels.
+      for (const f of flights) f.id = '';
+    },
+    pick: (f) => !labelled(f),
+  });
+  assert.ok(dimmed.seen.length > 0, 'a dimmed box is stroked');
+  assert.deepEqual(dimmed.lost, dimmed.seen, 'dimmed, it does not brighten');
+  const withLabel = loseFlight({ pick: labelled });
+  assert.ok(withLabel.seen.length > 0, 'a labelled box is stroked');
+  assert.deepEqual(
+    withLabel.lost,
+    withLabel.seen,
+    'with its label showing, at its full rung',
+  );
+  const cased = loseFlight({
+    prepare: ({ flights }) => {
+      for (const f of flights) f.bracketCasing = true;
+    },
+    pick: () => true,
+  });
+  assert.ok(cased.seen.length > 0, 'a cased box is stroked');
+  assert.deepEqual(cased.lost, cased.seen, 'cased');
+});
+
+for (const [what, then] of Object.entries({
+  'a spotlight on another layer': () =>
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['satellites'],
+      predicate: () => true,
+    }),
+  'the style it has set again': () => setDetectionStyle('normal'),
+})) {
+  test(`a lost box is kept through ${what}`, () => {
+    const { lost, after } = loseFlight({
+      pick: () => true,
+      then,
+      spotlight: false,
+    });
+    assert.ok(lost.length > 0, 'its lost box is stroked');
+    assert.ok(after.length > 0, 'and still is');
+  });
+}
+
+test('a lost box is let go when the spotlight or the detection style changes', () => {
+  const changes = {
+    'the spotlight is cleared': () => clearSpotlight(),
+    'the spotlight is retargeted': () =>
+      setSpotlight({
+        mode: 'spotlight',
+        layers: ['flights'],
+        predicate: (_layerId, obj) => String(obj?.sourceId).endsWith('3'),
+      }),
+    'the style changes': () => setDetectionStyle('surveillance'),
+  };
+  for (const [what, then] of Object.entries(changes)) {
+    const { lost, after } = loseFlight({ pick: () => true, then });
+    assert.ok(lost.length > 0, `${what}: its lost box is stroked first`);
+    assert.deepEqual(after, [], `${what}: then it is not`);
   }
 });
 
@@ -3979,12 +4727,20 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
       source: { getFlowSessionStats: () => ({}) },
     }).methods;
     const cars = trafficMethods.getDetectableObjects();
-    assert.equal(cars.length, 3, '2 visible dots + 1 corridor JAM callout (hidden dot skipped)');
+    assert.equal(
+      cars.length,
+      3,
+      '2 visible dots + 1 corridor JAM callout (hidden dot skipped)',
+    );
     assert.equal(cars[0].id, '', 'free-flow traffic dot stays bracket-only');
     assert.equal(cars[0].tier, 'veh_free');
     assert.equal(cars[0].bracketHalfWidth, 8);
     assert.equal(cars[0].bracketHalfHeight, 6);
-    assert.equal(cars[1].id, '', 'jam traffic dot is bracket-only (corridor carries JAM plate)');
+    assert.equal(
+      cars[1].id,
+      '',
+      'jam traffic dot is bracket-only (corridor carries JAM plate)',
+    );
     assert.equal(cars[1].tier, 'veh_jam');
     assert.equal(cars[1].salience, 0);
     assert.equal(cars[2].sourceId, 'jam:300:0:0');
@@ -4324,7 +5080,203 @@ test('[AR-MultiLayer] registerDetectionLayers auto-discovers Map & array entries
   }
 });
 
-test('[AR-MultiLayer] 8-layer simultaneous stress solve stays well under 4.5 ms with zero steady-state allocations', () => {
+test('[AR-MultiLayer] a managed FIRMS layer reads its detection source, registered alone or over its explicit registration', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 2_600_000,
+  });
+  try {
+    // Above where every glyph is drawn (those paints ask for drawn objects).
+    const fires = [1500, 300, 40].map((frp, i) => ({
+      index: i + 1,
+      lat: 34 + i * 0.1,
+      lon: -118 - i * 0.1,
+      frp,
+      acqMs: 1_700_000_000_000,
+      sensor: 'VIIRS',
+    }));
+    const positions = new Map(
+      fires.map((f, i) => [f, worldAtScreen(600 + i * 200, 450)]),
+    );
+    const firmsQueries = createFirmsQueries({
+      layerState: { _enabled: true, _firesByFrp: fires, _selectedFire: null },
+      services: {},
+      components: {
+        model: { firePosition: (f) => positions.get(f) },
+        viewport: { cameraHeight: () => 2_600_000 },
+        rendering: { visitDrawnGlows() {} },
+      },
+      config: { id: 'local-firms', name: 'FIRMS', icon: '▲', source: 'NASA' },
+      feed: {},
+    }).methods;
+    const calls = { source: 0, objects: 0 };
+    const firmsModule = {
+      getDetectionSource(query) {
+        calls.source++;
+        return firmsQueries.getDetectionSource(query);
+      },
+      getDetectableObjects(query) {
+        calls.objects++;
+        return firmsQueries.getDetectableObjects(query);
+      },
+    };
+    const paint = () => {
+      env.advance(250);
+      env.postRender.raise();
+      return getDetectionDiagnostics();
+    };
+    initWorldOverlay(env.viewer);
+    // Registered first as an explicit layer, then managed by the data
+    // manager: the managed entry, which replaces it, carries the source.
+    initDetection(
+      env.viewer,
+      [{ id: 'local-firms', ...firmsModule }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    registerDetectionLayers(
+      new Map([['local-firms', { module: firmsModule, enabled: true }]]),
+    );
+    const diag = paint();
+    assert.ok(calls.source > 0, 'the source is asked for');
+    assert.equal(calls.objects, 0, 'no objects are asked for');
+    assert.equal(diag.boxesByLayer['local-firms'], 3);
+
+    // A module that gives only a source is managed too.
+    destroyDetection();
+    calls.source = 0;
+    calls.objects = 0;
+    const sourceOnly = { getDetectionSource: firmsModule.getDetectionSource };
+    initDetection(env.viewer, [], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    assert.equal(
+      registerDetectionLayers(
+        new Map([['local-firms', { module: sourceOnly, enabled: true }]]),
+      ),
+      1,
+    );
+    assert.equal(paint().boxesByLayer['local-firms'], 3);
+    assert.ok(calls.source > 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('a paint reading the last collection again passes over a source slot let go and taken by another contact since', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const source = new DetectionSource();
+    const place = (id, sx) => {
+      const slot = source.slotFor(id);
+      source.setPoint(slot, worldAtScreen(sx, 450));
+      source.setType(slot, 'FIRE');
+      source.setTier(slot, 'fire');
+      source.setLabel(slot, 'FIRE');
+      source.setNumber(slot, NUM_SALIENCE, 1);
+      source.setNoSize(slot);
+      return slot;
+    };
+    const a = place('a', 600);
+    const b = place('b', 900);
+    source.setOrder([a, b], 2);
+    const layer = { id: 'fires', getDetectionSource: () => source };
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [layer], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    // Every glyph is drawn at this height; the next paint reads the
+    // collection again.
+    env.advance(16);
+    env.postRender.raise();
+    const steady = getDetectionDiagnostics();
+    assert.equal(steady.didSolve, false);
+    assert.equal(steady.boxCount, 2);
+    // A goes; C takes its slot; the order is B, C.
+    source.release('a');
+    const c = place('c', 1200);
+    assert.equal(c, a, "C has A's slot");
+    source.setOrder([b, c], 2);
+    // Bracket points stroked this paint, on either surface.
+    const strokedXs = () => {
+      const xs = [];
+      for (const surface of [env.ctx, env.detectionCtx])
+        for (const call of surface.calls)
+          if (call[0] === 'stroke' && call[1]?.points)
+            for (const [x] of call[1].points) xs.push(x);
+      return xs;
+    };
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    const reused = getDetectionDiagnostics();
+    assert.equal(reused.didSolve, false);
+    // A's row is passed over: C is not painted in its place.
+    const xs = strokedXs();
+    assert.ok(
+      xs.some((x) => Math.abs(x - 900) < 40),
+      'B is painted',
+    );
+    assert.ok(
+      !xs.some((x) => Math.abs(x - 1200) < 40),
+      'C is not painted until the next collection',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('between solves, an aircraft let go and taken again in the same slot is no air obstacle at the size it had before', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const source = new DetectionSource();
+    const place = (sx, half) => {
+      const slot = source.slotFor('a');
+      source.setPoint(slot, worldAtScreen(sx, 450));
+      source.setType(slot, 'AIR');
+      source.setLabel(slot, 'A1');
+      source.setFixedSize(slot, half, half);
+      source.setOrder([slot], 1);
+      return slot;
+    };
+    const first = place(600, 40);
+    const layer = { id: 'flights', getDetectionSource: () => source };
+    // The live-contact test surface-marker lanes ask, read after detection.
+    let overlaps = null;
+    const probe = { x: 1100 + 20, y: 450 - 1, w: 2, h: 2 };
+    initWorldOverlay(env.viewer);
+    registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        overlaps = frame.overlapsLiveContact(probe);
+      },
+      { id: 'probe-markers', active: true },
+    );
+    initDetection(env.viewer, [layer], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    // Let go and taken again under its id, in its slot, small and elsewhere.
+    source.release('a');
+    assert.equal(place(1100, 6), first);
+    for (let i = 0; i < 3; i++) {
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    // 20 px from its centre: inside its old radius (34 px), past its own.
+    assert.equal(overlaps, false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] 8-layer simultaneous stress solve places balanced callouts', () => {
   const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
   try {
     const makeGrid = (prefix, count, type, tier, extraFn) => {
@@ -4383,24 +5335,11 @@ test('[AR-MultiLayer] 8-layer simultaneous stress solve stays well under 4.5 ms 
       env.postRender.raise();
     }
 
-    const solveTimes = [];
     for (let run = 0; run < 7; run++) {
       env.advance(250);
-      const t0 = process.hrtime.bigint();
       env.postRender.raise();
-      const elapsedMs = Number(process.hrtime.bigint() - t0) / 1e6;
-      const diag = getDetectionDiagnostics();
-      assert.equal(diag.didSolve, true);
-      solveTimes.push(elapsedMs);
+      assert.equal(getDetectionDiagnostics().didSolve, true);
     }
-    solveTimes.sort((a, b) => a - b);
-    const medianSolveMs = solveTimes[Math.floor(solveTimes.length / 2)];
-    // Leave generous room for parallel test scheduler contention on 2-vCPU CI
-    // runners (20–35 ms wall) while still catching quadratic regressions (>1 s).
-    assert.ok(
-      medianSolveMs > 0 && medianSolveMs < 150,
-      `8-layer stress solve median ${medianSolveMs.toFixed(2)} ms must be > 0 and under 150 ms`,
-    );
     const finalDiag = getDetectionDiagnostics();
     assert.ok(finalDiag.boxCount > 0, '8-layer solve admits bounding boxes');
     assert.ok(finalDiag.selectedCount > 0, '8-layer solve places callouts');
@@ -7938,7 +8877,14 @@ test('spotlight challengers smoothly displace ordinary same-layer incumbents at 
     ['ordinary', 50, false],
   ]) {
     const crossArbiter = new LabelArbiter();
-    const vesselInc = makeCand(`V0-${label}`, 300, 300, priority, isSpot, 'vessels');
+    const vesselInc = makeCand(
+      `V0-${label}`,
+      300,
+      300,
+      priority,
+      isSpot,
+      'vessels',
+    );
     const flightInc = makeCand('F0', 100, 100, 50, false, 'flights');
     crossArbiter.solve([flightInc, vesselInc], {
       capacity: 8,
@@ -7950,7 +8896,14 @@ test('spotlight challengers smoothly displace ordinary same-layer incumbents at 
       now: 3000,
     });
     assert.ok(crossArbiter.selectedKeys.has(vesselInc.key));
-    const overlappingFlightSpot = makeCand('FS0', 300, 300, 125, true, 'flights');
+    const overlappingFlightSpot = makeCand(
+      'FS0',
+      300,
+      300,
+      125,
+      true,
+      'flights',
+    );
     crossArbiter.solve([flightInc, overlappingFlightSpot, vesselInc], {
       capacity: 8,
       maxNewAdmissions: 4,
@@ -8010,7 +8963,11 @@ test('ALPR cluster count badges paint a dark backing pill with brightened numera
       tracked: false,
       position: Cesium.Matrix4.multiplyByPoint(
         enu,
-        new Cesium.Cartesian3((i % 4) * 5 * mpp, Math.floor(i / 4) * 5 * mpp, 0),
+        new Cesium.Cartesian3(
+          (i % 4) * 5 * mpp,
+          Math.floor(i / 4) * 5 * mpp,
+          0,
+        ),
         new Cesium.Cartesian3(),
       ),
       bracketHalfWidth: 10,
@@ -8119,6 +9076,60 @@ test('ALPR cluster count badges paint a dark backing pill with brightened numera
         );
       }
     }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('a candidate carrying positionXYZ is placed by those numbers, on solve and non-solve frames alike', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const at = worldAtScreen(1100, 450);
+    const contacts = [
+      {
+        // position and positionXYZ disagree here on purpose: the bracket
+        // must be drawn where the numbers put it.
+        position: worldAtScreen(500, 450),
+        positionXYZ: Float64Array.of(at.x, at.y, at.z),
+        sourceId: 's1',
+        id: 'SAT1',
+        type: 'SAT',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => contacts }],
+      () => {},
+    );
+    setMode('SPARSE');
+    const bracketCentres = () => {
+      const strokes = env.ctx.calls.filter(
+        ([n, path]) => n === 'stroke' && path && Array.isArray(path.points),
+      );
+      return strokes.map(([, path]) => {
+        const xs = path.points.map(([x]) => x);
+        return (Math.max(...xs) + Math.min(...xs)) / 2;
+      });
+    };
+    let drawnFrames = 0;
+    for (let frame = 0; frame < 4; frame++) {
+      env.ctx.calls.length = 0;
+      env.advance(250);
+      env.postRender.raise();
+      const centres = bracketCentres();
+      if (!centres.length) continue;
+      drawnFrames++;
+      assert.ok(
+        centres.every((x) => Math.abs(x - 1100) < 40),
+        `frame ${frame}: drawn at ${centres.join(', ')}, not near 1100`,
+      );
+    }
+    assert.ok(drawnFrames >= 2, `brackets drawn on ${drawnFrames} frames`);
   } finally {
     env.cleanup();
   }

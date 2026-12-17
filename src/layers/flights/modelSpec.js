@@ -67,8 +67,8 @@ export function aircraftLayerModelSpec(aircraft, set = fleetModelSet()) {
   // Layers ask on every tick; each type and category is resolved once per set.
   let cache = specCaches.get(set);
   if (!cache) specCaches.set(set, (cache = new Map()));
-  const key = aircraftModelSpecCacheKey(aircraft, set);
-  let layerSpec = cache.get(key);
+  const entry = aircraftSpecCacheEntry(cache, aircraft, set);
+  let layerSpec = entry.spec;
   if (!layerSpec) {
     const spec = aircraftModelSpec(set, {
       typeCode: aircraft?.typeCode ?? aircraft?.type ?? null,
@@ -79,13 +79,56 @@ export function aircraftLayerModelSpec(aircraft, set = fleetModelSet()) {
       ...spec,
       bellyM: spec.clearanceM,
     });
-    cache.set(key, layerSpec);
+    entry.spec = layerSpec;
   }
   return layerSpec;
 }
 
-/** @type {WeakMap<object, Map<string, object>>} set -> cache key -> spec */
+/** @type {WeakMap<object, Map>} set -> spec cache (aircraftSpecCacheEntry) */
 const specCaches = new WeakMap();
+
+/** A cache key part: a string as it is (no new one), anything else as its text. */
+const keyText = (value) => (typeof value === 'string' ? value : String(value));
+
+/**
+ * What `aircraftModelSpecCacheKey` names, as the path through nested maps
+ * of `cache` (type, then category, then the callsign rule for a type that
+ * picks its model by callsign, -1 for none): the entry there, made when it
+ * has none. No key is made: layers ask for every contact on
+ * every pass, and a key made as text was two new strings each time.
+ */
+function specCacheEntry(cache, aircraft, set) {
+  const type = aircraft?.typeCode ?? aircraft?.type ?? '';
+  const typeKey = keyText(type);
+  let byCategory = cache.get(typeKey);
+  if (byCategory === undefined) cache.set(typeKey, (byCategory = new Map()));
+  const categoryKey = keyText(aircraft?.category ?? '');
+  let entry = byCategory.get(categoryKey);
+  if (entry === undefined)
+    byCategory.set(categoryKey, (entry = { spec: undefined, byRule: null }));
+  if (!set || !aircraftModelByCallsign(set.types, type)) return entry;
+  const rule = aircraftCallsignRule(set.types, type, aircraft?.callsign);
+  const ruleKey = rule >= 0 ? rule : -1;
+  if (entry.byRule === null) entry.byRule = new Map();
+  let ruled = entry.byRule.get(ruleKey);
+  if (ruled === undefined)
+    entry.byRule.set(ruleKey, (ruled = { spec: undefined, byRule: null }));
+  return ruled;
+}
+
+/**
+ * `cache`'s entry for what selects `aircraft`'s model (as
+ * `aircraftModelSpecCacheKey` names it), made when it has none: its `spec`
+ * read, and written once worked out, so what selects the model is read once
+ * an ask. `cache` is a Map kept for this (`new Map()`).
+ * @param {Map} cache
+ * @param {object|null|undefined} aircraft
+ * @param {object|null} [set] The loaded fleet model set.
+ * @returns {{spec: object|undefined}}
+ */
+export function aircraftSpecCacheEntry(cache, aircraft, set = fleetModelSet()) {
+  return specCacheEntry(cache, aircraft, set);
+}
 
 /**
  * Cache key of an aircraft's model spec: what selects its model. For a type

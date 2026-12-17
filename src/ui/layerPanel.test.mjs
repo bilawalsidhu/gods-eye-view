@@ -61,6 +61,27 @@ test('partial feed controls distinguish incomplete records from stale data and o
   assert.equal(presentLayerToggle(layer).text, 'OFF');
 });
 
+test('a row at a past time ages its data from that time', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const at = Date.now() - 365 * 86_400_000;
+  const layer = {
+    id: 'weather-radar',
+    enabled: true,
+    lifecycleState: 'enabled',
+    stats: {
+      count: 1,
+      source: 'NOAA MRMS',
+      sourceVerbatim: true,
+      lastUpdate: at - 10 * 60_000,
+      atMs: at,
+    },
+  };
+  assert.equal(
+    LayerPanel.prototype._buildMetaText(layer),
+    'NOAA MRMS · 10m ago',
+  );
+});
+
 test('a stale row dates cached data by its oldest tile, not the last load', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const panel = LayerPanel.prototype;
@@ -73,13 +94,13 @@ test('a stale row dates cached data by its oldest tile, not the last load', asyn
       mode: 'live',
       stale: true,
       count: 4,
-      lastUpdate: Date.now(),
+      lastUpdate: Date.now() - 20_000,
       oldestTileAt: Date.now() - 3 * 3600_000,
     },
   };
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · 3h ago$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 3 h ago$/);
   delete layer.stats.oldestTileAt;
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · just now$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 2\d s ago$/);
 });
 
 test('readout rows contain only toggles and metadata; ordinary rows retain controls', async () => {
@@ -192,6 +213,202 @@ test('a hidden row leaves the panel and comes back', async () => {
     assert.equal(shown('other'), true);
     panel.setRowHidden('recent-imagery', false);
     assert.equal(shown('recent-imagery'), true);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('the age clock re-words only rows that show an age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const layers = [
+    {
+      id: 'traffic',
+      stats: { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 },
+    },
+    { id: 'other', stats: { count: 4, lastUpdate: Date.now() } },
+  ].map((layer) => ({
+    ...layer,
+    name: layer.id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows], ['traffic']);
+    // The row stops showing an age once its feed is live again.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint({ only: new Set(['traffic']) });
+    assert.deepEqual([...panel._agedRows], []);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('playing the world clock re-words a row whose age counts to it, only when its count changes', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  const tick = (ms) => {
+    worldTime += ms;
+    layers[0].stats = { ...layers[0].stats, atMs: worldTime };
+    for (const listener of [...listeners]) listener();
+  };
+  const layers = [
+    {
+      id: 'traffic',
+      name: 'traffic',
+      icon: '*',
+      source: 'Source',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: { stale: true, count: 4, lastUpdate: T - 3 * 60_000, atMs: T },
+    },
+  ];
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('traffic').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    assert.equal(listeners.size, 1);
+    // Within the same minute: nothing is re-worded.
+    tick(30_000);
+    assert.equal(panel._hasPending(), false);
+    // Two minutes of playback: the row reads its new age.
+    tick(90_000);
+    tick(30_000);
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+    // Live again: the clock is no longer followed.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint();
+    assert.equal(listeners.size, 0);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('a row shown again after the scene moved while it was filtered out reads its new age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  // Each layer's stats are told at the scene time, as a layer's getStats is.
+  const layers = ['flights', 'wind'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+    get stats() {
+      return {
+        stale: true,
+        count: 4,
+        lastUpdate: T - 3 * 60_000,
+        atMs: worldTime,
+      };
+    },
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('flights').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    // Filter to Wind, move the scene two minutes with playback paused (no
+    // clock notification), then clear the filter.
+    panel.finder.pick(['wind']);
+    panel._onFinderInputs();
+    worldTime += 2 * 60_000;
+    panel.finder.clearAll();
+    panel._onFinderInputs();
+    await Promise.resolve();
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('only shown rows keep their age current: not one the finder leaves out, nor one that is off', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const stale = { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 };
+  const layers = ['traffic', 'wind', 'off'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: id !== 'off',
+    showInTogglePanel: true,
+    stats: stale,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: (id) => id !== 'off',
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows].sort(), ['traffic', 'wind']);
+    // The finder picks Traffic alone: Wind is left out.
+    panel.finder.pick(['traffic']);
+    panel._onFinderInputs();
+    assert.deepEqual([...panel._agedRows], ['traffic']);
   } finally {
     panel.destroy();
     document.body.replaceChildren();
@@ -388,9 +605,9 @@ test('row text keeps a hyphenated code whole and never starts a line with the se
   assert.equal(text(name), 'Локальный ADS-B');
   assert.deepEqual(kept(name), ['ADS-B']);
 
-  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.deepEqual(kept(meta), [' ·', ' ·', ' ·']);
+  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.deepEqual(kept(meta), [' ·', ' ·']);
   assert.ok(
     meta.every((run) => !run.text.startsWith('·')),
     'the space before each dot is held to the piece it closes',

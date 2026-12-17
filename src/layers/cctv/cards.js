@@ -4,6 +4,7 @@ import { t, tn } from '../../i18n/index.js';
 import {
   createFrameSlot,
   allowsCctvFramePrefetch,
+  CCTV_AMBIENT_CARD_FADE_START_M,
   CCTV_AMBIENT_CARD_FADE_END_M,
   CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
   CCTV_HOVER_CARD_FADE_END_M,
@@ -34,6 +35,12 @@ export function createCards({
   source,
   presentation = null,
 }) {
+  const ambientFadeStartM = Number.isFinite(presentation?.ambientCardFadeStartM)
+    ? presentation.ambientCardFadeStartM
+    : CCTV_AMBIENT_CARD_FADE_START_M;
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   /** Maps each in-flight card-frame Image to its camera id for selective cancel. */
   const fetchImageCameraIds = new WeakMap();
 
@@ -143,10 +150,7 @@ export function createCards({
     // Ambient CCTV thumbnails live strictly at deep street zoom (<= 2 km).
     // Above the street ceiling, clear ambient slots immediately and disarm the
     // background fetch timer so regional/orbit views spend zero idle ticks.
-    if (
-      Number.isFinite(pose?.height) &&
-      pose.height > CCTV_AMBIENT_CARD_FADE_END_M
-    ) {
+    if (Number.isFinite(pose?.height) && pose.height > ambientFadeEndM) {
       layerState._cardIds.clear();
       layerState._cardGraceState.clear();
       const keepFrames = new Set();
@@ -426,6 +430,8 @@ export function createCards({
           rank: rank++,
           pinned,
           active,
+          ambientFadeStartM,
+          ambientFadeEndM,
         }),
       );
     };
@@ -487,7 +493,7 @@ export function createCards({
       const eyeHeight = parts.model.eyePose?.()?.height;
       const ceiling = isActiveCard
         ? CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M
-        : CCTV_AMBIENT_CARD_FADE_END_M;
+        : ambientFadeEndM;
       if (Number.isFinite(eyeHeight) && eyeHeight > ceiling) return;
     }
     const now = Date.now();

@@ -6,6 +6,7 @@ import {
   createWorkflowRegistry,
   defaultParams,
   defineWorkflow,
+  placeIsSet,
   scopeFits,
   workflowApplies,
 } from './registry.js';
@@ -37,6 +38,46 @@ test('a definition is validated and frozen, with its lists copied', () => {
     scopes: ['entity'],
     moving: true,
   });
+});
+
+test('a workflow may add its own panel to Setup, with the params it sets', () => {
+  const panel = { name: 'PassPicker' };
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: panel, params: ['pass_id'] } }),
+  );
+  assert.equal(def.setupPanel.component, panel);
+  assert.deepEqual(def.setupPanel.params, ['pass_id']);
+  assert.ok(
+    Object.isFrozen(def.setupPanel) && Object.isFrozen(def.setupPanel.params),
+  );
+  assert.equal(defineWorkflow(cctv()).setupPanel, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ setupPanel: { params: ['pass_id'] } })),
+    /setupPanel needs a component/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(cctv({ setupPanel: { component: panel, params: [] } })),
+    /setupPanel must name its params/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({
+          controls: [{ param: 'pass_id', kind: 'text' }],
+          setupPanel: { component: panel, params: ['pass_id'] },
+        }),
+      ),
+    /pass_id is both a control and a setupPanel param/,
+  );
+  // Setup's own Buffer sends buffer_km; a panel never sets it.
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: panel, params: ['buffer_km'] } }),
+      ),
+    /buffer_km is Setup's own/,
+  );
 });
 
 test('a number default must be one the browser submits: in range and on the step grid from min', () => {
@@ -88,6 +129,19 @@ test('a control may show only while another control holds a value, and must name
     /when needs another control/,
   );
   assert.throws(() => withWhen('show'), /when needs another control/);
+});
+
+test('a control’s heading is text', () => {
+  const withHeading = (heading) =>
+    defineWorkflow(
+      cctv({ controls: [{ param: 'tolls', kind: 'toggle', heading }] }),
+    );
+  assert.equal(
+    withHeading('Avoid (Drive)').controls[0].heading,
+    'Avoid (Drive)',
+  );
+  for (const bad of ['', 7, {}])
+    assert.throws(() => withHeading(bad), /heading must be text/);
 });
 
 test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {
@@ -325,6 +379,21 @@ test('chips, segmented and slider controls pick among their options; a chips def
   );
 });
 
+test('a picks control is a dropdown of ticks: a list like chips, cleaned to its options; one saved as a word is that one', () => {
+  const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const control = (extra) =>
+    defineWorkflow(cctv({ controls: [{ param: 'x', options, ...extra }] }))
+      .controls[0];
+  assert.deepEqual(control({ kind: 'picks', default: ['b'] }).default, ['b']);
+  assert.throws(() => control({ kind: 'picks', default: 'b' }), /list/);
+  assert.throws(() => control({ kind: 'picks', default: ['z'] }), /list/);
+  const picks = control({ kind: 'picks', default: ['a'] });
+  assert.deepEqual(cleanControlValue(picks, ['c', 'z', 'a']), ['a', 'c']);
+  assert.deepEqual(cleanControlValue(picks, 'b'), ['b']);
+  assert.deepEqual(cleanControlValue(picks, 'any'), []);
+  assert.deepEqual(cleanControlValue(picks, null), []);
+});
+
 test('a run takes each control’s value cleaned: numbers in range, choices among the options', () => {
   const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
   const number = { kind: 'number', min: 1, max: 9, default: 5 };
@@ -387,6 +456,18 @@ test('live.mapToggle must be a boolean when given', () => {
   );
 });
 
+test('live.badge must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.badge, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ badge: false }) })).live.badge,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ badge: 'no' }) })),
+    /badge must be true or false/,
+  );
+});
+
 test('a workflow has a tool or live, not both', () => {
   assert.throws(
     () => defineWorkflow(imagery({ tool: 'find_imagery' })),
@@ -420,4 +501,153 @@ test('frame and section are checked', () => {
   const plain = defineWorkflow(cctv());
   assert.equal('frame' in plain, false);
   assert.equal('section' in plain, false);
+});
+
+test('buffers is on for area workflows and off when a definition says buffer: false', () => {
+  assert.equal(defineWorkflow(cctv()).buffers, true);
+  assert.equal(
+    defineWorkflow(cctv({ appliesTo: { scopes: ['entity'] } })).buffers,
+    false,
+    'no area, no buffer',
+  );
+  assert.equal(defineWorkflow(cctv({ buffer: false })).buffers, false);
+  assert.throws(() => defineWorkflow(cctv({ buffer: 'yes' })), TypeError);
+  const pass = CORE_WORKFLOWS.find((d) => d.workflowId === 'satellite_pass');
+  assert.equal(pass.buffers, false, 'it uses only the centre');
+  const imaging = CORE_WORKFLOWS.find(
+    (d) => d.workflowId === 'satellite_passes',
+  );
+  assert.equal(imaging.buffers, true);
+});
+
+test('a workflow may warn before a slow run; the warning is a function of the params', () => {
+  const warning = (params) =>
+    params.big ? { title: 'Big', detail: 'Slow' } : null;
+  const def = defineWorkflow(cctv({ warning }));
+  assert.equal(def.warning, warning);
+  assert.equal(defineWorkflow(cctv()).warning, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ warning: 'soon' })),
+    /warning must be a function/,
+  );
+});
+
+const route = (extra = {}) => ({
+  workflowId: 'route_here',
+  live: { start() {}, stop() {}, panel: {} },
+  title: 'Route',
+  group: 'monitor',
+  appliesTo: { scopes: ['global'] },
+  controls: [
+    { param: 'from', kind: 'place', label: 'From', pickOnOpen: true },
+    { param: 'to', kind: 'place', label: 'To' },
+  ],
+  ...extra,
+});
+
+test('a place field starts empty and its Setup is placed by its fields', () => {
+  const def = defineWorkflow(route({ runWhenSet: true }));
+  assert.deepEqual(defaultParams(def), { from: null, to: null });
+  assert.equal(def.placedByFields, true);
+  assert.equal(def.runWhenSet, true);
+  assert.equal(def.controls[0].pickOnOpen, true);
+  assert.equal(defineWorkflow(cctv()).placedByFields, false);
+  assert.equal(defineWorkflow(cctv()).runWhenSet, false);
+});
+
+test('only a place field picks on open, and only fields place a run that runs when set', () => {
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ controls: [{ param: 'n', kind: 'number', pickOnOpen: true }] }),
+      ),
+    /pickOnOpen/,
+  );
+  assert.throws(() => defineWorkflow(cctv({ runWhenSet: true })), /runWhenSet/);
+  assert.throws(
+    () => defineWorkflow(route({ runWhenSet: 'yes' })),
+    /runWhenSet/,
+  );
+});
+
+test('a place value keeps its name and a point on the globe, or is nothing', () => {
+  const control = defineWorkflow(route()).controls[0];
+  assert.deepEqual(
+    cleanControlValue(control, {
+      label: '  Reno, NV ',
+      lat: 39.5,
+      lon: -119.8,
+      extra: 1,
+    }),
+    { label: 'Reno, NV', lat: 39.5, lon: -119.8 },
+  );
+  assert.deepEqual(cleanControlValue(control, { label: 'Reno' }), {
+    label: 'Reno',
+  });
+  assert.deepEqual(
+    cleanControlValue(control, { label: 'x', lat: 91, lon: 0 }),
+    { label: 'x' },
+  );
+  assert.equal(cleanControlValue(control, { label: '  ' }), null);
+  assert.equal(cleanControlValue(control, 'Reno'), null);
+  assert.equal(cleanControlValue(control, null), null);
+  assert.equal(
+    cleanControlValue(control, { label: 'y'.repeat(300) }).label.length,
+    200,
+  );
+  assert.deepEqual(cleanControlValue(control, { label: '', lat: 1, lon: 2 }), {
+    label: '1.0000° N, 2.0000° E',
+    lat: 1,
+    lon: 2,
+  });
+});
+
+test('placeIsSet says whether a place has its point', () => {
+  assert.equal(placeIsSet({ label: 'a', lat: 1, lon: 2 }), true);
+  assert.equal(placeIsSet({ label: 'a' }), false);
+  assert.equal(placeIsSet(null), false);
+});
+
+test('a control label may name the context it is translated in', () => {
+  const def = defineWorkflow(
+    route({
+      controls: [
+        { param: 'from', kind: 'place', label: 'From', labelContext: 'route' },
+      ],
+    }),
+  );
+  assert.equal(def.controls[0].labelContext, 'route');
+  assert.throws(
+    () =>
+      defineWorkflow(
+        route({
+          controls: [{ param: 'from', kind: 'place', labelContext: '' }],
+        }),
+      ),
+    /labelContext/,
+  );
+});
+
+test('a live workflow may name `artifacts`, the overlays Show draws for a kept run', () => {
+  const live = { start() {}, stop() {}, panel: { name: 'P' } };
+  const artifacts = () => [];
+  const def = defineWorkflow({
+    workflowId: 'live_one',
+    title: 'Live one',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: { ...live, artifacts },
+  });
+  assert.equal(def.live.artifacts, artifacts);
+  assert.throws(
+    () =>
+      defineWorkflow({
+        workflowId: 'live_two',
+        title: 'Live two',
+        group: 'monitor',
+        appliesTo: { scopes: ['aoi'] },
+        live: { ...live, artifacts: 'no' },
+      }),
+    /live\.artifacts must be a function/,
+  );
 });

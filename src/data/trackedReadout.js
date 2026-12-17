@@ -186,6 +186,7 @@ export function createTrackedOverlayEntry(entity) {
     micro: model.micro,
     meta: model.meta,
     status: model.status,
+    statusSizer: model.statusSizer,
     emphasis: model.emphasis,
     details: Array.isArray(model.details)
       ? model.details.map((line) => String(line))

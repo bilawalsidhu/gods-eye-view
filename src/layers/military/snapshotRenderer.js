@@ -20,7 +20,7 @@ import {
 import { POSITION_HISTORY_LIMIT } from '../flights/recordPolicy.js';
 import { followsClock, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
-import { askTrackedGround, observeLiveAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 
 /**
  * Note how late each report in a live snapshot is, and aim the display delay
@@ -45,10 +45,18 @@ function noteDelivery(flightState, snapshot) {
   delay.settle(receiptMs, { jump: !flightState._icons.count });
 }
 
-/** Apply military record changes to the layer's drawing and existing follow operations. */
+/**
+ * Apply military record changes to the layer's drawing and existing follow
+ * operations.
+ * @param {object} options
+ * @param {object} [options.placed] Where the layer's aircraft are placed: the
+ *   module whose functions this renderer calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ */
 export function createMilitarySnapshotRenderer({
   flightState,
   placement = null,
+  placed = ownPlaced,
   records,
   groundFloor,
   militaryRegistry,
@@ -59,6 +67,7 @@ export function createMilitarySnapshotRenderer({
   queries,
   timelineRecords = null,
 }) {
+  const { askTrackedGround, observeLiveAircraft } = placed;
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
   const { registerMilitaryIcaos } = militaryRegistry;
   /**
@@ -90,6 +99,14 @@ export function createMilitarySnapshotRenderer({
     // the loop (low airborne contacts only), batch-resolved once after it.
     // Never a fetch inside the loop.
     const _floorWarmPoints = [];
+    // Where the camera is: only floors near it, its height counted, are asked
+    // for (floorNearEye); from a whole-globe view none is.
+    const pose = findCamera(flightState._viewer)?.pose() ?? null;
+    const hasSubpoint =
+      Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
+    const viewerHeightKm = Number.isFinite(pose?.height)
+      ? pose.height / 1000
+      : 0;
 
     for (const aircraft of snapshot.records) {
       const icao24 = aircraft.id;
@@ -103,6 +120,9 @@ export function createMilitarySnapshotRenderer({
       const { prevMeta, meta, fixEpochMs } = records.receive(aircraft, {
         observedAtMs: receiptNowMs,
         floorWarmPoints: _floorWarmPoints,
+        viewerLatDeg: hasSubpoint ? pose.lat : null,
+        viewerLonDeg: hasSubpoint ? pose.lon : null,
+        viewerHeightKm,
         modelOwnsVisual: aircraft.onGround
           ? rendering._modelOwnsVisual(icao24)
           : false,
@@ -289,7 +309,12 @@ export function createMilitarySnapshotRenderer({
       // The ground under the tracked aircraft's new report is asked for on
       // its own, not behind every other contact's cells in this poll's batch:
       // until it is known, only the ground last known under it keeps it up.
-      if (isTracked) askTrackedGround(flightState, groundFloor, meta);
+      if (isTracked)
+        askTrackedGround(flightState, groundFloor, meta, {
+          lat: hasSubpoint ? pose.lat : null,
+          lon: hasSubpoint ? pose.lon : null,
+          heightKm: viewerHeightKm,
+        });
       if (isTracked && flightState._trackedEntity) {
         tracking._updateTrackedLabelModel(icao24);
       }
@@ -300,9 +325,6 @@ export function createMilitarySnapshotRenderer({
     // cells: cold ones to the DEM warm, and ones the mesh can lift to the
     // sampler, a few ahead of the contacts'. It is floored again on what they
     // found.
-    const pose = findCamera(flightState._viewer)?.pose() ?? null;
-    const hasSubpoint =
-      Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
     const viewerLat = hasSubpoint ? pose.lat : undefined;
     const viewerLon = hasSubpoint ? pose.lon : undefined;
     const floorBatch = tracking._floorBatch(

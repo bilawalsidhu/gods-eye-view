@@ -117,6 +117,43 @@ export function worldCellKey(x, y, z, level) {
   return _uvScratch.face * FACE_STRIDE + iy * COORD_SHIFT + ix;
 }
 
+/**
+ * `worldCellKey` for a position object `{x, y, z}`: a caller with the position
+ * at hand passes it whole rather than three numbers, which a call boxes.
+ * @param {{x: number, y: number, z: number}} pos
+ * @param {number} level
+ * @returns {number}
+ */
+export function worldCellKeyOf(pos, level) {
+  // worldCellKey's body, not a call to it, so the numbers stay unboxed.
+  const lvl = level < 0 ? 0 : level > MAX_LEVEL ? MAX_LEVEL : level | 0;
+  ecefToCubeFaceUV(pos.x, pos.y, pos.z, _uvScratch);
+  const dim = 1 << lvl;
+  let ix = Math.floor(_uvScratch.u * dim);
+  let iy = Math.floor(_uvScratch.v * dim);
+  if (ix >= dim) ix = dim - 1;
+  if (iy >= dim) iy = dim - 1;
+  return _uvScratch.face * FACE_STRIDE + iy * COORD_SHIFT + ix;
+}
+
+/**
+ * `worldCellKeyOf` of the point held in `xyz[0..2]`: for a per-contact
+ * caller that has read the point into numbers once.
+ * @param {Float64Array} xyz
+ * @param {number} level
+ * @returns {number}
+ */
+export function worldCellKeyAt(xyz, level) {
+  const lvl = level < 0 ? 0 : level > MAX_LEVEL ? MAX_LEVEL : level | 0;
+  ecefToCubeFaceUV(xyz[0], xyz[1], xyz[2], _uvScratch);
+  const dim = 1 << lvl;
+  let ix = Math.floor(_uvScratch.u * dim);
+  let iy = Math.floor(_uvScratch.v * dim);
+  if (ix >= dim) ix = dim - 1;
+  if (iy >= dim) iy = dim - 1;
+  return _uvScratch.face * FACE_STRIDE + iy * COORD_SHIFT + ix;
+}
+
 /** Approximate width of a cube-sphere cell at this level, in metres. */
 export function worldCellWidthMeters(level) {
   return EARTH_QUADRANT_ARC_M / (1 << level);
@@ -152,6 +189,25 @@ export function worldLevelForResolution(
   targetSpacingPx = 56,
   prevLevel = -1,
 ) {
+  _levelArgs[0] = metersPerPx;
+  _levelArgs[1] = targetSpacingPx;
+  _levelArgs[2] = prevLevel;
+  return worldLevelForResolutionAt(_levelArgs);
+}
+
+const _levelArgs = new Float64Array(3);
+
+/**
+ * `worldLevelForResolution` of the metres per pixel, target spacing and
+ * previous level in `args[0..2]`: for a caller whose numbers would be boxed
+ * if passed (a double handed to a call that is not inlined is).
+ * @param {Float64Array} args
+ * @returns {number}
+ */
+export function worldLevelForResolutionAt(args) {
+  const metersPerPx = args[0];
+  const targetSpacingPx = args[1];
+  const prevLevel = args[2];
   if (!(metersPerPx > 0) || !Number.isFinite(metersPerPx)) {
     return prevLevel >= 0 ? prevLevel : 2;
   }

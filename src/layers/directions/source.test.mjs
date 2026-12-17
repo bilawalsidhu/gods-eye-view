@@ -53,3 +53,14 @@ test('a routing outage page that is not JSON still reads as an outage', async ()
     new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }) });
   await assert.rejects(source.getRoute(query), { status: 502, message: 'Routing unavailable (HTTP 502)' });
 });
+
+test('a drive asks the route proxy to avoid what was ticked; other modes never do', async () => {
+  const urls = [];
+  const source = createDirectionsSource({
+    fetchImpl: async (url) => { urls.push(new URL(url, 'http://localhost')); return Response.json({ ok: true }); },
+  });
+  await source.getRoute({ ...query, mode: 'car', avoid: ['tolls', 'motorways'] });
+  await source.getRoute({ ...query, mode: 'car', avoid: [] });
+  await source.getRoute({ ...query, mode: 'foot', avoid: ['tolls'] });
+  assert.deepEqual(urls.map((url) => url.searchParams.get('avoid')), ['tolls,motorways', null, null]);
+});

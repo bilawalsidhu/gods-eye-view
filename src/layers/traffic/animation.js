@@ -381,7 +381,15 @@ export function createAnimation({ state: layerState, services, parts }) {
       sampleEnd.x = pos.x + dx;
       sampleEnd.y = pos.y + dy;
       sampleEnd.z = pos.z + dz;
-      screenSpeed.add(pos, sampleEnd, 1);
+      // Read from the speed's kept move (`ScreenMove`), one shape.
+      const move = screenSpeed.move;
+      move.fromX = pos.x;
+      move.fromY = pos.y;
+      move.fromZ = pos.z;
+      move.toX = sampleEnd.x;
+      move.toY = sampleEnd.y;
+      move.toZ = sampleEnd.z;
+      screenSpeed.addMove();
     }
     const pxPerSec = screenSpeed.pxPerSec(1);
     const desired = Math.max(TRAFFIC_MIN_ANIM_HZ, paceHzForSpeed(pxPerSec));
@@ -389,9 +397,12 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz.
+    // Hidden dots (`dots` off or detail cross-faded invisible) need no frames;
+    // lines-only and pre-warming views idle at 0 Hz.
+    const detailVisible = !(layerState._detailOpacity <= 0.02);
     const needed = Boolean(
       layerState._enabled &&
+      detailVisible &&
       ((layerState._showDots !== false && layerState._dots.length) ||
         parts.rendering.heatPulsing?.()),
     );
@@ -784,6 +795,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
     layerState._closedRoads = 0;
     syncRenderDemand();
+    layerState._detailHooks?.onDetailChange?.();
   }
 
   return {

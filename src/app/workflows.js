@@ -13,6 +13,7 @@ import {
 } from '../annotations/drawMarks.js';
 import { entityKind } from '../data/entityContext.js';
 import { wrapLon } from '../geoDistance.js';
+import { formatCoordinateLabel } from '../search/coordinateParser.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -29,7 +30,8 @@ import { useRunsStore } from '../ui/stores/runs.js';
 /**
  * Draw a run's overlay on the annotation board: a marker as a pin, an
  * outline as an area, a track (a satellite's path) as a line, with its
- * `band` (the ground its sensor covers beside it) as amber areas. The marks
+ * `band` (the ground its sensor covers beside it) as amber areas and any
+ * marks `pathMarks(artifact)` gives for it (a host's: board specs). The marks
  * belong to the workflow, not to the person: they are placed as given (no
  * lookup, no merging with a mark already there), stay out of Draw, the
  * board's mark limit, clear and undo, and never move the camera. Each run
@@ -37,7 +39,10 @@ import { useRunsStore } from '../ui/stores/runs.js';
  * @param {object} annotations The board (src/annotations/index.js).
  * @returns {(artifact: object) => ?(() => void)}
  */
-export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
+export function annotationOverlay(
+  annotations,
+  { color = 'cyan', pathMarks = null } = {},
+) {
   return (artifact) => {
     const spec =
       artifact?.kind === 'marker'
@@ -56,6 +61,9 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
               ring: artifact.positions.map((p) => [p.lon, p.lat]),
               label: artifact.label || '',
               color,
+              // A run's buffer: drawn dashed, as the board draws an
+              // approximate area, with no size on it.
+              ...(artifact.dashed ? { approximate: true, measure: false } : {}),
             }
           : artifact?.kind === 'track'
             ? {
@@ -85,7 +93,7 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
         : [];
     const controller = new AbortController();
     const ids = Promise.resolve(
-      annotations.annotate([...bands, spec], {
+      annotations.annotate([...bands, spec, ...marksFor(pathMarks, artifact)], {
         persist: true,
         flyTo: false,
         owner: 'workflow',
@@ -106,6 +114,20 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
 }
 
 /**
+ * A host's own marks for a path (a track artifact), drawn over it and
+ * removed with it; none for anything else, and none when the host fails.
+ */
+function marksFor(pathMarks, artifact) {
+  if (artifact.kind !== 'track' || typeof pathMarks !== 'function') return [];
+  try {
+    const marks = pathMarks(artifact);
+    return Array.isArray(marks) ? marks.filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * A pin or shape drawn by hand as an `aoi` scope, or null for a voice mark,
  * a run's own mark, a hidden one, or one with no usable geometry. The scope
  * keeps the mark's id and its GeoJSON `outline` ([lon, lat], each polygon's
@@ -121,6 +143,10 @@ export function drawnScopeOf(mark) {
     // The Areas tab finds a run's area by this (areaList.js).
     ...(typeof mark.id === 'string'
       ? { markId: mark.id, areaId: `drawn:${mark.id}` }
+      : {}),
+    // The id resolve_area gave the area it drew, for run_workflow's areaId.
+    ...(typeof mark.areaId === 'string' && mark.areaId
+      ? { resolvedAreaId: mark.areaId }
       : {}),
   });
   if (mark.type === 'pin') {
@@ -172,7 +198,8 @@ export function drawnScope(marks = []) {
 
 /**
  * Where a run can start now, best first: the selected item with a
- * position, the drawn pins and shapes (newest first), the view. A moving item (an
+ * position, the drawn pins and shapes (newest first), the view, then the
+ * outlines resolve_area drew. A moving item (an
  * aircraft, a ship, a satellite) is marked `moving`; a view with no ground
  * in it is no place.
  * @param {{card?: object, view?: object, marks?: object[]}} now
@@ -220,18 +247,33 @@ export function runScopes({ card, view, marks } = {}) {
   }
   // Every drawn shape, the newest under its own key `drawn`: the one whose
   // card is open first, marked `selected`, then newest first; each carries
-  // its size for Setup to show.
-  const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
-    key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
+  // its size, or a pin where it is, for Setup to show.
+  const option = ({ mark, scope }, key) => ({
+    key,
     label: t('Drawn: {name}', { name: scope.name }),
-    detail: drawMarkMeasure(mark),
+    detail:
+      scope.geometry === 'point'
+        ? formatCoordinateLabel(scope.positions[0].lat, scope.positions[0].lon)
+        : drawMarkMeasure(mark),
     markId: mark.id,
     ...(mark.id === selectedMarkId ? { selected: true } : {}),
     scope,
-  }));
+  });
+  // An outline resolve_area drew (`origin: 'area'`) is not the person's
+  // shape: it never takes the `drawn` key or "here", and comes after the
+  // view, where run_workflow's areaId still finds it.
+  const found = drawnScopes(marks);
+  const drawn = found
+    .filter(({ mark }) => mark.origin !== 'area')
+    .map((each, index) =>
+      option(each, index === 0 ? 'drawn' : `drawn:${each.mark.id}`),
+    );
+  const resolved = found
+    .filter(({ mark }) => mark.origin === 'area')
+    .map((each) => option(each, `area:${each.mark.id}`));
   scopes.push(
-    ...drawn.filter((option) => option.selected),
-    ...drawn.filter((option) => !option.selected),
+    ...[...drawn, ...resolved].filter((each) => each.selected),
+    ...drawn.filter((each) => !each.selected),
   );
   const rect = view?.rect;
   if (
@@ -253,6 +295,7 @@ export function runScopes({ card, view, marks } = {}) {
         name: t('This view'),
       },
     });
+  scopes.push(...resolved.filter((each) => !each.selected));
   return scopes;
 }
 
@@ -286,7 +329,7 @@ const RANGE_CEILING_M = 20_000_000;
 export function runFrame(frame, record) {
   if (frame !== 'place' && frame !== 'district' && frame !== 'orbit')
     return null;
-  const scope = record?.resolvedInput?.scope;
+  const scope = areaOfRun(record);
   if (!scope) return null;
   const box =
     scopeBox(scope) ??
@@ -323,6 +366,10 @@ export function runFrame(frame, record) {
   } else rangeM = Math.max(PLACE_MIN_RANGE_M, spanKm * 1_600);
   return { lat, lon, rangeM: Math.min(RANGE_CEILING_M, Math.round(rangeM)) };
 }
+
+/** The area a run worked on: its buffered area, else its place as given. */
+const areaOfRun = (record) =>
+  record?.runScope ?? record?.resolvedInput?.scope ?? null;
 
 /**
  * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
@@ -362,9 +409,9 @@ function outlineOf(scope) {
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
  * @param {?(place: object, pick: {satellite: string, day: string},
- *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   scope: object, params: {buffer_km?: number}) => Promise<boolean | {run: object}>} [options.showImagery]
  *   Shows a pass's picture in Recent Imagery over the run's place
- *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   (`imageryPlace`, its buffered area) or its scope with the run's buffer, `{run}` when a Recent Imagery run shows
  *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
@@ -381,10 +428,22 @@ export function installWorkflows({
 }) {
   const registry = createWorkflowRegistry();
   for (const def of CORE_WORKFLOWS) registry.register(def);
+  // A host's marks for every path (addPathMarks); one that fails gives none.
+  const pathMarkers = new Set();
+  const pathMarks = (artifact) =>
+    [...pathMarkers].flatMap((marker) => {
+      try {
+        return marker(artifact) ?? [];
+      } catch {
+        return [];
+      }
+    });
   const runs = createRuns({
     registry,
     catalog,
-    artifacts: createRunArtifacts({ apply: annotationOverlay(annotations) }),
+    artifacts: createRunArtifacts({
+      apply: annotationOverlay(annotations, { pathMarks }),
+    }),
   });
   const cards = useEntityCardStore(pinia);
   const store = useRunsStore(pinia);
@@ -413,16 +472,22 @@ export function installWorkflows({
     framePath: (runId, index) => {
       const record = runs.get(runId);
       return record
-        ? pathFrame(record.resolvedInput.scope, record.evidence[index]?.track)
+        ? pathFrame(areaOfRun(record), record.evidence[index]?.track)
         : null;
     },
     // A pass's picture: its satellite's day over the run's own place.
     showImagery: (runId, index) => {
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
-      const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
+      const place = pick ? imageryPlace(areaOfRun(record)) : null;
+      const km = record?.resolvedInput.params?.buffer_km;
       return place && showImagery
-        ? showImagery(place, pick, record.resolvedInput.scope)
+        ? showImagery(
+            place,
+            pick,
+            record.resolvedInput.scope,
+            km ? { buffer_km: km } : {},
+          )
         : false;
     },
     open: ({ layerId, id }) => {
@@ -467,6 +532,25 @@ export function installWorkflows({
     runs,
     scopes,
     start: (request) => store.start(request),
+    /**
+     * Draw a host's own marks with every path from now on: `marker(artifact)`
+     * gets the track artifact (`positions`, `label`, `band`, `inView`) and
+     * returns board specs. Returns the removal.
+     */
+    addPathMarks(marker) {
+      if (typeof marker !== 'function')
+        throw new TypeError('addPathMarks takes a function');
+      pathMarkers.add(marker);
+      return () => pathMarkers.delete(marker);
+    },
+    /** The workflows that can run on the selected item, as it is now. */
+    forSelected: () => store.workflowsForSelected(),
+    /**
+     * Open a workflow's Setup in Context on the selected item; false when
+     * no item it can run on is selected or the workflow is unknown.
+     */
+    openSetup: (workflowId) =>
+      store.openSetupOn(workflowId, 'selected') === true,
     destroy() {
       stopCard();
       offBoard?.();
