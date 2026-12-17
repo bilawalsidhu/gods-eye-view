@@ -19,6 +19,7 @@ import { cameraFlightActive } from './internals.js';
 import { createCesiumFollow } from './follow.js';
 import { createCesiumControls } from './cameraControls.js';
 import { cameraOf, findCamera, provideUnboundCamera } from '../rendererOf.js';
+import { finiteVector, hypot3 } from '../../geo/vector.js';
 // Loads the factories an unbound viewer gets its credits, draw, frame,
 // input and query ports from, and a click's own Cesium picks.
 import './credits.js';
@@ -47,7 +48,7 @@ export const EASINGS = Object.freeze({
 });
 
 /** A contract destination as Cesium's: a Cartesian3, or a Rectangle. */
-export function toDestination(d) {
+function toDestination(d) {
   if ('rect' in d) {
     const r = d.rect;
     return Cesium.Rectangle.fromDegrees(r.west, r.south, r.east, r.north);
@@ -59,7 +60,7 @@ export function toDestination(d) {
  * A contract orientation as Cesium's; omitted angles are heading 0, pitch
  * straight down and roll 0, as the contract says.
  */
-export function toOrientation(o = {}) {
+function toOrientation(o = {}) {
   if ('direction' in o)
     return { direction: toCartesian(o.direction), up: toCartesian(o.up) };
   return {
@@ -85,9 +86,6 @@ function sameMatrix(array, matrix) {
     if (!Object.is(array[i], matrix[i])) return false;
   return true;
 }
-
-const finiteVector = (v) =>
-  !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
 /** Conservative globe/frustum visibility; null means unknown. */
 export function createPointsVisibility(scene, camera) {
@@ -121,7 +119,7 @@ export function createPointsVisibility(scene, camera) {
     const inverse = visibilityEllipsoid.oneOverRadii;
     // Inside the ellipsoid Cesium's occluder hides nearby points; judge by the frustum alone.
     const outside =
-      Math.hypot(eye.x * inverse.x, eye.y * inverse.y, eye.z * inverse.z) >= 1;
+      hypot3(eye.x * inverse.x, eye.y * inverse.y, eye.z * inverse.z) >= 1;
     if (outside) {
       visibilityOccluder.cameraPosition = eye;
       let visible = false;
@@ -281,6 +279,12 @@ export function createCesiumCamera({
     widget,
     onCommand: (cb) => commandHooks.on(cb),
   });
+  if (capabilities && !capabilities.has('keepEarthFramed'))
+    delete controlsPart.controls.keepEarthFramed;
+  if (capabilities && !capabilities.has('northLock'))
+    delete controlsPart.controls.northLocked;
+  if (capabilities && !capabilities.has('zoomAnchor'))
+    delete controlsPart.controls.zoomAnchor;
 
   // The flight this port started, while it is in progress. Cesium cancels
   // a flight in progress when another starts, including one started on

@@ -1,6 +1,7 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
 import { RAIL_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { RAIL_STOP_OVERLAY_SOURCE_ID } from './stopLabels.js';
+import { realClock } from '../../data/layerClock.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
@@ -15,8 +16,11 @@ import {
  * @returns {object}
  */
 export function createLifecycle({ state, services, parts, timetable }) {
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
+  const { setOverlaySourceVisible, clearOverlaySource } = services.overlays;
 
   function dropAllTrains() {
     for (const entry of state._trains.values()) {
@@ -35,13 +39,26 @@ export function createLifecycle({ state, services, parts, timetable }) {
     icon: '🚆',
     source: 'GTFS-RT',
 
+    /**
+     * The shell's services: `runNavigation(navigate)` runs a covered feed's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
+     */
+    attachShellServices(shellServices) {
+      state._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
     /** Create the train icon set. Called once at bootstrap. */
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       state._viewer = viewer;
+      state._panel = panel;
       parts.rendering.createMarkers(viewer);
       state._enabled = false;
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
       // A feed that needs its schedule pack runs only once the server's
       // catalog lists it (its pack is built); the catalog's own count is
       // logged when it arrives (viewport.js).
@@ -59,15 +76,18 @@ export function createLifecycle({ state, services, parts, timetable }) {
       state._generation += 1;
       state._error = null;
       parts.rendering.showMarkers(true);
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, true);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, true);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, true);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
-      registerPickOwner('rail', (pickedId) => state._trains.has(pickedId));
-      if (!state._cameraChangedAttached) {
-        parts.viewport.watchCamera(viewer);
-        // Attached only with a camera to listen to, so a later enable retries.
-        state._cameraChangedAttached = state._cameraChangedOff !== null;
-      }
+      registerPickOwner(
+        'rail',
+        (pickedId) =>
+          state._trains.has(pickedId) ||
+          state._coverage?.feedOf(pickedId) != null,
+      );
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
+      if (!state._cameraChangedOff) parts.viewport.watchCamera(viewer);
       parts.rendering.startFrames(viewer);
       state._networkFade = -1;
       parts.rendering.startModels();
@@ -77,18 +97,19 @@ export function createLifecycle({ state, services, parts, timetable }) {
 
     /** Hide everything, stop polling, drop all trains. */
     disable(viewer) {
+      // Off, detection never asks: what it was handed goes now.
+      parts.controls?.forgetDetection?.();
       state._enabled = false;
       state._generation += 1;
-      clearTimeout(state._cameraDebounceTimer);
+      clock().clear(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       parts.selection.clearSelection();
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
       parts.selection.removeClickHandler();
       unregisterPickOwner('rail');
       // Unconditional: whatever watching started, none of it outlives this.
       parts.viewport.unwatchCamera();
-      state._cameraChangedAttached = false;
       parts.rendering.stopFrames();
       parts.viewport.cancelCatalog();
       timetable.stop();
@@ -104,11 +125,35 @@ export function createLifecycle({ state, services, parts, timetable }) {
       parts.rendering.reset();
       parts.routes.hideAll();
       parts.rendering.showMarkers(false);
+      state._coverage?.show(false);
       state._altitudeGateOpen = false;
       if (state._renderHeld) {
         releaseContinuousRender('rail');
         state._renderHeld = false;
       }
+    },
+
+    /** Set or clear constrained-device train volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveTrainCap();
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveTrainCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._capWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm rail caches are released while disabled (`disable()` drops all trains and models). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      parts.routes.releaseIdleFeeds?.(Infinity);
+      return true;
     },
 
     /** Manager tick (every RAIL_POLL_MS): sweep, then re-poll active feeds. */
@@ -130,8 +175,8 @@ export function createLifecycle({ state, services, parts, timetable }) {
       parts.rendering.stopModels(true);
       parts.routes.destroy();
       parts.rendering.destroyMarkers();
-      state._overlayHost.clearSource(RAIL_SELECTED_OVERLAY_SOURCE_ID);
-      state._dataManager = null;
+      clearOverlaySource(RAIL_SELECTED_OVERLAY_SOURCE_ID);
+      state._panel = null;
       state._viewer = null;
     },
   };

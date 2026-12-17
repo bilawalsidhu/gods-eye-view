@@ -1,23 +1,23 @@
-// src/ui/missionPanels.test.mjs — the Space Missions roster and selected
-// mission render what the launches layer publishes (`subscribePanel()`),
-// over happy-dom.
+// src/ui/missionPanels.test.mjs — the selected Space Mission renders what
+// the launches layer publishes (`subscribePanel()`), over happy-dom.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick } from 'vue';
+import { usePinnedStore } from './stores/pinned.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import MissionDetail from './views/panels/MissionDetail.vue';
-import MissionRoster from './views/panels/MissionRoster.vue';
 
 function fixture(t) {
   document.body.replaceChildren();
+  // Context's scroller, which holds the Missions list.
   const scroller = document.body.appendChild(document.createElement('div'));
-  scroller.className = 'space-missions-panel-inner';
+  scroller.className = 'global-context-panel-inner';
   const host = scroller.appendChild(document.createElement('div'));
   const pinia = createPinia();
   const app = createApp({
-    render: () => [h(MissionRoster), h(MissionDetail)],
+    render: () => h(MissionDetail),
   }).use(pinia);
   app.mount(host);
   t.after(() => app.unmount());
@@ -29,18 +29,12 @@ function fixture(t) {
       calls.push([name, ...args]);
   store.connect({
     selectMissionAt: record('select'),
-    selectPreviousMission: record('previous'),
-    selectNextMission: record('next'),
     deselectMission: record('deselect'),
     focusSelectedLaunchSite: record('focus'),
     startSelectedReplay: record('replay'),
     toggleReplayPause: record('toggle'),
     cancelReplay: record('cancel'),
     setReplaySpeed: record('speed'),
-    rosterPointerEnter: record('pointer-enter'),
-    rosterPointerLeave: record('pointer-leave'),
-    rosterFocus: record('focus-row'),
-    rosterBlur: record('blur-row'),
   });
   const $ = (selector) => document.querySelector(selector);
   const publish = async (view) => {
@@ -48,24 +42,8 @@ function fixture(t) {
     await nextTick();
     await nextTick();
   };
-  return { $, publish, calls, scroller };
+  return { $, publish, calls, scroller, pinia };
 }
-
-const entry = (id, index, label = id.toUpperCase()) => ({
-  index,
-  id,
-  color: 'rgb(1, 2, 3)',
-  label,
-  ariaLabel: `Select ${label}`,
-  provider: 'SpaceX',
-  date: '2026-11-01',
-});
-
-const roster = (entries) => ({
-  count: `${entries.length} / 30D`,
-  entries,
-  empty: 'NONE IN WINDOW',
-});
 
 const replay = (extra = {}) => ({
   available: true,
@@ -81,12 +59,16 @@ const replay = (extra = {}) => ({
 });
 
 const mission = (extra = {}) => ({
+  id: 'starlink-12-3',
   scrollRequest: 1,
+  lat: 28.56,
+  lon: -80.58,
   title: 'STARLINK 12-3',
   provider: 'SpaceX',
   status: 'Go for Launch',
   site: null,
   time: '2026-11-01T10:00:00Z',
+  when: 'Nov 1, 2026, 10:00 AM UTC',
   orbit: 'LEO',
   ascent: 'ESTIMATED',
   distance: '410 KM',
@@ -95,131 +77,70 @@ const mission = (extra = {}) => ({
   payloads: [],
   payloadsMore: null,
   stages: [],
-  index: '2 / 5',
-  previousDisabled: false,
-  nextDisabled: true,
   replay: replay(),
   ...extra,
 });
 
-test('before the layer presents, the roster loads and no mission shows', (t) => {
-  const { $ } = fixture(t);
-  assert.equal($('[data-mission-roster-count]').textContent, '—');
-  assert.equal(
-    $('.space-mission-roster-empty').textContent,
-    'LOADING 30-DAY MISSION INDEX',
+const factRows = (panel) =>
+  [...panel.querySelectorAll('dl.mission-card__rows > .mission-card__row')].map(
+    (row) => [
+      row.querySelector('dt').textContent,
+      row.querySelector('dd').textContent,
+    ],
   );
-  assert.equal($('#space-mission-panel').hidden, true);
-  assert.equal($('[data-mission-replay-speed-output]').textContent, '1×');
-  assert.equal($('[data-mission-replay-speed]').value, '1');
-});
 
-test('the roster lists missions and drives selection and preview', async (t) => {
-  const { $, publish, calls } = fixture(t);
-  await publish({
-    roster: roster([entry('a', 0), entry('b', 3)]),
-    mission: null,
-  });
-  assert.equal($('[data-mission-roster-count]').textContent, '2 / 30D');
-  const [a, b] = document.querySelectorAll('.space-mission-roster-item');
-  assert.equal(b.dataset.missionRosterIndex, '3');
-  assert.equal(b.dataset.missionRosterId, 'b');
-  assert.equal(b.getAttribute('aria-label'), 'Select B');
-  assert.equal(b.querySelector('small').textContent, 'SpaceX · 2026-11-01');
-  assert.equal(
-    b
-      .querySelector('.space-mission-roster-marker')
-      .style.getPropertyValue('--mission-roster-color'),
-    'rgb(1, 2, 3)',
-  );
-  b.click();
-  b.dispatchEvent(new MouseEvent('mouseenter'));
-  b.dispatchEvent(new MouseEvent('mouseleave'));
-  a.dispatchEvent(new FocusEvent('blur', { relatedTarget: b }));
-  a.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
-  assert.deepEqual(calls, [
-    ['select', 3],
-    ['pointer-enter', 3],
-    ['pointer-leave'],
-    ['blur-row', 3],
-    ['blur-row', null],
-  ]);
-  await publish({ roster: roster([]), mission: null });
-  assert.equal($('.space-mission-roster-empty').textContent, 'NONE IN WINDOW');
-  assert.equal(
-    document.querySelectorAll('.space-mission-roster-item').length,
-    0,
-  );
-});
-
-test('a roster refresh keeps keyboard focus and its preview on the same mission', async (t) => {
-  const { publish, calls } = fixture(t);
-  await publish({
-    roster: roster([entry('a', 0), entry('b', 1), entry('c', 2)]),
-    mission: null,
-  });
-  const list = document.querySelector('[data-mission-roster-list]');
-  // Browsers drop focus from a node that is moved; happy-dom keeps it, so
-  // any move drops it here.
-  const insertBefore = list.insertBefore;
-  list.insertBefore = function (node, ref) {
-    if (list.contains(document.activeElement)) document.activeElement.blur();
-    return insertBefore.call(this, node, ref);
-  };
-  document.querySelector('[data-mission-roster-id="b"]').focus();
-  calls.length = 0;
-  await publish({
-    roster: roster([entry('b', 0), entry('c', 1), entry('a', 2)]),
-    mission: null,
-  });
-  const focused = document.activeElement;
-  assert.equal(focused?.dataset?.missionRosterId, 'b');
-  assert.deepEqual(calls.at(-1), ['focus-row', 0]);
-});
-
-test('a departed focused mission continues focus beyond the list', async (t) => {
-  const { publish } = fixture(t);
-  await publish({
-    roster: roster([entry('a', 0), entry('b', 1)]),
-    mission: null,
-  });
-  document.querySelector('[data-mission-roster-id="b"]').focus();
-  await publish({ roster: roster([entry('a', 0)]), mission: null });
-  assert.equal(
-    document.activeElement ===
-      document.querySelector('[data-mission-roster-focus-continuation]'),
-    true,
-  );
-});
-
-test('the selected mission shows its details and hides absent rows', async (t) => {
+test('the selected mission reads as an item card: map, name and status, actions, fact rows', async (t) => {
   const { $, publish } = fixture(t);
   await publish({ roster: null, mission: mission() });
   const panel = $('#space-mission-panel');
   assert.equal(panel.hidden, false);
+  // The top image is the launch site's close-up map.
+  assert.equal($('.entity-hero').dataset.hero, 'map');
+  assert.notEqual($('.entity-hero .close-up-map'), null);
+  assert.notEqual($('.close-up-map__dot'), null);
   assert.equal($('[data-mission-title]').textContent, 'STARLINK 12-3');
+  assert.equal($('[data-mission-provider]').textContent, 'SpaceX');
   assert.equal($('[data-mission-status]').textContent, 'Go for Launch');
-  assert.equal(
-    $('[data-mission-site]').closest('[data-mission-field]').hidden,
-    true,
+  assert.deepEqual(
+    [...panel.querySelectorAll('.entity-card__action-row > button')].map(
+      (button) => button.textContent.replace(/^[a-z_]+/, ''),
+    ),
+    ['Replay', 'Fly to', 'Pin'],
   );
+  // No figures strip and no fold: one row per fact, under the actions.
+  assert.equal(panel.querySelector('[data-mission-tile]'), null);
+  assert.equal(panel.querySelector('details, summary'), null);
+  const actions = panel.querySelector('.mission-card__actions');
+  const rowsList = $('dl.mission-card__rows');
   assert.equal(
-    $('[data-mission-orbit]').closest('[data-mission-field]').hidden,
-    false,
+    actions.compareDocumentPosition(rowsList) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
   );
+  assert.deepEqual(factRows(panel), [
+    ['Launch time', 'Nov 1, 2026, 10:00 AM UTC'],
+    ['Orbit', 'LEO'],
+    ['Altitude', '410 KM'],
+    ['Speed', '7.66 KM/S'],
+    ['Ascent path', 'ESTIMATED'],
+    ['PAYLOAD', 'PAYLOAD DATA UNAVAILABLE'],
+  ]);
+  // The card has no stepping of its own: the Data Layers row steps.
+  assert.equal(
+    panel.querySelector('[data-mission-prev], [data-mission-next]'),
+    null,
+  );
+  assert.equal(panel.querySelector('[data-mission-index]'), null);
+  assert.equal($('[data-mission-site]'), null);
   assert.equal($('[data-mission-speed]').title, '27,576 km/h');
-  assert.equal($('[data-mission-index]').textContent, '2 / 5');
-  assert.equal($('[data-mission-prev]').disabled, false);
-  assert.equal($('[data-mission-next]').disabled, true);
-  assert.equal(
-    $('[data-mission-payloads]').textContent,
-    'PAYLOAD DATA UNAVAILABLE',
-  );
-  assert.equal($('[data-mission-stages-section]').hidden, true);
+  assert.equal($('[data-mission-stage]'), null);
   await publish({
     roster: null,
     mission: mission({
+      site: 'SLC-40',
       distance: null,
+      when: null,
+      orbit: null,
       payloads: [
         {
           name: 'Sat ×2',
@@ -240,24 +161,50 @@ test('the selected mission shows its details and hides absent rows', async (t) =
       ],
     }),
   });
-  assert.equal(
-    $('[data-mission-distance]').closest('[data-mission-field]').hidden,
-    true,
-  );
-  const rows = [...$('[data-mission-payloads]').querySelectorAll('tr')].map(
-    (row) => row.textContent,
-  );
-  assert.deepEqual(rows, [
-    'Sat ×2Maker · 500 KGCommsGTO',
-    '+1 additional payload records',
+  assert.equal($('[data-mission-site]').textContent, 'SLC-40');
+  assert.equal($('[data-mission-distance]'), null);
+  // A missing fact drops its row; the raw time stands in for the formatted one.
+  assert.deepEqual(factRows(panel), [
+    ['Launch time', '2026-11-01T10:00:00Z'],
+    ['Launch site', 'SLC-40'],
+    ['Speed', '7.66 KM/S'],
+    ['Ascent path', 'ESTIMATED'],
+    ['STAGE', 'B1080 · LandedFLIGHT 9 · ASOG · 28.40, -77.10 · DRONESHIP'],
+    ['PAYLOAD', 'Sat ×2 · CommsMaker · 500 KG · GTO'],
+    ['', '+1 additional payload records'],
   ]);
-  assert.equal($('[data-mission-stages-section]').hidden, false);
-  assert.equal(
-    $('[data-mission-stages]').textContent,
-    'B1080FLIGHT 9LandedASOG28.40, -77.10 · DRONESHIP',
-  );
+  // A launch with no site position has no map and nothing to pin.
+  await publish({ roster: null, mission: mission({ lat: null, lon: null }) });
+  assert.equal($('.entity-hero'), null);
+  assert.equal($('[data-mission-pin]'), null);
   await publish({ roster: null, mission: null });
   assert.equal(panel.hidden, true);
+});
+
+test('Pin keeps the mission at its launch site as a place on the Pinned tab', async (t) => {
+  const { $, publish, pinia } = fixture(t);
+  const pinned = usePinnedStore(pinia);
+  await publish({ roster: null, mission: mission({ site: 'SLC-40' }) });
+  const pin = $('[data-mission-pin]');
+  assert.equal(pin.getAttribute('aria-pressed'), 'false');
+  pin.click();
+  await nextTick();
+  assert.equal(pinned.pins.length, 1);
+  const [entry] = pinned.pins;
+  assert.equal(entry.kind, 'place');
+  // The pin is named for the mission and carries it, to reopen its card.
+  assert.equal(entry.title, 'STARLINK 12-3');
+  assert.equal(entry.identity.layerId, 'place');
+  assert.equal(entry.identity.place.layer, 'rocket-launches');
+  assert.equal(entry.identity.place.missionId, 'starlink-12-3');
+  assert.equal(entry.identity.lat, 28.56);
+  assert.equal(entry.identity.lon, -80.58);
+  assert.equal(pin.getAttribute('aria-pressed'), 'true');
+  assert.match(pin.textContent, /Pinned$/);
+  pin.click();
+  await nextTick();
+  assert.equal(pinned.pins.length, 0);
+  assert.equal(pin.getAttribute('aria-pressed'), 'false');
 });
 
 test('the replay controls follow the layer and call its commands', async (t) => {
@@ -266,19 +213,14 @@ test('the replay controls follow the layer and call its commands', async (t) => 
     roster: null,
     mission: mission({ replay: replay({ available: false }) }),
   });
-  const start = $('[data-mission-replay]');
-  assert.equal(start.hidden, true);
-  assert.equal(start.disabled, true);
+  assert.equal($('[data-mission-replay]'), null);
   assert.equal($('.mission-replay-speed-control').hidden, true);
   await publish({ roster: null, mission: mission() });
-  assert.equal(start.hidden, false);
-  assert.equal(start.getAttribute('aria-pressed'), 'false');
-  assert.equal($('[data-mission-replay-transport]').hidden, true);
-  start.click();
+  assert.equal($('[data-mission-replay-transport]'), null);
+  $('[data-mission-replay]').click();
   await publish({
     roster: null,
     mission: mission({
-      nextDisabled: false,
       replay: replay({
         active: true,
         paused: true,
@@ -291,11 +233,19 @@ test('the replay controls follow the layer and call its commands', async (t) => 
       }),
     }),
   });
+  // While it runs, the replay is the top image and pause and cancel take
+  // Replay's place.
+  assert.equal($('.entity-hero').dataset.hero, 'replay');
+  assert.match($('[data-mission-replay-hero]').textContent, /Liftoff, paused/);
+  assert.match(
+    $('[data-mission-replay-hero]').textContent,
+    /410 KM · 7.66 KM\/S/,
+  );
+  assert.equal($('[data-mission-replay]'), null);
   const transport = $('[data-mission-replay-transport]');
-  assert.equal(start.hidden, true);
-  assert.equal(transport.hidden, false);
   assert.equal(transport.classList.contains('is-paused'), true);
   assert.equal(transport.getAttribute('aria-label'), 'Liftoff, paused');
+  assert.equal($('.mission-replay-speed-control').hidden, false);
   const toggle = $('[data-mission-replay-toggle]');
   assert.equal(toggle.textContent, '▶');
   assert.equal(toggle.getAttribute('aria-label'), 'Resume replay');
@@ -308,24 +258,16 @@ test('the replay controls follow the layer and call its commands', async (t) => 
   speed.value = '3';
   speed.dispatchEvent(new Event('input'));
   $('[data-mission-focus]').click();
-  $('[data-mission-prev]').click();
-  $('[data-mission-next]').click();
-  $('[data-mission-close]').click();
-  $('[data-mission-show-all]').click();
   assert.deepEqual(calls, [
     ['replay'],
     ['toggle'],
     ['cancel'],
     ['speed', 3],
     ['focus'],
-    ['previous'],
-    ['next'],
-    ['deselect'],
-    ['deselect'],
   ]);
 });
 
-test('each newly presented selection returns the Space Missions panel to the top', async (t) => {
+test('each newly presented selection returns Context to the top', async (t) => {
   const { publish, scroller } = fixture(t);
   scroller.scrollTop = 120;
   await publish({ roster: null, mission: mission({ scrollRequest: 4 }) });
@@ -340,39 +282,22 @@ test('each newly presented selection returns the Space Missions panel to the top
   assert.equal(scroller.scrollTop, 0);
 });
 
-test('a roster refresh lets the row under the pointer take the preview back on its next movement', async (t) => {
-  const { publish, calls } = fixture(t);
-  await publish({
-    roster: roster([entry('a', 0), entry('b', 1)]),
-    mission: null,
-  });
-  const row = document.querySelector('[data-mission-roster-id="a"]');
-  row.dispatchEvent(new MouseEvent('mouseenter'));
-  row.dispatchEvent(new MouseEvent('mousemove'));
-  await publish({
-    roster: roster([entry('a', 0, 'RENAMED'), entry('b', 1)]),
-    mission: null,
-  });
-  assert.equal(
-    document.querySelector('[data-mission-roster-id="a"]') === row,
-    true,
-  );
-  row.dispatchEvent(new MouseEvent('mousemove'));
-  row.dispatchEvent(new MouseEvent('mousemove'));
-  assert.deepEqual(calls, [
-    ['pointer-enter', 0],
-    ['pointer-enter', 0],
-  ]);
+test('the card has no close of its own (its list card’s Back lets it go); a layer that stops presenting hides it', async (t) => {
+  const { $, publish } = fixture(t);
+  await publish({ roster: null, mission: mission() });
+  assert.equal($('[data-mission-close]'), null);
+  await publish({ roster: null, mission: null });
+  assert.equal($('#space-mission-panel').hidden, true);
 });
 
-test('a layer that stops presenting returns the roster to loading and hides the mission', async (t) => {
+test('the fact rows render afresh for each mission, and stay while the same one stays', async (t) => {
   const { $, publish } = fixture(t);
-  await publish({ roster: roster([entry('a', 0)]), mission: mission() });
-  await publish({ roster: null, mission: null });
-  assert.equal($('[data-mission-roster-count]').textContent, '—');
-  assert.equal(
-    $('.space-mission-roster-empty').textContent,
-    'LOADING 30-DAY MISSION INDEX',
-  );
-  assert.equal($('#space-mission-panel').hidden, true);
+  await publish({ roster: null, mission: mission() });
+  const rows = $('dl.mission-card__rows');
+  await publish({ roster: null, mission: mission({ distance: '412 KM' }) });
+  assert.equal($('dl.mission-card__rows'), rows, 'the same mission');
+  assert.equal($('[data-mission-distance]').textContent, '412 KM');
+  await publish({ roster: null, mission: mission({ id: 'other-mission' }) });
+  assert.notEqual($('dl.mission-card__rows'), rows, 'the next mission');
+  assert.equal($('[data-mission-distance]').textContent, '410 KM');
 });

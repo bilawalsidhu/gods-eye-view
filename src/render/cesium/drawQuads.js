@@ -76,9 +76,17 @@ export function createQuadSets({
     const video = entry.source;
     if (!isVideo(video)) return;
     const wake = () => requestRender();
+    // A new source on the same element: its frames are followed afresh, and
+    // the quad redraws every frame until the first one is reported.
+    const reloaded = () => {
+      unfollowFrames(entry);
+      requestRender();
+    };
     for (const name of VIDEO_EVENTS) video.addEventListener?.(name, wake);
+    video.addEventListener?.('emptied', reloaded);
     entry.unwatch = () => {
       for (const name of VIDEO_EVENTS) video.removeEventListener?.(name, wake);
+      video.removeEventListener?.('emptied', reloaded);
     };
   }
 
@@ -99,6 +107,7 @@ export function createQuadSets({
       for (const entry of quads.values()) {
         freeMaterial(entry.material);
         unwatchVideo(entry);
+        unfollowFrames(entry);
       }
       quads.clear();
       return destroyHost();
@@ -218,6 +227,7 @@ export function createQuadSets({
   }
 
   function unbuild(record, entry) {
+    unfollowFrames(entry);
     const host = record.host;
     for (const primitive of [entry.fill, entry.outline])
       if (primitive && host && !host.isDestroyed()) host.remove(primitive);
@@ -332,9 +342,42 @@ export function createQuadSets({
   }
 
   /**
-   * After a frame drew: the materials it replaced go, and a playing video
-   * on a shown quad, or an image a material is still to take, asks for the
-   * next frame. True when one did.
+   * Each frame the entry's playing video presents asks for one redraw, so the
+   * scene redraws at the video's own rate and draws each of its frames. Until
+   * its first frame is reported (and for a video that cannot report them),
+   * its quad redraws every frame, as before, so the plane never waits on a
+   * callback that does not come.
+   * @returns {boolean} Whether it follows its frames (else: redraw each frame).
+   */
+  function followFrames(entry, video) {
+    if (entry.framesOf !== video) {
+      unfollowFrames(entry);
+      if (typeof video.requestVideoFrameCallback !== 'function') return false;
+      entry.framesOf = video;
+      entry.framePresented = false;
+      const presented = () => {
+        if (entry.framesOf !== video) return;
+        entry.framePresented = true;
+        entry.frameCallback = video.requestVideoFrameCallback(presented);
+        requestRender();
+      };
+      entry.frameCallback = video.requestVideoFrameCallback(presented);
+    }
+    return entry.framePresented;
+  }
+
+  function unfollowFrames(entry) {
+    if (entry.frameCallback != null)
+      entry.framesOf?.cancelVideoFrameCallback?.(entry.frameCallback);
+    entry.framesOf = null;
+    entry.frameCallback = null;
+  }
+
+  /**
+   * After a frame drew: the materials it replaced go, an image a material is
+   * still to take asks for the next frame, and a playing video on a shown
+   * quad asks for one per frame it presents (`followFrames`). True when the
+   * next frame is wanted now.
    */
   function afterRender(sets) {
     for (const material of retired) freeMaterial(material);
@@ -342,9 +385,13 @@ export function createQuadSets({
     let playing = false;
     for (const record of sets) {
       if (record.kind !== 'quads' || !record.quads) continue;
-      if (record.spec.show === false || record.host?.show === false) continue;
+      const setShown =
+        record.spec.show !== false && record.host?.show !== false;
       for (const entry of record.quads.values()) {
-        if (!entry.fill?.show) continue;
+        if (!setShown || !entry.fill?.show) {
+          unfollowFrames(entry);
+          continue;
+        }
         // Only a frame that drew the quad counts toward taking its image.
         if (entry.uploadFrames > 0) {
           entry.uploadFrames -= 1;
@@ -356,8 +403,9 @@ export function createQuadSets({
           !video.paused &&
           !video.ended &&
           video.readyState >= 2
-        )
-          playing = true;
+        ) {
+          if (!followFrames(entry, video)) playing = true;
+        } else unfollowFrames(entry);
       }
     }
     return playing;

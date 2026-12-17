@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWindRendering } from './rendering.js';
-import { NO_IMAGERY_HOST } from '../weather/imageryHost.js';
+import { bindRenderer } from '../../render/rendererOf.js';
+import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { WEATHER_IMAGERY_Z } from '../weather/imageryOrder.js';
 import {
   createShellCesium,
@@ -37,6 +38,7 @@ function harness({
   getHost,
   eventTarget,
   shell = false,
+  frameRateCap,
 } = {}) {
   const shellScene = shell ? createShellScene() : null;
   const strokes = [];
@@ -233,19 +235,22 @@ function harness({
     ? createCesiumFields({ scene: viewer.scene, cesium: shellCesium })
     : null;
   const draw = fields && { field: (spec) => fields.field(spec) };
+  bindRenderer(viewer, {
+    globe,
+    camera: cameraPort,
+    frame: framePort,
+    query: queryPort,
+    // The Cesium draw port's raster shells, over the doubles.
+    ...(draw ? { draw } : {}),
+  });
   const rendering = createWindRendering({
     container,
     getViewer: () => viewer,
-    globeOf: (given) => (given === viewer ? globe : null),
-    // The Cesium draw port's raster shells, over the doubles.
-    drawOf: (given) => (given === viewer ? draw : null),
-    cameraOf: (given) => (given === viewer ? cameraPort : null),
-    frameOf: (given) => (given === viewer ? framePort : null),
-    queryOf: (given) => (given === viewer ? queryPort : null),
     createGpuRendering,
     onStatusChange,
     getHost,
     eventTarget,
+    ...(frameRateCap ? { frameRateCap } : {}),
   });
   return {
     rendering,
@@ -678,6 +683,30 @@ test('world-anchored wind glyphs remain readable at low FPS without accelerating
   );
   assert.deepEqual(paused[1], slow[1], 'pause does not advance the particle');
   assert.equal(h.pending.size, 0);
+  h.rendering.destroy();
+});
+
+test('particles paint at the Display Frame rate, whatever rate the browser animates at', () => {
+  let cap = 60;
+  const h = harness({ frameRateCap: () => cap });
+  h.rendering.attach();
+  h.rendering.setField(FIELD);
+  h.rendering.start();
+  /** Paints over a second of animation frames at `hz`, from `from` ms. */
+  const paintsOver = (hz, from) => {
+    let paints = 0;
+    for (let i = 0; i < hz; i++) {
+      h.strokes.length = 0;
+      h.erasures.length = 0;
+      h.callbacks.shift()(from + (i * 1000) / hz);
+      if (h.erasures.length || h.strokes.length) paints += 1;
+    }
+    return paints;
+  };
+  assert.equal(paintsOver(144, 0), 60, '60 a second on a 144 Hz display');
+  assert.equal(paintsOver(75, 2000), 60, 'and on a 75 Hz one');
+  cap = 0;
+  assert.equal(paintsOver(144, 4000), 144, 'unlimited: every frame');
   h.rendering.destroy();
 });
 

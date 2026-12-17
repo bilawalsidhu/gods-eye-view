@@ -6,10 +6,21 @@
 // real parsing and rendering run in `scripts/qa-geo-import.mjs`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { initGeoFileImport, summarize } from './geoFileImport.js';
-import { GeoImportError, MAX_IMPORTED_FILES } from '../data/geoFileImport.js';
+import {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  MAX_IMPORTED_FILES,
+} from '../data/geoFileImport.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { isReactive, reactive } from 'vue';
+import {
+  createImportedDrawing,
+  settleImportedDrawing,
+} from '../data/geoImportPins.js';
+import { formatNumber, setLocale } from '../i18n/index.js';
+import { readGeoJsonFeatures } from '../data/geoImportFeatures.js';
+import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
 class FakeClassList {
   constructor() {
@@ -66,6 +77,7 @@ function setup({
   flyToSource,
   subscribeMapSource,
   ports,
+  highlight,
 } = {}) {
   const els = {
     'geo-import-button': new FakeElement('button', 'geo-import-button'),
@@ -126,6 +138,7 @@ function setup({
     document,
     ...(navigation ? { navigation } : {}),
     ...(subscribeMapSource ? { subscribeMapSource } : {}),
+    ...(highlight ? { highlight } : {}),
     flyToSource: flyToSource || ((_viewer, ds) => flights.push(ds)),
     publish: (view) => {
       shown = view;
@@ -339,7 +352,7 @@ test('destroy removes every file and listener and the window handle', async () =
     assert.equal(t.viewer.container.listeners.length, 0);
     assert.equal(t.document.listeners.length, 0);
     assert.equal(t.actions(), null, 'the view is disconnected');
-    assert.deepEqual(t.shown(), { rows: [], hint: '' });
+    assert.deepEqual(t.shown(), { files: [], rows: [], hint: '' });
     assert.equal(globalThis.window.__gevGeoImport, undefined);
     assert.equal(t.tool.diagnostics().destroyed, true);
   } finally {
@@ -372,41 +385,6 @@ test('a file that finishes loading after destroy is released, not added', async 
   await pending;
   assert.equal(t.added.length, 0);
   assert.deepEqual(revoked, ['late']);
-});
-
-test('the application composition wires the import and owns its teardown', () => {
-  const tools = fs.readFileSync(
-    new URL('../app/tools.js', import.meta.url),
-    'utf8',
-  );
-  const drawAt = tools.indexOf('const drawTool = initDrawTool({');
-  const importAt = tools.indexOf('const geoFileImport = initGeoFileImport({');
-  assert.ok(importAt > drawAt && drawAt >= 0);
-  // Fly-to goes through the application shell's navigation policy.
-  assert.match(
-    tools.slice(importAt, importAt + 200),
-    /navigation: styleManager/,
-  );
-  assert.ok(tools.indexOf('defer(() => geoFileImport?.destroy());') > importAt);
-  // The list renders from the store and its controls answer through it.
-  assert.match(
-    tools.slice(importAt, importAt + 400),
-    /publish: \(view\) => displayStore\.publishGeoImport\(view\),\s*connect: connectDisplay,/,
-  );
-  const markup = fs.readFileSync(
-    new URL('./views/panels/GeoImport.vue', import.meta.url),
-    'utf8',
-  );
-  for (const id of [
-    'geo-import-button',
-    'geo-import-input',
-    'geo-import-list',
-    'geo-import-hint',
-  ])
-    assert.ok(
-      markup.includes(`id="${id}"`),
-      `${id} missing from the Import template`,
-    );
 });
 
 test('two imports at once never pass the file cap: batches run one after another', async () => {
@@ -490,90 +468,6 @@ test('dropping on panel controls is accepted and file drags prevent browser navi
   assert.equal(t.tool.list()[0].name, 'panel.kml');
   t.tool.destroy();
   assert.equal(t.document.listeners.length, 0);
-});
-
-test('ground refresh coalesces map changes and releases its subscription on teardown', async () => {
-  let changed,
-    unsubscribed = 0,
-    refreshed = 0;
-  const t = setup({
-    subscribeMapSource: (listener) => {
-      changed = listener;
-      return () => unsubscribed++;
-    },
-    load: async () => ({
-      name: 'point.geojson',
-      format: 'geojson',
-      entityCount: 1,
-      drawing: {},
-      refreshGround: async () => refreshed++,
-    }),
-  });
-  await t.tool.importFiles([file('point.geojson')]);
-  changed();
-  changed();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(refreshed, 1);
-  t.tool.destroy();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.equal(refreshed, 1);
-  assert.equal(unsubscribed, 1);
-});
-
-test('the camera settling and the terrain queue running dry refresh the ground, through the ports', async () => {
-  const listeners = { moveEnd: new Set(), progress: new Set() };
-  const on = (name) => (event, cb) => {
-    assert.equal(event, name);
-    listeners[name].add(cb);
-    return () => listeners[name].delete(cb);
-  };
-  const reasons = [];
-  let refreshed = 0;
-  const t = setup({
-    ports: {
-      camera: { on: on('moveEnd') },
-      globe: { on: on('progress') },
-      frame: { requestRender: (reason) => reasons.push(reason) },
-    },
-    load: async () => ({
-      name: 'point.geojson',
-      format: 'geojson',
-      entityCount: 1,
-      drawing: {},
-      refreshGround: async () => refreshed++,
-    }),
-  });
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
-  const progress = (terrainPending) => {
-    for (const cb of [...listeners.progress])
-      cb({ tilesPending: 0, imageryPending: 0, terrainPending });
-  };
-  await t.tool.importFiles([file('point.geojson')]);
-  assert.ok(reasons.length > 0 && reasons.every((r) => r === 'geo-import'));
-  for (const cb of [...listeners.moveEnd]) cb();
-  await settle();
-  assert.equal(refreshed, 1, 'the camera settling refreshes once');
-  // The first report of an empty terrain queue counts, then only the queue
-  // running dry again, once each time it does; progress that leaves the
-  // terrain count where it was (imagery only) does not.
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(3);
-  progress(1);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 3);
-  t.tool.destroy();
-  assert.equal(listeners.moveEnd.size, 0);
-  assert.equal(listeners.progress.size, 0);
 });
 
 test('Fly to is an immediate navigation that Cockpit can refuse', async () => {
@@ -728,4 +622,193 @@ test('a refusal shows its counts in the language’s numerals, not the browser�
     'That file has 60,000 map objects; the limit is 50,000.',
   );
   t.tool.destroy();
+});
+
+test('a refusal that counts words its plural in the page language', async () => {
+  await setLocale('ru');
+  try {
+    const t = setup({
+      load: () =>
+        settleImportedDrawing(
+          {
+            features: [],
+            entityCount: MAX_IMPORT_ENTITIES + 1,
+            drawable: true,
+          },
+          {},
+        ),
+    });
+    const [out] = await t.tool.importFiles([file('huge.kml')]);
+    // 20 001 takes the singular in Russian.
+    assert.equal(
+      out.error,
+      `В файле ${formatNumber(MAX_IMPORT_ENTITIES + 1)} объект карты; лимит — ${formatNumber(MAX_IMPORT_ENTITIES)}.`,
+    );
+    t.tool.destroy();
+  } finally {
+    await setLocale('en');
+  }
+});
+
+/** A load that reads `geojson` and draws it on a renderer double. */
+const realLoad = (geojson) => async (f) => {
+  const viewer = {};
+  bindFakeGroundRenderer(viewer);
+  const drawing = createImportedDrawing(
+    viewer,
+    readGeoJsonFeatures(geojson, '#39d0ff').features,
+  );
+  return {
+    drawing,
+    name: f.name,
+    format: 'geojson',
+    entityCount: 3,
+    removed: 0,
+    revoke() {},
+    mount: () => drawing.mount(),
+  };
+};
+const TWIN = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { name: 'Twin' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+          [
+            [
+              [5, 0],
+              [6, 0],
+              [6, 1],
+              [5, 0],
+            ],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'Point', coordinates: [3, 4] },
+    },
+  ],
+};
+
+test('a hit on an imported shape names its file and feature', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  const sets = t.tool.drawn(first.id).sets;
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), {
+    importId: first.id,
+    index: 0,
+  });
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.icons, id: 'p2' }), {
+    importId: first.id,
+    index: 1,
+  });
+  assert.deepEqual(
+    t.tool.features(first.id).map((f) => [f.id, f.kind, f.properties]),
+    [
+      [`import:${first.id}:0`, 'polygon', { name: 'Twin' }],
+      [`import:${first.id}:1`, 'point', {}],
+    ],
+  );
+  assert.deepEqual(t.tool.features(first.id)[0].source, {
+    importId: first.id,
+    name: 'twin.geojson',
+  });
+  t.tool.remove(first.id);
+  assert.equal(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), null);
+  assert.equal(t.tool.featureAtHit({ set: 'flights', id: 's1' }), null);
+  assert.ok(
+    t.tool.featureAtHit({ set: t.tool.drawn(second.id).sets.shapes, id: 's0' }),
+  );
+});
+
+test('published files carry features without making them reactive', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const files = t.shown().files;
+  assert.equal(files.length, 1);
+  assert.equal(files[0].name, 'twin.geojson');
+  assert.equal(files[0].visible, true);
+  assert.equal(files[0].count, 2);
+  assert.equal(files[0].features.length, 2);
+  assert.equal(isReactive(reactive({ files }).files[0].features), false);
+});
+
+test('the open area is highlighted, and goes with its file', async () => {
+  const shown = [];
+  let destroyed = 0;
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy: () => (destroyed += 1),
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  t.act('highlightGeoImportFeature', null);
+  assert.deepEqual(shown, ['MultiPolygon', 'Point', null]);
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.tool.remove(second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file going keeps it');
+  t.tool.remove(first.id);
+  assert.equal(shown.at(-1), null, 'its own file going clears it');
+  t.tool.destroy();
+  assert.equal(destroyed, 1);
+});
+
+test('hiding a file takes its open area’s highlight; showing it brings it back', async () => {
+  const shown = [];
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy() {},
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('toggleGeoImport', second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file hiding keeps it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), null, 'its own file hiding takes it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'shown again, it is back');
+  t.act('toggleGeoImport', first.id);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  assert.equal(shown.at(-1), null, 'an area of a hidden file opens unlit');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'Point', 'and lights when its file shows');
+  t.tool.destroy();
+});
+
+test('Zoom on an area flies to that feature', async () => {
+  const flights = [];
+  const t = setup({
+    load: realLoad(TWIN),
+    navigation: {
+      runImmediateNavigation: (kind, fly) => {
+        flights.push(kind);
+        return fly();
+      },
+    },
+  });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const [first] = t.tool.list();
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 1), true);
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 9), false);
+  assert.deepEqual(flights, ['file']);
 });

@@ -12,13 +12,13 @@ import {
   beaconPixelSize,
   cardEvents,
   cardView,
-  distanceKm,
   eventPixelSize,
   feedCardView,
   feedQueryFor,
   hotspotLabel,
   hotspotTrend,
   inPolygons,
+  inTimeRange,
   isPressing,
   markerStyle,
   mergeFeedPage,
@@ -36,6 +36,7 @@ import {
   withinNewsWindow,
 } from './model.js';
 import { newsFeedQuery } from './source.js';
+import { greatCircleKm } from '../../geoDistance.js';
 
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const report = (id, publishedAt, extra = {}) => ({
@@ -387,6 +388,7 @@ test('filters default to significant news and map to a last-24-hours query', () 
     minSeverity: 2,
     section: 'conflicts',
     hours: null,
+    range: null,
   });
   assert.equal(
     normalizeFilters({ section: 'local' }, hotspots).section,
@@ -411,6 +413,49 @@ test('filters default to significant news and map to a last-24-hours query', () 
     newsFeedQuery(feedQueryFor({ ...filters, section: 'local' })),
     newsFeedQuery(feedQueryFor(filters)),
   );
+});
+
+test('a time range is kept only as a span that starts before it ends', () => {
+  const from = Date.parse('2026-10-28T06:00:00Z');
+  const to = Date.parse('2026-10-28T09:00:00Z');
+  assert.deepEqual(normalizeFilters({ range: { from, to } }).range, {
+    from,
+    to,
+  });
+  // Kept with the other filters until cleared with null.
+  const kept = normalizeFilters({ range: { from, to } });
+  assert.deepEqual(normalizeFilters({ minSeverity: 3 }, [], kept).range, {
+    from,
+    to,
+  });
+  assert.equal(normalizeFilters({ range: null }, [], kept).range, null);
+  for (const range of [
+    { from: to, to: from },
+    { from, to: from },
+    { from: Number.NaN, to },
+    { from },
+    'today',
+  ])
+    assert.equal(
+      normalizeFilters({ range }).range,
+      null,
+      JSON.stringify(range),
+    );
+});
+
+test('a report is in a time range from its start up to, not at, its end', () => {
+  const range = {
+    from: Date.parse('2026-10-28T06:00:00Z'),
+    to: Date.parse('2026-10-28T09:00:00Z'),
+  };
+  const at = (iso) => report('r', iso);
+  assert.equal(inTimeRange(at('2026-10-28T06:00:00Z'), range), true);
+  assert.equal(inTimeRange(at('2026-10-28T08:59:59Z'), range), true);
+  assert.equal(inTimeRange(at('2026-10-28T09:00:00Z'), range), false);
+  assert.equal(inTimeRange(at('2026-10-28T05:59:59Z'), range), false);
+  assert.equal(inTimeRange({ publishedAt: 'x' }, range), false);
+  // No range: every report is in it.
+  assert.equal(inTimeRange(at('2026-10-20T00:00:00Z'), null), true);
 });
 
 test('only the last 24 hours pass, and the severity floor applies', () => {
@@ -677,7 +722,8 @@ test('in view: half-degree cells and reports within 500 km of the centre', () =>
   assert.equal(viewCell({ lat: 50.4, lon: 36.9 }), '100:73');
   assert.notEqual(viewCell({ lat: 50.6, lon: 36.7 }), '100:73');
   assert.ok(
-    Math.abs(distanceKm({ lat: 0, lon: 0 }, { lat: 0, lon: 1 }) - 111.2) < 0.5,
+    Math.abs(greatCircleKm({ lat: 0, lon: 0 }, { lat: 0, lon: 1 }) - 111.2) <
+      0.5,
   );
   const filters = normalizeFilters({ minSeverity: 0 });
   const near = report('near', '2026-10-28T09:00:00Z', { severity: 1 });
@@ -687,7 +733,7 @@ test('in view: half-degree cells and reports within 500 km of the centre', () =>
   });
   const old = report('old', '2026-10-27T08:00:00Z');
   const centre = { lat: 49, lon: 36 };
-  assert.ok(distanceKm(centre, far.pins[0]) > NEWS_IN_VIEW_RADIUS_KM);
+  assert.ok(greatCircleKm(centre, far.pins[0]) > NEWS_IN_VIEW_RADIUS_KM);
   assert.deepEqual(
     reportsInView([near, far, old, major], centre, filters, NOW).map(
       (r) => r.id,

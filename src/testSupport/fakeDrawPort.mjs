@@ -8,6 +8,7 @@ import { bindRenderer } from '../render/rendererOf.js';
 
 export function fakeDrawPort() {
   const sets = new Map();
+  const viewSheets = [];
   const make = (kind) => (spec) => {
     const live = sets.get(spec.id);
     if (live && !live.disposed)
@@ -19,8 +20,15 @@ export function fakeDrawPort() {
       show: spec.show !== false,
       disposed: false,
       writes: 0,
+      // How many times set replaced every item (a rebuild in the real port).
+      replaced: 0,
+      // How many writes rebuild the set in the real port: each set, and each
+      // upsert that adds a clamped shape (a ground primitive is rebuilt to
+      // take it in).
+      rebuilds: 0,
       ready: new Set(),
       loadFailed: new Set(),
+      drawn: new Set(),
     };
     sets.set(spec.id, record);
     const write = (fn) => {
@@ -33,10 +41,19 @@ export function fakeDrawPort() {
       set: (items) =>
         write(() => {
           record.items.clear();
+          record.replaced += 1;
+          record.rebuilds += 1;
           for (const item of items) record.items.set(item.id, item);
         }),
       upsert: (items) =>
         write(() => {
+          if (
+            items.some(
+              (item) =>
+                item.height === 'clampGround' && !record.items.has(item.id),
+            )
+          )
+            record.rebuilds += 1;
           for (const item of items) record.items.set(item.id, item);
         }),
       remove: (ids) =>
@@ -59,6 +76,7 @@ export function fakeDrawPort() {
         const listeners = {
           ready: record.ready,
           loadFailed: record.loadFailed,
+          drawn: record.drawn,
         }[event];
         if (!listeners) return () => {};
         listeners.add(cb);
@@ -89,14 +107,29 @@ export function fakeDrawPort() {
     ready(setId, id) {
       for (const cb of [...(sets.get(setId)?.ready ?? [])]) cb(id);
     },
+    /**
+     * Fire a set's `drawn`, as its latest write being drawn does. A hidden
+     * or disposed set says nothing, as the real port's do not.
+     */
+    drawn(setId) {
+      const record = sets.get(setId);
+      if (!record || record.disposed || !record.show) return;
+      for (const cb of [...record.drawn]) cb();
+    },
     /** Fire a models set's `loadFailed` for an item, as a failed load does. */
     loadFailed(setId, id, message = 'the model did not load') {
       for (const cb of [...(sets.get(setId)?.loadFailed ?? [])])
         cb(id, message);
     },
     clampState: () => 'draped',
+    setPrefixAlpha: () => false,
     on: () => () => {},
     atlas() {},
+    /** The `views(id, sheet)` registrations, in order, as `[id, sheet]`. */
+    viewSheets,
+    views(id, sheet) {
+      viewSheets.push([id, sheet]);
+    },
   };
 }
 

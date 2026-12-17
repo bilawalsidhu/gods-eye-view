@@ -14,10 +14,9 @@ export function createGround({ state: layerState, services, parts, source }) {
   const { resolveEllipsoidalGround } = services.terrain;
 
   /**
-   * Task 5 (height-datum fix): maps whether the renderer shows the globe to the surface
-   * regime key the per-camera ground cache is keyed by (spec §2 "cache by
-   * surface regime", collapsed to two keys — ion World Terrain and Re:Earth
-   * globe terrain get the same handling):
+   * Maps globe visibility to the per-camera ground cache's surface regime key,
+   * one of two (Ion World Terrain and Re:Earth globe terrain share
+   * `terrain-globe`):
    *
    *  - `google-3d`     — photoreal stack: globe hidden, the visible Google 3D
    *                      tileset IS the surface → one-shot scene sampling refines.
@@ -38,11 +37,12 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: the surface regime the scene is CURRENTLY rendering, derived live
-   * from whether the renderer shows the globe (mapStackController's
-   * `_activatePhotoreal` / `_activateGlobeStack` flip exactly this). Reading it live
-   * — rather than caching the map-stack id — means the regime is correct even
-   * for stack changes this module never got an event for.
+   * The surface regime the scene is CURRENTLY rendering, derived live
+   * from whether the renderer shows the globe (MapSourceController
+   * `_activateTileset` / `_activateGlobeStack` in src/maps/controller.js flip
+   * exactly this). Reading it live — rather than caching the map-stack id —
+   * means the regime is correct even for stack changes this module never got
+   * an event for.
    * @returns {'google-3d'|'terrain-globe'}
    */
 
@@ -51,13 +51,11 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: the record's ellipsoidal ground PRIOR (Re:Earth point-height batch,
+   * The record's ellipsoidal ground PRIOR (Re:Earth point-height batch,
    * `record.groundPrior.ellipsoid`), falling back to the catalog's fabricated
    * orthometric `groundElevationM` only when the prior batch hasn't landed yet.
-   * This is the value that replaces every previous
-   * `Number(camera.groundElevationM) || 0` ground fallback — it alone lifts
-   * London's cameras from the fabricated 15 m to ~52.7 m ellipsoidal in every
-   * regime, on first paint.
+   * Every ground fallback uses this; it lifts London from the fabricated 15 m
+   * to ~52.7 m ellipsoidal on first paint.
    * @param {Object} record - Camera record.
    * @returns {number} Ellipsoidal ground altitude in metres.
    */
@@ -70,9 +68,8 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: whether the record's one-shot ground resolution has completed for
-   * the given regime (per-regime latch — replaces the old boolean
-   * `groundResolved`).
+   * Whether the record's one-shot ground resolution has completed for the given
+   * regime (per-regime latch).
    * @param {Object} record - Camera record.
    * @param {string} [regime] - Defaults to the current surface regime.
    * @returns {boolean}
@@ -113,7 +110,7 @@ export function createGround({ state: layerState, services, parts, source }) {
    * called on a timer.
    *
    * The cached `groundSamples` entries are deliberately KEPT (only the latch is
-   * cleared). They are the record's "has ever resolved" memory: the B9c
+   * cleared). They are the record's "has ever resolved" memory: the
    * fallback guard in updateRecordGeometry reads the google-3d entry so a
    * rearmed camera whose tiles are mid-stream (e.g. select → flyTo →
    * tilesLoaded false) is not yanked back to prior/catalog heights before its
@@ -161,20 +158,93 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: batches every catalog camera's coords through the Re:Earth
-   * ellipsoidal ground resolver (`/api/terrain/heights` proxy — network-cached,
-   * chunked, geoid fallback; NOT a scene query). The catalog's orthometric
+   * A camera's precomputed mount ground (`groundHeights`, an ellipsoidal height
+   * of the photoreal surface), or null without one or once the camera has been
+   * moved from where it was sampled.
+   * @param {Object} camera - Camera object (post-ensureCameraPose).
+   * @returns {{ellipsoid:number, source:'shipped'}|null}
+   */
+  function shippedGroundPrior(camera) {
+    const ellipsoid = camera?.groundHeights?.mountGroundM;
+    if (!Number.isFinite(ellipsoid)) return null;
+    const base = camera.basePose;
+    if (base && (base.lat !== camera.lat || base.lon !== camera.lon))
+      return null;
+    return { ellipsoid, source: 'shipped' };
+  }
+
+  /** Records waiting for one Re:Earth batch (`requestExactGround`). */
+  const exactGroundPending = new Set();
+
+  /**
+   * Asks Re:Earth for the ground under a camera that stands on its shipped
+   * height. A globe stack draws that DEM, and the shipped height is the
+   * photoreal surface, so it is asked for as a camera gets geometry there.
+   * Cameras asked for together share a batch. An answer that failed leaves the
+   * shipped height, and the camera's next geometry pass asks again.
+   * @param {Object} record - Camera record.
+   */
+  function requestExactGround(record) {
+    if (record?.groundPrior?.source !== 'shipped' || record.exactGroundAsked)
+      return;
+    record.exactGroundAsked = true;
+    exactGroundPending.add(record);
+    if (exactGroundPending.size > 1) return;
+    queueMicrotask(async () => {
+      const records = [...exactGroundPending];
+      exactGroundPending.clear();
+      const at = records.map(({ camera }) => [camera.lat, camera.lon]);
+      const priors = await resolvePriors(records.map(({ camera }) => camera));
+      const unmoved = records.map(
+        ({ camera }, i) => camera.lat === at[i][0] && camera.lon === at[i][1],
+      );
+      for (const asked of records) asked.exactGroundAsked = false;
+      if (priors)
+        applyLateGroundPriors(
+          records,
+          priors.map((prior, i) => (unmoved[i] ? prior : null)),
+        );
+      // Moved while it was asked for: the answer is for where it stood.
+      records.forEach((asked, i) => {
+        if (
+          !unmoved[i] &&
+          layerState._recordById.get(asked.camera.id) === asked
+        )
+          requestExactGround(asked);
+      });
+    });
+  }
+
+  /**
+   * Batches the catalog cameras without a shipped ground height through the
+   * Re:Earth ellipsoidal ground resolver (`/api/terrain/heights` proxy — network-cached, chunked,
+   * geoid fallback; NOT a scene query). The catalog's orthometric
    * `groundElevationM` rides along as `sourceOrthometricM` so the geoid
    * fallback chain is meaningful where the catalog value is real (Caltrans).
-   * Never rejects — a total failure resolves null and geometry stays on
-   * catalog fallbacks (no worse than pre-Task-5).
+   * Never rejects — a total failure resolves null and geometry stays on catalog
+   * fallbacks.
    * @param {Object[]} catalog - Camera objects (post-ensureCameraPose).
-   * @returns {Promise<Array<{ellipsoid:number, source:string}>|null>}
+   * @returns {Promise<Array<{ellipsoid:number, source:string}|null>|null>}
+   *   Aligned with `catalog`, null for a camera with a shipped height.
    */
 
   async function resolveGroundPriors(catalog) {
+    const asked = [];
+    catalog.forEach((camera, i) => {
+      if (!shippedGroundPrior(camera)) asked.push(i);
+    });
+    const results = new Array(catalog.length).fill(null);
+    if (!asked.length) return results;
+    const priors = await resolvePriors(asked.map((i) => catalog[i]));
+    if (!priors) return null;
+    asked.forEach((i, n) => (results[i] = priors[n] ?? null));
+    return results;
+  }
+
+  /** The Re:Earth answers for `cameras`, aligned, or null when all failed. */
+  async function resolvePriors(cameras) {
     try {
-      const coords = catalog.map((camera) => {
+      const coords = cameras.map((camera) => {
         const ortho = Number(camera.groundElevationM);
         return {
           lat: camera.lat,
@@ -193,9 +263,8 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: applies a LATE-arriving ground-prior batch (init's bounded race
-   * lost — cold proxy cache / slow upstream). Pure recomputes only, no scene
-   * queries:
+   * Applies a LATE-arriving ground-prior batch (init's bounded race lost — cold
+   * proxy cache / slow upstream). Pure recomputes only, no scene queries:
    *  - records without geometry yet: only the icon moves onto the prior;
    *    the frustum is built when the camera enters the view.
    *  - terrain-globe regime: the prior IS the resolution → re-run the
@@ -234,10 +303,12 @@ export function createGround({ state: layerState, services, parts, source }) {
     // Stale-record guard: init() may have re-run (destroy/init cycle) while
     // the batch was in flight — only touch records still live in the map.
     if (layerState._recordById.get(record.camera.id) !== record) return null;
-    // The drawn terrain beats a fallback. Only a real batch answer replaces it.
+    // The drawn terrain and a shipped height beat a fallback. Only a real
+    // batch answer replaces them.
     if (
       prior.source === 'geoid-fallback' &&
-      record.groundPrior?.source === 'drawn-terrain'
+      (record.groundPrior?.source === 'drawn-terrain' ||
+        record.groundPrior?.source === 'shipped')
     )
       return null;
     record.groundPrior = prior;
@@ -294,15 +365,15 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Task 5: surface-regime change handler ('gev:map-stack-changed'
-   * CustomEvent, dispatched by main.js from MapStackController.onChange). The
-   * surface HEIGHT at a camera differs between regimes (a photogrammetric
-   * deck/building-top in google-3d vs bare Re:Earth DEM on globe stacks), so
-   * on a REGIME change (photoreal ↔ globe; bing→osm stays 'terrain-globe' and
+   * Surface-regime change handler ('gev:map-stack-changed' CustomEvent
+   * dispatched by src/app/scene.js when the map stack changes). The surface
+   * HEIGHT at a camera differs between regimes (a photogrammetric
+   * deck/building-top in google-3d vs bare Re:Earth DEM on globe stacks), so on
+   * a REGIME change (photoreal ↔ globe; bing→osm stays 'terrain-globe' and
    * no-ops):
-   *  1. every record that has geometry recomputes IMMEDIATELY from the new regime's
-   *     resolution — cached sample if that regime has one, else the Re:Earth
-   *     prior (never blank, zero scene queries);
+   *  1. every record that has geometry recomputes IMMEDIATELY from the new
+   *     regime's resolution — cached sample if that regime has one, else the
+   *     Re:Earth prior (never blank, zero scene queries);
    *  2. entering google-3d re-arms the one-shot tiles-ready completion latch so
    *     update()'s existing event-driven machinery refines records that never
    *     took their sample, through the same staggered queue.
@@ -323,6 +394,7 @@ export function createGround({ state: layerState, services, parts, source }) {
         // Prior IS the resolution — latch it (zero scene queries).
         record.groundSamples['terrain-globe'] = groundPriorAltFor(record);
         record.groundResolved['terrain-globe'] = true;
+        requestExactGround(record);
       }
       const ground = groundAltFor(record, regime);
       // Skip the entity rewrite when the applied ground already matches (e.g.
@@ -426,6 +498,8 @@ export function createGround({ state: layerState, services, parts, source }) {
     groundAltFor,
     rearmGroundResolution,
     resolveCommittedGroundAnchor,
+    shippedGroundPrior,
+    requestExactGround,
     resolveGroundPriors,
     applyLateGroundPriors,
     adoptDrawnGround,

@@ -47,6 +47,19 @@ export function listenerList(onThrow) {
   };
 }
 
+/** A contract position as ECEF, written into `result` (returned). */
+export function toCartesianInto(pos, result) {
+  if ('x' in pos)
+    return Cesium.Cartesian3.fromElements(pos.x, pos.y, pos.z, result);
+  return Cesium.Cartesian3.fromDegrees(
+    pos.lon,
+    pos.lat,
+    pos.height ?? 0,
+    undefined,
+    result,
+  );
+}
+
 /** A contract position as ECEF. */
 export function toCartesian(pos) {
   if ('x' in pos) return new Cesium.Cartesian3(pos.x, pos.y, pos.z);
@@ -104,7 +117,7 @@ export const blobUrl = createBlobUrls();
  * per metre of distance from the Earth's centre, and the cosine's shortfall
  * from 1 for the unit vectors.
  */
-export const ROUNDING = 1e-12;
+const ROUNDING = 1e-12;
 
 /** Whether Cesium's `world` vectors are the `written` eye, up to rounding. */
 export function sameEye(world, written) {

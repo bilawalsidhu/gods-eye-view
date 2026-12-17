@@ -9,14 +9,29 @@ import {
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
+import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
+import { createAreaHighlight } from './areaHighlight.js';
 import {
   canvasOf,
   findCamera,
   findFrame,
   findGlobe,
 } from '../render/rendererOf.js';
+
+/** Every position of a GeoJSON geometry, `[lon, lat, 0]`. */
+function geometryPoints(geometry) {
+  const out = [];
+  const walk = (c) => {
+    if (typeof c?.[0] === 'number') out.push([c[0], c[1], 0]);
+    else if (Array.isArray(c)) for (const kid of c) walk(kid);
+  };
+  if (geometry?.type === 'GeometryCollection')
+    for (const part of geometry.geometries) walk(part.coordinates);
+  else walk(geometry?.coordinates);
+  return out;
+}
 
 /** Fly to the whole footprint of one imported file's drawing. */
 const flyToDrawing = (viewer, drawing, options) =>
@@ -40,11 +55,13 @@ function localizedValues(values) {
  * @param {{viewer: object, load?: Function, document?: Document,
  *   publish?: Function, connect?: Function}} deps
  *   `load(file, {viewer, color})` defaults to `loadGeoFile`; tests pass a double.
- *   `publish({rows, hint})` hands the file list and hint to the view that
- *   renders them. `connect(actions)` answers the view's pick and row buttons
+ *   `publish({files, rows, hint})` hands the files with their features, the
+ *   file list and hint to the views that render them.
+ *   `connect(actions)` answers the view's pick and row buttons
  *   and returns their disconnect.
  * @returns {{destroy: Function, importFiles: Function, list: Function,
  *   setVisible: Function, flyTo: Function, remove: Function, drawn: Function,
+ *   features: Function, featureAtHit: Function, flyToFeature: Function,
  *   diagnostics: Function}|null}
  */
 export function initGeoFileImport({
@@ -57,8 +74,9 @@ export function initGeoFileImport({
   subscribeMapSource = null,
   publish = () => {},
   connect = () => () => {},
+  highlight: givenHighlight = null,
 }) {
-  // A page without the Import control (the Utilities panel omitted, in
+  // A page without the Import control (the Tools panel omitted, in
   // LayerPanelsView) has no file import.
   if (!viewer || !doc?.getElementById('geo-import-button')) return null;
 
@@ -139,9 +157,44 @@ export function initGeoFileImport({
       }),
     );
 
+  /**
+   * One file's features as areas: `import:<file>:<index>` ids, the file they
+   * came from, and their name as their only property. Kept per drawing.
+   */
+  function featuresOf(item) {
+    if (!item?.drawing?.features) return [];
+    if (item.features) return item.features;
+    item.features = Object.freeze(
+      item.drawing.features().map((feature) =>
+        Object.freeze({
+          id: `import:${item.id}:${feature.index}`,
+          index: feature.index,
+          kind: feature.kind,
+          geometry: feature.geometry,
+          source: { importId: item.id, name: item.name },
+          properties: feature.name ? { name: feature.name } : {},
+        }),
+      ),
+    );
+    return item.features;
+  }
+
   /** Publish the file list and hint; the view renders them. */
   function present() {
     return publish({
+      // The files with their features, for the Areas tab. The feature lists
+      // stay raw: a file may hold twenty thousand.
+      files: imports.map((item) => {
+        const list = featuresOf(item);
+        return {
+          id: item.id,
+          name: item.name,
+          color: item.color,
+          visible: Boolean(item.visible),
+          count: list.length,
+          features: markRaw([...list]),
+        };
+      }),
       rows: imports.map((item) => ({
         id: item.id,
         name: item.name,
@@ -188,6 +241,7 @@ export function initGeoFileImport({
     if (!item) return false;
     item.visible = Boolean(visible);
     showImportedDrawing(item.drawing, item.visible);
+    if (highlighted === id) showHighlight(item);
     if (item.visible) scheduleGround();
     present();
     render();
@@ -230,6 +284,17 @@ export function initGeoFileImport({
       : true;
   };
 
+  /**
+   * Move the id counter past ids a host kept, so a new file never takes one.
+   * Reads `import-<n>` and the file part of `import:<file>:<index>`.
+   */
+  function reserveIds(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const match = /^import(?::import)?-(\d+)(?::\d+)?$/.exec(String(id));
+      if (match) seq = Math.max(seq, Number(match[1]));
+    }
+  }
+
   /** Remove one imported file from the globe and the list. */
   function remove(id) {
     const at = imports.findIndex((item) => item.id === id);
@@ -237,6 +302,7 @@ export function initGeoFileImport({
     const [item] = imports.splice(at, 1);
     removeImportedDrawing(item.drawing);
     item.revoke?.();
+    if (highlighted === id) highlightFeature(null);
     present();
     render();
     return true;
@@ -245,26 +311,33 @@ export function initGeoFileImport({
   /**
    * Import files, one after another. Returns one outcome per file.
    * @param {Iterable<File>} files
+   * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
+   *   [options] `restore[i]` gives `files[i]` back the id, color and shown
+   *   state it had before a reload, without flying the camera. An id already
+   *   in use is ignored and the file takes a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
    *   removed?: number, error?: string}>>}
    */
-  function importFiles(files) {
+  function importFiles(files, { restore } = {}) {
     const list = [...(files || [])];
     if (destroyed || !list.length) return Promise.resolve([]);
     // Capture the user's intent when the files are chosen, including time
     // spent waiting for an earlier batch. Later navigation must still win.
     const generation = beginAutoFly();
     const intent = ++cameraIntent;
-    const run = queue.then(() => importBatch(list, generation, intent));
+    const run = queue.then(() =>
+      importBatch(list, generation, intent, restore),
+    );
     queue = run.catch(() => {});
     return run;
   }
 
-  async function importBatch(list, generation, intent) {
+  async function importBatch(list, generation, intent, restore) {
     const outcomes = [];
     if (destroyed || !list.length) return outcomes;
-    for (const file of list) {
+    for (const [position, file] of list.entries()) {
       if (destroyed) break;
+      const saved = Array.isArray(restore) ? restore[position] : null;
       const fileName = String(file?.name || 'file');
       if (imports.length >= MAX_IMPORTED_FILES) {
         outcomes.push({
@@ -277,7 +350,10 @@ export function initGeoFileImport({
         continue;
       }
       setHint(t('Reading {name}…', { name: fileName }));
-      const color = COLORS[colorAt % COLORS.length];
+      const color =
+        typeof saved?.color === 'string'
+          ? saved.color
+          : COLORS[colorAt % COLORS.length];
       let loaded;
       try {
         loaded = await load(file, { viewer, color, signal: lifetime.signal });
@@ -287,10 +363,12 @@ export function initGeoFileImport({
           ok: false,
           error:
             error instanceof GeoImportError || error?.name === 'GeoImportError'
-              ? t(
-                  error.template || error.message,
-                  localizedValues(error.values),
-                )
+              ? typeof error.template === 'function'
+                ? error.template(localizedValues(error.values))
+                : t(
+                    error.template || error.message,
+                    localizedValues(error.values),
+                  )
               : t('That file could not be read.'),
         });
         continue;
@@ -311,22 +389,35 @@ export function initGeoFileImport({
         });
         continue;
       }
-      colorAt += 1;
-      seq += 1;
+      // A restored file keeps its saved id unless another file holds it; the
+      // counter moves past it so a later import never reuses it.
+      const keepId = saved && typeof saved.id === 'string' && !find(saved.id);
+      if (!saved) colorAt += 1;
+      // A restored palette colour moves the palette past it, so the next
+      // import takes the colour it would have had without the reload.
+      else if (COLORS.includes(color))
+        colorAt = Math.max(colorAt, COLORS.indexOf(color) + 1);
+      if (keepId) reserveIds([saved.id]);
+      else {
+        do seq += 1;
+        while (find(`import-${seq}`));
+      }
       const item = {
-        id: `import-${seq}`,
+        id: keepId ? saved.id : `import-${seq}`,
+        source: file,
         name: loaded.name || fileName,
         format: loaded.format,
         ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
         entityCount: loaded.entityCount,
         removed: loaded.removed || 0,
         color,
-        visible: true,
+        visible: saved ? saved.visible !== false : true,
         drawing: loaded.drawing,
         revoke: loaded.revoke,
         refreshGround: loaded.refreshGround,
       };
       imports.push(item);
+      if (!item.visible) showImportedDrawing(item.drawing, false);
       present();
       render();
       outcomes.push({
@@ -338,6 +429,7 @@ export function initGeoFileImport({
       // Fly to the first file of a batch that lands, so a drop shows its
       // result, unless something else took the camera meanwhile.
       if (
+        !saved &&
         outcomes.filter((o) => o.ok).length === 1 &&
         intent === cameraIntent &&
         autoFlyStillOwns(generation)
@@ -350,11 +442,34 @@ export function initGeoFileImport({
 
   // ---- controls ----------------------------------------------------------
   // The view opens the picker; its pick and the row buttons call these.
+  // The area open in Context ▸ Areas, drawn over its file (areaHighlight.js).
+  const highlight = givenHighlight ?? createAreaHighlight(viewer);
+  let highlighted = null;
+  let highlightedIndex = null;
+  function highlightFeature(id, index) {
+    const item = id == null ? null : find(id);
+    const feature = item
+      ? featuresOf(item).find((f) => f.index === index)
+      : null;
+    highlighted = feature ? id : null;
+    highlightedIndex = feature ? index : null;
+    if (feature) showHighlight(item);
+    else highlight.show(null);
+  }
+  // A hidden file shows no highlight; shown again, its open area has it back.
+  function showHighlight(item) {
+    const feature = item.visible
+      ? featuresOf(item).find((f) => f.index === highlightedIndex)
+      : null;
+    highlight.show(feature?.geometry ?? null);
+  }
   const disconnect = connect({
     importGeoFiles: (files) => void importFiles(files),
     toggleGeoImport: (id) => setVisible(id, !find(id)?.visible),
     flyToGeoImport: flyTo,
     removeGeoImport: remove,
+    flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
+    highlightGeoImportFeature: highlightFeature,
   });
 
   // ---- drop onto the globe ----------------------------------------------
@@ -401,6 +516,9 @@ export function initGeoFileImport({
 
   const handle = {
     importFiles,
+    reserveIds,
+    /** The `File` the person gave for an imported file, or null. */
+    fileBytes: (id) => find(id)?.source ?? null,
     list: () =>
       imports.map(({ id, name, format, entityCount, removed, visible }) => ({
         id,
@@ -413,6 +531,33 @@ export function initGeoFileImport({
     setVisible,
     flyTo,
     remove,
+    /** One file's features as areas (see `featuresOf`); empty when gone. */
+    features: (id) => featuresOf(find(id)),
+    /** The file and feature a picked item belongs to, or null. */
+    featureAtHit(hit) {
+      if (!hit || typeof hit.set !== 'string') return null;
+      for (const item of imports) {
+        const ids = item.drawing?.ids;
+        if (!ids || !Object.values(ids).includes(hit.set)) continue;
+        const index = item.drawing.featureOfItem?.(hit.id);
+        return index == null ? null : { importId: item.id, index };
+      }
+      return null;
+    },
+    /** Fly to one feature of a file, as Fly to does for the whole file. */
+    flyToFeature(id, index) {
+      const item = find(id);
+      const feature = featuresOf(item).find((f) => f.index === index);
+      if (!feature) return false;
+      const go = () => {
+        if (!item.visible) setVisible(item.id, true);
+        flyToFootprint(viewer, geometryPoints(feature.geometry), { ground });
+        return true;
+      };
+      if (typeof navigation?.runImmediateNavigation === 'function')
+        return navigation.runImmediateNavigation('file', go) !== false;
+      return go();
+    },
     /** What a file drew: its sets' ids, whether shown, and their items. */
     drawn: (id) => {
       const item = imports.find((entry) => entry.id === id);
@@ -433,6 +578,7 @@ export function initGeoFileImport({
       if (destroyed) return;
       destroyed = true;
       disconnect();
+      highlight.destroy();
       lifetime.abort();
       removeMapSource?.();
       clearTimeout(groundTimer);

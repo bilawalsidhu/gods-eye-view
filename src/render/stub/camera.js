@@ -92,6 +92,8 @@ export function createStubCamera({
   drawnPosition = () => null,
   thresholds = true,
   framing = false,
+  northLock = false,
+  zoomAnchor = false,
 }) {
   // Local frame values; world values are `frame` applied to them.
   let frame = IDENTITY;
@@ -158,6 +160,19 @@ export function createStubCamera({
   // The stub takes no user input: there is nothing to keep framed, and the
   // setting only reads back.
   if (framing) controls.keepEarthFramed = false;
+  if (northLock) controls.northLocked = false;
+  if (zoomAnchor) {
+    let anchor = null;
+    Object.defineProperty(controls, 'zoomAnchor', {
+      enumerable: true,
+      get: () => anchor,
+      set(value) {
+        if (value !== null && typeof value !== 'function')
+          throw new TypeError('zoomAnchor must be a function or null');
+        anchor = value;
+      },
+    });
+  }
 
   function aspectRatio() {
     const { width, height } = viewport();

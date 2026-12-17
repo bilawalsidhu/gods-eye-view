@@ -20,22 +20,16 @@ import {
 import { createLibrarySource } from './source.js';
 import {
   createLibraryDatasetLayer,
+  createLibraryGridLayer,
   createLibraryTileLayer,
   createLibraryViewLayer,
 } from './layers.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
 /** A required catalog that did not answer is asked again after this, doubling. */
 const CATALOG_RETRY_MS = 30_000;
 const CATALOG_RETRY_MAX_MS = 10 * 60_000;
-
-function safeLocalStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * @param {object} options
@@ -56,6 +50,8 @@ function safeLocalStorage() {
  *   catalog names, nothing while it does not answer; it is asked again later.
  * @param {typeof fetch} [options.fetchImpl] Asks the library server (its
  *   catalog) in place of the page's fetch (`createLibrarySource`).
+ * @param {(layerId: string) => void} [options.onRemoved] Told the layer id
+ *   of an entry removed from the library, its layer gone or never registered.
  */
 export function createDataLibrary({
   entries = LIBRARY_ENTRIES,
@@ -68,11 +64,12 @@ export function createDataLibrary({
   initialHash = globalThis.location?.hash ?? '',
   requestRender = () => {},
   zoomTo = null,
-  storage = safeLocalStorage(),
+  storage = browserStorage(),
   fetchTile = null,
   fetchData = null,
   requireCatalog = false,
   fetchImpl = undefined,
+  onRemoved = () => {},
   source = createLibrarySource({
     entries,
     storage,
@@ -145,6 +142,15 @@ export function createDataLibrary({
         console.warn(`[Library] ${entry.id} remove failed:`, error),
       );
     };
+    if (entry.kind === 'dataset' && entry.source.format === 'grid')
+      return createLibraryGridLayer(entry, {
+        source,
+        getTileset,
+        mapStackController,
+        requestRender,
+        onZoom,
+        onRemove,
+      });
     if (entry.kind === 'dataset' && entry.source.view)
       return createLibraryViewLayer(entry, {
         source,
@@ -466,6 +472,7 @@ export function createDataLibrary({
         on: selection.on.filter((other) => other !== id),
       };
       persist();
+      onRemoved(libraryLayerId(id));
       return true;
     })();
     pending.set(id, work);
@@ -548,7 +555,7 @@ export function createDataLibrary({
   /**
    * The library at a glance, for the Browse dialog's stats strip.
    * `features` sums the features currently loaded by dataset layers that are
-   * on; tiles are drapes and have no count.
+   * on; tiles and grids are drapes, and a grid's cells are not features.
    * @returns {{ entries: number, kinds: { dataset: number, tiles: number, pack: number }, themes: string[], available: number, unavailable: number, added: number, on: number, features: number, featureLayers: number }}
    */
   function summary() {
@@ -558,7 +565,12 @@ export function createDataLibrary({
     let featureLayers = 0;
     for (const row of rows) {
       kinds[row.entry.kind] += 1;
-      if (!row.on || row.entry.kind !== 'dataset') continue;
+      if (
+        !row.on ||
+        row.entry.kind !== 'dataset' ||
+        row.entry.source.format === 'grid'
+      )
+        continue;
       const count = dataManager.layers
         .get(libraryLayerId(row.entry.id))
         ?.module?.getStats?.()?.count;

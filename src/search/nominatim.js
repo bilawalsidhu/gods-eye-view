@@ -25,7 +25,10 @@ export function createNominatimProvider(options = {}) {
               const rows = await client.search(query, options);
               return {
                 place: rows.length
-                  ? normalizeGooglePlace(normalizeNominatimResult(rows[0]))
+                  ? normalizeGooglePlace({
+                      ...normalizeNominatimResult(rows[0]),
+                      osm: { type: rows[0].osm_type, id: rows[0].osm_id },
+                    })
                   : null,
                 answered: true,
               };

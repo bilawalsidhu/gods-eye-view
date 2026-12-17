@@ -13,56 +13,73 @@
  *
  * Two points are not one path when time does not advance, when the gap is
  * longer than 48 minutes (a coverage hole or a separate flight), when the
- * implied great-circle speed is over 1,500 kt, or when either point has no
- * reported altitude. A parked aircraft is the exception: a pair under three
+ * implied great-circle speed is over 1,500 kt, when either point has no
+ * reported altitude, or before a confirmed position jump. A parked aircraft is the exception: a pair under three
  * hours apart within 0.1 nm stays one path. A history backfill that ends in
  * the air does not join an aircraft now on the ground (or the reverse) when
  * more than five minutes lie between them: the landing or take-off was not
  * seen, and is often a different flight.
  *
+ * A simulated contact is the exception to the speed test: its fixes are
+ * generated, not received, so a pair of them (both marked `simulated`) is
+ * never split for speed, however fast it flies, and its head joins its last
+ * body point at any speed and distance. Every other rule still applies.
+ *
  * Civil and military flight tracking share these rules.
  */
 import { julianToEpochMs } from '../geo/julian.js';
-import { cross, distance, dot, magnitude, normalize } from '../geo/vector.js';
+import {
+  cross,
+  distance,
+  dot,
+  hypot3,
+  magnitude,
+  normalize,
+} from '../geo/vector.js';
 import { curvePoints, fixCurveCached } from './fixCurve.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 /** @constant {number} A gap longer than this is a coverage hole or a separate flight. */
-export const TRAIL_CONTINUITY_MAX_GAP_MS = 48 * 60_000;
+const TRAIL_CONTINUITY_MAX_GAP_MS = 48 * 60_000;
 
 /** @constant {number} A pair implying more than this great-circle speed is not one path. */
 export const TRAIL_CONTINUITY_MAX_SPEED_KT = 1_500;
 
 /** @constant {number} A parked aircraft may stop reporting this long and stay one path. */
-export const TRAIL_STATIONARY_HOLD_MAX_GAP_MS = 3 * 60 * 60_000;
+const TRAIL_STATIONARY_HOLD_MAX_GAP_MS = 3 * 60 * 60_000;
 
 /** @constant {number} How close (nautical miles) two points must be to count as parked. */
-export const TRAIL_STATIONARY_HOLD_MAX_DISTANCE_NM = 0.1;
+const TRAIL_STATIONARY_HOLD_MAX_DISTANCE_NM = 0.1;
 
 /**
  * @constant {number} An airborne point and a ground point more than this far
  *   apart in time do not join: the landing or take-off between them was not
  *   seen. A last waypoint on short final is a few minutes from the runway.
  */
-export const TRAIL_UNSEEN_TRANSITION_MAX_GAP_MS = 5 * 60_000;
+const TRAIL_UNSEEN_TRANSITION_MAX_GAP_MS = 5 * 60_000;
 
 /** @constant {number} The head never joins a body point farther than this from the aircraft. */
-export const TRAIL_HEAD_JOIN_MAX_M = 150_000;
+const TRAIL_HEAD_JOIN_MAX_M = 150_000;
 
 const METRES_PER_NM = 1852;
-
-/** @constant {number} Mean Earth radius (m) for great-circle trail distances. */
-const EARTH_MEAN_RADIUS_M = 6_371_008.8;
 
 /**
  * Whether two consecutive trail points belong to different paths. Time that
  * does not advance, a gap over TRAIL_CONTINUITY_MAX_GAP_MS or an implied
  * speed over TRAIL_CONTINUITY_MAX_SPEED_KT breaks the line, except for a
- * parked aircraft: a pair under three hours apart within 0.1 nm.
+ * parked aircraft: a pair under three hours apart within 0.1 nm. The speed
+ * test is skipped for a simulated contact.
  * @param {number} deltaMs - Later point's time minus the earlier one's.
  * @param {number} distanceM - Great-circle distance between the points.
+ * @param {{simulated?: boolean}} [options] - `simulated`: both points are a
+ *   simulated contact's, whose speed is never a reason to break.
  * @returns {boolean}
  */
-export function trailPairBreaks(deltaMs, distanceM) {
+export function trailPairBreaks(
+  deltaMs,
+  distanceM,
+  { simulated = false } = {},
+) {
   if (!(deltaMs > 0) || !Number.isFinite(distanceM)) return true;
   const distanceNm = distanceM / METRES_PER_NM;
   if (
@@ -70,22 +87,30 @@ export function trailPairBreaks(deltaMs, distanceM) {
     distanceNm <= TRAIL_STATIONARY_HOLD_MAX_DISTANCE_NM
   )
     return false;
+  if (deltaMs > TRAIL_CONTINUITY_MAX_GAP_MS) return true;
   return (
-    deltaMs > TRAIL_CONTINUITY_MAX_GAP_MS ||
+    !simulated &&
     distanceNm / (deltaMs / 3_600_000) > TRAIL_CONTINUITY_MAX_SPEED_KT
   );
 }
 
 /**
  * Whether the head segment may join the last body point to the aircraft:
- * within TRAIL_HEAD_JOIN_MAX_M and not broken under `trailPairBreaks`.
+ * within TRAIL_HEAD_JOIN_MAX_M and not broken under `trailPairBreaks`. A
+ * simulated contact's head joins at any distance and speed: one flying
+ * thousands of knots covers more than TRAIL_HEAD_JOIN_MAX_M in a few
+ * seconds, far less than the display delay or a poll, so only the time
+ * rules apply to it.
  * @param {number} deltaMs - Current time minus the body point's time.
  * @param {number} distanceM - Distance from the body point to the aircraft.
+ * @param {{simulated?: boolean}} [options] - `simulated`: the aircraft is a
+ *   simulated contact.
  * @returns {boolean}
  */
-export function trailHeadJoins(deltaMs, distanceM) {
+export function trailHeadJoins(deltaMs, distanceM, { simulated = false } = {}) {
   return (
-    distanceM <= TRAIL_HEAD_JOIN_MAX_M && !trailPairBreaks(deltaMs, distanceM)
+    (simulated || distanceM <= TRAIL_HEAD_JOIN_MAX_M) &&
+    !trailPairBreaks(deltaMs, distanceM, { simulated })
   );
 }
 
@@ -95,45 +120,62 @@ export function trailHeadJoins(deltaMs, distanceM) {
  * @param {{x: number, y: number, z: number}} b
  * @returns {number}
  */
-export function trailDistanceM(a, b) {
+function trailDistanceM(a, b) {
   const unitA = normalize(a);
   const unitB = normalize(b);
   const angle = Math.atan2(magnitude(cross(unitA, unitB)), dot(unitA, unitB));
-  return angle * EARTH_MEAN_RADIUS_M;
+  return angle * EARTH_RADIUS_M;
 }
 
 /**
- * Whether the pen lifts between two consecutive fixes.
+ * Whether the pen lifts between two consecutive fixes: always before a fix
+ * marked `jumped` (a confirmed position jump), and under `trailPairBreaks`
+ * otherwise, without its speed test when both fixes are marked `simulated`
+ * (a simulated contact's).
  * @param {object|undefined} prev - Earlier fix, if any.
  * @param {object} next - Later fix.
  * @returns {boolean}
  */
 export function trailFixBreaks(prev, next) {
-  if (!prev || prev.nullAltitude || next.nullAltitude) return true;
+  if (!prev || prev.nullAltitude || next.nullAltitude || next.jumped)
+    return true;
   return trailPairBreaks(
     next.timeMs - prev.timeMs,
     trailDistanceM(prev.position, next.position),
+    { simulated: prev.simulated === true && next.simulated === true },
   );
 }
 
 /**
  * Build backfill fixes from chronological waypoints. Every waypoint with a
  * position is kept. A waypoint without one (no altitude and no known ground)
- * is skipped, and the line still breaks there.
- * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number}[]} waypoints
+ * is skipped, and the line still breaks there. A waypoint of a simulated
+ * contact (`simulated`) makes a fix marked `simulated` (see `trailFixBreaks`).
+ * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number, onGround?: boolean, simulated?: boolean}[]} waypoints
  * @returns {{fixes: object[], breakAfter: boolean}} The fixes, and whether the
  *   line breaks after the last one because trailing waypoints were skipped.
  */
 export function trailBackfillFixes(waypoints) {
   const fixes = [];
   let skipped = false;
-  for (const { position, timeMs, nullAltitude, track } of waypoints) {
+  for (const {
+    position,
+    timeMs,
+    nullAltitude,
+    track,
+    onGround,
+    simulated,
+  } of waypoints) {
     if (!position) {
       skipped = true;
       continue;
     }
     const fix = { position, timeMs, nullAltitude: !!nullAltitude };
     if (Number.isFinite(track)) fix.track = track;
+    // Whether the waypoint was on the ground, when known: read where the
+    // aircraft is drawn between waypoints (`trailFloor.trailOnGroundAt`).
+    if (typeof onGround === 'boolean') fix.onGround = onGround;
+    if (simulated === true) fix.simulated = true;
     fix.breakBefore = skipped || trailFixBreaks(fixes[fixes.length - 1], fix);
     skipped = false;
     fixes.push(fix);
@@ -252,7 +294,7 @@ export function trailBodySegments(fixes, count) {
       const curve = trailPairCurve(prev, fix);
       if (curve)
         segments[segments.length - 1].push(
-          ...curvePoints(curve, prev.timeMs, fix.timeMs),
+          ...pairCurvePoints(curve, prev.timeMs, fix.timeMs),
         );
     }
     segments[segments.length - 1].push(fix.position);
@@ -261,8 +303,54 @@ export function trailBodySegments(fixes, count) {
   return segments;
 }
 
+/**
+ * Give each fix of `next` that is at the same time and the same place as a
+ * fix of `previous` that fix's position object (mutates `next`). A track
+ * read again hands back the fixes the trail already draws as new objects:
+ * keeping their positions keeps their curves and the lines drawn through
+ * them, so the trail renderer rewrites only what moved.
+ * @param {object[]} previous - The trail's fixes before.
+ * @param {object[]} next - The fixes replacing them.
+ * @returns {object[]} `next`.
+ */
+export function keepTrailPositions(previous, next) {
+  if (!previous?.length || previous === next) return next;
+  const byTime = new Map();
+  for (const fix of previous)
+    if (fix.position) byTime.set(fix.timeMs, fix.position);
+  for (const fix of next) {
+    const was = fix.position && byTime.get(fix.timeMs);
+    if (
+      was &&
+      was !== fix.position &&
+      was.x === fix.position.x &&
+      was.y === fix.position.y &&
+      was.z === fix.position.z
+    )
+      fix.position = was;
+  }
+  return next;
+}
+
+/** Each pair curve's points between its two reports, by curve. */
+const pairPoints = new WeakMap();
+
+/**
+ * `curvePoints` between a pair's own two reports, the same point objects
+ * each time while the curve stays: the trail renderer keeps every line whose
+ * point objects are unchanged, so a body drawn again as the display time
+ * passes a report rewrites only its newest line, not every line.
+ */
+function pairCurvePoints(curve, fromMs, toMs) {
+  const hit = pairPoints.get(curve);
+  if (hit && hit.fromMs === fromMs && hit.toMs === toMs) return hit.points;
+  const points = curvePoints(curve, fromMs, toMs);
+  pairPoints.set(curve, { fromMs, toMs, points });
+  return points;
+}
+
 /** The curve between two consecutive trail reports, or null for a straight line. */
-export function trailPairCurve(prev, next) {
+function trailPairCurve(prev, next) {
   return fixCurveCached(
     prev.position,
     prev.timeMs,
@@ -293,8 +381,18 @@ export function trailHeadCurvePoints(fixes, count, displayMs) {
   return curvePoints(curve, last.timeMs, displayMs);
 }
 
+/**
+ * The time of the trail's newest report: the time the trail runs to for an
+ * aircraft drawn past its newest fix.
+ * @param {object[]} fixes - The trail, chronological.
+ * @returns {number} Epoch ms; NaN for an empty trail.
+ */
+export function trailNewestMs(fixes) {
+  return fixes.length ? fixes[fixes.length - 1].timeMs : NaN;
+}
+
 /** @constant {number} How far back from the newest report `trailTimeAt` looks for the aircraft (ms). */
-export const TRAIL_TIME_AT_SEARCH_MS = 15 * 60_000;
+const TRAIL_TIME_AT_SEARCH_MS = 15 * 60_000;
 
 /**
  * The time on the trail at which `position` lies: the pair of consecutive
@@ -341,7 +439,7 @@ export function trailTimeAt(fixes, position) {
     const oldest =
       i === 1 || newestMs - fixes[i - 1].timeMs > TRAIL_TIME_AT_SEARCH_MS;
     const along = Math.min(Math.max(u, 0), 1);
-    const offM = Math.hypot(
+    const offM = hypot3(
       position.x - (a.position.x + along * dx),
       position.y - (a.position.y + along * dy),
       position.z - (a.position.z + along * dz),
@@ -373,7 +471,8 @@ const TRAIL_HEAD_MIN_M = 0.5;
  * The body fix the head segment starts from, or null when the head is not
  * drawn: no body yet, the aircraft holding at that fix, a body point more
  * than 150 km from the aircraft, or one too long ago or too far away to be
- * one path.
+ * one path. A body fix marked `simulated` (a simulated contact's) joins at
+ * any distance and speed (`trailHeadJoins`).
  * @param {object[]} fixes
  * @param {{x: number, y: number, z: number}} head - Displayed aircraft position.
  * @param {number} nowMs - Current time.
@@ -388,6 +487,7 @@ export function trailHeadStartFix(fixes, head, nowMs, count) {
   return trailHeadJoins(
     nowMs - last.timeMs,
     trailDistanceM(last.position, head),
+    { simulated: last.simulated === true },
   )
     ? last
     : null;
@@ -444,13 +544,21 @@ function insertionIndex(fixes, timeMs) {
  * @param {{x: number, y: number, z: number}} position - Owned position.
  * @param {number} timeMs - The report's epoch ms.
  * @param {number} maxPoints - Point limit across all segments.
- * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean}} [options]
+ * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean, simulated?: boolean, ground?: {lat: number, lon: number, heightM: number|null}}} [options]
  *   `onGround`: whether the report was on the ground, when known;
+ *   `ground`: where a report on the ground stands, and the floor height its
+ *   position is at (null while unknown, the report then left out with
+ *   `nullAltitude`): kept so the report can be placed on the floor again
+ *   when it lands or moves (see `trailFloor.floorGroundTrailFixes`);
  *   `track`: its reported track, which the curve leaves it along;
  *   `estimated`: the feed estimated the position rather than received it. An
  *   estimated report stands in only until the next received one, which takes
  *   every estimated report out of the trail: the line runs between received
  *   positions, never through a feed's guesses and the jump back.
+ *   `breakBefore`: the line breaks before it whatever its neighbour (a
+ *   confirmed position jump, whose held time would otherwise join it).
+ *   `simulated`: the report is a simulated contact's; a pair of such
+ *   reports never breaks for speed (`trailFixBreaks`).
  * @returns {object[]} `fixes`.
  */
 export function insertTrailFix(
@@ -463,6 +571,9 @@ export function insertTrailFix(
     onGround = undefined,
     track = undefined,
     estimated = false,
+    breakBefore = false,
+    simulated = false,
+    ground = undefined,
   } = {},
 ) {
   if (!estimated) dropEstimatedFixes(fixes);
@@ -473,11 +584,27 @@ export function insertTrailFix(
     breakBefore: false,
   };
   if (estimated) entry.estimated = true;
+  if (breakBefore) entry.jumped = true;
+  if (simulated) entry.simulated = true;
   if (Number.isFinite(track)) entry.track = track;
   // Whether the report was on the ground, when known: a history backfill
   // joins it only across a landing or take-off it saw.
   if (typeof onGround === 'boolean') entry.onGround = onGround;
+  if (ground)
+    entry.ground = {
+      lat: ground.lat,
+      lon: ground.lon,
+      heightM: ground.heightM ?? null,
+    };
   const i = insertionIndex(fixes, timeMs);
+  // A report the trail already holds (a live report the source's track,
+  // read again, carries too) is not kept twice: a pair no time apart breaks
+  // the line.
+  if (
+    !estimated &&
+    (fixes[i - 1]?.timeMs === timeMs || fixes[i]?.timeMs === timeMs)
+  )
+    return fixes;
   fixes.splice(i, 0, entry);
   entry.breakBefore = trailFixBreaks(fixes[i - 1], entry);
   const after = fixes[i + 1];

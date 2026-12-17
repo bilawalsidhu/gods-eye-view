@@ -6,6 +6,7 @@ import { installViews } from './embed.js';
 import { createGevActionRunner } from '../voice/gevActions.js';
 import { createAnnotationEngine } from '../annotations/annotationEngine.js';
 import { fakeCesiumViewer } from '../testSupport/streetLevelFakes.mjs';
+import { until } from '../testSupport/until.mjs';
 
 // A camera taken while a posted view waits on terrain stays with whoever took
 // it: the stale view stands down whole, so it neither stops a newer follow nor
@@ -98,7 +99,7 @@ async function scenario(t, effect) {
     viewer.canvas.dispatchEvent(new Event('pointerdown'));
   }
   terrain.resolve([{ ellipsoid: 200 }]);
-  for (let n = 0; n < 50 && !replies.some(reply => reply.id === 1); n++) await tick();
+  await until(() => replies.some(reply => reply.id === 1));
   const reply = replies.find(reply => reply.id === 1);
   t.diagnostic(JSON.stringify({ effect, calls, stopCalls, followed: viewer.trackedEntity === entity,
     annotationCount: annotations.count(), annotationFlights: viewer.flights.started, reply }));
@@ -114,5 +115,5 @@ async function scenario(t, effect) {
 }
 
 for (const effect of ['follow', 'annotations']) {
-  test(`a camera taken during the terrain wait keeps the user's ${effect}`, { timeout: 5000 }, t => scenario(t, effect));
+  test(`a camera taken during the terrain wait keeps the user's ${effect}`, t => scenario(t, effect));
 }

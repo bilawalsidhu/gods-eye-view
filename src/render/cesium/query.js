@@ -12,7 +12,12 @@
  * own sets.
  */
 import * as Cesium from 'cesium';
-import { heightsFor } from './heights.js';
+import {
+  heightsFor,
+  holdFrameCredits,
+  releaseFrameCredits,
+  restoreFrameCamera,
+} from './heights.js';
 import { findDraw, provideUnboundQuery } from '../rendererOf.js';
 import { pickEllipsoidAt, pickRayAt, toCartesian } from './common.js';
 import { unboundDrawPart } from './draw.js';
@@ -158,14 +163,21 @@ export function createCesiumQuery({
     const hits = [];
     if (limit === 0) return hits;
     const seen = new Set();
-    for (const picked of scene.drillPick(
-      screen(x, y),
-      limit === undefined || unbounded
-        ? undefined
-        : Math.max(limit, DRILL_DEPTH),
-      width,
-      height,
-    )) {
+    let drilled;
+    holdFrameCredits(scene);
+    try {
+      drilled = scene.drillPick(
+        screen(x, y),
+        limit === undefined || unbounded
+          ? undefined
+          : Math.max(limit, DRILL_DEPTH),
+        width,
+        height,
+      );
+    } finally {
+      releaseFrameCredits(scene);
+    }
+    for (const picked of drilled) {
       const owner = ownerOf(picked);
       if (!owner) {
         if (untilForeign) break;
@@ -333,15 +345,119 @@ export function createCesiumQuery({
   let occluderEllipsoid = null;
   const occluderEye = new Cesium.Cartesian3(NaN, NaN, NaN);
   const occludedPoint = new Cesium.Cartesian3();
+  /**
+   * `isOccludedAt`'s horizon in numbers, worked out from the eye as Cesium's
+   * `EllipsoidalOccluder` works it out: the ellipsoid's inverse radii
+   * [0..2], the eye in its scaled space [3..5] and the squared distance to
+   * its limb there [6].
+   */
+  const occluderNumbers = new Float64Array(7);
+  /** The eye and ellipsoid `occluderNumbers` were last worked out for. */
+  const numbersEye = new Cesium.Cartesian3(NaN, NaN, NaN);
+  let numbersEllipsoid = null;
+  /**
+   * `occluderNumbers` for the eye and ellipsoid now, worked out again when
+   * either has moved, as an `EllipsoidalOccluder` made for them works them
+   * out (none is made: a moving eye would make one each frame).
+   */
+  function horizonNumbers() {
+    const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    const eye = camera.positionWC;
+    const h = occluderNumbers;
+    if (
+      numbersEllipsoid !== ellipsoid ||
+      !Cesium.Cartesian3.equals(numbersEye, eye)
+    ) {
+      numbersEllipsoid = ellipsoid;
+      Cesium.Cartesian3.clone(eye, numbersEye);
+      // As the occluder's `cameraPosition` does: the eye's components
+      // times the inverse radii, and that point's squared length less one.
+      const inverse = ellipsoid.oneOverRadii;
+      h[0] = inverse.x;
+      h[1] = inverse.y;
+      h[2] = inverse.z;
+      h[3] = numbersEye.x * h[0];
+      h[4] = numbersEye.y * h[1];
+      h[5] = numbersEye.z * h[2];
+      h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
+    }
+    return h;
+  }
+
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
+
+  /**
+   * `worldToWindowCoordinates` for a batch in 3D: the same operations in
+   * the same order (eye offset zero), so each point lands where the
+   * per-point call puts it, bit for bit; NaN where it returns nothing.
+   * @param {ArrayLike<number>} source - x, y, z per point.
+   * @param {Float64Array|number[]} out - x, y per point.
+   */
+  function projectMany3d(source, out) {
+    const canvas = scene.canvas;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const v = scene.camera.viewMatrix;
+    const frustum = scene.camera.frustum;
+    const m = frustum.projectionMatrix;
+    const orthographic =
+      frustum instanceof Cesium.OrthographicFrustum ||
+      frustum instanceof Cesium.OrthographicOffCenterFrustum;
+    const halfWidth = width * 0.5;
+    const halfHeight = height * 0.5;
+    const offsetX = 0.0 + halfWidth;
+    const offsetY = 0.0 + halfHeight;
+    for (let i = 0, j = 0; i + 2 < source.length; i += 3, j += 2) {
+      const x = source[i];
+      const y = source[i + 1];
+      const z = source[i + 2];
+      // Eye coordinates (Matrix4.multiplyByVector, w = 1).
+      let ex = v[0] * x + v[4] * y + v[8] * z + v[12] * 1;
+      let ey = v[1] * x + v[5] * y + v[9] * z + v[13] * 1;
+      let ez = v[2] * x + v[6] * y + v[10] * z + v[14] * 1;
+      const ew = v[3] * x + v[7] * y + v[11] * z + v[15] * 1;
+      // The zero eye offset still adds 0 x normalize(eye), as Cesium does.
+      // A point at the eye gives NaN here and in Cesium's release build,
+      // the one shipped; only its debug build throws there instead.
+      const length = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      const zx = 0 * (ex / length);
+      const zy = 0 * (ey / length);
+      const zz = 0 * (ez / length);
+      ex += 0 + zx;
+      ey += 0 + zy;
+      ez += zz;
+      // Clip coordinates.
+      const cx = m[0] * ex + m[4] * ey + m[8] * ez + m[12] * ew;
+      const cy = m[1] * ex + m[5] * ey + m[9] * ez + m[13] * ew;
+      const cz = m[2] * ex + m[6] * ey + m[10] * ez + m[14] * ew;
+      const cw = m[3] * ex + m[7] * ey + m[11] * ez + m[15] * ew;
+      if (cz < 0 && !orthographic) {
+        out[j] = NaN;
+        out[j + 1] = NaN;
+        continue;
+      }
+      // Perspective divide, then the viewport transform.
+      const nx = cx / cw;
+      const ny = cy / cw;
+      const nz = cz / cw;
+      out[j] = halfWidth * nx + 0 * ny + 0 * nz + offsetX;
+      out[j + 1] = height - (0 * nx + halfHeight * ny + 0 * nz + offsetY);
+    }
+  }
 
   const query = {
     pick(x, y, window = {}) {
       const width = window.width ?? 3;
       const height = window.height ?? 3;
-      const picked = scene.pick(screen(x, y), width, height);
+      let picked;
+      holdFrameCredits(scene);
+      try {
+        picked = scene.pick(screen(x, y), width, height);
+      } finally {
+        releaseFrameCredits(scene);
+      }
       rememberPick(scene, x, y, width, height, picked);
       const owner = ownerOf(picked);
       const [hit] = owner ? hitsOf(owner) : [];
@@ -363,7 +479,12 @@ export function createCesiumQuery({
       drill(x, y, { ...options, untilForeign: false }),
     pickPosition(x, y) {
       if (!can('pickPosition') || !scene.pickPositionSupported) return null;
-      return ecef(scene.pickPosition(screen(x, y)));
+      holdFrameCredits(scene);
+      try {
+        return ecef(scene.pickPosition(screen(x, y)));
+      } finally {
+        releaseFrameCredits(scene);
+      }
     },
     pickEllipsoid(x, y) {
       return ecef(pickEllipsoidAt(scene, camera, x, y));
@@ -376,7 +497,7 @@ export function createCesiumQuery({
       if (!ray) return null;
       return { origin: ecef(ray.origin), direction: ecef(ray.direction) };
     },
-    project(position) {
+    project(position, out = undefined) {
       projectedPoint.x = position.x;
       projectedPoint.y = position.y;
       projectedPoint.z = position.z;
@@ -385,9 +506,21 @@ export function createCesiumQuery({
         projectedPoint,
         projectedWindow,
       );
-      return s ? { x: s.x, y: s.y } : null;
+      if (!s) return null;
+      // Written into `out` when given, so a per-frame caller allocates nothing.
+      const at = out !== null && typeof out === 'object' ? out : {};
+      at.x = s.x;
+      at.y = s.y;
+      return at;
     },
     projectMany(source, out) {
+      // In 3D the scene's own projection, its arithmetic step for step
+      // (`SceneTransforms.worldToWindowCoordinates`), with the matrices and
+      // the canvas size read once for the batch, not once per point.
+      if (scene.frameState?.mode === Cesium.SceneMode.SCENE3D) {
+        projectMany3d(source, out);
+        return;
+      }
       const p = projectedPoint;
       const s = projectedWindow;
       for (let i = 0, j = 0; i + 2 < source.length; i += 3, j += 2) {
@@ -417,6 +550,39 @@ export function createCesiumQuery({
       occludedPoint.y = position.y;
       occludedPoint.z = position.z;
       return !occluder.isPointVisible(occludedPoint);
+    },
+    /**
+     * `isOccluded` of the point in `xyz[0..2]`: for a per-contact caller
+     * that has its point in numbers. A point read here, where points of every
+     * kind are read, would have each number boxed.
+     * @param {Float64Array} xyz
+     */
+    isOccludedAt(xyz) {
+      const h = horizonNumbers();
+      // `occluder.isPointVisible` of the point, the same sums in the same
+      // order on numbers: Cesium's vector functions, shared by every caller
+      // in the app, box each number they read from a point.
+      const tx = xyz[0] * h[0] - h[3];
+      const ty = xyz[1] * h[1] - h[4];
+      const tz = xyz[2] * h[2] - h[5];
+      const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+      const limb = h[6];
+      return limb < 0
+        ? dot > 0
+        : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+    },
+    /**
+     * The seven numbers `isOccludedAt` tests a point with, for this eye,
+     * into `out[0..6]`: the ellipsoid's inverse radii, the eye in its scaled
+     * space and the squared distance to its limb there. A caller testing
+     * many points for one eye works `isOccludedAt`'s sums on them itself.
+     * @param {Float64Array} out
+     * @returns {true}
+     */
+    horizonInto(out) {
+      const h = horizonNumbers();
+      for (let i = 0; i < 7; i++) out[i] = h[i];
+      return true;
     },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.
@@ -487,7 +653,13 @@ export function createCesiumQuery({
       if (against === 'terrain') position = scene.globe?.pick(r, scene);
       else {
         const cast = () => scene.pickFromRay(r, seeThrough(exclude))?.position;
-        position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        holdFrameCredits(scene);
+        try {
+          position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        } finally {
+          releaseFrameCredits(scene);
+          restoreFrameCamera(scene);
+        }
       }
       if (!position) return null;
       return Cesium.Cartesian3.distance(r.origin, position) <= maxDistance

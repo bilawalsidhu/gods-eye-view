@@ -21,8 +21,8 @@ import {
   EARTHQUAKE_RIPPLE_PERIOD_MS,
   earthquakeSeverityName,
   earthquakeSeverityMeter,
-  earthquakeDepthBandName,
 } from './index.js';
+import { depthAccent, depthColor, earthquakeDepthBandName } from './model.js';
 
 const quake = (id, extra = {}) => ({
   stableId: id,
@@ -120,6 +120,7 @@ function harness(
     viewer,
     opened,
     cards,
+    labels,
     visible,
     focused,
     handlers,
@@ -409,11 +410,25 @@ test('severity follows the USGS magnitude classes; depth bands the disc colours'
     assert.equal(earthquakeSeverityName(mag), name, String(mag));
     assert.equal(earthquakeSeverityMeter(mag), meter, String(mag));
   }
+  assert.equal(earthquakeDepthBandName(0), 'Shallow');
   assert.equal(earthquakeDepthBandName(10), 'Shallow');
   assert.equal(earthquakeDepthBandName(69.9), 'Shallow');
   assert.equal(earthquakeDepthBandName(70), 'Intermediate');
   assert.equal(earthquakeDepthBandName(299), 'Intermediate');
   assert.equal(earthquakeDepthBandName(300), 'Deep');
+});
+
+test('unknown earthquake depth has no band name and uses grey', () => {
+  const greyChannel = 176 / 255;
+  for (const depthKm of [null, undefined, Number.NaN]) {
+    assert.equal(earthquakeDepthBandName(depthKm), null, String(depthKm));
+    assert.deepEqual(
+      depthColor(depthKm),
+      [greyChannel, greyChannel, greyChannel, 1],
+      String(depthKm),
+    );
+    assert.equal(depthAccent(depthKm), 'rgb(176,176,176)', String(depthKm));
+  }
 });
 
 test('earthquakeEventLink accepts only plain USGS ids', () => {
@@ -547,6 +562,65 @@ test('the selected quake runs contour rings to its disc edge; clearing stops the
   assert.deepEqual(calls.at(-1), ['hide']);
   h.layer.destroy();
   assert.deepEqual(calls.at(-1), ['dispose']);
+});
+
+test('a quake without depth uses a neutral colour throughout the layer', async () => {
+  const shown = [];
+  const h = harness(
+    [quake('missing', { depthKm: null }), quake('zero', { depthKm: 0 })],
+    { ripples: { show: (target) => shown.push(target) } },
+  );
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+
+  const neutral = 176 / 255;
+  assert.deepEqual(h.discs().items.get('earthquake:missing').fill, [
+    neutral,
+    neutral,
+    neutral,
+    0.3,
+  ]);
+  assert.deepEqual(h.discs().items.get('earthquake:zero').fill, [1, 0, 0, 0.3]);
+  assert.equal(h.lastLabels()[0].accent, 'rgb(176,176,176)');
+
+  h.clickDisc('missing');
+  const [card] = h.lastCard();
+  assert.equal(card.accent, 'rgb(176,176,176)');
+  assert.equal(card.details[0], '■□□□□□');
+  assert.equal(shown.at(-1).color, 'rgb(176,176,176)');
+  h.layer.destroy();
+});
+
+test('an Inspector pick runs the same quake animation without a second flight', async () => {
+  const shown = [];
+  const idless = quake('event-stable', { usgsId: null });
+  const h = harness([quake('ak1'), idless], {
+    ripples: {
+      show: (target, options) => shown.push([target, options]),
+    },
+  });
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+
+  h.clickDisc('ak1');
+  const globe = shown.at(-1);
+  h.click(null);
+  const rowId = h.layer.getAnalystRecords().find(({ id }) => id === 'ak1').id;
+  assert.equal(h.layer.pickById(rowId, { center: false }), true);
+  assert.deepEqual(shown.at(-1), globe);
+  assert.equal(globe[1].restart, true);
+  assert.equal(h.lastCard()[0].id, 'earthquake-card:ak1');
+  assert.deepEqual(h.focused, []);
+  assert.equal(h.layer.pickById('missing', { center: false }), false);
+  await h.layer.update(h.viewer);
+  assert.equal(shown.at(-1)[1].restart, false);
+
+  const idlessRow = h.layer.getAnalystRecords()[1];
+  h.setRows([idless, quake('ak1')]);
+  await h.layer.update(h.viewer);
+  assert.equal(h.layer.pickById(idlessRow.id, { center: false }), true);
+  assert.equal(shown.at(-1)[0].id, 'event-stable');
+  h.layer.destroy();
 });
 
 test('ripple rings run from the marker to the edge, staggered, fading at both ends', () => {
@@ -862,26 +936,28 @@ for (const kind of ['card', 'label']) {
       });
       const area = createDroneAirspaceLayer({
         source: {
-          getSnapshot: async () => [
-            {
-              stableId: '310',
-              name: 'Fixture area',
-              typeCode: 'P',
-              type: 'Prohibited',
-              lowerAltitude: 'SFC',
-              upperAltitude: '18000',
-              polygons: [
-                [
+          getSnapshot: async () => ({
+            rows: [
+              {
+                stableId: '310',
+                name: 'Fixture area',
+                typeCode: 'P',
+                type: 'Prohibited',
+                lowerAltitude: 'SFC',
+                upperAltitude: '18000',
+                polygons: [
                   [
-                    [-153.4, 59.9],
-                    [-153.2, 59.9],
-                    [-153.2, 60.1],
-                    [-153.4, 59.9],
+                    [
+                      [-153.4, 59.9],
+                      [-153.2, 59.9],
+                      [-153.2, 60.1],
+                      [-153.4, 59.9],
+                    ],
                   ],
                 ],
-              ],
-            },
-          ],
+              },
+            ],
+          }),
         },
         overlayHost: host,
         inputFor: () => input.input,
@@ -1050,6 +1126,7 @@ test('quake overlays take the click over a nearby or exact fire; a bare fire act
   const state = {
     _viewer: h.viewer,
     _icons: { id: fireHit.set },
+    _heldFires: [],
     _pickIndexById: new Map([[fireHit.id, fire]]),
     _fireByCardId: new Map(),
     _contextIds: new Set(),
@@ -1064,6 +1141,7 @@ test('quake overlays take the click over a nearby or exact fire; a bare fire act
     components: {
       cards: { rebuildAmbientLabels() {} },
       model: { firePosition: () => ({ x: 1, y: 2, z: 3 }) },
+      ingestion: { syncHeld: () => false },
     },
     config: { id: 'firms', name: 'FIRMS', overlayHost: h.overlayHost },
     feed: {},
@@ -1218,5 +1296,39 @@ test('a quake that ages out of the feed is cleared as evicted', async () => {
   h.clickDisc('ak2');
   h.click(null);
   assert.deepEqual(clears.at(-1), ['earthquakes', false], 'empty map');
+  h.layer.destroy();
+});
+
+test('earthquake spotlight tags matched compact labels with spotlight emphasis and dims non-matches via sourceAlpha', async (t) => {
+  const { applySpotlight, clearSpotlight, SPOTLIGHT_MATCH_COLOR_CSS } =
+    await import('../../data/spotlight.js');
+  t.after(() => clearSpotlight());
+
+  const h = harness([
+    quake('us6000ug01', { mag: 4.8, place: '42 km E of Honshu, Japan' }),
+    quake('us6000low1', { mag: 2.9, place: '12 km S of Alaska' }),
+  ]);
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+
+  applySpotlight({
+    layers: ['earthquakes'],
+    mode: 'spotlight',
+    filters: [
+      { field: 'magnitude', op: 'gte', value: 4 },
+      { field: 'magnitude', op: 'lte', value: 6 },
+    ],
+    label: 'M4–M6 earthquakes',
+  });
+
+  const latestLabels = h.labels.at(-1);
+  const matched = latestLabels.find((entry) => entry.id === 'us6000ug01');
+  const dimmed = latestLabels.find((entry) => entry.id === 'us6000low1');
+  assert.ok(matched && dimmed);
+  assert.equal(matched.emphasis, 'spotlight');
+  assert.equal(matched.accent, SPOTLIGHT_MATCH_COLOR_CSS);
+  assert.equal(dimmed.emphasis, undefined);
+  assert.equal(dimmed.sourceAlpha, 0.25);
+  assert.equal('opacity' in dimmed, false);
   h.layer.destroy();
 });

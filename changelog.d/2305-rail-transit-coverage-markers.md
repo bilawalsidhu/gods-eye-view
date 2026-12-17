@@ -1,0 +1,1 @@
+- Rail and Transit show where they have vehicles from orbit: above the height they load at, each marks every feed it can load with a white-ringed dot (Rail blue, Transit amber), as Bike Share marks its cities, and a click on one flies straight down over the feed (Sameh Khamis, #2305).
