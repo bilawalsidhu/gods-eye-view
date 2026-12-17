@@ -2260,3 +2260,93 @@ test('the selected report keeps its full marker outside a time range', async (t)
   );
   assert.equal(marker.alpha ?? marker.color[3], 1);
 });
+
+test('its area records are the reports the map shows, newest first, kept to a time range', async (t) => {
+  const { layer } = fixture(t, { source: hourly(), reduced: true });
+  assert.deepEqual(layer.getAreaRecords(), [], 'off: none');
+  layer.enable();
+  await layer.update();
+  await settle();
+  const records = layer.getAreaRecords();
+  // The minor report is filtered out, as on the map.
+  assert.deepEqual(
+    records.map((record) => record.id),
+    ['at-09:30', 'at-08:30', 'at-07:30', 'at-06:30'].map(
+      (id) => `news-report:${id}`,
+    ),
+  );
+  assert.deepEqual(
+    { ...records[0], title: undefined },
+    {
+      id: 'news-report:at-09:30',
+      lat: 50,
+      lon: 36,
+      title: undefined,
+      place: 'Kharkiv',
+      category: records[0].category,
+      categoryLabel: records[0].categoryLabel,
+      newsSeverity: 2,
+      severityLabel: 'Significant',
+      color: '#ffb800',
+      age: records[0].age,
+      reportId: 'at-09:30',
+      publisher: records[0].publisher,
+      publishedAt: '2026-10-28T09:30:00.000Z',
+      positions: [{ lat: 50, lon: 36 }],
+    },
+  );
+  assert.ok(records[0].title);
+  assert.ok(records[0].categoryLabel);
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(
+    layer.getAreaRecords().map((record) => record.id),
+    ['news-report:at-08:30', 'news-report:at-07:30'],
+  );
+});
+
+test('a report picked inside an area opens as the News list opens it', async (t) => {
+  const { layer } = fixture(t, { source: hourly(), reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const [record] = layer.getAreaRecords();
+  assert.equal(layer.openAreaRecord(record, 0), true);
+  assert.equal(
+    layer.getSelectedFeedCard()?.id,
+    'at-09:30',
+    'selected on the map',
+  );
+  assert.equal(
+    layer.openAreaRecord({ ...record, reportId: 'gone' }),
+    false,
+    'left the feed',
+  );
+  layer.disable();
+  assert.equal(layer.openAreaRecord(record), false, 'off');
+});
+
+test('a report pinned at several places gives every place with its record', async (t) => {
+  const source = {
+    getFeed: async () => ({
+      reports: [
+        report('roundup', {
+          pins: [
+            { lat: 50, lon: 30.5, place: 'Kyiv', mappable: true },
+            { lat: 46.5, lon: 30.7, place: 'Odesa', mappable: true },
+          ],
+        }),
+      ],
+      nextBefore: null,
+    }),
+  };
+  const { layer } = fixture(t, { source, reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const [record] = layer.getAreaRecords();
+  assert.equal(record.place, 'Kyiv');
+  assert.deepEqual(record.positions, [
+    { lat: 50, lon: 30.5 },
+    { lat: 46.5, lon: 30.7 },
+  ]);
+});

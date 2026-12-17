@@ -55,8 +55,30 @@ const C = VIEW / 2; // 48 — glyph centre
  * sits at rotation 0, so a pointed glyph would claim it is heading north; these
  * outlines are the same footprint, symmetric end to end, and claim nothing.
  */
+/**
+ * Upright front-view bus glyph for buses with no known course: compact rounded
+ * bus body with symmetric mirror ears (vertical row-width symmetry preserved so
+ * an unrotated billboard never implies a compass heading), panoramic dark
+ * windshield, destination header strip, twin headlights, center grille, and
+ * subtle twin tire silhouettes. Reads unmistakably as a transit bus at 16–20 px
+ * instead of a flat rounded rectangle.
+ */
+const NEUTRAL_BUS_BODY = `
+    <path d="M-17,-34 L17,-34 C22.5,-34 26,-30.5 26,-25 L26,-11 L29.5,-11 C31,-11 32,-9.8 32,-8 L32,8 C32,9.8 31,11 29.5,11 L26,11 L26,25 C26,30.5 22.5,34 17,34 L-17,34 C-22.5,34 -26,30.5 -26,25 L-26,11 L-29.5,11 C-31,11 -32,9.8 -32,8 L-32,-8 C-32,-9.8 -31,-11 -29.5,-11 L-26,-11 L-26,-25 C-26,-30.5 -22.5,-34 -17,-34 Z"
+          fill="white" stroke="rgba(0,0,0,0.34)" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="-14" y="-28" width="28" height="5.5" rx="2.5" fill="#08121a" fill-opacity="0.78"/>
+    <rect x="-20.5" y="-18" width="41" height="24" rx="4" fill="#08121a" fill-opacity="0.9"/>
+    <circle cx="-14" cy="19" r="4.6" fill="#08121a" fill-opacity="0.88"/>
+    <circle cx="14" cy="19" r="4.6" fill="#08121a" fill-opacity="0.88"/>
+    <rect x="-5.5" y="17" width="11" height="4" rx="2" fill="#08121a" fill-opacity="0.55"/>
+    <rect x="-22" y="33" width="10.5" height="6.5" rx="2.5" fill="#05080C" fill-opacity="0.95"/>
+    <rect x="11.5" y="33" width="10.5" height="6.5" rx="2.5" fill="#05080C" fill-opacity="0.95"/>`;
+
 const HEADING_BODIES = TRANSIT_HEADING_BODIES;
-const NEUTRAL_BODIES = TRANSIT_NEUTRAL_BODIES;
+const NEUTRAL_BODIES = Object.freeze({
+  ...TRANSIT_NEUTRAL_BODIES,
+  bus: NEUTRAL_BUS_BODY,
+});
 
 /** The modes this module can draw. */
 export const TRANSIT_ICON_KINDS = Object.freeze(Object.keys(HEADING_BODIES));
@@ -211,13 +233,7 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
         : bodies[k];
     const halo =
       frame.units > 0
-        ? profile === 'mono'
-          ? `<path d="${silhouette}" fill="none" stroke="#05080C" stroke-opacity="1" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`
-          : body.replace(
-              /<path d="([^"]+)"\s+fill="white" [^/]*\/>/,
-              (_m, d) =>
-                `<path d="${d}" fill="none" stroke="#05080C" stroke-opacity="0.95" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`,
-            )
+        ? `<path d="${silhouette}" fill="none" stroke="#05080C" stroke-opacity="${profile === 'mono' ? '1' : '0.95'}" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`
         : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(px * frame.ratio)}" height="${Math.round(px * frame.ratio)}" viewBox="${-frame.pad} ${-frame.pad} ${size} ${size}">` +

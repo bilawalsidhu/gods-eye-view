@@ -782,18 +782,46 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
-    // The motion clock's time now, and in the frame being drawn.
+    const renderScratch = new Cesium.JulianDate();
+    const clockDate = new Date(0);
+    // An epoch-ms time as a Julian date with nothing allocated: Cesium's
+    // fromDate makes an array a call, so the UTC day's start is converted
+    // once (leap seconds take effect at a day's start) and the rest added.
+    let clockDayMs = Number.NaN;
+    const clockDay = new Cesium.JulianDate();
+    function julianAt(ms, result) {
+      if (!(Math.abs(ms) <= MAX_DATE_MS)) {
+        clockDate.setTime(ms);
+        return Cesium.JulianDate.fromDate(clockDate, result);
+      }
+      const whole = Math.trunc(ms);
+      const day = Math.floor(whole / DAY_MS) * DAY_MS;
+      if (day !== clockDayMs) {
+        clockDate.setTime(day);
+        Cesium.JulianDate.fromDate(clockDate, clockDay);
+        clockDayMs = day;
+      }
+      return Cesium.JulianDate.addSeconds(
+        clockDay,
+        (whole - day) / 1000,
+        result,
+      );
+    }
+    // The motion clock's time now, and in the frame being drawn: the clock's
+    // own `at` when it gives a finite time, else the scene's or wall time.
     function clockTime(frameState, result = scratch) {
       const clock = spec.motionClock;
+      const own = clock?.at ? clock.at() : Number.NaN;
+      if (clock?.kind === 'scene' && Number.isFinite(own))
+        return julianAt(own, result);
       if (clock?.kind === 'scene')
         return Cesium.JulianDate.clone(
           frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
           result,
         );
+      const wall = Number.isFinite(own) ? own : date ? date() : Date.now();
       return Cesium.JulianDate.addSeconds(
-        date
-          ? Cesium.JulianDate.fromDate(new Date(date()), result)
-          : Cesium.JulianDate.now(result),
+        julianAt(wall, result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
       );
@@ -829,13 +857,29 @@ export function createGpuIcons({
       Cesium.JulianDate.addSeconds(dayStart, (ms - day) / 1000, msScratch);
       return set.seconds(msScratch);
     };
+    // Farthest squared ECEF radius written into the set (conservative across
+    // partial updates/removals, reset on empty/clear/dispose/full rewrite).
+    let maxRadiusSquared = 0;
+    function trackRadius(p) {
+      const r2 = p.x * p.x + p.y * p.y + p.z * p.z;
+      if (Number.isFinite(r2) && r2 > maxRadiusSquared) maxRadiusSquared = r2;
+    }
+
     const host = new IconSetPrimitive({
       set,
-      renderTime: (frameState) =>
-        clockTime(frameState, new Cesium.JulianDate()),
+      // Kept: the primitive reads it within its update and keeps none of it.
+      renderTime: (frameState) => clockTime(frameState, renderScratch),
+      // Dissolves run on a live clock's own time (its owner's update
+      // frames) when it gives a finite one.
+      wallTime: () =>
+        spec.motionClock?.kind === 'live' && spec.motionClock.at
+          ? spec.motionClock.at()
+          : Number.NaN,
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
       positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
+      radialBoundsPaddingPx: () => spec.radialBoundsPaddingPx,
+      maxRadiusSquared: () => maxRadiusSquared,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
@@ -1103,6 +1147,8 @@ export function createGpuIcons({
           const t1 = Math.max(tauOf(motion.t1), t0 + LERP_STEP_MS / 1000);
           toCartesianInto(motion.from, lerpArgs.from);
           toCartesianInto(motion.to, lerpArgs.to);
+          trackRadius(lerpArgs.from);
+          trackRadius(lerpArgs.to);
           lerpArgs.t0 = t0;
           lerpArgs.t1 = t1;
           lerpArgs.course0Deg = courseOf(item);
@@ -1112,6 +1158,20 @@ export function createGpuIcons({
         }
         case 'arc': {
           toCartesianInto(motion.fix, arcArgs.fix);
+          trackRadius(arcArgs.fix);
+          const spanT = Math.max(
+            Math.abs(motion.minDtS || 0),
+            Math.abs(motion.maxDtS || 0),
+          );
+          if (spanT > 0) {
+            const fixR = hypot3(arcArgs.fix.x, arcArgs.fix.y, arcArgs.fix.z);
+            const maxDisp =
+              Math.hypot(motion.speedMps || 0, motion.climbMps || 0) * spanT;
+            const arcR = fixR + maxDisp;
+            const arcR2 = arcR * arcR;
+            if (Number.isFinite(arcR2) && arcR2 > maxRadiusSquared)
+              maxRadiusSquared = arcR2;
+          }
           arcArgs.t0 = tauOf(motion.t0);
           arcArgs.minDt = motion.minDtS;
           arcArgs.maxDt = motion.maxDtS;
@@ -1123,12 +1183,9 @@ export function createGpuIcons({
           return;
         }
         default:
-          writeHoldSegment(
-            seg,
-            row,
-            toCartesianInto(item.pos, holdAt),
-            courseOf(item),
-          );
+          toCartesianInto(item.pos, holdAt);
+          trackRadius(holdAt);
+          writeHoldSegment(seg, row, holdAt, courseOf(item));
       }
     }
 
@@ -1306,6 +1363,7 @@ export function createGpuIcons({
      * from the epoch moves no other row's.
      */
     function rewriteMoving() {
+      maxRadiusSquared = 0;
       for (let row = 0; row < set.count; row++) {
         const id = set.idAt(row);
         const kept = drawn.get(id);
@@ -1507,6 +1565,7 @@ export function createGpuIcons({
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
+      maxRadiusSquared = 0;
       written.clear();
       looks.clear();
       for (let row = set.count - 1; row >= 0; row--) {
@@ -1528,6 +1587,7 @@ export function createGpuIcons({
       /** Release atlas listeners, pending held looks and GPU resources when this set goes. */
       dispose() {
         disposed = true;
+        maxRadiusSquared = 0;
         clearHeld();
         rowSheet.clear();
         sheetCounts[0] = 0;
@@ -1610,7 +1670,10 @@ export function createGpuIcons({
           stopHeld?.();
           stopHeld = null;
         }
-        if (record.items.size === 0) movingUntil = -Infinity;
+        if (record.items.size === 0 || set.count === 0) {
+          movingUntil = -Infinity;
+          maxRadiusSquared = 0;
+        }
         releaseSheetResources();
       },
       /**
@@ -1685,6 +1748,7 @@ export function createGpuIcons({
             writeRow(item, { motion });
           }
         columnIds = ids;
+        if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
       },
       /**

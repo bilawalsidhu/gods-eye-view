@@ -15,7 +15,7 @@
     "url": "https://github.com/bilawalsidhu/gods-eye-view/issues"
   },
   "engines": {
-    "node": ">=24.14.0 <25 || >=26 <27"
+    "node": ">=24.14.0 <25"
   },
   "keywords": [
     "cesium",
@@ -262,6 +262,7 @@
     "./standalone/catalog": "./src/standalone/catalog.js",
     "./application/layers": "./src/app/constructCatalog.js",
     "./application/operations": "./src/app/operations.js",
+    "./data/flight-level-rule": "./src/data/flightLevelRule.js",
     "./data/entity-records": "./src/data/entityRecords.js",
     "./data/spotlight": "./src/data/spotlight.js",
     "./data/city-index": "./src/data/cityIndex.js",
@@ -610,6 +611,16 @@
     "./layers/rail/schedules": "./src/layers/rail/schedules.js",
     "./layers/rail/selection": "./src/layers/rail/selection.js",
     "./layers/rail/stop-labels": "./src/layers/rail/stopLabels.js",
-    "./layers/rail/viewport": "./src/layers/rail/viewport.js"
+    "./layers/rail/viewport": "./src/layers/rail/viewport.js",
+    "./data/view-bands": "./src/data/viewBands.js",
+    "./data/traffic-flow-style": "./src/data/trafficFlowStyle.js",
+    "./data/traffic-preset-style": "./src/data/trafficPresetStyle.js",
+    "./data/context-geometry": "./src/data/contextGeometry.js",
+    "./layers/traffic/policy": "./src/layers/traffic/policy.js",
+    "./layers/traffic/road-modes": "./src/layers/traffic/roadModes.js",
+    "./sources/capability": "./src/sources/capability.js",
+    "./sources/request-deadline": "./src/sources/requestDeadline.js",
+    "./smart-layers/policy": "./src/smartLayers/policy.js",
+    "./smart-layers/coverage": "./src/smartLayers/coverage.js"
   }
 }

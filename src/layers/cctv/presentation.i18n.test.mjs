@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
 import { createPresentation } from './presentation.js';
 
-function summary(sourceKind) {
+function summary(sourceKind, { overlap = 0, records = 1, selected = true } = {}) {
   const camera = {
     id: 'c1',
     city: 'Austin',
@@ -17,19 +17,19 @@ function summary(sourceKind) {
   const record = { camera };
   const presentation = createPresentation({
     state: {
-      _records: [record],
+      _records: Array.from({ length: records }, () => record),
       _healthById: new Map(sourceKind ? [['c1', { sourceKind }]] : []),
       _showProjection: false,
       _coverageMode: 'sector',
     },
     services: {},
     parts: {
-      selection: { getActiveRecord: () => record },
+      selection: { getActiveRecord: () => (selected ? record : null) },
       model: {
         sectorAreaKm2: () => 1,
         currentViewContext: () => 'street:1:2',
       },
-      geometry: { coverageNeighborCount: () => 0 },
+      geometry: { coverageNeighborCount: () => overlap },
       calibration: { deriveCalBadge: () => 'raw-prior' },
     },
     source: {},
@@ -55,4 +55,18 @@ test('fr: CAL, SRC and CONTEXT values are translated', () => {
   } finally {
     setLocale('en');
   }
+});
+
+test('en: camera counts take the singular for one', () => {
+  setLocale('en');
+  assert.match(summary(null, { overlap: 1 }), /OVERLAP 1 cam ·/);
+  assert.match(summary(null, { overlap: 2 }), /OVERLAP 2 cams ·/);
+  assert.match(
+    summary(null, { selected: false }),
+    /^1 CAMERA STANDING BY · NO CAMERA SELECTED/,
+  );
+  assert.match(
+    summary(null, { selected: false, records: 2 }),
+    /^2 CAMERAS STANDING BY · NO CAMERA SELECTED/,
+  );
 });

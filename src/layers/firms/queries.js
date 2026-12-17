@@ -925,6 +925,7 @@ export function createQueries({
       detect.source.release(key);
     }
     detect.listed.clear();
+    detect.next.clear();
     detect.bySlot.length = 0;
     detect.slots.length = 0;
     detect.source.setOrder(detect.slots, 0);
@@ -936,6 +937,10 @@ export function createQueries({
 
   function resetCaches() {
     forgetWalk();
+    // The last objects handed detection (`getDetectableObjects`) and the
+    // pool they are made from (each holds its fire's position).
+    if (layerState._detectResult) layerState._detectResult.length = 0;
+    layerState._detectPool = undefined;
     seenMemo.of = null;
     seenMemo.records = [];
     outMemo.of = null;

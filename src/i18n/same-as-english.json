@@ -347,7 +347,8 @@
     "{time} UTC",
     "Phase",
     "{h} h {m} min",
-    "{n} min"
+    "{n} min",
+    "{n} ac"
   ],
   "es": [
     "1 min/s",
@@ -539,7 +540,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -572,7 +572,8 @@
     "{name} − {km} km",
     "{time} UTC",
     "Visible",
-    "Visual"
+    "Visual",
+    "{n} ac"
   ],
   "fr": [
     "1 min/s",
@@ -839,7 +840,6 @@
     "{layers} +{count}",
     "{minutes} min",
     "{n} MW",
-    "{n} acres",
     "{n} cyclones",
     "{n} ft",
     "{n} ft/min",
@@ -1164,7 +1164,8 @@
     "Viewshed",
     "camera feed|Replay",
     "REPLAY",
-    "HUD"
+    "HUD",
+    "{n} ac"
   ],
   "ja": [
     "1090 MHz",
@@ -1467,7 +1468,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -1504,7 +1504,8 @@
     "Snapshot",
     "{fps} fps",
     "Status",
-    "HUD"
+    "HUD",
+    "{n} ac"
   ],
   "ru": [
     "1900–1945",
@@ -1745,7 +1746,6 @@
     "view band|GLOBAL",
     "{county} County",
     "{count} stations",
-    "{count} video",
     "{h} h {m} min",
     "{kind} {name}",
     "{layers} +{count}",
@@ -1753,7 +1753,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
