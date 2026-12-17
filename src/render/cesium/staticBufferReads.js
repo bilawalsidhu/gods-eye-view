@@ -44,8 +44,9 @@ export const KEPT_BYTES_CAP = 32 * 1024 * 1024;
 const INSTALLED = Symbol.for('staticBufferReads');
 
 /**
- * Each kept buffer's whole contents and the context it is on, read longest
- * ago first. @type {Map<object, {copy: Uint8Array, gl: object}>}
+ * Each kept buffer's whole contents, with the context and WebGL buffer they
+ * were read from, read longest ago first.
+ * @type {Map<object, {copy: Uint8Array, gl: object, handle: object}>}
  */
 const kept = new Map();
 let keptBytes = 0;
@@ -185,9 +186,15 @@ export function keepStaticBufferReads({ Buffer }) {
         length,
       );
     let entry = kept.get(this);
-    // A handle its context no longer holds: the copy is no longer the
-    // buffer's, and the read goes to WebGL.
-    if (entry && !live(gl, this)) {
+    // A copy is the buffer's only while it has the handle and context the
+    // copy was read from, and the context still holds that handle; else it
+    // is dropped, and the read goes to WebGL.
+    if (
+      entry &&
+      (entry.gl !== gl ||
+        entry.handle !== bufferHandle(this) ||
+        !live(gl, this))
+    ) {
       drop(this);
       return read.call(
         this,
@@ -212,7 +219,12 @@ export function keepStaticBufferReads({ Buffer }) {
           length,
         );
       // An error raised before or by the read: it is not copied. Only a
-      // buffer's first read asks.
+      // buffer's first read asks. Asking clears WebGL's error flag, and a
+      // read that failed once is tried again on the next read: in the app
+      // nothing reads WebGL's errors (Cesium calls getError only in
+      // Context's throwOnError, when throwOnWebGLError is on, which the app
+      // never sets; neither it nor Core calls getError), so the difference
+      // shows only under that debugging switch.
       const earlier = glError(gl);
       const copy = new Uint8Array(size);
       read.call(this, copy, 0, 0, size);
@@ -229,7 +241,7 @@ export function keepStaticBufferReads({ Buffer }) {
         );
       }
       watch(gl);
-      entry = { copy, gl };
+      entry = { copy, gl, handle: bufferHandle(this) };
       kept.set(this, entry);
       keptBytes += size;
       for (const [buffer] of kept) {

@@ -619,9 +619,14 @@ test('a first read WebGL refuses is not copied, and the read is left as WebGL le
   // The caller's own read went to WebGL: the refusal was the copy's.
   assert.deepEqual([...out], [1, 2, 3, 4]);
   // An error raised before the read: not the read's, but no copy is made.
+  // Asking takes the error off WebGL's flag, a difference accepted as
+  // debug-only: in the app nothing reads WebGL errors (Cesium calls
+  // getError only through Context's throwOnError, when throwOnWebGLError is
+  // on, which the app never sets; neither it nor Core calls getError).
   gl.error = 0x0500;
   buffer.getBufferData(new Float32Array(4));
   assert.deepEqual(keptBufferReads(), before);
+  assert.equal(gl.getError(), 0, 'the flag was read here');
   buffer.getBufferData(new Float32Array(4));
   assert.equal(keptBufferReads().buffers, before.buffers + 1);
   buffer.destroy();
@@ -646,4 +651,32 @@ test('a read into a resizable array goes to WebGL, as it was', () => {
     assert.equal(gl.reads, reads + 2);
   }
   buffer.destroy();
+});
+
+test('a kept copy is used only for the handle and context it was read from', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const before = keptBufferReads();
+  const buffer = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  buffer.getBufferData(new Float32Array(4));
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  // Another valid handle in its place, holding other bytes.
+  const other = vertexBuffer(contextOf(gl), new Float32Array([5, 6, 7, 8]));
+  buffer._buffer = other._buffer;
+  const out = new Float32Array(4);
+  const reads = gl.reads;
+  buffer.getBufferData(out);
+  assert.equal(gl.reads > reads, true, 'read from WebGL');
+  assert.deepEqual([...out], [5, 6, 7, 8], 'the bytes the handle holds');
+  // So with another context of its own.
+  const moved = vertexBuffer(contextOf(gl), new Float32Array([1, 1, 1, 1]));
+  moved.getBufferData(new Float32Array(4));
+  const elsewhere = fakeGl();
+  elsewhere.isBuffer = () => true;
+  moved._gl = elsewhere;
+  const readsThere = elsewhere.reads;
+  moved.getBufferData(new Float32Array(4));
+  assert.equal(elsewhere.reads, readsThere + 1, 'read from its context');
+  buffer.destroy();
+  other.destroy();
 });
