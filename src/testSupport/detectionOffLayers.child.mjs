@@ -16,8 +16,8 @@
 // many of what the first module made (its aircraft, their positions, its
 // source) are still alive after collection by hand, and how often the
 // overlay asked it for anything once it was off.
-import { runScene } from '../testSupport/detectionGolden.mjs';
-import { DetectionSource } from './detectionSource.js';
+import { runScene } from './detectionGolden.mjs';
+import { DetectionSource } from '../data/detectionSource.js';
 import { fromDegreesInto } from '../geo/ellipsoid.js';
 import { Vec3 } from '../geo/vector.js';
 

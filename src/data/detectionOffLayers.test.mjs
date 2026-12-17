@@ -4,7 +4,7 @@
  * whole cache, past its count too) and packed objects its last collection
  * kept of it, even when no paint follows (a still scene), so nothing of the
  * layer's is kept alive by the overlay. Each run is a process of its own, collected by
- * hand (detectionOffLayers.child.mjs).
+ * hand (src/testSupport/detectionOffLayers.child.mjs).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ function run(mode, how) {
     [
       '--expose-gc',
       ...UNIT_TEST_NODE_FLAGS,
-      path.join(here, 'detectionOffLayers.child.mjs'),
+      path.join(here, '../testSupport/detectionOffLayers.child.mjs'),
       mode,
       how,
     ],

@@ -7,24 +7,21 @@
 import { mock } from 'node:test';
 import { adaptFirmsRecords } from '../data/firmsAdapt.js';
 import { createIconBook } from '../render/motion/iconBook.js';
-import { createVesselLayer } from './vessels/index.js';
-import { createQueries as createFirmsQueries } from './firms/queries.js';
-import { createModel as createFirmsModel } from './firms/model.js';
-import { createState as createBikeshareState } from './bikeshare/state.js';
-import { createQueries as createBikeshareQueries } from './bikeshare/queries.js';
-import { createLifecycle as createBikeshareLifecycle } from './bikeshare/lifecycle.js';
-import { createIngestion as createBikeshareIngestion } from './bikeshare/ingestion.js';
-import { createViewport as createBikeshareViewport } from './bikeshare/viewport.js';
-import { createRendering as createBikeshareRendering } from './bikeshare/rendering.js';
-import { createSelection as createBikeshareSelection } from './bikeshare/selection.js';
-import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import { createVesselLayer } from '../layers/vessels/index.js';
+import { createQueries as createFirmsQueries } from '../layers/firms/queries.js';
+import { createModel as createFirmsModel } from '../layers/firms/model.js';
+import { createState as createBikeshareState } from '../layers/bikeshare/state.js';
+import { createQueries as createBikeshareQueries } from '../layers/bikeshare/queries.js';
+import { createLifecycle as createBikeshareLifecycle } from '../layers/bikeshare/lifecycle.js';
+import { createIngestion as createBikeshareIngestion } from '../layers/bikeshare/ingestion.js';
+import { createViewport as createBikeshareViewport } from '../layers/bikeshare/viewport.js';
+import { createRendering as createBikeshareRendering } from '../layers/bikeshare/rendering.js';
+import { createSelection as createBikeshareSelection } from '../layers/bikeshare/selection.js';
+import { bindFakeDraw } from './fakeDrawPort.mjs';
 import { fakeInput } from '../input/testDoubles.mjs';
-import {
-  railLayerHarness,
-  railTrain,
-} from '../testSupport/railLayerHarness.mjs';
+import { railLayerHarness, railTrain } from './railLayerHarness.mjs';
 import { publicRailCatalog } from '../data/railFeeds.js';
-import { RAIL_POLL_MS, railTrainKey } from './rail/policy.js';
+import { RAIL_POLL_MS, railTrainKey } from '../layers/rail/policy.js';
 
 const [name] = process.argv.slice(2);
 const noop = () => {};

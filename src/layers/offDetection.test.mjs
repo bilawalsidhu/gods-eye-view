@@ -3,7 +3,7 @@
  * objects (their records kept until its memory is freed), the FIRMS pool,
  * Bike Share's stations and pool, and the rail pool with its trains' marker
  * positions. Each run is a process of its own, collected by hand
- * (offDetection.child.mjs).
+ * (src/testSupport/offDetection.child.mjs).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ for (const layer of ['vessels', 'firms', 'bikeshare', 'rail'])
       [
         '--expose-gc',
         ...UNIT_TEST_NODE_FLAGS,
-        path.join(here, 'offDetection.child.mjs'),
+        path.join(here, '../testSupport/offDetection.child.mjs'),
         layer,
       ],
       { encoding: 'utf8', cwd: path.resolve(here, '../..') },
