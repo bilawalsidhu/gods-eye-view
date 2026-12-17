@@ -3806,6 +3806,7 @@
   "Select one side of the dateline": "日付変更線の片側を選択してください",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "ワークフローを実行するには、地図上で何かを選択するか、図形を描くか、ビューを移動してください。",
   "selected": "選択中の",
+  "Selected": "選択中",
   "Selected · near {name}": "選択中 · {name}の周辺",
   "Selected data layers could not be cleared": "選択中のデータレイヤーを解除できませんでした",
   "Selected feature: {feature}. Choose an action.": "選択したフィーチャー：{feature}。操作を選んでください。",

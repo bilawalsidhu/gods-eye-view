@@ -4121,6 +4121,7 @@
   "Select one side of the dateline": "Не перетинайте лінію зміни дат",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "Виберіть щось на карті, намалюйте фігуру або зсуньте карту, щоб запустити робочий процес.",
   "selected": "вибрана",
+  "Selected": "вибрано",
   "Selected · near {name}": "Вибране · поблизу: {name}",
   "Selected data layers could not be cleared": "Не вдалося очистити вибрані шари даних",
   "Selected feature: {feature}. Choose an action.": "Вибрано обʼєкт: {feature}. Виберіть дію.",

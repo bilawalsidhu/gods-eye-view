@@ -3911,6 +3911,7 @@
   "Select one side of the dateline": "Eine Seite der Datumsgrenze wählen",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "Etwas auf der Karte auswählen, eine Form zeichnen oder die Ansicht verschieben, um einen Workflow auszuführen.",
   "selected": "gewählter",
+  "Selected": "ausgewählt",
   "Selected · near {name}": "Auswahl · nahe {name}",
   "Selected data layers could not be cleared": "Ausgewählte Datenebenen konnten nicht ausgeschaltet werden",
   "Selected feature: {feature}. Choose an action.": "Ausgewähltes Objekt: {feature}. Aktion wählen.",

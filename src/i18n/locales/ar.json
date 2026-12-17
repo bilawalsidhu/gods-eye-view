@@ -4331,6 +4331,7 @@
   "Select one side of the dateline": "اختر جانبًا واحدًا من خط التاريخ الدولي",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "اختر عنصرًا على الخريطة أو ارسم شكلًا أو حرّك العرض لتشغيل مسار عمل.",
   "selected": "المحددة",
+  "Selected": "محدّد",
   "Selected · near {name}": "محدّد · قرب {name}",
   "Selected data layers could not be cleared": "تعذّر مسح طبقات البيانات المحددة",
   "Selected feature: {feature}. Choose an action.": "العنصر المحدد: {feature}. اختر إجراءً.",
