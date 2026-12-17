@@ -125,8 +125,10 @@ test('en: the card keeps its English text and names layers', () => {
 
 test('en: a counted-records caveat words its count with its plural', () => {
   const notesFor = (caveat) =>
-    cardFor('analyst_query', { ...radius, display: { ...radius.display, caveat } })
-      .view.result.notes;
+    cardFor('analyst_query', {
+      ...radius,
+      display: { ...radius.display, caveat },
+    }).view.result.notes;
   assert.ok(
     notesFor('counted the first 1 loaded records').includes(
       'counted the first 1 loaded record',
@@ -176,7 +178,9 @@ test('sv: a region card names the sea and the ships note in Swedish', async () =
       'över Östersjön (ungefärlig kontur) · kontur på kartan',
     ]);
     assert.ok(
-      view.result.notes.includes('lagret ”Livefartyg” laddar data för aktuell vy'),
+      view.result.notes.includes(
+        'lagret ”Livefartyg” laddar data för aktuell vy',
+      ),
       JSON.stringify(view.result.notes),
     );
     const inside = cardFor('analyst_query', {
@@ -203,11 +207,20 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
     }).display;
   setLocale('sv');
   try {
-    const drawn = unnamed('inside the drawn area', 'inside the drawn area · drawn by hand');
+    const drawn = unnamed(
+      'inside the drawn area',
+      'inside the drawn area · drawn by hand',
+    );
     assert.match(drawn.title, /inom det ritade området$/);
     assert.equal(drawn.lines[0], 'inom det ritade området · ritad för hand');
-    const outlined = unnamed('inside the outlined area', 'inside the outlined area · map outline');
-    assert.equal(outlined.lines[0], 'inom det markerade området · kontur på kartan');
+    const outlined = unnamed(
+      'inside the outlined area',
+      'inside the outlined area · map outline',
+    );
+    assert.equal(
+      outlined.lines[0],
+      'inom det markerade området · kontur på kartan',
+    );
     // The loading card (a layer still loading, gevActions) says "over" the area.
     const loading = presentResult('analyst_query', {
       ok: true,
@@ -293,23 +306,65 @@ test('a shortened area line keeps the outline qualifier and the source', () => {
         const [line] = cardFor('analyst_query', {
           ...analyst,
           scopeLabel,
-          display: { scope: `${scopeLabel} (approximate outline) · map outline` },
+          display: {
+            scope: `${scopeLabel} (approximate outline) · map outline`,
+          },
         }).view.result.lines;
         assert.ok(line.includes(`(${qualifier})`), line);
         assert.ok(line.endsWith(` · ${source}`), line);
-        assert.ok(line.replace(/[\u2066-\u2069]/g, '').length <= MAX_SHOWN_LINE, line);
+        assert.ok(
+          line.replace(/[\u2066-\u2069]/g, '').length <= MAX_SHOWN_LINE,
+          line,
+        );
       }
       // An approximate outline whose source is that phrase says it once.
       const [once] = cardFor('analyst_query', {
         ...analyst,
         scopeLabel: 'inside Ferry Building',
         display: {
-          scope: 'inside Ferry Building (approximate outline) · approximate outline',
+          scope:
+            'inside Ferry Building (approximate outline) · approximate outline',
         },
       }).view.result.lines;
       assert.equal(once.split(qualifier).length - 1, 1, once);
     } finally {
       setLocale('en');
     }
+  }
+});
+
+test('an unknown-value caveat shows in the UI language with a readable label', () => {
+  const notesFor = (caveat) =>
+    cardFor('analyst_query', {
+      ...radius,
+      display: { ...radius.display, caveat },
+    }).view.result.notes;
+  const many =
+    'routeDestination is unknown for 23 records that match the rest of the query, so they are not counted';
+  assert.ok(
+    notesFor(many).includes(
+      'destination unknown for 23 matching flights, not counted',
+    ),
+  );
+  assert.ok(
+    notesFor(
+      'routeOrigin is unknown for 1 record that matches the rest of the query, so it is not counted',
+    ).includes('origin unknown for 1 matching flight, not counted'),
+  );
+  assert.ok(
+    notesFor(
+      'verticalRateMps is unknown for 2 records that match the rest of the query, so they are not counted',
+    ).includes('value unknown for 2 matching records, not counted'),
+  );
+  setLocale('de');
+  try {
+    const notes = notesFor(many);
+    assert.ok(
+      notes.includes('Ziel unbekannt bei 23 passenden Flügen, nicht gezählt'),
+      JSON.stringify(notes),
+    );
+    assert.doesNotMatch(JSON.stringify(notes), /routeDestination/);
+  } finally {
+    setLocale('en');
   }
 });

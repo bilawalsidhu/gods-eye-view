@@ -70,8 +70,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     flowLineCap: 1200,
     heatLineCap: 350,
     jamCalloutCap: 6,
-    // Up to every frame drawn, at the Display Frame rate (renderPace.js).
-    paceMaxHz: Infinity,
+    paceMaxHz: 30,
     depthPickAttempts: 3,
     revalidateSurface: true,
   }),
@@ -81,8 +80,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     flowLineCap: 1500,
     heatLineCap: 400,
     jamCalloutCap: 6,
-    // Up to every frame drawn, at the Display Frame rate (renderPace.js).
-    paceMaxHz: Infinity,
+    paceMaxHz: 30,
     depthPickAttempts: 4,
     revalidateSurface: true,
   }),

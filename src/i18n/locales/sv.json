@@ -5444,5 +5444,22 @@
     "one": "{back} kunde de senaste {hoursBack} h",
     "other": "{back} kunde de senaste {hoursBack} h"
   },
-  "Show {count} more": "Visa {count} till"
+  "Show {count} more": "Visa {count} till",
+  "destination unknown for {count} matching flights, not counted": {
+    "one": "destination okänd för {count} matchande flyg, räknas inte",
+    "other": "destination okänd för {count} matchande flyg, räknas inte"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "one": "avreseort okänd för {count} matchande flyg, räknas inte",
+    "other": "avreseort okänd för {count} matchande flyg, räknas inte"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "one": "värde okänt för {count} matchande post, räknas inte",
+    "other": "värde okänt för {count} matchande poster, räknas inte"
+  },
+  "No values high enough to show": "Inga värden är tillräckligt höga för att visas",
+  "{count} cells": {
+    "one": "{count} ruta",
+    "other": "{count} rutor"
+  }
 }

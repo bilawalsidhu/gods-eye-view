@@ -6148,5 +6148,41 @@
     "many": "أمكن ذلك لـ{back} قمرًا خلال آخر {hoursBack} س",
     "other": "أمكن ذلك لـ{back} قمر خلال آخر {hoursBack} س"
   },
-  "Show {count} more": "إظهار {count} أخرى"
+  "Show {count} more": "إظهار {count} أخرى",
+  "destination unknown for {count} matching flights, not counted": {
+    "zero": "الوجهة غير معروفة لـ {count} رحلة مطابقة، لم تُحتسب",
+    "one": "الوجهة غير معروفة لرحلة مطابقة واحدة ({count})، لم تُحتسب",
+    "two": "الوجهة غير معروفة لرحلتين مطابقتين ({count})، لم تُحتسبا",
+    "few": "الوجهة غير معروفة لـ {count} رحلات مطابقة، لم تُحتسب",
+    "many": "الوجهة غير معروفة لـ {count} رحلةً مطابقة، لم تُحتسب",
+    "other": "الوجهة غير معروفة لـ {count} رحلة مطابقة، لم تُحتسب"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "zero": "نقطة الانطلاق غير معروفة لـ {count} رحلة مطابقة، لم تُحتسب",
+    "one": "نقطة الانطلاق غير معروفة لرحلة مطابقة واحدة ({count})، لم تُحتسب",
+    "two": "نقطة الانطلاق غير معروفة لرحلتين مطابقتين ({count})، لم تُحتسبا",
+    "few": "نقطة الانطلاق غير معروفة لـ {count} رحلات مطابقة، لم تُحتسب",
+    "many": "نقطة الانطلاق غير معروفة لـ {count} رحلةً مطابقة، لم تُحتسب",
+    "other": "نقطة الانطلاق غير معروفة لـ {count} رحلة مطابقة، لم تُحتسب"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "zero": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب",
+    "one": "القيمة غير معروفة لسجل مطابق واحد ({count})، لم يُحتسب",
+    "two": "القيمة غير معروفة لسجلين مطابقين ({count})، لم يُحتسبا",
+    "few": "القيمة غير معروفة لـ {count} سجلات مطابقة، لم تُحتسب",
+    "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
+    "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
+  },
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
+  "{from}–{to}, low": "{from}–{to}، منخفض",
+  "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
+  "{count} cells": {
+    "zero": "{count} خلية",
+    "one": "{count} خلية",
+    "two": "{count} خلية",
+    "few": "{count} خلايا",
+    "many": "{count} خلية",
+    "other": "{count} خلية"
+  }
 }

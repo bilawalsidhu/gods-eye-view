@@ -5268,5 +5268,23 @@
   "{back} could in the last {hoursBack} h": {
     "other": "过去 {hoursBack} 小时内有 {back} 颗可覆盖该地"
   },
-  "Show {count} more": "再显示 {count} 个"
+  "Show {count} more": "再显示 {count} 个",
+  "destination unknown for {count} matching flights, not counted": {
+    "other": "{count} 个匹配航班目的地未知，未计入"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "other": "{count} 个匹配航班出发地未知，未计入"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "other": "{count} 条匹配记录的值未知，未计入"
+  },
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
+  "{from}–{to}, low": "{from}–{to}，低空",
+  "No values high enough to show": "没有足够高的值可显示",
+  "{count} cells": {
+    "other": "{count} 个网格单元"
+  }
 }

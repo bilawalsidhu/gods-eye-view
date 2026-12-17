@@ -5268,5 +5268,20 @@
   "{back} could in the last {hoursBack} h": {
     "other": "過去{hoursBack}時間では{back}基"
   },
-  "Show {count} more": "さらに {count} 件を表示"
+  "Show {count} more": "さらに {count} 件を表示",
+  "destination unknown for {count} matching flights, not counted": {
+    "other": "該当する{count}便は目的地が不明なため集計していません"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "other": "該当する{count}便は出発地が不明なため集計していません"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "other": "該当する{count}件は値が不明なため集計していません"
+  },
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
+  "No values high enough to show": "表示できるほど高い値はありません",
+  "{count} cells": {
+    "other": "{count} セル"
+  }
 }
