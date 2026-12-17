@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   arcgisPageUrl,
   boundLibraryFeatures,
+  filterLibraryCandidates,
+  formatLibraryValue,
+  libraryGeometryInBbox,
+  libraryPropertiesMatch,
   loadLibraryDataset,
   parseCsvRows,
   parseLibraryBody,
@@ -300,4 +304,175 @@ test('a colorBy field, nested or not, becomes the flat colour key', () => {
     },
   );
   assert.equal(properties.__gevColorKey, 'Wildfires');
+});
+
+function regional(source, display = {}) {
+  const { errors, entry: value } = validateLibraryManifest({
+    id: 'fixture-regional',
+    kind: 'dataset',
+    family: 'infrastructure',
+    title: 'Fixture regional',
+    provider: 'Fixture',
+    description: 'Fixture dataset clipped to a region.',
+    maintainer: 'test',
+    coverage: { bbox: [-125, 32, -114, 42] },
+    source: {
+      format: 'json',
+      fetch: 'proxied',
+      url: 'https://data.example.org/x.json',
+      ...source,
+    },
+    display,
+    licence: { name: 'Public domain', url: 'https://example.org/licence' },
+    attribution: { text: 'Fixture' },
+    status: 'community',
+  });
+  assert.deepEqual(errors, []);
+  return value;
+}
+
+test('display formats scale, round, sign and label numbers; text passes through', () => {
+  const mhz = { scale: 0.000001, decimals: 4, suffix: ' MHz' };
+  assert.equal(formatLibraryValue(145270000, mhz), '145.27 MHz');
+  assert.equal(formatLibraryValue('146992500', mhz), '146.9925 MHz');
+  assert.equal(formatLibraryValue(440000000, mhz), '440 MHz');
+  const shift = { ...mhz, signed: true };
+  assert.equal(formatLibraryValue(-600000, shift), '-0.6 MHz');
+  assert.equal(formatLibraryValue(5000000, shift), '+5 MHz');
+  assert.equal(formatLibraryValue(0, shift), '0 MHz');
+  // A value that rounds to zero is never "-0" or "+0".
+  assert.equal(formatLibraryValue(-0.00001, { decimals: 2 }), '0');
+  assert.equal(formatLibraryValue(0.00001, { decimals: 2, signed: true }), '0');
+  assert.equal(formatLibraryValue(1234.5678, {}), '1234.568');
+  assert.equal(formatLibraryValue(12, { decimals: 0, suffix: ' W' }), '12 W');
+  for (const value of ['100.0 Hz', 'unknown', '', '   ', null, undefined, true, { a: 1 }])
+    assert.equal(formatLibraryValue(value, mhz), value);
+  assert.equal(formatLibraryValue(145270000, undefined), 145270000);
+});
+
+test('formats apply to the label and card lines without changing the feed values', () => {
+  const display = {
+    label: 'frequency',
+    fields: ['offset', 'encode'],
+    formats: {
+      frequency: { scale: 0.000001, suffix: ' MHz' },
+      offset: { scale: 0.000001, signed: true, suffix: ' MHz' },
+    },
+  };
+  const raw = { frequency: 147090000, offset: 600000, encode: '103.5' };
+  const once = presentLibraryProperties(raw, display);
+  assert.equal(once.name, '147.09 MHz');
+  assert.deepEqual(once.__gevDetails, ['offset: +0.6 MHz', 'encode: 103.5']);
+  assert.equal(once.frequency, 147090000);
+  assert.equal(once.offset, 600000);
+  // The browser presents a proxied feature again: the result must not change.
+  assert.deepEqual(presentLibraryProperties(once, display), once);
+});
+
+test('match compares feed values as text and refuses missing or nested ones', () => {
+  assert.equal(libraryPropertiesMatch({ operational: 1 }, { operational: 1 }), true);
+  assert.equal(libraryPropertiesMatch({ operational: '1' }, { operational: 1 }), true);
+  assert.equal(libraryPropertiesMatch({ open: true }, { open: true }), true);
+  assert.equal(libraryPropertiesMatch({ mode: 'FM ' }, { mode: 'FM' }), true);
+  assert.equal(libraryPropertiesMatch({ operational: 0 }, { operational: 1 }), false);
+  assert.equal(libraryPropertiesMatch({}, { operational: 1 }), false);
+  assert.equal(libraryPropertiesMatch({ operational: null }, { operational: 1 }), false);
+  assert.equal(libraryPropertiesMatch({ operational: [1] }, { operational: 1 }), false);
+  assert.equal(
+    libraryPropertiesMatch({ a: { b: 'x' }, c: 2 }, { 'a.b': 'x', c: 2 }),
+    true,
+  );
+  assert.equal(libraryPropertiesMatch({ a: { b: 'x' }, c: 3 }, { 'a.b': 'x', c: 2 }), false);
+});
+
+test('a geometry is in a bbox when its point or extent overlaps it', () => {
+  const box = [-125, 32, -114, 42];
+  assert.equal(libraryGeometryInBbox({ type: 'Point', coordinates: [-118, 34] }, box), true);
+  assert.equal(libraryGeometryInBbox({ type: 'Point', coordinates: [-114, 42] }, box), true);
+  assert.equal(libraryGeometryInBbox({ type: 'Point', coordinates: [-100, 34] }, box), false);
+  assert.equal(
+    libraryGeometryInBbox({ type: 'LineString', coordinates: [[-130, 35], [-120, 35]] }, box),
+    true,
+  );
+  assert.equal(
+    libraryGeometryInBbox(
+      { type: 'Polygon', coordinates: [[[-110, 30], [-100, 30], [-100, 40], [-110, 30]]] },
+      box,
+    ),
+    false,
+  );
+  assert.equal(
+    libraryGeometryInBbox(
+      {
+        type: 'GeometryCollection',
+        geometries: [
+          { type: 'Point', coordinates: [10, 10] },
+          { type: 'Point', coordinates: [-118, 34] },
+        ],
+      },
+      box,
+    ),
+    true,
+  );
+});
+
+test('match and clip run before the cap; bad geometry is still counted as dropped', () => {
+  const value = regional({ match: { operational: 1 }, clipToCoverage: true });
+  const candidates = [
+    point(-118, 34, { id: 'in', operational: 1 }),
+    point(-118, 34, { id: 'off', operational: 0 }),
+    point(-100, 34, { id: 'out', operational: 1 }),
+    { type: 'Feature', geometry: null, properties: { id: 'broken' } },
+  ];
+  const kept = filterLibraryCandidates(candidates, value);
+  assert.deepEqual(kept.map((feature) => feature.properties.id), ['in', 'broken']);
+  const bounded = boundLibraryFeatures(kept, { maxFeatures: 10 });
+  assert.equal(bounded.features.length, 1);
+  assert.equal(bounded.dropped, 1);
+  // An entry with neither rule gets the same list back.
+  const plain = regional({});
+  assert.equal(filterLibraryCandidates(candidates, plain), candidates);
+});
+
+test('a regional entry over a worldwide feed fills its cap with its own region', async () => {
+  const value = regional(
+    { match: { operational: 1 }, clipToCoverage: true, maxFeatures: 2 },
+    {
+      label: 'callsign',
+      fields: ['frequency', 'offset'],
+      formats: {
+        frequency: { scale: 0.000001, decimals: 4, suffix: ' MHz' },
+        offset: { scale: 0.000001, decimals: 4, suffix: ' MHz', signed: true },
+      },
+    },
+  );
+  const record = (callsign, longitude, latitude, operational = 1) => ({
+    callsign,
+    latitude,
+    longitude,
+    frequency: 146940000,
+    offset: -600000,
+    operational,
+  });
+  // Without clipping, the three European records would fill a cap of 2.
+  const feed = [
+    record('G1AAA', -1, 52),
+    record('G2BBB', 0, 51),
+    record('F3CCC', 2, 48),
+    record('W6OFF', -118, 34, 0),
+    record('W6AAA', -118, 34),
+    record('K6BBB', -122, 37.5),
+  ];
+  const collection = await loadLibraryDataset(value, async () =>
+    JSON.stringify(feed),
+  );
+  assert.deepEqual(
+    collection.features.map((feature) => feature.properties.name),
+    ['W6AAA', 'K6BBB'],
+  );
+  assert.equal(collection.truncated, false);
+  assert.deepEqual(collection.features[0].properties.__gevDetails, [
+    'frequency: 146.94 MHz',
+    'offset: -0.6 MHz',
+  ]);
 });

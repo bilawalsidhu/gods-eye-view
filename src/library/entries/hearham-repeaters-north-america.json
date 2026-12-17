@@ -1,0 +1,73 @@
+{
+  "id": "hearham-repeaters-north-america",
+  "kind": "dataset",
+  "family": "infrastructure",
+  "title": "Amateur radio repeaters, North America (HearHam)",
+  "provider": "HearHam",
+  "description": "Operational ham radio repeaters in the United States, Canada, Mexico and the Caribbean (about 13,700) from the crowd-sourced HearHam directory: callsign, output frequency, offset, CTCSS tone and mode (FM, DMR, D-STAR, YSF).",
+  "icon": "📡",
+  "maintainer": "github:slagathor34",
+  "coverage": {
+    "countries": [
+      "US",
+      "CA",
+      "MX"
+    ],
+    "bbox": [
+      -170,
+      5,
+      -50,
+      84
+    ]
+  },
+  "source": {
+    "format": "json",
+    "url": "https://hearham.com/api/repeaters/v1",
+    "fetch": "proxied",
+    "match": {
+      "operational": 1
+    },
+    "clipToCoverage": true,
+    "cacheSeconds": 86400,
+    "maxBytes": 25165824,
+    "maxFeatures": 15000
+  },
+  "display": {
+    "color": "#39ff88",
+    "label": "callsign",
+    "fields": [
+      "frequency",
+      "offset",
+      "encode",
+      "mode"
+    ],
+    "formats": {
+      "frequency": {
+        "scale": 1e-06,
+        "decimals": 4,
+        "suffix": " MHz"
+      },
+      "offset": {
+        "scale": 1e-06,
+        "decimals": 4,
+        "suffix": " MHz",
+        "signed": true
+      }
+    },
+    "rank": {
+      "field": "id",
+      "order": "desc"
+    }
+  },
+  "licence": {
+    "name": "HearHam public repeater API; no named licence",
+    "url": "https://hearham.com/api",
+    "operatorOptIn": true
+  },
+  "attribution": {
+    "text": "Repeater data: HearHam.com contributors",
+    "url": "https://hearham.com/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-05"
+}

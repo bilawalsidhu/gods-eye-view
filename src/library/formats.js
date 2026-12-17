@@ -82,6 +82,33 @@ function readPath(properties, path) {
 }
 
 /**
+ * One manifest `display.formats` rule applied to a value: scaled, rounded to
+ * `decimals` places (default 3) with trailing zeros dropped, signed and given
+ * its suffix. A value that is not a number is returned as it is.
+ * @param {unknown} value
+ * @param {{ scale?: number, decimals?: number, suffix?: string, signed?: boolean }} format
+ * @returns {unknown}
+ */
+export function formatLibraryValue(value, format) {
+  if (!format) return value;
+  if (typeof value === 'string' ? !value.trim() : typeof value !== 'number')
+    return value;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return value;
+  const scaled = number * (format.scale ?? 1);
+  const decimals = format.decimals ?? 3;
+  let text = scaled.toFixed(decimals);
+  if (text.includes('.')) text = text.replace(/\.?0+$/, '');
+  if (/^-0$/.test(text)) text = '0';
+  if (format.signed && scaled > 0 && text !== '0') text = `+${text}`;
+  return format.suffix ? `${text}${format.suffix}` : text;
+}
+
+function presentValue(source, field, formats) {
+  return formatLibraryValue(readPath(source, field), formats?.[field]);
+}
+
+/**
  * Give a feature the presentation fields the map reads: `name` for its label
  * and `__gevDetails` (up to two lines) for its card. Upstream properties are
  * kept as they are; feed data is never translated.
@@ -96,13 +123,19 @@ export function presentLibraryProperties(properties, display = {}) {
       : {};
   const result = { ...source };
   const label = display.label
-    ? cleanValue(readPath(source, display.label), MAX_NAME_CHARS)
+    ? cleanValue(
+        presentValue(source, display.label, display.formats),
+        MAX_NAME_CHARS,
+      )
     : cleanValue(source.name ?? source.title, MAX_NAME_CHARS);
   if (label) result.name = label;
   else delete result.name;
   const details = [];
   for (const field of display.fields || []) {
-    const value = cleanValue(readPath(source, field), MAX_DETAIL_CHARS);
+    const value = cleanValue(
+      presentValue(source, field, display.formats),
+      MAX_DETAIL_CHARS,
+    );
     if (value) details.push(`${field.split('.').pop()}: ${value}`);
     if (details.length === 2) break;
   }
@@ -412,6 +445,78 @@ export function datasetRequestUrl(source) {
   return url.href;
 }
 
+function geometryBounds(coordinates, bounds) {
+  if (typeof coordinates?.[0] === 'number') {
+    const [lon, lat] = coordinates;
+    bounds[0] = Math.min(bounds[0], lon);
+    bounds[1] = Math.min(bounds[1], lat);
+    bounds[2] = Math.max(bounds[2], lon);
+    bounds[3] = Math.max(bounds[3], lat);
+  } else if (Array.isArray(coordinates))
+    for (const part of coordinates) geometryBounds(part, bounds);
+  return bounds;
+}
+
+/**
+ * Whether a geometry touches a `[west, south, east, north]` box: a point
+ * inside it, or a line or polygon whose extent overlaps it.
+ * @param {object} geometry A valid library geometry.
+ * @param {number[]} bbox
+ * @returns {boolean}
+ */
+export function libraryGeometryInBbox(geometry, bbox) {
+  const parts =
+    geometry?.type === 'GeometryCollection'
+      ? (geometry.geometries || []).map((part) => part.coordinates)
+      : [geometry?.coordinates];
+  const [west, south, east, north] = geometryBounds(parts, [
+    Infinity,
+    Infinity,
+    -Infinity,
+    -Infinity,
+  ]);
+  return (
+    west <= bbox[2] && east >= bbox[0] && south <= bbox[3] && north >= bbox[1]
+  );
+}
+
+/**
+ * Whether a feature's properties equal every `source.match` value. Values
+ * compare as text, so a feed's 1, "1" and true-as-"true" all match a manifest
+ * value written the same way.
+ * @param {object} properties
+ * @param {Record<string, string|number|boolean>} match
+ * @returns {boolean}
+ */
+export function libraryPropertiesMatch(properties, match) {
+  return Object.entries(match).every(([field, expected]) => {
+    const value = readPath(properties, field);
+    if (value === null || value === undefined || typeof value === 'object')
+      return false;
+    return String(value).trim() === String(expected);
+  });
+}
+
+/**
+ * Apply a dataset manifest's `source.match` and `source.clipToCoverage`
+ * before the feature cap. Candidates without a valid geometry pass through,
+ * so the cap still counts them as dropped.
+ * @param {unknown[]} candidates
+ * @param {object} entry A validated library entry.
+ * @returns {unknown[]}
+ */
+export function filterLibraryCandidates(candidates, entry) {
+  const { match, clipToCoverage } = entry.source || {};
+  const bbox = clipToCoverage ? entry.coverage?.bbox : null;
+  if (!match && !bbox) return candidates;
+  return candidates.filter((candidate) => {
+    if (!validLibraryGeometry(candidate?.geometry)) return true;
+    if (match && !libraryPropertiesMatch(candidate.properties || {}, match))
+      return false;
+    return !bbox || libraryGeometryInBbox(candidate.geometry, bbox);
+  });
+}
+
 /**
  * Fetch and normalize a whole dataset through a caller-supplied page reader,
  * following ArcGIS paging. The reader returns one page's text and owns byte
@@ -461,10 +566,13 @@ export async function loadLibraryDataset(
     );
     candidates.push(...parsed.candidates);
   }
-  const bounded = boundLibraryFeatures(candidates, {
-    maxFeatures: source.maxFeatures,
-    display,
-  });
+  const bounded = boundLibraryFeatures(
+    filterLibraryCandidates(candidates, entry),
+    {
+      maxFeatures: source.maxFeatures,
+      display,
+    },
+  );
   return {
     type: 'FeatureCollection',
     features: bounded.features,

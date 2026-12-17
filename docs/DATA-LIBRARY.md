@@ -103,6 +103,8 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.fetch` | datasets, tiles | `browser-direct` when the upstream sends CORS headers and needs no key; otherwise `proxied`. |
 | `source.query` | no | Query parameters added to the URL. For `arcgis`, `where` and `outFields`; geometry is always WGS84 GeoJSON. |
 | `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. |
+| `source.match` | no | `geojson`, `geojsonl`, `csv` or `json`: `{ "<property>": <value> }`, up to four. Keeps only the features whose properties equal every value (compared as text, so `1` matches `"1"`), before the feature cap. For a feed that has no query parameters of its own; ArcGIS filters with `query.where` instead. |
+| `source.clipToCoverage` | no | `geojson`, `geojsonl`, `csv` or `json` datasets with `coverage.bbox`: `true` keeps only the features that touch the bbox, before the feature cap. Lets several regional entries share one worldwide feed that is larger than `maxFeatures`. Not with `source.view`. |
 | `source.cacheSeconds` | no | 60–86,400, default 3,600. How long the proxy keeps a response. |
 | `source.maxBytes` | no | Body cap, default 16 MiB, at most 32 MiB. |
 | `source.maxFeatures` | no | Feature cap, default 10,000, at most 20,000. A capped dataset reads PARTIAL. |
@@ -115,6 +117,7 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.bounded` | no | Tiles with `coverage.bbox`: `true` requests tiles inside the bbox only. Required for aerial imagery, whose servers paint a fill (white, a flat ocean, a coarse world mosaic) everywhere they have no photos. A 4xx tile answer is treated as "no imagery here", never retried or counted as an error. |
 | `source.key` | no | `{ "id": "<key registry id>", "in": "query" \| "header", "name": "…" }`. The id must exist in `src/keySetupCore.mjs`. A keyed entry must be `proxied`, so the key never reaches the browser. |
 | `display.color`, `display.label`, `display.fields` (≤ 4, two shown) | no | Datasets only, except `opacity`. |
+| `display.formats` | no | Datasets: `{ "<field>": { "scale", "decimals", "suffix", "signed" } }`, up to five, each naming `display.label` or one of `display.fields`. A numeric value is multiplied by `scale`, rounded to `decimals` places (0–6, default 3) with trailing zeros dropped, given a `+` when `signed` and positive, and followed by `suffix` (≤ 12 characters). Text values pass through. Only the card copy changes; the feature keeps the feed's value. Not for `name`: the label is written there, so it would be formatted twice. |
 | `display.rank` | no | `{ "field": "…", "order": "desc" \| "asc" }`. Keeps the most important features when capped and lets the map prefer them at global zoom. Numbers or ISO dates. Without it, a zoomed-out view shows whichever features come first. |
 | `display.colorBy` | no | View-bounded datasets: `{ "field": "…", "colors": { "<value>": "#rrggbb" }, "labels": { "<value>": "…" } }`, up to 12 values. Colours each feature by value; the row legend lists each label with the count in view. |
 | `display.legend` | no | `[{ "label": "…", "color": "#rrggbb" }]`, up to 12: a static legend, such as a tile layer's colour scale. Take the colours from the provider's own legend or colour map. |

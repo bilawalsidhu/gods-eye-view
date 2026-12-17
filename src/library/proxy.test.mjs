@@ -254,3 +254,75 @@ test('a partitioned dataset reads its index from the given fetch, never builds o
   // The index fetch and two upstream reads; the third read was refused.
   assert.equal(upstream.length, 2);
 });
+
+test('regional HearHam entries share one worldwide feed and each serves only its region', async () => {
+  const regions = [
+    'hearham-repeaters-north-america',
+    'hearham-repeaters-europe',
+    'hearham-repeaters-asia-pacific',
+  ].map(libraryEntry);
+  assert.ok(regions.every(Boolean));
+  const record = (callsign, longitude, latitude, operational = 1) => ({
+    id: callsign,
+    callsign,
+    latitude,
+    longitude,
+    frequency: 145270000,
+    offset: -600000,
+    encode: '100.0',
+    mode: 'FM',
+    operational,
+  });
+  const feed = [
+    record('VE7RHS', -123.25, 49.27),
+    record('W6AAA', -118.2, 34.05),
+    record('W6OFF', -118.2, 34.05, 0),
+    record('G4ABC', -1.5, 52.4),
+    record('VK2RAA', 151.2, -33.9),
+  ];
+  // HearHam names no licence, so each entry is the operator's to switch on.
+  const closed = createLibraryHandler({
+    entries: regions,
+    env: {},
+    fetchImpl: async () => assert.fail('an opt-in entry must not be fetched'),
+  });
+  const refused = await get(closed, '/data/hearham-repeaters-europe');
+  assert.equal(refused.status, 403);
+  assert.deepEqual(await refused.json(), { error: 'operator-opt-in' });
+  const calls = [];
+  const handle = createLibraryHandler({
+    entries: regions,
+    env: { GEV_LIBRARY_ENABLE: regions.map(({ id }) => id).join(',') },
+    keep: false,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return new Response(JSON.stringify(feed), {
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const names = async (id) => {
+    const response = await get(handle, `/data/${id}`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    return body.features.map((feature) => feature.properties.name);
+  };
+  assert.deepEqual(await names('hearham-repeaters-north-america'), [
+    'VE7RHS',
+    'W6AAA',
+  ]);
+  assert.deepEqual(await names('hearham-repeaters-europe'), ['G4ABC']);
+  assert.deepEqual(await names('hearham-repeaters-asia-pacific'), ['VK2RAA']);
+  assert.ok(
+    calls.every(({ url }) => url === 'https://hearham.com/api/repeaters/v1'),
+  );
+  const body = await (
+    await get(handle, '/data/hearham-repeaters-north-america')
+  ).json();
+  assert.deepEqual(body.features[0].properties.__gevDetails, [
+    'frequency: 145.27 MHz',
+    'offset: -0.6 MHz',
+  ]);
+  // The feed's own values reach the page unchanged.
+  assert.equal(body.features[0].properties.frequency, 145270000);
+});
