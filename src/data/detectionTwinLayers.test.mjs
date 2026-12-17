@@ -97,3 +97,67 @@ test("two layers on under one id: letting go of layers switched off keeps the se
     assert.deepEqual(called[f].draw, quiet[f].draw, `frame ${f}: paint`);
   }
 });
+
+/**
+ * A layer module `id` handing `count` aircraft from longitude `lon` as
+ * objects, switched by `record.enabled`.
+ */
+function packedTwin(id, prefix, lon, record = null, count = 15) {
+  const objects = Array.from({ length: count }, (_, i) => ({
+    sourceId: `${prefix}${i}`,
+    id: `${prefix.toUpperCase()}${i}`,
+    type: 'AIR',
+    position: fromDegreesInto(
+      lon + (i % 5) * 0.2,
+      48.2 + Math.floor(i / 5) * 0.2,
+      9_000,
+      new Vec3(),
+    ),
+  }));
+  return {
+    id,
+    ...(record ? { _record: record } : {}),
+    getDetectableObjects: () => objects,
+  };
+}
+
+test('two layers handing objects under one id: the first switched off, the second is still drawn, whole, and nothing fails', async () => {
+  const record = { enabled: true };
+  let seen = null;
+  const { frames } = await runScene('detectionTwinLayers:packed', {
+    scene: {
+      camera: { lon: 7, lat: 48.5, height: 900_000 },
+      posed: true,
+      density: 100,
+      mode: 'DENSE',
+      frames: FRAMES,
+      dtMs: 50,
+      build: () => [],
+      step(f, world) {
+        if (f !== CALL_AT) return;
+        seen = world.core.detection.getDetectionDiagnostics()?.contactCount;
+        record.enabled = false;
+        // Let go of between paints by a registration that changes nothing,
+        // so the next paints read the last collection again.
+        world.core.detection.registerDetectionLayers(new Map());
+      },
+    },
+    variant: {
+      afterInit({ core, viewer }) {
+        const { detection } = core;
+        detection.initDetection(
+          viewer,
+          [packedTwin('twin', 'a', 6.2, record), packedTwin('twin', 'b', 7.4)],
+          () => {},
+        );
+        detection.setDetectionTuning({ densityPct: 100 });
+        detection.setMode('DENSE');
+      },
+    },
+  });
+  assert.equal(seen, 30, 'both seen while on');
+  // Painted on (the paint right after reads the last collection again, and
+  // counts by it), the second whole.
+  for (let f = CALL_AT + 1; f < FRAMES; f++)
+    assert.equal(frames[f].diagnostics?.contactCount, 15, `frame ${f}`);
+});

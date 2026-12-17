@@ -464,6 +464,12 @@ const _everManagedIds = new Set();
  * @type {WeakSet<object>}
  */
 let _everManagedMods = new WeakSet();
+/**
+ * Explicit layers (`initDetection`) a managed one superseded, let go of
+ * from `_initLayers`, held weakly: still told apart as explicit ones.
+ * @type {WeakSet<object>}
+ */
+let _supersededInitMods = new WeakSet();
 /** @type {number} Monotonic frame counter for frame-skip gating and scanline animation */
 let _frameCount = 0;
 /** @type {number} Wall-clock ms spent in the last _drawOverlay call (used for adaptive throttling) */
@@ -1179,8 +1185,11 @@ let _rowCount = 0;
 /** The horizon a paint's collection leaves contacts out past, or null. */
 let _collectOccluder = null;
 const _collectPos = new Vec3();
-/** Each layer's packed columns, kept between paints. */
-const _packedByLayer = new Map();
+/**
+ * Each layer's packed columns, kept between paints, by its module (two
+ * layers under one id each pack into their own).
+ */
+const _packedByMod = new Map();
 /** Reads a source's slots: where each is, and its bracket. */
 const _rowReader = new DetectionRowReader();
 /** The viewer detection paints over (the camera icons are sized against). */
@@ -1245,7 +1254,7 @@ function _releaseRows() {
     range.cols = null;
     range.query = null;
   }
-  for (const packed of _packedByLayer.values()) {
+  for (const packed of _packedByMod.values()) {
     packed.begin();
     packed.trim();
   }
@@ -1263,13 +1272,6 @@ const _OFF_LAYER = Object.freeze({
   _record: Object.freeze({ enabled: false }),
 });
 
-/** The registered layer of `layerId`, or null. */
-function _layerById(layerId) {
-  for (let l = 0; l < _layers.length; l++)
-    if (_layers[l].id === layerId) return _layers[l];
-  return null;
-}
-
 /**
  * Whether `layerId` is registered and not switched off: given `mod`, that
  * module under it (one replaced by another under its id is not; two layers
@@ -1282,14 +1284,6 @@ function _layerOn(layerId, mod = undefined) {
     if (mod !== undefined && (layer._module ?? layer) !== mod) continue;
     return layer._record?.enabled !== false;
   }
-  return false;
-}
-
-/** Whether any layer registered under `layerId` is on. */
-function _anyLayerOn(layerId) {
-  for (let l = 0; l < _layers.length; l++)
-    if (_layers[l].id === layerId && _layers[l]._record?.enabled !== false)
-      return true;
   return false;
 }
 
@@ -1365,21 +1359,28 @@ function _dropOffLayers() {
     _airSpanMods[s] = undefined;
     start = end;
   }
-  for (const [layerId, packed] of _packedByLayer) {
-    // Kept while any layer on under its id may have rows in it.
-    if (_anyLayerOn(layerId)) continue;
+  for (const [mod, packed] of _packedByMod) {
+    const layer = _layerOfMod(mod);
+    if (layer !== null && layer._record?.enabled !== false) continue;
     packed.begin();
     packed.trim();
-    if (_layerById(layerId) === null) _packedByLayer.delete(layerId);
+    if (layer === null) _packedByMod.delete(mod);
   }
 }
 
-/** A layer's packed columns, started afresh for a collection. */
-function _packedFor(layerId) {
-  let packed = _packedByLayer.get(layerId);
+/** The registered layer of module `mod`, or null. */
+function _layerOfMod(mod) {
+  for (let l = 0; l < _layers.length; l++)
+    if ((_layers[l]._module ?? _layers[l]) === mod) return _layers[l];
+  return null;
+}
+
+/** A layer module's packed columns, started afresh for a collection. */
+function _packedFor(mod) {
+  let packed = _packedByMod.get(mod);
   if (packed === undefined) {
     packed = new PackedDetectionColumns();
-    _packedByLayer.set(layerId, packed);
+    _packedByMod.set(mod, packed);
   }
   packed.begin();
   return packed;
@@ -2321,6 +2322,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _calloutLane?.unregister?.();
   _releaseKeptPaintState();
   _initLayers = Array.isArray(layers) ? layers.slice() : [];
+  _supersededInitMods = new WeakSet();
   _rebuildActiveLayers();
   _dropOffLayers();
   _onModeChange = onModeChange;
@@ -2436,15 +2438,26 @@ function _rebuildActiveLayers() {
     managedMods.add(entry._module ?? entry);
   }
   const next = [];
+  // An explicit layer a managed one supersedes is never active again: it is
+  // let go of (only noted, weakly), so a module the manager later takes away
+  // is not kept here.
+  let kept = 0;
   for (let i = 0; i < _initLayers.length; i++) {
     const entry = _initLayers[i];
     if (!entry) continue;
     const mod = entry._module ?? entry;
-    if (managedMods.has(mod) || _everManagedMods.has(mod)) continue;
-    if (entry.id && (managedIds.has(entry.id) || _everManagedIds.has(entry.id)))
+    if (
+      managedMods.has(mod) ||
+      _everManagedMods.has(mod) ||
+      (entry.id && (managedIds.has(entry.id) || _everManagedIds.has(entry.id)))
+    ) {
+      if (mod && typeof mod === 'object') _supersededInitMods.add(mod);
       continue;
+    }
+    _initLayers[kept++] = entry;
     next.push(entry);
   }
+  _initLayers.length = kept;
   for (let i = 0; i < _managedLayers.length; i++) {
     next.push(_managedLayers[i]);
   }
@@ -2534,6 +2547,7 @@ export function registerDetectionLayers(layers) {
       if (!existing) continue;
       prevMods.add(existing._module ?? existing);
     }
+    const wasInit = (mod) => prevMods.has(mod) || _supersededInitMods.has(mod);
     for (let i = 0; i < _managedLayers.length; i++) {
       const existing = _managedLayers[i];
       const mod = existing._module ?? existing;
@@ -2559,7 +2573,7 @@ export function registerDetectionLayers(layers) {
       if (resolvedId) seenIds.add(resolvedId);
       seenMods.add(mod);
       const prevMod = resolvedId ? prevById.get(resolvedId) : undefined;
-      if (prevMod !== mod && !prevMods.has(mod)) {
+      if (prevMod !== mod && !wasInit(mod)) {
         added++;
         changed = true;
       } else if (prevMod !== undefined && prevMod !== mod) {
@@ -2634,8 +2648,8 @@ export function registerDetectionLayers(layers) {
     }
     if (sameMod) continue;
     if (matchedIndex < 0) {
-      let inInit = false;
-      for (let i = 0; i < _initLayers.length; i++) {
+      let inInit = _supersededInitMods.has(mod);
+      for (let i = 0; !inInit && i < _initLayers.length; i++) {
         const existing = _initLayers[i];
         if ((existing?._module ?? existing) === mod) {
           inInit = true;
@@ -2811,8 +2825,10 @@ export function destroyDetection() {
   _calloutCount = 0;
   _initLayers = [];
   _managedLayers = [];
+  _packedByMod.clear();
   _everManagedIds.clear();
   _everManagedMods = new WeakSet();
+  _supersededInitMods = new WeakSet();
   _layers = [];
   _onModeChange = null;
   _hostCanvas = null;
@@ -3485,7 +3501,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       continue;
     }
     if (byId) {
-      const packed = _packedFor(layerId);
+      const packed = _packedFor(_collectingMod);
       // clear() allocates a new table even when the set is empty.
       if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
       try {
@@ -3534,7 +3550,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       continue;
     }
     if (typeof layer.getDetectableObjects !== 'function') continue;
-    const packed = _packedFor(layerId);
+    const packed = _packedFor(_collectingMod);
     try {
       const items = layer.getDetectableObjects(query);
       if (items && items.length > 0) {
@@ -3594,7 +3610,7 @@ function _collectDetectableObjects(allGlyphs = false) {
           }
     } else {
       if (typeof layer.getDetectableObjects !== 'function') continue;
-      const packed = _packedFor(layer.id);
+      const packed = _packedFor(_collectingMod);
       cols = packed;
       try {
         const items = layer.getDetectableObjects(query);
