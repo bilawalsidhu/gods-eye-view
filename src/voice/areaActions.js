@@ -20,7 +20,11 @@
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
-import { circleRing, displayParts } from '../data/areaGeometry.js';
+import {
+  circleRing,
+  displayParts,
+  prepareBboxArea,
+} from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 import {
   adminQueryIdentity,
@@ -538,7 +542,10 @@ export function createVoiceAreas({
     return (
       store.put({
         geometry,
-        name: anno.label || (drawn ? 'the drawn area' : 'the outlined area'),
+        // A drawn area's label carries its size; its name is the person's own.
+        name: drawn
+          ? anno.name || 'the drawn area'
+          : anno.label || 'the outlined area',
         source: drawn ? 'drawn' : 'annotation',
         level: drawn ? 'drawn' : null,
         sourceId: `anno:${anno.id}`,
@@ -714,6 +721,24 @@ export function createVoiceAreas({
                 record.source,
               areaId: record.areaId,
               approximate: record.approximate,
+            };
+          }
+        } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
+          const prepared = prepareBboxArea(fallback.bbox);
+          if (prepared) {
+            const source = fallback.source || 'approximate';
+            return {
+              name: String(fallback.name || name).trim() || String(name),
+              prepared,
+              bbox: prepared.bbox,
+              source,
+              sourceLabel:
+                fallback.sourceLabel || SOURCE_LABELS[source] || source,
+              approximate:
+                fallback.approximate !== undefined
+                  ? Boolean(fallback.approximate)
+                  : true,
+              ...(fallback.basis ? { basis: fallback.basis } : {}),
             };
           }
         }

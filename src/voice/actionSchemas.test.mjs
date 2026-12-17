@@ -46,7 +46,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // The Utilities panel (Directions, Draw, Import) adds one panel target.
+    // The Utilities panel, now Tools (Directions, Draw, Import), adds one
+    // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
     // is consolidated without changing either feature's arguments.
     // Snow leaves the set_visual_style enum.
@@ -103,7 +104,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // spotlight_entities and legacy analyst_query.spotlight internal for
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
-    '375e895485e5986803432cf5a16d9a87814b6b1f0b7878a07c95870b05bd36a9',
+    // run_workflow adds one tool, then areaId and buffer_km.
+    // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
+    'd98b6cebe2c7db1061d09959a4c2d3e117b2d59e449daf87f6c550395afb7791',
   );
 });
 
@@ -206,6 +209,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'filter_flights',
         'spotlight_entities',
         'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by
@@ -505,4 +509,30 @@ test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, 
   ).parameters;
   assert.deepEqual(validateArgs(clear, {}), []);
   assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
+});
+
+test('run_workflow accepts areaId and buffer_km', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'recent_imagery',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -5 }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: 51 }).length >
+      0,
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -6 }).length >
+      0,
+  );
 });

@@ -50,33 +50,48 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
 
+/** Luminous coastal blue-cyan tint for zoom-revealed landing-station nodes. */
+export const CABLE_NODE_COLOR = '#72e8ff';
+
+/** Landing-point glowing node sprite size (CSS px square, centered). */
+export const CABLE_NODE_SIZE_PX = 16;
+
+/** Legacy alias for callers referencing the default landing pin size. */
+export const CABLE_PIN_SIZE_PX = CABLE_NODE_SIZE_PX;
+
 /**
- * Landing pins added to their set per rendered frame. A pin without a
- * height is a ground-clamped billboard, and Cesium reads the terrain height
- * synchronously as it creates one, so adding every pin at once is one long
- * task. The bundled ~1,900 pins take about 40 frames.
+ * GPU fade curve for coastal landing nodes: hidden past 2,000 km orbit and
+ * smoothly fading in as the camera approaches the coast.
  */
-
-export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
+export const CABLE_NODE_FADE_BY_DISTANCE = Object.freeze({
+  near: 350_000,
+  nearValue: 0.96,
+  far: 2_000_000,
+  farValue: 0,
+});
 
 /**
- * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
- * Bing stacks + OSM). Deliberately an explicit allowlist, not "anything that
- * is not photoreal": an id this module has never heard of is UNKNOWN, and
- * unknown must reach the documented BOTH fallback rather than being asserted
- * onto the terrain surface. A stack added to `MAP_STACKS` without being added
- * here therefore degrades to the safe pre-optimization behavior (visible on
- * every surface) instead of vanishing — and the per-stack unit test walks the
- * real `MAP_STACKS` so the omission is caught loudly.
+ * GPU scale curve for coastal landing nodes: delicate on regional approach,
+ * crisp luminous dot at coastal close-up.
  */
+export const CABLE_NODE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 50_000,
+  nearValue: 1.1,
+  far: 2_000_000,
+  farValue: 0.45,
+});
 
-export const CABLE_GLOBE_STACK_IDS = Object.freeze(
-  new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
-);
+/** Distance range (m) within which coastal landing nodes are drawn. */
+export const CABLE_NODE_DISPLAY_RANGE = Object.freeze([0, 2_000_000]);
 
-/** Landing-point pins: CSS pixels square, anchored at the bottom tip. */
+/** Camera altitude (m) below which visible coastal landing pins resolve real terrain heights. */
+export const CABLE_GROUND_MAX_ALTITUDE_M = 50_000;
 
-export const CABLE_PIN_SIZE_PX = 6;
+/** Maximum number of visible close-up landing stations resolved per async terrain pass. */
+export const CABLE_GROUND_MAX_BATCH = 32;
+
+/** Cooldown (ms) before retrying a landing station whose terrain read returned only geoid fallback. */
+export const CABLE_GROUND_FALLBACK_COOLDOWN_MS = 60_000;
 
 /**
  * Pin sizes a GeoJSON feature may ask for (`marker-size`), the simplestyle
@@ -91,10 +106,12 @@ export const CABLE_PIN_SIZES = Object.freeze({
 
 /**
  * Lines are placed along rhumb lines, as GeoJSON lines always were, at
- * points no farther apart than this (metres); the renderer joins them.
+ * points no farther apart than this (metres); the renderer joins them. At
+ * 50 km a leg stays within metres of its rhumb line, with a fifth of the
+ * points 10 km steps made, so the map's cables build that much sooner.
  */
 
-export const CABLE_LINE_GRANULARITY_M = 9999;
+export const CABLE_LINE_GRANULARITY_M = 50000;
 
 /**
  * Monotonic clock for the sweep gate's motion probe.

@@ -87,6 +87,7 @@ const FULL_INFO = {
   rawLat: 30.1945,
   rawLon: -97.6699,
   altitude: 1234.5,
+  renderAltitudeM: 1270.5,
   velocity: 210.2,
   true_track: 187.4,
   verticalRate: -4.5,
@@ -108,10 +109,12 @@ test('flights analyst record: full record maps every contract field', () => {
     id: 'SWA696',
     icao24: 'a1b2c3',
     callsign: 'SWA696',
+    registration: null,
     lat: 30.1945,
     lon: -97.6699,
     altitudeM: 1234.5,
-    measuredHeightM: null,
+    measuredHeightM: 1270.5,
+    renderAltitudeM: 1270.5,
     speedMps: 210.2,
     heading: 187.4,
     verticalRateMps: -4.5,
@@ -357,7 +360,7 @@ test('a newly seen aircraft appears at its delayed position, not ahead of it', a
   }
 });
 
-test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STALE', async () => {
+test('flights poll refreshes tracked callsign/FL/kts and shows the report age after a missed poll', async () => {
   const icao24 = 'a1b2c3';
   const entity = withEntityRecord(
     {},
@@ -444,7 +447,12 @@ test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STA
     );
 
     await flightsLayer.update(viewer);
+    // The status chip says how old the newest report is.
     assert.match(
+      readEntityRecord(entity)?.labelModel.status,
+      /^\d+[SMHD] AGO$/,
+    );
+    assert.doesNotMatch(
       [
         readEntityRecord(entity)?.labelModel.title,
         ...readEntityRecord(entity)?.labelModel.details,

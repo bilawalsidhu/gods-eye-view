@@ -7,6 +7,7 @@ import {
 } from 'gods-eye-view/server/providers/space';
 import { gunzipSync } from 'node:zlib';
 import {
+  amateurElementSetsUrl,
   celestrakOmmUrl,
   celestrakTleUrl,
   launchLibraryRecentUrl,
@@ -92,6 +93,14 @@ test('portable requests keep fixed origins, encode group data and preserve the 3
   assert.equal(omm.pathname, '/NORAD/elements/gp.php');
   assert.equal(omm.searchParams.get('GROUP'), 'stations&FORMAT=tle');
   assert.equal(omm.searchParams.get('FORMAT'), 'json');
+  assert.equal(
+    amateurElementSetsUrl('classfd').href,
+    'https://www.mmccants.org/tles/classfd.zip',
+  );
+  assert.equal(
+    amateurElementSetsUrl('../x?y').origin,
+    'https://www.mmccants.org',
+  );
   const end = new Date('2026-03-01T12:34:56.000Z');
   const url = launchLibraryRecentUrl(end);
   assert.equal(url.origin, 'https://ll.thespacedevs.com');

@@ -3,7 +3,12 @@ import { normalizeHeading } from '../../data/headingDegrees.js';
 import { fromAxes } from '../../geo/quaternion.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { staticFrameRefreshMs } from '../../data/cctvLod.js';
-import { frameFetchDue, cardFetchPolicy } from '../../data/cctvCards.js';
+import {
+  CCTV_AMBIENT_CARD_FADE_END_M,
+  allowsCctvFramePrefetch,
+  frameFetchDue,
+  cardFetchPolicy,
+} from '../../data/cctvCards.js';
 import { DEFAULT_CAMERA_CALIBRATION } from './policy.js';
 
 /**
@@ -114,7 +119,16 @@ function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
   return cameraId !== activeCameraId || record?.activationDone !== true;
 }
 
-export function createModel({ state: layerState, services, parts, source }) {
+export function createModel({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { focusPassIsNeeded, getFocusTarget } = services.focus;
 
   /**
@@ -172,6 +186,13 @@ export function createModel({ state: layerState, services, parts, source }) {
    * @param {Object} camera - Mutable camera record.
    */
 
+  /** The normalised default calibration, made once and frozen. */
+  let normalizedDefault = null;
+  const sharedDefault = () =>
+    (normalizedDefault ??= Object.freeze(
+      parts.calibration.normalizeCalibration(DEFAULT_CAMERA_CALIBRATION),
+    ));
+
   function ensureCameraPose(camera) {
     if (!camera) return;
     if (!camera.basePose) {
@@ -186,9 +207,14 @@ export function createModel({ state: layerState, services, parts, source }) {
       };
     }
 
-    const nextCalibration = parts.calibration.normalizeCalibration(
-      camera.calibration || DEFAULT_CAMERA_CALIBRATION,
-    );
+    // A camera with no calibration of its own shares one frozen default,
+    // the same values: a catalog of tens of thousands of cameras made one
+    // each, and again on every call.
+    const own = camera.calibration;
+    const nextCalibration =
+      !own || own === DEFAULT_CAMERA_CALIBRATION || own === sharedDefault()
+        ? sharedDefault()
+        : parts.calibration.normalizeCalibration(own);
     camera.calibration = nextCalibration;
 
     const base = camera.basePose;
@@ -244,6 +270,20 @@ export function createModel({ state: layerState, services, parts, source }) {
   function eyePose() {
     const pose = findCamera(layerState._viewer)?.pose();
     return Number.isFinite(pose?.lat) ? pose : null;
+  }
+
+  /** Whether the viewer is at or below the regional/metro CCTV prefetch ceiling. */
+  function isPrefetchAltitudeAllowed() {
+    return allowsCctvFramePrefetch(eyePose()?.height);
+  }
+
+  /** Whether `cameraId` is an explicitly user-selected (non-provisional) active camera. */
+  function isExplicitActiveCamera(cameraId) {
+    return (
+      Boolean(cameraId) &&
+      cameraId === layerState._activeCameraId &&
+      !layerState._openingCameraProvisional
+    );
   }
 
   function currentViewContext() {
@@ -314,7 +354,8 @@ export function createModel({ state: layerState, services, parts, source }) {
     if (
       layerState._showProjection &&
       active &&
-      !isBrowserOverlayCamera(active.camera)
+      !isBrowserOverlayCamera(active.camera) &&
+      (isExplicitActiveCamera(active.camera.id) || isPrefetchAltitudeAllowed())
     )
       return true;
     return focusPassIsNeeded(
@@ -344,6 +385,15 @@ export function createModel({ state: layerState, services, parts, source }) {
         !(layerState._activeCameraCardEnabled && layerState._activeCameraId))
     )
       return;
+    const eyeHeight = eyePose()?.height;
+    const allowAmbient =
+      !Number.isFinite(eyeHeight) || eyeHeight <= ambientFadeEndM;
+    const allowActive =
+      layerState._activeCameraCardEnabled &&
+      Boolean(layerState._activeCameraId) &&
+      (isExplicitActiveCamera(layerState._activeCameraId) ||
+        allowsCctvFramePrefetch(eyeHeight));
+    if (!allowAmbient && !allowActive) return;
     const now = Date.now();
     let frameless = null;
     let stalest = null;
@@ -371,9 +421,10 @@ export function createModel({ state: layerState, services, parts, source }) {
     };
     // The optional protected active card stays outside the 40-card ambient
     // quota and uses the same source-owned pacing/retry/cache lifecycle.
-    if (layerState._activeCameraCardEnabled && layerState._activeCameraId)
-      consider(layerState._activeCameraId);
-    for (const id of layerState._cardIds) consider(id);
+    if (allowActive) consider(layerState._activeCameraId);
+    if (allowAmbient) {
+      for (const id of layerState._cardIds) consider(id);
+    }
     const policy = cardFetchPolicy({
       // The cold-fill burst yields to the staggered geometry drain: 4 concurrent
       // image fetch+decodes mid-drain starve the mesh-floor queue on weak GPUs
@@ -403,6 +454,8 @@ export function createModel({ state: layerState, services, parts, source }) {
 
   return {
     eyePose,
+    isPrefetchAltitudeAllowed,
+    isExplicitActiveCamera,
     normalizeFeedType,
     isVideoFeedType,
     isVideoFeedCamera,

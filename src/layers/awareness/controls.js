@@ -199,6 +199,7 @@ export function createControls({ state: layerState, services, parts }) {
      */
     releaseCameraOwnership({
       preserveVesselSelection = false,
+      preserveSelection = false,
       origin = 'programmatic',
     } = {}) {
       ++layerState.activationId;
@@ -209,9 +210,20 @@ export function createControls({ state: layerState, services, parts }) {
         parts.subject.subjectKey(layerState.subject) || 'camera-release';
       layerState.pendingSelectionKey = preservedSelectionKey;
       try {
-        flightsLayer.stopTracking({ origin });
-        militaryFlightsLayer.stopTracking({ origin });
-        if (!preserveVesselSelection) aisLiveVesselsLayer.clearSelection();
+        if (preserveSelection) {
+          if (typeof flightsLayer.releaseCameraOwnership === 'function')
+            flightsLayer.releaseCameraOwnership({ origin });
+          else flightsLayer.stopTracking({ origin });
+          if (typeof militaryFlightsLayer.releaseCameraOwnership === 'function')
+            militaryFlightsLayer.releaseCameraOwnership({ origin });
+          else militaryFlightsLayer.stopTracking({ origin });
+        } else {
+          flightsLayer.stopTracking({ origin });
+          militaryFlightsLayer.stopTracking({ origin });
+        }
+        if (preserveVesselSelection || preserveSelection)
+          aisLiveVesselsLayer.releaseCameraOwnership?.({ origin });
+        else aisLiveVesselsLayer.clearSelection();
       } finally {
         if (layerState.pendingSelectionKey === preservedSelectionKey) {
           layerState.pendingSelectionKey = null;

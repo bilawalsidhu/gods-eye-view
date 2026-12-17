@@ -1,0 +1,8 @@
+[
+  {
+    "key": "GET /api/news/hotspots",
+    "status": 200,
+    "contentType": "application/json",
+    "text": "{\"hotspots\":[{\"id\":\"worldwide\",\"name\":\"Worldwide\",\"kind\":\"conflict\",\"catchAll\":true,\"bbox\":[-180,-90,180,90],\"parties\":[],\"developing\":[],\"counts\":{\"last24h\":78,\"mapped24h\":78,\"prev24h\":null},\"latestAt\":\"2026-12-17T04:30:00.000Z\"}],\"categories\":[\"strike\",\"alert\",\"air-defence\",\"ground\",\"casualties\",\"humanitarian\",\"infrastructure\",\"disaster\",\"protest\",\"political\",\"economy\"],\"ingest\":{\"lastRunAt\":\"2026-12-17T04:56:48.087Z\"},\"windowHours\":24,\"maxWindowHours\":24}"
+  }
+]

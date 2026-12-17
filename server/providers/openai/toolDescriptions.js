@@ -653,7 +653,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   find_imagery: {
     description:
-      'Recent satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; omit for the view. source s2 = 10 m only. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
+      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
     $position: 1,
     parameters: {
       properties: {
@@ -760,5 +760,30 @@ export const ACTION_DESCRIPTIONS = {
     description:
       'Predict the next pass in 24 hours for one satellite in the loaded catalog, identified by exact NORAD ID or name. Ambiguous names return candidates: ask for a choice rather than selecting one. Defaults to geometric passes; visibleOnly requires estimated illumination and a dark observer sky, which does not guarantee naked-eye visibility. Uses camera location unless coordinates are supplied.',
     $position: 1,
+  },
+  run_workflow: {
+    description:
+      'Analysis workflow by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). Shows in Context ▸ Runs; say its summary.',
+    $position: 1,
+    parameters: {
+      properties: {
+        place: {
+          description: 'Place or coordinates as said; omit for here.',
+          $position: 1,
+        },
+        where: {
+          description: 'here: selected item, else drawn shape, else view.',
+          $position: 1,
+        },
+        areaId: {
+          description: 'resolve_area id or drawn area; beats place.',
+          $position: 1,
+        },
+        buffer_km: {
+          description: 'Grow (+) or shrink (-) it, km.',
+          $position: 1,
+        },
+      },
+    },
   },
 };

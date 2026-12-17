@@ -9,6 +9,7 @@ import { awarenessClearMatchesSubject } from './subject.js';
 
 export function createLifecycle({ state: layerState, services, parts }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const drawnSubjectPos = { x: 0, y: 0, z: 0 };
 
   /**
    * Note the user handling the map's camera (pointer, wheel or touch on the
@@ -175,6 +176,21 @@ export function createLifecycle({ state: layerState, services, parts }) {
         });
         layerState.cameraMoving = decision.moving;
         syncAwarenessRenderHold();
+        // Keep the 250 km ring frame-locked to a moving aircraft on every
+        // rendered frame (including timeline scrubs) while cohort evaluation
+        // keeps its throttled cadence below.
+        if (
+          layerState.visual &&
+          layerState.subject &&
+          (layerState.subject.layerId === 'flights' ||
+            layerState.subject.layerId === 'military')
+        ) {
+          const drawnPos = parts.subject?.resolveDrawnAircraftPosition?.(
+            layerState.subject,
+            drawnSubjectPos,
+          );
+          if (drawnPos) parts.rendering?.syncVisualPosition?.(drawnPos);
+        }
         if (!decision.refresh) return;
         layerState.lastSubjectRefreshMs = now;
         if (

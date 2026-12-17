@@ -55,4 +55,8 @@ export function createStubCamera(options: {
   thresholds?: boolean;
   /** `keepEarthFramed` (default false). */
   framing?: boolean;
+  /** `northLock` (default false). */
+  northLock?: boolean;
+  /** `zoomAnchor` (default false). */
+  zoomAnchor?: boolean;
 }): StubCamera;

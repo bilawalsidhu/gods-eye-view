@@ -89,16 +89,23 @@ function fakeAnnotations() {
     async annotate(specs) {
       this.calls.push(specs);
       const results = specs.map((spec) => {
+        const origin = spec.manual
+          ? spec.origin === 'area'
+            ? 'area'
+            : 'drawn'
+          : 'voice';
         const mark = {
           id: `anno-${(seq += 1)}`,
           ring: spec.ring,
-          label: spec.label,
+          // As the engine does: a drawn area's label carries its size after
+          // the person's own name.
+          name: spec.manual ? spec.label || null : null,
+          label:
+            origin === 'drawn'
+              ? [spec.label, '1.2 ha'].filter(Boolean).join(' — ')
+              : spec.label,
           areaId: spec.areaId || null,
-          origin: spec.manual
-            ? spec.origin === 'area'
-              ? 'area'
-              : 'drawn'
-            : 'voice',
+          origin,
           synthesized: spec.approximate === true,
           createdAt: seq,
         };
@@ -293,6 +300,11 @@ test('"the area I drew" is the newest hand-drawn outline, never a voice outline'
     id: 'anno-99',
   });
   assert.equal(unknown.ok, false);
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(2, 2, 3, 3), label: 'Depot' },
+  ]);
+  const named = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(named.area.name, 'Depot', 'its name, not its size label');
   const expired = await areas.resolveAreaScope({
     kind: 'area',
     areaId: 'area-99',
@@ -1001,4 +1013,44 @@ test('resolveNamedScope silently resolves strategic places without overriding Na
   assert.deepEqual(scope.area.center, { lat: 26.56, lon: 56.25 });
   assert.equal(scope.area.radiusKm, 130);
   assert.ok(Array.isArray(scope.area.bbox));
+});
+
+test('resolveNamedScope supports bbox-only approximate scopes (polar & antimeridian-safe)', async () => {
+  const { pointInPreparedArea } = await import('../data/areaGeometry.js');
+  const { areas } = makeAreas({
+    findAdminCandidates: async () => [],
+    resolveNamedScope: async (name) => {
+      if (/^pacific ocean$/i.test(name)) {
+        return {
+          name: 'Pacific Ocean',
+          bbox: [120, -55, -70, 60],
+          source: 'approximate',
+          sourceLabel: 'Strategic gazetteer',
+          approximate: true,
+        };
+      }
+      if (/^arctic$/i.test(name)) {
+        return {
+          name: 'Arctic',
+          bbox: [-180, 66.5, 180, 90],
+          source: 'approximate',
+          sourceLabel: 'Strategic gazetteer',
+          approximate: true,
+        };
+      }
+      return null;
+    },
+  });
+
+  const pacific = await areas.resolveRegion('Pacific Ocean');
+  assert.equal(pacific?.name, 'Pacific Ocean');
+  assert.deepEqual(pacific?.bbox, [120, -55, -70, 60]);
+  assert.equal(pacific?.prepared?.bboxOnly, true);
+  assert.equal(pointInPreparedArea(pacific.prepared, 21, -157), true);
+  assert.equal(pointInPreparedArea(pacific.prepared, 48, 2), false);
+
+  const arctic = await areas.resolveRegion('Arctic');
+  assert.equal(arctic?.name, 'Arctic');
+  assert.equal(pointInPreparedArea(arctic.prepared, 80, 15), true);
+  assert.equal(pointInPreparedArea(arctic.prepared, 50, 15), false);
 });

@@ -1,7 +1,8 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
+import { worldClock } from '../../time/worldClock.js';
 import { gstime } from 'satellite.js';
 import { reckonEarthFixed, sampleOrbit } from './motion.js';
 import { chevronNear } from './orbitChevrons.js';
@@ -11,6 +12,9 @@ import {
   paceHzForSpeed,
 } from '../../renderPace.js';
 import {
+  CORE_REFRESH_FRAMES,
+  CORE_ROUND_ROBIN_THRESHOLD,
+  CORE_SAMPLES_PER_FRAME_MAX,
   ISS_NORAD,
   ORBIT_CLOSE_ALPHA_FLOOR,
   ORBIT_REBAKE_MS,
@@ -19,6 +23,7 @@ import {
   POSITION_UPDATE_MS,
   RING_ROTATION_MS,
 } from './policy.js';
+import { isGnssConstellation } from '../../data/satelliteClass.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
@@ -76,6 +81,14 @@ const TRACKED_DOT = Object.freeze({
   disableDepthTest: Number.POSITIVE_INFINITY,
 });
 
+/** Selection-triggered GNSS sibling highlight (GPS / Galileo / GLONASS / BeiDou). */
+const GNSS_SIBLING_SCALE_FACTOR = 1.85;
+const GNSS_SIBLING_COLOR_RGBA = Object.freeze([0.24, 0.96, 0.8, 1]);
+const GNSS_SIBLING_OUTLINE_RGBA = Object.freeze([0.85, 1, 0.96, 0.98]);
+const GNSS_SIBLING_OUTLINE_WIDTH = 2.5;
+const GNSS_SIBLING_FOCUS_FLOOR = 1;
+const GNSS_NON_SIBLING_DIM_ALPHA = 0.28;
+
 /** An orbit ring's colour when none is given (cyan). */
 const DEFAULT_RING_COLOR = Object.freeze([0, 1, 1, 1]);
 
@@ -104,6 +117,74 @@ const rangeOf = (range) => (range ? [range[0], range[1]] : undefined);
 /** Layer instances so far: set ids unique to each. */
 let instances = 0;
 
+/**
+ * Where a dot was at the last pace reading, kept on its satellite. Its own
+ * shape: an `{x, y, z}` literal shares one with every other in the page, and
+ * once any of them holds a non-number each number written to one is
+ * allocated. Not read yet: `atMs` is NaN, equal to no reading's time.
+ */
+class PaceMark {
+  constructor() {
+    this.x = Number.NaN;
+    this.y = Number.NaN;
+    this.z = Number.NaN;
+    this.atMs = Number.NaN;
+  }
+}
+
+/**
+ * Ids marked since the last flush, in the order last marked, each once, as a
+ * `Set` keeps them. A `Set` emptied every frame gives up its table and grows
+ * one again; this keeps its list and, per id, the slot it was last marked in
+ * (a number written over in place), so marking and flushing a frame's dots
+ * allocates nothing. An id unmarked and marked again moves to the end.
+ */
+class MarkedIds {
+  constructor() {
+    this.ids = [];
+    this.count = 0;
+    this.slots = new Map();
+  }
+
+  /** Mark `id`, once until the next flush. */
+  add(id) {
+    const slot = this.slots.get(id);
+    if (slot !== undefined && slot < this.count && this.ids[slot] === id)
+      return;
+    this.slots.set(id, this.count);
+    this.ids[this.count++] = id;
+  }
+
+  /** Unmark `id`: it is not flushed. */
+  delete(id) {
+    this.slots.delete(id);
+  }
+
+  /** Whether `id` is marked in `slot`, unmarking it: each is taken once. */
+  take(id, slot) {
+    if (this.slots.get(id) !== slot) return false;
+    this.slots.set(id, -1);
+    return true;
+  }
+
+  /** Whether anything was marked since the last flush (some may be unmarked since). */
+  get size() {
+    return this.count;
+  }
+
+  /** Nothing marked. */
+  clear() {
+    this.count = 0;
+  }
+
+  /** Nothing marked, and no id remembered: for a set or catalog let go. */
+  forget() {
+    this.count = 0;
+    this.ids.length = 0;
+    this.slots.clear();
+  }
+}
+
 export function createRendering({
   state: layerState,
   services,
@@ -128,7 +209,9 @@ export function createRendering({
   /** The draw sets, while attached: `{points, tracked, rings}`. */
   let sets = null;
   /** Dots changed since the last write to the set, by NORAD id. */
-  const dirty = new Set();
+  const dirty = new MarkedIds();
+  /** The dots each flush sends, kept and refilled: no renderer keeps the list. */
+  const flushItems = [];
   /** Dots removed since the last write to the set, by NORAD id. */
   const gone = new Set();
   /** Whether every dot was removed since the last write. */
@@ -171,13 +254,18 @@ export function createRendering({
   const paceEye = { x: 0, y: 0, z: 0 };
   const paceEyeMove = { x: 0, y: 0, z: 0 };
   let paceFading = false;
+  /** Remaining core satellites to sample after a seek/reveal under round-robin. */
+  let coreSeekRemaining = 0;
+  /** Last observed worldClock jump counter, so seeks/scrubs reckon immediately. */
+  let lastClockJumps = -1;
   /** Whether the layer is on and paced: its dots' speed is read. */
   let pacing = false;
 
   /** Set the rate from the fastest dot seen; called once a drawn frame. */
   function _applyPace() {
     let hz = paceHzForSpeed(pacePxPerSec);
-    if (paceFading && hz < PACE_FADE_HZ) hz = PACE_FADE_HZ;
+    if ((paceFading || coreSeekRemaining > 0) && hz < PACE_FADE_HZ)
+      hz = PACE_FADE_HZ;
     pace.set(hz);
   }
 
@@ -245,6 +333,7 @@ export function createRendering({
   function _attach(viewer) {
     _attachTo(drawOf(viewer));
     parts.viewSprites?._attach?.(viewer);
+    listenToClock();
   }
 
   /** Make the layer's sets on `draw`, a draw port. */
@@ -272,7 +361,9 @@ export function createRendering({
 
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
+    stopListeningToClock();
     parts.viewSprites?._detach?.();
+    coreSeekRemaining = 0;
     trackedSolidColor = null;
     trackedRingActive = false;
     if (!sets) return;
@@ -282,7 +373,8 @@ export function createRendering({
     sets = null;
     layerState._sets = null;
     trackedDot = null;
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
     cleared = false;
   }
@@ -353,33 +445,105 @@ export function createRendering({
     _markDirty(noradId);
   }
 
-  /** Compose a dot's style colour with spotlight highlight, focus, station, and sprite-fade factors. */
+  /** Whether `noradId` should carry GNSS sibling emphasis for the current selection. */
+  function _isConstellationSibling(noradId) {
+    const active = layerState._constellationHighlight;
+    if (!active || noradId === layerState._trackedNorad) return false;
+    const entry = layerState._catalog?.get(noradId);
+    return (
+      entry?.satelliteClass !== 'debris' && entry?.constellation === active
+    );
+  }
+
+  /**
+   * Compose a dot's style colour, outline, and size with spotlight highlight,
+   * GNSS sibling emphasis (and gentle non-constellation dimming while active),
+   * focus, station, and sprite-fade factors.
+   */
   function _applyPointAlpha(noradId, point) {
+    const activeGnss = layerState._constellationHighlight ?? null;
     const highlighted = Boolean(point._spotlightHighlighted);
+    const sibling = !highlighted && Boolean(point._constellationHighlighted);
+    const gnssDimmed =
+      activeGnss !== null &&
+      !highlighted &&
+      !sibling &&
+      noradId !== layerState._trackedNorad;
     const base = highlighted
       ? SPOTLIGHT_MATCH_RGBA
-      : (point._baseColor ?? point.color);
+      : sibling
+        ? GNSS_SIBLING_COLOR_RGBA
+        : (point._baseColor ?? point.color);
     const baseOutline = point._baseOutline ?? point.outlineColor;
+    const baseOutlineWidth = point._baseOutlineWidth ?? point.outlineWidth ?? 0;
     const basePx = point._basePixelSize ?? point.pixelSize;
     if (basePx > 0) {
       point.pixelSize = highlighted
         ? basePx * SPOTLIGHT_MATCH_SCALE_FACTOR
-        : basePx;
+        : sibling
+          ? basePx * GNSS_SIBLING_SCALE_FACTOR
+          : basePx;
     }
     const focusFactor = point._focusAlpha ?? 1;
+    const effectiveFocus = sibling
+      ? Math.max(focusFactor, GNSS_SIBLING_FOCUS_FLOOR)
+      : gnssDimmed
+        ? Math.min(focusFactor, GNSS_NON_SIBLING_DIM_ALPHA)
+        : focusFactor;
     const stationFactor = point._stationAlphaFactor ?? 1;
     const spriteFactor = point._spriteAlphaFactor ?? 1;
     const fadeFactor = stationFactor * spriteFactor;
-    const fillFactor = focusFactor * fadeFactor;
+    const fillFactor = effectiveFocus * fadeFactor;
     if (base)
       point.color =
         fillFactor === 1 ? base : withAlpha(base, (base[3] ?? 1) * fillFactor);
-    if (baseOutline)
+    const outlineBase = sibling ? GNSS_SIBLING_OUTLINE_RGBA : baseOutline;
+    const outlineFade = gnssDimmed
+      ? fadeFactor * GNSS_NON_SIBLING_DIM_ALPHA
+      : fadeFactor;
+    point.outlineWidth = sibling
+      ? Math.max(baseOutlineWidth, GNSS_SIBLING_OUTLINE_WIDTH)
+      : baseOutlineWidth;
+    if (outlineBase)
       point.outlineColor =
-        fadeFactor === 1
-          ? baseOutline
-          : withAlpha(baseOutline, (baseOutline[3] ?? 1) * fadeFactor);
+        outlineFade === 1
+          ? outlineBase
+          : withAlpha(outlineBase, (outlineBase[3] ?? 1) * outlineFade);
     _markDirty(noradId);
+  }
+
+  /**
+   * Highlight visible same-constellation GNSS siblings (and gently dim
+   * non-constellation dots so the constellation pops cleanly) when a GPS,
+   * Galileo, GLONASS, or BeiDou satellite is selected; pass `null` (or
+   * non-GNSS) to restore every satellite cleanly.
+   * @param {string|null|undefined} constellation
+   */
+  function _setConstellationHighlight(constellation) {
+    const next = isGnssConstellation(constellation) ? constellation : null;
+    const prev = layerState._constellationHighlight ?? null;
+    layerState._constellationHighlight = next;
+    const modeChanged = prev !== next;
+    let changed = false;
+    for (const noradId of layerState._points.keys()) {
+      const point = layerState._points.get(noradId);
+      const entry = layerState._catalog?.get(noradId);
+      const sibling =
+        next !== null &&
+        noradId !== layerState._trackedNorad &&
+        entry?.satelliteClass !== 'debris' &&
+        entry?.constellation === next;
+      const siblingChanged =
+        Boolean(point._constellationHighlighted) !== sibling;
+      if (!siblingChanged && !modeChanged) continue;
+      point._constellationHighlighted = sibling;
+      _applyPointAlpha(noradId, point);
+      changed = true;
+    }
+    if (changed || modeChanged) {
+      _flushPoints();
+      services.render?.governorRequestRender?.('satellites-constellation');
+    }
   }
 
   /**
@@ -613,24 +777,30 @@ export function createRendering({
       gone.clear();
     }
     if (dirty.size) {
-      const items = [];
-      for (const noradId of dirty) {
+      let count = 0;
+      for (let i = 0; i < dirty.count; i++) {
+        const noradId = dirty.ids[i];
+        if (!dirty.take(noradId, i)) continue;
         const item = layerState._points.get(noradId);
-        if (item) items.push(item);
+        if (item) flushItems[count++] = item;
       }
       dirty.clear();
-      if (items.length) sets.points.upsert(items);
+      flushItems.length = count;
+      if (count) sets.points.upsert(flushItems);
     }
   }
 
-  const _spotlightGeo = { lat: 0, lon: 0 };
+  const _spotlightGeo = new LonLat();
   let spotlightPositionsDirty = false;
   function _spotlightRecord(noradId, pos = null) {
     if (typeof parts.controls?._spotlightRecord === 'function')
       return parts.controls._spotlightRecord(noradId, pos);
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return Number.isFinite(_spotlightGeo.lat) &&
       Number.isFinite(_spotlightGeo.lon)
       ? {
@@ -658,20 +828,23 @@ export function createRendering({
       !hidden &&
       !isTracked &&
       isSpotlightHighlighted('satellites', noradId, satRecord);
-    layerState._points.set(noradId, {
+    const sibling = !hidden && !highlighted && _isConstellationSibling(noradId);
+    const baseOutlineWidth = style.outlineWidth ?? 0;
+    const point = {
       id: String(noradId),
       pos: { x: position.x, y: position.y, z: position.z },
-      pixelSize: highlighted
-        ? style.pixelSize * SPOTLIGHT_MATCH_SCALE_FACTOR
-        : style.pixelSize,
-      color: highlighted ? SPOTLIGHT_MATCH_RGBA : style.color,
+      pixelSize: style.pixelSize,
+      color: style.color,
       outlineColor: style.outlineColor,
-      outlineWidth: style.outlineWidth,
+      outlineWidth: baseOutlineWidth,
       _baseColor: style.color,
       _baseOutline: style.outlineColor,
+      _baseOutlineWidth: baseOutlineWidth,
       _basePixelSize: style.pixelSize,
       _spotlightHighlighted: highlighted,
+      _constellationHighlighted: sibling,
       _focusAlpha: 1,
+      _reckonedAtMs: Number.NaN,
       _stationAlphaFactor: 1,
       _spriteAlphaFactor: 1,
       scaleByDistance: POINT_SCALE_BY_DISTANCE,
@@ -679,8 +852,9 @@ export function createRendering({
       disableDepthTest: 0,
       show: show && !hidden,
       meta: { noradId },
-    });
-    _markDirty(noradId);
+    };
+    layerState._points.set(noradId, point);
+    _applyPointAlpha(noradId, point);
   }
 
   /** Move a drawn dot to ECEF `position`; false when it has none. */
@@ -704,8 +878,10 @@ export function createRendering({
   /** Remove every dot. */
   function _clearPoints() {
     layerState._points.clear();
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
+    coreSeekRemaining = 0;
     cleared = true;
   }
 
@@ -750,6 +926,7 @@ export function createRendering({
     point.pixelSize = style.pixelSize;
     point._baseColor = style.color;
     point._baseOutline = style.outlineColor;
+    point._baseOutlineWidth = style.outlineWidth ?? 0;
     point.outlineWidth = style.outlineWidth;
     _applyPointAlpha(noradId, point);
   }
@@ -765,9 +942,14 @@ export function createRendering({
     point.pixelSize = style.pixelSize;
     point._baseColor = style.color;
     point._baseOutline = style.outlineColor;
+    point._baseOutlineWidth = style.outlineWidth ?? 0;
     point._spotlightHighlighted =
       noradId !== layerState._trackedNorad &&
       isSpotlightHighlighted('satellites', noradId, satRecord);
+    point._constellationHighlighted =
+      !hidden &&
+      !point._spotlightHighlighted &&
+      _isConstellationSibling(noradId);
     point._spriteAlphaFactor = 1;
     point.outlineWidth = style.outlineWidth;
     point.disableDepthTest = 0;
@@ -1120,6 +1302,65 @@ export function createRendering({
   }
 
   /**
+   * Sample a per-frame slice of an expanded non-dense catalog (round-robin),
+   * mirroring `_propagateDenseChunk` so multi-constellation catalogs (3,000+
+   * satellites) stay smooth with no 200 ms synchronous SGP4 hitch. When the
+   * world clock is paused (`worldStepMs === 0`), no work is done.
+   * @param {number} worldStepMs Elapsed world time since the previous paced tick.
+   * @returns {number} Number of satellites sampled this tick.
+   */
+  function _propagateCoreChunk(worldStepMs) {
+    const ids = layerState._coreIds;
+    const count = ids?.length ?? 0;
+    if (count === 0) {
+      coreSeekRemaining = 0;
+      return 0;
+    }
+    const isSeek =
+      !Number.isFinite(worldStepMs) ||
+      Math.abs(worldStepMs) > ORBIT_SAMPLE_HORIZON_MS;
+    if (isSeek) coreSeekRemaining = count;
+    if (worldStepMs === 0 && coreSeekRemaining <= 0) return 0;
+    const perFrame =
+      worldStepMs === 0
+        ? Math.min(count, CORE_SAMPLES_PER_FRAME_MAX, coreSeekRemaining)
+        : Math.min(
+            count,
+            CORE_SAMPLES_PER_FRAME_MAX,
+            Math.max(
+              1,
+              Math.ceil(
+                count *
+                  Math.max(
+                    1 / CORE_REFRESH_FRAMES,
+                    Number.isFinite(worldStepMs)
+                      ? Math.abs(worldStepMs) / ORBIT_SAMPLE_HORIZON_MS
+                      : 1,
+                  ),
+              ),
+            ),
+          );
+    const nowMs = layerState.now();
+    let updated = 0;
+    for (let i = 0; i < perFrame; i++) {
+      if (layerState._coreCursor >= count) layerState._coreCursor = 0;
+      const noradId = ids[layerState._coreCursor++];
+      if (noradId === layerState._trackedNorad) continue;
+      const sat = layerState._catalog.get(noradId);
+      if (!sat || sat.group === 'dense') continue;
+      if (_sample(sat, nowMs)) {
+        const point = layerState._points.get(noradId);
+        if (point) point._reckonedAtMs = Number.NaN;
+        updated++;
+      }
+    }
+    if (coreSeekRemaining > 0) {
+      coreSeekRemaining = Math.max(0, coreSeekRemaining - perFrame);
+    }
+    return updated;
+  }
+
+  /**
    * Sample one satellite's orbit at `atMs` into its reused sample.
    * @returns {boolean} Whether SGP4 had a state for that time.
    */
@@ -1146,7 +1387,7 @@ export function createRendering({
   let lastRegionalSpotlightMs = Number.NEGATIVE_INFINITY;
   const REGIONAL_SPOTLIGHT_RECONCILE_MS = 500;
 
-  function _reckonPoints(nowMs) {
+  function _reckonPoints(nowMs, { roundRobinCore = false } = {}) {
     const gmst = gstime(new Date(nowMs));
     // The pace's reading, at most every PACE_READ_MS: how far the fastest
     // dot in view moved on screen since the last one.
@@ -1176,34 +1417,57 @@ export function createRendering({
       typeof parts.controls?._classVisible === 'function'
         ? parts.controls._classVisible
         : null;
-    for (const [noradId, point] of layerState._points) {
-      if (noradId === layerState._trackedNorad) continue;
+    let needsCoreCatchup = false;
+    // forEach, not for...of: in the browser the keys iterator's results are
+    // garbage, one a satellite a frame.
+    layerState._points.forEach((point, noradId) => {
+      if (noradId === layerState._trackedNorad) return;
       if (!point.show) {
-        if (!hasRegionalSpotlight) continue;
-        if (checkClassVisible && !checkClassVisible(noradId)) continue;
+        if (!hasRegionalSpotlight) return;
+        if (checkClassVisible && !checkClassVisible(noradId)) return;
       }
       const sat = layerState._catalog.get(noradId);
-      if (!sat || sat.reckonedAtMs === nowMs) continue;
+      // The time it was last reckoned for is kept on the point, its own shape:
+      // on the catalog entry each write of it was allocated.
+      if (!sat || point._reckonedAtMs === nowMs) return;
       let sample = sat.orbitSample;
       if (
         sat.group !== 'dense' &&
         (!sample || Math.abs(nowMs - sample[0]) > ORBIT_SAMPLE_HORIZON_MS)
-      )
-        sample = _sample(sat, nowMs) ? sat.orbitSample : null;
+      ) {
+        if (roundRobinCore) {
+          needsCoreCatchup = true;
+        } else {
+          sample = _sample(sat, nowMs) ? sat.orbitSample : null;
+        }
+      }
       if (!sample || Math.abs(nowMs - sample[0]) > ORBIT_RECKON_LIMIT_MS)
-        continue;
+        return;
       reckonEarthFixed(sample, nowMs, gmst, point.pos);
       if (point.show) _markDirty(noradId);
-      sat.reckonedAtMs = nowMs;
-      if (!reading || !point.show) continue;
+      point._reckonedAtMs = nowMs;
+      if (!reading || !point.show) return;
       // Where the dot was at the last reading, kept on its satellite. One
       // not read then (hidden, or just loaded) is not measured: it jumps.
-      const from = (sat.paceFrom ??= { x: 0, y: 0, z: 0, atMs: -1 });
-      if (measure && from.atMs === lastWallMs) screenSpeed.add(from, point.pos);
+      const from = (sat.paceFrom ??= new PaceMark());
+      if (measure && from.atMs === lastWallMs) {
+        // Read from the speed's kept move (`ScreenMove`), one shape.
+        const move = screenSpeed.move;
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        move.toX = point.pos.x;
+        move.toY = point.pos.y;
+        move.toZ = point.pos.z;
+        screenSpeed.addMove();
+      }
       from.x = point.pos.x;
       from.y = point.pos.y;
       from.z = point.pos.z;
       from.atMs = wallMs;
+    });
+    if (needsCoreCatchup && coreSeekRemaining === 0) {
+      coreSeekRemaining = layerState._coreIds?.length ?? 0;
     }
     if (
       hasRegionalSpotlight &&
@@ -1235,7 +1499,42 @@ export function createRendering({
    * @param {{frame: number}} [t] The frame port's tick.
    */
 
+  /**
+   * Whether the world time was moved by hand since the satellites last
+   * updated: a clock jump, or any change while the clock is paused (a seek).
+   * Heard from the world clock as it changes, so the frames between update
+   * frames read one flag and allocate nothing.
+   */
+  let handMoved = false;
+  let seenJumps = -1;
+  let offClock = null;
+  const onClock = (state) => {
+    if (state.jumps !== seenJumps) {
+      seenJumps = state.jumps;
+      handMoved = true;
+    } else if (!state.live && !state.playing) handMoved = true;
+  };
+  function listenToClock() {
+    if (offClock) return;
+    seenJumps = worldClock.getState().jumps;
+    offClock = worldClock.subscribe(onClock);
+  }
+  function stopListeningToClock() {
+    offClock?.();
+    offClock = null;
+  }
+  const timeMovedByHand = () => handMoved;
+
   function _preRenderTick(t) {
+    // The map draws every frame; the satellites update on their update
+    // frames only (renderGovernor.js isUpdateFrame), as their pace holds
+    // them, and at once when the time is moved by hand.
+    if (
+      services.render?.isUpdateFrame?.('satellites') === false &&
+      !timeMovedByHand()
+    )
+      return;
+    handMoved = false;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).
@@ -1284,11 +1583,14 @@ export function createRendering({
     for (const model of parts.stationModels ?? []) model._updateStationModel();
 
     const interval = layerState._trackedNorad ? 200 : POSITION_UPDATE_MS;
+    const useCoreRoundRobin =
+      (layerState._coreIds?.length ?? 0) > CORE_ROUND_ROBIN_THRESHOLD;
     // Space Missions keeps this layer enabled for TLE lookup while deliberately
     // hiding its standalone fleet. Do not rebuild hidden point buffers on the
     // one-second propagation cadence: that GPU upload presented as a periodic
     // whole-globe pulse even though the camera remained stationary.
     if (
+      !useCoreRoundRobin &&
       layerState._params.showPoints &&
       now - layerState._lastPropagation >= interval
     ) {
@@ -1298,14 +1600,26 @@ export function createRendering({
 
     if (layerState._params.showPoints) {
       const worldMs = layerState.now();
+      const clockState = worldClock.getState();
+      const clockJumped =
+        lastClockJumps >= 0 && clockState.jumps !== lastClockJumps;
+      const pausedSeek =
+        !clockState.live &&
+        !clockState.playing &&
+        worldMs !== layerState._lastReckonMs;
       // The dots move at the pace, not on every drawn frame: moving them
       // asks for the next frame, so a frame drawn for any reason would keep
       // the loop drawing; and a drag over the whole globe need not send
       // every dot to the GPU sixty times a second to move it a hair.
-      if (pace.take()) {
-        parts.catalog._propagateDenseChunk(worldMs - layerState._lastReckonMs);
+      // Timeline seeks or scrubbing while paused bypass the idle timer wait
+      // so both dots and view sprites update on the very next frame.
+      if (pace.take() || clockJumped || pausedSeek) {
+        lastClockJumps = clockState.jumps;
+        const worldStepMs = worldMs - layerState._lastReckonMs;
+        if (useCoreRoundRobin) _propagateCoreChunk(worldStepMs);
+        parts.catalog._propagateDenseChunk(worldStepMs);
         layerState._lastReckonMs = worldMs;
-        _reckonPoints(worldMs);
+        _reckonPoints(worldMs, { roundRobinCore: useCoreRoundRobin });
       }
     } else {
       pacePxPerSec = 0;
@@ -1426,7 +1740,8 @@ export function createRendering({
       typeof parts.controls?._classVisible === 'function'
         ? parts.controls._classVisible
         : null;
-    for (const [noradId, point] of layerState._points) {
+    for (const noradId of layerState._points.keys()) {
+      const point = layerState._points.get(noradId);
       const isTracked = noradId === trackedId;
       const cockpitHidden = Boolean(
         layerState._cockpitHiddenPoints?.has(noradId),
@@ -1450,8 +1765,14 @@ export function createRendering({
         !hidden &&
         !isTracked &&
         isSpotlightHighlighted('satellites', noradId, satRecord);
-      if (Boolean(point._spotlightHighlighted) !== highlighted) {
+      const sibling =
+        !hidden && !highlighted && _isConstellationSibling(noradId);
+      if (
+        Boolean(point._spotlightHighlighted) !== highlighted ||
+        Boolean(point._constellationHighlighted) !== sibling
+      ) {
         point._spotlightHighlighted = highlighted;
+        point._constellationHighlighted = sibling;
         _applyPointAlpha(noradId, point);
       }
     }
@@ -1462,22 +1783,28 @@ export function createRendering({
     _flushPoints();
   }
 
+  /**
+   * Whether a dot is spotlight-highlighted. Asked only when no focus pass is
+   * needed otherwise; forEach, not for...of, whose iterator results are
+   * garbage a frame.
+   */
+  function _anyPointHighlighted() {
+    let any = false;
+    layerState._points.forEach((point) => {
+      if (point?._spotlightHighlighted) any = true;
+    });
+    return any;
+  }
+
   function _updatePointFocus(nowMs) {
     if (spotlightPositionsDirty && layerMatchesSpotlightTarget('satellites')) {
       _syncSpotlight();
     }
     const target = getFocusTarget();
-    let hasHighlighted = false;
-    for (const point of layerState._points.values()) {
-      if (point?._spotlightHighlighted) {
-        hasHighlighted = true;
-        break;
-      }
-    }
     if (
       !layerState._params.showPoints ||
       (!focusPassIsNeeded(target, layerState._activeFocusCount, 'satellites') &&
-        !hasHighlighted)
+        !_anyPointHighlighted())
     ) {
       paceFading = false;
       return;
@@ -1493,14 +1820,14 @@ export function createRendering({
       focusScreen = new Float32Array(count * 2);
     }
     focusOrder.length = 0;
-    for (const point of layerState._points.values()) {
+    layerState._points.forEach((point) => {
       const pos = point?.pos;
       const i = focusOrder.length * 3;
       focusSource[i] = pos ? pos.x : NaN;
       focusSource[i + 1] = pos ? pos.y : NaN;
       focusSource[i + 2] = pos ? pos.z : NaN;
       focusOrder.push(pos);
-    }
+    });
     query.projectMany(
       focusSource.subarray(0, focusOrder.length * 3),
       focusScreen,
@@ -1605,38 +1932,80 @@ export function createRendering({
       point._baseColor = base;
       point._basePixelSize = basePx;
       point._focusAlpha = focus.factor;
+      const activeGnss = layerState._constellationHighlight ?? null;
       const highlighted = isSpotlightHighlighted(
         'satellites',
         noradId,
         satRecord,
       );
+      const sibling = !highlighted && Boolean(point._constellationHighlighted);
+      const gnssDimmed =
+        activeGnss !== null &&
+        !highlighted &&
+        !sibling &&
+        noradId !== trackedId;
       const highlightFlipped =
         Boolean(point._spotlightHighlighted) !== highlighted;
       point._spotlightHighlighted = highlighted;
-      const effectiveBase = highlighted ? SPOTLIGHT_MATCH_RGBA : base;
+      const effectiveBase = highlighted
+        ? SPOTLIGHT_MATCH_RGBA
+        : sibling
+          ? GNSS_SIBLING_COLOR_RGBA
+          : base;
       const nextPx = highlighted
         ? basePx * SPOTLIGHT_MATCH_SCALE_FACTOR
-        : basePx;
+        : sibling
+          ? basePx * GNSS_SIBLING_SCALE_FACTOR
+          : basePx;
+      const effectiveFocus = sibling
+        ? Math.max(focus.factor, GNSS_SIBLING_FOCUS_FLOOR)
+        : gnssDimmed
+          ? Math.min(focus.factor, GNSS_NON_SIBLING_DIM_ALPHA)
+          : focus.factor;
       const alpha =
         effectiveBase[3] *
-        focus.factor *
+        effectiveFocus *
         (point._stationAlphaFactor ?? 1) *
         (point._spriteAlphaFactor ?? 1);
+      const baseOutline = point._baseOutline ?? point.outlineColor;
+      const baseOutlineWidth =
+        point._baseOutlineWidth ?? point.outlineWidth ?? 0;
+      const nextOutlineWidth = sibling
+        ? Math.max(baseOutlineWidth, GNSS_SIBLING_OUTLINE_WIDTH)
+        : baseOutlineWidth;
       if (
         highlightFlipped ||
         point.pixelSize !== nextPx ||
+        point.outlineWidth !== nextOutlineWidth ||
         focusAlphaNeedsWrite(point.color?.[3], alpha, params)
       ) {
         // Point stays continuously present at the non-zero emphasis floor; its
         // own alpha yields around the tracked target, independent of draw order.
         point.pixelSize = nextPx;
         point.color = withAlpha(effectiveBase, alpha);
+        point.outlineWidth = nextOutlineWidth;
+        const fadeFactor =
+          (point._stationAlphaFactor ?? 1) * (point._spriteAlphaFactor ?? 1);
+        const outlineFade = gnssDimmed
+          ? fadeFactor * GNSS_NON_SIBLING_DIM_ALPHA
+          : fadeFactor;
+        const outlineBase = sibling ? GNSS_SIBLING_OUTLINE_RGBA : baseOutline;
+        if (outlineBase) {
+          point.outlineColor =
+            outlineFade === 1
+              ? outlineBase
+              : withAlpha(outlineBase, (outlineBase[3] ?? 1) * outlineFade);
+        }
         if (points === layerState._points) _markDirty(noradId);
         writes += 1;
       }
     }
     return { writes, transitioning, activeCount, ran: true };
   }
+  function _isPointSpotlightHighlighted(noradId) {
+    return Boolean(layerState._points.get(noradId)?._spotlightHighlighted);
+  }
+
   return {
     orbitFrameModelMatrix,
     _rendererPositions,
@@ -1646,6 +2015,7 @@ export function createRendering({
     _detach,
     _hasPointCollection,
     _pointsShown,
+    _isPointSpotlightHighlighted,
     _setPointsShown,
     _setOrbitPathsShown,
     _setOrbitPathShown,
@@ -1655,6 +2025,8 @@ export function createRendering({
     _pointSpriteAlpha,
     _pointFocusAlpha,
     _setPointStyle,
+    _setConstellationHighlight,
+    _propagateCoreChunk,
     _setTrackedDotShown,
     _trackedDrawnPosition,
     _setTrackedDotRing,

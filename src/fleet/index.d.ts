@@ -107,6 +107,8 @@ export interface FleetVessel {
   mmsi?: string | number | null;
   destination?: string | null;
   virtual?: boolean;
+  sarAircraft?: boolean;
+  altitudeM?: number | null;
   length?: number | null;
   beam?: number | null;
   name?: string | null;
@@ -282,8 +284,27 @@ export const VESSEL_SPRITE_PX: number;
 export function vesselSprite(kind: string): string;
 /** The buoy sprite of an aid to navigation, as an SVG data URI. */
 export function aidSprite(): string;
+/** Type text or record carrying type / broad type for non-vessel aircraft glyphs. */
+export type NonVesselAircraftHint =
+  | string
+  | {
+      type?: string | number | null;
+      shipType?: string | number | null;
+      typeBroad?: string | null;
+    }
+  | null
+  | undefined;
+
+/** Which aircraft glyph draws an AIS aircraft record (`'helicopter'` or `'turboprop'`). */
+export function nonVesselAircraftGlyph(
+  vessel?: NonVesselAircraftHint,
+): 'helicopter' | 'turboprop';
+
 /** The sprite of what is not a vessel, by its {@link NonVesselKind}. */
-export function nonVesselSprite(kind: NonVesselKind | string): string;
+export function nonVesselSprite(
+  kind: NonVesselKind | string,
+  vessel?: NonVesselAircraftHint,
+): string;
 
 export const VESSEL_KINDS: readonly string[];
 export const VESSEL_KIND_STYLES: Readonly<
@@ -296,6 +317,8 @@ export interface VesselIdentity {
   mmsi?: string | number | null;
   destination?: string | null;
   virtual?: boolean;
+  sarAircraft?: boolean;
+  altitudeM?: number | null;
 }
 /** What a vessel record is when it is not a vessel. */
 export type NonVesselKind =

@@ -549,6 +549,22 @@ test('a beacon gets the red can', () => {
   }
 });
 
+test('a SAR aircraft suppresses 3D ship models whether known by MMSI, type text or Message 9 altitude', () => {
+  for (const aircraft of [
+    { mmsi: '111244100', type: '' },
+    { mmsi: '31937', type: 'SAR Aircraft', name: 'SAR 31937' },
+    { mmsi: '31937', type: 'SAR Helicopter', name: 'SAR 31937' },
+    { mmsi: '31937', type: '', altitudeM: 450 },
+  ]) {
+    assert.equal(nonVesselKind(aircraft), 'aircraft', JSON.stringify(aircraft));
+    assert.equal(
+      vesselModelSpec(set, aircraft),
+      null,
+      JSON.stringify(aircraft),
+    );
+  }
+});
+
 test('every transit mode but unknown draws its own model, and a route type a finer one', () => {
   for (const mode of TRANSIT_MODES.filter((m) => m !== 'unknown')) {
     assert.ok(types.transit.modes[mode], `${mode} has a model`);

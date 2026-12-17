@@ -10,6 +10,7 @@
 import * as Cesium from 'cesium';
 import { poseSignature } from '../camera/poseSignature.js';
 import { courseScreenRotation } from '../../data/screenRotation.js';
+import { hypot2 } from '../../geo/vector.js';
 
 const _scratchEnu = new Cesium.Matrix4();
 const _scratchForward = new Cesium.Cartesian3();
@@ -159,7 +160,7 @@ export function perspectiveProjectedRotation(
   }
   const dx = ahead.x - at.x;
   const dy = ahead.y - at.y;
-  const separation = Math.hypot(dx, dy);
+  const separation = hypot2(dx, dy);
   // Window y grows downward; rotation 0 = icon pointing screen-up.
   const exact = Math.atan2(-dx, -dy);
   if (separation >= PERSPECTIVE_BLEND_MAX_PX) return exact;

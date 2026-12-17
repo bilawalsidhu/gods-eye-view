@@ -95,6 +95,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     // Localized at read time, as the vessel layer's type label is.
     classLabel: satelliteClassText(identity.satelliteClass, sat.group, {
       isIss,
+      constellation: sat.constellation ?? null,
     }),
     latitude,
     longitude,
@@ -114,7 +115,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
       : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
-    // 'probes'|'debris'.
+    // 'probes'|'debris'|'classified'.
     satelliteClass: identity.satelliteClass,
     // Whether its class may be ridden in the orbital view (debris may not);
     // the Cockpit's entry gate reads it (entryAllowed).
@@ -257,7 +258,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
      *   noradId: number, name: string, classLabel: string,
      *   latitude: number, longitude: number, altitudeM: number,
      *   velocityMps: number|null, stale: false,
-     *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris',
+     *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris'|'classified',
      *   cosparId: string|null,
      *   tle: {line1: string|null, line2: string|null, epochMs: number}|null,
      *   owner: {countryCode: string|null, label: string|null}|null,

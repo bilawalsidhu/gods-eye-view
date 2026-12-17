@@ -1,4 +1,5 @@
 import { fromDegrees } from '../geo/ellipsoid.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** Exact below 1,000, then K with one decimal below 10K. Uses Latin digits in every locale. */
 export function formatCameraCount(count) {
@@ -28,7 +29,14 @@ export function createCameraCell(key) {
 
 /** Accumulate one horizon-visible mount in its ground cell. */
 export function addCellCamera(cell, camera) {
-  const { lat, lon, absoluteHeightM: height = 0 } = camera;
+  const { lat, absoluteHeightM: height = 0 } = camera;
+  let { lon } = camera;
+  // Screen-space cells can span the antimeridian (+179.9° and -179.9°); unwrap
+  // each incoming longitude relative to the cell's running mean so bounds stay tight.
+  if (cell.count > 0) {
+    const meanLon = cell.lonSum / (1e7 * cell.count);
+    lon += 360 * Math.round((meanLon - lon) / 360);
+  }
   cell.count++;
   // Integer sums make the mean independent of catalog order, to about a centimetre.
   cell.latSum += Math.round(lat * 1e7);
@@ -88,9 +96,9 @@ export function cellBounds(cell) {
     ? cell.groundM
     : (cell.high + cell.low) / 2;
   const { halfWidthM, halfHeightM } = cellHalfExtents(cell);
-  const halfWidth = Math.hypot(halfWidthM, halfHeightM);
+  const halfWidth = hypot2(halfWidthM, halfHeightM);
   const vertical = Math.max(cell.high - height, height - cell.low);
-  const radius = 1.2 * Math.hypot(halfWidth, vertical);
+  const radius = 1.2 * hypot2(halfWidth, vertical);
   return { center: fromDegrees(lon, lat, height), radius: Math.max(1, radius) };
 }
 

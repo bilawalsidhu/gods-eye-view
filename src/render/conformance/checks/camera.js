@@ -351,6 +351,21 @@ export function cameraChecks() {
           c.keepEarthFramed = false;
           equal(c.keepEarthFramed, false, 'keepEarthFramed turns off');
         }
+        if (r.capabilities.has('northLock')) {
+          equal(c.northLocked, false, 'northLocked is off at first');
+          c.northLocked = true;
+          equal(c.northLocked, true, 'northLocked is settable');
+          c.northLocked = false;
+          equal(c.northLocked, false, 'northLocked turns off');
+        }
+        if (r.capabilities.has('zoomAnchor')) {
+          equal(c.zoomAnchor, null, 'zoomAnchor is unset at first');
+          const anchor = () => null;
+          c.zoomAnchor = anchor;
+          equal(c.zoomAnchor, anchor, 'zoomAnchor is settable');
+          c.zoomAnchor = null;
+          equal(c.zoomAnchor, null, 'zoomAnchor clears');
+        }
         r.destroy();
       },
     },

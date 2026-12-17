@@ -24,6 +24,8 @@ import {
   trailEraseAlpha,
   windTrailColor,
 } from './fields.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
+import { frameRateCap as displayFrameRateCap } from '../../renderGovernor.js';
 
 // English for diagnostics; the row status shows it translated (index.js). The
 // scalar texts are the source's own; setOptions accepts only these overlays.
@@ -131,6 +133,7 @@ export function createWindRendering({
   eventTarget = globalThis.window,
   createGpuRendering = createWindGpuRendering,
   onStatusChange,
+  frameRateCap = displayFrameRateCap,
 } = {}) {
   // The host the shell names, else the viewer's globe imagery.
   const getHost = () => hostOf?.() ?? globeImageryHost(getViewer?.());
@@ -142,6 +145,9 @@ export function createWindRendering({
   let frame = null;
   let running = false;
   let lastTime = null;
+  /** The last animation frame's time, and when the next paint is due (ms). */
+  let lastFrameTime = null;
+  let nextPaintMs = -Infinity;
   let cssWidth = 1;
   let cssHeight = 1;
   let warned = false;
@@ -299,8 +305,7 @@ export function createWindRendering({
     const dx = camera?.x - point.x;
     const dy = camera?.y - point.y;
     const dz = camera?.z - point.z;
-    const denominator =
-      Math.hypot(point.x, point.y, point.z) * Math.hypot(dx, dy, dz);
+    const denominator = hypot3(point.x, point.y, point.z) * hypot3(dx, dy, dz);
     const cosine =
       denominator > 0
         ? (point.x * dx + point.y * dy + point.z * dz) / denominator
@@ -512,6 +517,8 @@ export function createWindRendering({
     reducedMotion = media?.matches === true;
     cancel();
     lastTime = null;
+    lastFrameTime = null;
+    nextPaintMs = -Infinity;
     cameraChanged = true;
     gpu.setOptions({ overlay, paused: still() });
     if (!running || !field || hidden()) return;
@@ -613,7 +620,7 @@ export function createWindRendering({
       const startX = previous.x;
       const startY = previous.y;
       const visibility = previous.visibility;
-      const distance = Math.hypot(point.x - startX, point.y - startY);
+      const distance = hypot2(point.x - startX, point.y - startY);
       // Perspective/frustum jumps and antimeridian discontinuities never become strokes.
       if (
         Math.abs(before.lon - particle.lon) > 180 ||
@@ -624,7 +631,7 @@ export function createWindRendering({
         Math.min(visibility, point.visibility) *
         Math.min(1, particle.age / 0.8, (particle.life - particle.age) / 1.2);
       if (alpha <= 0) continue;
-      const speed = Math.hypot(wind.u, wind.v);
+      const speed = hypot2(wind.u, wind.v);
       context.globalAlpha = alpha * 0.55;
       context.lineWidth = 1.0;
       context.strokeStyle =
@@ -672,10 +679,27 @@ export function createWindRendering({
       if (resized) cameraChanged = true;
       const elapsed =
         lastTime === null ? 1 / 60 : Math.max(0, (time - lastTime) / 1000);
-      // Limit full particle paints to 30 Hz while preserving elapsed-time motion/fading.
-      if (lastTime === null || elapsed >= 0.032 || cameraChanged) {
+      // A full particle paint on each frame at the Display panel's Frame rate
+      // (this loop runs on the browser's own animation frames): the
+      // particles move on every one of them; unlimited, on every frame.
+      // Paints keep an even beat at the cap: the animation frame nearest
+      // each one's due time (within half a frame) paints, and the next is
+      // due a period after this one was.
+      const cap = frameRateCap();
+      const frameMs = lastFrameTime === null ? 0 : time - lastFrameTime;
+      lastFrameTime = time;
+      if (
+        lastTime === null ||
+        !(cap > 0) ||
+        time + frameMs / 2 >= nextPaintMs
+      ) {
         paint(viewer, Math.min(0.1, elapsed), false, elapsed);
         lastTime = time;
+        if (cap > 0) {
+          const period = 1000 / cap;
+          nextPaintMs =
+            nextPaintMs + period > time ? nextPaintMs + period : time + period;
+        }
       }
     } catch (error) {
       if (!warned) {
@@ -717,6 +741,8 @@ export function createWindRendering({
       field = nextField;
       cameraChanged = true;
       lastTime = null;
+      lastFrameTime = null;
+      nextPaintMs = -Infinity;
       cancel();
       if (canvas && field) {
         gpuNarrow = nextNarrow;
@@ -764,6 +790,8 @@ export function createWindRendering({
       running = false;
       cancel();
       lastTime = null;
+      lastFrameTime = null;
+      nextPaintMs = -Infinity;
       detachListeners();
       gpu.setOptions({ overlay, paused: true });
     },

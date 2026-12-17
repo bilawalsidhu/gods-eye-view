@@ -384,8 +384,11 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   #intel-hud[data-variant='tactical'] .hud-bottom-left {
     justify-self: left;
   }
+  /* The cursor line makes the left block one line taller: the right one
+     keeps its foot on the row's, 8px above Power Up. */
   #intel-hud[data-variant='tactical'] .hud-bottom-right {
     justify-self: right;
+    align-self: end;
   }
   /* In RTL the credit line sits under the right readout. */
   &:where(html[dir='rtl'] *):not(.context-docked) {

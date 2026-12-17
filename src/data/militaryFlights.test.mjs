@@ -43,6 +43,7 @@ const FULL_INFO = {
   rawLat: 31.05,
   rawLon: -97.03,
   altitudeFt: 28000,
+  renderAltitudeM: 8574.4,
   speedMps: 231.5,
   track: 92.1,
   verticalRateMps: 5.08,
@@ -66,6 +67,7 @@ test('military analyst record: full record maps every contract field', () => {
     lat: 31.05,
     lon: -97.03,
     altitudeM: 28000 * 0.3048,
+    renderAltitudeM: 8574.4,
     speedMps: 231.5,
     heading: 92.1,
     verticalRateMps: 5.08,
@@ -187,7 +189,7 @@ test('nonempty adsb.lol payload with zero usable rows cannot prove share target 
   }
 });
 
-test('military poll refreshes tracked callsign/altitude/kts and marks a missed poll STALE', async () => {
+test('military poll refreshes tracked callsign/altitude/kts and shows the report age after a missed poll', async () => {
   const icao24 = 'ae01ce';
   const entity = withEntityRecord(
     {},
@@ -266,7 +268,12 @@ test('military poll refreshes tracked callsign/altitude/kts and marks a missed p
     );
 
     await militaryFlightsLayer.update(viewer);
-    assert.match(readEntityRecord(entity)?.labelModel.title, /STALE/);
+    // The status chip says how old the newest report is.
+    assert.match(
+      readEntityRecord(entity)?.labelModel.status,
+      /^\d+[SMHD] AGO$/,
+    );
+    assert.doesNotMatch(readEntityRecord(entity)?.labelModel.title, /STALE/);
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -158,6 +158,7 @@ body {
   pointer-events: none;
 }
 
+#world-overlay-surface-canvas,
 #world-overlay-detection-surface,
 #world-overlay-canvas {
   position: absolute;
@@ -183,6 +184,13 @@ body {
      overlay root (z6) stay above both. */
   z-index: 1;
   pointer-events: none;
+}
+
+/* Host-owned surface-marker canvas (CCTV cluster counts and ambient pills).
+   Parented into #cesiumContainer at z4 so it composites strictly BELOW BOTH
+   the z5 detection brackets and the z6 detection callouts/cards. */
+#world-overlay-surface-canvas {
+  z-index: 4;
 }
 
 /* The detection surface is host-owned but parented into #cesiumContainer

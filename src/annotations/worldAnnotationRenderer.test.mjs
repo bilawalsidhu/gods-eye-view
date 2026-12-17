@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
+import { updateFrameNow } from '../renderGovernor.js';
 
 /**
  * A viewer with a fake draw port, frame and query bound; `emit()` runs the
@@ -127,6 +128,20 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
   );
 });
 
+test("a route's dashes flow at the render governor's last update frame", (t) => {
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const [route] = marks();
+  renderer.add(route);
+  const lines = setsOf(draw, route).find((record) => record.kind === 'lines');
+  assert.equal(typeof lines.spec.flowClock, 'function');
+  assert.ok(
+    Number.isNaN(lines.spec.flowClock()),
+    "no governor: the renderer's own clock",
+  );
+  assert.ok(Number.isNaN(updateFrameNow('annotations')));
+});
+
 test('a fading or selected mark takes its new colours in place without pulsing', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
@@ -204,6 +219,27 @@ test('every kind draws draped, unpickable, and cased without glow or pulse', (t)
   const areaCore = areaLines.find((l) => l.id === 'outline:0:0');
   assert.deepEqual([areaCasing.widthPx, areaCasing.style.kind], [4.5, 'solid']);
   assert.deepEqual([areaCore.widthPx, areaCore.style.kind], [2.25, 'solid']);
+
+  // A drawn line that asks to be dashed (a pass's in-view stretch): thicker,
+  // cased, dashed.
+  const dashedRoute = {
+    ...route,
+    id: 'dashed-route',
+    manual: true,
+    dashed: true,
+  };
+  renderer.add(dashedRoute);
+  const dashedLines = items(dashedRoute, 'lines');
+  const dashedCasing = dashedLines.find((l) => l.id === 'route-casing');
+  const dashedCore = dashedLines.find((l) => l.id === 'route');
+  assert.deepEqual(
+    [dashedCasing.widthPx, dashedCasing.style.kind],
+    [6, 'solid'],
+  );
+  assert.deepEqual(
+    [dashedCore.widthPx, dashedCore.style.kind, dashedCore.style.length],
+    [4, 'dash', 16],
+  );
 
   const synthCore = items(synth, 'lines').find((l) => l.id === 'outline:0:0');
   assert.deepEqual(
@@ -304,15 +340,31 @@ test('each kind paints the unified tactical alphas at full alpha', (t) => {
       ?.items.values() ?? []),
   ];
   const alpha = (c) => Math.round(c[3] * 1000) / 1000;
-  assert.equal(alpha(items(route, 'lines').find((l) => l.id === 'route').style.color), 0.94);
-  assert.equal(alpha(items(area, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.92);
-  assert.equal(alpha(items(synth, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.85);
+  assert.equal(
+    alpha(items(route, 'lines').find((l) => l.id === 'route').style.color),
+    0.94,
+  );
+  assert.equal(
+    alpha(items(area, 'lines').find((l) => l.id === 'outline:0:0').style.color),
+    0.92,
+  );
+  assert.equal(
+    alpha(
+      items(synth, 'lines').find((l) => l.id === 'outline:0:0').style.color,
+    ),
+    0.85,
+  );
   const [volume, cage] = items(building, 'shapes');
   assert.equal(alpha(volume.fill), 0.14);
   assert.equal(alpha(cage.outline), 0.32);
   assert.equal(cage.animate, undefined, 'calm static cage without pulse');
   assert.equal(cage.geometry.rings[0].length, 14, 'decimated to 14');
-  assert.equal(alpha(items(building, 'lines').find((l) => l.id === 'base:0:0').style.color), 0.9);
+  assert.equal(
+    alpha(
+      items(building, 'lines').find((l) => l.id === 'base:0:0').style.color,
+    ),
+    0.9,
+  );
   renderer.destroy();
 });
 
@@ -357,4 +409,35 @@ test('a mark removed and added again draws afresh; two renderers on one viewer k
   first.add(route);
   assert.equal(route._draw, null, 'a destroyed renderer draws nothing more');
   assert.equal([...draw.sets.values()].filter((r) => !r.disposed).length, 0);
+});
+
+test('sync updates existing directional route flow speed when reduced-motion preference changes', (t) => {
+  let reduced = false;
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    matchMedia: (q) => ({
+      matches: q === '(prefers-reduced-motion: reduce)' && reduced,
+    }),
+  };
+  t.after(() => {
+    globalThis.window = prevWindow;
+  });
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const [route] = marks();
+  renderer.add(route);
+  const speedOf = () =>
+    setsOf(draw, route)
+      .find((r) => r.kind === 'lines')
+      .items.get('route').style.speed;
+  assert.equal(speedOf(), 0.25);
+
+  reduced = true;
+  renderer.sync();
+  assert.equal(speedOf(), 0, 'enabling reduced motion stops flow in place');
+
+  reduced = false;
+  renderer.sync();
+  assert.equal(speedOf(), 0.25, 'disabling reduced motion resumes flow');
+  renderer.destroy();
 });

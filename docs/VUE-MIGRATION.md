@@ -221,7 +221,7 @@ their words say what they will do or have done. The chip's bolt is a
 The card's FM frequency stays a native number field, which the kit has no
 control for, and the replay's pause, the roster's chevron and the compass
 arrows are text characters, not Material symbols.
-Utilities' Draw and Import are on the kit. Draw (a pressed toggle with
+Tools' Draw and Import are on the kit. Draw (a pressed toggle with
 `active`), Clear and Import are ghost `UiButton`s, their glyphs `UiIcon`s
 with `pp-icon` and `:size="null"`. Draw's five colour swatches, in the
 toolbar and in a drawn shape's row, are ghost `UiButton`s with

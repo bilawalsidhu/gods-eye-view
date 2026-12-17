@@ -23,6 +23,21 @@ export const LONG_DWELL_MS = 2_600;
 export const TIME_SETTLE_MS = 1_500;
 export const PROBE_TIMEOUT_MS = 8_000;
 export const RETRY_COOLDOWN_MS = 300_000;
+/**
+ * Waits before Smart Layers tries a layer again after its first and second
+ * failure in a row; from the third it waits `RETRY_COOLDOWN_MS`. One request
+ * that failed is most often a source that answers the next one.
+ */
+export const RETRY_BACKOFF_MS = Object.freeze([15_000, 60_000]);
+
+/**
+ * The wait after a layer's `failures`th failure in a row (1 for the first).
+ * @param {number} failures
+ * @returns {number}
+ */
+export function retryCooldownMs(failures) {
+  return RETRY_BACKOFF_MS[failures - 1] ?? RETRY_COOLDOWN_MS;
+}
 export const REPLAY_LIVE_EDGE_MS = 60_000;
 export const CCTV_PROBE_RADIUS_KM = 25;
 
@@ -35,8 +50,65 @@ export const LIGHT_FLOOR_MB = 12;
 
 export const MAX_AUTO = Object.freeze({
   desktop: 10,
-  constrained: 5,
+  constrained: 6,
 });
+
+/**
+ * Maximum concurrent auto-owned heavy layers (`costMb > LIGHT_FLOOR_MB`) by
+ * profile. On constrained/mobile devices, capping at 1 prevents stacking
+ * `ais-live-vessels` (69.3 MB) alongside `local-firms` (28 MB) simultaneously
+ * after budget refunds, while still giving AIS top priority and letting
+ * `local-firms` run when AIS is absent.
+ */
+export const MAX_HEAVY_AUTO = Object.freeze({
+  desktop: Infinity,
+  constrained: 1,
+});
+
+/**
+ * Per-layer entity/cache volume caps enforced on constrained/mobile devices
+ * when Smart Layers manages the layer. Desktop leaves every layer uncapped
+ * (`null`) so desktop density and tests stay unchanged.
+ */
+export const MOBILE_LAYER_VOLUME_CAPS = Object.freeze({
+  flights: Object.freeze({ maxModels: 24, maxTrailPoints: 400 }),
+  military: Object.freeze({ maxModels: 16, maxTrailPoints: 400 }),
+  'ais-live-vessels': Object.freeze({
+    maxModels: 20,
+    maxSurfaceVessels: 40,
+    maxTrailPoints: 160,
+  }),
+  'local-firms': Object.freeze({ maxMarkers: 2500 }),
+  satellites: Object.freeze({ maxSamplesPerFrame: 200, denseCatalog: false }),
+  transit: Object.freeze({ maxVehicles: 2500 }),
+  rail: Object.freeze({ maxTrains: 1000 }),
+  traffic: Object.freeze({
+    maxDots: 1200,
+    flowLineCap: 300,
+    heatLineCap: 150,
+    tileCacheMaxEntries: 24,
+    tileCacheMaxBytes: 6 * 1024 * 1024,
+  }),
+  earthquakes: Object.freeze({ maxEvents: 500 }),
+  'fire-perimeters': Object.freeze({ maxFires: 250 }),
+  'weather-radar': Object.freeze({ maxCachedFrames: 2 }),
+  'weather-lightning': Object.freeze({ maxCachedFrames: 2 }),
+});
+
+/**
+ * Return the constrained-device volume cap object for `layerId`, or `null` on
+ * desktop (or for layers without a mobile cap override).
+ *
+ * @param {string} layerId
+ * @param {'desktop'|'constrained'} [profile='desktop']
+ * @returns {Readonly<Record<string, number|boolean>>|null}
+ */
+export function mobileVolumeCapFor(layerId, profile = 'desktop') {
+  if (profile !== 'constrained') return null;
+  return Object.hasOwn(MOBILE_LAYER_VOLUME_CAPS, layerId)
+    ? MOBILE_LAYER_VOLUME_CAPS[layerId]
+    : null;
+}
 
 export const UNKNOWN_LAYER_COST_MB = 20;
 
@@ -283,13 +355,24 @@ export function timeModeOf(clock) {
 export function profileOf(env = globalThis) {
   const body = env?.body ?? env?.document?.body ?? null;
   if (body?.classList?.contains?.('mobile-shell')) return 'constrained';
-  const matchMedia =
-    typeof env?.matchMedia === 'function' ? env.matchMedia : null;
-  if (matchMedia?.('(pointer: coarse) and (hover: none)')?.matches)
-    return 'constrained';
+  if (typeof env?.matchMedia === 'function') {
+    try {
+      const hasFinePointer = Boolean(
+        env.matchMedia('(any-pointer: fine)')?.matches,
+      );
+      if (
+        !hasFinePointer &&
+        (env.matchMedia('(pointer: coarse) and (hover: none)')?.matches ||
+          env.matchMedia('(pointer: coarse)')?.matches)
+      ) {
+        return 'constrained';
+      }
+    } catch {
+      // Browser or test stubs may disallow matchMedia access.
+    }
+  }
   const deviceMemory = env?.navigator?.deviceMemory;
-  if (typeof deviceMemory === 'number' && deviceMemory <= 4)
-    return 'constrained';
+  if (Number.isFinite(deviceMemory) && deviceMemory <= 4) return 'constrained';
   return 'desktop';
 }
 
@@ -323,9 +406,11 @@ function toSet(value) {
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
  * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed.
  * @param {Iterable<string>} [input.resumeAutoIds] Layers that were auto-owned right before a renderer switch (eligible to restore even when their band role is `'keep'`).
+ * @param {object|null} [input.policy] Optional host policy overrides (`layerPolicy`, `priorityFor`, `priorities`, `roleFor`, `maxAuto`, `budgetMb`, `maxHeavyAuto`, `reclaimOnRetire`, `coverageCheck`).
  * @returns {{
  *   enable: string[],
  *   retire: string[],
+ *   reclaim: string[],
  *   deferred: string[],
  *   probe: string[],
  *   skipped: Array<{ id: string, reason: string }>,
@@ -351,6 +436,7 @@ export function planSmartLayers({
   allowCctvProbe = true,
   includeLongDwell = false,
   resumeAutoIds = [],
+  policy: hostPolicy = null,
 }) {
   const auto = toSet(autoActiveIds);
   const enabled = toSet(enabledIds);
@@ -362,21 +448,73 @@ export function planSmartLayers({
   const protectedIds = toSet(selectionLayerId);
   const resumeAuto = toSet(resumeAutoIds);
 
-  const priority = PRIORITY[band];
+  const policyEntry = (id) =>
+    hostPolicy?.layerPolicy && Object.hasOwn(hostPolicy.layerPolicy, id)
+      ? hostPolicy.layerPolicy[id]
+      : LAYER_POLICY[id];
+  const costOf = (id) => {
+    const entry = policyEntry(id);
+    return Number.isFinite(entry?.costMb) ? entry.costMb : costMbOf(id);
+  };
+  const roleOf = (id, entry) => {
+    if (!entry) return null;
+    if (typeof hostPolicy?.roleFor === 'function') {
+      const override = hostPolicy.roleFor(id, band, entry, {
+        profile,
+        autoActiveIds: auto,
+      });
+      if (override !== undefined) return override;
+    }
+    return entry.roles?.[band] ?? null;
+  };
+  const shouldReclaim = (id) =>
+    typeof hostPolicy?.reclaimOnRetire === 'function'
+      ? Boolean(hostPolicy.reclaimOnRetire(id, profile))
+      : profile === 'constrained';
+
+  const priority =
+    (typeof hostPolicy?.priorityFor === 'function'
+      ? hostPolicy.priorityFor(band, { profile, autoActiveIds: auto })
+      : null) ||
+    hostPolicy?.priorities?.[band] ||
+    PRIORITY[band];
   if (!priority) {
-    return { enable: [], retire: [], deferred: [], probe: [], skipped: [] };
+    return {
+      enable: [],
+      retire: [],
+      reclaim: [],
+      deferred: [],
+      probe: [],
+      skipped: [],
+    };
   }
 
-  const budgetMb = SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop;
-  const maxAuto = MAX_AUTO[profile] ?? MAX_AUTO.desktop;
+  const budgetMb =
+    Number.isFinite(hostPolicy?.budgetMb) && hostPolicy.budgetMb > 0
+      ? hostPolicy.budgetMb
+      : (SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop);
+  const maxAuto =
+    Number.isFinite(hostPolicy?.maxAuto) && hostPolicy.maxAuto >= 0
+      ? hostPolicy.maxAuto
+      : (MAX_AUTO[profile] ?? MAX_AUTO.desktop);
+  const maxHeavyAuto =
+    typeof hostPolicy?.maxHeavyAuto === 'number' &&
+    !Number.isNaN(hostPolicy.maxHeavyAuto) &&
+    hostPolicy.maxHeavyAuto >= 0
+      ? hostPolicy.maxHeavyAuto
+      : (MAX_HEAVY_AUTO[profile] ?? MAX_HEAVY_AUTO.desktop);
   let spentMb = 0;
-  for (const id of hydrated) spentMb += costMbOf(id);
+  for (const id of hydrated) spentMb += costOf(id);
 
   // Reserve cap slots upfront for currently selected/followed automatic layers
   // so they cannot be retired without pushing the live count over `maxAuto`.
   const protectedAuto = new Set();
+  let protectedHeavyCount = 0;
   for (const id of auto) {
-    if (protectedIds.has(id)) protectedAuto.add(id);
+    if (protectedIds.has(id)) {
+      protectedAuto.add(id);
+      if (costOf(id) > LIGHT_FLOOR_MB) protectedHeavyCount += 1;
+    }
   }
 
   const enable = [];
@@ -384,7 +522,9 @@ export function planSmartLayers({
   const probe = [];
   const skipped = [];
   const kept = new Set();
+  const creditedDisplaced = new Set();
   let ownedCount = protectedAuto.size;
+  let ownedHeavyCount = protectedHeavyCount;
   let projectedSpentMb = spentMb;
 
   const isCovered = (id, isOn) => {
@@ -394,13 +534,58 @@ export function planSmartLayers({
       // Catalog cold (`null` or `undefined`): probe when not yet owned; keep if already on.
       return isOn;
     }
+    if (typeof hostPolicy?.coverageCheck === 'function') {
+      const result = hostPolicy.coverageCheck(id, lookAt, { on: isOn });
+      if (typeof result === 'boolean') return result;
+    }
     return covers(id, lookAt, { on: isOn, overrides: coverageOverrides });
   };
 
+  const eligibleCtx = Object.freeze({ band, profile });
+  const canKeepOwned = (otherId) => {
+    const otherPolicy = policyEntry(otherId);
+    if (!roleOf(otherId, otherPolicy)) return false;
+    if (registered && !registered.has(otherId)) return false;
+    if (profile === 'constrained' && !otherPolicy.constrained) return false;
+    if (timeMode === 'replay' && !timeCapable(otherId)) return false;
+    if (eligible(otherId, eligibleCtx) === false) return false;
+    if (!isCovered(otherId, true)) return false;
+    return true;
+  };
+
+  // Compute hydrated non-protected auto layers that will definitely be retired
+  // and reclaimed if `candidateId` is admitted (either ineligible for this
+  // band or lower-priority heavy layers bumped by `maxHeavyAuto`).
+  const replaceableAutoFor = (candidateId) => {
+    const isConstrained = profile === 'constrained';
+    const fillsHeavyCap = isConstrained && ownedHeavyCount + 1 >= maxHeavyAuto;
+    const ids = [];
+    let mb = 0;
+    for (const otherId of auto) {
+      if (otherId === candidateId) continue;
+      if (
+        kept.has(otherId) ||
+        protectedAuto.has(otherId) ||
+        creditedDisplaced.has(otherId) ||
+        !hydrated.has(otherId)
+      ) {
+        continue;
+      }
+      if (!shouldReclaim(otherId)) continue;
+      const otherCost = costOf(otherId);
+      const bumpedHeavy = fillsHeavyCap && otherCost > LIGHT_FLOOR_MB;
+      if (!canKeepOwned(otherId) || bumpedHeavy) {
+        ids.push(otherId);
+        mb += otherCost;
+      }
+    }
+    return { ids, mb };
+  };
+
   for (const id of priority) {
-    const policy = LAYER_POLICY[id];
+    const policy = policyEntry(id);
     if (!policy) continue;
-    const role = policy.roles[band];
+    const role = roleOf(id, policy);
     if (!role) continue;
 
     const isOwned = auto.has(id);
@@ -419,7 +604,7 @@ export function planSmartLayers({
         skipped.push({ id, reason: 'time' });
         continue;
       }
-      if (eligible(id) === false) {
+      if (eligible(id, eligibleCtx) === false) {
         skipped.push({ id, reason: 'eligible' });
         continue;
       }
@@ -427,12 +612,20 @@ export function planSmartLayers({
         skipped.push({ id, reason: 'coverage' });
         continue;
       }
+      const isHeavy = costOf(id) > LIGHT_FLOOR_MB;
       if (!isProtected && ownedCount >= maxAuto) {
         skipped.push({ id, reason: 'cap' });
         continue;
       }
+      if (!isProtected && isHeavy && ownedHeavyCount >= maxHeavyAuto) {
+        skipped.push({ id, reason: 'cap' });
+        continue;
+      }
       kept.add(id);
-      if (!isProtected) ownedCount += 1;
+      if (!isProtected) {
+        ownedCount += 1;
+        if (isHeavy) ownedHeavyCount += 1;
+      }
       continue;
     }
 
@@ -452,7 +645,7 @@ export function planSmartLayers({
       skipped.push({ id, reason: 'unavailable' });
       continue;
     }
-    if (eligible(id) === false) {
+    if (eligible(id, eligibleCtx) === false) {
       skipped.push({ id, reason: 'eligible' });
       continue;
     }
@@ -484,15 +677,28 @@ export function planSmartLayers({
     }
 
     const warm = hydrated.has(id);
-    const cost = policy.costMb;
-    if (!warm && cost > LIGHT_FLOOR_MB && projectedSpentMb + cost > budgetMb) {
-      skipped.push({ id, reason: 'budget' });
+    const cost = costOf(id);
+    const isHeavy = cost > LIGHT_FLOOR_MB;
+    if (isHeavy && ownedHeavyCount >= maxHeavyAuto) {
+      skipped.push({ id, reason: 'cap' });
       continue;
+    }
+    if (!warm && isHeavy && projectedSpentMb + cost > budgetMb) {
+      const replaceable = replaceableAutoFor(id);
+      if (projectedSpentMb - replaceable.mb + cost > budgetMb) {
+        skipped.push({ id, reason: 'budget' });
+        continue;
+      }
+      projectedSpentMb -= replaceable.mb;
+      for (const displacedId of replaceable.ids) {
+        creditedDisplaced.add(displacedId);
+      }
     }
 
     if (policy.dwell === 'long' && !includeLongDwell && !isResuming) {
       deferred.push(id);
       ownedCount += 1;
+      if (isHeavy) ownedHeavyCount += 1;
       if (!warm) projectedSpentMb += cost;
       continue;
     }
@@ -500,12 +706,14 @@ export function planSmartLayers({
     if (needsCctvProbe) {
       probe.push(id);
       ownedCount += 1;
+      if (isHeavy) ownedHeavyCount += 1;
       if (!warm) projectedSpentMb += cost;
       continue;
     }
 
     enable.push(id);
     ownedCount += 1;
+    if (isHeavy) ownedHeavyCount += 1;
     if (!warm) projectedSpentMb += cost;
   }
 
@@ -519,5 +727,12 @@ export function planSmartLayers({
     retire.push(id);
   }
 
-  return { enable, retire, deferred, probe, skipped };
+  return {
+    enable,
+    retire,
+    reclaim: retire.filter((id) => shouldReclaim(id)),
+    deferred,
+    probe,
+    skipped,
+  };
 }

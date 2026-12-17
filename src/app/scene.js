@@ -1,5 +1,6 @@
 import { createApplicationOperations } from './operations.js';
 import { registerDataCredits } from '../data/dataCredits.js';
+import { selectionZoomAnchor } from '../data/selectionZoomAnchor.js';
 import { mountCreditsView } from '../ui/creditsView.js';
 import { trackCreditLineHeight } from '../ui/creditLineHeight.js';
 import { MapStackController } from '../mapStackController.js';
@@ -26,6 +27,21 @@ import { keepPanelRendering } from './panelRendering.js';
 import { useStatusStore } from '../ui/stores/status.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { createSceneHost } from '../render/rendererOf.js';
+import {
+  divisionPolygons,
+  placePolygons,
+  populatedPlaces,
+} from '../data/placeBelow.js';
+import {
+  isSeamEdge,
+  labelPoint,
+  ringAreaKm2,
+  ringPolylines,
+} from '../ui/cockpitOrbitalGeo.js';
+import {
+  registerWorldOverlayPaintLane,
+  subscribeAnnotationCalloutRects,
+} from '../overlays/worldOverlay.js';
 
 let defaultLoad = null;
 
@@ -143,6 +159,14 @@ export async function createApplicationScene({
   const { controls } = renderer.camera;
   if (!controls.zoomInputs.includes('ctrlWheel'))
     controls.zoomInputs = [...controls.zoomInputs, 'ctrlWheel'];
+  // A wheel zoom with the cursor on the selected plane, satellite or vessel
+  // heads for it, not for the ground under it.
+  if (renderer.capabilities.has('zoomAnchor')) {
+    controls.zoomAnchor = selectionZoomAnchor;
+    defer(() => {
+      controls.zoomAnchor = null;
+    });
+  }
   // The user's outward zooms stop at a whole-Earth view, which stays framed.
   if (renderer.capabilities.has('keepEarthFramed')) {
     controls.keepEarthFramed = true;
@@ -264,5 +288,18 @@ export async function createApplicationScene({
     trimStaleCommands: hooks.trimStaleCommands,
     viewerDrawsEntity: hooks.viewerDrawsEntity,
     qaHandles: hooks.qaHandles,
+    // Architectural hooks for geopolitical borders and upright screen-space
+    // labels from Core's bundled Natural Earth packs (no extra network fetch).
+    geopolitical: Object.freeze({
+      placePolygons,
+      populatedPlaces,
+      divisionPolygons,
+      isSeamEdge,
+      ringPolylines,
+      labelPoint,
+      ringAreaKm2,
+      registerWorldOverlayPaintLane,
+      subscribeAnnotationCalloutRects,
+    }),
   };
 }

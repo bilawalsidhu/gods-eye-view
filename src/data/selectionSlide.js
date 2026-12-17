@@ -6,6 +6,8 @@
  * where the contact stood as it began is a click on it.
  */
 
+import { hypot2 } from '../geo/vector.js';
+
 /** How long after the slide lands its start point still counts, ms. */
 export const SLIDE_GRACE_MS = 150;
 /**
@@ -16,7 +18,7 @@ export const CLICK_REACH_PX = 32;
 
 /** Whether screen points `a` and `b` (CSS px) are within CLICK_REACH_PX. */
 export function withinClickReach(a, b) {
-  const d = Math.hypot(a?.x - b?.x, a?.y - b?.y);
+  const d = hypot2(a?.x - b?.x, a?.y - b?.y);
   return Number.isFinite(d) && d <= CLICK_REACH_PX;
 }
 

@@ -366,6 +366,11 @@
   display: contents;
 }
 
+/* The cursor line with the mouse off the ground: its place is kept. */
+.hud-cursor-off {
+  visibility: hidden;
+}
+
 :root[data-scope-mask='off']
   #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
   .hud-readout,

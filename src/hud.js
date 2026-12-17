@@ -62,6 +62,7 @@ import { onLocaleChange, t } from './i18n/index.js';
 import { isEmbeddedInline } from './app/embed.js';
 import { subscribeMapStack } from './app/mapStackEvents.js';
 import { subscribeSelectedVessel } from './hudReadouts.js';
+import { CURSOR_LINE_BLANK, cursorReadout } from './hudCursor.js';
 
 // The HUD stamps its readouts with the world time; its sun is the sky's.
 const hudTime = worldTimeFor('hud');
@@ -409,6 +410,8 @@ export class IntelHUD {
       ...this._timeViewPatch(),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
+      cursor: CURSOR_LINE_BLANK,
+      cursorOn: false,
       gsd: 'VIEW: ---',
       alt: 'ALT: --m   SUN: --° EL',
       vessel: { active: false, text: t('AIS: --') },
@@ -752,6 +755,21 @@ export class IntelHUD {
       lat,
       lon,
       altitudeM: altM,
+    });
+  }
+
+  /**
+   * The ground point under the mouse, or null when the mouse is off the
+   * ground: the cursor line over the camera's own lines. Without a point
+   * the line keeps its place, hidden.
+   * @param {?{lat: number, lon: number}} point
+   */
+  setCursor(point) {
+    if (this._destroyed) return;
+    const line = cursorReadout(point)?.line;
+    this._present({
+      cursor: line ?? CURSOR_LINE_BLANK,
+      cursorOn: Boolean(line),
     });
   }
 

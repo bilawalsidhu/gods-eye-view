@@ -438,3 +438,48 @@ test('the view-height estimate reads terrain under a shown globe, else the drawn
   );
   assert.equal(loadedSurfaceHeight(undefined, at), undefined);
 });
+
+test('prepareRoadSurfaces yields after each synchronous sampleHeight fallback to avoid drag/zoom stalls', async () => {
+  let samples = 0;
+  let maxSamplesPerTurn = 0;
+  let samplesThisTurn = 0;
+  const origSetTimeout = globalThis.setTimeout;
+  let yields = 0;
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    yields++;
+    maxSamplesPerTurn = Math.max(maxSamplesPerTurn, samplesThisTurn);
+    samplesThisTurn = 0;
+    return origSetTimeout(fn, ms, ...args);
+  };
+  try {
+    const scene = {
+      globe: { show: false },
+      sampleHeightSupported: true,
+      sampleHeight: () => {
+        samples++;
+        samplesThisTurn++;
+        return 160;
+      },
+    };
+    const viewer = surfaceViewer(scene);
+    const r = road([
+      [-97.74, 30.27],
+      [-97.737, 30.27],
+      [-97.734, 30.27],
+    ]);
+    const result = await prepareRoadSurfaces([r], viewer, null, null, {
+      frameBudgetMs: 1000,
+    });
+    maxSamplesPerTurn = Math.max(maxSamplesPerTurn, samplesThisTurn);
+    assert.equal(result.ready.length, 1);
+    assert.ok(samples >= 3);
+    assert.equal(
+      maxSamplesPerTurn,
+      1,
+      'must yield between synchronous sampleHeight calls even inside a large frameBudgetMs',
+    );
+    assert.ok(yields >= 2);
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+  }
+});

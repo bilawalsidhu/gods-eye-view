@@ -83,6 +83,8 @@ export function createOsmPlacesLayer({
   return {
     id: OSM_PLACES_LAYER_ID,
     name: 'OSM Places',
+    // Only an OpenStreetMap search draws here, so it has no row to turn on.
+    showInTogglePanel: false,
     icon: '⌖',
     source: 'OpenStreetMap',
     updateInterval: 0,

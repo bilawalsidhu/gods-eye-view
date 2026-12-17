@@ -507,8 +507,13 @@ try {
         )
           missing.push(node.textContent.trim());
       }
+      // A readout kept in place but hidden (the cursor line with the mouse
+      // off the ground) shows neither text nor backing.
       const wrapped = [...hud.querySelectorAll('.hud-readout')].filter(
-        (el) => el.offsetWidth > 0 && el.offsetHeight > 0,
+        (el) =>
+          el.offsetWidth > 0 &&
+          el.offsetHeight > 0 &&
+          getComputedStyle(el).visibility === 'visible',
       );
       const empty = wrapped.filter((el) => !el.innerText.trim()).length;
       const overlaps = [];

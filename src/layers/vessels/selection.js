@@ -12,6 +12,7 @@ import {
 } from '../../data/clickSelect.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
+import { KNOT_MPS } from '../../data/units.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
 import { inputFor } from '../../input/dispatcher.js';
@@ -153,6 +154,24 @@ export function createSelection({
   let boundViewer = null;
 
   /**
+   * The selected ship as a wheel-zoom anchor: where it is drawn, and its
+   * reported speed on the layer's clock.
+   */
+  function vesselZoomAnchor(id) {
+    const now =
+      (state.selectedRecord?.id === id ? state.selectedRecord : null) ||
+      state.records.byId.get(id) ||
+      null;
+    if (!now) return null;
+    return {
+      position: components.rendering.drawnPositionNow(now) ?? null,
+      minRangeM: FOLLOW_MIN_RANGE_M,
+      speedMps: Number.isFinite(now.speed) ? now.speed * KNOT_MPS : undefined,
+      clockId: 'ais-live-vessels',
+    };
+  }
+
+  /**
    * What the camera follows a ship with: where the layer draws it (its
    * placement, dead-reckoned and blended, or its segment at the world
    * time), so the eye and the icon never part. Where the renderer moves the
@@ -209,6 +228,16 @@ export function createSelection({
       Boolean(state.followTarget) &&
       followedOf(viewerOf()) === state.followTarget
     );
+  }
+
+  /**
+   * Release follow-camera ownership without clearing the selected vessel,
+   * its trail, or its Context card.
+   * @returns {boolean} Whether a vessel remains selected.
+   */
+  function releaseCameraOwnership() {
+    if (isSelectedFollowed()) stopFollowing(viewerOf());
+    return Boolean(state.selectedRecord);
   }
 
   /**
@@ -278,8 +307,15 @@ export function createSelection({
     clearSelection({ preserveTrail: reuseTrail, keepFollow: again });
     state.selectedRecord = record;
     state.followTarget = followTarget;
+    // A station picked from a whole-globe view (a list, the bridge) asks for
+    // the ground it stands on now, not at the next poll: it is drawn selected.
+    components.rendering.warmStationGround?.([record]);
     // The one selection: any other layer's selected thing lets go.
-    claimSelection('ais-live-vessels', record.id);
+    // It has no selected-thing card subject, but a wheel zoom on it still
+    // heads for the ship as drawn (data/selectionZoomAnchor.js).
+    claimSelection('ais-live-vessels', record.id, {
+      zoomAnchor: () => vesselZoomAnchor(record.id),
+    });
     record.missedRefreshes = 0;
     components.rendering.syncRecordIcon(record);
     // Rebuild the card set immediately so the full-detail card appears on the
@@ -374,6 +410,7 @@ export function createSelection({
     selectAndFocusVessel,
     followSelected,
     isSelectedFollowed,
+    releaseCameraOwnership,
     removeVesselInteraction,
     selectVessel,
     registerSelectedContext,

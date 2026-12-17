@@ -3,7 +3,6 @@ import {
   centerOnClick,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
-import { fromDegrees } from '../../geo/ellipsoid.js';
 import { CABLE_CLICK_WINDOW_PX, CABLE_LAYER_ID } from './policy.js';
 
 export function createInteraction({ state, parts, inputFor, picking }) {
@@ -30,14 +29,9 @@ export function createInteraction({ state, parts, inputFor, picking }) {
         return;
       }
       // The card stands where the click met a cable's line (or an area), and
-      // at the reference of a pin, stem or reference dot, which stand above
-      // the ground; the camera centres there once, as a click on any
-      // selected thing does.
-      const reference = fromDegrees(
-        record.reference.lon,
-        record.reference.lat,
-        0,
-      );
+      // at the grounded reference anchor of a landing pin, stem or reference
+      // dot; the camera centres there once, as a click on any selected thing does.
+      const reference = parts.rendering.referenceAnchor(record);
       const at = parts.rendering.onSurface(drawHit)
         ? (event.ground?.() ?? reference)
         : reference;

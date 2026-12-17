@@ -1,13 +1,71 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
+import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
+import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 import {
   cesiumCapabilities,
   createCesiumPorts,
   listenerList,
+  viewSheetScale,
 } from './ports.js';
-import { updateCameraChanged } from './internals.js';
+import { dropFailedBuildError, updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
+
+test('view sheets are halved on a device short of memory, whole elsewhere', () => {
+  assert.equal(viewSheetScale(), 1);
+  assert.equal(viewSheetScale({ touchOnly: false, deviceMemory: 8 }), 1);
+  assert.equal(viewSheetScale({ deviceMemory: NaN }), 1);
+  assert.equal(viewSheetScale({ touchOnly: true }), 0.5);
+  assert.equal(viewSheetScale({ touchOnly: true, deviceMemory: 8 }), 0.5);
+  assert.equal(viewSheetScale({ deviceMemory: 4 }), 0.5);
+  assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
+});
+
+test('createCesiumPorts registers view sheets at the scale of the device', (t) => {
+  for (const [deviceMemory, scale] of [
+    [undefined, 1],
+    [4, 0.5],
+  ]) {
+    if (deviceMemory !== undefined) {
+      Object.defineProperty(navigator, 'deviceMemory', {
+        value: deviceMemory,
+        configurable: true,
+      });
+      t.after(() => delete navigator.deviceMemory);
+    }
+    const scene = fakeDrawScene({ events: true });
+    scene.preUpdate = new Cesium.Event();
+    scene.postUpdate = new Cesium.Event();
+    scene.camera.moveStart = new Cesium.Event();
+    scene.camera.moveEnd = new Cesium.Event();
+    scene.camera.pickEllipsoid = () => undefined;
+    const ports = createCesiumPorts(
+      { scene, clock: {} },
+      {
+        capabilities: new Set(['viewSheets']),
+      },
+    );
+    ports.draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
+    ports.draw.icons({ id: 'gpu:scale' }).set([
+      {
+        id: 'a',
+        pos: { x: 6378137, y: 0, z: 0 },
+        size: [32, 32],
+        image: {
+          views: AIRCRAFT_VIEWS.id,
+          first: AIRCRAFT_VIEWS.subjects.widebody,
+          fallback: 'glyph.png',
+        },
+        rotationMode: 'course',
+        course: 30,
+      },
+    ]);
+    const primitive = scene.added.find((p) => typeof p._views === 'function');
+    assert.equal(primitive._views(0).scale, scale);
+    ports.dispose();
+  }
+});
 
 test('capabilities follow what the scene supports', () => {
   const effects = [
@@ -19,6 +77,7 @@ test('capabilities follow what the scene supports', () => {
     'columns',
     'motionSegments',
     'courseGlide',
+    'iconMoves',
     'viewSheets',
     'iconTrueSize',
     'cluster',
@@ -87,14 +146,36 @@ test('a caller can ask for fewer capabilities, never more', () => {
     'rayCast',
   ]);
   assert.deepEqual(cesiumCapabilities({}, new Set(['sampleHeight'])), []);
-  // The zoom-out guard needs the scene's own controller and frame events.
+  // The zoom-out guard needs the scene's own controller and preRender;
+  // northLock also requires postUpdate.
   assert.ok(
     cesiumCapabilities({
       screenSpaceCameraController: {},
       preRender: {},
     }).includes('keepEarthFramed'),
   );
+  assert.ok(
+    !cesiumCapabilities({
+      screenSpaceCameraController: {},
+      preRender: {},
+    }).includes('northLock'),
+  );
+  assert.ok(
+    cesiumCapabilities({
+      screenSpaceCameraController: {},
+      preRender: {},
+      postUpdate: {},
+    }).includes('northLock'),
+  );
   assert.ok(!cesiumCapabilities({ preRender: {} }).includes('keepEarthFramed'));
+  assert.ok(!cesiumCapabilities({ preRender: {} }).includes('northLock'));
+  // The anchored wheel zoom needs only the controller.
+  assert.ok(
+    cesiumCapabilities({ screenSpaceCameraController: {} }).includes(
+      'zoomAnchor',
+    ),
+  );
+  assert.ok(!cesiumCapabilities({ preRender: {} }).includes('zoomAnchor'));
 });
 
 test('a listener list keeps the listener rules', () => {
@@ -1025,6 +1106,50 @@ test('whenSettled settles once shown tiles have loaded under a hidden globe', as
     });
   } finally {
     clearInterval(ticker);
+    ports.dispose();
+  }
+});
+
+test("whenSettled names a field's build as 'draw': a timeout while it rebuilds, a failure once it fails, nothing once hidden", async () => {
+  const { widget, scene, raise } = tickingWidget();
+  const list = [];
+  // A raster shell's surface asks its collection whether it holds it.
+  scene.primitives = Object.assign(listedPrimitives(list), {
+    contains: (p) => list.includes(p),
+  });
+  scene.globe = { show: false, tilesLoaded: true };
+  scene.requestRender = () => setTimeout(() => raise('postRender'), 1);
+  const ports = createCesiumPorts(widget, {
+    capabilities: new Set(['fields']),
+  });
+  const image = () => ({ canvas: { width: 64, height: 32 }, key: 'k' });
+  // The newest surface's worker build fails, and the next frame sees it.
+  const failStage = () => {
+    dropFailedBuildError(list.at(-1));
+    raise('postRender');
+  };
+  try {
+    const field = ports.draw.field({
+      kind: 'rasterShell',
+      id: 'shell',
+      image: image(),
+      rectangle: { west: -100, south: 20, east: -60, north: 40 },
+      heightM: 6_000,
+    });
+    failStage();
+    field.update({ image: image() });
+    const rebuilding = await ports.whenSettled({ timeoutMs: 100 });
+    assert.equal(rebuilding.state, 'timeout');
+    assert.ok(rebuilding.blockers.includes('draw'), 'still building');
+    failStage();
+    assert.deepEqual(await ports.whenSettled({ timeoutMs: 100 }), {
+      state: 'failed',
+      blockers: ['draw'],
+    });
+    field.show = false;
+    const hidden = await ports.whenSettled({ timeoutMs: 100 });
+    assert.ok(!hidden.blockers.includes('draw'), 'nothing shown has failed');
+  } finally {
     ports.dispose();
   }
 });
