@@ -63,7 +63,8 @@ const plain = (v) => ({ x: v.x, y: v.y, z: v.z });
  * @param {{
  *   scene: object,
  *   controller: import('../contract/camera').CameraControllerFactory,
- *   query: {pickPosition?: Function, sampleHeightNow?: Function},
+ *   query: {pickPosition?: Function, sampleHeightNow?: Function,
+ *     surfaceCeilingNow?: Function},
  *   itemPosition?: (item: {set: string, id: string|number}, aheadMs?: number) => object|null,
  *   requestRender: (reason: string) => void,
  *   report: (error: unknown) => void,
@@ -210,6 +211,12 @@ export function createControlledCamera({
       ? {
           sampleHeightNow: (point, options) =>
             query.sampleHeightNow(point, options),
+        }
+      : {}),
+    ...(query.surfaceCeilingNow
+      ? {
+          surfaceCeilingNow: (point, options) =>
+            query.surfaceCeilingNow(point, options),
         }
       : {}),
     ...(itemPosition ? { itemPosition } : {}),

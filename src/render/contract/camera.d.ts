@@ -405,6 +405,8 @@ export interface NativeCamera {
   setPose(eye: ControllerEye): void;
   viewport(): { width: number; height: number };
   sampleHeightNow?(point: LonLat, options?: HeightOptions): number | null;
+  /** The query port's `surfaceCeilingNow`. */
+  surfaceCeilingNow?(point: LonLat, options?: HeightOptions): number | null;
   pickPosition?(x: number, y: number): Ecef | null;
   /** Where the draw port draws an item it moves itself. */
   itemPosition?(

@@ -498,6 +498,9 @@ export function createCesiumPorts(
         ...(typeof query.sampleHeightNow === 'function'
           ? { sampleHeightNow: (p, o) => query.sampleHeightNow(p, o) }
           : {}),
+        ...(typeof query.surfaceCeilingNow === 'function'
+          ? { surfaceCeilingNow: (p, o) => query.surfaceCeilingNow(p, o) }
+          : {}),
       },
       // Where the draw port draws an item, at the scene clock's time.
       ...(capabilities.has('motionSegments')

@@ -70,6 +70,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -1643,6 +1644,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/creditMarkup.js",
       "src/render/input/router.js",
@@ -2219,7 +2221,8 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2394,6 +2397,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/creditMarkup.js",
       "src/render/input/router.js",
@@ -2638,6 +2642,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -2835,6 +2840,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -3046,6 +3052,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -3193,6 +3200,7 @@
       "src/render/cesium/setBlend.js",
       "src/render/cesium/starrySky.js",
       "src/render/cesium/staticBufferReads.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/terrainTiles.js",
       "src/render/cesium/tileRequests.js",
       "src/render/cesium/viewers.js",
@@ -3303,6 +3311,7 @@
       "src/render/cesium/setBlend.js",
       "src/render/cesium/starrySky.js",
       "src/render/cesium/staticBufferReads.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/terrainTiles.js",
       "src/render/cesium/tileRequests.js",
       "src/render/cesium/unbound.js",
@@ -3531,6 +3540,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -3684,6 +3694,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -3805,6 +3816,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -3929,6 +3941,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -4176,6 +4189,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/terrainTiles.js",
       "src/render/cesium/tileRequests.js",
       "src/render/cesium/viewers.js",
@@ -4429,7 +4443,8 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -4584,7 +4599,8 @@
       "src/sources/retryAfter.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -4701,7 +4717,8 @@
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4814,6 +4831,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -4913,6 +4931,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
@@ -5067,6 +5086,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/terrainTiles.js",
       "src/render/cesium/tileRequests.js",
       "src/render/cesium/viewers.js",
@@ -6884,7 +6904,8 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7893,7 +7914,8 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8016,6 +8038,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/viewers.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/creditMarkup.js",
@@ -8202,6 +8225,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/creditMarkup.js",
       "src/render/modelParts.js",
@@ -9282,7 +9306,8 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/render/cesium/surfaceCeiling.js"
     ],
     "external": ["cesium", "egm96-universal", "kdbush", "pbf"]
   },
@@ -9426,6 +9451,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/viewers.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
@@ -9800,6 +9826,7 @@
       "src/render/cesium/query.js",
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/cesium/setBlend.js",
+      "src/render/cesium/surfaceCeiling.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",

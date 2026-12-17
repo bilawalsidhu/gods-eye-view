@@ -184,6 +184,43 @@ export function bufferOnContext(buffer, gl) {
 }
 
 /**
+ * The 3D tiles whose content a tileset has loaded: every tile in its tile
+ * cache (`Cesium3DTile` adds a tile there as its content is ready, and the
+ * cache unloads it from there), in no particular order.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {Generator<object>} Cesium3DTiles.
+ */
+export function* tilesetLoadedTiles(tileset) {
+  for (let node = tileset?._cache?._list?.head; node; node = node.next)
+    if (node.item) yield node.item;
+}
+
+/**
+ * The globe's tiles of the coarsest level, whose children (as far as any
+ * are made) hold every globe tile.
+ * @param {object} globe Cesium Globe.
+ * @returns {object[]} QuadtreeTiles.
+ */
+export function globeRootTiles(globe) {
+  return globe?._surface?._levelZeroTiles ?? [];
+}
+
+/**
+ * The children a globe tile has made so far, without making any (its
+ * `children` makes them).
+ * @param {object} tile QuadtreeTile.
+ * @returns {object[]}
+ */
+export function globeTileChildrenMade(tile) {
+  return [
+    tile._southwestChild,
+    tile._southeastChild,
+    tile._northwestChild,
+    tile._northeastChild,
+  ].filter(Boolean);
+}
+
+/**
  * Runs `fn` at the end of the scene's current tick, drawn or not: Cesium's
  * after-render queue, which every `Scene.render` empties after its draw (if
  * any) and before `postRender`. `fn` must return nothing; a truthy return

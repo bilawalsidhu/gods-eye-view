@@ -106,6 +106,13 @@ export interface QueryPort {
   /** `sampleHeight`: cached height now, or null when not loaded. */
   sampleHeightNow(point: LonLat, options?: HeightOptions): number | null;
   /**
+   * `sampleHeight`, optional: the highest `sampleHeightNow` with the same
+   * options could answer at `point` now, from what is loaded and without
+   * reading the GPU; -Infinity when it could find nothing; null when that
+   * cannot be bounded.
+   */
+  surfaceCeilingNow?(point: LonLat, options?: HeightOptions): number | null;
+  /**
    * `sampleHeight`: heights, loading as needed; null per miss.
    * `mostDetailed` (`finestHeights`) waits for the finest data.
    */

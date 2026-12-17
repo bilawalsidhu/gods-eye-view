@@ -24,6 +24,7 @@ import { unboundDrawPart } from './draw.js';
 import { drawHitOf } from './drawHit.js';
 import { rememberPick } from './pickMemo.js';
 import { createSceneOcclusionTest } from './sceneOcclusionProbe.js';
+import { surfaceCeiling } from './surfaceCeiling.js';
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
@@ -583,6 +584,32 @@ export function createCesiumQuery({
       const h = horizonNumbers();
       for (let i = 0; i < 7; i++) out[i] = h[i];
       return true;
+    },
+    /**
+     * The highest `sampleHeightNow` against the same surface could answer at
+     * `point` now, from what is loaded, without reading the GPU (see
+     * `surfaceCeiling.js`); -Infinity when it could find nothing; null when
+     * that cannot be bounded, and against `terrain`, which reads no GPU.
+     */
+    surfaceCeilingNow(point, { against = 'surface', exclude } = {}) {
+      if (against === 'terrain' || !can('sampleHeight')) return null;
+      const lon = Number(point?.lon);
+      const lat = Number(point?.lat);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+      // What `heightNow` hides: the sets seen through, whole only while their
+      // list is current (else item by item, which may leave parts drawn).
+      const excluded = seeThrough(exclude);
+      const seen = seeThroughSets.get(excluded);
+      const hidden = new Set();
+      if (seen?.records.length > 0 && seen.version === drawPart.version())
+        for (const record of seen.records) {
+          if (record.host) hidden.add(record.host);
+          if (record.retiring) hidden.add(record.retiring);
+        }
+      return surfaceCeiling(scene, Cesium.Cartographic.fromDegrees(lon, lat), {
+        globe: against !== 'tiles',
+        seenThrough: (primitive) => hidden.has(primitive),
+      });
     },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.
