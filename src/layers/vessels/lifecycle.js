@@ -174,6 +174,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       const activeViewer = viewer || state.viewer;
       components.rendering.ensureCollections(activeViewer);
       components.selection.installInteraction(activeViewer);
+      // Its frame pass again (let go of while it was off).
+      components.rendering.installRuntime(activeViewer);
       components.rendering.setVisible(true);
       // Height-datum fix: warm the geoid grid once per layer-enable, never
       // blocking a poll. The first refresh may land pre-resolve (N = 0), and
@@ -237,6 +239,10 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
       components.rendering.cancelPlacementFrame();
+      // No frame pass while off, as the aircraft layers stop theirs: it is
+      // made again by the next enable.
+      state.preRenderRemover?.();
+      state.preRenderRemover = null;
       unregisterPickOwner('ais-live-vessels');
       components.rendering.setVisible(false);
       vesselState._vesselOverlayHost.clearSource(VESSEL_OVERLAY_SOURCE_ID);
