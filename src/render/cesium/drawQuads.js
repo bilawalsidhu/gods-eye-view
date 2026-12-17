@@ -100,6 +100,7 @@ export function createQuadSets({
     if (record.host && !record.host.isDestroyed?.()) return record.host;
     const host = new Cesium.PrimitiveCollection();
     const quads = new Map();
+    const activeQuads = new Set();
     // Materials hold their textures, which primitives leave alone: the
     // host destroys them as it goes.
     const destroyHost = host.destroy.bind(host);
@@ -108,11 +109,14 @@ export function createQuadSets({
         freeMaterial(entry.material);
         unwatchVideo(entry);
         unfollowFrames(entry);
+        entry.source = entry.item = entry.image = null;
       }
       quads.clear();
+      activeQuads.clear();
       return destroyHost();
     };
     record.quads = quads;
+    record.activeQuads = activeQuads;
     replaceHost(record, host);
     return host;
   }
@@ -216,6 +220,8 @@ export function createQuadSets({
     entry.pickable = allowPicking;
     entry.outlineKey = outlineKey(item.outline);
     entry.uploadFrames = 2;
+    if (entry.fill.show) record.activeQuads?.add(entry);
+    else record.activeQuads?.delete(entry);
     watchVideo(entry);
   }
 
@@ -224,16 +230,19 @@ export function createQuadSets({
     if (!entry) return;
     record.quads.delete(id);
     unbuild(record, entry);
+    entry.item = null;
   }
 
   function unbuild(record, entry) {
     unfollowFrames(entry);
+    record.activeQuads?.delete(entry);
     const host = record.host;
     for (const primitive of [entry.fill, entry.outline])
       if (primitive && host && !host.isDestroyed()) host.remove(primitive);
     freeMaterial(entry.material);
     unwatchVideo(entry);
     entry.fill = entry.outline = entry.material = null;
+    entry.source = entry.image = null;
   }
 
   /** A new material for an entry, the old one freed once the frame drew. */
@@ -270,6 +279,12 @@ export function createQuadSets({
     const show = item.show !== false;
     matrixOf(item, entry.fill.modelMatrix);
     entry.fill.show = show;
+    if (show) {
+      record.activeQuads?.add(entry);
+    } else {
+      unfollowFrames(entry);
+      record.activeQuads?.delete(entry);
+    }
     if (entry.outline) {
       Cesium.Matrix4.clone(entry.fill.modelMatrix, entry.outline.modelMatrix);
       entry.outline.show = show;
@@ -331,9 +346,12 @@ export function createQuadSets({
   function beforeRender(sets) {
     for (const record of sets) {
       if (record.kind !== 'quads' || !record.quads) continue;
-      for (const entry of record.quads.values()) {
+      if (record.spec?.show === false || record.host?.show === false) continue;
+      const entries = record.activeQuads ?? record.quads.values();
+      for (const entry of entries) {
         const video = entry.source;
-        if (!entry.fill || !isVideo(video) || video.readyState < 2) continue;
+        if (!entry.fill?.show || !isVideo(video) || video.readyState < 2)
+          continue;
         const size = `${video.videoWidth}x${video.videoHeight}`;
         if (entry.videoSize === null) entry.videoSize = size;
         else if (entry.videoSize !== size) rebind(entry);
@@ -387,7 +405,8 @@ export function createQuadSets({
       if (record.kind !== 'quads' || !record.quads) continue;
       const setShown =
         record.spec.show !== false && record.host?.show !== false;
-      for (const entry of record.quads.values()) {
+      const entries = record.activeQuads ?? record.quads.values();
+      for (const entry of entries) {
         if (!setShown || !entry.fill?.show) {
           unfollowFrames(entry);
           continue;

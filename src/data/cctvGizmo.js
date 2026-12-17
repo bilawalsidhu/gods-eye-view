@@ -24,7 +24,12 @@
  * invariant is untouched.
  */
 import { inputFor } from '../input/dispatcher.js';
-import { canvasOf, drawOf, findQuery } from '../render/rendererOf.js';
+import {
+  canvasOf,
+  drawOf,
+  findFrame,
+  findQuery,
+} from '../render/rendererOf.js';
 import { eastNorthUp } from '../geo/frames.js';
 import { add, dot, scale, sub } from '../geo/vector.js';
 
@@ -256,7 +261,13 @@ export function createCalibrationGizmo({
   getActiveRecord,
   applyPatch,
   endPatch,
+  render = null,
 }) {
+  const holdDragRender = render?.holdContinuousRender ?? null;
+  const releaseDragRender = render?.releaseContinuousRender ?? null;
+  const requestRender =
+    render?.governorRequestRender ??
+    ((reason) => findFrame(viewer)?.requestRender?.(reason));
   let enabled = false;
   let drag = null; // { part, startCal, basePose, refs... }
   let hoveredId = null;
@@ -326,6 +337,7 @@ export function createCalibrationGizmo({
     shown = false;
     lines.upsert(lineItems());
     points.upsert(pointItems());
+    requestRender?.('cctv-adjust');
   }
 
   /** Recomputes every handle's geometry from the active record's CURRENT pose
@@ -377,6 +389,7 @@ export function createCalibrationGizmo({
     shown = true;
     lines.upsert(lineItems());
     points.upsert(pointItems());
+    requestRender?.('cctv-adjust');
   }
 
   /** The gizmo part a pick hit is, or null. */
@@ -467,6 +480,7 @@ export function createCalibrationGizmo({
     }
     points.upsert(pointItems());
     setCursor(hoveredId ? 'grab' : '');
+    requestRender?.('cctv-adjust-hover');
   }
 
   /** Captures the fixed drag reference frame + start values for a part. */
@@ -545,6 +559,7 @@ export function createCalibrationGizmo({
     drag = state;
     setCursor('grabbing');
     releaseCamera = input.suspendCamera('cctv-gizmo-drag');
+    holdDragRender?.('cctv-adjust');
     return true;
   }
 
@@ -621,8 +636,10 @@ export function createCalibrationGizmo({
     drag = null;
     releaseCamera?.();
     releaseCamera = null;
+    releaseDragRender?.('cctv-adjust');
     setCursor(hoveredId ? 'grab' : '');
     endPatch(record);
+    requestRender?.('cctv-adjust-commit');
   }
 
   /** QA/debug tracing, on when the page sets `window.__gevGizmoDebug = true`. */

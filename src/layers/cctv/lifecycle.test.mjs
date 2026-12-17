@@ -1067,11 +1067,10 @@ test('altitude-gated CCTV frame prefetch: orbital/continental skips bulk loading
     layer.getUIState().ambientCards.frameFetches > 0,
     'ambient card frame prefetching resumes smoothly below the ceiling',
   );
-  // Run one projection rAF tick to confirm provisional projection resumes too.
-  for (const [id, cb] of [...rafCallbacks]) {
-    rafCallbacks.delete(id);
-    cb();
-  }
+  // The settled view serves the provisional projection (no animation frame
+  // runs it): its frame prefetch resumes too.
+  await Promise.resolve();
+  assert.equal(rafCallbacks.size, 0, 'no projection rAF is asked for');
   assert.ok(
     fetchedUrls.length > 0,
     'projection frame prefetch resumes below the ceiling',
@@ -1542,9 +1541,15 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
 
   const picked = layer.pickById('still-orbital-cam', { center: false });
   assert.equal(picked, true);
-  assert.ok(
-    rafScheduled > 0,
-    'picking current provisional camera wakes projection rAF loop',
+  assert.equal(
+    rafScheduled,
+    0,
+    'picking the provisional still camera asks for no projection rAF',
+  );
+  assert.equal(
+    layer._cctvDrawnForTest().planes['cctv-still-orbital-cam-plane']?.show,
+    true,
+    'picking the provisional still camera shows its monitor plane',
   );
   assert.ok(
     fetchedUrls.length > 0,

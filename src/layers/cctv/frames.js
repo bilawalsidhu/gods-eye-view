@@ -100,7 +100,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function projectionFrameSignature(runtime) {
     const image = runtime?.image;
-    if (!image) return null;
+    if (!image || runtime.disposed) return null;
     if (!runtime.signatureCtx) {
       const canvas = document.createElement('canvas');
       canvas.width = FRAME_SIGNATURE_W;
@@ -140,7 +140,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
    */
 
   function paintNextProjectionBuffer(runtime) {
-    if (!runtime?.canvas) return null;
+    if (!runtime?.canvas || runtime.disposed) return null;
     if (!runtime.buffers) {
       runtime.buffers = [0, 1].map(() => {
         const buffer = document.createElement('canvas');
@@ -172,7 +172,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function refreshProjectionTextures(record) {
     const runtime = record?.projection;
-    if (!runtime || runtime.mode === 'video') return;
+    if (!runtime || runtime.disposed || runtime.mode === 'video') return;
     const now = Date.now();
     if (
       now - parts.model.safeNumber(runtime.lastTextureSwapAt, 0) <
@@ -295,6 +295,24 @@ export function createFrames({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * How long a projection's frame is kept before it is asked for again:
+   * active cameras sooner than idle ones, never sooner than the provider
+   * allows.
+   * @param {Object} record - Camera record.
+   * @returns {number} Milliseconds.
+   */
+  function projectionRefreshMs(record) {
+    const defaultRefreshMs =
+      record.camera.id === layerState._activeCameraId
+        ? PROJECTION_ACTIVE_REFRESH_MS
+        : PROJECTION_IDLE_REFRESH_MS;
+    return Math.max(
+      defaultRefreshMs,
+      parts.model.safeNumber(record.camera.frameRefreshMs, 0),
+    );
+  }
+
+  /**
    * Triggers a new frame fetch for an image-mode projection if the refresh
    * interval has elapsed. Active cameras refresh more frequently than idle ones.
    * @param {Object} record - Camera record.
@@ -303,7 +321,13 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function refreshProjectionImage(record, force = false) {
     const runtime = record?.projection;
-    if (!runtime || runtime.mode !== 'image' || !runtime.image) return;
+    if (
+      !runtime ||
+      runtime.disposed ||
+      runtime.mode !== 'image' ||
+      !runtime.image
+    )
+      return;
     // Hidden-state gate: no new frame fetch/decode for a canvas nobody can see.
     // The refresh interval re-fills naturally on return.
     if (typeof document !== 'undefined' && document.hidden && !force) return;
@@ -316,15 +340,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
     // clears this latch so the next normal tick can refresh.
     if (runtime.imageLoading) return;
     const now = Date.now();
-    const defaultRefreshMs =
-      record.camera.id === layerState._activeCameraId
-        ? PROJECTION_ACTIVE_REFRESH_MS
-        : PROJECTION_IDLE_REFRESH_MS;
     const sourceRefreshMs = parts.model.safeNumber(
       record.camera.frameRefreshMs,
       0,
     );
-    const refreshMs = Math.max(defaultRefreshMs, sourceRefreshMs);
+    const refreshMs = projectionRefreshMs(record);
     const sinceLastRefresh = now - runtime.lastImageRefreshAt;
     // Forced activation may skip the normal active interval, but it cannot
     // bypass a provider's explicit minimum between image requests.
@@ -356,6 +376,14 @@ export function createFrames({ state: layerState, services, parts, source }) {
    */
   async function loadProjectionImage(runtime, url) {
     const image = runtime.image;
+    // Each request owns the runtime's loading state only while it is the
+    // latest: one a newer request or a teardown replaced changes nothing.
+    const generation = (runtime.frameGeneration || 0) + 1;
+    runtime.frameGeneration = generation;
+    const current = () =>
+      runtime.frameGeneration === generation &&
+      runtime.image === image &&
+      !runtime.disposed;
     if (!sameOrigin(url)) {
       runtime.imageReady = false;
       runtime.frameBytesKey = null;
@@ -376,16 +404,18 @@ export function createFrames({ state: layerState, services, parts, source }) {
       bytes = new Uint8Array(await response.arrayBuffer());
     } catch {
       if (runtime.frameRequest === request) runtime.frameRequest = null;
-      if (runtime.image !== image || runtime.disposed) return;
+      if (!current()) return;
       runtime.imageLoading = false;
       runtime.imageReady = false;
+      parts.projection?.stillSettled?.(runtime);
       return;
     }
     if (runtime.frameRequest === request) runtime.frameRequest = null;
-    if (runtime.image !== image || runtime.disposed) return;
+    if (!current()) return;
     const key = bytesKey(bytes);
     if (runtime.imageReady && key === runtime.frameBytesKey) {
       runtime.imageLoading = false;
+      parts.projection?.stillSettled?.(runtime);
       return;
     }
     runtime.frameBytesKey = key;
@@ -425,6 +455,85 @@ export function createFrames({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * Paints the runtime's decoded image onto its canvas, contain-fitted over
+   * the matte.
+   * @param {Object} runtime - Projection runtime with a decoded `.image`.
+   * @param {{x:number,y:number,w:number,h:number}} [fit] - Its rectangle.
+   */
+  function paintFittedImage(
+    runtime,
+    fit = fitToProjection(
+      runtime.image.naturalWidth,
+      runtime.image.naturalHeight,
+    ),
+  ) {
+    runtime.ctx.fillStyle = PROJECTION_MATTE_COLOR;
+    runtime.ctx.fillRect(
+      0,
+      0,
+      PROJECTION_CANVAS_WIDTH,
+      PROJECTION_CANVAS_HEIGHT,
+    );
+    runtime.ctx.drawImage(runtime.image, fit.x, fit.y, fit.w, fit.h);
+    runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
+    runtime.lastPlaceholderPaintAt = 0;
+  }
+
+  /**
+   * When the active still next has work with nothing else happening: its
+   * next refresh, a drawn frame's texture swap once the swap cooldown ends,
+   * or the placeholder's next repaint (its status text) while nothing has
+   * been drawn. Work already due waits for what lets it run: a refresh held
+   * back off screen or above the prefetch ceiling runs when the view
+   * changes (`stillRefreshOverdue`), one in flight when it lands.
+   * @param {Object} record - Camera record.
+   * @param {number} [now] - The time (ms).
+   * @returns {number} The time (ms), or Infinity when nothing is pending.
+   */
+  function nextStillWorkAt(record, now = Date.now()) {
+    const runtime = record?.projection;
+    if (!runtime || runtime.disposed) return Infinity;
+    const safe = parts.model.safeNumber;
+    let due = Infinity;
+    const at = (time) => {
+      if (time > now && time < due) due = time;
+    };
+    if (runtime.mode === 'image' && runtime.image && !runtime.imageLoading)
+      at(safe(runtime.lastImageRefreshAt, 0) + projectionRefreshMs(record));
+    if (
+      runtime.plane?.show &&
+      runtime.canvasStamp !== runtime.lastSwappedCanvasStamp
+    )
+      at(safe(runtime.lastTextureSwapAt, 0) + PROJECTION_TEXTURE_SWAP_MS);
+    if (
+      runtime.drawnImageStamp === -1 &&
+      !(runtime.image && runtime.imageReady)
+    )
+      at(safe(runtime.lastPlaceholderPaintAt, 0) + PLACEHOLDER_REPAINT_MS);
+    return due;
+  }
+
+  /**
+   * Whether the active still's refresh is due but was held back (off
+   * screen, above the prefetch ceiling): a change of view may let it run.
+   * @param {Object} record - Camera record.
+   * @param {number} [now] - The time (ms).
+   * @returns {boolean}
+   */
+  function stillRefreshOverdue(record, now = Date.now()) {
+    const runtime = record?.projection;
+    return Boolean(
+      runtime &&
+      !runtime.disposed &&
+      runtime.mode === 'image' &&
+      runtime.image &&
+      !runtime.imageLoading &&
+      now - parts.model.safeNumber(runtime.lastImageRefreshAt, 0) >=
+        projectionRefreshMs(record),
+    );
+  }
+
+  /**
    * Draws the current frame (video or image) onto the projection canvas.
    * Falls back to the placeholder if the media source is not yet ready.
    * Image feeds only repaint when a NEW image finished loading (stamp check):
@@ -435,7 +544,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   function drawProjectionFrame(record) {
     const runtime = record?.projection;
-    if (!runtime || !runtime.ctx) return;
+    if (!runtime || runtime.disposed || !runtime.ctx) return;
 
     const health = layerState._healthById.get(record.camera.id) || null;
 
@@ -494,16 +603,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
           return;
         }
         runtime.lastFrameSignature = signature;
-        runtime.ctx.fillStyle = PROJECTION_MATTE_COLOR;
-        runtime.ctx.fillRect(
-          0,
-          0,
-          PROJECTION_CANVAS_WIDTH,
-          PROJECTION_CANVAS_HEIGHT,
-        );
-        runtime.ctx.drawImage(runtime.image, fit.x, fit.y, fit.w, fit.h);
-        runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
-        runtime.lastPlaceholderPaintAt = 0;
+        paintFittedImage(runtime, fit);
       }
       return;
     }
@@ -522,5 +622,8 @@ export function createFrames({ state: layerState, services, parts, source }) {
     paintProjectionPlaceholder,
     refreshProjectionImage,
     drawProjectionFrame,
+    paintFittedImage,
+    nextStillWorkAt,
+    stillRefreshOverdue,
   };
 }

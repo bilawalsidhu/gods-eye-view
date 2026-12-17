@@ -92,3 +92,125 @@ test('a hidden set lets its video frames go', (t) => {
   assert.equal(sets.afterRender([quads]), false);
   assert.equal(video.pending.size, 0);
 });
+
+test('hidden quads are excluded from activeQuads so beforeRender and afterRender skip them', (t) => {
+  const { sets } = setup(t);
+  let hiddenSourceReads = 0;
+  const hiddenEntry = {
+    fill: { show: false },
+    get source() {
+      hiddenSourceReads += 1;
+      return null;
+    },
+    uploadFrames: 0,
+  };
+  const visibleVideo = playingVideo();
+  const visibleEntry = {
+    fill: { show: true },
+    source: visibleVideo,
+    videoSize: null,
+    uploadFrames: 0,
+  };
+  const quads = {
+    kind: 'quads',
+    spec: { show: true },
+    host: { show: true },
+    quads: new Map([
+      ['hidden-1', hiddenEntry],
+      ['visible-1', visibleEntry],
+    ]),
+    activeQuads: new Set([visibleEntry]),
+  };
+
+  sets.beforeRender([quads]);
+  sets.afterRender([quads]);
+  assert.equal(
+    hiddenSourceReads,
+    0,
+    'beforeRender and afterRender must never scan hidden entries outside activeQuads',
+  );
+  assert.equal(visibleVideo.pending.size, 1);
+});
+
+test('upsert updates activeQuads on show/hide and rebuild unlinks removed entries', (t) => {
+  const original = {
+    HTMLVideoElement: globalThis.HTMLVideoElement,
+    HTMLCanvasElement: globalThis.HTMLCanvasElement,
+    HTMLImageElement: globalThis.HTMLImageElement,
+    ImageBitmap: globalThis.ImageBitmap,
+    OffscreenCanvas: globalThis.OffscreenCanvas,
+  };
+  globalThis.HTMLVideoElement = class {};
+  globalThis.HTMLCanvasElement = class {};
+  globalThis.HTMLImageElement = class {};
+  globalThis.ImageBitmap = class {};
+  globalThis.OffscreenCanvas = class {};
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+
+  const sets = createQuadSets({
+    toColor: () => ({ alpha: 1 }),
+    toImage: (img) => img,
+    pickId: (record, item) => ({
+      set: record.id,
+      id: item.id,
+      meta: item.meta,
+    }),
+    replaceHost: (record, host) => {
+      record.host = host;
+    },
+    lineWidth: (px) => px,
+    requestRender() {},
+  });
+  const record = {
+    id: 'quads-test',
+    kind: 'quads',
+    spec: { show: true },
+    items: new Map(),
+  };
+  const makeItem = (id, show, canvas) => ({
+    id,
+    center: { x: 6378137, y: 0, z: 0 },
+    orientation: { x: 0, y: 0, z: 0, w: 1 },
+    size: [10, 10],
+    source: { canvas },
+    alpha: 0.95,
+    show,
+  });
+
+  const c1 = Object.assign(new globalThis.HTMLCanvasElement(), {
+    width: 4,
+    height: 4,
+  });
+  const c2 = Object.assign(new globalThis.HTMLCanvasElement(), {
+    width: 4,
+    height: 4,
+  });
+  const item1 = makeItem('q1', true, c1);
+  const item2 = makeItem('q2', false, c2);
+  record.items.set('q1', item1);
+  record.items.set('q2', item2);
+  sets.upsert(record, [item1, item2]);
+
+  assert.equal(record.quads.size, 2);
+  assert.equal(record.activeQuads.size, 1, 'only shown quad is in activeQuads');
+
+  // Hiding q1 removes it from activeQuads immediately.
+  const hidden1 = makeItem('q1', false, c1);
+  record.items.set('q1', hidden1);
+  sets.upsert(record, [hidden1]);
+  assert.equal(record.activeQuads.size, 0);
+
+  // Removing q2 and rebuilding drops it from quads and clears references.
+  const entry2 = record.quads.get('q2');
+  record.items.delete('q2');
+  sets.build(record);
+  assert.equal(record.quads.size, 1);
+  assert.equal(entry2.source, null);
+  assert.equal(entry2.item, null);
+  record.host.destroy();
+});

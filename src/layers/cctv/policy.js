@@ -38,6 +38,13 @@ export const PROJECTION_CANVAS_WIDTH = 1920;
 
 export const PROJECTION_CANVAS_HEIGHT = 1080;
 
+/**
+ * Inactive still cameras whose projection runtimes (a 1080p canvas, two swap
+ * buffers, a plane) are kept behind the active one. An older one keeps only
+ * its decoded last frame, drawn at once when the camera is picked again.
+ */
+export const MAX_INACTIVE_PROJECTION_RUNTIMES = 2;
+
 /** Matte behind fitted stills; the placeholder gradient's dark end. */
 export const PROJECTION_MATTE_COLOR = '#01070c';
 

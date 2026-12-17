@@ -418,3 +418,95 @@ test('the harness reads each part as drawn, an arrow with its line and tip', (t)
     Object.values(gizmo.partsForTest()).every((part) => part.show === false),
   );
 });
+
+test('parked ADJUST holds zero continuous render; continuous hold is strictly scoped to active pointer drags', (t) => {
+  const up = c3(1, 0, 0);
+  let lineSet = null;
+  let pointSet = null;
+  let mode = 'point';
+  const { viewer, draw } = gizmoViewer(t, {
+    picked: () =>
+      mode === 'point'
+        ? {
+            set: pointSet,
+            id: `${GIZMO_ID_PREFIX}handle-range`,
+            surface: false,
+          }
+        : mode === 'line'
+          ? {
+              set: lineSet,
+              id: `${GIZMO_ID_PREFIX}move-east`,
+              surface: false,
+            }
+          : null,
+    ray: (x) => ({
+      origin: add(add(mount, scale(east, x)), scale(up, 100)),
+      direction: negate(up),
+    }),
+  });
+  const { input, handler } = fakeInput(viewer);
+  t.after(() => input.destroy());
+
+  const holds = new Set();
+  const requests = [];
+  const render = {
+    holdContinuousRender: (owner) => holds.add(owner),
+    releaseContinuousRender: (owner) => holds.delete(owner),
+    governorRequestRender: (reason) => requests.push(reason),
+  };
+
+  const record = gizmoRecord();
+  record.camera.calibration = { offsetEastM: 0 };
+  const gizmo = createCalibrationGizmo({
+    viewer,
+    render,
+    getActiveRecord: () => record,
+    applyPatch() {},
+    endPatch() {},
+  });
+  t.after(() => gizmo.destroy());
+
+  lineSet = draw.find('cctv-gizmo:').spec.id;
+  pointSet = [...draw.sets.values()].find(
+    (set) => set.kind === 'points' && set.spec.id.startsWith('cctv-gizmo:'),
+  ).spec.id;
+
+  // Entering ADJUST (parked): 0 continuous holds, requests one render.
+  gizmo.setEnabled(true);
+  assert.equal(holds.size, 0, 'parked ADJUST holds no continuous render');
+  assert.ok(requests.includes('cctv-adjust'));
+
+  // Hovering a handle requests a render with 0 continuous holds.
+  requests.length = 0;
+  handler.fire(FAKE_EVENT_TYPES.MOUSE_MOVE, {
+    startPosition: { x: 5, y: 5 },
+    endPosition: { x: 6, y: 5 },
+  });
+  assert.equal(holds.size, 0, 'hovering a handle holds no continuous render');
+  assert.ok(requests.includes('cctv-adjust-hover'));
+
+  // Active drag takes the cctv-adjust hold; release immediately drops it and requests commit render.
+  mode = 'line';
+  requests.length = 0;
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
+  assert.equal(gizmo.isDragging(), true);
+  assert.equal(holds.has('cctv-adjust'), true, 'active drag holds cctv-adjust');
+  handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 10, y: 5 } });
+  assert.equal(gizmo.isDragging(), false);
+  assert.equal(
+    holds.has('cctv-adjust'),
+    false,
+    'pointer up releases cctv-adjust hold',
+  );
+  assert.ok(requests.includes('cctv-adjust-commit'));
+
+  // Disabling ADJUST mid-drag also releases the hold cleanly.
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
+  assert.equal(holds.has('cctv-adjust'), true);
+  gizmo.setEnabled(false);
+  assert.equal(
+    holds.has('cctv-adjust'),
+    false,
+    'disabling ADJUST mid-drag releases cctv-adjust hold',
+  );
+});
