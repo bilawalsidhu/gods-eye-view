@@ -107,8 +107,8 @@ jobs:
   street-level-browser:
     # Hermetic: every Mapillary request is answered from fixtures, so the
     # dummy token below never leaves the page. Each check runs as its own job,
-    # and the renderer conformance checks four ways: one after another they
-    # took about 12 minutes.
+    # the stub renderer's layers three ways and the renderer conformance checks
+    # four ways: one after another they took about 12 minutes.
     name: Street Level browser gate (${{ matrix.check }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -119,8 +119,12 @@ jobs:
           - check: Mapillary fixtures
             preview: true
             run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
-          - check: stub renderer, no Cesium
-            run: npm run qa:stub-boot -- --json qa-artifacts/stub-boot.json
+          - check: stub renderer, no Cesium 1/3
+            run: npm run qa:stub-boot -- --shard 1/3 --json qa-artifacts/stub-boot.json
+          - check: stub renderer, no Cesium 2/3
+            run: npm run qa:stub-boot -- --shard 2/3 --json qa-artifacts/stub-boot.json
+          - check: stub renderer, no Cesium 3/3
+            run: npm run qa:stub-boot -- --shard 3/3 --json qa-artifacts/stub-boot.json
           - check: Cesium conformance 1/4
             run: npm run qa:conformance -- --shard 1/4 --json qa-artifacts/conformance.json
           - check: Cesium conformance 2/4
