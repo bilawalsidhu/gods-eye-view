@@ -125,8 +125,8 @@ use build-only dependency exceptions.
 `server/standalone/vite.config.js` loads the root environment and passes selected
 browser keys, host/port and the ordered local provider plugins to this helper.
 `server/providers/local.js` composes provider factories. Provider Settings lives
-in `server/standalone/key-setup.js` and writes to the same root `.env` or
-Pinokio store as before. `vite.config.js` re-exports the default configuration.
+in `server/standalone/key-setup.js` and writes keys to the root `.env.local`
+(removing them from `.env`) or to the Pinokio store. `vite.config.js` re-exports the default configuration.
 
 ## Aircraft and vessel providers
 
