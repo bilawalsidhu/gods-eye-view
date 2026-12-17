@@ -386,6 +386,13 @@ export function createState({ source }) {
 
   layerState._lastAnimTime = 0;
 
+  /** Street-detail opacity multiplier (0..1) controlled by host/crossfade hooks. */
+  layerState._detailOpacity = 1;
+  /** Latest jam glow pulse factor (0..1) composed with `_detailOpacity`. */
+  layerState._detailHeatPulseFactor = 1;
+  /** Optional host hooks for street-detail opacity, ceiling, and readiness. */
+  layerState._detailHooks = null;
+
   /** @type {number} Running frame counter (for diagnostics) */
 
   layerState._animFrame = 0;

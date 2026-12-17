@@ -377,17 +377,25 @@ const NOTE_PATTERNS = [
   [
     /^counted the first ([\d,]+) loaded records$/,
     ([, returned]) =>
-      t('counted the first {returned} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted the first {returned} loaded record',
+        'counted the first {returned} loaded records',
+        { returned: formatNumber(countOf(returned)) },
+      ),
   ],
   [
     /^counted ([\d,]+) of ([\d,]+) loaded records$/,
     ([, returned, total]) =>
-      t('counted {returned} of {total} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-        total: formatNumber(Number(total.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted {returned} of {total} loaded records',
+        'counted {returned} of {total} loaded records',
+        {
+          returned: formatNumber(countOf(returned)),
+          total: formatNumber(countOf(total)),
+        },
+      ),
   ],
   [
     // The layer card's line, for a network still discovering its stations.

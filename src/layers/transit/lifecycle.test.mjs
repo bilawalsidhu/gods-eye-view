@@ -39,9 +39,11 @@ import {
   governorRequestRender,
   holdContinuousRender,
   installRenderGovernor,
+  isUpdateFrame,
   releaseContinuousRender,
   uninstallRenderGovernor,
 } from '../../renderGovernor.js';
+import { framePortFor as governedPortFor } from '../../testSupport/fakeFramePort.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -406,6 +408,7 @@ function harness(
         governorRequestRender,
         holdContinuousRender,
         releaseContinuousRender,
+        isUpdateFrame,
       },
       sprites: { spriteDrawOrder },
       picking: {
@@ -1065,6 +1068,45 @@ test('the render hold follows real motion, and is released when everything settl
   );
   assert.equal(app.viewer.scene.requestRenderMode, true);
 });
+test('moving, the vehicles update on every frame, whatever rate another owner holds at', async (t) => {
+  const app = harness(t);
+  const start = Date.now();
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.frame();
+  app.advance(TRANSIT_POLL_MS);
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
+  await app.layer.update();
+  const firstFixAt = start - AGE_MS;
+  app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 4 - Date.now());
+  assert.ok(app.holds().includes('transit'), 'moving: held');
+  assert.equal(app.viewer.scene.targetFps, 60, "the map: the user's rate");
+  const port = framePortFor(app.viewer.scene);
+  const [bus] = app.vehicles();
+  // Held with no rate: every frame is an update frame.
+  port.tick({ now: 0, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  const first = lat(bus);
+  port.tick({ now: 16, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  assert.notEqual(lat(bus), first, 'it moves on the next frame');
+  // Flights updating 30 times a second leave it as it is: on a frame that is
+  // not theirs it still moves.
+  holdContinuousRender('flights', { updateFps: 30 });
+  port.tick({ now: 1000, dt: 1 / 60 });
+  app.frame();
+  const updated = lat(bus);
+  port.tick({ now: 1016, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('flights'), false);
+  app.advance(500);
+  app.frame();
+  assert.notEqual(lat(bus), updated, "it moves on the flights' off frame");
+  releaseContinuousRender('flights');
+});
+
 test('the layer listens to the camera at its own fine threshold while enabled', async (t) => {
   const app = harness(t);
   assert.deepEqual(app.cameraThresholds(), []);

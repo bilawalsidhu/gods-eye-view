@@ -449,3 +449,12 @@ test('military records and detection cards agree with the conversion', () => {
     'detectionDraw composes its card line from src.klass — it must read TR-3B');
   clearTr3bRegistry();
 });
+
+test('with none converted, an id that cannot be made a key still throws, as it always did', () => {
+  clearTr3bRegistry();
+  assert.throws(() => isTr3b(Object.create(null)), TypeError);
+  let asked = 0;
+  const id = { toString: () => (asked++, 'a1b2c3') };
+  assert.equal(isTr3b(id), false);
+  assert.equal(asked, 1, 'made a key once');
+});

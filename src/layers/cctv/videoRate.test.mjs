@@ -4,7 +4,7 @@ import * as governor from '../../renderGovernor.js';
 import { framePortFor } from '../../testSupport/fakeFramePort.mjs';
 import { createProjection } from './projection.js';
 
-test('a playing CCTV video is not capped by a 15 fps satellites hold', (t) => {
+test('a playing CCTV video draws at the Display cap beside a satellites hold updating at 15', (t) => {
   governor._resetRenderGovernorForTest();
   governor.setFrameRateCap(60);
   const scene = { requestRenderMode: false, requestRender() {} };
@@ -20,8 +20,8 @@ test('a playing CCTV video is not capped by a 15 fps satellites hold', (t) => {
     [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = orig;
     governor._resetRenderGovernorForTest();
   });
-  governor.holdContinuousRender('satellites', { maxFps: 15 });
-  assert.equal(scene.targetFps, 15);
+  governor.holdContinuousRender('satellites', { updateFps: 15 });
+  assert.equal(scene.targetFps, 60, 'no hold lowers the frame rate');
   const video = {
     readyState: 4,
     paused: false,
@@ -62,8 +62,8 @@ test('a playing CCTV video is not capped by a 15 fps satellites hold', (t) => {
   });
   projection.startProjectionLoop();
   for (let i = 0; i < 3; i++) queue.shift()?.();
-  // Not the satellites' 15: while another owner holds the scene, the video
-  // holds it uncapped, up to the Display cap.
+  // While another owner holds the scene, the video holds it too, with no
+  // update rate: every frame is an update frame.
   assert.equal(
     scene.targetFps,
     60,
@@ -88,7 +88,7 @@ test('the video hold goes when the video pauses, stalls, hides, or the loop stop
     [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = orig;
     governor._resetRenderGovernorForTest();
   });
-  governor.holdContinuousRender('satellites', { maxFps: 15 });
+  governor.holdContinuousRender('satellites', { updateFps: 15 });
   const video = { readyState: 4, paused: false, ended: false };
   const plane = { id: 'p', show: true, source: { video } };
   const record = {
@@ -125,7 +125,7 @@ test('the video hold goes when the video pauses, stalls, hides, or the loop stop
   video.paused = true;
   step();
   assert.equal(held(), false, 'paused');
-  assert.equal(scene.targetFps, 15);
+  assert.equal(scene.targetFps, 60);
   video.paused = false;
   step();
   assert.equal(held(), true, 'playing again');
@@ -142,10 +142,10 @@ test('the video hold goes when the video pauses, stalls, hides, or the loop stop
   assert.equal(held(), true);
   projection.stopProjectionLoop();
   assert.equal(held(), false, 'stopped');
-  assert.equal(scene.targetFps, 15);
+  assert.equal(scene.targetFps, 60);
 });
 
-test('alone, a video that reports its frames holds nothing; under another hold, it holds uncapped', (t) => {
+test('alone, a video that reports its frames holds nothing; under another hold, it holds with no update rate', (t) => {
   governor._resetRenderGovernorForTest();
   governor.setFrameRateCap(60);
   const scene = { requestRenderMode: false, requestRender() {} };
@@ -199,10 +199,10 @@ test('alone, a video that reports its frames holds nothing; under another hold, 
   projection.startProjectionLoop();
   queue.shift()();
   assert.equal(held(), false, 'its quad asks per frame; nothing held');
-  governor.holdContinuousRender('satellites', { maxFps: 15 });
+  governor.holdContinuousRender('satellites', { updateFps: 15 });
   queue.shift()();
   assert.equal(held(), true, 'another owner holds: the video holds too');
-  assert.equal(scene.targetFps, 60, 'uncapped, under the Display cap');
+  assert.equal(scene.targetFps, 60, 'the Display cap');
   governor.releaseContinuousRender('satellites');
   queue.shift()();
   assert.equal(held(), false);

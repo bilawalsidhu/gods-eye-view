@@ -66,7 +66,12 @@ import { imageryExtensions } from '../../data/imageryExtensions.js';
 import { defaultDisplay, displayFor, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
+import {
+  READOUT_WORDS,
+  daysShown,
+  displayDay,
+  displayMetres,
+} from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { heightsOf } from '../../queries/heights.js';
@@ -3157,10 +3162,10 @@ export function createRecentImageryLayer({
           params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
         },
         ...(_maxCloud !== null && {
-          info: t('{shown} of {total} days shown', {
-            shown: stripList().length,
-            total: withoutEmpty(_candidates.filter(sourceOn)).length,
-          }),
+          info: daysShown(
+            stripList().length,
+            withoutEmpty(_candidates.filter(sourceOn)).length,
+          ),
         }),
       };
     },

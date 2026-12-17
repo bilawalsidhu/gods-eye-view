@@ -11,6 +11,7 @@ import {
 } from 'cesium';
 import { createWindStreamlines, windGridOf } from './drawStreamlines.js';
 import { createCesiumFields } from './drawFields.js';
+import { dropFailedBuildError } from './internals.js';
 import { bakeWindStreamlines } from '../../layers/wind/streamlines.js';
 
 const grid = () => ({
@@ -444,6 +445,55 @@ test('a rebuild that fails draws nothing and is never told drawn', () => {
   h.render();
   assert.equal(drawn, 1, 'nothing drawn is never told');
   assert.ok(h.scene.renders - asked <= 1, 'and asks no frames for it');
+  field.dispose();
+});
+
+test('a cell whose worker build failed is left out, never told drawn, and does not animate', () => {
+  const h = harness();
+  const field = h.make();
+  let drawn = 0;
+  field.on('drawn', () => (drawn += 1));
+  const live = () => h.frames.filter(Boolean).length;
+  // Still building at its first frame: the highlight is scheduled.
+  for (const batch of h.members) batch.ready = false;
+  h.render();
+  assert.equal(live(), 1, 'a frame is scheduled');
+  assert.equal(drawn, 0);
+  // Then every cell's worker fails (Cesium calls a failed build ready).
+  for (const batch of h.members) {
+    batch.ready = true;
+    dropFailedBuildError(batch);
+  }
+  const asked = h.scene.renders;
+  h.render();
+  h.render();
+  assert.equal(field.buildFailed(), true);
+  assert.equal(drawn, 0, 'a failed field is never told drawn');
+  assert.equal(h.scene.renders, asked, 'and postRender asks no frame for it');
+  for (const batch of h.members) assert.equal(batch.show, false);
+  assert.equal(field.diagnostics().visibleCells, 0);
+  assert.equal(live(), 0, 'the scheduled frame is cancelled');
+  // A new grid where one cell fails before it draws: the others draw and
+  // animate, 'drawn' waits.
+  field.update({ u: new Float32Array(12).fill(10) });
+  const [first, ...rest] = h.members;
+  dropFailedBuildError(first);
+  h.render();
+  h.render();
+  assert.equal(drawn, 0, 'a failed cell withholds drawn');
+  assert.equal(field.buildFailed(), true);
+  assert.equal(first.show, false);
+  assert.ok(rest.length > 0 && rest.every((batch) => batch.show));
+  assert.equal(live(), 1, 'healthy cells still animate');
+  field.update({ alpha: 0 });
+  assert.equal(field.buildFailed(), false, 'nothing shown has failed');
+  // A grid that builds whole is told drawn.
+  field.update({ alpha: 1, u: new Float32Array(12).fill(20) });
+  h.render();
+  h.render();
+  assert.equal(field.buildFailed(), false);
+  assert.equal(drawn, 1);
+  assert.equal(live(), 1);
   field.dispose();
 });
 

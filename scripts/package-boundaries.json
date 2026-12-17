@@ -89,6 +89,7 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/data/heldCameras.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
@@ -102,6 +103,7 @@
       "src/cockpitProgress.js",
       "src/cockpitSubjectProviders.js",
       "src/data/adminBoundaries.js",
+      "src/data/ageFormat.js",
       "src/data/aircraftClass.js",
       "src/data/aircraftCountry.js",
       "src/data/aircraftEmergency.js",
@@ -112,6 +114,7 @@
       "src/data/approxDistance.js",
       "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
+      "src/data/areaLayerDetail.js",
       "src/data/bundledJson.js",
       "src/data/compass.js",
       "src/data/contextGeometry.js",
@@ -189,6 +192,7 @@
       "src/layers/firms/windowLabel.js",
       "src/layers/installations/classLabel.js",
       "src/layers/localAdsb/feedNames.js",
+      "src/layers/perimeters/cards.js",
       "src/layers/perimeters/records.js",
       "src/layers/perimeters/source.js",
       "src/layers/recentImagery/display.js",
@@ -1725,6 +1729,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/bytesKey.js",
       "src/data/heldCameras.js",
@@ -1769,6 +1774,7 @@
       "src/data/approxDistance.js",
       "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
+      "src/data/areaLayerDetail.js",
       "src/data/bundledJson.js",
       "src/data/cameraArrival.js",
       "src/data/cctvCalibrationWords.js",
@@ -2464,6 +2470,7 @@
   "civil-flights": {
     "exports": ["./layers/flights"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/cyberSonar.js",
       "src/cyberSonarSample.js",
       "src/data/aircraftClass.js",
@@ -3156,6 +3163,7 @@
       "src/render/cesium/drawStreamlines.js",
       "src/render/cesium/effects.js",
       "src/render/cesium/eyeGroundHeight.js",
+      "src/render/cesium/failedBuilds.js",
       "src/render/cesium/follow.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/freeLookLimit.js",
@@ -5209,6 +5217,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/heldCameras.js",
       "src/data/detectionPhases.js",
@@ -5342,6 +5351,7 @@
       "src/data/approxDistance.js",
       "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
+      "src/data/areaLayerDetail.js",
       "src/data/areaResolver.js",
       "src/data/areaStore.js",
       "src/data/atlasMarkers.js",
@@ -6303,6 +6313,7 @@
       "src/render/cesium/drawStreamlines.js",
       "src/render/cesium/effects.js",
       "src/render/cesium/eyeGroundHeight.js",
+      "src/render/cesium/failedBuilds.js",
       "src/render/cesium/follow.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/freeLookLimit.js",
@@ -6909,6 +6920,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/data/flightLevelRule.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",
@@ -8072,6 +8084,11 @@
   "entity-records": {
     "exports": ["./data/entity-records"],
     "modules": ["src/data/entityRecords.js"],
+    "external": []
+  },
+  "flight-level-rule": {
+    "exports": ["./data/flight-level-rule"],
+    "modules": ["src/data/flightLevelRule.js"],
     "external": []
   },
   "spotlight": {
@@ -10756,9 +10773,20 @@
       "./ui/age-tick",
       "./ui/data-age",
       "./ui/unit-labels",
-      "./world-focus"
+      "./world-focus",
+      "./data/view-bands",
+      "./data/traffic-flow-style",
+      "./data/traffic-preset-style",
+      "./data/context-geometry",
+      "./layers/traffic/policy",
+      "./layers/traffic/road-modes",
+      "./sources/capability",
+      "./sources/request-deadline",
+      "./smart-layers/policy",
+      "./smart-layers/coverage"
     ],
     "modules": [
+      "src/data/flightLevelRule.js",
       "src/app/layers/fleetModels.js",
       "src/app/layers/overlayHost.js",
       "src/celestialRing.js",
@@ -11085,7 +11113,19 @@
       "src/ui/ageTick.js",
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/data/trafficFlowStyle.js",
+      "src/data/trafficPresetStyle.js",
+      "src/data/contextGeometry.js",
+      "src/layers/traffic/policy.js",
+      "src/layers/traffic/roadModes.js",
+      "src/sources/capability.js",
+      "src/sources/requestDeadline.js",
+      "src/smartLayers/policy.js",
+      "src/smartLayers/coverage.js",
+      "src/layers/bikeshare/registry.js",
+      "src/sources/retryAfter.js",
+      "src/data/flowMatch.js"
     ],
     "external": ["egm96-universal", "satellite.js"]
   }

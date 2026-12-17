@@ -122,6 +122,22 @@ test('en: the card keeps its English text and names layers', () => {
   assert.ok(capped.notes.includes('the flights layer loads by viewport'));
 });
 
+test('en: a counted-records caveat words its count with its plural', () => {
+  const notesFor = (caveat) =>
+    cardFor('analyst_query', { ...radius, display: { ...radius.display, caveat } })
+      .view.result.notes;
+  assert.ok(
+    notesFor('counted the first 1 loaded records').includes(
+      'counted the first 1 loaded record',
+    ),
+  );
+  assert.ok(
+    notesFor('counted the first 2 loaded records').includes(
+      'counted the first 2 loaded records',
+    ),
+  );
+});
+
 test('ar: the analyst card title keeps the bidi isolates around its values', () => {
   setLocale('ar');
   try {

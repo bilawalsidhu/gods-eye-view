@@ -80,6 +80,7 @@ import {
   reportMarkerPosition,
   reportSeverity,
   reportsInView,
+  severityLabel,
   severityStyle,
   shortTitle,
   sideLabel,
@@ -2026,6 +2027,56 @@ export function createNewsLayer({
         // which takes no layer imports: labels and colours are resolved here.
         feed: feedView(),
       };
+    },
+    /**
+     * The reports the map shows, as the filters and a chosen time range keep
+     * them, newest first, for an area's What's inside now and what a host
+     * lists there (severity word and colour, age, `reportId` for
+     * `setParams({ reportId })`). Not analyst
+     * records: headlines stay out of Nearby and chat. A record sits at the
+     * report's own place; `positions` holds every place it is pinned at (a
+     * roundup names several), so an area counts it once when any of them is
+     * inside.
+     * @returns {Array<object>}
+     */
+    getAreaRecords() {
+      if (!enabled || destroyed) return [];
+      return reportsOnMap()
+        .filter((report) => inTimeRange(report, filters.range))
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+        .map((report) => {
+          const [first] = report.pins;
+          return {
+            id: `news-report:${report.id}`,
+            lat: first.lat,
+            lon: first.lon,
+            title: report.titleEn || report.title, // i18n-ignore: publisher headline (data)
+            place: first.place || null,
+            category: report.category,
+            categoryLabel: categoryLabel(report.category),
+            newsSeverity: reportSeverity(report),
+            // As the News list shows them, for a host that lists the reports.
+            severityLabel: severityLabel(report),
+            color: severityStyle(report).color,
+            age: ageWords(report.event?.lastAt || report.publishedAt, now()),
+            reportId: report.id,
+            publisher: report.publisher,
+            publishedAt: report.publishedAt,
+            positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
+          };
+        });
+    },
+    /**
+     * Opens a report listed inside an area as the News list does: selected
+     * on the map at the pin inside, with the card a click on it gives.
+     * False once the report has left the feed.
+     */
+    openAreaRecord(record, pin = 0) {
+      const reportId = record?.reportId;
+      if (!enabled || destroyed || typeof reportId !== 'string') return false;
+      if (!findReport(reportId)) return false;
+      layer.setParams({ reportId, pin, focus: true });
+      return selectedId === reportId;
     },
     getStats() {
       return {

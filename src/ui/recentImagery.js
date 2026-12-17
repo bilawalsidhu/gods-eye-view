@@ -9,7 +9,7 @@
 import { h, nextTick, render as renderVue, watch } from 'vue';
 
 export { localizeNotice } from './recentImagery/notices.js';
-import { formatNumber, msg, onLocaleChange, t } from '../i18n/index.js';
+import { formatNumber, msg, onLocaleChange, t, tn } from '../i18n/index.js';
 import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
 import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
@@ -27,7 +27,11 @@ import {
   exportName,
   timeOf,
 } from '../layers/recentImagery/model.js';
-import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import {
+  daysShown,
+  displayDay,
+  displayMetres,
+} from '../layers/recentImagery/display.js';
 import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
@@ -320,7 +324,14 @@ function hintText(snapshot) {
   const hours = hoursOfKind(snapshot);
   if (snapshot.searching)
     return hours
-      ? t('Searching the last {n} hours', { n: formatNumber(hours) })
+      ? tn(
+          hours,
+          'Searching the last {n} hour',
+          'Searching the last {n} hours',
+          {
+            n: formatNumber(hours),
+          },
+        )
       : t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error
@@ -695,9 +706,9 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : // Max cloud first: its days are the chosen satellite's own.
           snapshot.cloudHiddenDays
-          ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
+          ? `${t('Max cloud')} · ${daysShown(0, snapshot.cloudHiddenDays)}`
           : snapshot.satelliteHiddenCount
-            ? `${pickedSatellites()} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+            ? `${pickedSatellites()} · ${daysShown(0, snapshot.satelliteHiddenCount)}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : optical &&
@@ -867,19 +878,22 @@ export function createRecentImageryPanel({
   function hoursHeading(candidates) {
     const searched = hoursOfKind(snapshot);
     if (!searched) return {};
-    const idle = t('Last {n} hours', { n: formatNumber(searched) });
+    const idle = tn(searched, 'Last {n} hour', 'Last {n} hours', {
+      n: formatNumber(searched),
+    });
     const hourly = candidates.filter((c) => Number.isInteger(c.hour));
     if (!hourly.length) return { headingIdle: idle };
-    const n = formatNumber(
-      Math.max(...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0)),
+    const hours = Math.max(
+      ...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0),
     );
+    const n = formatNumber(hours);
     const days = [...new Set(hourly.map((candidate) => candidate.day))].sort();
     return {
       headingIdle: idle,
       heading:
         days.length === 1 && days[0] === snapshot.today
-          ? t('Last {n} hours · today', { n })
-          : t('Last {n} hours · {days}', {
+          ? tn(hours, 'Last {n} hour · today', 'Last {n} hours · today', { n })
+          : tn(hours, 'Last {n} hour · {days}', 'Last {n} hours · {days}', {
               n,
               days: days.map((day) => displayDay(day)).join(' – '),
             }),

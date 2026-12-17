@@ -61,6 +61,9 @@ const LAYER_DRAW_PREFIXES = Object.freeze({
   traffic: ['traffic:'],
   satellites: ['satellites:'],
   'air-quality': ['air-quality:', 'air-quality-shell:'],
+  news: ['news:'],
+  'military-installations': ['military-installations:'],
+  'local-datacenters': ['local-datacenters:'],
 });
 
 function smoothstep01(t) {
@@ -82,8 +85,7 @@ function normalizeProtectedIds(value) {
   return new Set(value);
 }
 
-function orderByPriority(layerIds, bandIndex) {
-  const order = PRIORITY[bandIndex];
+function orderByPriority(layerIds, order) {
   if (!order || layerIds.length <= 1) return [...layerIds];
   return [...layerIds].sort((a, b) => {
     const ia = order.indexOf(a);
@@ -139,6 +141,66 @@ export function createSmartLayersController({
   cancelAnimationFrame = null,
   reducedMotion = null,
 } = {}) {
+  const hostPolicy =
+    host?.policy && typeof host.policy === 'object' ? host.policy : null;
+  const policyEntryOf = (id) =>
+    hostPolicy?.layerPolicy && Object.hasOwn(hostPolicy.layerPolicy, id)
+      ? hostPolicy.layerPolicy[id]
+      : LAYER_POLICY[id];
+  const layerCostMb = (id) => {
+    const entry = policyEntryOf(id);
+    return Number.isFinite(entry?.costMb) ? entry.costMb : costMbOf(id);
+  };
+  const shouldReclaimLayer = (id, activeProfile = readProfile()) =>
+    typeof hostPolicy?.reclaimOnRetire === 'function'
+      ? Boolean(hostPolicy.reclaimOnRetire(id, activeProfile))
+      : activeProfile === 'constrained';
+  const currentLimits = (activeProfile = readProfile()) => {
+    const custom =
+      typeof hostPolicy?.limits === 'function'
+        ? hostPolicy.limits(activeProfile)
+        : hostPolicy?.limits;
+    return {
+      maxAuto:
+        Number.isFinite(custom?.maxAuto) && custom.maxAuto >= 0
+          ? custom.maxAuto
+          : (MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop),
+      budgetMb:
+        Number.isFinite(custom?.budgetMb) && custom.budgetMb > 0
+          ? custom.budgetMb
+          : (SESSION_BUDGET_MB[activeProfile] ?? SESSION_BUDGET_MB.desktop),
+      maxHeavyAuto:
+        typeof custom?.maxHeavyAuto === 'number' &&
+        !Number.isNaN(custom.maxHeavyAuto) &&
+        custom.maxHeavyAuto >= 0
+          ? custom.maxHeavyAuto
+          : (MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop),
+      settleMs:
+        Number.isFinite(custom?.settleMs) && custom.settleMs >= 0
+          ? custom.settleMs
+          : SETTLE_MS,
+      longDwellMs:
+        Number.isFinite(custom?.longDwellMs) && custom.longDwellMs >= 0
+          ? custom.longDwellMs
+          : LONG_DWELL_MS,
+      waveStaggerMs:
+        Number.isFinite(custom?.waveStaggerMs) && custom.waveStaggerMs > 0
+          ? custom.waveStaggerMs
+          : 0,
+    };
+  };
+  const priorityOrderFor = (bandIndex, activeProfile = readProfile()) =>
+    (typeof hostPolicy?.priorityFor === 'function'
+      ? hostPolicy.priorityFor(bandIndex, {
+          profile: activeProfile,
+          autoActiveIds,
+        })
+      : null) ||
+    hostPolicy?.priorities?.[bandIndex] ||
+    PRIORITY[bandIndex];
+  const drawPrefixesFor = (id) =>
+    hostPolicy?.drawPrefixes?.[id] ?? LAYER_DRAW_PREFIXES[id];
+
   const configuredStartLayers = new Set(startLayerIds || []);
   const startLayerSet = new Set(startLayerIds || []);
   const subscribers = new Set();
@@ -180,6 +242,7 @@ export function createSmartLayersController({
     }
   };
   const latestEnableById = new Map();
+  const pendingWaveCancels = new Set();
   const inFlightDisables = new Set();
   const pendingClearRetryIds = new Set();
   const abortedEnableIds = new Set();
@@ -259,7 +322,7 @@ export function createSmartLayersController({
           // Isolate layer opacity errors so Smart Layers never stalls.
         }
       }
-      const prefixes = LAYER_DRAW_PREFIXES[id];
+      const prefixes = drawPrefixesFor(id);
       if (prefixes && (!handled || id === 'local-firms')) {
         const draw = findDraw(manager?.viewer);
         if (typeof draw?.setPrefixAlpha === 'function') {
@@ -350,7 +413,27 @@ export function createSmartLayersController({
       };
       const onAbort = () => {
         entry.finish(false);
-        if (dimmedLayerIds.has(id)) applyLayerOpacity(id, 1);
+        const alpha = currentDissolveAlpha.get(id);
+        // When host policy opts into smooth dissolve reversal, a camera move
+        // during retirement eases back from the current alpha instead of snapping.
+        if (
+          hostPolicy?.smoothDissolveReversal === true &&
+          mode === 'out' &&
+          cameraMoving &&
+          smartEnabled &&
+          !destroyed &&
+          !isPaused() &&
+          canDissolve() &&
+          alpha > 0 &&
+          alpha < 1
+        ) {
+          void runDissolve(id, alpha, 1, ENABLE_DISSOLVE_MS * (1 - alpha), {
+            mode: 'restore',
+            skipInitialApply: true,
+          });
+        } else if (dimmedLayerIds.has(id)) {
+          applyLayerOpacity(id, 1);
+        }
       };
       signal?.addEventListener?.('abort', onAbort, { once: true });
       activeDissolves.set(id, entry);
@@ -511,6 +594,8 @@ export function createSmartLayersController({
     if (row) return isRowActive(row);
     return Boolean(manager?.isEnabled?.(id));
   };
+
+  const hasAnyEnabledLayer = () => readRows().some((row) => isRowActive(row));
 
   /**
    * Release stale `sessionLockedOn` entries for layers that are settled OFF
@@ -709,7 +794,8 @@ export function createSmartLayersController({
    * cannot wipe a newer hydration's budget charge.
    */
   const reclaimRetiredLayer = async (id, options = {}) => {
-    if (destroyed || readProfile() !== 'constrained') return false;
+    const activeProfile = readProfile();
+    if (destroyed || !shouldReclaimLayer(id, activeProfile)) return false;
     if (
       isLayerEnabledOrEnabling(id) ||
       inFlightSmartEnables.has(id) ||
@@ -724,7 +810,7 @@ export function createSmartLayersController({
     const pendingTokenAtStart = pendingHydrationEpochs.get(id);
     const canStillReclaim = () =>
       !destroyed &&
-      readProfile() === 'constrained' &&
+      shouldReclaimLayer(id, readProfile()) &&
       !isLayerEnabledOrEnabling(id) &&
       !inFlightSmartEnables.has(id) &&
       !sessionLockedOn.has(id) &&
@@ -828,6 +914,8 @@ export function createSmartLayersController({
   };
 
   const abortRun = () => {
+    for (const cancelWave of [...pendingWaveCancels]) cancelWave();
+    pendingWaveCancels.clear();
     if (activeAbort) {
       try {
         activeAbort.abort('smart-layers-cancelled');
@@ -1078,7 +1166,10 @@ export function createSmartLayersController({
   }) => {
     if (enabled.length === 0 && retired.length === 0) return null;
 
-    const orderedEnabled = orderByPriority(enabled, nextBandValue);
+    const orderedEnabled = orderByPriority(
+      enabled,
+      priorityOrderFor(nextBandValue),
+    );
     const lead =
       trigger === 'time'
         ? { kind: 'time', timeMode: nextTimeMode }
@@ -1105,7 +1196,7 @@ export function createSmartLayersController({
     if (canMerge) {
       const mergedEnabled = orderByPriority(
         [...new Set([...lastTransition.enabled, ...orderedEnabled])],
-        nextBandValue,
+        priorityOrderFor(nextBandValue),
       );
       const mergedRetired = [
         ...new Set([...lastTransition.retired, ...retired]),
@@ -1252,7 +1343,7 @@ export function createSmartLayersController({
         phase === 'active'
       ) {
         probedCctvRetryUsed = true;
-        scheduleSettle('resume', { delayMs: SETTLE_MS });
+        scheduleSettle('resume', { delayMs: currentLimits().settleMs });
       }
     };
     // Never pass an abort signal to a Smart Layers disable: LayerLifecycle
@@ -1415,21 +1506,19 @@ export function createSmartLayersController({
     if (finished.timer != null) timers.clearTimeout(finished.timer);
 
     const activeProfile = readProfile();
-    const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
-    const maxHeavyAuto =
-      MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
+    const { maxAuto, maxHeavyAuto } = currentLimits(activeProfile);
     const activeHeavyIds = new Set();
     for (const activeId of autoActiveIds) {
-      if (activeId !== 'cctv' && costMbOf(activeId) > LIGHT_FLOOR_MB) {
+      if (activeId !== 'cctv' && layerCostMb(activeId) > LIGHT_FLOOR_MB) {
         activeHeavyIds.add(activeId);
       }
     }
     for (const rec of inFlightDisables) {
-      if (rec.id !== 'cctv' && costMbOf(rec.id) > LIGHT_FLOOR_MB) {
+      if (rec.id !== 'cctv' && layerCostMb(rec.id) > LIGHT_FLOOR_MB) {
         activeHeavyIds.add(rec.id);
       }
     }
-    const cctvIsHeavy = costMbOf('cctv') > LIGHT_FLOOR_MB;
+    const cctvIsHeavy = layerCostMb('cctv') > LIGHT_FLOOR_MB;
     if (
       near === true &&
       !sessionLockedOn.has('cctv') &&
@@ -1910,18 +1999,16 @@ export function createSmartLayersController({
 
       if (freshPlan !== plan) cancelUnwantedEnables(freshPlan.retire);
       const activeProfile = readProfile();
-      const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
-      const maxHeavyAuto =
-        MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
-      const budgetMb =
-        SESSION_BUDGET_MB[activeProfile] ?? SESSION_BUDGET_MB.desktop;
+      const { maxAuto, maxHeavyAuto, budgetMb, waveStaggerMs } =
+        currentLimits(activeProfile);
       let availableSlots = Math.max(0, maxAuto - autoActiveIds.size);
       const activeHeavyIds = new Set();
       for (const activeId of autoActiveIds) {
-        if (costMbOf(activeId) > LIGHT_FLOOR_MB) activeHeavyIds.add(activeId);
+        if (layerCostMb(activeId) > LIGHT_FLOOR_MB)
+          activeHeavyIds.add(activeId);
       }
       for (const rec of inFlightDisables) {
-        if (costMbOf(rec.id) > LIGHT_FLOOR_MB) activeHeavyIds.add(rec.id);
+        if (layerCostMb(rec.id) > LIGHT_FLOOR_MB) activeHeavyIds.add(rec.id);
       }
       let availableHeavySlots =
         maxHeavyAuto === Infinity
@@ -1933,7 +2020,7 @@ export function createSmartLayersController({
           ...pendingHydrationEpochs.keys(),
         ]);
         let sum = 0;
-        for (const chargedId of charged) sum += costMbOf(chargedId);
+        for (const chargedId of charged) sum += layerCostMb(chargedId);
         return sum;
       };
 
@@ -2035,7 +2122,7 @@ export function createSmartLayersController({
         if (availableSlots <= 0) break;
         if (sessionLockedOff.has(id) || sessionLockedOn.has(id)) continue;
         if (autoActiveIds.has(id) || isLayerEnabledOrEnabling(id)) continue;
-        const cost = costMbOf(id);
+        const cost = layerCostMb(id);
         const isHeavy = cost > LIGHT_FLOOR_MB;
         const warm = hydratedIds.has(id);
         if (isHeavy && availableHeavySlots <= 0) continue;
@@ -2067,6 +2154,7 @@ export function createSmartLayersController({
         emitChange();
       }
 
+      let waveIndex = 0;
       for (const [id, enable] of enables) {
         enable.run = run;
         const isCurrent = () =>
@@ -2112,7 +2200,30 @@ export function createSmartLayersController({
           const chained = run.heavyColdChain.then(runEnable);
           run.heavyColdChain = chained.catch(() => {});
           enablePromises.push(chained);
+        } else if (waveStaggerMs > 0 && !enable.promise && waveIndex > 0) {
+          const delay = waveIndex * waveStaggerMs;
+          waveIndex += 1;
+          enablePromises.push(
+            new Promise((resolve) => {
+              let timerId = null;
+              const cancelWave = () => {
+                if (timerId != null) {
+                  timers.clearTimeout(timerId);
+                  timerId = null;
+                }
+                pendingWaveCancels.delete(cancelWave);
+                resolve();
+              };
+              pendingWaveCancels.add(cancelWave);
+              timerId = timers.setTimeout(() => {
+                timerId = null;
+                pendingWaveCancels.delete(cancelWave);
+                void runEnable().finally(resolve);
+              }, delay);
+            }),
+          );
         } else {
+          if (!enable.promise) waveIndex += 1;
           enablePromises.push(runEnable());
         }
       }
@@ -2150,7 +2261,7 @@ export function createSmartLayersController({
       }
 
       // 4. Cameras coverage probe (only on long-dwell or resuming stage, within cap).
-      const cctvCost = costMbOf('cctv');
+      const cctvCost = layerCostMb('cctv');
       const cctvHeavy = cctvCost > LIGHT_FLOOR_MB;
       if (
         availableSlots > 0 &&
@@ -2255,10 +2366,20 @@ export function createSmartLayersController({
       ...hydratedIds,
       ...pendingHydrationEpochs.keys(),
     ]);
+    const activeProfile = readProfile();
+    const limits = currentLimits(activeProfile);
+    const effectivePolicy = hostPolicy
+      ? {
+          ...hostPolicy,
+          maxAuto: limits.maxAuto,
+          budgetMb: limits.budgetMb,
+          maxHeavyAuto: limits.maxHeavyAuto,
+        }
+      : null;
     return planSmartLayers({
       band: nextBandValue,
       timeMode: nextTimeMode,
-      profile: readProfile(),
+      profile: activeProfile,
       lookAt,
       autoActiveIds,
       enabledIds,
@@ -2268,9 +2389,9 @@ export function createSmartLayersController({
       registeredIds: offerableLayerIds(rows),
       coolingDownIds: activeCooldownIds(),
       selectionLayerId: selectionLayerId?.(),
-      eligible: (id) =>
+      eligible: (id, ctx) =>
         typeof host?.eligible === 'function'
-          ? host.eligible(id) !== false
+          ? host.eligible(id, ctx) !== false
           : true,
       timeCapable: (id) =>
         typeof host?.timeCapable === 'function'
@@ -2281,6 +2402,7 @@ export function createSmartLayersController({
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,
       resumeAutoIds,
+      policy: effectivePolicy,
     });
   };
 
@@ -2333,17 +2455,27 @@ export function createSmartLayersController({
     const timeChanged = currentTimeMode !== timeMode;
 
     // Dormant (fresh share link): first settle records baseline only; wake on
-    // first band change or time-mode flip after that.
+    // first band change or time-mode flip after that. If a share restored with
+    // zero active layers (or host policy opts into `wakeOnShare`), wake
+    // immediately so Smart Layers being ON never strands the user on a blank view.
+    let wokeFromShare = false;
     if (phase === 'dormant') {
       if (!dormantBaselineReady) {
-        band = nextBandValue;
-        timeMode = currentTimeMode;
-        dormantBaselineReady = true;
-        emitChange();
-        return;
+        if (hostPolicy?.wakeOnShare === true || !hasAnyEnabledLayer()) {
+          phase = 'active';
+          dormantBaselineReady = true;
+          wokeFromShare = true;
+        } else {
+          band = nextBandValue;
+          timeMode = currentTimeMode;
+          dormantBaselineReady = true;
+          emitChange();
+          return;
+        }
+      } else {
+        if (nextBandValue === prevBand && !timeChanged) return;
+        phase = 'active';
       }
-      if (nextBandValue === prevBand && !timeChanged) return;
-      phase = 'active';
     }
 
     // Reconcile an interrupted cold Cameras probe once settled & unpaused.
@@ -2369,6 +2501,8 @@ export function createSmartLayersController({
     if (phase === 'starting') {
       adoptLayers(startLayerSet, { markStartup: true });
       phase = 'active';
+      trigger = 'start';
+    } else if (wokeFromShare) {
       trigger = 'start';
     } else if (isSessionResume) {
       if (pausedAutoIds.size > 0) adoptLayers(pausedAutoIds);
@@ -2430,10 +2564,11 @@ export function createSmartLayersController({
     // of first-stage layer hydration so one slow layer never delays stage 2,
     // while deferring if stage 1 is still awaiting a slow retirement.
     if (!includeLongDwell && plan.deferred.length > 0) {
+      const limits = currentLimits();
       const elapsed = lastActivityAt
         ? Math.max(0, timers.now() - lastActivityAt)
-        : SETTLE_MS;
-      const waitMs = Math.max(0, LONG_DWELL_MS - elapsed);
+        : limits.settleMs;
+      const waitMs = Math.max(0, limits.longDwellMs - elapsed);
       clearLongDwellTimer();
       longDwellTimer = timers.setTimeout(() => {
         longDwellTimer = null;
@@ -2482,7 +2617,7 @@ export function createSmartLayersController({
 
   const scheduleSettle = (
     trigger = 'camera',
-    { delayMs = SETTLE_MS, activityAt = timers.now() } = {},
+    { delayMs = currentLimits().settleMs, activityAt = timers.now() } = {},
   ) => {
     if (destroyed || !smartEnabled) return;
     clearSettleTimers();
@@ -2582,7 +2717,7 @@ export function createSmartLayersController({
       const quietAlreadyMs = hadStart ? MOVE_END_WAIT_MS : 0;
       const now = timers.now();
       scheduleSettle('camera', {
-        delayMs: Math.max(0, SETTLE_MS - quietAlreadyMs),
+        delayMs: Math.max(0, currentLimits().settleMs - quietAlreadyMs),
         activityAt: now - quietAlreadyMs,
       });
       return;
@@ -2604,7 +2739,7 @@ export function createSmartLayersController({
       generation += 1;
       abortRun();
       scheduleSettle('camera', {
-        delayMs: SETTLE_MS,
+        delayMs: currentLimits().settleMs,
         activityAt: timers.now(),
       });
       return;
@@ -2644,17 +2779,20 @@ export function createSmartLayersController({
               break;
             }
             if (!autoActiveIds.has(id)) continue;
-            const policy = LAYER_POLICY[id];
+            const policy = policyEntryOf(id);
             if (!policy?.roles) continue;
             const firstActiveBand = policy.roles.findIndex(
               (role) => role !== null,
             );
-            // Retire street-level layers (cctv/traffic, firstActiveBand >= 5)
-            // as soon as the camera climbs above City into Metro (curBand <= 4,
-            // >= 45 km on viewBands.js) so regional count swarms never bloom
-            // mid-ascent; keep transit/rail retiring at Globe (curBand <= 0).
+            // Retire street-level layers (firstActiveBand >= 5) on entering Metro,
+            // Metro-level layers (firstActiveBand === 4) on entering Country, and
+            // Regional layers three full bands above their highest active band.
             const retireAtOrBelow =
-              firstActiveBand >= 5 ? 4 : firstActiveBand - 3;
+              firstActiveBand >= 5
+                ? 4
+                : firstActiveBand === 4
+                  ? 2
+                  : firstActiveBand - 3;
             if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||
@@ -2714,7 +2852,7 @@ export function createSmartLayersController({
       return;
     }
     scheduleSettle('camera', {
-      delayMs: SETTLE_MS,
+      delayMs: currentLimits().settleMs,
       activityAt: lastActivityAt,
     });
   };
@@ -2947,8 +3085,24 @@ export function createSmartLayersController({
       });
     }
     const wasOwned = autoActiveIds.has(layerId);
+    // Auto can leave an enabled layer in its compact presentation. A later
+    // explicit ON can be accepted without another enable(). Only promote
+    // after acceptance, so a superseded request never starts manual work.
+    if (enabled && !recordPendingHydration) {
+      try {
+        const mod = manager?.layers?.get?.(layerId)?.module;
+        const retained =
+          typeof mod?.hasRetainedAutoPresentation === 'function'
+            ? mod.hasRetainedAutoPresentation()
+            : Boolean(mod?.hasRetainedAutoPresentation);
+        if (retained) autoManagedNotified.add(layerId);
+      } catch {
+        // A failed presentation hook must not prevent a manual lock.
+      }
+    }
     const hadAnyTrackedState =
       wasOwned ||
+      autoManagedNotified.has(layerId) ||
       rememberedAutoIds.has(layerId) ||
       pausedAutoIds.has(layerId) ||
       pendingResumeAutoIds.has(layerId) ||
@@ -3424,7 +3578,7 @@ export function createSmartLayersController({
                 longDwellTimer == null &&
                 phase === 'active'
               ) {
-                scheduleSettle('resume', { delayMs: SETTLE_MS });
+                scheduleSettle('resume', { delayMs: currentLimits().settleMs });
               }
             } else {
               const supersededByNewerSmart =
@@ -3497,6 +3651,17 @@ export function createSmartLayersController({
   if (typeof clock?.subscribe === 'function') {
     const offClock = clock.subscribe((state) => handleClockChange(state));
     if (typeof offClock === 'function') cleanups.push(offClock);
+  }
+
+  if (typeof hostPolicy?.subscribeChange === 'function') {
+    const offPolicy = hostPolicy.subscribeChange(() => {
+      if (destroyed || !smartEnabled || phase !== 'active' || isPaused())
+        return;
+      generation += 1;
+      abortActiveApply();
+      scheduleSettle('camera', { delayMs: currentLimits().settleMs });
+    });
+    if (typeof offPolicy === 'function') cleanups.push(offPolicy);
   }
 
   // Retire any adopted start layer that already reported an initial fetch error

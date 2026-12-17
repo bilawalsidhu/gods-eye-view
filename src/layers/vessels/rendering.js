@@ -88,7 +88,7 @@ import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
 import {
-  PACE_MAX_HZ,
+  paceCeilingHz,
   PACE_MIN_HZ,
   PACE_STEP_PX,
   coalescedIdleDelayMs,
@@ -315,10 +315,12 @@ const VESSEL_STEP_PX = PACE_STEP_PX;
 /** A frame is asked for at least this often while any drawn vessel moves:
  * the floor every moving layer keeps (renderPace.js). */
 const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
-/** And at most this often: the most a moving layer draws (renderPace.js). */
-const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_MAX_HZ;
-/** While vessels' emphasis changes for a focus, they are drawn this often. */
-const VESSEL_FOCUS_FPS = 20;
+/** And at most once a frame drawn at the Display panel's Frame rate `cap`
+ * (renderPace.js `paceCeilingHz`): half a frame's time, so a frame that
+ * comes a little early still moves them. */
+const placementMinWaitMs = (cap) => 500 / paceCeilingHz(cap);
+/** The Frame rate a layer built without the render governor's reads. */
+const DEFAULT_PLACEMENT_CAP = 60;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
@@ -861,7 +863,18 @@ export function createRendering({
     holdContinuousRender,
     releaseContinuousRender,
     governorRequestRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
+    frameRateCap = () => DEFAULT_PLACEMENT_CAP,
   } = services.render;
+  // The vessels' own update frames: every frame, as they hold with no rate
+  // (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('ais-vessels')
+    : null;
 
   function renderRowLimit() {
     const configured = Number(options.maxRows);
@@ -949,9 +962,19 @@ export function createRendering({
     return iconMotion && followsClock(vesselState);
   }
 
-  /** The set's motion clock: the scene's time while following the clock. */
+  /**
+   * The set's motion clock: the scene's time while following the clock; live,
+   * the render governor's last update frame, so the icons move on those
+   * only, as the rest of the layer does.
+   */
   const motionClock = (scene) =>
-    scene ? { kind: 'scene' } : { kind: 'live', delayMs: 0 };
+    scene
+      ? { kind: 'scene' }
+      : {
+          kind: 'live',
+          delayMs: 0,
+          ...(updateFrameTime ? { at: updateFrameTime } : {}),
+        };
 
   /**
    * The segment a vessel's icon moves along at world time `atMs`: the piece
@@ -1740,6 +1763,9 @@ export function createRendering({
     if (state.preRenderRemover || !viewer) return;
     state.preRenderRemover =
       findFrame(viewer)?.on('preRender', () => {
+        // The map draws every frame; the vessels update on update frames
+        // only (renderGovernor.js isUpdateFrame).
+        if (!isUpdateFrame()) return;
         if (state.feed.enabled) {
           syncSegments();
           if (followsClock(vesselState)) followClock();
@@ -2055,16 +2081,15 @@ export function createRendering({
   function followPlacements() {
     const nowMs = vesselState._aisRuntime.now();
     const wallMs = performance.now();
-    // Never more often than a moving layer draws: a pass moving icons asks
-    // for a frame of its own, so without this a vessel close by moving
-    // over half a pixel a frame would draw every frame.
+    // Never more than once a frame drawn at the Frame rate: a pass moving
+    // icons asks for a frame of its own.
     const sinceMs = wallMs - placedWallMs;
-    if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
+    if (!placementDue && sinceMs < placementMinWaitMs(frameRateCap())) {
       // Intervening frames from other layers must not replace a longer pending
       // coalesced timer; only rearm if our own timer fired slightly early.
       if (placementFrameDue && placementFrameTimer === null) {
         placementFrameDue = false;
-        askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+        askFrameIn(placementMinWaitMs(frameRateCap()) - sinceMs);
       }
       return;
     }
@@ -2249,7 +2274,7 @@ export function createRendering({
     // ask again: two frames a move.
     waitMs = Math.max(
       waitMs,
-      PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
+      placementMinWaitMs(frameRateCap()) - (performance.now() - placedWallMs),
     );
     const runtime = vesselState._aisRuntime;
     const isDefaultRuntime = runtime === DEFAULT_AIS_RUNTIME;
@@ -2739,9 +2764,10 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, at the rate fades draw elsewhere.
+      // Drawn while emphasis changes, every frame: the vessels' own pass
+      // (placement waits, VESSEL_STEP_PX) still decides when they move.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
+        holdContinuousRender('ais-vessels');
       else releaseContinuousRender('ais-vessels');
     }
   }

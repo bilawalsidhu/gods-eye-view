@@ -1,5 +1,5 @@
 /** Regional briefing requests, pages and rotation for the Cockpit controller. */
-import { formatNumber, getLocale, t, msg } from '../i18n/index.js';
+import { formatNumber, getLocale, t, tn, msg } from '../i18n/index.js';
 import {
   COCKPIT_BRIEF_ROTATE_MS,
   COCKPIT_REGIONAL_REFRESH_MS,
@@ -331,7 +331,12 @@ function regionalNewsView(payload) {
     status: articles.length
       ? ''
       : answered
-        ? t('NO NEWS IN THE LAST {hours} H', { hours })
+        ? tn(
+            hours,
+            'NO NEWS IN THE LAST {hours} H',
+            'NO NEWS IN THE LAST {hours} H',
+            { hours },
+          )
         : t('REGIONAL NEWS UNAVAILABLE'),
     footer: newsWindowFooter(source, hours),
     articles,
