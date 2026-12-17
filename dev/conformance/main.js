@@ -88,6 +88,11 @@ async function runLogic(which = 'stub', { all = false, only, shard } = {}) {
     skipped: report.skipped,
     failures: report.results.filter((r) => r.status === 'fail'),
     skips: report.results.filter((r) => r.status === 'skip'),
+    // Where the run's time went.
+    slowest: [...report.results]
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 8)
+      .map(({ id, ms }) => ({ id, ms })),
   };
 }
 
