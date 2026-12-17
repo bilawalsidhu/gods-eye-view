@@ -136,7 +136,8 @@ test('beforeRender and afterRender visit no hidden quad, each walked on its own'
   assert.equal(visibleVideo.pending.size, 1, 'it follows the shown one');
 });
 
-test('upsert updates activeQuads on show/hide and rebuild unlinks removed entries', (t) => {
+/** The image source classes Cesium's materials test for, as stand-ins. */
+function stubImageClasses(t) {
   const original = {
     HTMLVideoElement: globalThis.HTMLVideoElement,
     HTMLCanvasElement: globalThis.HTMLCanvasElement,
@@ -155,6 +156,10 @@ test('upsert updates activeQuads on show/hide and rebuild unlinks removed entrie
       else globalThis[key] = value;
     }
   });
+}
+
+test('upsert updates activeQuads on show/hide and rebuild unlinks removed entries', (t) => {
+  stubImageClasses(t);
 
   const sets = createQuadSets({
     toColor: () => ({ alpha: 1 }),
@@ -217,4 +222,72 @@ test('upsert updates activeQuads on show/hide and rebuild unlinks removed entrie
   assert.equal(entry2.source, null);
   assert.equal(entry2.item, null);
   record.host.destroy();
+});
+
+test("a shown video's size is kept as numbers: the same size keeps its material, a new width or height alone rebinds it once, freed after the frame", (t) => {
+  stubImageClasses(t);
+  t.mock.method(performance, 'now', () => 0);
+  const sets = createQuadSets({ requestRender() {} });
+  const video = Object.assign(playingVideo(), {
+    videoWidth: 640,
+    videoHeight: 360,
+  });
+  /** A material as the quad sets free it, counting its destroys. */
+  const material = () => {
+    const made = { destroyed: 0 };
+    made.isDestroyed = () => made.destroyed > 0;
+    made.destroy = () => made.destroyed++;
+    return made;
+  };
+  const first = material();
+  const entry = {
+    fill: { show: true, appearance: { material: first } },
+    source: video,
+    alpha: 1,
+    item: { source: { video } },
+    material: first,
+    videoWidth: null,
+    videoHeight: null,
+    uploadFrames: 0,
+  };
+  const quads = {
+    kind: 'quads',
+    spec: { show: true },
+    host: { show: true },
+    quads: new Map([['q', entry]]),
+    activeQuads: new Set([entry]),
+  };
+  const frame = () => {
+    sets.beforeRender([quads]);
+    sets.afterRender([quads]);
+  };
+
+  frame();
+  assert.equal(entry.videoWidth, 640, 'its width, a number');
+  assert.equal(entry.videoHeight, 360, 'its height, a number');
+  for (let i = 0; i < 3; i++) frame();
+  assert.equal(entry.material, first, 'the same size: no rebind');
+
+  video.videoHeight = 480;
+  sets.beforeRender([quads]);
+  const second = entry.material;
+  assert.notEqual(second, first, 'a new height rebinds');
+  assert.equal(entry.fill.appearance.material, second);
+  assert.equal(first.destroyed, 0, 'the old material lives out the frame');
+  sets.afterRender([quads]);
+  assert.equal(first.destroyed, 1, 'then is freed');
+  frame();
+  assert.equal(entry.videoHeight, 480);
+  frame();
+  assert.equal(entry.material, second, 'its new size kept');
+
+  video.videoWidth = 800;
+  frame();
+  assert.notEqual(entry.material, second, 'a new width rebinds');
+  assert.equal(first.destroyed, 1, 'freed once');
+  frame();
+  frame();
+  assert.equal(entry.videoWidth, 800);
+  assert.equal(entry.videoHeight, 480);
+  entry.material.destroy?.();
 });

@@ -785,6 +785,28 @@ test('the tick that ends the projection loop serves the still, and its timer ser
   assert.equal(h.pendingFrames(), 0);
 });
 
+test('a frame asked for before the page hid does nothing when it runs hidden', async (t) => {
+  const h = await stillsLayer(t);
+  const T0 = h.now();
+  await h.visit('still-0');
+  const first = planeContent(h, 'still-0');
+  h.advance(10_000);
+  (await h.answer('still-0')).onload();
+  assert.equal(h.pendingFrames(), 1, 'its landing asks for a frame');
+  h.setPageHidden(true);
+  h.tick(10_000);
+  h.frame();
+  assert.equal(planeContent(h, 'still-0'), first, 'nothing drawn or swapped');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  assert.equal(h.stills.requests.length, 0, 'no refresh asked for');
+  h.tick(60_000);
+  assert.equal(h.pendingFrames(), 0, 'nor any frame or timer after it');
+  h.setPageHidden(false);
+  h.frame();
+  assert.notEqual(planeContent(h, 'still-0'), first, 'the first frame shown');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 80_000]);
+});
+
 test('a refresh answered with the same bytes, or failing, keeps the still refreshing', async (t) => {
   const h = await stillsLayer(t);
   const asked = () => h.stills.requests.length;
