@@ -57,6 +57,7 @@ export const CAPABILITIES = Object.freeze([
   'followFrame',
   'cameraChangeThreshold',
   'occlusionTest',
+  'surfaceCeiling',
   'pointVisibility',
   'keepEarthFramed',
   'northLock',
@@ -232,6 +233,7 @@ export const PORTS = deepFreeze({
       'rayCast',
     ),
     ['occlusionTest', 'occlusionTest'],
+    ['surfaceCeilingNow', 'surfaceCeiling'],
   ]),
   input: Object.fromEntries(
     required(

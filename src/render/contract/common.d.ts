@@ -193,6 +193,8 @@ export type Capability =
   | 'zoomAnchor'
   /** Height sampling against tiles and terrain. */
   | 'sampleHeight'
+  /** The highest a height sample could answer, without one (`query.surfaceCeilingNow`). */
+  | 'surfaceCeiling'
   /** Ray casts against tiles and terrain. */
   | 'rayCast'
   /** Columnar draw-set updates with dirty ranges. */

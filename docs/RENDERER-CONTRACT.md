@@ -272,6 +272,15 @@ optional:
   Cesium's wheel zoom for the anchored gesture, leaving the events to every
   other listener (`anchoredZoom.js`). The application sets it to the current
   selection where a renderer has it.
+- `query.surfaceCeilingNow(point, options)` (capability `surfaceCeiling`)
+  answers the highest `sampleHeightNow` with the same options could answer
+  at the point now, from what is loaded and without reading the GPU:
+  -Infinity where nothing could be found, null where it cannot be bounded.
+  A camera controller's collision step reads no ground with the eye clearly
+  above it. The Cesium port bounds loaded 3D tiles and globe tiles by their
+  volumes and leaves out what the sample hides or sees through and
+  primitives marked `drawsNothingInPicks` (`render/cesium/surfaceCeiling.js`);
+  anything else drawn makes it null.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The

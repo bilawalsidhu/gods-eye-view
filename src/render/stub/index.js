@@ -1674,6 +1674,9 @@ export function createStubRenderer(options = {}) {
       return rayEllipsoid(ray);
     },
   };
+  // Its heights come from what it is given, which it cannot bound: never a
+  // ceiling, so a collision step always reads.
+  if (capabilities.has('surfaceCeiling')) query.surfaceCeilingNow = () => null;
   // The stub's only surface is the ellipsoid: a point is hidden behind its
   // horizon, answered at once.
   if (capabilities.has('occlusionTest'))
