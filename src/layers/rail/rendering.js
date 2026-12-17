@@ -175,6 +175,7 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame = () => true,
   } = services.render;
   const {
     cachedGroundFloor,
@@ -983,7 +984,7 @@ export function createRendering({ state, services, parts }) {
   function syncRenderHold() {
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
-      holdContinuousRender('rail', { maxFps: 30 });
+      holdContinuousRender('rail', { updateFps: 30 });
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
       releaseContinuousRender('rail');
@@ -1022,6 +1023,9 @@ export function createRendering({ state, services, parts }) {
   }
 
   function onPreRender() {
+    // The map draws every frame; the trains move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     viewMemo = null;
     advanceMoving();
     if (state._enabled && state._selectedKey !== null) cullSelected();

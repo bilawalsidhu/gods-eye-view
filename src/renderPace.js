@@ -1,17 +1,17 @@
 /**
- * Draws a moving layer as often as its marks move on screen, in place of a
- * hold on the render loop for as long as the layer is on.
+ * Moves a moving layer's marks as often as they move on screen, in place of
+ * a hold on the render loop for as long as the layer is on.
  *
- * A mark should move at most PACE_STEP_PX between two draws, so a layer
- * needs `fastest on-screen speed / PACE_STEP_PX` draws a second. The pace
+ * A mark should move at most PACE_STEP_PX between two updates, so a layer
+ * needs `fastest on-screen speed / PACE_STEP_PX` updates a second. The pace
  * keeps that between PACE_MIN_HZ (animated marks never stall) and
  * PACE_MAX_HZ (room in the frame for everything else the scene draws).
  * Below PACE_HOLD_HZ it asks for one frame at a time on a timer, so the
- * loop stays on demand; from there it holds the loop at a rate the display
- * divides evenly (the render governor's rate per hold).
- *
- * The person steering the camera still draws at the display's rate: that is
- * the camera's hold, not a layer's (see renderGovernor.js).
+ * loop stays on demand; from there it holds the loop, which then draws at
+ * the user's frame rate, and says how often the layer updates, a rate the
+ * display divides evenly (the render governor's update frames). The pace
+ * never lowers the map's frame rate: the layer skips its own work on the
+ * frames between its updates (`take`, or the governor's `isUpdateFrame`).
  */
 
 /** The most a mark may move on screen between two draws, in pixels. */
@@ -26,7 +26,8 @@ const PACE_HOLD_HZ = 12;
  * a helicopter's rotor frames a second, 10, so a turning rotor alone draws
  * on the timer at its own rate). */
 const PACE_RELEASE_HZ = 11;
-/** Held rates, each dividing 60 and 120 evenly so draws come at even gaps. */
+/** Held update rates, each dividing 60 and 120 evenly so updates come at
+ *  even gaps. */
 const HELD_RATES = [15, 20, 30];
 /** Timers at or above this wait (ms) align onto a shared phase grid so idle
  *  orbital layers wake on the same tick instead of interleaving draws. */
@@ -137,7 +138,8 @@ function heldRateFor(hz) {
  * @param {object} options
  * @param {string} options.owner The hold's owner id ('flights', 'satellites').
  * @param {object} [options.render] The render governor's calls
- *   (holdContinuousRender, releaseContinuousRender, governorRequestRender).
+ *   (holdContinuousRender, releaseContinuousRender, governorRequestRender,
+ *   isUpdateFrame).
  * @param {Function} [options.setTimeout] Injectable timers for tests.
  * @param {Function} [options.clearTimeout]
  * @param {() => number} [options.now] Injectable wall clock (ms) for tests.
@@ -152,6 +154,7 @@ export function createRenderPace({
   const hold = render?.holdContinuousRender ?? (() => {});
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
+  const updateFrame = render?.isUpdateFrame ?? (() => true);
   const sharedIdle =
     schedule === globalThis.setTimeout &&
     unschedule === globalThis.clearTimeout &&
@@ -159,7 +162,7 @@ export function createRenderPace({
   let running = false;
   let hz = PACE_MIN_HZ;
   let held = false;
-  /** The rate the hold asked for, or -1 while not held. */
+  /** The update rate the hold asked for, or -1 while not held. */
   let heldFps = -1;
   let cancelTimer = null;
   let timerHz = 0;
@@ -209,9 +212,9 @@ export function createRenderPace({
     hz = clamped >= hz ? clamped : Math.max(clamped, hz * 0.9);
     const wantHold = held ? hz >= PACE_RELEASE_HZ : hz >= PACE_HOLD_HZ;
     if (wantHold) {
-      const maxFps = heldRateFor(hz);
-      if (!held || maxFps !== heldFps) hold(owner, { maxFps });
-      heldFps = maxFps;
+      const updateFps = heldRateFor(hz);
+      if (!held || updateFps !== heldFps) hold(owner, { updateFps });
+      heldFps = updateFps;
       if (cancelTimer !== null) cancelTimer();
       cancelTimer = null;
     } else if (held) {
@@ -226,8 +229,10 @@ export function createRenderPace({
    * Whether the layer's marks should move in this frame, for a layer that
    * moves them itself (moving them asks for a frame, so a layer moving them
    * on every drawn frame keeps the loop drawing). Marks the move when true.
+   * Only on the governor's update frames: while held, on each of them.
    */
   function take() {
+    if (!updateFrame()) return false;
     const at = now();
     if (!running || held || due || at - movedMs >= 1000 / hz) {
       due = false;

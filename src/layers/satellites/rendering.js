@@ -1498,6 +1498,9 @@ export function createRendering({
    */
 
   function _preRenderTick(t) {
+    // The map draws every frame; the satellites update on update frames
+    // only (renderGovernor.js isUpdateFrame), as their pace holds them.
+    if (services.render?.isUpdateFrame?.() === false) return;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).

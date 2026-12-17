@@ -699,6 +699,9 @@ export function createAnimation({ state: layerState, services, parts }) {
   function animate() {
     syncRenderDemand();
     if (!layerState._renderHeld) return;
+    // The map draws every frame; the dots move on update frames only, as
+    // their pace holds them (renderGovernor.js isUpdateFrame).
+    if (services.render?.isUpdateFrame?.() === false) return;
     const now = Date.now();
     const dt = layerState._lastAnimTime
       ? Math.min((now - layerState._lastAnimTime) / 1000, 0.1)

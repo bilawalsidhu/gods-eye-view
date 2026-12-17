@@ -7,10 +7,12 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 
 const noop = () => {};
 
-test('rocket-launches scopes its continuous render hold to active mission animation at 30 FPS max', async () => {
+test('rocket-launches scopes its continuous render hold to active mission animation, updating at 30 a second', async () => {
   const preRenderListeners = new Set();
   const holds = [];
   const releases = [];
+  let missionFrames = 0;
+  let updateFrame = true;
   const canvas = {
     clientWidth: 1000,
     clientHeight: 800,
@@ -66,7 +68,9 @@ test('rocket-launches scopes its continuous render hold to active mission animat
       detach: noop,
       showMissions: noop,
       missionsShown: () => true,
-      updateMissionFrame: noop,
+      updateMissionFrame: () => {
+        missionFrames += 1;
+      },
       clearLaunchEntities: noop,
       launchMarkerAt: () => false,
       missionHitsAt: () => [],
@@ -101,6 +105,7 @@ test('rocket-launches scopes its continuous render hold to active mission animat
     render: {
       holdContinuousRender: (owner, opts) => holds.push([owner, opts]),
       releaseContinuousRender: (owner) => releases.push(owner),
+      isUpdateFrame: () => updateFrame,
     },
     overlays: {},
     picking: {},
@@ -117,11 +122,21 @@ test('rocket-launches scopes its continuous render hold to active mission animat
   fireFrame();
   assert.deepEqual(holds, [], 'idle overview takes no continuous render hold');
 
-  // Selecting a mission with live satellite telemetry holds at 30 FPS cap.
+  // Selecting a mission with live satellite telemetry holds, updating at 30.
   state._selectedLaunchId = 'mission-1';
   state._satelliteTelemetry.set('mission-1', { position: () => null });
   fireFrame();
-  assert.deepEqual(holds, [['rocket-launches', { maxFps: 30 }]]);
+  assert.deepEqual(holds, [['rocket-launches', { updateFps: 30 }]]);
+
+  // The map draws every frame; the mission moves on update frames only.
+  const before = missionFrames;
+  updateFrame = false;
+  fireFrame();
+  fireFrame();
+  assert.equal(missionFrames, before, 'no mission work between update frames');
+  updateFrame = true;
+  fireFrame();
+  assert.equal(missionFrames, before + 1);
 
   // Deselecting releases the hold cleanly.
   state._selectedLaunchId = null;
@@ -132,7 +147,7 @@ test('rocket-launches scopes its continuous render hold to active mission animat
   state._replayCameraLaunchId = 'mission-1';
   fireFrame();
   assert.equal(holds.length, 2);
-  assert.deepEqual(holds[1], ['rocket-launches', { maxFps: 30 }]);
+  assert.deepEqual(holds[1], ['rocket-launches', { updateFps: 30 }]);
 
   await lifecycle.disable();
   assert.equal(releases.length, 2);

@@ -261,7 +261,7 @@ export function createAnnotationEngine({
         break;
       }
     }
-    if (continuous) holdContinuousRender('annotations', { maxFps: 30 });
+    if (continuous) holdContinuousRender('annotations', { updateFps: 30 });
     else releaseContinuousRender('annotations');
   }
 

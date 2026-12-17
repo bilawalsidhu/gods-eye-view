@@ -947,9 +947,11 @@ export function createStubRenderer(options = {}) {
   /** The time a set's motion segments are evaluated at. */
   function motionTime(set) {
     const clockSpec = set.spec.motionClock;
+    if (clockSpec?.kind === 'scene' && clockSpec.at) return clockSpec.at();
     return clockSpec?.kind === 'scene'
       ? sceneTime
-      : wallTime() - (clockSpec?.delayMs ?? 0);
+      : (clockSpec?.at ? clockSpec.at() : wallTime()) -
+          (clockSpec?.delayMs ?? 0);
   }
 
   function itemPosition(set, item, aheadMs = 0) {

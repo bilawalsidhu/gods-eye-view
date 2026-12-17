@@ -317,7 +317,7 @@ const VESSEL_STEP_PX = PACE_STEP_PX;
 const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
 /** And at most this often: the most a moving layer draws (renderPace.js). */
 const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_MAX_HZ;
-/** While vessels' emphasis changes for a focus, they are drawn this often. */
+/** While vessels' emphasis changes for a focus, they update this often. */
 const VESSEL_FOCUS_FPS = 20;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
@@ -861,6 +861,8 @@ export function createRendering({
     holdContinuousRender,
     releaseContinuousRender,
     governorRequestRender,
+    isUpdateFrame = () => true,
+    updateFrameTime = null,
   } = services.render;
 
   function renderRowLimit() {
@@ -949,9 +951,19 @@ export function createRendering({
     return iconMotion && followsClock(vesselState);
   }
 
-  /** The set's motion clock: the scene's time while following the clock. */
+  /**
+   * The set's motion clock: the scene's time while following the clock; live,
+   * the render governor's last update frame, so the icons move on those
+   * only, as the rest of the layer does.
+   */
   const motionClock = (scene) =>
-    scene ? { kind: 'scene' } : { kind: 'live', delayMs: 0 };
+    scene
+      ? { kind: 'scene' }
+      : {
+          kind: 'live',
+          delayMs: 0,
+          ...(updateFrameTime ? { at: updateFrameTime } : {}),
+        };
 
   /**
    * The segment a vessel's icon moves along at world time `atMs`: the piece
@@ -1740,6 +1752,9 @@ export function createRendering({
     if (state.preRenderRemover || !viewer) return;
     state.preRenderRemover =
       findFrame(viewer)?.on('preRender', () => {
+        // The map draws every frame; the vessels update on update frames
+        // only (renderGovernor.js isUpdateFrame).
+        if (!isUpdateFrame()) return;
         if (state.feed.enabled) {
           syncSegments();
           if (followsClock(vesselState)) followClock();
@@ -2741,7 +2756,7 @@ export function createRendering({
       state.activeFocusCount = result.activeCount;
       // Drawn while emphasis changes, at the rate fades draw elsewhere.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
+        holdContinuousRender('ais-vessels', { updateFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
   }

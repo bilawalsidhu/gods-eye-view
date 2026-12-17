@@ -138,6 +138,7 @@ export function createLocalAdsbLayer({
     governorRequestRender,
     holdContinuousRender = () => {},
     releaseContinuousRender = () => {},
+    isUpdateFrame = () => true,
   } = services.render;
   const {
     registerEntityContext,
@@ -576,7 +577,7 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
-    if (want) holdContinuousRender(RENDER_HOLD_ID, { maxFps: 30 });
+    if (want) holdContinuousRender(RENDER_HOLD_ID, { updateFps: 30 });
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
 
@@ -638,7 +639,9 @@ export function createLocalAdsbLayer({
 
   /** Per-frame pass: smooth positions and courses, then 3D models. */
   function frame() {
-    if (!enabled || !markers.size) return;
+    // The map draws every frame; the markers move on update frames only
+    // (renderGovernor.js isUpdateFrame).
+    if (!enabled || !markers.size || !isUpdateFrame()) return;
     const at = now();
     for (const marker of markers.values()) updateDisplay(marker, at);
     models?.frame(markers, displayPreferences(), at);

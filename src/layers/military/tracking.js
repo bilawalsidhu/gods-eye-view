@@ -138,6 +138,8 @@ export function createTracking({
   const trackedIcon = createTrackedAircraftIcon({
     viewer: () => flightState._viewer,
     setPrefix: 'military',
+    // Re-posed on update frames only, as the fleet moves.
+    isUpdateFrame: services.render?.isUpdateFrame,
   });
 
   /** The camera's pose, or null without a camera to ask. */
@@ -875,6 +877,8 @@ export function createTracking({
   /** Each drawn frame, before it draws: the trail moved on, then the live
    *  head where the aircraft is now. */
   function _drawTrailHead() {
+    // On update frames only, as the fleet moves (renderGovernor.js).
+    if (services.render?.isUpdateFrame?.() === false) return;
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }

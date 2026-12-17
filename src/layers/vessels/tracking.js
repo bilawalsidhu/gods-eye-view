@@ -82,7 +82,7 @@ export function createTracking({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { geoidHeight } = services.geoid;
   const { createTrail } = services.trails;
-  const { governorRequestRender } = services.render;
+  const { governorRequestRender, isUpdateFrame = () => true } = services.render;
 
   /**
    * Geoid undulation N at (lat, lon), or null until the grid has loaded.
@@ -569,7 +569,8 @@ export function createTracking({ vesselState, services, parts: components }) {
    * passed a fix, then the head to where the vessel is drawn now.
    */
   function drawSelectedVesselTrail() {
-    if (!state.trail || !state.trailId) return;
+    // On update frames only, as the vessels move (renderGovernor.js).
+    if (!state.trail || !state.trailId || !isUpdateFrame()) return;
     if (bodyCountAt(drawnTimeMs()) !== state.trailBodyCount) drawTrailBody();
     state.trail.setHead?.(trailHeadPositions());
   }

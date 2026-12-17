@@ -185,8 +185,23 @@ export interface SetSpec {
          * for one (the owner writes as a frame begins).
          */
         frames?: 'set' | 'owner';
+        /**
+         * The wall time (epoch ms) the set's motion is drawn at, before
+         * `delayMs`; default the renderer's wall time each frame. An owner
+         * that moves its marks on some frames only gives the time of the
+         * last, so its icons hold still between them as the rest of it does.
+         */
+        at?: () => number;
       }
-    | { kind: 'scene' };
+    | {
+        kind: 'scene';
+        /**
+         * The scene time (epoch ms) the set's motion is drawn at; default
+         * the frame's. An owner that moves its marks on some frames only
+         * gives the scene time of the last.
+         */
+        at?: () => number;
+      };
   show?: boolean;
   /**
    * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via

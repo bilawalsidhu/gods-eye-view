@@ -782,17 +782,25 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
-    // The motion clock's time now, and in the frame being drawn.
+    const clockDate = new Date(0);
+    // The motion clock's time now, and in the frame being drawn: a live
+    // clock's own `at`, else the renderer's wall time.
     function clockTime(frameState, result = scratch) {
       const clock = spec.motionClock;
+      if (clock?.kind === 'scene' && clock.at) {
+        clockDate.setTime(clock.at());
+        return Cesium.JulianDate.fromDate(clockDate, result);
+      }
       if (clock?.kind === 'scene')
         return Cesium.JulianDate.clone(
           frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
           result,
         );
+      const at = clock?.at ?? date;
+      if (at) clockDate.setTime(at());
       return Cesium.JulianDate.addSeconds(
-        date
-          ? Cesium.JulianDate.fromDate(new Date(date()), result)
+        at
+          ? Cesium.JulianDate.fromDate(clockDate, result)
           : Cesium.JulianDate.now(result),
         -(clock?.delayMs ?? 0) / 1000,
         result,

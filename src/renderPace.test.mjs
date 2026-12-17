@@ -17,11 +17,13 @@ function makePace() {
   const timers = new Map();
   let nextId = 1;
   let nowMs = 0;
+  const frame = { update: true };
   const pace = createRenderPace({
     owner: 'dots',
     render: {
+      isUpdateFrame: () => frame.update,
       holdContinuousRender: (owner, options) =>
-        calls.push(['hold', owner, options.maxFps]),
+        calls.push(['hold', owner, options.updateFps]),
       releaseContinuousRender: (owner) => calls.push(['release', owner]),
       governorRequestRender: (owner) => calls.push(['request', owner]),
     },
@@ -37,6 +39,7 @@ function makePace() {
     pace,
     calls,
     timers,
+    frame,
     advance(ms) {
       nowMs += ms;
     },
@@ -118,6 +121,25 @@ test('marks a layer moves itself move at the pace, and on every frame while held
   pace.set(30);
   assert.equal(pace.take(), true);
   assert.equal(pace.take(), true, 'held: every drawn frame');
+});
+
+test('held, marks move on the update frames only, and the hold asks no frame rate', () => {
+  const { pace, calls, frame, advance, fire } = makePace();
+  pace.start();
+  pace.set(30);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30], 'updates 30 a second');
+  frame.update = false;
+  assert.equal(pace.take(), false, 'the map draws; the marks hold still');
+  frame.update = true;
+  assert.equal(pace.take(), true, 'an update frame');
+  // Not held: a wait that ends moves the marks on the next update frame.
+  for (let i = 0; i < 40; i++) pace.set(0);
+  advance(1000);
+  fire();
+  frame.update = false;
+  assert.equal(pace.take(), false);
+  frame.update = true;
+  assert.equal(pace.take(), true);
 });
 
 test('stopping lets the hold go and ends the waits; a stopped pace moves every frame', () => {

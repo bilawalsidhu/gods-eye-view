@@ -12,6 +12,8 @@ import {
   DEFAULT_FRAME_RATE,
   setFrameRateCap,
   frameRateCap,
+  isUpdateFrame,
+  updateFrameTime,
 } from './renderGovernor.js';
 import { framePortFor } from './testSupport/fakeFramePort.mjs';
 
@@ -303,44 +305,103 @@ test('installing again drops a camera hold the old listeners can no longer relea
   assert.equal(timers.pending, 0);
 });
 
-test('a hold may cap the rate: the highest asked wins, an uncapped hold is the display rate', () => {
-  // Unlimited: the rates the holds ask for, uncapped by the user's.
-  setFrameRateCap(0);
-  const { viewer, scene } = makeViewer();
-  const frame = framePortFor(viewer.scene);
-  installRenderGovernor(frame);
-  holdContinuousRender('satellites', { maxFps: 15 });
-  assert.equal(scene.targetFps, 15);
-  holdContinuousRender('flights', { maxFps: 30 });
-  assert.equal(scene.targetFps, 30, 'the highest asked');
-  holdContinuousRender('flights', { maxFps: 20 });
-  assert.equal(scene.targetFps, 20, 'a holder lowering its rate');
-  holdContinuousRender('traffic');
-  assert.equal(scene.targetFps, 0, 'a hold without a rate: the display rate');
-  releaseContinuousRender('traffic');
-  assert.equal(scene.targetFps, 20);
-  releaseContinuousRender('flights');
-  assert.equal(scene.targetFps, 15);
-  releaseContinuousRender('satellites');
-  assert.equal(scene.targetFps, 0);
+test('no hold lowers the frame rate: held or not, the loop draws at the cap', () => {
+  for (const cap of [60, 144, 0]) {
+    _resetRenderGovernorForTest();
+    setFrameRateCap(cap);
+    const { viewer, scene } = makeViewer();
+    const frame = framePortFor(viewer.scene);
+    installRenderGovernor(frame);
+    assert.equal(scene.targetFps, cap, `idle at ${cap}`);
+    holdContinuousRender('satellites', { updateFps: 15 });
+    assert.equal(scene.targetFps, cap, 'a layer updating at 15');
+    holdContinuousRender('flights', { updateFps: 30 });
+    assert.equal(scene.targetFps, cap, 'and one at 30');
+    holdContinuousRender('flights', { updateFps: 20 });
+    assert.equal(scene.targetFps, cap, 'a holder lowering its rate');
+    const release = frame.holdContinuous('effects:animated');
+    holdContinuousRender('traffic');
+    assert.equal(scene.targetFps, cap, 'holds without a rate');
+    release();
+    releaseContinuousRender('traffic');
+    releaseContinuousRender('flights');
+    releaseContinuousRender('satellites');
+    assert.equal(scene.targetFps, cap, 'idle again');
+  }
 });
 
-test('the renderer holding the loop itself asks for no rate: the display rate', () => {
-  // Unlimited: the rates the holds ask for, uncapped by the user's.
-  setFrameRateCap(0);
+/** Which of `ticks` ticks, `dt` seconds apart from 0, are update frames. */
+function updateFrames(frame, ticks, dt) {
+  const seen = [];
+  for (let i = 0; i < ticks; i++) {
+    frame.tick({ now: i * dt * 1000, dt });
+    seen.push(isUpdateFrame());
+  }
+  return seen;
+}
+
+test('held only by rated owners, update frames come at the highest rate asked, the map every frame', () => {
   const { viewer, scene } = makeViewer();
   const frame = framePortFor(viewer.scene);
   installRenderGovernor(frame);
+  holdContinuousRender('satellites', { updateFps: 15 });
+  holdContinuousRender('flights', { updateFps: 30 });
+  assert.equal(scene.targetFps, DEFAULT_FRAME_RATE);
+  // At 60 frames a second, every other frame; at 120, every fourth.
+  assert.deepEqual(
+    updateFrames(frame, 6, 1 / 60),
+    [true, false, true, false, true, false],
+  );
+  holdContinuousRender('flights', { updateFps: 20 });
+  assert.deepEqual(
+    updateFrames(frame, 9, 1 / 120),
+    [true, false, false, false, false, false, true, false, false],
+  );
+  // At 144, 30 a second: one in about five, never two in a row.
+  holdContinuousRender('flights', { updateFps: 30 });
+  const at144 = updateFrames(frame, 144, 1 / 144);
+  assert.equal(at144.filter(Boolean).length, 30);
+  assert.ok(!at144.some((shown, i) => shown && at144[i + 1]));
+});
+
+test('every frame is an update frame while a holder asks no rate, or nothing holds', () => {
+  const { viewer } = makeViewer();
+  const frame = framePortFor(viewer.scene);
+  installRenderGovernor(frame);
+  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+  holdContinuousRender('flights', { updateFps: 30 });
+  frame.tick({ now: 0, dt: 1 / 60 });
+  frame.tick({ now: 16, dt: 1 / 60 });
+  assert.equal(isUpdateFrame(), false);
+  holdContinuousRender('camera');
+  assert.equal(isUpdateFrame(), true, 'from the hold on, not the next tick');
+  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+  releaseContinuousRender('camera');
   const release = frame.holdContinuous('effects:animated');
-  holdContinuousRender('satellites', { maxFps: 15 });
-  assert.equal(scene.targetFps, 0);
+  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
   release();
-  assert.equal(scene.targetFps, 15, 'heard as soon as the renderer lets go');
-  const again = frame.holdContinuous('effects:animated');
-  assert.equal(scene.targetFps, 0, 'and as soon as it holds again');
-  again();
-  releaseContinuousRender('satellites');
-  assert.equal(scene.targetFps, 0);
+  releaseContinuousRender('flights');
+  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+});
+
+test("update frame time is the wall time of the last update frame", () => {
+  let wall = 1_000;
+  const { viewer } = makeViewer();
+  const frame = framePortFor(viewer.scene);
+  installRenderGovernor(frame, { wallClock: () => wall });
+  holdContinuousRender('flights', { updateFps: 30 });
+  frame.tick({ now: 0, dt: 1 / 60 });
+  assert.equal(updateFrameTime(), 1_000);
+  wall = 1_016;
+  frame.tick({ now: 16, dt: 1 / 60 });
+  assert.equal(updateFrameTime(), 1_000, 'held still between update frames');
+  wall = 1_033;
+  frame.tick({ now: 33, dt: 1 / 60 });
+  assert.equal(updateFrameTime(), 1_033);
+  releaseContinuousRender('flights');
+  wall = 1_050;
+  frame.tick({ now: 50, dt: 1 / 60 });
+  assert.equal(updateFrameTime(), 1_050, 'every frame while nothing is rated');
 });
 
 for (const [cap, expected, label] of [
@@ -355,7 +416,7 @@ for (const [cap, expected, label] of [
     const camera = makeCamera();
     installRenderGovernor(framePortFor(viewer.scene), { camera });
     // A moving layer paced at 30 and a camera carried along by the target.
-    holdContinuousRender('flights', { maxFps: 30 });
+    holdContinuousRender('flights', { updateFps: 30 });
     camera.raise('moveStart');
     holdContinuousRender('tracked-entity');
     assert.equal(scene.targetFps, expected, 'following');
@@ -364,8 +425,8 @@ for (const [cap, expected, label] of [
     releaseContinuousRender('tracked-entity');
     assert.equal(
       scene.targetFps,
-      cap === 0 ? 30 : Math.min(30, expected),
-      "no longer following: the layer's pace",
+      expected,
+      "no longer following: still the user's rate, never the layer's pace",
     );
   });
 }
@@ -402,21 +463,21 @@ test('the follow hold asks for no frame rate of its own', () => {
   assert.deepEqual(holds, ["holdContinuousRender('tracked-entity')"]);
 });
 
-test("the user's frame rate caps every rate, idle or held, 60 until set", () => {
+test("the user's frame rate is the rate, idle or held, 60 until set", () => {
   const { viewer, scene } = makeViewer();
   installRenderGovernor(framePortFor(viewer.scene));
   assert.equal(frameRateCap(), DEFAULT_FRAME_RATE);
   assert.equal(scene.targetFps, 60, 'idle');
   holdContinuousRender('camera');
-  assert.equal(scene.targetFps, 60, 'a hold asking the display rate');
-  holdContinuousRender('satellites', { maxFps: 15 });
+  assert.equal(scene.targetFps, 60, 'a hold asking no rate');
+  holdContinuousRender('satellites', { updateFps: 15 });
   assert.equal(scene.targetFps, 60);
   releaseContinuousRender('camera');
-  assert.equal(scene.targetFps, 15, 'a rate under the cap is kept');
+  assert.equal(scene.targetFps, 60, 'a layer updating at 15 leaves it');
   setFrameRateCap(10);
-  assert.equal(scene.targetFps, 10, 'a rate over it is capped');
+  assert.equal(scene.targetFps, 10);
   setFrameRateCap(144);
-  assert.equal(scene.targetFps, 15);
+  assert.equal(scene.targetFps, 144);
   releaseContinuousRender('satellites');
   assert.equal(scene.targetFps, 144, 'idle at the cap');
   setFrameRateCap(0);

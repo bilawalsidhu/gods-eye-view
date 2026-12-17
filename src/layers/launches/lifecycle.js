@@ -167,7 +167,11 @@ function markerLaunchId(hit) {
 }
 
 export function createLifecycle({ state: layerState, services, parts }) {
-  const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const {
+    holdContinuousRender,
+    releaseContinuousRender,
+    isUpdateFrame = () => true,
+  } = services.render;
   let renderHeld = false;
   const missionAnimating = () => {
     if (!layerState._enabled) return false;
@@ -180,7 +184,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
   const syncRenderHold = () => {
     const want = missionAnimating();
     if (want && !renderHeld) {
-      holdContinuousRender('rocket-launches', { maxFps: 30 });
+      holdContinuousRender('rocket-launches', { updateFps: 30 });
       renderHeld = true;
     } else if (!want && renderHeld) {
       releaseContinuousRender('rocket-launches');
@@ -298,7 +302,9 @@ export function createLifecycle({ state: layerState, services, parts }) {
       // request-on-demand rendering stops after a globe camera move.
       layerState._declutterHandler =
         findFrame(viewer)?.on('preRender', () => {
-          parts.rendering.updateMissionFrame();
+          // The map draws every frame; the mission moves on update frames
+          // only (renderGovernor.js isUpdateFrame).
+          if (isUpdateFrame()) parts.rendering.updateMissionFrame();
           syncRenderHold();
         }) ?? null;
       parts.launchPad.initLaunchPadZonePrimitive();

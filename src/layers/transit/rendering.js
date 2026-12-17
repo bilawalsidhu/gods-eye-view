@@ -86,6 +86,7 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame = () => true,
   } = services.render;
   // The application's rendered-mesh sampler. Optional so a layer built on a
   // bare floor stub still runs; the application always supplies it.
@@ -994,7 +995,7 @@ export function createRendering({ state, services, parts }) {
     // frames on — it is not moving.
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
-      holdContinuousRender('transit', { maxFps: 30 });
+      holdContinuousRender('transit', { updateFps: 30 });
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
       releaseContinuousRender('transit');
@@ -1009,6 +1010,9 @@ export function createRendering({ state, services, parts }) {
       document.visibilityState === 'hidden'
     )
       return;
+    // The map draws every frame; the vehicles move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     if (!state._enabled) return;
     forgetView();
     const now = state.now();
