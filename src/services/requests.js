@@ -183,10 +183,7 @@ export function createApplicationRequestServices({
       },
     },
     regional: {
-      /**
-       * @param {object} [options] `signal`, and `language`: the page's
-       *   locale, sent as `lang` so a server can name the place in it.
-       */
+      /** @param {{signal?: AbortSignal, language?: string}} [options] */
       async getBrief(latitude, longitude, { language, ...options } = {}) {
         let url = pointUrl(urls.regional, latitude, longitude);
         if (language) url += `&${new URLSearchParams({ lang: language })}`;

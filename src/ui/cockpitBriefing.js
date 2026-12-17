@@ -101,8 +101,12 @@ export function relocalizeBrief() {
     this.brief.local = { ...local, coordinates: this.brief.local.coordinates };
   }
   Object.assign(this.brief, cycleWords(this.briefAutoRotateEnabled));
-  // The place is named in the language it was asked in: ask again on the
-  // next update, keeping this brief until the new one arrives.
+  // The place is named in the language it was asked in: drop a request
+  // still out in the old one and ask again on the next update, keeping
+  // this brief until the new one arrives.
+  this.regionalBriefAbort?.abort();
+  this.regionalBriefAbort = null;
+  this.regionalBriefRequestToken += 1;
   this.regionalBriefFetchedAt = 0;
   this.showBriefPage(this.briefPageIndex);
   if (this.regionalBrief)

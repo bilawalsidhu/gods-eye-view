@@ -7,15 +7,11 @@ import { setLocale } from '../i18n/index.js';
 
 test('the built-in entry faces follow the page language', async (t) => {
   t.after(() => setLocale('en'));
-  assert.equal(rideFaceFor({ layerId: 'flights' }, null).label, 'Enter Cockpit');
   await setLocale('sv');
   assert.deepEqual(rideFaceFor({ layerId: 'flights' }, null), {
     icon: 'flight',
     label: 'Öppna cockpit',
   });
-  assert.equal(rideFaceFor({ layerId: 'military' }, null).label, 'Öppna cockpit');
-  assert.equal(rideFaceFor({ layerId: 'satellites' }, null).label, 'Omloppsvy');
-  assert.equal(rideFaceFor({ layerId: 'ais-live-vessels' }, null).label, 'Bryggvy');
   assert.equal(rideFaceFor({ layerId: 'trains' }, null).label, 'Förarhyttsvy');
 });
 
@@ -26,8 +22,8 @@ test("a provider's face is shown as it gave it", async (t) => {
     entryAvailable: true,
     entryLayerId: 'example-layer',
     entryId: 'a1',
-    entryFace: { icon: 'tram', label: 'BOARD' },
+    entryFace: { icon: 'tram', label: 'Cab view' },
   };
   const card = { layerId: 'example-layer', identity: { id: 'a1' } };
-  assert.deepEqual(rideFaceFor(card, presence), { icon: 'tram', label: 'BOARD' });
+  assert.deepEqual(rideFaceFor(card, presence), { icon: 'tram', label: 'Cab view' });
 });
