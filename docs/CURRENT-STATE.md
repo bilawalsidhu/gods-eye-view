@@ -691,6 +691,28 @@ informational in Browse, names the host's own switch (`CCTV_NYC_ENABLED=1` and
 so on) and offers no Add. The `provider` kind from the RFC is refused by the
 validator until it ships.
 
+A `grid` dataset (`source.format: grid`) is a field of values on a regular
+lattice, JSON `[lon, lat, value]` records (the body, or the list at
+`source.records`), drawn as one image rather than as features: `formats.js`
+reads it and `gridRaster.js` paints it. Longitudes on 0–359 wrap to ±180, and
+a lattice once round the world (or a regional one across ±180) joins with no
+seam. The cell size is `source.cellDegrees` or the most common gap on each
+axis. Records that are not lattice cells are skipped and counted; a grid over
+`source.maxCells` (default 262,144), too sparse for its box or off one lattice
+is refused rather than cut. Values at or above `display.threshold` take
+`display.ramp`'s colour and opacity (2–16 stops, sampled bilinearly, at most
+eight pixels a cell side and 4,096 a side); the rest stay transparent, and
+every cell at or above the threshold shows. The image is one `single-image`
+drape at zOrder 0.9 (above Active Fires' heat and the air-quality field, under
+wind, clouds, radar, lightning and aerial photos), repainted on each refresh;
+a failed refresh keeps the last image, a map stack switch moves it, and
+nothing downloads while there is no surface to drape on. The row counts the
+cells at or above the threshold ("270 cells") or reads "No values high enough
+to show", and lists the labelled ramp stops as its legend. A proxied grid is
+sent as one dense grid that the page checks against its own manifest.
+`library:probe` reports a grid's cells, those at or above the threshold and
+the records skipped, and fails a grid with nothing to draw.
+
 Entries register their layer only when a viewer adds them, after the core
 catalog is sealed: `LayerLifecycle.registerLibraryLayer` accepts only ids in
 the `lib-<entry id>` namespace and only after `finalizeRegistrations`, and
@@ -763,7 +785,7 @@ offers ZOOM, which closes the dialog and flies to it. Above the intro, four
 stat tiles summarise the library: Datasets (every entry, broken down by kind),
 Themes (how many distinct themes the entries cover), Added (and how many are on
 the map), and Map features (features loaded by dataset layers that are on;
-tiles have no count).
+tiles and grids, drapes, have no feature count).
 They refresh with the dialog and once a second while it is open, so counts
 land as datasets finish loading. The line beside **REMOVE ALL** answers the
 filter ("Showing 2 of 8"). **REMOVE ALL** removes every added entry; its first

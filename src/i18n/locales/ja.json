@@ -5270,5 +5270,11 @@
   },
   "value unknown for {count} matching records, not counted": {
     "other": "該当する{count}件は値が不明なため集計していません"
+  },
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
+  "No values high enough to show": "表示できるほど高い値はありません",
+  "{count} cells": {
+    "other": "{count} セル"
   }
 }

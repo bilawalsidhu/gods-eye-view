@@ -5449,5 +5449,10 @@
   "value unknown for {count} matching records, not counted": {
     "one": "värde okänt för {count} matchande post, räknas inte",
     "other": "värde okänt för {count} matchande poster, räknas inte"
+  },
+  "No values high enough to show": "Inga värden är tillräckligt höga för att visas",
+  "{count} cells": {
+    "one": "{count} ruta",
+    "other": "{count} rutor"
   }
 }

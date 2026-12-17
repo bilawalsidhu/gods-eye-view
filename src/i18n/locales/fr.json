@@ -5628,5 +5628,11 @@
     "one": "valeur inconnue pour {count} enregistrement correspondant, non compté",
     "many": "valeur inconnue pour {count} d’enregistrements correspondants, non comptés",
     "other": "valeur inconnue pour {count} enregistrements correspondants, non comptés"
+  },
+  "No values high enough to show": "Aucune valeur assez élevée pour être affichée",
+  "{count} cells": {
+    "one": "{count} cellule",
+    "many": "{count} de cellules",
+    "other": "{count} cellules"
   }
 }
