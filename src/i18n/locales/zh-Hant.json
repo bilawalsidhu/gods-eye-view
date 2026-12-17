@@ -469,6 +469,8 @@
   "{severity} only": "僅{severity}",
   "Max cloud {max}%": "最大雲量 {max}%",
   "{shown} of {total} shown": "顯示 {shown} / {total}",
+  "{shown} of {total}": "{shown} / {total}",
+  "{n} shown": "顯示 {n}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",
